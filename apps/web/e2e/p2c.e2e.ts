@@ -153,6 +153,8 @@ describe("M8 Email Surface", () => {
     expect(await res.text()).toMatch(/not accepted|not allowed|Sender/i);
     await new Promise((r) => setTimeout(r, 1500));
     expect(pending()).toHaveLength(0);
+    // Nothing of the refused email is in the chat.
+    expect(JSON.stringify(call(`/api/bots/${COS}/messages`).body)).not.toContain("stranger@example.org");
   });
 
   let firstMessageId: string;
@@ -191,6 +193,28 @@ describe("M8 Email Surface", () => {
     await deliver({ from: email, to: address, subject: "Weekly report", body: "again", messageId: firstMessageId });
     await new Promise((r) => setTimeout(r, 1500));
     expect(pending().filter((p) => p.toolName === "send_email")).toHaveLength(1);
+  });
+
+  it("the chat shows one card for the email, then its Approval, also after a reload", () => {
+    const cards = `[...document.querySelectorAll('[data-slot="thread-card"]')]`;
+    const inOrder = `(() => {
+      const cards = ${cards};
+      const email = cards.findIndex((c) => c.textContent.includes("From Alex Doe <${email}>"));
+      const approval = cards.findIndex((c) => c.textContent.includes("Draft report") && [...c.querySelectorAll("button")].some((b) => b.textContent.trim() === "Send"));
+      return email >= 0 && approval > email;
+    })()`;
+    for (let load = 0; load < 2; load += 1) {
+      a.open("about:blank");
+      a.open(`${servers.webUrl}/chat/${COS}`);
+      a.waitFor(inOrder, 30_000);
+      expect(a.js<number>(`${cards}.filter((c) => c.textContent.includes("Show email")).length`)).toBe(1);
+    }
+    a.clickButton("Show email");
+    a.waitFor(
+      `document.querySelector('[role="dialog"] [role="document"]')?.textContent.includes("Please send the weekly report to the team.")`,
+      10_000,
+    );
+    shot("incoming-email");
   });
 
   it("Edit + Send sends the edited body once, as a reply on the same email thread; a second answer is 409", async () => {
@@ -251,7 +275,6 @@ describe("M8 Theme", () => {
     const me = call<{ user: { theme: string } }>("/api/me");
     expect(me.body.user.theme).toBe("system");
     a.open(`${servers.webUrl}/chat/${COS}?settings=account`);
-    a.waitText("Theme", 30_000);
     a.waitText(address, 30_000);
     // System follows the browser's colour scheme.
     const prefersDark = a.js<boolean>(`matchMedia("(prefers-color-scheme: dark)").matches`);
@@ -278,20 +301,12 @@ describe("M8 Theme", () => {
     shot("chat-dark");
   });
 
-  it("Light from the Settings Theme select paints at once and is stored", async () => {
+  it("Light from the Theme pictures in General paints at once and is stored", async () => {
     expect(call<{ user: { theme: string } }>("/api/me").body.user.theme).toBe("dark");
-    a.open(`${servers.webUrl}/chat/${COS}?settings=account`);
-    a.waitText("Theme", 30_000);
-    // The parts that load move the select, and the click then misses it.
-    a.waitText(address, 30_000);
-    a.click(`[aria-label="Theme"]`);
-    a.waitFor(
-      `[...document.querySelectorAll("[data-open] [role=option]")].some((o) => o.textContent.trim() === "Light")`,
-      10_000,
-    );
-    a.js(
-      `[...document.querySelectorAll("[data-open] [role=option]")].find((o) => o.textContent.trim() === "Light").click()`,
-    );
+    a.open(`${servers.webUrl}/chat/${COS}?settings=general`);
+    a.waitFor(`document.querySelector('[role="radio"][aria-label="Dark"]')?.ariaChecked === "true"`, 30_000);
+    shot("settings-general-dark");
+    a.js(`document.querySelector('[role="radio"][aria-label="Light"]').click()`);
     a.waitFor(`!document.documentElement.classList.contains("dark")`, 10_000);
     await until(() => call<{ user: { theme: string } }>("/api/me").body.user.theme === "light", 15_000, "theme stored");
     a.open(`${servers.webUrl}/chat/${COS}`);

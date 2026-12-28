@@ -1,5 +1,5 @@
 import * as schema from "@duckbot/db/channel";
-import type { ChannelMember, ChannelView, PutDeskItemInput } from "@duckbot/domain";
+import { THREAD_SUMMARY_REQUEST, type ChannelMember, type ChannelView, type PutDeskItemInput } from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
 import { FakeBots } from "../team/fake-bots.test-helper";
 import { testDoDb } from "../testing/do-sqlite";
@@ -25,6 +25,7 @@ const CODE: ChannelMember = {
 function setup(reply: (botId: string) => string = (id) => `Reply from ${id}`, members = [RESEARCH, CODE]) {
   const db = testDoDb(schema, schema.migrations);
   const desk: PutDeskItemInput[] = [];
+  const stopped: string[] = [];
   let engine!: ChannelEngine;
   const bots = new FakeBots(
     (botId) => reply(botId),
@@ -32,6 +33,7 @@ function setup(reply: (botId: string) => string = (id) => `Reply from ${id}`, me
   );
   engine = new ChannelEngine(db, {
     startRun: bots.startRun,
+    stopRun: (_botId, runId) => void stopped.push(runId),
     putDesk: async (item) => {
       desk.push(item);
     },
@@ -48,7 +50,7 @@ function setup(reply: (botId: string) => string = (id) => `Reply from ${id}`, me
     createdAt: new Date().toISOString(),
   };
   engine.configure({ channel }, { welcome: true });
-  return { engine, bots, desk, channel };
+  return { engine, bots, desk, channel, stopped };
 }
 
 describe("ChannelEngine", () => {
@@ -209,6 +211,41 @@ describe("ChannelEngine", () => {
     expect(() => engine.saveReply(threadId, { markdown: "Too late" })).toThrow("archived");
   });
 
+  it("an archived Channel stops the active reply and takes no post from a User, a Bot, or a Task (#50)", async () => {
+    const { engine, bots, channel, stopped, desk } = setup(undefined, [
+      { ...RESEARCH, subscriptions: ["new-thread", "label-change", "task-ready"] },
+      CODE,
+    ]);
+    const threadId = await engine.postThread({ markdown: "Compare plans." });
+    engine.configure({ channel: { ...channel, archived: true } });
+    expect(stopped).toEqual([bots.started[0]!.runId]);
+    await bots.drain();
+    await expect(engine.botReply(threadId, CODE.id, "Late")).rejects.toThrow("[conflict] This Channel is archived");
+    await expect(engine.continueRounds(threadId, 3)).rejects.toThrow("[conflict] This Channel is archived");
+    await expect(engine.setLabels(threadId, { a: "b" })).rejects.toThrow("[conflict] This Channel is archived");
+    expect(await engine.taskReady({ title: "T", taskId: "tsk_1", threadId, bot: "code-bot" })).toBeNull();
+    expect(engine.thread(threadId)).toMatchObject({ replies: [], working: [] });
+    expect(engine.state().threads).toHaveLength(2);
+    expect(bots.started).toHaveLength(1);
+    expect(desk).toEqual([]);
+  });
+
+  it("stops a Run again when the archive came before the Run existed (#50)", async () => {
+    const { engine, bots, channel, stopped } = setup();
+    const sent = engine.postThread({ markdown: "Compare plans." });
+    engine.configure({ channel: { ...channel, archived: true } });
+    expect(stopped).toHaveLength(1);
+    await sent;
+    expect(stopped).toEqual([bots.started[0]!.runId, bots.started[0]!.runId]);
+  });
+
+  it("the Bots read the name and the description of the Channel (#50)", async () => {
+    const { engine, bots, channel } = setup();
+    engine.configure({ channel: { ...channel, name: "prices" } });
+    await engine.postThread({ markdown: "Compare plans." });
+    expect(bots.started[0]!.input.systemPrompt).toContain(`#prices (${channel.description})`);
+  });
+
   it("label change and task-ready wake subscribed Bots", async () => {
     const { engine, bots } = setup(undefined, [
       { ...RESEARCH, subscriptions: [] },
@@ -246,6 +283,68 @@ describe("ChannelEngine", () => {
     expect(bots.started.length).toBe(total);
     await engine.postReply(threadId, { markdown: "Stop, thanks" });
     expect(engine.thread(threadId).roundLimitReached).toBe(false);
+  });
+
+  it("the Round Limit actions add three replies, or one summary (#49)", async () => {
+    const { engine, bots } = setup((id) => (id === RESEARCH.id ? "@code-bot check this" : "@research-bot your turn"));
+    const threadId = await engine.postThread({ markdown: "@research-bot and @code-bot, argue it out" });
+    await bots.drain();
+    const start = bots.started.length;
+    await Promise.all([engine.continueRounds(threadId, 3), engine.continueRounds(threadId, 3)]);
+    await bots.drain();
+    expect(bots.started.length).toBe(start + 3);
+    expect(engine.thread(threadId).roundLimitReached).toBe(true);
+
+    await engine.postReply(threadId, { markdown: THREAD_SUMMARY_REQUEST });
+    await bots.drain();
+    expect(bots.started.length).toBe(start + 4);
+    expect(engine.thread(threadId).roundLimitReached).toBe(false);
+  });
+
+  const WRITER: ChannelMember = { ...CODE, id: "bot_writer", slug: "writer-bot", name: "Writer Bot" };
+  const endRun = (t: ReturnType<typeof setup>, run: { runId: string; botId: string }, text: string) =>
+    t.engine.botEvent({ type: "ended", runId: run.runId, botId: run.botId, status: "done", text, failedSteps: 0 });
+  const roundCards = (t: ReturnType<typeof setup>, threadId: string) =>
+    t.engine.thread(threadId).replies.filter((r) => r.cards.some((c) => c.type === "round-limit")).length;
+
+  /** Five replies in a row; the fifth one mentions two Bots, and both work. */
+  async function nearLimit() {
+    const t = setup(undefined, [RESEARCH, CODE, WRITER]);
+    const threadId = await t.engine.postThread({ markdown: "@research-bot start" });
+    for (const text of ["@code-bot", "@research-bot", "@code-bot", "@research-bot", "@code-bot and @writer-bot"])
+      await endRun(t, t.bots.take()!, text);
+    return { ...t, threadId, sixth: t.bots.take()!, seventh: t.bots.take()! };
+  }
+
+  it("replies that run at the same time do not pass the Round Limit (#49)", async () => {
+    const t = await nearLimit();
+    const before = t.engine.thread(t.threadId).replies.length;
+    await Promise.all([endRun(t, t.sixth, "No mention here."), endRun(t, t.seventh, "@research-bot more")]);
+    expect(t.stopped).toEqual([t.seventh.runId]);
+    // One reply and one card.
+    expect(t.engine.thread(t.threadId).replies).toHaveLength(before + 2);
+    expect(roundCards(t, t.threadId)).toBe(1);
+    // `Continue 3 rounds` wakes the Bot that did not answer its mention.
+    await t.engine.continueRounds(t.threadId, 3);
+    expect(t.bots.started.at(-1)!.botId).toBe(t.seventh.botId);
+  });
+
+  it("a message during the Round Limit starts a new count, and its answer continues (#49)", async () => {
+    const t = await nearLimit();
+    const limit = endRun(t, t.sixth, "@research-bot go on");
+    await t.engine.postReply(t.threadId, { markdown: "@research-bot stop there" });
+    await limit;
+    expect(t.engine.thread(t.threadId)).toMatchObject({ roundLimitReached: false, working: [{ botId: RESEARCH.id }] });
+    expect(roundCards(t, t.threadId)).toBe(1);
+  });
+
+  it("another Bot gives the summary when the first one cannot reply (#49)", async () => {
+    const { engine, bots } = setup();
+    const threadId = await engine.postThread({ markdown: "@research-bot start" });
+    await bots.drain();
+    bots.paused.add(RESEARCH.id);
+    await engine.postReply(threadId, { markdown: THREAD_SUMMARY_REQUEST });
+    expect(engine.thread(threadId).working.map((w) => w.botId)).toEqual([CODE.id]);
   });
 
   it("NOTHING_TO_REPORT replies stay silent; archived Channels refuse posts", async () => {

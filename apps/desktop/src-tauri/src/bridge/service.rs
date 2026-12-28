@@ -13,7 +13,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use super::agents::{self, AgentLocator};
 use super::folders::{AllowedFolder, FolderAllowlist, FolderError};
-use super::pairing::{display_code, DeviceKey, DeviceKeyStore};
+use super::pairing::{display_code, DeviceKey, DeviceKeyStore, KeyError};
 use super::protocol::{
     self, events, expect_empty_object, now_ms, BridgeError, CancelReason, ErrorCode, RelayCommand, SessionCancel,
     SessionInput, SessionStart,
@@ -89,6 +89,11 @@ pub enum PairMethod {
 struct Persisted {
     desktop_id: Option<String>,
 }
+
+/// First wait before the next read of a Keychain that does not answer. Each wait is two times longer.
+const KEYCHAIN_RETRY: Duration = Duration::from_secs(1);
+/// Eight minutes in total. The longer waits keep the Keychain question of the system rare.
+const KEYCHAIN_RETRIES: u32 = 9;
 
 pub struct BridgeConfig {
     pub data_dir: PathBuf,
@@ -235,9 +240,30 @@ impl Bridge {
     }
 
     /// App start: reconnect if this Desktop is already paired and still has its key.
-    pub fn resume(self: &Arc<Self>) {
-        let id = self.persisted.lock().unwrap().desktop_id.clone();
-        match (id, self.keys.load()) {
+    ///
+    /// After `Open at login`, the Keychain can still be locked or not ready. That is not a removed
+    /// key: this reads it again for some time, and the Pairing stays for the next start.
+    pub async fn resume(self: &Arc<Self>) {
+        let mut tries = 0;
+        let (id, key) = loop {
+            // Pairing or Unpair during the wait has its own connection state.
+            if self.relay.lock().unwrap().is_some() || self.pairing.lock().unwrap().is_some() {
+                return;
+            }
+            let id = self.persisted.lock().unwrap().desktop_id.clone();
+            match self.keys.load() {
+                Err(KeyError::Store(_)) if id.is_some() => {
+                    if tries == KEYCHAIN_RETRIES {
+                        return self.set_conn(Connection::Relay(ConnState::Stopped));
+                    }
+                    self.set_conn(Connection::Relay(ConnState::Connecting));
+                    tokio::time::sleep(KEYCHAIN_RETRY * 2u32.pow(tries)).await;
+                    tries += 1;
+                }
+                key => break (id, key),
+            }
+        };
+        match (id, key) {
             (Some(id), Ok(Some(key))) => self.start_relay(id, key),
             (Some(_), _) => {
                 // Paired id without a key: the key was removed; the User must pair again.

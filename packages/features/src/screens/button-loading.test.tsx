@@ -149,7 +149,7 @@ it("a failed key dialog reads its error with the field", () => {
   );
 });
 
-it("New Bot stays locked when the User selects another kind while it waits", async () => {
+it("New Bot stays open and locked while it waits", async () => {
   const navigate = vi.fn();
   const createBot = vi.fn(never);
   render(
@@ -162,7 +162,6 @@ it("New Bot stays locked when the User selects another kind while it waits", asy
   fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Ada" } });
   fireEvent.click(button("Create"));
   expect(await screen.findByRole("button", { name: "Creating…" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("radio", { name: "Group" }));
   fireEvent.click(button("Close"));
   expect(button("Cancel").disabled).toBe(true);
   expect(navigate).not.toHaveBeenCalled();

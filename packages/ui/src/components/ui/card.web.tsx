@@ -1,5 +1,6 @@
 import * as React from "react";
 import { cn } from "../../lib/cn";
+import { Button } from "./button.web";
 
 function Card({ className, size = "default", ...props }: React.ComponentProps<"div"> & { size?: "default" | "sm" }) {
   return (
@@ -66,4 +67,18 @@ function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-export { Card, CardHeader, CardFooter, CardTitle, CardAction, CardDescription, CardContent };
+/** A card that is one button. */
+function CardButton({ className, ...props }: React.ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="outline"
+      className={cn(
+        "h-auto min-w-0 items-start justify-start rounded-surface bg-card p-4 whitespace-normal shadow-solid-card",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export { Card, CardButton, CardHeader, CardFooter, CardTitle, CardAction, CardDescription, CardContent };

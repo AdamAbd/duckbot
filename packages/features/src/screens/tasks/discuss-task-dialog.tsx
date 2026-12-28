@@ -41,7 +41,7 @@ export function DiscussTaskDialog({
       onOpenChange={(next) => (next ? undefined : onClose())}
       title="Discuss Task"
       description={
-        chosen ? `Start a Thread in #${chosen.slug} about ${task.title}.` : `Start a Thread about ${task.title}.`
+        chosen ? `Start a Thread in #${chosen.name} about ${task.title}.` : `Start a Thread about ${task.title}.`
       }
       error={link.error ? taskActionError(link.error, "Couldn't start the Thread. Try again.") : null}
       primaryAction={{
@@ -57,7 +57,7 @@ export function DiscussTaskDialog({
           <FieldLabel>Channel</FieldLabel>
           <FilterSelect
             label="Channel"
-            options={open.map((c) => ({ value: c.slug, label: `#${c.slug}` }))}
+            options={open.map((c) => ({ value: c.slug, label: `#${c.name}` }))}
             value={chosen.slug}
             onValueChange={setSelected}
           />

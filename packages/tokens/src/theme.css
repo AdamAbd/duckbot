@@ -76,9 +76,14 @@
   --sidebar-ring: #1c1c1c;
   --subtle: #f6f6f4;
   --switch-thumb: #ffffff;
+  --tint-blue: #dde9f8;
   --tint-chief-of-staff: #f3ecdf;
   --tint-code-bot: #dfeee6;
+  --tint-cyan: #d3eff4;
+  --tint-pink: #f9dfeb;
   --tint-research-bot: #f5e7de;
+  --tint-violet: #e8e2f8;
+  --tint-yellow: #f3f1c4;
   --track: #e7e7e4;
   --warning: #a95005;
   /* Effect styles solid/* */
@@ -160,9 +165,14 @@
   --sidebar-ring: #a1a1a1;
   --subtle: #232322;
   --switch-thumb: #1a1a19;
+  --tint-blue: #1c2d42;
   --tint-chief-of-staff: #332c20;
   --tint-code-bot: #1e3128;
+  --tint-cyan: #14343b;
+  --tint-pink: #402436;
   --tint-research-bot: #38291f;
+  --tint-violet: #2e2745;
+  --tint-yellow: #333310;
   --track: #141413;
   --warning: #f0a35e;
   /* Effect styles solid-dark/*. The other solid shadows are the same in dark. */
@@ -234,9 +244,14 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --color-subtle: var(--subtle);
   --color-switch-thumb: var(--switch-thumb);
+  --color-tint-blue: var(--tint-blue);
   --color-tint-chief-of-staff: var(--tint-chief-of-staff);
   --color-tint-code-bot: var(--tint-code-bot);
+  --color-tint-cyan: var(--tint-cyan);
+  --color-tint-pink: var(--tint-pink);
   --color-tint-research-bot: var(--tint-research-bot);
+  --color-tint-violet: var(--tint-violet);
+  --color-tint-yellow: var(--tint-yellow);
   --color-track: var(--track);
   --color-warning: var(--warning);
 

@@ -1,4 +1,11 @@
-import { ApiClientProvider, PlatformProvider, createApiClient, shouldRetryQuery, type Platform } from "@duckbot/data";
+import {
+  ApiClientProvider,
+  PlatformProvider,
+  createApiClient,
+  shouldRetryQuery,
+  useWindowFocus,
+  type Platform,
+} from "@duckbot/data";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { lazy, Suspense, useState } from "react";
@@ -37,6 +44,7 @@ export interface AppProps {
  * navigation, `FeaturesRoot`, and the Desktop effects (deep links, tray kill switch).
  */
 export function App({ platform, apiBaseUrl, socialProviders }: AppProps) {
+  useWindowFocus();
   const [state] = useState(() => {
     if (!platform.tokens) throw new Error("Desktop needs a token store");
     const oauthStates = new OAuthStates(apiBaseUrl);

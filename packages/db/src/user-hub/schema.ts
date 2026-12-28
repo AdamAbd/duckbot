@@ -33,6 +33,8 @@ export const secrets = sqliteTable(
     wrapIv: text("wrap_iv").notNull(),
     /** Master key version used to wrap the DEK (for rotation). */
     keyVersion: integer("key_version").default(1).notNull(),
+    /** `YYYY-MM-DD` of the last use, in the time zone of the User. Never more than this date. */
+    lastUsedOn: text("last_used_on"),
     createdAt: ms("created_at").notNull(),
     updatedAt: ms("updated_at").notNull(),
   },
@@ -159,6 +161,9 @@ export const externalSecrets = sqliteTable(
     vendor: text("vendor"),
     binding: text("binding", { mode: "json" }).notNull(),
     hint: text("hint").notNull(),
+    /** Place of the value: address, project, environment and folder (`infisicalSource`). */
+    source: text("source"),
+    lastUsedOn: text("last_used_on"),
     createdAt: ms("created_at").notNull(),
     updatedAt: ms("updated_at").notNull(),
   },

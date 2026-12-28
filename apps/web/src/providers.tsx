@@ -5,6 +5,7 @@ import {
   createBrowserPlatform,
   shouldRetryQuery,
   useApiClient,
+  useWindowFocus,
 } from "@duckbot/data";
 import { FeaturesRoot, browserStorage, type FeaturesConfig } from "@duckbot/features";
 import { TanstackNavigation } from "@duckbot/features/tanstack";
@@ -52,6 +53,7 @@ function WebFeaturesRoot({ children }: { children: ReactNode }) {
 
 /** Web app providers: Query, API client (session cookie), browser Platform, navigation, toasts. */
 export function AppProviders({ children }: { children: ReactNode }) {
+  useWindowFocus();
   const [queryClient] = useState(
     () =>
       new QueryClient({

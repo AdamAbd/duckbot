@@ -3,6 +3,7 @@ import { ActionDialog, Button, Icon, ListSection, toast } from "@duckbot/ui";
 import { useMutation } from "@tanstack/react-query";
 import { CirclePause } from "lucide-react";
 import { useState } from "react";
+import { listNames } from "../list-names";
 import { useBridge, useBridgeSessions } from "./bridge";
 import { useOneClick } from "./one-click";
 
@@ -10,10 +11,6 @@ import { useOneClick } from "./one-click";
 export type PauseResult = Partial<BridgePauseAllResult> & { stopped?: number };
 
 const runs = (n: number) => (n === 1 ? "1 Run stopped" : `${n} Runs stopped`);
-
-function names(list: string[]): string {
-  return list.length < 2 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
-}
 
 /** What stopped, and what did not. Never says that all Runs paused when a part did not answer. */
 export function pauseResultMessage(result: PauseResult = {}): { title: string; description?: string; done: boolean } {
@@ -31,9 +28,9 @@ export function pauseResultMessage(result: PauseResult = {}): { title: string; d
   }
   const missed = [
     computersNotAnswered.length > 0
-      ? `${names(computersNotAnswered)} did not answer. Runs there can still be active.`
+      ? `${listNames(computersNotAnswered)} did not answer. Runs there can still be active.`
       : "",
-    botsNotAnswered.length > 0 ? `${names(botsNotAnswered)} did not answer. Those Runs were not paused.` : "",
+    botsNotAnswered.length > 0 ? `${listNames(botsNotAnswered)} did not answer. Those Runs were not paused.` : "",
   ].filter(Boolean);
   if (missed.length > 0) return { title: "Some Runs did not stop.", description: missed.join(" "), done: false };
   const count = stopped ?? stoppedRuns?.length;

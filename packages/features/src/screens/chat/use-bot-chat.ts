@@ -14,13 +14,13 @@ import {
   useStopRun,
   useTurns,
 } from "@duckbot/data";
-import type { CodingRun, TurnState } from "@duckbot/domain";
+import type { CodingRun, Quote, TurnState } from "@duckbot/domain";
 import { useChat } from "@tanstack/ai-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@duckbot/ui";
-import type { MessageProject } from "./chat-uploads";
-import { BotSocket, projectProps, type SocketStatus } from "./bot-socket";
+import type { ReadyMessage } from "./chat-uploads";
+import { BotSocket, messageProps, type SocketStatus } from "./bot-socket";
 import type { OverlayMessage, PendingUserMessage, ThreadInput } from "./thread-model";
 
 /**
@@ -173,20 +173,20 @@ export function useBotChat(bot: string, threadId = "main") {
   }, [mergedTurns, stopping]);
 
   const send = useCallback(
-    (text: string, project?: MessageProject) => {
+    ({ text, project, quote }: ReadyMessage) => {
       const runId = socket.sendText({
         text,
         threadId,
-        forwardedProps: projectProps(project),
+        forwardedProps: messageProps({ project, quote }),
       });
-      setPending((list) => [...list, { runId, text, createdAt: Date.now() }]);
+      setPending((list) => [...list, { runId, text, quote, createdAt: Date.now() }]);
       return runId;
     },
     [socket, threadId],
   );
   const retry = useCallback(() => socket.retry(threadId), [socket, threadId]);
   const edit = useCallback(
-    (messageId: string, text: string) => socket.edit(messageId, text, threadId),
+    (messageId: string, text: string, quote?: Quote) => socket.edit(messageId, text, quote, threadId),
     [socket, threadId],
   );
   const stopActive = useCallback(() => {

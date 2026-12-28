@@ -13,41 +13,48 @@ import {
 } from "@duckbot/ui";
 import { Ellipsis } from "lucide-react";
 import { useState } from "react";
-import { ConfirmDialog, errorMessage } from "../settings/parts";
+import { ConfirmDialog, errorMessage, submitOnEnter } from "../settings/parts";
+
+/** The request of one dialog. `reset` removes the error of an earlier try. */
+interface Request {
+  isPending: boolean;
+  error: unknown;
+  reset: () => void;
+}
 
 /**
- * More menu of a Group or Channel: `Rename`, `Archive` (or `Unarchive`), `Delete`. Delete asks
- * first and is the only red item (calm UI rule: red only for destructive actions).
+ * More menu of a Group or Channel: `Rename`, `Who replies` (Group only), `Archive` (or `Unarchive`),
+ * `Delete`. Delete asks first and is the only red item (calm UI rule: red only for destructive actions).
  */
 export function SurfaceMenu({
   kind,
   name,
   archived,
+  rename,
   onRename,
+  onWhoReplies,
   onArchive,
+  remove,
   onDelete,
-  renameError,
-  savingName,
-  removing,
-  error,
 }: {
   kind: "Group" | "Channel";
+  /** Channel: without `#`. */
   name: string;
   archived: boolean;
+  rename: Request;
   /** Call `done` after the server saved the name: it closes the dialog. */
   onRename: (name: string, done: () => void) => void;
-  renameError: unknown;
+  onWhoReplies?: () => void;
   onArchive: (archived: boolean) => void;
+  remove: Request;
   onDelete: () => void;
-  /** The server saves the new name. */
-  savingName: boolean;
-  /** The server deletes it. */
-  removing: boolean;
-  error: unknown;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [draft, setDraft] = useState(name);
+  const save = () => {
+    if (draft.trim() && !rename.isPending) onRename(draft.trim(), () => setRenaming(false));
+  };
   return (
     <>
       <DropdownMenu>
@@ -62,15 +69,23 @@ export function SurfaceMenu({
           <DropdownMenuItem
             onSelect={() => {
               setDraft(name);
+              rename.reset();
               setRenaming(true);
             }}
           >
             Rename
           </DropdownMenuItem>
+          {onWhoReplies ? <DropdownMenuItem onSelect={onWhoReplies}>Who replies</DropdownMenuItem> : null}
           <DropdownMenuItem onSelect={() => onArchive(!archived)}>
             {archived ? "Unarchive" : "Archive"}
           </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => {
+              remove.reset();
+              setDeleting(true);
+            }}
+          >
             Delete
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -78,34 +93,38 @@ export function SurfaceMenu({
       <ActionDialog
         open={renaming}
         onOpenChange={setRenaming}
-        title={`Rename ${kind.toLowerCase()}`}
+        title={`Rename ${kind}`}
         primaryAction={{
           label: "Save",
           disabled: !draft.trim(),
-          loading: savingName,
+          loading: rename.isPending,
           loadingLabel: "Saving…",
-          onAction: () => onRename(draft.trim(), () => setRenaming(false)),
+          onAction: save,
         }}
       >
         <Field>
-          <FieldLabel htmlFor="surface-name">Name</FieldLabel>
+          <FieldLabel htmlFor="surface-name">{`${kind} name`}</FieldLabel>
           <Input
             id="surface-name"
             value={draft}
+            maxLength={80}
+            aria-invalid={rename.error ? true : undefined}
+            aria-describedby={rename.error ? "surface-name-error" : undefined}
             onChange={(e: { target: { value: string } }) => setDraft(e.target.value)}
+            {...submitOnEnter(save)}
           />
-          {renameError ? <FieldError>{errorMessage(renameError)}</FieldError> : null}
+          {rename.error ? <FieldError id="surface-name-error">{errorMessage(rename.error)}</FieldError> : null}
         </Field>
       </ActionDialog>
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
-        title={`Delete ${name}?`}
-        description={`This deletes the ${kind.toLowerCase()} and its messages. The Bots stay.`}
+        title={`Delete ${kind === "Channel" ? "#" : ""}${name}?`}
+        description={`This action removes the ${kind} and its conversation. The Bots stay.`}
         confirmLabel="Delete"
         pendingLabel="Deleting…"
-        pending={removing}
-        error={error ? errorMessage(error) : null}
+        pending={remove.isPending}
+        error={remove.error ? errorMessage(remove.error) : null}
         onConfirm={onDelete}
       />
     </>

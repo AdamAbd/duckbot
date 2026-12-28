@@ -31,7 +31,7 @@ export interface BotComputerProps {
 const PRESENCE = { online: "Online", asleep: "Asleep", offline: "Offline" } as const;
 
 /**
- * Bot Panel > Computer (J8): `Where <Bot> runs commands and Skills.` Runs on (Desktop, Instabox
+ * Bot Panel > Computers (J8): `Where <Bot> runs commands and Skills.` Runs on (Desktop, Instabox
  * or cloud) and the Working folder. The folder list comes only from the Desktop app allowlist
  * (`DesktopView.folders`); the server checks it again when a Run starts.
  */

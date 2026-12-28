@@ -1,4 +1,4 @@
-import { copyMarkdown, copyRichText, toast, type MessageAction, type ReactionPicker } from "@duckbot/ui";
+import { copyMarkdown, copyRichText, copyText, toast, type MessageAction, type ReactionPicker } from "@duckbot/ui";
 
 function tell(copied: Promise<boolean>) {
   void copied.then((ok) => (ok ? toast("Copied") : toast.error("Couldn't copy. Try again.")));
@@ -14,12 +14,18 @@ export const copySelection: MessageAction = {
   },
 };
 
+/** The only action of an email card. It copies plain text, because Markdown in an email must not become a link or a picture. */
+export function emailActions(text: string): MessageAction[] {
+  return [{ id: "copy", label: "Copy", places: ["bar", "touch"], shortcut: "c", onAction: () => tell(copyText(text)) }];
+}
+
 /**
- * The one list of actions of a message. The bar, the More menu and the mobile menu read it, in this order.
+ * The one list of actions of a message, except an email card. The bar, the More menu and the mobile menu read it, in this order.
  * Add a new action here, and its icon in `message-actions.web.tsx` and `message-actions.native.tsx` of `@duckbot/ui`.
  */
 export function messageActions({
   react,
+  onReply,
   text,
   source,
   onlyFiles = false,
@@ -29,6 +35,8 @@ export function messageActions({
 }: {
   /** Not for a message that the server does not have yet. */
   react?: ReactionPicker | undefined;
+  /** `words`: the User selected them in the message. Not for a message that the server does not have yet. */
+  onReply?: ((words?: string) => void) | undefined;
   /** The full message as Markdown. Leave it out while the reply streams. */
   text?: string | undefined;
   /** The Markdown for rich text, if it is not `text`. In it, the file names cannot become Markdown. */
@@ -45,6 +53,18 @@ export function messageActions({
   return [
     ...(react
       ? ([{ id: "react", label: "React", places: ["bar"], shortcut: "e", picker: react }] satisfies MessageAction[])
+      : []),
+    ...(onReply
+      ? ([
+          {
+            id: "reply",
+            label: "Reply",
+            places: ["bar", "touch", "selection"],
+            shortcut: "r",
+            movesFocus: true,
+            onAction: (part) => onReply(part?.text),
+          },
+        ] satisfies MessageAction[])
       : []),
     ...(text
       ? ([

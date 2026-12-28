@@ -1033,6 +1033,9 @@ dependencies = [
  "keyring",
  "libc",
  "mac-notification-sys",
+ "objc2",
+ "objc2-foundation",
+ "objc2-service-management",
  "reqwest",
  "serde",
  "serde_json",
@@ -1049,6 +1052,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "url",
+ "windows-registry",
 ]
 
 [[package]]

@@ -264,24 +264,27 @@ export function CatalogCard({
         <span className="truncate font-medium text-foreground">{title}</span>
         {description ? <span className={cn("line-clamp-2", TONE[tone])}>{description}</span> : null}
       </span>
-      {onSelect ? <ChevronRight className="size-4 shrink-0" aria-hidden /> : action}
+      {onSelect && !action ? <ChevronRight className="size-4 shrink-0" aria-hidden /> : null}
     </>
   );
-  const classes = "flex h-full w-full items-center gap-3 py-3";
-  if (!onSelect)
+  const row = "flex h-full w-full items-center gap-3 py-3";
+  const button = "focus-line rounded-control hover:bg-muted/50 focus-visible:ring-inset active:bg-muted";
+  if (onSelect && !action)
     return (
-      <div data-testid={testId} className={classes}>
+      <button type="button" data-testid={testId} onClick={onSelect} className={cn(row, button)}>
         {inner}
-      </div>
+      </button>
     );
   return (
-    <button
-      type="button"
-      data-testid={testId}
-      onClick={onSelect}
-      className={cn(classes, "focus-line rounded-control hover:bg-muted/50 focus-visible:ring-inset active:bg-muted")}
-    >
-      {inner}
-    </button>
+    <div data-testid={testId} className={onSelect ? "flex h-full w-full items-center gap-3" : row}>
+      {onSelect ? (
+        <button type="button" onClick={onSelect} className={cn("flex min-w-0 flex-1 items-center gap-3 py-3", button)}>
+          {inner}
+        </button>
+      ) : (
+        inner
+      )}
+      {action}
+    </div>
   );
 }

@@ -83,18 +83,39 @@ it("has the Solid Layers colors of Figma", () => {
   );
 });
 
+type Rgb = [number, number, number];
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+/** WCAG 2.2 relative luminance and contrast ratio. */
+const luminance = (color: Rgb) => {
+  const [r, g, b] = color.map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+};
+const contrast = (a: Rgb, b: Rgb) => {
+  const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+  return (high! + 0.05) / (low! + 0.05);
+};
+
+const TINTS: ColorToken[] = [
+  "tintChiefOfStaff",
+  "tintResearchBot",
+  "tintCodeBot",
+  "tintBlue",
+  "tintViolet",
+  "tintPink",
+  "tintCyan",
+  "tintYellow",
+];
+
+it.each(MODES.flatMap((mode) => TINTS.map((tint) => [mode, tint] as const)))(
+  "text has a contrast of 4.5:1 or more in %s on %s",
+  (mode, tint) => {
+    const color = tokens.color[mode];
+    for (const text of [color.foreground, color.mutedForeground])
+      expect(contrast(rgb(text), rgb(color[tint]))).toBeGreaterThanOrEqual(4.5);
+  },
+);
+
 describe("input line", () => {
-  type Rgb = [number, number, number];
-  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
-  /** WCAG 2.2 relative luminance and contrast ratio. */
-  const luminance = (color: Rgb) => {
-    const [r, g, b] = color.map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-  };
-  const contrast = (a: Rgb, b: Rgb) => {
-    const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y);
-    return (high! + 0.05) / (low! + 0.05);
-  };
   const mix = (top: Rgb, bottom: Rgb, alpha: number) => top.map((c, i) => c * alpha + bottom[i]! * (1 - alpha)) as Rgb;
   const SURFACES: ColorToken[] = [
     "background",
@@ -108,9 +129,7 @@ describe("input line", () => {
     "raised",
     "raisedActive",
     "track",
-    "tintChiefOfStaff",
-    "tintResearchBot",
-    "tintCodeBot",
+    ...TINTS,
   ];
 
   it.each(MODES.flatMap((mode) => SURFACES.map((surface) => [mode, surface] as const)))(

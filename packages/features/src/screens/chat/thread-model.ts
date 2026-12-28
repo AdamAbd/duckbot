@@ -4,6 +4,7 @@ import {
   CODING_AGENT_LABELS,
   codingApproval,
   describeSchedule,
+  emailOf,
   isRoutineChange,
   isTriggerChange,
   mustReadApproval,
@@ -12,11 +13,14 @@ import {
   isNothingToReport,
   looksLikeEmoji,
   type Approval,
+  type BotCharacter,
   type PublishedReport,
   type ChatFileState,
   type ChatMessage,
   type CodingPlace,
   type CodingRun,
+  type IncomingEmail,
+  type Quote,
   type Reaction,
   type TurnState,
   type WorkStep as DomainStep,
@@ -56,6 +60,7 @@ export interface PendingUserMessage {
   /** Run id the client chose for the frame. */
   runId: string;
   text: string;
+  quote?: Quote | undefined;
   createdAt: number;
 }
 
@@ -98,6 +103,7 @@ export interface UserItem {
   kind: "user";
   id: string;
   text: string;
+  quote?: Quote | undefined;
   /** Files that the Bot could not read in full, by file id (server truth). */
   fileStates?: Readonly<Record<string, ChatFileState>>;
   waiting: boolean;
@@ -112,6 +118,8 @@ export type BotSegment =
   | {
       kind: "text";
       message: ChatMessageData;
+      /** The saved message, or the one that the server saves at the end of the stream. */
+      messageId: string;
       react?: { messageId: string; reactions?: readonly Reaction[] | undefined };
     }
   | { kind: "approval"; approval: ApprovalView & { status: Approval["status"] } }
@@ -123,6 +131,16 @@ export type TurnProblem =
   | { kind: "model"; description: string }
   | { kind: "failed" }
   | { kind: "failover"; label: string };
+
+/** An open Handoff as its progress row shows it. */
+export interface OpenHandoff {
+  id: string;
+  toBotId: string;
+  toName: string;
+  character: BotCharacter;
+  step: string | null;
+  startedAt: string;
+}
 
 export interface BotItem {
   kind: "bot";
@@ -137,6 +155,8 @@ export interface BotItem {
   stepsOnRequest?: boolean;
   /** The last bubble of this item has `Show steps` for the steps of the item with this id. */
   stepsOf?: string;
+  /** Another Bot does this work now: its progress row replaces the trace. */
+  handoff?: OpenHandoff;
   /** Segments of the last turn (after the trace). */
   after: BotSegment[];
   status: TurnState["status"] | null;
@@ -146,7 +166,20 @@ export interface BotItem {
   createdAt: number;
 }
 
-export type ThreadItem = UserItem | BotItem;
+/** An incoming email. The User did not write it, so it has no Edit, and no Retry of its answer. */
+export interface EmailItem {
+  kind: "email";
+  id: string;
+  email: IncomingEmail;
+  createdAt: number;
+}
+
+export type ThreadItem = UserItem | BotItem | EmailItem;
+
+/** The answer at the end of the thread is for an email. An email Run can have sent something, so it never repeats. */
+export function answersEmail(items: readonly ThreadItem[]): boolean {
+  return [...items].reverse().find((i) => i.kind !== "bot")?.kind === "email";
+}
 
 const ACTIVE = new Set(["working", "waiting"]);
 
@@ -214,6 +247,9 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
 
   const lastItem = () => items[items.length - 1];
 
+  /** The answer to an email stays below its card, also when the User wrote in the chat meanwhile. */
+  const isEmailRun = (runId: string) => turns.get(runId)?.origin === "email";
+
   /** The Bot item for a run: merge into the parent lineage when it is the newest item. */
   const itemFor = (runId: string, createdAt: number): BotItem => {
     const existing = lineageOf.get(runId);
@@ -221,7 +257,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     const turn = turns.get(runId);
     const parent = turn?.parentRunId ? lineageOf.get(turn.parentRunId) : undefined;
     const last = lastItem();
-    if (parent && last === parent) {
+    if (parent && (last === parent || isEmailRun(runId))) {
       parent.runIds.push(runId);
       lineageOf.set(runId, parent);
       return parent;
@@ -245,6 +281,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   /** Where reply text of a run goes: below any User message sent after its item (steer). */
   const replyItemFor = (runId: string, createdAt: number, key: string): BotItem => {
     const item = itemFor(runId, createdAt);
+    if (isEmailRun(runId)) return item;
     const at = items.indexOf(item);
     if (!items.slice(at + 1).some((i) => i.kind === "user")) return item;
     const last = lastItem();
@@ -272,12 +309,12 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     byRun.set(runId, [...(byRun.get(runId) ?? []), ...segments]);
   };
   const thinkingByTool = new Map<string, string>();
-  const textOf = (msg: SourceMessage, streaming: boolean): BotSegment[] => {
+  const textOf = (msg: SourceMessage, streaming: boolean, messageId = msg.id): BotSegment[] => {
     const turn = mapAssistantMessage(msg, { running: streaming });
     for (const step of turn.trace?.steps ?? []) {
       if (step.thinkingBefore) thinkingByTool.set(step.id, step.thinkingBefore);
     }
-    return turn.messages.map((m) => ({ kind: "text" as const, message: m }));
+    return turn.messages.map((m) => ({ kind: "text" as const, message: m, messageId }));
   };
 
   // After an Approval, the result of `publish_report` is in a later message than its call.
@@ -297,11 +334,18 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   for (const m of input.messages) {
     if (m.runId && hiddenHeartbeatRuns.has(m.runId)) continue;
     const created = time(m.createdAt);
+    const email = m.role === "user" ? emailOf(m.parts) : null;
+    if (email) {
+      items.push({ kind: "email", id: m.id, email, createdAt: created });
+      if (m.runId && turns.has(m.runId)) itemFor(m.runId, created);
+      continue;
+    }
     if (m.role === "user") {
       items.push({
         kind: "user",
         id: m.id,
         text: m.parts.map((p) => (p.type === "text" ? p.content : "")).join(""),
+        quote: m.parts.map((p) => (p.type === "text" ? p.quote : undefined)).find(Boolean),
         fileStates: Object.assign({}, ...m.parts.map((p) => (p.type === "text" ? p.fileStates : undefined))),
         waiting: m.delivery === "waiting" && !input.readIds.has(m.id),
         pending: false,
@@ -349,8 +393,8 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     const ended = turn !== undefined && !ACTIVE.has(turn.status);
     if (ended && (turn.status !== "done" || savedReplies.has(o.runId) || isGone(turn))) continue;
     const item = replyItemFor(o.runId, input.now, o.id);
-    const segments = textOf(o, !ended);
     const replyId = replyIds.get(o.runId) ?? o.id;
+    const segments = textOf(o, !ended, replyId);
     const bubble = addReactions(segments, replyId, input.liveReactions?.[replyId]);
     const before = reactable.get(o.runId);
     if (bubble && before?.kind === "text") delete before.react;
@@ -364,7 +408,8 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   for (const t of visibleTurns) {
     if (lineageOf.has(t.runId) || input.pending.some((p) => p.runId === t.runId)) continue;
     const parent = t.parentRunId ? lineageOf.get(t.parentRunId) : undefined;
-    if (ACTIVE.has(t.status) || (parent && parent === lastItem())) itemFor(t.runId, time(t.startedAt));
+    if (ACTIVE.has(t.status) || (parent && (parent === lastItem() || isEmailRun(t.runId))))
+      itemFor(t.runId, time(t.startedAt));
   }
 
   // Optimistic User messages, each followed by its turn.
@@ -380,6 +425,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
       kind: "user",
       id: `pending:${p.runId}`,
       text: p.text,
+      quote: p.quote,
       waiting: false,
       pending: true,
       createdAt: p.createdAt,
@@ -453,6 +499,12 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     if (lineage.length === 0) continue;
     const last = lineage[lineage.length - 1]!;
     item.status = last.status;
+    if (last.actor && ACTIVE.has(last.status)) {
+      const { delegationId, botId, name, character } = last.actor;
+      const { step, startedAt } = last;
+      item.handoff = { id: delegationId, toBotId: botId, toName: name, character, step, startedAt };
+      continue;
+    }
     const steps = lineageSteps(lineage, last.status);
     const failover = steps.find((s) => s.kind === "failover");
     if (failover) item.problem = { kind: "failover", label: failover.label };
@@ -540,7 +592,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   // The Bot answered only with a reaction: there is nothing to show below the User message.
   return items.filter(
     (i) =>
-      i.kind === "user" ||
+      i.kind !== "bot" ||
       i.status !== "done" ||
       i.trace !== null ||
       i.problem !== null ||
@@ -579,10 +631,20 @@ function lineageSteps(lineage: readonly AnyTurn[], lastStatus: AnyTurn["status"]
   return out.map((s) => (s.status === "pending" || s.status === "running" ? { ...s, status: "stopped" } : s));
 }
 
+/** The item that shows a message, or `undefined` when `Retry` or `Edit` deleted it. */
+export function itemOfMessage(items: readonly ThreadItem[], messageId: string): ThreadItem | undefined {
+  return items.find((i) =>
+    i.kind === "bot"
+      ? [...i.before, ...i.after].some((s) => isBubble(s) && s.kind === "text" && s.messageId === messageId)
+      : i.id === messageId,
+  );
+}
+
 /** The persisted User message that `↑` / Edit may change: the last one, when the Bot is idle. */
 export function lastUserMessage(items: readonly ThreadItem[]): UserItem | null {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!;
+    if (item.kind === "email") return null;
     if (item.kind === "user") return item.pending ? null : item;
   }
   return null;
@@ -591,7 +653,7 @@ export function lastUserMessage(items: readonly ThreadItem[]): UserItem | null {
 /** Index of the first item that arrived after `lastSeen` and is not the User's own. */
 export function firstNewIndex(items: readonly ThreadItem[], lastSeen: number | null): number {
   if (lastSeen === null) return -1;
-  const i = items.findIndex((it) => it.kind === "bot" && it.createdAt > lastSeen);
+  const i = items.findIndex((it) => it.kind !== "user" && it.createdAt > lastSeen);
   return i;
 }
 

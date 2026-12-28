@@ -51,6 +51,8 @@ export interface SettingsModalProps {
   /** `default` (primary) for review pages, for example `Install`. Default `outline`. */
   actionVariant?: "outline" | "default";
   children?: ReactNode;
+  /** Phone and narrow window: an `ActionBar` below the page, for example a search field and a round `+`. */
+  bottomBar?: ReactNode;
   /** The page fills the area and scrolls by itself, for example `Catalog`. Default: the modal scrolls. */
   fill?: boolean;
   /** Phone and narrow window: show the list, not the page. A wide window always shows both. */

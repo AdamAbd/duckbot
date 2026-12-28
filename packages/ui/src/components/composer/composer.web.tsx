@@ -10,6 +10,7 @@ import { ArrowUp, Mic, Plus, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AttachmentTile, AttachmentTiles } from "../chat/attachment-tile";
 import { ProgressRing } from "../chat/progress-ring";
+import { Quote } from "../chat/quote";
 import { Button } from "../ui/button";
 import type { ComposerMention, ComposerProps } from "./composer.types";
 import { Picker } from "./picker";
@@ -70,6 +71,8 @@ export function Composer({
   onOpenAttachment,
   onRemoveAttachment,
   onRetryAttachment,
+  quote,
+  onRemoveQuote,
   mentionItems = [],
   skillItems = [],
   onEditLast,
@@ -101,6 +104,7 @@ export function Composer({
     onEditLast,
     onAttach,
     onChange,
+    removeQuote: undefined as (() => void) | undefined,
     locked: false,
   });
   const locked = sending !== undefined;
@@ -113,6 +117,7 @@ export function Composer({
   live.current.onEditLast = onEditLast;
   live.current.onAttach = onAttach;
   live.current.onChange = onChange;
+  live.current.removeQuote = quote && !locked ? onRemoveQuote : undefined;
 
   const pick = (item: PickerItem) =>
     live.current.command?.({ id: item.id, label: item.label, file: item.file !== undefined });
@@ -198,6 +203,12 @@ export function Composer({
               }
               return live.current.submit();
             },
+            Escape: () => {
+              // The first Esc closes the open list.
+              if (live.current.picker || !live.current.removeQuote) return false;
+              live.current.removeQuote();
+              return true;
+            },
             ArrowUp: ({ editor: e }) => {
               if (live.current.picker || !e.isEmpty || !live.current.onEditLast) return false;
               live.current.onEditLast();
@@ -281,13 +292,20 @@ export function Composer({
     editor.commands.clearContent(true);
   }, [editor, clearKey]);
 
+  const shownQuote = useRef(quote);
+  useEffect(() => {
+    if (!editor || shownQuote.current === quote) return;
+    shownQuote.current = quote;
+    if (quote) editor.commands.focus("end");
+  }, [editor, quote]);
+
   const fileIds = [...files].join(" ");
   useEffect(() => {
     if (editor) syncFileNames(editor, live.current.files);
   }, [editor, fileIds]);
 
   const running = state === "running";
-  const expanded = attachments.length > 0 || multiline;
+  const expanded = attachments.length > 0 || quote !== undefined || multiline;
 
   return (
     <div
@@ -321,6 +339,16 @@ export function Composer({
             if (e.target === e.currentTarget) editor?.commands.focus("end");
           }}
         >
+          {quote ? (
+            <Quote
+              text={quote.text}
+              disabled={locked}
+              onRemove={() => {
+                onRemoveQuote?.();
+                editor?.commands.focus();
+              }}
+            />
+          ) : null}
           {attachments.length > 0 ? (
             <AttachmentTiles>
               {attachments.map((a) => (

@@ -7,8 +7,9 @@ export interface EmailCardProps {
   subject: string;
   /** For example `From dana@northwind.co · To chief-of-staff.alex@duckbot.email`. */
   route: string;
-  /** Short preview of the body. */
+  /** Plain text from outside: links, HTML, and Markdown stay text. The card shows the first lines. */
   preview: string;
+  /** Without it, there is no `Show email` button. */
   onShowEmail?: () => void;
   className?: string;
 }

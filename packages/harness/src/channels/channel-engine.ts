@@ -3,6 +3,7 @@ import {
   computeReplySummary,
   isNothingToReport,
   parseMentions,
+  THREAD_SUMMARY_REQUEST,
   type ChannelAttachment,
   type ChannelPost,
   type ChannelState,
@@ -50,6 +51,8 @@ export interface ChannelConfig {
 
 export interface ChannelPorts {
   startRun(botId: string, input: StartSurfaceRunInput): Promise<StartSurfaceRunResult>;
+  /** Archive: stop this reply. The Channel does not wait for the answer. */
+  stopRun(botId: string, runId: string): void;
   putDesk(item: PutDeskItemInput): Promise<void>;
   changed(threadId: string | null): void;
   now(): number;
@@ -98,6 +101,10 @@ export class ChannelEngine {
       this.set("formerNames", { ...this.former(), ...Object.fromEntries(left.map((m) => [m.id, m.name])) });
     }
     this.set("config", config);
+    if (config.channel.archived) {
+      // Without its `work` row, a late event of a reply adds no post.
+      for (const w of this.db.delete(schema.work).returning().all()) this.ports.stopRun(w.botId, w.runId);
+    }
     if (isNew && options.welcome) this.welcome(config.channel);
     this.ports.changed(null);
   }
@@ -324,8 +331,11 @@ export class ChannelEngine {
     return post;
   }
 
-  private assertOpen(config: ChannelConfig): void {
+  /** An archived Channel takes no new post, from the User, a Bot, or a Task. */
+  requireOpen(): ChannelConfig {
+    const config = this.requireConfig();
     if (config.channel.archived) throw new Error("[conflict] This Channel is archived");
+    return config;
   }
 
   /** New Thread by the User (or, with `botId`, by a Bot: `post_to_channel`, Routine output). */
@@ -346,7 +356,7 @@ export class ChannelEngine {
       input.onCreated?.(saved.threadId);
       return saved.threadId;
     }
-    this.assertOpen(config);
+    this.requireOpen();
     const author: ChannelPost["author"] = input.botId ? { kind: "bot", botId: input.botId } : { kind: "user" };
     const threadId = this.createThread(
       author,
@@ -387,12 +397,12 @@ export class ChannelEngine {
    * no Bot must reply again.
    */
   saveReply(threadId: string, input: ReplyInput): { postId: string; created: boolean } {
-    const config = this.requireConfig();
+    this.requireConfig();
     const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
     if (!t) throw new Error("[not_found] Thread not found");
     const saved = this.savedPost(input.idempotencyKey, input.markdown, threadId);
     if (saved) return { postId: saved.id, created: false };
-    this.assertOpen(config);
+    this.requireOpen();
     const postId = this.addPost(threadId, { kind: "user" }, input.markdown, {
       attachments: input.attachments,
       idempotencyKey: input.idempotencyKey,
@@ -426,14 +436,20 @@ export class ChannelEngine {
             : null;
       targets = pick ? [pick] : this.subscribers(config, "new-thread");
     }
-    for (const botId of unique(targets)) await this.startReply(config, threadId, botId, { trigger: null, chain: true });
+    // Round Limit card `Request summary`: one Bot answers, and its answer wakes no other Bot.
+    const summary = markdown === THREAD_SUMMARY_REQUEST;
+    if (summary) targets = [...targets, ...members.map((m) => m.id)];
+    for (const botId of unique(targets)) {
+      const started = await this.startReply(config, threadId, botId, { trigger: null, chain: !summary });
+      if (summary && started) break;
+    }
     this.ports.changed(threadId);
   }
 
   /** A Bot replies in a Thread with the `post_to_channel` tool (counts as a Bot round). */
   async botReply(threadId: string, botId: string, markdown: string): Promise<void> {
     const config = this.requireConfig();
-    this.assertOpen(config);
+    this.requireOpen();
     const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
     if (!t) throw new Error("[not_found] Thread not found");
     if (t.roundLimitReached) throw new Error("[conflict] This Thread reached its Round limit");
@@ -448,7 +464,7 @@ export class ChannelEngine {
   }
 
   async setLabels(threadId: string, labels: ThreadLabels): Promise<void> {
-    const config = this.requireConfig();
+    const config = this.requireOpen();
     const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
     if (!t) throw new Error("[not_found] Thread not found");
     const before = JSON.stringify(t.labels ?? {});
@@ -472,6 +488,7 @@ export class ChannelEngine {
    */
   async taskReady(input: { title: string; taskId: string; threadId?: string; bot?: string }): Promise<string | null> {
     const config = this.requireConfig();
+    if (config.channel.archived) return null;
     const subscribers = this.subscribers(config, "task-ready");
     const card: SurfaceCard[] = input.bot
       ? [{ type: "task", taskId: input.taskId, title: input.title.slice(0, 200), bot: input.bot }]
@@ -504,12 +521,12 @@ export class ChannelEngine {
    * the card to an existing Thread. Does not wake Bots (the User writes next).
    */
   linkTask(input: LinkTaskInput): string {
-    const config = this.requireConfig();
+    this.requireConfig();
     const { idempotencyKey } = input;
     const markdown = `${input.threadId ? "Linked Task" : "Task"}: ${input.title}`;
     const saved = this.savedPost(idempotencyKey, markdown, input.threadId ?? null);
     if (saved) return saved.threadId;
-    this.assertOpen(config);
+    this.requireOpen();
     const card: SurfaceCard[] = [
       { type: "task", taskId: input.taskId, title: input.title.slice(0, 200), bot: input.bot },
     ];
@@ -536,22 +553,24 @@ export class ChannelEngine {
     return CHANNEL_ROUND_LIMIT + t.extraRounds;
   }
 
+  /** False: the Bot cannot reply now. */
   private async startReply(
     config: ChannelConfig,
     threadId: string,
     botId: string,
     opts: { trigger: ChannelTriggerKind | null; chain: boolean },
-  ): Promise<void> {
+  ): Promise<boolean> {
     const bot = config.channel.members.find((m) => m.id === botId);
-    if (!bot) return;
+    if (!bot) return false;
     const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
-    if (!t || t.roundLimitReached) return;
+    // The User can archive the Channel while an earlier Bot starts.
+    if (!t || t.roundLimitReached || this.requireConfig().channel.archived) return false;
     const busy = this.db
       .select()
       .from(schema.work)
       .where(and(eq(schema.work.threadId, threadId), eq(schema.work.botId, botId)))
       .get();
-    if (busy) return;
+    if (busy) return false;
     // The work row exists before the Run starts, so a fast reply always finds it.
     const runId = `run_${crypto.randomUUID()}`;
     this.db
@@ -571,22 +590,29 @@ export class ChannelEngine {
       .startRun(botId, { ...this.runInput(config, threadId, bot.id, opts.trigger), runId })
       .catch((error: unknown): StartSurfaceRunResult => {
         logEvent("warn", "channel.start_failed", { channelId: config.channel.id, botId, ...errorFields(error) });
+        // The Bot can have the work although its answer is lost.
+        this.ports.stopRun(botId, runId);
         return { status: "run-limit", runId };
       });
     if (result.status !== "started") {
-      this.db.delete(schema.work).where(eq(schema.work.runId, runId)).run();
+      const waited = this.db.delete(schema.work).where(eq(schema.work.runId, runId)).returning().all();
+      if (waited.length === 0) return false;
       this.addPost(
         threadId,
         { kind: "system" },
         result.status === "paused" ? `${bot.name} is paused.` : `${bot.name} reached its daily Run limit.`,
       );
-      return;
+      return false;
     }
+    // An archive before the Run existed could not stop it.
+    const kept = this.db.select().from(schema.work).where(eq(schema.work.runId, runId)).get();
+    if (!kept) this.ports.stopRun(botId, runId);
     logEvent("info", "channel.trigger", {
       channelId: config.channel.id,
       botId,
       trigger: opts.trigger ?? "reply",
     });
+    return true;
   }
 
   private runInput(
@@ -624,7 +650,7 @@ export class ChannelEngine {
       threadId: `channel:${channel.id}:${threadId}`,
       prompt: [reason, labels ? `Labels: ${labels}` : "", body].filter(Boolean).join("\n\n"),
       systemPrompt: [
-        `You are ${bot.name} in the Channel #${channel.slug}${channel.description ? ` (${channel.description})` : ""}.`,
+        `You are ${bot.name} in the Channel #${channel.name}${channel.description ? ` (${channel.description})` : ""}.`,
         others.length > 0 ? `Other Bots here: ${others.map((o) => `${o.name} (@${o.slug})`).join(", ")}.` : "",
         "Reply in this Thread with one short Markdown message, or reply NOTHING_TO_REPORT when you have nothing to add.",
         "Mention another Bot with @slug only when you need it to answer.",
@@ -683,15 +709,15 @@ export class ChannelEngine {
         const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get()!;
         const streak = t.botStreak + 1;
         this.db.update(schema.threads).set({ botStreak: streak }).where(eq(schema.threads.id, threadId)).run();
+        const next = work.chain
+          ? parseMentions(event.text, config.channel.members).filter((id) => id !== event.botId)
+          : [];
+        // Before Desk: a new message from the User during that request starts a new count.
+        const limited = streak >= this.limitOf(t) && (next.length > 0 || this.hasWorkingReply(threadId));
+        if (limited && !t.roundLimitReached) this.reachLimit(config, threadId);
         await this.deskReply(config, threadId, event.botId, event.text);
-        if (work.chain) {
-          const next = parseMentions(event.text, config.channel.members).filter((id) => id !== event.botId);
-          if (next.length > 0) {
-            if (streak >= this.limitOf(t)) this.reachLimit(config, threadId);
-            else
-              for (const botId of next) await this.startReply(config, threadId, botId, { trigger: null, chain: true });
-          }
-        }
+        if (!limited)
+          for (const botId of next) await this.startReply(config, threadId, botId, { trigger: null, chain: true });
         logEvent("info", "channel.reply", {
           channelId: config.channel.id,
           botId: event.botId,
@@ -704,23 +730,41 @@ export class ChannelEngine {
     }
   }
 
-  /** Round Limit card in the Thread: `Continue 3 rounds` resumes the last mentions. */
+  /** Round Limit card in the Thread: `Continue 3 rounds` resumes the mentions without a reply, else the last Bot. */
   async continueRounds(threadId: string, rounds: number): Promise<void> {
-    const config = this.requireConfig();
+    const config = this.requireOpen();
     const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
     if (!t) throw new Error("[not_found] Thread not found");
+    // A second click or a retry: the User selected an action already.
+    if (!t.roundLimitReached) return;
     this.db
       .update(schema.threads)
       .set({ extraRounds: t.extraRounds + rounds, roundLimitReached: false })
       .where(eq(schema.threads.id, threadId))
       .run();
-    const last = [...this.threadPosts(threadId)].reverse().find((p) => p.authorKind === "bot");
-    const next = last ? parseMentions(last.markdown, config.channel.members).filter((id) => id !== last.botId) : [];
+    let last: string | null = null;
+    const next = new Set<string>();
+    for (const p of this.threadPosts(threadId)) {
+      if (p.authorKind === "system") continue;
+      if (p.authorKind === "user") next.clear();
+      for (const id of parseMentions(p.markdown, config.channel.members)) next.add(id);
+      if (p.botId) next.delete(p.botId);
+      last = p.botId ?? last;
+    }
+    if (next.size === 0 && last) next.add(last);
     for (const botId of next) await this.startReply(config, threadId, botId, { trigger: null, chain: true });
     this.ports.changed(threadId);
   }
 
+  private hasWorkingReply(threadId: string): boolean {
+    const working = and(eq(schema.work.threadId, threadId), eq(schema.work.status, "working"));
+    return this.db.select().from(schema.work).where(working).get() !== undefined;
+  }
+
   private reachLimit(config: ChannelConfig, threadId: string): void {
+    // Bots reply at the same time in a Thread: the other replies must not come after the limit.
+    const others = and(eq(schema.work.threadId, threadId), eq(schema.work.status, "working"));
+    for (const w of this.db.delete(schema.work).where(others).returning().all()) this.ports.stopRun(w.botId, w.runId);
     this.db.update(schema.threads).set({ roundLimitReached: true }).where(eq(schema.threads.id, threadId)).run();
     this.addPost(threadId, { kind: "system" }, "Round limit reached", { cards: [{ type: "round-limit" }] });
     logEvent("info", "channel.round_limit", { channelId: config.channel.id });
@@ -735,11 +779,11 @@ export class ChannelEngine {
         type: "channel-reply",
         botId,
         refId: threadId,
-        title: `New replies in #${channel.slug}`,
+        title: `New replies in #${channel.name}`,
         body: firstLine(text, 300),
         state: "resolved",
         meta: {
-          source: count > 0 ? `#${channel.slug} · ${count} ${count === 1 ? "reply" : "replies"}` : `#${channel.slug}`,
+          source: count > 0 ? `#${channel.name} · ${count} ${count === 1 ? "reply" : "replies"}` : `#${channel.name}`,
           channel: channel.slug,
           channelId: channel.id,
           threadId,

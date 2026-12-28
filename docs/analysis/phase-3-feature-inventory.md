@@ -51,7 +51,7 @@ These rules apply to all groups today:
   - Copy and Retry the last Bot reply. Edit and Copy the last User message. Open the Worked Trace.
   - Attach up to four files of 5 MB each, and Retry or Remove each file. Drop files on the chat. Use `@`, `/`, and `/project`.
   - Select a project folder, `Read only`, `Remember for this Bot`, and `Continue without a project`.
-  - Answer a question card or a docked Approval. Pause or Reassign a handoff. Jump to the newest message.
+  - Answer a question card or a docked Approval. Pause or Reassign a handoff from the `…` menu of its progress row. Jump to the newest message.
   - [PR #97](https://github.com/AdamAbd/duckbot/pull/97) (merged later) removes `Approve` from the docked Approval of a Routine change.
   - Open Work (Work Panel) and More (Bot Panel). The Work Panel shows the current step, the time, and the computer. It stops work, and it shows the activity of one day ([#64]). The Bot Identity shows the active Model and also opens the Bot Panel. Each Bot keeps its own draft.
 - **Recovery today:**
@@ -146,18 +146,18 @@ These rules apply to all groups today:
 
 - **Routes:** `/groups/<id>`, `/channels/<slug>`, `/channels/<slug>?thread=<id>`, `?new=bot`, `?new=group`, `?new=channel`.
 - **Actions:**
-  - Group: send, select `Who replies` (Lead, Auto, All, Mention), Continue 3 rounds, Request summary.
+  - Group: send, set `Who replies` (Lead, Auto, All, Mention) and the Round Limit in one dialog, Continue 3 rounds, Request summary.
   - Channel: start a Thread, reply, Continue 3 rounds, Request summary, add labels with `key=value`, open the Reply Summary, a Report, or a Task.
   - Both: Rename, Archive, Unarchive, Delete, answer an Approval.
-  - Create a Bot, a Group, or a Channel in one dialog.
+  - Create a Bot, a Group, or a Channel in three separate dialogs. The menu of `+` opens them ([#50]).
 - **Recovery today:**
   - `Retry`: a Group or a Channel that does not load.
   - `Offline`: none. In the code, a first load without a network opens the 404 page, and a Thread says that it is gone.
-  - `Denied`: an archived conversation has no Composer. The create dialog shows a refused request beside the form.
+  - `Denied`: an archived conversation has no Composer, and the server adds no new messages. Its menu has `Unarchive`. The create dialog shows a refused request beside the form.
 - **Missing states:**
   - Failed message that keeps the text, load error above saved messages, Not found page, loading, and offline: [#48].
   - Thread load error. Today each error shows `This thread is gone.`: [#48].
-  - Bot Tint and handoff progress: [#49]. Separate create dialogs and archived state: [#50]. Attached files: [#51]. Message actions: [#52].
+  - Bot Tint and handoff progress: done in [#49]. Attached files: [#51]. Message actions: [#52].
 
 ### 08 · Tasks
 
@@ -198,39 +198,39 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421833)
 
-- **Routes:** `?settings=models`, `?settings=models&provider=<id>`, `?settings=models&add=provider`.
+- **Routes:** `?settings=models`, `?settings=models&slot=<slot>`, `?settings=models&q=<query>` (phone), `?settings=models&provider=<id>`, `?settings=models&add=provider`.
 - **Planned routes:**
-  - M23: `?settings=models&slot=<slot>` ([#76]). M37 and M44 add more slots.
+  - M37 and M44 add more slots to `?settings=models&slot=<slot>`.
   - M36: `?settings=models&agent=<agent>&computer=<id>`, `?settings=models&add=provider&type=custom`.
   - M37: `?settings=models&view=advanced`, `?settings=models&provider=<id>&show=<list>`, `?settings=models&provider=<id>&q=<query>`, `?settings=models&provider=<id>&add=model`. Search and `Add model` exist today without a route.
 - **Actions:** Select a Model and Effort for three slots. Select a Coding Agent as Main Model. Add, replace, or remove a BYOK Key of a provider. Refresh, search, switch, and add Models by ID. Open Computers.
 - **Recovery today:**
   - `Retry`: the Models tab and one provider. A failed live list shows suggested Models.
   - `Denied`: a provider without a key shows `Key missing`. A rejected key stays in the form with its reason.
+  - A refused key, a reached provider limit, and a provider that does not answer show beside the provider with `Fix`. The provider page has one repair action.
   - An unknown provider offers `Back to Models`.
 - **Missing states:**
-  - Refused key and reached provider limit on the page, with one repair action: [#76].
   - Search with no result, and Model groups: M37.
-  - Custom address error, a Model without Effort, and an offline Coding Agent: M36. Realtime Model: M44.
+  - Custom address error, and an offline Coding Agent: M36. Realtime Model: M44.
 
 ### 11 · Apps and Vault
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421865)
 
-- **Routes:** `?settings=apps`, `?settings=apps&show=connected`, `?settings=apps&q=<query>`, `?settings=apps&add=mcp`, `?settings=apps&mcp=<id>`, `?settings=vault`.
-- **Planned routes:** `?settings=apps&app=<id>` ([#78]), `?settings=apps&add=key` ([#78]).
+- **Routes:** `?settings=apps`, `?settings=apps&show=connected`, `?settings=apps&app=<id>`, `?settings=apps&q=<query>`, `?settings=apps&add=mcp`, `?settings=apps&mcp=<id>`, `?settings=vault`.
+- **Planned routes:** `?settings=apps&add=key`. The dialog has no URL now.
 - **Actions:**
-  - Apps: save the Composio Key, search, filter by category, Connect, Reconnect, Add another account, Disconnect.
+  - Apps: save the Composio Key, search, filter by category, Connect, Sign in again, start a prompt, copy the webhook address, Disconnect.
   - Custom MCP: add a server, confirm the Action Class of each tool, Save, Disconnect.
   - Vault: search, add, replace, or delete a Secret. Connect or disconnect Infisical, and select where new Secrets go.
 - **Recovery today:**
   - `Retry`: Apps, one MCP server, and the Vault.
-  - `Expired`: an App shows `Sign-in expired` or `Not working` with Reconnect. A new connection waits for up to 10 minutes.
-  - `Denied`: an MCP server shows `Needs a key`. The server refuses to disconnect Infisical while it holds Secrets.
-  - A removed MCP server shows `This server is gone`. A search with no result has a text.
+  - `Expired`: an App shows `Sign in again` or `Not working` with `Sign in`. A new connection waits for up to 10 minutes.
+  - `Denied`: an MCP server shows `Needs a key`. When Infisical does not delete a Secret, the row stays with the reason and `Try again` ([#80]).
+  - `Not available`: a Secret of an Infisical project that is not connected. The same project makes it available again.
+  - A removed MCP server shows `This server is gone`. A search with no result has a text. An empty Vault has its own state.
 - **Missing states:**
-  - Catalog loading, error, and empty search in the new layout: [#77]. Rejected Composio Key: [#78].
-  - New design for an empty Vault, last use, and Infisical Secrets that stop: [#80].
+  - Catalog loading, error, and empty search in the new layout: [#77].
   - Failed MCP sign-in or connection: M34. Expired account of an App with several accounts: M35.
   - Vendor quota limit of an App: [M34](../roadmap/phase-3-apps.md).
 
@@ -238,18 +238,16 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421897)
 
-- **Routes:** `/chat/<bot>?panel=profile`, `/chat/<bot>?panel=policy`, `/chat/<bot>?panel=policy&view=runs`, `/chat/<bot>?panel=profile&view=apps`, `/chat/<bot>?panel=profile&view=skills`. The code also has `view=brain`, `view=computer`, and `mode=advanced`.
+- **Routes:** `/chat/<bot>?panel=profile`, `/chat/<bot>?panel=policy`, `/chat/<bot>?panel=policy&view=runs`, `/chat/<bot>?panel=profile&view=apps`, `/chat/<bot>?panel=profile&view=skills`, `/chat/<bot>?panel=profile&view=models`, `/chat/<bot>?panel=profile&view=computers`. The code also has `mode=advanced`. The old links `view=brain` and `view=computer` open `Models` and `Computers`.
 - **Planned routes:**
-  - M23: `/chat/<bot>?panel=policy&mode=custom` ([#82]), `/chat/<bot>?panel=profile&view=models` and `/chat/<bot>?panel=profile&view=computers` ([#83]), `/chat/<bot>?panel=profile&delete=1` ([#86]).
+  - M23: `/chat/<bot>?panel=policy&mode=custom` ([#82]), `/chat/<bot>?panel=profile&delete=1` ([#86]).
   - M35: `/chat/<bot>?panel=profile&view=apps&app=<id>`.
-- **Actions:** Read the name and the description. Select Models and Effort. Turn Apps and Skills on or off. Select the computer and the Working folder. Start a new coding task. Select a Policy preset or a level for each Action Class. Set the double-check, Heartbeat, quiet hours, Runs per day, and time limit. Open Routines.
+- **Actions:** Change the name and the instructions. Select Models and Effort. Turn Apps and Skills on or off. Select the computer and the Working folder. Start a new coding task. Select a Policy preset or a level for each Action Class. Set the double-check, Heartbeat, quiet hours, Runs per day, and time limit. Open Routines.
 - **Recovery today:**
-  - `Retry`: Brain, Apps, Skills, Computer, and Policy.
+  - `Retry`: the panel, the instructions, a failed save, Models, Apps, Skills, Computers, and Policy.
   - `Expired`: an App with an expired sign-in shows Reconnect.
   - `Denied`: `Folder access removed. Choose another folder.` The Policy has no `Allow` for `spend`. A refused Policy change returns to the saved level.
 - **Missing states:**
-  - Panel loading and error. Today a failed Bot list shows loading rows without an end: [#81].
-  - Name and instructions that the User can edit, with field errors: [#81].
   - Paused Bot. Today the switch is disabled: [#82].
   - Delete Bot, with `Working` and `Deleting`: [#86]. [PR #96](https://github.com/AdamAbd/duckbot/pull/96) (open, [#85]) changes the server: it can answer `deleting` and continue later. No screen uses it yet.
   - Accounts of one App: M35. Advanced Models of one Bot: M37 and M44.

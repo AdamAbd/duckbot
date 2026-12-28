@@ -11,8 +11,6 @@ export interface AppShellProps {
   composer?: ReactNode;
   /** The one 400 px right panel: Bot Panel or Thread Panel, never both. */
   rightPanel?: ReactNode;
-  /** Web and Desktop: dims the main area under an open overlay panel. Mobile panels cover the screen. */
-  dimMain?: boolean;
   className?: string;
 }
 
@@ -28,8 +26,13 @@ export interface RightPanelProps {
   description?: string;
   /** Replaces the default title block (Bot Panel draws its own header). */
   header?: ReactNode;
+  /** Name for a screen reader, when `header` replaces the title. */
+  label?: string;
   onClose?: () => void;
   onBack?: () => void;
+  /** Web and Desktop: the panel takes the focus, gives it back when it closes, and `Escape` calls `onEscape`. */
+  keyboard?: { onEscape: () => void; /** A new value: another page is in the panel. */ page: string };
+  "data-testid"?: string;
   children: ReactNode;
   footer?: ReactNode;
   className?: string;

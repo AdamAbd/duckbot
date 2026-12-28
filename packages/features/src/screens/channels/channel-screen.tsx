@@ -9,7 +9,13 @@ import {
   useThread,
   useUpdateChannel,
 } from "@duckbot/data";
-import type { ChannelPost, ChannelState, ChannelView, ThreadSummary } from "@duckbot/domain";
+import {
+  THREAD_SUMMARY_REQUEST,
+  type ChannelPost,
+  type ChannelState,
+  type ChannelView,
+  type ThreadSummary,
+} from "@duckbot/domain";
 import {
   Badge,
   Box,
@@ -34,7 +40,8 @@ import { useNavigation, useSearchUpdater } from "../../navigation";
 import { useOutbox, type Deliver } from "../chat/outbox";
 import { isNothingToReportMessage } from "../chat/thread-model";
 import { splitLabels } from "./labels";
-import { botCharacter, useSeenMessages } from "../bots/contacts";
+import { botCharacter, useBotTints, useSeenMessages } from "../bots/contacts";
+import { useHandoffRows } from "../bots/handoff";
 import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
 import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
@@ -56,9 +63,6 @@ import {
  * A message that starts with `key=value` tokens on its first line sets the Thread labels
  * (Design Backlog: labels have no editor). For example `status=open owner=research-bot`.
  */
-
-/** `Request summary` in a Thread: a User reply (it resets the round count and wakes the Bots). */
-const SUMMARY_REQUEST = "Summarize this thread in a few lines.";
 
 export function ChannelScreen() {
   const { channel = "" } = useRouteParams();
@@ -99,7 +103,7 @@ function ChannelPage({ slug }: { slug: string }) {
         !channel ? undefined : channel.archived ? (
           <ArchivedComposer draftKey={`channel.${slug}`} label="This channel is archived." />
         ) : (
-          <SurfaceComposer draftKey={`channel.${slug}`} placeholder={`Message #${channel.slug}`} deliver={deliver} />
+          <SurfaceComposer draftKey={`channel.${slug}`} placeholder={`Message #${channel.name}`} deliver={deliver} />
         )
       }
       rightPanel={
@@ -137,34 +141,23 @@ function ChannelPage({ slug }: { slug: string }) {
 function ChannelTopBar({ channel }: { channel: ChannelView }) {
   const { slug } = channel;
   const nav = useNavigation();
-  const update = useUpdateChannel(slug);
+  const rename = useUpdateChannel(slug);
+  const archive = useUpdateChannel(slug);
   const remove = useDeleteChannel();
   return (
     <TopBar
-      identity={{ name: channel.slug }}
+      identity={{ name: channel.name }}
       onBack={() => nav.navigate("/chat")}
       actions={
         <SurfaceMenu
           kind="Channel"
-          name={`#${channel.slug}`}
+          name={channel.name}
           archived={channel.archived}
-          onRename={(name, done) =>
-            update.mutate(
-              { name },
-              {
-                onSuccess: (c) => {
-                  done();
-                  nav.navigate(`/channels/${c.slug}`, { replace: true });
-                },
-              },
-            )
-          }
-          renameError={update.variables?.name ? update.error : null}
-          onArchive={(archived) => update.mutate({ archived })}
-          onDelete={() => remove.mutate(slug, { onSuccess: () => nav.navigate("/desk", { replace: true }) })}
-          savingName={update.isPending && update.variables.name !== undefined}
-          removing={remove.isPending}
-          error={remove.error}
+          rename={rename}
+          onRename={(name, done) => rename.mutate({ name }, { onSuccess: done })}
+          remove={remove}
+          onDelete={() => remove.mutate(slug, { onSuccess: () => nav.navigate("/chat", { replace: true }) })}
+          onArchive={(archived) => archive.mutate({ archived }, { onError: showError })}
         />
       }
     />
@@ -200,6 +193,7 @@ function isHiddenChannelPost(post: ChannelPost): boolean {
 }
 
 function Post({ post, members, timeZone }: { post: ChannelPost; members: MemberIndex; timeZone: string }) {
+  const tintOf = useBotTints();
   const header = authorHeader(post.author, members, post.createdAt, timeZone);
   return (
     <>
@@ -208,7 +202,12 @@ function Post({ post, members, timeZone }: { post: ChannelPost; members: MemberI
       ) : post.author.kind === "system" ? (
         <Text className="text-xs text-muted-foreground">{post.markdown}</Text>
       ) : (
-        <ChatMessage sender="bot" text={post.markdown} {...(header ? { header } : {})} />
+        <ChatMessage
+          sender="bot"
+          text={post.markdown}
+          tint={tintOf(post.author.botId)}
+          {...(header ? { header } : {})}
+        />
       )}
       {post.attachments.map((a) => (
         <AttachmentTile
@@ -224,10 +223,11 @@ function Post({ post, members, timeZone }: { post: ChannelPost; members: MemberI
 
 function ChannelThreads({ state, notice }: { state: ChannelState; notice: ReactNode }) {
   const { channel } = state;
-  useDocumentTitle(`#${channel.slug}`);
+  useDocumentTitle(`#${channel.name}`);
   const setSearch = useSearchUpdater();
   const time = useSurfaceTime();
   const members = useMemo(() => memberIndex(channel.members), [channel.members]);
+  const handoffs = useHandoffRows(channel.members, state.working);
 
   const visibleThreads = state.threads.filter((t) => !isHiddenChannelPost(t.opening));
   const items: MessageListItem[] = visibleThreads.map((t) => {
@@ -247,6 +247,7 @@ function ChannelThreads({ state, notice }: { state: ChannelState; notice: ReactN
             />
           ) : null}
           <WorkingLines working={working} members={members} />
+          {handoffs(`channel:${channel.id}:${t.id}`)}
         </ChatTurn>
       ),
     };
@@ -260,7 +261,7 @@ function ChannelThreads({ state, notice }: { state: ChannelState; notice: ReactN
           {channel.description}
         </Text>
       ) : null}
-      <MessageList items={items} label={`#${channel.slug}`} />
+      <MessageList items={items} label={`#${channel.name}`} />
     </Box>
   );
 }
@@ -282,9 +283,10 @@ function ThreadPanelHost({
   const more = useContinueThread(slug, thread);
   const draftKey = `thread.${slug}.${thread}`;
   const { items: outbox, sendOnce } = useOutbox(draftKey);
-  const summarySending = outbox.some((i) => i.status === "sending" && i.text === SUMMARY_REQUEST);
+  const summarySending = outbox.some((i) => i.status === "sending" && i.text === THREAD_SUMMARY_REQUEST);
   const members = useMemo(() => memberIndex(channel.members), [channel.members]);
   const time = useSurfaceTime();
+  const handoffs = useHandoffRows(channel.members, detail.data?.working ?? [])(`channel:${channel.id}:${thread}`);
   const d = load === "missing" ? undefined : detail.data;
   const retry = () => detail.refetch();
   const deliver: Deliver = (markdown, idempotencyKey) => postReply({ markdown, idempotencyKey });
@@ -292,7 +294,7 @@ function ThreadPanelHost({
   const count = visibleReplies.length;
   return (
     <ThreadPanel
-      channel={`#${channel.slug}`}
+      channel={`#${channel.name}`}
       onClose={onClose}
       composer={
         !d ? undefined : channel.archived ? (
@@ -323,16 +325,17 @@ function ThreadPanelHost({
               <Post post={r} members={members} timeZone={time.timeZone} />
             </ChatTurn>
           ))}
-          {d.roundLimitReached ? (
+          {d.roundLimitReached && !channel.archived ? (
             <RoundLimit
               pending={more.isPending ? "continue" : summarySending ? "summary" : undefined}
               onContinue={() => (more.isPending ? undefined : more.mutate(3, { onError: showError }))}
-              onSummary={() => sendOnce(SUMMARY_REQUEST, deliver)}
+              onSummary={() => sendOnce(THREAD_SUMMARY_REQUEST, deliver)}
             />
           ) : null}
-          {d.working.length > 0 ? (
+          {d.working.length + handoffs.length > 0 ? (
             <ChatTurn>
               <WorkingLines working={d.working} members={members} />
+              {handoffs}
             </ChatTurn>
           ) : null}
         </Box>

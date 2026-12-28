@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -13,20 +13,22 @@ import {
   useApprovals,
   useBots,
   useBotSettings,
-  useDelegations,
   useLiveInvalidation,
   useMcpServers,
   useMe,
   useModelSlots,
   useMoveTask,
   useOnboarding,
+  useOpenHandoffs,
   useSignIn,
   useSignOut,
   useTask,
   useTasks,
   useUpdateBotSettings,
+  useUpdateMe,
   useUpdatePolicy,
   useVendors,
+  useWindowFocus,
 } from "./queries";
 import { DUCKBOT_EVENTS } from "./ws";
 
@@ -102,7 +104,7 @@ describe("401 query gating", () => {
       useModelSlots();
       useVendors();
       useMcpServers();
-      useDelegations("chief-of-staff", { refetchInterval: 100 });
+      useOpenHandoffs(["chief-of-staff"], "");
       return <span>panel</span>;
     }
 
@@ -528,5 +530,70 @@ describe("Task moves", () => {
     await waitFor(() => expect(answers).toHaveLength(2));
     await act(async () => answers[1]!.resolve(null));
     await shows("a:todo b:done", "todo");
+  });
+});
+
+it("counts a window that gets the focus as a return to the app", () => {
+  const onFocus = vi.fn();
+  const stop = focusManager.subscribe(onFocus);
+  const Page = () => (useWindowFocus(), null);
+  const { unmount } = render(<Page />);
+  window.dispatchEvent(new Event("focus"));
+  expect(onFocus).toHaveBeenCalledTimes(1);
+  unmount();
+  window.dispatchEvent(new Event("focus"));
+  expect(onFocus).toHaveBeenCalledTimes(1);
+  stop();
+});
+
+describe("useUpdateMe", () => {
+  const start = async () => {
+    const user = { id: "u", name: "Alex", theme: "system", timezone: "Asia/Jakarta" };
+    const answers: { ok: () => void; fail: () => void }[] = [];
+    const updateMe = vi.fn(
+      () =>
+        new Promise((resolve, reject) =>
+          answers.push({ ok: () => resolve(user), fail: () => reject(new Error("offline")) }),
+        ),
+    );
+    // Only the first read works, as without a network.
+    const me = vi.fn<() => Promise<unknown>>(() => Promise.reject(new Error("offline")));
+    me.mockResolvedValueOnce({ user, bots: [], hasModelKey: true });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let save!: ReturnType<typeof useUpdateMe>["mutate"];
+    function Page() {
+      save = useUpdateMe().mutate;
+      const u = useMe().data?.user;
+      return <p>{u ? `${u.theme} ${u.timezone}` : "loading"}</p>;
+    }
+    render(
+      <Wrapper client={makeClient({ me, updateMe })} queryClient={queryClient}>
+        <Page />
+      </Wrapper>,
+    );
+    await screen.findByText("system Asia/Jakarta");
+    return { answers, updateMe, save: (body: Parameters<typeof save>[0]) => act(async () => save(body)) };
+  };
+
+  it("shows the new value at once, and the old value after a failure", async () => {
+    const t = await start();
+    await t.save({ theme: "dark" });
+    expect(await screen.findByText("dark Asia/Jakarta")).toBeTruthy();
+    expect(t.updateMe).toHaveBeenCalledTimes(1);
+    await act(async () => t.answers[0]!.fail());
+    expect(await screen.findByText("system Asia/Jakarta")).toBeTruthy();
+  });
+
+  it("sends one save at a time and keeps the newer choice", async () => {
+    const t = await start();
+    await t.save({ theme: "dark" });
+    await t.save({ theme: "light" });
+    expect(t.updateMe).toHaveBeenCalledTimes(1);
+    await act(async () => t.answers[0]!.fail());
+    expect(await screen.findByText("light Asia/Jakarta")).toBeTruthy();
+    await waitFor(() => expect(t.updateMe).toHaveBeenCalledTimes(2));
+    // Both saves failed: the value before the first one comes back.
+    await act(async () => t.answers[1]!.fail());
+    expect(await screen.findByText("system Asia/Jakarta")).toBeTruthy();
   });
 });

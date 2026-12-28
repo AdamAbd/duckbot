@@ -107,6 +107,10 @@ describe("Models and providers", () => {
       backup: { model: claude("claude-sonnet-5-5"), effort: "medium" },
     });
     await s.shoot("10-models-and-providers", "models", { path: settings("models"), ready: hasText("Main model") });
+    await s.shoot("10-models-and-providers", "model-picker", {
+      path: settings("models&slot=main"),
+      ready: hasText("Effort"),
+    });
     await s.shoot("10-models-and-providers", "provider", {
       path: settings("models&provider=anthropic"),
       ready: hasText("Sonnet 5.5"),
@@ -153,6 +157,14 @@ describe("Apps and Vault", () => {
       path: settings("apps&show=connected"),
       ready: hasText("Records"),
     });
+    await s.shoot("11-apps-and-vault", "app-details", {
+      path: settings("apps&app=github"),
+      ready: hasText("Used by"),
+    });
+    await s.shoot("11-apps-and-vault", "app-not-connected", {
+      path: settings("apps&app=notion"),
+      ready: hasText("Public Composio list"),
+    });
     await s.shoot("11-apps-and-vault", "app-search", { path: settings("apps&q=lin"), ready: hasText("Linear") });
     await s.shoot("11-apps-and-vault", "add-mcp", { path: settings("apps&add=mcp"), ready: hasText("Server URL") });
     await s.shoot("11-apps-and-vault", "review-mcp-tools", {
@@ -170,7 +182,7 @@ describe("Bot settings and Notifications", () => {
       ready: hasText("A new Bot starts read-only"),
     });
     await s.shoot("12-bot-settings", "profile", { path: panel("profile"), ready: hasText("Works with") });
-    await s.shoot("12-bot-settings", "models", { path: panel("profile&view=brain"), ready: hasText("Main model") });
+    await s.shoot("12-bot-settings", "models", { path: panel("profile&view=models"), ready: hasText("Main model") });
     await s.shoot("12-bot-settings", "policy-simple", {
       path: panel("policy&mode=simple"),
       ready: hasText("Before it acts"),
@@ -206,6 +218,7 @@ describe("Account settings", () => {
       // The text of the amber dot, or the narrow page.
       ready: `${hasText("Sign-in methods")} && (innerWidth < 768 || ${hasText("1 needs sign-in")})`,
     });
+    await s.shoot("09-account-settings", "general", { path: settings("general"), ready: hasText("Time zone") });
     await s.shoot("09-account-settings", "agent-consent", {
       path: await consentUrl(),
       ready: hasText("Allow Release Agent to use Duck Bot?"),

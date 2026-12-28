@@ -11,7 +11,7 @@ export const User = z.object({
   name: z.string().min(1).max(120),
   email: z.email(),
   timezone: TimeZone,
-  /** M8 Theme (Settings > Account > Theme). Applies to every Surface of the User. */
+  /** M8 Theme (Settings > General > Theme). Applies to every Surface of the User. */
   theme: ThemeChoice.default("system"),
   createdAt: Timestamp,
 });

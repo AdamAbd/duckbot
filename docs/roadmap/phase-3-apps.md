@@ -85,9 +85,9 @@ Direct MCP does not replace Composio Triggers. A User who needs an App Trigger s
 - `use_app_tool` has no account field. The Approval card shows only the App and the tool.
 - `disabledApps` stores App names for each Bot. It cannot turn off one account.
 - A Trigger event contains `connected_account_id`. `onTriggerEvent` does not check it.
-- Settings `Apps` already shows `Add another account`. The current data model cannot keep the result.
+- Settings `Apps` does not offer a second account ([#78](https://github.com/AdamAbd/duckbot/issues/78)). The current data model cannot keep one.
 
-**Possible defect:** Composio uses the most recent account when multi-account mode is off. `Add another account` can thus change the account without a notice. `Disconnect` then removes only the older account. This result comes from the code and the Composio documentation. Test it with two real accounts first.
+**Possible defect:** Composio uses the most recent account when multi-account mode is off. A second sign-in to a connected App can thus change the account without a notice. `Disconnect` then removes only the older account. This result comes from the code and the Composio documentation. Test it with two real accounts first.
 
 ### Scope
 
