@@ -13,6 +13,7 @@ export const COMMANDS = {
   autostartStatus: "autostart_status",
   autostartSetEnabled: "autostart_set_enabled",
   autostartOpenSettings: "autostart_open_settings",
+  microphoneOpenSettings: "microphone_open_settings",
   runsPauseAll: "runs_pause_all",
   notifyApproval: "notify_approval",
   appSetTheme: "app_set_theme",

@@ -141,6 +141,7 @@ function ChannelPage({ slug }: { slug: string }) {
             place={placeOf(slug)}
             draftKey={`channel.${slug}`}
             placeholder={`Message #${channel.name}`}
+            voiceBots={channel.members.map((m) => m.slug)}
             deliver={deliver}
           />
         )
@@ -389,6 +390,7 @@ function ThreadPanelHost({
             place={placeOf(slug)}
             draftKey={draftKey}
             placeholder="Reply…"
+            voiceBots={channel.members.map((m) => m.slug)}
             deliver={deliver}
             authorOf={(quote) => quoteAuthor(quote, members)}
             handleRef={composer}

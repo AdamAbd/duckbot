@@ -4,6 +4,7 @@
 mod autostart;
 pub mod bridge;
 mod commands;
+mod microphone;
 pub mod notify_actions;
 mod runs;
 mod state;
@@ -51,6 +52,8 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![AUTOSTART_ARG]),
         ))
+        // Without an answer, WebKitGTK refuses the microphone. Each other permission keeps the default of the system.
+        .on_permission_request(|_webview, kind| microphone::answer(kind))
         .manage(AppState::new(Box::new(KeyringTokenStore::app_default()), api_url_override.clone()))
         .invoke_handler(tauri::generate_handler![
             commands::auth_get_token,
@@ -63,6 +66,7 @@ pub fn run() {
             commands::autostart_status,
             commands::autostart_set_enabled,
             commands::autostart_open_settings,
+            commands::microphone_open_settings,
             commands::runs_pause_all,
             commands::notify_approval,
             commands::app_set_theme,

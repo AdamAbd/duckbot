@@ -2,6 +2,7 @@ import {
   ADVANCED_SLOT_VENDORS,
   canonicalModelId,
   effortForModel,
+  type AdvancedSlot,
   type ModelCatalog,
   type ModelRef,
   type ModelVendor,
@@ -121,10 +122,14 @@ export function resolveModelEndpoint(
   return { baseURL: base, model: ref.model, host: new URL(base).host, viaGateway: false, protocol, headers: {} };
 }
 
-/** The Decisions API of OpenRouter, for a Decision Model. */
-export function resolveDecisionEndpoint(config: RouterConfig, ref: ModelRef): Omit<ModelEndpoint, "protocol"> {
-  if (!ADVANCED_SLOT_VENDORS.decision.includes(ref.vendor))
-    throw new ModelRoutingError(`No decision endpoint for vendor ${ref.vendor}.`);
+/** The API of the vendor for an Advanced Model, such as the Decisions API of OpenRouter. */
+export function resolveAdvancedEndpoint(
+  config: RouterConfig,
+  slot: AdvancedSlot,
+  ref: ModelRef,
+): Omit<ModelEndpoint, "protocol"> {
+  if (!ADVANCED_SLOT_VENDORS[slot].includes(ref.vendor))
+    throw new ModelRoutingError(`No ${slot} endpoint for vendor ${ref.vendor}.`);
   const { protocol: _, ...endpoint } = resolveModelEndpoint(config, ref);
   // The unified endpoint of AI Gateway has only chat. The path of the vendor has each API.
   const baseURL = endpoint.baseURL.replace(/\/compat$/, `/${GATEWAY_PROVIDER[ref.vendor]}`);

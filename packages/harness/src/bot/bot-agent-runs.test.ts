@@ -9,6 +9,7 @@ import {
   isRoutineChange,
   messageText,
   isTriggerChange,
+  MAX_AUDIO_BYTES,
   parseDreamPlan,
   routineCard,
   routineIdOfApproval,
@@ -542,6 +543,119 @@ describe("Selection of the Bots in a Group (#209)", () => {
     // The Echo Model repeats the request, so it does not say ALLOW.
     expect(await review(action, { userRequest: "Send it" })).toBe(false);
     expect(requests).toEqual([]);
+  });
+});
+
+describe("Speak to type (#213)", () => {
+  const KEY = "sample-openai-key-0001";
+  const WORDS = "Move the meeting to Friday";
+  const echo = { model: { vendor: "openai", model: ECHO_MODEL_ID }, effort: "low" };
+  const whisper = { model: { vendor: "openai", model: "whisper-1" } };
+  const audio = new TextEncoder().encode("sample voice").buffer as ArrayBuffer;
+  function start(answer: (init: RequestInit) => Response | Promise<Response>, transcription: object | null = whisper) {
+    const t = setup();
+    const requests: { url: string; body: FormData }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      requests.push({ url: String(url), body: init.body as FormData });
+      return answer(init);
+    });
+    const report = vi.fn(async () => undefined);
+    Object.assign(t.hub, {
+      getModelSlots: async () => ({ main: echo, background: echo, backup: null, advanced: { transcription } }),
+      resolveModelKey: async () => KEY,
+      reportModelRequest: report,
+    });
+    const bot = t.boot();
+    const usage = async () =>
+      (await bot.usage([new Date().toISOString().slice(0, 10)], "UTC")).rows.map((r) => [r.vendor, r.inputTokens]);
+    return { bot, requests, report, usage, write: () => bot.transcribe(audio, "audio/webm;codecs=opus") };
+  }
+  const words = () =>
+    Response.json({
+      text: ` ${WORDS} `,
+      usage: { type: "tokens", input_tokens: 30, output_tokens: 6, total_tokens: 36 },
+    });
+  const logs = () =>
+    JSON.stringify([console.log, console.info, console.warn, console.error].map((log) => vi.mocked(log).mock?.calls));
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it("sends the recording to the vendor, returns the words, and counts the call for the Bot", async () => {
+    const { write, requests, usage } = start(words);
+    expect(await write()).toEqual({ text: WORDS });
+    expect(requests.map((r) => r.url)).toEqual(["https://api.openai.com/v1/audio/transcriptions"]);
+    const body = requests[0]!.body;
+    expect(body.get("model")).toBe("whisper-1");
+    const file = body.get("file") as File;
+    expect([file.name, file.type, await file.text()]).toEqual(["recording.webm", "audio/webm", "sample voice"]);
+    expect(await usage()).toEqual([["openai", 30]]);
+    expect(logs()).not.toContain(WORDS);
+    expect(logs()).not.toContain(KEY);
+  });
+
+  it("counts a Model that has no tokens", async () => {
+    const { write, usage } = start(() => Response.json({ text: WORDS, usage: { type: "duration", seconds: 3 } }));
+    await write();
+    expect(await usage()).toEqual([["openai", 0]]);
+  });
+
+  it("does not send a failed request again, and hides the text of the vendor", async () => {
+    const { write, requests, report, usage } = start(() =>
+      Response.json({ error: { message: `${KEY} ${WORDS}` } }, { status: 503 }),
+    );
+    await expect(write()).rejects.toThrow("[conflict] The Transcription Model did not answer.");
+    expect(requests).toHaveLength(1);
+    expect(report).toHaveBeenCalledWith("openai", "unavailable", expect.any(Number));
+    expect(await usage()).toEqual([]);
+    expect(logs()).toContain("transcription.failed");
+    expect(logs()).not.toContain(WORDS);
+    expect(logs()).not.toContain(KEY);
+  });
+
+  it("does not follow a redirect with the key and the recording", async () => {
+    let redirect: RequestInit["redirect"];
+    const { write } = start((init) => {
+      redirect = init.redirect;
+      return words();
+    });
+    await write();
+    expect(redirect).toBe("manual");
+  });
+
+  it.each([
+    ["too large", new ArrayBuffer(MAX_AUDIO_BYTES + 1), "audio/webm", "above 25 MB"],
+    ["empty", new ArrayBuffer(0), "audio/webm", "is empty"],
+    ["not audio", audio, "text/html", "cannot read"],
+  ])("refuses a recording that is %s before the request", async (_name, data, type, message) => {
+    const { bot, requests } = start(words);
+    await expect(bot.transcribe(data, type)).rejects.toThrow(message);
+    expect(requests).toEqual([]);
+  });
+
+  it("uses the own Model of the Bot, also `None`", async () => {
+    const { bot, write, requests } = start(words);
+    await bot.setBrain({ advanced: { transcription: { model: { vendor: "openai", model: "gpt-4o-transcribe" } } } });
+    await write();
+    expect(requests[0]!.body.get("model")).toBe("gpt-4o-transcribe");
+    await bot.setBrain({ advanced: { transcription: null } });
+    await expect(write()).rejects.toThrow("[conflict] Select a Transcription Model in Settings first.");
+    expect(requests).toHaveLength(1);
+  });
+
+  it.each([
+    ["Pause all Runs", (bot: InstanceType<typeof BotAgent>) => bot.pauseAll()],
+    ["Pause this Bot", (bot: InstanceType<typeof BotAgent>) => bot.setPaused(true)],
+  ])("%s stops the request", async (_name, stop) => {
+    let signal: AbortSignal | undefined;
+    const { bot, write, usage } = start((init) => {
+      signal = init.signal!;
+      return new Promise<Response>(() => {});
+    });
+    const result = expect(write()).rejects.toThrow("[conflict]");
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    await stop(bot);
+    await result;
+    expect(signal!.aborted).toBe(true);
+    expect(await usage()).toEqual([]);
   });
 });
 

@@ -559,15 +559,15 @@ describe("Advanced (#209)", () => {
   const vendors = [OPENAI, OPENROUTER];
   const advanced = () => card(/^Advanced/);
 
-  it("is closed, and has only the Decision model", async () => {
+  it("is closed, and has only the Models that Duck Bot uses", async () => {
     const { href } = open("", { vendors });
     expect((await advanced()).getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText("Decision model")).toBeNull();
     fireEvent.click(await advanced());
     expect((await card(/^Decision model/)).textContent).toMatch(/Picks who replies in a Group\..*None/);
     expect(href.current).toContain("show=advanced");
-    for (const later of ["Image model", "Speech model", "Transcription model"])
-      expect(screen.queryByText(later)).toBeNull();
+    expect((await card(/^Transcription model/)).textContent).toMatch(/Turns voice into text\..*None/);
+    for (const later of ["Image model", "Speech model"]) expect(screen.queryByText(later)).toBeNull();
   });
 
   it("selects a Decision Model, and removes it again", async () => {
@@ -587,6 +587,21 @@ describe("Advanced (#209)", () => {
     await waitFor(() => expect(href.current).not.toContain("slot="));
     // The part stays open after the picker closes.
     expect((await advanced()).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("selects a Transcription Model of OpenAI, and tells who gets the voice (#213)", async () => {
+    const openai = {
+      ...OPENAI,
+      models: [...OPENAI.models, { id: "whisper-1", enabled: true, type: "transcription" as const }],
+    };
+    const { setModelSlots } = open("&show=advanced", { vendors: [openai, OPENROUTER] });
+    fireEvent.click(await card(/^Transcription model/));
+    const dialog = within(await picker("Transcription model"));
+    expect(dialog.getByText(/^Goes to the provider of this model\./)).toBeTruthy();
+    expect(dialog.getByText("The microphone button is hidden.")).toBeTruthy();
+    fireEvent.click(dialog.getByRole("radio", { name: /whisper/i }));
+    const transcription = { model: { vendor: "openai", model: "whisper-1" } };
+    await waitFor(() => expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { transcription } }));
   });
 
   it("selects a Decision Model on a phone", async () => {

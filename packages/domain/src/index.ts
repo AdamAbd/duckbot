@@ -39,4 +39,5 @@ export * from "./vault";
 export * from "./vendor-policy";
 export * from "./web-address";
 export * from "./work";
+export * from "./audio";
 export * from "./chat-files";

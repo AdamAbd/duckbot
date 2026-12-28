@@ -1,3 +1,5 @@
+import { deleteRecordings, readRecording, writeRecording } from "./recordings";
+
 /** Small synchronous key-value store that each app supplies (`FeaturesConfig.storage`). */
 export interface UiStorage {
   get(key: string): string | null;
@@ -46,8 +48,21 @@ export class UserText {
     if (this.isOpen) this.storage.set(textPrefix(this.userId) + name, value);
   }
 
+  /** The recording of a conversation that did not become text yet (speak to type). */
+  async recording(name: string): Promise<Blob | null> {
+    const audio = this.isOpen ? await readRecording(this.userId, name) : null;
+    return this.isOpen ? audio : null;
+  }
+
+  /** `null` deletes the recording. */
+  async setRecording(name: string, audio: Blob | null): Promise<void> {
+    if (!audio) await deleteRecordings(this.userId, name);
+    else if (this.isOpen) await writeRecording(this.userId, name, audio, () => this.isOpen);
+  }
+
   /** Delete the text of one conversation: its draft and each key below it, for example `bot.code-bot.outbox`. */
   forget(name: string): void {
+    void this.setRecording(name, null);
     const prefix = textPrefix(this.userId);
     for (const key of this.storage.keys()) {
       if (key === prefix + name || key.startsWith(`${prefix}${name}.`)) this.set(key.slice(prefix.length), "");
@@ -97,6 +112,7 @@ export function deleteUserText(storage: UiStorage, userId: string): void {
   // The mark goes first: from here on, no tab writes the text back.
   storage.set(signOutKey(userId), `${Date.now()}.${Math.random()}`);
   closeUserText(storage, userId);
+  void deleteRecordings(userId);
   for (const key of storage.keys()) if (key.startsWith(textPrefix(userId))) storage.set(key, "");
 }
 

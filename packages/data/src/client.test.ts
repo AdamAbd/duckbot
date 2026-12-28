@@ -336,3 +336,14 @@ describe("chat files", () => {
     expect(fetch.mock.calls[0]![0]).toBe(`https://api.test/api/bots/cos/attachments?id=${FILE.id}`);
   });
 });
+
+it("sends a recording as audio, not as JSON (#213)", async () => {
+  const fetch = mockFetch(() => Response.json({ text: "Hello" }));
+  const api = createApiClient({ baseUrl: "https://api.test", auth: { kind: "cookie" }, fetch });
+  const audio = new Blob(["voice"], { type: "audio/webm" });
+  expect(await api.transcribe("cos", audio)).toEqual({ text: "Hello" });
+  const [url, init] = fetch.mock.calls[0]!;
+  expect(url).toBe("https://api.test/api/bots/cos/transcriptions");
+  expect(init?.body).toBe(audio);
+  expect(new Headers(init?.headers).get("content-type")).toBe("audio/webm");
+});

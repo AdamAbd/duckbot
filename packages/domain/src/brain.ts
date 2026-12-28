@@ -98,13 +98,19 @@ export type CodexOptions = z.infer<typeof CodexOptions>;
  * Optional Models for one type of work (M37). The name of a slot is also the `ModelType` of its Models. A slot
  * comes here only when its function ships, because Settings shows each slot of this list.
  */
-export const AdvancedSlot = z.enum(["decision"]);
+export const AdvancedSlot = z.enum(["decision", "transcription"]);
 export type AdvancedSlot = z.infer<typeof AdvancedSlot>;
 
-export const ADVANCED_SLOT_LABELS: Record<AdvancedSlot, string> = { decision: "Decision Model" };
+export const ADVANCED_SLOT_LABELS: Record<AdvancedSlot, string> = {
+  decision: "Decision Model",
+  transcription: "Transcription Model",
+};
 
 /** The vendors that Duck Bot can call for each slot. */
-export const ADVANCED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]> = { decision: ["openrouter"] };
+export const ADVANCED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]> = {
+  decision: ["openrouter"],
+  transcription: ["openai"],
+};
 
 export const isAdvancedSlot = (slot: string | undefined): slot is AdvancedSlot => AdvancedSlot.safeParse(slot).success;
 

@@ -118,6 +118,11 @@ export interface Platform {
   ) => Promise<"on" | "off" | "denied" | "unsupported">;
   /** Open the notification settings of the system. Mobile only: a web page cannot open them. */
   openNotificationSettings?: () => Promise<void>;
+  /**
+   * Open the microphone settings of the system. Desktop on macOS and Windows only: Linux has no common page, and a
+   * web page cannot open the settings of its browser.
+   */
+  openMicrophoneSettings?: () => Promise<void>;
   /** Desktop only: the Coding Agent Bridge daemon. Absent on web and mobile. */
   bridge?: DesktopBridge;
   /**

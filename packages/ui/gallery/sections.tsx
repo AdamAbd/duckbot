@@ -35,6 +35,7 @@ import {
   ChoiceSection,
   CodingAgentRun,
   Composer,
+  type ComposerDictation,
   ConnectionNotice,
   AppSidebar,
   DateRangePopover,
@@ -282,6 +283,35 @@ function DialogDemo() {
     </>
   );
 }
+
+const VOICE_NOTE = "OpenAI gets your recording. Duck Bot does not store it.";
+const NOTHING = () => {};
+/** Speak to type (Figma 21.04 B51, B52, B54, B55). */
+const DICTATIONS: ComposerDictation[] = [
+  {
+    state: "recording",
+    note: VOICE_NOTE,
+    startedAt: Date.now() - 12_000,
+    level: () => Math.random(),
+    onDone: NOTHING,
+    onCancel: NOTHING,
+  },
+  { state: "writing", note: VOICE_NOTE, onCancel: NOTHING },
+  {
+    state: "line",
+    icon: "alert",
+    text: "Can’t write your words. The recording is kept on this device.",
+    action: { label: "Try again", onAction: NOTHING },
+    onCancel: NOTHING,
+  },
+  {
+    state: "line",
+    icon: "microphone",
+    text: "Duck Bot can’t use the microphone",
+    action: { label: "Open settings", onAction: NOTHING },
+    onCancel: NOTHING,
+  },
+];
 
 export const sections: Section[] = [
   { id: "solid-layers", title: "Solid Layers", render: () => <SolidLayers /> },
@@ -764,6 +794,9 @@ export const sections: Section[] = [
           sending={{ progress: 62 }}
         />
         <Picker items={mentionItems} activeIndex={1} onPick={() => {}} />
+        {DICTATIONS.map((dictation, i) => (
+          <Composer key={i} dictation={dictation} />
+        ))}
       </div>
     ),
   },

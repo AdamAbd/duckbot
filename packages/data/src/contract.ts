@@ -1,6 +1,7 @@
 import {
   ActiveWork,
   ChatFile,
+  Transcription,
   UploadChatFile,
   AutoPairResponse,
   CodingRun,
@@ -330,6 +331,13 @@ export const API = {
     body: ChatFile.pick({ id: true }),
     response: z.object({ ok: z.literal(true) }),
     summary: "Remove a file from a draft.",
+  }),
+  transcribe: route({
+    method: "POST",
+    path: "/api/bots/:bot/transcriptions",
+    body: undefined,
+    response: Transcription,
+    summary: "The words of one recording. The body is the audio, not JSON. Use `ApiClient.transcribe`.",
   }),
   health: route({
     method: "GET",
