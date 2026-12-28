@@ -40,24 +40,93 @@ export function chatFileKey(userId: string, botId: string, id: string) {
   return `attachments/${encodeURIComponent(userId)}/${encodeURIComponent(botId)}/${id}`;
 }
 
+/**
+ * A file of a sent message. `at`: where the text has its name (**File Name**), as offsets in the text. The text
+ * has the plain name, so an app that does not know `at` still shows a readable message.
+ */
+export type SentChatFile = ChatFile & { at?: number[] };
+const StoredChatFile = ChatFile.extend({ at: z.array(z.number().int().nonnegative()).optional().catch(undefined) });
+
 // Persist references only. The Bot reads the bytes for the Model call.
 const prefix = "[duckbot-files:v1]";
-export function withChatFiles(text: string, files: readonly ChatFile[]) {
+export function withChatFiles(text: string, files: readonly SentChatFile[]) {
   return files.length ? [text, prefix + JSON.stringify(files)].filter(Boolean).join("\n\n") : text;
 }
-export function splitChatFiles(input: string): { text: string; files: ChatFile[] } {
+export function splitChatFiles(input: string): { text: string; files: SentChatFile[] } {
   const i = input.lastIndexOf(prefix);
   if (i >= 0 && (i === 0 || input.slice(i - 2, i) === "\n\n")) {
     try {
-      const files = z
-        .array(ChatFile)
+      const stored = z
+        .array(StoredChatFile)
         .min(1)
         .max(MAX_CHAT_FILES)
         .parse(JSON.parse(input.slice(i + prefix.length)));
-      return { text: input.slice(0, i).trimEnd(), files };
+      const text = input.slice(0, i).trimEnd();
+      const files = stored.map(({ at = [], ...file }) => {
+        // The text can be different now, for example after a Secret value was removed.
+        const found = at.filter((from) => text.startsWith(file.name, from));
+        return found.length ? { ...file, at: found } : file;
+      });
+      return { text, files };
     } catch {
       /* Keep a malformed marker as plain text. */
     }
   }
   return { text: input, files: [] };
+}
+
+/** The text in parts: each File Name is its file. */
+export function fileNameParts(text: string, files: readonly SentChatFile[]): (string | SentChatFile)[] {
+  const names = files.flatMap((file) => (file.at ?? []).map((from) => ({ from, file })));
+  names.sort((a, b) => a.from - b.from);
+  const parts: (string | SentChatFile)[] = [];
+  let end = 0;
+  for (const { from, file } of names) {
+    if (from < end) continue;
+    if (from > end) parts.push(text.slice(end, from));
+    parts.push(file);
+    end = from + file.name.length;
+  }
+  if (end < text.length) parts.push(text.slice(end));
+  return parts;
+}
+
+/** The parts without the names of files that are not in `files`. */
+export function keepFileNames<Name extends { id: string }>(
+  parts: readonly (string | Name)[],
+  files: readonly { id: string }[],
+): (string | Name)[] {
+  const kept: (string | Name)[] = [];
+  let removed = false;
+  for (const part of parts) {
+    if (typeof part !== "string") {
+      removed = !files.some((f) => f.id === part.id);
+      if (!removed) kept.push(part);
+      continue;
+    }
+    // One space stays where the name was between two spaces.
+    const before = kept.at(-1) ?? " ";
+    const next = removed && typeof before === "string" && /\s$/.test(before) ? part.replace(/^ /, "") : part;
+    if (next) kept.push(next);
+    removed = false;
+  }
+  return kept;
+}
+
+/** The message to save. A part with an `id` is a File Name. The name of a file that is not in `files` goes away. */
+export function withFileNames(parts: readonly (string | { id: string })[], files: readonly ChatFile[]): string {
+  const at = new Map<string, number[]>();
+  let text = "";
+  for (const part of keepFileNames(parts, files)) {
+    if (typeof part === "string") {
+      text += text ? part : part.trimStart();
+      continue;
+    }
+    at.set(part.id, [...(at.get(part.id) ?? []), text.length]);
+    text += files.find((f) => f.id === part.id)!.name;
+  }
+  return withChatFiles(
+    text.trimEnd(),
+    files.map(({ id, name, mime, size }) => ({ id, name, mime, size, ...(at.has(id) ? { at: at.get(id)! } : {}) })),
+  );
 }

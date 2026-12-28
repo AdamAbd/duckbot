@@ -20,8 +20,16 @@ const TINT: Record<BotTint, string> = {
 };
 
 /** Bot Markdown: same `@tanstack/markdown` parser as web, drawn with native text (typeset-chat look). */
-export function BotMarkdown({ children, streaming = false, className }: BotMarkdownProps) {
-  return <NativeMarkdown source={children} streaming={streaming} className={className} />;
+export function BotMarkdown({ children, fileNames, onOpenFile, streaming = false, className }: BotMarkdownProps) {
+  return (
+    <NativeMarkdown
+      source={children}
+      fileNames={fileNames}
+      onOpenFile={onOpenFile}
+      streaming={streaming}
+      className={className}
+    />
+  );
 }
 
 /**
@@ -31,6 +39,8 @@ export function BotMarkdown({ children, streaming = false, className }: BotMarkd
 export function ChatMessage({
   sender,
   text,
+  fileNames,
+  onOpenFile,
   children,
   streaming,
   header,
@@ -57,7 +67,13 @@ export function ChatMessage({
           (bot ? (
             <NativeMarkdown source={text ?? ""} streaming={streaming} selectable={selectable} />
           ) : (
-            <NativeMarkdown source={text ?? ""} inverted selectable={selectable} />
+            <NativeMarkdown
+              source={text ?? ""}
+              fileNames={fileNames}
+              onOpenFile={onOpenFile}
+              inverted
+              selectable={selectable}
+            />
           ))}
       </BubbleContent>
     </Bubble>

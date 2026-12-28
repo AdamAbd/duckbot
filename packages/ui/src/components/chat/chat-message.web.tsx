@@ -1,7 +1,10 @@
 import { Markdown } from "@tanstack/markdown/react";
 import { streamingMarkdownExtension } from "@tanstack/markdown/extensions/streaming";
+import { FileText } from "lucide-react";
+import { createContext, useContext, useMemo, type KeyboardEvent } from "react";
 import { cn } from "../../lib/cn";
 import type { BotTint } from "../../lib/types";
+import { FILE_NAME_TAG, markFileNames } from "../../lib/message-file-names";
 import { DuckAvatar } from "../brand/duck-avatar";
 import { Bubble, BubbleContent } from "../ui/bubble";
 import { Message, MessageContent, MessageHeader } from "../ui/message";
@@ -22,8 +25,55 @@ const TINT: Record<BotTint, string> = {
 
 const STREAMING = [streamingMarkdownExtension()];
 
+const OpenFile = createContext<((id: string) => void) | undefined>(undefined);
+
+/** **File Name** in a bubble. Inline, so that a copy of the text has the name and no line breaks. */
+function FileName({ id, name }: { id: string; name: string }) {
+  const open = useContext(OpenFile);
+  const onOpen = open && (() => open(id));
+  return (
+    <span
+      data-file-name=""
+      title={name}
+      {...(onOpen
+        ? {
+            role: "button",
+            tabIndex: 0,
+            onClick: onOpen,
+            onKeyDown: (event: KeyboardEvent) => {
+              if (event.key !== "Enter" && event.key !== " ") return;
+              event.preventDefault();
+              onOpen();
+            },
+          }
+        : {})}
+      className={cn(
+        "rounded-sm bg-[color-mix(in_oklab,currentColor_18%,transparent)] box-decoration-clone px-1 py-0.5 font-medium",
+        onOpen && "cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-current",
+      )}
+    >
+      <FileText className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />
+      <bdi>{name}</bdi>
+    </span>
+  );
+}
+
+const FILE_NAMES = { [FILE_NAME_TAG]: FileName };
+
 /** Bot Markdown: `@tanstack/markdown/react` inside `shadcn/typeset` with the Chat preset. */
-export function BotMarkdown({ children, streaming = false, className }: BotMarkdownProps) {
+export function BotMarkdown({ children, fileNames, onOpenFile, streaming = false, className }: BotMarkdownProps) {
+  const marked = useMemo(() => (fileNames?.length ? markFileNames(children, fileNames) : null), [children, fileNames]);
+  if (marked) {
+    return (
+      <OpenFile.Provider value={onOpenFile}>
+        <div data-slot="bot-markdown" className={cn("typeset typeset-chat", className)}>
+          <Markdown extensions={[marked.extension]} components={FILE_NAMES}>
+            {marked.source}
+          </Markdown>
+        </div>
+      </OpenFile.Provider>
+    );
+  }
   return (
     <div data-slot="bot-markdown" className={cn("typeset typeset-chat", className)}>
       <Markdown extensions={streaming ? STREAMING : undefined}>{children}</Markdown>
@@ -38,6 +88,8 @@ export function BotMarkdown({ children, streaming = false, className }: BotMarkd
 export function ChatMessage({
   sender,
   text,
+  fileNames,
+  onOpenFile,
   children,
   streaming,
   header,
@@ -66,7 +118,9 @@ export function ChatMessage({
           (bot ? (
             <BotMarkdown streaming={streaming}>{text ?? ""}</BotMarkdown>
           ) : (
-            <BotMarkdown className="typeset-chat-user">{text ?? ""}</BotMarkdown>
+            <BotMarkdown className="typeset-chat-user" fileNames={fileNames} onOpenFile={onOpenFile}>
+              {text ?? ""}
+            </BotMarkdown>
           ))}
       </BubbleContent>
     </Bubble>

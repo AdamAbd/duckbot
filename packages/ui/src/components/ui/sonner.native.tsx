@@ -2,6 +2,7 @@ import { CircleCheck, Info, OctagonX, TriangleAlert } from "lucide-react-native"
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { COLOR, Text, cn, type BoxProps } from "../../lib/rn";
+import { Button } from "./button.native";
 import { toast, useToasts, type ToastItem } from "../../lib/rn-toast";
 
 function KindIcon({ kind }: { kind: ToastItem["kind"] }) {
@@ -44,16 +45,16 @@ function Toaster({ className, position }: BoxProps & { position?: string }) {
             ) : null}
           </View>
           {t.action ? (
-            <Pressable
-              role="button"
-              hitSlop={12}
+            <Button
+              size="sm"
+              className="self-center"
               onPress={() => {
                 t.action?.onClick();
                 toast.dismiss(t.id);
               }}
             >
-              <Text className="font-medium underline">{t.action.label}</Text>
-            </Pressable>
+              <Text>{t.action.label}</Text>
+            </Button>
           ) : null}
         </Pressable>
       ))}

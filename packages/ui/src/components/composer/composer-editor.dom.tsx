@@ -11,17 +11,24 @@
  * - `pre`/`code` turn autocapitalize and autocorrect off; native shows an exit-code-block button.
  * Only a default export and types are allowed in a "use dom" file.
  */
-import { Extension, type Editor, type JSONContent } from "@tiptap/core";
-import Mention from "@tiptap/extension-mention";
+import { Extension, type Editor, type JSONContent, type Range } from "@tiptap/core";
 import Placeholder from "@tiptap/extension-placeholder";
 import { Markdown } from "@tiptap/markdown";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { Plugin } from "@tiptap/pm/state";
+import { Plugin, type EditorState } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import type { SuggestionProps } from "@tiptap/suggestion";
 import { useDOMImperativeHandle, type DOMImperativeFactory, type DOMProps } from "expo/dom";
 import { useEffect, useRef, type Ref } from "react";
-import { mentionMarkdown } from "./filter";
+import {
+  ComposerMention as MentionNode,
+  canMention,
+  fileNamesExtension,
+  isFileNameChange,
+  syncFileNames,
+  type PickCommand,
+} from "./file-mention";
+import { keepKnownFileNames } from "./file-names";
 
 export type EditorTrigger = "@" | "/";
 
@@ -74,6 +81,8 @@ export interface ComposerEditorProps {
   /** `@` and `/` open the picker only when the matching list has rows. */
   hasMentions: boolean;
   hasSkills: boolean;
+  /** Ids of the files that the text can name. */
+  fileIds?: string[];
   uploadsReady?: boolean;
   hasFiles?: boolean;
   /** An upload failed, so the message cannot go out. */
@@ -91,13 +100,14 @@ export interface ComposerEditorProps {
   onEditLast: () => Promise<void>;
 }
 
+const NO_FILES: string[] = [];
 const MIN_HEIGHT = 40;
 const MAX_HEIGHT = 220;
 
 function collectMentions(editor: Editor): EditorMention[] {
   const out: EditorMention[] = [];
   editor.state.doc.descendants((node) => {
-    if (node.type.name === "mention") {
+    if (node.type.name === "mention" && !node.attrs.file) {
       out.push({
         trigger: node.attrs.mentionSuggestionChar === "/" ? "/" : "@",
         id: String(node.attrs.id),
@@ -140,6 +150,7 @@ export default function ComposerEditor({
   autoFocus = false,
   hasMentions,
   hasSkills,
+  fileIds = NO_FILES,
   uploadsReady = true,
   hasFiles = false,
   uploadFailed = false,
@@ -162,27 +173,30 @@ export default function ComposerEditor({
   const live = useRef({
     placeholder,
     has: { "@": hasMentions, "/": hasSkills } as Record<EditorTrigger, boolean>,
-    command: null as ((item: { id: string; label: string }) => void) | null,
+    command: null as PickCommand | null,
+    files: new Set(fileIds) as ReadonlySet<string>,
     suggesting: false,
     onChange,
   });
+  live.current.files = new Set(fileIds);
   live.current.placeholder = placeholder;
   live.current.has = { "@": hasMentions, "/": hasSkills };
   live.current.onChange = onChange;
 
   const suggestion = (trigger: EditorTrigger) => ({
     char: trigger,
-    allow: () => live.current.has[trigger],
+    allow: ({ state, range }: { state: EditorState; range: Range }) =>
+      live.current.has[trigger] && canMention(state, range.from),
     // Native filters and draws the picker; the editor only reports the query.
     items: () => [],
     render: () => ({
       onStart: (props: SuggestionProps<unknown>) => {
-        live.current.command = props.command as (item: { id: string; label: string }) => void;
+        live.current.command = props.command as PickCommand;
         live.current.suggesting = true;
         void onSuggest({ trigger, query: props.query });
       },
       onUpdate: (props: SuggestionProps<unknown>) => {
-        live.current.command = props.command as (item: { id: string; label: string }) => void;
+        live.current.command = props.command as PickCommand;
         void onSuggest({ trigger, query: props.query });
       },
       onExit: () => {
@@ -197,7 +211,7 @@ export default function ComposerEditor({
     immediatelyRender: true,
     editable: !disabled,
     autofocus: autoFocus ? "end" : false,
-    content: defaultValue ?? "",
+    content: keepKnownFileNames(defaultValue ?? "", live.current.files),
     contentType: "markdown",
     extensions: [
       StarterKit.configure({
@@ -207,14 +221,8 @@ export default function ComposerEditor({
       }),
       Markdown,
       Placeholder.configure({ placeholder: () => live.current.placeholder }),
-      Mention.extend({
-        renderMarkdown: (node: { attrs?: { mentionSuggestionChar?: string; label?: string; id?: string } }) =>
-          mentionMarkdown(node.attrs),
-      }).configure({
-        HTMLAttributes: { class: "db-mention" },
-        deleteTriggerWithBackspace: true,
-        suggestions: [suggestion("@"), suggestion("/")],
-      }),
+      MentionNode.configure({ suggestions: [suggestion("@"), suggestion("/")] }),
+      fileNamesExtension(() => live.current.files),
       Extension.create({
         name: "composerKeys",
         addKeyboardShortcuts() {
@@ -248,7 +256,7 @@ export default function ComposerEditor({
           };
         },
         addProseMirrorPlugins: () => [
-          new Plugin({ filterTransaction: (tr) => !tr.docChanged || !files.current.locked }),
+          new Plugin({ filterTransaction: (tr) => !tr.docChanged || !files.current.locked || isFileNameChange(tr) }),
         ],
       }),
     ],
@@ -317,7 +325,7 @@ export default function ComposerEditor({
       editor?.commands.clearContent(true);
     },
     pick: (id, label) => {
-      live.current.command?.({ id, label });
+      live.current.command?.({ id, label, file: live.current.files.has(id) });
     },
     exitCodeBlock: () => {
       if (!editor) return;
@@ -340,6 +348,11 @@ export default function ComposerEditor({
   useEffect(() => {
     editor?.setEditable(!disabled);
   }, [editor, disabled]);
+
+  const known = fileIds.join(" ");
+  useEffect(() => {
+    if (editor) syncFileNames(editor, live.current.files);
+  }, [editor, known]);
 
   // Height bridge: the native view follows the content, 40–220 px.
   useEffect(() => {

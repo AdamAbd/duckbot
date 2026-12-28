@@ -191,7 +191,8 @@ describe("F1 web app", () => {
   });
 
   it("steers while working (Waiting…)", () => {
-    send(a, "/slowstep 4");
+    // Long enough to type the second message on a slow machine.
+    send(a, "/slowstep 10");
     a.waitFor(`!!document.querySelector('[aria-label="Add to this while it works"]')`);
     a.waitFor(`!!document.querySelector('button[aria-label="Stop"]')`);
     shot(a, "B2-working");
@@ -273,6 +274,9 @@ describe("F1 web app", () => {
     a.waitFor(saved("👎"));
 
     // All emojis are in the same popover. A new emoji replaces the old one.
+    // The closed popover can stay for its exit animation, with the focus on the same emoji.
+    a.waitFor(`!document.querySelector('[aria-label="React 👍"]')`);
+    a.waitFor(`document.activeElement?.hasAttribute("data-e2e-message") === true`);
     a.press("e");
     a.waitFor(`document.activeElement?.getAttribute("aria-label") === "React 👎"`);
     a.clickButton("All emojis");
