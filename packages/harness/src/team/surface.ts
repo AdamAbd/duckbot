@@ -1,4 +1,4 @@
-import type { SurfaceCard } from "@duckbot/domain";
+import type { IncomingEmail, PublishedReport, SurfaceCard } from "@duckbot/domain";
 
 /**
  * Surface Runs (M5, M6): a Bot works for a Surface other than its own 1:1 chat. Three kinds:
@@ -6,7 +6,8 @@ import type { SurfaceCard } from "@duckbot/domain";
  * - `delegation`: another Bot handed work over (`delegate_task`, `message_bot`).
  * - `group`: a reply in a Group (`GroupDO`).
  * - `channel`: a reply in a Channel Thread, or a Channel Trigger (`ChannelDO`).
- * - `email` (M8): an inbound email from an allowed sender (Worker `email()` handler).
+ * - `email` (M8): an inbound email from an allowed sender (Worker `email()` handler). Its card and its answer show
+ *   in the 1:1 chat, but the Run reads only its own emails.
  *
  * The caller asks the Bot's `BotAgent` to start a Surface Run. The Run is a normal background Run:
  * it counts against that Bot's daily Run budget, follows that Bot's own Policy, and raises
@@ -30,6 +31,11 @@ export interface StartSurfaceRunInput {
   systemPrompt: string;
   /** Plain JSON for the caller (Channel thread id, delegation chain). */
   meta: Record<string, unknown>;
+  /**
+   * `email` only: the Run and the card go to the chat of the Bot. `threadId` then only holds the earlier
+   * messages of this email thread.
+   */
+  email?: IncomingEmail;
 }
 
 export interface StartSurfaceRunResult {
@@ -48,6 +54,8 @@ export type SurfaceRunEvent =
       text: string;
       approvalIds: string[];
       secretRequestIds?: string[];
+      /** Reports that the last turn published. */
+      reports?: PublishedReport[];
     }
   | { type: "approval"; runId: string; botId: string; approvalId: string; status: string }
   | {
@@ -60,6 +68,8 @@ export type SurfaceRunEvent =
       failedSteps: number;
       /** `request_secret` cards of the last turn. The Run does not wait for them. */
       secretRequestIds?: string[];
+      /** Reports that the last turn published. */
+      reports?: PublishedReport[];
     };
 
 /** `surface_runs.meta` of the receiving Bot (continuations after Approvals read it again). */
@@ -73,9 +83,15 @@ export interface SurfaceRunListener {
   surfaceEvent(targetId: string, meta: Record<string, unknown>, event: SurfaceRunEvent): Promise<void>;
 }
 
-/** Request Secret Cards for the message of the Bot. `UserHub` has the name, the host, and the status. */
-export function secretCards(event: { secretRequestIds?: string[] }): SurfaceCard[] {
-  return (event.secretRequestIds ?? []).map((requestId) => ({ type: "secret-request", requestId }));
+/**
+ * Request Secret Cards and Report cards for the message of the Bot. `UserHub` has the name, the host, and
+ * the status of a Secret request. D1 has the state of a Report link.
+ */
+export function resultCards(event: { secretRequestIds?: string[]; reports?: PublishedReport[] }): SurfaceCard[] {
+  return [
+    ...(event.secretRequestIds ?? []).map((requestId) => ({ type: "secret-request" as const, requestId })),
+    ...(event.reports ?? []).map((report) => ({ type: "report" as const, ...report })),
+  ];
 }
 
 /** First line of a reply, for Desk titles and notices. */

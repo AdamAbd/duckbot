@@ -92,6 +92,40 @@ describe("P2A screens", () => {
     expect(a.js<number>(post("/api/bots", "POST", { name: "Code Bot", character: "code-bot" }))).toBeLessThan(300);
   });
 
+  it("changes the name and the instructions beside the chat, and keeps them after a reload (#81)", () => {
+    const panel = `document.querySelector('[data-testid="bot-panel"]')`;
+    const value = (id: string) => `document.querySelector("#${id}")?.value`;
+    a.open(`${servers.webUrl}/chat/code-bot?panel=profile`);
+    a.waitFor(`${value("bot-instructions")} === ""`);
+    // Beside the chat: 400 px, no layer on the page, and the Composer works.
+    expect(a.js<number>(`${panel}.getBoundingClientRect().width`)).toBe(400);
+    expect(
+      a.js<boolean>(
+        `document.querySelector("main").getBoundingClientRect().right <= ${panel}.getBoundingClientRect().left && !document.querySelector('[data-slot$="-overlay"]')`,
+      ),
+    ).toBe(true);
+    a.fill("#bot-name", "Build Bot");
+    a.fill("#bot-instructions", "Write short answers.");
+    shot("J1-profile-changed");
+    a.clickButton("Save");
+    a.waitFor(`![...${panel}.querySelectorAll("button")].some((b) => /^(Save|Saving…|Cancel)$/.test(b.textContent))`);
+    a.waitFor(`document.querySelector('[data-slot="bot-identity"]').innerText.includes("Build Bot")`);
+    a.open(`${servers.webUrl}/chat/code-bot?panel=profile`);
+    a.waitFor(`${value("bot-name")} === "Build Bot" && ${value("bot-instructions")} === "Write short answers."`);
+
+    // On a phone: a drawer without ×. An old link opens the page with its new name.
+    a.viewport(390, 844);
+    a.open(`${servers.webUrl}/chat/code-bot?panel=profile&view=computer`);
+    a.waitFor(`${panel}?.closest('[data-slot="drawer-content"]')?.innerText.includes("Computers")`);
+    expect(a.js<boolean>(`!!${panel}.querySelector('[aria-label="Close"]')`)).toBe(false);
+    a.click('[data-testid="bot-panel"] [aria-label="Back"]');
+    a.waitFor(`${value("bot-name")} === "Build Bot"`);
+    shot("N1-profile");
+    a.viewport(1440, 900);
+    // The next tests use the first name.
+    expect(a.js<number>(post("/api/bots/code-bot", "PATCH", { name: "Code Bot", instructions: "" }))).toBe(200);
+  });
+
   it("shows a Handoff with Pause and Reassign while the delegated Bot waits (I2)", () => {
     a.open(`${servers.webUrl}/chat/chief-of-staff`);
     a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
@@ -198,6 +232,44 @@ describe("P2A screens", () => {
     expect(states).toContain('"type":"secret-request"');
     expect(states).not.toContain(VALUE);
     expect(servers.logs()).not.toContain(VALUE);
+  });
+
+  it("turns off the link of a Report from its card, also after a reload (#121)", async () => {
+    const page = `${servers.webUrl}/chat/research-bot`;
+    a.open(page);
+    a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
+    sendOverSocket(
+      "research-bot",
+      `/tool publish_report ${JSON.stringify({ title: "Pricing", markdown: "# Plans for Acme" })}`,
+    );
+    a.waitText('Publish the report "Pricing" behind a link', 60_000);
+    a.clickButton("Approve", { last: true });
+    a.waitText("The link is on.", 60_000);
+    const path = a.js<string>(
+      `fetch("/api/bots/research-bot/messages").then((r) => r.text()).then((t) => t.match(/\\/api\\/r\\/[A-Za-z0-9_-]{43}/)[0])`,
+    );
+    const open = () => fetch(`${servers.webUrl}${path}`);
+    expect(await (await open()).text()).toContain("Plans for Acme");
+
+    a.clickButton("Turn off link");
+    a.waitText("People with the link can no longer open this Report.");
+    shot("report-turn-off-link");
+    a.clickButton("Cancel");
+    a.waitFor(`!document.querySelector('[role="alertdialog"]')`);
+    expect((await open()).status).toBe(200);
+
+    a.clickButton("Turn off link");
+    a.waitText("People with the link can no longer open this Report.");
+    a.clickButton("Turn off link", { last: true });
+    a.waitText("The link is off.", 30_000);
+    const gone = await open();
+    expect(gone.status).toBe(404);
+    expect(await gone.text()).not.toContain("Plans for Acme");
+    a.open("about:blank");
+    a.open(page);
+    a.waitText("The link is off.", 30_000);
+    expect(a.js<boolean>(`document.body.innerText.includes("Turn off link")`)).toBe(false);
+    shot("report-link-off");
   });
 
   it("shows Channel replies on Desk and opens the Thread (I6)", () => {

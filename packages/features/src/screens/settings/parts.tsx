@@ -253,15 +253,17 @@ export function SearchField({
   placeholder,
   count,
   label,
+  className,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
   count?: string;
   label?: string;
+  className?: string;
 }) {
   return (
-    <InputGroup className="flex-1">
+    <InputGroup className={className ? `flex-1 ${className}` : "flex-1"}>
       <InputGroupAddon>
         <Icon as={Search} />
       </InputGroupAddon>

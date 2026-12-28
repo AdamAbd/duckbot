@@ -1,230 +1,104 @@
-import type { SkillReview } from "@duckbot/domain";
-import { SettingsModal, toast, type SettingsTab } from "@duckbot/ui";
-import { useQueryClient } from "@tanstack/react-query";
-import { useMcpServers, usePlatform, useSignOut, useVendors } from "@duckbot/data";
+import { useSignOut, usePlatform } from "@duckbot/data";
+import { Icon, SettingsModal, toast, type SettingsModalGroup } from "@duckbot/ui";
 import { useCallback, useState } from "react";
-import { vendorLabel } from "./catalog";
 import { HeaderActionContext, type PageHeaderAction } from "./header";
 import { useOverlayNavigation } from "./navigation";
-import { AccountPage, NotificationsSection } from "./pages/account";
-import { AddProviderPage } from "./pages/add-provider";
-import { AppsPage } from "./pages/apps";
-import { ComputersPage } from "./pages/computers";
-import { AddMcpPage, McpReviewPage } from "./pages/mcp";
-import { ModelsPage } from "./pages/models";
-import { ProviderPage } from "./pages/provider";
-import { AddSkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
-import { UsagePage } from "./pages/usage";
-import { VaultPage } from "./pages/vault";
 import {
   closedSettingsParams,
   isSettingsOpen,
-  resolveSettingsView,
+  resolveSettings,
   settingsParams,
+  settingsTabs,
   type SettingsView,
 } from "./settings-route";
+import {
+  SETTINGS_GROUPS,
+  type OpenSettingsOptions,
+  type SettingsParams,
+  type SettingsTab,
+  type SettingsText,
+} from "./settings-tab";
 
 export interface SettingsHostProps {
   /** Called after Log out. Default: go to `/sign-in`. */
   onSignedOut?: () => void;
 }
 
-interface Heading {
-  title?: string;
-  description?: string;
-  back?: SettingsView;
+/** The list for `SettingsModal`. The tabs of one Surface never change, so the order of the hooks is fixed. */
+function useGroups(tabs: readonly SettingsTab[]): SettingsModalGroup[] {
+  const rows = tabs.map((tab) => {
+    // oxlint-disable-next-line react/rules-of-hooks -- see above
+    const status = tab.useStatus?.();
+    return {
+      group: tab.group,
+      value: tab.id,
+      label: tab.label,
+      description: tab.description,
+      icon: <Icon as={tab.icon} />,
+      status: status?.value,
+      attention: status?.attention,
+    };
+  });
+  return SETTINGS_GROUPS.map((label) => ({ label, tabs: rows.filter((row) => row.group === label) }));
 }
 
-function useHeading(view: SettingsView): Heading {
-  const qc = useQueryClient();
-  const vendors = useVendors();
-  const mcp = useMcpServers();
-  const platform = usePlatform();
-  switch (view.page) {
-    case "provider": {
-      const label =
-        vendors.data?.find((v) => v.vendor === view.provider)?.label ??
-        vendorLabel(view.provider as never) ??
-        "Provider";
-      return {
-        title: label,
-        description:
-          view.provider === "openrouter"
-            ? "Turn on only the models you want to see in pickers."
-            : "Turn off models you don't use. They leave every model picker.",
-        back: { page: "models" },
-      };
-    }
-    case "add-provider":
-      return {
-        title: "Add provider",
-        description: "Your key is saved to the Vault. Bots never see it.",
-        back: { page: "models" },
-      };
-    case "add-mcp":
-      return {
-        title: "Add custom MCP",
-        description: "Connect any HTTPS MCP server. Bots use it after you review its tools.",
-        back: { page: "apps", q: "" },
-      };
-    case "mcp":
-      return {
-        title: mcp.data?.find((s) => s.id === view.id)?.name ?? "MCP server",
-        description: "Choose what each tool may do before Bots use it.",
-        back: { page: "apps", q: "" },
-      };
-    case "add-skill":
-      return {
-        title: "Add a skill",
-        description: "You pick which Bots use it after it installs.",
-        back: { page: "skills" },
-      };
-    case "computers":
-      return view.pair
-        ? {
-            title: "Pair a Desktop",
-            description:
-              platform.kind === "desktop"
-                ? "Connect this Desktop to your account."
-                : "Enter the 8-character code shown in the Duck Bot Desktop app.",
-            back: { page: "computers", pair: false },
-          }
-        : {};
-    case "skill-review":
-      return {
-        title: qc.getQueryData<SkillReview>(skillReviewKey(view.skill))?.name ?? "Review",
-        description: "Check what it reads, changes and runs before you install it.",
-        back: { page: "add-skill" },
-      };
-    default:
-      return {};
-  }
-}
-
-function tabView(tab: SettingsTab): SettingsView {
-  if (tab === "apps") return { page: "apps", q: "" };
-  if (tab === "computers") return { page: "computers", pair: false };
-  return { page: tab };
-}
-
-function SettingsBody({
-  view,
-  go,
-  onSignedOut,
-}: {
-  view: SettingsView;
-  go: (v: SettingsView, replace?: boolean) => void;
-  onSignedOut: () => void;
-}) {
-  switch (view.page) {
-    case "account":
-      return <AccountPage section={view.section} onSignedOut={onSignedOut} />;
-    case "models":
-      return (
-        <ModelsPage
-          onOpenProvider={(provider) => go({ page: "provider", provider })}
-          onAddProvider={() => go({ page: "add-provider" })}
-          onOpenComputers={() => go({ page: "computers", pair: false })}
-        />
-      );
-    case "provider":
-      return <ProviderPage vendor={view.provider} onRemoved={() => go({ page: "models" }, true)} />;
-    case "add-provider":
-      return <AddProviderPage />;
-    case "apps":
-      return (
-        <AppsPage
-          q={view.q}
-          onQueryChange={(q) => go({ page: "apps", q }, true)}
-          onAddCustom={() => go({ page: "add-mcp" })}
-          onOpenMcp={(id) => go({ page: "mcp", id })}
-        />
-      );
-    case "add-mcp":
-      return <AddMcpPage onAdded={(id) => go({ page: "mcp", id }, true)} />;
-    case "mcp":
-      return <McpReviewPage id={view.id} onDone={() => go({ page: "apps", q: "" })} />;
-    case "skills":
-      return (
-        <SkillsPage onAdd={() => go({ page: "add-skill" })} onReview={(skill) => go({ page: "skill-review", skill })} />
-      );
-    case "add-skill":
-      return <AddSkillPage onReview={(skill) => go({ page: "skill-review", skill })} />;
-    case "skill-review":
-      return (
-        <SkillReviewPage
-          slug={view.skill}
-          onRestart={() => go({ page: "add-skill" }, true)}
-          onInstalled={() => go({ page: "skills" }, true)}
-        />
-      );
-    case "vault":
-      return <VaultPage />;
-    case "computers":
-      return (
-        <ComputersPage
-          pair={view.pair}
-          onPair={() => go({ page: "computers", pair: true })}
-          onPaired={() => go({ page: "computers", pair: false }, true)}
-          addCloud={view.add === "cloud"}
-          onAddCloud={(open) => go({ page: "computers", pair: false, ...(open ? { add: "cloud" } : {}) }, !open)}
-        />
-      );
-    case "usage":
-      return <UsagePage />;
-  }
+function text(value: SettingsText | undefined, params: SettingsParams) {
+  if (value === undefined || typeof value === "string") return value;
+  const Text = value;
+  return <Text params={params} />;
 }
 
 /**
- * Global Settings Modal (lanes G and H). Self-contained: it reads `?settings=<tab>` and the
- * drill-in params from the current route (routes.md) and renders nothing when closed. Mount it
- * once in the app shell. The Base UI Dialog handles Esc, the focus trap, and focus return.
+ * Global Settings Modal. Self-contained: it reads `?settings=<tab>` and the params of the detail
+ * pages from the current route (routes.md) and renders nothing when closed. Mount it once in the app
+ * shell. `tabs.tsx` has the tabs and their pages.
  */
 export function SettingsHost({ onSignedOut }: SettingsHostProps) {
   const nav = useOverlayNavigation();
-  const [action, setAction] = useState<PageHeaderAction | null>(null);
   const mobile = usePlatform().kind === "mobile";
-  const signOut = useSignOut();
-  const open = isSettingsOpen(nav.search);
-  const { tab, view } = resolveSettingsView(nav.search, nav.hash);
-  const heading = useHeading(view);
-  const notifications = mobile && view.page === "account" && view.section === "notifications";
+  if (!isSettingsOpen(nav.search)) return null;
+  const tabs = settingsTabs(mobile);
+  return <OpenSettings tabs={tabs} view={resolveSettings(nav.search, nav.hash, tabs)} onSignedOut={onSignedOut} />;
+}
 
-  const go = useCallback(
-    (next: SettingsView, replace = false) =>
-      nav.setParams(settingsParams(next), {
-        replace,
-        hash: next.page === "account" && next.section ? "notifications" : null,
-      }),
-    [nav],
+function OpenSettings({
+  tabs,
+  view: { tab, page, params, section },
+  onSignedOut,
+}: SettingsHostProps & { tabs: readonly SettingsTab[]; view: SettingsView }) {
+  const nav = useOverlayNavigation();
+  const [action, setAction] = useState<PageHeaderAction | null>(null);
+  const signOut = useSignOut();
+  const groups = useGroups(tabs);
+
+  const open = useCallback(
+    (next: SettingsParams, options: OpenSettingsOptions = {}) =>
+      nav.setParams(settingsParams(options.tab ?? tab.id, next), { replace: options.replace ?? false, hash: null }),
+    [nav, tab.id],
   );
-  const close = useCallback(() => nav.setParams(closedSettingsParams(), { hash: null }), [nav]);
   const signedOut = useCallback(() => {
     if (onSignedOut) onSignedOut();
     else nav.navigate("/sign-in");
   }, [nav, onSignedOut]);
 
-  if (!open) return null;
   return (
     <HeaderActionContext.Provider value={setAction}>
       <SettingsModal
         open
-        onOpenChange={(o) => (o ? undefined : close())}
-        tab={tab}
-        onTabChange={(t: SettingsTab) => go(tabView(t))}
-        showIndex={mobile && nav.search.get("settings") === ""}
-        title={notifications ? "Notifications" : heading.title}
-        description={heading.description}
-        onBack={
-          heading.back
-            ? () => go(heading.back!)
-            : mobile
-              ? () => nav.setParams({ ...closedSettingsParams(), settings: "" }, { hash: null })
-              : undefined
-        }
+        onOpenChange={(o) => (o ? undefined : nav.setParams(closedSettingsParams(), { hash: null }))}
+        groups={groups}
+        tab={tab.id}
+        onTabChange={(id) => open({}, { tab: id })}
+        title={text(page.title, params)}
+        description={text(page.description, params)}
+        pageKey={`${tab.id}/${tab.pages.indexOf(page)}`}
+        onBack={page === tab.pages[0] ? undefined : () => open(page.back ?? {})}
         action={action ?? undefined}
         actionVariant={action?.variant}
-        onNotifications={() => nav.setParams({ ...closedSettingsParams(), settings: "notifications" }, { hash: null })}
+        bottomBar={page.BottomBar ? <page.BottomBar params={params} open={open} /> : undefined}
+        fill={page.fill}
+        showIndex={nav.search.get("settings") === ""}
+        onShowIndex={() => open({}, { tab: "" })}
         onLogOut={() => {
           if (!signOut.isPending)
             signOut.mutate(undefined, {
@@ -233,11 +107,7 @@ export function SettingsHost({ onSignedOut }: SettingsHostProps) {
             });
         }}
       >
-        {notifications ? (
-          <NotificationsSection standalone focus={false} />
-        ) : (
-          <SettingsBody view={view} go={go} onSignedOut={signedOut} />
-        )}
+        <page.Page params={params} section={section} open={open} onSignedOut={signedOut} />
       </SettingsModal>
     </HeaderActionContext.Provider>
   );

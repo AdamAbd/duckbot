@@ -72,6 +72,24 @@ function choose(name: string, option: string): void {
     return ab("wait", "--fn", `!document.querySelector('${OPEN_LIST}')`);
   });
 }
+/** The picker of a Model Slot card (desktop). */
+const PICKER = '[data-slot="popover-content"][data-open]';
+const openPicker = (card: string) => {
+  retry(() => ab("find", "role", "button", "click", "--name", card));
+  ab("wait", "--fn", `!!document.querySelector('${PICKER} [role="radio"]')`);
+};
+/** Choose a provider, a Model, or an Effort level in the open picker. The click goes to the element itself, as in `choose`. */
+const pick = (name: string) =>
+  retry(() => {
+    const clicked = evalJs<boolean>(`(() => {
+      const label = (e) => e.getAttribute("aria-label") ?? [...e.querySelectorAll("img[alt]")].map((i) => i.alt).concat(e.textContent).join(" ").trim();
+      const item = [...document.querySelectorAll('${PICKER} [role="radio"]')].find((e) => label(e) === ${JSON.stringify(name)});
+      item?.click();
+      return !!item;
+    })()`);
+    if (!clicked) throw new Error(`No choice: ${name}`);
+    return "";
+  });
 const url = () => ab("get", "url");
 const snapshot = () => ab("snapshot", "-i");
 
@@ -270,14 +288,19 @@ describe("Settings (lanes G, H)", () => {
 
     click("button", "Back");
     waitText("Main model");
-    openSelect("Main model");
-    checkVercelLogo(`${OPEN_LIST} [role="option"]`);
-    choose("Main model", "Anthropic Sonnet 5.5");
+    openPicker("Main model");
+    checkVercelLogo(PICKER);
+    pick("Anthropic");
+    pick("Anthropic Sonnet 5.5");
     await until(() => {
       const slots = api("GET", "/api/settings/models").json as { main: { model: { model: string } } | null };
-      return slots.main?.model.model === "claude-sonnet-5-5" && /combobox "Main model effort"/.test(snapshot());
+      return slots.main?.model.model === "claude-sonnet-5-5" && /radio "Max"/.test(snapshot());
     });
-    choose("Background model", "Anthropic Haiku 5.5");
+    ab("press", "Escape");
+    await until(() => !evalJs<boolean>(`!!document.querySelector('${PICKER}')`));
+    openPicker("Background model");
+    pick("Anthropic");
+    pick("Anthropic Haiku 5.5");
     await until(() => {
       const slots = api("GET", "/api/settings/models").json as {
         main: { model: { model: string } } | null;
@@ -305,12 +328,14 @@ describe("Settings (lanes G, H)", () => {
 
   it("saves the Composio key and connects an App", async () => {
     open(`/chat/${BOT}?settings=apps`);
-    waitText("Composio");
-    click("button", "Connect Composio");
+    // The catalog opens without a key.
+    waitText("Add your Composio key");
+    click("button", "Add key");
     fill("Composio key", "ck-e2e-fake-composio-0001");
     click("button", "Save");
     // The key card goes away once the key is in Vault.
     await until(() => !snapshot().includes('textbox "Composio key"'));
+    open(`/chat/${BOT}?settings=apps&q=github`);
     click("button", "Connect GitHub");
     // The OAuth hand-off opens the Composio link in a new tab; the fake then marks it connected.
     await until(() => ab("tab", "list").includes("connect.composio.example/link/github"));
@@ -326,8 +351,9 @@ describe("Settings (lanes G, H)", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ toolkit: "github" }),
     });
-    await until(() => snapshot().includes('button "GitHub options"'), 30_000);
-    expect(snapshot()).toMatch(/heading "Connected 1"/);
+    await until(() => snapshot().includes('button "1 connected"'), 30_000);
+    click("button", "1 connected");
+    await until(() => url().includes("show=connected") && snapshot().includes('button "GitHub options"'));
   });
 
   it("saves notification categories for the User without changing browser permission", async () => {
@@ -373,7 +399,7 @@ describe("Settings (lanes G, H)", () => {
     }
     expect(classes().map((t) => t.actionClass)).toEqual(Array(6).fill(null));
     click("button", "Add");
-    await until(() => /button "Records 6 tools"/.test(snapshot()));
+    await until(() => /button "Records Custom, 6 tools"/.test(snapshot()));
     expect(Object.fromEntries(classes().map((t) => [t.name, t.actionClass]))).toEqual({
       lookup: "read",
       delete_record: "destructive",
@@ -509,7 +535,7 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
     const screens: Array<[string, string, string]> = [
       ["G1-account", "?settings=account", "Time zone"],
       ["G2-models", "?settings=models", "Main model"],
-      ["G3-apps", "?settings=apps", "Connected"],
+      ["G3-apps", "?settings=apps", "Start here"],
       ["G4-skills", "?settings=skills", "Weekly Review"],
       ["G5-vault", "?settings=vault", "Secret manager"],
       ["G6-computers", "?settings=computers", "No Desktop yet"],
@@ -525,10 +551,10 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
       ["J2-policy-simple", "?panel=policy", "Before it acts"],
       ["J3-policy-advanced", "?panel=policy&mode=advanced", "Destructive"],
       ["J4-memory", "?panel=memory", "Long-term memory"],
-      ["J5-brain", "?panel=profile&view=brain", "Main model"],
+      ["J5-models", "?panel=profile&view=models", "Main model"],
       ["J6-apps", "?panel=profile&view=apps", "GitHub"],
       ["J7-skills", "?panel=profile&view=skills", "Weekly Review"],
-      ["J8-computer", "?panel=profile&view=computer", "Duck Bot cloud"],
+      ["J8-computers", "?panel=profile&view=computers", "Duck Bot cloud"],
       ["J9-policy-runs", "?panel=policy&view=runs", "Runs per day"],
     ];
     for (const [id, path, ready] of screens) {
@@ -542,7 +568,7 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
     await new Promise((r) => setTimeout(r, 500));
     shot("H2-models-provider-search");
     await visit("?settings=models", "Main model");
-    openSelect("Main model");
+    openPicker("Main model");
     await new Promise((r) => setTimeout(r, 500));
     shot("H3-model-picker");
     ab("press", "Escape");

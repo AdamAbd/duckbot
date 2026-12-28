@@ -18,6 +18,7 @@ const editor = {
   submit: vi.fn(),
   clear: vi.fn(),
   pick: vi.fn(),
+  focus: vi.fn(),
 };
 vi.mock("./composer-editor.dom", () => ({
   default: function FakeEditor(props: ComposerEditorProps) {
@@ -27,7 +28,7 @@ vi.mock("./composer-editor.dom", () => ({
       clear: editor.clear,
       pick: editor.pick,
       exitCodeBlock: vi.fn(),
-      focus: vi.fn(),
+      focus: editor.focus,
       blur: vi.fn(),
     }));
     React.useEffect(() => {
@@ -50,6 +51,7 @@ beforeEach(() => {
   editor.submit.mockReset();
   editor.clear.mockReset();
   editor.pick.mockReset();
+  editor.focus.mockReset();
 });
 afterEach(() => {
   cleanup();
@@ -110,6 +112,19 @@ describe("native Composer", () => {
     expect(editor.pick).toHaveBeenCalledWith("f1", "plan.pdf");
     view.rerender(<Composer mentionItems={mentionItems} />);
     expect(editor.props?.fileIds).toEqual([]);
+  });
+
+  it("shows the Quote, opens the text for it, and removes it with its button or Esc", async () => {
+    const onRemoveQuote = vi.fn();
+    const view = render(<Composer onRemoveQuote={onRemoveQuote} />);
+    expect(editor.focus).not.toHaveBeenCalled();
+    view.rerender(<Composer quote={{ text: "Sam is free" }} onRemoveQuote={onRemoveQuote} />);
+    expect(screen.getByText("Sam is free")).toBeTruthy();
+    expect(editor.focus).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByLabelText("Remove quote"));
+    expect(onRemoveQuote).toHaveBeenCalledOnce();
+    await act(() => editor.props!.onEscape());
+    expect(onRemoveQuote).toHaveBeenCalledTimes(2);
   });
 
   it("shows the exit-code-block button only inside code", async () => {

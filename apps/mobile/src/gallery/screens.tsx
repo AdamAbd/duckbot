@@ -1,4 +1,5 @@
 /** Full-screen gallery demos of mobile-only chrome: shell + sidebar drawer (L1/L2), Settings Sheet (M1), Bot settings (N1), Welcome (K2). */
+import { Blocks, KeyRound, UserRound } from "lucide-react-native";
 import {
   AppShell,
   AppSidebar,
@@ -30,7 +31,8 @@ import {
   WorkedTrace,
   type BotPanelView,
   type SidebarDestination,
-  type SettingsTab,
+  type SettingsModalGroup,
+  Icon,
 } from "@duckbot/ui";
 import { useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
@@ -72,10 +74,21 @@ function Sidebar({
   );
 }
 
+const SETTINGS: SettingsModalGroup[] = [
+  { label: "You", tabs: [{ value: "account", label: "Account", icon: <Icon as={UserRound} /> }] },
+  {
+    label: "Bots",
+    tabs: [
+      { value: "apps", label: "Apps", icon: <Icon as={Blocks} />, attention: "1 needs sign-in" },
+      { value: "vault", label: "Vault", icon: <Icon as={KeyRound} />, status: "3 secrets" },
+    ],
+  },
+];
+
 function SettingsDemo({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const [tab, setTab] = useState<SettingsTab>("account");
+  const [tab, setTab] = useState("account");
   return (
-    <SettingsModal open={open} onOpenChange={onOpenChange} tab={tab} onTabChange={setTab}>
+    <SettingsModal open={open} onOpenChange={onOpenChange} groups={SETTINGS} tab={tab} onTabChange={setTab}>
       <ListSection
         legend="You"
         items={[
@@ -185,15 +198,14 @@ function ChatScreen() {
           <BotPanel
             bot="Chief of Staff"
             character="chief-of-staff"
-            status="Asks before making changes"
             view={view}
             onViewChange={setView}
             onClose={() => setPanel(false)}
           >
             <ListSection
-              legend="Brain"
+              legend="Works with"
               items={[
-                { id: "m", title: "Model", description: "Claude Sonnet 5.5", onSelect: () => undefined },
+                { id: "m", title: "Models", description: "Claude Sonnet 5.5", onSelect: () => undefined },
                 { id: "a", title: "Apps", description: "Gmail, Google Calendar", onSelect: () => undefined },
               ]}
             />

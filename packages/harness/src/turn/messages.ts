@@ -1,5 +1,6 @@
 import type { ChatMessage, MessagePart } from "@duckbot/domain";
 import { EventType, type ModelMessage, type StreamChunk } from "@tanstack/ai";
+import { quotedTexts } from "./quotes";
 import { reactionNote } from "./reactions";
 
 type HistoryMessage = Pick<ChatMessage, "role" | "parts" | "reactions">;
@@ -16,7 +17,8 @@ type ToolResultPart = Extract<MessagePart, { type: "tool-result" }>;
  * late. The Model API wants each result directly after its call, so it moves there.
  *
  * A reaction of the User becomes one line of data beside its message. The line comes before a User
- * message, because the last User message must stay the newest one. A reaction of the Bot was its answer.
+ * message, because the last User message must stay the newest one. A Quote also becomes one line before its
+ * message. A reaction of the Bot was its answer.
  */
 export function toModelMessages(
   history: ReadonlyArray<HistoryMessage>,
@@ -32,12 +34,10 @@ export function toModelMessages(
     if (m.role === "system") continue;
     const byUser = m.reactions?.find((r) => r.author === "user");
     if (m.role === "user") {
-      const text = m.parts
-        .filter((p) => p.type === "text")
-        .map((p) => (p as { content: string }).content)
-        .join("");
+      const texts = quotedTexts(m.parts);
+      const text = texts.length > 0;
       if (text && byUser) out.push({ role: "user", content: reactionNote(byUser, "the message below") });
-      if (text) out.push({ role: "user", content: text });
+      out.push(...texts.map((content) => ({ role: "user" as const, content })));
       const byBot = m.reactions?.find((r) => r.author === "bot");
       if (text && byBot) out.push({ role: "assistant", content: byBot.emoji });
       continue;

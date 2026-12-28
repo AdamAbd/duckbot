@@ -1,5 +1,5 @@
-import type { ModelVendor, SecretKind, SecretMetadata } from "@duckbot/domain";
-import { VENDOR_LABELS } from "@duckbot/domain";
+import type { ModelVendor, ProviderProblemCode, SecretKind, SecretMetadata, VendorEntry } from "@duckbot/domain";
+import { AppCategory, VENDOR_LABELS } from "@duckbot/domain";
 import type { AppLogoName } from "@duckbot/ui";
 
 /**
@@ -71,6 +71,20 @@ export const MODEL_LOGOS: Partial<Record<ModelVendor, AppLogoName>> = {
   "vercel-ai-gateway": "vercel",
 };
 
+/** The problem beside the name of a provider, and what repairs it. */
+const PROBLEMS: Record<ProviderProblemCode | "key_missing", { label: string; help: string }> = {
+  key_missing: { label: "Key missing", help: "Bots can't use these models without a key." },
+  key_refused: { label: "Key not accepted", help: "The provider refused this key. Replace it." },
+  limit_reached: { label: "Key limit reached", help: "Raise the limit at the provider, or use a different key." },
+  no_access: { label: "Key has no access", help: "This key does not have permission. Use a different key." },
+  unavailable: { label: "Not available", help: "The provider did not answer the last request." },
+};
+
+export function providerProblem(v: Pick<VendorEntry, "hasKey" | "problem">) {
+  const code = v.hasKey ? v.problem?.code : "key_missing";
+  return code ? { code, ...PROBLEMS[code] } : null;
+}
+
 /** Vendors offered by `Add provider` (H4), in Figma order. */
 export const ADDABLE_VENDORS: ModelVendor[] = [
   "anthropic",
@@ -109,30 +123,26 @@ export function appLogo(toolkit: string): AppLogoName | null {
   return APP_LOGOS[toolkit] ?? null;
 }
 
-/**
- * Category chips (G3). The catalog API has no category yet, so known toolkits map here and the
- * rest go under `More`.
- */
-export const APP_CATEGORIES = ["Productivity", "Developer", "Communication", "Design", "Data"] as const;
-export type AppCategory = (typeof APP_CATEGORIES)[number] | "More";
-
-const APP_CATEGORY: Record<string, AppCategory> = {
-  gmail: "Productivity",
-  googlecalendar: "Productivity",
-  googledrive: "Productivity",
-  googlesheets: "Data",
-  googledocs: "Productivity",
-  notion: "Productivity",
-  github: "Developer",
-  linear: "Developer",
-  slack: "Communication",
-  figma: "Design",
-  airtable: "Data",
+const APP_CATEGORY_LABELS: Record<AppCategory, string> = {
+  email: "Email",
+  calendar: "Calendar",
+  messages: "Messages",
+  files: "Files",
+  tasks: "Tasks",
+  developer: "Developer",
+  design: "Design",
+  data: "Data",
 };
 
-export function appCategory(toolkit: string): AppCategory {
-  return APP_CATEGORY[toolkit] ?? "More";
-}
+const categoryItem = (id: AppCategory) => ({ id, label: APP_CATEGORY_LABELS[id] });
+
+/** Categories of the App catalog (Figma G3). */
+export const CATALOG_CATEGORIES = (["email", "files", "tasks", "developer", "design", "data"] as const).map(
+  categoryItem,
+);
+
+/** Every category. Connected Apps show only the ones that the User has (Figma G25). */
+export const APP_CATEGORIES = AppCategory.options.map(categoryItem);
 
 // ----------------------------------------------------------------------- Vault
 

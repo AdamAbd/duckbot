@@ -28,6 +28,7 @@ The web Surface and the only Cloudflare Worker. Follow the root [AGENTS.md](../.
 | Light and dark pictures of every feature group ([steps](../../docs/testing.md#pictures-of-every-feature-group)) | `vp run web#screens` |
 | Five task times and the frame times, not in CI ([steps](../../docs/testing.md#task-times-and-frame-times)) | `vp run web#measure` |
 | Local D1 migrations | `vp run web#db:migrate` |
+| Update the App catalog file with your own `COMPOSIO_API_KEY` ([steps](../../docs/architecture/harness.md)) | `vp run web#apps:update` |
 | Build check without upload | `vp run web#deploy:check` |
 
 ## Deploy

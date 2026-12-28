@@ -1,22 +1,21 @@
-import { useBotSettings, useBots, useMe } from "@duckbot/data";
+import { useBots } from "@duckbot/data";
 import {
   ActionDialog,
   BotPanel,
-  Box,
+  Drawer,
+  DrawerContent,
+  DrawerTitle,
+  InlineEmpty,
   PLATFORM,
   Text,
-  Sheet,
-  SheetContent,
-  SheetTitle,
   useIsMobile,
-  type BotPanelView,
+  type BotPanelProps,
 } from "@duckbot/ui";
-import { useCallback, useState, type ReactNode } from "react";
-import { useOverlayNavigation } from "../settings/navigation";
-import { settingsParams } from "../settings/settings-route";
-import { BotComputer } from "../computer/bot-computer";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { LoadFailure } from "../desk/load-failure";
+import { useOverlayNavigation } from "../settings/navigation";
 import { LoadingRows } from "../settings/parts";
+import { settingsParams } from "../settings/settings-route";
 import {
   BOT_PANEL_PARAMS,
   botFromPath,
@@ -25,10 +24,9 @@ import {
   resolveBotPanel,
   type MemoryDrill,
 } from "./bot-route";
-import { BotAppsView, BotSkillsView, BrainView, MemoryTab, PolicyTab, ProfileTab, RunsView } from "./pages";
-import { policySummary } from "./policy-model";
+import { MemoryTab } from "./pages/memory";
+import { BOT_PAGES, BOT_TABS, type BotPageProps } from "./panel-pages";
 
-const DRILL_TITLES = { brain: "Brain", apps: "Apps", skills: "Skills", computer: "Computer", runs: "Runs" } as const;
 const MEMORY_TITLES: Record<MemoryDrill, string> = {
   profile: "About you",
   "long-term": "Long-term memory",
@@ -48,9 +46,9 @@ export interface BotPanelHostProps {
 }
 
 /**
- * The 400 px Bot Panel (lane J), addressed by `?panel=` on `/chat/<bot>` (routes.md). Mount it in
- * a sheet over the chat, never together with the Thread Panel (the shell must not open
- * `?thread=` and `?panel=` at once). Esc closes it and focus returns to where it was.
+ * The Bot Panel, addressed by `?panel=` on `/chat/<bot>` (routes.md): 400 px beside the chat, and a drawer on a phone.
+ * Never together with the Thread Panel (the shell must not open `?thread=` and `?panel=` at once). Escape goes back
+ * from a page, then closes the panel. `panel-pages.tsx` has the list of its pages.
  */
 export function BotPanelHost({ bot: botProp, renderMemory }: BotPanelHostProps) {
   const nav = useOverlayNavigation();
@@ -65,9 +63,8 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
   const nav = useOverlayNavigation();
   const state = resolveBotPanel(nav.search)!;
   const bots = useBots();
-  const me = useMe();
-  const settings = useBotSettings(slug);
   const bot = bots.data?.find((b) => b.slug === slug);
+  const phone = useIsMobile();
 
   const set = useCallback((update: Record<string, string | null>) => nav.setParams(update), [nav]);
   const close = useCallback(() => nav.setParams(closedBotPanelParams()), [nav]);
@@ -81,7 +78,6 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
     [set, state.tab, nav.search],
   );
 
-  const phone = useIsMobile();
   const memory = state.tab === "memory" ? state.drill : null;
   const memoryView = (drill: MemoryDrill, shown = true) =>
     renderMemory && bot ? (
@@ -96,117 +92,105 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
     body =
       bots.isError || bots.isPaused ? (
         <LoadFailure subject="this Bot" onRetry={() => bots.refetch()} />
+      ) : bots.data ? (
+        <InlineEmpty title="This Bot is gone" description="Choose another Bot in Chat." />
       ) : (
         <LoadingRows rows={4} />
       );
-  } else if (state.tab === "profile") {
-    switch (state.drill) {
-      case "brain":
-        body = <BrainView bot={bot} onComputer={() => set(botPanelParams("profile", { view: "computer" }))} />;
-        break;
-      case "apps":
-        body = <BotAppsView bot={bot} onMore={() => set(settingsParams({ page: "apps", q: "" }))} />;
-        break;
-      case "skills":
-        body = <BotSkillsView bot={bot} onMore={() => set(settingsParams({ page: "skills" }))} />;
-        break;
-      case "computer":
-        body = (
-          <BotComputer
-            bot={bot.slug}
-            botName={bot.name}
-            onConnectComputer={() => set(settingsParams({ page: "computers", pair: false }))}
-          />
-        );
-        break;
-      default:
-        body = (
-          <ProfileTab
-            bot={bot}
-            onDrill={(view) => set(botPanelParams("profile", { view }))}
-            onOpenRoutines={() => nav.navigate(`/routines?bot=${encodeURIComponent(bot.slug)}`)}
-          />
-        );
-    }
-    if (state.drill) drillTitle = DRILL_TITLES[state.drill];
-  } else if (state.tab === "policy") {
-    if (state.drill === "runs") {
-      drillTitle = DRILL_TITLES.runs;
-      body = <RunsView bot={bot} timezone={me.data?.user.timezone ?? "UTC"} />;
-    } else {
-      body = (
-        <PolicyTab
-          bot={bot.slug}
-          advanced={state.advanced}
-          onModeChange={(advanced) => set(botPanelParams("policy", advanced ? { mode: "advanced" } : {}))}
-          onRuns={() => set(botPanelParams("policy", { view: "runs" }))}
-        />
-      );
-    }
+  } else if (state.tab !== "memory") {
+    const page = state.drill ? BOT_PAGES[state.drill] : null;
+    const Page = page?.Page ?? BOT_TABS[state.tab];
+    const props: BotPageProps = {
+      bot,
+      advanced: state.tab === "policy" ? state.advanced : null,
+      open: (tab, extra) => set(botPanelParams(tab, extra)),
+      openSettings: (tab) => set(settingsParams(tab)),
+      navigate: nav.navigate,
+    };
+    drillTitle = page?.title ?? null;
+    // Another Bot is another page: nothing of the last Bot stays.
+    body = <Page key={bot.slug} {...props} />;
   } else if (state.drill && state.drill !== "export" && !phone) {
     drillTitle = MEMORY_TITLES[state.drill];
     body = memoryView(state.drill);
   } else {
     body = (
-      <>
-        <MemoryTab
-          onOpen={(view) =>
-            set(view === "export" ? botPanelParams("memory", { export: "memory" }) : botPanelParams("memory", { view }))
-          }
-        />
-        {/* A dialog, and a drawer on a phone. It stays mounted: if not, Escape also closes the panel. */}
-        {renderMemory ? memoryView("export", memory === "export") : null}
-        {phone ? (
-          <MemoryDrawer drill={memory === "export" ? null : memory} onClose={back}>
-            {memoryView}
-          </MemoryDrawer>
-        ) : null}
-      </>
+      <MemoryPages drill={memory} phone={phone} onBack={back} open={set} view={renderMemory ? memoryView : null} />
     );
   }
 
-  const panel = (
-    <BotPanel
-      bot={bot?.name ?? ""}
-      character={bot?.character ?? "chief-of-staff"}
-      status={settings.data ? policySummary(settings.data.policy) : undefined}
-      view={state.tab as BotPanelView}
-      onViewChange={(view) => set(botPanelParams(view))}
-      drillIn={drillTitle ? { title: drillTitle, onBack: back } : undefined}
-      onClose={close}
-      className={(PLATFORM as string) === "web" ? "w-full! max-w-full border-l-0" : undefined}
-    >
-      {body}
-    </BotPanel>
-  );
-  if ((PLATFORM as string) !== "web") return <Box className="flex h-full flex-row">{panel}</Box>;
+  const name = bot?.name ?? "Bot settings";
+  const panel: BotPanelProps = {
+    bot: name,
+    character: bot?.character ?? "chief-of-staff",
+    view: state.tab,
+    onViewChange: (view) => set(botPanelParams(view)),
+    ...(drillTitle ? { drillIn: { title: drillTitle, onBack: back } } : {}),
+    children: body,
+  };
+  if (!phone) return <BotPanel {...panel} onClose={close} onEscape={drillTitle ? back : close} />;
+  const web = (PLATFORM as string) === "web";
   return (
-    <Sheet
+    <Drawer
       open
-      onOpenChange={(open) => {
+      onOpenChange={(open: boolean) => {
         if (open) return;
-        // Escape or a press outside belongs to the Memory drawer or the export dialog above the panel.
-        if (memory && !drillTitle) back();
+        // A Memory page above the panel closes first. In the mobile app, Back of the phone also comes here.
+        if ((memory && !drillTitle) || (drillTitle && !web)) back();
         else close();
       }}
     >
-      <SheetContent
-        data-testid="bot-panel"
-        transparentOverlay
+      <DrawerContent
         aria-describedby={undefined}
-        showCloseButton={false}
-        className="w-panel! max-w-full! gap-0 p-0"
+        className={web ? "h-[92dvh] data-[vaul-drawer-direction=bottom]:max-h-[92dvh]" : "h-[92%]"}
         onEscapeKeyDown={(event: { preventDefault(): void }) => {
-          if (drillTitle) {
-            event.preventDefault();
-            back();
-          }
+          if (!drillTitle) return;
+          event.preventDefault();
+          back();
         }}
       >
-        <SheetTitle className="sr-only">{drillTitle ?? bot?.name ?? "Bot settings"}</SheetTitle>
-        {panel}
-      </SheetContent>
-    </Sheet>
+        {web ? <DrawerTitle className="sr-only">{drillTitle ?? name}</DrawerTitle> : null}
+        <BotPanel {...panel} className={web ? "h-auto min-h-0 w-full flex-1 border-0 bg-transparent" : undefined} />
+      </DrawerContent>
+    </Drawer>
+  );
+}
+
+/** The tab `Memory`, with the pages that open above it. */
+function MemoryPages({
+  drill,
+  phone,
+  onBack,
+  open,
+  view,
+}: {
+  drill: MemoryDrill | null;
+  phone: boolean;
+  onBack: () => void;
+  open: (update: Record<string, string | null>) => void;
+  view: ((drill: MemoryDrill, shown?: boolean) => ReactNode) | null;
+}) {
+  // After the panel. If both drawers open at once from a link, Escape goes to the wrong one.
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
+  const shown = ready ? drill : null;
+  return (
+    <>
+      <MemoryTab
+        onOpen={(to) =>
+          open(
+            to === "export" ? botPanelParams("memory", { export: "memory" }) : botPanelParams("memory", { view: to }),
+          )
+        }
+      />
+      {/* A dialog, and a drawer on a phone. It stays mounted: if not, Escape also closes the panel. */}
+      {view?.("export", shown === "export")}
+      {phone && view ? (
+        <MemoryDrawer drill={shown === "export" ? null : shown} onClose={onBack}>
+          {view}
+        </MemoryDrawer>
+      ) : null}
+    </>
   );
 }
 

@@ -126,9 +126,9 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `q` (Apps), `mcp`, `review`, and `pair`. It has no `general` tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, and Models on a phone), `show` (Apps), `mcp`, `review`, and `pair`. It has no `general`, `bots`, or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
-- `?settings` — Mobile settings index list
+- `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
 - `?settings=account&edit=name` — Name and picture. The picture is planned for [M41](../roadmap/phase-3-account.md)
 - `?settings=account&view=sign-in` — Ways to sign in: link and unlink. `&edit=password` changes the password (M41)
@@ -137,14 +137,15 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=account&data=download` — Download the User data. `&data=delete` deletes the account in two steps ([M42](../roadmap/phase-3-account.md))
 - `?settings=account&view=server` — The User's own server: version, backups, and commands. Hidden on the Duck Bot server ([M11](../roadmap/phase-3.md))
 - `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login). Planned for M23. The current code has Theme and Time zone in `Account`
-- `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). The current code uses `?settings=account#notifications` on web and Desktop
+- `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). In the current code, this link and `?settings=account#notifications` open the section in `Account` on web and Desktop, and the page `Notifications` in the mobile app
 - `?settings=notifications&view=telegram` — Telegram: account, Bot, and what it sends ([M27](../roadmap/phase-3-expansion.md))
 - `?settings=bots` — Bots: the catalog of ready-made Bots. `&q=<query>` searches it. The button at the top opens `Your Bots`. Planned for [M46](../roadmap/phase-3-ready-made-bots.md)
 - `?settings=bots&ready=<bot>` — One ready-made Bot. `&add=1` opens the dialog that adds it (M46)
 - `?settings=bots&view=yours` — Your Bots: the User's Bots and copies ([M28](../roadmap/phase-3-expansion.md#m28-shared-bots))
 - `?settings=bots&bot=<bot>` — One Bot: details and `Add`, or sharing for the User's own Bot. `&share=1` opens the share dialog. `&delete=1` opens the Delete Bot dialog
 - `?settings=models` — Three Model Slot cards (`Main Model`, `Background Model`, `Backup Model`), vendors, and one row for each Coding Agent on each computer
-- `?settings=models&slot=<slot>` — Model picker for one slot: `main`, `background`, or `backup`. Planned for [M37](../roadmap/phase-3-models.md): `decision`, `image`, `speech`, and `transcription`. M44 adds `realtime`
+- `?settings=models&q=<query>` — Search in all vendors and their Models, on a phone only. It does not change a Model Slot
+- `?settings=models&slot=<slot>` — Model picker for one slot: `main`, `background`, or `backup`. The current code has these three. Planned for [M37](../roadmap/phase-3-models.md): `decision`, `image`, `speech`, and `transcription`. M44 adds `realtime`
 - `?settings=models&view=advanced` — Models with the `Advanced` part open (M37)
 - `?settings=models&provider=<id>` — One vendor: BYOK Key and its Models in foldable groups
 - `?settings=models&provider=<id>&show=<list>` — The same page with the `on` or `off` list selected
@@ -154,7 +155,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=models&add=provider` — Add a new Model vendor and save its BYOK Key
 - `?settings=models&add=provider&type=custom` — Add a vendor with its own address (M36)
 - `?settings=apps` — App catalog. The button at the top opens connected Apps
-- `?settings=apps&view=connected` — Connected Apps. An App that needs the User is first
+- `?settings=apps&show=connected` — Connected Apps and custom MCP servers. An App that needs the User is first. The name is `show`, because `view` belongs to Tasks and to the Bot Panel
 - `?settings=apps&app=<id>` — One App: accounts, tools by Action Class, Bots, and vendor information
 - `?settings=apps&add=key` — Add the Composio BYOK Key (dialog on desktop, bottom sheet on mobile)
 - `?settings=apps&q=<query>` — Filtered App catalog search results
@@ -189,6 +190,21 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=computers&desktop=<id>&add=agent` — Add a Coding Agent. `&agent=<agent>` shows its details, and `&remove=1` removes it ([M40](../roadmap/phase-3-cli.md))
 - `?settings=usage` — Two tabs: `Limits` (official vendor snapshots for each Coding Agent, opens first) and `Bots` (Duck Bot BYOK data)
 
+#### Add a Settings tab
+
+[`tabs.tsx`](../../packages/features/src/screens/settings/tabs.tsx) has the one list of tabs, and [`settings-tab.ts`](../../packages/features/src/screens/settings/settings-tab.ts) has its type. The address, the header, Back, the desktop tabs, and the mobile list all read this list. To add a tab, add one entry. Do not change `settings-host.tsx`, `settings-route.ts`, or `SettingsModal`.
+
+- **Tab:** `id` (the value of `?settings=`), `group`, `label`, `icon`, and `description` for a screen reader. The order in the list is the order on the screen.
+- **`pages`:** the first page, then the detail pages. `when` has the parameters that open a detail page, and the first match opens. `reads` has more parameters, for example `q`. A page gets them in `params` and opens another page with `open({ provider: "openai" })`. `back` is necessary only when Back does not go to the first page.
+- **Header action:** the page calls `useHeaderAction`.
+- **`BottomBar`:** controls below a page on a phone, for example the search and `+` of Models. It gets `params` and `open`, so it keeps the search in `q`.
+- **Header action:** the page calls `useHeaderAction`. `media` shows logos before the label. Keep its value with `useMemo`.
+- **`fill`:** the page fills the height, and scrolls its own content. The catalog uses it to keep the mobile search bar at the bottom.
+- **`useStatus`:** the short value and the text of the amber dot. Read data that the app has already, with `useCached`. `Apps` and `Models` read their list one time when Settings opens, because their dot must show before the User opens the tab. Do not add a poll. The text says what the User must do, because a color alone is not sufficient.
+- **`settings`:** the names that `Search settings` finds (#69).
+- **Notifications:** remove `mobileOnly` from its entry to show the tab on each Surface, and remove `NotificationsSection` from the Account page. Both current links then open it.
+- **Parameter names:** Settings clears each parameter of its pages when it opens or closes. Planned names such as `view`, `bot`, and `app` also belong to the Bot Panel and to Tasks. The first ticket that adds one of them must keep the value of the page below.
+
 ### New Bot, Group, or Channel
 
 The menu of the `+` button next to the search field in the Sidebar opens these dialogs on any route (Phase 2, M5/M6):
@@ -212,14 +228,22 @@ Select the User avatar and name at the bottom of the Sidebar. This opens the **U
 
 - **Bot chat:** The Bot Identity shows the avatar, the name, and the active Model. It opens `?panel=profile`. The avatar shows when the Bot thinks, works, or waits.
 - **Active Model:** The Main Model of the Bot, or its Coding Agent. If a different Model answers, the pill shows that Model and its role, for example `Gemini 3 Pro · Backup`. The server records this Model in the steps of the turn.
-- **Actions in a Bot chat:** `History` opens `?panel=memory&view=activity` (the Activity Log). `More` opens `?panel=profile`.
+- **Actions in a Bot chat:** `Work` opens and closes the Work Panel (`?panel=work`). `More` opens `?panel=profile`. On mobile, the two buttons share one pill.
 - **Group:** The pill shows two avatars, the name, and the number of Bots. The menu of the Group is at the right: `Rename`, `Who replies`, `Archive`, and `Delete`. The menu of a Channel has no `Who replies`. After `Delete`, the User goes to `/chat`.
 - **Channel:** The pill shows `#` and the name. The menu of the Channel is at the right.
 - **Other pages:** A centered title and the actions of the page. Tasks also shows `List` and `Board` at the left.
 - **Mobile:** Back is at the left of the pill and opens `/chat`. Pages without a conversation show the Sidebar button.
 - **Small width:** The pill shortens a long name. It does not cover an action.
 
-Planned for M22: the `Work` button opens the Work Panel. This panel shows the Computer screen and the activity, and it is separate from the Bot Panel. The current code does not have the button or the panel.
+### Work Panel
+
+The 400 px Work Panel is beside the chat on web and Desktop. In a narrow window, it covers the chat. On mobile, it is a drawer. The Work Panel and the Bot Panel use the same `panel` parameter, so only one of them is open. The Composer keeps its draft and its files.
+
+- `/chat/<bot>?panel=work` — The current step, the time, the name of the computer, `Stop`, and the activity of one day
+- `/chat/<bot>?panel=work&view=computer` — The computer settings of the Bot, with Back
+
+The panel gets the work of all threads of the Bot from `GET /api/bots/:bot/work`. `Stop` shows "Stopped" only after the server confirms and the work is gone from this list.
+The search of the Activity Log is in Bot Panel `Memory`. The Computer screen and `Take control` come with [M15](../roadmap/phase-3-computers.md).
 
 ### Bot Panel
 
@@ -227,17 +251,19 @@ Open `Models` and select a Coding Agent under Main model for direct chat.
 Use `Computers` to select a paired Desktop or Instabox.
 [ADR 0012](../adr/0012-interactive-agent-brain.md) defines failover and Approval requirements.
 
-The 400 px Bot Panel opens over the chat on web and Desktop. It does not blur the chat. Mobile uses the full screen.
-Use `?panel=<tab>` on `/chat/<bot>` to open the panel.
+The 400 px Bot Panel is beside the chat on web and Desktop. The chat stays active, without blur. In a window below 1024 px, the panel covers the chat. On a phone, it is a drawer with a grabber and no ×.
+Use `?panel=<tab>` on `/chat/<bot>` to open the panel. Escape goes back from a page, then closes the panel.
+The User changes the name and the instructions in `Profile`. `Save` and `Cancel` show when there is a change. Text that is not saved stays until the User closes the app, reloads, or signs out.
+To add a page, add its name to `bot-route.ts` and an entry to `panel-pages.tsx` in `packages/features/src/screens/bot`.
 
-The names below are planned for M23. M35 adds `app=<id>`. The current code uses the names `Brain`, `Computer`, and `Advanced`.
+The earlier names `view=brain` and `view=computer` open `Models` and `Computers`. `mode=custom` and `delete=1` are planned for M23. The current code uses `mode=advanced`. M35 adds `app=<id>`.
 
-- `/chat/<bot>?panel=profile` — Bot identity, description, summary links, and `Delete Bot`
+- `/chat/<bot>?panel=profile` — Name, instructions, the links `Models`, `Apps`, `Skills`, `Computers`, and `Routines`, and `Delete Bot`
 - `/chat/<bot>?panel=policy` — Policy (`Simple` presets, `Runs` link for Heartbeat and limits, Pause this Bot)
 - `/chat/<bot>?panel=policy&mode=custom` — Policy `Custom` tab (per-Action-Class controls)
 - `/chat/<bot>?panel=memory` — Profile, Long-term Memory, Memory Changelog, Dreaming, and JSON/Markdown export
 
-Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a phone, each Memory page is a drawer over the `Memory` tab, and Back returns to that tab. The other drill-ins are full-screen on mobile:
+Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a phone, each Memory page is a drawer over the `Memory` tab, and Back returns to that tab. The other pages open in the drawer of the panel:
 
 - `/chat/<bot>?panel=profile&view=models` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort overrides, and Advanced Models ([M37](../roadmap/phase-3-models.md))
 - `/chat/<bot>?panel=profile&view=apps` — Per-Bot App toggles

@@ -1,5 +1,14 @@
 import { useDesk, usePlatform, useSignOut, useUsage } from "@duckbot/data";
-import { AppShell, AppSidebar, UsageRingButton, UserMenu, toast, type SidebarDestination } from "@duckbot/ui";
+import {
+  AppShell,
+  AppSidebar,
+  PLATFORM,
+  UsageRingButton,
+  UserMenu,
+  toast,
+  useIsMobile,
+  type SidebarDestination,
+} from "@duckbot/ui";
 import { useFeaturesConfig } from "./config";
 import { useState, type ReactNode } from "react";
 import { useNavigation, useSearchUpdater } from "../navigation";
@@ -76,6 +85,8 @@ function Sidebar({ active }: { active?: SidebarDestination }) {
   const openDesk = useOpenDesk();
   const desk = useDesk();
   const mobile = platform.kind === "mobile";
+  // A narrow web window has the same Settings list as the mobile app.
+  const narrow = useIsMobile();
   return (
     <AppSidebar
       desktop={desktopSidebar}
@@ -97,7 +108,7 @@ function Sidebar({ active }: { active?: SidebarDestination }) {
       onConnectApps={() => setSearch({ settings: "apps" })}
       user={<UserSlot />}
       usage={<UsageSlot />}
-      onOpenSettings={() => setSearch({ settings: mobile ? "" : "account" })}
+      onOpenSettings={() => setSearch({ settings: narrow ? "" : "account" })}
     />
   );
 }
@@ -121,20 +132,22 @@ export function ChatListScreen() {
  */
 export function AppPage({ active, topBar, composer, rightPanel, children }: AppPageProps) {
   const nav = useNavigation();
-  // Only an open panel is a right panel: mobile covers the screen with any panel it gets.
+  const web = (PLATFORM as string) === "web";
   const botPanelOpen =
     isBotPanelOpen(new URLSearchParams(nav.search as Record<string, string>)) && botFromPath(nav.pathname) !== null;
+  // In the mobile app it is a drawer. A right panel covers the full screen there.
+  const botPanel = botPanelOpen && rightPanel == null ? <BotPanelOverlay /> : null;
   return (
     <OverlayBridge>
       <AppShell
         sidebar={<Sidebar active={active} />}
         topBar={topBar}
         composer={composer}
-        dimMain={botPanelOpen && rightPanel == null}
-        rightPanel={rightPanel ?? (botPanelOpen ? <BotPanelOverlay /> : null)}
+        rightPanel={rightPanel ?? (web ? botPanel : null)}
       >
         {children}
       </AppShell>
+      {web ? null : botPanel}
       <SettingsOverlay />
       <NewOverlay />
     </OverlayBridge>

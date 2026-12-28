@@ -85,6 +85,16 @@ describe("ChannelEngine", () => {
     ]);
   });
 
+  it("shows a published Report as a card in the Thread (#121)", async () => {
+    const { engine, bots } = setup();
+    const threadId = await engine.postThread({ markdown: "Publish the prices" });
+    const { runId, botId } = bots.take()!;
+    const report = { reportId: "rpt_1", title: "Pricing", url: "https://duckbot.example/api/r/token" };
+    const event = { runId, botId, status: "done" as const, text: "Done.", failedSteps: 0, reports: [report] };
+    await engine.botEvent({ type: "ended", ...event });
+    expect(engine.thread(threadId).replies.at(-1)?.cards).toEqual([{ type: "report", ...report }]);
+  });
+
   it("removeMember (Delete Bot) keeps the posts with the name and drops the active replies", async () => {
     const { engine, bots } = setup();
     const threadId = await engine.postThread({ markdown: "Compare plans." });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { splitChatFiles, type ChatFile } from "@duckbot/domain";
+import { splitChatFiles, type ChatFile, type Quote } from "@duckbot/domain";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { Fragment, StrictMode, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -52,7 +52,7 @@ afterEach(() => {
 });
 
 /** The User writes a message with one file, selects Send during the upload, and leaves the chat. */
-async function sendAndLeave() {
+async function sendAndLeave(quote?: Quote) {
   const storage = fakeStorage(new Map());
   const uploads: Array<{ id: string; resolve: () => void; reject: (error: Error) => void }> = [];
   const client = fakeClient({
@@ -85,7 +85,7 @@ async function sendAndLeave() {
   const text = userTextFor(storage, USER.id);
   text.set(KEY, "Read this");
   await act(async () => chat.result.current.attach([picked]));
-  act(() => chat.result.current.send({ text: "Read this", kept: true }));
+  act(() => chat.result.current.send({ text: "Read this", quote, kept: true }));
   expect(chat.result.current.sending).toBe(true);
   chat.unmount();
   return { storage, text, uploads, onSend, openChat };
@@ -105,6 +105,17 @@ it("sends the message one time when the User is on another page", async () => {
   expect(again.result.current).toMatchObject({ sending: false, files: [] });
   expect(t.onSend).not.toHaveBeenCalled();
   expect(frames()).toHaveLength(1);
+});
+
+it("sends the Quote with the message, and empties the Quote of the draft", async () => {
+  const quote = { messageId: "m1", author: "bot", kind: "words", text: "Friday" } as const;
+  const t = await sendAndLeave(quote);
+  t.text.set(`${KEY}.quote`, JSON.stringify(quote));
+  await act(async () => t.uploads[0]!.resolve());
+  await waitFor(() => expect(FakeWebSocket.all).toHaveLength(1));
+  FakeWebSocket.all[0]!.open();
+  expect(JSON.parse(FakeWebSocket.all[0]!.sent[0]!)).toMatchObject({ forwardedProps: { duckbotQuote: quote } });
+  expect(t.text.get(`${KEY}.quote`)).toBeNull();
 });
 
 it("gives the wait back to the chat when the User returns", async () => {

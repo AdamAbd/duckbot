@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type { SettingsTab } from "../settings/settings-modal.types";
+import type { SettingsModalGroup } from "../settings/settings-modal.types";
 
 vi.mock("react-native", () => import("../../test/rn-mock.native"));
 vi.mock("uniwind", () => import("../../test/native-mocks").then((m) => m.uniwind));
@@ -58,13 +58,14 @@ describe("native AppShell", () => {
     for (const text of ["Needs your Approval", "Mon", "99+"]) expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getByLabelText("More than 99 unread messages")).toBeTruthy();
   });
-  it("exposes both History and More", () => {
-    const history = vi.fn(),
+  it("Work and More share one pill", () => {
+    const work = vi.fn(),
       more = vi.fn();
-    render(<TopBar onHistory={history} onMore={more} />);
-    fireEvent.click(screen.getByLabelText("History"));
+    render(<TopBar onWork={work} onMore={more} />);
+    expect(screen.getByLabelText("Work").parentElement).toBe(screen.getByLabelText("More").parentElement);
+    fireEvent.click(screen.getByLabelText("Work"));
     fireEvent.click(screen.getByLabelText("More"));
-    expect(history).toHaveBeenCalledOnce();
+    expect(work).toHaveBeenCalledOnce();
     expect(more).toHaveBeenCalledOnce();
   });
   it("shows the view switch, one title and the actions of a page", () => {
@@ -126,10 +127,23 @@ describe("native AppShell", () => {
 });
 
 describe("native Settings Sheet", () => {
+  const row = (label: string, attention?: string) => ({ value: label.toLowerCase(), label, icon: null, attention });
+  const GROUPS: SettingsModalGroup[] = [
+    { label: "You", tabs: [row("Account"), row("Notifications"), row("Usage")] },
+    { label: "Bots", tabs: [row("Models"), row("Apps", "1 needs sign-in"), row("Computers")] },
+  ];
+
   function Harness({ onLogOut }: { onLogOut: () => void }) {
-    const [tab, setTab] = useState<SettingsTab>("account");
+    const [tab, setTab] = useState("account");
     return (
-      <SettingsModal open onOpenChange={() => undefined} tab={tab} onTabChange={setTab} onLogOut={onLogOut}>
+      <SettingsModal
+        open
+        onOpenChange={() => undefined}
+        groups={GROUPS}
+        tab={tab}
+        onTabChange={setTab}
+        onLogOut={onLogOut}
+      >
         <span>Page body</span>
       </SettingsModal>
     );
@@ -139,23 +153,25 @@ describe("native Settings Sheet", () => {
     const onLogOut = vi.fn();
     render(<Harness onLogOut={onLogOut} />);
     for (const label of [
+      "You",
       "Account",
+      "Notifications",
+      "Usage",
+      "Bots",
       "Models",
       "Apps",
-      "Skills",
-      "Vault",
+      "1 needs sign-in",
       "Computers",
-      "Usage",
-      "Notifications",
       "Log out",
     ]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
     fireEvent.click(screen.getByText("Models"));
     expect(screen.getByRole("heading").textContent).toBe("Models");
+    expect(screen.queryByLabelText("Close")).toBeNull();
     expect(screen.getByText("Page body")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Back"));
-    expect(screen.getByRole("heading").textContent).toBe("Settings");
+    expect(screen.getAllByRole("heading")[0]!.textContent).toBe("Settings");
   });
 
   it("Log out calls sign-out directly without opening Account", () => {
@@ -170,7 +186,7 @@ describe("native Settings Sheet", () => {
 
   it("a link to a page other than Account opens that page", () => {
     render(
-      <SettingsModal open onOpenChange={() => undefined} tab="computers" onTabChange={() => undefined}>
+      <SettingsModal open onOpenChange={() => undefined} groups={GROUPS} tab="computers" onTabChange={() => undefined}>
         <span>Computers body</span>
       </SettingsModal>,
     );

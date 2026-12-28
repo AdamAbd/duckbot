@@ -1,0 +1,329 @@
+import { queryKeys, useApps, useMcpServers, usePlatform, useVendors } from "@duckbot/data";
+import type { ComputersView, ModelVendor, SecretMetadata, Skill, SkillReview } from "@duckbot/domain";
+import { useQueryClient } from "@tanstack/react-query";
+import { Bell, Blocks, BookOpen, Brain, Gauge, KeyRound, Monitor, UserRound } from "lucide-react";
+import { PairDesktop } from "../computer";
+import { providerProblem, vendorLabel } from "./catalog";
+import { AccountPage, NotificationsSection } from "./pages/account";
+import { AddProviderPage } from "./pages/add-provider";
+import { AppsPage, ConnectedAppsPage } from "./pages/apps";
+import { ComputersPage } from "./pages/computers";
+import { AddMcpPage, McpReviewPage } from "./pages/mcp";
+import { ModelsBar, ModelsPage } from "./pages/models";
+import { ProviderPage } from "./pages/provider";
+import { AddSkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
+import { UsagePage } from "./pages/usage";
+import { VaultPage } from "./pages/vault";
+import { useCached, type SettingsParams, type SettingsTab } from "./settings-tab";
+
+/** `1 key missing`, `2 keys missing`. */
+const count = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+
+/** One read of both lists when Settings opens, and no poll. The Apps page uses the same data. */
+function useAppsStatus() {
+  const apps = useApps().data?.connections ?? [];
+  const all = [...apps, ...(useMcpServers().data ?? [])];
+  const expired = all.filter((a) => a.status === "needs-sign-in").length;
+  const broken = all.filter((a) => a.status === "error").length;
+  const connected = all.filter((a) => a.status === "connected").length;
+  return {
+    ...(connected ? { value: `${connected} connected` } : {}),
+    ...(expired
+      ? { attention: count(expired, "needs sign-in", "need sign-in") }
+      : broken
+        ? { attention: `${broken} not working` }
+        : {}),
+  };
+}
+
+function useModelsStatus() {
+  const vendors = useVendors().data ?? [];
+  const missing = vendors.filter((v) => !v.hasKey).length;
+  const broken = vendors.filter((v) => providerProblem(v)).length;
+  if (missing) return { attention: count(missing, "key missing", "keys missing") };
+  return broken ? { attention: count(broken, "provider to fix", "providers to fix") } : {};
+}
+
+function useSkillsStatus() {
+  const skills = useCached<Skill[]>(queryKeys.skills);
+  return skills?.length ? { value: `${skills.length} installed` } : {};
+}
+
+function useVaultStatus() {
+  const secrets = useCached<SecretMetadata[]>(queryKeys.secrets);
+  return secrets?.length ? { value: count(secrets.length, "secret") } : {};
+}
+
+function useComputersStatus() {
+  const online = useCached<ComputersView>(queryKeys.computers)?.desktops.filter((d) => d.presence === "online").length;
+  return online ? { value: `${online} online` } : {};
+}
+
+function ProviderTitle({ params }: { params: SettingsParams }) {
+  const vendor = params["provider"];
+  const { data } = useVendors();
+  if (!data) return vendorLabel(vendor as ModelVendor) ?? "Models";
+  return data.find((v) => v.vendor === vendor)?.label ?? "Models";
+}
+
+function ProviderDescription({ params }: { params: SettingsParams }) {
+  const vendor = params["provider"];
+  const { data } = useVendors();
+  if (data && !data.some((v) => v.vendor === vendor)) return null;
+  return vendor === "openrouter"
+    ? "Turn on only the models you want to see in pickers."
+    : "Turn off models you don't use. They leave every model picker.";
+}
+
+function McpTitle({ params }: { params: SettingsParams }) {
+  return useMcpServers().data?.find((s) => s.id === params["mcp"])?.name ?? "MCP server";
+}
+
+function SkillReviewTitle({ params }: { params: SettingsParams }) {
+  return useQueryClient().getQueryData<SkillReview>(skillReviewKey(params["review"]!))?.name ?? "Review";
+}
+
+const PairDescription = () =>
+  usePlatform().kind === "desktop"
+    ? "Connect this Desktop to your account."
+    : "Enter the 8-character code shown in the Duck Bot Desktop app.";
+
+/** Not `view`: the Bot Panel and Tasks have a parameter with that name on the page below Settings. */
+const CONNECTED_APPS = { show: "connected" };
+
+/**
+ * All Settings tabs, in the order of the design (Figma 09.01 G1 and 09.04 M1). A tab is here only
+ * when its page exists. To add a tab or a page, add an entry: the shell does not change.
+ */
+export const SETTINGS_TABS: readonly SettingsTab[] = [
+  {
+    id: "account",
+    group: "You",
+    label: "Account",
+    description: "Your sign-in and how Duck Bot shows time.",
+    icon: UserRound,
+    pages: [{ Page: AccountPage }],
+    settings: [
+      { label: "Name" },
+      { label: "Sign-in methods", words: ["Google", "GitHub", "password"] },
+      { label: "Time zone", words: ["clock"] },
+      { label: "Theme", words: ["dark", "light", "appearance"] },
+      { label: "Allowed senders", words: ["email", "Bot address"] },
+      { label: "Notifications", words: ["alerts", "Needs you"] },
+      { label: "Log out", words: ["sign out"] },
+      { label: "Delete account" },
+    ],
+  },
+  {
+    id: "notifications",
+    group: "You",
+    label: "Notifications",
+    description: "What Duck Bot tells you about.",
+    icon: Bell,
+    // Web and Desktop show this part in Account.
+    mobileOnly: true,
+    pages: [{ Page: () => <NotificationsSection standalone focus={false} /> }],
+    settings: [
+      { label: "This phone", words: ["push"] },
+      { label: "Needs you", words: ["Approvals"] },
+      { label: "Done while you were away", words: ["Routines"] },
+    ],
+  },
+  {
+    id: "usage",
+    group: "You",
+    label: "Usage",
+    description: "What your Bots used and what your coding agents have left.",
+    icon: Gauge,
+    pages: [{ Page: UsagePage }],
+    settings: [
+      { label: "Coding agents", words: ["limits"] },
+      { label: "Warn me at 80%", words: ["limits"] },
+    ],
+  },
+  {
+    id: "models",
+    group: "Bots",
+    label: "Models",
+    description: "How your Bots think. Uses your own keys.",
+    icon: Brain,
+    useStatus: useModelsStatus,
+    pages: [
+      {
+        reads: ["slot", "q"],
+        BottomBar: ModelsBar,
+        Page: ({ params, open }) => (
+          <ModelsPage
+            slot={params["slot"]}
+            q={params["q"] ?? ""}
+            // Not a new history entry: Back would open the same page again after the picker closes.
+            onSlot={(slot) => open(slot ? { slot } : {}, { replace: true })}
+            onClearSearch={() => open({}, { replace: true })}
+            onOpenProvider={(provider) => open({ provider })}
+            onAddProvider={() => open({ add: "provider" })}
+            onOpenComputers={() => open({}, { tab: "computers" })}
+          />
+        ),
+      },
+      {
+        when: { add: "provider" },
+        title: "Add provider",
+        description: "Your key is saved to the Vault. Bots never see it.",
+        Page: () => <AddProviderPage />,
+      },
+      {
+        when: { provider: true },
+        title: ProviderTitle,
+        description: ProviderDescription,
+        Page: ({ params, open }) => (
+          <ProviderPage vendor={params["provider"]!} onRemoved={() => open({}, { replace: true })} />
+        ),
+      },
+    ],
+    settings: [
+      { label: "Main model", words: ["Effort"] },
+      { label: "Background model" },
+      { label: "Backup model" },
+      { label: "Add provider", words: ["key", "vendor"], params: { add: "provider" } },
+    ],
+  },
+  {
+    id: "apps",
+    group: "Bots",
+    label: "Apps",
+    description: "Apps your Bots can use. Each Bot picks its own.",
+    icon: Blocks,
+    useStatus: useAppsStatus,
+    pages: [
+      {
+        reads: ["q"],
+        fill: true,
+        Page: ({ params, open }) => (
+          <AppsPage
+            q={params["q"] ?? ""}
+            onQueryChange={(q) => open({ q }, { replace: true })}
+            onAddCustom={() => open({ add: "mcp" })}
+            onOpenConnected={() => open(CONNECTED_APPS)}
+          />
+        ),
+      },
+      {
+        when: CONNECTED_APPS,
+        reads: ["q"],
+        title: "Connected Apps",
+        fill: true,
+        Page: ({ params, open }) => (
+          <ConnectedAppsPage
+            q={params["q"] ?? ""}
+            onQueryChange={(q) => open({ ...CONNECTED_APPS, q }, { replace: true })}
+            onAddCustom={() => open({ add: "mcp" })}
+            onOpenMcp={(mcp) => open({ mcp })}
+            onBrowse={() => open({})}
+          />
+        ),
+      },
+      {
+        when: { add: "mcp" },
+        title: "Add custom MCP",
+        description: "Connect any HTTPS MCP server. Bots use it after you review its tools.",
+        Page: ({ open }) => <AddMcpPage onAdded={(mcp) => open({ mcp }, { replace: true })} />,
+      },
+      {
+        when: { mcp: true },
+        title: McpTitle,
+        description: "Choose what each tool may do before Bots use it.",
+        back: CONNECTED_APPS,
+        Page: ({ params, open }) => (
+          <McpReviewPage id={params["mcp"]!} onDone={() => open(CONNECTED_APPS)} onMissing={() => open({})} />
+        ),
+      },
+    ],
+    settings: [
+      { label: "Connected Apps", params: CONNECTED_APPS },
+      { label: "Composio key" },
+      { label: "Add custom MCP", words: ["server"], params: { add: "mcp" } },
+      { label: "Agents with access", words: ["Coding Agent"] },
+    ],
+  },
+  {
+    id: "skills",
+    group: "Bots",
+    label: "Skills",
+    description: "Skills teach your Bots how to do a task.",
+    icon: BookOpen,
+    useStatus: useSkillsStatus,
+    pages: [
+      {
+        Page: ({ open }) => (
+          <SkillsPage onAdd={() => open({ add: "skill" })} onReview={(review) => open({ add: "skill", review })} />
+        ),
+      },
+      {
+        when: { add: "skill", review: true },
+        title: SkillReviewTitle,
+        description: "Check what it reads, changes and runs before you install it.",
+        back: { add: "skill" },
+        Page: ({ params, open }) => (
+          <SkillReviewPage
+            slug={params["review"]!}
+            onRestart={() => open({ add: "skill" }, { replace: true })}
+            onInstalled={() => open({}, { replace: true })}
+          />
+        ),
+      },
+      {
+        when: { add: "skill" },
+        title: "Add a skill",
+        description: "You pick which Bots use it after it installs.",
+        Page: ({ open }) => <AddSkillPage onReview={(review) => open({ add: "skill", review })} />,
+      },
+    ],
+    settings: [{ label: "Installed Skills" }, { label: "Add a skill", words: ["GitHub"], params: { add: "skill" } }],
+  },
+  {
+    id: "vault",
+    group: "Bots",
+    label: "Vault",
+    description: "Keys your Bots use. Bots never see the values.",
+    icon: KeyRound,
+    useStatus: useVaultStatus,
+    pages: [{ Page: () => <VaultPage /> }],
+    settings: [
+      { label: "Secrets", words: ["keys", "tokens"] },
+      { label: "Secret manager", words: ["Infisical"] },
+    ],
+  },
+  {
+    id: "computers",
+    group: "Bots",
+    label: "Computers",
+    description: "Where Bots run commands, Skills and coding agents.",
+    icon: Monitor,
+    useStatus: useComputersStatus,
+    pages: [
+      {
+        reads: ["add"],
+        Page: ({ params, open }) => (
+          <ComputersPage
+            onPair={() => open({ pair: "desktop" })}
+            addCloud={params["add"] === "cloud"}
+            onAddCloud={(on) => open(on ? { add: "cloud" } : {}, { replace: !on })}
+          />
+        ),
+      },
+      {
+        when: { pair: "desktop" },
+        title: "Pair a Desktop",
+        description: PairDescription,
+        Page: ({ open }) => <PairDesktop onDone={() => open({}, { replace: true })} />,
+      },
+    ],
+    settings: [
+      { label: "Desktops", words: ["Folder access"] },
+      { label: "Pair a Desktop", params: { pair: "desktop" } },
+      { label: "Cloud computers", words: ["Instabox"] },
+      { label: "Connect Instabox", params: { add: "cloud" } },
+      { label: "Pause all Runs", words: ["stop"] },
+    ],
+  },
+];

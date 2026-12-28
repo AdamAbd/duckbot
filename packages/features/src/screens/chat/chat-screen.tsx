@@ -15,7 +15,10 @@ import {
   interactiveBrain,
   keepFileNames,
   mustReadApproval,
+  quoteOf,
   splitChatFiles,
+  type Quote as QuoteData,
+  type QuoteSource,
   withFileNames,
 } from "@duckbot/domain";
 import { ProjectPicker } from "../computer/project-picker";
@@ -40,6 +43,7 @@ import {
   FileDropOverlay,
   FieldDescription,
   PLATFORM,
+  Quote,
   JumpButton,
   MessageList,
   ModelError,
@@ -65,14 +69,20 @@ import { useSession } from "../../app/session";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { appLogo } from "../settings/catalog";
 import { CodingRunCard } from "../computer/coding-run-card";
+import { useNow } from "../desk/shared";
+import { WorkPanel } from "../work/work-panel";
 import { activeModel, isWork } from "./active-model";
 import { ApprovalBlock, useApprovalActions } from "./approval-block";
 import { A4_CHIP_LABELS, useOnboardingItems } from "./onboarding";
+import { IncomingEmailCard } from "./email-card";
+import { ReportCard } from "./report-card";
 import { SecretRequestBlock } from "./secret-card";
 import {
+  answersEmail,
   buildThread,
   dockedDescription,
   firstNewIndex,
+  itemOfMessage,
   lastBubble,
   lastUserMessage,
   messageText,
@@ -81,23 +91,13 @@ import {
   type ThreadItem,
 } from "./thread-model";
 import { copySelection, messageActions } from "./message-actions";
+import { useQuoteDraft } from "./quote-draft";
 import { useReactions } from "./reaction-outbox";
 import { composerText } from "./composer-text";
 import { useSeenMessages } from "../bots/contacts";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
 import { HandoffRow } from "../bots/handoff";
-
-/** Ticks while something is working (Worked Trace timer, Approval expiry). */
-function useNow(intervalMs: number | null): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (intervalMs === null) return;
-    const id = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(id);
-  }, [intervalMs]);
-  return now;
-}
 
 /** True once `value` stayed true for `ms` (Connection Notice shows only after a short delay). */
 export function useReconnectWarning(value: boolean): boolean {
@@ -163,10 +163,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   }, [mutating, refetchApps, refetchSkills]);
   const listRef = useRef<MessageListHandle>(null);
   const [view, setView] = useState<MessageListView>({ visibleIds: [], atEnd: true });
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; text: string; quote?: QuoteData | undefined } | null>(null);
   const [preview, setPreview] = useState<PreviewFile | null>(null);
   const draftKey = `bot.${bot}`;
   const draftStore = useComposerDraft(draftKey);
+  const [quote, setQuote] = useQuoteDraft(draftKey);
   /** The message in the editor. The Composer shows its File Names as tokens. */
   const original = useMemo(() => {
     if (!editing) return null;
@@ -177,10 +178,12 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     connected: chat.status !== "reconnecting",
     open: chat.status === "open",
     draftKey,
-    onSend: (text, project) => {
+    onSend: (message) => {
       draftStore.clear();
+      setQuote(undefined);
       setDraft(null);
-      if (text.trim()) leaveOnboarding(() => chat.send(text.trim(), project));
+      const text = message.text.trim();
+      if (text) leaveOnboarding(() => chat.send({ ...message, text }));
     },
   });
   const [newReply, setNewReply] = useState(false);
@@ -189,6 +192,20 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const dropRef = useRef<HTMLDivElement>(null);
   const dragCounter = useRef(0);
   const [dragging, setDragging] = useState(false);
+  const changeQuote = (next: QuoteData | undefined) => {
+    uploads.touch();
+    setQuote(next);
+  };
+  const replyTo = (source: QuoteSource) => (words?: string) => {
+    if (editing || uploads.sending) {
+      toast.error("Couldn't reply", {
+        description: editing ? "Send or cancel your edit first." : "Your message waits for its files. Cancel it first.",
+      });
+      return;
+    }
+    const next = quoteOf(source, words);
+    if (next) changeQuote(next);
+  };
   /** The Composer cannot take files during an edit or a wait. */
   const addFiles = (files: File[]) => {
     const reason = editing
@@ -286,6 +303,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   }, [view.atEnd]);
 
   const lastUser = lastUserMessage(items);
+  const canRetry = !answersEmail(items);
   const idle = !chat.active;
   const step = onboarding.data?.step;
 
@@ -299,7 +317,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   );
 
   const [draft, setDraft] = useState<string | null>(null);
-  const [projectPrompt, setProjectPrompt] = useState<{ text: string; kept?: boolean } | null>(null);
+  const [projectPrompt, setProjectPrompt] = useState<{
+    text: string;
+    quote?: QuoteData | undefined;
+    kept?: boolean;
+  } | null>(null);
   const composerKey = editing ? `edit-${editing.id}` : draft !== null ? "restored" : "compose";
   const { endUndo } = uploads;
   useEffect(() => endUndo(), [endUndo, composerKey, projectPrompt]);
@@ -311,13 +333,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const sendText = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    leaveOnboarding(() => chat.send(trimmed));
+    leaveOnboarding(() => chat.send({ text: trimmed }));
   };
 
   const onSubmit = (message: ComposerSubmit) => {
     if (editing && original) {
       const text = composerText(message.markdown);
-      if (text || original.files.length) chat.edit(editing.id, withFileNames(splitFileNames(text), original.files));
+      if (text || original.files.length)
+        chat.edit(editing.id, withFileNames(splitFileNames(text), original.files), editing.quote);
       setEditing(null);
       return;
     }
@@ -337,12 +360,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         (!settings.data.workingFolder &&
           /\b(repo(sitory)?|codebase|pull request|project|proyek|fix (the )?bug|perbaiki bug)\b/i.test(text)))
     ) {
-      setProjectPrompt({ text: withoutProject(text), kept });
+      // As the text, the Quote leaves the Composer, unless the Composer keeps them.
+      setProjectPrompt({ text: withoutProject(text), quote, kept });
+      if (!kept) setQuote(undefined);
       return;
     }
     // The open picker is for the text that this message has now.
     if (projectPrompt?.kept) setProjectPrompt(null);
-    uploads.send({ text, kept });
+    uploads.send({ text, quote, kept });
     if (kept) leaveOnboarding();
   };
 
@@ -405,6 +430,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             reactions={react?.reactions}
             actions={messageActions({
               react: react?.picker,
+              onReply: replyTo({
+                messageId: segment.messageId,
+                author: "bot",
+                text: messageText(segment.message.text),
+              }),
               text: segment.message.streaming ? undefined : messageText(segment.message.text),
               ...more,
             })}
@@ -426,6 +456,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         );
       case "secret":
         return <SecretRequestBlock key={key} requestId={segment.requestId} />;
+      case "report":
+        return <ReportCard key={key} reportId={segment.reportId} title={segment.title} url={segment.url} />;
     }
   };
 
@@ -470,7 +502,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         ) : null}
         {item.after.map((s, i) => renderSegment(s, `a${i}`, moreFor(s)))}
         {item.problem?.kind === "model-key" ? (
-          <ModelError onRetry={chat.retry} onUpdateKey={() => setSearch({ settings: "models" })} />
+          <ModelError
+            onRetry={canRetry ? chat.retry : undefined}
+            onUpdateKey={() => setSearch({ settings: "models" })}
+          />
         ) : item.problem?.kind === "model" ? (
           <ErrorCard
             title="Couldn't finish"
@@ -497,12 +532,15 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   };
 
   const renderItem = (item: ThreadItem, index: number): ReactNode => {
-    if (item.kind === "bot") return renderBot(item, index === lastBotIndex, Boolean(editing) && index > editIndex);
+    if (item.kind === "bot")
+      return renderBot(item, index === lastBotIndex && canRetry, Boolean(editing) && index > editIndex);
+    if (item.kind === "email") return <IncomingEmailCard email={item.email} createdAt={item.createdAt} />;
     const { text, files } = splitChatFiles(item.text);
     const isLast = lastUser?.id === item.id;
     const react = item.pending ? undefined : reactionsOf(item.id, item.reactions);
     const actions = messageActions({
       react: react?.picker,
+      onReply: item.pending ? undefined : replyTo({ messageId: item.id, author: "user", text, files }),
       text: text || files.map((f) => f.name).join(", "),
       source: files.some((f) => f.at)
         ? fileNameParts(text, files)
@@ -514,13 +552,17 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         isLast && idle && !item.pending && !item.waiting && !uploads.sending
           ? () => {
               draftStore.flush();
-              setEditing(editing?.id === item.id ? null : { id: item.id, text: item.text });
+              setEditing(editing?.id === item.id ? null : { id: item.id, text: item.text, quote: item.quote });
             }
           : undefined,
     });
     const attachments = <SentFiles bot={bot} files={files} states={item.fileStates} onOpen={setPreview} />;
+    const quoted = item.quote && itemOfMessage(items, item.quote.messageId);
     return (
       <ChatTurn>
+        {item.quote ? (
+          <Quote text={item.quote.text} onSelect={quoted && (() => listRef.current?.scrollToItem(quoted.id))} />
+        ) : null}
         {text ? (
           <>
             {attachments}
@@ -580,6 +622,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           const text = promptText(projectPrompt.text);
           draftStore.onChange(text);
           setDraft(text);
+          if (!quote) setQuote(projectPrompt.quote);
         }
         setProjectPrompt(null);
       }}
@@ -588,12 +631,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         const current = draftStore.getCurrent();
         if (projectPrompt.kept) {
           // The User can change the text while the picker is open.
-          uploads.send({ text: withoutProject(composerText(current)), project, kept: true });
+          uploads.send({ text: withoutProject(composerText(current)), project, quote, kept: true });
           return;
         }
         const { text } = projectPrompt;
         if (uploads.uploads.every((u) => u.status === "ready")) {
-          uploads.send({ text, project });
+          uploads.send({ text, project, quote: projectPrompt.quote });
+          // The Composer can have a Quote for the next message.
+          if (quote) setQuote(quote);
           return;
         }
         // The User added files after Send: the text goes back to the Composer, and waits with them.
@@ -601,8 +646,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         draftStore.onChange(draftText);
         draftStore.flush();
         setDraft(draftText);
+        const both = quote ?? projectPrompt.quote;
+        setQuote(both);
         // With new text in the Composer, the User selects Send again.
-        if (!current) uploads.send({ text, project, kept: true });
+        if (!current) uploads.send({ text, project, quote: both, kept: true });
       }}
     />
   ) : undefined;
@@ -673,9 +720,17 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
 
   const placeholder = editing ? "Edit your message" : working ? "Add to this while it works" : `Message ${botName}`;
 
+  const workOpen = nav.search["panel"] === "work";
+  const workPanel = workOpen ? (
+    <WorkPanel bot={bot} botName={botName} character={character} store={chat.store} />
+  ) : null;
+  const web = (PLATFORM as string) === "web";
+
   return (
     <AppPage
       active="chats"
+      // On mobile, Work is a drawer. A right panel covers the full screen there.
+      rightPanel={web ? workPanel : null}
       topBar={
         <TopBar
           identity={{
@@ -687,11 +742,12 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
               status: chat.active?.status ?? null,
               step: chat.active && "steps" in chat.active && chat.active.steps.some(isWork) ? "step" : null,
             }),
-            onSelect: () => setSearch({ panel: "profile" }),
+            onSelect: () => setSearch({ panel: "profile", view: undefined }),
           }}
           onBack={() => nav.navigate("/chat")}
-          onHistory={() => setSearch({ panel: "memory", view: "activity" })}
-          onMore={() => setSearch({ panel: "profile" })}
+          onWork={() => setSearch({ panel: workOpen ? undefined : "work", view: undefined })}
+          workOpen={workOpen}
+          onMore={() => setSearch({ panel: "profile", view: undefined })}
         />
       }
       composer={
@@ -717,6 +773,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           mentionItems={[...fileItems, ...appItems]}
           skillItems={skillItems}
           attachments={editing ? undefined : uploads.files}
+          quote={editing ? editing.quote : quote}
+          onRemoveQuote={() => (editing ? setEditing({ ...editing, quote: undefined }) : changeQuote(undefined))}
           onAttach={addFiles}
           attachOff={Boolean(editing)}
           onOpenAttachment={(id) => {
@@ -737,7 +795,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             idle && lastUser && !uploads.sending
               ? () => {
                   draftStore.flush();
-                  setEditing({ id: lastUser.id, text: lastUser.text });
+                  setEditing({ id: lastUser.id, text: lastUser.text, quote: lastUser.quote });
                 }
               : undefined
           }
@@ -766,6 +824,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           </MessageSelection>
         )}
       </Box>
+      {web ? null : workPanel}
       {dragging ? <FileDropOverlay /> : null}
       {preview ? <ChatFilePreview key={preview.id} bot={bot} file={preview} onClose={() => setPreview(null)} /> : null}
     </AppPage>

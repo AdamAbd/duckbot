@@ -1,4 +1,4 @@
-import type { CodingAgent, TriggerEventInput } from "@duckbot/domain";
+import type { CodingAgent, IncomingEmail, TriggerEventInput } from "@duckbot/domain";
 
 /**
  * Seams for the Proactivity component (Routines, Triggers, Heartbeat, Dreaming, Desk). The
@@ -27,6 +27,8 @@ export interface BackgroundRunRequest {
     targetId: string;
     systemPrompt: string;
     meta: Record<string, unknown>;
+    /** The card of an incoming email. It is saved with the prompt. */
+    email?: IncomingEmail;
   };
 }
 

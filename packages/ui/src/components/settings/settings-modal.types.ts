@@ -1,41 +1,68 @@
 import type { ReactNode } from "react";
 import type { ActionProps } from "../../lib/types";
 
-export type SettingsTab = "account" | "models" | "apps" | "skills" | "vault" | "computers" | "usage";
+/** One tab in the list. The list comes from the application, so a new tab changes nothing here. */
+export interface SettingsModalTab {
+  value: string;
+  label: string;
+  /** For a screen reader. The page shows only its title. */
+  description?: string;
+  /** A 16 px icon. */
+  icon: ReactNode;
+  /** Short value on the mobile list, for example `4 installed`. */
+  status?: string;
+  /**
+   * What the User must do, for example `1 needs sign-in`. Desktop shows an amber dot and gives this
+   * text to a screen reader. The mobile list shows the text in place of `status`.
+   */
+  attention?: string;
+}
 
-/** Global settings modal (880×828): nav left, page right. */
+export interface SettingsModalAction extends ActionProps {
+  /** Small pictures before the label, for example the logos of the connected Apps. */
+  media?: ReactNode;
+}
+
+export interface SettingsModalGroup {
+  label: string;
+  tabs: readonly SettingsModalTab[];
+}
+
+/**
+ * Global Settings Modal (880×828): the tabs at the left and the page at the right. On a phone and in
+ * a narrow window, the list and the page each fill the screen.
+ */
 export interface SettingsModalProps {
-  showIndex?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  tab: SettingsTab;
-  onTabChange: (tab: SettingsTab) => void;
-  /** Override the page title (default: the tab name). Drill-in pages set their own title. */
-  title?: string;
-  /** Override the page description (default: Figma copy per tab). */
-  description?: string;
-  /** Shows a back button before the title (drill-in pages). */
+  groups: readonly SettingsModalGroup[];
+  tab: string;
+  onTabChange: (tab: string) => void;
+  /** Page title. Default: the label of the tab. */
+  title?: ReactNode;
+  /** Text below the title of a detail page. */
+  description?: ReactNode;
+  /** A new value starts the page at its top. Default: the tab. */
+  pageKey?: string;
+  /** Back of a detail page, on each Surface. */
   onBack?: () => void;
   /** Header action, for example `Add secret` (Vault) or `Pair a Desktop` (Computers). */
-  action?: ActionProps;
-  /** `default` (primary) for review pages: `Install` (H7), `Connect` (H8), `Add` (H9). Default `outline`. */
+  action?: SettingsModalAction;
+  /** `default` (primary) for review pages, for example `Install`. Default `outline`. */
   actionVariant?: "outline" | "default";
   children?: ReactNode;
-  /**
-   * Mobile Settings Sheet (M1) only: the second card has `Notifications` and `Log out`.
-   * The sheet opens on the list; picking a row calls `onTabChange` and shows that page. Desktop ignores both.
-   */
-  onNotifications?: () => void;
+  /** Phone and narrow window: an `ActionBar` below the page, for example a search field and a round `+`. */
+  bottomBar?: ReactNode;
+  /** The page fills the area and scrolls by itself, for example `Catalog`. Default: the modal scrolls. */
+  fill?: boolean;
+  /** Phone and narrow window: show the list, not the page. A wide window always shows both. */
+  showIndex?: boolean;
+  /** Phone and narrow window: Back of the first page of a tab. */
+  onShowIndex?: () => void;
+  /** The last row of the list on a phone and in a narrow window. */
   onLogOut?: () => void;
 }
 
-/** Copy from Figma for each tab. */
-export const SETTINGS_TABS: readonly { value: SettingsTab; label: string; description: string }[] = [
-  { value: "account", label: "Account", description: "Your sign-in and how Duck Bot shows time." },
-  { value: "models", label: "Models", description: "How your Bots think. Uses your own keys." },
-  { value: "apps", label: "Apps", description: "Apps your Bots can use. Each Bot picks its own." },
-  { value: "skills", label: "Skills", description: "Skills teach your Bots how to do a task." },
-  { value: "vault", label: "Vault", description: "Keys your Bots use. Bots never see the values." },
-  { value: "computers", label: "Computers", description: "Where Bots run commands, Skills and coding agents." },
-  { value: "usage", label: "Usage", description: "What your Bots used and what your coding agents have left." },
-];
+export function currentTab(groups: readonly SettingsModalGroup[], tab: string): SettingsModalTab | undefined {
+  return groups.flatMap((group) => group.tabs).find((t) => t.value === tab);
+}
