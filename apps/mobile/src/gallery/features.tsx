@@ -52,7 +52,6 @@ import {
   Message,
   AttachmentTile,
   MessageContent,
-  ModelError,
   NotificationPreview,
   NowLine,
   PageHeader,
@@ -298,8 +297,7 @@ export const featureSections: GallerySection[] = [
         />
         <ConnectionNotice />
         <View className="flex-row gap-2">
-          <JumpButton kind="new-reply" />
-          <JumpButton kind="needs-you" />
+          <JumpButton />
         </View>
       </>
     ),
@@ -362,7 +360,6 @@ export const featureSections: GallerySection[] = [
           description="Notion didn't answer. Nothing was sent."
           onRetry={() => undefined}
         />
-        <ModelError onRetry={() => undefined} />
         <RoundLimit />
         <ChoiceDemo />
       </>

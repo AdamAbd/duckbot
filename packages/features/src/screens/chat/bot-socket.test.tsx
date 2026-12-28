@@ -171,6 +171,108 @@ describe("BotSocket", () => {
     }
   });
 
+  describe("deliver", () => {
+    const start = async () => {
+      const s = socket();
+      s.start();
+      await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+      return s;
+    };
+    const at = async (count: number) => {
+      await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(count));
+      return FakeWebSocket.instances[count - 1]!;
+    };
+    const saved = (runId: string) => ({
+      type: "CUSTOM",
+      name: "duckbot.thread-updated",
+      value: { threadId: "main", messageId: `usr_${runId}` },
+    });
+    const runs = (ws: FakeWebSocket) => ws.sent.map((f) => (JSON.parse(f) as { runId: string }).runId);
+
+    it("sends a message again with the same run id until the server has it", async () => {
+      const s = await start();
+      const first = await at(1);
+      first.open();
+      const done = vi.fn();
+      void s.deliver({ runId: "r1", text: "One" }).then(done);
+      const unsent = s.deliver({ runId: "r2", text: "Two" });
+      expect(runs(first)).toEqual(["r1", "r2"]);
+      // The socket closes, and nobody knows if the messages arrived.
+      first.close();
+      const second = await at(2);
+      second.open();
+      expect(runs(second)).toEqual(["r1", "r2"]);
+      await act(async () => second.push(saved("r1")));
+      expect(done).toHaveBeenCalledOnce();
+      second.close();
+      const third = await at(3);
+      third.open();
+      expect(runs(third)).toEqual(["r2"]);
+      s.discard();
+      await expect(unsent).rejects.toThrow("Signed out.");
+    });
+
+    it("sends the message after the User left the chat, and then closes the socket", async () => {
+      const s = await start();
+      const done = s.deliver({ runId: "r1", text: "Keep me" });
+      s.leave();
+      const ws = await at(1);
+      ws.open();
+      expect(runs(ws)).toEqual(["r1"]);
+      expect(ws.readyState).toBe(1);
+      ws.push(saved("r1"));
+      await done;
+      expect(ws.readyState).toBe(3);
+      expect(s.status).toBe("closed");
+    });
+
+    it("opens the socket again for a message that is ready after the User left", async () => {
+      const s = await start();
+      s.leave();
+      const done = s.deliver({ runId: "r1", text: "Late" });
+      const ws = await at(2);
+      ws.open();
+      ws.push(saved("r1"));
+      await done;
+      expect(s.status).toBe("closed");
+    });
+
+    it("tells why the server refuses a message", async () => {
+      const s = await start();
+      const ws = await at(1);
+      ws.open();
+      const done = s.deliver({ runId: "r1", text: "Too long" });
+      ws.push({
+        type: "RUN_ERROR",
+        code: "bad_request",
+        message: "This message is too long.",
+        metadata: { refusedRunId: "r1" },
+      });
+      await expect(done).rejects.toThrow("This message is too long.");
+      s.stop();
+    });
+
+    it("sends nothing after sign-out", async () => {
+      let signedIn = true;
+      const s = new BotSocket({
+        api,
+        bot: "chief-of-staff",
+        bearer: false,
+        WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
+        backoff: [1],
+        maySend: () => signedIn,
+      });
+      s.start();
+      const ws = await at(1);
+      ws.open();
+      const done = s.deliver({ runId: "r1", text: "Private" });
+      signedIn = false;
+      ws.close();
+      await expect(done).rejects.toThrow();
+      expect(FakeWebSocket.instances).toHaveLength(1);
+    });
+  });
+
   it("reconnects after a drop", async () => {
     const s = socket();
     const statuses: string[] = [];
@@ -261,7 +363,7 @@ describe("BotSocket", () => {
       const { result } = renderHook(() => useBotChat("chief-of-staff"), {
         wrapper: ({ children }) => <Providers client={client}>{children}</Providers>,
       });
-      await waitFor(() => expect(result.current.loading).toBe(false));
+      await waitFor(() => expect(result.current.load).toBe("ready"));
       stored = [{ id: "m1", role: "user", parts: [{ type: "text", content: "Hi" }], runId: "r1", createdAt: "" }];
       act(() => FakeWebSocket.instances.at(-1)!.open());
       await waitFor(() => expect(result.current.input.messages.map((m) => m.id)).toEqual(["m1"]));

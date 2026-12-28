@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager, useQuery } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -22,6 +22,7 @@ import {
   useOpenHandoffs,
   useSignIn,
   useSignOut,
+  useSurfaceLive,
   useTask,
   useTasks,
   useUpdateBotSettings,
@@ -357,6 +358,79 @@ describe("useLiveInvalidation", () => {
     await act(async () => answerFirst([]));
     await waitFor(() => expect(screen.getByText("1")).toBeTruthy());
     expect(listApprovals).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("useLiveState after a reconnect", () => {
+  it("drops a Turn that ended while the socket was down, and keeps the others", () => {
+    const store = createLiveStore();
+    const turn = (runId: string, status: string) => ({
+      runId,
+      threadId: "main",
+      origin: "user",
+      status,
+      step: null,
+      failedSteps: 0,
+      startedAt: "2026-12-11T09:00:00.000Z",
+      endedAt: null,
+    });
+    for (const [runId, status] of [
+      ["r_ended", "working"],
+      ["r_done", "done"],
+      ["r_works", "working"],
+    ] as const)
+      store.dispatch(DUCKBOT_EVENTS.turnStatus, turn(runId, status));
+    store.dispatch(DUCKBOT_EVENTS.hello, { activeTurns: [{ ...turn("r_works", "working"), steps: [] }] });
+    expect(Object.keys(store.getState().turns).sort()).toEqual(["r_done", "r_works"]);
+  });
+});
+
+describe("useSurfaceLive", () => {
+  class FakeSocket {
+    onopen: (() => void) | null = null;
+    onclose: (() => void) | null = null;
+    onmessage = null;
+    close() {}
+  }
+
+  it.each([
+    ["group", queryKeys.groupState("g1")],
+    ["channel", queryKeys.channelState("g1")],
+    ["channel", queryKeys.thread("g1", "t1")],
+  ] as const)("loads the messages of a %s again after a reconnect", async (kind, queryKey) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const sockets: FakeSocket[] = [];
+      const openSurfaceSocket = async () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      };
+      const messages = ["before"];
+      const load = vi.fn(async () => [...messages]);
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      function Page() {
+        useSurfaceLive(kind, "g1");
+        return <p>{useQuery({ queryKey, queryFn: load }).data?.join()}</p>;
+      }
+      render(
+        <Wrapper client={makeClient({ openSurfaceSocket })} queryClient={qc}>
+          <Page />
+        </Wrapper>,
+      );
+      await waitFor(() => expect(sockets).toHaveLength(1));
+      act(() => sockets[0]!.onopen!());
+      await waitFor(() => expect(screen.getByText("before")).toBeTruthy());
+      act(() => sockets[0]!.onclose!());
+      // The event of this message went to a closed socket.
+      messages.push("missed");
+      await act(() => vi.advanceTimersByTimeAsync(2_100));
+      await waitFor(() => expect(sockets).toHaveLength(2));
+      act(() => sockets[1]!.onopen!());
+      await waitFor(() => expect(screen.getByText("before,missed")).toBeTruthy());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

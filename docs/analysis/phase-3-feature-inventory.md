@@ -55,15 +55,12 @@ These rules apply to all groups today:
   - [PR #97](https://github.com/AdamAbd/duckbot/pull/97) (merged later) removes `Approve` from the docked Approval of a Routine change.
   - Open Work (Work Panel) and More (Bot Panel). The Work Panel shows the current step, the time, and the computer. It stops work, and it shows the activity of one day ([#64]). The Bot Identity shows the active Model and also opens the Bot Panel. Each Bot keeps its own draft.
 - **Recovery today:**
-  - `Retry`: chat history, a failed reply, a file upload. A BYOK Key error also has `Update key`. Failover shows a card.
-  - `Offline`: a notice shows above the Composer after 1.5 seconds. Unsent messages wait and go out one time.
+  - `Retry`: chat history, a failed reply, a file upload. A BYOK Key error has `Update key`, and an App with an expired sign-in has `Reconnect <App>` ([#53]). Failover shows a card.
+  - `Offline`: a notice shows above the Composer after 1.5 seconds. Unsent messages wait and go out one time, also after the User leaves the chat ([#53]).
   - `Denied`: a folder without access says `Check folder access and try again.`
 - **Missing states:**
   - Waiting, percent, and preview for a file: [#43], [#44]. One file that is `Not available` or `Read in part`: [#42].
   - A send during an upload that goes out later: [#44].
-  - `Reconnect` for an App with an expired sign-in: [#53].
-  - New design for `Couldn't load this chat`: [#53].
-  - Draft and scroll position that stay in each state: [#53].
 
 ### 03 · Approvals and Secrets
 

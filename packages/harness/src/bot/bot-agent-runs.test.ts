@@ -54,7 +54,9 @@ vi.mock("agents", () => ({
       readonly env: unknown,
     ) {}
     broadcast() {}
-    getConnection() {}
+    getConnection(id: string) {
+      return stubs.connections.find((c) => (c as { id?: string }).id === id);
+    }
     getConnections() {
       return stubs.connections;
     }
@@ -105,7 +107,10 @@ function setup() {
   const offered: string[][] = [];
   /** Connected Apps of the User. */
   const apps = new Map<string, string>();
+  const appCalls = { execute: async (): Promise<unknown> => ({}), expired: false };
   const hub = fake({
+    executeAppTool: async () => appCalls.execute(),
+    appSignInExpired: async () => appCalls.expired,
     appsConfigured: async () => apps.size > 0,
     listApps: async () => [...apps].map(([toolkit, status]) => ({ toolkit, name: toolkit, status })),
     getTimezone: async () => user.timezone,
@@ -239,6 +244,7 @@ function setup() {
   const run = (id: string) => db.select().from(schema.runs).where(eq(schema.runs.id, id)).get();
   return {
     apps,
+    appCalls,
     bots,
     boot,
     db,
@@ -357,6 +363,98 @@ describe("Usage of a Bot", () => {
     ]);
     expect(await runs("UTC")).toEqual([["2026-12-27", 2]]);
     expect((await bot.usage([], "UTC")).runs).toEqual([]);
+  });
+});
+
+describe("A message that the Surface sends again (#53)", () => {
+  const frame = (runId: string, text: string) =>
+    JSON.stringify({
+      threadId: "main",
+      runId,
+      messages: [{ id: "m", role: "user", content: text }],
+      tools: [],
+      context: [],
+      state: {},
+      forwardedProps: {},
+    });
+  const connect = (id: string) => {
+    const sent: Array<{ type: string; name?: string; value?: unknown; code?: string }> = [];
+    const connection = { id, send: (raw: string) => void sent.push(JSON.parse(raw)) };
+    stubs.connections = [connection];
+    return { connection: connection as never, sent };
+  };
+  const userMessages = (t: ReturnType<typeof setup>) =>
+    t.db
+      .select()
+      .from(schema.messages)
+      .all()
+      .filter((m) => m.role === "user");
+
+  it("saves it one time, starts one Turn, and confirms it to the new connection", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.onMessage(connect("c1").connection, frame("run_1", "Hello"));
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    const requests = t.seen.length;
+
+    const again = connect("c2");
+    await bot.onMessage(again.connection, frame("run_1", "Hello"));
+    expect(again.sent).toMatchObject([
+      { name: "duckbot.thread-updated", value: { threadId: "main", messageId: "usr_run_1" } },
+    ]);
+    expect(userMessages(t).map((m) => m.id)).toEqual(["usr_run_1"]);
+    expect(t.seen).toHaveLength(requests);
+  });
+
+  it("adds it one time to a working Turn", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.onMessage(connect("c1").connection, frame("run_1", "/slowstep"));
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("working"));
+    for (const id of ["c1", "c2"]) await bot.onMessage(connect(id).connection, frame("run_2", "Also this"));
+    expect(userMessages(t).map((m) => m.id)).toEqual(["usr_run_1", "usr_run_2"]);
+    await bot.stopRun("run_1");
+  });
+
+  it("names the message that it refuses", async () => {
+    const t = setup();
+    const { connection, sent } = connect("c1");
+    await t.boot().onMessage(connection, frame("run_1", "x".repeat(32_001)));
+    expect(sent).toMatchObject([{ type: "RUN_ERROR", code: "bad_request", metadata: { refusedRunId: "run_1" } }]);
+    expect(userMessages(t)).toEqual([]);
+  });
+});
+
+describe("An App with an expired sign-in (#53)", () => {
+  it("is the problem of the Turn, and stays there after a new load", async () => {
+    const t = setup();
+    t.apps.set("gmail", "connected");
+    const input = { slug: "GMAIL_FETCH_EMAILS", arguments: {} };
+    t.obey.call = { name: "use_app_tool", input };
+    Object.assign(t.appCalls, {
+      execute: async () => {
+        throw new Error("No connected account");
+      },
+      expired: true,
+    });
+    const bot = t.boot();
+    send(bot, "run_1", "main", "Read my email");
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    const [turn] = await bot.listTurns("main");
+    expect(turn).toMatchObject({ problem: { code: "app_sign_in", app: "gmail", name: "Gmail" } });
+  });
+
+  it("is not blamed for another failure of the tool", async () => {
+    const t = setup();
+    t.apps.set("gmail", "connected");
+    t.obey.call = { name: "use_app_tool", input: { slug: "GMAIL_FETCH_EMAILS", arguments: {} } };
+    t.appCalls.execute = async () => {
+      throw new Error("The App tool failed");
+    };
+    const bot = t.boot();
+    send(bot, "run_1", "main", "Read my email");
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    expect((await bot.listTurns("main"))[0]?.problem ?? null).toBeNull();
   });
 });
 

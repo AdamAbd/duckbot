@@ -1889,6 +1889,14 @@ export class UserHub extends Agent<HarnessEnv> {
     return apiKey ? JSON.parse(redactSecrets(JSON.stringify(result ?? null), [apiKey])) : result;
   }
 
+  /** An App tool failed. Ask Composio one time if the sign-in still works, because only Composio knows it. */
+  async appSignInExpired(toolkit: string): Promise<boolean> {
+    const read = () => this.db.select().from(schema.apps).where(eq(schema.apps.toolkit, toolkit)).get();
+    if (read()?.status === "connected") await this.refreshAppsImpl().catch(() => undefined);
+    const app = read();
+    return app?.status === "needs-sign-in" && app.connectedAt !== null;
+  }
+
   /**
    * Trigger webhook endpoint id (opaque). The Worker maps it to this User in KV; the signing
    * secret stays in Vault (`COMPOSIO_WEBHOOK_SECRET`).

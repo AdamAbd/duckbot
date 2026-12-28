@@ -134,6 +134,17 @@ describe("an App with an expired sign-in", () => {
     expect(await w.app()).toMatchObject({ status: "connected" });
   });
 
+  it("tells the Bot after a failed tool if the sign-in is the reason", async () => {
+    const w = world();
+    await w.connected();
+    expect(await w.hub.appSignInExpired("gmail")).toBe(false);
+    w.fake.state.connected.clear();
+    expect(await w.hub.appSignInExpired("gmail")).toBe(true);
+    expect(await w.app()).toMatchObject({ status: "needs-sign-in" });
+    // The User never connected this App.
+    expect(await w.hub.appSignInExpired("slack")).toBe(false);
+  });
+
   it("needs a sign-in when Composio lists it with another status", async () => {
     const w = world();
     await w.connected();
