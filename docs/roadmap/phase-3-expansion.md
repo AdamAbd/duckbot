@@ -41,13 +41,18 @@ The owner rejected Liquid Glass on 22 December 2026. Solid Layers replaces it.
 | M28 | The User shares a Bot. Another person adds a copy. | EG-01, EG-02 |
 | M29 | A Bot completes a task that has no App and no MCP tool. | EG-01, EG-02, EG-06 |
 
+## Closed decisions
+
+| ID | Question | Decision |
+|---|---|---|
+| OD-11.1 | Which milestone holds the Effort work? | None. The Effort work is its own group of tickets, before M36 and M37 (28 December 2026). This is a default that the owner can change |
+
 ## Open decisions
 
 The owner must select one option for each decision.
 
 | ID | Open decision | Options | Needed before |
 |---|---|---|---|
-| OD-11.1 | Which milestone holds the Effort work? | A: Entry Gate, through EG-11. B: M25. C: a new milestone number | Effort work starts |
 | OD-11.2 | Does Duck Bot support WhatsApp? | A: permitted countries only. B: remove it from Phase 3 | WhatsApp work starts |
 | OD-11.3 | Does Duck Bot support iMessage? | A: a business account with human staff. B: remove it from Phase 3 | iMessage work starts |
 | OD-11.6 | When do voice briefings, Apple Watch, and CarPlay start? | A: in M26. B: after the first App Store release | M26 scope |
@@ -57,7 +62,7 @@ The owner must select one option for each decision.
 
 ## Effort work
 
-This work has no milestone number. OD-11.1 selects its place in the plan.
+This work has no milestone number. It is a group of tickets before M36 and M37 (OD-11.1).
 
 **Result for the User:** The selected Effort changes the vendor request. The controls show only the levels that the Model supports.
 
@@ -65,7 +70,15 @@ This work has no milestone number. OD-11.1 selects its place in the plan.
 
 ### Current state
 
-Commit `62bc666` closed EG-11 after this check. [harness.md](../architecture/harness.md) describes the new Effort behavior. Check this list and the scope against the code again before work starts.
+Commit `62bc666` closed EG-11 after this check. [harness.md](../architecture/harness.md) describes the new Effort behavior. The list below shows the state on 22 December 2026.
+
+**Effort-1 (28 December 2026):** `packages/domain/src/model-catalog.ts` stores the Effort levels of each Model. It is the offline snapshot of layer 3. The file gives the vendor sources and the date of the check.
+
+- The catalog replaces the name patterns. A Model that is not in the catalog has no Effort. An entry also covers dated snapshots, previews, and later point versions of its Model.
+- The picker shows only the levels of the Model. When `Max` and `High` send the same value, the picker shows `Same as High`.
+- An unsupported level changes to the nearest supported level. If two levels are equally near, Duck Bot selects the lower one.
+- `Max` sends the vendor value `max` where the vendor supports it. `xhigh` waits for `Extra` in M36.
+- [#200](https://github.com/AdamAbd/duckbot/issues/200) adds the other catalog layers. [#201](https://github.com/AdamAbd/duckbot/issues/201) adds the native adapters for Gemini and OpenRouter.
 
 - Only direct OpenAI Models of the GPT-6 type receive Effort (`packages/harness/src/turn/model-router.ts:59`).
 - Other vendors and all AI Gateway calls receive no Effort field.
