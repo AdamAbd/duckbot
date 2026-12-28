@@ -470,8 +470,14 @@ describe("Settings (lanes G, H)", () => {
     const messages = () => api("GET", `/api/bots/${BOT}/messages`).json as Array<{ role: string }>;
     const isPrompt = (m: { role: string }) =>
       m.role === "user" && JSON.stringify(m).includes("Sum up my open GitHub issues.");
-    // The answer comes after the prompt, so a second prompt would be in the list too.
-    await until(() => messages().at(-1)?.role === "assistant" && messages().some(isPrompt), 30_000);
+    const turns = () => api("GET", `/api/bots/${BOT}/turns`).json as Array<{ status: string }>;
+    // The fake Model service does not have the Model of the earlier test, so the Turn ends without an answer.
+    // After its end, a second prompt would be in the list too.
+    await until(
+      () =>
+        messages().some(isPrompt) && turns().length > 0 && turns().every((t) => ["done", "failed"].includes(t.status)),
+      30_000,
+    );
     expect(messages().filter(isPrompt)).toHaveLength(1);
   });
 
