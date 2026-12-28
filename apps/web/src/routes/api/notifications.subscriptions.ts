@@ -11,7 +11,7 @@ export const Route = createFileRoute("/api/notifications/subscriptions")({
         withUser(request, "/api/notifications/subscriptions", async (s) => {
           const input = await parseBody(request, PushSubscriptionInput);
           if (input instanceof Response) return input;
-          return json(await (await hubStub(s.userId)).savePushSubscription(input));
+          return json(await (await hubStub(s.userId)).savePushSubscription(input, s.sessionId));
         }),
       DELETE: ({ request }) =>
         withUser(request, "/api/notifications/subscriptions", async (s) => {

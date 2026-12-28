@@ -53,6 +53,7 @@ const hasMicrophoneSettings = () => /Macintosh|Windows/.test(navigator.userAgent
 /** Desktop platform: every native call is one allowlisted Tauri command. */
 export function createTauriPlatform(): Platform {
   const paintDocument = createDocumentTheme();
+  const bridge = createTauriBridge();
   return {
     kind: "desktop",
     tokens: {
@@ -93,6 +94,7 @@ export function createTauriPlatform(): Platform {
       return unlisten;
     },
     appInfo: () => invoke<AppInfo>(COMMANDS.appInfo),
+    thisDevice: async () => ({ app: "desktop", name: (await bridge.status()).deviceName }),
     launchAtLogin: {
       status: () => invoke<LaunchAtLoginStatus>(COMMANDS.autostartStatus),
       setEnabled: (enabled) => invoke<void>(COMMANDS.autostartSetEnabled, { enabled }),
@@ -102,6 +104,6 @@ export function createTauriPlatform(): Platform {
     // The event carries the `PauseAllResult` of the Rust kill switch; Desktop handlers may read it.
     onPauseAllRuns: (handler) =>
       listen<unknown>(EVENTS.pauseAllRuns, (event) => (handler as (result: unknown) => void)(event.payload)),
-    bridge: createTauriBridge(),
+    bridge,
   };
 }

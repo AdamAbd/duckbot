@@ -1,5 +1,5 @@
-import { botAgentName, BotTint, userHubName, type Bot } from "@duckbot/domain";
-import type { BotAgent, UserHub } from "@duckbot/harness";
+import { botAgentName, BotTint, channelObjectName, groupObjectName, userHubName, type Bot } from "@duckbot/domain";
+import type { BotAgent, ChannelDO, GroupDO, UserHub } from "@duckbot/harness";
 import { getAgentByName } from "agents";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { db, schema } from "./db";
@@ -70,6 +70,17 @@ export function botStub(userId: string, botId: string) {
 
 export function hubStub(userId: string) {
   return getAgentByName(env.UserHub as unknown as DurableObjectNamespace<UserHub>, userHubName(userId));
+}
+
+export function groupStub(userId: string, groupId: string) {
+  return getAgentByName(env.GroupDO as unknown as DurableObjectNamespace<GroupDO>, groupObjectName(userId, groupId));
+}
+
+export function channelStub(userId: string, channelId: string) {
+  return getAgentByName(
+    env.ChannelDO as unknown as DurableObjectNamespace<ChannelDO>,
+    channelObjectName(userId, channelId),
+  );
 }
 
 /** Bot by slug inside the session User's own Bots, with its DO stub. */

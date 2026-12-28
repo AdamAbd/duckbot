@@ -18,6 +18,7 @@ import {
   useLiveInvalidation,
   useMarkConversationRead,
   useMcpServers,
+  readSessionAgain,
   useMe,
   useModelFavorites,
   useModelSlots,
@@ -27,6 +28,7 @@ import {
   useSetModelFavorite,
   useSignIn,
   useSignOut,
+  useSessionEnded,
   useSurfaceLive,
   useTask,
   useTasks,
@@ -556,6 +558,54 @@ describe("useSurfaceLive", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("a session that ended on another device", () => {
+  const ended = new ApiError(401, "unauthorized", "Sign in to continue");
+  function setup(me: () => Promise<unknown>) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const listener = vi.fn();
+    const Page = () => {
+      useSessionEnded(listener);
+      return <p>{useMe().data ? "in" : "out"}</p>;
+    };
+    render(
+      <Wrapper client={makeClient({ me })} queryClient={qc}>
+        <Page />
+      </Wrapper>,
+    );
+    return { qc, listener };
+  }
+
+  it("is seen after a 401 of any request, or after the server closed the socket", async () => {
+    for (const cause of ["request", "socket"]) {
+      const me = vi.fn().mockResolvedValueOnce({ user: { id: "u1" } });
+      me.mockRejectedValue(ended);
+      const { qc, listener } = setup(me);
+      await screen.findByText("in");
+      if (cause === "socket") readSessionAgain(qc, { code: 4401 });
+      else await qc.fetchQuery({ queryKey: ["x"], queryFn: () => Promise.reject(ended) }).catch(() => undefined);
+      await waitFor(() => expect(listener).toHaveBeenCalledOnce());
+      cleanup();
+    }
+  });
+
+  it("is not a refused request, a lost connection, or a guest", async () => {
+    const me = vi.fn(async () => ({ user: { id: "u1" } }));
+    const { qc, listener } = setup(me);
+    await screen.findByText("in");
+    readSessionAgain(qc, { code: 1006 });
+    readSessionAgain(qc, undefined);
+    expect(me).toHaveBeenCalledOnce();
+    // The server still knows this session.
+    await qc.fetchQuery({ queryKey: ["x"], queryFn: () => Promise.reject(ended) }).catch(() => undefined);
+    await waitFor(() => expect(me).toHaveBeenCalledTimes(2));
+    expect(listener).not.toHaveBeenCalled();
+    cleanup();
+    const guest = setup(() => Promise.reject(ended));
+    await waitFor(() => expect(guest.qc.getQueryState(queryKeys.me)?.status).toBe("error"));
+    expect(guest.listener).not.toHaveBeenCalled();
   });
 });
 

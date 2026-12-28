@@ -18,6 +18,7 @@ import { Route as ApiComputersRouteImport } from './routes/api/computers'
 import { Route as ApiConversationsRouteImport } from './routes/api/conversations'
 import { Route as ApiDeskRouteImport } from './routes/api/desk'
 import { Route as ApiDesktopsRouteImport } from './routes/api/desktops'
+import { Route as ApiDevicesRouteImport } from './routes/api/devices'
 import { Route as ApiEmailRouteImport } from './routes/api/email'
 import { Route as ApiGroupsRouteImport } from './routes/api/groups'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
@@ -46,6 +47,8 @@ import { Route as ApiDeskIdRouteImport } from './routes/api/desk.$id'
 import { Route as ApiDesktopsDesktopIdRouteImport } from './routes/api/desktops.$desktopId'
 import { Route as ApiDesktopsPairingRouteImport } from './routes/api/desktops.pairing'
 import { Route as ApiDevEmailRouteImport } from './routes/api/dev.email'
+import { Route as ApiDevicesIdRouteImport } from './routes/api/devices.$id'
+import { Route as ApiDevicesCurrentRouteImport } from './routes/api/devices.current'
 import { Route as ApiGenuiFormsRouteImport } from './routes/api/genui.forms'
 import { Route as ApiGroupsGroupRouteImport } from './routes/api/groups.$group'
 import { Route as ApiMcpIdRouteImport } from './routes/api/mcp.$id'
@@ -205,6 +208,11 @@ const ApiDesktopsRoute = ApiDesktopsRouteImport.update({
   path: '/api/desktops',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiDevicesRoute = ApiDevicesRouteImport.update({
+  id: '/api/devices',
+  path: '/api/devices',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiEmailRoute = ApiEmailRouteImport.update({
   id: '/api/email',
   path: '/api/email',
@@ -344,6 +352,16 @@ const ApiDevEmailRoute = ApiDevEmailRouteImport.update({
   id: '/api/dev/email',
   path: '/api/dev/email',
   getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDevicesIdRoute = ApiDevicesIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => ApiDevicesRoute,
+} as any)
+const ApiDevicesCurrentRoute = ApiDevicesCurrentRouteImport.update({
+  id: '/current',
+  path: '/current',
+  getParentRoute: () => ApiDevicesRoute,
 } as any)
 const ApiGenuiFormsRoute = ApiGenuiFormsRouteImport.update({
   id: '/api/genui/forms',
@@ -961,6 +979,7 @@ export interface FileRoutesByFullPath {
   '/api/conversations': typeof ApiConversationsRouteWithChildren
   '/api/desk': typeof ApiDeskRouteWithChildren
   '/api/desktops': typeof ApiDesktopsRouteWithChildren
+  '/api/devices': typeof ApiDevicesRouteWithChildren
   '/api/email': typeof ApiEmailRoute
   '/api/groups': typeof ApiGroupsRouteWithChildren
   '/api/health': typeof ApiHealthRoute
@@ -989,6 +1008,8 @@ export interface FileRoutesByFullPath {
   '/api/desktops/$desktopId': typeof ApiDesktopsDesktopIdRouteWithChildren
   '/api/desktops/pairing': typeof ApiDesktopsPairingRouteWithChildren
   '/api/dev/email': typeof ApiDevEmailRoute
+  '/api/devices/$id': typeof ApiDevicesIdRoute
+  '/api/devices/current': typeof ApiDevicesCurrentRoute
   '/api/genui/forms': typeof ApiGenuiFormsRoute
   '/api/groups/$group': typeof ApiGroupsGroupRouteWithChildren
   '/api/mcp/$id': typeof ApiMcpIdRouteWithChildren
@@ -1113,6 +1134,7 @@ export interface FileRoutesByTo {
   '/api/conversations': typeof ApiConversationsRouteWithChildren
   '/api/desk': typeof ApiDeskRouteWithChildren
   '/api/desktops': typeof ApiDesktopsRouteWithChildren
+  '/api/devices': typeof ApiDevicesRouteWithChildren
   '/api/email': typeof ApiEmailRoute
   '/api/groups': typeof ApiGroupsRouteWithChildren
   '/api/health': typeof ApiHealthRoute
@@ -1141,6 +1163,8 @@ export interface FileRoutesByTo {
   '/api/desktops/$desktopId': typeof ApiDesktopsDesktopIdRouteWithChildren
   '/api/desktops/pairing': typeof ApiDesktopsPairingRouteWithChildren
   '/api/dev/email': typeof ApiDevEmailRoute
+  '/api/devices/$id': typeof ApiDevicesIdRoute
+  '/api/devices/current': typeof ApiDevicesCurrentRoute
   '/api/genui/forms': typeof ApiGenuiFormsRoute
   '/api/groups/$group': typeof ApiGroupsGroupRouteWithChildren
   '/api/mcp/$id': typeof ApiMcpIdRouteWithChildren
@@ -1266,6 +1290,7 @@ export interface FileRoutesById {
   '/api/conversations': typeof ApiConversationsRouteWithChildren
   '/api/desk': typeof ApiDeskRouteWithChildren
   '/api/desktops': typeof ApiDesktopsRouteWithChildren
+  '/api/devices': typeof ApiDevicesRouteWithChildren
   '/api/email': typeof ApiEmailRoute
   '/api/groups': typeof ApiGroupsRouteWithChildren
   '/api/health': typeof ApiHealthRoute
@@ -1294,6 +1319,8 @@ export interface FileRoutesById {
   '/api/desktops/$desktopId': typeof ApiDesktopsDesktopIdRouteWithChildren
   '/api/desktops/pairing': typeof ApiDesktopsPairingRouteWithChildren
   '/api/dev/email': typeof ApiDevEmailRoute
+  '/api/devices/$id': typeof ApiDevicesIdRoute
+  '/api/devices/current': typeof ApiDevicesCurrentRoute
   '/api/genui/forms': typeof ApiGenuiFormsRoute
   '/api/groups/$group': typeof ApiGroupsGroupRouteWithChildren
   '/api/mcp/$id': typeof ApiMcpIdRouteWithChildren
@@ -1420,6 +1447,7 @@ export interface FileRouteTypes {
     | '/api/conversations'
     | '/api/desk'
     | '/api/desktops'
+    | '/api/devices'
     | '/api/email'
     | '/api/groups'
     | '/api/health'
@@ -1448,6 +1476,8 @@ export interface FileRouteTypes {
     | '/api/desktops/$desktopId'
     | '/api/desktops/pairing'
     | '/api/dev/email'
+    | '/api/devices/$id'
+    | '/api/devices/current'
     | '/api/genui/forms'
     | '/api/groups/$group'
     | '/api/mcp/$id'
@@ -1572,6 +1602,7 @@ export interface FileRouteTypes {
     | '/api/conversations'
     | '/api/desk'
     | '/api/desktops'
+    | '/api/devices'
     | '/api/email'
     | '/api/groups'
     | '/api/health'
@@ -1600,6 +1631,8 @@ export interface FileRouteTypes {
     | '/api/desktops/$desktopId'
     | '/api/desktops/pairing'
     | '/api/dev/email'
+    | '/api/devices/$id'
+    | '/api/devices/current'
     | '/api/genui/forms'
     | '/api/groups/$group'
     | '/api/mcp/$id'
@@ -1724,6 +1757,7 @@ export interface FileRouteTypes {
     | '/api/conversations'
     | '/api/desk'
     | '/api/desktops'
+    | '/api/devices'
     | '/api/email'
     | '/api/groups'
     | '/api/health'
@@ -1752,6 +1786,8 @@ export interface FileRouteTypes {
     | '/api/desktops/$desktopId'
     | '/api/desktops/pairing'
     | '/api/dev/email'
+    | '/api/devices/$id'
+    | '/api/devices/current'
     | '/api/genui/forms'
     | '/api/groups/$group'
     | '/api/mcp/$id'
@@ -1877,6 +1913,7 @@ export interface RootRouteChildren {
   ApiConversationsRoute: typeof ApiConversationsRouteWithChildren
   ApiDeskRoute: typeof ApiDeskRouteWithChildren
   ApiDesktopsRoute: typeof ApiDesktopsRouteWithChildren
+  ApiDevicesRoute: typeof ApiDevicesRouteWithChildren
   ApiEmailRoute: typeof ApiEmailRoute
   ApiGroupsRoute: typeof ApiGroupsRouteWithChildren
   ApiHealthRoute: typeof ApiHealthRoute
@@ -1985,6 +2022,13 @@ declare module '@tanstack/react-router' {
       path: '/api/desktops'
       fullPath: '/api/desktops'
       preLoaderRoute: typeof ApiDesktopsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/devices': {
+      id: '/api/devices'
+      path: '/api/devices'
+      fullPath: '/api/devices'
+      preLoaderRoute: typeof ApiDevicesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/email': {
@@ -2182,6 +2226,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/dev/email'
       preLoaderRoute: typeof ApiDevEmailRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/api/devices/$id': {
+      id: '/api/devices/$id'
+      path: '/$id'
+      fullPath: '/api/devices/$id'
+      preLoaderRoute: typeof ApiDevicesIdRouteImport
+      parentRoute: typeof ApiDevicesRoute
+    }
+    '/api/devices/current': {
+      id: '/api/devices/current'
+      path: '/current'
+      fullPath: '/api/devices/current'
+      preLoaderRoute: typeof ApiDevicesCurrentRouteImport
+      parentRoute: typeof ApiDevicesRoute
     }
     '/api/genui/forms': {
       id: '/api/genui/forms'
@@ -3361,6 +3419,20 @@ const ApiDesktopsRouteWithChildren = ApiDesktopsRoute._addFileChildren(
   ApiDesktopsRouteChildren,
 )
 
+interface ApiDevicesRouteChildren {
+  ApiDevicesIdRoute: typeof ApiDevicesIdRoute
+  ApiDevicesCurrentRoute: typeof ApiDevicesCurrentRoute
+}
+
+const ApiDevicesRouteChildren: ApiDevicesRouteChildren = {
+  ApiDevicesIdRoute: ApiDevicesIdRoute,
+  ApiDevicesCurrentRoute: ApiDevicesCurrentRoute,
+}
+
+const ApiDevicesRouteWithChildren = ApiDevicesRoute._addFileChildren(
+  ApiDevicesRouteChildren,
+)
+
 interface ApiGroupsGroupMessagesRouteChildren {
   ApiGroupsGroupMessagesIdReactionRoute: typeof ApiGroupsGroupMessagesIdReactionRoute
   ApiGroupsGroupMessagesIdSpeechRoute: typeof ApiGroupsGroupMessagesIdSpeechRoute
@@ -3628,6 +3700,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiConversationsRoute: ApiConversationsRouteWithChildren,
   ApiDeskRoute: ApiDeskRouteWithChildren,
   ApiDesktopsRoute: ApiDesktopsRouteWithChildren,
+  ApiDevicesRoute: ApiDevicesRouteWithChildren,
   ApiEmailRoute: ApiEmailRoute,
   ApiGroupsRoute: ApiGroupsRouteWithChildren,
   ApiHealthRoute: ApiHealthRoute,

@@ -1712,7 +1712,7 @@ export class UserHub extends Agent<HarnessEnv> {
     return resolveVapidKeys(this.env)?.publicKey ?? null;
   }
 
-  async savePushSubscription(raw: unknown): Promise<{ ok: true }> {
+  async savePushSubscription(raw: unknown, sessionId: string): Promise<{ ok: true }> {
     return rpc(async () => {
       const input = PushSubscriptionInput.parse(raw);
       this.db
@@ -1722,11 +1722,12 @@ export class UserHub extends Agent<HarnessEnv> {
           surface: input.surface,
           endpoint: input.endpoint,
           keys: input.keys,
+          sessionId,
           createdAt: Date.now(),
         })
         .onConflictDoUpdate({
           target: schema.pushSubscriptions.endpoint,
-          set: { keys: input.keys, surface: input.surface },
+          set: { keys: input.keys, surface: input.surface, sessionId },
         })
         .run();
       return { ok: true as const };
@@ -1739,14 +1740,21 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   /** Store a mobile device token. Only Android devices receive FCM messages. */
-  async registerDevice(raw: unknown): Promise<{ ok: true }> {
+  async registerDevice(raw: unknown, sessionId: string): Promise<{ ok: true }> {
     return rpc(async () => {
       const input = RegisterDeviceInput.parse(raw);
       const endpoint = `fcm:${input.platform}:${input.token}`;
       this.db
         .insert(schema.pushSubscriptions)
-        .values({ id: `push_${crypto.randomUUID()}`, surface: "mobile", endpoint, keys: null, createdAt: Date.now() })
-        .onConflictDoNothing()
+        .values({
+          id: `push_${crypto.randomUUID()}`,
+          surface: "mobile",
+          endpoint,
+          keys: null,
+          sessionId,
+          createdAt: Date.now(),
+        })
+        .onConflictDoUpdate({ target: schema.pushSubscriptions.endpoint, set: { sessionId } })
         .run();
       return { ok: true as const };
     });
@@ -1788,6 +1796,44 @@ export class UserHub extends Agent<HarnessEnv> {
     await stub.broadcastDeskEvent(value);
   }
 
+  /**
+   * The devices that are still logged in. D1 decides at each notification, so each way to end a session counts, and no
+   * step after a log out can fail. The records of the other devices go away.
+   */
+  private async pushDevices(): Promise<Array<typeof schema.pushSubscriptions.$inferSelect>> {
+    const saved = this.db.select().from(schema.pushSubscriptions).all();
+    if (saved.length === 0) return [];
+    // Also a session that expired. The phone keeps its notifications until it opens the app and sees the sign-in page.
+    const { results } = await this.env.DB.prepare("SELECT id, app, user_agent FROM session WHERE user_id = ?1")
+      .bind(this.userId)
+      .all<{ id: string; app: string | null; user_agent: string | null }>();
+    const sessions = new Set(results.map((s) => s.id));
+    // A record from before #226 has no session. Each app saves it again at its start, with the session. Until then, the
+    // owner can only be a sign-in that also has no app yet. It stays while one is left.
+    const old = results.filter((s) => s.app === null);
+    const isBrowser = (userAgent: string | null) => !!userAgent?.startsWith("Mozilla/");
+    const oldPhone = old.some((s) => !isBrowser(s.user_agent));
+    const oldBrowser = old.some((s) => isBrowser(s.user_agent) || !s.user_agent);
+    const [live, ended] = [true, false].map((keep) =>
+      saved.filter((d) => {
+        const stays = d.sessionId ? sessions.has(d.sessionId) : d.surface === "mobile" ? oldPhone : oldBrowser;
+        return stays === keep;
+      }),
+    ) as [typeof saved, typeof saved];
+    for (const { id, sessionId } of ended)
+      this.db
+        .delete(schema.pushSubscriptions)
+        // A new sign-in can save the same device while D1 answers.
+        .where(
+          and(
+            eq(schema.pushSubscriptions.id, id),
+            sessionId ? eq(schema.pushSubscriptions.sessionId, sessionId) : isNull(schema.pushSubscriptions.sessionId),
+          ),
+        )
+        .run();
+    return live;
+  }
+
   private async notify(item: DeskItem): Promise<void> {
     const settings = await this.getNotificationSettings();
     const kind = notificationKindForDesk(item.type);
@@ -1809,13 +1855,10 @@ export class UserHub extends Agent<HarnessEnv> {
       deskItemId: item.id,
       ...notificationApproval(item, bot.slug),
     };
+    const loggedIn = await this.pushDevices();
     const androidAuth = androidCredentials(this.env);
     if (androidAuth) {
-      const devices = this.db
-        .select()
-        .from(schema.pushSubscriptions)
-        .where(eq(schema.pushSubscriptions.surface, "mobile"))
-        .all();
+      const devices = loggedIn.filter((d) => d.surface === "mobile");
       this.ctx.waitUntil(
         sendAndroidPush(androidAuth, devices, payload).then((results) => {
           for (const { id, outcome } of results) {
@@ -1828,12 +1871,7 @@ export class UserHub extends Agent<HarnessEnv> {
     }
     const keys = resolveVapidKeys(this.env);
     if (!keys) return;
-    const subs = this.db
-      .select()
-      .from(schema.pushSubscriptions)
-      .where(eq(schema.pushSubscriptions.surface, "web"))
-      .all();
-    for (const sub of subs) {
+    for (const sub of loggedIn.filter((d) => d.surface === "web")) {
       const keysOf = sub.keys as { p256dh: string; auth: string } | null;
       if (!keysOf) continue;
       const outcome = await sendWebPush({ endpoint: sub.endpoint, keys: keysOf }, payload, keys).catch(

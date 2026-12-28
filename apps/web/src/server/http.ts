@@ -1,4 +1,4 @@
-import { CONFIRM_SIGN_IN, type ApiErrorBody, type ApiErrorCode } from "@duckbot/data";
+import { API, CONFIRM_SIGN_IN, type ApiErrorBody, type ApiErrorCode } from "@duckbot/data";
 import { KNOWS_VENDORS, LATER_VENDORS, SPEECH_CUT_HEADER } from "@duckbot/domain";
 import { errorFields, logEvent, ModelKeyMissingError, RPC_ERROR, SkillSourceError } from "@duckbot/harness";
 import type { z } from "zod";
@@ -71,7 +71,9 @@ export function withUser(
   handler: (session: SessionInfo) => Promise<Response>,
 ): Promise<Response> {
   return withGuest(request, route, async () => {
-    const session = await getSession(request.headers);
+    // The page that ends the sign-in of an app reads only this route. It is not a use of the browser session.
+    const isUse = !(request.method === "GET" && route === API.me.path);
+    const session = await getSession(request.headers, isUse);
     return session ? handler(session) : apiError("unauthorized", "Sign in to continue");
   });
 }

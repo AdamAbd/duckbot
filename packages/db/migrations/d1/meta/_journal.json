@@ -85,6 +85,13 @@
       "when": 1798460759687,
       "tag": "0011_skill_ref",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1798496250352,
+      "tag": "0012_session_device",
+      "breakpoints": true
     }
   ]
 }

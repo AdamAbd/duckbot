@@ -73,7 +73,7 @@ import {
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/bot-agent";
 import { chat, EventType, fromSpecTokenUsage, type StreamChunk } from "@tanstack/ai";
-import { Agent, getAgentByName, type Connection, type WSMessage } from "agents";
+import { Agent, getAgentByName, type Connection, type ConnectionContext, type WSMessage } from "agents";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import {
@@ -105,7 +105,15 @@ import { SecretLedger } from "../permissions/redaction";
 import { proactivityHooks, type BackgroundRunRequest, type BackgroundRunResult, type BotHandle } from "../seams";
 import { skillInvocation } from "../skills/github";
 import { APPROVAL_LINE, Conversation, CONVERSATION_RETRY_SECONDS, SECRET_LINE } from "../surfaces/conversation";
-import { encodeChunk, encodeSyncEvent, parseClientFrame, SYNC_EVENTS, type ResumeFrameItem } from "../surfaces/ws-hub";
+import {
+  closeSessionSockets,
+  encodeChunk,
+  encodeSyncEvent,
+  parseClientFrame,
+  sessionTags,
+  SYNC_EVENTS,
+  type ResumeFrameItem,
+} from "../surfaces/ws-hub";
 import { collectTools } from "../tools";
 import {
   appTools,
@@ -674,6 +682,15 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   // ----------------------------------------------------------- chat socket
 
+  override getConnectionTags(_connection: Connection, { request }: ConnectionContext): string[] {
+    return sessionTags(request);
+  }
+
+  /** The User logged out these sessions (#226). */
+  async closeSessions(sessionIds: string[]): Promise<void> {
+    closeSessionSockets(this, sessionIds);
+  }
+
   override onConnect(connection: Connection): void {
     if (this.deletion) {
       connection.close(1000, "Bot deleted");
@@ -690,6 +707,8 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   override async onMessage(connection: Connection, message: WSMessage): Promise<void> {
+    // 2 = closing: the session ended, and the client did not answer yet.
+    if (connection.readyState >= 2) return;
     const frame = await parseClientFrame(message as string | ArrayBuffer);
     if (frame.kind === "invalid") {
       logEvent("warn", "ws.invalid_frame", { botId: this.ids.botId, reason: frame.reason });
