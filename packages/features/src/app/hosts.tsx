@@ -28,6 +28,7 @@ function useOverlayBridge(): OverlayNavigation {
         );
       },
       navigate: (to) => nav.navigate(to),
+      guard: nav.guard,
     };
   }, [nav]);
 }

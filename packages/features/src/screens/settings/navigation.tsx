@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
+import type { Navigation } from "../../navigation";
 
 /**
  * Overlay navigation seam (routes.md "Overlays and Panels"). The Settings Modal and the Bot Panel
@@ -21,6 +22,8 @@ export interface OverlayNavigation {
   setParams(update: Record<string, string | null>, options?: { replace?: boolean; hash?: string | null }): void;
   /** Go to another route, for example `/sign-in` or `/routines?bot=chief-of-staff`. */
   navigate(to: string): void;
+  /** See `Navigation`. */
+  guard?: Navigation["guard"];
 }
 
 const OverlayNavigationContext = createContext<OverlayNavigation | null>(null);

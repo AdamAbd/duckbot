@@ -16,7 +16,7 @@ import {
 } from "@duckbot/ui";
 import { Clock, Moon } from "lucide-react";
 import { useState } from "react";
-import { ErrorState, LoadingRows } from "../../settings/parts";
+import { NotReady } from "../../settings/parts";
 import { Cards, Lead, useOptimisticSettings } from "./parts";
 
 const HOURS = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
@@ -57,8 +57,7 @@ export function RunsView({ bot }: { bot: Bot }) {
   const settings = useBotSettings(bot.slug);
   const { latest, update, error } = useOptimisticSettings(bot.slug);
   const [editing, setEditing] = useState(false);
-  if (settings.isPending) return <LoadingRows rows={4} />;
-  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
+  if (!settings.data) return <NotReady queries={[settings]} rows={4} />;
   const s = settings.data;
   const quiet = s.heartbeat.quietHours;
   // Each save sends its whole group, so it starts from the newest values: a quick second change keeps the first.

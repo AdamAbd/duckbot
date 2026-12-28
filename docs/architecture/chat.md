@@ -324,7 +324,7 @@ A Bot can publish a Report behind a public link. The card shows in direct chat, 
 
 Composer drafts and unsent messages stay on the device. Each storage key contains the ID of the User. `UserText` in `packages/features/src/app/user-text.ts` is the only code that reads and writes them.
 
-- Sign-out deletes all drafts and unsent messages of the User, from storage and from memory. A new sign-out control must use `useSignOut`, which starts the deletion.
+- Sign-out deletes all drafts and unsent messages of the User, from storage and from memory. A new sign-out control must use `useLogOut`. It asks before it deletes changes in Settings and in the Bot Panel, and starts the deletion.
 - If the sign-out request fails, the User stays signed in and keeps the text.
 - After sign-out, a late answer or another open tab writes nothing back. The other tab signs out too.
 - If the session ends without sign-out, the text stays on the device. Only the same User gets it back.

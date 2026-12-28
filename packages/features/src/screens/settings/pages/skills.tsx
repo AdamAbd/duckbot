@@ -45,12 +45,21 @@ import {
   SectionHeader,
   Text,
 } from "@duckbot/ui";
-import { useForm } from "@tanstack/react-form";
+import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, ChevronDown, Ellipsis } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useHeaderAction } from "../header";
-import { ConfirmDialog, LoadingRows, RetryButton, errorMessage, isConflict, submitOnEnter } from "../parts";
+import {
+  ConfirmDialog,
+  LoadingRows,
+  RetryButton,
+  errorMessage,
+  failedToLoad,
+  isConflict,
+  submitOnEnter,
+} from "../parts";
+import { useUnsaved } from "../unsaved";
 import { looksLikeLink, parseSkillLink } from "../skill-link";
 import { Prompts, UsedBy, useBotsAndSettings, useBotsWith, usePromptChat } from "./detail-parts";
 
@@ -148,7 +157,7 @@ export function SkillsPage({
   const start = useStartReview(onReview);
   const update = useStartReview(onReviewUpdate);
   // After a failed refresh, the Skills that are on the page stay.
-  if (skills.isLoadingError) return <NotLoaded onRetry={() => skills.refetch()} />;
+  if (failedToLoad(skills)) return <NotLoaded onRetry={() => skills.refetch()} />;
 
   const isLink = looksLikeLink(q) && parseSkillLink(q) !== null;
   if (skills.data?.length === 0 && !q)
@@ -282,17 +291,17 @@ const isManifest = (path: string) => path.toLowerCase() === "skill.md";
 
 function InstalledFile({ skill, path }: { skill: Skill; path: string }) {
   const file = useSkillFile(skill.slug, skill.commitSha, path);
-  if (file.isPending)
-    return (
-      <Box className="p-4">
-        <LoadingRows rows={1} />
-      </Box>
-    );
-  if (file.isError)
+  if (failedToLoad(file))
     return (
       <InlineEmpty title="The file did not load">
         <RetryButton onRetry={() => file.refetch()} />
       </InlineEmpty>
+    );
+  if (!file.data)
+    return (
+      <Box className="p-4">
+        <LoadingRows rows={1} />
+      </Box>
     );
   return <FileText content={file.data.content} truncated={file.data.truncated} />;
 }
@@ -323,7 +332,7 @@ export function SkillPage({
   const text = useSkillFile(slug, skill?.commitSha ?? "", manifest?.path ?? "", { enabled: !!manifest }).data?.content;
 
   // After a failed refresh, the Skills that are on the page stay.
-  if (skills.isLoadingError) return <NotLoaded onRetry={() => skills.refetch()} />;
+  if (failedToLoad(skills)) return <NotLoaded onRetry={() => skills.refetch()} />;
   if (skills.isPending || (!skill && remove.isPending)) return <LoadingRows rows={4} />;
   if (!skill)
     return (
@@ -430,13 +439,17 @@ export function SkillPage({
 const EXAMPLES = ["ponytail", "grill-me"];
 
 export function AddSkillPage({ onReview }: { onReview: (slug: string) => void }) {
-  const start = useStartReview(onReview);
+  const start = useStartReview((slug) => {
+    release();
+    onReview(slug);
+  });
   const form = useForm({
     defaultValues: { link: "" },
     onSubmit: ({ value }) => {
       start.fromLink(value.link);
     },
   });
+  const { question, release } = useUnsaved(useSelector(form.store, (s) => s.values.link !== ""));
   return (
     <Box className="flex flex-col gap-6">
       <Box className="flex flex-col gap-2">
@@ -454,6 +467,7 @@ export function AddSkillPage({ onReview }: { onReview: (slug: string) => void })
                   aria-label="GitHub link"
                   placeholder="github.com/owner/skill"
                   value={field.state.value}
+                  aria-invalid={field.state.meta.errors.length > 0 || undefined}
                   onChange={(e: { target: { value: string } }) => {
                     start.reset();
                     field.handleChange(e.target.value);
@@ -496,6 +510,7 @@ export function AddSkillPage({ onReview }: { onReview: (slug: string) => void })
         <Text className="text-sm text-muted-foreground">
           Nothing installs until you check its files on the next page.
         </Text>
+        {question}
       </Box>
     </Box>
   );

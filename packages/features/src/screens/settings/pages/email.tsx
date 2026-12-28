@@ -1,8 +1,10 @@
 import { useEmailSettings, useUpdateEmailSettings } from "@duckbot/data";
 import { EmailAddressText } from "@duckbot/domain";
-import { ActionDialog, Box, Button, Field, FieldError, FieldLabel, Input, ListSection, Text, toast } from "@duckbot/ui";
+import { Box, Button, ListSection, Text, toast } from "@duckbot/ui";
 import { useState } from "react";
-import { errorMessage, submitOnEnter } from "../parts";
+import { LoadFailure } from "../../desk/load-failure";
+import { TextField, errorMessage, failedToLoad } from "../parts";
+import { FormDialog } from "../unsaved";
 
 /**
  * M8 Settings > Account > Email: each Bot's address and the senders whose mail a Bot accepts.
@@ -13,6 +15,7 @@ export function EmailSection() {
   const update = useUpdateEmailSettings();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
+  if (failedToLoad(email)) return <LoadFailure subject="your email settings" onRetry={() => email.refetch()} />;
   if (!email.data?.configured) return null;
   const data = email.data;
   const extra = data.allowedSenders.filter((a) => a !== data.accountEmail);
@@ -119,27 +122,25 @@ function AddSenderDialog({ onClose, onAdd }: { onClose: () => void; onAdd: (addr
     }
   };
   return (
-    <ActionDialog
-      open
-      onOpenChange={(open) => (open ? undefined : onClose())}
+    <FormDialog
+      unsaved={value !== ""}
+      onClose={onClose}
       title="Add sender"
       description="Your Bots accept work from this address."
       primaryAction={{ label: "Add", loading: pending, loadingLabel: "Adding…", onAction: () => void submit() }}
     >
-      <Field data-invalid={error ? true : undefined}>
-        <FieldLabel htmlFor="sender">Email</FieldLabel>
-        <Input
-          id="sender"
-          autoFocus
-          value={value}
-          onChange={(e: { target: { value: string } }) => {
-            setValue(e.target.value);
-            setError(null);
-          }}
-          {...submitOnEnter(() => void submit())}
-        />
-        {error ? <FieldError>{error}</FieldError> : null}
-      </Field>
-    </ActionDialog>
+      <TextField
+        id="sender"
+        label="Email"
+        autoFocus
+        value={value}
+        error={error}
+        onChange={(next) => {
+          setValue(next);
+          setError(null);
+        }}
+        onEnter={() => void submit()}
+      />
+    </FormDialog>
   );
 }

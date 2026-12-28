@@ -277,6 +277,46 @@ it.each([
   b.viewport(1440, 900);
 });
 
+it("keeps the section of a link in view when the sections above it load later", () => {
+  b.viewport(390, 844);
+  b.open(`${servers.webUrl}${CHAT}`);
+  b.waitFor(`!!document.querySelector('[contenteditable="true"]')`);
+  // Chrome keeps the place by itself (scroll anchoring). Not each WebView does.
+  b.js(`(() => {
+    const style = document.createElement("style");
+    style.textContent = "* { overflow-anchor: none !important }";
+    document.head.append(style);
+    const load = window.fetch;
+    window.fetch = async (...args) => {
+      const path = new URL(String(args[0]?.url ?? args[0]), location.href).pathname;
+      if (path.endsWith("/list-accounts") || path === "/api/email") await new Promise((done) => setTimeout(done, 1500));
+      return load(...args);
+    };
+    history.pushState({}, "", "?settings=account#notifications");
+    return true;
+  })()`);
+  const inView = `(() => {
+    const section = document.getElementById("notifications")?.getBoundingClientRect();
+    return !!section && section.top >= 0 && section.bottom <= innerHeight;
+  })()`;
+  b.waitFor(inView);
+  expect(b.js<boolean>(`${SETTINGS}.innerText.includes("Allowed senders")`)).toBe(false);
+  b.waitFor(`["Linked", "Allowed senders"].every((text) => ${SETTINGS}.innerText.includes(text))`);
+  settle();
+  expect(b.js<boolean>(inView)).toBe(true);
+  // After the User scrolls, a change of the page does not take the User back.
+  b.js(`(() => {
+    const page = document.getElementById("notifications").parentElement;
+    page.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+    page.parentElement.scrollTop = 0;
+    page.style.paddingBottom = "80px";
+    return true;
+  })()`);
+  settle();
+  expect(b.js<boolean>(inView)).toBe(false);
+  b.viewport(1440, 900);
+});
+
 it("chooses from a list in a drawer with the mouse, and closes only the list", () => {
   b.viewport(390, 844);
   b.open(`${servers.webUrl}/tasks`);

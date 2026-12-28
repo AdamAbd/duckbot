@@ -5,7 +5,7 @@ import { Blocks, Plus } from "lucide-react";
 import { LoadFailure } from "../../desk/load-failure";
 import { appLogo } from "../../settings/catalog";
 import { connectionProblem } from "../../settings/pages/app-connect";
-import { ErrorState, LoadingRows, Logo, errorMessage } from "../../settings/parts";
+import { LoadingRows, Logo, NotReady, errorMessage, failedToLoad } from "../../settings/parts";
 import { Lead, useOptimisticSettings } from "./parts";
 
 /** `Apps` of one Bot (Figma 12.02 J6). An App that is off stays connected for the other Bots. */
@@ -23,9 +23,8 @@ export function BotAppsView({
   const apps = useApps();
   const mcp = useMcpServers();
   const optimistic = useOptimisticSettings(bot.slug);
-  if (settings.isPending || apps.isPending || mcp.isPending) return <LoadingRows rows={3} />;
-  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
-  if (apps.isError) return <ErrorState error={apps.error} onRetry={() => apps.refetch()} />;
+  if (!settings.data || !apps.data) return <NotReady queries={[settings, apps]} rows={3} />;
+  if (mcp.isPending && !mcp.isPaused) return <LoadingRows rows={3} />;
   const s = settings.data;
   const toggle = (key: "disabledApps" | "disabledMcpServers", id: string) => (on: boolean) => {
     const others = (optimistic.latest() ?? s)[key].filter((x) => x !== id);
@@ -73,7 +72,7 @@ export function BotAppsView({
     <Box className="flex flex-col gap-5">
       <Lead>Pick the apps {bot.name} can use.</Lead>
       {items.length > 0 ? <ListSection items={items} /> : null}
-      {mcp.isError ? <LoadFailure subject="your custom MCP servers" onRetry={() => mcp.refetch()} /> : null}
+      {failedToLoad(mcp) ? <LoadFailure subject="your custom MCP servers" onRetry={() => mcp.refetch()} /> : null}
       {optimistic.error ? <Text className="text-sm text-destructive">{errorMessage(optimistic.error)}</Text> : null}
       <ListSection
         items={[

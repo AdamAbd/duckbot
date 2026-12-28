@@ -9,7 +9,12 @@ import {
 import { useState, useEffect } from "react";
 
 export function deviceLabel(kind: "web" | "desktop" | "mobile"): { title: string; description: string } {
-  if (kind === "desktop") return { title: "This Desktop", description: "Show notifications on this Desktop." };
+  if (kind === "desktop")
+    return {
+      title: "This Desktop",
+      description:
+        "Show notifications on this Desktop. If you do not see them, allow Duck Bot in the notification settings of your system.",
+    };
   if (kind === "mobile") return { title: "This phone", description: "Show notifications on this phone." };
   return { title: "This browser", description: "Show notifications in this browser." };
 }

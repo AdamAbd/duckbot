@@ -1,11 +1,10 @@
-import { useDesk, usePlatform, useSignOut, useUsage } from "@duckbot/data";
+import { useDesk, usePlatform, useUsage } from "@duckbot/data";
 import {
   AppShell,
   AppSidebar,
   PLATFORM,
   UsageRingButton,
   UserMenu,
-  toast,
   useIsMobile,
   type SidebarDestination,
 } from "@duckbot/ui";
@@ -16,6 +15,7 @@ import { botFromPath, isBotPanelOpen } from "../screens/bot/bot-route";
 import { BotPanelOverlay, OverlayBridge, SettingsOverlay } from "./hosts";
 import { useLastConversation, useSidebarRows } from "../screens/bots/contacts";
 import { NewOverlay } from "../screens/bots/new-dialog";
+import { useLogOut } from "../screens/settings/unsaved";
 import { useOpenDesk } from "../screens/desk/desk-filter";
 import { useSession } from "./session";
 
@@ -52,24 +52,22 @@ function UsageSlot() {
 function UserSlot() {
   const nav = useNavigation();
   const session = useSession();
-  const signOut = useSignOut();
   const setSearch = useSearchUpdater();
+  const { logOut, question } = useLogOut(() => nav.navigate("/sign-in", { replace: true }));
   const user = session.me?.user;
   if (!user) return null;
   return (
-    <UserMenu
-      name={user.name}
-      email={user.email}
-      initials={initials(user.name)}
-      onAccount={() => setSearch({ settings: "account" })}
-      onNotifications={() => setSearch({ settings: "account" }, { hash: "notifications" })}
-      onLogOut={() =>
-        signOut.mutate(undefined, {
-          onSuccess: () => nav.navigate("/sign-in", { replace: true }),
-          onError: () => toast.error("Could not log out. Try again."),
-        })
-      }
-    />
+    <>
+      <UserMenu
+        name={user.name}
+        email={user.email}
+        initials={initials(user.name)}
+        onAccount={() => setSearch({ settings: "account" })}
+        onNotifications={() => setSearch({ settings: "account" }, { hash: "notifications" })}
+        onLogOut={logOut}
+      />
+      {question}
+    </>
   );
 }
 

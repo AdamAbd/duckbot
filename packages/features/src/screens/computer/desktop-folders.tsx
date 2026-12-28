@@ -27,14 +27,16 @@ const NO_ACCESS = "none";
 export function DesktopFolders() {
   const local = useBridge();
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   if (!local) return null;
   const { bridge, status } = local;
   const folders = status?.folders ?? [];
   const run = (fn: () => Promise<unknown>) => {
     setBusy(true);
+    setFailed(false);
     void fn()
       .then(() => bridge.status())
-      .catch(() => undefined)
+      .catch(() => setFailed(true))
       .finally(() => setBusy(false));
   };
   return (
@@ -85,6 +87,11 @@ export function DesktopFolders() {
           Add folder
         </Button>
       </Box>
+      {failed ? (
+        <Box role="alert">
+          <Text className="text-sm text-destructive">Could not change the folder access. Try again.</Text>
+        </Box>
+      ) : null}
     </Box>
   );
 }

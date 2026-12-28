@@ -18,7 +18,7 @@ import { useMemo, useState } from "react";
 import { AgentsSection } from "../../control-plane/agents-section";
 import { APP_CATEGORIES, CATALOG_CATEGORIES, appLogo } from "../catalog";
 import { useHeaderAction } from "../header";
-import { Logo, RetryButton } from "../parts";
+import { Logo, RetryButton, failedToLoad } from "../parts";
 import { ConnectButton, NotLoaded, useConnectFlow, useSyncConnections, connectionProblem } from "./app-connect";
 
 /** Names that move at the top, and Apps in the list before `Show all`. */
@@ -98,7 +98,7 @@ export function AppsPage({
   const catalog = apps.data?.catalog ?? [];
   const connections = new Map(apps.data?.connections.map((c) => [c.toolkit, c]));
   useConnectedButton(apps.data?.connections ?? [], mcp.data, onOpenConnected);
-  if (apps.isError) return <NotLoaded onRetry={() => apps.refetch()} />;
+  if (failedToLoad(apps)) return <NotLoaded onRetry={() => apps.refetch()} />;
 
   const card = (app: AppCatalogItem) => {
     const connection = connections.get(app.toolkit);
@@ -244,7 +244,7 @@ export function ConnectedAppsPage({
   const flow = useConnectFlow(apps.data);
   const [category, setCategory] = useState<string | null>(null);
   useSyncConnections(apps.data, flow.waiting !== null);
-  if (apps.isError) return <NotLoaded onRetry={() => apps.refetch()} />;
+  if (failedToLoad(apps)) return <NotLoaded onRetry={() => apps.refetch()} />;
 
   const categoryOf = new Map(apps.data?.catalog.map((a) => [a.toolkit, a.category]));
   const appCard = (c: AppConnection) => {
@@ -292,8 +292,9 @@ export function ConnectedAppsPage({
       };
     }),
   ];
-  const loading = apps.isPending || mcp.isPending;
-  if (!loading && !mcp.isError && rows.length === 0)
+  const mcpFailed = failedToLoad(mcp);
+  const loading = apps.isPending || (mcp.isPending && !mcpFailed);
+  if (!loading && !mcpFailed && rows.length === 0)
     return (
       <InlineEmpty
         tile
@@ -330,7 +331,7 @@ export function ConnectedAppsPage({
         {needsUser.length ? <CatalogSection title="Needs you">{needsUser.map((r) => r.card)}</CatalogSection> : null}
         {working.length ? <CatalogSection title="Connected">{working.map((r) => r.card)}</CatalogSection> : null}
         {searching && shown.length === 0 ? <NoResults onAddCustom={onAddCustom} /> : null}
-        {mcp.isError ? (
+        {mcpFailed ? (
           <InlineEmpty title="Custom MCP servers did not load">
             <RetryButton onRetry={() => mcp.refetch()} />
           </InlineEmpty>

@@ -24,7 +24,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, KeyRound, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { SUGGESTED_MODELS, MODEL_LOGOS, modelLabel, modelNote, providerProblem } from "../catalog";
-import { ConfirmDialog, ErrorState, LoadingRows, Logo, SearchField, errorMessage } from "../parts";
+import { ConfirmDialog, Logo, NotReady, SearchField, errorMessage } from "../parts";
 
 /** Save a Model BYOK Key straight to Vault (write-only). */
 export function useSaveModelKey(vendor: ModelVendor) {
@@ -61,8 +61,7 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
   const entry = vendors.data?.find((v) => v.vendor === vendor);
   const key = useSaveModelKey((entry?.vendor ?? "openai") as ModelVendor);
 
-  if (vendors.isPending) return <LoadingRows rows={4} />;
-  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => vendors.refetch()} />;
+  if (!vendors.data) return <NotReady queries={[vendors]} rows={4} />;
   if (!entry)
     return (
       <InlineEmpty title="Unknown provider" description="This provider ID is not available.">
@@ -99,11 +98,13 @@ export function ProviderPage({ vendor, onRemoved }: { vendor: string; onRemoved:
 
   // Harmless toggle: optimistic, rolled back on error.
   const setModels = (models: VendorEntry["models"]) => {
-    const previous = qc.getQueryData<VendorEntry[]>(queryKeys.vendors);
-    qc.setQueryData<VendorEntry[]>(queryKeys.vendors, (list) =>
-      list?.map((v) => (v.vendor === entry.vendor ? { ...v, models } : v)),
-    );
-    update.mutate({ vendor: entry.vendor, models }, { onError: () => qc.setQueryData(queryKeys.vendors, previous) });
+    const show = (next: VendorEntry["models"]) =>
+      qc.setQueryData<VendorEntry[]>(queryKeys.vendors, (list) =>
+        list?.map((v) => (v.vendor === entry.vendor ? { ...v, models: next } : v)),
+      );
+    show(models);
+    // Not the callbacks of `mutate`: they do not run after the page closes.
+    update.mutateAsync({ vendor: entry.vendor, models }).catch(() => show(entry.models));
   };
 
   const canRefresh = entry.hasKey && entry.vendor !== "openai-compatible";

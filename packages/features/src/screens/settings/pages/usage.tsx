@@ -20,7 +20,7 @@ import { botCharacter } from "../../bots/contacts";
 import { addDays, shortDay, startOfLocalDay, useTimezone } from "../../desk/shared";
 import { VENDOR_LOGOS, vendorLabel } from "../catalog";
 import { useHeaderAction } from "../header";
-import { ErrorState, LoadingRows, Logo, showError } from "../parts";
+import { LoadingRows, Logo, NotReady, showError } from "../parts";
 import { LimitsTab } from "./usage-limits";
 
 export type UsageTab = "limits" | "bots";
@@ -82,7 +82,7 @@ function BotsTab({
   );
   if (perBot.length === 0 && perVendor.length === 0)
     return <InlineEmpty title="No runs yet" description={period.empty} />;
-  if (bots.isPending) return <LoadingRows rows={4} />;
+  if (bots.isPending && !bots.isPaused) return <LoadingRows rows={4} />;
 
   const label = (day: string, i: number) => {
     const left = part.days.length - 1 - i;
@@ -167,11 +167,7 @@ export function UsagePage({
     onAction: refresh,
   });
 
-  const state = usage.isPending ? (
-    <LoadingRows rows={4} />
-  ) : usage.data ? null : (
-    <ErrorState error={usage.error} onRetry={() => usage.refetch()} />
-  );
+  const state = usage.data ? null : <NotReady queries={[usage]} rows={4} />;
   return (
     <Tabs value={tab} onValueChange={(next: string) => onTab(next === "bots" ? "bots" : "limits")} className="gap-6">
       <Box className="flex flex-row items-center justify-between gap-2">

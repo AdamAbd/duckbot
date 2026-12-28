@@ -1,10 +1,11 @@
 import { useBotSettings, useComputers, useUpdateBotSettings } from "@duckbot/data";
-import { SandboxFolder, type ComputerView, type ExecutionTarget } from "@duckbot/domain";
-import { Box, Input, Button, ChoiceSection, Icon, ListSection, Text } from "@duckbot/ui";
+import { SandboxFolder, type BotSettings, type ComputerView, type ExecutionTarget } from "@duckbot/domain";
+import { Box, Button, ChoiceSection, Icon, ListSection, Text } from "@duckbot/ui";
 import { Cloud, Folder, Laptop, Monitor, Plus } from "lucide-react";
-import { ErrorState, LoadingRows, errorMessage } from "../settings/parts";
+import { NotReady, TextField, errorMessage } from "../settings/parts";
+import { useUnsaved } from "../settings/unsaved";
 import { useState } from "react";
-import { displayPath, useBridge } from "./bridge";
+import { displayPath, FOLDER_ERROR, useBridge } from "./bridge";
 import { desktopOf } from "./computer-name";
 
 export interface BotComputerProps {
@@ -25,6 +26,10 @@ const CLOUD_STATUS: Record<ComputerView["status"], string> = {
   error: "Could not connect",
 };
 
+/** The Sandbox folder of the selected account. Empty: the default of the Sandbox. */
+const savedFolder = (settings: BotSettings | undefined) =>
+  settings?.sandboxFolders?.[settings.sandboxAccount ?? "PRIMARY"] ?? "";
+
 /** The value of the private folder of the Bot. A path starts with `/` or a drive. */
 const PRIVATE = "@private";
 
@@ -43,19 +48,19 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
   /** The button that started the last request. The choices on this page save in the background. */
   const [started, setStarted] = useState<"start" | "folder" | null>(null);
   const waiting = update.isPending ? started : null;
-  if (settings.isLoading || computers.isLoading) return <LoadingRows />;
-  if (settings.error) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
-  if (computers.error) return <ErrorState error={computers.error} onRetry={() => computers.refetch()} />;
-  const desktops = computers.data!.desktops;
-  const chosen = settings.data!;
+  const { leave, question } = useUnsaved(draft !== null && draft !== savedFolder(settings.data));
+  if (!settings.data || !computers.data) return <NotReady queries={[settings, computers]} />;
+  const desktops = computers.data.desktops;
+  const chosen = settings.data;
   const desktop = desktopOf(chosen, desktops);
-  const boxes = (computers.data!.sandboxes ?? [computers.data!.computer]).filter((v) => v.hasKey && v.computer);
+  const boxes = (computers.data.sandboxes ?? [computers.data.computer]).filter((v) => v.hasKey && v.computer);
   const hasComputer = boxes.length > 0;
   const execution = chosen.execution;
   const folders = desktop?.folders ?? [];
   const account = chosen.sandboxAccount ?? "PRIMARY";
-  const currentFolder = chosen.sandboxFolders?.[account] ?? "";
+  const currentFolder = savedFolder(chosen);
   const sandboxFolder = draft ?? currentFolder;
+  const folderValid = !sandboxFolder || SandboxFolder.safeParse(sandboxFolder).success;
   const here = local && desktop && local.status?.desktopId === desktop.id ? local.bridge : null;
   async function chooseFolder() {
     if (!here || !desktop) return;
@@ -137,16 +142,18 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
               ? "desktop:" + desktop?.id
               : "computer:" + (chosen.sandboxAccount ?? "PRIMARY")
         }
-        onValueChange={(v) => {
-          setDraft(null);
-          const [target, id] = v.split(":");
-          setStarted(null);
-          update.mutate({
-            execution: target as ExecutionTarget,
-            desktopId: target === "desktop" ? id : null,
-            ...(target === "computer" ? { sandboxAccount: id } : {}),
-          });
-        }}
+        onValueChange={(v) =>
+          leave(() => {
+            setDraft(null);
+            const [target, id] = v.split(":");
+            setStarted(null);
+            update.mutate({
+              execution: target as ExecutionTarget,
+              desktopId: target === "desktop" ? id : null,
+              ...(target === "computer" ? { sandboxAccount: id } : {}),
+            });
+          })
+        }
       />
       {!hasComputer ? (
         <ListSection
@@ -221,23 +228,18 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
       ) : null}
       {execution === "computer" ? (
         <Box className="flex flex-col gap-2">
-          <Text className="text-sm font-medium">Working folder</Text>
-          <Input
-            aria-label="Sandbox working folder"
+          <TextField
+            id="sandbox-folder"
+            label="Working folder"
             value={sandboxFolder}
             placeholder={boxes.find((b) => (b.account ?? "PRIMARY") === account)?.folder ?? "work"}
-            onChange={(e: { target: { value: string } }) => setDraft(e.target.value)}
+            error={folderValid ? null : FOLDER_ERROR}
+            hint="Use a relative path for this Bot. Leave it empty to use the Sandbox default."
+            onChange={setDraft}
           />
-          <Text className="text-sm text-muted-foreground">
-            Use a relative path for this Bot. Leave it empty to use the Sandbox default.
-          </Text>
           <Button
             size="sm"
-            disabled={
-              update.isPending ||
-              sandboxFolder === currentFolder ||
-              (!!sandboxFolder && !SandboxFolder.safeParse(sandboxFolder).success)
-            }
+            disabled={update.isPending || sandboxFolder === currentFolder || !folderValid}
             loading={waiting === "folder"}
             loadingLabel="Saving…"
             onClick={() => {
@@ -253,6 +255,7 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
         </Box>
       ) : null}
       {update.error ? <Text className="text-sm text-destructive">{errorMessage(update.error)}</Text> : null}
+      {question}
     </Box>
   );
 }

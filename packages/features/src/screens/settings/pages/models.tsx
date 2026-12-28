@@ -4,7 +4,7 @@ import { Box, Button, Icon, InlineEmpty, ListRow, ListSection, SectionHeader, Te
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { VENDOR_LOGOS, modelLabel, providerProblem } from "../catalog";
-import { ErrorState, LoadingRows, Logo, SearchField, errorMessage } from "../parts";
+import { Logo, NotReady, SearchField, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { SlotCards } from "../slot-cards";
 
@@ -150,9 +150,7 @@ export function ModelsPage({
   const vendorsQuery = useVendors();
   const setSlots = useSetModelSlots();
 
-  if (slotsQuery.isPending || vendorsQuery.isPending) return <LoadingRows rows={5} />;
-  if (slotsQuery.isError) return <ErrorState error={slotsQuery.error} onRetry={() => slotsQuery.refetch()} />;
-  if (vendorsQuery.isError) return <ErrorState error={vendorsQuery.error} onRetry={() => vendorsQuery.refetch()} />;
+  if (!slotsQuery.data || !vendorsQuery.data) return <NotReady queries={[slotsQuery, vendorsQuery]} rows={5} />;
   const slots = slotsQuery.data;
   const vendors = vendorsQuery.data;
   if (phone && q.trim())
@@ -242,13 +240,13 @@ export function ModelsPage({
         items={[
           {
             id: "pair",
-            title: computers.isPending
-              ? "Checking Computers…"
-              : computers.error
-                ? "Cannot load Computers"
-                : targets.length
-                  ? "Computers and Sandboxes"
-                  : "No Computer yet",
+            title: targets.length
+              ? "Computers and Sandboxes"
+              : computers.isPending
+                ? "Checking Computers…"
+                : computers.data
+                  ? "No Computer yet"
+                  : "Cannot load Computers",
             description: targets.length ? targets.join(" • ") : "Pair a Computer or connect Instabox.",
             actions: (
               <Button variant="outline" size="sm" onClick={onOpenComputers}>

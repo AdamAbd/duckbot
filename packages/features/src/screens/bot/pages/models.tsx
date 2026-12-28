@@ -10,7 +10,7 @@ import {
 } from "@duckbot/domain";
 import { Box, Button, SectionHeader, Text } from "@duckbot/ui";
 import { useState } from "react";
-import { ErrorState, LoadingRows, errorMessage } from "../../settings/parts";
+import { NotReady, errorMessage } from "../../settings/parts";
 import { SlotCards } from "../../settings/slot-cards";
 import { Lead } from "./parts";
 
@@ -85,10 +85,8 @@ export function BotModelsView({
   const defaults = useModelSlots();
   const setBrain = useSetBotBrain(bot.slug);
   const [open, setOpen] = useState<ModelSlot | null>(null);
-  if (settings.isPending || vendors.isPending || defaults.isPending) return <LoadingRows rows={3} />;
-  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
-  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => vendors.refetch()} />;
-  if (defaults.isError) return <ErrorState error={defaults.error} onRetry={() => defaults.refetch()} />;
+  if (!settings.data || !vendors.data || !defaults.data)
+    return <NotReady queries={[settings, vendors, defaults]} rows={3} />;
   const brain = settings.data.brain;
   const own = toSlots(brain);
   const active = interactiveBrain(defaults.data, brain);

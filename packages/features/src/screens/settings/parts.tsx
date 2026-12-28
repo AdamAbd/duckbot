@@ -5,6 +5,7 @@ import {
   Box,
   Button,
   Field,
+  FieldDescription,
   FieldError,
   FieldLabel,
   InlineEmpty,
@@ -14,6 +15,7 @@ import {
   InputGroupText,
   Skeleton,
   Icon,
+  Input,
   PLATFORM,
   Text,
   toast,
@@ -21,7 +23,9 @@ import {
   type AppLogoName,
 } from "@duckbot/ui";
 import { Search } from "lucide-react";
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
+import { useUnsaved } from "./unsaved";
 
 /**
  * Enter submits a single-line field: `onKeyDown` on web, `onSubmitEditing` on native. Spread on
@@ -48,6 +52,8 @@ export function submitOnEnter(submit: () => void): Record<string, unknown> {
 /** Plain message from any thrown value. Server messages are short English sentences. */
 export function errorMessage(error: unknown, fallback = "Something went wrong. Try again."): string {
   if (error instanceof ApiError) return error.message || fallback;
+  // `fetch` throws it without a network. Its text is different in each browser.
+  if (error instanceof TypeError) return "Check your connection. Then try again.";
   if (error instanceof Error && error.message) return error.message;
   return fallback;
 }
@@ -70,18 +76,23 @@ export function useMaskedValue() {
   const value = useRef("");
   const [generation, setGeneration] = useState(0);
   const [ready, setReady] = useState(false);
+  const [typed, setTyped] = useState(false);
   return {
     ready,
+    /** The field has text. The User loses it when the page closes: a Secret is never a draft. */
+    typed,
     generation,
     onChange(next: string) {
       value.current = next;
       setReady(next.length >= MIN_SECRET);
+      setTyped(next !== "");
     },
     take(): string | null {
       const secret = value.current;
       if (secret.length < MIN_SECRET) return null;
       value.current = "";
       setReady(false);
+      setTyped(false);
       setGeneration((g) => g + 1);
       return secret;
     },
@@ -111,6 +122,7 @@ export function SecretInput({
   onSubmit: (value: string) => void;
 }) {
   const masked = useMaskedValue();
+  const { question } = useUnsaved(masked.typed);
   const errorId = useId();
   const submit = () => {
     if (pending) return;
@@ -149,6 +161,7 @@ export function SecretInput({
           {submitLabel}
         </Button>
       </Box>
+      {question}
     </Box>
   );
 }
@@ -197,6 +210,73 @@ export function MaskedField({
         />
       </InputGroup>
       {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
+    </Field>
+  );
+}
+
+/** A text field with its label. Its error is below it, in the place of `hint`, and the text stays. */
+export function TextField({
+  id,
+  label,
+  name = label,
+  value,
+  placeholder,
+  error,
+  hint,
+  autoFocus,
+  inputMode,
+  action,
+  onChange,
+  onBlur,
+  onEnter,
+}: {
+  id: string;
+  label: string;
+  /** Name for a screen reader. Default: the label. */
+  name?: string;
+  value: string;
+  placeholder?: string;
+  error?: string | null;
+  hint?: string;
+  autoFocus?: boolean;
+  inputMode?: "url";
+  /** A button beside the field. */
+  action?: ReactNode;
+  onChange: (value: string) => void;
+  onBlur?: () => void;
+  onEnter?: () => void;
+}) {
+  const input = (
+    <Input
+      id={id}
+      aria-label={name}
+      autoFocus={autoFocus}
+      inputMode={inputMode}
+      value={value}
+      placeholder={placeholder}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? `${id}-error` : undefined}
+      onChange={(e: { target: { value: string } }) => onChange(e.target.value)}
+      onBlur={onBlur}
+      {...(onEnter ? submitOnEnter(onEnter) : {})}
+    />
+  );
+  return (
+    <Field data-invalid={error ? true : undefined}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      {action ? (
+        <Box className="flex flex-row items-center gap-2">
+          {input}
+          {action}
+        </Box>
+      ) : (
+        input
+      )}
+      {error ? (
+        <FieldError id={`${id}-error`}>{error}</FieldError>
+      ) : hint ? (
+        <FieldDescription>{hint}</FieldDescription>
+      ) : null}
     </Field>
   );
 }
@@ -323,9 +403,60 @@ export function RetryButton({
   );
 }
 
+type Loading = Pick<UseQueryResult, "data" | "error" | "isError" | "isPaused" | "refetch">;
+
+/** No data, and no request that can bring it. Without a network, a first request waits and has no error. */
+export const failedToLoad = (query: Pick<Loading, "data" | "isError" | "isPaused">) =>
+  query.data === undefined && (query.isError || query.isPaused);
+
+/**
+ * A page that does not have all its data: placeholders, or one error. Show it only while `data` is absent. After a
+ * failed refresh, the page keeps its last data.
+ */
+export function NotReady({ queries, rows }: { queries: readonly Loading[]; rows?: number }) {
+  const failed = queries.filter(failedToLoad);
+  if (!failed[0]) return <LoadingRows rows={rows} />;
+  return <ErrorState error={failed[0].error} onRetry={() => Promise.all(failed.map((q) => q.refetch()))} />;
+}
+
+/** A failed save that has no field. The page shows the saved choice again. */
+export function SaveError({
+  children,
+  retryLabel,
+  retryName,
+  pending,
+  onRetry,
+}: {
+  children: string;
+  retryLabel?: string;
+  /** Name of the button for a screen reader. */
+  retryName?: string;
+  pending?: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <Box role="alert" className="flex flex-row flex-wrap items-center gap-2">
+      <Text className="text-sm text-destructive">{children}</Text>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label={retryName}
+        loading={pending}
+        loadingLabel="Retrying…"
+        onClick={onRetry}
+      >
+        {retryLabel ?? "Try again"}
+      </Button>
+    </Box>
+  );
+}
+
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => unknown }) {
   return (
-    <InlineEmpty title="Could not load this page" description={errorMessage(error)}>
+    <InlineEmpty
+      title="Could not load this page"
+      description={error ? errorMessage(error) : "Check your connection. Then try again."}
+    >
       {onRetry ? <RetryButton onRetry={onRetry} /> : null}
     </InlineEmpty>
   );

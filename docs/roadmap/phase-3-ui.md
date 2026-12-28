@@ -318,7 +318,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 
 **Exit criteria**
 
-- [ ] Permission denial, validation errors and unsaved changes pass on each Surface.
+- [ ] Permission denial, validation errors and unsaved changes pass on each Surface. Web and Desktop: done ([#87](https://github.com/AdamAbd/duckbot/issues/87)). Mobile: not tested on a device.
 - [x] Each Policy change shows the Bot that receives it.
 - [ ] Delete Bot stops the active Run and removes the chats, Memory, Routines, and memberships of the Bot. Messages in Groups and Channels stay.
 - [ ] After Delete Bot, no private data of the Bot remains in D1, its Durable Object, R2, or the Memory index. If one step fails, Duck Bot tries it again and does not show success.

@@ -28,7 +28,7 @@ import { Ellipsis, ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { appPrompts } from "../app-prompts";
 import { appLogo, relativeDay } from "../catalog";
-import { LoadingRows, RetryButton } from "../parts";
+import { LoadingRows, RetryButton, failedToLoad } from "../parts";
 import {
   COMPOSIO_HOST,
   ConnectButton,
@@ -61,17 +61,17 @@ function toolRow({ actionClass, count, examples }: AppToolGroup): ListSectionIte
 }
 
 function WhatItCanDo({ details }: { details: ReturnType<typeof useApp> }) {
-  if (details.isPending)
-    return (
-      <ListSection legend="What it can do">
-        <LoadingRows rows={3} />
-      </ListSection>
-    );
-  if (details.isError)
+  if (failedToLoad(details))
     return (
       <InlineEmpty title="What it can do did not load" description="You can connect the App after this loads.">
         <RetryButton onRetry={() => details.refetch()} />
       </InlineEmpty>
+    );
+  if (!details.data)
+    return (
+      <ListSection legend="What it can do">
+        <LoadingRows rows={3} />
+      </ListSection>
     );
   const { tools, name } = details.data;
   if (!tools)
@@ -109,17 +109,17 @@ function Webhook({ onOpenVault }: { onOpenVault: () => void }) {
   const webhook = useAppsWebhook();
   const secrets = useSecrets();
   const saved = secrets.data?.some((s) => s.name === COMPOSIO_WEBHOOK_SECRET_NAME) ?? false;
-  if (webhook.isPending)
-    return (
-      <ListSection legend="Trigger webhook">
-        <LoadingRows rows={1} />
-      </ListSection>
-    );
-  if (webhook.isError)
+  if (failedToLoad(webhook))
     return (
       <InlineEmpty title="The webhook address did not load">
         <RetryButton onRetry={() => webhook.refetch()} />
       </InlineEmpty>
+    );
+  if (!webhook.data)
+    return (
+      <ListSection legend="Trigger webhook">
+        <LoadingRows rows={1} />
+      </ListSection>
     );
   const { url } = webhook.data;
   const copy = async () => {
@@ -160,7 +160,7 @@ function Webhook({ onOpenVault }: { onOpenVault: () => void }) {
 /** Only an App with a Trigger needs the webhook. */
 function TriggerWebhook({ toolkit, onOpenVault }: { toolkit: string; onOpenVault: () => void }) {
   const routines = useRoutines();
-  if (routines.isError)
+  if (failedToLoad(routines))
     return (
       <InlineEmpty title="Triggers did not load">
         <RetryButton onRetry={() => routines.refetch()} />
@@ -217,8 +217,8 @@ export function AppDetailsPage({
   const [disconnecting, setDisconnecting] = useState<AppConnection | null>(null);
   useSyncConnections(apps.data, flow.waiting !== null);
 
-  if (apps.isPending) return <LoadingRows rows={4} />;
-  if (apps.isError) return <NotLoaded onRetry={() => apps.refetch()} />;
+  if (failedToLoad(apps)) return <NotLoaded onRetry={() => apps.refetch()} />;
+  if (!apps.data) return <LoadingRows rows={4} />;
   const app = apps.data.catalog.find((a) => a.toolkit === toolkit);
   if (!app)
     return (

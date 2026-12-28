@@ -24,7 +24,7 @@ import {
 } from "@duckbot/ui";
 import { useEffect, useState } from "react";
 import { addDays, dayKey, hm, startOfLocalDay } from "../../desk/shared";
-import { ErrorState, LoadingRows } from "../parts";
+import { NotReady, SaveError } from "../parts";
 
 const AGENT_LOGOS: Record<CodingAgent, AppLogoName> = {
   "claude-code": "claude-code",
@@ -109,8 +109,7 @@ function WarnMe() {
   const settings = useNotificationSettings();
   const fiveHour = useUpdateNotificationSettings();
   const weekly = useUpdateNotificationSettings();
-  if (settings.isPending) return <LoadingRows rows={2} />;
-  if (!settings.data) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
+  if (!settings.data) return <NotReady queries={[settings]} rows={2} />;
   const saved = settings.data;
   const row = (title: string, field: "fiveHourWarning" | "weeklyWarning", update: typeof weekly) => {
     // The choice shows at once. After a failed save, the saved level comes back.
@@ -139,11 +138,9 @@ function WarnMe() {
       <Text className="text-sm text-muted-foreground">Adds a note to Desk</Text>
       {[fiveHour, weekly].map((update, i) =>
         update.error ? (
-          <ErrorState
-            key={i === 0 ? "fiveHour" : "weekly"}
-            error={update.error}
-            onRetry={() => update.mutate(update.variables)}
-          />
+          <SaveError key={i === 0 ? "fiveHour" : "weekly"} onRetry={() => update.mutate(update.variables)}>
+            {`Could not save the warning for the ${i === 0 ? "5-hour" : "weekly"} limit.`}
+          </SaveError>
         ) : null,
       )}
     </Box>

@@ -1,6 +1,6 @@
-import { useSignOut, usePlatform } from "@duckbot/data";
-import { Icon, SettingsModal, toast, type SettingsModalGroup } from "@duckbot/ui";
-import { useCallback, useState } from "react";
+import { usePlatform } from "@duckbot/data";
+import { Icon, SettingsModal, type SettingsModalGroup } from "@duckbot/ui";
+import { useCallback, useMemo, useState } from "react";
 import { HeaderActionContext, type PageHeaderAction } from "./header";
 import { useOverlayNavigation } from "./navigation";
 import { searchSettings } from "./settings-search";
@@ -8,6 +8,7 @@ import {
   closedSettingsParams,
   isSettingsOpen,
   resolveSettings,
+  settingsParamNames,
   settingsParams,
   settingsTabs,
   type SettingsView,
@@ -19,6 +20,7 @@ import {
   type SettingsTab,
   type SettingsText,
 } from "./settings-tab";
+import { UnsavedPlace, useLogOut } from "./unsaved";
 
 export interface SettingsHostProps {
   /** Called after Log out. Default: go to `/sign-in`. */
@@ -69,7 +71,6 @@ function OpenSettings({
 }: SettingsHostProps & { tabs: readonly SettingsTab[]; view: SettingsView }) {
   const nav = useOverlayNavigation();
   const [action, setAction] = useState<PageHeaderAction | null>(null);
-  const signOut = useSignOut();
   const groups = useGroups(tabs);
   // Not in the address, and gone when Settings closes.
   const [query, setQuery] = useState("");
@@ -85,6 +86,8 @@ function OpenSettings({
     if (onSignedOut) onSignedOut();
     else nav.navigate("/sign-in");
   }, [nav, onSignedOut]);
+  const { logOut, question } = useLogOut(signedOut);
+  const place = useMemo(settingsParamNames, []);
 
   return (
     <HeaderActionContext.Provider value={setAction}>
@@ -128,15 +131,12 @@ function OpenSettings({
         fill={page.fill}
         showIndex={nav.search.get("settings") === ""}
         onShowIndex={() => open({}, { tab: "" })}
-        onLogOut={() => {
-          if (!signOut.isPending)
-            signOut.mutate(undefined, {
-              onSuccess: signedOut,
-              onError: () => toast.error("Could not log out. Try again."),
-            });
-        }}
+        onLogOut={logOut}
       >
-        <page.Page params={params} section={section} open={open} onSignedOut={signedOut} />
+        <UnsavedPlace value={place}>
+          <page.Page params={params} section={section} open={open} onSignedOut={signedOut} />
+        </UnsavedPlace>
+        {question}
       </SettingsModal>
     </HeaderActionContext.Provider>
   );

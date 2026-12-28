@@ -81,10 +81,19 @@ async function createAuthedApiClient(webUrl: string) {
         token = next;
       },
     },
-    fetch: (input, init) => {
+    fetch: async (input, init) => {
       const headers = new Headers(init?.headers);
       headers.set("origin", desktopUrl);
-      return fetch(input, { ...init, headers });
+      try {
+        return await fetch(input, { ...init, headers });
+      } catch (error) {
+        // The connection was lost one time (`other side closed`), and the cause is not known. Show what the server did.
+        const url = input instanceof Request ? input.url : String(input);
+        const logs = servers.logs().split("\n").slice(-40).join("\n");
+        throw new Error(`${init?.method ?? "GET"} ${url} did not get an answer. Last server logs:\n${logs}`, {
+          cause: error,
+        });
+      }
     },
   });
   await api.signInEmail({ email, password });

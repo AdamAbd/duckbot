@@ -76,6 +76,9 @@ export function formatElapsed(ms: number): string {
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
+/** The error of a Sandbox folder that `SandboxFolder` refuses. */
+export const FOLDER_ERROR = "Use a relative folder such as projects/app. The runs directory is reserved.";
+
 /** `/Users/sam/Code/duckbot` -> `~/Code/duckbot` for display only. */
 export function displayPath(path: string): string {
   return path.replace(/^\/(Users|home)\/[^/]+/, "~");

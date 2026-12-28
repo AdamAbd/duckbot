@@ -4,6 +4,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { vi } from "vite-plus/test";
 import { useSession } from "../../app/session";
 import type { UiStorage } from "../../app/user-text";
+import { createGuards } from "../../navigation";
 import { OverlayNavigationProvider, applyParams, type OverlayNavigation } from "./navigation";
 
 /** In-memory navigation for tests. `hrefRef.current` shows the current URL. */
@@ -16,11 +17,17 @@ export function MemoryNavigation({
   hrefRef?: { current: string };
   children: ReactNode;
 }) {
-  const [href, setHref] = useState(initial);
+  const [href, setHrefNow] = useState(initial);
+  const [guards] = useState(createGuards);
   if (hrefRef) hrefRef.current = href;
   const value = useMemo<OverlayNavigation>(() => {
     const url = new URL(href, "http://test");
+    const setHref = (to: string) => {
+      const next = new URL(to, "http://test");
+      guards.run({ pathname: next.pathname, search: Object.fromEntries(next.searchParams) }, () => setHrefNow(to));
+    };
     return {
+      guard: guards.guard,
       pathname: url.pathname,
       search: url.searchParams,
       hash: url.hash.replace(/^#/, ""),
@@ -30,7 +37,7 @@ export function MemoryNavigation({
       },
       navigate: (to) => setHref(to),
     };
-  }, [href]);
+  }, [href, guards]);
   return <OverlayNavigationProvider value={value}>{children}</OverlayNavigationProvider>;
 }
 
