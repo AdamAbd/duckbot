@@ -105,7 +105,21 @@ export function NotificationsSection({ focus, standalone = false }: { focus: boo
   };
   useEffect(() => {
     // Web: bring the section into view (native lists start at the top).
-    if (focus && (PLATFORM as string) === "web") ref.current?.scrollIntoView?.({ block: "start" });
+    const section = ref.current;
+    if (!focus || (PLATFORM as string) !== "web" || !section?.scrollIntoView) return;
+    const show = () => section.scrollIntoView({ block: "start" });
+    show();
+    // The sections above can load later and move this one away. Follow it until the User does something.
+    if (typeof ResizeObserver === "undefined" || !section.parentElement) return;
+    const page = new ResizeObserver(show);
+    page.observe(section.parentElement);
+    const inputs = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    const stop = () => {
+      page.disconnect();
+      for (const type of inputs) window.removeEventListener(type, stop, true);
+    };
+    for (const type of inputs) window.addEventListener(type, stop, true);
+    return stop;
   }, [focus, n.preferences.isLoading]);
   if (n.preferences.isLoading) return <LoadingRows />;
   if (!n.preferences.data) return <ErrorState error={n.preferences.error} onRetry={() => n.preferences.refetch()} />;
