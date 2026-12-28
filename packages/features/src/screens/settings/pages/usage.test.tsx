@@ -86,7 +86,7 @@ function show(
   return { href, calls };
 }
 const page = () => screen.getByRole("dialog").textContent ?? "";
-const meter = (name: string) => screen.getByRole("meter", { name }).getAttribute("aria-valuetext");
+const meter = (name: string) => screen.getByLabelText(name).getAttribute("aria-valuetext");
 /** The line that tells the User what to do. */
 const help = () => screen.queryByText(/^No newer numbers/)?.textContent;
 const refresh = () => fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
@@ -132,7 +132,7 @@ it("removes the old percent at the reset time on the open page, with one timer",
   expect(screen.getByText("60%")).toBeTruthy();
   await pass(MINUTE + 1000);
   expect(screen.queryByText("60%")).toBeNull();
-  expect(screen.queryByRole("meter", { name: "Claude Code 5-hour limit" })).toBeNull();
+  expect(screen.queryByLabelText("Claude Code 5-hour limit")).toBeNull();
   expect(screen.getByText("Reset")).toBeTruthy();
   expect(screen.getByText("Waiting for next check")).toBeTruthy();
   expect(screen.getByText("No newer numbers. Chat with Claude Code on MacBook Pro.")).toBeTruthy();
