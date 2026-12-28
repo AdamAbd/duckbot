@@ -101,7 +101,8 @@ import {
 } from "../apps/composio";
 import type { HarnessEnv } from "../env";
 import { codedError, rpc } from "./errors";
-import { McpClient, type McpTool } from "../mcp/client";
+import { McpClient, McpError, type McpTool } from "../mcp/client";
+import { mcpToolNames, mcpToolPrefix, prefixesOfOldServers } from "../mcp/tool-names";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import type { SkillReviewPayload } from "../skills/github";
 import { openSecret, resolveMasterKey, sealSecret, secretAad } from "../permissions/vault-crypto";
@@ -195,6 +196,7 @@ export class UserHub extends Agent<HarnessEnv> {
     migrateDurableObject(this.ctx.storage, schema.migrations);
     this.db = drizzle(this.ctx.storage, { schema });
     this.placeOldSecrets();
+    this.nameOldMcpServers();
     this.deletions = this.createDeletions();
     void this.deletions
       .recover()
@@ -2069,18 +2071,26 @@ export class UserHub extends Agent<HarnessEnv> {
 
   // ---------------------------------------------------- custom HTTPS MCP
 
+  /** Running calls, so that a stopped Run can end its call. */
+  private readonly mcpCalls = new Map<string, AbortController>();
+
+  /** Servers from before the migration `0007_*` have no tool prefix yet. */
+  private nameOldMcpServers(): void {
+    const { id, name, toolPrefix } = schema.mcpServers;
+    const old = this.db.select({ id, name }).from(schema.mcpServers).where(isNull(toolPrefix)).all();
+    for (const [server, prefix] of prefixesOfOldServers(old))
+      this.db.update(schema.mcpServers).set({ toolPrefix: prefix }).where(eq(id, server)).run();
+  }
+
   private async mcpClient(row: {
     url: string;
     authSecretName: string | null;
   }): Promise<{ client: McpClient; secret: string | null }> {
     let secret: string | null = null;
-    const headers: Record<string, string> = {};
-    if (row.authSecretName) {
-      secret = await this.resolveSecretValue(row.authSecretName, row.url);
-      headers.authorization = `Bearer ${secret}`;
-    }
+    if (row.authSecretName) secret = await this.resolveSecretValue(row.authSecretName, row.url);
+    const headers = secret === null ? {} : { headers: { authorization: `Bearer ${secret}` } };
     return {
-      client: new McpClient({ url: row.url, headers, allowInsecureLocalhost: this.allowInsecureLocalhost }),
+      client: new McpClient({ url: row.url, ...headers, allowInsecureLocalhost: this.allowInsecureLocalhost }),
       secret,
     };
   }
@@ -2130,9 +2140,11 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private async addCustomMcpServerImpl(raw: unknown): Promise<McpServerInfo> {
     const input = AddMcpServerInput.parse(raw);
+    const id = `mcp_${crypto.randomUUID()}`;
     const row = {
-      id: `mcp_${crypto.randomUUID()}`,
+      id,
       name: input.name,
+      toolPrefix: mcpToolPrefix({ id, name: input.name }),
       url: input.url,
       authSecretName: input.authSecretName ?? null,
       status: "connected" as const,
@@ -2211,6 +2223,7 @@ export class UserHub extends Agent<HarnessEnv> {
     Array<{
       serverId: string;
       serverName: string;
+      toolName: string;
       name: string;
       description: string;
       actionClass: McpToolReview["actionClass"];
@@ -2220,11 +2233,17 @@ export class UserHub extends Agent<HarnessEnv> {
     const out = [];
     for (const row of this.db.select().from(schema.mcpServers).all()) {
       if (row.status !== "connected") continue;
-      for (const t of row.tools as Array<McpToolReview & { inputSchema?: unknown }>) {
+      const tools = row.tools as Array<McpToolReview & { inputSchema?: unknown }>;
+      const names = mcpToolNames(
+        row.toolPrefix ?? mcpToolPrefix(row),
+        tools.map((t) => t.name),
+      );
+      for (const t of tools) {
         if (!t.actionClass) continue;
         out.push({
           serverId: row.id,
           serverName: row.name,
+          toolName: names.get(t.name)!,
           name: t.name,
           description: t.description,
           actionClass: t.actionClass,
@@ -2235,19 +2254,44 @@ export class UserHub extends Agent<HarnessEnv> {
     return out;
   }
 
-  /** Call one MCP tool. The auth Secret stays here and is redacted from the result. */
-  async callCustomMcpTool(serverId: string, name: string, args: Record<string, unknown>): Promise<unknown> {
-    return rpc(() => this.callCustomMcpToolImpl(serverId, name, args));
+  /** Call one MCP tool. The auth Secret stays here and is redacted from the result and from an error. */
+  async callCustomMcpTool(
+    serverId: string,
+    name: string,
+    args: Record<string, unknown>,
+    callId: string,
+  ): Promise<unknown> {
+    const abort = new AbortController();
+    this.mcpCalls.set(callId, abort);
+    try {
+      return await rpc(() => this.callCustomMcpToolImpl(serverId, name, args, abort.signal));
+    } finally {
+      this.mcpCalls.delete(callId);
+    }
   }
 
-  private async callCustomMcpToolImpl(serverId: string, name: string, args: Record<string, unknown>): Promise<unknown> {
+  async stopCustomMcpCall(callId: string): Promise<void> {
+    this.mcpCalls.get(callId)?.abort();
+  }
+
+  private async callCustomMcpToolImpl(
+    serverId: string,
+    name: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<unknown> {
     const row = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, serverId)).get();
     if (!row) throw new HubConflictError("MCP server not found");
     const tool = (row.tools as McpToolReview[]).find((t) => t.name === name);
     if (!tool?.actionClass) throw new HubConflictError("This MCP tool is not confirmed");
     const { client, secret } = await this.mcpClient(row);
-    const result = await client.callTool(name, args);
-    return secret ? JSON.parse(redactSecrets(JSON.stringify(result ?? null), [secret])) : result;
+    try {
+      const result = await client.callTool(name, args, signal);
+      return secret ? JSON.parse(redactSecrets(JSON.stringify(result ?? null), [secret])) : result;
+    } catch (error) {
+      if (secret && error instanceof McpError) throw new McpError(redactSecrets(error.message, [secret]), error.status);
+      throw error;
+    }
   }
 
   // ------------------------------------------------------------- Skills

@@ -44,7 +44,9 @@ export interface HubPort {
   executeAppTool(slug: string, args: Record<string, unknown>, config: ComposioSessionConfig): Promise<unknown>;
   /** After a failed App tool: the sign-in of this App expired. */
   appSignInExpired(toolkit: string): Promise<boolean>;
-  callCustomMcpTool(serverId: string, name: string, args: Record<string, unknown>): Promise<unknown>;
+  callCustomMcpTool(serverId: string, name: string, args: Record<string, unknown>, callId: string): Promise<unknown>;
+  /** The Run stopped: end this call. An `AbortSignal` does not go through Durable Object RPC. */
+  stopCustomMcpCall(callId: string): Promise<void>;
 }
 
 export interface AppClassStore {
@@ -198,26 +200,34 @@ export function appTools(
 export interface McpTurnTool {
   serverId: string;
   serverName: string;
+  /** Unique name for the Model (`mcpToolNames`). */
+  toolName: string;
+  /** Name at the server. */
   name: string;
   description: string;
   actionClass: ActionClass;
   inputSchema: unknown;
 }
 
-export function mcpToolName(serverName: string, tool: string): string {
-  const s =
-    serverName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "_")
-      .replace(/^_|_$/g, "")
-      .slice(0, 20) || "server";
-  const t = tool.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 38);
-  return `mcp_${s}_${t}`;
+/** Call one MCP tool. When the Run stops, the call at the server stops too. */
+async function callMcpTool(hub: HubPort, tool: McpTurnTool, input: unknown, signal: AbortSignal): Promise<unknown> {
+  signal.throwIfAborted();
+  const callId = crypto.randomUUID();
+  const stop = () => void hub.stopCustomMcpCall(callId).catch(() => undefined);
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    return await hub.callCustomMcpTool(tool.serverId, tool.name, (input ?? {}) as Record<string, unknown>, callId);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
 }
 
 export function mcpTools(hub: HubPort, tools: ReadonlyArray<McpTurnTool>): HarnessTool[] {
-  return tools.map((t) => ({
-    name: mcpToolName(t.serverName, t.name),
+  // Two tools with one name could use the Action Class of each other, so only the first one stays.
+  const names = new Set<string>();
+  const unique = tools.filter((t) => !names.has(t.toolName) && names.add(t.toolName));
+  return unique.map((t) => ({
+    name: t.toolName,
     description: `[${t.serverName}] ${t.description}`.slice(0, 1000),
     source: "mcp" as const,
     inputSchema: (t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : { type: "object" }) as Record<
@@ -227,8 +237,7 @@ export function mcpTools(hub: HubPort, tools: ReadonlyArray<McpTurnTool>): Harne
     actionClass: t.actionClass,
     label: () => `Using ${t.serverName}`,
     summary: () => `${t.serverName}: ${t.name}`,
-    execute: async (input: unknown) =>
-      hub.callCustomMcpTool(t.serverId, t.name, (input ?? {}) as Record<string, unknown>),
+    execute: async (input: unknown, ctx) => callMcpTool(hub, t, input, ctx.signal),
   }));
 }
 

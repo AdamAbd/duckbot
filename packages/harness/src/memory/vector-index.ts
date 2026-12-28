@@ -17,7 +17,7 @@ export const EMBEDDING_DIMENSIONS = 384;
 
 export type Embedder = (text: string) => Promise<number[]>;
 
-function fnv1a(text: string): number {
+export function fnv1a(text: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i += 1) {
     h ^= text.charCodeAt(i);
