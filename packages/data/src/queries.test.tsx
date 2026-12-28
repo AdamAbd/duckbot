@@ -415,7 +415,7 @@ describe("Bot settings saves", () => {
     expect(seen).not.toContain("desktop");
   });
 
-  it("orders a execution save and a Policy save, and reads the settings again when the last one fails", async () => {
+  it("orders an execution save and a Policy save, and reads the settings again when the last one fails", async () => {
     const { answers, getBotSettings } = setup();
     await screen.findByText("execution:desktop");
     fireEvent.click(screen.getByText("Cloud"));
