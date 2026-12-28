@@ -37,7 +37,10 @@ describe("Composio client (fake)", () => {
     expect(link.redirectUrl).toContain("gmail");
     await expect(c.executeTool(session, "GMAIL_FETCH_EMAILS", {})).rejects.toThrow(/No connected account/);
     fake.state.connected.set("gmail", "ca_gmail");
-    expect(await c.connectedToolkits(session)).toEqual([{ toolkit: "gmail", connectedAccountId: "ca_gmail" }]);
+    expect(await c.connectedToolkits(session)).toEqual({
+      connected: [{ toolkit: "gmail", connectedAccountId: "ca_gmail" }],
+      complete: true,
+    });
     expect(await c.executeTool(session, "GMAIL_FETCH_EMAILS", {})).toMatchObject({ messages: expect.any(Array) });
     await c.deleteConnectedAccount("ca_gmail");
     expect(fake.state.connected.size).toBe(0);

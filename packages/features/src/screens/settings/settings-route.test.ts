@@ -103,7 +103,17 @@ describe("the tab list", () => {
   });
 
   it("owns each parameter, and each search entry opens a page that exists", () => {
-    expect(settingsParamNames().sort()).toEqual(["add", "mcp", "pair", "provider", "q", "review", "settings", "show"]);
+    expect(settingsParamNames().sort()).toEqual([
+      "add",
+      "app",
+      "mcp",
+      "pair",
+      "provider",
+      "q",
+      "review",
+      "settings",
+      "show",
+    ]);
     for (const tab of settingsTabs(true))
       for (const { label, params } of tab.settings) {
         const search = new URLSearchParams(applyParams("", settingsParams(tab.id, params)));

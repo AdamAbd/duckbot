@@ -79,6 +79,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `updateVendor` | `PATCH /api/settings/vendors/:vendor` | Change models or base URL. |
 | `removeVendor` | `DELETE /api/settings/vendors/:vendor` | Remove a vendor and its key (`409` while a slot uses it). |
 | `listApps` | `GET /api/apps` | Composio BYOK: `configured`, catalog, connections. |
+| `getApp` | `GET /api/apps/:toolkit` | What one App can do, by Action Class. It needs no Composio Key. |
 | `refreshApps` | `POST /api/apps/refresh` | Sync connections (call after the sign-in tab closes). The first App moves Bots out of read-only. |
 | `connectApp` | `POST /api/apps/:toolkit/connect` | Sign-in link (10 minutes). Open it in the system browser. |
 | `disconnectApp` | `DELETE /api/apps/:toolkit` | Disconnect one App. |

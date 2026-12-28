@@ -1,0 +1,261 @@
+// @vitest-environment jsdom
+import { ApiError } from "@duckbot/data";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
+import { SettingsHost } from "../settings-host";
+import { BOT, MemoryNavigation, NOW, Providers, fakeClient, stubDom } from "../test-utils";
+
+const give = vi.hoisted(() => vi.fn());
+vi.mock("../../chat/first-prompt", () => ({ useGiveFirstPrompt: () => give }));
+
+beforeAll(stubDom);
+let opened: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  opened = vi.spyOn(window, "open").mockReturnValue(null);
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.useRealTimers();
+});
+
+const GMAIL = {
+  toolkit: "gmail",
+  name: "Gmail",
+  description: "Sum up threads",
+  connected: false,
+  category: "email",
+  usageRank: null,
+};
+const DETAILS = {
+  toolkit: "gmail",
+  name: "Gmail",
+  description: "Sum up threads",
+  category: "email",
+  tools: [
+    { actionClass: "read", count: 26, examples: ["Fetch emails", "List drafts"] },
+    { actionClass: "send", count: 1, examples: ["Send email"] },
+    { actionClass: null, count: 5, examples: ["Untrash message"] },
+  ],
+  toolsCheckedOn: "2026-12-28",
+};
+const connection = (status = "connected", connectedAt: string | null = NOW) => ({
+  toolkit: "gmail",
+  name: "Gmail",
+  status,
+  accountLabel: null,
+  connectedAt,
+  updatedAt: NOW,
+});
+const LINK = { toolkit: "gmail", redirectUrl: "https://connect.test/1", expiresAt: NOW };
+const RESEARCH = { ...BOT, id: "bot_2", slug: "research", name: "Research Bot", role: "specialist" };
+const KEY = "ck-fake-0001";
+
+function open(apps: object = {}, methods: Parameters<typeof fakeClient>[0] = {}, query = "&app=gmail") {
+  const href = { current: "" };
+  const list = { configured: true, catalog: [GMAIL], connections: [] as object[], ...apps };
+  const client = fakeClient({
+    listApps: async () => list,
+    refreshApps: async () => list,
+    getApp: async () => DETAILS,
+    listMcpServers: async () => [],
+    listVendors: async () => [],
+    listAgents: async () => [],
+    listSecrets: async () => [],
+    listBots: async () => [BOT, RESEARCH],
+    getBotSettings: async (bot: string) => ({ disabledApps: bot === "research" ? ["gmail"] : [] }),
+    listRoutines: async () => ({ routines: [], triggers: [], agenda: [] }),
+    ...methods,
+  });
+  render(
+    <Providers client={client}>
+      <MemoryNavigation initial={`/tasks?view=board&settings=apps${query}`} hrefRef={href}>
+        <SettingsHost />
+      </MemoryNavigation>
+    </Providers>,
+  );
+  return href;
+}
+const connectButton = () => screen.findByRole<HTMLButtonElement>("button", { name: "Connect Gmail" });
+const enabledConnect = async () => {
+  const button = await connectButton();
+  await waitFor(() => expect(button.disabled).toBe(false));
+  return button;
+};
+
+it("shows what the App can do by Action Class before the User connects it", async () => {
+  let show: (details: object) => void = () => {};
+  open({ configured: false }, { getApp: () => new Promise((resolve) => (show = resolve)) });
+  // No `Connect` before the scope is on the page.
+  expect((await connectButton()).disabled).toBe(true);
+  show(DETAILS);
+  expect(await screen.findByText("Fetch emails, List drafts and more")).toBeTruthy();
+  for (const text of ["Read", "26 tools", "Send", "1 tool", "Other", "5 tools"])
+    expect(screen.getByText(text)).toBeTruthy();
+  expect(screen.getByText("Composio")).toBeTruthy();
+  expect(screen.getByText("Public Composio list, 28 December 2026")).toBeTruthy();
+  expect((await enabledConnect()).disabled).toBe(false);
+  expect(screen.queryByText("Used by")).toBeNull();
+  expect(screen.queryByText("Account", { selector: "h3,legend,h2" })).toBeNull();
+});
+
+it("says so when it does not have the tools of an App", async () => {
+  open({}, { getApp: async () => ({ ...DETAILS, tools: null }) });
+  expect(await screen.findByText(/does not have the tool list of Gmail/)).toBeTruthy();
+  expect(screen.queryByText("Tool list")).toBeNull();
+});
+
+it("connects without a key question when there is a key, and accepts no second click", async () => {
+  let answer: (link: object) => void = () => {};
+  const connectApp = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+  open({}, { connectApp });
+  const button = await enabledConnect();
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(await screen.findByRole("button", { name: "Connecting…" })).toBeTruthy();
+  expect(screen.queryByLabelText("Composio key")).toBeNull();
+  answer(LINK);
+  fireEvent.click(await screen.findByRole("button", { name: "Waiting…" }));
+  // The same link again, not a second sign-in.
+  fireEvent.click(screen.getByRole("button", { name: /Open it again/ }));
+  await waitFor(() => expect(opened).toHaveBeenCalledTimes(2));
+  expect(opened.mock.calls.map((c: unknown[]) => c[0])).toEqual([LINK.redirectUrl, LINK.redirectUrl]);
+  expect(connectApp).toHaveBeenCalledOnce();
+});
+
+it("shows why a key is not accepted, then saves the good key and starts one sign-in", async () => {
+  const connectApp = vi.fn(async () => LINK);
+  let answer: () => void = () => {};
+  const saveSecret = vi
+    .fn()
+    .mockRejectedValueOnce(new ApiError(400, "bad_request", "Composio did not accept this key. Copy it again."))
+    .mockImplementationOnce(() => new Promise<object>((resolve) => (answer = () => resolve({}))));
+  open({ configured: false }, { connectApp, saveSecret });
+  fireEvent.click(await enabledConnect());
+  const type = async () => {
+    fireEvent.change(await screen.findByLabelText("Composio key"), { target: { value: KEY } });
+    fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+  };
+  await type();
+  expect(await screen.findByText("Composio did not accept this key. Copy it again.")).toBeTruthy();
+  expect(screen.getByLabelText("Composio key").getAttribute("aria-invalid")).toBe("true");
+  expect(connectApp).not.toHaveBeenCalled();
+  await type();
+  const busy = await screen.findByRole("button", { name: /Checking your key…/ });
+  fireEvent.click(busy);
+  fireEvent.keyDown(screen.getByLabelText("Composio key"), { key: "Enter" });
+  answer();
+  await waitFor(() => expect(connectApp).toHaveBeenCalledWith("gmail"));
+  await waitFor(() => expect(screen.queryByLabelText("Composio key")).toBeNull());
+  expect(connectApp).toHaveBeenCalledOnce();
+  expect(saveSecret).toHaveBeenCalledTimes(2);
+  expect(document.body.innerHTML).not.toContain(KEY);
+});
+
+it("shows the account, the Bots that use it and its source, and offers no second account", async () => {
+  const href = open({ connections: [connection()] });
+  expect(await screen.findByText("Gmail account")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: /Chief of Staff/ })).toBeTruthy();
+  expect(screen.queryByText("Research Bot")).toBeNull();
+  expect(screen.queryByText(/add (another )?account/i)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Connect Gmail" })).toBeNull();
+  // No Trigger, so no webhook.
+  expect(screen.queryByText("Webhook address")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Chief of Staff/ }));
+  expect(href.current).toBe("/chat/chief-of-staff?panel=profile&view=apps");
+});
+
+it("starts one chat with a prompt", async () => {
+  const href = open({ connections: [connection()] });
+  const prompt = await screen.findByRole("button", { name: /Sum up my unread Gmail threads/ });
+  expect(screen.getAllByRole("button", { name: /Gmail (email|threads)|in Gmail/ })).toHaveLength(3);
+  fireEvent.click(prompt);
+  fireEvent.click(prompt);
+  expect(give).toHaveBeenCalledExactlyOnceWith("chief-of-staff", "Sum up my unread Gmail threads.");
+  expect(href.current).toBe("/chat/chief-of-staff");
+});
+
+it("gives the prompt to a Bot that has the App on", async () => {
+  open(
+    { connections: [connection()] },
+    { getBotSettings: async (bot: string) => ({ disabledApps: bot === "research" ? [] : ["gmail"] }) },
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /Sum up my unread Gmail threads/ }));
+  expect(give).toHaveBeenCalledExactlyOnceWith("research", expect.any(String));
+});
+
+it("names the App before it disconnects, and `Cancel` changes nothing", async () => {
+  const disconnectApp = vi.fn(async () => ({ configured: true, catalog: [GMAIL], connections: [] }));
+  open({ connections: [connection()] }, { disconnectApp });
+  const ask = async () => {
+    const menu = await screen.findByRole("button", { name: "Gmail options" });
+    fireEvent.pointerDown(menu, { button: 0, pointerType: "mouse" });
+    fireEvent.mouseDown(menu, { button: 0 });
+    fireEvent.click(menu);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
+    return screen.findByRole("alertdialog", { name: "Disconnect Gmail?" });
+  };
+  fireEvent.click(within(await ask()).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(disconnectApp).not.toHaveBeenCalled();
+  expect(screen.getByText("Gmail account")).toBeTruthy();
+  fireEvent.click(within(await ask()).getByRole("button", { name: "Disconnect" }));
+  expect(await connectButton()).toBeTruthy();
+  expect(disconnectApp).toHaveBeenCalledExactlyOnceWith("gmail");
+});
+
+it("shows the webhook address of an App with a Trigger, and never a Secret value", async () => {
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+  const url = "https://duck.test/api/webhooks/composio/abc";
+  const href = open(
+    { connections: [connection()] },
+    {
+      listRoutines: async () => ({ routines: [], agenda: [], triggers: [{ id: "t1", app: "gmail" }] }),
+      getAppsWebhook: async () => ({ url }),
+    },
+  );
+  expect(await screen.findByText(url)).toBeTruthy();
+  expect(screen.getByText(/Save it in the Vault with the name COMPOSIO_WEBHOOK_SECRET/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Copy webhook address" }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(url));
+  vi.unstubAllGlobals();
+  fireEvent.click(screen.getByRole("button", { name: "Open Vault" }));
+  expect(href.current).toBe("/tasks?view=board&settings=vault");
+});
+
+it("asks Composio one time when it opens, and puts an App with an expired sign-in first", async () => {
+  const slack = { ...connection(), toolkit: "slack", name: "Slack" };
+  const list = { configured: true, catalog: [GMAIL], connections: [connection(), slack] };
+  const refreshApps = vi.fn(async () => ({
+    ...list,
+    connections: [connection(), { ...slack, status: "needs-sign-in" }],
+  }));
+  open(list, { refreshApps }, "&show=connected");
+  const first = (await screen.findByRole("heading", { name: "Needs you" })).closest("section")!;
+  expect(within(first).getByText("Sign in again")).toBeTruthy();
+  expect(within(first).getByRole("button", { name: "Sign in to Slack" })).toBeTruthy();
+  expect(refreshApps).toHaveBeenCalledOnce();
+});
+
+it("keeps the saved state when Composio does not answer", async () => {
+  open({ connections: [connection()] }, { refreshApps: () => Promise.reject(new Error("offline")) });
+  expect(await screen.findByText("Gmail account")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Try in chat" })).toBeTruthy();
+});
+
+it.each([
+  ["&app=gmail", ""],
+  ["&show=connected&app=gmail", "&show=connected"],
+])("goes back to the list that opened it (%s)", async (query, back) => {
+  const href = open({ connections: [connection()] }, {}, query);
+  await screen.findByText("Gmail account");
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(href.current).toBe(`/tasks?view=board&settings=apps${back}`);
+});
+
+it("sends the User to the catalog from an App that does not exist", async () => {
+  const href = open({}, { getApp: () => Promise.reject(new Error("x")) }, "&app=nope");
+  fireEvent.click(await screen.findByRole("button", { name: "Browse Apps" }));
+  expect(href.current).toBe("/tasks?view=board&settings=apps");
+});

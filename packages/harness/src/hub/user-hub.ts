@@ -46,6 +46,7 @@ import {
   type AppCatalogItem,
   type AppConnection,
   type AppConnectLink,
+  type AppDetails,
   type CodingAgentUsageSnapshot,
   DEFAULT_USAGE_WARNING_PERCENT,
   type DeskItem,
@@ -68,6 +69,7 @@ import {
   channelObjectName,
   groupObjectName,
 } from "@duckbot/domain";
+import { APP_TOOLS_CHECKED_ON, appTools as appToolGroups } from "@duckbot/domain/app-tools";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/user-hub";
 import { Agent, getAgentByName } from "agents";
@@ -404,6 +406,7 @@ export class UserHub extends Agent<HarnessEnv> {
       if (!request || request.status !== "pending") throw new HubConflictError("This request is no longer open");
       input = { ...input, name: request.name, kind: request.kind, vendor: request.vendor, binding: request.binding };
     }
+    if (input.name === COMPOSIO_KEY_NAME) await this.testComposioKey(input.value);
     // One answer has both values of Workers AI. Check the account ID before anything is saved.
     const workersAI = request?.kind === "model-key" && request.vendor === "workers-ai";
     if (workersAI && !input.accountId && !this.hasWorkersAccount()) {
@@ -1506,6 +1509,23 @@ export class UserHub extends Agent<HarnessEnv> {
     return new ComposioClient({ apiKey, baseUrl: this.env.COMPOSIO_API_URL || DEFAULT_COMPOSIO_API_URL });
   }
 
+  /** Before the key goes into the Vault. The errors never have the key or the text of Composio. */
+  private async testComposioKey(apiKey: string): Promise<void> {
+    const client = new ComposioClient({ apiKey, baseUrl: this.env.COMPOSIO_API_URL || DEFAULT_COMPOSIO_API_URL });
+    const accepted = await client.acceptsKey().catch(() => null);
+    if (accepted) return;
+    logEvent("info", "apps.key_not_saved", {
+      userId: this.userId,
+      reason: accepted === null ? "no-answer" : "refused",
+    });
+    throw codedError(
+      "bad_request",
+      accepted === null
+        ? "Composio did not answer, so the key is not saved. Try again."
+        : "Composio did not accept this key. Copy it again.",
+    );
+  }
+
   async appsConfigured(): Promise<boolean> {
     return this.secretExists(COMPOSIO_KEY_NAME);
   }
@@ -1567,6 +1587,21 @@ export class UserHub extends Agent<HarnessEnv> {
     }));
   }
 
+  /** What one App can do, from the catalog files. It needs no Composio Key. `null`: Duck Bot does not know the App. */
+  async appDetails(toolkit: string): Promise<AppDetails | null> {
+    const app = (await this.appCatalog()).find((a) => a.toolkit === toolkit);
+    if (!app) return null;
+    const { name, description, category } = app;
+    return {
+      toolkit,
+      name,
+      description,
+      category,
+      tools: appToolGroups(toolkit),
+      toolsCheckedOn: APP_TOOLS_CHECKED_ON,
+    };
+  }
+
   /** Composio sign-in link (expires in 10 minutes). The App shows as `needs-sign-in` until it connects. */
   async connectApp(toolkit: string): Promise<AppConnectLink> {
     return rpc(() => this.connectAppImpl(toolkit));
@@ -1601,13 +1636,17 @@ export class UserHub extends Agent<HarnessEnv> {
     return { toolkit, redirectUrl: link.redirectUrl, expiresAt: new Date(nowMs + APP_LINK_TTL_MS).toISOString() };
   }
 
-  /** Sync connection state from Composio. Returns toolkits that became connected now. */
+  /**
+   * Sync connection state from Composio. Returns toolkits that became connected now. An App whose
+   * sign-in expired needs a new sign-in, but only a complete answer can say that. An error changes nothing.
+   */
   async refreshApps(): Promise<{ apps: AppConnection[]; newlyConnected: string[] }> {
     return rpc(() => this.refreshAppsImpl());
   }
 
   private async refreshAppsImpl(): Promise<{ apps: AppConnection[]; newlyConnected: string[] }> {
-    const connected = await this.withSession({}, (c, s) => c.connectedToolkits(s));
+    const askedAt = Date.now();
+    const { connected, complete } = await this.withSession({}, (c, s) => c.connectedToolkits(s));
     const nowMs = Date.now();
     const newlyConnected: string[] = [];
     for (const c of connected) {
@@ -1634,6 +1673,16 @@ export class UserHub extends Agent<HarnessEnv> {
           .where(eq(schema.apps.toolkit, c.toolkit))
           .run();
         newlyConnected.push(c.toolkit);
+      }
+    }
+    if (complete) {
+      const active = new Set(connected.map((c) => c.toolkit));
+      for (const app of this.db.select().from(schema.apps).where(eq(schema.apps.status, "connected")).all()) {
+        // An App that connected after the question is not in the answer.
+        if (active.has(app.toolkit) || app.updatedAt >= askedAt) continue;
+        // `connectedAt` stays: it worked before. `updatedAt` stays too, because it is the start of a sign-in.
+        this.db.update(schema.apps).set({ status: "needs-sign-in" }).where(eq(schema.apps.toolkit, app.toolkit)).run();
+        logEvent("info", "apps.sign_in_expired", { userId: this.userId, toolkit: app.toolkit });
       }
     }
     return { apps: await this.listApps(), newlyConnected };

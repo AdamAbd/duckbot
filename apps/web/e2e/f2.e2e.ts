@@ -303,34 +303,74 @@ describe("Settings (lanes G, H)", () => {
     expect(ab("get", "html", "body")).not.toContain("fake-client-secret-123");
   });
 
-  it("saves the Composio key and connects an App", async () => {
-    open(`/chat/${BOT}?settings=apps`);
-    // The catalog opens without a key.
-    waitText("Add your Composio key");
-    click("button", "Add key");
-    fill("Composio key", "ck-e2e-fake-composio-0001");
-    click("button", "Save");
-    // The key card goes away once the key is in Vault.
-    await until(() => !snapshot().includes('textbox "Composio key"'));
+  it("shows what an App can do, refuses a bad Composio key, then saves a good key and connects", async () => {
     open(`/chat/${BOT}?settings=apps&q=github`);
+    // The catalog opens without a key. `Connect` in it opens the page of the App.
     click("button", "Connect GitHub");
-    // The OAuth hand-off opens the Composio link in a new tab; the fake then marks it connected.
-    await until(() => ab("tab", "list").includes("connect.composio.example/link/github"));
+    await until(() => url().includes("app=github"));
+    waitText("What it can do");
+    waitText("Public Composio list");
+    click("button", "Connect GitHub");
+    fill("Composio key", "ck-e2e-fake-rejected-0001");
+    click("button", "Save and continue");
+    // The fake Composio runs in this process, so the checks must not wait in the page.
+    await until(() => snapshot().includes("Composio did not accept this key"), 30_000);
+    const names = () => (api("GET", "/api/vault/secrets").json as Array<{ name: string }>).map((secret) => secret.name);
+    expect(names()).not.toContain("COMPOSIO_API_KEY");
+    expect(ab("get", "html", "body")).not.toContain("ck-e2e-fake-rejected-0001");
+    fill("Composio key", "ck-e2e-fake-composio-0001");
+    click("button", "Save and continue");
+    // The sign-in starts without a second `Connect`: the Composio link opens in a new tab.
+    await until(() => ab("tab", "list").includes("connect.composio.example/link/github"), 30_000);
     // Close the hand-off tab and go back to the app tab (tab ids vary per session).
     const tabs = ab("tab", "list").split("\n");
     const idOf = (line: string | undefined) => /\[(t\d+)\]/.exec(line ?? "")?.[1];
+    expect(tabs.filter((t) => t.includes("connect.composio.example"))).toHaveLength(1);
     const handoff = idOf(tabs.find((t) => t.includes("connect.composio.example")));
     const app = idOf(tabs.find((t) => t.includes(servers.webUrl)));
     if (handoff) ab("tab", "close", handoff);
     if (app) ab("tab", app);
-    await fetch(`${servers.fakeUrl}/__fake/composio/connect`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ toolkit: "github" }),
-    });
-    await until(() => snapshot().includes('button "1 connected"'), 30_000);
-    click("button", "1 connected");
-    await until(() => url().includes("show=connected") && snapshot().includes('button "GitHub options"'));
+    expect(names()).toContain("COMPOSIO_API_KEY");
+    const fake = (action: string) =>
+      fetch(`${servers.fakeUrl}/__fake/composio/${action}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ toolkit: "github" }),
+      });
+    await fake("connect");
+    await until(() => snapshot().includes('button "Try in chat"'), 30_000);
+    waitText("Used by");
+
+    // The sign-in expires at Composio. The connected list asks one time when it opens.
+    await fake("expire");
+    open(`/chat/${BOT}?settings=apps&show=connected`);
+    await until(() => snapshot().includes('button "Sign in to GitHub"'), 30_000);
+    waitText("Needs you");
+    click("button", "Sign in to GitHub");
+    const again = () =>
+      idOf(
+        ab("tab", "list")
+          .split("\n")
+          .find((t) => t.includes("connect.composio.example")),
+      );
+    await until(() => again() !== undefined, 30_000);
+    ab("tab", "close", again()!);
+    if (app) ab("tab", app);
+    await fake("connect");
+    await until(() => !snapshot().includes('button "Sign in to GitHub"') && !snapshot().includes("Waiting…"), 30_000);
+  });
+
+  it("starts a chat with a prompt of the App", async () => {
+    open(`/chat/${BOT}?settings=apps&app=github`);
+    click("button", "Sum up my open GitHub issues.");
+    await until(() => !url().includes("settings="));
+    const sent = () =>
+      (api("GET", `/api/bots/${BOT}/messages`).json as Array<{ role: string }>).filter(
+        (m) => m.role === "user" && JSON.stringify(m).includes("Sum up my open GitHub issues."),
+      ).length;
+    await until(() => sent() > 0, 30_000);
+    await until(() => !snapshot().includes('button "Stop"'), 30_000);
+    expect(sent()).toBe(1);
   });
 
   it("saves notification categories for the User without changing browser permission", async () => {
@@ -520,6 +560,8 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
       ["G9-settings-notifications", "?settings=notifications", "Needs you"],
       ["H1-models-anthropic", "?settings=models&provider=anthropic", "Key"],
       ["H4-add-provider", "?settings=models&add=provider", "OpenRouter"],
+      ["G26-app", "?settings=apps&app=github", "Used by"],
+      ["G32-app-not-connected", "?settings=apps&app=notion", "What it can do"],
       ["H5-apps-search", "?settings=apps&q=lin", "Linear"],
       ["H6-add-skill", "?settings=skills&add=skill", "From a GitHub link"],
       ["H8-add-custom-mcp", "?settings=apps&add=mcp", "Server URL"],

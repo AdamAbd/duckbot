@@ -5,7 +5,7 @@
  *
  * Paths: Composio `/api/v3.1/...`, `/api/v3/...`; Infisical `/api/v1/auth/...`, `/api/v4/...`,
  * `/api/v1/agent-vault/...`; GitHub API `/repos/...`; GitHub raw `/raw/<owner>/<repo>/<sha>/...`;
- * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one fixed user). Test controls: `POST /__fake/composio/connect {toolkit}`, `GET /__fake/state`.
+ * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one fixed user). Test controls: `POST /__fake/composio/connect {toolkit}`, `POST /__fake/composio/expire {toolkit}`, `GET /__fake/state`.
  */
 
 export const FAKE_SKILL_SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -111,6 +111,10 @@ export function createFakeServices(
       state.connected.set(toolkit, `ca_${toolkit}`);
       return json({ ok: true });
     }
+    if (path === "/__fake/composio/expire" && method === "POST") {
+      state.connected.delete(String(data.toolkit));
+      return json({ ok: true });
+    }
     if (path === "/__fake/state") {
       return json({
         composioExecutions: state.composioExecutions,
@@ -122,10 +126,12 @@ export function createFakeServices(
     }
 
     // ------------------------------------------------------------------ Composio
-    if (path.startsWith("/api/v3.1/tool_router") || path.startsWith("/api/v3/connected_accounts")) {
+    if (path.startsWith("/api/v3.1/tool_router") || /^\/api\/v3(\.1)?\/connected_accounts/.test(path)) {
       const key = request.headers.get("x-api-key");
       if (!key) return json({ error: { message: "missing key" } }, 401);
       state.composioKeys.push(key);
+      if (key.includes("rejected")) return json({ error: { message: `Invalid API key: ${key}` } }, 401);
+      if (path === "/api/v3.1/connected_accounts" && method === "GET") return json({ items: [], next_cursor: null });
       if (path === "/api/v3.1/tool_router/session" && method === "POST") {
         const id = `trs_${state.composioSessions.length + 1}`;
         state.composioSessions.push({ id, body: data });
@@ -174,8 +180,10 @@ export function createFakeServices(
           return json({
             items: [...state.connected.entries()].map(([slug, id]) => ({
               slug,
-              connection: { connected_account: { id } },
+              connected_account: { id, status: "ACTIVE" },
             })),
+            next_cursor: null,
+            total_items: state.connected.size,
           });
         }
       }

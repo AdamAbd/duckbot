@@ -4,6 +4,7 @@ import {
   notifyManager,
   useMutation,
   useMutationState,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -62,6 +63,7 @@ export const queryKeys = {
   vaultStatus: ["vault", "status"] as const,
   vendors: ["settings", "vendors"] as const,
   apps: ["apps"] as const,
+  app: (toolkit: string) => ["apps", "details", toolkit] as const,
   appsWebhook: ["apps", "webhook"] as const,
   mcp: ["mcp"] as const,
   skills: ["skills"] as const,
@@ -484,6 +486,21 @@ export function useBotSettings(bot: string) {
   return useAuthQuery({ queryKey: queryKeys.botSettings(bot), queryFn: () => api.getBotSettings(bot) });
 }
 
+/** The settings of more than one Bot, in the order of `bots`. It uses the same cache as `useBotSettings`. */
+export function useSettingsOfBots(bots: readonly string[]) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const authAllowed = useAuthAllowed();
+  return useQueries({
+    queries: bots.map((bot) => ({
+      queryKey: queryKeys.botSettings(bot),
+      queryFn: () => api.getBotSettings(bot),
+      enabled: () => authAllowed && isAuthAllowed(qc),
+      retry: resolveAuthRetry(qc, undefined),
+    })),
+  });
+}
+
 function useBotSettingsMutation<B>(
   bot: string,
   fn: (api: ApiClient, body: B) => ReturnType<ApiClient["getBotSettings"]>,
@@ -661,6 +678,12 @@ export function useRemoveVendor() {
 export function useApps() {
   const api = useApiClient();
   return useAuthQuery({ queryKey: queryKeys.apps, queryFn: () => api.listApps() });
+}
+
+/** What one App can do, by Action Class. It needs no Composio Key. */
+export function useApp(toolkit: string) {
+  const api = useApiClient();
+  return useAuthQuery({ queryKey: queryKeys.app(toolkit), queryFn: () => api.getApp(toolkit) });
 }
 
 export function useConnectApp() {

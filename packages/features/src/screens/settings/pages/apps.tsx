@@ -1,20 +1,5 @@
-import {
-  queryKeys,
-  useApps,
-  useConnectApp,
-  useDisconnectApp,
-  useMcpServers,
-  usePlatform,
-  useRefreshApps,
-  useSaveSecret,
-} from "@duckbot/data";
-import {
-  COMPOSIO_KEY_NAME,
-  START_APPS,
-  type AppCatalogItem,
-  type AppConnection,
-  type McpServerInfo,
-} from "@duckbot/domain";
+import { useApps, useMcpServers } from "@duckbot/data";
+import { START_APPS, type AppCatalogItem, type AppConnection, type McpServerInfo } from "@duckbot/domain";
 import {
   AppLogo,
   Box,
@@ -22,29 +7,20 @@ import {
   Catalog,
   CatalogCard,
   CatalogSection,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
   Icon,
   InlineEmpty,
   ListCard,
   ListRow,
   Text,
 } from "@duckbot/ui";
-import { useQueryClient } from "@tanstack/react-query";
-import { Blocks, Check, ChevronRight, Globe, KeyRound, Plug, Search } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Blocks, Check, Globe, KeyRound, Search } from "lucide-react";
+import { useMemo, useState } from "react";
 import { AgentsSection } from "../../control-plane/agents-section";
 import { APP_CATEGORIES, CATALOG_CATEGORIES, appLogo } from "../catalog";
 import { useHeaderAction } from "../header";
-import { KeyDialog } from "../key-guide";
-import { ConfirmDialog, Logo, RetryButton, errorMessage } from "../parts";
+import { Logo, RetryButton } from "../parts";
+import { ConnectButton, NotLoaded, useConnectFlow, useSyncConnections } from "./app-connect";
 
-/** Composio's API host: the Composio key is only ever sent there. */
-const COMPOSIO_BINDING = { host: "backend.composio.dev", header: "x-api-key", scheme: "" };
-const POLL_MS = 3_000;
-const LINK_TTL_MS = 10 * 60_000;
 /** Names that move at the top, and Apps in the list before `Show all`. */
 const MOVING_NAMES = 24;
 const FIRST_APPS = 20;
@@ -53,143 +29,6 @@ const FIRST_APPS = 20;
 const LOADING_NAMES = [{ label: "Apps" }];
 
 const includes = (text: string, query: string) => text.toLowerCase().includes(query.trim().toLowerCase());
-
-/**
- * Connect one App: get the Composio sign-in link, open it in the system browser, then poll the
- * connection until it shows up (the link lives 10 minutes).
- */
-function useAppConnect() {
-  const platform = usePlatform();
-  const connect = useConnectApp();
-  const refresh = useRefreshApps();
-  const [waiting, setWaiting] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  const refreshRef = useRef(refresh.mutateAsync);
-  refreshRef.current = refresh.mutateAsync;
-
-  useEffect(() => () => (timer.current ? clearInterval(timer.current) : undefined), []);
-
-  const start = async (toolkit: string) => {
-    setError(null);
-    try {
-      const link = await connect.mutateAsync(toolkit);
-      await platform.openExternal(link.redirectUrl);
-      setWaiting(toolkit);
-      const until = Date.now() + LINK_TTL_MS;
-      if (timer.current) clearInterval(timer.current);
-      timer.current = setInterval(() => {
-        void refreshRef.current().then((apps) => {
-          const done = apps.connections.some((c) => c.toolkit === toolkit && c.status === "connected");
-          if (done || Date.now() > until) {
-            if (timer.current) clearInterval(timer.current);
-            setWaiting(null);
-          }
-        });
-      }, POLL_MS);
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  };
-  return { start, waiting, connecting: connect.isPending ? connect.variables : null, error };
-}
-
-/** The User opened a sign-in page in the last 10 minutes and did not finish it. */
-const isSigningIn = (c: AppConnection) =>
-  c.status !== "connected" && Date.now() - Date.parse(c.updatedAt) < LINK_TTL_MS;
-
-/** Finish a sign-in that started on another page: that page took its poll with it. */
-function useFinishSignIn(connections: AppConnection[], paused: boolean) {
-  const { mutate } = useRefreshApps();
-  const connectionsRef = useRef(connections);
-  connectionsRef.current = connections;
-  const active = !paused && connections.some(isSigningIn);
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => {
-      if (connectionsRef.current.some(isSigningIn)) mutate();
-      else clearInterval(timer);
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  }, [active, mutate]);
-}
-
-/** Every way to connect an App: the sign-in, and the Composio key before it when there is none. */
-function useConnectFlow(configured: boolean) {
-  const { start, waiting, connecting, error } = useAppConnect();
-  const save = useSaveSecret();
-  const qc = useQueryClient();
-  const [keyDialog, setKeyDialog] = useState<{ connectNext?: string } | null>(null);
-  return {
-    waiting,
-    connecting,
-    error,
-    addKey: () => setKeyDialog({}),
-    connect: (toolkit: string) => (configured ? void start(toolkit) : setKeyDialog({ connectNext: toolkit })),
-    dialog: keyDialog ? (
-      <KeyDialog
-        service="composio"
-        onClose={() => setKeyDialog(null)}
-        label="Composio key"
-        pending={save.isPending}
-        error={save.error ? errorMessage(save.error) : null}
-        onSubmit={(value) =>
-          save.mutate(
-            { name: COMPOSIO_KEY_NAME, kind: "composio-key", vendor: null, binding: COMPOSIO_BINDING, value },
-            {
-              onSuccess: () => {
-                setKeyDialog(null);
-                void qc.invalidateQueries({ queryKey: queryKeys.apps });
-                if (keyDialog.connectNext) void start(keyDialog.connectNext);
-              },
-            },
-          )
-        }
-      />
-    ) : null,
-  };
-}
-type ConnectFlow = ReturnType<typeof useConnectFlow>;
-
-function ConnectButton({
-  label,
-  name,
-  toolkit,
-  flow,
-}: {
-  label: "Connect" | "Sign in";
-  name: string;
-  toolkit: string;
-  flow: ConnectFlow;
-}) {
-  const waiting = flow.waiting === toolkit;
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={flow.connecting !== null}
-      loading={waiting || flow.connecting === toolkit}
-      loadingLabel={waiting ? "Waiting…" : "Connecting…"}
-      aria-label={label === "Connect" ? `Connect ${name}` : `Sign in to ${name}`}
-      onClick={() => flow.connect(toolkit)}
-    >
-      {label}
-    </Button>
-  );
-}
-
-function NotLoaded({ onRetry }: { onRetry: () => unknown }) {
-  return (
-    <InlineEmpty
-      tile
-      icon={<Icon as={Plug} className="size-6" />}
-      title="Apps did not load"
-      description="Check your connection. Then try again."
-    >
-      <RetryButton onRetry={onRetry} />
-    </InlineEmpty>
-  );
-}
 
 function NoResults({ onAddCustom }: { onAddCustom: () => void }) {
   return (
@@ -240,6 +79,7 @@ interface AppsPageProps {
   q: string;
   onQueryChange: (q: string) => void;
   onAddCustom: () => void;
+  onOpenApp: (toolkit: string) => void;
 }
 
 /** The App catalog. It comes from the catalog file, so it opens without a Composio key. */
@@ -247,13 +87,14 @@ export function AppsPage({
   q,
   onQueryChange,
   onAddCustom,
+  onOpenApp,
   onOpenConnected,
 }: AppsPageProps & { onOpenConnected: () => void }) {
   const apps = useApps();
   const mcp = useMcpServers();
   const [category, setCategory] = useState<string | null>(null);
   const [all, setAll] = useState(false);
-  const flow = useConnectFlow(apps.data?.configured ?? false);
+  const flow = useConnectFlow(apps.data);
   const catalog = apps.data?.catalog ?? [];
   const connections = new Map(apps.data?.connections.map((c) => [c.toolkit, c]));
   useConnectedButton(apps.data?.connections ?? [], mcp.data, onOpenConnected);
@@ -268,18 +109,22 @@ export function AppsPage({
         media={<Logo app={appLogo(app.toolkit)} name={app.name} />}
         title={app.name}
         description={app.description}
+        onSelect={() => onOpenApp(app.toolkit)}
         action={
           connection?.status === "connected" ? (
             <Box role="img" aria-label="Connected">
               <Icon as={Check} className="text-muted-foreground" />
             </Box>
           ) : (
-            <ConnectButton
-              label={connection ? "Sign in" : "Connect"}
-              name={app.name}
-              toolkit={app.toolkit}
-              flow={flow}
-            />
+            // The page shows what the App can do before the User connects it.
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={connection ? `Sign in to ${app.name}` : `Connect ${app.name}`}
+              onClick={() => onOpenApp(app.toolkit)}
+            >
+              {connection ? "Sign in" : "Connect"}
+            </Button>
           )
         }
       />
@@ -390,16 +235,15 @@ export function ConnectedAppsPage({
   q,
   onQueryChange,
   onAddCustom,
+  onOpenApp,
   onOpenMcp,
   onBrowse,
 }: AppsPageProps & { onOpenMcp: (id: string) => void; onBrowse: () => void }) {
   const apps = useApps();
   const mcp = useMcpServers();
-  const disconnect = useDisconnectApp();
-  const flow = useConnectFlow(apps.data?.configured ?? false);
+  const flow = useConnectFlow(apps.data);
   const [category, setCategory] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<AppConnection | null>(null);
-  useFinishSignIn(apps.data?.connections ?? [], flow.waiting !== null);
+  useSyncConnections(apps.data, flow.waiting !== null);
   if (apps.isError) return <NotLoaded onRetry={() => apps.refetch()} />;
 
   const categoryOf = new Map(apps.data?.catalog.map((a) => [a.toolkit, a.category]));
@@ -414,28 +258,8 @@ export function ConnectedAppsPage({
         title={c.name}
         description={connected ? (c.accountLabel ?? "1 account") : problem}
         tone={connected ? "muted" : "destructive"}
-        action={
-          <>
-            {connected ? null : <ConnectButton label="Sign in" name={c.name} toolkit={c.toolkit} flow={flow} />}
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button variant="ghost" size="icon-sm" aria-label={`${c.name} options`}>
-                    <Icon as={ChevronRight} />
-                  </Button>
-                }
-              />
-              <DropdownMenuContent align="end">
-                {connected ? (
-                  <DropdownMenuItem onSelect={() => flow.connect(c.toolkit)}>Add another account</DropdownMenuItem>
-                ) : null}
-                <DropdownMenuItem variant="destructive" onSelect={() => setConfirm(c)}>
-                  Disconnect
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </>
-        }
+        onSelect={() => onOpenApp(c.toolkit)}
+        action={connected ? undefined : <ConnectButton label="Sign in" name={c.name} toolkit={c.toolkit} flow={flow} />}
       />
     );
   };
@@ -514,17 +338,6 @@ export function ConnectedAppsPage({
         ) : null}
       </Catalog>
       {flow.dialog}
-      <ConfirmDialog
-        open={confirm !== null}
-        onOpenChange={(o) => (o ? undefined : setConfirm(null))}
-        title={`Disconnect ${confirm?.name ?? ""}?`}
-        description="Bots can't use this app until you connect it again."
-        confirmLabel="Disconnect"
-        pendingLabel="Disconnecting…"
-        pending={disconnect.isPending}
-        error={disconnect.error ? errorMessage(disconnect.error) : null}
-        onConfirm={() => confirm && disconnect.mutate(confirm.toolkit, { onSuccess: () => setConfirm(null) })}
-      />
     </>
   );
 }

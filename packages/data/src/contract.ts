@@ -18,6 +18,7 @@ import {
   AddVendorInput,
   AppCatalogItem,
   AppConnection,
+  AppDetails,
   AppConnectLink,
   Approval,
   ApprovalStatus,
@@ -916,6 +917,13 @@ export const API = {
     body: undefined,
     response: AppConnectLink,
     summary: "Composio sign-in link for one App (expires in 10 minutes). Open it in the system browser.",
+  }),
+  getApp: route({
+    method: "GET",
+    path: "/api/apps/:toolkit",
+    body: undefined,
+    response: AppDetails,
+    summary: "What one App can do, by Action Class. It needs no Composio Key.",
   }),
   disconnectApp: route({
     method: "DELETE",

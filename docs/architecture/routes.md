@@ -126,7 +126,7 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `q` and `show` (Apps), `mcp`, `review`, and `pair`. It has no `general`, `bots`, or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `q`, `show`, and `app` (Apps), `mcp`, `review`, and `pair`. It has no `general`, `bots`, or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
 - `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
@@ -155,8 +155,8 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=models&add=provider&type=custom` — Add a vendor with its own address (M36)
 - `?settings=apps` — App catalog. The button at the top opens connected Apps
 - `?settings=apps&show=connected` — Connected Apps and custom MCP servers. An App that needs the User is first. The name is `show`, because `view` belongs to Tasks and to the Bot Panel
-- `?settings=apps&app=<id>` — One App: accounts, tools by Action Class, Bots, and vendor information
-- `?settings=apps&add=key` — Add the Composio BYOK Key (dialog on desktop, bottom sheet on mobile)
+- `?settings=apps&app=<id>` — One App: its account, tools by Action Class, Bots, and source. With `&show=connected`, Back returns to the connected list
+- `?settings=apps&add=key` — Add the Composio BYOK Key (dialog on desktop, bottom sheet on mobile). Planned. In the current code, the dialog has no URL
 - `?settings=apps&q=<query>` — Filtered App catalog search results
 - `?settings=apps&add=mcp` — Add a custom HTTPS MCP server, with a Vault Secret if it needs one. OAuth sign-in is planned for [M34](../roadmap/phase-3-apps.md)
 - `?settings=apps&mcp=<id>` — One custom MCP server: status and per-tool Action Class review

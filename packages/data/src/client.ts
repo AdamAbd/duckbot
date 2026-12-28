@@ -403,6 +403,7 @@ export function createApiClient(options: ApiClientOptions) {
 
     // ---- Apps (Composio) ----
     listApps: () => call("listApps"),
+    getApp: (toolkit: string) => call("getApp", { params: { toolkit } }),
     refreshApps: () => call("refreshApps"),
     connectApp: (toolkit: string) => call("connectApp", { params: { toolkit } }),
     disconnectApp: (toolkit: string) => call("disconnectApp", { params: { toolkit } }),

@@ -71,6 +71,7 @@ import {
 } from "./thread-model";
 import { copySelection, messageActions } from "./message-actions";
 import { useReactions } from "./reaction-outbox";
+import { useSendFirstPrompt } from "./first-prompt";
 import { composerText } from "./composer-text";
 import { useSeenMessages } from "../bots/contacts";
 import { useBotChat } from "./use-bot-chat";
@@ -288,6 +289,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     if (!trimmed) return;
     leaveOnboarding(() => chat.send(trimmed));
   };
+  useSendFirstPrompt(bot, chat.status === "open" && !onboarding.isPending, sendText);
 
   const onSubmit = (message: ComposerSubmit) => {
     if (editing) {

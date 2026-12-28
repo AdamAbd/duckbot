@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { classifyAppTool } from "./tools";
+import { classifyAppTool } from "./app-tool-class";
 
 describe("classifyAppTool (EG-02)", () => {
   it.each(["TRELLO_CREATE_LIST", "GITHUB_UPDATE_CHECK_RUN", "SPOTIFY_ADD_ITEMS_TO_LIST", "GMAIL_MARK_AS_READ"])(
