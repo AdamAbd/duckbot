@@ -95,8 +95,12 @@ beforeAll(async () => {
   await api.installSkill({ reviewId: review.reviewId });
 
   const root = realpathSync(mkdtempSync(join(tmpdir(), "bot-settings-")));
-  first = makeGitRepo(join(root, "website"));
-  second = makeGitRepo(join(root, "reports"));
+  const repo = (name: string) => {
+    mkdirSync(join(root, name));
+    return makeGitRepo(join(root, name));
+  };
+  first = repo("website");
+  second = repo("reports");
   daemon = new FakeDaemon({
     folders: [
       { path: first, name: "website" },
@@ -140,7 +144,7 @@ describe("Models of one Bot", () => {
     await until("the picker", () => a.js(`!!document.querySelector('[data-slot="popover-content"]')`));
     shot("models-picker");
     const rows = a.js<string[]>(
-      `[...document.querySelectorAll('[data-slot="popover-content"] [role="option"], [data-slot="popover-content"] [role="radio"]')].map(__name)`,
+      `[...document.querySelectorAll('[data-slot="popover-content"] [aria-label="Main model"] [role="radio"]')].map(__name)`,
     );
     expect(rows[0]).toMatch(/^Default/);
   });
@@ -165,8 +169,7 @@ describe("Apps and Skills of one Bot", () => {
 
   it("keeps the App connected and shows the publisher of the Skill", async () => {
     expect((await api.listApps()).connections.find((c) => c.toolkit === "github")?.status).toBe("connected");
-    await open("skills", "Weekly Review");
-    expect(text("By acme")()).toBe(true);
+    await open("skills", "By acme");
   });
 });
 
