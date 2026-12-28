@@ -62,6 +62,8 @@ export type ModelCall = "chat" | AdvancedSlot;
 /**
  * The path of each vendor in AI Gateway, for the calls that Cloudflare documents. Checked on 29 December 2026 against
  * https://developers.cloudflare.com/ai-gateway/usage/providers/ and the page of each vendor below it.
+ * The `v1beta` of Google is in https://developers.cloudflare.com/ai-gateway/integrations/coding-agents/opencode/
+ * The OpenRouter page has its path with and without `v1`. Duck Bot uses the form in "URL structure", without `v1`.
  * `/compat` is deprecated for a call to one Model, so nothing uses it.
  *
  * A call that is not here goes to the vendor directly:

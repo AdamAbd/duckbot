@@ -410,7 +410,7 @@ function limited(res: Response, max: number, onLimit: () => void): Response {
   return new Response(res.body?.pipeThrough(count) ?? null, { status: res.status, headers });
 }
 
-interface PictureJob extends PictureChoice {
+export interface PictureJob extends PictureChoice {
   prompt: string;
   /** An edit: reads the picture that the vendor gets. It is in memory only during the request. */
   source?: () => Promise<{ bytes: ArrayBuffer; mime: string }>;

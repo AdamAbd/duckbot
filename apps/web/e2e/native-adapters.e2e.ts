@@ -224,18 +224,19 @@ describe("with AI Gateway", () => {
     [ROUTER, GEMINI],
     [LUNA, CLAUDE],
     [CLAUDE, LUNA],
-  ] as const)("goes one time to %o and then to the Backup Model %o", async (main, backup) => {
+  ] as const)("goes to %o and then to the Backup Model %o", async (main, backup) => {
     await s.api.setModelSlots({ main: slot(main, "low"), background: null, backup: slot(backup, "low") });
     vendors.calls.length = 0;
-    vendors.answers.push(
-      { status: 503, body: { error: { code: 503, message: "Try later" } } },
-      { text: "Backup here" },
-    );
+    // The SDKs of OpenAI and Anthropic send a failed request two more times.
+    const tries = Array.from({ length: main === LUNA || main === CLAUDE ? 3 : 1 }, () => main.model);
+    vendors.answers.push(...tries.map(() => ({ status: 503, body: { error: { code: 503, message: "Try later" } } })), {
+      text: "Backup here",
+    });
     const turn = await send(s.api, s.socket, "Are you there?");
     expect(turn.status).toBe("done");
     expect(turn.steps.map((step) => step.kind)).toContain("failover");
     expect(await lastReply(s.api)).toBe("Backup here");
-    expect(sent()).toEqual([main.model, backup.model]);
+    expect(sent()).toEqual([...tries, backup.model]);
     expect(vendors.refusals()).toEqual([]);
   });
 });

@@ -8,7 +8,7 @@ import {
   type ModelCall,
   type RouterConfig,
 } from "../turn/model-router";
-import { makePicture, PictureMemory } from "../turn/pictures";
+import { makePicture, PictureMemory, type PictureJob } from "../turn/pictures";
 import { runTurn } from "../turn/run-turn";
 import { speak } from "../turn/speech";
 import { transcribe } from "../turn/transcription";
@@ -20,10 +20,16 @@ import { transcribe } from "../turn/transcription";
 export async function sendTestCall(
   call: ModelCall,
   ref: ModelRef,
-  options: { config: RouterConfig; apiKey: string; base?: string | undefined; voice?: string },
+  options: {
+    config: RouterConfig;
+    apiKey: string;
+    base?: string | undefined;
+    voice?: string;
+    source?: PictureJob["source"];
+  },
   request: typeof fetch,
 ): Promise<void> {
-  const { config, apiKey, base, voice = "voice1" } = options;
+  const { config, apiKey, base, voice = "voice1", source } = options;
   const access = { apiKey, fetch: request };
   const { signal } = new AbortController();
   const onUsage = () => {};
@@ -50,7 +56,7 @@ export async function sendTestCall(
   } else if (call === "speech") await speak(ref, endpoint, access, "Hi", voice, signal);
   else if (call === "transcription") await transcribe(endpoint, access, new ArrayBuffer(4), "audio/webm", signal);
   else {
-    const job = { prompt: "A duck", signal, onUsage };
+    const job = { prompt: "A duck", signal, onUsage, ...(source ? { source } : {}) };
     await makePicture(ref, endpoint, access, new PictureMemory(), job, async () => {});
   }
 }

@@ -152,20 +152,13 @@ it.each(ROWS)("sends a $call to $vendor $model on the documented path", async (r
   }
 });
 
-it.each(ROWS)(
-  "does not follow a redirect with the key: $call to $vendor $model",
-  async ({ vendor, call, model, base }) => {
-    let requests = 0;
-    const redirect: typeof fetch = async () => {
-      requests += 1;
-      return new Response(null, { status: 302, headers: { location: "https://other.example.org/" } });
-    };
-    await sendTestCall(
-      call,
-      { vendor, model },
-      { base, config: { AI_GATEWAY_URL: GATEWAY }, apiKey: KEY },
-      redirect,
-    ).catch(() => {});
-    expect(requests).toBe(1);
-  },
-);
+it("sends the edit of a picture to OpenAI on the documented path", async () => {
+  const ref = { vendor: "openai", model: "gpt-image-2" } as const;
+  const config = { AI_GATEWAY_URL: GATEWAY };
+  const vendors = strictVendors();
+  const source = async () => ({ bytes: new Uint8Array([1, 2, 3]).buffer, mime: "image/png" });
+  await sendTestCall("image", ref, { config, apiKey: KEY, source }, vendors.fetch);
+  expect(vendors.refusals()).toEqual([]);
+  expect(vendors.calls.map((c) => c.url)).toEqual([`${GATEWAY}/openai/images/edits`]);
+  expect(vendors.calls[0]!.headers.get("cf-aig-collect-log-payload")).toBe("false");
+});

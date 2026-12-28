@@ -469,6 +469,16 @@ describe("AI Gateway gives the same result as the vendor", () => {
         );
         expect(gateway.same.parts.filter((p) => p.type === "tool-result")).toHaveLength(2);
       }
+      if (name === "a refused key")
+        expect(gateway.same).toMatchObject({
+          status: "failed",
+          problem: { code: "model_key", vendor: model.vendor },
+        });
+      if (name === "an answer at the token limit") {
+        // The adapter of Anthropic gives an error for this answer, also without the gateway.
+        expect(gateway.same.status).toBe(model.vendor === "anthropic" ? "failed" : "done");
+        if (model.vendor !== "anthropic") expect(gateway.reply).toBe("Half of an ans");
+      }
       if (name.includes("Backup")) expect(gateway.same).toMatchObject({ status: "done", usedBackup: true });
     },
   );

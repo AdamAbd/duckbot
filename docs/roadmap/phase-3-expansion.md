@@ -120,6 +120,8 @@ The paths come from the [provider pages of AI Gateway](https://developers.cloudf
 
 - An OpenAI-compatible provider without an address now gives an error. Before, its key went to OpenAI through the gateway.
 - `gateway-paths.test.ts` has one row for each vendor and each kind of call. A new vendor without a row fails the test.
+- Open problem: [new gateways need authentication](https://developers.cloudflare.com/ai-gateway/configuration/authentication/), and Duck Bot does not send `cf-aig-authorization`. Such a gateway answers 401 to each call. The User then sees a problem with the BYOK Key.
+- The page of OpenRouter has its path with and without `v1`. The live test must confirm the form without `v1`.
 - The owner can do the [live test](../testing.md#live-ai-gateway-test). It is not done yet.
 
 ### Scope
