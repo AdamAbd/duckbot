@@ -57,7 +57,13 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 - **Client:** `UserHub` uses the official client (`@modelcontextprotocol/client`) through `packages/harness/src/mcp/client.ts`. It opens one connection for each call and never sends a call a second time.
 - **URL checks:** Each request must use HTTPS, also after a redirect. A Vault Secret never goes to a different origin: the call fails.
-- **Tool names:** The Model sees `mcp_<prefix>_<tool>`. The prefix contains a part of the server ID, so it is unique. It never changes. A server from before #195 keeps its old prefix, unless two old names could be the same. A tool name that is longer than 38 characters, or that has other characters than letters, digits, `_` and `-`, gets a hash.
+- **Search and run:** A turn gets two tools for all servers: `find_mcp_tools` and `use_mcp_tool`. It gets no schema of an MCP tool.
+  - The search compares words and calls no Model. It gives a maximum of 20 confirmed tools of the servers that are on for the Bot. A schema that does not fit in the result is left out. The Model then searches for the exact name.
+  - For each run, the Policy Gate reads the Action Class and the confirmed state from `UserHub`, and the server access from the Bot settings. A tool that is not confirmed, is off, or does not exist gives one answer: it is not available.
+  - `use_mcp_tool` runs for `allow` and creates an Approval for `ask`. The Approval shows the server, the tool, and its input.
+  - An Approval does not count when the Action Class of the tool is stricter than the class on the card.
+  - An open Approval from before #198 has the old tool name. That one Run gets this tool by its old name, with the same checks.
+- **Tool names:** The search gives the name `mcp_<prefix>_<tool>`. The prefix contains a part of the server ID, so it is unique. It never changes. A server from before #195 keeps its old prefix, unless two old names could be the same. A tool name that is longer than 38 characters, or that has other characters than letters, digits, `_` and `-`, gets a hash.
 - **Limits:** 10 pages and 500 tools for each server, 60 seconds to connect or to list, and 5 minutes for each call. When a Run stops, the call stops and the server gets a cancel message.
 
 **Skills:** Duck Bot uses the standard Agent Skills format (`SKILL.md` plus optional files):

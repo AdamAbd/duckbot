@@ -29,6 +29,11 @@ export function canPermanentlyAllow(actionClass: ActionClass): boolean {
   return !NEVER_PERMANENT_ALLOW.has(actionClass);
 }
 
+/** True when `a` has a higher risk than `b`: an answer for `b` is not an answer for `a`. */
+export function isStricterClass(a: ActionClass, b: ActionClass): boolean {
+  return ACTION_CLASSES.indexOf(a) > ACTION_CLASSES.indexOf(b);
+}
+
 export type ActionClassPolicy = Record<ActionClass, PolicyLevel>;
 
 export const DEFAULT_ACTION_CLASS_POLICY: ActionClassPolicy = {

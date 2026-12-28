@@ -2,6 +2,7 @@ import {
   approvalExpiresAt,
   canonicalJson,
   effectiveApprovalStatus,
+  isStricterClass,
   routineCard,
   type ActionClass,
   type Approval,
@@ -220,9 +221,13 @@ export class ApprovalStore {
     return true;
   }
 
-  /** Exactly-once check by TanStack tool call id (Policy Gate). */
-  async consumeForToolCall(toolCallId: string, input: unknown): Promise<boolean> {
+  /**
+   * Exactly-once check by TanStack tool call id (Policy Gate). `actionClass`: the class of the call
+   * now. When it is stricter than the class that the User saw, the answer does not count.
+   */
+  async consumeForToolCall(toolCallId: string, input: unknown, actionClass?: ActionClass): Promise<boolean> {
     const row = this.byToolCall(toolCallId);
+    if (row && actionClass && isStricterClass(actionClass, row.actionClass)) return false;
     return row ? this.consume(row.id, input) : false;
   }
 

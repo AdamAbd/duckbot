@@ -19,18 +19,22 @@ import { toolOutputText } from "./redaction";
  * 3. Auto-Review ("Double-check risky steps"): the Background Model checks each complete call that
  *    would run with no Approval. `ALLOW` runs it. Otherwise the tool gets `needsApproval` for this
  *    Model answer, so the call becomes a normal Approval. The guard runs only what was checked.
+ *    A tool with `asksPerCall` uses the same path for each call that the Policy asks about.
  * 4. `onAfterToolCall` redacts Secret values (turn ledger) from results and error text and caps
  *    the size, before the result reaches the Model, the stream, storage, or logs.
  */
 
-export type GateErrorCode = "policy_denied" | "not_approved" | "loop_guard" | "time_limit" | "needs_approval";
+export type GateErrorCode = "policy_denied" | "not_approved" | "loop_guard" | "time_limit" | "needs_approval" | "not_available";
 
 export interface GateDeps {
   policy: Policy;
   tools: ReadonlyArray<HarnessTool>;
   runtime: Omit<ToolRuntime, "toolCallId">;
-  /** Exactly-once: true only for an approved, unconsumed Approval of this call with this input. */
-  consumeApproval: (toolCallId: string, input: unknown) => Promise<boolean>;
+  /**
+   * Exactly-once: true only for an approved, unconsumed Approval of this call with this input.
+   * `actionClass`: the class now. An Approval for a less strict class does not count.
+   */
+  consumeApproval: (toolCallId: string, input: unknown, actionClass?: ActionClass) => Promise<boolean>;
   /** Background Model check of one call (Auto-Review). Absent or false: the User answers. */
   review?: (action: ReviewAction) => Promise<boolean>;
   /** Calls (id to tool name) that this run continues after an Approval. */
@@ -65,6 +69,7 @@ function blockedResult(code: GateErrorCode): { error: string; code: GateErrorCod
     loop_guard: "Stopped: the same call repeated too many times.",
     time_limit: "Stopped: this turn ran too long. Summarize what you have.",
     needs_approval: "This action needs an Approval. Call use_app_tool_with_approval with the same arguments.",
+    not_available: "This tool is not available. Search again to see the tools that you can use.",
   };
   return { error: messages[code], code };
 }
@@ -74,28 +79,46 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
   const byName = new Map<string, HarnessTool>();
   const tools: Tool[] = [];
   const classes = new Map<string, ActionClass>();
-  /** Tools that ask only because Auto-Review sent a call to the User, until the next Model answer. */
+  /** Tools that ask only because one call goes to the User, until the next Model answer. */
   const askOnce = new Set<Tool>();
-  /** Input that Auto-Review allowed, by call. */
+  /** Action Class and input that Auto-Review allowed, by call. */
   const reviewed = new Map<string, string>();
   /** Values that the User saw and approved, by call (tools with `approvalInput`). */
   const approved = new Map<string, unknown>();
   const resumed = deps.resumedCalls ?? new Map<string, { name: string }>();
   const resumedNames = new Set([...resumed.values()].map((c) => c.name));
 
-  const review = async (tool: HarnessTool, toolCallId: string, args: unknown): Promise<boolean> => {
+  const classOf = async (tool: HarnessTool, args: unknown): Promise<ActionClass | null> =>
+    tool.classify ? tool.classify(args) : tool.actionClass;
+  const reviewKey = (actionClass: ActionClass, args: unknown) => `${actionClass}:${canonicalJson(args)}`;
+
+  /** True when the User approved this call. A tool with `approvalInput` then runs the values on the card. */
+  const consume = async (tool: HarnessTool, toolCallId: string, args: unknown, actionClass?: ActionClass) => {
+    // A failure here means that the target is gone: no Approval can match.
+    const shown = tool.approvalInput ? await tool.approvalInput(args).catch(() => null) : args;
+    const input = tool.approvalInput ? deps.runtime.ledger.redactValue(shown) : args;
+    if (!(await deps.consumeApproval(toolCallId, input, actionClass))) return false;
+    if (tool.approvalInput) approved.set(toolCallId, shown);
+    return true;
+  };
+
+  const review = async (
+    tool: HarnessTool,
+    toolCallId: string,
+    args: unknown,
+    actionClass: ActionClass,
+  ): Promise<boolean> => {
     const ledger = deps.runtime.ledger;
     const input = ledger.redactValue(args ?? {});
     let allow = false;
     try {
-      const actionClass = tool.classify ? await tool.classify(args) : tool.actionClass;
       const summary = ledger.redact(tool.summary?.(input) ?? tool.label(input)).slice(0, 500);
       allow = (await deps.review?.({ toolName: tool.name, actionClass, summary, input })) === true;
     } catch (error) {
       logEvent("warn", "auto_review.error", { toolName: tool.name, ...errorFields(error) });
     }
     logEvent("info", "auto_review.decision", { toolName: tool.name, decision: allow ? "allow" : "ask" });
-    if (allow) reviewed.set(toolCallId, canonicalJson(args));
+    if (allow) reviewed.set(toolCallId, reviewKey(actionClass, args));
     return allow;
   };
 
@@ -116,6 +139,7 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       tool.execute(approved.get(context?.toolCallId ?? "") ?? args, {
         ...deps.runtime,
         toolCallId: context?.toolCallId ?? "",
+        actionClass: classes.get(context?.toolCallId ?? "") ?? tool.actionClass,
       }),
     ) as Tool;
     // The Approval of a resumed call only counts for a tool that asks.
@@ -158,9 +182,12 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       } catch {
         return; // The call cannot run: its arguments are not JSON.
       }
-      const actionClass = tool.classify ? await tool.classify(args) : tool.actionClass;
-      if (!needsAutoReview(deps.policy, actionClass, tool)) return;
-      if (await review(tool, chunk.toolCallId, args)) return;
+      const actionClass = await classOf(tool, args);
+      if (!actionClass) return;
+      if (!(tool.asksPerCall && decide(deps.policy, actionClass) === "ask")) {
+        if (!needsAutoReview(deps.policy, actionClass, tool)) return;
+        if (await review(tool, chunk.toolCallId, args, actionClass)) return;
+      }
       serverTool.needsApproval = true;
       askOnce.add(serverTool);
     },
@@ -180,28 +207,27 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       lastSignature = signature;
       if (repeat > LOOP_GUARDS.maxIdenticalCalls) return block("loop_guard");
 
-      const actionClass = tool.classify ? await tool.classify(args) : tool.actionClass;
+      const actionClass = await classOf(tool, args);
+      if (!actionClass) return block("not_available");
       classes.set(toolCallId, actionClass);
       let level = decide(deps.policy, actionClass);
       if (tool.alwaysAsk && level === "allow") level = "ask";
       if (level === "deny") return block("policy_denied");
       if (level === "ask") {
         // A per-call `ask` on a tool without `needsApproval` cannot have an Approval yet.
-        const hasApprovalPath = tool.alwaysAsk === true || (!tool.classify && toolLevel(deps.policy, tool) === "ask");
+        const hasApprovalPath =
+          tool.alwaysAsk === true || tool.asksPerCall === true || (!tool.classify && toolLevel(deps.policy, tool) === "ask");
         if (!hasApprovalPath) return block("needs_approval");
-        // A failure here means that the target is gone: no Approval can match.
-        const shown = tool.approvalInput ? await tool.approvalInput(args).catch(() => null) : args;
-        const input = tool.approvalInput ? deps.runtime.ledger.redactValue(shown) : args;
-        if (!(await deps.consumeApproval(toolCallId, input))) return block("not_approved");
-        if (tool.approvalInput) approved.set(toolCallId, shown);
+        if (!(await consume(tool, toolCallId, args, actionClass))) return block("not_approved");
       } else if (needsAutoReview(deps.policy, actionClass, tool)) {
         const ok = resumed.has(toolCallId)
-          ? await deps.consumeApproval(toolCallId, args)
-          : reviewed.get(toolCallId) === canonicalJson(args) || (await review(tool, toolCallId, args));
+          ? await consume(tool, toolCallId, args, actionClass)
+          : reviewed.get(toolCallId) === reviewKey(actionClass, args) ||
+            (await review(tool, toolCallId, args, actionClass));
         if (!ok) return block("not_approved");
       } else if (resumed.has(toolCallId)) {
         // The Policy allows it now, so the answer does not decide. The store must still know that it runs.
-        await deps.consumeApproval(toolCallId, args);
+        await consume(tool, toolCallId, args);
       }
       return undefined;
     },

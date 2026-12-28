@@ -14,14 +14,19 @@ export interface HarnessTool<I = any> {
   /** Zod schema (built-in tools) or JSON Schema (MCP tools, validated by the server). */
   inputSchema: z.ZodType<I> | Record<string, unknown>;
   actionClass: ActionClass;
-  /** Per-call class from server data. Must never trust Model text for the class. */
-  classify?: (input: I) => ActionClass | Promise<ActionClass>;
+  /**
+   * Per-call class from server data. Must never trust Model text for the class. `null`: the input
+   * names nothing that this Bot can use, so nothing runs.
+   */
+  classify?: (input: I) => ActionClass | null | Promise<ActionClass | null>;
   /** Plain sentence for the Worked Trace, for example `Checking Gmail`. */
   label: (input: I) => string;
   /** Short plain summary for the Approval card. Never Secret values. */
   summary?: (input: I) => string;
   /** Force an Approval for every call (for example `use_app_tool_with_approval`). */
   alwaysAsk?: boolean;
+  /** With `classify`: a call whose class has the level `ask` becomes an Approval of this same tool. */
+  asksPerCall?: boolean;
   /**
    * The full values that the User must see before the call runs. The Approval stores this value and
    * its hash. The Policy Gate computes it again after the answer: when it is different, nothing
@@ -40,6 +45,8 @@ export interface ToolRuntime {
   threadId: string;
   runId: string;
   toolCallId: string;
+  /** The Action Class that the Policy Gate used for this call. */
+  actionClass?: ActionClass;
   /** Background Run (Routine, Trigger, Heartbeat, Dreaming): Approvals go to Desk. */
   background: boolean;
   signal: AbortSignal;

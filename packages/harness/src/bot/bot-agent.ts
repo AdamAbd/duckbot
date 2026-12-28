@@ -105,8 +105,8 @@ import {
   requestSecretTool,
   type AppClassStore,
   type AppToolsOptions,
+  type McpToolsOptions,
   type HubPort,
-  type McpTurnTool,
 } from "../tools/builtin";
 import type { HarnessTool } from "../tools/types";
 import { withFileStates, type ChatFileStates } from "../turn/chat-files";
@@ -925,8 +925,16 @@ export class BotAgent extends Agent<HarnessEnv> {
     const hub = await this.hub();
     await this.refreshVaultRedaction();
     const tools = (
-      await this.buildTools(settings, background, active.ledger, (app) => {
-        active.problem = { code: "app_sign_in", app: app.toolkit, name: app.name };
+      await this.buildTools(settings, background, active.ledger, {
+        onSignInExpired: (app) => {
+          active.problem = { code: "app_sign_in", app: app.toolkit, name: app.name };
+        },
+        resumedTools:
+          input.resume && input.parentRunId
+            ? this.approvals()
+                .rowsForRun(input.parentRunId)
+                .map((a) => a.toolName)
+            : [],
       })
     ).filter((t) => t.name !== "coding_agent" || (!background && models[0]?.adapter instanceof AgentChat));
     // Messages sent while the previous turn ended are read now (follow-up turn).
@@ -1054,7 +1062,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         emit: (chunk) => this.emit(active, chunk),
         resolveSecret: (name, url) => hub.resolveSecretValue(name, url),
         review: (action) => this.autoReview(settings, action, reviewRequest, active.abort.signal),
-        consumeApproval: (toolCallId, args) => approvals.consumeForToolCall(toolCallId, args),
+        consumeApproval: (toolCallId, args, actionClass) =>
+          approvals.consumeForToolCall(toolCallId, args, actionClass),
         ...(input.resume ? { resume: input.resume } : {}),
         takeSteer: () => {
           const steer = this.takeSteer(active);
@@ -2101,7 +2110,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     settings: BotSettings,
     background: boolean,
     ledger?: SecretLedger,
-    onSignInExpired?: AppToolsOptions["onSignInExpired"],
+    options: Pick<AppToolsOptions, "onSignInExpired"> & Pick<McpToolsOptions, "resumedTools"> = {},
   ): Promise<HarnessTool[]> {
     const hub = await this.hub();
     const port = hub as unknown as HubPort;
@@ -2137,16 +2146,17 @@ export class BotAgent extends Agent<HarnessEnv> {
               disableDestructive: settings.policy.levels.destructive === "deny",
             },
             settings.policy,
-            { connectedApps: connectedApps.map((a) => a.name || a.toolkit), onSignInExpired },
+            { connectedApps: connectedApps.map((a) => a.name || a.toolkit), onSignInExpired: options.onSignInExpired },
           ),
         );
       }
     }
-    const mcpPort = hub as unknown as { customMcpToolsForTurn(): Promise<McpTurnTool[]> };
-    const mcp = (await mcpPort.customMcpToolsForTurn().catch((): McpTurnTool[] => [])).filter(
-      (t) => !settings.disabledMcpServers.includes(t.serverId) && t.actionClass !== null,
+    tools.push(
+      ...(await mcpTools(port, settings.policy, {
+        disabledServers: () => this.settings().disabledMcpServers,
+        resumedTools: options.resumedTools ?? [],
+      })),
     );
-    tools.push(...mcpTools(port, mcp));
     tools.push(
       ...codingTools({
         manager: () => this.coding(),

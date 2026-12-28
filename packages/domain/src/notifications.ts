@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { APP_APPROVAL_TOOL, mustReadApproval } from "./proactivity";
+import { APP_APPROVAL_TOOL, MCP_RUN_TOOL, mustReadApproval } from "./proactivity";
 import { Id } from "./ids";
 import { DEFAULT_WARNING_LEVEL, WarningLevel } from "./usage";
 import { NotificationKind, NotificationPreferences } from "./user";
@@ -81,14 +81,14 @@ export const PushPayload = z.object({
 });
 export type PushPayload = z.infer<typeof PushPayload>;
 
-/** An App tool can send an email too. The docked card opens its values, but a notification has no place for them. */
+/** An App tool or an MCP tool can send an email too. The docked card opens its values, but a notification has no place for them. */
 export function mustOpenApproval(toolName: string | undefined): boolean {
-  return mustReadApproval(toolName) || toolName === APP_APPROVAL_TOOL;
+  return mustReadApproval(toolName) || toolName === APP_APPROVAL_TOOL || toolName === MCP_RUN_TOOL;
 }
 
 /**
  * The `Approve` and `Deny` buttons of a push notification. A Routine or Trigger change, a Coding
- * Agent, an email, and an App tool have none: the notification does not show the values, so the User answers in Desk.
+ * Agent, an email, an App tool, and an MCP tool have none: the notification does not show the values, so the User answers in Desk.
  */
 export function notificationApproval(
   item: { type: string; refId: string; meta: Record<string, string> },

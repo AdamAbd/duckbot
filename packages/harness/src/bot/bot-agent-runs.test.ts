@@ -119,7 +119,7 @@ function setup() {
   /** Tools of the custom MCP servers of the User. */
   const mcp: McpTurnTool[] = [];
   /** Calls to MCP tools, and the calls that the Bot stopped. */
-  const mcpCalls: Array<{ serverId: string; name: string; callId: string }> = [];
+  const mcpCalls: Array<{ serverId: string; name: string; args: unknown; callId: string }> = [];
   const mcpStops: string[] = [];
   const mcpAnswer = { hangs: false };
   /** Paired Desktops of the User. */
@@ -143,8 +143,9 @@ function setup() {
     secretValuesForRedaction: async () => [],
     redactVaultValues: async (text: string) => text,
     customMcpToolsForTurn: async () => mcp,
-    callCustomMcpTool: async (serverId: string, name: string, _args: unknown, callId: string) => {
-      mcpCalls.push({ serverId, name, callId });
+    customMcpTool: async (toolName: string) => mcp.find((tool) => tool.toolName === toolName) ?? null,
+    callCustomMcpTool: async (serverId: string, name: string, args: unknown, callId: string) => {
+      mcpCalls.push({ serverId, name, args, callId });
       return mcpAnswer.hangs ? new Promise<never>(() => {}) : "ok";
     },
     stopCustomMcpCall: async (callId: string) => void mcpStops.push(callId),
@@ -2774,64 +2775,175 @@ describe("Apps, Skills and folders of one Bot", () => {
     expect(t.appToolkits).toHaveLength(2);
   });
 
-  it("the tools of a custom MCP server that is off are not in the next Run", async () => {
+  const notesTool: McpTurnTool = {
+    serverId: "mcp_1",
+    serverName: "Notes",
+    toolName: "mcp_notes_save",
+    name: "save",
+    description: "Save a note",
+    actionClass: "destructive",
+    inputSchema: {},
+  };
+  /** The answer of the last tool call, as the Model read it. */
+  const lastResult = (t: Setup) => String(t.seen.at(-1)!.at(-1)!.content);
+  /** The Run that continues after an Approval ended. */
+  const continued = (t: Setup) =>
+    vi.waitFor(() => {
+      const next = t.db
+        .select()
+        .from(schema.turns)
+        .all()
+        .find((turn) => turn.runId !== "run_1");
+      expect(next?.status).toBe("done");
+    });
+
+  it("a server with 100 tools adds only the search tool and the run tool, and a server that is off adds none", async () => {
     const t = setup();
     const bot = t.boot();
-    const tool = { name: "search", description: "Search", actionClass: "read" as const, inputSchema: {} };
-    t.mcp.push(
-      { ...tool, serverId: "mcp_1", serverName: "Notes", toolName: "mcp_notes_search" },
-      { ...tool, serverId: "mcp_2", serverName: "Wiki", toolName: "mcp_wiki_search" },
-    );
     const call = { name: "get_current_model", input: {} };
-    await runOf(t, bot, "Search", call);
-    expect(t.offered.at(-1)).toEqual(expect.arrayContaining(["mcp_notes_search", "mcp_wiki_search"]));
+    await runOf(t, bot, "Hi", call);
+    const before = t.offered.at(-1)!;
+    for (let i = 0; i < 100; i += 1) t.mcp.push({ ...notesTool, name: `save_${i}`, toolName: `mcp_notes_save_${i}` });
+    await runOf(t, bot, "Hi", call);
+    expect(t.offered.at(-1)!.filter((name) => !before.includes(name))).toEqual(["find_mcp_tools", "use_mcp_tool"]);
     await bot.updateSettings({ disabledMcpServers: ["mcp_1"] });
-    await runOf(t, bot, "Search", call);
-    expect(t.offered.at(-1)).not.toContain("mcp_notes_search");
-    expect(t.offered.at(-1)).toContain("mcp_wiki_search");
+    await runOf(t, bot, "Hi", call);
+    expect(t.offered.at(-1)).toEqual(before);
   });
 
-  it("an Approval runs only the MCP tool that the User saw", async () => {
-    for (const renamed of [false, true]) {
-      const t = setup();
-      const bot = t.boot();
-      await bot.updatePolicy({ preset: "ask-for-changes" });
-      const inputSchema = { type: "object" };
-      const tool = { name: "save", description: "", actionClass: "destructive" as const, inputSchema };
-      const notes = { ...tool, serverId: "mcp_1", serverName: "Notes", toolName: "mcp_notes_save" };
-      t.mcp.push(notes);
-      t.obey.call = { name: "mcp_notes_save", input: { text: "Hi" } };
-      send(bot, "run_1", "main", "Save it");
-      const approval = await waitingApproval(bot);
-      // As after #195, for two old servers with the same name.
-      if (renamed)
-        t.mcp.splice(
-          0,
-          1,
-          { ...notes, toolName: "mcp_notes_11111111_save" },
-          { ...notes, serverId: "mcp_2", toolName: "mcp_notes_22222222_save", actionClass: "read" },
-        );
-      await bot.resolveApproval(approval.id, true);
-      // The Run that continues ended: the tool ran, or nothing ran.
-      await vi.waitFor(() => {
-        const next = t.db
-          .select()
-          .from(schema.turns)
-          .all()
-          .find((turn) => turn.runId !== "run_1");
-        expect(next?.status).toMatch(/^(done|failed)$/);
-      });
-      expect(t.mcpCalls.map((c) => [c.serverId, c.name])).toEqual(renamed ? [] : [["mcp_1", "save"]]);
+  it("finds and runs no MCP tool that is off, not confirmed, or unknown, and gives one answer for all", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    const read = { ...notesTool, name: "search", toolName: "mcp_notes_search", actionClass: "read" as const };
+    t.mcp.push(read, { ...read, serverId: "mcp_2", serverName: "Wiki", toolName: "mcp_wiki_search" });
+    await bot.updateSettings({ disabledMcpServers: ["mcp_1"] });
+    await runOf(t, bot, "Find", { name: "find_mcp_tools", input: { query: "search" } });
+    expect(lastResult(t)).toContain("mcp_wiki_search");
+    expect(lastResult(t)).not.toContain("mcp_notes_search");
+    const answers = new Set<string>();
+    // `UserHub` does not return a tool that is not confirmed, so it is the same as an unknown name here.
+    for (const tool of ["mcp_notes_search", "mcp_wiki_delete"]) {
+      await runOf(t, bot, "Run", { name: "use_mcp_tool", input: { tool, arguments: {} } });
+      answers.add(lastResult(t));
     }
+    expect([...answers]).toEqual([expect.stringContaining("not available")]);
+    expect(await bot.listApprovals("pending")).toEqual([]);
+    expect(t.mcpCalls).toEqual([]);
+    await runOf(t, bot, "Run", { name: "use_mcp_tool", input: { tool: "mcp_wiki_search", arguments: { q: "x" } } });
+    expect(t.mcpCalls).toMatchObject([{ serverId: "mcp_2", name: "search", args: { q: "x" } }]);
+  });
+
+  it("the Policy decides an MCP call from the class of its tool", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.mcp.push({ ...notesTool, actionClass: "write" });
+    // A new Bot is read-only.
+    await runOf(t, bot, "Save", { name: "use_mcp_tool", input: { tool: "mcp_notes_save", arguments: {} } });
+    expect(lastResult(t)).toContain("not allowed by the Bot Policy");
+    expect(t.mcpCalls).toEqual([]);
+  });
+
+  /** A Run that waits for the Approval of `mcp_notes_save`. */
+  async function askedToSave(actionClass: McpTurnTool["actionClass"] = "write") {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    t.mcp.push({ ...notesTool, actionClass });
+    t.obey.call = { name: "use_mcp_tool", input: { tool: "mcp_notes_save", arguments: { text: "Hi" } } };
+    send(bot, "run_1", "main", "Save it");
+    return { t, bot, approval: await waitingApproval(bot) };
+  }
+
+  it("an Approval shows the MCP server, the tool and its input, and runs exactly this one time", async () => {
+    // The tool has an empty input schema: an Approval for it stopped the Run before #198.
+    const { t, bot, approval } = await askedToSave();
+    expect(approval).toMatchObject({
+      toolName: "use_mcp_tool",
+      actionClass: "write",
+      summary: "Notes: save",
+      input: { server: "Notes", name: "save", arguments: { text: "Hi" } },
+    });
+    await bot.resolveApproval(approval.id, true);
+    await continued(t);
+    expect(t.mcpCalls).toMatchObject([{ serverId: "mcp_1", name: "save", args: { text: "Hi" } }]);
+    await expect(bot.resolveApproval(approval.id, true)).rejects.toThrow();
+    expect(t.mcpCalls).toHaveLength(1);
+  });
+
+  it.each<[string, McpTurnTool["actionClass"], (t: Setup, bot: InstanceType<typeof BotAgent>) => unknown, number]>([
+    ["is not confirmed now", "write", (t) => t.mcp.splice(0), 0],
+    ["has a stricter class now", "write", (t) => (t.mcp[0]!.actionClass = "destructive"), 0],
+    ["is off for the Bot now", "write", (_t, bot) => bot.updateSettings({ disabledMcpServers: ["mcp_1"] }), 0],
+    ["has a less strict class now", "destructive", (t) => (t.mcp[0]!.actionClass = "write"), 1],
+    ["is a read tool now", "write", (t) => (t.mcp[0]!.actionClass = "read"), 1],
+  ])("an approved MCP tool that %s", async (_name, asked, change, runs) => {
+    const { t, bot, approval } = await askedToSave(asked);
+    await change(t, bot);
+    await bot.resolveApproval(approval.id, true);
+    await continued(t);
+    expect(t.mcpCalls).toHaveLength(runs);
+    const saved = (await bot.listApprovals("approved")).find((a) => a.id === approval.id);
+    expect(saved?.closedBy).toBe(runs ? undefined : "ended");
+  });
+
+  it("Auto-Review checks an MCP call, and the answer of the User runs it one time", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "act-freely", autoReview: true });
+    t.mcp.push({ ...notesTool, actionClass: "write" });
+    t.obey.call = { name: "use_mcp_tool", input: { tool: "mcp_notes_save", arguments: { text: "Hi" } } };
+    send(bot, "run_1", "main", "Save it");
+    const approval = await waitingApproval(bot);
+    expect(t.reviews).toEqual(["Save it"]);
+    await bot.resolveApproval(approval.id, true);
+    await continued(t);
+    expect(t.mcpCalls).toHaveLength(1);
+    t.reviewer.allow = true;
+    await runOf(t, bot, "Save it again", t.obey.call);
+    expect(t.mcpCalls).toHaveLength(2);
+  });
+
+  /** Change the Approval to one from before #198: the Model called the MCP tool by its own name. */
+  function madeBefore(t: Setup, approval: Approval, toolName: string, input: unknown) {
+    const text = canonicalJson(input);
+    t.db
+      .update(schema.approvals)
+      .set({ toolName, input: text, inputHash: createHash("sha256").update(text).digest("hex") })
+      .where(eq(schema.approvals.id, approval.id))
+      .run();
+    for (const m of t.db.select().from(schema.messages).all()) {
+      const parts = (m.parts as Array<{ type: string }>).map((p) =>
+        p.type === "tool-call" ? { ...p, name: toolName, arguments: JSON.stringify(input) } : p,
+      );
+      t.db.update(schema.messages).set({ parts: parts as never }).where(eq(schema.messages.id, m.id)).run();
+    }
+  }
+
+  it.each([
+    ["from before #195", "mcp_notes_save", "mcp_notes_save", "write", 1],
+    ["from #195", "mcp_notes_11111111_save", "mcp_notes_11111111_save", "write", 1],
+    ["whose server has a new prefix", "mcp_notes_save", "mcp_notes_11111111_save", "write", 0],
+    ["whose tool has a stricter class now", "mcp_notes_save", "mcp_notes_save", "destructive", 0],
+  ] as const)("an open Approval %s resolves one time", async (_name, oldName, nameNow, classNow, runs) => {
+    const { t, bot, approval } = await askedToSave();
+    madeBefore(t, approval, oldName, { text: "Hi" });
+    Object.assign(t.mcp[0]!, { toolName: nameNow, actionClass: classNow });
+    await bot.resolveApproval(approval.id, true);
+    await continued(t);
+    expect(t.mcpCalls.map((c) => [c.serverId, c.name, c.args])).toEqual(runs ? [["mcp_1", "save", { text: "Hi" }]] : []);
+    await expect(bot.resolveApproval(approval.id, true)).rejects.toThrow();
+    // The old name is not there for the next Run.
+    await runOf(t, bot, "Hi", { name: "get_current_model", input: {} });
+    expect(t.offered.at(-1)).not.toContain(oldName);
   });
 
   it("a stopped Run stops its MCP call and starts it no second time", async () => {
     const t = setup();
     const bot = t.boot();
-    const tool = { name: "search", description: "", actionClass: "read" as const, inputSchema: {} };
-    t.mcp.push({ ...tool, serverId: "mcp_1", serverName: "Notes", toolName: "mcp_notes_search" });
+    t.mcp.push({ ...notesTool, actionClass: "read" });
     t.mcpAnswer.hangs = true;
-    t.obey.call = { name: "mcp_notes_search", input: {} };
+    t.obey.call = { name: "use_mcp_tool", input: { tool: "mcp_notes_save", arguments: {} } };
     send(bot, "run_1", "main", "Search");
     await vi.waitFor(() => expect(t.mcpCalls).toHaveLength(1));
     await bot.stopRun("run_1");

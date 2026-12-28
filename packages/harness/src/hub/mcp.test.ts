@@ -1,11 +1,13 @@
 import { migrations } from "@duckbot/db/user-hub";
 import { migrateDurableObject } from "@duckbot/db";
+import { presetPolicy } from "@duckbot/domain";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { HarnessEnv } from "../env";
 import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
 import { fakeDoStorage } from "../testing/do-sqlite";
 import { createFakeServices } from "../testing/fake-services";
 import { mcpToolName } from "../mcp/tool-names";
+import { mcpTools, type HubPort } from "../tools/builtin";
 
 /** Custom MCP servers in the real `UserHub`, on fake Durable Object storage and a fake MCP server. */
 
@@ -182,4 +184,31 @@ it("stops only the call that the Run asks for", async () => {
   await vi.waitFor(() => expect(ended).toEqual(["c1 [conflict] The MCP call was stopped"]));
   await w.hub.stopCustomMcpCall("c2");
   await vi.waitFor(() => expect(ended).toHaveLength(2));
+});
+
+it("shows a tool that is not confirmed as unknown, and decides from the class that is saved now", async () => {
+  const w = world();
+  const id = await w.add("Notes", "/mcp", "read");
+  const tools = await mcpTools(w.hub as unknown as HubPort, presetPolicy("ask-for-changes"), {
+    disabledServers: () => [],
+  });
+  const [find, use] = tools;
+  expect(tools.map((t) => t.name)).toEqual(["find_mcp_tools", "use_mcp_tool"]);
+  // The description of `delete_record` matches, but the User did not confirm it.
+  const found = await find!.execute({ query: "delete record" }, {} as never);
+  expect(found).toMatchObject([{ server: "Notes", name: "lookup", actionClass: "read", policy: "allow" }]);
+  const { tool } = (found as Array<{ tool: string }>)[0]!;
+  const input = { tool, arguments: { id: "1" } };
+  const hidden = { ...input, tool: tool.replace("lookup", "delete_record") };
+  const ctx = { signal: new AbortController().signal };
+  expect(await use!.classify!(hidden)).toBeNull();
+  await expect(use!.execute(hidden, ctx as never)).rejects.toThrow("not available");
+  expect(await use!.classify!(input)).toBe("read");
+  await w.hub.confirmCustomMcpTools(id, { tools: [{ name: "lookup", actionClass: "destructive" }] });
+  expect(await use!.classify!(input)).toBe("destructive");
+  // The class changed between the decision of the Policy Gate and the call.
+  await expect(use!.execute(input, { ...ctx, actionClass: "read" } as never)).rejects.toThrow("changed");
+  expect(w.fake.state.mcpCalls).toEqual([]);
+  await use!.execute(input, { ...ctx, actionClass: "destructive" } as never);
+  expect(w.fake.state.mcpCalls).toMatchObject([{ name: "lookup", arguments: { id: "1" } }]);
 });
