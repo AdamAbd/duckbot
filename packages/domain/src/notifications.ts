@@ -56,8 +56,8 @@ export function mustOpenApproval(toolName: string | undefined): boolean {
 }
 
 /**
- * The `Approve` and `Deny` buttons of a push notification. A Routine change, a Coding Agent, an email,
- * and an App tool have none: the notification does not show the values, so the User answers in Desk.
+ * The `Approve` and `Deny` buttons of a push notification. A Routine or Trigger change, a Coding
+ * Agent, an email, and an App tool have none: the notification does not show the values, so the User answers in Desk.
  */
 export function notificationApproval(
   item: { type: string; refId: string; meta: Record<string, string> },

@@ -743,6 +743,54 @@ describe("routineDetails", () => {
   });
 });
 
+describe("Trigger Approval (#120)", () => {
+  const created = {
+    app: "github",
+    event: "GITHUB_ISSUE_ADDED",
+    title: "New issue",
+    prompt: `${"Read the issue. ".repeat(200)}Then ask\u202eme`,
+    debounceMs: 60_000,
+  };
+  const create = { toolName: "create_trigger", actionClass: "read" as const, input: created };
+
+  it("shows the App, the event, the Bot, and what the Bot does, in full", () => {
+    expect(approvalRows(create, "Chief of Staff")).toEqual([
+      { label: "Name", value: "New issue" },
+      { label: "App", value: "GitHub" },
+      { label: "Event", value: "GITHUB_ISSUE_ADDED" },
+      { label: "Bot", value: "Chief of Staff" },
+      { label: "What the Bot does", value: created.prompt.replace("\u202e", "\\u{202e}") },
+      { label: "Starts at most", value: "Once each minute" },
+    ]);
+    expect(approvalDescription("Chief of Staff", create)).toBe(
+      "Chief of Staff wants to start work when this happens in GitHub.",
+    );
+  });
+
+  it("shows the saved values of a resume, and a value with no label of its own", () => {
+    const input = { triggerId: "trg_1", trigger: { ...created, status: "paused", target: "main" } };
+    const rows = approvalRows({ toolName: "resume_trigger", input }, "Code Bot").map((r) => r.label);
+    expect(rows).toEqual([
+      "Name",
+      "App",
+      "Event",
+      "Bot",
+      "What the Bot does",
+      "Starts at most",
+      "Status now",
+      "Target",
+    ]);
+  });
+
+  it("has no values on the docked card, and says that nothing changed", () => {
+    for (const toolName of ["create_trigger", "pause_trigger", "resume_trigger"])
+      expect(dockedDescription({ ...create, toolName })).toBe("Open the card to see all values.");
+    expect(approvalResult({ ...create, status: "denied", summary: "Add a Trigger: New issue" })).toBe(
+      "You denied · Nothing changed",
+    );
+  });
+});
+
 describe("Coding Agent Approval", () => {
   const command = `echo ${"long ".repeat(1200)}&& echo the-end`;
   const place = {
@@ -837,7 +885,7 @@ describe("One presenter for chat and Desk (#55)", () => {
       long,
       tags: ["a"],
     };
-    expect(approvalRows({ toolName: "calendar_create", input })).toEqual([
+    expect(approvalRows({ toolName: "calendar_create", input }, "Bot")).toEqual([
       { label: "To", value: "a@b.c" },
       { label: "Reply in email thread", value: "t1" },
       { label: "Start time", value: "09:00" },
@@ -852,7 +900,7 @@ describe("One presenter for chat and Desk (#55)", () => {
   it("shows an App tool with its App, its action, and each value", () => {
     const input = { slug: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "a@b.c", subject: "Hi", is_html: false } };
     const a = { toolName: "use_app_tool_with_approval", actionClass: "send" as const, input };
-    expect(approvalRows(a)).toEqual([
+    expect(approvalRows(a, "Bot")).toEqual([
       { label: "App", value: "Gmail" },
       { label: "Action", value: "Send email" },
       { label: "To", value: "a@b.c" },
@@ -862,7 +910,7 @@ describe("One presenter for chat and Desk (#55)", () => {
     expect(approvalDescription("Chief", a)).toBe("Chief wants to send this from your Gmail.");
     // No two values with one label, and an unknown App tool hides nothing.
     const other = { slug: "ACME_DO", arguments: { to: "x", recipient: "y" }, extra: 1 };
-    expect(approvalRows({ ...a, input: other }).map((r) => `${r.label}: ${r.value}`)).toEqual([
+    expect(approvalRows({ ...a, input: other }, "Bot").map((r) => `${r.label}: ${r.value}`)).toEqual([
       "App: Acme",
       "Action: Do",
       "To: x",
