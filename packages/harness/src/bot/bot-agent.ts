@@ -1559,6 +1559,11 @@ export class BotAgent extends Agent<HarnessEnv> {
     answer: ApprovalAnswer = {},
   ): Promise<{ approval: Approval; desk: Promise<void> }> {
     const store = this.approvals();
+    const waiting = approved ? store.get(id) : null;
+    if (waiting?.status === "pending" && waiting.runId && !(await this.isWanted(waiting.runId))) {
+      await this.stopRun(waiting.runId);
+      throw codedError("conflict", "This conversation is deleted or archived, so the work stopped.");
+    }
     const asked = store.get(id);
     const card = approved && asked ? routineCard(asked) : null;
     if (approved && asked?.status === "pending" && isTriggerChange(asked.toolName)) {
@@ -3504,7 +3509,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       selfName: () => this.botName(),
       resolveBot: (ref) => this.peerBot(ref),
       startRemote: async (botId, input) => (await this.peerStub(botId)).startSurfaceRun(input),
-      stopRemote: async (botId, runId, all) => (await this.peerStub(botId)).stopSurfaceRun(runId, all),
+      stopRemote: async (botId, runId, options) => (await this.peerStub(botId)).stopSurfaceRun(runId, options),
       rootRunId: (runId) => this.rootRunId(runId),
       isStopped: (runId) => {
         const active = this.active.get(runId);
@@ -3760,7 +3765,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       ...[...this.liveTurns(), ...this.codingTurns()].map((runId) => this.rootRunId(runId)),
       ...this.delegations().sources(),
     ]);
-    await Promise.all([...roots].filter((id) => own.has(id)).map((id) => this.stopSurfaceRun(id, true)));
+    await Promise.all([...roots].filter((id) => own.has(id)).map((id) => this.stopSurfaceRun(id, { all: true })));
   }
 
   /**
@@ -3769,7 +3774,7 @@ export class BotAgent extends Agent<HarnessEnv> {
    *
    * `all` (Archive and Delete): also what continues after the Run ended, and no other Bot can keep this Run active.
    */
-  async stopSurfaceRun(rootRunId: string, all = false): Promise<boolean> {
+  async stopSurfaceRun(rootRunId: string, { all }: { all: boolean } = { all: false }): Promise<boolean> {
     if (all && this.deletion === "deleted") return false;
     let stopped = false;
     const ofRun = (runId: string) => this.rootRunId(runId) === rootRunId;
@@ -3789,6 +3794,33 @@ export class BotAgent extends Agent<HarnessEnv> {
     // The Run can hand over more work while the other Bots stop.
     if (stopped) await this.delegations().stopFrom(rootRunId);
     return stopped;
+  }
+
+  /**
+   * False: the User deleted or archived the Group or Channel of this Run. A Bot that did not answer the stop can
+   * still have an open Approval. Work from a Handoff asks the Bot that made the Handoff.
+   */
+  private async isWanted(runId: string): Promise<boolean> {
+    const surface = this.surfaceOf(this.coding().get(runId)?.turnRunId ?? runId);
+    if (!surface || surface.kind === "email") return true;
+    if (surface.kind === "delegation") {
+      const { fromBotId } = surface.stored.meta as { fromBotId?: unknown };
+      return typeof fromBotId !== "string" || (await this.peerStub(fromBotId)).isHandoffWanted(surface.targetId);
+    }
+    const table = surface.kind === "group" ? "groups" : "channels";
+    const row = await this.env.DB.prepare(
+      `SELECT archived_at AS archivedAt FROM ${table} WHERE user_id = ?1 AND id = ?2`,
+    )
+      .bind(this.ids.userId, surface.targetId)
+      .first<{ archivedAt: number | null }>();
+    return row?.archivedAt === null;
+  }
+
+  /** From the Bot that got the Handoff. */
+  async isHandoffWanted(delegationId: string): Promise<boolean> {
+    if (this.deletion === "deleted") return true;
+    const runId = this.delegations().sourceOf(delegationId);
+    return !runId || this.isWanted(runId);
   }
 
   /** Progress of work this Bot handed to another Bot. */

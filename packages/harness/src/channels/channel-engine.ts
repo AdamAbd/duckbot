@@ -124,7 +124,7 @@ export class ChannelEngine {
       this.set("formerNames", { ...this.former(), ...Object.fromEntries(left.map((m) => [m.id, m.name])) });
     }
     this.set("config", config);
-    if (config.channel.archived && !before?.channel.archived) this.stopWork(config);
+    if (config.channel.archived && !before?.channel.archived) this.stopMembers(config);
     if (isNew && options.welcome) this.welcome(config.channel);
     this.ports.changed(null);
   }
@@ -135,12 +135,12 @@ export class ChannelEngine {
     if (!config) return;
     const closed = { channel: { ...config.channel, archived: true } };
     this.set("config", closed);
-    this.stopWork(closed);
+    this.stopMembers(closed);
     this.ports.changed(null);
   }
 
   /** As in a Group: without its `work` row, a late event of a reply adds no post. */
-  private stopWork(config: ChannelConfig): void {
+  private stopMembers(config: ChannelConfig): void {
     this.db.delete(schema.work).run();
     this.ports.stopAll([...new Set([...config.channel.members.map((m) => m.id), ...Object.keys(this.former())])]);
   }

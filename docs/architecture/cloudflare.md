@@ -110,23 +110,25 @@ The Sidebar shows the last message, its time, the unread count, and an open Appr
 | 1 | Durable Object, `stopWork` | Close the conversation and stop its work in each Bot |
 | 2 | R2 `attachments/<user>/<group or channel>/` | Delete the files |
 | 3 | Durable Object, `destroyGroup` or `destroyChannel` | Delete the messages |
-| 4 | D1 row | Remove the conversation from the sidebar |
+| 4 | D1 row | Remove the conversation from the Sidebar |
 | 5 | R2, the same folder | Delete a file whose upload ended during the deletion |
 
 **Stop**
 
 - `Archive` and `Delete` use the same stop. The Durable Object calls `BotAgent.stopSurfaceWork` of each Bot that is or was a member.
 - The Bot stops each Run for this conversation. A Run of the same Bot in a different conversation continues.
-- The stop also finds work that continues after the Run ended: a Handoff to another Bot, and a Coding Agent Run. It goes through each Handoff of the chain.
+- The stop also finds work that continues after the Run ended: a Handoff to another Bot, and a Coding Agent Run. It goes through each Handoff of the chain that is open, or that ended in the last 7 days.
 - An open Approval of a stopped Run closes, also on Desk. A late answer starts no work.
 - `Archive` does not wait for the Bots. `Delete` waits for a maximum of 10 seconds (`STOP_LIMIT_MS`), and then it continues.
 - A Run that starts during the deletion stops immediately after its start.
+- If a Bot refuses the stop, for example during a restart, Duck Bot tries again two times.
+- Before `Approve` starts work, the Bot reads the D1 row of the conversation. If the row is archived or deleted, the Run stops. Work from a Handoff asks the Bot that made the Handoff.
 - A Bot that did not answer can still finish its Run. The Durable Object has no data for this Run, so it ignores each late event.
 
 **Failed steps**
 
 - If step 1, 2, 3, or 4 fails, the User sees an error and can select `Delete` again. Each step is safe to repeat.
-- After a failure in step 2 or 3, the conversation opens as archived. The User can delete it or select `Unarchive`. No stopped Run starts again.
+- After a failure in step 2 or 3, the conversation opens as archived. The User can delete it or select `Unarchive`. A rename also opens it again. No stopped Run starts again.
 - After a failure in step 4, the Durable Object is empty. `GET /api/groups/:group/state` and `GET /api/channels/:channel/state` then return an empty, archived conversation, not `404`. Thus its menu still has `Delete`.
 - If only step 5 fails, the deletion is complete for the User, and the server writes `chat_files.delete_failed` to the log.
 - An upload that ends after the deletion deletes its own file and gets `404`.

@@ -116,6 +116,20 @@ export function resultCards(event: { secretRequestIds?: string[]; reports?: Publ
   ];
 }
 
+const STOP_RETRY_MS = [500, 2_000];
+
+/** A Durable Object that restarts refuses a call for a moment. A stop is safe to repeat, so try it again. */
+export async function retryStop<T>(stop: () => Promise<T>): Promise<T> {
+  for (const delay of STOP_RETRY_MS) {
+    try {
+      return await stop();
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  return stop();
+}
+
 /** First line of a reply, for Desk titles and notices. */
 export function firstLine(text: string, max = 200): string {
   return (

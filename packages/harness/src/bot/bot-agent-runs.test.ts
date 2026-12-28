@@ -161,6 +161,8 @@ function setup() {
   const skillStatement = {
     bind: (_user: string, slug: string) => ({ first: async () => skills.get(slug) ?? null }),
   };
+  /** The Group and the Channel of the Runs: not archived. */
+  const conversation = { bind: () => ({ first: async () => ({ archivedAt: null }) }) };
   const relay = fake({
     listDesktops: async () => desktops,
     getDesktop: async (id: string) => desktops.find((d) => d.id === id) ?? null,
@@ -176,7 +178,8 @@ function setup() {
     DesktopRelay: { idFromName: () => "relay", get: () => relay },
     GroupDO: "group",
     DB: {
-      prepare: (sql: string) => (sql.includes("FROM skills") ? skillStatement : statement),
+      prepare: (sql: string) =>
+        sql.includes("FROM skills") ? skillStatement : /FROM (groups|channels) /.test(sql) ? conversation : statement,
       batch: async () => {
         if (outside.d1Hangs) await new Promise<never>(() => {});
         return [];

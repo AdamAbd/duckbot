@@ -261,9 +261,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
 
   /** Delete, first step: stop all work for this Channel. Safe to repeat. */
   async stopWork(): Promise<void> {
-    this.work.close();
-    this.engine().close();
-    await this.work.settled();
+    await this.work.stopForDeletion(() => this.engine().close());
   }
 
   /** Delete: drop every Thread (the Worker deletes the D1 rows). */

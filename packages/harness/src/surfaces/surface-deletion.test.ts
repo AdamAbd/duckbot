@@ -9,6 +9,7 @@ import type { HarnessEnv } from "../env";
 import type { StartSurfaceRunInput, SurfaceRunEvent } from "../team/surface";
 import { fakeDoStorage, tableNames } from "../testing/do-sqlite";
 import { echoModel } from "../turn/echo-model";
+import { STOP_LIMIT_MS } from "./surface-work";
 import type { TurnModel } from "../turn/run-turn";
 
 /** Archive and Delete of a Group or Channel on the real `GroupDO`, `ChannelDO`, `BotAgent`, and D1 migrations (#189). */
@@ -345,7 +346,7 @@ describe.each(NAMES)("the work of a %s (#189)", (name) => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let ended = false;
     const stopped = s.stop(w).then(() => (ended = true));
-    await vi.advanceTimersByTimeAsync(9_000);
+    await vi.advanceTimersByTimeAsync(STOP_LIMIT_MS - 1_000);
     expect(ended).toBe(false);
     await vi.advanceTimersByTimeAsync(1_000);
     await stopped;
@@ -366,6 +367,49 @@ describe.each(NAMES)("the work of a %s (#189)", (name) => {
         n: 0,
       });
     }
+  });
+
+  it("tries the stop again when a Bot restarts", async () => {
+    const { w, s } = await setup(name);
+    await s.say(w, handoff("bot_b", SEND));
+    await vi.waitFor(async () => expect(await w.pending("bot_b")).toHaveLength(1));
+    await vi.waitFor(() => expect(w.turns("bot_a")).toEqual(["done"]));
+    const lost = new Error("The Durable Object restarted");
+    vi.spyOn(w.bot("bot_a"), "stopSurfaceWork").mockRejectedValueOnce(lost);
+    vi.spyOn(w.bot("bot_b"), "stopSurfaceRun").mockRejectedValueOnce(lost);
+    await s.stop(w);
+    expect(await w.pending("bot_b")).toEqual([]);
+  });
+
+  it.each(["archive", "delete"] as const)("%s: an Approval that no stop reached starts no work", async (action) => {
+    const { w, s } = await setup(name);
+    await s.say(w, handoff("bot_b", handoff("bot_c", SEND)));
+    await vi.waitFor(async () => expect(await w.pending("bot_c")).toHaveLength(1));
+    // A message during a reply is part of the next transcript, so first the reply of Bot A must end.
+    await vi.waitFor(async () => expect((await w.object(s.kind, s.name).getState()).working).toEqual([]));
+    await s.say(w, SEND);
+    await vi.waitFor(async () => expect(await w.pending("bot_a")).toHaveLength(1));
+    await vi.waitFor(() =>
+      expect([...w.turns("bot_a"), ...w.turns("bot_c")].sort()).toEqual(["done", "waiting", "waiting"]),
+    );
+    // Bot A never got the stop, so it also did not pass it on.
+    w.d1.exec(action === "delete" ? `DELETE FROM ${s.table}` : `UPDATE ${s.table} SET archived_at = 1`);
+    for (const id of ["bot_a", "bot_c"] as const) {
+      const [approval] = await w.pending(id);
+      await expect(w.bot(id).resolveApproval(approval!.id, true)).rejects.toThrow("[conflict]");
+      expect(await w.pending(id)).toEqual([]);
+      expect(w.turns(id)).toContain("stopped");
+      expect(w.turns(id)).not.toContain("working");
+    }
+  });
+
+  it("an Approval in an open conversation still continues the work of the other Bot", async () => {
+    const { w, s } = await setup(name);
+    await s.say(w, handoff("bot_b", SEND));
+    await vi.waitFor(async () => expect(await w.pending("bot_b")).toHaveLength(1));
+    const [approval] = await w.pending("bot_b");
+    await w.bot("bot_b").resolveApproval(approval!.id, true);
+    await vi.waitFor(() => expect(w.turns("bot_b")).toEqual(["done", "done"]));
   });
 
   it("a second deletion after a failed step has no error", async () => {

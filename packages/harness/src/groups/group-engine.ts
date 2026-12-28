@@ -147,7 +147,7 @@ export class GroupEngine {
       this.set(STATE.former, { ...this.former(), ...Object.fromEntries(left.map((m) => [m.id, m.name])) });
     }
     this.set(STATE.config, config);
-    if (config.group.archived && !before?.group.archived) this.stopWork(config);
+    if (config.group.archived && !before?.group.archived) this.stopMembers(config);
     if (isNew && options.introduce) this.introduce(config);
     this.ports.changed();
   }
@@ -158,7 +158,7 @@ export class GroupEngine {
     if (!config) return;
     const closed = { ...config, group: { ...config.group, archived: true } };
     this.set(STATE.config, closed);
-    this.stopWork(closed);
+    this.stopMembers(closed);
     this.ports.changed();
   }
 
@@ -166,7 +166,7 @@ export class GroupEngine {
    * Without its `work` row, a late event of a reply adds no message. A Run that ended has no row, but the work
    * that it handed to another Bot can continue. So each Bot that is or was a member gets the stop.
    */
-  private stopWork(config: GroupConfig): void {
+  private stopMembers(config: GroupConfig): void {
     this.db.delete(schema.queue).run();
     this.db.delete(schema.work).run();
     this.ports.stopAll([...new Set([...config.group.members.map((m) => m.id), ...Object.keys(this.former())])]);

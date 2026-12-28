@@ -1,11 +1,11 @@
 import type { BotAgent } from "../bot/bot-agent";
 import { errorFields, logEvent } from "../observability/log";
-import type { StartSurfaceRunInput, StartSurfaceRunResult } from "../team/surface";
+import { retryStop, type StartSurfaceRunInput, type StartSurfaceRunResult } from "../team/surface";
 
 /** Longest wait of a deletion for the Bots and their computers. A Run that ends later finds no conversation. */
 export const STOP_LIMIT_MS = 10_000;
 
-export interface SurfaceWorkPorts {
+interface SurfaceWorkPorts {
   kind: "group" | "channel";
   id: () => string;
   bot(botId: string): Promise<Pick<BotAgent, "startSurfaceRun" | "stopSurfaceRun" | "stopSurfaceWork">>;
@@ -42,9 +42,15 @@ export class SurfaceWork {
       this.background(botId, async () => (await this.p.bot(botId)).stopSurfaceWork(this.p.kind, this.p.id()));
   }
 
-  /** The deletion starts: a Run that starts from now on stops at once. */
-  close(): void {
+  /**
+   * First step of a deletion. `close` closes the conversation and calls `stopAll`. A Run that starts from now on
+   * stops at once. Returns when all calls ended, or after `STOP_LIMIT_MS`: a Bot that does not answer must not
+   * block a deletion.
+   */
+  async stopForDeletion(close: () => void): Promise<void> {
     this.closing = true;
+    close();
+    await this.settled();
   }
 
   /** The User uses the conversation again after a deletion that failed. */
@@ -52,8 +58,7 @@ export class SurfaceWork {
     this.closing = false;
   }
 
-  /** Returns when all calls ended, or after `STOP_LIMIT_MS`: a Bot that does not answer must not block a deletion. */
-  async settled(): Promise<void> {
+  private async settled(): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<"late">((resolve) => {
       timer = setTimeout(() => resolve("late"), STOP_LIMIT_MS);
@@ -67,7 +72,7 @@ export class SurfaceWork {
   }
 
   private background(botId: string, work: () => Promise<unknown>): void {
-    void this.track(() => this.p.keepAlive(work)).catch((error: unknown) =>
+    void this.track(() => this.p.keepAlive(() => retryStop(work))).catch((error: unknown) =>
       logEvent("warn", `${this.p.kind}.stop_failed`, { id: this.p.id(), botId, ...errorFields(error) }),
     );
   }
