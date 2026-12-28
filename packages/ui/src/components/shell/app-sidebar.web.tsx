@@ -22,7 +22,9 @@ import { DuckAvatar, DuckAvatarPair } from "../brand/duck-avatar";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { CountBadge } from "../ui/count-badge";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import {
+  NEW_ITEMS,
   unreadLabel,
   type AppSidebarProps,
   type ConnectAppsButtonProps,
@@ -327,9 +329,22 @@ export function AppSidebar({
                 <Search className="size-4" aria-hidden />
                 Search or ask
               </button>
-              <Button variant="outline" size="icon-lg" aria-label="New group or channel" onClick={onNew}>
-                <Plus />
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="outline" size="icon-lg" aria-label="New Bot, Group or Channel">
+                      <Plus />
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="end">
+                  {NEW_ITEMS.map((item) => (
+                    <DropdownMenuItem key={item.kind} onSelect={() => onNew?.(item.kind)}>
+                      {item.label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
             <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-2">
               <RowSection label="Pinned" rows={pinned} onPick={closeOver} />

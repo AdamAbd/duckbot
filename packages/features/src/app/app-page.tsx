@@ -104,7 +104,7 @@ function Sidebar({ active }: { active?: SidebarDestination }) {
       deskCount={desk.data?.needsYou.length}
       pinned={rows.pinned}
       recent={rows.recent}
-      onNew={() => setSearch({ new: "bot" })}
+      onNew={(kind) => setSearch({ new: kind })}
       onConnectApps={() => setSearch({ settings: "apps" })}
       user={<UserSlot />}
       usage={<UsageSlot />}

@@ -7,12 +7,11 @@ import {
   useSurfaceLive,
   useUpdateGroup,
 } from "@duckbot/data";
-import type { GroupMessage, GroupState, GroupView, ResponderMode } from "@duckbot/domain";
+import type { GroupMessage, GroupState, GroupView } from "@duckbot/domain";
 import {
   Box,
   ChatMessage,
   ChatTurn,
-  FilterSelect,
   GroupBar,
   MessageList,
   RoundLimit,
@@ -22,7 +21,7 @@ import {
   TopBar,
   type MessageListItem,
 } from "@duckbot/ui";
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { AppPage } from "../../app/app-page";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
 import { useNavigation } from "../../navigation";
@@ -33,20 +32,14 @@ import { ArchivedComposer, SurfaceComposer } from "../bots/surface-composer";
 import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surface-load";
 import { SurfaceMenu } from "../bots/surface-menu";
 import { showError } from "../settings/parts";
+import { WhoRepliesDialog } from "./who-replies-dialog";
 import { SurfaceCards, WorkingLines, authorHeader, memberIndex, useSurfaceTime } from "../bots/surface-parts";
 
 /**
  * `/groups/$group` (I3, I10): a synchronous conversation between the User and several Bots, one
- * `GroupDO` per Group. Responder Mode is a small filter in the Top Bar (Design Backlog: the mode
- * selector has no dedicated screen). The Round Limit card stops Bot-to-Bot loops.
+ * `GroupDO` per Group. `Who replies` in the menu sets the Responder Mode and the Round Limit. The
+ * Round Limit card stops Bot-to-Bot loops.
  */
-
-const MODES: ReadonlyArray<{ value: ResponderMode; label: string }> = [
-  { value: "lead", label: "Lead" },
-  { value: "auto", label: "Auto" },
-  { value: "all", label: "All" },
-  { value: "mention", label: "Mention" },
-];
 
 const draftKeyOf = (id: string) => `group.${id}`;
 
@@ -107,7 +100,9 @@ function GroupPage({ id }: { id: string }) {
 function GroupTopBar({ group }: { group: GroupView }) {
   const { id } = group;
   const nav = useNavigation();
-  const update = useUpdateGroup(id);
+  const rename = useUpdateGroup(id);
+  const archive = useUpdateGroup(id);
+  const [whoReplies, setWhoReplies] = useState(false);
   const remove = useDeleteGroup();
   return (
     <TopBar
@@ -118,26 +113,20 @@ function GroupTopBar({ group }: { group: GroupView }) {
       }}
       onBack={() => nav.navigate("/chat")}
       actions={
-        <Box className="flex flex-row items-center gap-1">
-          <FilterSelect
-            label="Who replies"
-            options={MODES.map((m) => ({ ...m }))}
-            value={group.responderMode}
-            onValueChange={(v) => update.mutate({ responderMode: v as ResponderMode })}
-          />
+        <>
           <SurfaceMenu
             kind="Group"
             name={group.name}
             archived={group.archived}
-            onRename={(name, done) => update.mutate({ name }, { onSuccess: done })}
-            renameError={update.variables?.name ? update.error : null}
-            onArchive={(archived) => update.mutate({ archived })}
-            onDelete={() => remove.mutate(id, { onSuccess: () => nav.navigate("/desk", { replace: true }) })}
-            savingName={update.isPending && update.variables.name !== undefined}
-            removing={remove.isPending}
-            error={remove.error}
+            rename={rename}
+            onRename={(name, done) => rename.mutate({ name }, { onSuccess: done })}
+            onWhoReplies={() => setWhoReplies(true)}
+            remove={remove}
+            onDelete={() => remove.mutate(id, { onSuccess: () => nav.navigate("/chat", { replace: true }) })}
+            onArchive={(archived) => archive.mutate({ archived }, { onError: showError })}
           />
-        </Box>
+          {whoReplies ? <WhoRepliesDialog group={group} onClose={() => setWhoReplies(false)} /> : null}
+        </>
       }
     />
   );
@@ -181,7 +170,7 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
       <>
         <ChatMessage sender="bot" text={m.text} {...(header ? { header } : {})} />
         <SurfaceCards cards={m.cards} members={members} />
-        {!userSent && m.id === lastIntro?.id && m.chips.length > 0 ? (
+        {!group.archived && !userSent && m.id === lastIntro?.id && m.chips.length > 0 ? (
           <SuggestionChips suggestions={m.chips} onPick={send} />
         ) : null}
       </>
@@ -192,7 +181,7 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
     id: m.id,
     node: <ChatTurn>{renderMessage(m)}</ChatTurn>,
   }));
-  if (state.roundLimitReached)
+  if (state.roundLimitReached && !group.archived)
     items.push({
       id: "round-limit",
       node: (

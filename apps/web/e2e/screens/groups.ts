@@ -78,7 +78,18 @@ export const GROUPS = [
   {
     id: "07-groups-and-channels",
     name: "Groups and Channels",
-    screens: ["new-group", "group", "channel", "thread", "handoff"],
+    screens: [
+      "new-menu",
+      "new-group",
+      "new-channel",
+      "group",
+      "group-menu",
+      "who-replies",
+      "group-archived",
+      "channel",
+      "thread",
+      "handoff",
+    ],
   },
   {
     id: "08-tasks",

@@ -9,7 +9,9 @@ import { Badge } from "../ui/badge.native";
 import { Input } from "../ui/input.native";
 import { Button } from "../ui/button.native";
 import { CountBadge } from "../ui/count-badge.native";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu.native";
 import {
+  NEW_ITEMS,
   unreadLabel,
   type AppSidebarProps,
   type ConnectAppsButtonProps,
@@ -193,7 +195,6 @@ export function AppSidebar({
   const tops = pinned.filter(matches);
   const others = recent.filter(matches);
   const connect = useSelect(onConnectApps);
-  const create = useSelect(onNew);
   const shell = React.useContext(ShellContext);
   return (
     <View className={cn("flex-1 flex-col bg-sidebar", className)}>
@@ -235,9 +236,28 @@ export function AppSidebar({
             </Button>
           </>
         )}
-        <Button variant="outline" size="icon-lg" aria-label="New Bot, Group or Channel" onPress={create}>
-          <Icon as={Plus} />
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button variant="outline" size="icon-lg" aria-label="New Bot, Group or Channel">
+                <Icon as={Plus} />
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="end">
+            {NEW_ITEMS.map((item) => (
+              <DropdownMenuItem
+                key={item.kind}
+                onSelect={() => {
+                  onNew?.(item.kind);
+                  shell?.closeSidebar();
+                }}
+              >
+                {item.label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </View>
       <ScrollView
         keyboardShouldPersistTaps="handled"

@@ -10,7 +10,16 @@ import {
   type QueryKey,
   type UseQueryOptions,
 } from "@tanstack/react-query";
-import type { Approval, Bot, BotSettings, ConversationKind, TaskStatus, TaskView } from "@duckbot/domain";
+import type {
+  Approval,
+  Bot,
+  BotSettings,
+  ChannelView,
+  ConversationKind,
+  GroupView,
+  TaskStatus,
+  TaskView,
+} from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
@@ -1643,8 +1652,12 @@ export function useDeleteGroup() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (group: string) => api.deleteGroup(group),
-    // Only the list: a refresh of the open Group returns 404 before the screen can leave it.
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groups, exact: true }),
+    onSuccess: (_answer, group) => {
+      // At once: `Chat` must not open the deleted Group again when the refresh fails.
+      qc.setQueryData<GroupView[]>(queryKeys.groups, (list) => list?.filter((g) => g.id !== group));
+      // Only the list: a refresh of the open Group returns 404 before the screen can leave it.
+      return qc.invalidateQueries({ queryKey: queryKeys.groups, exact: true });
+    },
   });
 }
 
@@ -1728,8 +1741,12 @@ export function useDeleteChannel() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (channel: string) => api.deleteChannel(channel),
-    // Only the list: a refresh of the open Channel returns 404 before the screen can leave it.
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels, exact: true }),
+    onSuccess: (_answer, channel) => {
+      // At once: `Chat` must not open the deleted Channel again when the refresh fails.
+      qc.setQueryData<ChannelView[]>(queryKeys.channels, (list) => list?.filter((c) => c.slug !== channel));
+      // Only the list: a refresh of the open Channel returns 404 before the screen can leave it.
+      return qc.invalidateQueries({ queryKey: queryKeys.channels, exact: true });
+    },
   });
 }
 

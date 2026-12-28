@@ -361,6 +361,21 @@ describe("Background Approvals and chat messages (EG-06)", () => {
   });
 });
 
+it("stops a Surface Run that continued after an Approval, and no other Run (#50)", async () => {
+  const t = setup();
+  const bot = t.boot();
+  await bot.updatePolicy({ preset: "ask-for-changes" });
+  await bot.startSurfaceRun(groupRun("run_next", "/send bob@example.com hi"));
+  await waitingApproval(bot);
+  // As after an Approval: this turn continues the first one.
+  t.db.update(schema.turns).set({ parentRunId: "run_first" }).where(eq(schema.turns.runId, "run_next")).run();
+  const waiting = () => bot.listApprovals("pending");
+  await bot.stopSurfaceRun("run_other");
+  expect(await waiting()).toHaveLength(1);
+  await bot.stopSurfaceRun("run_first");
+  await vi.waitFor(async () => expect(await waiting()).toEqual([]));
+});
+
 describe("Incoming email in the chat (#67)", () => {
   const email = (n: number, body: string, targetId = "eml_1") => ({
     kind: "email" as const,

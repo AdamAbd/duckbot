@@ -3387,7 +3387,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private async channelBySlug(slug: string): Promise<{ id: string; slug: string; member: boolean } | null> {
     const row = await this.env.DB.prepare(
-      "SELECT c.id AS id, c.slug AS slug, (SELECT count(*) FROM channel_members m WHERE m.channel_id = c.id AND m.bot_id = ?3) AS member FROM channels c WHERE c.user_id = ?1 AND c.slug = ?2 AND c.archived_at IS NULL",
+      "SELECT c.id AS id, c.slug AS slug, (SELECT count(*) FROM channel_members m WHERE m.channel_id = c.id AND m.bot_id = ?3) AS member FROM channels c WHERE c.user_id = ?1 AND (c.slug = ?2 OR c.name = ?2) AND c.archived_at IS NULL ORDER BY c.slug = ?2 DESC LIMIT 1",
     )
       .bind(this.ids.userId, slug.replace(/^#/, ""), this.ids.botId)
       .first<{ id: string; slug: string; member: number }>();
@@ -3527,6 +3527,14 @@ export class BotAgent extends Agent<HarnessEnv> {
     // A deletion that began meanwhile refused the turn: the caller must not wait for its end.
     if (this.deletion) return { status: "paused", runId: result.runId };
     return { status: result.status, runId: result.runId };
+  }
+
+  /** Archive: stop a Surface Run. After an Approval, the Run continues in a turn with a different ID. */
+  async stopSurfaceRun(rootRunId: string): Promise<void> {
+    const waiting = this.db.select().from(schema.turns).where(eq(schema.turns.status, "waiting")).all();
+    for (const runId of new Set([rootRunId, ...this.active.keys(), ...waiting.map((t) => t.runId)])) {
+      if (this.rootRunId(runId) === rootRunId) await this.stopRun(runId);
+    }
   }
 
   /** Progress of work this Bot handed to another Bot. */
