@@ -4,6 +4,7 @@ import { cleanup, render, screen, fireEvent, waitFor } from "@testing-library/re
 import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { Providers, fakeClient, stubDom } from "../test-utils";
+import { PairDesktop } from "../../computer";
 import { ComputersPage } from "./computers";
 
 beforeAll(stubDom);
@@ -48,7 +49,7 @@ const noop = () => undefined;
 /** The page with its `add=cloud` address in state. */
 function Page() {
   const [add, setAdd] = useState(false);
-  return <ComputersPage pair={false} onPair={noop} onPaired={noop} addCloud={add} onAddCloud={setAdd} />;
+  return <ComputersPage onPair={noop} addCloud={add} onAddCloud={setAdd} />;
 }
 
 describe("Settings > Computers page (G6, F2, F3)", () => {
@@ -97,7 +98,7 @@ describe("Settings > Computers page (G6, F2, F3)", () => {
     }));
     render(
       <Providers client={fakeClient({ getComputers, computerAction })}>
-        <ComputersPage pair={false} onPair={noop} onPaired={noop} />
+        <ComputersPage onPair={noop} />
       </Providers>,
     );
     const again = await screen.findByRole("button", { name: "Try again" });
@@ -118,14 +119,14 @@ describe("Settings > Computers page (G6, F2, F3)", () => {
     const client = fakeClient({ getComputers: async () => EMPTY });
     const { rerender } = render(
       <Providers client={client}>
-        <ComputersPage pair={false} onPair={noop} onPaired={noop} />
+        <ComputersPage onPair={noop} />
       </Providers>,
     );
     expect(await screen.findByText("No Desktop yet")).toBeTruthy();
     expect(screen.queryByText("Folders")).toBeNull();
     rerender(
       <Providers client={client}>
-        <ComputersPage pair onPair={noop} onPaired={noop} />
+        <PairDesktop onDone={noop} />
       </Providers>,
     );
     expect(screen.getByLabelText("Pairing code")).toBeTruthy();
@@ -137,7 +138,7 @@ describe("Settings > Computers page (G6, F2, F3)", () => {
     const { rerender } = render(
       <Providers client={client}>
         <PlatformProvider platform={platform}>
-          <ComputersPage pair={false} onPair={noop} onPaired={noop} />
+          <ComputersPage onPair={noop} />
         </PlatformProvider>
       </Providers>,
     );
@@ -146,7 +147,7 @@ describe("Settings > Computers page (G6, F2, F3)", () => {
     rerender(
       <Providers client={client}>
         <PlatformProvider platform={platform}>
-          <ComputersPage pair onPair={noop} onPaired={noop} />
+          <PairDesktop onDone={noop} />
         </PlatformProvider>
       </Providers>,
     );

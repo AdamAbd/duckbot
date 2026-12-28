@@ -1,9 +1,9 @@
 import {
+  appName,
   buildAgenda,
   canStartRun,
   CreateRoutineInput,
   CreateTriggerInput,
-  DEFAULT_APP_CATALOG,
   describeSchedule,
   isInQuietHours,
   isNothingToReport,
@@ -1032,7 +1032,7 @@ export class Proactivity {
   private async checkTriggerApp(app: string): Promise<void> {
     const state = await this.p.appState?.(app);
     if (state === "connected") return;
-    const name = DEFAULT_APP_CATALOG.find((c) => c.toolkit === app)?.name ?? app;
+    const name = appName(app);
     throw codedError(
       "bad_request",
       state === "off"

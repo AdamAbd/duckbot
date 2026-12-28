@@ -227,6 +227,44 @@ describe("P2A screens", () => {
     expect(servers.logs()).not.toContain(VALUE);
   });
 
+  it("turns off the link of a Report from its card, also after a reload (#121)", async () => {
+    const page = `${servers.webUrl}/chat/research-bot`;
+    a.open(page);
+    a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
+    sendOverSocket(
+      "research-bot",
+      `/tool publish_report ${JSON.stringify({ title: "Pricing", markdown: "# Plans for Acme" })}`,
+    );
+    a.waitText('Publish the report "Pricing" behind a link', 60_000);
+    a.clickButton("Approve", { last: true });
+    a.waitText("The link is on.", 60_000);
+    const path = a.js<string>(
+      `fetch("/api/bots/research-bot/messages").then((r) => r.text()).then((t) => t.match(/\\/api\\/r\\/[A-Za-z0-9_-]{43}/)[0])`,
+    );
+    const open = () => fetch(`${servers.webUrl}${path}`);
+    expect(await (await open()).text()).toContain("Plans for Acme");
+
+    a.clickButton("Turn off link");
+    a.waitText("People with the link can no longer open this Report.");
+    shot("report-turn-off-link");
+    a.clickButton("Cancel");
+    a.waitFor(`!document.querySelector('[role="alertdialog"]')`);
+    expect((await open()).status).toBe(200);
+
+    a.clickButton("Turn off link");
+    a.waitText("People with the link can no longer open this Report.");
+    a.clickButton("Turn off link", { last: true });
+    a.waitText("The link is off.", 30_000);
+    const gone = await open();
+    expect(gone.status).toBe(404);
+    expect(await gone.text()).not.toContain("Plans for Acme");
+    a.open("about:blank");
+    a.open(page);
+    a.waitText("The link is off.", 30_000);
+    expect(a.js<boolean>(`document.body.innerText.includes("Turn off link")`)).toBe(false);
+    shot("report-link-off");
+  });
+
   it("shows Channel replies on Desk and opens the Thread (I6)", () => {
     a.open(`${servers.webUrl}/desk`);
     a.waitText("New replies in #pricing-desk", 60_000);
@@ -269,19 +307,20 @@ describe("P2A screens", () => {
     shot("M21-file-states");
   });
 
+  const drop = (files: string) =>
+    a.js(`(() => {
+      const dataTransfer = new DataTransfer();
+      for (const file of [${files}]) dataTransfer.items.add(file);
+      for (const type of ["dragenter", "dragover", "drop"])
+        document.querySelector("main").dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+      return true;
+    })()`);
+  const tile = (state: string) =>
+    `document.querySelectorAll('[data-slot="attachment-tile"][data-file-state="${state}"]').length`;
+
   it("waits offline, uploads one time, refuses a large file, and opens the preview (M21)", () => {
     a.open(`${servers.webUrl}/chat/research-bot`);
     a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
-    const drop = (files: string) =>
-      a.js(`(() => {
-        const dataTransfer = new DataTransfer();
-        for (const file of [${files}]) dataTransfer.items.add(file);
-        for (const type of ["dragenter", "dragover", "drop"])
-          document.querySelector("main").dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
-        return true;
-      })()`);
-    const tile = (state: string) =>
-      `document.querySelectorAll('[data-slot="attachment-tile"][data-file-state="${state}"]').length`;
     // Count the uploads of the page.
     a.js(`(() => {
       window.uploads = 0;
@@ -311,5 +350,142 @@ describe("P2A screens", () => {
       30_000,
     );
     a.waitFor(`${tile("idle")} === 1`);
+  });
+
+  it("sends a message one time when its files are ready, and lets the User cancel (M21)", () => {
+    const button = (name: string) => `document.querySelector('button[aria-label="${name}"]')`;
+    const inComposer = (text: string) =>
+      `document.querySelector('[contenteditable="true"]')?.textContent === ${JSON.stringify(text)}`;
+    /** User messages in the thread, not the text in the sidebar or the Composer. */
+    const sent = (text: string) =>
+      `[...document.querySelectorAll('[data-slot="chat-message"][data-sender="user"]')].filter((m) => m.textContent.includes(${JSON.stringify(text)})).length`;
+    const height = `document.querySelector('[data-slot="composer"]').getBoundingClientRect().height`;
+    a.open(`${servers.webUrl}/chat/research-bot`);
+    a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
+    // Each upload waits until `release()`. The page stays open, so this holds for the full test.
+    a.js(`(() => {
+      const send = XMLHttpRequest.prototype.send;
+      const held = [];
+      window.release = () => { for (const go of held.splice(0)) go(); return true; };
+      window.held = held;
+      XMLHttpRequest.prototype.send = function (body) { held.push(() => send.call(this, body)); };
+      return true;
+    })()`);
+
+    // Cancel: the text and the file stay, and the end of the upload sends nothing.
+    drop(`new File(["one"], "one.txt", { type: "text/plain" })`);
+    a.waitFor("window.held.length === 1");
+    a.typeInComposer("Read file one");
+    const before = a.js<number>(height);
+    a.press("Enter");
+    a.waitFor(`!!${button("Cancel send")}`);
+    expect(a.js<number>(height)).toBe(before);
+    // A quick click after Send does nothing, so click until the button changes.
+    a.waitFor(`(${button("Cancel send")}?.click(), !!${button("Send")})`);
+    a.waitFor(inComposer("Read file one"));
+    a.js("window.release()");
+    // Only the Composer: the thread has tiles of sent files too.
+    a.waitFor(
+      `document.querySelectorAll('[data-slot="composer"] [data-slot="attachment-tile"][data-file-state="idle"]').length === 1`,
+      30_000,
+    );
+    expect(a.js<number>(sent("Read file one"))).toBe(0);
+
+    // Send during the next upload.
+    drop(`new File(["two"], "two.txt", { type: "text/plain" })`);
+    a.waitFor("window.held.length === 1");
+    a.press("Enter");
+    a.waitFor(`!!${button("Cancel send")}`);
+    expect(a.js<number>(sent("Read file one"))).toBe(0);
+    drop(`new File(["late"], "late.txt", { type: "text/plain" })`);
+    a.waitText("Your message waits for its files. Cancel it to add more.");
+    a.js("window.release()");
+    a.waitFor(`${sent("Read file one")} === 1`, 30_000);
+    a.waitFor(inComposer(""));
+    expect(a.js<string>("document.body.innerText")).not.toContain("late.txt");
+
+    // The User opens another chat. The message goes out from there.
+    const open = (name: string, path: string) => {
+      a.js(
+        `([...document.querySelectorAll('[data-slot="sidebar-row"][data-kind="bot"]')].find((r) => r.innerText.trim().startsWith(${JSON.stringify(name)})).click(), true)`,
+      );
+      a.waitFor(`location.pathname === ${JSON.stringify(path)}`);
+    };
+    drop(`new File(["three"], "three.txt", { type: "text/plain" })`);
+    a.waitFor("window.held.length === 1");
+    a.typeInComposer("Read file three");
+    a.press("Enter");
+    a.waitFor(`!!${button("Cancel send")}`);
+    open("Code Bot", "/chat/code-bot");
+    // The first chat is gone, so only the other socket can send.
+    a.waitFor(`!${button("Cancel send")} && !!document.querySelector('[contenteditable="true"]')`);
+    a.js("window.release()");
+    const messages = `fetch("/api/bots/research-bot/messages").then((r) => r.text()).then((t) => t.split("three.txt").length > 1)`;
+    a.waitFor(messages, 30_000);
+    open("Research Bot", "/chat/research-bot");
+    a.waitFor(`${sent("Read file three")} === 1`, 30_000);
+    a.waitFor(inComposer(""));
+    expect(a.js<number>(sent("Read file three"))).toBe(1);
+
+    // `Edit` shows when the Bot is done. A second copy would be there by now.
+    a.messageAction("user", "Edit");
+    a.waitFor(inComposer("Read file three"));
+    expect(a.js<number>(sent("Read file one"))).toBe(1);
+    expect(a.js<number>(sent("Read file three"))).toBe(1);
+    drop(`new File(["late"], "late.txt", { type: "text/plain" })`);
+    a.waitText("Send or cancel your edit first.");
+  });
+
+  it("names a file in the text, restores it with Undo, and keeps it after a reload (M21)", () => {
+    const composer = `document.querySelector('[data-slot="composer"]')`;
+    const tiles = `${composer}.querySelectorAll('[data-slot="attachment-tile"][data-file-state="idle"]').length`;
+    const names = `[...${composer}.querySelectorAll(".db-mention")].map((e) => e.textContent).join()`;
+    const text = `${composer}.querySelector('[contenteditable="true"]').textContent.trim()`;
+    a.open(`${servers.webUrl}/chat/code-bot`);
+    a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
+    drop(
+      `new File(["first"], "same.txt", { type: "text/plain" }), new File(["second"], "same.txt", { type: "text/plain" })`,
+    );
+    a.waitFor(`${tiles} === 2`, 30_000);
+    expect(a.js<string>(text)).toBe("");
+    a.typeInComposer("Is @");
+    a.waitFor(`document.querySelectorAll('[role="option"]')[1]?.textContent.startsWith("same.txt")`);
+    a.press("ArrowDown");
+    a.press("Enter");
+    a.waitFor(`${names} === "same.txt"`);
+
+    // The User drags the first tile to the end of the text.
+    a.js(`(() => {
+      const tile = ${composer}.querySelector('[data-slot="attachment-tile"]');
+      const editor = ${composer}.querySelector('[contenteditable="true"]');
+      const range = document.createRange();
+      range.selectNodeContents(editor.lastElementChild);
+      const end = range.getBoundingClientRect();
+      const dataTransfer = new DataTransfer();
+      const fire = (on, type) => on.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer, clientX: end.right - 1, clientY: (end.top + end.bottom) / 2 }));
+      fire(tile, "dragstart"); fire(editor, "dragover"); fire(editor, "drop"); fire(tile, "dragend");
+      return true;
+    })()`);
+    a.waitFor(`${names} === "same.txt,same.txt"`);
+    const full = a.js<string>(text);
+
+    a.click('[data-slot="composer"] button[aria-label="Remove same.txt"]');
+    a.waitText("same.txt removed");
+    a.waitFor(`${names} === "same.txt"`);
+    a.clickButton("Undo");
+    a.waitFor(`${names} === "same.txt,same.txt" && ${tiles} === 2`);
+    expect(a.js<string>(text)).toBe(full);
+
+    // `Remove` took the focus from the Composer.
+    a.js(`(${composer}.querySelector('[contenteditable="true"]').focus(), true)`);
+    a.press("Enter");
+    // The Model gets each name at its position, and knows which file it is.
+    a.waitText('Is [attached file "same.txt (file 2)"] [attached file "same.txt (file 1)"]', 30_000);
+    a.open(`${servers.webUrl}/chat/code-bot`);
+    const sent = `[...document.querySelectorAll('[data-sender="user"]')].at(-1)`;
+    a.waitFor(`${sent}?.querySelectorAll("[data-file-name]").length === 2`, 30_000);
+    a.js(`(${sent}.querySelector("[data-file-name]").click(), true)`);
+    a.waitFor(`document.querySelector('[data-slot="file-preview"][data-open] pre')?.textContent === "second"`);
+    shot("M21-file-names");
   });
 });

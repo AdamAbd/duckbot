@@ -355,6 +355,20 @@ export const Report = z.object({
 });
 export type Report = z.infer<typeof Report>;
 
+export const PUBLISH_REPORT_TOOL = "publish_report";
+/** The result of `publish_report`. Results from before #121 have no title. */
+const PublishedReport = z.object({ reportId: Id, title: z.string().default("Report"), url: z.string() });
+export type PublishedReport = z.infer<typeof PublishedReport>;
+
+/** The Report in the saved result of `publish_report`. Null: the tool failed, or the result has another shape. */
+export function publishedReport(result: string): PublishedReport | null {
+  try {
+    return PublishedReport.safeParse(JSON.parse(result)).data ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Durable Object name of a Group or Channel. Built only from session-resolved ids (AGENTS.md §3). */
 export function groupObjectName(userId: string, groupId: string): string {
   return `${userId}:${groupId}`;

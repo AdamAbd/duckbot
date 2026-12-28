@@ -12,12 +12,19 @@ vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks"
 vi.mock("expo-clipboard", () => import("../../test/native-mocks").then((m) => m.clipboard));
 
 /** Stand-in for the Expo DOM editor: records props, starts only when `ready` is set. */
-const editor = { ready: true, props: null as ComposerEditorProps | null, submit: vi.fn(), pick: vi.fn() };
+const editor = {
+  ready: true,
+  props: null as ComposerEditorProps | null,
+  submit: vi.fn(),
+  clear: vi.fn(),
+  pick: vi.fn(),
+};
 vi.mock("./composer-editor.dom", () => ({
   default: function FakeEditor(props: ComposerEditorProps) {
     editor.props = props;
     React.useImperativeHandle(props.ref, () => ({
       submit: editor.submit,
+      clear: editor.clear,
       pick: editor.pick,
       exitCodeBlock: vi.fn(),
       focus: vi.fn(),
@@ -41,6 +48,7 @@ beforeEach(() => {
   editor.ready = true;
   editor.props = null;
   editor.submit.mockReset();
+  editor.clear.mockReset();
   editor.pick.mockReset();
 });
 afterEach(() => {
@@ -91,6 +99,17 @@ describe("native Composer", () => {
     expect(editor.pick).toHaveBeenCalledWith("gmail", "Gmail");
     await act(() => editor.props!.onSuggest(null));
     expect(screen.queryByText("Gmail")).toBeNull();
+  });
+
+  it("tells the editor which files the text can name", async () => {
+    const files = [{ id: "f1", label: "plan.pdf", group: "Files in this message", file: "file" as const }];
+    const view = render(<Composer mentionItems={[...files, ...mentionItems]} />);
+    expect(editor.props?.fileIds).toEqual(["f1"]);
+    await act(() => editor.props!.onSuggest({ trigger: "@", query: "" }));
+    fireEvent.click(screen.getByText("plan.pdf"));
+    expect(editor.pick).toHaveBeenCalledWith("f1", "plan.pdf");
+    view.rerender(<Composer mentionItems={mentionItems} />);
+    expect(editor.props?.fileIds).toEqual([]);
   });
 
   it("shows the exit-code-block button only inside code", async () => {
@@ -168,6 +187,64 @@ describe("native Composer", () => {
     expect(editor.submit).toHaveBeenCalledOnce();
     await act(() => editor.props!.onStatus({ empty: true, multiline: false, inCode: false }));
     expect(screen.getByLabelText("Stop")).toBeTruthy();
+  });
+
+  it("waits for files: keeps the text, offers cancel, and empties when the message goes out", async () => {
+    const onSubmit = vi.fn();
+    const onCancelSend = vi.fn();
+    const props = {
+      onSubmit,
+      onCancelSend,
+      attachments: [{ id: "a", kind: "file" as const, name: "plan.pdf", state: "uploading" as const }],
+      clearKey: 0,
+    };
+    const { rerender } = render(<Composer {...props} />);
+    fireEvent.click(screen.getByLabelText("Send"));
+    expect(editor.submit).toHaveBeenCalledOnce();
+    expect(editor.props).toMatchObject({ uploadsReady: false, uploadFailed: false, locked: false });
+    await act(() =>
+      editor.props!.onSubmitPayload({ markdown: "Read", mentions: [], json: { type: "doc" }, kept: true }),
+    );
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ markdown: "Read", mentions: [], kept: true });
+
+    rerender(<Composer {...props} sending={{ progress: 62 }} />);
+    expect(editor.props?.locked).toBe(true);
+    expect(screen.getByLabelText("Uploading files")).toBeTruthy();
+    // A double tap does not cancel.
+    fireEvent.click(screen.getByLabelText("Cancel send"));
+    expect(onCancelSend).not.toHaveBeenCalled();
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1_000);
+    fireEvent.click(screen.getByLabelText("Cancel send"));
+    now.mockRestore();
+    expect(onCancelSend).toHaveBeenCalledOnce();
+
+    expect(editor.clear).not.toHaveBeenCalled();
+    rerender(<Composer {...props} attachments={[]} clearKey={1} />);
+    expect(editor.clear).toHaveBeenCalledOnce();
+  });
+
+  it("sends new text at once, and a double tap does not stop the Bot", async () => {
+    const onStop = vi.fn();
+    const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    try {
+      const typed = () => editor.props!.onStatus({ empty: false, multiline: false, inCode: false });
+      render(<Composer state="running" onStop={onStop} />);
+      await act(typed);
+      fireEvent.click(screen.getByLabelText("Send"));
+      fireEvent.click(screen.getByLabelText("Send"));
+      expect(editor.submit).toHaveBeenCalledTimes(2);
+      await act(() => editor.props!.onStatus({ empty: true, multiline: false, inCode: false }));
+      for (const at of [10_100, 10_300, 10_490]) {
+        now.mockReturnValue(at);
+        fireEvent.click(screen.getByLabelText("Stop"));
+      }
+      expect(onStop).not.toHaveBeenCalled();
+      now.mockReturnValue(10_500);
+      fireEvent.click(screen.getByLabelText("Stop"));
+      expect(onStop).toHaveBeenCalledOnce();
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("forwards onChange from both the DOM editor bridge and the TextInput fallback", async () => {

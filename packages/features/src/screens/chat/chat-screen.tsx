@@ -8,9 +8,16 @@ import {
   usePlatform,
   useSuggestions,
 } from "@duckbot/data";
-import { ChatFilePreview, SentFiles, draftPreview, type PreviewFile } from "./file-tiles";
+import { ChatFilePreview, SentFiles, draftPreview, filePickerItem, type PreviewFile } from "./file-tiles";
 import { useChatFiles } from "./use-chat-files";
-import { interactiveBrain, mustReadApproval, splitChatFiles, withChatFiles } from "@duckbot/domain";
+import {
+  fileNameParts,
+  interactiveBrain,
+  keepFileNames,
+  mustReadApproval,
+  splitChatFiles,
+  withFileNames,
+} from "@duckbot/domain";
 import { ProjectPicker } from "../computer/project-picker";
 import { useIsMutating } from "@tanstack/react-query";
 import {
@@ -24,6 +31,10 @@ import {
   ConnectionNotice,
   GenUi,
   splitGenUi,
+  escapeMarkdown,
+  fileNameToken,
+  type FileNameRef,
+  splitFileNames,
   DockedApproval,
   ErrorCard,
   FileDropOverlay,
@@ -57,6 +68,7 @@ import { CodingRunCard } from "../computer/coding-run-card";
 import { activeModel, isWork } from "./active-model";
 import { ApprovalBlock, useApprovalActions } from "./approval-block";
 import { A4_CHIP_LABELS, useOnboardingItems } from "./onboarding";
+import { ReportCard } from "./report-card";
 import { SecretRequestBlock } from "./secret-card";
 import {
   buildThread,
@@ -101,6 +113,11 @@ export function useReconnectWarning(value: boolean): boolean {
   }, [value]);
   return on;
 }
+
+const withoutProject = (text: string) => text.replace(/^\/project\s+/i, "");
+/** The Composer shows each File Name as a token. */
+const withTokens = (parts: readonly (string | FileNameRef)[]) =>
+  parts.map((p) => (typeof p === "string" ? p : fileNameToken(p))).join("");
 
 const SELECTION_ACTIONS = [copySelection];
 
@@ -148,20 +165,47 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const listRef = useRef<MessageListHandle>(null);
   const [view, setView] = useState<MessageListView>({ visibleIds: [], atEnd: true });
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-  const uploads = useChatFiles(bot, chat.status !== "reconnecting");
   const [preview, setPreview] = useState<PreviewFile | null>(null);
-  const draftStore = useComposerDraft(`bot.${bot}`);
+  const draftKey = `bot.${bot}`;
+  const draftStore = useComposerDraft(draftKey);
+  /** The message in the editor. The Composer shows its File Names as tokens. */
+  const original = useMemo(() => {
+    if (!editing) return null;
+    const { text, files } = splitChatFiles(editing.text);
+    return { files, text: withTokens(fileNameParts(text, files)) };
+  }, [editing]);
+  const uploads = useChatFiles(bot, {
+    connected: chat.status !== "reconnecting",
+    open: chat.status === "open",
+    draftKey,
+    onSend: (text, project) => {
+      draftStore.clear();
+      setDraft(null);
+      if (text.trim()) leaveOnboarding(() => chat.send(text.trim(), project));
+    },
+  });
   const [newReply, setNewReply] = useState(false);
   /** Items with open steps after `Show steps`. Only this screen knows it. */
   const [shownSteps, setShownSteps] = useState<ReadonlySet<string>>(new Set());
   const dropRef = useRef<HTMLDivElement>(null);
   const dragCounter = useRef(0);
   const [dragging, setDragging] = useState(false);
-  const attachRef = useRef(uploads.attach);
-  attachRef.current = uploads.attach;
+  /** The Composer cannot take files during an edit or a wait. */
+  const addFiles = (files: File[]) => {
+    const reason = editing
+      ? "Send or cancel your edit first."
+      : uploads.sending
+        ? "Your message waits for its files. Cancel it to add more."
+        : null;
+    if (reason) toast.error("Files weren't added", { description: reason });
+    else uploads.attach(files);
+  };
+  const locked = Boolean(editing) || uploads.sending;
+  const attachRef = useRef(addFiles);
+  attachRef.current = addFiles;
 
   useEffect(() => {
-    if ((PLATFORM as string) !== "web" || editing) {
+    if ((PLATFORM as string) !== "web") {
       dragCounter.current = 0;
       setDragging(false);
       return;
@@ -175,7 +219,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       if (!hasFiles(e)) return;
       e.preventDefault();
       dragCounter.current += 1;
-      setDragging(true);
+      setDragging(!locked);
     };
     const onDragOver = (e: DragEvent) => {
       if (!hasFiles(e)) return;
@@ -207,7 +251,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       dragCounter.current = 0;
       setDragging(false);
     };
-  }, [editing]);
+  }, [locked]);
 
   const working = chat.active?.status === "working";
   const now = useNow(working ? 1000 : 30_000);
@@ -256,7 +300,12 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   );
 
   const [draft, setDraft] = useState<string | null>(null);
-  const [projectPrompt, setProjectPrompt] = useState<string | null>(null);
+  const [projectPrompt, setProjectPrompt] = useState<{ text: string; kept?: boolean } | null>(null);
+  const composerKey = editing ? `edit-${editing.id}` : draft !== null ? "restored" : "compose";
+  const { endUndo } = uploads;
+  useEffect(() => endUndo(), [endUndo, composerKey, projectPrompt]);
+  /** The text of the project picker for the Composer. The User can remove a file while the picker is open. */
+  const promptText = (text: string) => withTokens(keepFileNames(splitFileNames(text), uploads.uploads)).trim();
   const slots = useModelSlots();
   const agent =
     settings.data && slots.data ? interactiveBrain(slots.data, settings.data.brain).agent : settings.data?.brain?.agent;
@@ -267,19 +316,20 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   };
 
   const onSubmit = (message: ComposerSubmit) => {
-    if (!editing && uploads.uploads.some((u) => u.status !== "ready")) {
-      toast.error("Wait for uploads or retry failed files.");
-      return;
-    }
-    if (editing) {
+    if (editing && original) {
       const text = composerText(message.markdown);
-      const original = splitChatFiles(editing.text);
-      if (text || original.files.length) chat.edit(editing.id, withChatFiles(text, original.files));
+      if (text || original.files.length) chat.edit(editing.id, withFileNames(splitFileNames(text), original.files));
       setEditing(null);
       return;
     }
-    setDraft(null);
+    const { kept } = message;
+    if (!kept) setDraft(null);
     const text = composerText(message.markdown);
+    if (kept) {
+      // The text stays in the Composer, also after a reload or on another page.
+      draftStore.onChange(message.markdown);
+      draftStore.flush();
+    }
     if (
       !working &&
       agent &&
@@ -288,14 +338,13 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         (!settings.data.workingFolder &&
           /\b(repo(sitory)?|codebase|pull request|project|proyek|fix (the )?bug|perbaiki bug)\b/i.test(text)))
     ) {
-      setProjectPrompt(text.replace(/^\/project\s+/i, ""));
+      setProjectPrompt({ text: withoutProject(text), kept });
       return;
     }
-    const payload = uploads.consume(text);
-    if (payload) {
-      draftStore.clear();
-      sendText(payload);
-    }
+    // The open picker is for the text that this message has now.
+    if (projectPrompt?.kept) setProjectPrompt(null);
+    uploads.send({ text, kept });
+    if (kept) leaveOnboarding();
   };
 
   const submitGenUiForm = useGenUiFormSubmit(sendText);
@@ -378,6 +427,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         );
       case "secret":
         return <SecretRequestBlock key={key} requestId={segment.requestId} />;
+      case "report":
+        return <ReportCard key={key} reportId={segment.reportId} title={segment.title} url={segment.url} />;
     }
   };
 
@@ -454,9 +505,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     const actions = messageActions({
       react: react?.picker,
       text: text || files.map((f) => f.name).join(", "),
+      source: files.some((f) => f.at)
+        ? fileNameParts(text, files)
+            .map((part) => (typeof part === "string" ? part : escapeMarkdown(part.name)))
+            .join("")
+        : undefined,
       onlyFiles: !text,
       onEdit:
-        isLast && idle && !item.pending && !item.waiting
+        isLast && idle && !item.pending && !item.waiting && !uploads.sending
           ? () => {
               draftStore.flush();
               setEditing(editing?.id === item.id ? null : { id: item.id, text: item.text });
@@ -469,7 +525,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         {text ? (
           <>
             {attachments}
-            <ChatMessage sender="user" text={text} actions={actions} reactions={react?.reactions} />
+            <ChatMessage
+              sender="user"
+              text={text}
+              fileNames={files.map(({ id, name, at = [] }) => ({ id, name, at }))}
+              onOpenFile={(id) => setPreview(files.find((f) => f.id === id) ?? null)}
+              actions={actions}
+              reactions={react?.reactions}
+            />
           </>
         ) : (
           <MessageActions sender="user" actions={actions} reactions={react?.reactions} className="self-end">
@@ -516,16 +579,33 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       desktopId={settings.data.desktopId}
       codex={agent === "codex"}
       onCancel={() => {
-        setDraft(projectPrompt);
+        if (!projectPrompt.kept) {
+          const text = promptText(projectPrompt.text);
+          draftStore.onChange(text);
+          setDraft(text);
+        }
         setProjectPrompt(null);
       }}
       onSend={(project) => {
-        const payload = uploads.consume(projectPrompt);
-        if (payload) {
-          draftStore.clear();
-          leaveOnboarding(() => chat.send(payload, project));
-        }
         setProjectPrompt(null);
+        const current = draftStore.getCurrent();
+        if (projectPrompt.kept) {
+          // The User can change the text while the picker is open.
+          uploads.send({ text: withoutProject(composerText(current)), project, kept: true });
+          return;
+        }
+        const { text } = projectPrompt;
+        if (uploads.uploads.every((u) => u.status === "ready")) {
+          uploads.send({ text, project });
+          return;
+        }
+        // The User added files after Send: the text goes back to the Composer, and waits with them.
+        const draftText = [promptText(text), current].filter(Boolean).join("\n\n");
+        draftStore.onChange(draftText);
+        draftStore.flush();
+        setDraft(draftText);
+        // With new text in the Composer, the User selects Send again.
+        if (!current) uploads.send({ text, project, kept: true });
       }}
     />
   ) : handoffs.length > 0 ? (
@@ -571,7 +651,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       <JumpButton kind="new-reply" onJump={() => listRef.current?.scrollToEnd()} className="mx-auto self-center" />
     ) : undefined;
 
-  const mentionItems: PickerItem[] = (apps.data ?? []).map((s) =>
+  const fileItems = (original?.files ?? uploads.uploads.map(draftPreview)).map(filePickerItem);
+  const appItems: PickerItem[] = (apps.data ?? []).map((s) =>
     s.kind === "bot"
       ? {
           id: s.id,
@@ -620,27 +701,45 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       }
       composer={
         <Composer
-          key={editing ? `edit-${editing.id}` : draft !== null ? "restored" : "compose"}
+          key={composerKey}
           placeholder={placeholder}
           state={working ? "running" : "idle"}
           onSubmit={onSubmit}
           onStop={chat.stop}
-          defaultValue={editing ? splitChatFiles(editing.text).text : (draft ?? draftStore.getCurrent()) || undefined}
-          onChange={editing ? undefined : draftStore.onChange}
+          defaultValue={original ? original.text : (draft ?? draftStore.getCurrent()) || undefined}
+          sending={uploads.sending ? { progress: uploads.progress } : undefined}
+          onCancelSend={uploads.cancel}
+          clearKey={editing ? undefined : uploads.clears}
+          onChange={
+            editing
+              ? undefined
+              : (value) => {
+                  uploads.touch();
+                  draftStore.onChange(value);
+                }
+          }
           autoFocus={Boolean(editing)}
-          mentionItems={mentionItems}
+          mentionItems={[...fileItems, ...appItems]}
           skillItems={skillItems}
           attachments={editing ? undefined : uploads.files}
-          onAttach={editing ? undefined : uploads.attach}
+          onAttach={addFiles}
+          attachOff={Boolean(editing)}
           onOpenAttachment={(id) => {
             const upload = uploads.uploads.find((u) => u.id === id);
             if (upload) setPreview(draftPreview(upload));
           }}
           onAttachPress={editing ? undefined : uploads.pick}
           onRetryAttachment={uploads.retry}
-          onRemoveAttachment={uploads.remove}
+          onRemoveAttachment={(id) =>
+            uploads.remove(
+              id,
+              [projectPrompt?.text ?? "", draftStore.getCurrent()]
+                .flatMap(splitFileNames)
+                .some((part) => typeof part !== "string" && part.id === id),
+            )
+          }
           onEditLast={
-            idle && lastUser
+            idle && lastUser && !uploads.sending
               ? () => {
                   draftStore.flush();
                   setEditing({ id: lastUser.id, text: lastUser.text });

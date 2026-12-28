@@ -18,3 +18,8 @@ export function mentionMarkdown(attrs: { mentionSuggestionChar?: string; label?:
   const value = trigger === "/" ? (attrs.id ?? attrs.label) : (attrs.label ?? attrs.id);
   return `${trigger}${value ?? ""}`;
 }
+
+/** The files that the text can name. */
+export function knownFiles(items: readonly PickerItem[]): ReadonlySet<string> {
+  return new Set(items.flatMap((i) => (i.file ? [i.id] : [])));
+}

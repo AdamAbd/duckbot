@@ -305,12 +305,14 @@ describe("Settings (lanes G, H)", () => {
 
   it("saves the Composio key and connects an App", async () => {
     open(`/chat/${BOT}?settings=apps`);
-    waitText("Composio");
-    click("button", "Connect Composio");
+    // The catalog opens without a key.
+    waitText("Add your Composio key");
+    click("button", "Add key");
     fill("Composio key", "ck-e2e-fake-composio-0001");
     click("button", "Save");
     // The key card goes away once the key is in Vault.
     await until(() => !snapshot().includes('textbox "Composio key"'));
+    open(`/chat/${BOT}?settings=apps&q=github`);
     click("button", "Connect GitHub");
     // The OAuth hand-off opens the Composio link in a new tab; the fake then marks it connected.
     await until(() => ab("tab", "list").includes("connect.composio.example/link/github"));
@@ -326,8 +328,9 @@ describe("Settings (lanes G, H)", () => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ toolkit: "github" }),
     });
-    await until(() => snapshot().includes('button "GitHub options"'), 30_000);
-    expect(snapshot()).toMatch(/heading "Connected 1"/);
+    await until(() => snapshot().includes('button "1 connected"'), 30_000);
+    click("button", "1 connected");
+    await until(() => url().includes("show=connected") && snapshot().includes('button "GitHub options"'));
   });
 
   it("saves notification categories for the User without changing browser permission", async () => {
@@ -373,7 +376,7 @@ describe("Settings (lanes G, H)", () => {
     }
     expect(classes().map((t) => t.actionClass)).toEqual(Array(6).fill(null));
     click("button", "Add");
-    await until(() => /button "Records 6 tools"/.test(snapshot()));
+    await until(() => /button "Records Custom, 6 tools"/.test(snapshot()));
     expect(Object.fromEntries(classes().map((t) => [t.name, t.actionClass]))).toEqual({
       lookup: "read",
       delete_record: "destructive",
@@ -509,7 +512,7 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
     const screens: Array<[string, string, string]> = [
       ["G1-account", "?settings=account", "Time zone"],
       ["G2-models", "?settings=models", "Main model"],
-      ["G3-apps", "?settings=apps", "Connected"],
+      ["G3-apps", "?settings=apps", "Start here"],
       ["G4-skills", "?settings=skills", "Weekly Review"],
       ["G5-vault", "?settings=vault", "Secret manager"],
       ["G6-computers", "?settings=computers", "No Desktop yet"],

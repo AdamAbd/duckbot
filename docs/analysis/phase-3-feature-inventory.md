@@ -189,7 +189,7 @@ These rules apply to all groups today:
   - `Denied`: Deny on the consent screen gives no access. `Delete account` is disabled with `Account delete is not available yet.`
 - **Missing states:**
   - Message after a failed Theme or Time zone save, and the old value: [#70]. Error and offline pattern of all Settings pages: [#87].
-  - Notice for a different device time zone: [#70]. Settings search with no result: [#69]. Two tab groups: [#68].
+  - Notice for a different device time zone: [#70]. Settings search with no result: [#69].
   - Load error of `Agents with access`. Today the section disappears: M41.
   - Failed log out that names the device, and the notice for one sign-in method: M41.
   - Download and deletion states: M42. State of an own server: M11.
@@ -217,8 +217,8 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421865)
 
-- **Routes:** `?settings=apps`, `?settings=apps&q=<query>`, `?settings=apps&add=mcp`, `?settings=apps&mcp=<id>`, `?settings=vault`.
-- **Planned routes:** `?settings=apps&view=connected` ([#77]), `?settings=apps&app=<id>` ([#78]), `?settings=apps&add=key` ([#78]).
+- **Routes:** `?settings=apps`, `?settings=apps&show=connected`, `?settings=apps&q=<query>`, `?settings=apps&add=mcp`, `?settings=apps&mcp=<id>`, `?settings=vault`.
+- **Planned routes:** `?settings=apps&app=<id>` ([#78]), `?settings=apps&add=key` ([#78]).
 - **Actions:**
   - Apps: save the Composio Key, search, filter by category, Connect, Reconnect, Add another account, Disconnect.
   - Custom MCP: add a server, confirm the Action Class of each tool, Save, Disconnect.
@@ -261,7 +261,7 @@ These rules apply to all groups today:
 - **Actions:** Turn on this device. Select `Needs you` and `Done while you were away`. Approve or Deny from an alert on web, Desktop, and Android. Open Desk from an alert. PR #97 makes `Approve` open Desk for a Routine change.
 - **Recovery today:**
   - `Retry`: the preferences, a failed save, and a device that does not register.
-  - `Denied`: a blocked permission and an unsupported device each show a text.
+  - `Denied`: a blocked permission shows one action: `Open settings` in the mobile app, or `Check again` on web. An unsupported device shows a text.
   - A failed answer opens Desk on web. Mobile says `Couldn't answer. Open Desk to try again.` or `That request was already answered.`
 - **Missing states:**
   - Desktop alerts on each page, alerts for results, device list, quiet hours, and a test alert: M43.

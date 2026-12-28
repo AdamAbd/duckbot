@@ -1,5 +1,14 @@
 import { useDesk, usePlatform, useSignOut, useUsage } from "@duckbot/data";
-import { AppShell, AppSidebar, PLATFORM, UsageRingButton, UserMenu, toast, type SidebarDestination } from "@duckbot/ui";
+import {
+  AppShell,
+  AppSidebar,
+  PLATFORM,
+  UsageRingButton,
+  UserMenu,
+  toast,
+  useIsMobile,
+  type SidebarDestination,
+} from "@duckbot/ui";
 import { useFeaturesConfig } from "./config";
 import { useState, type ReactNode } from "react";
 import { useNavigation, useSearchUpdater } from "../navigation";
@@ -76,6 +85,8 @@ function Sidebar({ active }: { active?: SidebarDestination }) {
   const openDesk = useOpenDesk();
   const desk = useDesk();
   const mobile = platform.kind === "mobile";
+  // A narrow web window has the same Settings list as the mobile app.
+  const narrow = useIsMobile();
   return (
     <AppSidebar
       desktop={desktopSidebar}
@@ -97,7 +108,7 @@ function Sidebar({ active }: { active?: SidebarDestination }) {
       onConnectApps={() => setSearch({ settings: "apps" })}
       user={<UserSlot />}
       usage={<UsageSlot />}
-      onOpenSettings={() => setSearch({ settings: mobile ? "" : "account" })}
+      onOpenSettings={() => setSearch({ settings: narrow ? "" : "account" })}
     />
   );
 }

@@ -13,9 +13,12 @@ export interface ComposerMention {
 }
 
 export interface ComposerSubmit {
-  /** Message as Markdown. Mentions serialize as plain `@Label` / `/Label`. */
+  /** Message as Markdown. Mentions serialize as plain `@Label` / `/Label`, and File Names as `fileNameToken()`. */
   markdown: string;
+  /** Without File Names. */
   mentions: ComposerMention[];
+  /** Files are not ready, so the Composer still shows the text. Change `clearKey` to empty it. */
+  kept?: boolean;
 }
 
 export interface ComposerProps {
@@ -27,8 +30,18 @@ export interface ComposerProps {
   /** Fires on every edit with the current Markdown (empty string when cleared). */
   onChange?: (markdown: string) => void;
   onStop?: () => void;
+  /**
+   * A message waits for its files (`attachments`). Send becomes a stop button with a progress ring, and
+   * the text and the files stay as they are. `progress`: whole percent, if it is known.
+   */
+  sending?: { progress?: number };
+  onCancelSend?: () => void;
+  /** A new value empties the Composer: a message with `kept` went out. */
+  clearKey?: number;
   /** `+` button and pasted images. */
   onAttach?: (files: File[]) => void;
+  /** Web: `+` is off. Pasted files still go to `onAttach`, which tells the User why it takes no files. */
+  attachOff?: boolean;
   /**
    * Mobile: the User selected `Photos`, `Camera` or `Files` in the drawer of the `+` button. React Native
    * has no `File`, so the app opens its own picker and passes the result back through `attachments`.
@@ -39,7 +52,9 @@ export interface ComposerProps {
   onOpenAttachment?: (id: string) => void;
   onRetryAttachment?: (id: string) => void;
   onRemoveAttachment?: (id: string) => void;
-  /** `@` picker rows (Bots and Apps). Empty: `@` types a plain character. */
+  /**
+   * `@` picker rows: the files of this message (`file`), then Bots and Apps. The text can have the name of a file
+   * only while its row is here. When the row goes away, the name does too, and it returns with the row. Empty: `@` types a plain character. */
   mentionItems?: readonly PickerItem[];
   /** `/` picker rows (Skills). */
   skillItems?: readonly PickerItem[];

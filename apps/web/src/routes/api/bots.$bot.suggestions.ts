@@ -41,6 +41,8 @@ export const Route = createFileRoute("/api/bots/$bot/suggestions")({
               ...botItems,
               ...catalog
                 .filter((a) => !settings.disabledApps.includes(a.toolkit))
+                // The catalog is longer than the answer, so the Apps that a Bot can use come first.
+                .sort((a, b) => Number(b.connected) - Number(a.connected))
                 .map(
                   (a) =>
                     ({
