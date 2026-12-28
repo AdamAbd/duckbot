@@ -326,15 +326,21 @@ describe("Not now", () => {
     expect(w.turns()).toHaveLength(2);
   });
 
-  it("keeps the Extra Effort of the Main Model when the User selects a Model again", async () => {
+  it("keeps the Extra Effort of the Main Model when the User deletes its key and selects another Model", async () => {
     const w = world();
-    const model = { vendor: "anthropic", model: "claude-opus-5-5" } as const;
     const { requestId: _, ...body } = saveBody("");
-    await w.hub.saveSecret({ ...body, name: "ANTHROPIC_API_KEY", kind: "model-key", vendor: "anthropic" });
-    const slots = await w.hub.getModelSlots();
-    await w.hub.setModelSlots({ ...slots, main: { model, effort: "high", exactEffort: "extra" } });
+    const key = { ...body, kind: "model-key" } as const;
+    await w.hub.saveSecret({ ...key, name: "ANTHROPIC_API_KEY", vendor: "anthropic" });
+    const { id } = await w.hub.saveSecret({ ...key, name: "OPENAI_API_KEY", vendor: "openai" });
+    const main = { model: { vendor: "openai", model: "gpt-5.5" }, effort: "high", exactEffort: "extra" } as const;
+    await w.hub.setModelSlots({ ...(await w.hub.getModelSlots()), main });
+    await w.hub.deleteSecret(id);
     await pendingModelKey(w);
-    expect((await w.hub.getModelSlots()).main).toMatchObject({ effort: "high", exactEffort: "extra" });
+    expect((await w.hub.getModelSlots()).main).toMatchObject({
+      model: { vendor: "anthropic" },
+      effort: "high",
+      exactEffort: "extra",
+    });
   });
 
   it("goes back one step in onboarding, so the User is not stuck", async () => {
