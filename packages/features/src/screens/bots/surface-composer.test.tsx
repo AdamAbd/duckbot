@@ -119,7 +119,7 @@ describe("Quote (#52)", () => {
   it("names the author, goes out one time, and does not stay for the next message", async () => {
     const t = await quoteSetup();
     t.reply(SAM);
-    expect(t.quote()).toEqual({ text: "Sam is free", author: "Research Bot" });
+    expect(t.quote()).toEqual({ text: "Sam is free", authorName: "Research Bot" });
     await t.send("Yes");
     expect(t.quote()).toBeUndefined();
     await t.send("Next");
@@ -190,7 +190,7 @@ describe("Quote (#52)", () => {
     first.reply(SAM);
     cleanup();
     const second = await quoteSetup(first.store);
-    expect(second.quote()).toMatchObject({ text: "Sam is free", author: "Research Bot" });
+    expect(second.quote()).toMatchObject({ text: "Sam is free", authorName: "Research Bot" });
     second.deliver.mockRejectedValueOnce(new Error("network"));
     await second.send("Yes");
     const [, key] = second.deliver.mock.calls[0]!;

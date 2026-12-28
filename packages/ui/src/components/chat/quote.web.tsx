@@ -6,13 +6,13 @@ import type { QuoteProps } from "./quote.types";
 const LINE = "flex min-w-0 items-center gap-1.5 text-sm leading-5 text-muted-foreground";
 
 /** **Quote**: what a message replies to. In the Composer (`onRemove`), or above a sent message. */
-export function Quote({ text, author, onSelect, onRemove, disabled = false, className }: QuoteProps) {
+export function Quote({ text, authorName, onSelect, onRemove, disabled = false, className }: QuoteProps) {
   const line = (
     <>
       <Reply className="size-3.5 shrink-0" aria-hidden />
       <span className="sr-only">Reply to</span>
       <span className="truncate">
-        {author ? <span className="font-medium">{`${author}: `}</span> : null}
+        {authorName ? <span className="font-medium">{`${authorName}: `}</span> : null}
         {text}
       </span>
     </>

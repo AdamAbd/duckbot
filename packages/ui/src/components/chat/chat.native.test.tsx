@@ -80,7 +80,7 @@ describe("native Reply and Quote", () => {
 });
 
 it("names the author of a Quote", () => {
-  render(<Quote text="Sam is free" author="Research Bot" />);
+  render(<Quote text="Sam is free" authorName="Research Bot" />);
   expect(screen.getByText("Research Bot: Sam is free")).toBeTruthy();
 });
 

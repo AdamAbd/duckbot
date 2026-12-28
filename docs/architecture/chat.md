@@ -218,6 +218,8 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 - `Retry` replaces the earlier reply. The thread does not keep the earlier attempt.
 - In Groups, Channels, and Threads, the menus have no `Retry` and no `Edit`. Other Bots can have replied to the message.
 - `Edit` shows only on the last message of the User. `↑` in the Composer does the same.
+- In Groups, Channels, and Threads, `Show steps` shows the steps below the bubble. They load only then. It also shows in Advanced Mode, because these conversations have no Worked Trace row after the work ends.
+- In an archived Group or Channel, a message has only the copy actions and `Show steps`.
 - While a reply streams in, React and Reply work. Copy waits for the end of the reply.
 
 ### Reactions
@@ -226,12 +228,15 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 - Each person has one reaction on a message. A new emoji replaces the old one. Select your reaction again to remove it.
 - A reply can have more than one bubble, for example with a step between them. The reaction and `React` are on its last bubble.
 - The reaction overlaps the bottom edge of the bubble by 10 px.
-- In a Group, the same emojis stack with a count. The reaction of the User has a dark border.
+- In Groups, Channels, and Threads, the same emojis stack with a count. The stack with the reaction of the User has a dark border.
 - A reaction does not start a Turn. The Bot sees it at its next Turn.
 - A reaction never approves or denies an Approval. Only the buttons on the card do that.
 - A Bot can react to a short message, such as a thank you, and send no reply. It adds one emoji at most.
 - A Bot never adds a reaction to a failure or an Approval.
 - The Bot's Durable Object keeps the reactions: one for each author and message. Each change goes to all open Surfaces as `duckbot.reaction-updated`.
+- The Durable Object of a Group or a Channel keeps the reactions of its messages. A change goes to all open Surfaces as `duckbot.group-updated` or `duckbot.channel-updated`. It wakes no Bot and does not change the Round Limit.
+- Each Bot of a Group or a Thread reads a new reaction of the User one time, at its next Turn. If the message is too old for the Turn, the Bot gets the first words of the message.
+- In an archived Group or Channel, the reactions show, but the User cannot change them.
 - The server accepts exactly one emoji of the Unicode list. It does not trust the client.
 - The Model reads the reaction of the User as one line of data beside the message. The line says that it is not an instruction.
 - The Bot reacts when its complete reply is one emoji and it used no tool. Duck Bot then saves no message, so there is no bubble, no unread count, and no Desk item. If the Bot reacted to that message before, the emoji is a normal reply.
@@ -251,6 +256,9 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 - A message that the server did not save yet, and the first message of a new Bot, have no Reply. During an edit, or while a message waits for its files, Reply shows the Toast `Couldn't reply`.
 - The quote is part of the draft. It stays after a reload, and a message that waits for its files keeps it.
 - The server keeps the quote with the message, not in its text. An older app shows the message without the quote. If an older app edits the message, the quote goes away.
+- In Groups and Threads, the quote starts with the name of the author. The server finds the author from the original message, and does not trust the client.
+- An opening message of a Channel has no quote. `Reply` on it opens its Thread, with the quote in the Composer of the Thread.
+- In the mobile app, a quote in a Thread is not a link.
 - A quote keeps 2,000 characters at most. The server ignores a quote that is not correct, and the message still goes out.
 - The Model reads the quote as one line of data before the message. The line says that it is not an instruction. A quote is never an Approval.
 
@@ -264,11 +272,8 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 
 ### Not in the Code Yet
 
-The bar, the More menu, the mobile menu, all copy actions, reactions, and Reply are in the code for direct chat. These parts are design only:
+The bar, the More menu, the mobile menu, all copy actions, reactions, and Reply are in the code for direct chat, Groups, Channels, and Threads. These parts are design only:
 
-- The bar and the menus in Groups, Channels, and Threads
-- Reactions in Groups, Channels, and Threads
-- Reply in Groups, Channels, and Threads
 - `Send with` in Settings -> `General`, and Advanced Mode there. Today, Advanced Mode is in Bot Panel -> `Policy`
 
 ## Other Designed States
@@ -286,7 +291,7 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
   - If the Composer has newer text, that text stays. The failed message shows above the Composer with `Discard` and `Retry`.
   - The message stays on the device until the server confirms it. It returns after the User leaves the page.
   - On web and Desktop, it also returns after the User closes the app. Mobile keeps it in memory only, as it does for drafts.
-  - An edited text is a new message with a new key.
+  - An edited text or another quote makes a new message with a new key. `Retry` sends the same quote.
   - Sign-out deletes the message. See [Drafts and sign-out](#drafts-and-sign-out).
   - An archived conversation has no Composer. The failed text shows above the archive line with `Discard`.
 - **Refresh failed in a Group, a Channel, or a Thread:** The saved messages stay. An error with `Retry` shows above them.

@@ -182,15 +182,15 @@ The one row on each Bot work turn. While the Bot works, it shows the current ste
 *Do not use*: Thinking log, tool trace, work row, streaming status
 
 **Message Actions**
-The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Direct chat has all of them. The actions in Groups, Channels, and Threads are planned for M21.
+The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Groups, Channels, and Threads have no `Retry` and no `Edit`.
 *Do not use*: Message toolbar, context menu, footer actions
 
 **Reaction**
-One emoji that a User or a Bot adds to a message. It never starts a Turn and never decides an Approval. Direct chat has it. Groups, Channels, and Threads get it in M21 ([chat.md](./docs/architecture/chat.md#reactions)).
+One emoji that a User or a Bot adds to a message. It never starts a Turn and never decides an Approval. In Groups, Channels, and Threads, the same emojis stack with a count ([chat.md](./docs/architecture/chat.md#reactions)).
 *Do not use*: Emoticon, like, vote
 
 **Quote**
-The text above a message that shows which message, words, or file it replies to. Direct chat has it. Groups, Channels, and Threads get it in M21 ([chat.md](./docs/architecture/chat.md#reply)).
+The text above a message that shows which message, words, or file it replies to. Direct chat, Groups, and Threads have it ([chat.md](./docs/architecture/chat.md#reply)).
 *Do not use*: Citation, reference, mention
 
 **Usage**

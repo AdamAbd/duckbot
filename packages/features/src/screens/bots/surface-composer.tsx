@@ -147,9 +147,9 @@ export function SurfaceComposer({
   });
   /** A returned message has its own Quote. */
   const quote = slot.returned ? slot.returned.quote : draftQuote;
-  const author = quote && authorOf?.(quote);
+  const authorName = quote && authorOf?.(quote);
   // A new object gives the focus to the editor.
-  const shownQuote = useMemo(() => quote && { text: quote.text, author }, [quote, author]);
+  const shownQuote = useMemo(() => quote && { text: quote.text, authorName }, [quote, authorName]);
   const setQuote = (next: SurfaceQuote | undefined) => {
     draftQuoteRef.current = next;
     setDraftQuote(next);

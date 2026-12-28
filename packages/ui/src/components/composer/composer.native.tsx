@@ -225,7 +225,12 @@ export function Composer({
           )}
         >
           {quote ? (
-            <Quote text={quote.text} author={quote.author} disabled={locked} onRemove={() => onRemoveQuote?.()} />
+            <Quote
+              text={quote.text}
+              authorName={quote.authorName}
+              disabled={locked}
+              onRemove={() => onRemoveQuote?.()}
+            />
           ) : null}
           {attachments.length > 0 ? (
             <AttachmentTiles>

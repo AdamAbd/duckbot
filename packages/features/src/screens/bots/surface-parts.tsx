@@ -131,7 +131,11 @@ export function SurfaceMessage({
     return (
       <>
         {quote ? (
-          <Quote text={quote.text} author={quoteAuthor(quote, members)} onSelect={surface.linkTo?.(quote.messageId)} />
+          <Quote
+            text={quote.text}
+            authorName={quoteAuthor(quote, members)}
+            onSelect={surface.linkTo?.(quote.messageId)}
+          />
         ) : null}
         <UserMessage
           place={place}

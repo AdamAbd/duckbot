@@ -68,6 +68,10 @@ M21 notes (Bot Tint):
 
 - D1 migration `0008_foamy_mulholland_black` adds `bots.tint` and gives each Bot that exists a tint. Each Bot lookup reads it, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. A Bot that the earlier version makes between the migration and the deploy has no saved tint. It shows the first tint.
 
+M21 notes (Message Actions in Groups and Channels):
+
+- The `GroupDO` migration `0002_unique_tusk` and the `ChannelDO` migration `0002_soft_marvel_apes` add the reactions and the quote of each message. They run by themselves in each Durable Object. Old messages have no `Show steps`.
+
 Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, not from an agent):
 
 1. Pick a domain (or subdomain) on a Cloudflare zone, for example `bots.example.com`. Set `DUCKBOT_EMAIL_DOMAIN=bots.example.com` for the deploy.

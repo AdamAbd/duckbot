@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { withChatFiles, type ChatFile } from "@duckbot/domain";
@@ -23,6 +24,10 @@ function shot(name: string) {
 
 const post = (path: string, method: string, body: unknown) =>
   `fetch(${JSON.stringify(path)}, { method: ${JSON.stringify(method)}, headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify(body))} }).then((r) => r.status)`;
+
+/** As `post`, but gives the JSON of the answer. */
+const send = (path: string, body: unknown) =>
+  `fetch(${JSON.stringify(path)}, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(${JSON.stringify(body)}) }).then((r) => r.json())`;
 
 /** Send a chat message over the Bot socket from the page (cookie session), like the Composer. */
 function sendOverSocket(bot: string, text: string) {
@@ -197,8 +202,6 @@ describe("P2A screens", () => {
     const VALUE = "fake-value-for-tests-only";
     const openOnDesk = () =>
       a.js<number>(`fetch("/api/desk?type=secret-request").then((r) => r.json()).then((d) => d.needsYou.length)`);
-    const send = (path: string, body: unknown) =>
-      `fetch(${JSON.stringify(path)}, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(${JSON.stringify(body)}) }).then((r) => r.json())`;
     const thread = a.js<string>(
       `${send("/api/channels/pricing-desk/threads", { markdown: "/secret CHANNEL_TOKEN api.linear.app" })}.then((r) => r.threadId)`,
     );
@@ -542,5 +545,65 @@ describe("P2A screens", () => {
     a.press("Enter");
     a.waitFor(`document.querySelector('${panel}').innerText.includes("thread-body")`, 60_000);
     shot("I5-thread-files");
+  });
+
+  it("has reactions and steps in a Group, and no message is cut on a phone (#52)", () => {
+    const group = a.js<string>(
+      `fetch("/api/groups", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Reactions", bots: ["chief-of-staff", "research-bot"], responderMode: "lead" }) }).then((r) => r.json()).then((g) => g.id)`,
+    );
+    const url = `${servers.webUrl}/groups/${group}`;
+    const count = `fetch("/api/groups/${group}/state").then((r) => r.json()).then((s) => [s.messages.length, s.round.count, s.working.length].join())`;
+    a.open(url);
+    a.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
+    a.js(send(`/api/groups/${group}/messages`, { text: "/read prices" }));
+    const answered = `document.querySelector("main").innerText.includes("Done:")`;
+    a.waitFor(answered, 60_000);
+    a.messageAction("bot", "Show steps");
+    a.waitFor(`!!document.querySelector('main [data-slot="worked-trace"]')`);
+    shot("I3-group-steps");
+    a.waitFor(`${count}.then((c) => c.endsWith(",0"))`);
+    const before = a.js<string>(count);
+
+    // The second page is open before the reaction, and gets it without a reload.
+    a.newTab("reactions", url);
+    a.waitFor(answered, 30_000);
+    // The page also needs its live connection.
+    execFileSync("sleep", ["2"]);
+    a.switchTab("t1");
+    a.js(
+      `([...document.querySelectorAll('main [data-sender="bot"] [data-slot="message-actions"]')].at(-1).dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true })), true)`,
+    );
+    a.clickButton("React 👍");
+    const mine = `!!document.querySelector('main [data-slot="message-reactions"] button[aria-label="You reacted 👍. Remove"]')`;
+    a.waitFor(mine);
+    a.switchTab("reactions");
+    a.waitFor(mine, 30_000);
+    a.open(url);
+    a.waitFor(mine, 30_000);
+    // No Bot answers the reaction.
+    execFileSync("sleep", ["2"]);
+    expect(a.js<string>(count)).toBe(before);
+    a.switchTab("t1");
+
+    const long = `Here is the output\n\n\`\`\`\n${"column ".repeat(60)}\n\`\`\`\n\n${"x".repeat(300)}`;
+    a.js(send(`/api/groups/${group}/messages`, { text: long }));
+    const thread = a.js<string>(
+      `${send("/api/channels/pricing-desk/threads", { markdown: long })}.then((r) => r.threadId)`,
+    );
+    a.viewport(390, 844);
+    for (const [name, path, area] of [
+      ["I3-group-390", `/groups/${group}`, "main"],
+      ["I4-channel-390", "/channels/pricing-desk", "main"],
+      ["I5-thread-390", `/channels/pricing-desk?thread=${thread}`, '[data-slot="right-panel"]'],
+    ] as const) {
+      a.open(`${servers.webUrl}${path}`);
+      a.waitFor(`!!document.querySelector('${area} [data-sender="user"] pre')`, 30_000);
+      const outside = a.js<string[]>(
+        `[...document.querySelectorAll('${area} [data-slot="bubble"]')].map((b) => b.getBoundingClientRect()).filter((r) => r.left < 15.5 || r.right > innerWidth - 15.5).map((r) => r.left + " to " + r.right)`,
+      );
+      expect(outside, name).toEqual([]);
+      shot(name);
+    }
+    a.viewport(1440, 900);
   });
 });
