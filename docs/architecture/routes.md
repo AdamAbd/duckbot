@@ -25,7 +25,7 @@ Use `/404` and `/500` to check the pages.
 | `/mcp/signed-in` | The browser returns here after the sign-in to an MCP server. It opens Desktop or mobile, or shows that the sign-in did not finish. | 3 (M34) |
 | `/sign-up` | Sign up with Google, GitHub, or email | 1 (M1) |
 | `/sign-in` | Sign in with Google, GitHub, or email. During the request, all buttons are locked. A wrong password keeps the email. | 1 (M1) |
-| `/reset-password` | Ask for a reset link by email. With `?token=`, set a new password. | 3 (M41) |
+| `/reset-password` | Ask for a reset link by email. With `#token=`, set a new password. `Forgot password?` on `/sign-in` opens this page if the server can send email. | 3 (M41) |
 | `/setup` | Owner setup of a new server with the code from the terminal | 3 (M10) |
 | `/keep-account` | Keep an account or let the deletion continue, during the 7 days after deletion | 3 (M42) |
 | `/chat` | Chats: the list of conversations (mobile). `?search=1` shows the search field | 2 (M4) |

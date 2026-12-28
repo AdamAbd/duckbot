@@ -19,6 +19,9 @@ const SECURITY_HEADERS: Record<string, string> = {
   "Permissions-Policy": "camera=(), geolocation=(), payment=(), usb=(), microphone=(self)",
 };
 
+/** The page of a reset link. The token is after `#`, so it is not in the `Referer`. This is a second barrier. */
+const NO_REFERRER_PATH = "/reset-password";
+
 const HSTS = "max-age=31536000; includeSubDomains";
 
 /** Add the security headers. HSTS only over HTTPS (never on http://localhost in development). */
@@ -26,6 +29,10 @@ export function withSecurityHeaders(request: Request, response: Response): Respo
   // A WebSocket upgrade (101) must pass through untouched.
   if (response.status === 101 || (response as Response & { webSocket?: unknown }).webSocket) return response;
   const headers = new Headers(response.headers);
+  if (new URL(request.url).pathname.startsWith(NO_REFERRER_PATH)) {
+    headers.set("Referrer-Policy", "no-referrer");
+    headers.set("Cache-Control", "no-store");
+  }
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!headers.has(k)) headers.set(k, v);
   if (new URL(request.url).protocol === "https:") headers.set("Strict-Transport-Security", HSTS);
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });

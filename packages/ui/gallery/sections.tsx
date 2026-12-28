@@ -76,6 +76,7 @@ import {
   Progress,
   RepliesDivider,
   ReplySummary,
+  ResetPasswordForm,
   RunsChart,
   RequestSecretCard,
   RoundLimit,
@@ -1129,8 +1130,13 @@ export const sections: Section[] = [
           </div>
           <div className="w-[390px] border border-border">
             <WelcomeActions onGoogle={() => {}} onGitHub={() => {}} onEmail={() => {}} />
-            <AuthEmailForm mode="sign-in" onSubmit={() => {}} onSwitch={() => {}} />
+            <AuthEmailForm mode="sign-in" onSubmit={() => {}} onSwitch={() => {}} onForgot={() => {}} />
           </div>
+        </Row>
+        <Row>
+          {(["request", "sent", "new-password", "expired"] as const).map((view) => (
+            <ResetPasswordForm key={view} view={view} email="name@email.com" onSubmit={() => {}} onBack={() => {}} />
+          ))}
         </Row>
       </>
     ),

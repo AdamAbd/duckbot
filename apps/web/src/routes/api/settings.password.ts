@@ -1,9 +1,8 @@
 import { API } from "@duckbot/data";
 import { logEvent } from "@duckbot/harness";
 import { createFileRoute } from "@tanstack/react-router";
-import { auth } from "#/server/auth";
 import { apiError, isSameOrigin, json, parseBody, preflight, withRecentUser } from "#/server/http";
-import { changePassword, checkPassword } from "#/server/password";
+import { addPassword, changePassword, checkPassword } from "#/server/password";
 
 export const Route = createFileRoute("/api/settings/password")({
   server: {
@@ -17,7 +16,7 @@ export const Route = createFileRoute("/api/settings/password")({
           if (body instanceof Response) return body;
           if (!s.user.emailVerified) return apiError("forbidden", "Sign in with a verified email first.");
           try {
-            await auth.api.setPassword({ headers: request.headers, body });
+            await addPassword(s, request.headers, body.newPassword);
             return json({ ok: true });
           } catch {
             return apiError("bad_request", "Could not add a password. Check your sign-in methods.");

@@ -57,7 +57,7 @@ The [Phase 1 and Phase 2 audit](../analysis/phase-1-2-audit.md) defines Entry Ga
 | Memory index | Production always declares Vectorize. The code can use the SQLite index in BotAgent without it | Make the Vectorize binding optional | M9 |
 | Android push | Firebase Cloud Messaging (FCM) uses the fixed project `duck-bot-a2a70`. Production always declares its bindings | Make the FCM bindings optional. Use the Push Relay | M10 and M25 |
 | Web Push | Production declares three VAPID Secrets. Web Push stays off without the two keys | Create one key pair for each installation | M10 |
-| Registration | Any person can register with an email and password. No password reset exists. [M41](./phase-3-account.md) adds a reset link by email | Permit one owner only. Supply an owner recovery procedure | M10 |
+| Registration | Any person can register with an email and password. A reset link by email works if the server has an email sender ([M41](./phase-3-account.md), #218) | Permit one owner only. Supply an owner recovery procedure | M10 |
 | Vault master key | No code rotates `VAULT_MASTER_KEY` | Supply key recovery. See OD-8.3 for rotation | M10 and M11 |
 | Coding Agent Policy check | A KV read error or an invalid value stops new Runs. Commit `62bc666` repaired EG-05 | None | Done |
 | Health check | `/api/health` returns a fixed response | Report migrations, bindings, push and Email status | M10 |

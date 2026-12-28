@@ -50,6 +50,7 @@ export function WelcomeScreen({ auth }: { auth: AuthController }) {
             fieldErrors={auth.fieldErrors}
             onSubmit={auth.submit}
             onSwitch={() => auth.switchMode({ email: "1" })}
+            onForgot={auth.onForgot}
           />
         </DrawerContent>
       </Drawer>

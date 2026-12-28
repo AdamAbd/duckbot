@@ -23,13 +23,17 @@ export type AuthFieldErrors = Partial<Record<keyof AuthFormValues, string>>;
 
 /** The server uses the same minimum. */
 const MIN_PASSWORD = 8;
+const MAX_PASSWORD = 128;
+
+const emailError = (email: string) => (/^[^\s@]+@[^\s@]+$/.test(email.trim()) ? undefined : "Enter a valid email.");
 
 /** Checks before the request. Each error shows below its field. */
 export function checkAuthForm(mode: "sign-in" | "sign-up", values: AuthFormValues): AuthFieldErrors {
   const errors: AuthFieldErrors = {};
   const signUp = mode === "sign-up";
   if (signUp && !values.name?.trim()) errors.name = "Enter your name.";
-  if (!/^[^\s@]+@[^\s@]+$/.test(values.email.trim())) errors.email = "Enter a valid email.";
+  const email = emailError(values.email);
+  if (email) errors.email = email;
   if (!values.password) errors.password = "Enter your password.";
   else if (signUp && values.password.length < MIN_PASSWORD) errors.password = "Use at least 8 characters.";
   return errors;
@@ -45,6 +49,8 @@ export interface AuthFormProps {
   onSubmit: (values: AuthFormValues) => void;
   /** Switch between sign-in and sign-up. */
   onSwitch?: () => void;
+  /** `Forgot password?` on sign-in. Without it, the link does not show: the server cannot send email. */
+  onForgot?: () => void;
 }
 
 /** Sign in / Sign up form (400) on the solid card of `AuthLayout`: title, Google + GitHub, `or`, email form, switch line. */
@@ -81,4 +87,60 @@ export interface AuthLayoutProps {
   brand?: ReactNode;
   viewport?: Viewport;
   className?: string;
+}
+
+/** The steps of `/reset-password` (K5–K8): ask, sent, choose a password, and a used or old link. */
+export type ResetPasswordView = "request" | "sent" | "new-password" | "expired";
+
+export interface ResetPasswordFormProps {
+  view: ResetPasswordView;
+  /** The email of the request, for `sent`. */
+  email?: string;
+  status?: AuthStatus;
+  /** One short line from the server. */
+  error?: string;
+  /** The email in `request`, the password in `new-password`, else an empty text. */
+  onSubmit: (value: string) => void;
+  /** `Back to sign in`. `new-password` does not show it. */
+  onBack?: () => void;
+  className?: string;
+}
+
+export const RESET_PASSWORD_TEXT: Record<
+  ResetPasswordView,
+  { title: string; description: (email: string) => string; action: string; pending: string }
+> = {
+  request: {
+    title: "Reset your password",
+    description: () => "Enter your email. We send you a link.",
+    action: "Send link",
+    pending: "Sending…",
+  },
+  sent: {
+    title: "Check your email",
+    // The same text for each email, so nobody finds out who has an account.
+    description: (email) => `If ${email} has an account, the link is there. It works for 1 hour.`,
+    action: "Send again",
+    pending: "Sending…",
+  },
+  "new-password": {
+    title: "Choose a new password",
+    description: () => "Your other devices are logged out.",
+    action: "Save password",
+    pending: "Saving…",
+  },
+  expired: {
+    title: "This link has expired",
+    description: () => "A link works one time and for 1 hour. Ask for a new one.",
+    action: "Send a new link",
+    pending: "Sending…",
+  },
+};
+
+/** The check of the one field before the request. */
+export function checkResetPassword(view: ResetPasswordView, value: string): string | undefined {
+  if (view === "request") return emailError(value);
+  if (view !== "new-password") return undefined;
+  if (value.length < MIN_PASSWORD) return "Use at least 8 characters.";
+  return value.length > MAX_PASSWORD ? `Use ${MAX_PASSWORD} characters or fewer.` : undefined;
 }

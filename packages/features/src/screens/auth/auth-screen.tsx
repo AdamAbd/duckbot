@@ -1,4 +1,4 @@
-import { ApiError, useApiClient, usePlatform, useSignIn, useSignUp } from "@duckbot/data";
+import { ApiError, useApiClient, usePasswordResetAvailable, usePlatform, useSignIn, useSignUp } from "@duckbot/data";
 import { AuthCard, AuthLayout, PLATFORM, type AuthFieldErrors, type AuthFormValues } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -21,6 +21,8 @@ export function authErrorText(mode: Mode, error: unknown): { error?: string; fie
     if (message.includes("email")) return { fieldErrors: { email: "Enter a valid email." } };
     return { error: "Couldn't create your account. Try again." };
   }
+  // The server says how long to wait.
+  if (error instanceof ApiError && error.status === 429) return { error: error.message };
   if (error instanceof ApiError && (error.status === 401 || error.status === 400 || error.status === 403))
     return { error: "Incorrect email or password. Try again." };
   return { error: "Couldn't sign in. Try again." };
@@ -135,6 +137,7 @@ export function useAuthController(mode: Mode) {
   const enabled = config.socialProviders;
   const failed = mutation.error ?? oauth.error;
   const errors = failed ? authErrorText(mode, failed) : {};
+  const canReset = usePasswordResetAvailable();
   const switchTo = mode === "sign-in" ? "/sign-up" : "/sign-in";
   return {
     mode,
@@ -145,6 +148,7 @@ export function useAuthController(mode: Mode) {
     /** `search` keeps extra query keys (mobile keeps its email drawer open with `?email=1`). */
     switchMode: (search: Record<string, string> = {}) =>
       nav.navigate({ pathname: switchTo, search: { ...(redirect ? { redirect } : {}), ...search } }),
+    onForgot: canReset ? () => nav.navigate("/reset-password") : undefined,
     onGoogle: enabled.includes("google") ? social("google") : undefined,
     onGitHub: enabled.includes("github") ? social("github") : undefined,
     pendingProvider,
@@ -164,6 +168,7 @@ function AuthScreen({ mode }: { mode: Mode }) {
         fieldErrors={auth.fieldErrors}
         onSubmit={auth.submit}
         onSwitch={() => auth.switchMode()}
+        onForgot={auth.onForgot}
         onGoogle={auth.onGoogle}
         onGitHub={auth.onGitHub}
         pendingProvider={auth.pendingProvider}

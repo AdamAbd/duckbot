@@ -65,16 +65,23 @@ export async function parseBody<T>(request: Request, schema: z.ZodType<T>): Prom
 }
 
 /** Run a handler for the signed-in User (cookie or bearer), or answer 401. */
-export async function withUser(
+export function withUser(
   request: Request,
   route: string,
   handler: (session: SessionInfo) => Promise<Response>,
 ): Promise<Response> {
+  return withGuest(request, route, async () => {
+    const session = await getSession(request.headers);
+    return session ? handler(session) : apiError("unauthorized", "Sign in to continue");
+  });
+}
+
+/** Run a handler that needs no session: the errors and the log of `withUser`. */
+export async function withGuest(request: Request, route: string, handler: () => Promise<Response>): Promise<Response> {
   const started = Date.now();
   let res: Response;
   try {
-    const session = await getSession(request.headers);
-    res = session ? await handler(session) : apiError("unauthorized", "Sign in to continue");
+    res = await handler();
   } catch (error) {
     if (error instanceof NotFoundError) res = apiError("not_found", "Not found");
     else if (error instanceof ModelKeyMissingError || (error as Error)?.name === "ModelKeyMissingError")

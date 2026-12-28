@@ -112,3 +112,30 @@ it("locks the form while a provider opens, and unlocks it after an error", async
   await screen.findByText("Couldn't open GitHub. Try again.");
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "GitHub" }).disabled).toBe(false);
 });
+
+it("shows Forgot password? only when the server can send the link", async () => {
+  const { navigate } = open(SignInScreen, { getPasswordReset: async () => ({ available: true }) });
+  fireEvent.click(await screen.findByRole("button", { name: "Forgot password?" }));
+  expect(navigate).toHaveBeenCalledExactlyOnceWith("/reset-password");
+  cleanup();
+  for (const [Screen, available] of [
+    [SignInScreen, false],
+    [SignUpScreen, true],
+  ] as const) {
+    const getPasswordReset = vi.fn(async () => ({ available }));
+    open(Screen, { getPasswordReset });
+    await waitFor(() => expect(getPasswordReset).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: "Forgot password?" })).toBeNull();
+    cleanup();
+  }
+});
+
+it("shows how long to wait after too many tries", async () => {
+  const text = "Too many tries. Wait 12 minutes.";
+  open(SignInScreen, { signInEmail: () => Promise.reject(new ApiError(429, "bad_request", text)) });
+  fill("email", "alex@example.com");
+  fill("password", "wrong");
+  click("Sign in");
+  expect(await screen.findByText(text)).toBeTruthy();
+});

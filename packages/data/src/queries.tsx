@@ -570,6 +570,18 @@ export function useSignIn() {
   });
 }
 
+/** `Forgot password?` shows only when the server can send the link. An earlier server has no such route. */
+export function usePasswordResetAvailable(): boolean {
+  const api = useApiClient();
+  const { data } = useQuery({
+    queryKey: ["password-reset"],
+    queryFn: () => api.getPasswordReset(),
+    retry: false,
+    staleTime: Infinity,
+  });
+  return data?.available ?? false;
+}
+
 const signOutListeners = new WeakMap<QueryClient, Set<(userId: string) => void>>();
 
 /**

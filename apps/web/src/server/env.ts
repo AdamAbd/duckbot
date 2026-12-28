@@ -10,6 +10,14 @@ export interface WebEnv extends HarnessEnv {
   GOOGLE_CLIENT_SECRET?: string;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
+  /**
+   * The sender of the operator for email about the account (`account-email.ts`). Not in `HarnessEnv`: Bots and tools
+   * must not use it. Without the address and the binding, this server sends no such email.
+   */
+  ACCOUNT_EMAIL?: SendEmail;
+  ACCOUNT_EMAIL_FROM?: string;
+  /** Dev/E2E only: a local server that gets the email in place of the email service. */
+  ACCOUNT_EMAIL_FAKE_URL?: string;
   /** Dev/E2E only: base URL of a fake OAuth server (provider id `fake`). */
   DESKTOP_FAKE_OAUTH_URL?: string;
 }

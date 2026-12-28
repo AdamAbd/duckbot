@@ -24,6 +24,7 @@ import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiMcpRouteImport } from './routes/api/mcp'
 import { Route as ApiMeRouteImport } from './routes/api/me'
 import { Route as ApiOnboardingRouteImport } from './routes/api/onboarding'
+import { Route as ApiPasswordResetRouteImport } from './routes/api/password-reset'
 import { Route as ApiReportsRouteImport } from './routes/api/reports'
 import { Route as ApiRoutinesRouteImport } from './routes/api/routines'
 import { Route as ApiSkillChecksRouteImport } from './routes/api/skill-checks'
@@ -54,6 +55,7 @@ import { Route as ApiMcpSignInsRouteImport } from './routes/api/mcp.sign-ins'
 import { Route as ApiNotificationsDevicesRouteImport } from './routes/api/notifications.devices'
 import { Route as ApiNotificationsSubscriptionsRouteImport } from './routes/api/notifications.subscriptions'
 import { Route as ApiNotificationsVapidKeyRouteImport } from './routes/api/notifications.vapid-key'
+import { Route as ApiPasswordResetCheckRouteImport } from './routes/api/password-reset.check'
 import { Route as ApiRTokenRouteImport } from './routes/api/r.$token'
 import { Route as ApiReportsIdRouteImport } from './routes/api/reports.$id'
 import { Route as ApiRunsPauseAllRouteImport } from './routes/api/runs.pause-all'
@@ -235,6 +237,11 @@ const ApiOnboardingRoute = ApiOnboardingRouteImport.update({
   path: '/api/onboarding',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPasswordResetRoute = ApiPasswordResetRouteImport.update({
+  id: '/api/password-reset',
+  path: '/api/password-reset',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiReportsRoute = ApiReportsRouteImport.update({
   id: '/api/reports',
   path: '/api/reports',
@@ -387,6 +394,11 @@ const ApiNotificationsVapidKeyRoute =
     path: '/api/notifications/vapid-key',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPasswordResetCheckRoute = ApiPasswordResetCheckRouteImport.update({
+  id: '/check',
+  path: '/check',
+  getParentRoute: () => ApiPasswordResetRoute,
+} as any)
 const ApiRTokenRoute = ApiRTokenRouteImport.update({
   id: '/api/r/$token',
   path: '/api/r/$token',
@@ -968,6 +980,7 @@ export interface FileRoutesByFullPath {
   '/api/mcp': typeof ApiMcpRouteWithChildren
   '/api/me': typeof ApiMeRoute
   '/api/onboarding': typeof ApiOnboardingRoute
+  '/api/password-reset': typeof ApiPasswordResetRouteWithChildren
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
   '/api/skill-checks': typeof ApiSkillChecksRoute
@@ -998,6 +1011,7 @@ export interface FileRoutesByFullPath {
   '/api/notifications/devices': typeof ApiNotificationsDevicesRoute
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
+  '/api/password-reset/check': typeof ApiPasswordResetCheckRoute
   '/api/r/$token': typeof ApiRTokenRoute
   '/api/reports/$id': typeof ApiReportsIdRoute
   '/api/runs/pause-all': typeof ApiRunsPauseAllRoute
@@ -1120,6 +1134,7 @@ export interface FileRoutesByTo {
   '/api/mcp': typeof ApiMcpRouteWithChildren
   '/api/me': typeof ApiMeRoute
   '/api/onboarding': typeof ApiOnboardingRoute
+  '/api/password-reset': typeof ApiPasswordResetRouteWithChildren
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
   '/api/skill-checks': typeof ApiSkillChecksRoute
@@ -1150,6 +1165,7 @@ export interface FileRoutesByTo {
   '/api/notifications/devices': typeof ApiNotificationsDevicesRoute
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
+  '/api/password-reset/check': typeof ApiPasswordResetCheckRoute
   '/api/r/$token': typeof ApiRTokenRoute
   '/api/reports/$id': typeof ApiReportsIdRoute
   '/api/runs/pause-all': typeof ApiRunsPauseAllRoute
@@ -1273,6 +1289,7 @@ export interface FileRoutesById {
   '/api/mcp': typeof ApiMcpRouteWithChildren
   '/api/me': typeof ApiMeRoute
   '/api/onboarding': typeof ApiOnboardingRoute
+  '/api/password-reset': typeof ApiPasswordResetRouteWithChildren
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
   '/api/skill-checks': typeof ApiSkillChecksRoute
@@ -1303,6 +1320,7 @@ export interface FileRoutesById {
   '/api/notifications/devices': typeof ApiNotificationsDevicesRoute
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
+  '/api/password-reset/check': typeof ApiPasswordResetCheckRoute
   '/api/r/$token': typeof ApiRTokenRoute
   '/api/reports/$id': typeof ApiReportsIdRoute
   '/api/runs/pause-all': typeof ApiRunsPauseAllRoute
@@ -1427,6 +1445,7 @@ export interface FileRouteTypes {
     | '/api/mcp'
     | '/api/me'
     | '/api/onboarding'
+    | '/api/password-reset'
     | '/api/reports'
     | '/api/routines'
     | '/api/skill-checks'
@@ -1457,6 +1476,7 @@ export interface FileRouteTypes {
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
     | '/api/notifications/vapid-key'
+    | '/api/password-reset/check'
     | '/api/r/$token'
     | '/api/reports/$id'
     | '/api/runs/pause-all'
@@ -1579,6 +1599,7 @@ export interface FileRouteTypes {
     | '/api/mcp'
     | '/api/me'
     | '/api/onboarding'
+    | '/api/password-reset'
     | '/api/reports'
     | '/api/routines'
     | '/api/skill-checks'
@@ -1609,6 +1630,7 @@ export interface FileRouteTypes {
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
     | '/api/notifications/vapid-key'
+    | '/api/password-reset/check'
     | '/api/r/$token'
     | '/api/reports/$id'
     | '/api/runs/pause-all'
@@ -1731,6 +1753,7 @@ export interface FileRouteTypes {
     | '/api/mcp'
     | '/api/me'
     | '/api/onboarding'
+    | '/api/password-reset'
     | '/api/reports'
     | '/api/routines'
     | '/api/skill-checks'
@@ -1761,6 +1784,7 @@ export interface FileRouteTypes {
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
     | '/api/notifications/vapid-key'
+    | '/api/password-reset/check'
     | '/api/r/$token'
     | '/api/reports/$id'
     | '/api/runs/pause-all'
@@ -1884,6 +1908,7 @@ export interface RootRouteChildren {
   ApiMcpRoute: typeof ApiMcpRouteWithChildren
   ApiMeRoute: typeof ApiMeRoute
   ApiOnboardingRoute: typeof ApiOnboardingRoute
+  ApiPasswordResetRoute: typeof ApiPasswordResetRouteWithChildren
   ApiReportsRoute: typeof ApiReportsRouteWithChildren
   ApiRoutinesRoute: typeof ApiRoutinesRoute
   ApiSkillChecksRoute: typeof ApiSkillChecksRoute
@@ -2028,6 +2053,13 @@ declare module '@tanstack/react-router' {
       path: '/api/onboarding'
       fullPath: '/api/onboarding'
       preLoaderRoute: typeof ApiOnboardingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/password-reset': {
+      id: '/api/password-reset'
+      path: '/api/password-reset'
+      fullPath: '/api/password-reset'
+      preLoaderRoute: typeof ApiPasswordResetRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/reports': {
@@ -2239,6 +2271,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/notifications/vapid-key'
       preLoaderRoute: typeof ApiNotificationsVapidKeyRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/api/password-reset/check': {
+      id: '/api/password-reset/check'
+      path: '/check'
+      fullPath: '/api/password-reset/check'
+      preLoaderRoute: typeof ApiPasswordResetCheckRouteImport
+      parentRoute: typeof ApiPasswordResetRoute
     }
     '/api/r/$token': {
       id: '/api/r/$token'
@@ -3460,6 +3499,17 @@ const ApiMcpRouteChildren: ApiMcpRouteChildren = {
 const ApiMcpRouteWithChildren =
   ApiMcpRoute._addFileChildren(ApiMcpRouteChildren)
 
+interface ApiPasswordResetRouteChildren {
+  ApiPasswordResetCheckRoute: typeof ApiPasswordResetCheckRoute
+}
+
+const ApiPasswordResetRouteChildren: ApiPasswordResetRouteChildren = {
+  ApiPasswordResetCheckRoute: ApiPasswordResetCheckRoute,
+}
+
+const ApiPasswordResetRouteWithChildren =
+  ApiPasswordResetRoute._addFileChildren(ApiPasswordResetRouteChildren)
+
 interface ApiReportsRouteChildren {
   ApiReportsIdRoute: typeof ApiReportsIdRoute
 }
@@ -3626,6 +3676,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMcpRoute: ApiMcpRouteWithChildren,
   ApiMeRoute: ApiMeRoute,
   ApiOnboardingRoute: ApiOnboardingRoute,
+  ApiPasswordResetRoute: ApiPasswordResetRouteWithChildren,
   ApiReportsRoute: ApiReportsRouteWithChildren,
   ApiRoutinesRoute: ApiRoutinesRoute,
   ApiSkillChecksRoute: ApiSkillChecksRoute,

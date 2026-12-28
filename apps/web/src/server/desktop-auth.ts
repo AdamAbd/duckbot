@@ -1,6 +1,8 @@
 import { DESKTOP_CALLBACK_URL } from "@duckbot/data";
 import { logEvent } from "@duckbot/harness";
+import { and, eq, notExists } from "drizzle-orm";
 import { auth, desktopProviders } from "./auth";
+import { db, schema } from "./db";
 import { env } from "./env";
 import { apiError, CORS_HEADERS, json } from "./http";
 
@@ -101,6 +103,16 @@ export async function desktopExchange(code: string): Promise<Response> {
   // The time of the sign-in stays: an old sign-in of the browser is also old in the app.
   const { internalAdapter } = await auth.$context;
   const app = await internalAdapter.createSession(session.user.id, false, { createdAt: session.session.createdAt });
+  // A password reset between the two steps ended the session of the browser, but not this new one.
+  const source = db
+    .select({ id: schema.session.id })
+    .from(schema.session)
+    .where(eq(schema.session.id, session.session.id));
+  const ended = await db
+    .delete(schema.session)
+    .where(and(eq(schema.session.id, app.id), notExists(source)))
+    .returning({ id: schema.session.id });
+  if (ended.length > 0) return apiError("unauthorized", "This sign-in code is not valid. Sign in again.");
   const res = json({ ok: true, userId: session.user.id });
   res.headers.set("set-auth-token", app.token);
   res.headers.set("Access-Control-Expose-Headers", CORS_HEADERS["Access-Control-Expose-Headers"]);
