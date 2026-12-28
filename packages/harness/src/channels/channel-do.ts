@@ -110,8 +110,10 @@ export class ChannelDO extends Agent<HarnessEnv> {
               cardLine((r.cards as SurfaceCard[])[0]),
           })),
       redact: async (text) => (await this.hub()).redactVaultValues(text),
-      announce: () =>
-        this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "channel", id: this.ids.channelId })),
+      announce: (read) =>
+        this.broadcast(
+          encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "channel", id: this.ids.channelId, read }),
+        ),
       retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
       active: () => !this.destroyed,
     }));

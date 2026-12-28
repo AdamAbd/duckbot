@@ -303,7 +303,7 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 | --- | --- |
 | `duckbot.group-updated` | `{ groupId }`. Refetch `groupState`. |
 | `duckbot.channel-updated` | `{ channelId, threadId }`. Refetch `channelState` and the open Thread. |
-| `duckbot.conversation-updated` | `{ kind, id }`. Also on the chat socket. Refetch `listConversations`. |
+| `duckbot.conversation-updated` | `{ kind, id, read? }`. Also on the chat socket. Refetch `listConversations`. With `read` (`readAt`, `unread`), only the read position changed: use these values and do not refetch. |
 
 `RUN_ERROR` with `code: "model_key_missing"` means the User has no Main Model or Model BYOK Key.
 

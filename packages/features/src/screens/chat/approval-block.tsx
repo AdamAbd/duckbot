@@ -18,10 +18,10 @@ type Answer = { editedArgs?: unknown; choice?: number };
 
 /**
  * Resolve through REST; the card changes only when the server confirms (ADR 0011). After an error the
- * card stays open and shows the text from `errors`.
+ * card stays open and shows the text from `errors`. `live`: the socket of this Bot is open.
  */
-export function useApprovalActions(bot: string) {
-  const resolve = useResolveApproval(bot);
+export function useApprovalActions(bot: string, options?: { live?: boolean }) {
+  const resolve = useResolveApproval(bot, options);
   const pending = useRef(new Set<string>());
   const [busy, setBusy] = useState<Record<string, Busy>>({});
   const [errors, setErrors] = useState<Record<string, string | null>>({});

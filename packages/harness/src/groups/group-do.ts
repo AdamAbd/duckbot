@@ -106,8 +106,8 @@ export class GroupDO extends Agent<HarnessEnv> {
         );
         return hub.redactVaultValues(text);
       },
-      announce: () =>
-        this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "group", id: this.ids.groupId })),
+      announce: (read) =>
+        this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "group", id: this.ids.groupId, read })),
       retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
       active: () => !this.destroyed,
     }));

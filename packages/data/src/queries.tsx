@@ -20,6 +20,7 @@ import type {
   BrainOverrides,
   ChannelView,
   ConversationKind,
+  ConversationSummary,
   Delegation,
   GroupView,
   ModelCatalog,
@@ -29,7 +30,7 @@ import type {
   TaskView,
 } from "@duckbot/domain";
 import { isFavorite, isOpenDelegation, MODEL_CATALOG, modelKey, withFavorite } from "@duckbot/domain";
-import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
+import { DUCKBOT_EVENTS, parseDuckbotEvent, type ConversationUpdatedValue } from "./ws";
 import {
   createContext,
   useCallback,
@@ -42,7 +43,7 @@ import {
 } from "react";
 import { ApiError, type ApiClient, type SignInInput, type SignUpInput } from "./client";
 import type { MeResponse, PauseAllResponse, RouteBody } from "./contract";
-import { activeTurn, type LiveState, type LiveStore } from "./live";
+import { activeTurn, type LiveState, type LiveStore, type LiveTurn } from "./live";
 import { usePlatform, type PushPermission } from "./platform";
 
 /**
@@ -125,6 +126,9 @@ export const queryKeys = {
   reports: ["reports"] as const,
   report: (id: string) => ["reports", id] as const,
 };
+
+/** Key of the changes that a chat makes itself. They change no Skill, App, or Bot. */
+export const CHAT_MUTATION = ["chat"] as const;
 
 const ME_QUERY_HASH = hashKey(queryKeys.me);
 
@@ -263,21 +267,43 @@ export function useMarkConversationRead(kind: ConversationKind, id: string | und
   const row = data?.find((c) => c.kind === kind && c.id === id);
   const due = visible && !!seenAt && !!row && row.unread > 0 && (!row.readAt || row.readAt < seenAt);
   const { mutate } = useMutation({
+    mutationKey: CHAT_MUTATION,
     mutationFn: (args: { id: string; upTo: string }) => api.readConversation(kind, args.id, args.upTo),
     networkMode: "always",
     retry: shouldRetryQuery,
     onSuccess: async (next) => {
-      // A list request from before this write would show the old count again.
+      // A list request from before this write would show the old count again. It can also be there for
+      // another change, so the list loads again.
+      const loading = qc.getQueryState(queryKeys.conversations)?.fetchStatus === "fetching";
       await qc.cancelQueries({ queryKey: queryKeys.conversations });
       qc.setQueryData<Array<typeof next>>(queryKeys.conversations, (list) =>
         list?.map((c) => (c.kind === next.kind && c.id === next.id ? next : c)),
       );
+      if (loading) void qc.invalidateQueries({ queryKey: queryKeys.conversations });
     },
   });
   // One request for each new message. The answer or a refresh of the list must not start another one.
   useEffect(() => {
     if (due && id && seenAt) mutate({ id, upTo: seenAt });
   }, [due, id, seenAt, mutate]);
+}
+
+/** Another Surface, or this one, read the conversation. The event has the new values, so the list does not load. */
+function showConversationRead(qc: QueryClient, { kind, id, read }: ConversationUpdatedValue) {
+  const queryKey = queryKeys.conversations;
+  const state = qc.getQueryState(queryKey);
+  if (!state || !read) return;
+  // The answer to this request can be older than the event.
+  if (state.fetchStatus !== "idle") return refreshLive(qc, { queryKey });
+  qc.setQueryData<ConversationSummary[]>(
+    queryKey,
+    (list) =>
+      list?.map((c) =>
+        c.kind === kind && c.id === id && (c.readAt ?? "") <= (read.readAt ?? "") ? { ...c, ...read } : c,
+      ),
+    // The other conversations are as old as before.
+    { updatedAt: state.dataUpdatedAt },
+  );
 }
 
 export function useMessages(bot: string, thread?: string) {
@@ -300,10 +326,15 @@ export function useApprovals(bot: string, status?: string, { pollId }: { pollId?
   });
 }
 
-export function useResolveApproval(bot: string) {
+/**
+ * `live`: the socket of this Bot is open. Its events load the lists again when each one has the answer, so the
+ * lists do not load here too.
+ */
+export function useResolveApproval(bot: string, { live = false }: { live?: boolean } = {}) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: CHAT_MUTATION,
     mutationFn: (args: { id: string } & RouteBody<"resolveApproval">) =>
       api.resolveApproval(bot, args.id, {
         approved: args.approved,
@@ -319,7 +350,8 @@ export function useResolveApproval(bot: string) {
       ),
     // The card shows "Approved" only from this server-confirmed state. After an error the server can
     // have the answer too: another Surface was first, or the reply was lost.
-    onSettled: () => {
+    onSettled: (_saved, error) => {
+      if (live && !error) return;
       void qc.invalidateQueries({ queryKey: ["tasks"] });
       void qc.invalidateQueries({ queryKey: queryKeys.conversations });
       void qc.invalidateQueries({ queryKey: ["desk"] });
@@ -1083,21 +1115,21 @@ function refreshLive(qc: QueryClient, filters: InvalidateQueryFilters) {
 
 /**
  * Keep HTTP queries fresh from live events: refetch messages on `thread-updated`, Approvals on
- * `approval-updated`, and turns when a turn changes status.
+ * `approval-updated`, and turns when a turn waits or ends. Each event loads only what it can change: one
+ * Approval has about 20 events, so a read that is not necessary counts many times (#246).
  */
 export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "main") {
   const qc = useQueryClient();
   const state = useLiveState(store);
   const version = state.threadVersion[threadId] ?? 0;
   const approvalVersion = state.approvalVersion ?? 0;
-  const statuses = Object.values(state.turns)
-    .map((t) => `${t.runId}:${t.status}`)
-    .join(",");
+  const statusesOf = (turns: LiveTurn[]) => turns.map((t) => `${t.runId}:${t.status}`).join(",");
+  const turns = Object.values(state.turns);
+  const statuses = statusesOf(turns);
+  const settled = statusesOf(turns.filter((t) => t.status !== "working"));
+  const ended = statusesOf(turns.filter((t) => t.status !== "working" && t.status !== "waiting"));
   useEffect(() => {
-    if (version > 0) {
-      refreshLive(qc, { queryKey: queryKeys.messages(bot, threadId) });
-      refreshLive(qc, { queryKey: queryKeys.bots, exact: true });
-    }
+    if (version > 0) refreshLive(qc, { queryKey: queryKeys.messages(bot, threadId) });
   }, [qc, bot, threadId, version]);
   useEffect(() => {
     if (approvalVersion === 0) return;
@@ -1108,9 +1140,16 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     refreshLive(qc, { queryKey: ["tasks"] });
   }, [qc, bot, approvalVersion]);
   useEffect(() => {
+    if (settled) refreshLive(qc, { queryKey: queryKeys.turns(bot, threadId) });
+  }, [qc, bot, threadId, settled]);
+  useEffect(() => {
+    // The sidebar has its message, count, and status from the conversations. Names and `Paused` have no event.
+    if (ended) refreshLive(qc, { queryKey: queryKeys.bots, exact: true });
+  }, [qc, ended]);
+  useEffect(() => {
     if (!statuses) return;
-    refreshLive(qc, { queryKey: queryKeys.turns(bot, threadId) });
-    refreshLive(qc, { queryKey: queryKeys.bots, exact: true });
+    // The event has all data of a Turn that starts, for this page. The next page must load it.
+    void qc.invalidateQueries({ queryKey: queryKeys.turns(bot, threadId), refetchType: "none" });
     // Bot tools change Routines, Tasks, and Memory during turns.
     refreshLive(qc, { queryKey: ["routines"] });
     refreshLive(qc, { queryKey: ["bots", bot, "routines"] });
@@ -1121,6 +1160,10 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
   useEffect(() => {
     if (deskVersion > 0) refreshLive(qc, { queryKey: ["desk"] });
   }, [qc, deskVersion]);
+  const { conversationRead } = state;
+  useEffect(() => {
+    if (conversationRead) showConversationRead(qc, conversationRead);
+  }, [qc, conversationRead]);
   const conversationVersion = state.conversationVersion ?? 0;
   useEffect(() => {
     if (conversationVersion > 0) refreshLive(qc, { queryKey: queryKeys.conversations });
@@ -2231,7 +2274,8 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
         if (event.name === DUCKBOT_EVENTS.groupUpdated) refresh(null);
         if (event.name === DUCKBOT_EVENTS.channelUpdated) refresh(event.value.threadId);
         if (event.name === DUCKBOT_EVENTS.conversationUpdated) {
-          void qc.invalidateQueries({ queryKey: queryKeys.conversations });
+          if (event.value.read) showConversationRead(qc, event.value);
+          else void qc.invalidateQueries({ queryKey: queryKeys.conversations });
         }
       };
       socket.onclose = () => {

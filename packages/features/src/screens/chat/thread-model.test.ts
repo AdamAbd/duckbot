@@ -1220,3 +1220,45 @@ describe("Reactions", () => {
     expect(reactOf(steps[3]!)).toEqual([["Thanks", reacted.reactions]]);
   });
 });
+
+describe("the order while the list of messages loads (#246)", () => {
+  const reply = (runId: string, content: string) => ({
+    id: `a_${runId}`,
+    role: "assistant" as const,
+    runId,
+    parts: [{ type: "text" as const, content }],
+  });
+  const sent = (runId: string, text: string, s: number) => ({ runId, text, createdAt: Date.parse(T(s)) });
+  const order = (over: Partial<ThreadInput>) =>
+    buildThread(input(over)).map((i) =>
+      i.kind === "user"
+        ? i.text
+        : i.kind === "bot"
+          ? [...i.before, ...i.after].map((s) => (s.kind === "text" ? s.message.text : s.kind)).join()
+          : "",
+    );
+  const old = [msg("u0", "user", "Before", "r0", 1), msg("a_r0", "assistant", "Old reply", "r0", 2)];
+  const r0 = turn("r0", "done", 1);
+
+  it("a reply that streams is below its User message, which the list does not have yet", () => {
+    const over = { messages: old, overlay: [reply("r1", "New reply")], pending: [sent("r1", "Question", 9)] };
+    const expected = ["Before", "Old reply", "Question", "New reply"];
+    for (const status of ["working", "done"] as const)
+      expect(order({ ...over, turns: [r0, turn("r1", status, 9)] })).toEqual(expected);
+    // The status of the Turn can come later than the reply.
+    expect(order({ ...over, turns: [r0] })).toEqual(expected);
+  });
+
+  it("the reply after an Approval is below the User message too", () => {
+    const turns = [r0, turn("r1", "done", 9), turn("r2", "working", 10, { parentRunId: "r1" })];
+    const over = { messages: old, turns, pending: [sent("r1", "Question", 9)] };
+    expect(order({ ...over, overlay: [reply("r2", "Sent")] })).toEqual(["Before", "Old reply", "Question", "Sent"]);
+    expect(order({ ...over, overlay: [] })).toEqual(["Before", "Old reply", "Question", ""]);
+  });
+
+  it("a newer message that waits stays below the reply to the older one", () => {
+    const pending = [sent("r1", "Question", 9), sent("r2", "And this", 10)];
+    const over = { messages: old, turns: [r0, turn("r1", "working", 9)], overlay: [reply("r1", "New reply")] };
+    expect(order({ ...over, pending })).toEqual(["Before", "Old reply", "Question", "New reply", "And this"]);
+  });
+});
