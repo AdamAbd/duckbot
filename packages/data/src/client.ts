@@ -362,6 +362,7 @@ export function createApiClient(options: ApiClientOptions) {
       if (!res.ok) throw await parseError(res);
       return { audio: await res.blob(), cut: res.headers.get(SPEECH_CUT_HEADER) === "1" };
     },
+    listPictureOptions: ({ vendor, model }: ModelRef) => call("listPictureOptions", { query: { vendor, model } }),
     listSpeechVoices: ({ vendor, model }: ModelRef) => call("listSpeechVoices", { query: { vendor, model } }),
 
     // ---- Typed routes ----
@@ -372,6 +373,9 @@ export function createApiClient(options: ApiClientOptions) {
     getBot: (bot: string) => call("getBot", { params: { bot } }),
     setReaction: (bot: string, id: string, emoji: string | null) =>
       call("setReaction", { params: { bot, id }, body: { emoji } }),
+    makePictureAgain: (bot: string, id: string, attempt: number) =>
+      call("makePictureAgain", { params: { bot, id }, body: { attempt } }),
+    closePicture: (bot: string, id: string) => call("closePicture", { params: { bot, id } }),
     listMessages: (bot: string, thread?: string) => call("listMessages", { params: { bot }, query: { thread } }),
     wsTicket: (bot: string) => call("wsTicket", { params: { bot } }),
     listApprovals: (bot: string, status?: string) => call("listApprovals", { params: { bot }, query: { status } }),

@@ -17,6 +17,7 @@ it.each([
   [404, "model_not_found", null],
   [403, "Project `proj_1` does not have access to model `gpt-5.5`", null],
   [400, "Unsupported parameter: 'reasoning_effort'", null],
+  [403, '{"error":{"code":403,"metadata":{"error_type":"content_policy_violation"}}}', null],
 ] as const)("reads %i %s as %s", (status, text, code) => {
   expect(classifyProviderFailure(status, text)).toBe(code);
 });

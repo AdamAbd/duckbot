@@ -26,6 +26,7 @@ vi.mock("../../lib/emojis.gen", () => ({
 const { ChatMessage } = await import("./chat-message.native");
 const { Toaster, toast } = await import("../ui/sonner.native");
 const { AttachmentTile } = await import("./attachment-tile.native");
+const { ChatPicture } = await import("./chat-picture.native");
 const { FilePreview } = await import("./file-preview.native");
 const { WorkedTrace } = await import("./worked-trace.native");
 const { MessageList } = await import("./message-list.native");
@@ -313,6 +314,21 @@ describe("native AttachmentTile", () => {
     fireEvent.click(screen.getByLabelText("Try to upload plan.txt again"));
     expect(onRetry).toHaveBeenCalledOnce();
   });
+});
+
+it("native ChatPicture shows its work, then the picture with its actions (#220)", () => {
+  const onAgain = vi.fn();
+  const onShow = vi.fn();
+  const frame = { name: "Picture", width: 300, height: 200, onShow };
+  const { rerender } = render(
+    <ChatPicture {...frame} doing="Making the image…" note="OpenAI gets your description." />,
+  );
+  expect(screen.getByText("Making the image…")).toBeTruthy();
+  expect(onShow).toHaveBeenCalledOnce();
+  rerender(<ChatPicture {...frame} src="data:image/png;base64,AA==" onAgain={onAgain} />);
+  expect(screen.getByLabelText("Picture")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Make again: Picture"));
+  expect(onAgain).toHaveBeenCalledOnce();
 });
 
 describe("native WorkedTrace", () => {

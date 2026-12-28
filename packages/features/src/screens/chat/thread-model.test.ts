@@ -107,6 +107,38 @@ function input(over: Partial<ThreadInput>): ThreadInput {
 }
 
 describe("buildThread", () => {
+  it("shows the pictures of a turn above its text, also while it works and without text", () => {
+    const pictures = [
+      {
+        id: "pic_1",
+        state: "making" as const,
+        width: 3,
+        height: 2,
+        vendor: "openai" as const,
+        edit: false,
+        message: null,
+        attempt: 1,
+      },
+    ];
+    const works = input({
+      messages: [msg("u1", "user", "Draw a duck", "r1", 1)],
+      turns: [turn("r1", "working", 1, { pictures })],
+    });
+    expect(buildThread(works)[1]).toMatchObject({ kind: "bot", after: [{ kind: "pictures", pictures }] });
+    const done = input({
+      messages: [...works.messages, msg("a1", "assistant", "Here it is.", "r1", 3)],
+      turns: [turn("r1", "done", 1, { pictures })],
+    });
+    expect(buildThread(done)[1]).toMatchObject({
+      after: [{ kind: "pictures" }, { kind: "text", message: { text: "Here it is." } }],
+    });
+    const silent = input({
+      messages: [msg("a1", "assistant", "NOTHING_TO_REPORT", "r1", 3)],
+      turns: [turn("r1", "done", 1, { pictures, origin: "routine" })],
+    });
+    expect(buildThread(silent)).toMatchObject([{ after: [{ kind: "pictures" }] }]);
+  });
+
   it("gives a User message the file states of the server", () => {
     const parts = [{ type: "text" as const, content: "hi", fileStates: { f1: "missing" as const } }];
     const [item] = buildThread(input({ messages: [msg("u1", "user", "hi", "r1", 1, { parts })] }));

@@ -508,6 +508,24 @@ describe("useLiveState after a reconnect", () => {
     store.dispatch(DUCKBOT_EVENTS.hello, { activeTurns: [{ ...turn("r_works", "working"), steps: [] }] });
     expect(Object.keys(store.getState().turns).sort()).toEqual(["r_done", "r_works"]);
   });
+
+  it("takes the pictures of an ended Turn from its event, and from the server after a reconnect (#220)", () => {
+    const store = createLiveStore();
+    const picture = { id: "pic_1", state: "making", width: 3, height: 2, vendor: "openai", edit: false };
+    const pictures = [{ ...picture, message: null, attempt: 2 }];
+    const turn = {
+      runId: "r1",
+      threadId: "main",
+      origin: "user",
+      status: "done",
+      startedAt: "2026-12-29T09:00:00.000Z",
+    };
+    store.dispatch(DUCKBOT_EVENTS.turnStatus, { ...turn, pictures });
+    expect(store.getState().turns.r1!.pictures).toEqual(pictures);
+    // This picture can be there now.
+    store.dispatch(DUCKBOT_EVENTS.hello, { activeTurns: [] });
+    expect(store.getState().turns.r1!.pictures).toBeUndefined();
+  });
 });
 
 describe("useSurfaceLive", () => {

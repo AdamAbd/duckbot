@@ -33,6 +33,8 @@ export const messages = sqliteTable(
     quote: text("quote", { mode: "json" }),
     /** The Run of `runId` has steps, and this is its last bubble: `Show steps` is here. */
     hasSteps: integer("has_steps", { mode: "boolean" }).default(false).notNull(),
+    /** JSON `PictureView[]`: the pictures of this reply. The Bot has the full record. */
+    pictures: text("pictures", { mode: "json" }),
   },
   (t) => [
     index("group_messages_seq_idx").on(t.seq),

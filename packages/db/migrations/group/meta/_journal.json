@@ -22,6 +22,13 @@
       "when": 1798421985280,
       "tag": "0002_unique_tusk",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798486673540,
+      "tag": "0003_lively_leper_queen",
+      "breakpoints": true
     }
   ]
 }

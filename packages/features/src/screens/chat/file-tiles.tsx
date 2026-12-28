@@ -119,24 +119,9 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** The preview of one file. Mount it with the `id` as its key. */
-export function ChatFilePreview({
-  place,
-  file,
-  onClose,
-}: {
-  place: ChatFilePlace;
-  file: PreviewFile;
-  onClose: () => void;
-}) {
+/** Saves or copies the data of a file, and tells the User when that did not work. */
+export function useFileActions(file: Pick<PreviewFile, "name" | "mime">) {
   const { kind, saveFile } = usePlatform();
-  const mobile = kind === "mobile";
-  const picture = file.mime.startsWith("image/");
-  // React Native has no canvas for PDF.js.
-  const noPreview = mobile && file.mime === "application/pdf";
-  const { data: blob, error, refetch } = useChatFileBlob(place, file.id, !noPreview, file.local);
-  const shown = useFilePreviewContent({ blob, mime: file.mime, error });
-  const content = noPreview ? { kind: "error" as const, message: "The phone app can't show a PDF yet." } : shown;
   const save = (saved: Blob) => {
     if (!saveFile) return download(saved, file.name);
     saveFile({ filename: file.name, mimeType: file.mime, content: saved }).then(
@@ -148,6 +133,27 @@ export function ChatFilePreview({
     void copyPicture(copied).then((ok) =>
       ok ? toast("Copied") : toast.error("Couldn't copy the picture.", { description: "Download it instead." }),
     );
+  return { save, copy };
+}
+
+/** The preview of one file. Mount it with the `id` as its key. */
+export function ChatFilePreview({
+  place,
+  file,
+  onClose,
+}: {
+  place: ChatFilePlace;
+  file: PreviewFile;
+  onClose: () => void;
+}) {
+  const mobile = usePlatform().kind === "mobile";
+  const picture = file.mime.startsWith("image/");
+  // React Native has no canvas for PDF.js.
+  const noPreview = mobile && file.mime === "application/pdf";
+  const { data: blob, error, refetch } = useChatFileBlob(place, file.id, !noPreview, file.local);
+  const shown = useFilePreviewContent({ blob, mime: file.mime, error });
+  const content = noPreview ? { kind: "error" as const, message: "The phone app can't show a PDF yet." } : shown;
+  const { save, copy } = useFileActions(file);
   return (
     <FilePreview
       open

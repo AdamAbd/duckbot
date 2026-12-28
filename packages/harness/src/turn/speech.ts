@@ -14,8 +14,8 @@ const MAX_VOICE_PAGES = 5;
 /** Each supported browser and WebView plays MP3, and both vendors make it. */
 export const SPEECH_MIME = "audio/mpeg";
 
-type Endpoint = Pick<ModelEndpoint, "baseURL" | "model" | "headers">;
-interface Access {
+export type Endpoint = Pick<ModelEndpoint, "baseURL" | "model" | "headers">;
+export interface Access {
   apiKey: string;
   fetch: typeof fetch;
 }

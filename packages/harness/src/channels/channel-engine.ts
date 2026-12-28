@@ -12,6 +12,7 @@ import {
   type ChannelState,
   type ChannelTriggerKind,
   type ChannelView,
+  type PictureView,
   type PutDeskItemInput,
   type Quote,
   type SurfaceCard,
@@ -28,16 +29,19 @@ import { errorFields, logEvent } from "../observability/log";
 import { oneEmoji } from "../turn/reactions";
 import {
   canGetBotReaction,
+  changedPictures,
   earlierReactionNotes,
   fileStatesOf,
   firstLine,
   mergeFileStates,
   messageNotes,
+  savedPictures,
   quoteToSave,
   resultCards,
   sameQuote,
   savedQuote,
   surfacePrompt,
+  withPictureIds,
   type StartSurfaceRunInput,
   type StartSurfaceRunResult,
   type SurfaceRunEvent,
@@ -222,6 +226,7 @@ export class ChannelEngine {
       runId?: string | null;
       idempotencyKey?: string;
       quote?: SurfaceQuote | null;
+      pictures?: PictureView[] | undefined;
     } = {},
   ): string {
     const id = `cpost_${crypto.randomUUID()}`;
@@ -241,6 +246,7 @@ export class ChannelEngine {
         createdAt: now,
         idempotencyKey: extra.idempotencyKey ?? null,
         quote: extra.quote ?? null,
+        pictures: extra.pictures?.length ? extra.pictures : null,
       })
       .run();
     this.db.update(schema.threads).set({ updatedAt: now }).where(eq(schema.threads.id, threadId)).run();
@@ -291,6 +297,7 @@ export class ChannelEngine {
       cards: (r.cards as SurfaceCard[]) ?? [],
       ...(quote ? { quote: { ...quote, ...(quoteName ? { name: quoteName } : {}) } } : {}),
       ...(reactions.length > 0 ? { reactions: reactionViews(reactions, (id) => this.formerName(id)) } : {}),
+      ...savedPictures(r.pictures),
       ...(r.hasSteps && r.runId ? { stepsOf: r.runId } : {}),
       createdAt: new Date(r.createdAt).toISOString(),
     };
@@ -781,7 +788,7 @@ export class ChannelEngine {
     const answered = posts.map((p) => p.botId).lastIndexOf(botId);
     const lines = posts.map((p, i) => ({
       speaker: name(p),
-      text: p.markdown,
+      text: withPictureIds(p.markdown, savedPictures(p.pictures).pictures),
       files: filesOf(p),
       answered: i < answered,
       notes: messageNotes({ quote: savedQuote(p.quote) ?? undefined }, reactions.get(p.id), reader),
@@ -829,6 +836,16 @@ export class ChannelEngine {
       this.ports.changed(work?.threadId ?? null);
       return;
     }
+    if (event.type === "pictures") {
+      const rows = this.db.select().from(schema.posts).where(eq(schema.posts.runId, event.runId)).all();
+      for (const { id, threadId, pictures: saved } of rows) {
+        const pictures = changedPictures(saved, event.pictures);
+        if (!pictures) continue;
+        this.db.update(schema.posts).set({ pictures }).where(eq(schema.posts.id, id)).run();
+        this.ports.changed(threadId);
+      }
+      return;
+    }
     if (!work) return;
     const threadId = work.threadId;
     switch (event.type) {
@@ -846,6 +863,7 @@ export class ChannelEngine {
             ...resultCards(event),
           ],
           runId: event.runId,
+          pictures: event.pictures,
         });
         this.db
           .update(schema.work)
@@ -859,14 +877,16 @@ export class ChannelEngine {
         this.db.delete(schema.work).where(eq(schema.work.runId, event.runId)).run();
         const silent = !event.text.trim() || isNothingToReport(event.text);
         const cards = resultCards(event);
+        const { pictures = [] } = event;
         const reacted =
           event.reaction !== undefined &&
           event.status === "done" &&
           cards.length === 0 &&
+          pictures.length === 0 &&
           this.reactAsBot(threadId, event.botId, event.reaction, work.startedAt);
         if (event.status !== "done" || silent || reacted) {
-          if (cards.length > 0)
-            this.addPost(threadId, { kind: "bot", botId: event.botId }, "", { cards, runId: event.runId });
+          if (cards.length > 0 || pictures.length > 0)
+            this.addPost(threadId, { kind: "bot", botId: event.botId }, "", { cards, pictures, runId: event.runId });
           if (event.hasSteps) this.placeShowSteps(event.runId);
           if (event.status === "failed") {
             const bot = config.channel.members.find((m) => m.id === event.botId);
@@ -875,7 +895,11 @@ export class ChannelEngine {
           this.ports.changed(threadId);
           return;
         }
-        this.addPost(threadId, { kind: "bot", botId: event.botId }, event.text, { cards, runId: event.runId });
+        this.addPost(threadId, { kind: "bot", botId: event.botId }, event.text, {
+          cards,
+          pictures,
+          runId: event.runId,
+        });
         if (event.hasSteps) this.placeShowSteps(event.runId);
         const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get()!;
         const streak = t.botStreak + 1;

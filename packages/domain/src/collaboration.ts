@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ChatFileState, MAX_CHAT_FILES, SentChatFile, splitChatFiles } from "./chat-files";
 import { Id, Slug, Timestamp } from "./ids";
+import { PictureViews } from "./pictures";
 import { Quote, SurfaceQuote } from "./quote";
 import { SurfaceReaction } from "./reaction";
 
@@ -188,6 +189,8 @@ const ActionFields = {
   quote: SurfaceQuote.optional().catch(undefined),
   /** The oldest first. At most one for each author. */
   reactions: z.array(SurfaceReaction).optional().catch(undefined),
+  /** The pictures that the Bot made for this reply. They belong to the Group or the Channel. */
+  pictures: PictureViews,
   /** The Run whose steps `Show steps` opens. Only on its last bubble, and only when it has steps. */
   stepsOf: Id.optional(),
 };

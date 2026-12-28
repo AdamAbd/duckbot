@@ -13,5 +13,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0002_unique_tusk",
     "sql": "CREATE TABLE `group_reactions` (\n\t`seq` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`message_id` text NOT NULL,\n\t`author` text NOT NULL,\n\t`emoji` text NOT NULL\n);\n--> statement-breakpoint\nCREATE UNIQUE INDEX `group_reactions_author_idx` ON `group_reactions` (`message_id`,`author`);--> statement-breakpoint\nALTER TABLE `group_messages` ADD `quote` text;--> statement-breakpoint\nALTER TABLE `group_messages` ADD `has_steps` integer DEFAULT false NOT NULL;"
+  },
+  {
+    "tag": "0003_lively_leper_queen",
+    "sql": "ALTER TABLE `group_messages` ADD `pictures` text;"
   }
 ];

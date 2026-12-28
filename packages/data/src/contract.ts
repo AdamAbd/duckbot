@@ -1,6 +1,9 @@
 import {
   ActiveWork,
   ChatFile,
+  MakePictureAgainInput,
+  PictureOptions,
+  PictureView,
   SpeechVoice,
   Transcription,
   UploadChatFile,
@@ -414,6 +417,20 @@ export const API = {
     body: SetReactionInput,
     response: MessageReactions,
     summary: "The one Reaction of the User on a message of the direct chat. `null` removes it. It starts no Turn.",
+  }),
+  makePictureAgain: route({
+    method: "POST",
+    path: "/api/bots/:bot/pictures/:id",
+    body: MakePictureAgainInput,
+    response: PictureView,
+    summary: "`Try again` or `Make again`: one new call for one picture. The answer comes before the picture.",
+  }),
+  closePicture: route({
+    method: "DELETE",
+    path: "/api/bots/:bot/pictures/:id",
+    body: undefined,
+    response: Ok,
+    summary: "Remove the card without an Image Model (`Not now`), or stop the call of `Try again` or `Make again`.",
   }),
   wsTicket: route({
     method: "POST",
@@ -956,6 +973,13 @@ export const API = {
     body: undefined,
     response: z.array(SpeechVoice),
     summary: "The voices of one Speech Model (`?vendor=&model=`).",
+  }),
+  listPictureOptions: route({
+    method: "GET",
+    path: "/api/settings/picture-options",
+    body: undefined,
+    response: PictureOptions,
+    summary: "The quality and the shapes of one Image Model (`?vendor=&model=`).",
   }),
   listVendors: route({
     method: "GET",

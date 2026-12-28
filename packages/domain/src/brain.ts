@@ -109,11 +109,12 @@ export type CodexOptions = z.infer<typeof CodexOptions>;
  * Optional Models for one type of work (M37). The name of a slot is also the `ModelType` of its Models. A slot
  * comes here only when its function ships, because Settings shows each slot of this list.
  */
-export const AdvancedSlot = z.enum(["decision", "speech", "transcription"]);
+export const AdvancedSlot = z.enum(["decision", "image", "speech", "transcription"]);
 export type AdvancedSlot = z.infer<typeof AdvancedSlot>;
 
 export const ADVANCED_SLOT_LABELS: Record<AdvancedSlot, string> = {
   decision: "Decision Model",
+  image: "Image Model",
   speech: "Speech Model",
   transcription: "Transcription Model",
 };
@@ -121,6 +122,7 @@ export const ADVANCED_SLOT_LABELS: Record<AdvancedSlot, string> = {
 /** The vendors that Duck Bot can call for each slot. */
 export const ADVANCED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]> = {
   decision: ["openrouter"],
+  image: ["openai", "google", "openrouter"],
   speech: ["openai", "elevenlabs"],
   transcription: ["openai"],
 };
@@ -130,8 +132,22 @@ export const isAdvancedSlot = (slot: string | undefined): slot is AdvancedSlot =
 /** The ID of a voice at its vendor: a name at OpenAI, and a random ID at ElevenLabs. */
 export const VoiceId = z.string().regex(/^[\w-]{1,100}$/);
 
-/** An Advanced Model has no Effort. `voice` is for the Speech Model. Absent: the first voice of the Model. */
-export const AdvancedAssignment = z.object({ model: ModelRef, voice: VoiceId.optional() });
+/**
+ * One quality or shape of an Image Model, as its vendor writes it: `high`, `2K`, `16:9`. The list of a vendor changes,
+ * so the saved value is not an enum: an option that Duck Bot does not know must not break the settings.
+ */
+export const PictureOption = z.string().regex(/^[\w.:-]{1,40}$/);
+
+/**
+ * An Advanced Model has no Effort. `voice` is for the Speech Model. Absent: the first voice of the Model. `quality` and
+ * `shape` are for the Image Model. Absent: the vendor selects.
+ */
+export const AdvancedAssignment = z.object({
+  model: ModelRef,
+  voice: VoiceId.optional(),
+  quality: PictureOption.optional(),
+  shape: PictureOption.optional(),
+});
 export type AdvancedAssignment = z.infer<typeof AdvancedAssignment>;
 
 /** One optional entry for each slot of `AdvancedSlot`. A new slot needs no other change of the saved data. */

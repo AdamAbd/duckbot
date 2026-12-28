@@ -78,6 +78,7 @@ import { ApprovalBlock, useApprovalActions } from "./approval-block";
 import { A4_CHIP_LABELS, useOnboardingItems } from "./onboarding";
 import { IncomingEmailCard } from "./email-card";
 import { ReportCard } from "./report-card";
+import { MadePictures } from "./made-pictures";
 import { ProblemCard } from "./problem-card";
 import { SecretRequestBlock } from "./secret-card";
 import {
@@ -457,6 +458,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         return <SecretRequestBlock key={key} requestId={segment.requestId} />;
       case "report":
         return <ReportCard key={key} reportId={segment.reportId} title={segment.title} url={segment.url} />;
+      case "pictures":
+        return (
+          <MadePictures key={`pictures-${segment.pictures[0]?.id}`} bot={bot} place={bot} pictures={segment.pictures} />
+        );
     }
   };
 
