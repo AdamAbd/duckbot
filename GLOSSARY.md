@@ -40,6 +40,10 @@ A language model from an AI vendor that Duck Bot accesses with a BYOK Key owned 
 Three named Model assignments with global defaults and per-Bot overrides. **Main Model** handles primary turns, **Background Model** handles titles, summaries, Heartbeats, and Dreaming, and **Backup Model** handles failover.
 *Do not use*: Primary model, Background tasks
 
+**Favorite**
+A Model that the User marked with a star in the Model picker. The account saves the Favorites, and each Surface shows them first.
+*Do not use*: Pinned model, bookmark
+
 **Advanced Models**
 Optional Models for one type of work: `Decision`, `Image`, `Speech`, and `Transcription`. M44 adds `Realtime`. Settings → Models has the global choice in its foldable `Advanced` part. Each Bot can have its own choice in Bot Panel → `Models`. `Default` uses the global choice. This is not Advanced Mode. Planned for [M37](docs/roadmap/phase-3-models.md).
 *Do not use*: Specialist models, extra models

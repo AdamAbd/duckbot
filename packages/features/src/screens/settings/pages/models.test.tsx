@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {
-  modelKey,
+  withFavorite,
   type ModelRef,
   type ModelSlots,
   type SetModelFavoriteInput,
@@ -66,11 +66,7 @@ function open(
 ) {
   let saved = slots;
   let stars = favorites;
-  const setModelFavorite = vi.fn(async ({ model, favorite }: SetModelFavoriteInput) => {
-    stars = stars.filter((m) => modelKey(m) !== modelKey(model));
-    if (favorite) stars = [...stars, model];
-    return stars;
-  });
+  const setModelFavorite = vi.fn(async (star: SetModelFavoriteInput) => (stars = withFavorite(stars, star)));
   const setModelSlots = vi.fn(async (next: ModelSlots) => (saved = next));
   const updateVendor = vi.fn(async () => vendors);
   const href = { current: "" };
@@ -305,11 +301,15 @@ describe("Favorite Models", () => {
   });
 
   it("goes back to the saved star after a failure", async () => {
-    open("&slot=main", { setModelFavorite: () => Promise.reject(new Error("Offline")) });
+    let fail = () => {};
+    open("&slot=main", {
+      setModelFavorite: () => new Promise((_, reject) => (fail = () => reject(new Error("Offline")))),
+    });
     const dialog = await picker("Main model");
     const add = { name: "Add OpenAI GPT-5.5 to favorites" };
     fireEvent.click(await within(dialog).findByRole("button", add));
     await within(dialog).findByRole("button", { name: "Remove OpenAI GPT-5.5 from favorites" });
+    fail();
     expect(await within(dialog).findByRole("button", add)).toBeTruthy();
   });
 

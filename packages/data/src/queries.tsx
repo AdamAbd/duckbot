@@ -27,7 +27,7 @@ import type {
   TaskStatus,
   TaskView,
 } from "@duckbot/domain";
-import { isOpenDelegation, modelKey } from "@duckbot/domain";
+import { isFavorite, isOpenDelegation, modelKey, withFavorite } from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
@@ -413,27 +413,42 @@ export function useModelFavorites() {
 
 const SET_MODEL_FAVORITE = ["settings", "model-favorites", "set"] as const;
 
-/** Shows the star at once. If the save fails, only this star goes back. */
-export function useSetModelFavorite() {
+/**
+ * Shows the star at once. If the save fails, only this star goes back, and `onError` runs, also after the screen
+ * closes.
+ */
+export function useSetModelFavorite(onError: (error: unknown) => void) {
   const api = useApiClient();
   const qc = useQueryClient();
-  const show = ({ model, favorite }: RouteBody<"setModelFavorite">) =>
-    qc.setQueryData<ModelFavorites>(queryKeys.modelFavorites, (saved) => {
-      const others = saved?.filter((m) => modelKey(m) !== modelKey(model));
-      return others && favorite ? [...others, model] : others;
-    });
+  type Star = RouteBody<"setModelFavorite">;
+  const show = (star: Star) =>
+    qc.setQueryData<ModelFavorites>(queryKeys.modelFavorites, (saved) => saved && withFavorite(saved, star));
   return useMutation({
     mutationKey: SET_MODEL_FAVORITE,
     // One save at a time: the last choice of the User is the last write.
     scope: { id: SET_MODEL_FAVORITE.join("/") },
     // Offline, fail now. A choice that waits would go out later without a click.
     networkMode: "always",
-    mutationFn: (body: RouteBody<"setModelFavorite">) => api.setModelFavorite(body),
-    onMutate: async (body) => {
+    mutationFn: (star: Star) => api.setModelFavorite(star),
+    onMutate: async (star) => {
       await qc.cancelQueries({ queryKey: queryKeys.modelFavorites });
-      show(body);
+      const before = isFavorite(qc.getQueryData<ModelFavorites>(queryKeys.modelFavorites) ?? [], star.model);
+      show(star);
+      return { before };
     },
-    onError: (_error, body) => void show({ ...body, favorite: !body.favorite }),
+    onError: (error, star, saved) => {
+      onError(error);
+      if (!saved) return;
+      // A newer choice for the same Model stays. If it fails too, the star before this one comes back.
+      const newer = qc
+        .getMutationCache()
+        .findAll({ mutationKey: SET_MODEL_FAVORITE, status: "pending" })
+        // This save is still `pending` here.
+        .find(({ state: { variables: v } }) => v !== star && modelKey((v as Star).model) === modelKey(star.model));
+      const waiting = newer?.state.context as typeof saved | undefined;
+      if (waiting) waiting.before = saved.before;
+      else show({ ...star, favorite: saved.before });
+    },
     // While a newer save waits, the answer of the server is older than the stars on the screen.
     onSettled: () =>
       qc.isMutating({ mutationKey: SET_MODEL_FAVORITE }) > 1

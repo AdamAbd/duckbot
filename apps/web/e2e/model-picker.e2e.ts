@@ -91,7 +91,9 @@ it("Settings: search and a star change no Model, and the favorite is first after
   // The provider has no key: its Model is visible, and the User cannot select it.
   press("Anthropic");
   b.waitFor(`${rows("Main model")}.join().includes("Opus 5.5")`);
-  expect(b.js<boolean>(`${PICKER}.querySelector('[aria-label="Main model"] [role="radio"]').disabled`)).toBe(true);
+  expect(
+    b.js<boolean>(`${PICKER}.querySelector('[role="radiogroup"][aria-label="Main model"] [role="radio"]').disabled`),
+  ).toBe(true);
 });
 
 it("Bot Panel: each card opens the picker with the favorites of the account", async () => {
@@ -116,7 +118,7 @@ it("phone: the picker is a sheet, and the User can scroll to the last Model and 
   b.open(`${servers.webUrl}/chat/${BOT}?settings=models&slot=main`);
   b.waitFor(`${rows("Main model")}.length === ${MANY.length + 2}`, 60_000);
   expect(b.js<string>(`${PICKER}.dataset.slot`)).toBe("drawer-content");
-  const last = `[...${PICKER}.querySelectorAll('[aria-label="Main model"] [role="radio"]')].at(-1)`;
+  const last = `[...${PICKER}.querySelectorAll('[role="radiogroup"][aria-label="Main model"] [role="radio"]')].at(-1)`;
   const inView = `(() => { const r = ${last}.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.left + 60, r.top + r.height / 2)?.closest('[role="radio"]') === ${last}; })()`;
   // The sheet slides in from below.
   b.waitFor(`${PICKER}.getBoundingClientRect().bottom <= innerHeight + 1`);

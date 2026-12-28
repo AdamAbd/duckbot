@@ -25,7 +25,7 @@ import {
   MAX_MODEL_FAVORITES,
   ModelFavorites,
   SetModelFavoriteInput,
-  modelKey,
+  withFavorite,
   InfisicalConfig,
   InfisicalConfigInput,
   MODEL_KEY_BINDINGS,
@@ -1174,23 +1174,25 @@ export class UserHub extends Agent<HarnessEnv> {
     return slots;
   }
 
-  async getModelFavorites(): Promise<ModelFavorites> {
+  private modelFavorites(): ModelFavorites {
     return ModelFavorites.parse(this.getSetting<unknown>("modelFavorites") ?? []);
   }
 
-  async setModelFavorite(raw: unknown): Promise<ModelFavorites> {
-    return rpc(() => this.setModelFavoriteImpl(raw));
+  async getModelFavorites(): Promise<ModelFavorites> {
+    return this.modelFavorites();
   }
 
-  private async setModelFavoriteImpl(raw: unknown): Promise<ModelFavorites> {
-    const { model, favorite } = SetModelFavoriteInput.parse(raw);
-    const saved = await this.getModelFavorites();
-    if (saved.some((m) => modelKey(m) === modelKey(model)) === favorite) return saved;
-    if (favorite && saved.length >= MAX_MODEL_FAVORITES)
-      throw new HubConflictError(`You can have ${MAX_MODEL_FAVORITES} favorites. Remove one first.`);
-    const next = favorite ? [...saved, model] : saved.filter((m) => modelKey(m) !== modelKey(model));
-    this.putSetting("modelFavorites", next);
-    return next;
+  async setModelFavorite(raw: unknown): Promise<ModelFavorites> {
+    return rpc(async () => {
+      const input = SetModelFavoriteInput.parse(raw);
+      // No `await` between the read and the write: a star from another Surface must not get lost.
+      const saved = this.modelFavorites();
+      const next = withFavorite(saved, input);
+      if (next.length > saved.length && next.length > MAX_MODEL_FAVORITES)
+        throw new HubConflictError(`You can have ${MAX_MODEL_FAVORITES} favorites. Remove one first.`);
+      if (next !== saved) this.putSetting("modelFavorites", next);
+      return next;
+    });
   }
 
   // ------------------------------------------------------------ onboarding

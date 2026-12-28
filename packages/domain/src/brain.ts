@@ -62,6 +62,15 @@ export const MAX_MODEL_FAVORITES = 200;
 export const SetModelFavoriteInput = z.object({ model: ModelRef, favorite: z.boolean() });
 export type SetModelFavoriteInput = z.infer<typeof SetModelFavoriteInput>;
 
+export const isFavorite = (saved: ModelFavorites, model: ModelRef) =>
+  saved.some((m) => modelKey(m) === modelKey(model));
+
+/** The favorites after one star changes. A new favorite is last. */
+export function withFavorite(saved: ModelFavorites, { model, favorite }: SetModelFavoriteInput): ModelFavorites {
+  if (isFavorite(saved, model) === favorite) return saved;
+  return favorite ? [...saved, model] : saved.filter((m) => modelKey(m) !== modelKey(model));
+}
+
 export const SlotAssignment = z.object({
   model: ModelRef,
   effort: Effort.default("medium"),

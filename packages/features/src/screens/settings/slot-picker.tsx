@@ -71,19 +71,19 @@ export function SlotPicker({
   const [picked, setPicked] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const favorites = useModelFavorites();
-  const setFavorite = useSetModelFavorite();
+  const setFavorite = useSetModelFavorite(showError);
   const starred = new Set(favorites.data?.map(modelKey));
   // A star moves no row while the User looks at the list. The next list has the new order.
-  const [kept, setKept] = useState<ReadonlySet<string> | null>(null);
-  const first = kept ?? starred;
+  const [frozen, setFrozen] = useState<ReadonlySet<string> | null>(null);
+  const onTop = frozen ?? starred;
   const search = (next: string) => {
     setQ(next);
-    setKept(null);
+    setFrozen(null);
   };
   const source = picked ?? (agent ? AGENT + agent : (value?.model.vendor ?? vendors[0]?.vendor ?? ""));
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const query = words.length > 0;
-  const favoritesPane = !query && source === FAVORITES;
+  const searching = words.length > 0;
+  const favoritesPane = !searching && source === FAVORITES;
   const vendor = vendors.find((v) => v.vendor === source);
 
   const setModel = (model: ModelRef | null) =>
@@ -110,7 +110,7 @@ export function SlotPicker({
       return current ? { ...saved, [slot]: { ...current, effort } } : saved;
     });
 
-  const found = (query || favoritesPane ? vendors : vendor ? [vendor] : []).flatMap((v) =>
+  const found = (searching || favoritesPane ? vendors : vendor ? [vendor] : []).flatMap((v) =>
     pickerModels(v, value?.model ?? null)
       .filter((id) => {
         const text = `${id} ${modelLabel(id)} ${v.label}`.toLowerCase();
@@ -118,8 +118,8 @@ export function SlotPicker({
       })
       .map((id) => ({ v, ref: { vendor: v.vendor, model: id } })),
   );
-  const isFirst = (row: (typeof found)[number]) => first.has(modelKey(row.ref));
-  const rows = [...found.filter(isFirst), ...(favoritesPane ? [] : found.filter((row) => !isFirst(row)))];
+  const isOnTop = (row: (typeof found)[number]) => onTop.has(modelKey(row.ref));
+  const rows = [...found.filter(isOnTop), ...(favoritesPane ? [] : found.filter((row) => !isOnTop(row)))];
   const selected = agent ? "" : value ? encodeModel(value.model) : empty ? NONE_VALUE : "";
   // A phone needs 44 px for a finger. `hitSlop` makes an item only higher, not wider.
   const round = phone ? "size-11 rounded-full p-0" : "size-9 rounded-full p-0";
@@ -130,7 +130,7 @@ export function SlotPicker({
       type="single"
       orientation={phone ? "horizontal" : "vertical"}
       aria-label="Providers"
-      value={query ? "" : source}
+      value={searching ? "" : source}
       onValueChange={(next: string) => {
         search("");
         if (next) setPicked(next);
@@ -174,7 +174,7 @@ export function SlotPicker({
   const models = (
     <>
       <Text className="text-sm text-muted-foreground">
-        {query
+        {searching
           ? "Results"
           : favoritesPane
             ? "Favorites"
@@ -184,7 +184,7 @@ export function SlotPicker({
                 : `${vendor.label} · Key missing`
               : title}
       </Text>
-      {rows.length > 0 || (empty && !query) ? (
+      {rows.length > 0 || (empty && !searching) ? (
         <ToggleGroup
           type="single"
           orientation="vertical"
@@ -196,7 +196,7 @@ export function SlotPicker({
           }}
           className="w-full flex-col items-stretch gap-1"
         >
-          {query ? null : emptyItem}
+          {searching ? null : emptyItem}
           {rows.map(({ v, ref }) => {
             const key = encodeModel(ref);
             const favorite = starred.has(modelKey(ref));
@@ -209,7 +209,7 @@ export function SlotPicker({
                     {modelLabel(ref.model)}
                   </Text>
                   {/* The title of a provider list says it already. */}
-                  {v.hasKey || !(query || favoritesPane) ? null : (
+                  {v.hasKey || !(searching || favoritesPane) ? null : (
                     <Text as="span" className="shrink-0 text-sm text-muted-foreground">
                       Key missing
                     </Text>
@@ -223,8 +223,8 @@ export function SlotPicker({
                     aria-label={favorite ? `Remove ${name} from favorites` : `Add ${name} to favorites`}
                     className={`absolute right-0 top-0 ${phone ? "size-11" : "size-9"}`}
                     onClick={() => {
-                      setKept(first);
-                      setFavorite.mutate({ model: ref, favorite: !favorite }, { onError: showError });
+                      setFrozen(onTop);
+                      setFavorite.mutate({ model: ref, favorite: !favorite });
                     }}
                   >
                     <Icon as={Star} filled={favorite} className={favorite ? "text-chart-1" : "text-muted-foreground"} />
@@ -235,7 +235,7 @@ export function SlotPicker({
           })}
         </ToggleGroup>
       ) : null}
-      {rows.length === 0 && query ? (
+      {rows.length === 0 && searching ? (
         <InlineEmpty title="No models match">
           <Button variant="outline" onClick={() => search("")}>
             Clear search
@@ -246,7 +246,7 @@ export function SlotPicker({
       {rows.length === 0 && favoritesPane && favorites.data && vendors.length > 0 ? (
         <InlineEmpty title="No favorites yet" description="Select the star beside a model." />
       ) : null}
-      {rows.length === 0 && !query && vendor ? (
+      {rows.length === 0 && !searching && vendor ? (
         <InlineEmpty title="No models on">
           <Button variant="outline" onClick={() => onOpenProvider(vendor.vendor)}>
             Open {vendor.label}
@@ -263,7 +263,7 @@ export function SlotPicker({
     </>
   );
 
-  const shownAgent = !query && isAgent(source) ? CodingAgent.parse(source.slice(AGENT.length)) : null;
+  const shownAgent = !searching && isAgent(source) ? CodingAgent.parse(source.slice(AGENT.length)) : null;
   const agentPane = shownAgent ? (
     <>
       <Text className="text-sm text-muted-foreground">Coding agent</Text>

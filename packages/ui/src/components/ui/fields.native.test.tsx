@@ -72,8 +72,10 @@ it("shows tabs on one page as a white tab in a grey track, 48 dp for the finger"
     <ToggleGroup type="single" variant="track" size="sm" defaultValue="simple">
       <ToggleGroupItem value="simple">Simple</ToggleGroupItem>
       <ToggleGroupItem value="custom">Custom</ToggleGroupItem>
+      <ToggleGroupItem value="icon" aria-label="Favorites" />
     </ToggleGroup>,
   );
+  expect(screen.getByRole("button", { name: "Favorites" })).toBeTruthy();
   expect(screen.getByRole("group").className).toContain("bg-track");
   const custom = screen.getByText("Custom").closest("button")!;
   expect(custom.className).not.toContain("bg-raised-active");

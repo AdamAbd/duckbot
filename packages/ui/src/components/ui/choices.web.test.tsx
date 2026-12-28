@@ -5,6 +5,7 @@ import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { WorkedTrace } from "../chat/worked-trace.web";
+import { Button } from "./button.web";
 import { Checkbox } from "./checkbox.web";
 import { Label } from "./label.web";
 import { Progress } from "./progress.web";
@@ -170,6 +171,23 @@ it("moves in a Toggle Group without a change of its value", async () => {
   expect(on("radio")).toEqual(["a"]);
   fireEvent.click(screen.getByRole("radio", { name: "a" }));
   expect(onValueChange.mock.calls).toEqual([["a"], [""]]);
+});
+
+it("does not count a Button beside an item as an item", async () => {
+  render(
+    <ToggleGroup type="single" orientation="vertical" defaultValue="a">
+      {["a", "b"].map((value) => (
+        <div key={value}>
+          <ToggleGroupItem value={value}>{value}</ToggleGroupItem>
+          <Button>Star</Button>
+        </div>
+      ))}
+    </ToggleGroup>,
+  );
+  act(() => screen.getByRole("radio", { name: "a" }).focus());
+  await press("PageDown", "b");
+  await press("ArrowRight", "a");
+  await press("ArrowDown", "b");
 });
 
 it("goes to the item that is on when the focus enters the group", () => {

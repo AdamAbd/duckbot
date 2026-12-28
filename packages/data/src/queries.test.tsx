@@ -751,9 +751,12 @@ it("useSetModelFavorite: a failed star goes back, and a newer star that waits st
         }),
       ),
   );
+  const onError = vi.fn();
+  let offline = false;
+  const getModelFavorites = () => (offline ? Promise.reject(new Error("offline")) : Promise.resolve(saved));
   let star!: ReturnType<typeof useSetModelFavorite>["mutate"];
   function Page() {
-    star = useSetModelFavorite().mutate;
+    star = useSetModelFavorite(onError).mutate;
     return (
       <p>
         {useModelFavorites()
@@ -762,7 +765,7 @@ it("useSetModelFavorite: a failed star goes back, and a newer star that waits st
       </p>
     );
   }
-  const client = makeClient({ setModelFavorite, getModelFavorites: async () => saved });
+  const client = makeClient({ setModelFavorite, getModelFavorites });
   render(
     <Wrapper client={client} queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <Page />
@@ -778,4 +781,15 @@ it("useSetModelFavorite: a failed star goes back, and a newer star that waits st
   await waitFor(() => expect(answers).toHaveLength(2));
   await act(async () => answers[1]!.ok());
   expect(await screen.findByText("old b")).toBeTruthy();
+  expect(onError).toHaveBeenCalledTimes(1);
+
+  // On and off, and both fail: the Model was never a favorite. The server gives no list without a network.
+  offline = true;
+  await act(async () => star({ model: ref("c"), favorite: true }));
+  await act(async () => star({ model: ref("c"), favorite: false }));
+  await act(async () => answers[2]!.fail());
+  await waitFor(() => expect(answers).toHaveLength(4));
+  await act(async () => answers[3]!.fail());
+  await waitFor(() => expect(onError).toHaveBeenCalledTimes(3));
+  expect(screen.getByText("old b")).toBeTruthy();
 });
