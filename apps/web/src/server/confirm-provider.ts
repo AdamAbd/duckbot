@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { addOAuthServerContext, getOAuthState } from "better-auth/api";
 import type { SessionInfo } from "./auth";
-import { confirmSession } from "./recent-sign-in";
+import { confirmSession } from "./confirm-session";
 
 /**
  * `Confirm it's you` with a linked method. It uses the link flow of Better Auth for a method that is linked already:

@@ -1,9 +1,9 @@
 import { API } from "@duckbot/data";
 import { logEvent } from "@duckbot/harness";
 import { createFileRoute } from "@tanstack/react-router";
+import { confirmSession } from "#/server/confirm-session";
 import { json, parseBody, preflight, withRecentUser, withUser } from "#/server/http";
 import { checkPassword } from "#/server/password";
-import { confirmSession } from "#/server/recent-sign-in";
 
 /** `Confirm it's you`: is it necessary, and the confirmation with the password. */
 export const Route = createFileRoute("/api/settings/confirm")({

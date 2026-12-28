@@ -2,7 +2,7 @@ import { and, eq, exists, ne } from "drizzle-orm";
 import { auth, type SessionInfo } from "./auth";
 import { db, schema } from "./db";
 import { apiError } from "./http";
-import { forgetPasswordTries, startPasswordTry } from "./recent-sign-in";
+import { forgetPasswordTries, startPasswordTry } from "./confirm-session";
 
 const tooManyTries = (waitMs: number) => {
   const minutes = Math.ceil(waitMs / 60_000);

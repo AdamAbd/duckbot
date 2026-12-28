@@ -1,11 +1,8 @@
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { createApiClient, type ApiClient } from "@duckbot/data";
 import type { McpServerInfo, TurnState } from "@duckbot/domain";
 import WebSocket from "ws";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { startServers, type Servers } from "./servers";
+import { changeD1, startServers, type Servers } from "./servers";
 
 /**
  * Turn loop, Permissions, Vault v2, Tools, and Desktop auth, headless. The Echo Model
@@ -633,24 +630,10 @@ describe("Desktop auth", () => {
       const confirmPage = `${AT}&confirm=yes`;
       type NewUser = Awaited<ReturnType<typeof newUser>>;
 
-      /** Changes rows of this User in D1 of the dev server. */
-      function inD1(statement: string, email: string) {
-        const files = readdirSync(servers.stateDir, { recursive: true, withFileTypes: true })
-          .filter((f) => f.isFile() && f.name.endsWith(".sqlite"))
-          .map((f) => join(f.parentPath, f.name));
-        let changed = 0;
-        for (const file of files) {
-          const d1 = new DatabaseSync(file);
-          d1.exec("PRAGMA busy_timeout = 5000");
-          if (d1.prepare("SELECT 1 FROM sqlite_master WHERE name = 'session'").get())
-            changed += Number(d1.prepare(statement).run(email).changes);
-          d1.close();
-        }
-        expect(changed).toBeGreaterThan(0);
-      }
       /** All sign-ins of this User are now older than one day. */
       const age = (email: string) =>
-        inD1(
+        changeD1(
+          servers.stateDir,
           "UPDATE session SET created_at = created_at - 172800000 WHERE user_id = (SELECT id FROM user WHERE email = ?)",
           email,
         );
@@ -734,7 +717,7 @@ describe("Desktop auth", () => {
         expect(await stale(user)).toBe(false);
         // Only a verified email can get a password.
         expect((await user.send("/api/settings/password", { newPassword: NEXT })).status).toBe(403);
-        inD1("UPDATE user SET email_verified = 1 WHERE email = ?", user.email);
+        changeD1(servers.stateDir, "UPDATE user SET email_verified = 1 WHERE email = ?", user.email);
         expect((await user.send("/api/settings/password", { newPassword: NEXT })).status).toBe(200);
         expect((await signIn(user.email, NEXT)).status).toBe(200);
       });

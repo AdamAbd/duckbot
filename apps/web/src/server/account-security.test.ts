@@ -33,7 +33,7 @@ const { consentedClient, rememberConsent, removeAgentAccess } = await import("./
 const { removeSignInMethod } = await import("./sign-in-methods");
 const { auth } = await import("./auth");
 const { changePassword, checkPassword } = await import("./password");
-const { confirmSession, forgetPasswordTries, startPasswordTry } = await import("./recent-sign-in");
+const { confirmSession, forgetPasswordTries, startPasswordTry } = await import("./confirm-session");
 
 /** The User approved the agent at this second. */
 const APPROVED = 1_798_000_000;

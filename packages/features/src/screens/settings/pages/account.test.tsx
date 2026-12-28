@@ -124,7 +124,7 @@ describe("Account", () => {
     expect(await screen.findByText("You only use Google now.")).toBeTruthy();
     expect(screen.getByText("Google only")).toBeTruthy();
     await press("Set password");
-    expect(href.current).toBe(`${SIGN_IN}&edit=password`);
+    await waitFor(() => expect(href.current).toBe(`${SIGN_IN}&edit=password`));
     expect(await screen.findByLabelText("New password")).toBeTruthy();
   });
 
