@@ -17,10 +17,12 @@ import {
   useLiveInvalidation,
   useMcpServers,
   useMe,
+  useModelFavorites,
   useModelSlots,
   useMoveTask,
   useOnboarding,
   useOpenHandoffs,
+  useSetModelFavorite,
   useSignIn,
   useSignOut,
   useSurfaceLive,
@@ -734,4 +736,46 @@ describe("useUpdateMe", () => {
     await act(async () => t.answers[1]!.fail());
     expect(await screen.findByText("system Asia/Jakarta")).toBeTruthy();
   });
+});
+
+it("useSetModelFavorite: a failed star goes back, and a newer star that waits stays", async () => {
+  const ref = (model: string) => ({ vendor: "openai" as const, model });
+  const answers: { ok: () => void; fail: () => void }[] = [];
+  let saved = [ref("old")];
+  const setModelFavorite = vi.fn(
+    ({ model }: { model: ReturnType<typeof ref> }) =>
+      new Promise((resolve, reject) =>
+        answers.push({
+          ok: () => resolve((saved = [...saved, model])),
+          fail: () => reject(new Error("offline")),
+        }),
+      ),
+  );
+  let star!: ReturnType<typeof useSetModelFavorite>["mutate"];
+  function Page() {
+    star = useSetModelFavorite().mutate;
+    return (
+      <p>
+        {useModelFavorites()
+          .data?.map((m) => m.model)
+          .join(" ") ?? "loading"}
+      </p>
+    );
+  }
+  const client = makeClient({ setModelFavorite, getModelFavorites: async () => saved });
+  render(
+    <Wrapper client={client} queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Page />
+    </Wrapper>,
+  );
+  await screen.findByText("old");
+  await act(async () => star({ model: ref("a"), favorite: true }));
+  await act(async () => star({ model: ref("b"), favorite: true }));
+  expect(await screen.findByText("old a b")).toBeTruthy();
+  expect(setModelFavorite).toHaveBeenCalledTimes(1);
+  await act(async () => answers[0]!.fail());
+  expect(await screen.findByText("old b")).toBeTruthy();
+  await waitFor(() => expect(answers).toHaveLength(2));
+  await act(async () => answers[1]!.ok());
+  expect(await screen.findByText("old b")).toBeTruthy();
 });

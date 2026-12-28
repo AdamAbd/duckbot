@@ -53,6 +53,15 @@ export const ModelRef = z.object({
 });
 export type ModelRef = z.infer<typeof ModelRef>;
 
+/** The Models that the User marked with a star, for the whole account. The picker shows them first. */
+export const ModelFavorites = z.array(ModelRef);
+export type ModelFavorites = z.infer<typeof ModelFavorites>;
+export const MAX_MODEL_FAVORITES = 200;
+
+/** One star on or off. The server changes only this Model, so two Surfaces cannot overwrite each other. */
+export const SetModelFavoriteInput = z.object({ model: ModelRef, favorite: z.boolean() });
+export type SetModelFavoriteInput = z.infer<typeof SetModelFavoriteInput>;
+
 export const SlotAssignment = z.object({
   model: ModelRef,
   effort: Effort.default("medium"),

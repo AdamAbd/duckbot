@@ -59,7 +59,8 @@ The owner made these decisions on 24 December 2026.
 
 - `Effort` has four levels. The Codex and Claude Code level `xhigh` has no level of its own in Duck Bot (`packages/domain/src/brain.ts`).
 - `CodingAgent` contains `claude-code`, `codex`, and `agy` (`packages/domain/src/vendor-policy.ts`).
-- A Model slot stores the vendor, the Model, and Effort. It stores no speed, favorite, or computer.
+- A Model slot stores the vendor, the Model, and Effort. It stores no speed or computer.
+- The picker has search and favorites ([#202](https://github.com/AdamAbd/duckbot/issues/202)). `UserHub` stores the favorites, not the Model slot.
 
 ### Scope
 
@@ -76,7 +77,7 @@ The owner made these decisions on 24 December 2026.
 | Hidden agents | Hide a Coding Agent that has no paired computer. If its computer is offline, show the row as `Offline` |
 | OpenCode | Add it after the vendor policy check (OD-15.4). Add its vendor policy to KV ([ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md)) |
 | Custom provider | Accept a name, an address, a BYOK Key, and a typed Model ID. Use the existing `openai-compatible` vendor |
-| Favorites | Let the User mark a Model. Show favorites first in the picker |
+| Favorites | Done for BYOK Models. Let the User mark a Model. Show favorites first in the picker. [#208](https://github.com/AdamAbd/duckbot/issues/208) can add a Coding Agent on a computer as a favorite |
 
 ### Exit criteria
 

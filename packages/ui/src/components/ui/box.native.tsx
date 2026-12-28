@@ -27,8 +27,8 @@ function Text({ as, className, children, id, "data-testid": testID }: TextProps)
 }
 
 /** Lucide icon (`lucide-react-native` through the Metro alias). */
-function Icon({ as, className }: IconProps) {
-  return <RnIcon as={as as LucideIcon} className={className} />;
+function Icon({ as, className, filled }: IconProps) {
+  return <RnIcon as={as as LucideIcon} className={className} filled={filled} />;
 }
 
 export { Box, Icon, Text };

@@ -74,6 +74,8 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `setVaultDefault` | `PUT /api/vault/default` | `built-in` or `infisical` for new Secrets. |
 | `getModelSlots` | `GET /api/settings/models` | Main, Background, and Backup Model Slots. |
 | `setModelSlots` | `PUT /api/settings/models` | Replace Model Slots. Each vendor needs a saved Model BYOK Key. |
+| `getModelFavorites` | `GET /api/settings/models/favorites` | The Models with a star, for the account. |
+| `setModelFavorite` | `PUT /api/settings/models/favorites` | Add or remove one favorite. The answer has all favorites. |
 | `listVendors` | `GET /api/settings/vendors` | Model vendors, key hints, and the slots that use them. |
 | `addVendor` | `POST /api/settings/vendors` | Add a vendor. Its key goes through a `request_secret` card. |
 | `updateVendor` | `PATCH /api/settings/vendors/:vendor` | Change models or base URL. |

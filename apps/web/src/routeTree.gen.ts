@@ -103,6 +103,7 @@ import { Route as ApiGroupsGroupSummaryRouteImport } from './routes/api/groups.$
 import { Route as ApiGroupsGroupWsTicketRouteImport } from './routes/api/groups.$group.ws-ticket'
 import { Route as ApiMcpIdRefreshRouteImport } from './routes/api/mcp.$id.refresh'
 import { Route as ApiMcpIdToolsRouteImport } from './routes/api/mcp.$id.tools'
+import { Route as ApiSettingsModelsFavoritesRouteImport } from './routes/api/settings.models.favorites'
 import { Route as ApiSettingsVendorsVendorRouteImport } from './routes/api/settings.vendors.$vendor'
 import { Route as ApiSkillsSlugFileRouteImport } from './routes/api/skills.$slug.file'
 import { Route as ApiSkillsSlugReviewUpdateRouteImport } from './routes/api/skills.$slug.review-update'
@@ -623,6 +624,12 @@ const ApiMcpIdToolsRoute = ApiMcpIdToolsRouteImport.update({
   path: '/tools',
   getParentRoute: () => ApiMcpIdRoute,
 } as any)
+const ApiSettingsModelsFavoritesRoute =
+  ApiSettingsModelsFavoritesRouteImport.update({
+    id: '/favorites',
+    path: '/favorites',
+    getParentRoute: () => ApiSettingsModelsRoute,
+  } as any)
 const ApiSettingsVendorsVendorRoute =
   ApiSettingsVendorsVendorRouteImport.update({
     id: '/$vendor',
@@ -880,7 +887,7 @@ export interface FileRoutesByFullPath {
   '/api/r/$token': typeof ApiRTokenRoute
   '/api/reports/$id': typeof ApiReportsIdRoute
   '/api/runs/pause-all': typeof ApiRunsPauseAllRoute
-  '/api/settings/models': typeof ApiSettingsModelsRoute
+  '/api/settings/models': typeof ApiSettingsModelsRouteWithChildren
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
   '/api/settings/password': typeof ApiSettingsPasswordRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
@@ -931,6 +938,7 @@ export interface FileRoutesByFullPath {
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
+  '/api/settings/models/favorites': typeof ApiSettingsModelsFavoritesRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
   '/api/skills/$slug/file': typeof ApiSkillsSlugFileRoute
   '/api/skills/$slug/review-update': typeof ApiSkillsSlugReviewUpdateRoute
@@ -1014,7 +1022,7 @@ export interface FileRoutesByTo {
   '/api/r/$token': typeof ApiRTokenRoute
   '/api/reports/$id': typeof ApiReportsIdRoute
   '/api/runs/pause-all': typeof ApiRunsPauseAllRoute
-  '/api/settings/models': typeof ApiSettingsModelsRoute
+  '/api/settings/models': typeof ApiSettingsModelsRouteWithChildren
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
   '/api/settings/password': typeof ApiSettingsPasswordRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
@@ -1065,6 +1073,7 @@ export interface FileRoutesByTo {
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
+  '/api/settings/models/favorites': typeof ApiSettingsModelsFavoritesRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
   '/api/skills/$slug/file': typeof ApiSkillsSlugFileRoute
   '/api/skills/$slug/review-update': typeof ApiSkillsSlugReviewUpdateRoute
@@ -1149,7 +1158,7 @@ export interface FileRoutesById {
   '/api/r/$token': typeof ApiRTokenRoute
   '/api/reports/$id': typeof ApiReportsIdRoute
   '/api/runs/pause-all': typeof ApiRunsPauseAllRoute
-  '/api/settings/models': typeof ApiSettingsModelsRoute
+  '/api/settings/models': typeof ApiSettingsModelsRouteWithChildren
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
   '/api/settings/password': typeof ApiSettingsPasswordRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
@@ -1200,6 +1209,7 @@ export interface FileRoutesById {
   '/api/groups/$group/ws-ticket': typeof ApiGroupsGroupWsTicketRoute
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
+  '/api/settings/models/favorites': typeof ApiSettingsModelsFavoritesRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
   '/api/skills/$slug/file': typeof ApiSkillsSlugFileRoute
   '/api/skills/$slug/review-update': typeof ApiSkillsSlugReviewUpdateRoute
@@ -1336,6 +1346,7 @@ export interface FileRouteTypes {
     | '/api/groups/$group/ws-ticket'
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
+    | '/api/settings/models/favorites'
     | '/api/settings/vendors/$vendor'
     | '/api/skills/$slug/file'
     | '/api/skills/$slug/review-update'
@@ -1470,6 +1481,7 @@ export interface FileRouteTypes {
     | '/api/groups/$group/ws-ticket'
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
+    | '/api/settings/models/favorites'
     | '/api/settings/vendors/$vendor'
     | '/api/skills/$slug/file'
     | '/api/skills/$slug/review-update'
@@ -1604,6 +1616,7 @@ export interface FileRouteTypes {
     | '/api/groups/$group/ws-ticket'
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
+    | '/api/settings/models/favorites'
     | '/api/settings/vendors/$vendor'
     | '/api/skills/$slug/file'
     | '/api/skills/$slug/review-update'
@@ -1677,7 +1690,7 @@ export interface RootRouteChildren {
   ApiNotificationsVapidKeyRoute: typeof ApiNotificationsVapidKeyRoute
   ApiRTokenRoute: typeof ApiRTokenRoute
   ApiRunsPauseAllRoute: typeof ApiRunsPauseAllRoute
-  ApiSettingsModelsRoute: typeof ApiSettingsModelsRoute
+  ApiSettingsModelsRoute: typeof ApiSettingsModelsRouteWithChildren
   ApiSettingsNotificationsRoute: typeof ApiSettingsNotificationsRoute
   ApiSettingsPasswordRoute: typeof ApiSettingsPasswordRoute
   ApiSettingsVendorsRoute: typeof ApiSettingsVendorsRouteWithChildren
@@ -2353,6 +2366,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/mcp/$id/tools'
       preLoaderRoute: typeof ApiMcpIdToolsRouteImport
       parentRoute: typeof ApiMcpIdRoute
+    }
+    '/api/settings/models/favorites': {
+      id: '/api/settings/models/favorites'
+      path: '/favorites'
+      fullPath: '/api/settings/models/favorites'
+      preLoaderRoute: typeof ApiSettingsModelsFavoritesRouteImport
+      parentRoute: typeof ApiSettingsModelsRoute
     }
     '/api/settings/vendors/$vendor': {
       id: '/api/settings/vendors/$vendor'
@@ -3155,6 +3175,17 @@ const ApiControlPlaneAgentsRouteWithChildren =
     ApiControlPlaneAgentsRouteChildren,
   )
 
+interface ApiSettingsModelsRouteChildren {
+  ApiSettingsModelsFavoritesRoute: typeof ApiSettingsModelsFavoritesRoute
+}
+
+const ApiSettingsModelsRouteChildren: ApiSettingsModelsRouteChildren = {
+  ApiSettingsModelsFavoritesRoute: ApiSettingsModelsFavoritesRoute,
+}
+
+const ApiSettingsModelsRouteWithChildren =
+  ApiSettingsModelsRoute._addFileChildren(ApiSettingsModelsRouteChildren)
+
 interface ApiSettingsVendorsRouteChildren {
   ApiSettingsVendorsVendorRoute: typeof ApiSettingsVendorsVendorRoute
 }
@@ -3233,7 +3264,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiNotificationsVapidKeyRoute: ApiNotificationsVapidKeyRoute,
   ApiRTokenRoute: ApiRTokenRoute,
   ApiRunsPauseAllRoute: ApiRunsPauseAllRoute,
-  ApiSettingsModelsRoute: ApiSettingsModelsRoute,
+  ApiSettingsModelsRoute: ApiSettingsModelsRouteWithChildren,
   ApiSettingsNotificationsRoute: ApiSettingsNotificationsRoute,
   ApiSettingsPasswordRoute: ApiSettingsPasswordRoute,
   ApiSettingsVendorsRoute: ApiSettingsVendorsRouteWithChildren,

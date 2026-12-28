@@ -22,11 +22,12 @@ import type {
   ConversationKind,
   Delegation,
   GroupView,
+  ModelFavorites,
   ModelSlots,
   TaskStatus,
   TaskView,
 } from "@duckbot/domain";
-import { isOpenDelegation } from "@duckbot/domain";
+import { isOpenDelegation, modelKey } from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
@@ -70,6 +71,7 @@ export const queryKeys = {
   secrets: ["vault", "secrets"] as const,
   secretRequest: (id: string) => ["vault", "requests", id] as const,
   modelSlots: ["settings", "models"] as const,
+  modelFavorites: ["settings", "model-favorites"] as const,
   runTurns: (bot: string, run: string) => ["bots", bot, "turns", "run", run] as const,
   turns: (bot: string, thread = "main") => ["bots", bot, "turns", thread] as const,
   work: (bot: string) => ["bots", bot, "work"] as const,
@@ -401,6 +403,42 @@ export function useSetModelSlots() {
       qc.setQueryData(queryKeys.modelSlots, data);
       void qc.invalidateQueries({ queryKey: queryKeys.me });
     },
+  });
+}
+
+export function useModelFavorites() {
+  const api = useApiClient();
+  return useAuthQuery({ queryKey: queryKeys.modelFavorites, queryFn: () => api.getModelFavorites() });
+}
+
+const SET_MODEL_FAVORITE = ["settings", "model-favorites", "set"] as const;
+
+/** Shows the star at once. If the save fails, only this star goes back. */
+export function useSetModelFavorite() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const show = ({ model, favorite }: RouteBody<"setModelFavorite">) =>
+    qc.setQueryData<ModelFavorites>(queryKeys.modelFavorites, (saved) => {
+      const others = saved?.filter((m) => modelKey(m) !== modelKey(model));
+      return others && favorite ? [...others, model] : others;
+    });
+  return useMutation({
+    mutationKey: SET_MODEL_FAVORITE,
+    // One save at a time: the last choice of the User is the last write.
+    scope: { id: SET_MODEL_FAVORITE.join("/") },
+    // Offline, fail now. A choice that waits would go out later without a click.
+    networkMode: "always",
+    mutationFn: (body: RouteBody<"setModelFavorite">) => api.setModelFavorite(body),
+    onMutate: async (body) => {
+      await qc.cancelQueries({ queryKey: queryKeys.modelFavorites });
+      show(body);
+    },
+    onError: (_error, body) => void show({ ...body, favorite: !body.favorite }),
+    // While a newer save waits, the answer of the server is older than the stars on the screen.
+    onSettled: () =>
+      qc.isMutating({ mutationKey: SET_MODEL_FAVORITE }) > 1
+        ? undefined
+        : qc.invalidateQueries({ queryKey: queryKeys.modelFavorites }),
   });
 }
 

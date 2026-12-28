@@ -1,0 +1,135 @@
+import { createApiClient, type ApiClient } from "@duckbot/data";
+import { MODEL_KEY_BINDINGS } from "@duckbot/domain";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vite-plus/test";
+import { openBrowser, type Browser } from "./f1-browser";
+import { startServers, type Servers } from "./servers";
+
+/** The Model picker with favorites (M36-1) in a real browser: Settings, the Bot Panel, and a phone. */
+
+const BOT = "chief-of-staff";
+const email = `model-picker-${Date.now()}@example.com`;
+const password = "password-e2e-1234";
+const gpt = (model: string) => ({ vendor: "openai", model }) as const;
+const MANY = Array.from({ length: 30 }, (_, i) => `sample-model-${i + 1}`);
+const MAIN = { model: gpt("gpt-5.5"), effort: "high" } as const;
+
+let servers: Servers;
+let b: Browser;
+let api: ApiClient;
+
+const PICKER = `document.querySelector('[data-slot="popover-content"][data-open], [data-slot="drawer-content"][data-state="open"]')`;
+/** The names of the Models in the open picker, from top to bottom. */
+const rows = (title: string) =>
+  `[...(${PICKER}?.querySelectorAll('[role="radiogroup"][aria-label="${title}"] [role="radio"]') ?? [])].map(__name)`;
+const button = (name: string) =>
+  `[...(${PICKER}?.querySelectorAll("button") ?? [])].find((e) => __name(e) === ${JSON.stringify(name)})`;
+const press = (name: string) => b.waitFor(`(() => { const e = ${button(name)}; e?.click(); return !!e; })()`);
+const SEARCH = 'input[aria-label="Search models"]';
+const main = async () => (await api.getModelSlots()).main;
+
+beforeAll(async () => {
+  servers = await startServers({ webPort: 3191, emulatePort: 4191, fakePort: 4291 });
+  b = openBrowser(`model-picker-${process.pid}`);
+  let token: string | null = null;
+  api = createApiClient({
+    baseUrl: servers.webUrl,
+    auth: { kind: "bearer", getToken: () => token, onToken: (next) => void (token = next) },
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("origin", servers.webUrl);
+      return fetch(input, { ...init, headers });
+    },
+  });
+  await api.signUpEmail({ name: "Alex Adams", email, password });
+  await api.addVendor({ vendor: "openai", models: ["gpt-5.5", "gpt-4.1", ...MANY] });
+  await api.addVendor({ vendor: "anthropic", models: ["claude-opus-5-5"] });
+  await api.saveSecret({
+    name: "OPENAI_API_KEY",
+    kind: "model-key",
+    vendor: "openai",
+    binding: MODEL_KEY_BINDINGS.openai,
+    value: "sample-openai-key-0001",
+  });
+  await api.setModelSlots({ main: MAIN, background: null, backup: null });
+  await api.applyOnboarding({ action: "skip" });
+  b.open(`${servers.webUrl}/sign-in`);
+  b.waitText("Sign in to Duck Bot", 90_000);
+  b.fill("input[type=email]", email);
+  b.fill("input[type=password]", password);
+  b.clickButton("Sign in");
+  b.waitFor(`!location.pathname.startsWith("/sign-in")`, 60_000);
+}, 180_000);
+
+beforeEach(async () => {
+  await api.setModelSlots({ main: MAIN, background: null, backup: null });
+  for (const model of await api.getModelFavorites()) await api.setModelFavorite({ model, favorite: false });
+});
+
+afterAll(() => {
+  b?.close();
+  servers?.stop();
+});
+
+it("Settings: search and a star change no Model, and the favorite is first after a reload", async () => {
+  const page = `${servers.webUrl}/chat/${BOT}?settings=models&slot=main`;
+  b.open(page);
+  b.waitFor(`${rows("Main model")}[0]?.includes("GPT-5.5")`, 60_000);
+  b.fill(SEARCH, "gpt 4.1");
+  b.waitFor(`${rows("Main model")}.length === 1`);
+  press("Add OpenAI gpt-4.1 to favorites");
+  b.waitFor(`!!${button("Remove OpenAI gpt-4.1 from favorites")}`);
+  b.fill(SEARCH, "no such model");
+  press("Clear search");
+  b.waitFor(`${rows("Main model")}.length > 2`);
+  await expect.poll(() => api.getModelFavorites(), { timeout: 15_000 }).toEqual([gpt("gpt-4.1")]);
+  expect(await main()).toEqual(MAIN);
+
+  b.open(page);
+  b.waitFor(`${rows("Main model")}[0]?.includes("gpt-4.1")`, 60_000);
+  press("Favorites");
+  b.waitFor(`${rows("Main model")}.length === 1`);
+  // The provider has no key: its Model is visible, and the User cannot select it.
+  press("Anthropic");
+  b.waitFor(`${rows("Main model")}.join().includes("Opus 5.5")`);
+  expect(b.js<boolean>(`${PICKER}.querySelector('[aria-label="Main model"] [role="radio"]').disabled`)).toBe(true);
+});
+
+it("Bot Panel: each card opens the picker with the favorites of the account", async () => {
+  await api.setModelFavorite({ model: gpt("gpt-4.1"), favorite: true });
+  b.open(`${servers.webUrl}/chat/${BOT}?panel=profile&view=models`);
+  b.waitText("Default uses your choice in Settings.", 60_000);
+  for (const title of ["Main model", "Background model", "Backup model"]) {
+    b.waitFor(
+      `(() => { const e = [...document.querySelectorAll("button")].find((x) => __visible(x) && x.textContent.startsWith("${title}")); e?.click(); return !!e; })()`,
+    );
+    b.waitFor(`${rows(title)}.length > 0`);
+    press("Favorites");
+    b.waitFor(`${rows(title)}.length === 2 && ${rows(title)}[1].includes("gpt-4.1")`);
+    expect(b.js<string[]>(rows(title))[0]).toBe("Default");
+    b.press("Escape");
+    b.waitFor(`!${PICKER}`);
+  }
+});
+
+it("phone: the picker is a sheet, and the User can scroll to the last Model and select it", async () => {
+  b.viewport(360, 640);
+  b.open(`${servers.webUrl}/chat/${BOT}?settings=models&slot=main`);
+  b.waitFor(`${rows("Main model")}.length === ${MANY.length + 2}`, 60_000);
+  expect(b.js<string>(`${PICKER}.dataset.slot`)).toBe("drawer-content");
+  const last = `[...${PICKER}.querySelectorAll('[aria-label="Main model"] [role="radio"]')].at(-1)`;
+  const inView = `(() => { const r = ${last}.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.left + 60, r.top + r.height / 2)?.closest('[role="radio"]') === ${last}; })()`;
+  // The sheet slides in from below.
+  b.waitFor(`${PICKER}.getBoundingClientRect().bottom <= innerHeight + 1`);
+  expect(b.js<boolean>(inView)).toBe(false);
+  // Only a box that scrolls can move the row: the page behind the sheet is locked.
+  b.js(`(() => {
+    let box = ${last}.parentElement;
+    while (box && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement;
+    if (!${PICKER}.contains(box)) throw new Error("The sheet does not scroll");
+    box.scrollTop += ${last}.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom + 20;
+    return true;
+  })()`);
+  b.waitFor(inView);
+  b.js(`(${last}.click(), true)`);
+  await expect.poll(async () => (await main())?.model.model, { timeout: 15_000 }).toBe(MANY.at(-1));
+});

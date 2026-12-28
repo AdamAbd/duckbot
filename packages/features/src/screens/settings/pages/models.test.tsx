@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import type { ModelSlots, VendorEntry } from "@duckbot/domain";
+import {
+  modelKey,
+  type ModelRef,
+  type ModelSlots,
+  type SetModelFavoriteInput,
+  type VendorEntry,
+} from "@duckbot/domain";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { SettingsHost } from "../settings-host";
@@ -54,15 +60,24 @@ function open(
   {
     slots = SLOTS,
     vendors = [OPENAI, ANTHROPIC],
+    favorites = [],
     ...methods
-  }: Record<string, unknown> & { slots?: ModelSlots; vendors?: VendorEntry[] } = {},
+  }: Record<string, unknown> & { slots?: ModelSlots; vendors?: VendorEntry[]; favorites?: ModelRef[] } = {},
 ) {
   let saved = slots;
+  let stars = favorites;
+  const setModelFavorite = vi.fn(async ({ model, favorite }: SetModelFavoriteInput) => {
+    stars = stars.filter((m) => modelKey(m) !== modelKey(model));
+    if (favorite) stars = [...stars, model];
+    return stars;
+  });
   const setModelSlots = vi.fn(async (next: ModelSlots) => (saved = next));
   const updateVendor = vi.fn(async () => vendors);
   const href = { current: "" };
   const client = fakeClient({
     setModelSlots,
+    setModelFavorite,
+    getModelFavorites: async () => stars,
     updateVendor,
     listVendors: async () => vendors,
     getModelSlots: async () => saved,
@@ -79,7 +94,7 @@ function open(
       </MemoryNavigation>
     </Providers>,
   );
-  return { setModelSlots, updateVendor, href };
+  return { setModelSlots, setModelFavorite, updateVendor, href };
 }
 const card = (name: RegExp) => screen.findByRole("button", { name });
 const picker = (name: string) => screen.findByRole("dialog", { name });
@@ -234,6 +249,99 @@ describe("Model picker", () => {
     cleanup();
     open("&slot=backup");
     expect(within(await picker("Backup model")).queryByRole("radio", { name: "Codex" })).toBeNull();
+  });
+});
+
+describe("Favorite Models", () => {
+  const GPT_41 = { vendor: "openai" as const, model: "gpt-4.1" };
+  const OPUS = { vendor: "anthropic" as const, model: "claude-opus-5-5" };
+  const names = (dialog: HTMLElement, group = "Main model") =>
+    within(within(dialog).getByRole("radiogroup", { name: group }))
+      .getAllByRole("radio")
+      .map((r) => r.textContent);
+  const source = (dialog: HTMLElement, name: string) => fireEvent.click(within(dialog).getByRole("radio", { name }));
+
+  it("come first in the list of a provider and in the search, and have their own list", async () => {
+    const { setModelSlots } = open("&slot=main", { favorites: [OPUS, GPT_41] });
+    const dialog = await picker("Main model");
+    await within(dialog).findByRole("button", { name: "Remove OpenAI gpt-4.1 from favorites" });
+    expect(names(dialog)).toEqual(["gpt-4.1", "GPT-5.5"]);
+    const search = within(dialog).getByRole("searchbox", { name: "Search models" });
+    fireEvent.change(search, { target: { value: "gpt" } });
+    expect(names(dialog)).toEqual(["gpt-4.1", "GPT-5.5"]);
+    fireEvent.change(search, { target: { value: "" } });
+    source(dialog, "Favorites");
+    expect(names(dialog)).toEqual(["gpt-4.1", "Opus 5.5"]);
+    expect(setModelSlots).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Opus 5\.5/ }));
+    await waitFor(() => expect(setModelSlots.mock.lastCall![0].main!.model).toEqual(OPUS));
+  });
+
+  it("change with the star, which selects no Model and moves no row under the pointer", async () => {
+    const { setModelFavorite, setModelSlots } = open("&slot=main");
+    const dialog = await picker("Main model");
+    source(dialog, "Favorites");
+    expect(await within(dialog).findByText("No favorites yet")).toBeTruthy();
+    source(dialog, "OpenAI");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add OpenAI gpt-4.1 to favorites" }));
+    const remove = { name: "Remove OpenAI gpt-4.1 from favorites" };
+    await within(dialog).findByRole("button", remove);
+    expect(names(dialog)).toEqual(["GPT-5.5", "gpt-4.1"]);
+    source(dialog, "Favorites");
+    expect(names(dialog)).toEqual(["gpt-4.1"]);
+    fireEvent.click(within(dialog).getByRole("button", remove));
+    // The row stays, so the User can put the star back.
+    await within(dialog).findByRole("button", { name: "Add OpenAI gpt-4.1 to favorites" });
+    source(dialog, "OpenAI");
+    source(dialog, "Favorites");
+    expect(within(dialog).getByText("No favorites yet")).toBeTruthy();
+    await waitFor(() =>
+      expect(setModelFavorite.mock.calls).toEqual([
+        [{ model: GPT_41, favorite: true }],
+        [{ model: GPT_41, favorite: false }],
+      ]),
+    );
+    expect(setModelSlots).not.toHaveBeenCalled();
+  });
+
+  it("goes back to the saved star after a failure", async () => {
+    open("&slot=main", { setModelFavorite: () => Promise.reject(new Error("Offline")) });
+    const dialog = await picker("Main model");
+    const add = { name: "Add OpenAI GPT-5.5 to favorites" };
+    fireEvent.click(await within(dialog).findByRole("button", add));
+    await within(dialog).findByRole("button", { name: "Remove OpenAI GPT-5.5 from favorites" });
+    expect(await within(dialog).findByRole("button", add)).toBeTruthy();
+  });
+
+  it("shows an error and no star when the favorites do not load, and the picker works", async () => {
+    const { setModelSlots } = open("&slot=main", { getModelFavorites: () => Promise.reject(new Error("Offline")) });
+    const dialog = await picker("Main model");
+    source(dialog, "Favorites");
+    expect(await within(dialog).findByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(within(dialog).queryByText("No favorites yet")).toBeNull();
+    source(dialog, "OpenAI");
+    expect(within(dialog).queryByRole("button", { name: /favorites$/ })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("radio", { name: /gpt-4\.1/ }));
+    await waitFor(() => expect(setModelSlots).toHaveBeenCalled());
+  });
+
+  it("of a provider without a key are visible, but the User cannot select them", async () => {
+    const { setModelSlots } = open("&slot=main", {
+      vendors: [OPENAI, { ...ANTHROPIC, hasKey: false }],
+      favorites: [OPUS],
+    });
+    const dialog = await picker("Main model");
+    const opus = () => within(dialog).getByRole<HTMLButtonElement>("radio", { name: /Opus 5\.5/ });
+    source(dialog, "Favorites");
+    await waitFor(() => expect(opus().textContent).toBe("Opus 5.5Key missing"));
+    fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "opus 5.5 anthropic" } });
+    expect(opus().textContent).toBe("Opus 5.5Key missing");
+    fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "" } });
+    source(dialog, "Anthropic");
+    expect(within(dialog).getByText("Anthropic · Key missing")).toBeTruthy();
+    expect(opus().disabled).toBe(true);
+    fireEvent.click(opus());
+    expect(setModelSlots).not.toHaveBeenCalled();
   });
 });
 
