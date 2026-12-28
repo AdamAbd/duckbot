@@ -6,6 +6,7 @@ import {
   signWebhook,
   verifyComposioWebhook,
   WebhookVerificationError,
+  parseSearch,
 } from "./apps/composio";
 import { appTools, type AppClassStore, type HubPort } from "./tools/builtin";
 import { McpClient } from "./mcp/client";
@@ -65,6 +66,31 @@ describe("Composio client (fake)", () => {
     const generic = appTools(hub, classes, {}, NEW_BOT_POLICY);
     const findGeneric = generic.find((t) => t.name === "find_app_tools")!;
     expect(findGeneric.description).toMatch(/^Search the User's connected Apps for tools\. Returns slugs/);
+  });
+});
+
+describe("Action Class of found App tools (#187)", () => {
+  const found = (data: unknown, toolkits?: string[]) =>
+    Object.fromEntries(parseSearch(data, toolkits).map((m) => [m.slug, m.actionClass]));
+
+  it("uses the App of the vendor or the connected App, and the tags", () => {
+    const data = {
+      results: [{ related_tool_slugs: ["ONE_DRIVE_GET_ITEM", "OTHER_GET_ITEM"] }],
+      tool_schemas: {
+        HLR_LOOKUP_PAUSE_BATCH: { toolkit: "hlr_lookup" },
+        GOOGLEBIGQUERY_APPROVE_QUERY_TEMPLATE: { toolkit: "googlebigquery" },
+        GITHUB_LIST_ISSUES: { toolkit: "github" },
+        SHOPIFY_RETRIEVE_SHOP: { toolkit: "shopify", tags: ["readOnlyHint"] },
+      },
+    };
+    expect(found(data, ["one_drive"])).toEqual({
+      ONE_DRIVE_GET_ITEM: "read",
+      OTHER_GET_ITEM: "destructive",
+      HLR_LOOKUP_PAUSE_BATCH: "destructive",
+      GOOGLEBIGQUERY_APPROVE_QUERY_TEMPLATE: "destructive",
+      GITHUB_LIST_ISSUES: "read",
+      SHOPIFY_RETRIEVE_SHOP: "read",
+    });
   });
 });
 

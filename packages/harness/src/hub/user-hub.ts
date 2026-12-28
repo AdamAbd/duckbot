@@ -1873,7 +1873,7 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async findAppToolsImpl(query: string, config: ComposioSessionConfig): Promise<AppToolMatch[]> {
-    return this.withSession(config, (c, s) => c.searchTools(s, query));
+    return this.withSession(config, (c, s) => c.searchTools(s, query, config.toolkits));
   }
 
   /** `use_app_tool` backend. The Composio key never leaves this DO. */

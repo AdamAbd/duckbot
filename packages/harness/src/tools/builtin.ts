@@ -125,6 +125,7 @@ export function appTools(
   policy: Policy,
   options?: AppToolsOptions,
 ): HarnessTool[] {
+  // Without a search the tags are not known. No App is given here, so the name alone never makes it a `read`.
   const classify = (input: z.infer<typeof UseAppToolInput>): ActionClass =>
     classes.get(input.slug) ?? classifyAppTool(input.slug);
   const label = (input: z.infer<typeof UseAppToolInput>) => `Using ${appName(toolkitOf(input.slug))}`;

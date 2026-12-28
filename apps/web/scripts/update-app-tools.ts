@@ -33,9 +33,9 @@ const EXAMPLES = 3;
 const MAX_NAME = 60;
 
 /** The class comes from the slug only: the public list has no tags. */
-export function toolGroups(tools: readonly { slug: string; name: string }[]): AppToolGroup[] {
+export function toolGroups(tools: readonly { slug: string; name: string }[], toolkit?: string): AppToolGroup[] {
   return ORDER.flatMap((actionClass) => {
-    const names = tools.filter((t) => knownAppToolClass(t.slug) === actionClass).map((t) => t.name.trim());
+    const names = tools.filter((t) => knownAppToolClass(t.slug, [], toolkit) === actionClass).map((t) => t.name.trim());
     if (names.length === 0) return [];
     const examples = [...new Set(names)]
       .filter((n) => n && n.length <= MAX_NAME && !/deprecated/i.test(n))
@@ -47,7 +47,7 @@ export function toolGroups(tools: readonly { slug: string; name: string }[]): Ap
 export function toolsFile(apps: readonly string[], list: readonly PublicToolkit[], day: string, source: string) {
   const bySlug = new Map(list.map((t) => [t.slug.toLowerCase(), t.tools ?? []]));
   const rows = apps.flatMap((toolkit) => {
-    const groups = toolGroups(bySlug.get(toolkit) ?? []);
+    const groups = toolGroups(bySlug.get(toolkit) ?? [], toolkit);
     if (groups.length === 0) return [];
     return `  ${JSON.stringify(toolkit)}: ${JSON.stringify(groups.map((g) => [g.actionClass, g.count, g.examples]))},`;
   });

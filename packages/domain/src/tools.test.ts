@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { classifyAppTool } from "./app-tool-class";
+import { classifyAppTool, knownAppToolClass, toolkitOfSlug } from "./app-tool-class";
 import { VendorEntry, skillVersion } from "./tools";
 
 describe("classifyAppTool (EG-02)", () => {
@@ -10,8 +10,9 @@ describe("classifyAppTool (EG-02)", () => {
     "GMAIL_MARK_AS_READ",
     "GOOGLESHEETS_FIND_REPLACE",
   ])("%s is a write, also with a read-only tag", (slug) => {
-    expect(classifyAppTool(slug)).toBe("write");
-    expect(classifyAppTool(slug, ["readOnlyHint"])).toBe("write");
+    const toolkit = slug.split("_")[0]!.toLowerCase();
+    expect(classifyAppTool(slug, [], toolkit)).toBe("write");
+    expect(classifyAppTool(slug, ["readOnlyHint"], toolkit)).toBe("write");
   });
 
   it.each([
@@ -27,7 +28,46 @@ describe("classifyAppTool (EG-02)", () => {
     ["STRIPE_REFUND_CHARGE", "spend"],
     ["ACME_FROBNICATE", "destructive"],
   ])("%s is %s", (slug, actionClass) => {
-    expect(classifyAppTool(slug)).toBe(actionClass);
+    expect(classifyAppTool(slug, [], slug.split("_")[0]!.toLowerCase())).toBe(actionClass);
+  });
+
+  it.each([
+    ["stripe", "STRIPE_DELETEV1_SUBSCRIPTIONS_LIST_SUBSCRIPTIONS", "destructive"], // "Cancel subscription"
+    ["googlebigquery", "GOOGLEBIGQUERY_APPROVE_QUERY_TEMPLATE", null], // "Approve Query Template"
+    ["googlebigquery", "GOOGLEBIGQUERY_QUERY", null],
+    ["cloudflare", "CLOUDFLARE_QUERY_ANALYTICS_SQL", null],
+    ["twitter", "TWITTER_UNFOLLOW_LIST", null],
+    ["zoho_fsm", "ZOHO_FSM_CHECK_IN_USER", null],
+    ["posthog", "POSTHOG_LIST_AND_MANAGE_PROJECT_FEATURE_FLAGS", null],
+    ["hlr_lookup", "HLR_LOOKUP_PAUSE_BATCH", null],
+    ["acme", "ACME_FROBNICATE_GET_LIST", null],
+    ["kore_ai", "KORE_AI_SEARCH_AI_INGEST_DATA", null],
+    ["googlecalendar", "GOOGLECALENDAR_CALENDAR_LIST_WATCH", null],
+    ["monday", "MONDAY_GET_MUTATION_COMPLEXITY", null],
+    ["exa", "EXA_BATCH_SEARCH_MONITORS", null],
+  ])("%s: %s is no read (#187)", (toolkit, slug, actionClass) => {
+    expect(knownAppToolClass(slug, [], toolkit)).toBe(actionClass);
+    expect(classifyAppTool(slug, [], toolkit)).toBe("destructive");
+  });
+
+  it.each([
+    ["github", "GITHUB_LIST_ISSUES"],
+    ["github", "GITHUB_ACTIONS_GET_ORG_ACTIONS_POLICIES"],
+    ["googlecalendar", "GOOGLECALENDAR_EVENTS_LIST"],
+    ["googlecalendar", "GOOGLECALENDAR_FREE_BUSY_QUERY"],
+    ["notion", "NOTION_QUERY_DATABASE"],
+    ["ring_central", "RING_CENTRAL_RINGEX_LIST_CALL_QUEUES"],
+    ["era_context_mcp", "ERA_CONTEXT_MCP_ACCOUNTS__CHECK_ACCOUNT_BALANCE"],
+    ["imagekit_io", "IMAGEKIT_IO_LIST_AND_SEARCH_ASSETS"],
+  ])("%s: %s stays a read (#187)", (toolkit, slug) => {
+    expect(classifyAppTool(slug, [], toolkit)).toBe("read");
+  });
+
+  it("needs a tag or the App for a read, because the name of an App can have a read verb", () => {
+    expect(classifyAppTool("GMAIL_FETCH_EMAILS")).toBe("destructive");
+    expect(toolkitOfSlug("HLR_LOOKUP_PAUSE_BATCH", ["hlr", "hlr_lookup", "gmail"])).toBe("hlr_lookup");
+    expect(toolkitOfSlug("GMAILER_GET", ["gmail"])).toBeUndefined();
+    expect(classifyAppTool("ACME_FROBNICATE", ["readOnlyHint"])).toBe("read");
   });
 });
 

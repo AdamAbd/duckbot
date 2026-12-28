@@ -1,4 +1,4 @@
-import { classifyAppTool, type ActionClass } from "@duckbot/domain";
+import { classifyAppTool, toolkitOfSlug, type ActionClass } from "@duckbot/domain";
 
 /**
  * Composio BYOK client (Tool Router v3.1, REST). The User's Composio API key goes in
@@ -112,7 +112,7 @@ export class ComposioClient {
     return id;
   }
 
-  async searchTools(sessionId: string, query: string): Promise<AppToolMatch[]> {
+  async searchTools(sessionId: string, query: string, toolkits?: ReadonlyArray<string>): Promise<AppToolMatch[]> {
     const res = await this.call<{ result_type?: string; data?: unknown; error?: string | null }>(
       "POST",
       `/api/v3.1/tool_router/session/${encodeURIComponent(sessionId)}/execute_meta`,
@@ -121,7 +121,7 @@ export class ComposioClient {
     if (res.result_type && res.result_type !== "completed") {
       throw new ComposioError(res.error ?? "Composio search failed", 502);
     }
-    return parseSearch(res.data);
+    return parseSearch(res.data, toolkits);
   }
 
   async executeTool(sessionId: string, slug: string, args: Record<string, unknown>): Promise<unknown> {
@@ -194,8 +194,8 @@ export class ComposioClient {
   }
 }
 
-/** Read `COMPOSIO_SEARCH_TOOLS` data: `results[].primary_tool_slugs` plus `tool_schemas[slug]`. */
-export function parseSearch(data: unknown): AppToolMatch[] {
+/** Read `COMPOSIO_SEARCH_TOOLS` data: `results[].primary_tool_slugs` plus `tool_schemas[slug]`. `toolkits` are the connected Apps. */
+export function parseSearch(data: unknown, toolkits: ReadonlyArray<string> = []): AppToolMatch[] {
   const d = (data ?? {}) as {
     results?: Array<{ primary_tool_slugs?: string[]; related_tool_slugs?: string[] }>;
     tool_schemas?: Record<string, { description?: string; toolkit?: string; tags?: string[]; input_schema?: unknown }>;
@@ -213,7 +213,7 @@ export function parseSearch(data: unknown): AppToolMatch[] {
       slug,
       toolkit,
       description: (schema.description ?? "").slice(0, 500),
-      actionClass: classifyAppTool(slug, schema.tags ?? []),
+      actionClass: classifyAppTool(slug, schema.tags ?? [], toolkitOfSlug(slug, [schema.toolkit ?? "", ...toolkits])),
       inputSchema: schema.input_schema ?? null,
     };
   });

@@ -45,5 +45,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0010_classy_scarecrow",
     "sql": "ALTER TABLE `turns` ADD `problem` text;"
+  },
+  {
+    "tag": "0011_reclassify_app_tools",
+    "sql": "-- #187: the rules for `read` are stricter. Each Bot must find the Action Class of an App tool again.\nDELETE FROM `app_tool_classes` WHERE `action_class` = 'read';\n"
   }
 ];

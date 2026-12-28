@@ -78,6 +78,11 @@ vi.mock("agents", () => ({
 
 const { BotAgent } = await import("./bot-agent");
 
+/** The Bot found this App tool in an earlier search, so it knows that the tool only reads. */
+function foundBefore(t: ReturnType<typeof setup>, slug = "GMAIL_FETCH_EMAILS") {
+  t.db.insert(schema.appToolClasses).values({ slug, toolkit: "gmail", actionClass: "read", updatedAt: 1 }).run();
+}
+
 /** A stub whose unknown methods answer `undefined`. */
 function fake<T extends object>(methods: T): T {
   return new Proxy(methods, {
@@ -461,6 +466,7 @@ describe("An App with an expired sign-in (#53)", () => {
       expired: true,
     });
     const bot = t.boot();
+    foundBefore(t);
     send(bot, "run_1", "main", "Read my email");
     await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
     const [turn] = await bot.listTurns("main");
@@ -475,6 +481,7 @@ describe("An App with an expired sign-in (#53)", () => {
       throw new Error("The App tool failed");
     };
     const bot = t.boot();
+    foundBefore(t);
     send(bot, "run_1", "main", "Read my email");
     await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
     expect((await bot.listTurns("main"))[0]?.problem ?? null).toBeNull();
@@ -2735,6 +2742,10 @@ describe("Apps, Skills and folders of one Bot", () => {
     const bot = t.boot();
     const call = { name: "use_app_tool", input: { slug: "GMAIL_FETCH_EMAILS", arguments: {} } };
     t.apps.set("gmail", "connected").set("slack", "connected");
+    // Before a search the tags are not known, so the tool does not run without a question (#187).
+    await runOf(t, bot, "Read my email", call);
+    expect(t.appToolkits).toEqual([]);
+    foundBefore(t);
     await runOf(t, bot, "Read my email", call);
     await bot.updateSettings({ disabledApps: ["slack"] });
     await runOf(t, bot, "Read my email", call);
