@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ApiError } from "@duckbot/data";
 import { onlineManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -59,11 +60,12 @@ it("a form that failed sends one request for a second Enter, then the button com
   render(
     <Providers client={fakeClient({ me: async () => ({ user: USER, bots: [BOT] }), updateMe })}>
       <NavigationProvider value={{ pathname: "/", search: {}, hash: "", navigate: vi.fn(), back: vi.fn() }}>
-        <AccountPage onSignedOut={() => {}} />
+        <AccountPage open={() => {}} onSignedOut={() => {}} />
       </NavigationProvider>
     </Providers>,
   );
-  fireEvent.click(await screen.findByText(USER.name));
+  await screen.findByText(USER.name);
+  fireEvent.click(button("Edit name"));
   const name = await screen.findByRole("textbox", { name: "Name" });
   fireEvent.change(name, { target: { value: "Ada" } });
   for (const calls of [1, 2]) {
@@ -86,7 +88,7 @@ it("Account stays open when its refresh fails without a network", async () => {
   render(
     <Providers client={fakeClient({ me })}>
       <NavigationProvider value={{ pathname: "/", search: {}, hash: "", navigate: vi.fn(), back: vi.fn() }}>
-        <AccountPage onSignedOut={() => {}} />
+        <AccountPage open={() => {}} onSignedOut={() => {}} />
       </NavigationProvider>
     </Providers>,
   );
@@ -122,6 +124,27 @@ it("Allow stays locked after the answer, until the browser leaves the page", asy
   fireEvent.click(button("Denying…"));
   expect(button("Allow").disabled).toBe(true);
   expect(decideConsent).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["an expired link", async () => Promise.reject(new ApiError(400, "bad_request", "x")), "This link has expired"],
+  ["Deny without a safe address", async () => ({ url: null }), "Access denied"],
+])("the consent page stays open after %s, and offers no second answer", async (_name, decideConsent, title) => {
+  const navigate = vi.fn();
+  const search = { client_id: "agent", ba_param: "client_id", sig: "signed" };
+  const consentInfo = async () => ({ name: "Codex", never: "It never reads Secrets.", scopes: [] });
+  render(
+    <Providers client={fakeClient({ consentInfo, decideConsent })}>
+      <NavigationProvider value={{ pathname: "/oauth/consent", search, hash: "", navigate, back: vi.fn() }}>
+        <ConsentScreen />
+      </NavigationProvider>
+    </Providers>,
+  );
+  await screen.findByText("Allow Codex to use Duck Bot?");
+  fireEvent.click(button("Deny"));
+  expect(await screen.findByText(title)).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(navigate).not.toHaveBeenCalled();
 });
 
 it("a key dialog shows Loading and locks Cancel", () => {

@@ -13,6 +13,7 @@ import {
   type SidebarDestination,
 } from "@duckbot/ui";
 import { useFeaturesConfig } from "./config";
+import { initials } from "./initials";
 import { useState, type ReactNode } from "react";
 import { useNavigation, useSearchUpdater } from "../navigation";
 import { botFromPath, isBotPanelOpen } from "../screens/bot/bot-route";
@@ -33,12 +34,6 @@ export interface AppPageProps {
   /** Overrides the Bot Panel host (for example a Thread Panel). */
   rightPanel?: ReactNode;
   children: ReactNode;
-}
-
-export function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const letters = parts.length > 1 ? `${parts[0]![0]}${parts[parts.length - 1]![0]}` : (parts[0] ?? "?").slice(0, 2);
-  return letters.toUpperCase();
 }
 
 function timeLabel(date: Date): string {

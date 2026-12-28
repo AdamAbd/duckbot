@@ -16,8 +16,10 @@ import {
 } from "@duckbot/domain";
 import { errorFields, logEvent, RPC_ERROR } from "@duckbot/harness";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
-import { and, eq } from "drizzle-orm";
+import { isAPIError } from "better-auth/api";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { consentedClient, rememberConsent, removeAgentAccess } from "./agent-access";
 import { auth } from "./auth";
 import { botStub, findBot, listBots } from "./bots";
 import { controlPlaneIssuer, controlPlaneResource } from "./control-plane-config";
@@ -102,14 +104,20 @@ async function serveMcp(request: Request, claims: Record<string, unknown>): Prom
       : typeof claims["client_id"] === "string"
         ? claims["client_id"]
         : "";
-  const client = userId && clientId ? await consentedClient(userId, clientId) : null;
+  const issuedAt = typeof claims["iat"] === "number" ? claims["iat"] : 0;
+  const client = userId && clientId ? await consentedClient(userId, clientId, issuedAt) : null;
   if (!client) {
     return Response.json(
       { jsonrpc: "2.0", error: { code: -32001, message: "Access was removed. Connect the agent again." }, id: null },
       { status: 401, headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' } },
     );
   }
-  const context: AgentContext = { userId, clientId, agentName: client.name, scopes: parseScopes(claims["scope"]) };
+  const context: AgentContext = {
+    userId,
+    clientId,
+    agentName: agentDisplayName(client.name),
+    scopes: parseScopes(claims["scope"]),
+  };
   const handler = createMcpHandler(() => controlPlaneServer(context), { legacy: "stateless" });
   const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
   return handler.fetch(request, {
@@ -120,18 +128,6 @@ async function serveMcp(request: Request, claims: Record<string, unknown>): Prom
       ...(typeof claims.exp === "number" ? { expiresAt: claims.exp } : {}),
     },
   });
-}
-
-/** The OAuth client, only while the User's consent for it exists. */
-async function consentedClient(userId: string, clientId: string): Promise<{ name: string } | null> {
-  const row = await db
-    .select({ name: schema.oauthClient.name, disabled: schema.oauthClient.disabled })
-    .from(schema.oauthConsent)
-    .innerJoin(schema.oauthClient, eq(schema.oauthClient.clientId, schema.oauthConsent.clientId))
-    .where(and(eq(schema.oauthConsent.userId, userId), eq(schema.oauthConsent.clientId, clientId)))
-    .get();
-  if (!row || row.disabled) return null;
-  return { name: agentDisplayName(row.name) };
 }
 
 /** Client names come from Dynamic Client Registration (untrusted): short plain text only. */
@@ -332,19 +328,47 @@ export async function consentInfo(clientId: string, scope: string | undefined): 
   };
 }
 
-/** Allow or deny on the consent screen (Better Auth `oauth2/consent` with the signed query). */
+/**
+ * Allow or deny on the consent screen (Better Auth `oauth2/consent` with the signed query). Better Auth sends the answer
+ * only to an address that the agent registered. `url` is null: Deny, and there is no such address.
+ */
 export async function decideConsent(
+  userId: string,
   headers: Headers,
   input: { accept: boolean; oauthQuery: string; scope?: string },
-): Promise<{ url: string }> {
+): Promise<{ url: string | null }> {
   // The User can narrow the scopes; Better Auth refuses scopes that the agent did not request.
   const scope = input.scope ? [...parseScopes(input.scope)].join(" ") : undefined;
-  const result = (await auth.api.oauth2Consent({
-    headers,
-    body: { accept: input.accept, oauth_query: input.oauthQuery, ...(scope ? { scope } : {}) },
-  })) as { url?: string };
-  if (!result?.url) throw new Error("[bad_request] The consent request expired. Start again from the agent.");
-  return { url: result.url };
+  const query = new URLSearchParams(input.oauthQuery);
+  const undo = input.accept ? await rememberConsent(userId, query.get("client_id") ?? "") : null;
+  let url: string | undefined;
+  try {
+    const result = (await auth.api.oauth2Consent({
+      headers,
+      body: { accept: input.accept, oauth_query: input.oauthQuery, ...(scope ? { scope } : {}) },
+    })) as { url?: string };
+    url = result?.url;
+  } catch (error) {
+    // The signature is wrong or too old, or the request is not valid.
+    if (!isAPIError(error) || error.statusCode >= 500) {
+      await undo?.();
+      throw error;
+    }
+  }
+  const answersAgent = !!url && sameAddress(url, query.get("redirect_uri"));
+  if (undo && !(answersAgent && new URL(url!).searchParams.has("code"))) await undo();
+  if (url && !input.accept) return { url: answersAgent ? url : null };
+  // An error page of the server, for example because the agent changed its address.
+  const failed = !url || (!answersAgent && new URL(url, "http://localhost").searchParams.has("error"));
+  if (failed) throw new Error("[bad_request] This link has expired. Start again from the agent.");
+  return { url: url! };
+}
+
+/** The same address, without the query that has the answer. */
+function sameAddress(url: string, registered: string | null): boolean {
+  if (!registered || !URL.canParse(url) || !URL.canParse(registered)) return false;
+  const [a, b] = [new URL(url), new URL(registered)];
+  return a.protocol === b.protocol && a.host === b.host && a.pathname === b.pathname;
 }
 
 function jsonList(value: string | null): string[] {
@@ -377,25 +401,8 @@ export async function listAgents(userId: string): Promise<ControlPlaneClient[]> 
   }));
 }
 
-/** Remove an agent: consent and tokens go; `/mcp` refuses its access tokens at once. */
+/** Remove an agent: it gets no new token, and `/mcp` refuses its access tokens at once. */
 export async function revokeAgent(userId: string, clientId: string): Promise<void> {
-  const own = await db
-    .select({ id: schema.oauthConsent.id })
-    .from(schema.oauthConsent)
-    .where(and(eq(schema.oauthConsent.userId, userId), eq(schema.oauthConsent.clientId, clientId)))
-    .all();
-  if (own.length === 0) throw new Error("[not_found] Agent not found");
-  await db
-    .delete(schema.oauthAccessToken)
-    .where(and(eq(schema.oauthAccessToken.userId, userId), eq(schema.oauthAccessToken.clientId, clientId)))
-    .run();
-  await db
-    .delete(schema.oauthRefreshToken)
-    .where(and(eq(schema.oauthRefreshToken.userId, userId), eq(schema.oauthRefreshToken.clientId, clientId)))
-    .run();
-  await db
-    .delete(schema.oauthConsent)
-    .where(and(eq(schema.oauthConsent.userId, userId), eq(schema.oauthConsent.clientId, clientId)))
-    .run();
+  if (!(await removeAgentAccess(userId, clientId))) throw new Error("[not_found] Agent not found");
   logEvent("info", "mcp.agent_revoked", { userId });
 }

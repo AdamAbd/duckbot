@@ -292,7 +292,7 @@ export function createApiClient(options: ApiClientOptions) {
       authPost(AUTH_PATHS.linkSocial, {
         provider,
         callbackURL,
-        errorCallbackURL: callbackURL + "&linkFailed=1",
+        errorCallbackURL: `${callbackURL}&linkFailed=${provider}`,
         disableRedirect: true,
       }) as Promise<{ url?: string }>,
     signInSocial: (provider: "google" | "github", callbackURL: string) =>

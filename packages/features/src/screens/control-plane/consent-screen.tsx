@@ -1,4 +1,4 @@
-import { useConsentInfo, useDecideConsent, usePlatform } from "@duckbot/data";
+import { ApiError, useConsentInfo, useDecideConsent, usePlatform } from "@duckbot/data";
 import { AuthLayout, Box, Checkbox, Label, Spinner, Text, ThreadCard } from "@duckbot/ui";
 import { useState } from "react";
 import { useFeaturesConfig } from "../../app/config";
@@ -36,17 +36,24 @@ export function ConsentScreen() {
       .join(" ");
     decide.mutate(
       { accept, oauthQuery, ...(accept && off.size > 0 ? { scope } : {}) },
-      { onSuccess: (r) => leave(r.url) },
+      { onSuccess: ({ url }) => (url === null ? undefined : leave(url)) },
     );
   };
 
+  // The server refused the link: its signature is wrong or too old.
+  const expired = decide.error instanceof ApiError && decide.error.status === 400;
   let body;
-  if (!oauthQuery || !clientId) {
+  if (!oauthQuery || !clientId || expired) {
     body = <ThreadCard title="This link has expired" description="Start again from the agent." />;
   } else if (info.isLoading) {
     body = <Spinner />;
   } else if (!info.data) {
     body = <ThreadCard title="Unknown agent" description="Start again from the agent." />;
+  } else if (decide.data?.url === null) {
+    // Without an address that the agent registered, the browser stays here.
+    body = (
+      <ThreadCard title="Access denied" description={`${info.data.name} has no access. You can close this page.`} />
+    );
   } else {
     const d = info.data;
     // After the answer the browser leaves the page: the buttons stay locked until then.

@@ -5,7 +5,7 @@
  *
  * Paths: Composio `/api/v3.1/...`, `/api/v3/...`; Infisical `/api/v1/auth/...`, `/api/v4/...`,
  * `/api/v1/agent-vault/...`; GitHub API `/repos/...`; GitHub raw `/raw/<owner>/<repo>/<sha>/...`;
- * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one fixed user). Test controls: `POST /__fake/composio/connect {toolkit}`, `POST /__fake/composio/expire {toolkit}`, `POST /__fake/infisical {mode}`, `POST /__fake/skills/release`, `GET /__fake/state`.
+ * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one user). Test controls: `POST /__fake/sign-in {email, sub, deny}`, `POST /__fake/composio/connect {toolkit}`, `POST /__fake/composio/expire {toolkit}`, `POST /__fake/infisical {mode}`, `POST /__fake/skills/release`, `GET /__fake/state`.
  */
 
 export const FAKE_SKILL_SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -30,6 +30,8 @@ export interface FakeState {
   /** Answers of the client to the form of `/mcp/form`. */
   mcpFormAnswers: unknown[];
   oauth: FakeOAuth;
+  /** The account at `/oauth/*`. `deny`: the User presses Cancel there. */
+  signIn: { sub: string; email: string; deny: boolean };
 }
 
 /** The authorization server of `/signin/mcp`. It checks PKCE, the client, `redirect_uri` and `resource`. */
@@ -143,6 +145,7 @@ export function createFakeServices(
     mcpCalls: [],
     mcpAuth: options.mcpToken ?? null,
     mcpFormAnswers: [],
+    signIn: { sub: "fake-user-1", email: "desktop.user@example.com", deny: false },
     oauth: {
       metadata: {},
       resource: {},
@@ -183,7 +186,8 @@ export function createFakeServices(
     // ------------------------------------------------- OAuth provider (`fake`, Desktop sign-in)
     if (path === "/oauth/authorize") {
       const back = new URL(url.searchParams.get("redirect_uri") ?? "");
-      back.searchParams.set("code", "fake-oauth-code");
+      if (state.signIn.deny) back.searchParams.set("error", "access_denied");
+      else back.searchParams.set("code", "fake-oauth-code");
       back.searchParams.set("state", url.searchParams.get("state") ?? "");
       return new Response(null, { status: 302, headers: { location: back.toString() } });
     }
@@ -192,8 +196,8 @@ export function createFakeServices(
     }
     if (path === "/oauth/userinfo") {
       return json({
-        sub: "fake-user-1",
-        email: "desktop.user@example.com",
+        sub: state.signIn.sub,
+        email: state.signIn.email,
         name: "Desktop User",
         email_verified: true,
       });
@@ -314,6 +318,10 @@ export function createFakeServices(
     }
 
     // ----------------------------------------------------------- test controls
+    if (path === "/__fake/sign-in" && method === "POST") {
+      Object.assign(state.signIn, data);
+      return json({ ok: true });
+    }
     if (path === "/__fake/oauth" && method === "POST") {
       Object.assign(oauth, data);
       return json({ ok: true });

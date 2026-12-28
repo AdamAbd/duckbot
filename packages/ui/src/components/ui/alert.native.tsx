@@ -27,11 +27,14 @@ const AlertAction = createBox("absolute right-2 top-2");
  */
 function Alert({ className, variant = "default", children }: BoxProps & { variant?: AlertVariant }) {
   const text: React.ReactNode[] = [];
-  const other: React.ReactNode[] = [];
+  const icon: React.ReactNode[] = [];
+  const below: React.ReactNode[] = [];
   React.Children.forEach(children, (child) => {
     if (React.isValidElement(child) && (child.type === AlertTitle || child.type === AlertDescription)) text.push(child);
     else if (typeof child === "string" || typeof child === "number") text.push(textChildren(child));
-    else if (child != null && child !== false) other.push(child);
+    else if (child == null || child === false) return;
+    // A button after the text goes below it.
+    else (text.length > 0 ? below : icon).push(child);
   });
   return (
     <TextClassContext.Provider value={TONE[variant]}>
@@ -42,8 +45,11 @@ function Alert({ className, variant = "default", children }: BoxProps & { varian
           className,
         )}
       >
-        {other.length > 0 ? <View className="pt-0.5">{other}</View> : null}
-        <View className="min-w-0 flex-1 gap-0.5">{text}</View>
+        {icon.length > 0 ? <View className="pt-0.5">{icon}</View> : null}
+        <View className="min-w-0 flex-1 gap-0.5">
+          {text}
+          {below}
+        </View>
       </View>
     </TextClassContext.Provider>
   );

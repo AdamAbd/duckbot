@@ -333,15 +333,31 @@ describe("M7 screens", () => {
     expect(back.searchParams.get("code")).toBeTruthy();
   });
 
-  it("lists the agent in Settings → Apps and Remove cuts access", () => {
-    a.open(`${servers.webUrl}/tasks?settings=apps`);
+  it("lists the agent in Settings → Account and Remove cuts access", () => {
+    a.open(`${servers.webUrl}/tasks?settings=account`);
     a.waitText("Agents with access", 30_000);
     a.waitText("Release Agent");
+    a.open(`${servers.webUrl}/tasks?settings=account&show=agents`);
+    a.waitText("They never see your Secrets.", 30_000);
+    a.waitText("Release Agent");
     shot("M7-09-agents-with-access");
-    a.clickButton("Remove");
+    a.clickButton("Remove Release Agent");
     a.waitText("Remove Release Agent?");
     a.clickButton("Remove", { last: true });
-    a.waitFor(`!document.body.innerText.includes("Agents with access")`, 30_000);
+    a.waitText("No agents have access", 30_000);
+  });
+
+  it("shows an expired link, and gives no access", async () => {
+    const link = await authorizeUrl("Late Agent");
+    a.open(link);
+    a.waitFor(`location.pathname === "/oauth/consent"`, 30_000);
+    const consent = new URL(a.url());
+    consent.searchParams.set("exp", String(Number(consent.searchParams.get("exp")) + 86_400));
+    a.open(consent.toString());
+    a.waitText("Allow Late Agent to use Duck Bot?", 30_000);
+    a.clickButton("Allow");
+    a.waitText("This link has expired", 30_000);
+    expect(call<unknown[]>("/api/control-plane/agents").body).toEqual([]);
   });
 
   it("a signed-out User signs in and continues the agent's authorization", async () => {
