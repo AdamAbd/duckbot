@@ -119,3 +119,23 @@ it("sends the edited email only", async () => {
     { approved: true, editedArgs: { ...input, body: "New" } },
   ]);
 });
+
+it("shows why the server refused a Trigger, and keeps the buttons", async () => {
+  const input = {
+    app: "github",
+    event: "GITHUB_ISSUE_ADDED",
+    title: "New issue",
+    prompt: "Read it",
+    debounceMs: 60_000,
+  };
+  const summary = "Add a Trigger: New issue";
+  const { server, resolveApproval } = show({ toolName: "create_trigger", actionClass: "read", summary, input });
+  const text = "GitHub is not connected. Connect it in Settings, then approve again.";
+  resolveApproval.mockRejectedValueOnce(new ApiError(400, "bad_request", text));
+  fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(text);
+  expect(labels()).toEqual(["Approve", "Deny"]);
+  resolveApproval.mockImplementation(async () => (server.row = { ...server.row, status: "approved" }));
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(await screen.findByText(`You approved · ${summary}`)).toBeTruthy();
+});

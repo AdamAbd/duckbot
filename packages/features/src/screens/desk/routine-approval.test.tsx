@@ -11,10 +11,40 @@ vi.mock("../../app/app-page", () => ({ AppPage: ({ children }: { children: React
 beforeAll(stubDom);
 afterEach(cleanup);
 
-it("shows every value of a Routine change in Desk before the User can approve it", async () => {
+const watchUrl = `https://example.org/${"long/".repeat(60)}end`;
+const ROUTINE = {
+  toolName: "create_routine",
+  summary: "Create a Routine: Morning brief",
+  input: {
+    title: "Morning brief",
+    prompt: "Summarize my inbox",
+    schedule: "0 7 * * 1-5",
+    timezone: "Asia/Jakarta",
+    execution: "cloud",
+    watchUrl,
+  },
+  shown: ["Summarize my inbox", "Every weekday at 07:00", "Asia/Jakarta", watchUrl],
+};
+const TRIGGER = {
+  toolName: "create_trigger",
+  summary: "Add a Trigger: New issue",
+  input: {
+    app: "github",
+    event: "GITHUB_ISSUE_ADDED",
+    title: "New issue",
+    prompt: `Read it. ${"More. ".repeat(100)}The end`,
+    debounceMs: 60_000,
+  },
+  shown: ["GitHub", "GITHUB_ISSUE_ADDED", BOT.name, "What the Bot does", `${"More. ".repeat(100)}The end`],
+};
+
+it.each([
+  ["Routine", ROUTINE],
+  ["Trigger", TRIGGER],
+])("shows every value of a %s change in Desk before the User can approve it", async (_name, change) => {
+  const { toolName, summary, input } = change;
   const at = new Date().toISOString();
   const later = new Date(Date.now() + 3_600_000).toISOString();
-  const watchUrl = `https://example.org/${"long/".repeat(60)}end`;
   const resolveApproval = vi.fn().mockResolvedValue({});
   const client = fakeClient({
     me: async () => ({ user: { ...USER, timezone: "UTC" }, bots: [BOT] }),
@@ -26,10 +56,10 @@ it("shows every value of a Routine change in Desk before the User can approve it
           type: "approval",
           botId: BOT.id,
           refId: "apr_1",
-          title: "Create a Routine: Morning brief",
+          title: summary,
           body: "Approve or deny within 24 hours.",
           state: "open",
-          meta: { toolName: "create_routine" },
+          meta: { toolName },
           createdAt: at,
           updatedAt: at,
         },
@@ -42,17 +72,10 @@ it("shows every value of a Routine change in Desk before the User can approve it
         botId: BOT.id,
         threadId: "main",
         runId: "run_1",
-        toolName: "create_routine",
+        toolName,
         actionClass: "read",
-        summary: "Create a Routine: Morning brief",
-        input: {
-          title: "Morning brief",
-          prompt: "Summarize my inbox",
-          schedule: "0 7 * * 1-5",
-          timezone: "Asia/Jakarta",
-          execution: "cloud",
-          watchUrl,
-        },
+        summary,
+        input,
         inputHash: "h",
         kind: "server-tool-approval",
         status: "pending",
@@ -71,7 +94,7 @@ it("shows every value of a Routine change in Desk before the User can approve it
     </Providers>,
   );
   const approve = await screen.findByRole("button", { name: "Approve" });
-  for (const text of ["Summarize my inbox", "Every weekday at 07:00", "Asia/Jakarta", watchUrl]) {
+  for (const text of change.shown) {
     expect(document.body.textContent).toContain(text);
   }
   fireEvent.click(approve);
