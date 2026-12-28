@@ -38,6 +38,7 @@ import {
   type ProfileProposal,
   type ChatMessage,
   type MessagePart,
+  type Quote,
   type MessageReactions,
   type ResolveApprovalInput,
   type RoutineCard,
@@ -93,6 +94,7 @@ import {
   type SecretAnswer,
 } from "../turn/messages";
 import { ReactionStore } from "./reaction-store";
+import { QUOTE_PROMPT, quotedTexts } from "../turn/quotes";
 import { oneEmoji, REACTION_PROMPT, reactionReply } from "../turn/reactions";
 import { modelDreamPlanner, recallPrompt, type DreamPlanner } from "../memory/dreaming";
 import { MemoryConflictError, MemoryStore, redactLikelySecrets } from "../memory/memory-store";
@@ -162,6 +164,12 @@ interface UnreadSecretAnswer extends SecretAnswer {
 }
 
 export { defaultBotSettings, formatReplyPreview };
+
+const userText = (content: string, quote: Quote | undefined): MessagePart => ({
+  type: "text",
+  content,
+  ...(quote ? { quote } : {}),
+});
 
 const DELETION_KEY = "deletion";
 /** Wait before Desk gets the state of an Approval again. */
@@ -622,7 +630,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       return;
     }
     if (frame.action?.action === "project") {
-      this.handleUserMessage(connection.id, threadId, frame.runId, frame.text, frame.action);
+      this.handleUserMessage(connection.id, threadId, frame.runId, frame.text, frame.quote, frame.action);
       return;
     }
     if (frame.action) {
@@ -632,7 +640,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         !paused &&
         (frame.action.action === "retry"
           ? this.prepareRetry(threadId)
-          : this.prepareEdit(threadId, frame.action.messageId, frame.text));
+          : this.prepareEdit(threadId, frame.action.messageId, frame.text, frame.quote));
       if (!ok) {
         connection.send(
           encodeSyncEvent(SYNC_EVENTS.error, {
@@ -646,7 +654,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.startTurn({ threadId, runId: frame.runId, origin: "user", originConnectionId: connection.id });
       return;
     }
-    this.handleUserMessage(connection.id, threadId, frame.runId, frame.text);
+    this.handleUserMessage(connection.id, threadId, frame.runId, frame.text, frame.quote);
   }
 
   /** A new User message: steer the working turn, or start a turn. */
@@ -655,6 +663,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     threadId: string,
     runId: string,
     text: string,
+    quote?: Quote,
     project?: { desktopId: string; folder: string; readOnly: boolean },
   ): void {
     const working = this.db
@@ -666,7 +675,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       const msg = this.appendMessage(
         threadId,
         "user",
-        [{ type: "text", content: text }],
+        [userText(text, quote)],
         working.runId,
         undefined,
         "waiting",
@@ -687,7 +696,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     for (const w of waiting)
       if (w.origin === "user" && !isTraceRun(w.runId)) this.closeWaitingTurn(w.runId, "stopped", "message");
 
-    const msg = this.appendMessage(threadId, "user", [{ type: "text", content: text }], runId);
+    const msg = this.appendMessage(threadId, "user", [userText(text, quote)], runId);
     this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: msg.id }));
     this.startTurn({ threadId, runId, project, origin: "user", originConnectionId: connectionId });
   }
@@ -854,7 +863,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         : this.history(active.threadId, input.resume && background ? input.parentRunId : undefined);
     const systemPrompts = [chiefOfStaffSystemPrompt(this.botName())];
     const direct = !background && active.threadId === DEFAULT_THREAD_ID;
-    if (direct) systemPrompts.push(REACTION_PROMPT);
+    if (direct) systemPrompts.push(REACTION_PROMPT, QUOTE_PROMPT);
     if (settings.instructions.trim()) {
       systemPrompts.push(`Instructions from the User for you: ${settings.instructions.trim()}`);
     }
@@ -1176,13 +1185,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     this.broadcast(
       encodeSyncEvent(SYNC_EVENTS.steerRead, { threadId: active.threadId, runId: active.runId, messageIds: ids }),
     );
-    return rows.map((r) => ({
-      id: r.id,
-      text: (r.parts as MessagePart[])
-        .filter((p) => p.type === "text")
-        .map((p) => (p as { content: string }).content)
-        .join(""),
-    }));
+    return rows.flatMap((r) => quotedTexts(r.parts as MessagePart[]).map((text) => ({ id: r.id, text })));
   }
 
   /** Keep what the Bot could not read on the sent message, so every Surface shows it after a reload. */
@@ -1765,13 +1768,13 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** Edit: only the last User message can change; later messages are replaced. */
-  private prepareEdit(threadId: string, messageId: string, text: string): boolean {
+  private prepareEdit(threadId: string, messageId: string, text: string, quote?: Quote): boolean {
     if (this.isBusy(threadId) || !text) return false;
     const lastUser = this.lastMessages(threadId).find((m) => m.role === "user");
     if (!lastUser || lastUser.id !== messageId) return false;
     this.db
       .update(schema.messages)
-      .set({ parts: [{ type: "text", content: text }] })
+      .set({ parts: [userText(text, quote)] })
       .where(eq(schema.messages.id, messageId))
       .run();
     const removed = this.deleteMessagesAfter(threadId, lastUser.seq, lastUser.id);

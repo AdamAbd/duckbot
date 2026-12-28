@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ChatFileState } from "./chat-files";
 import { Id, Timestamp } from "./ids";
+import { Quote } from "./quote";
 import { Reaction } from "./reaction";
 import { MessageDelivery } from "./work";
 
@@ -18,6 +19,11 @@ export const TextPart = z.object({
   content: z.string(),
   /** File id → what the Bot could not read. Only the server sets it, when it reads the files. */
   fileStates: z.record(z.string(), ChatFileState).optional(),
+  /**
+   * What this User message replies to. `content` does not have it, so an older app shows the plain message. A
+   * Quote from another version must not break the list of messages.
+   */
+  quote: Quote.optional().catch(undefined),
 });
 export const ThinkingPart = z.object({ type: z.literal("thinking"), content: z.string() });
 

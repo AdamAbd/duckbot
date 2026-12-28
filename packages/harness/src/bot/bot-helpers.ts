@@ -1,4 +1,4 @@
-import { BotSettings, isNothingToReport, NEW_BOT_POLICY, type BotRole, type MessagePart } from "@duckbot/domain";
+import { BotSettings, isNothingToReport, NEW_BOT_POLICY, plainMarkdown, type BotRole, type MessagePart } from "@duckbot/domain";
 
 export const DEFAULT_SETTINGS_INPUT = { policy: NEW_BOT_POLICY, heartbeat: {}, runLimit: {} };
 
@@ -23,20 +23,7 @@ export function extractTextParts(parts: ReadonlyArray<MessagePart>): string {
  */
 export function formatReplyPreview(raw: string, redact?: (text: string) => string): string | null {
   if (!raw || isNothingToReport(raw)) return null;
-  let text = raw
-    .replace(/```openui[\s\S]*?(?:```|$)/gi, " ")
-    .replace(/```[^\n]*\n?([\s\S]*?)```/g, "$1")
-    .replace(/```/g, " ")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^\s*#{1,6}\s+/gm, "")
-    .replace(/^\s*>\s?/gm, "")
-    .replace(/^\s*(?:[-*+]\s+|\d+\.\s+)/gm, "")
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/__([^_]+)__/g, "$1")
-    .replace(/~~([^~]+)~~/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/[*`]/g, "");
+  let text = plainMarkdown(raw);
   if (redact) text = redact(text);
   text = text.replace(/\s+/g, " ").trim();
   if (!text || isNothingToReport(text)) return null;

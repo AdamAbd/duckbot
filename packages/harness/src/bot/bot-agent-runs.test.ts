@@ -1148,6 +1148,69 @@ describe("Retry and Edit (#141)", () => {
   });
 });
 
+describe("Reply with a Quote (#41)", () => {
+  const quote = { messageId: "msg_1", author: "bot", kind: "words", text: "Friday at 14:00" } as const;
+  const frame = (runId: string, text: string, forwardedProps: object) =>
+    JSON.stringify({
+      threadId: "main",
+      runId,
+      messages: [{ id: "m", role: "user", content: text, parts: [{ type: "text", content: text }] }],
+      tools: [],
+      context: [],
+      state: {},
+      forwardedProps,
+    });
+
+  it("saves the Quote, gives it to the Bot, and changes it with an edit", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const say = (runId: string, text: string, props: object) =>
+      bot.onMessage({ id: "c1", send: () => {} } as never, frame(runId, text, props));
+    await say("run_1", "Can we do 15:00?", { duckbotQuote: quote });
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    const [question, reply] = await bot.listMessages();
+    expect(question!.parts).toEqual([{ type: "text", content: "Can we do 15:00?", quote }]);
+    expect(JSON.stringify(reply!.parts)).toContain("Friday at 14:00");
+
+    const edit = { action: "edit", messageId: question!.id };
+    await say("run_2", "Can we do 16:00?", { duckbot: edit, duckbotQuote: quote });
+    await vi.waitFor(() => expect(t.turn("run_2")?.status).toBe("done"));
+    expect((await bot.listMessages())[0]!.parts).toEqual([{ type: "text", content: "Can we do 16:00?", quote }]);
+    await say("run_3", "Can we do 17:00?", { duckbot: edit });
+    await vi.waitFor(() => expect(t.turn("run_3")?.status).toBe("done"));
+    expect((await bot.listMessages())[0]!.parts).toEqual([{ type: "text", content: "Can we do 17:00?" }]);
+  });
+
+  it("steers the current Turn with the Quote", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const internals = bot as unknown as {
+      active: Map<string, object>;
+      takeSteer(active: object): { text: string }[];
+    };
+    send(bot, "run_1", "main", "Hello");
+    const active = internals.active.get("run_1")!;
+    await bot.onMessage({ id: "c1", send: () => {} } as never, frame("run_2", "This one", { duckbotQuote: quote }));
+    expect(t.turn("run_2")).toBeUndefined();
+    expect(internals.takeSteer(active).map((s) => s.text)).toEqual([
+      expect.stringContaining('"Friday at 14:00"'),
+      "This one",
+    ]);
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+  });
+
+  it("gives the Quote to a Coding Agent with the newest message", async () => {
+    const t = setup();
+    t.chat.agent = true;
+    const bot = t.boot();
+    await bot.onMessage({ id: "c1", send: () => {} } as never, frame("run_1", "This one", { duckbotQuote: quote }));
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).not.toBe("working"));
+    const call = JSON.stringify((await bot.listMessages()).at(-1)!.parts);
+    expect(call).toMatch(/user: \[Duck Bot quote[^]*Friday at 14:00[^]*user: This one/);
+    expect(call).not.toContain("Previous conversation");
+  });
+});
+
 describe("Approval of a Run that works on a Task (#61)", () => {
   type TestBot = InstanceType<typeof BotAgent>;
   afterEach(() => vi.useRealTimers());
