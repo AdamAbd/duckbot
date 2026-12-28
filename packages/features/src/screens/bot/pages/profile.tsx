@@ -92,7 +92,11 @@ function Identity({ profile }: { profile: ReturnType<typeof useBotProfile> }) {
           >
             {profile.failed ? "Try again" : "Save"}
           </SaveButton>
-          <SaveButton {...(phone ? { tone: "secondary" } : { variant: "outline" })} disabled={saving} onClick={profile.cancel}>
+          <SaveButton
+            {...(phone ? { tone: "secondary" } : { variant: "outline" })}
+            disabled={saving}
+            onClick={profile.cancel}
+          >
             Cancel
           </SaveButton>
         </Box>
