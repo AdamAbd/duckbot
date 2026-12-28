@@ -22,8 +22,10 @@ export interface TopBarProps {
   identity?: BotIdentityProps;
   /** Centred page title. For pages without an `identity`. */
   title?: string;
-  /** History (`clock`) and More (`ellipsis`). Leave both empty on non-chat pages. */
-  onHistory?: () => void;
+  /** Work (`monitor`) and More (`ellipsis`): a Bot chat only. On mobile they share one pill. */
+  onWork?: () => void;
+  /** The Work Panel is open. */
+  workOpen?: boolean;
   onMore?: () => void;
   /** Mobile only: Back on the left. Conversations use it. */
   onBack?: () => void;
@@ -34,7 +36,7 @@ export interface TopBarProps {
   onMenu?: () => void;
   /** The view switch of a page (`TasksViewTabs`), on the left. On mobile after the hamburger. */
   leading?: ReactNode;
-  /** Extra right-side actions (replaces History/More when given). */
+  /** Extra right-side actions (replaces Work/More when given). */
   actions?: ReactNode;
   className?: string;
 }

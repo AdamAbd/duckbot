@@ -1,6 +1,25 @@
-import { Copy, ListChecks, Pencil, RefreshCw, SmilePlus, TextCursor, X, type LucideIcon } from "lucide-react-native";
-import { useRef, useState, type ComponentRef } from "react";
-import { Modal, Pressable, TextInput, View, useWindowDimensions, type LayoutRectangle } from "react-native";
+import {
+  Copy,
+  ListChecks,
+  Pencil,
+  RefreshCw,
+  Reply,
+  SmilePlus,
+  TextCursor,
+  X,
+  type LucideIcon,
+} from "lucide-react-native";
+import { useMemo, useRef, useState, type ComponentRef } from "react";
+import {
+  Animated,
+  Modal,
+  PanResponder,
+  Pressable,
+  TextInput,
+  View,
+  useWindowDimensions,
+  type LayoutRectangle,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, Text, cn } from "../../lib/rn";
 import { Button } from "../ui/button.native";
@@ -10,6 +29,7 @@ import type { MessageActionId, MessageActionsProps, MessageSelectionProps } from
 
 const ICONS: Record<MessageActionId, LucideIcon> = {
   react: SmilePlus,
+  reply: Reply,
   copy: Copy,
   "copy-part": TextCursor,
   "select-text": TextCursor,
@@ -21,6 +41,29 @@ const ICONS: Record<MessageActionId, LucideIcon> = {
 const LIFTED_HEIGHT = 300;
 const ROW_HEIGHT = 44;
 const QUICK_HEIGHT = 60;
+/** A swipe to the right that goes this far starts a reply. */
+const SWIPE_REPLY = 56;
+const SWIPE_MAX = 72;
+
+/** The message follows the finger to the right, and goes back. Up and down still scroll the thread. */
+function useSwipe(onSwipe: (() => void) | undefined) {
+  const [x] = useState(() => new Animated.Value(0));
+  const live = useRef(onSwipe);
+  live.current = onSwipe;
+  const swipe = useMemo(() => {
+    const back = () => Animated.spring(x, { toValue: 0, useNativeDriver: true }).start();
+    return PanResponder.create({
+      onMoveShouldSetPanResponder: (_event, { dx, dy }) => Boolean(live.current) && dx > 12 && dx > 2 * Math.abs(dy),
+      onPanResponderMove: (_event, { dx }) => x.setValue(Math.min(SWIPE_MAX, Math.max(0, dx))),
+      onPanResponderRelease: (_event, { dx }) => {
+        back();
+        if (dx >= SWIPE_REPLY) live.current?.();
+      },
+      onPanResponderTerminate: back,
+    });
+  }, [x]);
+  return { x, handlers: swipe.panHandlers };
+}
 
 /** Press and hold: the message lifts, the page dims, and the menu shows below. Touch has no bar and no More menu. */
 export function MessageActions({
@@ -44,6 +87,8 @@ export function MessageActions({
   );
   const picker = actions.find((a) => a.picker)?.picker;
   const quick = selecting ? undefined : picker;
+  const reply = actions.find((a) => a.id === "reply")?.onAction;
+  const { x, handlers } = useSwipe(reply && (() => reply()));
 
   const close = () => {
     setRect(null);
@@ -70,14 +115,16 @@ export function MessageActions({
       collapsable={false}
       className={cn("max-w-full", bot ? "self-start" : "self-end", reactions.length > 0 && "mb-3.25", className)}
     >
-      <Pressable
-        className={rect ? "opacity-0" : undefined}
-        onLongPress={lift}
-        accessibilityActions={[{ name: "longpress", label: "Message actions" }]}
-        onAccessibilityAction={lift}
-      >
-        {children}
-      </Pressable>
+      <Animated.View {...handlers} style={{ transform: [{ translateX: x }] }}>
+        <Pressable
+          className={rect ? "opacity-0" : undefined}
+          onLongPress={lift}
+          accessibilityActions={[{ name: "longpress", label: "Message actions" }]}
+          onAccessibilityAction={lift}
+        >
+          {children}
+        </Pressable>
+      </Animated.View>
       {reactions.length > 0 ? (
         <View className={cn("absolute -bottom-3.25 flex-row gap-1", bot ? "left-3" : "right-3.5")}>
           {reactions.map(({ emoji, label, mine, waiting }) => (

@@ -15,8 +15,8 @@ import {
   totalPercent,
   uploadPercent,
   type ChatUpload,
-  type MessageProject,
   type OutgoingMessage,
+  type ReadyMessage,
 } from "./chat-uploads";
 import { chatFileQueryKey, createObjectUrl, fileMeta, revokeObjectUrl } from "./file-content";
 import { keepSending, keptUploads, stopKeeping } from "./send-later";
@@ -105,7 +105,7 @@ export interface ChatFilesOptions {
   /** Key of the draft text in `UserText`. */
   draftKey: string;
   /** Sends one message with its files. It gets each message one time. */
-  onSend: (text: string, project?: MessageProject) => void;
+  onSend: (message: ReadyMessage) => void;
 }
 
 /**
@@ -165,6 +165,7 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
       return {
         text: withFileNames(splitFileNames(message.text), message.files),
         project: message.project,
+        quote: message.quote,
         kept: message.kept,
       };
     };
@@ -173,7 +174,7 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
       const message = take();
       // The User signed out in another tab during the wait, and its event is late.
       if (message?.kept && !userText.isOpen) return;
-      if (message) live.current(message.text, message.project);
+      if (message) live.current(message);
     });
     return () => {
       uploads.forgetRemoved();

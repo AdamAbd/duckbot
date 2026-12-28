@@ -46,10 +46,11 @@ it("a page shows its title and its own actions, without History and More", () =>
 });
 
 it("shows only the actions that the page gives", () => {
-  const history = vi.fn();
-  render(<TopBar onHistory={history} />);
-  fireEvent.click(screen.getByRole("button", { name: "History" }));
-  expect(history).toHaveBeenCalledOnce();
+  const work = vi.fn();
+  render(<TopBar onWork={work} workOpen />);
+  const button = screen.getByRole("button", { name: "Work", expanded: true });
+  fireEvent.click(button);
+  expect(work).toHaveBeenCalledOnce();
   expect(screen.queryByRole("button", { name: "More" })).toBeNull();
 });
 

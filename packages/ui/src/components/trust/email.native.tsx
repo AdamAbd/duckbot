@@ -11,13 +11,15 @@ export function EmailCard({ meta, subject, route, preview, onShowEmail, classNam
   return (
     <ThreadCard className={className} meta={meta} title={subject} description={route}>
       <View className="rounded-surface bg-muted px-3 py-3">
-        <Text>{preview}</Text>
+        <Text numberOfLines={4}>{preview}</Text>
       </View>
-      <View className="flex-row">
-        <Button variant="ghost" onPress={onShowEmail}>
-          Show email
-        </Button>
-      </View>
+      {onShowEmail ? (
+        <View className="flex-row">
+          <Button variant="ghost" onPress={onShowEmail}>
+            Show email
+          </Button>
+        </View>
+      ) : null}
     </ThreadCard>
   );
 }

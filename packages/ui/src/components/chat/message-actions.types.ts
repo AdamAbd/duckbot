@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { MessageSender } from "./model";
 
-export type MessageActionId = "react" | "copy" | "copy-part" | "select-text" | "edit" | "steps" | "retry";
+export type MessageActionId = "react" | "reply" | "copy" | "copy-part" | "select-text" | "edit" | "steps" | "retry";
 
 /**
  * Where an action shows. `bar`: the icons beside the bubble. `more`: the More menu of the bar.
@@ -64,7 +64,10 @@ export interface MessageActionsProps {
 }
 
 export interface MessageSelectionProps {
-  /** Only the entries with the place `selection` show. */
+  /**
+   * Only the entries with the place `selection` show. If all words are in one message, its own actions for this place
+   * show too.
+   */
   actions: readonly MessageAction[];
   /** The message list. */
   children: ReactNode;

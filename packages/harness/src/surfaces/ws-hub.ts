@@ -1,4 +1,4 @@
-import { ChatAction } from "@duckbot/domain";
+import { ChatAction, Quote } from "@duckbot/domain";
 import { chatParamsFromRequestBody, decodeWsFrame, encodeWsFrame, EventType, type StreamChunk } from "@tanstack/ai";
 
 /**
@@ -25,6 +25,8 @@ export type ParsedFrame =
       resume?: ResumeFrameItem[];
       /** `forwardedProps.duckbot`: retry or edit. */
       action?: ChatAction;
+      /** `forwardedProps.duckbotQuote`: what the message replies to. */
+      quote?: Quote;
     }
   | { kind: "abort"; runId: string }
   | { kind: "sync"; runId: string; afterSeq: number }
@@ -96,7 +98,7 @@ export async function parseClientFrame(data: string | ArrayBuffer): Promise<Pars
   }
   if (frame.kind === "abort") return { kind: "abort", runId: frame.runId };
   try {
-    const input = frame.input as { resume?: unknown; forwardedProps?: { duckbot?: unknown } };
+    const input = frame.input as { resume?: unknown; forwardedProps?: { duckbot?: unknown; duckbotQuote?: unknown } };
     const params = await chatParamsFromRequestBody(frame.input);
     const lastUser = [...params.messages].reverse().find((m) => m.role === "user");
     const text = textOf(lastUser).trim();
@@ -107,6 +109,8 @@ export async function parseClientFrame(data: string | ArrayBuffer): Promise<Pars
       if (!parsed.success) return { kind: "invalid", reason: "action" };
       action = parsed.data;
     }
+    // The message goes to the Bot also with a Quote that this version does not know.
+    const quote = Quote.safeParse(input.forwardedProps?.duckbotQuote).data;
     if (text.length > MAX_TEXT) return { kind: "invalid", reason: "too_long" };
     if (!text && !resume && action?.action !== "retry") return { kind: "invalid", reason: "empty" };
     return {
@@ -117,6 +121,7 @@ export async function parseClientFrame(data: string | ArrayBuffer): Promise<Pars
       text,
       ...(resume ? { resume } : {}),
       ...(action ? { action } : {}),
+      ...(quote ? { quote } : {}),
     };
   } catch {
     return { kind: "invalid", reason: "schema" };

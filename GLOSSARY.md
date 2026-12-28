@@ -91,7 +91,7 @@ The raised pill in the Top Bar of a conversation. It shows the avatar, the name,
 *Do not use*: Model selector pill, chat title
 
 **Work Panel**
-The 400 px right-side panel that shows the Computer screen and the activity of one Bot, with Stop. The `Work` button in the Top Bar opens it. A Group does not have this button. It is separate from the Bot Panel. On mobile, it is a drawer from the bottom. Planned for M22.
+The 400 px right-side panel that shows the current work and the activity of one Bot, with Stop. The `Work` button in the Top Bar opens it. A Group does not have this button. It is separate from the Bot Panel. On mobile, it is a drawer from the bottom. The Computer screen comes with M15.
 *Do not use*: Activity drawer, computer panel
 
 **Brand Panel**
@@ -182,7 +182,7 @@ The one row on each Bot work turn. While the Bot works, it shows the current ste
 *Do not use*: Thinking log, tool trace, work row, streaming status
 
 **Message Actions**
-The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Direct chat has the bar, React, Copy, and More. Reply and the actions in Groups, Channels, and Threads are planned for M21.
+The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Direct chat has all of them. The actions in Groups, Channels, and Threads are planned for M21.
 *Do not use*: Message toolbar, context menu, footer actions
 
 **Reaction**
@@ -190,7 +190,7 @@ One emoji that a User or a Bot adds to a message. It never starts a Turn and nev
 *Do not use*: Emoticon, like, vote
 
 **Quote**
-The text above a message that shows which message, words, or file it replies to. Planned for M21.
+The text above a message that shows which message, words, or file it replies to. Direct chat has it. Groups, Channels, and Threads get it in M21 ([chat.md](./docs/architecture/chat.md#reply)).
 *Do not use*: Citation, reference, mention
 
 **Usage**

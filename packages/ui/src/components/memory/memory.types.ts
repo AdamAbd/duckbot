@@ -1,9 +1,11 @@
-/** One Activity Log entry: time in a fixed 40 px column, title, optional muted detail. No icons, no colour. */
+/** One Activity Log entry: time in a fixed 40 px column, title, optional muted detail. No icons. */
 export interface ActivityLogRowProps {
   time: string;
   title: string;
-  /** For example `Approval · waiting`. */
+  /** For example `Approved`. */
   detail?: string;
+  /** The entry needs the User: the detail is orange. */
+  waiting?: boolean;
   className?: string;
 }
 
