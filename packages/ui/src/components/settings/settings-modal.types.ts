@@ -18,6 +18,11 @@ export interface SettingsModalTab {
   attention?: string;
 }
 
+export interface SettingsModalAction extends ActionProps {
+  /** Small pictures before the label, for example the logos of the connected Apps. */
+  media?: ReactNode;
+}
+
 export interface SettingsModalGroup {
   label: string;
   tabs: readonly SettingsModalTab[];
@@ -42,10 +47,12 @@ export interface SettingsModalProps {
   /** Back of a detail page, on each Surface. */
   onBack?: () => void;
   /** Header action, for example `Add secret` (Vault) or `Pair a Desktop` (Computers). */
-  action?: ActionProps;
+  action?: SettingsModalAction;
   /** `default` (primary) for review pages, for example `Install`. Default `outline`. */
   actionVariant?: "outline" | "default";
   children?: ReactNode;
+  /** The page fills the area and scrolls by itself, for example `Catalog`. Default: the modal scrolls. */
+  fill?: boolean;
   /** Phone and narrow window: show the list, not the page. A wide window always shows both. */
   showIndex?: boolean;
   /** Phone and narrow window: Back of the first page of a tab. */

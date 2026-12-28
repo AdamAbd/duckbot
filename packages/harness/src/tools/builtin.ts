@@ -2,7 +2,7 @@ import {
   APP_APPROVAL_TOOL,
   classifyAppTool,
   decide,
-  DEFAULT_APP_CATALOG,
+  appName,
   SecretName,
   type ActionClass,
   type ModelSlot,
@@ -48,10 +48,6 @@ export interface HubPort {
 export interface AppClassStore {
   get(slug: string): ActionClass | null;
   put(matches: ReadonlyArray<{ slug: string; toolkit: string; actionClass: ActionClass }>): void;
-}
-
-function appName(toolkit: string): string {
-  return DEFAULT_APP_CATALOG.find((c) => c.toolkit === toolkit)?.name ?? toolkit;
 }
 
 function toolkitOf(slug: string): string {

@@ -1,9 +1,11 @@
 import type { ActionProps } from "@duckbot/ui";
-import { createContext, useCallback, useContext, useEffect, useRef } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, type ReactNode } from "react";
 
 /** Header action a page puts next to the modal title (`Install`, `Connect`, `Add secret`). */
 export interface PageHeaderAction extends ActionProps {
   variant?: "outline" | "default";
+  /** Small pictures before the label. Keep the same node between renders (`useMemo`). */
+  media?: ReactNode;
 }
 
 type SetAction = (action: PageHeaderAction | null) => void;
@@ -20,6 +22,7 @@ export function useHeaderAction(action: PageHeaderAction | null): void {
   const label = action?.label;
   const disabled = action?.disabled;
   const variant = action?.variant;
+  const media = action?.media;
   const loading = action?.loading;
   const loadingLabel = action?.loadingLabel;
   const latest = useRef(action?.onAction);
@@ -28,7 +31,7 @@ export function useHeaderAction(action: PageHeaderAction | null): void {
   });
   const onAction = useCallback(() => latest.current?.(), []);
   useEffect(() => {
-    set(label ? { label, disabled, variant, loading, loadingLabel, onAction } : null);
-  }, [set, label, disabled, variant, loading, loadingLabel, onAction]);
+    set(label ? { label, disabled, variant, media, loading, loadingLabel, onAction } : null);
+  }, [set, label, disabled, variant, media, loading, loadingLabel, onAction]);
   useEffect(() => () => set(null), [set]);
 }
