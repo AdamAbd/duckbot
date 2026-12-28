@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { LIMIT_WINDOW_MS, limitState, UsageView } from "./usage";
+import { LIMIT_WINDOW_MS, limitState, usageDays, UsageView } from "./usage";
 
 const H = 3_600_000;
 const DAY = 24 * H;
@@ -60,10 +60,33 @@ describe("limitState", () => {
   });
 });
 
-it("reads the answer of an earlier server, without the paired Desktops", () => {
+it("reads the answer of an earlier server, without the paired Desktops and the Runs", () => {
   const view = {
     bots: { days: [], rows: [] },
     codingAgents: { source: "desktop-statusline", status: "unavailable", snapshots: [] },
   };
   expect(UsageView.parse(view).codingAgents.desktops).toEqual([]);
+  expect(UsageView.parse(view).bots.runs).toEqual([]);
+});
+
+describe("usageDays", () => {
+  it("gives the local days of the account, today last", () => {
+    const now = Date.parse("2026-12-31T18:00:00Z");
+    expect(usageDays(now, 1, "UTC")).toEqual(["2026-12-31"]);
+    expect(usageDays(now, 3, "Asia/Jakarta")).toEqual(["2026-12-30", "2026-12-31", "2027-01-01"]);
+  });
+
+  it("does not skip or repeat a day when the clocks change", () => {
+    // 00:30 after a day of 23 hours, and 23:30 on a day of 25 hours.
+    expect(usageDays(Date.parse("2026-03-09T04:30:00Z"), 3, "America/New_York")).toEqual([
+      "2026-03-07",
+      "2026-03-08",
+      "2026-03-09",
+    ]);
+    expect(usageDays(Date.parse("2026-11-02T04:30:00Z"), 3, "America/New_York")).toEqual([
+      "2026-10-30",
+      "2026-10-31",
+      "2026-11-01",
+    ]);
+  });
 });

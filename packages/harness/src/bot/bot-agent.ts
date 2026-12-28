@@ -37,6 +37,7 @@ import {
   type ActiveWork,
   type Approval,
   type ApprovalClosedBy,
+  type BotRuns,
   type BotUsage,
   type Clock,
   type MemoryExportFormat,
@@ -61,7 +62,7 @@ import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/bot-agent";
 import { chat, EventType, type StreamChunk } from "@tanstack/ai";
 import { Agent, getAgentByName, type Connection, type WSMessage } from "agents";
-import { and, asc, desc, eq, gt, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import {
   codingActivity,
@@ -2868,8 +2869,44 @@ export class BotAgent extends Agent<HarnessEnv> {
     return { stopped, unanswered: runs.unanswered };
   }
 
-  /** Usage Part 1 (ADR 0009): tokens and Runs per local day and vendor. Never money. */
-  async usage(days: ReadonlyArray<string>): Promise<BotUsage[]> {
+  /** Usage Part 1 (ADR 0009): Runs per local day, and tokens per local day and vendor. Never money. */
+  async usage(days: ReadonlyArray<string>, timezone: string): Promise<{ rows: BotUsage[]; runs: BotRuns[] }> {
+    return { rows: this.tokenUsage(days), runs: this.runsPerDay(days, timezone) };
+  }
+
+  /**
+   * Counts the saved Runs: each background Run, and each first chat turn. A turn that continues after an
+   * Approval or a Secret is the same Run. The trace of a Handoff is a Run of the other Bot.
+   */
+  private runsPerDay(days: ReadonlyArray<string>, timezone: string): BotRuns[] {
+    const first = [...days].sort()[0];
+    if (!first) return [];
+    // No local day starts more than 14 hours before the same day in UTC.
+    const from = Date.parse(`${first}T00:00:00Z`) - 14 * 3_600_000;
+    const { runs, turns } = schema;
+    const background = this.db
+      .select({ id: runs.id, startedAt: runs.startedAt })
+      .from(runs)
+      .where(gte(runs.startedAt, from))
+      .all();
+    const chat = this.db
+      .select({ id: turns.runId, startedAt: turns.startedAt })
+      .from(turns)
+      .where(and(gte(turns.startedAt, from), isNull(turns.parentRunId)))
+      .all()
+      .filter((t) => !isTraceRun(t.id));
+    // A background Run is in both tables with the same ID.
+    const started = new Map([...chat, ...background].map((r) => [r.id, r.startedAt]));
+    const counts = new Map(days.map((day) => [day, 0]));
+    for (const at of started.values()) {
+      const day = localDayKey(at, timezone);
+      const count = counts.get(day);
+      if (count !== undefined) counts.set(day, count + 1);
+    }
+    return [...counts].flatMap(([day, count]) => (count > 0 ? [{ botId: this.ids.botId, day, runs: count }] : []));
+  }
+
+  private tokenUsage(days: ReadonlyArray<string>): BotUsage[] {
     if (days.length === 0) return [];
     return this.db
       .select()

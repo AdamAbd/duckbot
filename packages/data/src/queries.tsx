@@ -434,6 +434,10 @@ export function useUpdateMe() {
         if (waiting?.before) waiting.before = restore(waiting.before);
       }
     },
+    // The Time zone decides on which day a Run counts.
+    onSuccess: (_user, body) => {
+      if (body.timezone) void qc.invalidateQueries({ queryKey: ["usage"] });
+    },
     // While a newer save waits, the answer of the server is older than the choice on the screen.
     onSettled: () =>
       qc.isMutating({ mutationKey: UPDATE_ME }) > 1 ? undefined : qc.invalidateQueries({ queryKey: queryKeys.me }),

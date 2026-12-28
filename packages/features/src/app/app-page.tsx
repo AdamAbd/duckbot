@@ -41,7 +41,7 @@ function timeLabel(date: Date): string {
 
 function UsageSlot() {
   const usage = useUsage(1);
-  const rows = usage.data?.bots.rows ?? [];
+  const rows = usage.data?.bots.runs ?? [];
   const runs = rows.reduce((n, r) => n + r.runs, 0);
   const updated = usage.dataUpdatedAt ? timeLabel(new Date(usage.dataUpdatedAt)) : null;
   const botLines = [`${runs} ${runs === 1 ? "run" : "runs"} today${updated ? ` · Updated ${updated}` : ""}`];

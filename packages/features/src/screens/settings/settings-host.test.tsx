@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { SecretInput } from "./parts";
-import { usageRows } from "./pages/usage";
 import { SettingsHost } from "./settings-host";
 import { BOT, MemoryNavigation, NOW, Providers, USER, fakeClient, stubDom } from "./test-utils";
 
@@ -395,19 +394,6 @@ it("reviews all six MCP Action Classes before the User confirms access", async (
       tools: tools.map((t) => ({ name: t.name, actionClass: t.suggestedActionClass })),
     }),
   );
-});
-
-it("counts the Runs of a Coding Agent chat but shows no key row for it", () => {
-  const row = { botId: "bot_1", day: "2026-12-27", inputTokens: 5, outputTokens: 5, runs: 1 };
-  const rows = usageRows(
-    [
-      { ...row, vendor: "openai" },
-      { ...row, vendor: "codex" },
-    ],
-    new Map([["bot_1", "Chief of Staff"]]),
-  );
-  expect(rows.vendors.map((v) => v.id)).toEqual(["vendor-openai"]);
-  expect(rows.bots).toMatchObject([{ title: "Chief of Staff", description: "2 runs this week" }]);
 });
 
 describe("the Settings shell", () => {

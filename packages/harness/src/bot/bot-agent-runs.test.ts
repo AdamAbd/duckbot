@@ -308,8 +308,55 @@ describe("Usage of a Bot", () => {
       .values({ ...stored!, vendor: "retired-vendor" })
       .run();
 
-    const rows = BotUsage.array().parse(await bot.usage([stored!.day]));
-    expect(rows).toMatchObject([{ vendor: "codex", runs: 1 }]);
+    const usage = await bot.usage([stored!.day], "UTC");
+    expect(BotUsage.array().parse(usage.rows)).toMatchObject([{ vendor: "codex" }]);
+    expect(usage.runs).toEqual([{ botId: "bot_1", day: stored!.day, runs: 1 }]);
+  });
+
+  it("counts each saved Run one time, also after an Approval, and also one that the User did not start", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const day = new Date().toISOString().slice(0, 10);
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    await bot.startSurfaceRun(groupRun("run_bg", "/send bob@example.com hi"));
+    const approval = await waitingApproval(bot);
+    await bot.resolveApproval(approval.id, true);
+    await vi.waitFor(() => expect(t.run("run_bg")?.status).toBe("done"));
+    expect(t.db.select().from(schema.turns).all().length).toBeGreaterThan(1);
+    // A silent Heartbeat and Dreaming have no turn. The trace of a Handoff is a Run of the other Bot.
+    const run = { status: "done" as const, localDay: day, startedAt: Date.now() };
+    t.db
+      .insert(schema.runs)
+      .values({ ...run, id: "run_quiet", origin: "heartbeat" })
+      .run();
+    const turn = { threadId: "main", status: "done" as const, startedAt: Date.now() };
+    t.db
+      .insert(schema.turns)
+      .values({ ...turn, runId: "dlg_1", origin: "delegation" })
+      .run();
+    expect((await bot.usage([day], "UTC")).runs).toEqual([{ botId: "bot_1", day, runs: 2 }]);
+  });
+
+  it("counts a Run on the day of its start in the Time zone of the account", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const start = (id: string, at: string) =>
+      t.db
+        .insert(schema.turns)
+        .values({ runId: id, threadId: "main", origin: "user", status: "done", startedAt: Date.parse(at) })
+        .run();
+    start("run_a", "2026-12-26T16:59:00Z"); // 23:59 on 26 December in Jakarta
+    start("run_b", "2026-12-26T17:00:00Z"); // midnight
+    start("run_c", "2026-12-27T16:59:00Z");
+    start("run_d", "2026-12-27T17:00:00Z");
+    const runs = async (timezone: string) =>
+      (await bot.usage(["2026-12-27", "2026-12-28"], timezone)).runs.map((r) => [r.day, r.runs]);
+    expect(await runs("Asia/Jakarta")).toEqual([
+      ["2026-12-27", 2],
+      ["2026-12-28", 1],
+    ]);
+    expect(await runs("UTC")).toEqual([["2026-12-27", 2]]);
+    expect((await bot.usage([], "UTC")).runs).toEqual([]);
   });
 });
 

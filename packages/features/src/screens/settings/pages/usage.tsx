@@ -1,76 +1,132 @@
-import { useBots, useUsage } from "@duckbot/data";
-import { ModelVendor, type BotUsage, type UsageView } from "@duckbot/domain";
+import { useBots, usePageVisible, useUsage } from "@duckbot/data";
+import { ModelVendor, type UsageView } from "@duckbot/domain";
 import {
   Box,
+  DuckAvatar,
+  FilterSelect,
   Icon,
+  InlineEmpty,
   ListSection,
-  SectionHeader,
+  RunsChart,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-  Text,
   useRetry,
 } from "@duckbot/ui";
 import { RefreshCw } from "lucide-react";
-import { useMemo, useState } from "react";
-import { hm, useTimezone } from "../../desk/shared";
-import { vendorLabel } from "../catalog";
+import { useEffect, useMemo, useState } from "react";
+import { botCharacter } from "../../bots/contacts";
+import { addDays, shortDay, startOfLocalDay, useTimezone } from "../../desk/shared";
+import { VENDOR_LOGOS, vendorLabel } from "../catalog";
 import { useHeaderAction } from "../header";
-import { ErrorState, LoadingRows, showError } from "../parts";
+import { ErrorState, LoadingRows, Logo, showError } from "../parts";
 import { LimitsTab } from "./usage-limits";
 
+export type UsageTab = "limits" | "bots";
+
+const PERIODS = [
+  { value: "1", label: "Today", total: "today", empty: "Runs from today show here." },
+  { value: "7", label: "7 days", total: "in the last 7 days", empty: "Runs from the last 7 days show here." },
+  { value: "30", label: "30 days", total: "in the last 30 days", empty: "Runs from the last 30 days show here." },
+] as const;
+type Period = (typeof PERIODS)[number];
+
 function compact(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
+  // 999,950 and more round to 1M.
+  if (n >= 999_950) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
   return String(n);
 }
+const runsText = (n: number) => `${n} ${n === 1 ? "run" : "runs"}`;
 
-/** Part 1 rows (ADR 0009): Duck Bot BYOK data only. Tokens and Runs, never money. */
-export function usageRows(rows: BotUsage[], botNames: Map<string, string>) {
-  const vendors = new Map<ModelVendor, number>();
-  const bots = new Map<string, number>();
-  for (const r of rows) {
-    // A Coding Agent has no BYOK Key, so its Runs count for the Bot only.
-    const vendor = ModelVendor.safeParse(r.vendor);
-    if (vendor.success) vendors.set(vendor.data, (vendors.get(vendor.data) ?? 0) + r.inputTokens + r.outputTokens);
-    bots.set(r.botId, (bots.get(r.botId) ?? 0) + r.runs);
-  }
-  return {
-    vendors: [...vendors].map(([vendor, tokens]) => ({
-      id: `vendor-${vendor}`,
-      title: vendorLabel(vendor),
-      description: `${compact(tokens)} tokens this week · your key`,
-    })),
-    bots: [...bots].map(([botId, runs]) => ({
-      id: `bot-${botId}`,
-      title: botNames.get(botId) ?? "Bot",
-      description: `${runs} ${runs === 1 ? "run" : "runs"} this week`,
-    })),
-  };
+/** Sums by key, the highest first. */
+function totals<K extends string>(entries: ReadonlyArray<readonly [K, number]>): [K, number][] {
+  const sums = new Map<K, number>();
+  for (const [key, n] of entries) sums.set(key, (sums.get(key) ?? 0) + n);
+  return [...sums].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
 }
 
-function BotsTab({ rows, updatedAt, timezone }: { rows: BotUsage[]; updatedAt: number; timezone: string }) {
+/** Duck Bot data (ADR 0009): Runs for each day and each Bot, and tokens for each Model vendor. Never money. */
+function BotsTab({
+  part,
+  period,
+  timezone,
+  onNewDay,
+}: {
+  part: UsageView["bots"];
+  period: Period;
+  timezone: string;
+  onNewDay: () => unknown;
+}) {
   const bots = useBots();
-  const { vendors, bots: runs } = usageRows(rows, new Map((bots.data ?? []).map((b) => [b.id, b.name])));
-  const items = [...vendors, ...runs];
+  const today = part.days.at(-1);
+  const visible = usePageVisible();
+  // The open page reads the new days at midnight. A sleeping computer stops the timer, so the page also
+  // looks when it is visible again.
+  useEffect(() => {
+    if (!today || !visible) return;
+    const midnight = startOfLocalDay(addDays(today, 1), timezone).getTime();
+    const timer = setTimeout(onNewDay, Math.max(0, midnight - Date.now()));
+    return () => clearTimeout(timer);
+  }, [today, timezone, visible, onNewDay]);
+
+  const perDay = new Map(totals(part.runs.map((r) => [r.day, r.runs])));
+  const perBot = totals(part.runs.map((r) => [r.botId, r.runs]));
+  const perVendor = totals(
+    part.rows.flatMap((r) => {
+      // A Coding Agent has no BYOK Key, so only its Runs count.
+      const vendor = ModelVendor.safeParse(r.vendor);
+      return vendor.success ? [[vendor.data, r.inputTokens + r.outputTokens] as const] : [];
+    }),
+  );
+  if (perBot.length === 0 && perVendor.length === 0)
+    return <InlineEmpty title="No runs yet" description={period.empty} />;
+  if (bots.isPending) return <LoadingRows rows={4} />;
+
+  const label = (day: string, i: number) => {
+    const left = part.days.length - 1 - i;
+    if (left === 0) return "Today";
+    // `Thu 24 Dec`: the day of the week in a week, or the date one time for each week.
+    if (part.days.length <= 7) return shortDay(day).slice(0, 3);
+    return left % 7 === 0 ? shortDay(day).slice(4) : null;
+  };
   return (
-    <Box className="flex flex-col gap-1.5">
-      <SectionHeader
-        title="Bots"
-        action={
-          <Text as="span" className="text-sm text-muted-foreground">
-            Updated {hm(new Date(updatedAt), timezone)}
-          </Text>
-        }
+    <Box className="flex flex-col gap-6">
+      <RunsChart
+        total={runsText(perBot.reduce((n, [, runs]) => n + runs, 0))}
+        period={period.total}
+        bars={part.days.map((day, i) => {
+          const value = perDay.get(day) ?? 0;
+          return { id: day, label: label(day, i), value, description: `${shortDay(day)}: ${runsText(value)}` };
+        })}
       />
-      <ListSection
-        items={
-          items.length > 0
-            ? items
-            : [{ id: "none", title: "Nothing used yet", description: "Requests and Runs of your Bots show here." }]
-        }
-      />
+      {perBot.length > 0 ? (
+        <ListSection
+          legend="Bots"
+          items={perBot.map(([botId, runs]) => {
+            const bot = bots.data?.find((b) => b.id === botId);
+            return {
+              id: botId,
+              media: <DuckAvatar character={botCharacter(bot)} size={16} />,
+              // The Bot list can be newer than the numbers.
+              title: bot?.name ?? (bots.data ? "Deleted Bot" : "Bot"),
+              value: runsText(runs),
+            };
+          })}
+        />
+      ) : null}
+      {perVendor.length > 0 ? (
+        <ListSection
+          legend="Models"
+          items={perVendor.map(([vendor, tokens]) => ({
+            id: vendor,
+            media: <Logo app={VENDOR_LOGOS[vendor] ?? null} name={vendorLabel(vendor)} />,
+            title: vendorLabel(vendor),
+            value: `${compact(tokens)} ${tokens === 1 ? "token" : "tokens"}`,
+          }))}
+        />
+      ) : null}
     </Box>
   );
 }
@@ -79,8 +135,17 @@ function BotsTab({ rows, updatedAt, timezone }: { rows: BotUsage[]; updatedAt: n
 const checksOf = (usage: UsageView) =>
   usage.codingAgents.snapshots.map((s) => `${s.desktopId} ${s.agent} ${s.checkedAt}`).join();
 
-export function UsagePage({ onPair }: { onPair: () => void }) {
-  const usage = useUsage(7);
+export function UsagePage({
+  tab,
+  onTab,
+  onPair,
+}: {
+  tab: UsageTab;
+  onTab: (tab: UsageTab) => void;
+  onPair: () => void;
+}) {
+  const [period, setPeriod] = useState<Period>(PERIODS[1]);
+  const usage = useUsage(Number(period.value));
   const timezone = useTimezone();
   /** The checks that `Refresh` got a second time. */
   const [unchanged, setUnchanged] = useState<string | null>(null);
@@ -108,11 +173,21 @@ export function UsagePage({ onPair }: { onPair: () => void }) {
     <ErrorState error={usage.error} onRetry={() => usage.refetch()} />
   );
   return (
-    <Tabs defaultValue="limits" className="gap-6">
-      <TabsList>
-        <TabsTrigger value="limits">Limits</TabsTrigger>
-        <TabsTrigger value="bots">Bots</TabsTrigger>
-      </TabsList>
+    <Tabs value={tab} onValueChange={(next: string) => onTab(next === "bots" ? "bots" : "limits")} className="gap-6">
+      <Box className="flex flex-row items-center justify-between gap-2">
+        <TabsList>
+          <TabsTrigger value="limits">Limits</TabsTrigger>
+          <TabsTrigger value="bots">Bots</TabsTrigger>
+        </TabsList>
+        {tab === "bots" ? (
+          <FilterSelect
+            label="Period"
+            options={PERIODS.map(({ value, label }) => ({ value, label }))}
+            value={period.value}
+            onValueChange={(value) => setPeriod(PERIODS.find((p) => p.value === value) ?? PERIODS[1])}
+          />
+        ) : null}
+      </Box>
       <TabsContent value="limits">
         {state ??
           (usage.data ? (
@@ -127,7 +202,7 @@ export function UsagePage({ onPair }: { onPair: () => void }) {
       <TabsContent value="bots">
         {state ??
           (usage.data ? (
-            <BotsTab rows={usage.data.bots.rows} updatedAt={usage.dataUpdatedAt} timezone={timezone} />
+            <BotsTab part={usage.data.bots} period={period} timezone={timezone} onNewDay={usage.refetch} />
           ) : null)}
       </TabsContent>
     </Tabs>

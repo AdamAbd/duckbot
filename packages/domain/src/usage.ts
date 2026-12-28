@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ModelVendor } from "./brain";
 import { Id, Timestamp } from "./ids";
+import { addDays, toLocal } from "./time";
 import { CodingAgent } from "./vendor-policy";
 
 /**
@@ -21,9 +22,23 @@ export const BotUsage = z.object({
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   inputTokens: z.number().int().min(0),
   outputTokens: z.number().int().min(0),
+  /** Only for an earlier app: an answer to an Approval counts again here. Use `BotRuns`. */
   runs: z.number().int().min(0),
 });
 export type BotUsage = z.infer<typeof BotUsage>;
+
+/** Runs of one Bot on one local day, from its saved Runs. A Run counts one time, on the day of its start. */
+export const BotRuns = BotUsage.pick({ botId: true, day: true, runs: true });
+export type BotRuns = z.infer<typeof BotRuns>;
+
+/** The last `count` local days, today last. A day of 23 or 25 hours is also one day. */
+export function usageDays(now: number, count: number, timeZone: string): string[] {
+  const today = toLocal(now, timeZone);
+  return Array.from({ length: count }, (_, i) => {
+    const d = addDays(today, i + 1 - count);
+    return `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`;
+  });
+}
 
 /** Numeric percentages and reset times only. Never tokens, never account identifiers. */
 export const CodingAgentUsageSnapshot = z.object({
@@ -115,8 +130,11 @@ export function limitState(
  */
 export const UsageView = z.object({
   bots: z.object({
+    /** The local days of the period, today last. */
     days: z.array(z.string()),
     rows: z.array(BotUsage),
+    /** Every Surface counts Runs from here. An earlier server does not send them. */
+    runs: z.array(BotRuns).default([]),
   }),
   codingAgents: z.object({
     source: z.literal("desktop-statusline"),

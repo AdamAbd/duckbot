@@ -77,7 +77,7 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | `Take control` before M15 | The button is hidden. | [#64](https://github.com/AdamAbd/duckbot/issues/64) |
 | `Remove` and `Disconnect` | `Remove` deletes a paired computer. `Disconnect` only ends a view session and keeps the device trust. Done for `Remove`. | [#66](https://github.com/AdamAbd/duckbot/issues/66) |
 | Email card | M22 includes the card for an incoming email in the chat. | [#67](https://github.com/AdamAbd/duckbot/issues/67) |
-| Usage period | The menu has `Today`, `7 days` (default), and `30 days`. | [#73](https://github.com/AdamAbd/duckbot/issues/73) |
+| Usage period | The menu has `Today`, `7 days` (default), and `30 days`. Done on web and Desktop. | [#73](https://github.com/AdamAbd/duckbot/issues/73) |
 | App catalog | Duck Bot has its own catalog file. The owner updates it with a script that reads the Composio list, and examines it before a release. `Most used` uses the Composio order. The number of Apps comes from the file. | [#77](https://github.com/AdamAbd/duckbot/issues/77) |
 | Disconnect Infisical | Duck Bot does not refuse. The dialog names the Secrets that stop. Their values stay in Infisical, and their rows show `Not available`. They work again after the User connects the same project. The User can remove a row without a change in Infisical. Done on web and Desktop. | [#80](https://github.com/AdamAbd/duckbot/issues/80) |
 | Action Class labels (OD-10.8) | `execute` is `Run code`, and `destructive` is `Delete`. The description of `Delete` also names a force-push and the cancellation of a subscription. Done on web and Desktop. | [#82](https://github.com/AdamAbd/duckbot/issues/82) |
