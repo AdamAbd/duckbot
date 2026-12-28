@@ -29,8 +29,8 @@ export interface HarnessEnv {
    * Model routing. `MODEL_BASE_URL` (dev/test) sends every Model call to one OpenAI-compatible
    * base URL, for example `emulate` at `http://localhost:4014/v1`. Otherwise `AI_GATEWAY_URL`
    * (`https://gateway.ai.cloudflare.com/v1/<account>/<gateway>`) uses the path of the vendor in AI
-   * Gateway, or its unified `/compat` endpoint for Chat Completions. Otherwise each vendor's own
-   * endpoint is used. The protocol of each vendor: `turn/model-router.ts`.
+   * Gateway. Otherwise, or without a documented path, each vendor's own endpoint is used. The
+   * protocol and the path of each vendor: `turn/model-router.ts`.
    */
   MODEL_BASE_URL?: string;
   AI_GATEWAY_URL?: string;

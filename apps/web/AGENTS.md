@@ -16,7 +16,7 @@ The web Surface and the only Cloudflare Worker. Follow the root [AGENTS.md](../.
 - Resolve the User from the session (`withUser`). Build every DO name with `botAgentName()` or `userHubName()` from session IDs and a D1 lookup scoped to that User. Never use URL params as DO names.
 - Add a route to `packages/data/src/contract.ts` first, then implement it here.
 - Log only through `logEvent()` from `@duckbot/harness`. Never log request bodies, chat text, or Secret values.
-- Dev and E2E send every Model call to `emulate` (`MODEL_BASE_URL`). `native-adapters.e2e.ts` also uses a strict local copy of Google and OpenRouter behind `AI_GATEWAY_URL`, because `emulate` does not check their rules. Never call a paid Model API in tests.
+- Dev and E2E send every Model call to `emulate` (`MODEL_BASE_URL`). `native-adapters.e2e.ts` also uses strict local copies of the vendors behind `AI_GATEWAY_URL`, because `emulate` does not check their rules. Never call a paid Model API in tests. The one exception is `web#gateway:live`, which only the owner runs.
 
 ## Commands
 
@@ -27,6 +27,7 @@ The web Surface and the only Cloudflare Worker. Follow the root [AGENTS.md](../.
 | Headless E2E: API slice, M2, and the F1 browser flows (`agent-browser`; set `F1_SHOTS=<dir>` for screenshots) | `vp run web#e2e` |
 | Light and dark pictures of every feature group ([steps](../../docs/testing.md#pictures-of-every-feature-group)) | `vp run web#screens` |
 | Five task times and the frame times, not in CI ([steps](../../docs/testing.md#task-times-and-frame-times)) | `vp run web#measure` |
+| Live AI Gateway test with paid vendors, only for the owner ([steps](../../docs/testing.md#live-ai-gateway-test)) | `vp run web#gateway:live` |
 | Local D1 migrations | `vp run web#db:migrate` |
 | Update the App catalog file with your own `COMPOSIO_API_KEY` ([steps](../../docs/architecture/harness.md)) | `vp run web#apps:update` |
 | Update the tool list of each App after `apps:update`. It needs no key | `vp run web#apps:tools` |

@@ -228,14 +228,14 @@ Options and stop dates, read on 29 December 2026:
 | Google | A size from `512` to `8K`. The sizes are different for each Model | From 10 to 14 shapes, for example `16:9` | **`gemini-2.5-flash-image` on 2027-03-15.** `gemini-3.1-flash-image` is in the list without a date. Use `gemini-nano-banana-3`. All Imagen Models stopped | [Guide](https://ai.google.dev/gemini-api/docs/image-generation), [stop dates](https://ai.google.dev/gemini-api/docs/deprecations) |
 | OpenRouter | From the list of the Model: quality levels, or sizes | From the list of the Model | Not in its documentation | [Guide](https://openrouter.ai/docs/guides/overview/multimodal/image-generation), [errors](https://openrouter.ai/docs/api/reference/errors-and-debugging) |
 
-Not verified: OpenRouter does not document the error text of its image service. AI Gateway does not document the Google image service that Duck Bot calls.
+Not verified: OpenRouter does not document the error text of its image service. AI Gateway does not document the image services of Google and OpenRouter that Duck Bot calls, so these requests go directly to the vendor.
 
 ### Rules for the Decision Model
 
 Decisions for [#209](https://github.com/AdamAbd/duckbot/issues/209) (28 December 2026). The owner can change them.
 
 - The scope is the selection of Bots in a Group. Desk sorting and tool selection are not in this ticket, so Settings does not name them.
-- `@tanstack/ai` 1.15.0 has `decide()`, so no version changes. `openRouterDecider` always calls `openrouter.ai`. Duck Bot has its own small adapter, because the request must also work with AI Gateway and the emulator.
+- `@tanstack/ai` 1.15.0 has `decide()`, so no version changes. `openRouterDecider` always calls `openrouter.ai`. Duck Bot has its own small adapter, because the request must also work with the emulator. AI Gateway does not document the Decisions API, so the request goes directly to OpenRouter.
 - OpenRouter is the only provider for now. The server refuses a Decision Model of a different provider.
 - "Not sure" is a probability between 0.3 and 0.7 for one Bot or more. This is a first value: no test with Duck Bot data exists yet.
 - The time limit is 5 seconds.

@@ -18,8 +18,8 @@ import { geminiAdapter, geminiThinking, openRouterAdapter } from "./native-adapt
  * Where one Model call goes, and in which protocol.
  * - `MODEL_BASE_URL` set (dev, CI, `emulate`): that URL, canonical model ID, Chat Completions. OpenRouter
  *   keeps its own adapter, because its API has the same path.
- * - `AI_GATEWAY_URL` set (production): AI Gateway, BYOK Key passed per request. The unified `/compat`
- *   endpoint, with model id `<vendor>/<model>`, for Chat Completions. The vendor path for each other protocol.
+ * - `AI_GATEWAY_URL` set (production): the path of the vendor in AI Gateway (`GATEWAY_PATHS`), BYOK Key passed per
+ *   request. A call without a documented path goes to the vendor, as without a gateway.
  * - Neither: the vendor's own endpoint.
  *
  * The protocol follows the vendor rules for Effort with tools:
@@ -51,20 +51,38 @@ const VENDOR_BASE_URLS: Record<ModelVendor, string | null> = {
   "workers-ai": null,
   "vercel-ai-gateway": "https://ai-gateway.vercel.sh/v1",
   openrouter: "https://openrouter.ai/api/v1",
-  // Needs MODEL_BASE_URL or a gateway; there is no default host.
+  // Needs its own address or MODEL_BASE_URL; there is no default host.
   "openai-compatible": null,
   elevenlabs: "https://api.elevenlabs.io/v1",
 };
 
-const GATEWAY_PROVIDER: Record<ModelVendor, string> = {
-  openai: "openai",
-  anthropic: "anthropic",
-  google: "google-ai-studio",
-  openrouter: "openrouter",
-  "workers-ai": "workers-ai",
-  "vercel-ai-gateway": "vercel-ai-gateway",
-  "openai-compatible": "openai",
-  elevenlabs: "elevenlabs",
+/** One kind of Model call: a chat, or the API of an Advanced Model. */
+export type ModelCall = "chat" | AdvancedSlot;
+
+/**
+ * The path of each vendor in AI Gateway, for the calls that Cloudflare documents. Checked on 29 December 2026 against
+ * https://developers.cloudflare.com/ai-gateway/usage/providers/ and the page of each vendor below it.
+ * The `v1beta` of Google is in https://developers.cloudflare.com/ai-gateway/integrations/coding-agents/opencode/
+ * The OpenRouter page has its path with and without `v1`. Duck Bot uses the form in "URL structure", without `v1`.
+ * `/compat` is deprecated for a call to one Model, so nothing uses it.
+ *
+ * A call that is not here goes to the vendor directly:
+ * - Google pictures: the page has only `models/{model}:{method}`, and Duck Bot calls `/interactions`.
+ * - OpenRouter pictures and decisions: the page has only `/chat/completions`.
+ * - Workers AI: the key belongs to the Cloudflare account of the User, and the gateway to the account of the server.
+ * - Vercel AI Gateway: AI Gateway does not have it.
+ * - OpenAI-compatible: the owner of the gateway must make a custom provider for each address first.
+ */
+const GATEWAY_PATHS: Record<ModelVendor, Partial<Record<ModelCall, string>>> = {
+  // The page replaces `https://api.openai.com/v1`, so it has each API.
+  openai: { chat: "openai", image: "openai", speech: "openai", transcription: "openai" },
+  anthropic: { chat: "anthropic" },
+  google: { chat: "google-ai-studio" },
+  openrouter: { chat: "openrouter" },
+  elevenlabs: { speech: "elevenlabs" },
+  "workers-ai": {},
+  "vercel-ai-gateway": {},
+  "openai-compatible": {},
 };
 
 export interface RouterConfig {
@@ -94,6 +112,7 @@ export function resolveModelEndpoint(
   config: RouterConfig,
   ref: ModelRef,
   vendorBaseUrl?: string | null,
+  call: ModelCall = "chat",
 ): ModelEndpoint {
   ref = { ...ref, model: canonicalModelId(ref.vendor, ref.model) };
   const chat = { protocol: "chat-completions", headers: {} } as const;
@@ -112,13 +131,12 @@ export function resolveModelEndpoint(
     const baseURL = vendorBaseUrl.replace(/\/$/, "");
     return { baseURL, model: ref.model, host: new URL(baseURL).host, viaGateway: false, ...chat };
   }
-  if (config.AI_GATEWAY_URL && ref.vendor !== "vercel-ai-gateway") {
-    const provider = GATEWAY_PROVIDER[ref.vendor];
-    const unified = protocol === "chat-completions";
-    const baseURL = `${config.AI_GATEWAY_URL.replace(/\/$/, "")}/${unified ? "compat" : provider}`;
+  const path = GATEWAY_PATHS[ref.vendor][call];
+  if (config.AI_GATEWAY_URL && path) {
+    const baseURL = `${config.AI_GATEWAY_URL.replace(/\/$/, "")}/${path}`;
     return {
       baseURL,
-      model: unified ? `${provider}/${ref.model}` : ref.model,
+      model: ref.model,
       host: new URL(baseURL).host,
       viaGateway: true,
       protocol,
@@ -126,7 +144,10 @@ export function resolveModelEndpoint(
     };
   }
   const base = VENDOR_BASE_URLS[ref.vendor];
-  if (!base) throw new ModelRoutingError(`No endpoint for vendor ${ref.vendor}. Set MODEL_BASE_URL or AI_GATEWAY_URL.`);
+  if (!base)
+    throw new ModelRoutingError(
+      `No endpoint for vendor ${ref.vendor}. Add its address in Settings, or set MODEL_BASE_URL.`,
+    );
   return { baseURL: base, model: ref.model, host: new URL(base).host, viaGateway: false, protocol, headers: {} };
 }
 
@@ -138,10 +159,8 @@ export function resolveAdvancedEndpoint(
 ): Omit<ModelEndpoint, "protocol"> {
   if (!ADVANCED_SLOT_VENDORS[slot].includes(ref.vendor))
     throw new ModelRoutingError(`No ${slot} endpoint for vendor ${ref.vendor}.`);
-  const { protocol: _, ...endpoint } = resolveModelEndpoint(config, ref);
-  // The unified endpoint of AI Gateway has only chat. The path of the vendor has each API.
-  const baseURL = endpoint.baseURL.replace(/\/compat$/, `/${GATEWAY_PROVIDER[ref.vendor]}`);
-  return { ...endpoint, baseURL, model: ref.model };
+  const { protocol: _, ...endpoint } = resolveModelEndpoint(config, ref, null, slot);
+  return { ...endpoint, model: ref.model };
 }
 
 /** Hosts allowed to receive a BYOK Key besides the vendor host (gateway or dev emulator). */

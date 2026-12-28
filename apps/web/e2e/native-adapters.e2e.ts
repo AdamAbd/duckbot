@@ -15,13 +15,15 @@ import { startServers, type StartServersOptions } from "./servers";
 /**
  * Effort in the request to the Model (EG-11, Effort-3), headless. First with `MODEL_BASE_URL`, as in development: a
  * proxy before `emulate` reads each request body. Then with `AI_GATEWAY_URL`, as in production: strict local copies of
- * the Gemini API and OpenRouter answer. No live vendor is called.
+ * the vendors answer on the paths that AI Gateway documents (Effort-4). No live vendor is called.
  */
 
 const BOT = "chief-of-staff";
-const VENDORS = ["openai", "google", "openrouter", "vercel-ai-gateway"] as const;
+const VENDORS = ["openai", "anthropic", "google", "openrouter", "vercel-ai-gateway"] as const;
 const GEMINI = { vendor: "google", model: "gemini-3-flash" } as const;
 const ROUTER = { vendor: "openrouter", model: "anthropic/claude-sonnet-5.5" } as const;
+const LUNA = { vendor: "openai", model: "gpt-6-luna" } as const;
+const CLAUDE = { vendor: "anthropic", model: "claude-sonnet-5-5" } as const;
 const sampleKey = (vendor: string) => `sample-${vendor}-key-0201`;
 
 /** A server with one new User who has a key for each vendor. */
@@ -183,9 +185,22 @@ describe("with AI Gateway", () => {
   });
 
   it.each([
-    [GEMINI, "/v1/acc/gw/google-ai-studio/v1beta/models/gemini-3-flash:streamGenerateContent", "x-goog-api-key", ""],
-    [ROUTER, "/v1/acc/gw/openrouter/chat/completions", "authorization", "Bearer "],
-  ] as const)("runs a tool after an Approval with Effort at %o", async (main, path, header, scheme) => {
+    [
+      GEMINI,
+      "/google-ai-studio/v1beta/models/gemini-3-flash:streamGenerateContent",
+      "x-goog-api-key",
+      { generationConfig: { thinkingConfig: { thinkingLevel: "HIGH" } } },
+    ],
+    [ROUTER, "/openrouter/chat/completions", "authorization", { reasoning: { effort: "high" } }],
+    [
+      { vendor: "openai", model: "gpt-5-mini" },
+      "/openai/chat/completions",
+      "authorization",
+      { model: "gpt-5-mini", reasoning_effort: "high" },
+    ],
+    [LUNA, "/openai/responses", "authorization", { model: LUNA.model, reasoning: { effort: "high" } }],
+    [CLAUDE, "/anthropic/v1/messages", "x-api-key", { output_config: { effort: "high" } }],
+  ] as const)("runs a tool after an Approval with Effort at %o", async (main, path, header, fields) => {
     await s.api.setModelSlots({ main: slot(main, "high"), background: null, backup: null });
     vendors.calls.length = 0;
     vendors.answers.push({ calls: [{ name: "echo_read", input: { q: "duck" } }] }, ask, { text: "It is sent." });
@@ -197,32 +212,31 @@ describe("with AI Gateway", () => {
     expect(vendors.refusals()).toEqual([]);
     expect(vendors.calls).toHaveLength(3);
     for (const { url, headers, body } of vendors.calls) {
-      expect(new URL(url).pathname).toBe(path);
-      expect(headers.get(header)).toBe(scheme + sampleKey(main.vendor));
+      expect(new URL(url).pathname).toBe(`/v1/acc/gw${path}`);
+      expect(headers.get(header)).toBe((header === "authorization" ? "Bearer " : "") + sampleKey(main.vendor));
       expect(headers.get("cf-aig-collect-log-payload")).toBe("false");
-      expect(body).toMatchObject(
-        main.vendor === "google"
-          ? { generationConfig: { thinkingConfig: { thinkingLevel: "HIGH" } } }
-          : { reasoning: { effort: "high" } },
-      );
+      expect(body).toMatchObject(fields);
     }
   });
 
   it.each([
     [GEMINI, ROUTER],
     [ROUTER, GEMINI],
-  ] as const)("goes one time to %o and then to the Backup Model %o", async (main, backup) => {
+    [LUNA, CLAUDE],
+    [CLAUDE, LUNA],
+  ] as const)("goes to %o and then to the Backup Model %o", async (main, backup) => {
     await s.api.setModelSlots({ main: slot(main, "low"), background: null, backup: slot(backup, "low") });
     vendors.calls.length = 0;
-    vendors.answers.push(
-      { status: 503, body: { error: { code: 503, message: "Try later" } } },
-      { text: "Backup here" },
-    );
+    // The SDKs of OpenAI and Anthropic send a failed request two more times.
+    const tries = Array.from({ length: main === LUNA || main === CLAUDE ? 3 : 1 }, () => main.model);
+    vendors.answers.push(...tries.map(() => ({ status: 503, body: { error: { code: 503, message: "Try later" } } })), {
+      text: "Backup here",
+    });
     const turn = await send(s.api, s.socket, "Are you there?");
     expect(turn.status).toBe("done");
     expect(turn.steps.map((step) => step.kind)).toContain("failover");
     expect(await lastReply(s.api)).toBe("Backup here");
-    expect(sent()).toEqual([main.model, backup.model]);
+    expect(sent()).toEqual([...tries, backup.model]);
     expect(vendors.refusals()).toEqual([]);
   });
 });

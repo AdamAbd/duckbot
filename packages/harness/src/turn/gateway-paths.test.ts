@@ -1,0 +1,164 @@
+import {
+  ADVANCED_SLOT_VENDORS,
+  AdvancedSlot,
+  bindingAllows,
+  MODEL_KEY_BINDINGS,
+  ModelVendor,
+  SPEECH_ONLY_VENDORS,
+} from "@duckbot/domain";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { sendTestCall } from "../testing/send-test-call";
+import { strictVendors } from "../testing/strict-vendors";
+import { gatewayHosts, type ModelCall } from "./model-router";
+
+/**
+ * Where each kind of Model call goes with `AI_GATEWAY_URL`. The strict vendors refuse a path that AI Gateway does not
+ * document. A new vendor, or a new API of a vendor, fails the first test until this table has it.
+ */
+const GATEWAY = "https://gateway.ai.cloudflare.com/v1/acc/gw";
+const ACCOUNT = `https://api.cloudflare.com/client/v4/accounts/${"a".repeat(32)}/ai/v1`;
+const KEY = "sample-key-0206";
+
+interface Row {
+  model: string;
+  /** The address of a vendor without a fixed one. */
+  base?: string;
+  direct: string;
+  /** Absent: AI Gateway does not document this call, so it goes to the vendor directly. */
+  gateway?: string;
+}
+const TABLE: Partial<Record<`${ModelVendor} ${ModelCall}`, Row[]>> = {
+  "openai chat": [
+    {
+      model: "gpt-5-mini",
+      direct: "https://api.openai.com/v1/chat/completions",
+      gateway: `${GATEWAY}/openai/chat/completions`,
+    },
+    { model: "gpt-6-luna", direct: "https://api.openai.com/v1/responses", gateway: `${GATEWAY}/openai/responses` },
+  ],
+  "openai image": [
+    {
+      model: "gpt-image-2",
+      direct: "https://api.openai.com/v1/images/generations",
+      gateway: `${GATEWAY}/openai/images/generations`,
+    },
+  ],
+  "openai speech": [
+    {
+      model: "gpt-4o-mini-tts",
+      direct: "https://api.openai.com/v1/audio/speech",
+      gateway: `${GATEWAY}/openai/audio/speech`,
+    },
+  ],
+  "openai transcription": [
+    {
+      model: "whisper-1",
+      direct: "https://api.openai.com/v1/audio/transcriptions",
+      gateway: `${GATEWAY}/openai/audio/transcriptions`,
+    },
+  ],
+  "anthropic chat": [
+    {
+      model: "claude-sonnet-5-5",
+      direct: "https://api.anthropic.com/v1/messages",
+      gateway: `${GATEWAY}/anthropic/v1/messages`,
+    },
+  ],
+  "google chat": [
+    {
+      model: "gemini-3-flash",
+      direct: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash:streamGenerateContent",
+      gateway: `${GATEWAY}/google-ai-studio/v1beta/models/gemini-3-flash:streamGenerateContent`,
+    },
+  ],
+  "google image": [
+    {
+      model: "gemini-nano-banana-3",
+      direct: "https://generativelanguage.googleapis.com/v1beta/interactions",
+    },
+  ],
+  "openrouter chat": [
+    {
+      model: "anthropic/claude-sonnet-5.5",
+      direct: "https://openrouter.ai/api/v1/chat/completions",
+      gateway: `${GATEWAY}/openrouter/chat/completions`,
+    },
+  ],
+  "openrouter decision": [{ model: "typesafe/jev-1.16", direct: "https://openrouter.ai/api/v1/decisions" }],
+  "openrouter image": [{ model: "google/gemini-nano-banana-3", direct: "https://openrouter.ai/api/v1/images" }],
+  "workers-ai chat": [
+    { model: "deepseek-ai/deepseek-v4.1-flash-1017", base: ACCOUNT, direct: `${ACCOUNT}/chat/completions` },
+  ],
+  "vercel-ai-gateway chat": [
+    { model: "openai/gpt-5-mini", direct: "https://ai-gateway.vercel.sh/v1/chat/completions" },
+  ],
+  "openai-compatible chat": [
+    {
+      model: "duck-1",
+      base: "https://models.example.org/v1",
+      direct: "https://models.example.org/v1/chat/completions",
+    },
+  ],
+  "elevenlabs speech": [
+    {
+      model: "eleven_flash_v2_5",
+      direct: "https://api.elevenlabs.io/v1/text-to-speech/voice1",
+      gateway: `${GATEWAY}/elevenlabs/v1/text-to-speech/voice1`,
+    },
+  ],
+};
+
+beforeEach(() => {
+  for (const level of ["log", "info", "warn", "error", "debug"] as const)
+    vi.spyOn(console, level).mockImplementation(() => {});
+});
+afterEach(() => vi.restoreAllMocks());
+
+it("has each vendor and each kind of call", () => {
+  const calls = ModelVendor.options.flatMap((vendor) => [
+    ...(SPEECH_ONLY_VENDORS.includes(vendor) ? [] : [`${vendor} chat`]),
+    ...AdvancedSlot.options.filter((slot) => ADVANCED_SLOT_VENDORS[slot].includes(vendor)).map((s) => `${vendor} ${s}`),
+  ]);
+  expect(Object.keys(TABLE).sort()).toEqual(calls.sort());
+});
+
+const ROWS = Object.entries(TABLE).flatMap(([name, rows]) => {
+  const [vendor, call] = name.split(" ") as [ModelVendor, ModelCall];
+  return rows.map((row) => ({ vendor, call, ...row }));
+});
+
+it.each(ROWS)("sends a $call to $vendor $model on the documented path", async (row) => {
+  const { vendor, call, model, base } = row;
+  for (const config of [{}, { AI_GATEWAY_URL: GATEWAY }, { AI_GATEWAY_URL: `${GATEWAY}/` }]) {
+    const vendors = strictVendors();
+    const redirects: unknown[] = [];
+    await sendTestCall(call, { vendor, model }, { base, config, apiKey: KEY }, (url, init) => {
+      redirects.push(init?.redirect);
+      return vendors.fetch(url, init);
+    });
+    expect(vendors.refusals()).toEqual([]);
+    expect(vendors.calls).toHaveLength(1);
+    const { url, headers } = vendors.calls[0]!;
+    const expected = config.AI_GATEWAY_URL ? (row.gateway ?? row.direct) : row.direct;
+    expect(url.split("?")[0]).toBe(expected);
+    expect(headers.get("cf-aig-collect-log-payload")).toBe(expected.startsWith(GATEWAY) ? "false" : null);
+    // The key goes only to its host or to the gateway, in the header of the vendor, and not to a redirect.
+    const binding = MODEL_KEY_BINDINGS[vendor];
+    const host = vendor === "openai-compatible" ? "models.example.org" : binding.host;
+    expect(bindingAllows({ ...binding, host }, url, gatewayHosts(config))).toBe(true);
+    expect(headers.get(binding.header)).toBe(binding.scheme + KEY);
+    expect(url).not.toContain(KEY);
+    expect(redirects).toEqual(["manual"]);
+  }
+});
+
+it("sends the edit of a picture to OpenAI on the documented path", async () => {
+  const ref = { vendor: "openai", model: "gpt-image-2" } as const;
+  const config = { AI_GATEWAY_URL: GATEWAY };
+  const vendors = strictVendors();
+  const source = async () => ({ bytes: new Uint8Array([1, 2, 3]).buffer, mime: "image/png" });
+  await sendTestCall("image", ref, { config, apiKey: KEY, source }, vendors.fetch);
+  expect(vendors.refusals()).toEqual([]);
+  expect(vendors.calls.map((c) => c.url)).toEqual([`${GATEWAY}/openai/images/edits`]);
+  expect(vendors.calls[0]!.headers.get("cf-aig-collect-log-payload")).toBe("false");
+});
