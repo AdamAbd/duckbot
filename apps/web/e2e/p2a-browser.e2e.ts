@@ -118,7 +118,8 @@ describe("P2A screens", () => {
     a.open(`${servers.webUrl}/chat/code-bot?panel=profile&view=computer`);
     a.waitFor(`${panel}?.closest('[data-slot="drawer-content"]')?.innerText.includes("Computers")`);
     expect(a.js<boolean>(`!!${panel}.querySelector('[aria-label="Close"]')`)).toBe(false);
-    a.click('[data-testid="bot-panel"] [aria-label="Back"]');
+    // The drawer still moves up, so a click at a position can miss the button.
+    a.js(`${panel}.querySelector('[aria-label="Back"]').click() ?? true`);
     a.waitFor(`${value("bot-name")} === "Build Bot"`);
     shot("N1-profile");
     a.viewport(1440, 900);
