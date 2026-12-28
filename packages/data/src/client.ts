@@ -183,6 +183,20 @@ export function createApiClient(options: ApiClientOptions) {
     return (def.response as z.ZodType).parse(await res.json()) as RouteResponse<N>;
   }
 
+  /** For a request before sign-in. It does not read the Keychain, and sends no session. */
+  async function callAsGuest<N extends RouteName>(name: N, body?: RouteBody<N>): Promise<RouteResponse<N>> {
+    const def = API[name];
+    const res = await doFetch(base + def.path, {
+      method: def.method,
+      credentials: "omit",
+      ...(body === undefined
+        ? {}
+        : { headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store" }),
+    });
+    if (!res.ok) throw await parseError(res);
+    return (def.response as z.ZodType).parse(await res.json()) as RouteResponse<N>;
+  }
+
   /**
    * Upload with `XMLHttpRequest`: `fetch` tells the bytes sent in no browser, and the WebViews of Tauri and
    * React Native both have `xhr.upload`.
@@ -293,6 +307,10 @@ export function createApiClient(options: ApiClientOptions) {
     unlinkAccount: (accountId: string) => authPost(AUTH_PATHS.unlinkAccount, { accountId }),
     setPassword: (newPassword: string) => call("setPassword", { body: { newPassword } }),
     changePassword: (body: RouteBody<"changePassword">) => call("changePassword", { body }),
+    getPasswordReset: () => callAsGuest("getPasswordReset"),
+    requestPasswordReset: (email: string) => callAsGuest("requestPasswordReset", { email }),
+    checkPasswordReset: (token: string) => callAsGuest("checkPasswordReset", { token }),
+    resetPassword: (body: RouteBody<"resetPassword">) => callAsGuest("resetPassword", body),
     /** Rejects with the reason `CONFIRM_SIGN_IN` when the User must confirm first. */
     checkSignIn: () => call("checkSignIn"),
     confirmPassword: (password: string) => call("confirmPassword", { body: { password } }),
@@ -650,13 +668,7 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     // ---- Desktop / mobile OAuth (system browser, single-use code) ----
-    async desktopAuthProviders() {
-      // Discovery precedes sign-in. Do not read the Keychain or send a session.
-      const route = API.desktopAuthProviders;
-      const res = await doFetch(base + route.path, { method: route.method, credentials: "omit" });
-      if (!res.ok) throw await parseError(res);
-      return route.response.parse(await res.json());
-    },
+    desktopAuthProviders: () => callAsGuest("desktopAuthProviders"),
     /** URL to open in the system browser. It ends at `duckbot://auth/callback?code&state`. */
     desktopSignInUrl(provider: "google" | "github", state: string, surface?: "desktop"): string {
       const origin = base || (typeof location !== "undefined" ? location.origin : "");

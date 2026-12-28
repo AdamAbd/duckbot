@@ -1,7 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { testD1 } from "./test-d1";
 
 /** The real statements and D1 migrations on `node:sqlite`. The web E2E tests use the same code through Better Auth. */
 const h = vi.hoisted(() => ({ env: { DB: null as unknown } }));
@@ -9,25 +7,8 @@ vi.mock("./env", () => ({ env: h.env, isDevelopment: () => true }));
 vi.mock("./bots", () => ({}));
 vi.mock("@duckbot/harness", () => ({ logEvent: () => {} }));
 
-const D1_MIGRATIONS = join(import.meta.dirname, "../../../../packages/db/migrations/d1");
-const d1 = new DatabaseSync(":memory:");
-for (const file of readdirSync(D1_MIGRATIONS).sort()) {
-  if (file.endsWith(".sql")) d1.exec(readFileSync(join(D1_MIGRATIONS, file), "utf8"));
-}
-const statement = (query: string, values: unknown[] = []) => ({
-  bind: (...next: unknown[]) => statement(query, next),
-  run: async () => d1.prepare(query).run(...(values as string[])),
-  all: async () => ({ results: d1.prepare(query).all(...(values as string[])) }),
-  raw: async () => {
-    const prepared = d1.prepare(query);
-    prepared.setReturnArrays(true);
-    return prepared.all(...(values as string[]));
-  },
-});
-h.env.DB = {
-  prepare: (query: string) => statement(query),
-  batch: (list: Array<ReturnType<typeof statement>>) => Promise.all(list.map((s) => s.all())),
-};
+const { d1, binding } = testD1();
+h.env.DB = binding;
 
 const { consentedClient, rememberConsent, removeAgentAccess } = await import("./agent-access");
 const { removeSignInMethod } = await import("./sign-in-methods");
@@ -312,6 +293,8 @@ describe("password and Confirm it's you (#221)", () => {
     "/revoke-other-sessions",
     "/get-access-token",
     "/refresh-token",
+    "/request-password-reset",
+    "/reset-password",
   ])("does not open %s of Better Auth", async (path) => {
     const body = { currentPassword: "old-password", newPassword: "new-password", password: "old-password" };
     expect((await post(path, "s_mine", body)).status).toBe(404);

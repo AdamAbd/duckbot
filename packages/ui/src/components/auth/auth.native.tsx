@@ -10,13 +10,16 @@ import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "../ui
 import { Input } from "../ui/input.native";
 import {
   BRAND_PROMISE,
+  RESET_PASSWORD_TEXT,
   checkAuthForm,
+  checkResetPassword,
   type AuthCardProps,
   type AuthFormProps,
   type AuthEmailFormProps,
   type AuthFieldErrors,
   type AuthLayoutProps,
   type BrandPanelProps,
+  type ResetPasswordFormProps,
   type WelcomeActionsProps,
 } from "./auth.types";
 
@@ -88,6 +91,20 @@ function PasswordInput({
   );
 }
 
+function TextButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+  return (
+    <Pressable
+      role="button"
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={8}
+      className={cn("self-center", disabled && "opacity-50")}
+    >
+      <Text className="text-muted-foreground">{label}</Text>
+    </Pressable>
+  );
+}
+
 function EmailForm({
   mode,
   status = "idle",
@@ -95,6 +112,7 @@ function EmailForm({
   fieldErrors,
   onSubmit,
   onSwitch,
+  onForgot,
   locked = false,
 }: AuthFormProps & { mode: "sign-in" | "sign-up"; locked?: boolean }) {
   const [name, setName] = useState("");
@@ -160,6 +178,9 @@ function EmailForm({
         >
           {signUp ? "Create account" : "Sign in"}
         </Button>
+        {onForgot && !signUp ? (
+          <TextButton label="Forgot password?" onPress={onForgot} disabled={submitting || locked} />
+        ) : null}
         {onSwitch ? (
           <View className="flex-row justify-center">
             <Text className="text-muted-foreground">
@@ -229,6 +250,77 @@ export function AuthCard({ mode, onGoogle, onGitHub, pendingProvider, className,
         </>
       ) : null}
       <EmailForm mode={mode} {...form} locked={Boolean(pendingProvider)} />
+    </View>
+  );
+}
+
+/** One step of `/reset-password` inside the mobile auth drawer (K9–K12). */
+export function ResetPasswordForm({
+  view,
+  email = "",
+  status = "idle",
+  error,
+  onSubmit,
+  onBack,
+  className,
+}: ResetPasswordFormProps) {
+  const text = RESET_PASSWORD_TEXT[view];
+  const [address, setAddress] = useState("");
+  const [password, setPassword] = useState("");
+  const [invalid, setInvalid] = useState<string>();
+  const value = view === "request" ? address : view === "new-password" ? password : "";
+  const fieldError = view === "request" || view === "new-password" ? invalid : undefined;
+  const submit = () => {
+    const problem = checkResetPassword(view, value);
+    setInvalid(problem);
+    if (!problem) onSubmit(value);
+  };
+  return (
+    <View className={cn("w-full flex-col gap-6 px-4 pt-2 pb-8", className)}>
+      <View className="flex-col gap-2">
+        <Text role="heading" className="text-base font-semibold">
+          {text.title}
+        </Text>
+        <Text className="text-muted-foreground">{text.description(email)}</Text>
+      </View>
+      {view === "request" ? (
+        <Field data-invalid={Boolean(fieldError) || undefined}>
+          <FieldLabel>Email</FieldLabel>
+          <Input
+            value={address}
+            onValueChange={setAddress}
+            type="email"
+            autoComplete="email"
+            placeholder="name@email.com"
+            aria-invalid={Boolean(fieldError) || undefined}
+          />
+          {fieldError ? <FieldError>{fieldError}</FieldError> : null}
+        </Field>
+      ) : null}
+      {view === "new-password" ? (
+        <Field data-invalid={Boolean(fieldError) || undefined}>
+          <FieldLabel>New password</FieldLabel>
+          <PasswordInput value={password} onChange={setPassword} invalid={Boolean(fieldError)} signUp />
+          {fieldError ? <FieldError>{fieldError}</FieldError> : null}
+        </Field>
+      ) : null}
+      <View className="flex-col gap-3">
+        {error ? (
+          <Text role="alert" className="text-destructive">
+            {error}
+          </Text>
+        ) : null}
+        <Button
+          onPress={submit}
+          loading={status === "submitting"}
+          loadingLabel={text.pending}
+          size="lg"
+          className="w-full"
+        >
+          {text.action}
+        </Button>
+        {onBack && view !== "new-password" ? <TextButton label="Back to sign in" onPress={onBack} /> : null}
+      </View>
     </View>
   );
 }

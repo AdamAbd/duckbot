@@ -30,6 +30,13 @@ const EMAIL_DOMAIN = (process.env.DUCKBOT_EMAIL_DOMAIN ?? "").trim().toLowerCase
 /** `cloudflare` (default) or `resend` (BYOK key in Vault as RESEND_API_KEY). */
 const EMAIL_PROVIDER = process.env.DUCKBOT_EMAIL_PROVIDER ?? "cloudflare";
 /**
+ * The sender of the operator for email about the account, for example a password reset (#218). The domain of the
+ * address must be onboarded in Cloudflare Email Service. Empty = no such email, and no `Forgot password?`.
+ */
+const ACCOUNT_EMAIL_FROM = (process.env.DUCKBOT_ACCOUNT_EMAIL_FROM ?? "").trim();
+if (ACCOUNT_EMAIL_FROM && !/^[^\s@<>]+@[^\s@<>]+$/.test(ACCOUNT_EMAIL_FROM))
+  throw new Error("DUCKBOT_ACCOUNT_EMAIL_FROM must be one email address, for example no-reply@mail.example.com");
+/**
  * Remote Model catalog: new Models and their Effort levels without a deploy. A self-hosted server can
  * set its own address in MODEL_CATALOG_URL. Set but empty = only the snapshot in the build.
  */
@@ -142,6 +149,13 @@ export default defineConfig(({ mode }) => {
         RESEND_API_URL: bindings.text(isProduction ? "" : local("RESEND_API_URL")),
         // Cloudflare Email Service send binding (production only, when Email is on).
         ...(isProduction && EMAIL_DOMAIN && EMAIL_PROVIDER === "cloudflare" ? { EMAIL: bindings.sendEmail() } : {}),
+
+        // Email about the account (#218). A separate binding that can send only from this address. Bots cannot use it.
+        ACCOUNT_EMAIL_FROM: bindings.text(isProduction ? ACCOUNT_EMAIL_FROM : local("ACCOUNT_EMAIL_FROM")),
+        ACCOUNT_EMAIL_FAKE_URL: bindings.text(isProduction ? "" : local("ACCOUNT_EMAIL_FAKE_URL")),
+        ...(isProduction && ACCOUNT_EMAIL_FROM
+          ? { ACCOUNT_EMAIL: bindings.sendEmail({ allowedSenderAddresses: [ACCOUNT_EMAIL_FROM] }) }
+          : {}),
 
         // Secrets: `.dev.vars` locally (see `.dev.vars.example`), Secrets Store in production.
         // Required in production (dev falls back to dev-only keys).
