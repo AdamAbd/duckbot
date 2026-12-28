@@ -26,7 +26,7 @@ describe("Settings Modal address (routes.md)", () => {
 
   it("opens the same page as before for each link", () => {
     expect(view("settings=account")).toEqual(first("account"));
-    for (const tab of ["models", "apps", "skills", "vault", "computers", "usage"])
+    for (const tab of ["general", "models", "apps", "skills", "vault", "computers", "usage"])
       expect(view(`settings=${tab}`)).toEqual(first(tab));
     expect(view("settings=apps&q=google")).toEqual(first("apps", { q: "google" }));
     expect(view("settings=computers&add=cloud")).toEqual(first("computers", { add: "cloud" }));
@@ -70,7 +70,6 @@ describe("Settings Modal address (routes.md)", () => {
 
   it("opens a valid page for an unknown value", () => {
     expect(view("settings=unknown")).toEqual(first("account"));
-    expect(view("settings=general")).toEqual(first("account"));
     expect(view("settings=apps&add=unknown&mcp=")).toEqual(first("apps"));
     expect(view("settings=vault&provider=openai")).toEqual(first("vault"));
   });
@@ -98,12 +97,23 @@ describe("the tab list", () => {
           .map((t) => t.label),
       ]);
     const bots = ["Bots", ["Models", "Apps", "Skills", "Vault", "Computers"]];
-    expect(groups(false)).toEqual([["You", ["Account", "Usage"]], bots]);
-    expect(groups(true)).toEqual([["You", ["Account", "Notifications", "Usage"]], bots]);
+    expect(groups(false)).toEqual([["You", ["Account", "General", "Usage"]], bots]);
+    expect(groups(true)).toEqual([["You", ["Account", "General", "Notifications", "Usage"]], bots]);
   });
 
   it("owns each parameter, and each search entry opens a page that exists", () => {
-    expect(settingsParamNames().sort()).toEqual(["add", "mcp", "pair", "provider", "q", "review", "settings", "show"]);
+    expect(settingsParamNames().sort()).toEqual([
+      "add",
+      "app",
+      "mcp",
+      "pair",
+      "provider",
+      "q",
+      "review",
+      "settings",
+      "show",
+      "slot",
+    ]);
     for (const tab of settingsTabs(true))
       for (const { label, params } of tab.settings) {
         const search = new URLSearchParams(applyParams("", settingsParams(tab.id, params)));

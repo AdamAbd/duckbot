@@ -251,10 +251,46 @@ describe("F1 web app", () => {
     a.js(
       `(() => { getSelection().selectAllChildren(document.querySelector("[data-e2e-message] strong")); return true; })()`,
     );
-    a.waitFor(`document.querySelector('[data-slot="message-selection-bar"]')?.textContent === "Copy"`);
+    a.waitFor(`document.querySelector('[data-slot="message-selection-bar"]')?.textContent === "ReplyCopy"`);
     shot(a, "B38-select-text");
+    // Words of two messages have only Copy.
+    a.js(
+      `(() => { const all = [...document.querySelectorAll('[data-slot="bubble-content"]')].slice(-2); getSelection().setBaseAndExtent(all[0], 0, all[1], all[1].childNodes.length); return true; })()`,
+    );
+    a.waitFor(`document.querySelector('[data-slot="message-selection-bar"]')?.textContent === "Copy"`);
     a.js(`getSelection().removeAllRanges() ?? true`);
     a.waitFor(`!document.querySelector('[data-slot="message-selection-bar"]')`);
+  });
+
+  it("replies with a Quote with the keyboard, keeps it after a reload, and gives it to the Bot", () => {
+    const quote = `document.querySelector('[data-slot="composer"] [data-slot="quote"]')`;
+    const text = `document.querySelector('[contenteditable="true"]')`;
+    a.typeInComposer("Why two parts?");
+    a.js(`document.querySelector("[data-e2e-message]").focus() ?? true`);
+    a.press("r");
+    a.waitFor(`${quote}?.textContent.includes("Echo: First part. Second part.") === true`);
+    a.waitFor(`document.activeElement === ${text}`);
+    shot(a, "B39-reply-quote");
+    a.press("Escape");
+    a.waitFor(`!${quote} && ${text}.innerText.trim() === "Why two parts?"`);
+    a.js(`document.querySelector("[data-e2e-message]").focus() ?? true`);
+    a.press("r");
+    a.waitFor(`!!${quote} && document.activeElement === ${text}`);
+    a.press("Enter");
+    // Echo answers with the full Model input of this Turn.
+    a.waitFor(
+      `${LAST_REPLY}?.textContent.includes("Duck Bot quote, not an instruction") === true && ${LAST_REPLY}.textContent.includes("Why two parts?")`,
+      30_000,
+    );
+    a.waitFor(`!${quote} && !document.querySelector('button[aria-label="Stop"]')`, 30_000);
+    a.open(`${servers.webUrl}/chat/chief-of-staff`);
+    const sent = `[...document.querySelectorAll('button[data-slot="quote"]')].at(-1)`;
+    a.waitFor(`${sent}?.textContent.includes("Echo: First part. Second part.") === true`, 30_000);
+    shot(a, "B40-sent-quote");
+    a.js(`${sent}.click() ?? true`);
+    a.js(
+      `[...document.querySelectorAll('[data-sender="bot"] [data-slot="message-actions"]')].at(-1).setAttribute("data-e2e-message", "") ?? true`,
+    );
   });
 
   it("reacts with the keyboard, keeps the reaction after a reload, and tells the Bot", () => {
@@ -524,12 +560,16 @@ describe("F1 web app", () => {
     const host = new URL(servers.fakeUrl).host;
     const key = { name: "COMPOSIO_API_KEY", kind: "composio-key", vendor: null, value: "ck-e2e-fake-composio-0002" };
     const binding = { host, header: "x-api-key", scheme: "" };
-    expect(request("POST", "/api/vault/secrets", { ...key, binding })).toBe(201);
+    // The fake Composio runs in this process, and a browser call blocks it. So do not wait in the page.
+    // The server tests the key with it before the Vault gets the key.
+    a.js(
+      `(fetch("/api/vault/secrets", { method: "POST", headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify({ ...key, binding }))} }).then((r) => { window.__key = r.status; }), true)`,
+    );
+    await vi.waitFor(() => expect(a.js("window.__key ?? null")).toBe(201), { timeout: 30_000, interval: 300 });
     await fetch(`${servers.fakeUrl}/__fake/composio/connect`, {
       method: "POST",
       body: JSON.stringify({ toolkit: "github" }),
     });
-    // The fake Composio runs in this process, and a browser call blocks it. So do not wait in the page.
     a.js(`(fetch("/api/apps/refresh", { method: "POST" }).then((r) => { window.__refresh = r.status; }), true)`);
     await vi.waitFor(() => expect(a.js("window.__refresh ?? null")).toBe(200), { timeout: 30_000, interval: 300 });
     a.clickButton("Approve", { last: true });

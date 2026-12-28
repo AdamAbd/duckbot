@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-08
 - **Updated:** 2026-12-27 (official interface of each vendor, see [Interfaces](#interfaces))
-- **Updated:** 2026-12-23 (percent left, `Limits` and `Bots` tabs, Refresh, and a warning for each limit). The updated screen is planned for M23. The current code shows the percent used, without tabs or Refresh, and has one 80% warning
+- **Updated:** 2026-12-23 (percent left, `Limits` and `Bots` tabs, Refresh, and a warning for each limit). The code has the percent left, the tabs, and Refresh. The warning for each limit is planned for M23
 
 The **Usage** Settings tab and Sidebar **Usage Ring** display quota information in two strictly separate parts:
 

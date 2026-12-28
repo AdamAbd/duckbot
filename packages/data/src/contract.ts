@@ -19,6 +19,7 @@ import {
   AddVendorInput,
   AppCatalogItem,
   AppConnection,
+  AppDetails,
   AppConnectLink,
   Approval,
   ApprovalStatus,
@@ -178,6 +179,8 @@ export type WsTicketResponse = z.infer<typeof WsTicketResponse>;
 
 export const ApprovalsQuery = z.object({ status: ApprovalStatus.optional() });
 
+/** `keepValue`: take the Secret out of the list only. Its value stays in Infisical. */
+export const DeleteSecretQuery = z.object({ keepValue: z.literal("1").optional() });
 export const TurnsQuery = z.object({ thread: z.string().min(1).max(128).optional() });
 export const DeskQuery = z.object({ bot: z.string().optional(), type: DeskItemType.optional() });
 /** M2 query shapes. */
@@ -804,7 +807,7 @@ export const API = {
     path: "/api/vault/secrets/:id",
     body: undefined,
     response: Ok,
-    summary: "Delete one Secret.",
+    summary: "Delete one Secret, also in Infisical. With `?keepValue=1`, remove only its row.",
   }),
   getSecretRequest: route({
     method: "GET",
@@ -846,7 +849,7 @@ export const API = {
     path: "/api/vault/infisical",
     body: undefined,
     response: VaultStatus,
-    summary: "Disconnect Infisical (409 while Secrets still live there).",
+    summary: "Disconnect Infisical and delete its sign-in data. Its Secrets stay as rows that are not available.",
   }),
   setVaultDefault: route({
     method: "PUT",
@@ -924,6 +927,13 @@ export const API = {
     body: undefined,
     response: AppConnectLink,
     summary: "Composio sign-in link for one App (expires in 10 minutes). Open it in the system browser.",
+  }),
+  getApp: route({
+    method: "GET",
+    path: "/api/apps/:toolkit",
+    body: undefined,
+    response: AppDetails,
+    summary: "What one App can do, by Action Class. It needs no Composio Key.",
   }),
   disconnectApp: route({
     method: "DELETE",

@@ -3,12 +3,14 @@
  * Workers, no React Native). Every layer may import it.
  */
 export * from "./app-catalog";
+export * from "./app-tool-class";
 export * from "./approval";
 export * from "./bot";
 export * from "./brain";
 export * from "./bridge";
 export * from "./capabilities";
 export * from "./chat";
+export * from "./quote";
 export * from "./reaction";
 export * from "./clock";
 export * from "./coding";
@@ -18,6 +20,7 @@ export * from "./conversation";
 export * from "./desk";
 export * from "./email";
 export * from "./ids";
+export * from "./markdown";
 export * from "./memory";
 export * from "./notifications";
 export * from "./onboarding";

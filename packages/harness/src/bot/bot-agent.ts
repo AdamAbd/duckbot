@@ -17,6 +17,8 @@ import {
   parseBotAgentName,
   presetPolicy,
   resolveBrain,
+  quotedEmail,
+  emailOf,
   isTriggerChange,
   routineCard,
   routineIdOfApproval,
@@ -40,6 +42,7 @@ import {
   type ProfileProposal,
   type ChatMessage,
   type MessagePart,
+  type Quote,
   type MessageReactions,
   type ResolveApprovalInput,
   type RoutineCard,
@@ -64,6 +67,8 @@ import {
   codingWorkTitle,
   DEFAULT_SETTINGS_INPUT,
   defaultBotSettings,
+  emailContext,
+  emailSummary,
   extractTextParts,
   formatReplyPreview,
 } from "./bot-helpers";
@@ -108,6 +113,7 @@ import {
   type SecretAnswer,
 } from "../turn/messages";
 import { ReactionStore } from "./reaction-store";
+import { QUOTE_PROMPT, quotedTexts } from "../turn/quotes";
 import { oneEmoji, REACTION_PROMPT, reactionReply } from "../turn/reactions";
 import { modelDreamPlanner, recallPrompt, type DreamPlanner } from "../memory/dreaming";
 import { MemoryConflictError, MemoryStore, redactLikelySecrets } from "../memory/memory-store";
@@ -126,6 +132,7 @@ import { ComputerService } from "../computer/computer-service";
 import type { DesktopRelay } from "../relay/desktop-relay";
 import type { RelayRunEvent } from "../relay/relay-core";
 import { createModelAdapter, resolveModelEndpoint } from "../turn/model-router";
+import { watchProvider } from "../turn/provider-problem";
 import { chiefOfStaffSystemPrompt, runTurn, type ResumeItem, type TurnModel, type TurnResult } from "../turn/run-turn";
 import type { ChannelDO } from "../channels/channel-do";
 import type { GroupDO } from "../groups/group-do";
@@ -177,6 +184,12 @@ interface UnreadSecretAnswer extends SecretAnswer {
 }
 
 export { defaultBotSettings, formatReplyPreview };
+
+const userText = (content: string, quote: Quote | undefined): MessagePart => ({
+  type: "text",
+  content,
+  ...(quote ? { quote } : {}),
+});
 
 const DELETION_KEY = "deletion";
 /** Wait before Desk gets the state of an Approval again. */
@@ -367,7 +380,9 @@ export class BotAgent extends Agent<HarnessEnv> {
             })
             .onConflictDoNothing()
             .run();
-          const msg = this.appendMessage(threadId, "user", [{ type: "text", content: request.prompt }], runId);
+          const { email } = request.surface;
+          const part: MessagePart = { type: "text", content: request.prompt, ...(email ? { email } : {}) };
+          const msg = this.appendMessage(threadId, "user", [part], runId);
           this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: msg.id }));
         }
         this.startTurn({
@@ -652,7 +667,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       return;
     }
     if (frame.action?.action === "project") {
-      this.handleUserMessage(connection.id, threadId, frame.runId, frame.text, frame.action);
+      this.handleUserMessage(connection.id, threadId, frame.runId, frame.text, frame.quote, frame.action);
       return;
     }
     if (frame.action) {
@@ -662,7 +677,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         !paused &&
         (frame.action.action === "retry"
           ? this.prepareRetry(threadId)
-          : this.prepareEdit(threadId, frame.action.messageId, frame.text));
+          : this.prepareEdit(threadId, frame.action.messageId, frame.text, frame.quote));
       if (!ok) {
         connection.send(
           encodeSyncEvent(SYNC_EVENTS.error, {
@@ -676,7 +691,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.startTurn({ threadId, runId: frame.runId, origin: "user", originConnectionId: connection.id });
       return;
     }
-    this.handleUserMessage(connection.id, threadId, frame.runId, frame.text);
+    this.handleUserMessage(connection.id, threadId, frame.runId, frame.text, frame.quote);
   }
 
   /** A new User message: steer the working turn, or start a turn. */
@@ -685,22 +700,19 @@ export class BotAgent extends Agent<HarnessEnv> {
     threadId: string,
     runId: string,
     text: string,
+    quote?: Quote,
     project?: { desktopId: string; folder: string; readOnly: boolean },
   ): void {
+    // An email Run never reads the chat, because its sender can be a different person.
     const working = this.db
       .select()
       .from(schema.turns)
-      .where(and(eq(schema.turns.threadId, threadId), eq(schema.turns.status, "working")))
+      .where(
+        and(eq(schema.turns.threadId, threadId), eq(schema.turns.status, "working"), ne(schema.turns.origin, "email")),
+      )
       .get();
     if (working && this.active.has(working.runId)) {
-      const msg = this.appendMessage(
-        threadId,
-        "user",
-        [{ type: "text", content: text }],
-        working.runId,
-        undefined,
-        "waiting",
-      );
+      const msg = this.appendMessage(threadId, "user", [userText(text, quote)], working.runId, undefined, "waiting");
       this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: msg.id }));
       this.broadcast(
         encodeSyncEvent(SYNC_EVENTS.steer, { threadId, runId: working.runId, messageId: msg.id, delivery: "waiting" }),
@@ -717,7 +729,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     for (const w of waiting)
       if (w.origin === "user" && !isTraceRun(w.runId)) this.closeWaitingTurn(w.runId, "stopped", "message");
 
-    const msg = this.appendMessage(threadId, "user", [{ type: "text", content: text }], runId);
+    const msg = this.appendMessage(threadId, "user", [userText(text, quote)], runId);
     this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: msg.id }));
     this.startTurn({ threadId, runId, project, origin: "user", originConnectionId: connectionId });
   }
@@ -877,14 +889,19 @@ export class BotAgent extends Agent<HarnessEnv> {
     // Messages sent while the previous turn ended are read now (follow-up turn).
     if (!background) this.takeSteer(active);
     const isHeartbeat = active.origin === "heartbeat";
+    const surface = this.surfaceOf(active.runId);
     // Context isolation: Heartbeats run with only system prompt, Memory, and the Heartbeat prompt.
     const history: ReturnType<BotAgent["history"]> =
       isHeartbeat && !input.resume
         ? []
-        : this.history(active.threadId, input.resume && background ? input.parentRunId : undefined);
+        : this.history(
+            active.threadId,
+            input.resume && background ? input.parentRunId : undefined,
+            emailContext(surface),
+          );
     const systemPrompts = [chiefOfStaffSystemPrompt(this.botName())];
     const direct = !background && active.threadId === DEFAULT_THREAD_ID;
-    if (direct) systemPrompts.push(REACTION_PROMPT);
+    if (direct) systemPrompts.push(REACTION_PROMPT, QUOTE_PROMPT);
     if (settings.instructions.trim()) {
       systemPrompts.push(`Instructions from the User for you: ${settings.instructions.trim()}`);
     }
@@ -896,7 +913,6 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
     const skill = await this.skillPrompt(history, settings);
     if (skill) systemPrompts.push(skill);
-    const surface = this.surfaceOf(active.runId);
     if (surface) {
       systemPrompts.push(surface.stored.systemPrompt);
     } else if (input.backgroundPrompt) {
@@ -916,7 +932,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     await this.syncProfile().catch((error: unknown) =>
       logEvent("warn", "memory.profile_sync_failed", { botId, ...errorFields(error) }),
     );
-    const recallQuery = input.backgroundPrompt ?? splitChatFiles(this.lastUserText(active.threadId) ?? "").text;
+    const recallQuery = input.backgroundPrompt ?? splitChatFiles(this.requestText(active)).text;
     if (recallQuery) {
       const recalled = await recallPrompt(this.memory(active.ledger.redact.bind(active.ledger)), recallQuery).catch(
         () => null,
@@ -1060,12 +1076,10 @@ export class BotAgent extends Agent<HarnessEnv> {
 
     if (result.status === "waiting") {
       await this.openApprovals(active, result, background);
-      // Stop came while the Approvals opened.
-      if (active.abort.signal.aborted) this.closeWaitingTurn(active.runId, "stopped");
       return;
     }
     this.finishTurn(active, { ...result, status: result.status as "done" | "stopped" | "failed" });
-    if (result.status === "done" && this.hasWaitingMessages(active.threadId)) {
+    if (result.status === "done" && active.origin !== "email" && this.hasWaitingMessages(active.threadId)) {
       // Steer messages that arrived after the last Model call start one follow-up turn.
       this.startTurn({
         threadId: active.threadId,
@@ -1201,6 +1215,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private takeSteer(active: ActiveTurn): Array<{ id: string; text: string }> {
+    if (active.origin === "email") return [];
     const rows = this.db
       .select()
       .from(schema.messages)
@@ -1225,13 +1240,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     this.broadcast(
       encodeSyncEvent(SYNC_EVENTS.steerRead, { threadId: active.threadId, runId: active.runId, messageIds: ids }),
     );
-    return rows.map((r) => ({
-      id: r.id,
-      text: (r.parts as MessagePart[])
-        .filter((p) => p.type === "text")
-        .map((p) => (p as { content: string }).content)
-        .join(""),
-    }));
+    return rows.flatMap((r) => quotedTexts(r.parts as MessagePart[]).map((text) => ({ id: r.id, text })));
   }
 
   /** Keep what the Bot could not read on the sent message, so every Surface shows it after a reload. */
@@ -1761,7 +1770,10 @@ export class BotAgent extends Agent<HarnessEnv> {
    * so never a failure or an Approval. False: the Bot reacted before, so the emoji stays a normal reply.
    */
   private reactAsBot(emoji: string): boolean {
-    const message = this.lastMessages(DEFAULT_THREAD_ID).find((m) => m.role === "user" && m.delivery === "sent");
+    // Not an email card: the User did not write it.
+    const message = this.lastMessages(DEFAULT_THREAD_ID).find(
+      (m) => m.role === "user" && m.delivery === "sent" && !emailOf(m.parts as MessagePart[]),
+    );
     if (!message || this.reactions.of(message.id).some((r) => r.author === "bot")) return false;
     this.reactions.set(message.id, "bot", emoji);
     this.broadcast(this.reactionEvent(DEFAULT_THREAD_ID, message.id));
@@ -1797,7 +1809,9 @@ export class BotAgent extends Agent<HarnessEnv> {
       .select()
       .from(schema.messages)
       .where(and(eq(schema.messages.threadId, threadId), gt(schema.messages.seq, seq)))
-      .all();
+      .all()
+      // The late answer of an email Run belongs to its card, not to this message.
+      .filter((m) => !m.runId || this.turnOrigin(m.runId) !== "email");
     const runIds = [...new Set(later.map((m) => m.runId).filter((r): r is string => !!r))];
     for (const runId of runIds) {
       this.closeWaitingTurnIfAny(runId);
@@ -1812,6 +1826,11 @@ export class BotAgent extends Agent<HarnessEnv> {
     return { messageIds: later.map((m) => m.id), runIds };
   }
 
+  private turnOrigin(runId: string): RunOrigin | undefined {
+    return this.db.select({ origin: schema.turns.origin }).from(schema.turns).where(eq(schema.turns.runId, runId)).get()
+      ?.origin;
+  }
+
   private closeWaitingTurnIfAny(runId: string): void {
     const t = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
     if (t?.status === "waiting") this.closeWaitingTurn(runId, "stopped", "message");
@@ -1821,20 +1840,21 @@ export class BotAgent extends Agent<HarnessEnv> {
   private prepareRetry(threadId: string): boolean {
     if (this.isBusy(threadId)) return false;
     const lastUser = this.lastMessages(threadId).find((m) => m.role === "user");
-    if (!lastUser) return false;
+    // An email Run can have sent something, so it never starts again.
+    if (!lastUser || emailOf(lastUser.parts as MessagePart[])) return false;
     const removed = this.deleteMessagesAfter(threadId, lastUser.seq, lastUser.id);
     this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: lastUser.id, removed }));
     return true;
   }
 
   /** Edit: only the last User message can change; later messages are replaced. */
-  private prepareEdit(threadId: string, messageId: string, text: string): boolean {
+  private prepareEdit(threadId: string, messageId: string, text: string, quote?: Quote): boolean {
     if (this.isBusy(threadId) || !text) return false;
     const lastUser = this.lastMessages(threadId).find((m) => m.role === "user");
-    if (!lastUser || lastUser.id !== messageId) return false;
+    if (!lastUser || lastUser.id !== messageId || emailOf(lastUser.parts as MessagePart[])) return false;
     this.db
       .update(schema.messages)
-      .set({ parts: [{ type: "text", content: text }] })
+      .set({ parts: [userText(text, quote)] })
       .where(eq(schema.messages.id, messageId))
       .run();
     const removed = this.deleteMessagesAfter(threadId, lastUser.seq, lastUser.id);
@@ -1869,7 +1889,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             ready =
               (localLogin ||
                 (await hub.hasModelKey("anthropic")) ||
-                (await hub.listSecrets()).some((k) => k.name === "ANTHROPIC_API_KEY")) &&
+                (await hub.listSecrets()).some((k) => k.name === "ANTHROPIC_API_KEY" && k.available)) &&
               canChatOnDesktop(id ? await relay.getDesktop(id) : null, agent, settings.workingFolder, localLogin);
           } else if (agent !== "agy") {
             const view = await this.computerService().view(false);
@@ -1950,10 +1970,18 @@ export class BotAgent extends Agent<HarnessEnv> {
     const hub = await this.hub();
     const vendor = assignment.model.vendor;
     const endpoint = resolveModelEndpoint(this.env, assignment.model, await hub.vendorBaseUrl(vendor));
+    const keyReadAt = Date.now();
     const apiKey = await hub.resolveModelKey(vendor, endpoint.baseURL);
     ledger.add(apiKey);
     return {
-      ...createModelAdapter(assignment, endpoint, { apiKey }),
+      ...createModelAdapter(assignment, endpoint, {
+        apiKey,
+        fetch: watchProvider((code) => {
+          void hub.reportModelRequest(vendor, code, keyReadAt).catch((error: unknown) => {
+            logEvent("warn", "models.report_failed", { botId: this.ids.botId, vendor, ...errorFields(error) });
+          });
+        }),
+      }),
       vendor,
       modelId: canonicalModelId(vendor, assignment.model.model),
     };
@@ -2082,7 +2110,11 @@ export class BotAgent extends Agent<HarnessEnv> {
                 domain: email.domain,
                 sender: emailSenderFor(this.env, ctx.resolveSecret),
               },
-              { userId: this.ids.userId, botId: this.ids.botId, threadId: ctx.threadId },
+              {
+                userId: this.ids.userId,
+                botId: this.ids.botId,
+                threadId: emailContext(this.surfaceOf(ctx.runId)) ?? ctx.threadId,
+              },
               input,
             ),
         }),
@@ -2211,9 +2243,14 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /**
    * History for the Model: only messages the Bot has read (`sent`). `resumedRunId`: stop at the
-   * message of this run, so a late Approval continues from where it asked.
+   * message of this run, so a late Approval continues from where it asked. `context` of an
+   * email Run: only the messages of its own emails, because the sender does not have to be the User.
    */
-  private history(threadId: string, resumedRunId?: string): Array<Pick<ChatMessage, "role" | "parts" | "reactions">> {
+  private history(
+    threadId: string,
+    resumedRunId?: string,
+    context: string | null = null,
+  ): Array<Pick<ChatMessage, "role" | "parts" | "reactions">> {
     const asked = resumedRunId
       ? this.db
           .select({ seq: schema.messages.seq })
@@ -2223,8 +2260,26 @@ export class BotAgent extends Agent<HarnessEnv> {
           .get()
       : undefined;
     const reactions = this.reactions.all();
-    return this.db
-      .select({ id: schema.messages.id, role: schema.messages.role, parts: schema.messages.parts })
+    const own = new Set(
+      context
+        ? this.db
+            .select({ id: schema.surfaceRuns.rootRunId, stored: schema.surfaceRuns.meta })
+            .from(schema.surfaceRuns)
+            .where(eq(schema.surfaceRuns.kind, "email"))
+            .all()
+            .filter((r) => emailContext({ stored: r.stored as Partial<StoredSurface> }) === context)
+            .map((r) => r.id)
+        : [],
+    );
+    const isOwn = (runId: string | null) => runId !== null && own.has(this.rootRunId(runId));
+    const earlier = context && context !== threadId ? this.history(context) : [];
+    const rows = this.db
+      .select({
+        id: schema.messages.id,
+        role: schema.messages.role,
+        parts: schema.messages.parts,
+        runId: schema.messages.runId,
+      })
       .from(schema.messages)
       .where(
         and(
@@ -2235,11 +2290,26 @@ export class BotAgent extends Agent<HarnessEnv> {
       )
       .orderBy(asc(schema.messages.seq))
       .all()
-      .map((r) => ({ role: r.role, parts: r.parts as MessagePart[], reactions: reactions.get(r.id) }));
+      .filter((r) => !context || context === threadId || isOwn(r.runId))
+      .map((r) => {
+        const parts = r.parts as MessagePart[];
+        if (!emailOf(parts) || isOwn(r.runId)) return { role: r.role, parts, reactions: reactions.get(r.id) };
+        return {
+          role: r.role,
+          parts: parts.map((p) => (p.type === "text" ? { ...p, content: quotedEmail(p.content) } : p)),
+        };
+      });
+    return [...earlier, ...rows];
   }
 
-  private lastUserText(threadId: string): string {
-    const m = this.lastMessages(threadId).find((r) => r.role === "user");
+  /** The request that this turn answers. An email Run answers its email, and a chat turn never does. */
+  private requestText({ threadId, runId }: ActiveTurn): string {
+    const root = this.surfaceOf(runId)?.kind === "email" ? this.rootRunId(runId) : null;
+    const m = this.lastMessages(threadId).find(
+      (r) =>
+        r.role === "user" &&
+        (root && threadId === DEFAULT_THREAD_ID ? r.runId === root : !emailOf(r.parts as MessagePart[])),
+    );
     return ((m?.parts as MessagePart[] | undefined) ?? [])
       .filter((p) => p.type === "text")
       .map((p) => (p as { content: string }).content)
@@ -2396,6 +2466,9 @@ export class BotAgent extends Agent<HarnessEnv> {
           .all()
           .map((r) => {
             const parts = r.parts as MessagePart[];
+            const email = emailOf(parts);
+            // Not from the User, and not unread: the answer of the Bot counts.
+            if (email) return { at: r.at, from: "system", text: emailSummary(email), other: null };
             const { text, files } = splitChatFiles(extractTextParts(parts));
             if (r.role === "user") return { at: r.at, from: "user", text, other: files.map((f) => f.name).join(", ") };
             const asks = parts.some((p) => p.type === "secret-request") ? SECRET_LINE : null;
@@ -3453,14 +3526,31 @@ export class BotAgent extends Agent<HarnessEnv> {
    * Bot: own Policy, own daily Run budget, Approvals in this Bot's store (and on Desk).
    */
   async startSurfaceRun(input: StartSurfaceRunInput): Promise<StartSurfaceRunResult> {
-    if (this.settings().paused) return { status: "paused", runId: input.runId ?? "" };
+    // The chat shows an allowed email also when the Bot does not work on it.
+    const showOnly = () => {
+      if (!input.email || this.deletion) return;
+      const part: MessagePart = { type: "text", content: input.prompt, email: input.email };
+      const { id } = this.appendMessage(DEFAULT_THREAD_ID, "user", [part], null);
+      this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId: DEFAULT_THREAD_ID, messageId: id }));
+    };
+    if (this.settings().paused) {
+      showOnly();
+      return { status: "paused", runId: input.runId ?? "" };
+    }
     const result = await this.proactivity().startRun({
       origin: input.kind,
       prompt: input.prompt,
-      threadId: input.threadId,
+      threadId: input.email ? DEFAULT_THREAD_ID : input.threadId,
       ...(input.runId ? { runId: input.runId } : {}),
-      surface: { kind: input.kind, targetId: input.targetId, systemPrompt: input.systemPrompt, meta: input.meta },
+      surface: {
+        kind: input.kind,
+        targetId: input.targetId,
+        systemPrompt: input.systemPrompt,
+        meta: input.email ? { ...input.meta, contextThreadId: input.threadId } : input.meta,
+        ...(input.email ? { email: input.email } : {}),
+      },
     });
+    if (result.status === "run-limit") showOnly();
     // A deletion that began meanwhile refused the turn: the caller must not wait for its end.
     if (this.deletion) return { status: "paused", runId: result.runId };
     return { status: result.status, runId: result.runId };

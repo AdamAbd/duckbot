@@ -75,7 +75,9 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
     loadingLabel: "Connecting…",
     onAction: submit,
   });
-  const keyNames = (secrets.data ?? []).filter((s) => s.kind === "tool" || s.kind === "app").map((s) => s.name);
+  const keyNames = (secrets.data ?? [])
+    .filter((s) => s.available && (s.kind === "tool" || s.kind === "app"))
+    .map((s) => s.name);
 
   return (
     <Box className="flex flex-col gap-5">

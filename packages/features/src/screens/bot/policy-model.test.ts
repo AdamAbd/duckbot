@@ -1,7 +1,7 @@
 import { presetPolicy } from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
 import { resolveBotPanel } from "./bot-route";
-import { levelOptions, policyRows, policySummary, presetValue } from "./policy-model";
+import { levelOptions, policyRows, presetValue } from "./policy-model";
 
 describe("Policy rules in the Bot Panel", () => {
   it("never offers permanent Allow for spend or destructive", () => {
@@ -24,7 +24,6 @@ describe("Policy rules in the Bot Panel", () => {
   it("has no picked preset while a Bot is read-only", () => {
     expect(presetValue(presetPolicy("read-only"))).toBeUndefined();
     expect(presetValue(presetPolicy("act-freely"))).toBe("act-freely");
-    expect(policySummary(presetPolicy("ask-for-changes"))).toBe("Asks before making changes");
   });
 });
 
@@ -32,7 +31,7 @@ describe("Bot Panel address (routes.md)", () => {
   const at = (q: string) => resolveBotPanel(new URLSearchParams(q));
   it("resolves tabs and drill-ins", () => {
     expect(at("panel=profile")).toEqual({ tab: "profile", drill: null });
-    expect(at("panel=profile&view=brain")).toEqual({ tab: "profile", drill: "brain" });
+    expect(at("panel=profile&view=models")).toEqual({ tab: "profile", drill: "models" });
     expect(at("panel=policy&mode=advanced")).toEqual({ tab: "policy", drill: null, advanced: true });
     expect(at("panel=policy&view=runs")).toEqual({ tab: "policy", drill: "runs", advanced: null });
     expect(at("panel=memory&export=memory")).toEqual({ tab: "memory", drill: "export" });

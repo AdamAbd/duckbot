@@ -73,7 +73,7 @@ These facts come from `main` at commit `9a850a7`.
 | Output history | Duck Bot keeps the last 2,000 output rows of each Run. Chat shows no output card for a Run without a Coding Agent. | M14 adds the output view and shows gaps. |
 | Sleep state | The daemon sends `online` after wake. It never sends `asleep`. The relay shows `asleep` for 10 minutes at most after the connection closes. | M17 adds the `asleep` event. Protocol version 1 already accepts it. A long sleep needs a new display rule. |
 | Platform name | Windows and Linux Desktops register as `macos`. | M13 sends the correct name and repairs saved records. |
-| Launch at login | The Desktop has the commands. No screen uses them. | M16 adds `Open at login` to Settings → General ([M23](./phase-3-ui.md) adds this tab). |
+| Launch at login | `Open at login` is in Settings → General ([M23](./phase-3-ui.md)). | Nothing more in M16. |
 | Removal on the web | Commit `62bc666` repaired EG-08. A removal now deletes the folder list. | Removal must also clear device trust. |
 | Stop | Commit `62bc666` repaired EG-09, so Stop also works during startup. `Stop all` and `Pause all Runs` stop Runs only. | Control needs a confirmed stop. M16 adds remote sessions to both actions. |
 | Daemon failure | Release builds use `panic = "abort"`. A daemon panic ends the Desktop app. | OD-9.3 isolates capture code. |

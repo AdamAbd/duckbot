@@ -4,18 +4,26 @@ import type { BotPanelView } from "@duckbot/ui";
  * Bot Panel address (routes.md "Bot Panel"): `/chat/<bot>?panel=<tab>` plus `&view=`, `&mode=`
  * and `&export=memory`. The Memory views belong to the Memory screens; this host only links them.
  */
-export type BotDrill = "brain" | "apps" | "skills" | "computer" | "runs";
+export type ProfileView = "models" | "apps" | "skills" | "computers";
 export type MemoryDrill = "profile" | "long-term" | "changes" | "activity" | "export";
 
 export type BotPanelState =
-  | { tab: "profile"; drill: Exclude<BotDrill, "runs"> | null }
+  | { tab: "profile"; drill: ProfileView | null }
   | { tab: "policy"; drill: "runs" | null; advanced: boolean | null }
   | { tab: "memory"; drill: MemoryDrill | null };
 
 /** Every query param the Bot Panel owns (removed on close). */
 export const BOT_PANEL_PARAMS = ["panel", "view", "mode", "export"] as const;
 
-const PROFILE_DRILLS = ["brain", "apps", "skills", "computer"] as const;
+/** The names in the address. `brain` and `computer` are earlier names, which old links still have. */
+const PROFILE_VIEWS = new Map<string | null, ProfileView>([
+  ["models", "models"],
+  ["brain", "models"],
+  ["apps", "apps"],
+  ["skills", "skills"],
+  ["computers", "computers"],
+  ["computer", "computers"],
+]);
 const MEMORY_DRILLS = ["profile", "long-term", "changes", "activity"] as const;
 
 export function isBotPanelOpen(search: URLSearchParams): boolean {
@@ -26,10 +34,7 @@ export function resolveBotPanel(search: URLSearchParams): BotPanelState | null {
   const panel = search.get("panel");
   const view = search.get("view");
   if (panel === "profile") {
-    return {
-      tab: "profile",
-      drill: (PROFILE_DRILLS as readonly string[]).includes(view ?? "") ? (view as never) : null,
-    };
+    return { tab: "profile", drill: PROFILE_VIEWS.get(view) ?? null };
   }
   if (panel === "policy") {
     const mode = search.get("mode");

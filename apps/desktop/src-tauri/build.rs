@@ -9,8 +9,9 @@ const COMMANDS: &[&str] = &[
     "notify",
     "open_external",
     "deep_link_take_pending",
-    "autostart_is_enabled",
+    "autostart_status",
     "autostart_set_enabled",
+    "autostart_open_settings",
     "runs_pause_all",
     // M8 notification actions and Theme
     "notify_approval",

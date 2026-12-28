@@ -14,6 +14,9 @@ interface CatalogModel {
   architecture?: { output_modalities?: string[] };
 }
 
+/** Two providers show their list to everyone, so it does not test the key. */
+export const catalogNeedsKey = (vendor: ModelVendor) => vendor !== "vercel-ai-gateway" && vendor !== "openrouter";
+
 export async function discoverModels(
   vendor: Exclude<ModelVendor, "openai-compatible">,
   base: string | null,
@@ -26,7 +29,7 @@ export async function discoverModels(
       ? baseURL.replace(/\/v1$/, "/models/search?task=Text%20Generation&per_page=100")
       : baseURL + "/models";
   const headers = new Headers({ accept: "application/json" });
-  if (vendor !== "vercel-ai-gateway" && vendor !== "openrouter") {
+  if (catalogNeedsKey(vendor)) {
     const key = await resolve(url);
     if (vendor === "anthropic") {
       headers.set("x-api-key", key);

@@ -15,7 +15,7 @@ import { deskSectionFor, PHASE_1_DESK_TYPES } from "./desk";
 import { inverseChange, isProposalBlocked } from "./memory";
 import { canStartRun, planCatchUp, runsOnLocalDay } from "./proactivity";
 import { claimTask, canTransition, dependenciesMet, LeaseConflictError, releaseExpiredLease } from "./task";
-import { checkedLabel, crossesUsageWarning } from "./usage";
+import { crossesUsageWarning } from "./usage";
 import { bindingAllows, MODEL_KEY_BINDINGS, SaveSecretInput, SecretMetadata, secretHint } from "./vault";
 import { checkVendorPolicy, DEFAULT_VENDOR_POLICIES } from "./vendor-policy";
 
@@ -162,10 +162,9 @@ describe("Vendor policy", () => {
 });
 
 describe("Usage", () => {
-  it("warns at the threshold and labels capture time", () => {
+  it("warns at the threshold", () => {
     expect(crossesUsageWarning({ fiveHourPercent: 81, sevenDayPercent: null })).toBe(true);
     expect(crossesUsageWarning({ fiveHourPercent: 10, sevenDayPercent: 20 })).toBe(false);
-    expect(checkedLabel(new Date("2026-12-11T03:12:00Z"), "Asia/Jakarta")).toBe("checked 10:12");
   });
 });
 

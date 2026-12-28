@@ -20,30 +20,6 @@ export const ToolInfo = z.object({
 });
 export type ToolInfo = z.infer<typeof ToolInfo>;
 
-/**
- * Action Class for an App (Composio) tool from its tags and slug. Tags are hints from the
- * vendor; the slug verb decides when tags are missing. Anything unknown is `destructive`,
- * so it always asks and can never become permanent Allow.
- *
- * A write verb wins over a read verb and over a read-only tag: `TRELLO_CREATE_LIST` changes data
- * although `LIST` is also a read verb. `SET`, `DRAFT`, and `LABEL` can be nouns (`GET_LABEL`), so
- * for these the first verb of the slug decides.
- */
-export function classifyAppTool(slug: string, tags: ReadonlyArray<string> = []): ActionClass {
-  const t = new Set(tags.map((x) => x.toLowerCase()));
-  if (t.has("destructivehint") || t.has("destructive")) return "destructive";
-  const s = slug.toUpperCase();
-  if (/(^|_)(DELETE|REMOVE|TRASH|DESTROY|PURGE|CANCEL|REVOKE|ARCHIVE)(_|$)/.test(s)) return "destructive";
-  if (/(^|_)(PAY|PURCHASE|CHARGE|BUY|SUBSCRIBE|REFUND|TRANSFER)(_|$)/.test(s)) return "spend";
-  if (/(^|_)(SEND|REPLY|FORWARD|POST|PUBLISH|SHARE|INVITE|NOTIFY)(_|$)/.test(s)) return "send";
-  if (/(^|_)(CREATE|UPDATE|ADD|EDIT|PATCH|MOVE|INSERT|UPLOAD|MODIFY|RENAME|MARK)(_|$)/.test(s)) return "write";
-  const read = s.search(/(^|_)(GET|LIST|FETCH|SEARCH|FIND|READ|QUERY|DESCRIBE|LOOKUP|CHECK)(_|$)/);
-  const write = s.search(/(^|_)(SET|DRAFT|LABEL)(_|$)/);
-  if (write >= 0 && (read < 0 || write < read)) return "write";
-  if (read >= 0 || t.has("readonlyhint") || t.has("read_only")) return "read";
-  return "destructive";
-}
-
 // ---------------------------------------------------------------------------------------------
 // Apps (Composio)
 // ---------------------------------------------------------------------------------------------
@@ -71,6 +47,29 @@ export const AppCatalogItem = z.object({
   usageRank: z.number().int().min(0).nullable().default(null),
 });
 export type AppCatalogItem = z.infer<typeof AppCatalogItem>;
+
+/** Tools of one App with the same Action Class. */
+export const AppToolGroup = z.object({
+  /** `null`: the name does not say what the tool does. Duck Bot treats it as `destructive`. */
+  actionClass: ActionClass.nullable(),
+  count: z.number().int().min(1),
+  /** Names of the first tools. */
+  examples: z.array(z.string()).max(3),
+});
+export type AppToolGroup = z.infer<typeof AppToolGroup>;
+
+/** What one App can do. It comes from a file, so it needs no Composio Key and no connection. */
+export const AppDetails = z.object({
+  toolkit: z.string().min(1).max(64),
+  name: z.string().min(1).max(80),
+  description: z.string().max(500),
+  category: AppCategory.nullable(),
+  /** `null`: the file does not have this App. */
+  tools: z.array(AppToolGroup).nullable(),
+  /** Day of the public Composio list. */
+  toolsCheckedOn: z.string(),
+});
+export type AppDetails = z.infer<typeof AppDetails>;
 
 /** App sign-in link. Composio sign-in links expire after 10 minutes (harness.md §1). */
 export const AppConnectLink = z.object({
@@ -263,6 +262,13 @@ export type ComposerSuggestion = z.infer<typeof ComposerSuggestion>;
 // Model vendors (Settings `Models`)
 // ---------------------------------------------------------------------------------------------
 
+/** Why the last Model request to a provider failed. A code only: never the key or the text of the provider. */
+export const ProviderProblemCode = z.enum(["key_refused", "limit_reached", "no_access", "unavailable"]);
+export type ProviderProblemCode = z.infer<typeof ProviderProblemCode>;
+
+export const ProviderProblem = z.object({ code: ProviderProblemCode, at: Timestamp });
+export type ProviderProblem = z.infer<typeof ProviderProblem>;
+
 export const VendorModel = z.object({ id: z.string().min(1).max(200), enabled: z.boolean() });
 
 export const VendorEntry = z.object({
@@ -275,6 +281,8 @@ export const VendorEntry = z.object({
   keyHint: z.string().nullable(),
   /** Slots that use this vendor: removing it is refused while any slot does. */
   usedBySlots: z.array(z.enum(["main", "background", "backup"])),
+  /** Absent from an older server. An older app reads a code that it does not know as no problem. */
+  problem: ProviderProblem.nullish().catch(null),
   createdAt: Timestamp,
 });
 export type VendorEntry = z.infer<typeof VendorEntry>;

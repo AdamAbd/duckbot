@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { interactiveBrain, ModelSlots, resolveBrain, standInModel } from "./brain";
+import { interactiveBrain, ModelSlots, resolveBrain, standInModel, supportsEffort } from "./brain";
 import { ComputerAction } from "./coding";
 const main = { model: { vendor: "openai", model: "demo" }, effort: "medium" } as const;
 const slots = ModelSlots.parse({
@@ -35,4 +35,9 @@ it("reads the stand-in Model from the newest step that records one", () => {
   // Steps from before this record, and other notices.
   expect(standInModel([{ kind: "failover", output: null }])).toBeNull();
   expect(standInModel([failover, { kind: "notice", output: "Still working" }])).toEqual(backup);
+});
+
+it("knows the Models that have Effort", () => {
+  expect(supportsEffort({ vendor: "openai", model: "gpt-5.5" })).toBe(true);
+  expect(supportsEffort({ vendor: "openai", model: "gpt-4.1" })).toBe(false);
 });

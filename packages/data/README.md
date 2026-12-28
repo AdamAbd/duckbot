@@ -64,13 +64,13 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `applyOnboarding` | `POST /api/onboarding` | `choose-model`, `connect-email-calendar`, `google-sign-in`, `skip`. |
 | `listSecrets` | `GET /api/vault/secrets` | Secret metadata only. Never values. |
 | `saveSecret` | `POST /api/vault/secrets` | Write a Secret (or answer a card with `requestId`). The value is write-only. The Workers AI card also sends `accountId`. |
-| `deleteSecret` | `DELETE /api/vault/secrets/:id` | Delete a Secret. |
+| `deleteSecret` | `DELETE /api/vault/secrets/:id` | Delete a Secret, also in Infisical. If Infisical fails, the Secret stays. `keepValue=1` removes only the row. |
 | `createSecretRequest` | `POST /api/vault/requests` | Open a host-plus-header bound `request_secret` card. |
 | `getSecretRequest` | `GET /api/vault/requests/:id` | Masked `request_secret` card. |
 | `cancelSecretRequest` | `POST /api/vault/requests/:id/cancel` | `Not now`: cancel a card and tell the Bot. The answer is the card. If another Surface answered first, its status is that answer. |
 | `getVaultStatus` | `GET /api/vault/status` | Default backend and the Infisical connection. |
 | `connectInfisical` | `PUT /api/vault/infisical` | Connect Infisical (Universal Auth). The client secret is write-only. |
-| `disconnectInfisical` | `DELETE /api/vault/infisical` | Disconnect (`409` while Secrets live there). |
+| `disconnectInfisical` | `DELETE /api/vault/infisical` | Delete the sign-in data without a call to Infisical. Its Secrets stay as `available: false`. |
 | `setVaultDefault` | `PUT /api/vault/default` | `built-in` or `infisical` for new Secrets. |
 | `getModelSlots` | `GET /api/settings/models` | Main, Background, and Backup Model Slots. |
 | `setModelSlots` | `PUT /api/settings/models` | Replace Model Slots. Each vendor needs a saved Model BYOK Key. |
@@ -79,6 +79,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `updateVendor` | `PATCH /api/settings/vendors/:vendor` | Change models or base URL. |
 | `removeVendor` | `DELETE /api/settings/vendors/:vendor` | Remove a vendor and its key (`409` while a slot uses it). |
 | `listApps` | `GET /api/apps` | Composio BYOK: `configured`, catalog, connections. |
+| `getApp` | `GET /api/apps/:toolkit` | What one App can do, by Action Class. It needs no Composio Key. |
 | `refreshApps` | `POST /api/apps/refresh` | Sync connections (call after the sign-in tab closes). The first App moves Bots out of read-only. |
 | `connectApp` | `POST /api/apps/:toolkit/connect` | Sign-in link (10 minutes). Open it in the system browser. |
 | `disconnectApp` | `DELETE /api/apps/:toolkit` | Disconnect one App. |
@@ -252,6 +253,7 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
     - A message sent while a turn works is a steer: it is stored as `waiting` (the UI shows `Waiting…`) and the Bot reads it before its next step (`duckbot.steer-read`). There is no queue.
     - `resume` answers Approvals (useChat `resolveInterrupts`). The ApprovalStore confirms first; the run then continues once.
     - `forwardedProps: retryForwardedProps()` replaces the last Bot reply. `editForwardedProps(messageId)` changes the last User message. Both are refused (`duckbot.error`) while a turn works.
+    - `forwardedProps.duckbotQuote` is the **Quote** of the message. The server saves it with the message. An edit without it removes the Quote.
     - A new message while a turn waits on Approvals denies those Approvals and stops that turn.
   - `AbortFrame`: `{ "type": "abort", "runId" }` stops the turn.
   - `SyncFrame`: `{ "type": "duckbot.sync", "runId", "afterSeq" }` replays the buffered chunks of an active turn (after reconnect or on a second Surface).

@@ -27,6 +27,7 @@ import { z } from "zod";
  *        `ApprovalStore` first, broadcasts `duckbot.approval-updated`, then continues the run.
  *      - `forwardedProps.duckbot = { action: "retry" }` replaces the last Bot reply;
  *        `{ action: "edit", messageId }` changes the last User message (text from `messages`).
+ *      - `forwardedProps.duckbotQuote`: the `Quote` of a new or edited message. An edit without it removes the Quote.
  *   2. `AbortFrame`: `{ type: "abort", runId }` stops that turn from any Surface.
  *   3. `SyncFrame`: `{ type: "duckbot.sync", runId, afterSeq }` replays buffered chunks of an active
  *      turn as `duckbot.run-chunk` (after reconnect or on a second Surface).

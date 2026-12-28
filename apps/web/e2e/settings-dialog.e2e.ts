@@ -37,7 +37,7 @@ const settle = () => execFileSync("sleep", ["0.3"]);
 
 const SETTINGS = `document.querySelector('[data-testid="settings"]')`;
 /** Base UI keeps a closed list in the page. */
-const MENU = `document.querySelector('[data-slot="select-content"][data-open],[role="menu"][data-open]')`;
+const MENU = `document.querySelector('[data-slot="select-content"][data-open],[data-slot="combobox-content"][data-open],[role="menu"][data-open]')`;
 const settingsOpen = () => b.js<boolean>(`!!${SETTINGS}`);
 const FOCUS_INSIDE = `!!${SETTINGS}?.contains(document.activeElement)`;
 const focusInSettings = () => b.js<boolean>(FOCUS_INSIDE);
@@ -79,7 +79,7 @@ it("hydrates, keeps the focus inside, and gives it back to the control that open
     execFileSync("agent-browser", ["--session", SESSION, ...args], { encoding: "utf8" });
   log("console", "--clear");
   log("errors", "--clear");
-  openSettings("settings=account", "Time zone");
+  openSettings("settings=account", "Sign-in methods");
   expect(log("console") + log("errors")).not.toMatch(/hydrat|did not match|didn't match/i);
   for (const key of ["Shift+Tab", "Shift+Tab", ...Array<string>(20).fill("Tab")]) pressInside(key);
   b.press("Escape");
@@ -97,7 +97,7 @@ it("hydrates, keeps the focus inside, and gives it back to the control that open
 });
 
 it.each([
-  ["list", "settings=account", "Time zone", '[aria-label="Theme"]', '[data-open] [role="option"]'],
+  ["list", "settings=general", "Time zone", '[aria-label="Time zone"]', '[data-open] [role="option"]'],
   ["menu", "settings=vault", "SAMPLE_TOKEN", '[aria-label="SAMPLE_TOKEN options"]', '[role="menuitem"]'],
 ])("closes only the %s that is open in Settings", (_, query, ready, trigger, item) => {
   openSettings(query, ready);
@@ -146,7 +146,7 @@ it("closes only the dialog that is open above Settings", () => {
   expect(focusName()).toBe("Vault");
   expect(b.js(`document.activeElement.matches(":focus-visible")`)).toBe(true);
   // `clickButton` clicks from a script, which does not move the focus.
-  b.js(`[...document.querySelectorAll("button")].find((e) => e.textContent === "Add secret").focus()`);
+  b.js(`document.querySelector('button[aria-label="Add secret"]').focus()`);
   openNested();
   b.screenshot(join(SHOTS, "add-secret.png"));
   b.press("Escape");
@@ -209,7 +209,7 @@ it("gives the focus back after the window becomes narrow while the dialog is ope
   openSettings("settings=vault", "SAMPLE_TOKEN");
   const drawer = `document.querySelector('[data-slot="drawer-content"]')`;
   const dialog = `[...document.querySelectorAll('[data-slot="dialog-content"]')].some((d) => d.textContent.startsWith("Add secret"))`;
-  b.js(`[...document.querySelectorAll("button")].find((e) => e.textContent === "Add secret").focus()`);
+  b.js(`document.querySelector('button[aria-label="Add secret"]').focus()`);
   b.press("Enter");
   b.waitFor(dialog);
   b.resize(390, 844);
@@ -321,7 +321,7 @@ it("works above the Bot Panel, which stays open", () => {
   };
   openFromPanel();
   // The mouse, the keyboard and the wheel reach Settings, not the panel below.
-  clickOn('nav[aria-label="Settings"] [aria-label="You"] button');
+  clickOn('nav[aria-label="Settings"] [data-tab="general"] button');
   b.waitText("Time zone");
   pressInside("Tab");
   // The scroll lock of the panel cancels the wheel. `agent-browser mouse wheel` ignores the position of the mouse.
@@ -331,7 +331,7 @@ it("works above the Bot Panel, which stays open", () => {
   })()`);
   expect(wheelWorks).toBe(true);
   // A list above both layers closes alone.
-  clickOn('[aria-label="Theme"]');
+  clickOn('[aria-label="Time zone"]');
   b.waitFor(`!!${MENU}`);
   b.press("Escape");
   b.waitFor(`!${MENU}`);

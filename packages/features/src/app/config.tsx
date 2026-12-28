@@ -1,9 +1,11 @@
-import { clearSessionCache, useMe, useOnSignOut, usePlatform } from "@duckbot/data";
+import { clearSessionCache, queryKeys, useMe, useOnSignOut, usePlatform } from "@duckbot/data";
 import { effectiveThemeChoice } from "@duckbot/domain";
 import { Toaster } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { useSettingsOpen } from "../navigation";
+import { forgetKeptTimeZone, useDeviceTimeZone } from "./device-zone";
+import { useOnAppFocus } from "./focus";
 import {
   NO_USER_TEXT,
   closeOtherUserTexts,
@@ -66,6 +68,7 @@ export function FeaturesRoot({ config = {}, children }: { config?: FeaturesConfi
   return (
     <ConfigContext.Provider value={value}>
       <ThemeSync storage={value.storage} />
+      <TimeZoneSync storage={value.storage} />
       <UserTextSync storage={value.storage} />
       {children}
       <Toasts />
@@ -88,13 +91,25 @@ export const THEME_STORAGE_KEY = "duckbot.theme";
  */
 function ThemeSync({ storage }: { storage: UiStorage }) {
   const platform = usePlatform();
+  const qc = useQueryClient();
   const me = useMe();
   const server = me.data?.user.theme;
+  // Another Surface can change the Theme and the Time zone.
+  useOnAppFocus(() => {
+    if (server) void qc.refetchQueries({ queryKey: queryKeys.me, stale: true }, { cancelRefetch: false });
+  });
   useEffect(() => {
     const choice = effectiveThemeChoice(server, storage.get(THEME_STORAGE_KEY));
     if (server) storage.set(THEME_STORAGE_KEY, server);
     platform.applyTheme?.(choice);
   }, [platform, server, storage]);
+  return null;
+}
+
+/** `Keep` in General ends when the time zone of the device changes, also while Settings is closed. */
+function TimeZoneSync({ storage }: { storage: UiStorage }) {
+  const zone = useDeviceTimeZone();
+  useEffect(() => forgetKeptTimeZone(storage, zone), [storage, zone]);
   return null;
 }
 

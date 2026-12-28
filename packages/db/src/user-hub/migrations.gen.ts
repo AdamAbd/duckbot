@@ -21,5 +21,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0004_lumpy_invaders",
     "sql": "CREATE TABLE `bot_deletions` (\n\t`bot_id` text PRIMARY KEY NOT NULL,\n\t`step` text NOT NULL,\n\t`attempts` integer DEFAULT 0 NOT NULL,\n\t`schedule_id` text,\n\t`started_at` integer NOT NULL\n);\n"
+  },
+  {
+    "tag": "0005_messy_kate_bishop",
+    "sql": "ALTER TABLE `external_secrets` ADD `source` text;--> statement-breakpoint\nALTER TABLE `external_secrets` ADD `last_used_on` text;--> statement-breakpoint\nALTER TABLE `secrets` ADD `last_used_on` text;"
   }
 ];

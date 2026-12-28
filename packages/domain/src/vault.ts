@@ -43,6 +43,10 @@ export const SecretMetadata = z.object({
   binding: SecretBinding,
   /** Last 4 characters, for recognition only (for example `••••a1b2`). */
   hint: z.string().max(8),
+  /** Date of the last use in the time zone of the User. Null: not used yet. */
+  lastUsedOn: z.iso.date().nullable().default(null),
+  /** False: the value is in an Infisical project that is not connected now. */
+  available: z.boolean().default(true),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

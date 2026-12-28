@@ -198,39 +198,39 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421833)
 
-- **Routes:** `?settings=models`, `?settings=models&provider=<id>`, `?settings=models&add=provider`.
+- **Routes:** `?settings=models`, `?settings=models&slot=<slot>`, `?settings=models&q=<query>` (phone), `?settings=models&provider=<id>`, `?settings=models&add=provider`.
 - **Planned routes:**
-  - M23: `?settings=models&slot=<slot>` ([#76]). M37 and M44 add more slots.
+  - M37 and M44 add more slots to `?settings=models&slot=<slot>`.
   - M36: `?settings=models&agent=<agent>&computer=<id>`, `?settings=models&add=provider&type=custom`.
   - M37: `?settings=models&view=advanced`, `?settings=models&provider=<id>&show=<list>`, `?settings=models&provider=<id>&q=<query>`, `?settings=models&provider=<id>&add=model`. Search and `Add model` exist today without a route.
 - **Actions:** Select a Model and Effort for three slots. Select a Coding Agent as Main Model. Add, replace, or remove a BYOK Key of a provider. Refresh, search, switch, and add Models by ID. Open Computers.
 - **Recovery today:**
   - `Retry`: the Models tab and one provider. A failed live list shows suggested Models.
   - `Denied`: a provider without a key shows `Key missing`. A rejected key stays in the form with its reason.
+  - A refused key, a reached provider limit, and a provider that does not answer show beside the provider with `Fix`. The provider page has one repair action.
   - An unknown provider offers `Back to Models`.
 - **Missing states:**
-  - Refused key and reached provider limit on the page, with one repair action: [#76].
   - Search with no result, and Model groups: M37.
-  - Custom address error, a Model without Effort, and an offline Coding Agent: M36. Realtime Model: M44.
+  - Custom address error, and an offline Coding Agent: M36. Realtime Model: M44.
 
 ### 11 · Apps and Vault
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421865)
 
-- **Routes:** `?settings=apps`, `?settings=apps&show=connected`, `?settings=apps&q=<query>`, `?settings=apps&add=mcp`, `?settings=apps&mcp=<id>`, `?settings=vault`.
-- **Planned routes:** `?settings=apps&app=<id>` ([#78]), `?settings=apps&add=key` ([#78]).
+- **Routes:** `?settings=apps`, `?settings=apps&show=connected`, `?settings=apps&app=<id>`, `?settings=apps&q=<query>`, `?settings=apps&add=mcp`, `?settings=apps&mcp=<id>`, `?settings=vault`.
+- **Planned routes:** `?settings=apps&add=key`. The dialog has no URL now.
 - **Actions:**
-  - Apps: save the Composio Key, search, filter by category, Connect, Reconnect, Add another account, Disconnect.
+  - Apps: save the Composio Key, search, filter by category, Connect, Sign in again, start a prompt, copy the webhook address, Disconnect.
   - Custom MCP: add a server, confirm the Action Class of each tool, Save, Disconnect.
   - Vault: search, add, replace, or delete a Secret. Connect or disconnect Infisical, and select where new Secrets go.
 - **Recovery today:**
   - `Retry`: Apps, one MCP server, and the Vault.
-  - `Expired`: an App shows `Sign-in expired` or `Not working` with Reconnect. A new connection waits for up to 10 minutes.
-  - `Denied`: an MCP server shows `Needs a key`. The server refuses to disconnect Infisical while it holds Secrets.
-  - A removed MCP server shows `This server is gone`. A search with no result has a text.
+  - `Expired`: an App shows `Sign in again` or `Not working` with `Sign in`. A new connection waits for up to 10 minutes.
+  - `Denied`: an MCP server shows `Needs a key`. When Infisical does not delete a Secret, the row stays with the reason and `Try again` ([#80]).
+  - `Not available`: a Secret of an Infisical project that is not connected. The same project makes it available again.
+  - A removed MCP server shows `This server is gone`. A search with no result has a text. An empty Vault has its own state.
 - **Missing states:**
-  - Catalog loading, error, and empty search in the new layout: [#77]. Rejected Composio Key: [#78].
-  - New design for an empty Vault, last use, and Infisical Secrets that stop: [#80].
+  - Catalog loading, error, and empty search in the new layout: [#77].
   - Failed MCP sign-in or connection: M34. Expired account of an App with several accounts: M35.
   - Vendor quota limit of an App: [M34](../roadmap/phase-3-apps.md).
 
@@ -238,18 +238,16 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421897)
 
-- **Routes:** `/chat/<bot>?panel=profile`, `/chat/<bot>?panel=policy`, `/chat/<bot>?panel=policy&view=runs`, `/chat/<bot>?panel=profile&view=apps`, `/chat/<bot>?panel=profile&view=skills`. The code also has `view=brain`, `view=computer`, and `mode=advanced`.
+- **Routes:** `/chat/<bot>?panel=profile`, `/chat/<bot>?panel=policy`, `/chat/<bot>?panel=policy&view=runs`, `/chat/<bot>?panel=profile&view=apps`, `/chat/<bot>?panel=profile&view=skills`, `/chat/<bot>?panel=profile&view=models`, `/chat/<bot>?panel=profile&view=computers`. The code also has `mode=advanced`. The old links `view=brain` and `view=computer` open `Models` and `Computers`.
 - **Planned routes:**
-  - M23: `/chat/<bot>?panel=policy&mode=custom` ([#82]), `/chat/<bot>?panel=profile&view=models` and `/chat/<bot>?panel=profile&view=computers` ([#83]), `/chat/<bot>?panel=profile&delete=1` ([#86]).
+  - M23: `/chat/<bot>?panel=policy&mode=custom` ([#82]), `/chat/<bot>?panel=profile&delete=1` ([#86]).
   - M35: `/chat/<bot>?panel=profile&view=apps&app=<id>`.
-- **Actions:** Read the name and the description. Select Models and Effort. Turn Apps and Skills on or off. Select the computer and the Working folder. Start a new coding task. Select a Policy preset or a level for each Action Class. Set the double-check, Heartbeat, quiet hours, Runs per day, and time limit. Open Routines.
+- **Actions:** Change the name and the instructions. Select Models and Effort. Turn Apps and Skills on or off. Select the computer and the Working folder. Start a new coding task. Select a Policy preset or a level for each Action Class. Set the double-check, Heartbeat, quiet hours, Runs per day, and time limit. Open Routines.
 - **Recovery today:**
-  - `Retry`: Brain, Apps, Skills, Computer, and Policy.
+  - `Retry`: the panel, the instructions, a failed save, Models, Apps, Skills, Computers, and Policy.
   - `Expired`: an App with an expired sign-in shows Reconnect.
   - `Denied`: `Folder access removed. Choose another folder.` The Policy has no `Allow` for `spend`. A refused Policy change returns to the saved level.
 - **Missing states:**
-  - Panel loading and error. Today a failed Bot list shows loading rows without an end: [#81].
-  - Name and instructions that the User can edit, with field errors: [#81].
   - Paused Bot. Today the switch is disabled: [#82].
   - Delete Bot, with `Working` and `Deleting`: [#86]. [PR #96](https://github.com/AdamAbd/duckbot/pull/96) (open, [#85]) changes the server: it can answer `deleting` and continue later. No screen uses it yet.
   - Accounts of one App: M35. Advanced Models of one Bot: M37 and M44.
@@ -324,10 +322,9 @@ These rules apply to all groups today:
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-938164)
 
 - **Routes:** `?settings=usage`.
-- **Actions:** Read Bot and provider use for 7 days. Read the percent used of each Coding Agent. Turn `Warn me at 80%` on or off. Open Usage from the Usage Ring.
-- **Recovery today:** `Retry`: usage data and the warning setting. Without data, the page says `No limits to show yet`.
+- **Actions:** Read Bot and provider use for 7 days. Read the percent left of each Coding Agent limit, its reset time, and its pace. Load the newest saved numbers with `Refresh`. Turn `Warn me at 20% left` on or off. Open Usage from the Usage Ring.
+- **Recovery today:** `Retry`: usage data and the warning setting. Without limits, the page says `No limits yet` with `Pair Desktop`. After a reset, the limit says `Waiting for next check`.
 - **Missing states:**
-  - Loading, no limits, limit reached with its reset time, and old numbers: [#72].
   - No Runs in a period: [#73]. Warning for each limit: [#74].
   - Numbers from a real Desktop. Today no application sends them: [#75].
 

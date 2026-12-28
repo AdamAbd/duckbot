@@ -54,11 +54,9 @@ function open(query: string, apps: object = {}, methods: Parameters<typeof fakeC
 const section = async (name: string) => (await screen.findByRole("heading", { name })).closest("section")!;
 const cards = (el: HTMLElement) => within(el).getAllByRole("listitem");
 
-it("opens the catalog without a Composio key, and asks for the key when the User connects an App", async () => {
-  const connectApp = vi.fn(async () => ({ toolkit: "linear", redirectUrl: "https://x.test", expiresAt: NOW }));
-  const saveSecret = vi.fn(async () => ({}));
-  vi.spyOn(window, "open").mockReturnValue(null);
-  open("", { configured: false }, { connectApp, saveSecret });
+it("opens the catalog without a Composio key, and `Connect` shows the page of the App first", async () => {
+  const connectApp = vi.fn();
+  const href = open("", { configured: false }, { connectApp });
   expect(cards(await section("Start here")).map((c) => c.textContent)).toEqual([
     expect.stringContaining("Notion"),
     expect.stringContaining("Gmail"),
@@ -66,11 +64,8 @@ it("opens the catalog without a Composio key, and asks for the key when the User
   expect(screen.getByRole("button", { name: "Search 4 Apps" })).toBeTruthy();
   expect(screen.getByText("Add your Composio key")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Connect Linear" }));
+  expect(href.current).toBe("/tasks?view=board&settings=apps&app=linear");
   expect(connectApp).not.toHaveBeenCalled();
-  fireEvent.change(await screen.findByLabelText("Composio key"), { target: { value: "ck-fake-0001" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(connectApp).toHaveBeenCalledWith("linear"));
-  expect(saveSecret).toHaveBeenCalledOnce();
 });
 
 it("says `Most used` only when the file has the usage order, and uses that order", async () => {

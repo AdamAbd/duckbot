@@ -13,10 +13,13 @@ import {
 } from "@tanstack/react-query";
 import type {
   Approval,
+  Bot,
+  BotSettings,
   ChannelView,
   ConversationKind,
   Delegation,
   GroupView,
+  ModelSlots,
   TaskStatus,
   TaskView,
 } from "@duckbot/domain";
@@ -74,6 +77,7 @@ export const queryKeys = {
   vaultStatus: ["vault", "status"] as const,
   vendors: ["settings", "vendors"] as const,
   apps: ["apps"] as const,
+  app: (toolkit: string) => ["apps", "details", toolkit] as const,
   appsWebhook: ["apps", "webhook"] as const,
   mcp: ["mcp"] as const,
   skills: ["skills"] as const,
@@ -215,6 +219,18 @@ export function useConversations() {
   });
 }
 
+/**
+ * Web and Desktop: a window that gets the focus counts as a return to the app. The browser event for
+ * a hidden tab does not cover a window that stays visible behind another one.
+ */
+export function useWindowFocus(): void {
+  useEffect(() => {
+    const onFocus = () => focusManager.onFocus();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+}
+
 /** False while the browser tab is hidden or the app is in the background. */
 export function usePageVisible(): boolean {
   return useSyncExternalStore(
@@ -342,17 +358,21 @@ export function useSaveSecret() {
   });
 }
 
+/** Everything that shows if a key is there. */
+async function refreshSecretUsers(qc: QueryClient) {
+  const keys = [queryKeys.secrets, queryKeys.computers, queryKeys.vendors, queryKeys.apps];
+  await Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
+}
+
 export function useDeleteSecret() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteSecret(id),
-    onSuccess: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: queryKeys.secrets }),
-        qc.invalidateQueries({ queryKey: queryKeys.computers }),
-      ]);
-    },
+    mutationFn: ({ id, keepValue }: { id: string; keepValue?: boolean }) => api.deleteSecret(id, keepValue),
+    // Offline, fail now. A delete that waits would go out later without a click.
+    networkMode: "always",
+    // Also after an error: another Surface can have deleted or disconnected it.
+    onSettled: () => refreshSecretUsers(qc),
   });
 }
 
@@ -361,24 +381,59 @@ export function useModelSlots() {
   return useAuthQuery({ queryKey: queryKeys.modelSlots, queryFn: () => api.getModelSlots() });
 }
 
+/** Each change waits for the one before it and starts from its result, so two fast choices are both saved. */
 export function useSetModelSlots() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: RouteBody<"setModelSlots">) => api.setModelSlots(body),
-    onSuccess: async (data) => {
+    scope: { id: queryKeys.modelSlots.join("/") },
+    mutationFn: async (change: (saved: ModelSlots) => RouteBody<"setModelSlots">) =>
+      api.setModelSlots(change(qc.getQueryData<ModelSlots>(queryKeys.modelSlots) ?? (await api.getModelSlots()))),
+    onSuccess: (data) => {
       qc.setQueryData(queryKeys.modelSlots, data);
-      await qc.invalidateQueries({ queryKey: queryKeys.me });
+      void qc.invalidateQueries({ queryKey: queryKeys.me });
     },
   });
 }
 
+const UPDATE_ME = ["me", "update"] as const;
+
+/** Shows the new values at once. If the save fails, the old values come back. */
 export function useUpdateMe() {
   const api = useApiClient();
   const qc = useQueryClient();
+  type Me = Awaited<ReturnType<typeof api.me>>;
   return useMutation({
+    mutationKey: UPDATE_ME,
+    // One save at a time: the last choice of the User is the last write.
+    scope: { id: "me" },
+    // Without a network, the save fails at once and does not wait for the network.
+    networkMode: "always",
     mutationFn: (body: RouteBody<"updateMe">) => api.updateMe(body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.me }),
+    onMutate: async (body) => {
+      await qc.cancelQueries({ queryKey: queryKeys.me });
+      const before = qc.getQueryData<Me>(queryKeys.me)?.user;
+      qc.setQueryData<Me>(queryKeys.me, (me) => me && { ...me, user: { ...me.user, ...body } });
+      return { before };
+    },
+    onError: (_error, body, saved) => {
+      const old = saved?.before;
+      if (!old) return;
+      // A newer choice stays.
+      const restore = (user: Me["user"]): Me["user"] => {
+        const failed = (Object.keys(body) as (keyof typeof body)[]).filter((key) => user[key] === body[key]);
+        return { ...user, ...Object.fromEntries(failed.map((key) => [key, old[key]])) };
+      };
+      qc.setQueryData<Me>(queryKeys.me, (me) => me && { ...me, user: restore(me.user) });
+      // A newer save that waits must not go back to the value that failed.
+      for (const m of qc.getMutationCache().findAll({ mutationKey: UPDATE_ME, status: "pending" })) {
+        const waiting = m.state.context as typeof saved;
+        if (waiting?.before) waiting.before = restore(waiting.before);
+      }
+    },
+    // While a newer save waits, the answer of the server is older than the choice on the screen.
+    onSettled: () =>
+      qc.isMutating({ mutationKey: UPDATE_ME }) > 1 ? undefined : qc.invalidateQueries({ queryKey: queryKeys.me }),
   });
 }
 
@@ -530,6 +585,21 @@ export function useBotSettings(bot: string) {
   return useAuthQuery({ queryKey: queryKeys.botSettings(bot), queryFn: () => api.getBotSettings(bot) });
 }
 
+/** The settings of more than one Bot, in the order of `bots`. It uses the same cache as `useBotSettings`. */
+export function useSettingsOfBots(bots: readonly string[]) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const authAllowed = useAuthAllowed();
+  return useQueries({
+    queries: bots.map((bot) => ({
+      queryKey: queryKeys.botSettings(bot),
+      queryFn: () => api.getBotSettings(bot),
+      enabled: () => authAllowed && isAuthAllowed(qc),
+      retry: resolveAuthRetry(qc, undefined),
+    })),
+  });
+}
+
 function useBotSettingsMutation<B>(
   bot: string,
   fn: (api: ApiClient, body: B) => ReturnType<ApiClient["getBotSettings"]>,
@@ -652,9 +722,11 @@ function useVaultMutation<B>(fn: (api: ApiClient, body: B) => ReturnType<ApiClie
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: B) => fn(api, body),
+    // Offline, fail now. A change that waits would go out later without a click.
+    networkMode: "always",
     onSuccess: async (data) => {
       qc.setQueryData(queryKeys.vaultStatus, data);
-      await qc.invalidateQueries({ queryKey: queryKeys.secrets });
+      await refreshSecretUsers(qc);
     },
   });
 }
@@ -707,6 +779,12 @@ export function useRemoveVendor() {
 export function useApps() {
   const api = useApiClient();
   return useAuthQuery({ queryKey: queryKeys.apps, queryFn: () => api.listApps() });
+}
+
+/** What one App can do, by Action Class. It needs no Composio Key. */
+export function useApp(toolkit: string) {
+  const api = useApiClient();
+  return useAuthQuery({ queryKey: queryKeys.app(toolkit), queryFn: () => api.getApp(toolkit) });
 }
 
 export function useConnectApp() {
@@ -1535,8 +1613,19 @@ export function useUpdateBot(bot: string) {
   const invalidate = useInvalidateBots();
   const qc = useQueryClient();
   return useMutation({
+    // Without a connection, the save must fail and not wait: the User then sees the error and can try again.
+    networkMode: "always",
     mutationFn: (body: RouteBody<"updateBot">) => api.updateBot(bot, body),
-    onSuccess: async () => {
+    // The server can save the name and then fail on the instructions.
+    onError: () => {
+      void invalidate();
+      void qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) });
+    },
+    onSuccess: async (saved, { instructions }) => {
+      // The screens show the saved text also when the reads below fail.
+      qc.setQueryData<Bot[]>(queryKeys.bots, (all) => all?.map((b) => (b.id === saved.id ? saved : b)));
+      if (instructions !== undefined)
+        qc.setQueryData<BotSettings>(queryKeys.botSettings(bot), (s) => s && { ...s, instructions });
       await invalidate();
       await qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) });
     },

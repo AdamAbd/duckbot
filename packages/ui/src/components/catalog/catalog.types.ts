@@ -52,7 +52,7 @@ export interface CatalogCardProps {
   /** `destructive` for something that the User must repair. Default `muted`. */
   tone?: ListValueTone;
   action?: ReactNode;
-  /** The full card opens something. Not together with `action`. */
+  /** The card opens something. With `action`, the control stays a second button beside it. */
   onSelect?: () => void;
   "data-testid"?: string;
 }

@@ -2,6 +2,7 @@ import { useDesk, usePlatform, useSignOut, useUsage } from "@duckbot/data";
 import {
   AppShell,
   AppSidebar,
+  PLATFORM,
   UsageRingButton,
   UserMenu,
   toast,
@@ -131,20 +132,22 @@ export function ChatListScreen() {
  */
 export function AppPage({ active, topBar, composer, rightPanel, children }: AppPageProps) {
   const nav = useNavigation();
-  // Only an open panel is a right panel: mobile covers the screen with any panel it gets.
+  const web = (PLATFORM as string) === "web";
   const botPanelOpen =
     isBotPanelOpen(new URLSearchParams(nav.search as Record<string, string>)) && botFromPath(nav.pathname) !== null;
+  // In the mobile app it is a drawer. A right panel covers the full screen there.
+  const botPanel = botPanelOpen && rightPanel == null ? <BotPanelOverlay /> : null;
   return (
     <OverlayBridge>
       <AppShell
         sidebar={<Sidebar active={active} />}
         topBar={topBar}
         composer={composer}
-        dimMain={botPanelOpen && rightPanel == null}
-        rightPanel={rightPanel ?? (botPanelOpen ? <BotPanelOverlay /> : null)}
+        rightPanel={rightPanel ?? (web ? botPanel : null)}
       >
         {children}
       </AppShell>
+      {web ? null : botPanel}
       <SettingsOverlay />
       <NewOverlay />
     </OverlayBridge>

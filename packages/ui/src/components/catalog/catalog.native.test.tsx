@@ -46,3 +46,14 @@ it("has the same states as web: categories, search, the button and a card", () =
   expect(screen.queryByText("Email")).toBeNull();
   expect(screen.queryByText("Gmail")).toBeNull();
 });
+
+it("a card can open a page and have its own button", () => {
+  const open = vi.fn();
+  const connect = vi.fn();
+  render(<CatalogCard media={null} title="Acme" onSelect={open} action={<button onClick={connect}>Connect</button>} />);
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Acme" }));
+  expect(open).toHaveBeenCalledOnce();
+  expect(connect).toHaveBeenCalledOnce();
+});

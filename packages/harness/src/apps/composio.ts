@@ -10,7 +10,8 @@ import { classifyAppTool, type ActionClass } from "@duckbot/domain";
  * - Meta tools (`COMPOSIO_SEARCH_TOOLS`): `POST .../session/{id}/execute_meta` `{slug, arguments}`.
  * - App tools: `POST .../session/{id}/execute` `{tool_slug, arguments}`.
  * - Sign-in link: `POST .../session/{id}/link` `{toolkit}` -> `{redirect_url, connected_account_id}`.
- * - Connections: `GET .../session/{id}/toolkits?is_connected=true`.
+ * - Connections: `GET .../session/{id}/toolkits?is_connected=true` (pages of 50).
+ * - Key test: `GET /api/v3.1/connected_accounts?limit=1`.
  * - Disconnect: `DELETE /api/v3/connected_accounts/{id}`.
  */
 
@@ -24,6 +25,24 @@ export class ComposioError extends Error {
     super(message);
     this.name = "ComposioError";
   }
+}
+
+/** A list or a key test must not wait longer than this. */
+const READ_TIMEOUT_MS = 15_000;
+/** More pages than any User can have. It stops a cursor that never ends. */
+const MAX_PAGES = 40;
+
+interface ToolkitItem {
+  slug?: string;
+  connected_account?: { id?: string; status?: string } | null;
+  /** The form before v3.1. */
+  connection?: { connected_account?: { id?: string; status?: string } | null } | null;
+}
+
+export interface ConnectedToolkits {
+  connected: Array<{ toolkit: string; connectedAccountId: string | null }>;
+  /** Every page came. Only then, an App that is not in `connected` has no active sign-in. */
+  complete: boolean;
 }
 
 export interface ComposioSessionConfig {
@@ -56,9 +75,10 @@ export class ComposioClient {
     this.fetchImpl = options.fetch ?? ((i, init) => fetch(i, init));
   }
 
-  private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async call<T>(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<T> {
     const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
       method,
+      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
       headers: { "x-api-key": this.options.apiKey, "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -68,7 +88,8 @@ export class ComposioClient {
       try {
         const parsed = JSON.parse(text) as { error?: { message?: string } | string };
         const m = typeof parsed.error === "string" ? parsed.error : parsed.error?.message;
-        if (m) message = `${message}: ${m.slice(0, 200)}`;
+        // The text of Composio can repeat the key.
+        if (m) message = `${message}: ${m.replaceAll(this.options.apiKey, "[redacted]").slice(0, 200)}`;
       } catch {
         // keep the status message
       }
@@ -124,13 +145,48 @@ export class ComposioClient {
     return { redirectUrl: res.redirect_url, connectedAccountId: res.connected_account_id ?? null };
   }
 
-  async connectedToolkits(sessionId: string): Promise<Array<{ toolkit: string; connectedAccountId: string | null }>> {
-    const res = await this.call<{
-      items?: Array<{ slug?: string; connection?: { connected_account?: { id?: string } } | null }>;
-    }>("GET", `/api/v3.1/tool_router/session/${encodeURIComponent(sessionId)}/toolkits?is_connected=true`);
-    return (res.items ?? [])
-      .filter((i): i is { slug: string; connection?: { connected_account?: { id?: string } } | null } => !!i.slug)
-      .map((i) => ({ toolkit: i.slug, connectedAccountId: i.connection?.connected_account?.id ?? null }));
+  /**
+   * Does Composio accept the key? It reads one item and changes nothing. No answer throws, because then
+   * nobody knows. The result and the error never have the key or the text of Composio.
+   */
+  async acceptsKey(): Promise<boolean> {
+    // `fetch` refuses such a header, and its error can have the value.
+    if (!/^[\x21-\x7e]+$/.test(this.options.apiKey)) return false;
+    try {
+      await this.call("GET", "/api/v3.1/connected_accounts?limit=1", undefined, READ_TIMEOUT_MS);
+      return true;
+    } catch (error) {
+      const status = error instanceof ComposioError ? error.status : 0;
+      if (status === 401 || status === 403) return false;
+      throw new ComposioError("Composio did not answer", status || 502);
+    }
+  }
+
+  async connectedToolkits(sessionId: string): Promise<ConnectedToolkits> {
+    const connected: ConnectedToolkits["connected"] = [];
+    let cursor: string | null = null;
+    let total: number | undefined;
+    let seen = 0;
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const query = new URLSearchParams({ is_connected: "true", limit: "50", ...(cursor ? { cursor } : {}) });
+      const res: { items?: ToolkitItem[]; next_cursor?: string | null; total_items?: number } = await this.call(
+        "GET",
+        `/api/v3.1/tool_router/session/${encodeURIComponent(sessionId)}/toolkits?${query}`,
+        undefined,
+        READ_TIMEOUT_MS,
+      );
+      if (!Array.isArray(res.items)) return { connected, complete: false };
+      seen += res.items.length;
+      total = res.total_items ?? total;
+      for (const item of res.items) {
+        const account = item.connected_account ?? item.connection?.connected_account;
+        if (!item.slug || (account?.status && account.status.toUpperCase() !== "ACTIVE")) continue;
+        connected.push({ toolkit: item.slug.toLowerCase(), connectedAccountId: account?.id ?? null });
+      }
+      cursor = res.next_cursor || null;
+      if (!cursor) return { connected, complete: total === undefined || seen >= total };
+    }
+    return { connected, complete: false };
   }
 
   async deleteConnectedAccount(id: string): Promise<void> {

@@ -125,7 +125,7 @@ export function SurfaceComposer({
     // The same text again, also after an edit and its undo, keeps the key: it can be saved already.
     outbox.send({ markdown, text, ...(before?.text === text ? { key: before.key } : {}) }, deliver);
   };
-  const uploads = useChatFiles(place, { draftKey, onSend: (text) => post(text, text), sendsAfterLeave: true });
+  const uploads = useChatFiles(place, { draftKey, onSend: ({ text }) => post(text, text), sendsAfterLeave: true });
   const addFiles = (files: File[]) => {
     if (uploads.sending)
       toast.error("Files weren't added", {
