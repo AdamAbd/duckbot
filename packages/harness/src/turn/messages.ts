@@ -19,10 +19,12 @@ type ToolResultPart = Extract<MessagePart, { type: "tool-result" }>;
  * A reaction of the User becomes one line of data beside its message. The line comes before a User
  * message, because the last User message must stay the newest one. A Quote also becomes one line before its
  * message. A reaction of the Bot was its answer.
+ *
+ * `model` is the Model that reads the history. Only this Model gets back the thought signatures that it made.
  */
 export function toModelMessages(
   history: ReadonlyArray<HistoryMessage>,
-  options: { pendingToolCallIds?: ReadonlySet<string> } = {},
+  options: { pendingToolCallIds?: ReadonlySet<string>; model?: string } = {},
 ): ModelMessage[] {
   const resolved = new Map<string, ToolResultPart>();
   for (const m of history) for (const p of m.parts) if (p.type === "tool-result") resolved.set(p.toolCallId, p);
@@ -58,6 +60,9 @@ export function toModelMessages(
                   id: c.id,
                   type: "function" as const,
                   function: { name: c.name, arguments: c.arguments || "{}" },
+                  ...(c.signature && c.signature.model === options.model
+                    ? { metadata: { thoughtSignature: c.signature.value } }
+                    : {}),
                 })),
               }
             : {}),
@@ -178,7 +183,8 @@ export class PartsBuilder {
     return this.parts.some((p) => p.type === "text" || p.type === "tool-call" || p.type === "thinking");
   }
 
-  add(chunk: StreamChunk): void {
+  /** `model` is the Model that made the chunk. */
+  add(chunk: StreamChunk, model?: string): void {
     switch (chunk.type) {
       case EventType.TEXT_MESSAGE_CONTENT: {
         const last = this.last();
@@ -194,12 +200,14 @@ export class PartsBuilder {
       }
       case EventType.TOOL_CALL_START:
         if (!this.call(chunk.toolCallId)) {
+          const { thoughtSignature: value } = (chunk.metadata ?? {}) as { thoughtSignature?: unknown };
           this.parts.push({
             type: "tool-call",
             id: chunk.toolCallId,
             name: chunk.toolCallName,
             arguments: "",
             state: "input-streaming",
+            ...(model && typeof value === "string" && value ? { signature: { model, value } } : {}),
           });
         }
         break;

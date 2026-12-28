@@ -21,6 +21,7 @@ import {
   type AnyTextAdapter,
   type ChatMiddleware,
   type StreamChunk,
+  type TokenUsage,
 } from "@tanstack/ai";
 import { errorFields, logEvent } from "../observability/log";
 import { buildGatedTools, type GateDeps, type GateErrorCode } from "../permissions/policy-gate";
@@ -143,6 +144,10 @@ export function isFailoverError(message: string): boolean {
 
 /** Model calls per turn. Time guards and the loop guard usually end a turn long before this. */
 export const MAX_MODEL_CALLS = 25;
+
+/** The Model of a thought signature, for the same Model in a later request. */
+const signerOf = (model: TurnModel) =>
+  model.modelId ? modelKey({ vendor: model.vendor as ModelVendor, model: model.modelId }) : undefined;
 
 const WRAP_UP_PROMPT = "Time is almost up for this turn. Stop calling tools soon and give the User a short summary.";
 
@@ -304,8 +309,19 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     },
   };
 
+  const countTokens = async (chunk: { usage?: unknown }, model: TurnModel) => {
+    const raw = chunk.usage as Parameters<typeof fromSpecTokenUsage>[0] | TokenUsage | undefined;
+    const usage = Array.isArray(raw) ? fromSpecTokenUsage(raw) : (raw as TokenUsage | undefined);
+    if (usage)
+      await deps.recordUsage?.({
+        vendor: model.vendor,
+        inputTokens: usage.promptTokens,
+        outputTokens: usage.completionTokens,
+      });
+  };
+
   const handleChunk = async (chunk: StreamChunk, model: TurnModel) => {
-    builder.add(chunk);
+    builder.add(chunk, signerOf(model));
     switch (chunk.type) {
       case EventType.TEXT_MESSAGE_START:
         assistantId ??= chunk.messageId;
@@ -392,14 +408,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         break;
       }
       case EventType.RUN_FINISHED: {
-        const usage = Array.isArray(chunk.usage) ? fromSpecTokenUsage(chunk.usage) : chunk.usage;
-        if (usage && deps.recordUsage) {
-          await deps.recordUsage({
-            vendor: model.vendor,
-            inputTokens: usage.promptTokens,
-            outputTokens: usage.completionTokens,
-          });
-        }
+        await countTokens(chunk, model);
         const outcome = (chunk as { outcome?: { type?: string; interrupts?: unknown[] } }).outcome;
         if (outcome?.type === "interrupt") {
           for (const raw of outcome.interrupts ?? []) {
@@ -446,6 +455,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     try {
       const messages = toModelMessages(deps.history, {
         pendingToolCallIds: deps.resume?.pendingToolCallIds ?? new Set(),
+        model: signerOf(model),
       });
       // The Bot did not answer the last User messages yet, so it reads the files of all of them.
       let unread = messages.map((m) => m.role).lastIndexOf("user");
@@ -468,13 +478,16 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         agentLoopStrategy: maxIterations(MAX_MODEL_CALLS),
         middleware: [gated.middleware, steerAndGuards, ...(deps.middleware ?? [])],
         abortController: deps.abortController,
+        // The log of an adapter can have the text of a vendor or the input of a tool.
+        debug: false,
       }) as AsyncIterable<StreamChunk>;
 
       for await (const chunk of stream) {
         if (deps.abortController.signal.aborted) break;
         if (chunk.type === EventType.RUN_ERROR) {
           errorMessage = (chunk as { message?: string }).message ?? "Model error";
-
+          // The User pays also for an answer that failed.
+          await countTokens(chunk as { usage?: unknown }, model);
           continue;
         }
         await handleChunk(chunk, model);
@@ -488,7 +501,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     }
     if (errorMessage === null || deps.abortController.signal.aborted) break;
 
-    const code = /\b401\b|invalid_api_key/i.test(errorMessage)
+    const code = /\b401\b|invalid_api_key|API_KEY_INVALID|API key (?:not valid|expired)/i.test(errorMessage)
       ? "model_key_missing"
       : /\b(403|404)\b|model_not_found|permission denied/i.test(errorMessage)
         ? "model_access"
