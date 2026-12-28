@@ -239,7 +239,7 @@ describe("Settings (lanes G, H)", () => {
   /** This server has no OAuth client, so the browser answers with both providers. */
   const PROVIDERS = "**/api/auth/desktop/providers";
   const showProviders = () => ab("network", "route", PROVIDERS, "--body", JSON.stringify(["google", "github"]));
-  it("shows the current sign-in method and prevents password replacement", () => {
+  it("shows the current sign-in method, and offers only a password change for it", () => {
     showProviders();
     open(`/chat/${BOT}?settings=account`);
     waitText("You only use your email and password now.");
@@ -250,7 +250,6 @@ describe("Settings (lanes G, H)", () => {
     expect(evalJs("location.search")).toBe("?settings=account&show=sign-in");
     const page = snapshot();
     expect(page).toContain("Link · GitHub");
-    expect(page).not.toContain("Email and password options");
     expect(
       evalJs(`(() => {
       const section = document.querySelector('[aria-label="Link · GitHub"]').closest('[data-slot="list-section"]');
@@ -269,7 +268,11 @@ describe("Settings (lanes G, H)", () => {
       }
     })()`),
     ).toEqual([expect.stringMatching(/^f2-.*@example\.test$/), true, true, true, "none", "none", "invert(1)"]);
+    // `Set password` never replaces a password, and the last method has no `Unlink`.
     expect(api("POST", "/api/settings/password", { newPassword: "another-e2e-password" }).status).toBe(403);
+    click("button", "Email and password options");
+    expect(snapshot().match(/menuitem "[^"]*"/g)).toEqual(['menuitem "Change password"']);
+    ab("press", "Escape");
   });
   it("shows why a provider is not linked, and its button works above Settings", () => {
     open(`/chat/${BOT}?settings=account&show=sign-in&linkFailed=github&error=email_does_not_match`);
