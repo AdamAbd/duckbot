@@ -70,6 +70,16 @@ describe("ReactionOutbox", () => {
     expect(t.onSaved).not.toHaveBeenCalled();
   });
 
+  it("keeps a choice from the moment between the save and the new list", async () => {
+    const t = setup();
+    t.onSaved.mockImplementationOnce(() => queueMicrotask(() => t.outbox.choose("m1", "🎉")));
+    t.outbox.choose("m1", "👍");
+    t.answers[0]!.resolve();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.outbox.getChoices()).toEqual([{ messageId: "m1", emoji: "🎉", status: "sending" }]);
+    expect(t.send).toHaveBeenLastCalledWith("m1", "🎉");
+  });
+
   it("drops a choice that the server refuses, and is silent when the message is gone", async () => {
     const t = setup();
     t.outbox.choose("m1", "👍");
