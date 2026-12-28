@@ -127,8 +127,7 @@ export function appTools(
   options?: AppToolsOptions,
 ): HarnessTool[] {
   const classify = (input: z.infer<typeof UseAppToolInput>): ActionClass =>
-    classes.get(input.slug) ??
-    classifyAppTool(input.slug, [], toolkitOfSlug(input.slug, config.toolkits));
+    classes.get(input.slug) ?? classifyAppTool(input.slug, [], toolkitOfSlug(input.slug, config.toolkits));
   const label = (input: z.infer<typeof UseAppToolInput>) => `Using ${appName(toolkitOf(input.slug))}`;
   const execute = async (input: z.infer<typeof UseAppToolInput>) => {
     try {

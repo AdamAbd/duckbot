@@ -5,15 +5,18 @@ const tool = (slug: string, name = slug) => ({ slug, name });
 
 it("puts the tools of an App in groups by Action Class, and does not guess", () => {
   expect(
-    toolGroups([
-      tool("ACME_ABORT_JOB", "Abort job"),
-      tool("ACME_SEND_NOTE", "Send note"),
-      tool("ACME_GET_A", "Get A (Deprecated)"),
-      tool("ACME_GET_B", "Get B"),
-      tool("ACME_LIST_C", "List C"),
-      tool("ACME_LIST_D", "List D"),
-      tool("ACME_LIST_E", "List E"),
-    ], "acme"),
+    toolGroups(
+      [
+        tool("ACME_ABORT_JOB", "Abort job"),
+        tool("ACME_SEND_NOTE", "Send note"),
+        tool("ACME_GET_A", "Get A (Deprecated)"),
+        tool("ACME_GET_B", "Get B"),
+        tool("ACME_LIST_C", "List C"),
+        tool("ACME_LIST_D", "List D"),
+        tool("ACME_LIST_E", "List E"),
+      ],
+      "acme",
+    ),
   ).toEqual([
     { actionClass: "read", count: 5, examples: ["Get B", "List C", "List D"] },
     { actionClass: "send", count: 1, examples: ["Send note"] },
