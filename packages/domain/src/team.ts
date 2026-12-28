@@ -114,6 +114,10 @@ export const Delegation = z.object({
 });
 export type Delegation = z.infer<typeof Delegation>;
 
+/** The receiving Bot still has the work. */
+export const isOpenDelegation = (d: Pick<Delegation, "status">): boolean =>
+  d.status === "working" || d.status === "waiting";
+
 /** Handoff actions (`Pause`, `Reassign`). */
 export const DelegationAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pause") }),

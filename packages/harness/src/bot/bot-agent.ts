@@ -1387,6 +1387,12 @@ export class BotAgent extends Agent<HarnessEnv> {
         this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId: active.threadId, messageId: row.id }));
       }
     }
+    if (active.abort.signal.aborted) {
+      // Stop came while the Approvals were created: an answer must not continue this work.
+      this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, active.runId)).run();
+      this.closeWaitingTurn(active.runId, "stopped");
+      return;
+    }
     this.db
       .update(schema.turns)
       .set({ status: "waiting", step: "Waiting for your approval", failedSteps: result.failedSteps })
@@ -3173,6 +3179,12 @@ export class BotAgent extends Agent<HarnessEnv> {
       startRemote: async (botId, input) => (await this.peerStub(botId)).startSurfaceRun(input),
       stopRemote: async (botId, runId) => (await this.peerStub(botId)).stopSurfaceRun(runId),
       rootRunId: (runId) => this.rootRunId(runId),
+      isStopped: (runId) => {
+        const active = this.active.get(runId);
+        if (active) return active.abort.signal.aborted;
+        const turn = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
+        return turn?.status === "stopped";
+      },
       appendMessage: (threadId, parts, runId) => this.appendMessage(threadId, "assistant", parts, runId).id,
       broadcastTurn: (runId) => this.broadcastTurnStatus(runId),
       broadcastThread: (threadId, messageId) =>
@@ -3375,14 +3387,19 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /**
    * Archive, Pause, and Reassign: stop a Surface Run. After an Approval, the Run continues in a turn with a
-   * different ID. False: no turn of this Run was active.
+   * different ID. The work that the Run handed to other Bots stops too. False: no turn of this Run was active.
    */
   async stopSurfaceRun(rootRunId: string): Promise<boolean> {
     let stopped = false;
     const waiting = this.db.select().from(schema.turns).where(eq(schema.turns.status, "waiting")).all();
-    for (const runId of new Set([rootRunId, ...this.active.keys(), ...waiting.map((t) => t.runId)])) {
-      if (this.rootRunId(runId) === rootRunId && (await this.stopRun(runId))) stopped = true;
-    }
+    const live = [...this.active.keys(), ...waiting.map((t) => t.runId)].filter(
+      (runId) => this.rootRunId(runId) === rootRunId,
+    );
+    // First the other Bots: an error there leaves this Run active, so the User can try again.
+    if (live.length > 0) await this.delegations().stopFrom(rootRunId);
+    for (const runId of new Set([rootRunId, ...live])) if (await this.stopRun(runId)) stopped = true;
+    // The Run can hand over more work while the other Bots stop.
+    if (stopped) await this.delegations().stopFrom(rootRunId);
     return stopped;
   }
 

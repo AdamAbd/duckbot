@@ -330,6 +330,15 @@ describe("GroupEngine Round Limit", () => {
     await engine.continueRounds(3);
     expect(engine.state().round.limit).toBe(9);
 
+    // The lead cannot reply: the next Bot gives the summary.
+    await engine.userMessage("Again");
+    await bots.drain();
+    expect(engine.state().roundLimitReached).toBe(true);
+    bots.paused.add(COS.id);
+    await engine.requestSummary();
+    expect(bots.started.at(-1)!.botId).not.toBe(COS.id);
+    expect(bots.started.at(-1)!.input.prompt).toContain("Summarize the discussion");
+
     // A User message resets the count.
     await engine.userMessage("Thanks");
     expect(engine.state().round.count).toBe(0);

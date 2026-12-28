@@ -7,6 +7,7 @@ import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
 import { SecretRequestBlock } from "../chat/secret-card";
 import { hm, useNowAt, useTimezone } from "../desk/shared";
 import { botCharacter } from "./contacts";
+import { NEEDS_APPROVAL } from "../tasks/task-lines";
 import { ProgressRow } from "./handoff";
 
 /**
@@ -119,7 +120,7 @@ export function WorkingLines({ working, members }: { working: readonly SurfaceWo
         key={w.runId}
         name={bot?.name ?? "A Bot"}
         character={botCharacter(bot)}
-        step={w.status === "waiting" ? "Waiting for your approval" : w.step}
+        step={w.status === "waiting" ? NEEDS_APPROVAL : w.step}
         startedAt={w.startedAt}
       />
     );

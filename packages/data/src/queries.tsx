@@ -20,6 +20,7 @@ import type {
   TaskStatus,
   TaskView,
 } from "@duckbot/domain";
+import { isOpenDelegation } from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
@@ -1523,11 +1524,11 @@ export function usePauseBot(bot: string) {
 }
 
 const HANDOFF_REFRESH_MS = 4000;
-const isOpenHandoff = (d: Delegation) => d.status === "working" || d.status === "waiting";
 
 /**
  * The open Handoffs that these Bots started, with the slug of the Bot (`from`). `workKey` changes when their
- * work changes: then the lists load again. A list polls only while it has an open Handoff.
+ * work changes: then the lists load again. They poll while a Bot works, because it can hand work over at each
+ * moment, and while a list has an open Handoff.
  */
 export function useOpenHandoffs(bots: readonly string[], workKey: string): Array<Delegation & { from: string }> {
   const api = useApiClient();
@@ -1539,7 +1540,9 @@ export function useOpenHandoffs(bots: readonly string[], workKey: string): Array
       queryFn: () => api.listDelegations(bot),
       enabled: authAllowed,
       refetchInterval: (query: { state: { data?: Delegation[]; error: unknown } }) =>
-        !isUnauthorizedError(query.state.error) && query.state.data?.some(isOpenHandoff) ? HANDOFF_REFRESH_MS : false,
+        !isUnauthorizedError(query.state.error) && (workKey !== "" || query.state.data?.some(isOpenDelegation))
+          ? HANDOFF_REFRESH_MS
+          : false,
     })),
   });
   const seen = useRef(workKey);
@@ -1548,7 +1551,7 @@ export function useOpenHandoffs(bots: readonly string[], workKey: string): Array
     seen.current = workKey;
     void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "bots" && q.queryKey[2] === "delegations" });
   }, [workKey, qc]);
-  return lists.flatMap((list, i) => (list.data ?? []).filter(isOpenHandoff).map((d) => ({ ...d, from: bots[i]! })));
+  return lists.flatMap((list, i) => (list.data ?? []).filter(isOpenDelegation).map((d) => ({ ...d, from: bots[i]! })));
 }
 
 /** Handoff `Pause` / `Reassign`. */

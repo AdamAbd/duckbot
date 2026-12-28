@@ -291,6 +291,52 @@ describe("ChannelEngine", () => {
     expect(engine.thread(threadId).roundLimitReached).toBe(false);
   });
 
+  const WRITER: ChannelMember = { ...CODE, id: "bot_writer", slug: "writer-bot", name: "Writer Bot" };
+  const endRun = (t: ReturnType<typeof setup>, run: { runId: string; botId: string }, text: string) =>
+    t.engine.botEvent({ type: "ended", runId: run.runId, botId: run.botId, status: "done", text, failedSteps: 0 });
+  const roundCards = (t: ReturnType<typeof setup>, threadId: string) =>
+    t.engine.thread(threadId).replies.filter((r) => r.cards.some((c) => c.type === "round-limit")).length;
+
+  /** Five replies in a row; the fifth one mentions two Bots, and both work. */
+  async function nearLimit() {
+    const t = setup(undefined, [RESEARCH, CODE, WRITER]);
+    const threadId = await t.engine.postThread({ markdown: "@research-bot start" });
+    for (const text of ["@code-bot", "@research-bot", "@code-bot", "@research-bot", "@code-bot and @writer-bot"])
+      await endRun(t, t.bots.take()!, text);
+    return { ...t, threadId, sixth: t.bots.take()!, seventh: t.bots.take()! };
+  }
+
+  it("replies that run at the same time do not pass the Round Limit (#49)", async () => {
+    const t = await nearLimit();
+    const before = t.engine.thread(t.threadId).replies.length;
+    await Promise.all([endRun(t, t.sixth, "No mention here."), endRun(t, t.seventh, "@research-bot more")]);
+    expect(t.stopped).toEqual([t.seventh.runId]);
+    // One reply and one card.
+    expect(t.engine.thread(t.threadId).replies).toHaveLength(before + 2);
+    expect(roundCards(t, t.threadId)).toBe(1);
+    // `Continue 3 rounds` wakes the Bot that did not answer its mention.
+    await t.engine.continueRounds(t.threadId, 3);
+    expect(t.bots.started.at(-1)!.botId).toBe(t.seventh.botId);
+  });
+
+  it("a message during the Round Limit starts a new count, and its answer continues (#49)", async () => {
+    const t = await nearLimit();
+    const limit = endRun(t, t.sixth, "@research-bot go on");
+    await t.engine.postReply(t.threadId, { markdown: "@research-bot stop there" });
+    await limit;
+    expect(t.engine.thread(t.threadId)).toMatchObject({ roundLimitReached: false, working: [{ botId: RESEARCH.id }] });
+    expect(roundCards(t, t.threadId)).toBe(1);
+  });
+
+  it("another Bot gives the summary when the first one cannot reply (#49)", async () => {
+    const { engine, bots } = setup();
+    const threadId = await engine.postThread({ markdown: "@research-bot start" });
+    await bots.drain();
+    bots.paused.add(RESEARCH.id);
+    await engine.postReply(threadId, { markdown: THREAD_SUMMARY_REQUEST });
+    expect(engine.thread(threadId).working.map((w) => w.botId)).toEqual([CODE.id]);
+  });
+
   it("NOTHING_TO_REPORT replies stay silent; archived Channels refuse posts", async () => {
     const { engine, bots, desk, channel } = setup(() => "NOTHING_TO_REPORT");
     const threadId = await engine.postThread({ markdown: "FYI" });

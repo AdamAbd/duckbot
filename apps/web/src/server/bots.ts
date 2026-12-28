@@ -34,11 +34,12 @@ export function toBot(row: BotRow): Bot {
 /**
  * The Bot Tint that the Bots of this User use least, for the INSERT of a new Bot. It is a part of that
  * statement: D1 runs one write at a time, so two new Bots at the same time also get two tints.
+ * A Bot without a saved tint shows the first tint, so it counts there.
  */
 export function leastUsedTint(userId: string) {
   return sql<BotTint>`(
     SELECT palette.value FROM json_each(${JSON.stringify(BotTint.options)}) AS palette
-    LEFT JOIN bots AS own ON own.tint = palette.value AND own.user_id = ${userId} AND own.deleting_at IS NULL
+    LEFT JOIN bots AS own ON coalesce(own.tint, ${BotTint.options[0]}) = palette.value AND own.user_id = ${userId} AND own.deleting_at IS NULL
     GROUP BY palette.key, palette.value ORDER BY count(own.id), palette.key LIMIT 1
   )`;
 }

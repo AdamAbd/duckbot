@@ -121,6 +121,16 @@ export type TurnProblem =
   | { kind: "failed" }
   | { kind: "failover"; label: string };
 
+/** An open Handoff as its progress row shows it. */
+export interface OpenHandoff {
+  id: string;
+  toBotId: string;
+  toName: string;
+  character: BotCharacter;
+  step: string | null;
+  startedAt: string;
+}
+
 export interface BotItem {
   kind: "bot";
   /** Root run id of the lineage (or the message id for a message without a run). */
@@ -135,14 +145,7 @@ export interface BotItem {
   /** The last bubble of this item has `Show steps` for the steps of the item with this id. */
   stepsOf?: string;
   /** Another Bot does this work now: its progress row replaces the trace. */
-  handoff?: {
-    id: string;
-    toBotId: string;
-    toName: string;
-    character: BotCharacter;
-    step: string | null;
-    startedAt: string;
-  };
+  handoff?: OpenHandoff;
   /** Segments of the last turn (after the trace). */
   after: BotSegment[];
   status: TurnState["status"] | null;

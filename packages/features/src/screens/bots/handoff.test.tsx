@@ -27,9 +27,16 @@ afterEach(cleanup);
 
 const BOTS = [
   { ...BOT, character: "chief-of-staff" as const, tint: "chief-of-staff" as const },
-  { ...BOT, id: "bot_2", slug: "research-bot", name: "Research Bot", character: "research-bot" as const },
+  {
+    ...BOT,
+    id: "bot_2",
+    slug: "research-bot",
+    name: "Research Bot",
+    character: "research-bot" as const,
+    tint: "research-bot" as const,
+  },
   { ...BOT, id: "bot_3", slug: "my-bot", name: "My Bot", character: "research-bot" as const, tint: "blue" as const },
-].map((b) => (b.id === "bot_2" ? { ...b, tint: "research-bot" as const } : b));
+];
 const MEMBERS = BOTS.map(({ id, slug, name, character }) => ({ id, slug, name, character, description: "" }));
 const started = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
 const post = (id: string, botId: string): ChannelPost => ({

@@ -47,6 +47,7 @@ function setup(
       return stop();
     },
     rootRunId: (runId) => runId,
+    isStopped: (runId) => runId === "run_stopped",
     appendMessage: (threadId, parts, runId) => {
       messages.push({ threadId, parts, runId });
       return `msg_${messages.length}`;
@@ -320,6 +321,41 @@ describe("Delegations: progress, Approvals, Pause and Reassign", () => {
     ended = t.ended;
     expect((await t.d.pause(t.dlg.id)).status).toBe("paused");
     expect(t.messages).toEqual([]);
+  });
+
+  it("work with a lost start answer stops, and its Handoff failed (#49)", async () => {
+    const lost = () => {
+      throw new Error("network");
+    };
+    const input = { kind: "task" as const, bot: "research-bot", text: "x", runId: "run_1", threadId: "t" };
+    const stopped = setup("bot_cos", lost);
+    expect(await stopped.d.delegate(input)).toMatchObject({
+      status: "refused",
+      message: expect.stringContaining("do not hand it to another Bot"),
+    });
+    expect(stopped.stopped).toHaveLength(1);
+    expect(stopped.d.list()).toMatchObject([{ status: "failed" }]);
+    // The Bot can still work: the User keeps the row with `Pause`.
+    const unknown = setup("bot_cos", lost, () => Promise.reject(new Error("network")));
+    expect(await unknown.d.delegate(input)).toMatchObject({ status: "started" });
+    expect(unknown.d.list()).toMatchObject([{ status: "working" }]);
+  });
+
+  it("a stopped Run hands over no more work, and the work that it handed over stops (#49)", async () => {
+    const { d, started, stopped } = setup();
+    const input = { kind: "task" as const, bot: "research-bot", text: "x", threadId: "t" };
+    await d.delegate({ ...input, runId: "run_1" });
+    await d.delegate({ ...input, runId: "run_2" });
+    await d.stopFrom("run_1");
+    expect(stopped).toEqual([started[0]!.input.runId]);
+    expect(
+      d
+        .list()
+        .map((h) => h.status)
+        .sort((a, b) => a.localeCompare(b)),
+    ).toEqual(["paused", "working"]);
+    expect(await d.delegate({ ...input, runId: "run_stopped" })).toMatchObject({ status: "refused" });
+    expect(started).toHaveLength(2);
   });
 
   it("a Bot that cannot get the work stops nothing (#49)", async () => {

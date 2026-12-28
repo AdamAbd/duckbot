@@ -18,6 +18,8 @@ import {
 import { Ellipsis } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { showError } from "../settings/parts";
+import { NEEDS_APPROVAL } from "../tasks/task-lines";
+import type { OpenHandoff } from "../chat/thread-model";
 import { botCharacter } from "./contacts";
 
 /** One row for a Bot that works: the Bot, its work, and the time. The time runs on its own. */
@@ -51,16 +53,6 @@ export function ProgressRow({
       {menu}
     </Box>
   );
-}
-
-/** An open Handoff as the progress row shows it. */
-export interface OpenHandoff {
-  id: string;
-  toBotId: string;
-  toName: string;
-  character: DuckCharacter;
-  step: string | null;
-  startedAt: string;
 }
 
 /**
@@ -162,7 +154,7 @@ export function useHandoffRows(
             toBotId: d.toBotId,
             toName: d.toName,
             character: botCharacter(bots.data?.find((b) => b.id === d.toBotId)),
-            step: d.status === "waiting" ? "Waiting for your approval" : d.task.trim().split("\n")[0]!.slice(0, 120),
+            step: d.status === "waiting" ? NEEDS_APPROVAL : d.task.trim().split("\n")[0]!.slice(0, 120),
             startedAt: d.createdAt,
           }}
         />

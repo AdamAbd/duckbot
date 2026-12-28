@@ -335,21 +335,30 @@ export class GroupEngine {
     const last = [...this.messages()].reverse().find((m) => m.author.kind === "bot" && m.kind === "normal");
     const author = last?.author.kind === "bot" ? last.author.botId : null;
     const next = last ? parseMentions(last.text, config.group.members).filter((id) => id !== author) : [];
-    const targets = next.length > 0 ? next : config.group.leadBotId ? [config.group.leadBotId] : [];
+    const lead = config.group.leadBotId ?? config.group.members[0]?.id;
+    const targets = next.length > 0 ? next : lead ? [lead] : [];
     for (const botId of targets) this.enqueue(botId, "reply", config.group.responderMode !== "all");
     this.ports.changed();
     await this.pump();
   }
 
-  /** Round Limit card: `Request summary`. One lead reply beyond the limit, no chaining. */
+  /** Round Limit card: `Request summary`. One reply of the lead, else of the next Bot that can reply. No chaining. */
   async requestSummary(): Promise<void> {
     const config = this.requireOpen();
     if (!this.get<boolean>(STATE.reached, false)) return;
     this.set(STATE.reached, false);
-    const lead = config.group.leadBotId ?? config.group.members[0]?.id;
-    if (lead) this.enqueue(lead, "summary", false);
+    this.enqueueSummary(config);
     this.ports.changed();
     await this.pump();
+  }
+
+  /** The next Bot for a summary, when `after` cannot give it: the lead first, then the other members. */
+  private enqueueSummary(config: GroupConfig, after?: string): void {
+    const ids = config.group.members.map((m) => m.id);
+    const lead = config.group.leadBotId;
+    const order = lead ? [lead, ...ids.filter((id) => id !== lead)] : ids;
+    const botId = order[after ? order.indexOf(after) + 1 : 0];
+    if (botId) this.enqueue(botId, "summary", false);
   }
 
   private enqueue(botId: string, purpose: "reply" | "summary", chain: boolean): void {
@@ -402,6 +411,8 @@ export class GroupEngine {
         .startRun(bot.id, { ...this.runInput(config, bot, next.purpose), runId })
         .catch((error: unknown): StartSurfaceRunResult => {
           logEvent("warn", "group.start_failed", { groupId: config.group.id, botId: bot.id, ...errorFields(error) });
+          // The Bot can have the work although its answer is lost.
+          this.ports.stopRun(bot.id, runId);
           return { status: "run-limit", runId };
         });
       if (result.status !== "started") {
@@ -413,6 +424,7 @@ export class GroupEngine {
           text: result.status === "paused" ? `${bot.name} is paused.` : `${bot.name} reached its daily Run limit.`,
           kind: "notice",
         });
+        if (next.purpose === "summary") this.enqueueSummary(config, bot.id);
         this.ports.changed();
         continue;
       }

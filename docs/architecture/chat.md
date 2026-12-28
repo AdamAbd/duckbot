@@ -37,7 +37,7 @@ Approvals stay outside the row.
 - `stepsOnRequest()` in `packages/features/src/screens/chat/thread-model.ts` is the one rule for all Surfaces.
 - Failures, Approvals, and questions from the Bot never fold. They stay visible in the thread after the turn ends.
 - When a step fails, the row keeps its error badge (for example, `1 failed`), and the failure stays visible below it.
-- The Worked Trace replaces the separate "is writing…" status line. Delegated work appears as steps in the same row. The Handoff Card stays separate (see [Bot Tint and Handoffs](#bot-tint-and-handoffs)).
+- The Worked Trace replaces the separate "is writing…" status line. The Handoff Card stays separate (see [Bot Tint and Handoffs](#bot-tint-and-handoffs)).
 - Simple Mode shows the steps as sentences only.
 - The User turns on Advanced Mode in Settings -> `General` (planned for M23). In the current code, each Bot has its own switch in Bot Panel -> `Policy`.
 - Advanced Mode can open a step to show its input and output (Tool pattern). It also shows the thinking text of the Bot between the steps (Reasoning pattern). The thinking text shows only in the open Worked Trace, never in the working row.
@@ -47,9 +47,10 @@ Approvals stay outside the row.
 - The server gives a new Bot the tint that the Bots of the User use least, and saves it. At equal use, the first tint in the list wins. A User with more than eight Bots sees a tint two times.
 - Each client reads the tint from the Bot list. Thus a Bot has the same tint in each Group, each Channel, and on each Surface.
 - A working Bot shows one progress row with its name, its work, and the time. In a Group, `Next:` shows the Bots that reply after it.
-- An open Handoff shows one progress row with the two Bots, the task, and the time. Its `…` menu has `Pause` and `Reassign`.
-- `Pause` and `Reassign` stop the first Bot before anything else occurs. If the work already ended, or another change is in progress, the server refuses the action. Thus the same work never starts two times.
-- At the Round Limit, no Bot replies until the User selects an action or sends a message. `Continue 3 rounds` adds three rounds. `Request summary` gives one summary from one Bot.
+- An open Handoff in a Group or Channel shows one progress row with the two Bots, the task, and the time. In a 1:1 chat, the row shows the receiving Bot, its step, and the time. The `…` menu has `Pause` and `Reassign`.
+- `Pause` stops the receiving Bot, and also the work that this Bot handed to other Bots.
+- `Reassign` does the same, then gives the task to the new Bot. If the work already ended, or another change is in progress, the server refuses it. Thus the same work never starts two times.
+- At the Round Limit, no Bot replies until the User selects an action or sends a message. `Continue 3 rounds` adds three rounds. `Request summary` gives one summary from one Bot. If that Bot cannot reply, the next Bot gives it.
 - The Thread Panel and the Bot Panel never show together.
 
 ## New Chat
