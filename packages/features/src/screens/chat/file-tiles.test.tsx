@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { ApiError } from "@duckbot/data";
+import { ApiError, PlatformProvider, createBrowserPlatform, type Platform } from "@duckbot/data";
 import type { ChatFile } from "@duckbot/domain";
+import { Toaster } from "@duckbot/ui";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -29,10 +30,17 @@ function Files({ files }: { files: ChatFile[] }) {
     </>
   );
 }
-const show = (chatFile: (bot: string, id: string) => Promise<Blob>, files: ChatFile[]) =>
+const show = (
+  chatFile: (bot: string, id: string) => Promise<Blob>,
+  files: ChatFile[],
+  platform: Partial<Platform> = {},
+) =>
   render(
     <Providers client={fakeClient({ chatFile })}>
-      <Files files={files} />
+      <Toaster />
+      <PlatformProvider platform={{ ...createBrowserPlatform(), ...platform }}>
+        <Files files={files} />
+      </PlatformProvider>
     </Providers>,
   );
 
@@ -53,6 +61,43 @@ it("says that a picture is not available when it is gone", async () => {
     throw new ApiError(404, "not_found", "Not found");
   }, [PHOTO]);
   expect(await screen.findByText("Not available")).toBeTruthy();
+});
+
+const openPhoto = async () => {
+  await screen.findByRole("img", { name: "photo.png" });
+  fireEvent.click(screen.getByRole("button", { name: "Open photo.png" }));
+};
+const photo = async () => new Blob(["1234"], { type: "image/png" });
+
+it("copies the picture, and says when the browser refuses", async () => {
+  const write = vi.fn(async () => {});
+  vi.stubGlobal("ClipboardItem", class {});
+  vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { write } }));
+  try {
+    show(photo, [PHOTO]);
+    await openPhoto();
+    fireEvent.click(await screen.findByRole("button", { name: "Copy photo.png" }));
+    expect(await screen.findByText("Copied")).toBeTruthy();
+    write.mockRejectedValueOnce(new Error("no"));
+    fireEvent.click(screen.getByRole("button", { name: "Copy photo.png" }));
+    expect(await screen.findByText("Couldn't copy the picture.")).toBeTruthy();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("hides Copy without a clipboard for pictures, and saves with the platform", async () => {
+  const saveFile = vi.fn(async () => true);
+  show(photo, [PHOTO], { kind: "desktop", saveFile });
+  await openPhoto();
+  fireEvent.click(await screen.findByRole("button", { name: "Download photo.png" }));
+  expect(await screen.findByText("Saved in Downloads")).toBeTruthy();
+  expect(saveFile).toHaveBeenCalledExactlyOnceWith({
+    filename: "photo.png",
+    mimeType: "image/png",
+    content: expect.any(Blob),
+  });
+  expect(screen.queryByRole("button", { name: "Copy photo.png" })).toBeNull();
 });
 
 it("shows a text file as plain text, and closes", async () => {

@@ -1,6 +1,14 @@
 import { usePlatform, type ChatFilePlace } from "@duckbot/data";
 import type { ChatFile, ChatFileState } from "@duckbot/domain";
-import { AttachmentTile, AttachmentTiles, FilePreview, type PickerItem } from "@duckbot/ui";
+import {
+  AttachmentTile,
+  AttachmentTiles,
+  FilePreview,
+  canCopyPicture,
+  copyPicture,
+  toast,
+  type PickerItem,
+} from "@duckbot/ui";
 import { useState } from "react";
 import type { ChatUpload } from "./chat-uploads";
 import { fileMeta, isGone, useBlobUrl, useChatFileBlob, useFilePreviewContent } from "./file-content";
@@ -11,6 +19,8 @@ export interface PreviewFile {
   name: string;
   mime: string;
   size: number;
+  width?: number | undefined;
+  height?: number | undefined;
   local?: () => Promise<Blob>;
 }
 
@@ -53,6 +63,7 @@ function SentTile({
   const query = useChatFileBlob(place, file.id, load && shown);
   const url = useBlobUrl(load ? query.data : undefined);
   const gone = isGone(query.error);
+  const lost = load && query.error !== null && !url;
   return (
     <AttachmentTile
       attachment={{
@@ -62,6 +73,7 @@ function SentTile({
         meta: fileMeta(file),
         state: gone ? "missing" : (state ?? (load && !url && !query.error ? "loading" : "idle")),
         ...(url ? { src: url } : {}),
+        ...(lost ? { lost } : {}),
       }}
       onOpen={onOpen}
       {...(load ? { onShow: () => setShown(true) } : {})}
@@ -94,7 +106,7 @@ export function SentFiles({
   );
 }
 
-/** Web and Desktop: save the file. The name in the link makes the browser save it and not open it. */
+/** Web: save the file. The name in the link makes the browser save it and not open it. */
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -114,12 +126,25 @@ export function ChatFilePreview({
   file: PreviewFile;
   onClose: () => void;
 }) {
-  const mobile = usePlatform().kind === "mobile";
+  const { kind, saveFile } = usePlatform();
+  const mobile = kind === "mobile";
+  const picture = file.mime.startsWith("image/");
   // React Native has no canvas for PDF.js.
   const noPreview = mobile && file.mime === "application/pdf";
   const { data: blob, error, refetch } = useChatFileBlob(place, file.id, !noPreview, file.local);
   const shown = useFilePreviewContent({ blob, mime: file.mime, error });
   const content = noPreview ? { kind: "error" as const, message: "The phone app can't show a PDF yet." } : shown;
+  const save = (saved: Blob) => {
+    if (!saveFile) return download(saved, file.name);
+    saveFile({ filename: file.name, mimeType: file.mime, content: saved }).then(
+      (done) => done && toast(kind === "desktop" ? "Saved in Downloads" : "Saved"),
+      () => toast.error("Couldn't save the file. Try again."),
+    );
+  };
+  const copy = (copied: Blob) =>
+    void copyPicture(copied).then((ok) =>
+      ok ? toast("Copied") : toast.error("Couldn't copy the picture.", { description: "Download it instead." }),
+    );
   return (
     <FilePreview
       open
@@ -129,7 +154,9 @@ export function ChatFilePreview({
       name={file.name}
       meta={fileMeta(file)}
       content={content}
-      {...(blob && !mobile ? { onDownload: () => download(blob, file.name) } : {})}
+      {...(picture ? { picture: { width: file.width, height: file.height } } : {})}
+      {...(blob ? { onDownload: () => save(blob) } : {})}
+      {...(blob && picture && canCopyPicture() ? { onCopy: () => copy(blob) } : {})}
       {...(error && !isGone(error) ? { onRetry: () => void refetch() } : {})}
     />
   );

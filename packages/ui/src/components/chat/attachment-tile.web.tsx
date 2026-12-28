@@ -1,4 +1,4 @@
-import { Clock3, FileText, RotateCw, X } from "lucide-react";
+import { Clock3, FileText, ImageOff, RotateCw, X } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { cn } from "../../lib/cn";
 import {
@@ -12,7 +12,7 @@ import {
 import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import type { AttachmentTileProps, AttachmentTilesProps } from "./attachment-tile.types";
-import { attachmentNote, isPictureTile, tileAction, type ChatAttachmentData } from "./model";
+import { attachmentNote, isPictureTile, lostNote, tileAction, type ChatAttachmentData } from "./model";
 import { ProgressRing } from "./progress-ring";
 
 function StateMark({ state, progress, name }: ChatAttachmentData): ReactNode {
@@ -60,6 +60,7 @@ export function AttachmentTile({
 
   const { name, src, state = "idle" } = attachment;
   const picture = isPictureTile(attachment);
+  const lost = attachment.lost === true && !picture;
   const failed = state === "error";
   const mark = <StateMark {...attachment} />;
   const marked = state === "uploading" || state === "waiting" || failed;
@@ -72,7 +73,7 @@ export function AttachmentTile({
       data-slot="attachment-tile"
       data-file-state={state}
       state={failed ? "error" : state === "uploading" ? "uploading" : "done"}
-      title={picture ? name : undefined}
+      title={picture || lost ? name : undefined}
       draggable={onDrag ? true : undefined}
       onDragStart={
         onDrag &&
@@ -86,7 +87,7 @@ export function AttachmentTile({
       onDragEnd={onDrag && (() => onDrag(false))}
       className={cn(
         "h-16 flex-nowrap overflow-hidden bg-muted",
-        picture ? "w-16 min-w-0" : "min-w-0 gap-2.5 px-2",
+        picture || lost ? "w-16 min-w-0" : "min-w-0 gap-2.5 px-2",
         failed && "bg-destructive/10",
         className,
       )}
@@ -110,6 +111,11 @@ export function AttachmentTile({
             </span>
           ) : null}
         </>
+      ) : lost ? (
+        <span className="flex size-full flex-col items-center justify-center gap-0.5 text-center text-xs leading-tight text-muted-foreground">
+          <ImageOff className="size-4" aria-hidden />
+          {lostNote(attachment)}
+        </span>
       ) : (
         <>
           <span

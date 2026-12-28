@@ -8,6 +8,7 @@ const COMMANDS: &[&str] = &[
     "app_info",
     "notify",
     "open_external",
+    "save_file",
     "deep_link_take_pending",
     "autostart_status",
     "autostart_set_enabled",

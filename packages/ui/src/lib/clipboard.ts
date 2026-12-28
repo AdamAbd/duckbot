@@ -35,3 +35,42 @@ export async function copyRichText({ text, html }: { text: string; html?: string
 export function copyMarkdown(markdown: string, source = markdown): Promise<boolean> {
   return copyRichText({ text: markdown, html: renderHtml(source, { allowHtml: false }) });
 }
+
+/** The WebView or browser can take a picture. It can still refuse one, so `copyPicture` also tells its result. */
+export function canCopyPicture(): boolean {
+  return (
+    typeof ClipboardItem !== "undefined" &&
+    typeof navigator.clipboard?.write === "function" &&
+    // Older browsers have no `supports`, and take PNG.
+    (ClipboardItem.supports?.("image/png") ?? true)
+  );
+}
+
+/** A clipboard takes only PNG pictures. */
+async function toPng(picture: Blob): Promise<Blob> {
+  if (picture.type === "image/png") return picture;
+  const bitmap = await createImageBitmap(picture);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+    return await new Promise((resolve, reject) =>
+      canvas.toBlob((png) => (png ? resolve(png) : reject(new Error("No picture"))), "image/png"),
+    );
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** Copy a picture. Call it in the press of the User. Resolves `false` when the browser refuses. */
+export async function copyPicture(picture: Blob): Promise<boolean> {
+  if (!canCopyPicture()) return false;
+  try {
+    // The change to PNG goes in as a promise: WebKit permits no copy after a wait.
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": toPng(picture) })]);
+    return true;
+  } catch {
+    return false;
+  }
+}

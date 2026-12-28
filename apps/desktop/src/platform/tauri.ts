@@ -32,6 +32,16 @@ export function createTauriBridge(): DesktopBridge {
   };
 }
 
+/** `invoke` sends JSON, so the bytes go as base64. */
+function toBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Cannot read this file."));
+    reader.onload = () => resolve((reader.result as string).split(",")[1] ?? "");
+    reader.readAsDataURL(blob);
+  });
+}
+
 /** True inside the Tauri WebView (the IPC bridge exists). */
 export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -69,6 +79,10 @@ export function createTauriPlatform(): Platform {
     applyTheme: (choice) => {
       paintDocument(choice);
       void invoke<void>(COMMANDS.appSetTheme, { theme: choice }).catch(() => undefined);
+    },
+    saveFile: async ({ filename, content }) => {
+      await invoke<void>(COMMANDS.saveFile, { name: filename, data: await toBase64(new Blob([content])) });
+      return true;
     },
     openExternal: (url) => invoke<void>(COMMANDS.openExternal, { url }),
     async onDeepLink(handler) {

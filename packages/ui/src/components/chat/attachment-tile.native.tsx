@@ -5,7 +5,7 @@ import { COLOR, Icon, Text, cn } from "../../lib/rn";
 import { Button } from "../ui/button.native";
 import { Skeleton } from "../ui/skeleton.native";
 import type { AttachmentTileProps, AttachmentTilesProps } from "./attachment-tile.types";
-import { attachmentNote, isPictureTile, tileAction, type ChatAttachmentData } from "./model";
+import { attachmentNote, isPictureTile, lostNote, tileAction, type ChatAttachmentData } from "./model";
 import { ProgressRing } from "./progress-ring.native";
 
 function StateMark({ state, progress, name }: ChatAttachmentData): ReactNode {
@@ -20,7 +20,8 @@ function StateMark({ state, progress, name }: ChatAttachmentData): ReactNode {
 function shortNote(attachment: ChatAttachmentData): string | undefined {
   const { state, progress } = attachment;
   if (state === "uploading") return progress === undefined ? "Uploading" : `${progress}%`;
-  return state === "error" ? "Try again" : attachmentNote(attachment);
+  if (state === "error") return "Try again";
+  return attachment.lost ? lostNote(attachment) : attachmentNote(attachment);
 }
 
 export function AttachmentTile({ attachment, onOpen, onRetry, onRemove, onShow, className }: AttachmentTileProps) {
