@@ -5,7 +5,7 @@
  *
  * Paths: Composio `/api/v3.1/...`, `/api/v3/...`; Infisical `/api/v1/auth/...`, `/api/v4/...`,
  * `/api/v1/agent-vault/...`; GitHub API `/repos/...`; GitHub raw `/raw/<owner>/<repo>/<sha>/...`;
- * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one fixed user). Test controls: `POST /__fake/composio/connect {toolkit}`, `POST /__fake/composio/expire {toolkit}`, `GET /__fake/state`.
+ * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one fixed user). Test controls: `POST /__fake/composio/connect {toolkit}`, `POST /__fake/composio/expire {toolkit}`, `POST /__fake/infisical {mode}`, `GET /__fake/state`.
  */
 
 export const FAKE_SKILL_SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -15,7 +15,10 @@ export interface FakeState {
   composioSessions: Array<{ id: string; body: unknown }>;
   composioExecutions: Array<{ slug: string; arguments: unknown }>;
   connected: Map<string, string>;
+  /** By `<projectId>/<environment><secretPath>/<name>`: two projects can have the same name. */
   infisicalSecrets: Map<string, string>;
+  /** `refuse`: each delete fails with 403. `down`: no answer, as after a timeout. */
+  infisicalMode: "ok" | "refuse" | "down";
   infisicalLogins: number;
   agentVaultSessions: unknown[];
   mcpCalls: Array<{ name: string; arguments: unknown }>;
@@ -64,6 +67,7 @@ export function createFakeServices(
     composioExecutions: [],
     connected: new Map(),
     infisicalSecrets: new Map(),
+    infisicalMode: "ok",
     infisicalLogins: 0,
     agentVaultSessions: [],
     mcpCalls: [],
@@ -115,11 +119,15 @@ export function createFakeServices(
       state.connected.delete(String(data.toolkit));
       return json({ ok: true });
     }
+    if (path === "/__fake/infisical" && method === "POST") {
+      state.infisicalMode = data.mode as FakeState["infisicalMode"];
+      return json({ ok: true });
+    }
     if (path === "/__fake/state") {
       return json({
         composioExecutions: state.composioExecutions,
         composioSessions: state.composioSessions.length,
-        infisicalSecretNames: [...state.infisicalSecrets.keys()],
+        infisicalSecretNames: [...state.infisicalSecrets.keys()].map((key) => key.split("/").at(-1)),
         mcpCalls: state.mcpCalls,
         connected: [...state.connected.keys()],
       });
@@ -196,6 +204,8 @@ export function createFakeServices(
     }
 
     // ----------------------------------------------------------------- Infisical
+    const infisical = path.startsWith("/api/v1/auth/") || path.startsWith("/api/v4/secrets/");
+    if (infisical && state.infisicalMode === "down") throw new DOMException("No answer", "TimeoutError");
     if (path === "/api/v1/auth/universal-auth/login" && method === "POST") {
       if (data.clientId !== infisicalCreds.clientId || data.clientSecret !== infisicalCreds.clientSecret) {
         return json({ message: "bad credentials" }, 401);
@@ -209,25 +219,28 @@ export function createFakeServices(
         state.agentVaultSessions.push(data);
         return json({ token: `avs_${state.agentVaultSessions.length}` });
       }
-      const name = decodeURIComponent(path.slice("/api/v4/secrets/".length));
+      const secret = decodeURIComponent(path.slice("/api/v4/secrets/".length));
+      const scope = method === "GET" ? Object.fromEntries(url.searchParams) : data;
+      const name = `${String(scope.projectId)}/${String(scope.environment)}${String(scope.secretPath)}/${secret}`;
       if (method === "GET") {
         const value = state.infisicalSecrets.get(name);
         return value === undefined
           ? json({ message: "not found" }, 404)
-          : json({ secret: { secretKey: name, secretValue: value } });
+          : json({ secret: { secretKey: secret, secretValue: value } });
       }
       if (method === "POST") {
         if (state.infisicalSecrets.has(name)) return json({ message: "exists" }, 400);
         state.infisicalSecrets.set(name, String(data.secretValue));
-        return json({ secret: { secretKey: name } });
+        return json({ secret: { secretKey: secret } });
       }
       if (method === "PATCH") {
         state.infisicalSecrets.set(name, String(data.secretValue));
-        return json({ secret: { secretKey: name } });
+        return json({ secret: { secretKey: secret } });
       }
       if (method === "DELETE") {
+        if (state.infisicalMode === "refuse") return json({ message: "forbidden" }, 403);
         state.infisicalSecrets.delete(name);
-        return json({ secret: { secretKey: name } });
+        return json({ secret: { secretKey: secret } });
       }
     }
 

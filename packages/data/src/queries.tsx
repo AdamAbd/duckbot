@@ -11,7 +11,7 @@ import {
   type QueryKey,
   type UseQueryOptions,
 } from "@tanstack/react-query";
-import type { Approval, ConversationKind, TaskStatus, TaskView } from "@duckbot/domain";
+import type { ModelSlots, Approval, ConversationKind, TaskStatus, TaskView } from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
@@ -332,17 +332,21 @@ export function useSaveSecret() {
   });
 }
 
+/** Everything that shows if a key is there. */
+async function refreshSecretUsers(qc: QueryClient) {
+  const keys = [queryKeys.secrets, queryKeys.computers, queryKeys.vendors, queryKeys.apps];
+  await Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
+}
+
 export function useDeleteSecret() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteSecret(id),
-    onSuccess: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: queryKeys.secrets }),
-        qc.invalidateQueries({ queryKey: queryKeys.computers }),
-      ]);
-    },
+    mutationFn: ({ id, keepValue }: { id: string; keepValue?: boolean }) => api.deleteSecret(id, keepValue),
+    // Offline, fail now. A delete that waits would go out later without a click.
+    networkMode: "always",
+    // Also after an error: another Surface can have deleted or disconnected it.
+    onSettled: () => refreshSecretUsers(qc),
   });
 }
 
@@ -351,14 +355,17 @@ export function useModelSlots() {
   return useAuthQuery({ queryKey: queryKeys.modelSlots, queryFn: () => api.getModelSlots() });
 }
 
+/** Each change waits for the one before it and starts from its result, so two fast choices are both saved. */
 export function useSetModelSlots() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: RouteBody<"setModelSlots">) => api.setModelSlots(body),
-    onSuccess: async (data) => {
+    scope: { id: queryKeys.modelSlots.join("/") },
+    mutationFn: async (change: (saved: ModelSlots) => RouteBody<"setModelSlots">) =>
+      api.setModelSlots(change(qc.getQueryData<ModelSlots>(queryKeys.modelSlots) ?? (await api.getModelSlots()))),
+    onSuccess: (data) => {
       qc.setQueryData(queryKeys.modelSlots, data);
-      await qc.invalidateQueries({ queryKey: queryKeys.me });
+      void qc.invalidateQueries({ queryKey: queryKeys.me });
     },
   });
 }
@@ -624,9 +631,11 @@ function useVaultMutation<B>(fn: (api: ApiClient, body: B) => ReturnType<ApiClie
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: B) => fn(api, body),
+    // Offline, fail now. A change that waits would go out later without a click.
+    networkMode: "always",
     onSuccess: async (data) => {
       qc.setQueryData(queryKeys.vaultStatus, data);
-      await qc.invalidateQueries({ queryKey: queryKeys.secrets });
+      await refreshSecretUsers(qc);
     },
   });
 }

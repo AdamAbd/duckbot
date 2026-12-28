@@ -72,6 +72,24 @@ function choose(name: string, option: string): void {
     return ab("wait", "--fn", `!document.querySelector('${OPEN_LIST}')`);
   });
 }
+/** The picker of a Model Slot card (desktop). */
+const PICKER = '[data-slot="popover-content"][data-open]';
+const openPicker = (card: string) => {
+  retry(() => ab("find", "role", "button", "click", "--name", card));
+  ab("wait", "--fn", `!!document.querySelector('${PICKER} [role="radio"]')`);
+};
+/** Choose a provider, a Model, or an Effort level in the open picker. The click goes to the element itself, as in `choose`. */
+const pick = (name: string) =>
+  retry(() => {
+    const clicked = evalJs<boolean>(`(() => {
+      const label = (e) => e.getAttribute("aria-label") ?? [...e.querySelectorAll("img[alt]")].map((i) => i.alt).concat(e.textContent).join(" ").trim();
+      const item = [...document.querySelectorAll('${PICKER} [role="radio"]')].find((e) => label(e) === ${JSON.stringify(name)});
+      item?.click();
+      return !!item;
+    })()`);
+    if (!clicked) throw new Error(`No choice: ${name}`);
+    return "";
+  });
 const url = () => ab("get", "url");
 const snapshot = () => ab("snapshot", "-i");
 
@@ -134,6 +152,18 @@ async function foldsWithKeys(selector: string): Promise<void> {
     const content = `document.getElementById(document.activeElement.getAttribute("aria-controls"))`;
     if (open === "true") expect(evalJs<boolean>(`!!${content}?.textContent`)).toBe(true);
   }
+}
+
+/** Connect the fake Infisical from the open Vault page. */
+async function connectInfisical(): Promise<void> {
+  click("button", "Connect Infisical");
+  waitText("Use a Machine Identity");
+  replaceValue("infisical-siteUrl", servers.fakeUrl);
+  fill("Client ID", "fake-client-id");
+  fill("Project ID", "proj-e2e");
+  fill("Client secret", "fake-client-secret-123");
+  click("button", "Connect");
+  await until(() => snapshot().includes('button "Infisical options"'));
 }
 
 /** Same-origin API call from the signed-in page (cookie auth). */
@@ -270,14 +300,19 @@ describe("Settings (lanes G, H)", () => {
 
     click("button", "Back");
     waitText("Main model");
-    openSelect("Main model");
-    checkVercelLogo(`${OPEN_LIST} [role="option"]`);
-    choose("Main model", "Anthropic Sonnet 5.5");
+    openPicker("Main model");
+    checkVercelLogo(PICKER);
+    pick("Anthropic");
+    pick("Anthropic Sonnet 5.5");
     await until(() => {
       const slots = api("GET", "/api/settings/models").json as { main: { model: { model: string } } | null };
-      return slots.main?.model.model === "claude-sonnet-5-5" && /combobox "Main model effort"/.test(snapshot());
+      return slots.main?.model.model === "claude-sonnet-5-5" && /radio "Max"/.test(snapshot());
     });
-    choose("Background model", "Anthropic Haiku 5.5");
+    ab("press", "Escape");
+    await until(() => !evalJs<boolean>(`!!document.querySelector('${PICKER}')`));
+    openPicker("Background model");
+    pick("Anthropic");
+    pick("Anthropic Haiku 5.5");
     await until(() => {
       const slots = api("GET", "/api/settings/models").json as {
         main: { model: { model: string } } | null;
@@ -290,17 +325,61 @@ describe("Settings (lanes G, H)", () => {
   it("connects Infisical (fake) and makes it the default for new secrets", async () => {
     open(`/chat/${BOT}?settings=vault`);
     waitText("Secret manager");
-    click("button", "Connect");
-    waitText("Connect Infisical");
-    replaceValue("infisical-siteUrl", servers.fakeUrl);
-    fill("Client ID", "fake-client-id");
-    fill("Project ID", "proj-e2e");
-    fill("Client secret", "fake-client-secret-123");
-    click("button", "Connect");
-    await until(() => snapshot().includes('button "Disconnect"'));
+    await connectInfisical();
     click("radio", "Infisical");
     await until(() => /radio "Infisical" \[checked=true/.test(snapshot()));
     expect(ab("get", "html", "body")).not.toContain("fake-client-secret-123");
+  });
+
+  it("keeps a Secret that Infisical does not delete, and shows it as not available after Disconnect", async () => {
+    const value = "e2e-infisical-value-0001";
+    const infisical = (mode: "ok" | "refuse") =>
+      fetch(`${servers.fakeUrl}/__fake/infisical`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+    const saved = () =>
+      (api("GET", "/api/vault/secrets").json as { name: string; available: boolean }[]).find(
+        (s) => s.name === "E2E_KEPT_TOKEN",
+      );
+    const askDelete = () => {
+      click("button", "E2E_KEPT_TOKEN options");
+      click("menuitem", "Delete");
+      waitText("Delete E2E_KEPT_TOKEN?");
+    };
+    click("button", "Add secret");
+    fill("Name", "E2E_KEPT_TOKEN");
+    fill("Site", "api.example.test");
+    fill("Value", value);
+    click("button", "Save");
+    await until(() => snapshot().includes('button "E2E_KEPT_TOKEN options"'));
+
+    await infisical("refuse");
+    askDelete();
+    click("button", "Delete");
+    waitText("Not deleted.");
+    click("button", "Cancel");
+    await until(() => snapshot().includes('button "Try to delete E2E_KEPT_TOKEN again"'));
+    expect(saved()).toMatchObject({ available: true });
+    await infisical("ok");
+
+    click("button", "Infisical options");
+    click("menuitem", "Disconnect");
+    waitText("E2E_KEPT_TOKEN stops working.");
+    click("button", "Disconnect");
+    waitText("Not available");
+    expect(saved()).toMatchObject({ available: false });
+
+    await connectInfisical();
+    await until(() => saved()?.available === true);
+    // The later tests expect Infisical for new Secrets, as before this test.
+    click("radio", "Infisical");
+    await until(() => /radio "Infisical" \[checked=true/.test(snapshot()));
+    expect(ab("get", "html", "body")).not.toContain(value);
+    askDelete();
+    click("button", "Delete");
+    await until(() => !saved());
   });
 
   it("shows what an App can do, refuses a bad Composio key, then saves a good key and connects", async () => {
@@ -588,7 +667,7 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
     await new Promise((r) => setTimeout(r, 500));
     shot("H2-models-provider-search");
     await visit("?settings=models", "Main model");
-    openSelect("Main model");
+    openPicker("Main model");
     await new Promise((r) => setTimeout(r, 500));
     shot("H3-model-picker");
     ab("press", "Escape");

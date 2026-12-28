@@ -126,7 +126,7 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `q`, `show`, and `app` (Apps), `mcp`, `review`, and `pair`. It has no `general`, `bots`, or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, and Models on a phone), `show` and `app` (Apps), `mcp`, `review`, and `pair`. It has no `general`, `bots`, or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
 - `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
@@ -144,7 +144,8 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=bots&view=yours` — Your Bots: the User's Bots and copies ([M28](../roadmap/phase-3-expansion.md#m28-shared-bots))
 - `?settings=bots&bot=<bot>` — One Bot: details and `Add`, or sharing for the User's own Bot. `&share=1` opens the share dialog. `&delete=1` opens the Delete Bot dialog
 - `?settings=models` — Three Model Slot cards (`Main Model`, `Background Model`, `Backup Model`), vendors, and one row for each Coding Agent on each computer
-- `?settings=models&slot=<slot>` — Model picker for one slot: `main`, `background`, or `backup`. Planned for [M37](../roadmap/phase-3-models.md): `decision`, `image`, `speech`, and `transcription`. M44 adds `realtime`
+- `?settings=models&q=<query>` — Search in all vendors and their Models, on a phone only. It does not change a Model Slot
+- `?settings=models&slot=<slot>` — Model picker for one slot: `main`, `background`, or `backup`. The current code has these three. Planned for [M37](../roadmap/phase-3-models.md): `decision`, `image`, `speech`, and `transcription`. M44 adds `realtime`
 - `?settings=models&view=advanced` — Models with the `Advanced` part open (M37)
 - `?settings=models&provider=<id>` — One vendor: BYOK Key and its Models in foldable groups
 - `?settings=models&provider=<id>&show=<list>` — The same page with the `on` or `off` list selected
@@ -195,6 +196,8 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 
 - **Tab:** `id` (the value of `?settings=`), `group`, `label`, `icon`, and `description` for a screen reader. The order in the list is the order on the screen.
 - **`pages`:** the first page, then the detail pages. `when` has the parameters that open a detail page, and the first match opens. `reads` has more parameters, for example `q`. A page gets them in `params` and opens another page with `open({ provider: "openai" })`. `back` is necessary only when Back does not go to the first page.
+- **Header action:** the page calls `useHeaderAction`.
+- **`BottomBar`:** controls below a page on a phone, for example the search and `+` of Models. It gets `params` and `open`, so it keeps the search in `q`.
 - **Header action:** the page calls `useHeaderAction`. `media` shows logos before the label. Keep its value with `useMemo`.
 - **`fill`:** the page fills the height, and scrolls its own content. The catalog uses it to keep the mobile search bar at the bottom.
 - **`useStatus`:** the short value and the text of the amber dot. Read data that the app has already, with `useCached`. `Apps` and `Models` read their list one time when Settings opens, because their dot must show before the User opens the tab. Do not add a poll. The text says what the User must do, because a color alone is not sufficient.

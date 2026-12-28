@@ -262,6 +262,13 @@ export type ComposerSuggestion = z.infer<typeof ComposerSuggestion>;
 // Model vendors (Settings `Models`)
 // ---------------------------------------------------------------------------------------------
 
+/** Why the last Model request to a provider failed. A code only: never the key or the text of the provider. */
+export const ProviderProblemCode = z.enum(["key_refused", "limit_reached", "no_access", "unavailable"]);
+export type ProviderProblemCode = z.infer<typeof ProviderProblemCode>;
+
+export const ProviderProblem = z.object({ code: ProviderProblemCode, at: Timestamp });
+export type ProviderProblem = z.infer<typeof ProviderProblem>;
+
 export const VendorModel = z.object({ id: z.string().min(1).max(200), enabled: z.boolean() });
 
 export const VendorEntry = z.object({
@@ -274,6 +281,8 @@ export const VendorEntry = z.object({
   keyHint: z.string().nullable(),
   /** Slots that use this vendor: removing it is refused while any slot does. */
   usedBySlots: z.array(z.enum(["main", "background", "backup"])),
+  /** Absent from an older server. An older app reads a code that it does not know as no problem. */
+  problem: ProviderProblem.nullish().catch(null),
   createdAt: Timestamp,
 });
 export type VendorEntry = z.infer<typeof VendorEntry>;

@@ -131,6 +131,15 @@ describe("Infisical client (fake)", () => {
     ).toThrow(/HTTPS/);
   });
 
+  it("stops waiting for Infisical, and does not say that the change is done", async () => {
+    const silent = ((_input: RequestInfo, init?: RequestInit) =>
+      new Promise((_done, fail) => {
+        init!.signal!.addEventListener("abort", () => fail(init!.signal!.reason as Error));
+      })) as typeof fetch;
+    const c = new InfisicalClient({ config, clientSecret: "fake-client-secret-123", fetch: silent, timeoutMs: 5 });
+    await expect(c.deleteSecret("STRIPE_KEY")).rejects.toThrow("did not answer");
+  });
+
   it("creates Agent Vault sessions only for http services (never Database or SSH)", async () => {
     const fake = createFakeServices();
     const c = new InfisicalClient({ config, clientSecret: "fake-client-secret-123", fetch: fake.fetch });
