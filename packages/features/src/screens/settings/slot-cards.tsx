@@ -1,0 +1,227 @@
+import {
+  CODING_AGENT_LABELS,
+  EFFORT_LABELS,
+  supportsEffort,
+  type ModelSlot,
+  type ModelSlots,
+  type SlotAssignment,
+} from "@duckbot/domain";
+import {
+  ActionDialog,
+  Box,
+  CardButton,
+  Icon,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Text,
+  useIsMobile,
+  type AppLogoName,
+} from "@duckbot/ui";
+import { ChevronDown, MessageSquare, Moon, ShieldCheck, type LucideIcon } from "lucide-react";
+import { AGENT_LOGOS } from "../computer/bridge";
+import { MODEL_LOGOS, modelLabel, vendorLabel } from "./catalog";
+import { Logo } from "./parts";
+import { SlotPicker, type SlotPickerProps } from "./slot-picker";
+
+const CARDS: {
+  slot: ModelSlot;
+  title: string;
+  description: string;
+  icon: LucideIcon;
+  empty?: string;
+  align: "start" | "center" | "end";
+}[] = [
+  { slot: "main", title: "Main model", description: "Chat and main work.", icon: MessageSquare, align: "start" },
+  {
+    slot: "background",
+    title: "Background model",
+    description: "Titles and summaries.",
+    icon: Moon,
+    empty: "Same as main",
+    align: "center",
+  },
+  {
+    slot: "backup",
+    title: "Backup model",
+    description: "If the main model fails.",
+    icon: ShieldCheck,
+    empty: "None",
+    align: "end",
+  },
+];
+
+const effortLabel = (value: SlotAssignment) =>
+  supportsEffort(value.model) ? EFFORT_LABELS[value.effort] : "No effort";
+
+interface Choice {
+  logo?: { app: AppLogoName | null; name: string };
+  name: string;
+  options?: string;
+}
+
+/** The Model of a card and its options. */
+function slotChoice(slot: ModelSlot, slots: ModelSlots, empty?: string): Choice {
+  const { agent, claude, codex } = slots;
+  if (slot === "main" && agent) {
+    const options =
+      agent === "claude-code"
+        ? [modelLabel(claude?.model ?? "sonnet"), claude?.model === "haiku" ? null : (claude?.effort ?? "medium")]
+        : agent === "codex"
+          ? [codex?.model ?? "CLI default", codex?.effort]
+          : ["Coding agent"];
+    return {
+      logo: { app: AGENT_LOGOS[agent], name: CODING_AGENT_LABELS[agent] },
+      name: CODING_AGENT_LABELS[agent],
+      options: options.flatMap((o) => (o ? [o[0]!.toUpperCase() + o.slice(1)] : [])).join(" · "),
+    };
+  }
+  const value = slots[slot];
+  if (value)
+    return {
+      logo: { app: MODEL_LOGOS[value.model.vendor] ?? null, name: vendorLabel(value.model.vendor) },
+      name: modelLabel(value.model.model),
+      options: effortLabel(value),
+    };
+  // The Coding Agent never does background work: the Main Model below it does.
+  if (slot === "background" && slots.main)
+    return agent
+      ? slotChoice("main", { ...slots, agent: undefined })
+      : { name: empty!, options: modelLabel(slots.main.model.model) };
+  return { name: slot === "backup" ? empty! : "Choose a model" };
+}
+
+function CardBody({ card, choice, stacked }: { card: (typeof CARDS)[number]; choice: Choice; stacked: boolean }) {
+  const head = (
+    <>
+      <Text as="span" className="text-left text-sm font-medium">
+        {card.title}
+      </Text>
+      <Text as="span" className="text-left text-sm font-normal text-muted-foreground">
+        {card.description}
+      </Text>
+    </>
+  );
+  const logo = choice.logo ? <Logo app={choice.logo.app} name={choice.logo.name} /> : null;
+  const name = (
+    <Text as="span" className="min-w-0 truncate text-left text-sm font-medium">
+      {choice.name}
+    </Text>
+  );
+  const options = choice.options ? (
+    <Text as="span" className="min-w-0 truncate text-left text-sm font-normal text-muted-foreground">
+      {choice.options}
+    </Text>
+  ) : null;
+  if (stacked)
+    return (
+      <>
+        <Icon as={card.icon} />
+        <Box className="flex min-w-0 flex-1 flex-col">
+          {head}
+          <Box className="mt-2 flex flex-row items-center gap-2">
+            {logo}
+            <Box className="flex min-w-0 flex-1 flex-col">{name}</Box>
+            {options}
+          </Box>
+        </Box>
+        <Icon as={ChevronDown} />
+      </>
+    );
+  return (
+    <>
+      <Box className="flex w-full flex-row items-center justify-between">
+        <Icon as={card.icon} />
+        <Icon as={ChevronDown} />
+      </Box>
+      <Box className="mt-2 flex w-full min-w-0 flex-col">{head}</Box>
+      <Box className="my-3 h-px w-full bg-divider" />
+      <Box className="flex w-full min-w-0 flex-row items-center gap-2.5">
+        {logo}
+        <Box className="flex min-w-0 flex-1 flex-col">
+          {name}
+          {options}
+        </Box>
+      </Box>
+    </>
+  );
+}
+
+export interface SlotCardsProps extends Pick<
+  SlotPickerProps,
+  "slots" | "vendors" | "pending" | "error" | "onChange" | "onAddProvider" | "onOpenProvider"
+> {
+  /**
+   * For one Bot: the Models that it uses now, its own and the ones from Settings. `slots` then has only its own, and
+   * `Default` is the first choice of each picker.
+   */
+  used?: ModelSlots;
+  /** The card with the open picker. */
+  open: string | null | undefined;
+  onOpen: (slot: ModelSlot | null) => void;
+}
+
+/** The three Model Slot cards of Settings and of one Bot. A card opens its picker. */
+export function SlotCards({ slots, used, vendors, open, onOpen, ...picker }: SlotCardsProps) {
+  const phone = useIsMobile();
+  // The Bot Panel is narrow, so its cards are always below each other.
+  const stacked = phone || used !== undefined;
+  const main = slots.main?.model.model;
+  return (
+    <Box className={stacked ? "flex flex-col gap-3" : "flex flex-row items-stretch gap-3"}>
+      {CARDS.map((card) => {
+        const own = slots[card.slot] ?? (card.slot === "main" ? slots.agent : undefined);
+        const choice = slotChoice(card.slot, used ?? slots, card.empty);
+        const body = (
+          <CardBody card={card} choice={used && !own ? { ...choice, options: "Default" } : choice} stacked={stacked} />
+        );
+        const empty = used
+          ? "Default"
+          : slots.agent && card.slot === "background"
+            ? main && modelLabel(main)
+            : card.empty;
+        const content = (
+          <SlotPicker
+            slot={card.slot}
+            title={card.title}
+            slots={slots}
+            vendors={vendors}
+            {...(empty ? { empty } : {})}
+            phone={phone}
+            {...picker}
+          />
+        );
+        const change = (next: boolean) => onOpen(next ? card.slot : null);
+        if (phone)
+          return (
+            <Box key={card.slot}>
+              <CardButton aria-haspopup="dialog" className="w-full flex-row gap-3" onClick={() => change(true)}>
+                {body}
+              </CardButton>
+              <ActionDialog open={open === card.slot} onOpenChange={change} title={card.title}>
+                {content}
+              </ActionDialog>
+            </Box>
+          );
+        // In a row, the cards have one width, so each `align` puts the picker below the full row.
+        return (
+          <Popover key={card.slot} open={open === card.slot} onOpenChange={change}>
+            <PopoverTrigger
+              render={<CardButton className={stacked ? "w-full flex-row gap-3" : "flex-1 flex-col gap-0"} />}
+            >
+              {body}
+            </PopoverTrigger>
+            <PopoverContent
+              aria-label={card.title}
+              align={stacked ? "end" : card.align}
+              sideOffset={8}
+              className="h-[488px] max-h-(--available-height) w-[600px] max-w-(--available-width) flex-row gap-0 overflow-hidden rounded-2xl p-0"
+            >
+              {content}
+            </PopoverContent>
+          </Popover>
+        );
+      })}
+    </Box>
+  );
+}

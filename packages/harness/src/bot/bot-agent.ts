@@ -53,7 +53,9 @@ import {
   canonicalModelId,
   type SlotAssignment,
   type TriggerEventInput,
+  type TurnProblem,
   type TurnState,
+  userMessageId,
   type WorkStep,
   type BotCharacter,
   type BotRole,
@@ -102,6 +104,7 @@ import {
   mcpTools,
   requestSecretTool,
   type AppClassStore,
+  type AppToolsOptions,
   type HubPort,
   type McpTurnTool,
 } from "../tools/builtin";
@@ -177,6 +180,7 @@ interface ActiveTurn {
   /** `request_secret` cards of this turn, and the ones that the User answered while it works. */
   secretRequests: Set<string>;
   answeredSecrets: Map<string, SecretAnswer>;
+  problem: TurnProblem | null;
 }
 
 /** An answer that the Bot did not read yet. `runId` is the first Run of the turn chain that asked. */
@@ -664,8 +668,10 @@ export class BotAgent extends Agent<HarnessEnv> {
       connection.send(
         encodeChunk({
           type: EventType.RUN_ERROR,
-          message: "Invalid frame.",
+          message: frame.reason === "too_long" ? "This message is too long." : "Invalid frame.",
           code: "bad_request",
+          // Not `runId`: AG-UI has no such field here, and the encoder removes it.
+          ...(frame.runId ? { metadata: { refusedRunId: frame.runId } } : {}),
           timestamp: Date.now(),
         }),
       );
@@ -712,7 +718,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     this.handleUserMessage(connection.id, threadId, frame.runId, frame.text, frame.quote);
   }
 
-  /** A new User message: steer the working turn, or start a turn. */
+  /**
+   * A new User message: steer the working turn, or start a turn. `runId` is its idempotency key: a Surface
+   * sends the message again when the connection closed before it got an answer.
+   */
   private handleUserMessage(
     connectionId: string | null,
     threadId: string,
@@ -721,6 +730,12 @@ export class BotAgent extends Agent<HarnessEnv> {
     quote?: Quote,
     project?: { desktopId: string; folder: string; readOnly: boolean },
   ): void {
+    const id = userMessageId(runId);
+    if (this.db.select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.id, id)).get()) {
+      const again = connectionId ? this.getConnection(connectionId) : undefined;
+      again?.send(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: id }));
+      return;
+    }
     // An email Run never reads the chat, because its sender can be a different person.
     const working = this.db
       .select()
@@ -730,7 +745,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       )
       .get();
     if (working && this.active.has(working.runId)) {
-      const msg = this.appendMessage(threadId, "user", [userText(text, quote)], working.runId, undefined, "waiting");
+      const msg = this.appendMessage(threadId, "user", [userText(text, quote)], working.runId, id, "waiting");
       this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: msg.id }));
       this.broadcast(
         encodeSyncEvent(SYNC_EVENTS.steer, { threadId, runId: working.runId, messageId: msg.id, delivery: "waiting" }),
@@ -747,7 +762,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     for (const w of waiting)
       if (w.origin === "user" && !isTraceRun(w.runId)) this.closeWaitingTurn(w.runId, "stopped", "message");
 
-    const msg = this.appendMessage(threadId, "user", [userText(text, quote)], runId);
+    const msg = this.appendMessage(threadId, "user", [userText(text, quote)], runId, id);
     this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: msg.id }));
     this.startTurn({ threadId, runId, project, origin: "user", originConnectionId: connectionId });
   }
@@ -816,6 +831,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       ledger: new SecretLedger(),
       secretRequests: new Set(),
       answeredSecrets: new Map(),
+      problem: null,
     };
     this.active.set(input.runId, active);
     if (input.origin !== "heartbeat") this.broadcastTurnStatus(input.runId);
@@ -883,6 +899,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       models = await this.createModels(settings, active.ledger, input.origin, input.project?.readOnly);
     } catch (error) {
       logEvent("warn", "turn.no_model", { botId, runId: active.runId, ...errorFields(error) });
+      const vendor = await this.mainVendor(settings).catch(() => null);
+      active.problem = { code: "model_key", vendor };
       this.emit(active, {
         type: EventType.RUN_ERROR,
         runId: active.runId,
@@ -901,9 +919,11 @@ export class BotAgent extends Agent<HarnessEnv> {
 
     const hub = await this.hub();
     await this.refreshVaultRedaction();
-    const tools = (await this.buildTools(settings, background, active.ledger)).filter(
-      (t) => t.name !== "coding_agent" || (!background && models[0]?.adapter instanceof AgentChat),
-    );
+    const tools = (
+      await this.buildTools(settings, background, active.ledger, (app) => {
+        active.problem = { code: "app_sign_in", app: app.toolkit, name: app.name };
+      })
+    ).filter((t) => t.name !== "coding_agent" || (!background && models[0]?.adapter instanceof AgentChat));
     // Messages sent while the previous turn ended are read now (follow-up turn).
     if (!background) this.takeSteer(active);
     const isHeartbeat = active.origin === "heartbeat";
@@ -1065,6 +1085,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         recordUsage: (u) => this.recordUsage(timezone, u.vendor, u.inputTokens, u.outputTokens),
       },
     );
+    active.problem = result.problem ?? active.problem;
     this.recordRunCount(timezone, models[0]!.vendor);
 
     if (isHeartbeat) {
@@ -1150,6 +1171,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         step: null,
         failedSteps: result.failedSteps,
         endedAt: Date.now(),
+        problem: active.problem,
         ...(result.assistantMessageId ? { assistantMessageId: result.assistantMessageId } : {}),
       })
       .where(eq(schema.turns.runId, active.runId))
@@ -1989,6 +2011,11 @@ export class BotAgent extends Agent<HarnessEnv> {
     return models;
   }
 
+  private async mainVendor(settings: BotSettings): Promise<string> {
+    const slots = await (await this.hub()).getModelSlots();
+    return resolveBrain(slots, settings.brain).main.model.vendor;
+  }
+
   protected async modelFor(assignment: SlotAssignment, ledger: SecretLedger): Promise<TurnModel> {
     if (echoModelEnabled(this.env) && assignment.model.model === ECHO_MODEL_ID) {
       return { adapter: echoModel(), vendor: "echo", modelId: ECHO_MODEL_ID };
@@ -2060,6 +2087,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     settings: BotSettings,
     background: boolean,
     ledger?: SecretLedger,
+    onSignInExpired?: AppToolsOptions["onSignInExpired"],
   ): Promise<HarnessTool[]> {
     const hub = await this.hub();
     const port = hub as unknown as HubPort;
@@ -2095,7 +2123,7 @@ export class BotAgent extends Agent<HarnessEnv> {
               disableDestructive: settings.policy.levels.destructive === "deny",
             },
             settings.policy,
-            { connectedApps: connectedApps.map((a) => a.name || a.toolkit) },
+            { connectedApps: connectedApps.map((a) => a.name || a.toolkit), onSignInExpired },
           ),
         );
       }
@@ -2150,8 +2178,9 @@ export class BotAgent extends Agent<HarnessEnv> {
     return collectTools({ userId: this.ids.userId, botId: this.ids.botId, background }, tools);
   }
 
-  /** A Skill script from R2, only when the reviewed install marked the file `isScript`. */
+  /** A Skill script from R2, only when the Skill is on and the reviewed install marked the file `isScript`. */
   private async skillScript(slug: string, path: string): Promise<string | null> {
+    if (this.settings().disabledSkills.includes(slug)) return null;
     const row = await this.env.DB.prepare("SELECT r2_prefix, files FROM skills WHERE user_id = ?1 AND slug = ?2")
       .bind(this.ids.userId, slug)
       .first<{ r2_prefix: string; files: string }>();
@@ -2400,6 +2429,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       endedAt: row.endedAt === null ? null : new Date(row.endedAt).toISOString(),
       steps,
       actor: (row.actor as TurnState["actor"] | null) ?? null,
+      problem: (row.problem as TurnProblem | null) ?? null,
     };
   }
 
@@ -2434,6 +2464,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       startedAt: new Date(row.startedAt).toISOString(),
       endedAt: row.endedAt === null ? null : new Date(row.endedAt).toISOString(),
       actor: (row.actor as TurnState["actor"] | null) ?? null,
+      problem: (row.problem as TurnProblem | null) ?? null,
     };
   }
 
@@ -2683,13 +2714,15 @@ export class BotAgent extends Agent<HarnessEnv> {
           : desktopId && Object.hasOwn(projectFolders, desktopId)
             ? projectFolders[desktopId]
             : null;
-    if (desktopId && input.workingFolder !== undefined) {
-      if (input.workingFolder) {
-        const device = await this.relayStub().getDesktop(desktopId);
-        if (!device?.folders.some((f) => f.path === input.workingFolder)) throw new Error("Folder access removed");
-        projectFolders[desktopId] = input.workingFolder;
-      } else delete projectFolders[desktopId];
-    }
+    if (input.workingFolder) {
+      // A Bot without a selected Desktop uses the one that is online.
+      const relay = this.relayStub() as unknown as DesktopRelay;
+      const id = desktopId ?? (await relay.pickDesktop()) ?? (await relay.listDesktops())[0]?.id;
+      const device = id ? await relay.getDesktop(id) : null;
+      if (!device?.folders.some((f) => f.path === input.workingFolder))
+        throw codedError("conflict", "This folder is not allowed on the Desktop. Choose another folder.");
+      if (desktopId) projectFolders[desktopId] = input.workingFolder;
+    } else if (desktopId && input.workingFolder === null) delete projectFolders[desktopId];
     const saved = this.saveSettings({
       // Read again: the User can pause the Bot or change its Policy while the computer answers.
       ...this.settings(),

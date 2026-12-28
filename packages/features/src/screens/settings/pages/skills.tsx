@@ -107,10 +107,10 @@ function useStartReview(onReady: (slug: string) => void) {
 }
 
 /** The owner of the repository. A Skill has no logo. */
-const publisher = (skill: Pick<Skill, "repo">) => `By ${skill.repo.split("/")[0]}`;
+export const publisher = (skill: Pick<Skill, "repo">) => `By ${skill.repo.split("/")[0]}`;
 
 /** The update of the version that is installed now. An answer from before an update does not count. */
-const updateFor = (skill: Skill, updates: SkillUpdate[] | undefined) =>
+export const updateFor = (skill: Skill, updates: SkillUpdate[] | undefined) =>
   updates?.find((u) => u.slug === skill.slug && u.fromCommitSha === skill.commitSha);
 
 function NotLoaded({ onRetry }: { onRetry: () => unknown }) {

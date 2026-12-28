@@ -7,6 +7,7 @@ import {
   useQueries,
   useQuery,
   useQueryClient,
+  type InvalidateQueryFilters,
   type QueryClient,
   type QueryKey,
   type UseQueryOptions,
@@ -16,6 +17,7 @@ import type {
   Bot,
   BotDeletion,
   BotSettings,
+  BrainOverrides,
   ChannelView,
   ConversationKind,
   Delegation,
@@ -671,8 +673,11 @@ export function useUpdatePolicy(bot: string, onSaved?: () => void) {
   return useBotSettingsMutation(bot, (api, body: RouteBody<"updatePolicy">) => api.updatePolicy(bot, body), onSaved);
 }
 
+/** Changes the saved Models of the Bot. It reads them first: the request replaces all of them, and an earlier save can be new. */
 export function useSetBotBrain(bot: string) {
-  return useBotSettingsMutation(bot, (api, body: RouteBody<"setBotBrain">) => api.setBotBrain(bot, body));
+  return useBotSettingsMutation(bot, async (api, change: (saved: BrainOverrides) => RouteBody<"setBotBrain">) =>
+    api.setBotBrain(bot, change((await api.getBotSettings(bot)).brain)),
+  );
 }
 
 /** Composer suggestions: `@` Apps, `/` Skills. */
@@ -967,7 +972,7 @@ export function useActiveTurn(store: LiveStore, threadId = "main") {
  * Invalidate after a live event. React Query does not start a new request while the first one is still loading, and
  * that request can be older than the event. So load these queries one more time after it.
  */
-function refreshLive(qc: QueryClient, filters: { queryKey: readonly unknown[]; exact?: boolean }) {
+function refreshLive(qc: QueryClient, filters: InvalidateQueryFilters) {
   const firstLoad = qc
     .getQueryCache()
     .findAll(filters)
@@ -1483,6 +1488,8 @@ export function useUpdateNotificationSettings() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    // One at a time: an older answer must not replace a newer one.
+    scope: { id: queryKeys.notificationSettings.join("/") },
     mutationFn: (body: RouteBody<"updateNotificationSettings">) => api.updateNotificationSettings(body),
     onSuccess: (data) => qc.setQueryData(queryKeys.notificationSettings, data),
   });
@@ -2108,7 +2115,13 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
         socket.close();
         return;
       }
-      socket.onopen = () => setConnected(true);
+      socket.onopen = () => {
+        setConnected(true);
+        // The socket sends only new events: load what came while it was down, or before it opened.
+        refreshLive(qc, { predicate: ({ queryKey: k }) => k[0] === "bots" && k[2] === "approvals" });
+        refreshLive(qc, { queryKey: kind === "group" ? queryKeys.groupState(key) : queryKeys.channel(key) });
+        refreshLive(qc, { queryKey: queryKeys.conversations });
+      };
       socket.onmessage = (message: MessageEvent) => {
         const event = parseDuckbotEvent(typeof message.data === "string" ? message.data : "");
         if (!event) return;

@@ -42,6 +42,8 @@ export interface HubPort {
   createSecretRequest(raw: unknown, botId: string): Promise<SecretRequest>;
   findAppTools(query: string, config: ComposioSessionConfig): Promise<AppToolMatch[]>;
   executeAppTool(slug: string, args: Record<string, unknown>, config: ComposioSessionConfig): Promise<unknown>;
+  /** After a failed App tool: the sign-in of this App expired. */
+  appSignInExpired(toolkit: string): Promise<boolean>;
   callCustomMcpTool(serverId: string, name: string, args: Record<string, unknown>): Promise<unknown>;
 }
 
@@ -112,6 +114,8 @@ const UseAppToolInput = z.object({
 export interface AppToolsOptions {
   /** Connected and enabled App names (or toolkits) shown in `find_app_tools` description. */
   connectedApps?: ReadonlyArray<string>;
+  /** An App tool failed, because the sign-in of its App expired. */
+  onSignInExpired?: ((app: { toolkit: string; name: string }) => void) | undefined;
 }
 
 export function appTools(
@@ -124,8 +128,17 @@ export function appTools(
   const classify = (input: z.infer<typeof UseAppToolInput>): ActionClass =>
     classes.get(input.slug) ?? classifyAppTool(input.slug);
   const label = (input: z.infer<typeof UseAppToolInput>) => `Using ${appName(toolkitOf(input.slug))}`;
-  const execute = async (input: z.infer<typeof UseAppToolInput>) =>
-    hub.executeAppTool(input.slug, input.arguments, config);
+  const execute = async (input: z.infer<typeof UseAppToolInput>) => {
+    try {
+      return await hub.executeAppTool(input.slug, input.arguments, config);
+    } catch (error) {
+      const toolkit = toolkitOf(input.slug);
+      if (!options?.onSignInExpired || !(await hub.appSignInExpired(toolkit).catch(() => false))) throw error;
+      const name = appName(toolkit);
+      options.onSignInExpired({ toolkit, name });
+      throw new Error(`The sign-in of ${name} expired. The User must reconnect ${name}.`, { cause: error });
+    }
+  };
   const names = (options?.connectedApps ?? config.toolkits?.map(appName) ?? []).map((n) => n.trim()).filter(Boolean);
   const returns =
     "Returns slugs, classes, input schemas, and the Bot Policy of each tool: `allow` runs with use_app_tool, `ask` needs use_app_tool_with_approval, `deny` cannot run.";

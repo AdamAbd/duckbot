@@ -1,51 +1,58 @@
-import { useBotSettings, useSkills } from "@duckbot/data";
+import { useBotSettings, useSkillUpdates, useSkills } from "@duckbot/data";
 import type { Bot } from "@duckbot/domain";
-import { Box, Icon, Switch, Text, type ListSectionItem } from "@duckbot/ui";
-import { BookOpen, Plus } from "lucide-react";
+import { Box, Icon, ListSection, Switch, Text } from "@duckbot/ui";
+import { Plus } from "lucide-react";
+import { publisher, updateFor } from "../../settings/pages/skills";
 import { ErrorState, LoadingRows, errorMessage } from "../../settings/parts";
-import { Cards, Lead, useOptimisticSettings } from "./parts";
+import { Lead, useOptimisticSettings } from "./parts";
 
+/** `Skills` of one Bot (Figma 12.02 J7). A Skill that is off stays installed for the other Bots. */
 export function BotSkillsView({ bot, onMore }: { bot: Bot; onMore: () => void }) {
   const settings = useBotSettings(bot.slug);
   const skills = useSkills();
+  const updates = useSkillUpdates();
   const optimistic = useOptimisticSettings(bot.slug);
   if (settings.isPending || skills.isPending) return <LoadingRows rows={3} />;
   if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
   if (skills.isError) return <ErrorState error={skills.error} onRetry={() => skills.refetch()} />;
   const s = settings.data;
-  const items: ListSectionItem[] = [
-    ...skills.data.map((k) => ({
-      id: k.slug,
-      media: <Icon as={BookOpen} className="size-4" />,
-      title: k.name,
-      description: k.description || undefined,
-      actions: (
-        <Switch
-          aria-label={k.name}
-          checked={!s.disabledSkills.includes(k.slug)}
-          onCheckedChange={(on: boolean) => {
-            const next = on
-              ? s.disabledSkills.filter((x) => x !== k.slug)
-              : [...new Set([...s.disabledSkills, k.slug])];
-            optimistic.update({ disabledSkills: next }, { disabledSkills: next });
-          }}
-        />
-      ),
-    })),
-    {
-      id: "more",
-      media: <Icon as={Plus} className="size-4" />,
-      title: "More skills",
-      description: "Add in Settings",
-      chevron: true,
-      onSelect: onMore,
-    },
-  ];
+  const toggle = (slug: string, on: boolean) => {
+    const others = (optimistic.latest() ?? s).disabledSkills.filter((x) => x !== slug);
+    const disabledSkills = on ? others : [...others, slug];
+    optimistic.update({ disabledSkills }, { disabledSkills });
+  };
   return (
     <Box className="flex flex-col gap-5">
       <Lead>Pick the Skills {bot.name} can use.</Lead>
-      <Cards items={items} />
+      {skills.data.length > 0 ? (
+        <ListSection
+          items={skills.data.map((skill) => ({
+            id: skill.slug,
+            title: skill.name,
+            description: `${publisher(skill)}${updateFor(skill, updates.data) ? " · Update ready" : ""}`,
+            actions: (
+              <Switch
+                aria-label={skill.name}
+                checked={!s.disabledSkills.includes(skill.slug)}
+                onCheckedChange={(on: boolean) => toggle(skill.slug, on)}
+              />
+            ),
+          }))}
+        />
+      ) : null}
       {optimistic.error ? <Text className="text-sm text-destructive">{errorMessage(optimistic.error)}</Text> : null}
+      <ListSection
+        items={[
+          {
+            id: "more",
+            media: <Icon as={Plus} className="size-4" />,
+            title: "More skills",
+            description: "Add in Settings",
+            chevron: true,
+            onSelect: onMore,
+          },
+        ]}
+      />
     </Box>
   );
 }

@@ -8,7 +8,9 @@ import {
   type CodingAgent,
   type ModelSlot,
   type Policy,
+  ModelVendor as ModelVendorSchema,
   type StandInModel,
+  type TurnProblem,
   type WorkStep,
 } from "@duckbot/domain";
 import {
@@ -128,6 +130,8 @@ export interface TurnResult {
   interrupts: TurnInterrupt[];
   usedBackup: boolean;
   parts: MessagePart[];
+  /** Set when the User must update the Model key first. */
+  problem?: TurnProblem;
 }
 
 /** Errors that move the turn to the Backup Model: rate limits, overload, 5xx, network. */
@@ -159,6 +163,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
   const toolsByName = new Map(tools.map((t) => [t.name, t]));
   const interrupts: TurnInterrupt[] = [];
   let failed = false;
+  let problem: TurnProblem | undefined;
   let usedBackup = false;
   let warned = false;
   let assistantId: string | null = null;
@@ -507,6 +512,9 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       continue;
     }
     failed = true;
+    // A Coding Agent has its own key, so there is no provider to open.
+    if (code === "model_key_missing")
+      problem = { code: "model_key", vendor: ModelVendorSchema.safeParse(model.vendor).data ?? null };
     deps.emit({
       type: EventType.RUN_ERROR,
       runId: ctx.runId,
@@ -558,6 +566,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     interrupts,
     usedBackup,
     parts,
+    ...(problem ? { problem } : {}),
   };
 }
 

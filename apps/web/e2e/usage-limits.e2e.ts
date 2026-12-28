@@ -92,7 +92,12 @@ it("shows what is left, removes it at the reset time, and asks only Duck Bot on 
   expect(
     b.js<string>(`document.querySelector('[aria-label="Codex 5-hour limit"]').getAttribute("aria-valuetext")`),
   ).toBe("0% left");
-  expect(settings().match(/Weekly/g)).toHaveLength(1);
+  // `Warn me` below the limits names each limit again.
+  expect(
+    settings()
+      .split("Warn me")[0]!
+      .match(/Weekly/g),
+  ).toHaveLength(1);
   expect(settings()).not.toMatch(/% used|\$/);
 
   // The same page, without a reload.

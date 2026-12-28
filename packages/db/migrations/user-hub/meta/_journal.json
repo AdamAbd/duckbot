@@ -43,6 +43,13 @@
       "when": 1798419166274,
       "tag": "0005_messy_kate_bishop",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798424767941,
+      "tag": "0006_limit_warnings",
+      "breakpoints": true
     }
   ]
 }

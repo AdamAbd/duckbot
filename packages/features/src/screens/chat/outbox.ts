@@ -3,9 +3,10 @@ import { useSyncExternalStore } from "react";
 import { useUserText } from "../../app/config";
 import type { UserText } from "../../app/user-text";
 import { newId } from "./bot-socket";
+import type { OutgoingMessage } from "./chat-uploads";
 
 /**
- * User messages of one Group, Channel, or Thread that the server did not confirm yet. The list is
+ * User messages of one chat, Group, Channel, or Thread that the server did not confirm yet. The list is
  * outside React and in app storage: a message is not lost when the User opens another page before
  * the answer. On web and Desktop it also stays after the app closes (mobile keeps drafts in memory
  * only). Each message keeps its idempotency key, so a retry after a
@@ -19,13 +20,21 @@ export interface OutboxItem {
   text: string;
   /** A retry sends the same Quote, because the server compares it. */
   quote?: SurfaceQuote | undefined;
+  /** Direct chat: the Project for a Coding Agent. */
+  project?: OutgoingMessage["project"];
+  createdAt: number;
   status: "sending" | "failed";
   error?: unknown;
 }
 
-type Unsent = Pick<OutboxItem, "markdown" | "text" | "quote">;
-type SavedItem = Unsent & Pick<OutboxItem, "key">;
-export type Deliver = (text: string, idempotencyKey: string, quote?: SurfaceQuote) => Promise<unknown>;
+type Unsent = Pick<OutboxItem, "markdown" | "text" | "quote" | "project">;
+type SavedItem = Unsent & Pick<OutboxItem, "key" | "createdAt">;
+export type Deliver = (
+  text: string,
+  idempotencyKey: string,
+  quote?: SurfaceQuote,
+  project?: OutgoingMessage["project"],
+) => Promise<unknown>;
 
 /** The same message again keeps its key. */
 export function sameMessage(a: Pick<OutboxItem, "text" | "quote">, b: Pick<OutboxItem, "text" | "quote">): boolean {
@@ -59,12 +68,13 @@ export class Outbox {
   };
 
   /** `key`: the message had this key before and is the same again. */
-  send({ markdown, text, quote, key = newId("msg") }: Unsent & { key?: string }, deliver: Deliver): void {
+  send({ key = newId("msg"), ...message }: Unsent & { key?: string }, deliver: Deliver): void {
     // The User signed out, maybe in another tab: another User can have the session now.
     if (!this.userText.isOpen) return;
-    const item: OutboxItem = { key, markdown, text, quote, status: "sending" };
+    const saved: SavedItem = { ...message, key, createdAt: Date.now() };
+    const item: OutboxItem = { ...saved, status: "sending" };
     this.update([...this.items, item]);
-    this.save((saved) => [...saved, { key, markdown, text, quote }]);
+    this.save((list) => [...list, saved]);
     void this.run(item, deliver);
   }
 
@@ -85,7 +95,7 @@ export class Outbox {
 
   private async run(item: OutboxItem, deliver: Deliver): Promise<void> {
     try {
-      await deliver(item.text, item.key, ...(item.quote ? [item.quote] : []));
+      await deliver(item.text, item.key, ...args(item));
       this.remove(item.key);
     } catch (error) {
       // Sign-out deleted this message while it was on its way.
@@ -106,6 +116,11 @@ export class Outbox {
     const saved = change(load(this.userText.get(this.name)));
     this.userText.set(this.name, saved.length > 0 ? JSON.stringify(saved) : "");
   }
+}
+
+/** Only the values that the message has. */
+function args({ quote, project }: OutboxItem): [SurfaceQuote?, OutgoingMessage["project"]?] {
+  return project ? [quote, project] : quote ? [quote] : [];
 }
 
 function load(saved: string | null): SavedItem[] {

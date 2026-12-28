@@ -86,6 +86,38 @@ describe("Durable Object migrations", () => {
   });
 });
 
+describe("Limit warnings migration", () => {
+  const before = userHubMigrations.slice(
+    0,
+    userHubMigrations.findIndex((m) => m.tag === "0006_limit_warnings"),
+  );
+  const savedAfter = (...inserts: string[]) => {
+    const db = new DatabaseSync(":memory:");
+    const storage = fakeStorage(db);
+    migrateDurableObject(storage, before);
+    for (const insert of inserts) db.exec(insert);
+    migrateDurableObject(storage, userHubMigrations);
+    const row = db.prepare("SELECT value FROM settings WHERE key = 'notifications'").get() as
+      | { value: string }
+      | undefined;
+    return row && (JSON.parse(row.value) as unknown);
+  };
+  const setting = (key: string, value: unknown) =>
+    `INSERT INTO settings (key, value, updated_at) VALUES ('${key}', '${JSON.stringify(value)}', 1)`;
+
+  it("writes nothing for a new account", () => {
+    expect(savedAfter()).toBeUndefined();
+  });
+  it("keeps the switch off for an account that never changed it", () => {
+    expect(savedAfter(setting("timezone", "Asia/Jakarta"))).toEqual({ usageWarning: false });
+    expect(savedAfter(setting("notifications", { needsYou: false }))).toEqual({ needsYou: false, usageWarning: false });
+  });
+  it.each([true, false])("keeps a saved switch: %s", (usageWarning) => {
+    const saved = { needsYou: true, usageWarning };
+    expect(savedAfter(setting("notifications", saved))).toEqual(saved);
+  });
+});
+
 describe("Idempotency key migration", () => {
   it.each([
     [

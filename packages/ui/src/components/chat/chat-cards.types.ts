@@ -4,19 +4,9 @@ import type { ActionProps } from "../../lib/types";
 export interface ErrorCardProps {
   title: string;
   description: string;
-  /** The one button: `Try again` (Outline). */
+  /** The one button (Outline). Without this, the card has no button. */
   onRetry?: () => void;
   retryLabel?: string;
-  className?: string;
-}
-
-export interface ModelErrorProps {
-  /** Default `Your model key was rejected`. */
-  title?: string;
-  /** Default `Update it in Settings. Your message is saved.` */
-  description?: string;
-  onRetry?: () => void;
-  onUpdateKey?: () => void;
   className?: string;
 }
 

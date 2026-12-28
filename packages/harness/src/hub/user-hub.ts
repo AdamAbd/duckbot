@@ -51,7 +51,6 @@ import {
   type AppDetails,
   CODING_AGENT_LABELS,
   type CodingAgentUsageSnapshot,
-  DEFAULT_USAGE_WARNING_PERCENT,
   type DeskItem,
   type DeskView,
   type McpServerInfo,
@@ -68,6 +67,9 @@ import {
   type VaultStatus,
   type VendorEntry,
   type ProfileEntry,
+  type LimitWarning,
+  changeNotificationSettings,
+  limitWarnings,
   type BotDeletion,
   botAgentName,
   channelObjectName,
@@ -145,6 +147,8 @@ const OTHER_PROJECT = "This Secret is in another Infisical project";
 const infisicalWork = (name: string) => `infisical:${name}`;
 const ONBOARDING_KEY = "onboarding";
 const PROVIDER_PROBLEMS_KEY = "providerProblems";
+/** The limits that the User got a warning about, until they reset. */
+const LIMIT_WARNINGS_KEY = "limitWarnings";
 /** Answered Secret requests that the Bot did not get yet. */
 const UNTOLD_ANSWERS_KEY = "secret-answers-untold";
 
@@ -1426,7 +1430,7 @@ export class UserHub extends Agent<HarnessEnv> {
   async updateNotificationSettings(raw: unknown): Promise<NotificationSettings> {
     return rpc(async () => {
       const input = UpdateNotificationSettingsInput.parse(raw);
-      const next = NotificationSettings.parse({ ...(await this.getNotificationSettings()), ...input });
+      const next = changeNotificationSettings(await this.getNotificationSettings(), input);
       this.putSetting("notifications", next);
       return next;
     });
@@ -1620,29 +1624,37 @@ export class UserHub extends Agent<HarnessEnv> {
         set: row,
       })
       .run();
-    const crossed = (value: number | null, old: number | null | undefined, oldReset: number | null | undefined) =>
-      value !== null &&
-      value >= DEFAULT_USAGE_WARNING_PERCENT &&
-      (old == null ||
-        old < DEFAULT_USAGE_WARNING_PERCENT ||
-        (oldReset != null && previous && previous.checkedAt < oldReset && oldReset <= row.checkedAt));
-    const five = crossed(row.fiveHourPercent, previous?.fiveHourPercent, previous?.fiveHourResetsAt);
-    const weekly = crossed(row.sevenDayPercent, previous?.sevenDayPercent, previous?.sevenDayResetsAt);
-    if ((!five && !weekly) || !(await this.getNotificationSettings()).usageWarning) return;
+    await this.warnOfLimits(snapshot);
+  }
+
+  /** One Desk card for each limit that reached its level, until it resets (`limitWarnings`). */
+  private async warnOfLimits(snapshot: CodingAgentUsageSnapshot): Promise<void> {
+    const { fiveHourWarning, weeklyWarning } = await this.getNotificationSettings();
+    const check = () => {
+      const given = this.getSetting<LimitWarning[]>(LIMIT_WARNINGS_KEY) ?? [];
+      return limitWarnings(snapshot, { fiveHour: fiveHourWarning, weekly: weeklyWarning }, given, Date.now());
+    };
+    const first = check();
+    if (first.due.length === 0) return this.putSetting(LIMIT_WARNINGS_KEY, first.warnings);
     const chief = await this.env.DB.prepare(
       "SELECT id FROM bots WHERE user_id = ?1 AND role = 'chief-of-staff' LIMIT 1",
     )
       .bind(this.userId)
       .first<{ id: string }>();
     if (!chief) return;
-    await this.putDeskItemImpl({
-      type: "usage-warning",
-      botId: chief.id,
-      refId: `agent_usage_${crypto.randomUUID()}`,
-      title: `${CODING_AGENT_LABELS[row.agent]} limit is low`,
-      body: `${100 - Math.floor((five ? row.fiveHourPercent : row.sevenDayPercent) ?? 0)}% left of the ${five ? "5-hour" : "weekly"} limit.`,
-      meta: { source: "coding-agent", checkedAt: snapshot.checkedAt },
-    });
+    // Look again: another computer can report the same limit during the read.
+    const { warnings, due } = check();
+    this.putSetting(LIMIT_WARNINGS_KEY, warnings);
+    for (const { limit, left } of due) {
+      await this.putDeskItemImpl({
+        type: "usage-warning",
+        botId: chief.id,
+        refId: `agent_usage_${crypto.randomUUID()}`,
+        title: `${CODING_AGENT_LABELS[snapshot.agent]} limit is low`,
+        body: `${left}% left of the ${limit === "fiveHour" ? "5-hour" : "weekly"} limit.`,
+        meta: { source: "coding-agent", checkedAt: snapshot.checkedAt },
+      });
+    }
   }
 
   // ------------------------------------------------------- Apps (Composio)
@@ -1880,6 +1892,14 @@ export class UserHub extends Agent<HarnessEnv> {
     const apiKey = await this.internalSecret(COMPOSIO_KEY_NAME);
     const result = await this.withSession(config, (c, s) => c.executeTool(s, slug, args));
     return apiKey ? JSON.parse(redactSecrets(JSON.stringify(result ?? null), [apiKey])) : result;
+  }
+
+  /** An App tool failed. Ask Composio one time if the sign-in still works, because only Composio knows it. */
+  async appSignInExpired(toolkit: string): Promise<boolean> {
+    const read = () => this.db.select().from(schema.apps).where(eq(schema.apps.toolkit, toolkit)).get();
+    if (read()?.status === "connected") await this.refreshAppsImpl().catch(() => undefined);
+    const app = read();
+    return app?.status === "needs-sign-in" && app.connectedAt !== null;
   }
 
   /**

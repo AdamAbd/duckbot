@@ -161,9 +161,9 @@ Desktop and web Surfaces use one calm shell:
 - **Admin:** A separate page at `/admin` for the owner of the service, with its own sidebar. `Analytics` has `Overview`, `Users`, `Features`, and `Health`. `Catalog` has `Skills` and `Bots`. All other accounts see the normal `404` page. It never shows chat, Memory, or Secrets ([ADR 0017](../adr/0017-admin-owner-only.md)). Planned for [M48](../roadmap/phase-3-admin.md).
 - **Bot Panel:** Right-side panel for one Bot with `Profile`, `Policy` (`Simple` / `Custom`), and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`).
   - **Models:** The same cards as Settings → Models. The Advanced Models follow in an open list. `Default` is first in each picker and uses the choice in Settings.
-  - **Apps:** One switch for each App. The page of an App has one switch for each account. An account that is off for one Bot stays connected.
-  - **Skills:** Each row shows the name and the publisher, without an icon. Installed Skills in Settings use the same row.
-  - **Computers:** The computer shows its color. `Folders` shows each folder that the Bot can use. The User selects the folder where the Bot starts.
+  - **Apps:** One switch for each App and each custom MCP server. An App that is off for one Bot stays connected for the other Bots, and the server does not give its tools to that Bot in the next Run. The page of an App has one switch for each account.
+  - **Skills:** Each row shows the name and the publisher, without an icon, and one switch. Installed Skills in Settings use the same row. A Skill that is off is not in the prompt of the Bot, and the Bot cannot run its scripts.
+  - **Computers:** `Runs on` shows each computer and its state. The computer shows its color. `Folders` shows each folder that the Bot can use. The User selects the folder where the Bot starts, and that row shows `Starts here`. `Private folder` is the choice without a project. The server refuses a folder that the Desktop does not allow, for each request that sets a folder.
   - **Runs:** `Heartbeat` and `Quiet hours` use the same rows as Settings → Notifications.
   - **Policy:** `Simple` has the presets. `Custom` has one level for each Action Class. Advanced Mode does not hide or show these tabs.
     - After each saved change, a toast names the Bot. After an error, the panel shows the level that the server has.
@@ -180,7 +180,7 @@ Desktop and web Surfaces use one calm shell:
     - After success, the Bot leaves the sidebar and the User goes to the chat with the Chief of Staff. Other open Surfaces remove the Bot within 15 seconds.
   - **Mobile:** The Bot Panel is a drawer with a grabber and no ×.
   - **Profile:** The User changes the name and the instructions of the Bot. The next turn uses them. An empty name or a long text shows an error beside the field. After a failed save, the text stays and the User can try again.
-  - **Planned:** M23 adds the new cards of `Models`, `Skills`, `Computers`, and `Runs`, and the tab `Custom`. M35 adds the accounts, and M37 adds the Advanced Models. The current code uses the name `Advanced` for `Custom`. M28 adds `Delete Bot` to `Your Bots`. For the server, see [Bot Deletion](./cloudflare.md#bot-deletion).
+  - **Planned:** M28 adds `Delete Bot` to `Your Bots`. M35 adds the accounts of Apps, M36 adds the computer colors, and M37 adds the Advanced Models. For the server, see [Bot Deletion](./cloudflare.md#bot-deletion).
 - The read tool `get_current_model` returns the active provider, configured Model ID, and Model Slot. It follows failover.
 - **Model Slots and Effort:** Global defaults for `Main Model`, `Background Model`, and `Backup Model`, each with an `Effort` level (`Low`, `Medium`, `High`, `Max`). Each Bot can override these in Bot Panel → `Models`. Vendor adapters in `packages/domain` map Effort to vendor-supported values (Claude Code: `low/medium/high/xhigh/max`; Codex: `minimal/low/medium/high/xhigh`). `turn/model-router.ts` selects the protocol that accepts Effort together with tools: OpenAI Responses for GPT-5.4 and later, Anthropic Messages for Claude, and Chat Completions for all other Models. Only the Anthropic API gets `Max`; other vendors get `High`. A Model without Effort support gets no Effort field.
 - **Auth Layout:** Split layout with a Brand Panel (brand-blue `#0B4EB6` and yellow duckvatar) and Google, GitHub, and email sign-in. Mobile uses a bottom drawer for email.
@@ -195,7 +195,7 @@ Desktop and web Surfaces use one calm shell:
 
 The **Usage** Settings tab and Sidebar **Usage Ring** strictly separate two data sources ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).
 
-**Planned (M23):** Both tabs are in the code. One switch, `Warn me at 20% left`, is in place of the two `Warn me` menus ([#74](https://github.com/AdamAbd/duckbot/issues/74)). The design is:
+The page has two tabs:
 
 1. **`Limits` tab:** Vendor limits of each Coding Agent, from interactive Desktop sessions. This tab opens first.
 2. **`Bots` tab:** Duck Bot data. It shows Runs for each day, Runs for each Bot, and BYOK tokens for each Model vendor. Routines and Heartbeats appear only here. The User selects the period: `Today`, `7 days` (default), or `30 days`.
@@ -233,6 +233,14 @@ Four mandatory safety rules apply to the Coding Agent usage section:
 4. Send only numeric usage percentages and reset times to the cloud, never login tokens. Show no money amounts.
 
 The **`Warn me`** section has one menu for the 5-hour limit and one for the weekly limit: `Off`, `10% left`, `20% left` (default), `30% left`, or `50% left`. The setting applies to all Coding Agents. A warning posts a `usage-warning` card to Desk (`Needs you`) with the percent left. The card shows capture time (`checked hh:mm`) and never shows money.
+
+- The warning compares the same number that the page shows. With `20% left`, a limit at 21% gives no card and a limit at 20% gives one card.
+- Each limit gives one card until it resets. A changed level, a dismissed card, or a second computer with the same account gives no other card.
+- Duck Bot gets no account identifier. Checks with the same reset time are about the same limit.
+- If a Desktop sends no reset time, a lower percent used shows that the limit started again. Without that, the warning can come again one full length after the last one.
+- A new account starts with `20% left` for both limits. The migration keeps the choice of each earlier account: on is `20% left` for both limits, and off is `Off` for both.
+- An earlier app still reads and sends one switch, `usageWarning`. It is on when one or more limits have a level. If it changes, both limits change.
+- The daily Run warning of each Bot is separate, and this setting does not change it.
 
 ### Composer
 

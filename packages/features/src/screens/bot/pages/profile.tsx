@@ -122,7 +122,8 @@ export function ProfileTab({
   const skills = useSkills().data;
   const apps = useApps().data;
   // No value before the data is here: `None yet` would be wrong.
-  const overrides = settings ? Object.keys(settings.brain).length : 0;
+  const { agent, main, background, backup } = settings?.brain ?? {};
+  const overrides = [agent ?? main, background, backup].filter(Boolean).length;
   const onApps =
     settings && apps ? apps.connections.filter((c) => !settings.disabledApps.includes(c.toolkit)) : undefined;
   const onSkills =

@@ -189,6 +189,21 @@ describe("get_current_model", () => {
     },
   );
 });
+describe("A refused Model key", () => {
+  it.each([
+    ["openai", { code: "model_key", vendor: "openai" }],
+    // A Coding Agent has its own key.
+    ["codex", { code: "model_key", vendor: null }],
+  ] as const)("names the provider to repair for %s", async (vendor, problem) => {
+    spyConsole();
+    const adapter = fakeText();
+    adapter.setResponses([{ error: "401 Unauthorized" }]);
+    const { deps } = base([user("hi")], { models: [{ adapter, vendor, modelId: "m" }] });
+    const result = await runTurn(ctx("run_k"), deps);
+    expect(result).toMatchObject({ status: "failed", problem });
+  });
+});
+
 describe("Backup Model failover", () => {
   it("switches to the Backup Model on a 429 before any output", async () => {
     spyConsole();

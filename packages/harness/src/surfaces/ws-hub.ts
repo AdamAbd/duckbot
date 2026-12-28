@@ -1,4 +1,4 @@
-import { ChatAction, Quote } from "@duckbot/domain";
+import { ChatAction, MAX_USER_MESSAGE_CHARS, Quote } from "@duckbot/domain";
 import { chatParamsFromRequestBody, decodeWsFrame, encodeWsFrame, EventType, type StreamChunk } from "@tanstack/ai";
 
 /**
@@ -30,7 +30,8 @@ export type ParsedFrame =
     }
   | { kind: "abort"; runId: string }
   | { kind: "sync"; runId: string; afterSeq: number }
-  | { kind: "invalid"; reason: string };
+  /** `runId`: the message that the server refuses. */
+  | { kind: "invalid"; reason: string; runId?: string };
 
 /** Names of the Duck Bot sync events (mirror of `DUCKBOT_EVENTS` in @duckbot/data). */
 export const SYNC_EVENTS = {
@@ -63,7 +64,6 @@ export const SYNC_EVENTS = {
 export const SYNC_FRAME_TYPE = "duckbot.sync";
 
 const MAX_FRAME_BYTES = 256 * 1024;
-const MAX_TEXT = 32_000;
 
 function textOf(message: unknown): string {
   if (!message || typeof message !== "object") return "";
@@ -106,12 +106,12 @@ export async function parseClientFrame(data: string | ArrayBuffer): Promise<Pars
     let action: ChatAction | undefined;
     if (input.forwardedProps?.duckbot !== undefined) {
       const parsed = ChatAction.safeParse(input.forwardedProps.duckbot);
-      if (!parsed.success) return { kind: "invalid", reason: "action" };
+      if (!parsed.success) return { kind: "invalid", reason: "action", runId: params.runId };
       action = parsed.data;
     }
     // The message goes to the Bot also with a Quote that this version does not know.
     const quote = Quote.safeParse(input.forwardedProps?.duckbotQuote).data;
-    if (text.length > MAX_TEXT) return { kind: "invalid", reason: "too_long" };
+    if (text.length > MAX_USER_MESSAGE_CHARS) return { kind: "invalid", reason: "too_long", runId: params.runId };
     if (!text && !resume && action?.action !== "retry") return { kind: "invalid", reason: "empty" };
     return {
       kind: "run",

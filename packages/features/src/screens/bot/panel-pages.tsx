@@ -2,6 +2,7 @@ import type { Bot } from "@duckbot/domain";
 import type { BotPanelView } from "@duckbot/ui";
 import type { ComponentType } from "react";
 import { BotComputer } from "../computer/bot-computer";
+import type { SettingsParams } from "../settings/settings-tab";
 import type { botPanelParams, ProfileView } from "./bot-route";
 import { BotAppsView } from "./pages/apps";
 import { BotModelsView } from "./pages/models";
@@ -17,7 +18,7 @@ export interface BotPageProps {
   /** Open a tab of this panel, or one of its pages with `{ view }`. */
   open: (tab: BotPanelView, extra?: Parameters<typeof botPanelParams>[1]) => void;
   /** Open Settings above the panel. */
-  openSettings: (tab: "apps" | "skills" | "computers") => void;
+  openSettings: (tab: "models" | "apps" | "skills" | "computers", params?: SettingsParams) => void;
   navigate: (href: string) => void;
 }
 
@@ -50,11 +51,20 @@ export const BOT_TABS: Record<Exclude<BotPanelView, "memory">, ComponentType<Bot
 export const BOT_PAGES: Record<ProfileView | "runs", BotPage> = {
   models: {
     title: "Models",
-    Page: ({ bot, open }) => <BotModelsView bot={bot} onComputers={() => open("profile", { view: "computers" })} />,
+    Page: ({ bot, open, openSettings }) => (
+      <BotModelsView
+        bot={bot}
+        onComputers={() => open("profile", { view: "computers" })}
+        onAddProvider={() => openSettings("models", { add: "provider" })}
+        onOpenProvider={(provider) => openSettings("models", { provider })}
+      />
+    ),
   },
   apps: {
     title: "Apps",
-    Page: ({ bot, openSettings }) => <BotAppsView bot={bot} onMore={() => openSettings("apps")} />,
+    Page: ({ bot, openSettings }) => (
+      <BotAppsView bot={bot} onMore={() => openSettings("apps")} onApp={(app) => openSettings("apps", { app })} />
+    ),
   },
   skills: {
     title: "Skills",

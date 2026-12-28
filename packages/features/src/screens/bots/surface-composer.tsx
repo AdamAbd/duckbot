@@ -1,4 +1,4 @@
-import { ApiError, useApiClient, type ChatFilePlace } from "@duckbot/data";
+import { ApiError, useApiClient, type ApiClient, type ChatFilePlace } from "@duckbot/data";
 import { splitChatFiles, type SurfaceQuote } from "@duckbot/domain";
 import {
   Box,
@@ -61,6 +61,37 @@ function UnsentCard({
       secondaryAction={{ label: "Discard", onAction: onDiscard }}
       primaryAction={onRetry ? { label: "Retry", onAction: onRetry } : undefined}
     />
+  );
+}
+
+/** The User discards a message. Without an answer, the server can have the message with these files. */
+export function removeRefusedFiles(api: Pick<ApiClient, "removeChatFile">, place: ChatFilePlace, item: OutboxItem) {
+  if (!(item.error instanceof ApiError) || item.error.status >= 500) return;
+  for (const { id } of splitChatFiles(item.text).files) api.removeChatFile(place, id).catch(() => {});
+}
+
+/** Failed messages of a chat, above its Composer. */
+export function UnsentMessages({
+  items,
+  onDiscard,
+  onRetry,
+}: {
+  items: readonly OutboxItem[];
+  onDiscard: (item: OutboxItem) => void;
+  onRetry: (item: OutboxItem) => void;
+}) {
+  return (
+    <Box role="alert" className="flex w-full flex-col gap-2">
+      {items.map((item) => (
+        <UnsentCard
+          key={item.key}
+          text={short(messageLine(item))}
+          description={reason(item.error)}
+          onDiscard={() => onDiscard(item)}
+          onRetry={() => onRetry(item)}
+        />
+      ))}
+    </Box>
   );
 }
 
@@ -232,9 +263,7 @@ export function SurfaceComposer({
 
   const discard = (item: OutboxItem) => {
     outbox.remove(item.key);
-    // Without an answer, the message can be saved with these files.
-    if (!(item.error instanceof ApiError) || item.error.status >= 500) return;
-    for (const { id } of splitChatFiles(item.text).files) api.removeChatFile(place, id).catch(() => {});
+    removeRefusedFiles(api, place, item);
   };
 
   const onSubmit = ({ markdown, kept }: ComposerSubmit) => {

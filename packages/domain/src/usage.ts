@@ -59,15 +59,12 @@ export const UsageSummary = z.object({
 });
 export type UsageSummary = z.infer<typeof UsageSummary>;
 
-export const DEFAULT_USAGE_WARNING_PERCENT = 80;
-
-/** True when a snapshot crosses the `Warn me at <n>%` threshold (posts a `usage-warning` Desk card). */
-export function crossesUsageWarning(
-  snapshot: Pick<CodingAgentUsageSnapshot, "fiveHourPercent" | "sevenDayPercent">,
-  thresholdPercent = DEFAULT_USAGE_WARNING_PERCENT,
-): boolean {
-  return [snapshot.fiveHourPercent, snapshot.sevenDayPercent].some((p) => p !== null && p >= thresholdPercent);
-}
+/** Percent left at which a limit posts a `usage-warning` Desk card. */
+export const WARNING_LEVELS = [10, 20, 30, 50] as const;
+export const DEFAULT_WARNING_LEVEL = 20;
+/** `null` is `Off`. */
+export const WarningLevel = z.literal(WARNING_LEVELS).nullable();
+export type WarningLevel = z.infer<typeof WarningLevel>;
 
 const HOUR_MS = 3_600_000;
 /** Length of each limit of a Coding Agent. */
@@ -121,6 +118,77 @@ export function limitState(
   if (used === 0 || used === 100 || elapsed < windowMs * MIN_PACE_PART) return { ...state, evenLeft };
   const runsOutAt = checkedAt + (elapsed * (100 - used)) / used;
   return { ...state, evenLeft, runsOutAt: runsOutAt < resetsAt ? runsOutAt : null };
+}
+
+export type LimitName = keyof typeof LIMIT_WINDOW_MS;
+
+/** One warning that the User got. Duck Bot keeps it until the limit resets. */
+export interface LimitWarning {
+  agent: CodingAgent;
+  limit: LimitName;
+  desktopId: string;
+  usedPercent: number;
+  checkedAt: number;
+  /** `null`: the Desktop sent no usable reset time. */
+  resetsAt: number | null;
+  until: number;
+}
+type LimitCheck = Pick<LimitWarning, "usedPercent" | "checkedAt" | "resetsAt">;
+
+/** Two computers can send the same reset with a small difference. */
+const SAME_RESET_MS = 5 * 60_000;
+
+/**
+ * Is this check about the limit of the warning? Duck Bot gets no account identifier (ADR 0009). Two
+ * computers with the same account send the same reset time. Without that time, the used percent
+ * decides: it only grows until the reset, so a lower number later is a new start or another account.
+ */
+function isSameLimit(warning: LimitWarning, check: LimitCheck): boolean {
+  if (warning.resetsAt !== null && check.resetsAt !== null)
+    return Math.abs(warning.resetsAt - check.resetsAt) <= SAME_RESET_MS;
+  return check.checkedAt <= warning.checkedAt || check.usedPercent >= warning.usedPercent;
+}
+
+/**
+ * The warnings to post for one check: one for each limit at or below its level, until that limit
+ * resets. It compares the same percent left that the page shows. `warnings` is the list to keep.
+ */
+export function limitWarnings(
+  snapshot: CodingAgentUsageSnapshot,
+  levels: Record<LimitName, WarningLevel>,
+  given: readonly LimitWarning[],
+  now: number,
+): { warnings: LimitWarning[]; due: Array<{ limit: LimitName; left: number }> } {
+  const { agent, desktopId } = snapshot;
+  const checkedAt = Date.parse(snapshot.checkedAt);
+  let warnings = given.filter((w) => w.until > now);
+  const due: Array<{ limit: LimitName; left: number }> = [];
+  const limits = [
+    ["fiveHour", snapshot.fiveHourPercent, snapshot.fiveHourResetsAt],
+    ["weekly", snapshot.sevenDayPercent, snapshot.sevenDayResetsAt],
+  ] as const;
+  for (const [limit, usedPercent, resetsAt] of limits) {
+    if (usedPercent === null) continue;
+    const windowMs = LIMIT_WINDOW_MS[limit];
+    const state = limitState({ usedPercent, resetsAt, checkedAt: snapshot.checkedAt, windowMs }, now);
+    if (state.kind === "reset") continue;
+    const check: LimitCheck = { usedPercent: 100 - state.left, checkedAt, resetsAt: state.resetsAt };
+    const isAbout = (w: LimitWarning) => w.agent === agent && w.limit === limit;
+    // Without a reset time, only the computer of the warning can show that its limit started again.
+    warnings = warnings.filter(
+      (w) =>
+        !isAbout(w) ||
+        w.desktopId !== desktopId ||
+        (w.resetsAt !== null && check.resetsAt !== null) ||
+        isSameLimit(w, check),
+    );
+    const level = levels[limit];
+    if (level === null || state.left > level) continue;
+    if (warnings.some((w) => isAbout(w) && isSameLimit(w, check))) continue;
+    warnings.push({ agent, limit, desktopId, ...check, until: state.validUntil + SAME_RESET_MS });
+    due.push({ limit, left: state.left });
+  }
+  return { warnings, due };
 }
 
 /**
