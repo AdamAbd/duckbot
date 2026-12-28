@@ -2,7 +2,7 @@
 
 [Models flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) · Code and vendor check 24 December 2026
 
-**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The Models of a provider are in groups by type ([#204](https://github.com/AdamAbd/duckbot/issues/204)). The global Decision Model selects the Bots in a Group ([#209](https://github.com/AdamAbd/duckbot/issues/209)). Each Bot can have its own Advanced Models ([#211](https://github.com/AdamAbd/duckbot/issues/211)). The User can speak a message on web and Desktop ([#213](https://github.com/AdamAbd/duckbot/issues/213)). The other work of M37 and M44 has not started.
+**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The Models of a provider are in groups by type ([#204](https://github.com/AdamAbd/duckbot/issues/204)). The global Decision Model selects the Bots in a Group ([#209](https://github.com/AdamAbd/duckbot/issues/209)). Each Bot can have its own Advanced Models ([#211](https://github.com/AdamAbd/duckbot/issues/211)). The User can speak a message on web and Desktop ([#213](https://github.com/AdamAbd/duckbot/issues/213)). The User can open, copy, and download a sent picture ([#214](https://github.com/AdamAbd/duckbot/issues/214)). The other work of M37 and M44 has not started.
 
 **Goal:** The User sees only the options that each Model supports. The User can also select Models for decisions, images, and voice.
 
@@ -124,7 +124,7 @@ The owner made these decisions on 24 December 2026.
 |---|---|
 | Data | Add four optional Advanced Models to the global settings, and an optional override for each Bot. A Bot without an override uses the global choice. Keep Main, Background, and Backup unchanged |
 | Decision | Use `decide()` with `choice`, `score`, and `boolean` |
-| Image | Use `generateImage()`. Offer quality and shape. Save each picture in R2 as an attachment |
+| Image | Use `generateImage()`. Offer quality and shape. Save each picture in R2 as an attachment, with its `width` and `height`. The chat shows, opens, copies, and downloads it as a sent picture ([chat.md](../architecture/chat.md#large-picture)) |
 | Speech | Use `generateSpeech()`. Offer only the voices of the selected Model. Add `Read aloud` to the More menu and the mobile menu of a Bot reply |
 | Transcription | Use `generateTranscription()`. Put the text in the Composer. The User sends it |
 | Keys | Keep BYOK Keys on the server. Tell the User which vendor receives the audio or picture |
