@@ -67,8 +67,10 @@ export const ActivityLogEntry = z.object({
   kind: ActivityKind,
   /** Redacted summary (the row title). Secret values are removed before storage. */
   summary: z.string().max(2000),
-  /** Muted second line, for example `Approval · waiting` (Activity Milestone Timeline). */
+  /** Second line, for example `Approved` (Activity Milestone Timeline). */
   detail: z.string().max(200).default(""),
+  /** The Approval of this entry still needs the User. */
+  waiting: z.boolean().default(false),
   createdAt: Timestamp,
 });
 export type ActivityLogEntry = z.infer<typeof ActivityLogEntry>;

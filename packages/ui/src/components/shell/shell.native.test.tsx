@@ -49,13 +49,14 @@ describe("native AppShell", () => {
     for (const text of ["Needs your Approval", "Mon", "99+"]) expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getByLabelText("More than 99 unread messages")).toBeTruthy();
   });
-  it("exposes both History and More", () => {
-    const history = vi.fn(),
+  it("Work and More share one pill", () => {
+    const work = vi.fn(),
       more = vi.fn();
-    render(<TopBar onHistory={history} onMore={more} />);
-    fireEvent.click(screen.getByLabelText("History"));
+    render(<TopBar onWork={work} onMore={more} />);
+    expect(screen.getByLabelText("Work").parentElement).toBe(screen.getByLabelText("More").parentElement);
+    fireEvent.click(screen.getByLabelText("Work"));
     fireEvent.click(screen.getByLabelText("More"));
-    expect(history).toHaveBeenCalledOnce();
+    expect(work).toHaveBeenCalledOnce();
     expect(more).toHaveBeenCalledOnce();
   });
   it("shows the view switch, one title and the actions of a page", () => {

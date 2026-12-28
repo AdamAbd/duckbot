@@ -139,6 +139,8 @@ export interface StartInput {
   /** Desktop missing: use the Computer (scheduled fallback). */
   allowFallback?: boolean;
   file?: { path: string; content: string };
+  /** Stop of the turn. No Run starts after it. */
+  signal?: AbortSignal;
 }
 
 export const CODING_EVENTS = {
@@ -465,8 +467,9 @@ export class CodingRunManager implements ExecutorSink {
     ) {
       branch = await this.taskBranch(projectDir, input.projectTask);
     }
-    // `Pause all Runs` came during the checks above. No `await` between this check and the insert.
-    if (this.stops !== stops) throw new ExecutorError("cancelled", "Stopped before the Run started");
+    // `Pause all Runs` or Stop of the turn came during the checks above. No `await` between this check and the insert.
+    if (this.stops !== stops || input.signal?.aborted)
+      throw new ExecutorError("cancelled", "Stopped before the Run started");
     this.d.db
       .insert(schema.codingRuns)
       .values({
@@ -1010,6 +1013,7 @@ export class CodingRunManager implements ExecutorSink {
 
   /** Runs whose turn was stopped. */
   async cancelForTurn(turnRunId: string): Promise<void> {
-    for (const r of this.active()) if (r.turnRunId === turnRunId) await this.cancel(r.id, "user");
+    const runs = this.active().filter((r) => r.turnRunId === turnRunId);
+    await Promise.all(runs.map((r) => this.cancel(r.id, "user")));
   }
 }

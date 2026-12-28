@@ -176,6 +176,11 @@ describe("Chat and replies", () => {
         }
       },
     });
+    // Before the failed step, so that the list has one clear day.
+    await s.shoot("02-chat-and-replies", "work-idle", {
+      path: `${chat(COS)}?panel=work`,
+      ready: `${hasText("Not working right now")} && ${hasText("Activity today")}`,
+    });
     await s.ask(COS, "/fail");
     await s.shoot("02-chat-and-replies", "failed-step", { path: chat(COS), ready: hasText("/fail") });
     await s.ask(COS, "/openui question");
@@ -353,6 +358,10 @@ describe("Approvals and Secrets", () => {
     await s.shoot("02-chat-and-replies", "working", {
       path: chat(COS),
       ready: `!!document.querySelector('button[aria-label="Stop"]')`,
+    });
+    await s.shoot("02-chat-and-replies", "work-panel", {
+      path: `${chat(COS)}?panel=work`,
+      ready: hasText("Working for"),
     });
     await s.shoot("02-chat-and-replies", "working-send-waits", {
       path: chat(COS),
