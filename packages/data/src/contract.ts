@@ -19,6 +19,7 @@ import {
   AddVendorInput,
   AppCatalogItem,
   AppConnection,
+  AppDetails,
   AppConnectLink,
   Approval,
   ApprovalStatus,
@@ -74,8 +75,10 @@ import {
   SecretMetadata,
   SecretRequest,
   Skill,
+  SkillFileText,
   SkillReview,
   SkillReviewInput,
+  SkillUpdate,
   SuggestionTrigger,
   TurnState,
   UpdateAccountInput,
@@ -178,6 +181,8 @@ export type WsTicketResponse = z.infer<typeof WsTicketResponse>;
 
 export const ApprovalsQuery = z.object({ status: ApprovalStatus.optional() });
 
+/** `keepValue`: take the Secret out of the list only. Its value stays in Infisical. */
+export const DeleteSecretQuery = z.object({ keepValue: z.literal("1").optional() });
 export const TurnsQuery = z.object({ thread: z.string().min(1).max(128).optional() });
 export const DeskQuery = z.object({ bot: z.string().optional(), type: DeskItemType.optional() });
 /** M2 query shapes. */
@@ -426,7 +431,7 @@ export const API = {
     path: "/api/bots/:bot/settings",
     body: UpdateBotSettingsInput,
     response: BotSettings,
-    summary: "Change Mode (Simple/Advanced), Heartbeat, Run budget, execution, or App/Skill/MCP toggles.",
+    summary: "Change Heartbeat, Run budget, execution, or App/Skill/MCP toggles.",
   }),
   updatePolicy: route({
     method: "PATCH",
@@ -804,7 +809,7 @@ export const API = {
     path: "/api/vault/secrets/:id",
     body: undefined,
     response: Ok,
-    summary: "Delete one Secret.",
+    summary: "Delete one Secret, also in Infisical. With `?keepValue=1`, remove only its row.",
   }),
   getSecretRequest: route({
     method: "GET",
@@ -846,7 +851,7 @@ export const API = {
     path: "/api/vault/infisical",
     body: undefined,
     response: VaultStatus,
-    summary: "Disconnect Infisical (409 while Secrets still live there).",
+    summary: "Disconnect Infisical and delete its sign-in data. Its Secrets stay as rows that are not available.",
   }),
   setVaultDefault: route({
     method: "PUT",
@@ -925,6 +930,13 @@ export const API = {
     response: AppConnectLink,
     summary: "Composio sign-in link for one App (expires in 10 minutes). Open it in the system browser.",
   }),
+  getApp: route({
+    method: "GET",
+    path: "/api/apps/:toolkit",
+    body: undefined,
+    response: AppDetails,
+    summary: "What one App can do, by Action Class. It needs no Composio Key.",
+  }),
   disconnectApp: route({
     method: "DELETE",
     path: "/api/apps/:toolkit",
@@ -987,6 +999,20 @@ export const API = {
     body: undefined,
     response: z.array(Skill),
     summary: "Installed Skills (pinned commit SHA).",
+  }),
+  listSkillUpdates: route({
+    method: "GET",
+    path: "/api/skill-updates",
+    body: undefined,
+    response: z.array(SkillUpdate),
+    summary: "Newer versions of installed Skills. GitHub gets at most one check for each Skill in 6 hours.",
+  }),
+  readSkillFile: route({
+    method: "GET",
+    path: "/api/skills/:slug/file",
+    body: undefined,
+    response: SkillFileText,
+    summary: "One file of an installed Skill as plain text (`?path=`, at most 64,000 characters).",
   }),
   reviewSkill: route({
     method: "POST",
@@ -1165,8 +1191,9 @@ export const API = {
     method: "POST",
     path: "/api/bots/:bot/pause",
     body: PauseBotInput,
-    response: Bot,
-    summary: "`Pause this Bot` (`paused: true`) or resume it. Running work stops now.",
+    response: Bot.extend({ computersNotAnswered: z.array(z.string()).optional() }),
+    summary:
+      "`Pause this Bot` (`paused: true`) or resume it. Running work stops now. `computersNotAnswered`: a Run there can still be active.",
   }),
   listDelegations: route({
     method: "GET",
@@ -1247,7 +1274,8 @@ export const API = {
     path: "/api/groups/:group/messages",
     body: PostGroupMessageInput,
     response: Ok,
-    summary: "User message. The Responder Mode picks who replies; replies arrive over the socket.",
+    summary:
+      "User message, with up to four files of this Group. The Responder Mode picks who replies; replies arrive over the socket.",
   }),
   continueGroup: route({
     method: "POST",
@@ -1269,6 +1297,28 @@ export const API = {
     body: undefined,
     response: WsTicketResponse,
     summary: "Single-use ticket for the Group socket (bearer clients).",
+  }),
+
+  uploadGroupFile: route({
+    method: "POST",
+    path: "/api/groups/:group/attachments",
+    body: UploadChatFile,
+    response: ChatFile,
+    summary: "Upload a file for a Group. The files of a Group belong to it, not to one Bot.",
+  }),
+  groupFile: route({
+    method: "GET",
+    path: "/api/groups/:group/attachments",
+    body: undefined,
+    response: z.instanceof(Blob),
+    summary: "The bytes of one file (`?id=`), not JSON. Use `ApiClient.chatFile`.",
+  }),
+  removeGroupFile: route({
+    method: "DELETE",
+    path: "/api/groups/:group/attachments",
+    body: ChatFile.pick({ id: true }),
+    response: Ok,
+    summary: "Remove a file from a draft in a Group.",
   }),
 
   // ---- M6 Channels ----
@@ -1334,6 +1384,27 @@ export const API = {
     body: PostReplyInput,
     response: Ok,
     summary: "User reply in a Thread (Thread Panel `Reply`).",
+  }),
+  uploadChannelFile: route({
+    method: "POST",
+    path: "/api/channels/:channel/attachments",
+    body: UploadChatFile,
+    response: ChatFile,
+    summary: "Upload a file for a new Thread or a reply of a Channel.",
+  }),
+  channelFile: route({
+    method: "GET",
+    path: "/api/channels/:channel/attachments",
+    body: undefined,
+    response: z.instanceof(Blob),
+    summary: "The bytes of one file (`?id=`), not JSON. Use `ApiClient.chatFile`.",
+  }),
+  removeChannelFile: route({
+    method: "DELETE",
+    path: "/api/channels/:channel/attachments",
+    body: ChatFile.pick({ id: true }),
+    response: Ok,
+    summary: "Remove a file from a draft in a Channel.",
   }),
   setThreadLabels: route({
     method: "PUT",

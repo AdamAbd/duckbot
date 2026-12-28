@@ -103,6 +103,100 @@ describe("Composer", () => {
     expect(onSubmit).toHaveBeenLastCalledWith({ markdown: "again", mentions: [] });
   });
 
+  describe.each(["enter", "mod-enter"] as const)("Send with %s", (sendWith) => {
+    const send = sendWith === "enter" ? {} : { ctrlKey: true };
+
+    it("sends with its key", async () => {
+      const { type, key, onSubmit } = await setup({ sendWith });
+      type("hi");
+      key("Enter", send);
+      expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ markdown: "hi", mentions: [] });
+    });
+
+    it("Shift+Enter adds a new line in text, a list, a quote and a code block", async () => {
+      for (const start of ["", "- ", "> ", "``` "]) {
+        const { editor, type, key, onSubmit } = await setup({ sendWith });
+        type(`${start}one`);
+        key("Enter", { shiftKey: true });
+        type("two");
+        expect(editor.getText({ blockSeparator: "\n" }).trim()).toBe("one\ntwo");
+        if (start === "- ") expect(editor.isActive("bulletList")).toBe(true);
+        if (start === "> ") expect(editor.isActive("blockquote")).toBe(true);
+        if (start === "``` ") expect(editor.isActive("codeBlock")).toBe(true);
+        expect(onSubmit).not.toHaveBeenCalled();
+        cleanup();
+      }
+    });
+
+    it("Enter stays in a list and in a code block", async () => {
+      for (const [start, node] of [
+        ["- ", "bulletList"],
+        ["``` ", "codeBlock"],
+      ] as const) {
+        const { editor, type, key, onSubmit } = await setup({ sendWith });
+        type(`${start}one`);
+        key("Enter");
+        type("two");
+        expect(editor.isActive(node)).toBe(true);
+        expect(editor.getText({ blockSeparator: "\n" }).trim()).toMatch(/^one\n+two$/);
+        expect(onSubmit).not.toHaveBeenCalled();
+        cleanup();
+      }
+    });
+
+    it("makes a code block from ``` and Enter", async () => {
+      const { editor, type, key, onSubmit } = await setup({ sendWith });
+      type("```ts");
+      key("Enter");
+      expect(editor.isActive("codeBlock", { language: "ts" })).toBe(true);
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it("Enter selects a row of the open list, also with the send key", async () => {
+      for (const init of [{}, { ctrlKey: true }]) {
+        const { editor, type, key, onSubmit } = await setup({
+          sendWith,
+          mentionItems: [{ id: "gmail", label: "Gmail", group: "Apps" }],
+        });
+        type("@g");
+        await screen.findByRole("option");
+        key("Enter", init);
+        expect(editor.getText()).toContain("@Gmail");
+        expect(onSubmit).not.toHaveBeenCalled();
+        cleanup();
+      }
+    });
+
+    it("Enter that confirms a word of an input method does not send", async () => {
+      const { editor, dom, type, key, onSubmit } = await setup({ sendWith });
+      type("にほん");
+      act(() => void fireEvent.compositionStart(dom));
+      key("Enter", { isComposing: true, keyCode: 229 });
+      key("Enter", { isComposing: true, keyCode: 229, ...send });
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(editor.getText()).toBe("にほん");
+    });
+  });
+
+  it("with `mod-enter`, Enter adds a new line, and a new choice applies at once", async () => {
+    const onSubmit = vi.fn();
+    const view = render(<Composer onSubmit={onSubmit} sendWith="mod-enter" defaultValue="one" autoFocus />);
+    const dom = await waitFor(() => {
+      const el = view.container.querySelector<HTMLElement & { editor?: Editor }>(".tiptap");
+      if (!el?.editor) throw new Error("editor not ready");
+      return el;
+    });
+    const editor = dom.editor as Editor;
+    act(() => void editor.commands.setTextSelection(4));
+    act(() => void fireEvent.keyDown(dom, { key: "Enter" }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    act(() => void editor.commands.insertContent("two"));
+    expect(editor.getText({ blockSeparator: "\n" })).toBe("one\ntwo");
+    view.rerender(<Composer onSubmit={onSubmit} sendWith="enter" defaultValue="one" autoFocus />);
+    act(() => void fireEvent.keyDown(dom, { key: "Enter" }));
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
   it("does not send an empty message", async () => {
     const { key, onSubmit } = await setup();
     key("Enter");

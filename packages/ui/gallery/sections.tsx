@@ -58,6 +58,8 @@ import {
   GroupHeader,
   Input,
   JumpButton,
+  LimitMeter,
+  ListCard,
   ListSection,
   AttachmentTile,
   ModelError,
@@ -494,6 +496,21 @@ export const sections: Section[] = [
             </div>
             <BotIdentity name="Launch team" characters={["research-bot", "code-bot"]} detail="3 Bots" />
             <BotIdentity name="pricing-desk" />
+            <Row label="Limit Meter: left, may run out, reached, reset">
+              <ListCard className="w-[602px]">
+                <LimitMeter name="5-hour" label="5-hour limit" left={67} evenLeft={56} detail="Resets 13:00" />
+                <LimitMeter
+                  name="Weekly"
+                  label="Weekly limit"
+                  left={34}
+                  evenLeft={71}
+                  detail="Resets Monday"
+                  warning="May run out Saturday"
+                />
+                <LimitMeter name="5-hour" label="5-hour limit" left={0} evenLeft={40} detail="Resets 13:00" />
+                <LimitMeter name="Weekly" label="Weekly limit" left={null} detail="Waiting for next check" />
+              </ListCard>
+            </Row>
             <Row label="Usage Ring + popover body">
               <UsageRing limits={[0.3, 0.7]} />
               <UsageRing limits={[0.95]} />

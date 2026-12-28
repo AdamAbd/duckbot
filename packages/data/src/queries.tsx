@@ -77,9 +77,12 @@ export const queryKeys = {
   vaultStatus: ["vault", "status"] as const,
   vendors: ["settings", "vendors"] as const,
   apps: ["apps"] as const,
+  app: (toolkit: string) => ["apps", "details", toolkit] as const,
   appsWebhook: ["apps", "webhook"] as const,
   mcp: ["mcp"] as const,
   skills: ["skills"] as const,
+  skillUpdates: ["skills", "updates"] as const,
+  skillFile: (slug: string, commitSha: string, path: string) => ["skills", "file", slug, commitSha, path] as const,
   memory: (bot: string) => ["bots", bot, "memory"] as const,
   profile: (bot: string) => ["bots", bot, "memory", "profile"] as const,
   proposals: (bot: string, status?: string) => ["bots", bot, "memory", "proposals", status ?? "all"] as const,
@@ -218,6 +221,18 @@ export function useConversations() {
   });
 }
 
+/**
+ * Web and Desktop: a window that gets the focus counts as a return to the app. The browser event for
+ * a hidden tab does not cover a window that stays visible behind another one.
+ */
+export function useWindowFocus(): void {
+  useEffect(() => {
+    const onFocus = () => focusManager.onFocus();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+}
+
 /** False while the browser tab is hidden or the app is in the background. */
 export function usePageVisible(): boolean {
   return useSyncExternalStore(
@@ -345,17 +360,21 @@ export function useSaveSecret() {
   });
 }
 
+/** Everything that shows if a key is there. */
+async function refreshSecretUsers(qc: QueryClient) {
+  const keys = [queryKeys.secrets, queryKeys.computers, queryKeys.vendors, queryKeys.apps];
+  await Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
+}
+
 export function useDeleteSecret() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteSecret(id),
-    onSuccess: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: queryKeys.secrets }),
-        qc.invalidateQueries({ queryKey: queryKeys.computers }),
-      ]);
-    },
+    mutationFn: ({ id, keepValue }: { id: string; keepValue?: boolean }) => api.deleteSecret(id, keepValue),
+    // Offline, fail now. A delete that waits would go out later without a click.
+    networkMode: "always",
+    // Also after an error: another Surface can have deleted or disconnected it.
+    onSettled: () => refreshSecretUsers(qc),
   });
 }
 
@@ -379,12 +398,44 @@ export function useSetModelSlots() {
   });
 }
 
+const UPDATE_ME = ["me", "update"] as const;
+
+/** Shows the new values at once. If the save fails, the old values come back. */
 export function useUpdateMe() {
   const api = useApiClient();
   const qc = useQueryClient();
+  type Me = Awaited<ReturnType<typeof api.me>>;
   return useMutation({
+    mutationKey: UPDATE_ME,
+    // One save at a time: the last choice of the User is the last write.
+    scope: { id: "me" },
+    // Without a network, the save fails at once and does not wait for the network.
+    networkMode: "always",
     mutationFn: (body: RouteBody<"updateMe">) => api.updateMe(body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.me }),
+    onMutate: async (body) => {
+      await qc.cancelQueries({ queryKey: queryKeys.me });
+      const before = qc.getQueryData<Me>(queryKeys.me)?.user;
+      qc.setQueryData<Me>(queryKeys.me, (me) => me && { ...me, user: { ...me.user, ...body } });
+      return { before };
+    },
+    onError: (_error, body, saved) => {
+      const old = saved?.before;
+      if (!old) return;
+      // A newer choice stays.
+      const restore = (user: Me["user"]): Me["user"] => {
+        const failed = (Object.keys(body) as (keyof typeof body)[]).filter((key) => user[key] === body[key]);
+        return { ...user, ...Object.fromEntries(failed.map((key) => [key, old[key]])) };
+      };
+      qc.setQueryData<Me>(queryKeys.me, (me) => me && { ...me, user: restore(me.user) });
+      // A newer save that waits must not go back to the value that failed.
+      for (const m of qc.getMutationCache().findAll({ mutationKey: UPDATE_ME, status: "pending" })) {
+        const waiting = m.state.context as typeof saved;
+        if (waiting?.before) waiting.before = restore(waiting.before);
+      }
+    },
+    // While a newer save waits, the answer of the server is older than the choice on the screen.
+    onSettled: () =>
+      qc.isMutating({ mutationKey: UPDATE_ME }) > 1 ? undefined : qc.invalidateQueries({ queryKey: queryKeys.me }),
   });
 }
 
@@ -536,14 +587,33 @@ export function useBotSettings(bot: string) {
   return useAuthQuery({ queryKey: queryKeys.botSettings(bot), queryFn: () => api.getBotSettings(bot) });
 }
 
+/** The settings of more than one Bot, in the order of `bots`. It uses the same cache as `useBotSettings`. */
+export function useSettingsOfBots(bots: readonly string[]) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const authAllowed = useAuthAllowed();
+  return useQueries({
+    queries: bots.map((bot) => ({
+      queryKey: queryKeys.botSettings(bot),
+      queryFn: () => api.getBotSettings(bot),
+      enabled: () => authAllowed && isAuthAllowed(qc),
+      retry: resolveAuthRetry(qc, undefined),
+    })),
+  });
+}
+
+/** All saves of one Bot use this key and its scope. */
+const botSettingsSave = (bot: string) => [...queryKeys.botSettings(bot), "save"];
+
 function useBotSettingsMutation<B>(
   bot: string,
   fn: (api: ApiClient, body: B) => ReturnType<ApiClient["getBotSettings"]>,
+  onSaved?: () => void,
 ) {
   const api = useApiClient();
   const qc = useQueryClient();
   const queryKey = queryKeys.botSettings(bot);
-  const mutationKey = [...queryKey, "save"];
+  const mutationKey = botSettingsSave(bot);
   /** False while a newer save waits. An older answer must not replace a newer choice on the screen. */
   const isLast = () => qc.isMutating({ mutationKey }) === 1;
   return useMutation({
@@ -552,6 +622,7 @@ function useBotSettingsMutation<B>(
     scope: { id: mutationKey.join("/") },
     mutationFn: (body: B) => fn(api, body),
     onSuccess: (data) => {
+      onSaved?.();
       if (isLast()) qc.setQueryData(queryKey, data);
     },
     // The answers to the older saves were not used, so read the settings again.
@@ -565,9 +636,12 @@ export function useUpdateBotSettings(bot: string) {
   return useBotSettingsMutation(bot, (api, body: RouteBody<"updateBotSettings">) => api.updateBotSettings(bot, body));
 }
 
-/** Policy preset or levels. The server refuses permanent Allow for spend/destructive (ApiError `conflict`). */
-export function useUpdatePolicy(bot: string) {
-  return useBotSettingsMutation(bot, (api, body: RouteBody<"updatePolicy">) => api.updatePolicy(bot, body));
+/**
+ * Policy preset or levels. The server refuses permanent Allow for spend/destructive (ApiError `conflict`).
+ * `onSaved` runs for each saved change, also when the panel is closed.
+ */
+export function useUpdatePolicy(bot: string, onSaved?: () => void) {
+  return useBotSettingsMutation(bot, (api, body: RouteBody<"updatePolicy">) => api.updatePolicy(bot, body), onSaved);
 }
 
 export function useSetBotBrain(bot: string) {
@@ -658,9 +732,11 @@ function useVaultMutation<B>(fn: (api: ApiClient, body: B) => ReturnType<ApiClie
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: B) => fn(api, body),
+    // Offline, fail now. A change that waits would go out later without a click.
+    networkMode: "always",
     onSuccess: async (data) => {
       qc.setQueryData(queryKeys.vaultStatus, data);
-      await qc.invalidateQueries({ queryKey: queryKeys.secrets });
+      await refreshSecretUsers(qc);
     },
   });
 }
@@ -713,6 +789,12 @@ export function useRemoveVendor() {
 export function useApps() {
   const api = useApiClient();
   return useAuthQuery({ queryKey: queryKeys.apps, queryFn: () => api.listApps() });
+}
+
+/** What one App can do, by Action Class. It needs no Composio Key. */
+export function useApp(toolkit: string) {
+  const api = useApiClient();
+  return useAuthQuery({ queryKey: queryKeys.app(toolkit), queryFn: () => api.getApp(toolkit) });
 }
 
 export function useConnectApp() {
@@ -785,6 +867,27 @@ export function useRemoveMcpServer() {
 export function useSkills() {
   const api = useApiClient();
   return useAuthQuery({ queryKey: queryKeys.skills, queryFn: () => api.listSkills() });
+}
+
+/** Newer versions. It is a second request, so a failed check never hides the installed Skills. */
+export function useSkillUpdates() {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: queryKeys.skillUpdates,
+    queryFn: () => api.listSkillUpdates(),
+    staleTime: 30 * 60_000,
+    retry: false,
+  });
+}
+
+export function useSkillFile(slug: string, commitSha: string, path: string, { enabled = true } = {}) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: queryKeys.skillFile(slug, commitSha, path),
+    queryFn: () => api.readSkillFile(slug, path),
+    enabled,
+    staleTime: Infinity,
+  });
 }
 
 /** Step 1: fetch every file for review (nothing installs yet). */
@@ -1566,16 +1669,26 @@ export function useDeleteBot() {
   return useMutation({ mutationFn: (bot: string) => api.deleteBot(bot), onSuccess: invalidate });
 }
 
-/** Bot Panel `Pause this Bot`. */
-export function usePauseBot(bot: string) {
+/** Bot Panel `Pause this Bot`. `onDone` also runs when the panel is closed. */
+export function usePauseBot(bot: string, onDone?: (result: Awaited<ReturnType<ApiClient["pauseBot"]>>) => void) {
   const api = useApiClient();
   const invalidate = useInvalidateBots();
   const qc = useQueryClient();
+  const mutationKey = botSettingsSave(bot);
   return useMutation({
+    mutationKey,
+    scope: { id: mutationKey.join("/") },
+    // Offline, fail now. A pause that waits would go out later without a click.
+    networkMode: "always",
     mutationFn: (paused: boolean) => api.pauseBot(bot, paused),
-    onSuccess: async () => {
-      await invalidate();
-      await qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) });
+    onSuccess: (result) => {
+      onDone?.(result);
+      return Promise.all([invalidate(), qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) })]);
+    },
+    // The answer can be lost after the server saved the change. No wait: offline, these reads do not end.
+    onError: () => {
+      void invalidate();
+      void qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) });
     },
   });
 }
@@ -1703,7 +1816,8 @@ export function usePostGroupMessage(group: string) {
   const qc = useQueryClient();
   return useMutation({
     ...POST_MESSAGE,
-    mutationFn: (body: RouteBody<"postGroupMessage">) => api.postGroupMessage(group, body.text, body.idempotencyKey),
+    mutationFn: (body: RouteBody<"postGroupMessage">) =>
+      api.postGroupMessage(group, body.text, body.idempotencyKey, body.attachments),
     onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.groupState(group) }),
   });
 }

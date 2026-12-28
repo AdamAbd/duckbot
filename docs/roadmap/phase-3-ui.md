@@ -79,8 +79,8 @@ The owner closed the open questions of 21 tickets. The code has only the changes
 | Email card | M22 includes the card for an incoming email in the chat. | [#67](https://github.com/AdamAbd/duckbot/issues/67) |
 | Usage period | The menu has `Today`, `7 days` (default), and `30 days`. | [#73](https://github.com/AdamAbd/duckbot/issues/73) |
 | App catalog | Duck Bot has its own catalog file. The owner updates it with a script that reads the Composio list, and examines it before a release. `Most used` uses the Composio order. The number of Apps comes from the file. | [#77](https://github.com/AdamAbd/duckbot/issues/77) |
-| Disconnect Infisical | Duck Bot does not refuse. The dialog names the Secrets that stop. Their values stay in Infisical, and their rows show `Not available`. They work again after the User connects the same project. The User can remove a row without a change in Infisical. | [#80](https://github.com/AdamAbd/duckbot/issues/80) |
-| Action Class labels (OD-10.8) | `execute` is `Run code`, and `destructive` is `Delete`. The description of `Delete` also names a force-push and the cancellation of a subscription. | [#82](https://github.com/AdamAbd/duckbot/issues/82) |
+| Disconnect Infisical | Duck Bot does not refuse. The dialog names the Secrets that stop. Their values stay in Infisical, and their rows show `Not available`. They work again after the User connects the same project. The User can remove a row without a change in Infisical. Done on web and Desktop. | [#80](https://github.com/AdamAbd/duckbot/issues/80) |
+| Action Class labels (OD-10.8) | `execute` is `Run code`, and `destructive` is `Delete`. The description of `Delete` also names a force-push and the cancellation of a subscription. Done on web and Desktop. | [#82](https://github.com/AdamAbd/duckbot/issues/82) |
 | Trigger changes | A Bot always asks before it adds or resumes a Trigger, also with *Act freely*. A pause asks only in a background Run. This is the rule for Routines. Done on web and Desktop. | [#120](https://github.com/AdamAbd/duckbot/issues/120) |
 | Link of a Report | The Report card has `Turn off link`. Done on web and Desktop. | [#121](https://github.com/AdamAbd/duckbot/issues/121) |
 | Webhook address of an App Trigger | It shows on the App page. | [#78](https://github.com/AdamAbd/duckbot/issues/78) |
@@ -127,7 +127,7 @@ The `In the code today` column comes from the code. It names the phase that adde
 | Sign-in | Phase 1: Google, GitHub, or email on one server | `Use your own server`, and `Continue with Apple` on iOS ([phase-3-expansion.md](phase-3-expansion.md)) | M25 and M26 |
 | Theme and Time zone | Phase 1: Time zone in `Account`. Phase 2: Theme in `Account` | In `General`, with Theme pictures, `Send with`, and a notice for a different time zone | M23 |
 | Usage | Phase 1: percent used, two sections, and one `Warn me at 80%` switch | Percent left, `Limits` and `Bots` tabs, and a warning for each limit ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)) | M23 |
-| Apps | Phase 1: a searchable grid | A catalog with details pages | M23: the catalog is done in [#77](https://github.com/AdamAbd/duckbot/issues/77), and the details pages are in [#78](https://github.com/AdamAbd/duckbot/issues/78). Direct sign-in is in [M34](phase-3-apps.md) |
+| Apps | Phase 1: a searchable grid | A catalog with details pages | M23: the catalog is done in [#77](https://github.com/AdamAbd/duckbot/issues/77), and the details pages are done in [#78](https://github.com/AdamAbd/duckbot/issues/78). Direct sign-in is in [M34](phase-3-apps.md) |
 | Skills | Phase 1: a list of installed Skills | Topic cards, a ranked list, safety checks, and own Skills ([phase-3-skills.md](phase-3-skills.md)) | M23 for the installed list and the details pages. M45 for the catalog |
 | Models | Phase 1: Model Slots and Effort. After Phase 2: a Coding Agent as the Main model ([ADR 0012](../adr/0012-interactive-agent-brain.md)) | Three cards, one picker, and one repair for each provider problem ([harness.md](../architecture/harness.md)). More in [phase-3-models.md](phase-3-models.md) | M23. M36, M37 and M44 for the new functions |
 | Computers | Phase 1: folders of a Desktop only in the Desktop app. A removal stops the affected Runs | [phase-3-cli.md](phase-3-cli.md) | M38 to M40 |
@@ -319,7 +319,7 @@ Each shared component must keep one prop contract with `.web.tsx` and `.native.t
 **Exit criteria**
 
 - [ ] Permission denial, validation errors and unsaved changes pass on each Surface.
-- [ ] Each Policy change shows the Bot that receives it.
+- [x] Each Policy change shows the Bot that receives it.
 - [ ] Delete Bot stops the active Run and removes the chats, Memory, Routines, and memberships of the Bot. Messages in Groups and Channels stay.
 - [ ] After Delete Bot, no private data of the Bot remains in D1, its Durable Object, R2, or the Memory index. If one step fails, Duck Bot tries it again and does not show success.
 - [ ] The Chief of Staff shows no `Delete Bot`, and the server refuses the request.

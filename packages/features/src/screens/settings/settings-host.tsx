@@ -3,6 +3,7 @@ import { Icon, SettingsModal, toast, type SettingsModalGroup } from "@duckbot/ui
 import { useCallback, useState } from "react";
 import { HeaderActionContext, type PageHeaderAction } from "./header";
 import { useOverlayNavigation } from "./navigation";
+import { searchSettings } from "./settings-search";
 import {
   closedSettingsParams,
   isSettingsOpen,
@@ -70,6 +71,10 @@ function OpenSettings({
   const [action, setAction] = useState<PageHeaderAction | null>(null);
   const signOut = useSignOut();
   const groups = useGroups(tabs);
+  // Not in the address, and gone when Settings closes.
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<string | null>(null);
+  const found = searchSettings(tabs, query, usePlatform().kind);
 
   const open = useCallback(
     (next: SettingsParams, options: OpenSettingsOptions = {}) =>
@@ -87,12 +92,36 @@ function OpenSettings({
         open
         onOpenChange={(o) => (o ? undefined : nav.setParams(closedSettingsParams(), { hash: null }))}
         groups={groups}
+        search={{
+          query,
+          onQueryChange: (next) => {
+            setQuery(next);
+            setPicked(null);
+          },
+          results: found.map((f) => ({
+            id: f.id,
+            label: f.setting.label,
+            tab: f.tab.label,
+            icon: <Icon as={f.tab.icon} />,
+            active: f.id === picked && f.tab === tab,
+          })),
+          onSelect: (id) => {
+            const result = found.find((f) => f.id === id);
+            if (!result) return;
+            setPicked(id);
+            open(result.setting.params ?? {}, { tab: result.tab.id });
+          },
+        }}
         tab={tab.id}
         onTabChange={(id) => open({}, { tab: id })}
         title={text(page.title, params)}
         description={text(page.description, params)}
         pageKey={`${tab.id}/${tab.pages.indexOf(page)}`}
-        onBack={page === tab.pages[0] ? undefined : () => open(page.back ?? {})}
+        onBack={
+          page === tab.pages[0]
+            ? undefined
+            : () => open((typeof page.back === "function" ? page.back(params) : page.back) ?? {})
+        }
         action={action ?? undefined}
         actionVariant={action?.variant}
         bottomBar={page.BottomBar ? <page.BottomBar params={params} open={open} /> : undefined}

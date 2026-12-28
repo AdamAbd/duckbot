@@ -26,6 +26,7 @@ import { Route as ApiMeRouteImport } from './routes/api/me'
 import { Route as ApiOnboardingRouteImport } from './routes/api/onboarding'
 import { Route as ApiReportsRouteImport } from './routes/api/reports'
 import { Route as ApiRoutinesRouteImport } from './routes/api/routines'
+import { Route as ApiSkillUpdatesRouteImport } from './routes/api/skill-updates'
 import { Route as ApiSkillsRouteImport } from './routes/api/skills'
 import { Route as ApiTasksRouteImport } from './routes/api/tasks'
 import { Route as ApiUsageRouteImport } from './routes/api/usage'
@@ -83,6 +84,7 @@ import { Route as ApiBotsBotSuggestionsRouteImport } from './routes/api/bots.$bo
 import { Route as ApiBotsBotTurnsRouteImport } from './routes/api/bots.$bot.turns'
 import { Route as ApiBotsBotWorkRouteImport } from './routes/api/bots.$bot.work'
 import { Route as ApiBotsBotWsTicketRouteImport } from './routes/api/bots.$bot.ws-ticket'
+import { Route as ApiChannelsChannelAttachmentsRouteImport } from './routes/api/channels.$channel.attachments'
 import { Route as ApiChannelsChannelStateRouteImport } from './routes/api/channels.$channel.state'
 import { Route as ApiChannelsChannelThreadsRouteImport } from './routes/api/channels.$channel.threads'
 import { Route as ApiChannelsChannelWsTicketRouteImport } from './routes/api/channels.$channel.ws-ticket'
@@ -92,6 +94,7 @@ import { Route as ApiDesktopsDesktopIdDetectRouteImport } from './routes/api/des
 import { Route as ApiDesktopsPairingPairingIdRouteImport } from './routes/api/desktops.pairing.$pairingId'
 import { Route as ApiDesktopsPairingConfirmRouteImport } from './routes/api/desktops.pairing.confirm'
 import { Route as ApiDevVendorPolicyAgentRouteImport } from './routes/api/dev.vendor-policy.$agent'
+import { Route as ApiGroupsGroupAttachmentsRouteImport } from './routes/api/groups.$group.attachments'
 import { Route as ApiGroupsGroupContinueRouteImport } from './routes/api/groups.$group.continue'
 import { Route as ApiGroupsGroupMessagesRouteImport } from './routes/api/groups.$group.messages'
 import { Route as ApiGroupsGroupStateRouteImport } from './routes/api/groups.$group.state'
@@ -100,6 +103,7 @@ import { Route as ApiGroupsGroupWsTicketRouteImport } from './routes/api/groups.
 import { Route as ApiMcpIdRefreshRouteImport } from './routes/api/mcp.$id.refresh'
 import { Route as ApiMcpIdToolsRouteImport } from './routes/api/mcp.$id.tools'
 import { Route as ApiSettingsVendorsVendorRouteImport } from './routes/api/settings.vendors.$vendor'
+import { Route as ApiSkillsSlugFileRouteImport } from './routes/api/skills.$slug.file'
 import { Route as ApiSkillsSlugReviewUpdateRouteImport } from './routes/api/skills.$slug.review-update'
 import { Route as ApiTasksTaskMoveRouteImport } from './routes/api/tasks.$task.move'
 import { Route as ApiTasksTaskReleaseRouteImport } from './routes/api/tasks.$task.release'
@@ -218,6 +222,11 @@ const ApiReportsRoute = ApiReportsRouteImport.update({
 const ApiRoutinesRoute = ApiRoutinesRouteImport.update({
   id: '/api/routines',
   path: '/api/routines',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSkillUpdatesRoute = ApiSkillUpdatesRouteImport.update({
+  id: '/api/skill-updates',
+  path: '/api/skill-updates',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSkillsRoute = ApiSkillsRouteImport.update({
@@ -508,6 +517,12 @@ const ApiBotsBotWsTicketRoute = ApiBotsBotWsTicketRouteImport.update({
   path: '/ws-ticket',
   getParentRoute: () => ApiBotsBotRoute,
 } as any)
+const ApiChannelsChannelAttachmentsRoute =
+  ApiChannelsChannelAttachmentsRouteImport.update({
+    id: '/attachments',
+    path: '/attachments',
+    getParentRoute: () => ApiChannelsChannelRoute,
+  } as any)
 const ApiChannelsChannelStateRoute = ApiChannelsChannelStateRouteImport.update({
   id: '/state',
   path: '/state',
@@ -559,6 +574,12 @@ const ApiDevVendorPolicyAgentRoute = ApiDevVendorPolicyAgentRouteImport.update({
   path: '/api/dev/vendor-policy/$agent',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiGroupsGroupAttachmentsRoute =
+  ApiGroupsGroupAttachmentsRouteImport.update({
+    id: '/attachments',
+    path: '/attachments',
+    getParentRoute: () => ApiGroupsGroupRoute,
+  } as any)
 const ApiGroupsGroupContinueRoute = ApiGroupsGroupContinueRouteImport.update({
   id: '/continue',
   path: '/continue',
@@ -600,6 +621,11 @@ const ApiSettingsVendorsVendorRoute =
     path: '/$vendor',
     getParentRoute: () => ApiSettingsVendorsRoute,
   } as any)
+const ApiSkillsSlugFileRoute = ApiSkillsSlugFileRouteImport.update({
+  id: '/file',
+  path: '/file',
+  getParentRoute: () => ApiSkillsSlugRoute,
+} as any)
 const ApiSkillsSlugReviewUpdateRoute =
   ApiSkillsSlugReviewUpdateRouteImport.update({
     id: '/review-update',
@@ -808,6 +834,7 @@ export interface FileRoutesByFullPath {
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
+  '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
   '/api/usage': typeof ApiUsageRoute
@@ -865,6 +892,7 @@ export interface FileRoutesByFullPath {
   '/api/bots/$bot/turns': typeof ApiBotsBotTurnsRoute
   '/api/bots/$bot/work': typeof ApiBotsBotWorkRoute
   '/api/bots/$bot/ws-ticket': typeof ApiBotsBotWsTicketRoute
+  '/api/channels/$channel/attachments': typeof ApiChannelsChannelAttachmentsRoute
   '/api/channels/$channel/state': typeof ApiChannelsChannelStateRoute
   '/api/channels/$channel/threads': typeof ApiChannelsChannelThreadsRouteWithChildren
   '/api/channels/$channel/ws-ticket': typeof ApiChannelsChannelWsTicketRoute
@@ -874,6 +902,7 @@ export interface FileRoutesByFullPath {
   '/api/desktops/pairing/$pairingId': typeof ApiDesktopsPairingPairingIdRoute
   '/api/desktops/pairing/confirm': typeof ApiDesktopsPairingConfirmRoute
   '/api/dev/vendor-policy/$agent': typeof ApiDevVendorPolicyAgentRoute
+  '/api/groups/$group/attachments': typeof ApiGroupsGroupAttachmentsRoute
   '/api/groups/$group/continue': typeof ApiGroupsGroupContinueRoute
   '/api/groups/$group/messages': typeof ApiGroupsGroupMessagesRoute
   '/api/groups/$group/state': typeof ApiGroupsGroupStateRoute
@@ -882,6 +911,7 @@ export interface FileRoutesByFullPath {
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
+  '/api/skills/$slug/file': typeof ApiSkillsSlugFileRoute
   '/api/skills/$slug/review-update': typeof ApiSkillsSlugReviewUpdateRoute
   '/api/tasks/$task/move': typeof ApiTasksTaskMoveRoute
   '/api/tasks/$task/release': typeof ApiTasksTaskReleaseRoute
@@ -935,6 +965,7 @@ export interface FileRoutesByTo {
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
+  '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
   '/api/usage': typeof ApiUsageRoute
@@ -992,6 +1023,7 @@ export interface FileRoutesByTo {
   '/api/bots/$bot/turns': typeof ApiBotsBotTurnsRoute
   '/api/bots/$bot/work': typeof ApiBotsBotWorkRoute
   '/api/bots/$bot/ws-ticket': typeof ApiBotsBotWsTicketRoute
+  '/api/channels/$channel/attachments': typeof ApiChannelsChannelAttachmentsRoute
   '/api/channels/$channel/state': typeof ApiChannelsChannelStateRoute
   '/api/channels/$channel/threads': typeof ApiChannelsChannelThreadsRouteWithChildren
   '/api/channels/$channel/ws-ticket': typeof ApiChannelsChannelWsTicketRoute
@@ -1001,6 +1033,7 @@ export interface FileRoutesByTo {
   '/api/desktops/pairing/$pairingId': typeof ApiDesktopsPairingPairingIdRoute
   '/api/desktops/pairing/confirm': typeof ApiDesktopsPairingConfirmRoute
   '/api/dev/vendor-policy/$agent': typeof ApiDevVendorPolicyAgentRoute
+  '/api/groups/$group/attachments': typeof ApiGroupsGroupAttachmentsRoute
   '/api/groups/$group/continue': typeof ApiGroupsGroupContinueRoute
   '/api/groups/$group/messages': typeof ApiGroupsGroupMessagesRoute
   '/api/groups/$group/state': typeof ApiGroupsGroupStateRoute
@@ -1009,6 +1042,7 @@ export interface FileRoutesByTo {
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
+  '/api/skills/$slug/file': typeof ApiSkillsSlugFileRoute
   '/api/skills/$slug/review-update': typeof ApiSkillsSlugReviewUpdateRoute
   '/api/tasks/$task/move': typeof ApiTasksTaskMoveRoute
   '/api/tasks/$task/release': typeof ApiTasksTaskReleaseRoute
@@ -1063,6 +1097,7 @@ export interface FileRoutesById {
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
+  '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
   '/api/tasks': typeof ApiTasksRouteWithChildren
   '/api/usage': typeof ApiUsageRoute
@@ -1120,6 +1155,7 @@ export interface FileRoutesById {
   '/api/bots/$bot/turns': typeof ApiBotsBotTurnsRoute
   '/api/bots/$bot/work': typeof ApiBotsBotWorkRoute
   '/api/bots/$bot/ws-ticket': typeof ApiBotsBotWsTicketRoute
+  '/api/channels/$channel/attachments': typeof ApiChannelsChannelAttachmentsRoute
   '/api/channels/$channel/state': typeof ApiChannelsChannelStateRoute
   '/api/channels/$channel/threads': typeof ApiChannelsChannelThreadsRouteWithChildren
   '/api/channels/$channel/ws-ticket': typeof ApiChannelsChannelWsTicketRoute
@@ -1129,6 +1165,7 @@ export interface FileRoutesById {
   '/api/desktops/pairing/$pairingId': typeof ApiDesktopsPairingPairingIdRoute
   '/api/desktops/pairing/confirm': typeof ApiDesktopsPairingConfirmRoute
   '/api/dev/vendor-policy/$agent': typeof ApiDevVendorPolicyAgentRoute
+  '/api/groups/$group/attachments': typeof ApiGroupsGroupAttachmentsRoute
   '/api/groups/$group/continue': typeof ApiGroupsGroupContinueRoute
   '/api/groups/$group/messages': typeof ApiGroupsGroupMessagesRoute
   '/api/groups/$group/state': typeof ApiGroupsGroupStateRoute
@@ -1137,6 +1174,7 @@ export interface FileRoutesById {
   '/api/mcp/$id/refresh': typeof ApiMcpIdRefreshRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
+  '/api/skills/$slug/file': typeof ApiSkillsSlugFileRoute
   '/api/skills/$slug/review-update': typeof ApiSkillsSlugReviewUpdateRoute
   '/api/tasks/$task/move': typeof ApiTasksTaskMoveRoute
   '/api/tasks/$task/release': typeof ApiTasksTaskReleaseRoute
@@ -1192,6 +1230,7 @@ export interface FileRouteTypes {
     | '/api/onboarding'
     | '/api/reports'
     | '/api/routines'
+    | '/api/skill-updates'
     | '/api/skills'
     | '/api/tasks'
     | '/api/usage'
@@ -1249,6 +1288,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/turns'
     | '/api/bots/$bot/work'
     | '/api/bots/$bot/ws-ticket'
+    | '/api/channels/$channel/attachments'
     | '/api/channels/$channel/state'
     | '/api/channels/$channel/threads'
     | '/api/channels/$channel/ws-ticket'
@@ -1258,6 +1298,7 @@ export interface FileRouteTypes {
     | '/api/desktops/pairing/$pairingId'
     | '/api/desktops/pairing/confirm'
     | '/api/dev/vendor-policy/$agent'
+    | '/api/groups/$group/attachments'
     | '/api/groups/$group/continue'
     | '/api/groups/$group/messages'
     | '/api/groups/$group/state'
@@ -1266,6 +1307,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
     | '/api/settings/vendors/$vendor'
+    | '/api/skills/$slug/file'
     | '/api/skills/$slug/review-update'
     | '/api/tasks/$task/move'
     | '/api/tasks/$task/release'
@@ -1319,6 +1361,7 @@ export interface FileRouteTypes {
     | '/api/onboarding'
     | '/api/reports'
     | '/api/routines'
+    | '/api/skill-updates'
     | '/api/skills'
     | '/api/tasks'
     | '/api/usage'
@@ -1376,6 +1419,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/turns'
     | '/api/bots/$bot/work'
     | '/api/bots/$bot/ws-ticket'
+    | '/api/channels/$channel/attachments'
     | '/api/channels/$channel/state'
     | '/api/channels/$channel/threads'
     | '/api/channels/$channel/ws-ticket'
@@ -1385,6 +1429,7 @@ export interface FileRouteTypes {
     | '/api/desktops/pairing/$pairingId'
     | '/api/desktops/pairing/confirm'
     | '/api/dev/vendor-policy/$agent'
+    | '/api/groups/$group/attachments'
     | '/api/groups/$group/continue'
     | '/api/groups/$group/messages'
     | '/api/groups/$group/state'
@@ -1393,6 +1438,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
     | '/api/settings/vendors/$vendor'
+    | '/api/skills/$slug/file'
     | '/api/skills/$slug/review-update'
     | '/api/tasks/$task/move'
     | '/api/tasks/$task/release'
@@ -1446,6 +1492,7 @@ export interface FileRouteTypes {
     | '/api/onboarding'
     | '/api/reports'
     | '/api/routines'
+    | '/api/skill-updates'
     | '/api/skills'
     | '/api/tasks'
     | '/api/usage'
@@ -1503,6 +1550,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/turns'
     | '/api/bots/$bot/work'
     | '/api/bots/$bot/ws-ticket'
+    | '/api/channels/$channel/attachments'
     | '/api/channels/$channel/state'
     | '/api/channels/$channel/threads'
     | '/api/channels/$channel/ws-ticket'
@@ -1512,6 +1560,7 @@ export interface FileRouteTypes {
     | '/api/desktops/pairing/$pairingId'
     | '/api/desktops/pairing/confirm'
     | '/api/dev/vendor-policy/$agent'
+    | '/api/groups/$group/attachments'
     | '/api/groups/$group/continue'
     | '/api/groups/$group/messages'
     | '/api/groups/$group/state'
@@ -1520,6 +1569,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/refresh'
     | '/api/mcp/$id/tools'
     | '/api/settings/vendors/$vendor'
+    | '/api/skills/$slug/file'
     | '/api/skills/$slug/review-update'
     | '/api/tasks/$task/move'
     | '/api/tasks/$task/release'
@@ -1574,6 +1624,7 @@ export interface RootRouteChildren {
   ApiOnboardingRoute: typeof ApiOnboardingRoute
   ApiReportsRoute: typeof ApiReportsRouteWithChildren
   ApiRoutinesRoute: typeof ApiRoutinesRoute
+  ApiSkillUpdatesRoute: typeof ApiSkillUpdatesRoute
   ApiSkillsRoute: typeof ApiSkillsRouteWithChildren
   ApiTasksRoute: typeof ApiTasksRouteWithChildren
   ApiUsageRoute: typeof ApiUsageRoute
@@ -1724,6 +1775,13 @@ declare module '@tanstack/react-router' {
       path: '/api/routines'
       fullPath: '/api/routines'
       preLoaderRoute: typeof ApiRoutinesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/skill-updates': {
+      id: '/api/skill-updates'
+      path: '/api/skill-updates'
+      fullPath: '/api/skill-updates'
+      preLoaderRoute: typeof ApiSkillUpdatesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/skills': {
@@ -2125,6 +2183,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiBotsBotWsTicketRouteImport
       parentRoute: typeof ApiBotsBotRoute
     }
+    '/api/channels/$channel/attachments': {
+      id: '/api/channels/$channel/attachments'
+      path: '/attachments'
+      fullPath: '/api/channels/$channel/attachments'
+      preLoaderRoute: typeof ApiChannelsChannelAttachmentsRouteImport
+      parentRoute: typeof ApiChannelsChannelRoute
+    }
     '/api/channels/$channel/state': {
       id: '/api/channels/$channel/state'
       path: '/state'
@@ -2188,6 +2253,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiDevVendorPolicyAgentRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/groups/$group/attachments': {
+      id: '/api/groups/$group/attachments'
+      path: '/attachments'
+      fullPath: '/api/groups/$group/attachments'
+      preLoaderRoute: typeof ApiGroupsGroupAttachmentsRouteImport
+      parentRoute: typeof ApiGroupsGroupRoute
+    }
     '/api/groups/$group/continue': {
       id: '/api/groups/$group/continue'
       path: '/continue'
@@ -2243,6 +2315,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/settings/vendors/$vendor'
       preLoaderRoute: typeof ApiSettingsVendorsVendorRouteImport
       parentRoute: typeof ApiSettingsVendorsRoute
+    }
+    '/api/skills/$slug/file': {
+      id: '/api/skills/$slug/file'
+      path: '/file'
+      fullPath: '/api/skills/$slug/file'
+      preLoaderRoute: typeof ApiSkillsSlugFileRouteImport
+      parentRoute: typeof ApiSkillsSlugRoute
     }
     '/api/skills/$slug/review-update': {
       id: '/api/skills/$slug/review-update'
@@ -2754,6 +2833,7 @@ const ApiChannelsChannelThreadsRouteWithChildren =
   )
 
 interface ApiChannelsChannelRouteChildren {
+  ApiChannelsChannelAttachmentsRoute: typeof ApiChannelsChannelAttachmentsRoute
   ApiChannelsChannelStateRoute: typeof ApiChannelsChannelStateRoute
   ApiChannelsChannelThreadsRoute: typeof ApiChannelsChannelThreadsRouteWithChildren
   ApiChannelsChannelWsTicketRoute: typeof ApiChannelsChannelWsTicketRoute
@@ -2761,6 +2841,7 @@ interface ApiChannelsChannelRouteChildren {
 }
 
 const ApiChannelsChannelRouteChildren: ApiChannelsChannelRouteChildren = {
+  ApiChannelsChannelAttachmentsRoute: ApiChannelsChannelAttachmentsRoute,
   ApiChannelsChannelStateRoute: ApiChannelsChannelStateRoute,
   ApiChannelsChannelThreadsRoute: ApiChannelsChannelThreadsRouteWithChildren,
   ApiChannelsChannelWsTicketRoute: ApiChannelsChannelWsTicketRoute,
@@ -2856,6 +2937,7 @@ const ApiDesktopsRouteWithChildren = ApiDesktopsRoute._addFileChildren(
 )
 
 interface ApiGroupsGroupRouteChildren {
+  ApiGroupsGroupAttachmentsRoute: typeof ApiGroupsGroupAttachmentsRoute
   ApiGroupsGroupContinueRoute: typeof ApiGroupsGroupContinueRoute
   ApiGroupsGroupMessagesRoute: typeof ApiGroupsGroupMessagesRoute
   ApiGroupsGroupStateRoute: typeof ApiGroupsGroupStateRoute
@@ -2864,6 +2946,7 @@ interface ApiGroupsGroupRouteChildren {
 }
 
 const ApiGroupsGroupRouteChildren: ApiGroupsGroupRouteChildren = {
+  ApiGroupsGroupAttachmentsRoute: ApiGroupsGroupAttachmentsRoute,
   ApiGroupsGroupContinueRoute: ApiGroupsGroupContinueRoute,
   ApiGroupsGroupMessagesRoute: ApiGroupsGroupMessagesRoute,
   ApiGroupsGroupStateRoute: ApiGroupsGroupStateRoute,
@@ -2925,10 +3008,12 @@ const ApiReportsRouteWithChildren = ApiReportsRoute._addFileChildren(
 )
 
 interface ApiSkillsSlugRouteChildren {
+  ApiSkillsSlugFileRoute: typeof ApiSkillsSlugFileRoute
   ApiSkillsSlugReviewUpdateRoute: typeof ApiSkillsSlugReviewUpdateRoute
 }
 
 const ApiSkillsSlugRouteChildren: ApiSkillsSlugRouteChildren = {
+  ApiSkillsSlugFileRoute: ApiSkillsSlugFileRoute,
   ApiSkillsSlugReviewUpdateRoute: ApiSkillsSlugReviewUpdateRoute,
 }
 
@@ -3054,6 +3139,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiOnboardingRoute: ApiOnboardingRoute,
   ApiReportsRoute: ApiReportsRouteWithChildren,
   ApiRoutinesRoute: ApiRoutinesRoute,
+  ApiSkillUpdatesRoute: ApiSkillUpdatesRoute,
   ApiSkillsRoute: ApiSkillsRouteWithChildren,
   ApiTasksRoute: ApiTasksRouteWithChildren,
   ApiUsageRoute: ApiUsageRoute,

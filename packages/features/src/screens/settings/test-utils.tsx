@@ -93,6 +93,8 @@ export const USER = {
   name: "Alex Adams",
   email: "alex@example.com",
   timezone: "Asia/Jakarta",
+  sendWith: "enter" as const,
+  advancedMode: false,
   createdAt: NOW,
 };
 

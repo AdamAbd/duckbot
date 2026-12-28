@@ -14,6 +14,7 @@ Tauri 2 Desktop for macOS, Windows, and Linux (M8). It bundles the static SPA of
 | `src/auth/desktop-oauth.ts` | OAuth callback parser and `OAuthStates` (accept a callback only for a state this app opened, once, 10 minutes) |
 | `src/config.ts` | API origin: `DUCKBOT_API_URL` (runtime) > `VITE_DUCKBOT_API_URL` (build) > default |
 | `src-tauri/src/commands.rs` | Every Tauri command the WebView can call |
+| `src-tauri/src/autostart.rs` | `Open at login`: the real state in the system (`on`, `off`, or `blocked`) and its settings page |
 | `src-tauri/src/notify_actions.rs` | M8 native approval notifications: `NativeNotifier` trait, `MacNotifier` (macOS, `mac-notification-sys`), `dispatch` (validates ids, maps the click to `approve`/`deny`/`open`, emits `duckbot://notification-action`) |
 | `src-tauri/src/bridge/platform.rs` | M8 platform seams: `PATHEXT` lookup (`.exe` then `.cmd`), home and install folders, Windows env keys, own process group, `kill_tree` (`killpg` on Unix, `taskkill /T` on Windows) |
 | `src-tauri/tauri.windows.conf.json`, `src-tauri/tauri.linux.conf.json` | Per-platform bundle config (merged by Tauri): NSIS and MSI; deb, rpm, and AppImage |

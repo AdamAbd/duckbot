@@ -10,6 +10,7 @@ import type {
   BridgeSessionUpdate,
   BridgeStatus,
   DesktopBridge,
+  LaunchAtLoginStatus,
   NotificationAction,
   Platform,
 } from "@duckbot/data";
@@ -76,8 +77,9 @@ export function createTauriPlatform(): Platform {
     },
     appInfo: () => invoke<AppInfo>(COMMANDS.appInfo),
     launchAtLogin: {
-      isEnabled: () => invoke<boolean>(COMMANDS.autostartIsEnabled),
+      status: () => invoke<LaunchAtLoginStatus>(COMMANDS.autostartStatus),
       setEnabled: (enabled) => invoke<void>(COMMANDS.autostartSetEnabled, { enabled }),
+      openSettings: () => invoke<void>(COMMANDS.autostartOpenSettings),
     },
     // The event carries the `PauseAllResult` of the Rust kill switch; Desktop handlers may read it.
     onPauseAllRuns: (handler) =>

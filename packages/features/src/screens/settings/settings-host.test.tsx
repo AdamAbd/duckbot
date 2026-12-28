@@ -106,7 +106,7 @@ describe("SettingsHost", () => {
     expect(href.current).toContain("review=release-notes");
     expect(screen.getByText("SKILL.md")).toBeTruthy();
     expect(screen.getByText("scripts/collect_prs.py")).toBeTruthy();
-    expect(screen.getByText("Runs a script")).toBeTruthy();
+    expect(screen.getByText("Run code")).toBeTruthy();
     expect(screen.getByText(/pinned to commit 4f2a9c1/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Install" }));
     await waitFor(() => expect(installSkill).toHaveBeenCalledWith({ reviewId: "rev_1" }));
@@ -138,7 +138,7 @@ describe("SettingsHost", () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60_000);
       });
-      expect(screen.getByText("This review ended")).toBeTruthy();
+      expect(screen.getByText("Skill review expired")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
     } finally {
       vi.useRealTimers();
@@ -154,13 +154,13 @@ describe("SettingsHost", () => {
         </MemoryNavigation>
       </Providers>,
     );
-    expect(await screen.findByText("This review ended")).toBeTruthy();
+    expect(await screen.findByText("Skill review expired")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add Skill" }));
-    await waitFor(() => expect(screen.queryByText("This review ended")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Skill review expired")).toBeNull());
   });
 
-  it("opens Vault without a render loop and the header action still works (D13)", async () => {
+  it("opens Vault without a render loop, and `+` works (D13)", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const client = fakeClient({
       listSecrets: async () => [],
@@ -410,45 +410,6 @@ it("counts the Runs of a Coding Agent chat but shows no key row for it", () => {
   expect(rows.bots).toMatchObject([{ title: "Chief of Staff", description: "2 runs this week" }]);
 });
 
-it("shows the Desktop check time and saves the warning preference", async () => {
-  const prefs = { usageWarning: false, needsYou: true, doneWhileAway: false };
-  const updateNotificationSettings = vi.fn(async (patch) => ({ ...prefs, ...patch }));
-  const client = fakeClient({
-    me: async () => ({ user: USER, bots: [BOT] }),
-    listBots: async () => [BOT],
-    getUsage: async () => ({
-      bots: { days: [], rows: [] },
-      codingAgents: {
-        source: "desktop-statusline",
-        status: "ok",
-        snapshots: [
-          {
-            desktopId: "desk",
-            agent: "codex",
-            fiveHourPercent: 80,
-            sevenDayPercent: null,
-            checkedAt: "2026-03-10T09:12:00Z",
-          },
-        ],
-      },
-    }),
-    getNotificationSettings: async () => prefs,
-    updateNotificationSettings,
-  });
-  render(
-    <Providers client={client}>
-      <MemoryNavigation initial="/?settings=usage">
-        <SettingsHost />
-      </MemoryNavigation>
-    </Providers>,
-  );
-  expect(await screen.findByText(/80% used · checked 16:12/)).toBeTruthy();
-  const warning = await screen.findByRole("switch", { name: "Warn me at 80%" });
-  fireEvent.click(warning);
-  await waitFor(() => expect(warning.getAttribute("aria-checked")).toBe("true"));
-  expect(updateNotificationSettings).toHaveBeenCalledWith({ usageWarning: true });
-});
-
 describe("the Settings shell", () => {
   const app = (status: string) => ({ toolkit: "gmail", name: "Gmail", status, accountLabel: null });
   function openAt(initial: string, status = "connected", methods: Parameters<typeof fakeClient>[0] = {}) {
@@ -493,6 +454,46 @@ describe("the Settings shell", () => {
     await screen.findByRole("button", { name: "Apps" });
     await act(async () => {});
     expect(other).not.toHaveBeenCalled();
+  });
+
+  it("finds a setting on another tab, opens its page, and keeps the text out of the address", async () => {
+    const href = openAt("/?settings=account");
+    const field = await screen.findByRole("searchbox", { name: "Search settings" });
+    fireEvent.change(field, { target: { value: "add provider" } });
+    expect(href.current).toBe("/?settings=account");
+    const result = screen.getByRole("button", { name: /Add provider\s*Models/ });
+    expect(result.getAttribute("aria-current")).toBeNull();
+    fireEvent.click(result);
+    expect(href.current).toBe("/?settings=models&add=provider");
+    expect(screen.getByRole("dialog", { name: "Add provider" })).toBeTruthy();
+    // The results stay, so the User can open the next one.
+    expect(screen.getByRole("button", { name: /Add provider\s*Models/ }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("does not find a Desktop setting on web", async () => {
+    openAt("/?settings=account");
+    fireEvent.change(await screen.findByRole("searchbox", { name: "Search settings" }), {
+      target: { value: "open at login" },
+    });
+    expect(screen.getByText("No settings found")).toBeTruthy();
+  });
+
+  it("closes only the city list with Escape and with a click outside", async () => {
+    const href = openAt("/?settings=general");
+    const list = () => screen.queryByPlaceholderText("Search a city");
+    const trigger = await screen.findByRole("combobox", { name: "Time zone" });
+    fireEvent.click(trigger);
+    await waitFor(() => expect(list()).toBeTruthy());
+    fireEvent.keyDown(list()!, { key: "Escape" });
+    await waitFor(() => expect(list()).toBeNull());
+    fireEvent.click(trigger);
+    await waitFor(() => expect(list()).toBeTruthy());
+    const outside = document.querySelector('[data-slot="combobox-content"]')!.parentElement!.previousElementSibling!;
+    fireEvent.pointerDown(outside);
+    fireEvent.mouseDown(outside);
+    fireEvent.click(outside);
+    await waitFor(() => expect(list()).toBeNull());
+    expect(href.current).toBe("/?settings=general");
   });
 
   it("goes back from a detail page one level at a time", async () => {

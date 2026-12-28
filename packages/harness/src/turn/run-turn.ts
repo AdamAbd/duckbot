@@ -444,7 +444,8 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       });
       // The Bot did not answer the last User messages yet, so it reads the files of all of them.
       let unread = messages.map((m) => m.role).lastIndexOf("user");
-      while (messages[unread - 1]?.role === "user") unread -= 1;
+      // The prompt of a Group or a Channel has all these messages and their files, also after a failed Run.
+      while (!ctx.background && messages[unread - 1]?.role === "user") unread -= 1;
       for (const [i, m] of messages.entries())
         if (m.role === "user" && typeof m.content === "string" && m.content.includes("[duckbot-files:v1]"))
           m.content = await expand(m.content, i >= unread);

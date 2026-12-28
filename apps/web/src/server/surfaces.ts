@@ -1,6 +1,7 @@
 import {
   CHIEF_OF_STAFF_SLUG,
   channelObjectName,
+  chatFileKey,
   groupObjectName,
   slugify,
   type ChannelMember,
@@ -14,7 +15,16 @@ import {
   type UpdateChannelInput,
   type UpdateGroupInput,
 } from "@duckbot/domain";
-import { codedError, hashReportToken, logEvent, REPORT_PATH, type ChannelDO, type GroupDO } from "@duckbot/harness";
+import {
+  codedError,
+  deleteStoredFiles,
+  errorFields,
+  hashReportToken,
+  logEvent,
+  REPORT_PATH,
+  type ChannelDO,
+  type GroupDO,
+} from "@duckbot/harness";
 import { getAgentByName } from "agents";
 import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { getSession } from "./auth";
@@ -48,6 +58,26 @@ async function botsBySlugs(userId: string, slugs: ReadonlyArray<string>): Promis
 
 export function firstName(name: string | null | undefined): string {
   return (name ?? "").trim().split(/\s+/)[0] ?? "";
+}
+
+/**
+ * Delete a Group or a Channel with its files. The files go first: if that fails, the conversation is still
+ * there and the User deletes it again. An upload that ends before `deleteRow` can store one more file, so
+ * the files go again after it. A later upload finds no conversation and deletes its own file.
+ */
+async function deleteConversation(
+  userId: string,
+  id: string,
+  destroy: () => Promise<void>,
+  deleteRow: () => Promise<unknown>,
+): Promise<void> {
+  const files = chatFileKey(userId, id, "");
+  await deleteStoredFiles(env.R2, files);
+  await destroy();
+  await deleteRow();
+  await deleteStoredFiles(env.R2, files).catch((error: unknown) =>
+    logEvent("warn", "chat_files.delete_failed", { userId, ...errorFields(error) }),
+  );
 }
 
 // ---------------------------------------------------------------- Groups
@@ -183,11 +213,16 @@ export async function updateGroup(
 
 export async function deleteGroup(userId: string, groupId: string): Promise<void> {
   await groupRow(userId, groupId);
-  await (await groupStub(userId, groupId)).destroyGroup();
-  await db
-    .delete(schema.groups)
-    .where(and(eq(schema.groups.userId, userId), eq(schema.groups.id, groupId)))
-    .run();
+  await deleteConversation(
+    userId,
+    groupId,
+    async () => (await groupStub(userId, groupId)).destroyGroup(),
+    () =>
+      db
+        .delete(schema.groups)
+        .where(and(eq(schema.groups.userId, userId), eq(schema.groups.id, groupId)))
+        .run(),
+  );
   logEvent("info", "group.deleted", { userId, groupId });
 }
 
@@ -355,11 +390,16 @@ export async function setSubscriptions(
 
 export async function deleteChannel(userId: string, slug: string): Promise<void> {
   const row = await channelRow(userId, slug);
-  await (await channelStub(userId, row.id)).destroyChannel();
-  await db
-    .delete(schema.channels)
-    .where(and(eq(schema.channels.userId, userId), eq(schema.channels.id, row.id)))
-    .run();
+  await deleteConversation(
+    userId,
+    row.id,
+    async () => (await channelStub(userId, row.id)).destroyChannel(),
+    () =>
+      db
+        .delete(schema.channels)
+        .where(and(eq(schema.channels.userId, userId), eq(schema.channels.id, row.id)))
+        .run(),
+  );
   logEvent("info", "channel.deleted", { userId, channelId: row.id });
 }
 

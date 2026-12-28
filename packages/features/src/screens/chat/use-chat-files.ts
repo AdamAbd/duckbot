@@ -2,6 +2,7 @@ import {
   PickPermissionError,
   useApiClient,
   usePlatform,
+  type ChatFilePlace,
   type ChatFileSource,
   type PickedChatFile,
 } from "@duckbot/data";
@@ -106,13 +107,18 @@ export interface ChatFilesOptions {
   draftKey: string;
   /** Sends one message with its files. It gets each message one time. */
   onSend: (message: ReadyMessage) => void;
+  /** `onSend` also works after the User left the conversation. A chat with one Bot then uses its own socket. */
+  sendsAfterLeave?: boolean;
 }
 
 /**
  * The draft files of the Composer, and Send. A message waits for its files. If the User leaves the
  * chat during the wait, the message still goes out (`send-later.ts`).
  */
-export function useChatFiles(bot: string, { connected = true, open = true, draftKey, onSend }: ChatFilesOptions) {
+export function useChatFiles(
+  place: ChatFilePlace,
+  { connected = true, open = true, draftKey, onSend, sendsAfterLeave = false }: ChatFilesOptions,
+) {
   const api = useApiClient();
   const platform = usePlatform();
   const qc = useQueryClient();
@@ -120,8 +126,8 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
   const uploads = useMemo(
     () =>
       keptUploads(userText, draftKey) ??
-      new ChatUploads(api, bot, () => toast.error("Could not delete the uploaded file.")),
-    [api, bot, userText, draftKey],
+      new ChatUploads(api, place, () => toast.error("Could not delete the uploaded file.")),
+    [api, place, userText, draftKey],
   );
   const live = useRef(onSend);
   live.current = onSend;
@@ -161,7 +167,7 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
       if (!message) return null;
       // The sent tile shows the picture at once, without a download.
       for (const { id, raw, source } of before)
-        if (raw && source.type.startsWith("image/")) qc.setQueryData(chatFileQueryKey(bot, id), raw);
+        if (raw && source.type.startsWith("image/")) qc.setQueryData(chatFileQueryKey(place, id), raw);
       return {
         text: withFileNames(splitFileNames(message.text), message.files),
         project: message.project,
@@ -180,13 +186,14 @@ export function useChatFiles(bot: string, { connected = true, open = true, draft
       uploads.forgetRemoved();
       release();
       if (uploads.isHeld()) {
-        keepSending({ uploads, userText, draftKey, api, bot, bearer, take, onEnd: unsubscribe });
+        const deliver = sendsAfterLeave ? live.current : undefined;
+        keepSending({ uploads, userText, draftKey, api, bot: place, bearer, take, deliver, onEnd: unsubscribe });
         return;
       }
       uploads.clear();
       unsubscribe();
     };
-  }, [uploads, userText, draftKey, api, bot, bearer, qc]);
+  }, [uploads, userText, draftKey, api, place, bearer, qc, sendsAfterLeave]);
   useEffect(() => uploads.setConnected(online && connected), [uploads, online, connected]);
   useEffect(() => userText.onClose(() => uploads.close()), [uploads, userText]);
 

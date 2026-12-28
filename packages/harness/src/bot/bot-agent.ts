@@ -1,5 +1,6 @@
 import {
   applyPolicyUpdate,
+  followsPreset,
   BotSettings,
   BrainOverrides,
   canonicalJson,
@@ -962,6 +963,9 @@ export class BotAgent extends Agent<HarnessEnv> {
     // message that is too long.
     const codingAgent = models[0]?.adapter instanceof AgentChat ? models[0].adapter : null;
     let fileStates: ChatFileStates = {};
+    // The files of a Group or a Channel belong to it, so each of its Bots reads the same file.
+    const shared = surface?.kind === "group" || surface?.kind === "channel" ? surface.targetId : null;
+    const filesOf = background ? shared : botId;
     if (codingAgent)
       codingAgent.onTooLong = () =>
         this.saveFileStates(
@@ -983,18 +987,19 @@ export class BotAgent extends Agent<HarnessEnv> {
       {
         models: models as [TurnModel, ...TurnModel[]],
         history,
-        ...(!background
+        ...(filesOf
           ? {
               redactFile: (text) => redactLikelySecrets(redactSecrets(text, this.vaultValues)),
               readChatFile: async (file) => {
                 if (codingAgent && (file.mime.startsWith("image/") || file.mime === "application/pdf")) return null;
-                const obj = await this.env.R2.get(chatFileKey(userId, botId, file.id));
+                const obj = await this.env.R2.get(chatFileKey(userId, filesOf, file.id));
                 if (!obj || obj.httpMetadata?.contentType !== file.mime || obj.size !== file.size) return null;
                 return obj.arrayBuffer();
               },
               onChatFiles: (states) => {
                 fileStates = { ...fileStates, ...states };
-                this.saveFileStates(active.threadId, states);
+                if (shared) this.notifySurface(active.runId, { type: "files", runId: active.runId, botId, states });
+                else this.saveFileStates(active.threadId, states);
               },
             }
           : {}),
@@ -1885,7 +1890,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             ready =
               (localLogin ||
                 (await hub.hasModelKey("anthropic")) ||
-                (await hub.listSecrets()).some((k) => k.name === "ANTHROPIC_API_KEY")) &&
+                (await hub.listSecrets()).some((k) => k.name === "ANTHROPIC_API_KEY" && k.available)) &&
               canChatOnDesktop(id ? await relay.getDesktop(id) : null, agent, settings.workingFolder, localLogin);
           } else if (agent !== "agy") {
             const view = await this.computerService().view(false);
@@ -2176,13 +2181,21 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private saveSettings(settings: BotSettings): BotSettings {
-    const value = BotSettings.parse(settings);
+    const saved = BotSettings.parse(settings);
+    // The old Advanced Mode of this Bot stays until the account has it (`oldAdvancedMode`).
+    const mode = this.oldMode();
+    const value = mode === undefined ? saved : { ...saved, mode };
     this.db
       .insert(schema.settings)
       .values({ key: "botSettings", value, updatedAt: Date.now() })
       .onConflictDoUpdate({ target: schema.settings.key, set: { value, updatedAt: Date.now() } })
       .run();
-    return value;
+    return saved;
+  }
+
+  private oldMode(): unknown {
+    const row = this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get();
+    return (row?.value as { mode?: unknown } | undefined)?.mode;
   }
 
   private botName(): string {
@@ -2585,6 +2598,22 @@ export class BotAgent extends Agent<HarnessEnv> {
     return this.settings();
   }
 
+  /** Before #71, each Bot had its own Advanced Mode. Now the account has one, and the Worker moves the old value. */
+  async oldAdvancedMode(): Promise<boolean> {
+    return this.oldMode() === "advanced";
+  }
+
+  /** The account has the value now. */
+  async forgetOldMode(): Promise<void> {
+    if (this.oldMode() === undefined) return;
+    const { settings } = schema;
+    this.db
+      .update(settings)
+      .set({ value: sql`json_remove(${settings.value}, '$.mode')` })
+      .where(eq(settings.key, "botSettings"))
+      .run();
+  }
+
   async updateSettings(raw: unknown): Promise<BotSettings> {
     return rpc(() => this.updateSettingsImpl(raw));
   }
@@ -2615,7 +2644,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       } else delete projectFolders[desktopId];
     }
     const saved = this.saveSettings({
-      ...current,
+      // Read again: the User can pause the Bot or change its Policy while the computer answers.
+      ...this.settings(),
       ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
       projectFolders,
       sandboxFolders,
@@ -2653,7 +2683,8 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** Connecting an App ends the read-only first look: the Bot moves to "Ask for changes". */
   async elevateFromReadOnly(): Promise<BotSettings> {
     const current = this.settings();
-    if (current.policy.preset !== "read-only") return current;
+    // A level that the User set in `Custom` stays.
+    if (current.policy.preset !== "read-only" || !followsPreset(current.policy)) return current;
     logEvent("info", "policy.elevated", { botId: this.ids.botId });
     return this.saveSettings({ ...current, policy: presetPolicy("ask-for-changes") });
   }
@@ -3546,7 +3577,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         ...(input.email ? { email: input.email } : {}),
       },
     });
-    if (result.status === "run-limit") showOnly();
+    if (result.status !== "started") showOnly();
     // A deletion that began meanwhile refused the turn: the caller must not wait for its end.
     if (this.deletion) return { status: "paused", runId: result.runId };
     return { status: result.status, runId: result.runId };
@@ -3590,13 +3621,16 @@ export class BotAgent extends Agent<HarnessEnv> {
     });
   }
 
-  /** `Pause this Bot`: no new turns or Runs until resumed; running work stops now. */
-  async setPaused(paused: boolean) {
+  /**
+   * `Pause this Bot`: no new turns or Runs until resumed; running work stops now. `Pause all Runs` never
+   * changes this setting. `unanswered`: computers where a Run can still be active.
+   */
+  async setPaused(paused: boolean): Promise<{ unanswered: string[] }> {
     return rpc(async () => {
-      const saved = this.saveSettings({ ...this.settings(), paused });
-      if (paused) await this.pauseAll();
+      // First the setting, so that nothing starts while the work stops.
+      this.saveSettings({ ...this.settings(), paused });
       logEvent("info", "bot.paused", { botId: this.ids.botId, paused });
-      return saved;
+      return { unanswered: paused ? (await this.pauseAll()).unanswered : [] };
     });
   }
 

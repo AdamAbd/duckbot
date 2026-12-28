@@ -234,9 +234,11 @@ export function CatalogCard({
 }: CatalogCardProps) {
   const inner = (
     <>
-      <View className="size-10 shrink-0 items-center justify-center rounded-full border border-border bg-card">
-        {media}
-      </View>
+      {media === undefined ? null : (
+        <View className="size-10 shrink-0 items-center justify-center rounded-full border border-border bg-card">
+          {media}
+        </View>
+      )}
       <View className="min-w-0 flex-1">
         <Text numberOfLines={1} className="font-medium">
           {title}
@@ -247,19 +249,30 @@ export function CatalogCard({
           </Text>
         ) : null}
       </View>
-      {onSelect ? <Icon as={ChevronRight} className="shrink-0" /> : action}
+      {onSelect && !action ? <Icon as={ChevronRight} className="shrink-0" /> : null}
     </>
   );
-  const classes = "min-h-12 w-full flex-row items-center gap-3 py-3";
-  if (!onSelect)
+  const row = "min-h-12 w-full flex-row items-center gap-3 py-3";
+  if (onSelect && !action)
     return (
-      <View testID={testID} className={classes}>
+      <Pressable role="button" testID={testID} onPress={onSelect} className={cn(row, "active:bg-muted")}>
         {inner}
-      </View>
+      </Pressable>
     );
   return (
-    <Pressable role="button" testID={testID} onPress={onSelect} className={cn(classes, "active:bg-muted")}>
-      {inner}
-    </Pressable>
+    <View testID={testID} className={onSelect ? "w-full flex-row items-center gap-3" : row}>
+      {onSelect ? (
+        <Pressable
+          role="button"
+          onPress={onSelect}
+          className="min-h-12 min-w-0 flex-1 flex-row items-center gap-3 py-3 active:bg-muted"
+        >
+          {inner}
+        </Pressable>
+      ) : (
+        inner
+      )}
+      {action}
+    </View>
   );
 }

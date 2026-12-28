@@ -1,15 +1,145 @@
-import { ChevronLeft, LogOut, X } from "lucide-react";
-import { useEffect, useRef, type RefObject } from "react";
+import { ChevronLeft, LogOut, Search, X } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { useIsMobile } from "../../hooks/use-mobile";
 import { cn } from "../../lib/cn";
 import { ListCard, ListRow, SectionHeader } from "../list/list";
 import { ActionBar } from "../page/action-bar";
+import { InlineEmpty } from "../page/inline-empty";
 import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
-import { currentTab, type SettingsModalProps } from "./settings-modal.types";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { Kbd } from "../ui/kbd";
+import { currentTab, SETTINGS_SEARCH, type SettingsModalProps, type SettingsModalSearch } from "./settings-modal.types";
 
 /** Close and Back of a narrow window. */
 const ROUND = "size-11 rounded-full";
+
+/** The User types in this element, so `/` is text. */
+const isField = (element: Element) =>
+  element.matches("input, textarea, select") || (element as HTMLElement).isContentEditable;
+
+function SearchField({
+  search,
+  field,
+  wide = false,
+}: {
+  search: SettingsModalSearch;
+  field: RefObject<HTMLInputElement | null>;
+  wide?: boolean;
+}) {
+  return (
+    <InputGroup className={wide ? "h-9 rounded-control border-transparent bg-sidebar-accent" : "h-11"}>
+      <InputGroupAddon>
+        <Search aria-hidden />
+      </InputGroupAddon>
+      <InputGroupInput
+        ref={field}
+        type="search"
+        autoComplete="off"
+        autoFocus={!wide}
+        aria-label={SETTINGS_SEARCH.label}
+        aria-keyshortcuts={wide ? "/" : undefined}
+        placeholder={SETTINGS_SEARCH.label}
+        value={search.query}
+        onChange={(e) => search.onQueryChange(e.target.value)}
+      />
+      {wide && !search.query ? (
+        <InputGroupAddon align="inline-end">
+          <Kbd aria-hidden>/</Kbd>
+        </InputGroupAddon>
+      ) : null}
+    </InputGroup>
+  );
+}
+
+/** Tells a screen reader how many settings match. It stays in the page, so that each change is read. */
+function ResultCount({ search }: { search: SettingsModalSearch }) {
+  const n = search.results.length;
+  return (
+    <p role="status" className="sr-only">
+      {search.query.trim() ? `${n} ${n === 1 ? "setting" : "settings"} found` : ""}
+    </p>
+  );
+}
+
+/** The results of a wide window, in the place of the tabs. */
+function Results({ results, onSelect }: SettingsModalSearch) {
+  return (
+    <nav
+      aria-label={SETTINGS_SEARCH.label}
+      className="relative flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 pt-3 pb-3"
+    >
+      {results.length === 0 ? <InlineEmpty {...SETTINGS_SEARCH.empty} /> : null}
+      {results.map((r) => (
+        <button
+          key={r.id}
+          type="button"
+          aria-current={r.active ? "page" : undefined}
+          onClick={() => onSelect(r.id)}
+          className={cn(
+            "flex shrink-0 items-center gap-2 focus-line rounded-control border border-transparent px-2 py-2 text-left text-sm text-sidebar-foreground hover:bg-sidebar-accent",
+            r.active && "border-border bg-raised shadow-solid-raised hover:bg-raised",
+          )}
+        >
+          {r.icon}
+          <span className="flex min-w-0 flex-col">
+            <span className="font-medium">{r.label}</span>
+            <span className="text-xs text-muted-foreground">{r.tab}</span>
+          </span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/** The search page of a narrow window. */
+function SearchPage({
+  search,
+  field,
+  onBack,
+  onSelect,
+}: {
+  search: SettingsModalSearch;
+  field: RefObject<HTMLInputElement | null>;
+  onBack: () => void;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <section className="flex min-h-0 flex-1 flex-col">
+      <header className="flex shrink-0 items-center gap-2 px-4 py-2">
+        <Button variant="outline" size="icon" className={ROUND} aria-label="Back" onClick={onBack}>
+          <ChevronLeft />
+        </Button>
+        <DialogTitle className="min-w-0 flex-1 text-center">Search</DialogTitle>
+        <span className="size-11" />
+      </header>
+      <div className="relative min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-6">
+        {!search.query.trim() ? (
+          <p className="text-center text-sm text-muted-foreground">{SETTINGS_SEARCH.hint}</p>
+        ) : search.results.length === 0 ? (
+          <InlineEmpty {...SETTINGS_SEARCH.empty} />
+        ) : (
+          <ListCard>
+            {search.results.map((r) => (
+              <ListRow
+                key={r.id}
+                media={r.icon}
+                title={r.label}
+                description={r.tab}
+                chevron
+                onSelect={() => onSelect(r.id)}
+              />
+            ))}
+          </ListCard>
+        )}
+        <ResultCount search={search} />
+      </div>
+      <ActionBar>
+        <SearchField search={search} field={field} />
+      </ActionBar>
+    </section>
+  );
+}
 
 function Tabs({
   groups,
@@ -18,7 +148,7 @@ function Tabs({
   openTab,
 }: Pick<SettingsModalProps, "groups" | "tab" | "onTabChange"> & { openTab: RefObject<HTMLButtonElement | null> }) {
   return (
-    <nav aria-label="Settings" className="relative flex w-55 shrink-0 flex-col gap-3 overflow-y-auto p-3">
+    <nav aria-label="Settings" className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
       {groups.map((group) => (
         <div key={group.label} role="group" aria-label={group.label} className="flex flex-col gap-1">
           <p className="px-2 pt-1 pb-1 text-xs font-medium text-muted-foreground">{group.label}</p>
@@ -57,8 +187,12 @@ function TabList({
   groups,
   onTabChange,
   onLogOut,
+  onSearch,
   list,
-}: Pick<SettingsModalProps, "groups" | "onTabChange" | "onLogOut"> & { list: RefObject<HTMLElement | null> }) {
+}: Pick<SettingsModalProps, "groups" | "onTabChange" | "onLogOut"> & {
+  onSearch?: () => void;
+  list: RefObject<HTMLElement | null>;
+}) {
   return (
     <nav ref={list} aria-label="Settings" className="flex min-h-0 flex-1 flex-col">
       <header className="flex shrink-0 items-center gap-2 px-4 py-2">
@@ -94,6 +228,19 @@ function TabList({
           </ListCard>
         ) : null}
       </div>
+      {onSearch ? (
+        <ActionBar>
+          <button
+            type="button"
+            data-search
+            onClick={onSearch}
+            className="focus-line flex h-11 w-full items-center gap-2 rounded-surface border border-input bg-card px-2.5 text-left text-sm text-muted-foreground"
+          >
+            <Search className="size-4" aria-hidden />
+            {SETTINGS_SEARCH.label}
+          </button>
+        </ActionBar>
+      ) : null}
     </nav>
   );
 }
@@ -102,6 +249,7 @@ export function SettingsModal({
   open,
   onOpenChange,
   groups,
+  search,
   tab,
   onTabChange,
   title,
@@ -122,22 +270,55 @@ export function SettingsModal({
   const openTab = useRef<HTMLButtonElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  // Narrow window: the search page is above the list.
+  const [searching, setSearching] = useState(false);
+  const searchPage = narrow && showIndex && searching ? search : undefined;
   const current = currentTab(groups, tab);
   const back = onBack ?? (narrow ? onShowIndex : undefined);
 
   // The control that opened the list or the page is gone in a narrow window, and its focus with it.
-  const shown = narrow ? (showIndex ? "list" : "page") : "both";
+  const shown = narrow ? (searchPage ? "search" : showIndex ? "list" : "page") : "both";
   const last = useRef({ shown, tab });
   useEffect(() => {
     const before = last.current;
-    last.current = { shown, tab: shown === "list" ? before.tab : tab };
+    last.current = { shown, tab: shown === "list" || shown === "search" ? before.tab : tab };
     if (before.shown === shown) return;
     const focused = document.activeElement;
     if (focused && focused !== document.body && focused !== popup.current) return;
-    if (shown === "list") {
+    if (shown === "search") field.current?.focus();
+    else if (shown === "list" && before.shown === "search") {
+      list.current?.querySelector<HTMLElement>("[data-search]")?.focus();
+    } else if (shown === "list") {
       list.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(before.tab)}"] button`)?.focus();
     } else (shown === "page" ? backButton : openTab).current?.focus();
   }, [shown, tab]);
+
+  const leaveSearch = () => {
+    setSearching(false);
+    search?.onQueryChange("");
+  };
+  // The first Escape clears the search, the next one closes Settings. A menu or a dialog above gets the key first.
+  // No handler without a text: a Drawer below prevents the key, and then the dialog would obey that.
+  const clearSearch =
+    search?.query && (!narrow || searchPage)
+      ? (event: Event) => {
+          event.preventDefault();
+          search.onQueryChange("");
+          // The result that had the focus is gone.
+          field.current?.focus();
+        }
+      : undefined;
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+    const target = event.target as Element;
+    // The key of a menu or a dialog above Settings also arrives here.
+    if (!search || isField(target) || !popup.current?.contains(target)) return;
+    if (narrow && !showIndex) return;
+    event.preventDefault();
+    if (narrow) setSearching(true);
+    else field.current?.focus();
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -146,12 +327,42 @@ export function SettingsModal({
         data-testid="settings"
         className="flex h-[min(828px,calc(100vh-2rem))] w-[880px] max-w-[calc(100%-2rem)] gap-0 overflow-clip bg-sidebar p-0 max-md:top-0 max-md:left-0 max-md:h-dvh max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:bg-background sm:max-md:max-w-none md:max-w-[min(880px,calc(100%-2rem))] md:rounded-3xl"
         showCloseButton={false}
+        onEscapeKeyDown={clearSearch}
+        onKeyDown={onKeyDown}
         initialFocus={() => openTab.current ?? backButton.current ?? true}
       >
         {!narrow ? (
-          <Tabs groups={groups} tab={tab} onTabChange={onTabChange} openTab={openTab} />
+          <div className="flex w-55 shrink-0 flex-col">
+            {search ? (
+              <div className="shrink-0 px-3 pt-3">
+                <SearchField search={search} field={field} wide />
+                <ResultCount search={search} />
+              </div>
+            ) : null}
+            {search?.query.trim() ? (
+              <Results {...search} />
+            ) : (
+              <Tabs groups={groups} tab={tab} onTabChange={onTabChange} openTab={openTab} />
+            )}
+          </div>
+        ) : searchPage ? (
+          <SearchPage
+            search={searchPage}
+            field={field}
+            onBack={leaveSearch}
+            onSelect={(id) => {
+              searchPage.onSelect(id);
+              leaveSearch();
+            }}
+          />
         ) : showIndex ? (
-          <TabList groups={groups} onTabChange={onTabChange} onLogOut={onLogOut} list={list} />
+          <TabList
+            groups={groups}
+            onTabChange={onTabChange}
+            onLogOut={onLogOut}
+            onSearch={search ? () => setSearching(true) : undefined}
+            list={list}
+          />
         ) : null}
         {narrow && showIndex ? null : (
           <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background md:my-2 md:mr-2 md:rounded-2xl md:border">

@@ -9,6 +9,19 @@ export type PolicyLevel = z.infer<typeof PolicyLevel>;
 
 export const ACTION_CLASSES = ActionClass.options;
 
+/** The one set of names for people (OD-10.8). No screen has its own copy. The internal names do not change. */
+export const ACTION_CLASS_LABELS: Record<ActionClass, string> = {
+  read: "Read",
+  write: "Write",
+  send: "Send",
+  execute: "Run code",
+  spend: "Spend",
+  destructive: "Delete",
+};
+
+/** What `Delete` also contains. */
+export const DELETE_DESCRIPTION = "Also a force-push, or the cancellation of a subscription.";
+
 /** `spend` and `destructive` can never be permanent `Allow`. */
 export const NEVER_PERMANENT_ALLOW: ReadonlySet<ActionClass> = new Set(["spend", "destructive"]);
 
@@ -102,6 +115,11 @@ export function presetPolicy(preset: PolicyPreset): Policy {
   return { preset, levels: { ...PRESETS[preset] }, autoReview: false, executeScopes: [] };
 }
 
+/** True when each level is the level of the saved preset. False after a change in `Custom`. */
+export function followsPreset(policy: Policy): boolean {
+  return ACTION_CLASSES.every((c) => policy.levels[c] === PRESETS[policy.preset][c]);
+}
+
 export const NEW_BOT_POLICY: Policy = presetPolicy("read-only");
 
 export class PolicyRuleError extends Error {
@@ -111,7 +129,7 @@ export class PolicyRuleError extends Error {
   }
 }
 
-/** Advanced Mode: set one Action Class level. Rejects permanent Allow for `spend`/`destructive`. */
+/** `Custom`: set one Action Class level. Rejects permanent Allow for `spend`/`destructive`. */
 export function setActionClassLevel(policy: Policy, actionClass: ActionClass, level: PolicyLevel): Policy {
   if (level === "allow" && !canPermanentlyAllow(actionClass)) {
     throw new PolicyRuleError(`${actionClass} can never be permanent Allow`);
@@ -147,7 +165,7 @@ export function decide(
 
 /**
  * Bot Panel `Policy` update. `preset` replaces all levels; `levels` changes single Action
- * Classes (Advanced Mode). The server rejects permanent Allow for `spend` and `destructive`.
+ * Classes (`Custom`). The server rejects permanent Allow for `spend` and `destructive`.
  */
 export const UpdatePolicyInput = z.object({
   preset: PolicyPreset.exclude(["read-only"]).optional(),
@@ -164,6 +182,8 @@ export function applyPolicyUpdate(current: Policy, update: UpdatePolicyInput): P
     next = setActionClassLevel(next, actionClass, level);
   }
   if (update.autoReview !== undefined) next = { ...next, autoReview: update.autoReview };
+  // The same preset again only resets the levels. It must not remove a check that the User turned on.
+  else if (update.preset === current.preset) next = { ...next, autoReview: current.autoReview };
   else if (update.preset && update.preset !== "act-freely") next = { ...next, autoReview: false };
   if (update.executeScopes) next = { ...next, executeScopes: update.executeScopes };
   if (next.autoReview && next.preset !== "act-freely") throw new PolicyRuleError("Auto-Review needs Act freely");

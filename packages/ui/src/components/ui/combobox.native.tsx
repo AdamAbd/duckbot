@@ -15,6 +15,8 @@ interface ComboState {
   label: (item: unknown) => string;
 }
 const ComboContext = React.createContext<ComboState | null>(null);
+/** An input inside the list keeps the list at its trigger and does not open it. */
+const InContentContext = React.createContext(false);
 const useCombo = () => {
   const ctx = React.useContext(ComboContext);
   if (!ctx) throw new Error("Combobox parts need <Combobox>");
@@ -30,6 +32,7 @@ function Combobox({
   onValueChange,
   multiple = false,
   itemToStringLabel,
+  filter,
   open,
   onOpenChange,
 }: BoxProps & {
@@ -38,7 +41,9 @@ function Combobox({
   defaultValue?: unknown;
   onValueChange?: unknown;
   multiple?: boolean;
-  itemToStringLabel?: (item: unknown) => string;
+  // Methods: a caller can name the type of its items.
+  itemToStringLabel?(item: unknown): string;
+  filter?(item: unknown, query: string): boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -57,7 +62,9 @@ function Combobox({
   const [inner, setInner] = React.useState<unknown[]>(toList(defaultValue));
   const [query, setQuery] = React.useState("");
   const selected = value === undefined ? inner : toList(value);
-  const filtered = items.filter((i) => label(i).toLowerCase().includes(query.toLowerCase()));
+  const filtered = items.filter((i) =>
+    filter ? filter(i, query) : label(i).toLowerCase().includes(query.toLowerCase()),
+  );
   const state: ComboState = {
     items,
     filtered,
@@ -96,11 +103,12 @@ function ComboboxInput({
 }: BoxProps & { placeholder?: string; disabled?: boolean; showTrigger?: boolean; showClear?: boolean }) {
   const ctx = useCombo();
   const anchor = useAnchor();
+  const inContent = React.useContext(InContentContext);
   const invalid = isInvalid(props);
   const current = !ctx.multiple && ctx.selected[0] !== undefined ? ctx.label(ctx.selected[0]) : "";
   return (
     <View
-      ref={anchor.triggerRef}
+      ref={inContent ? undefined : anchor.triggerRef}
       collapsable={false}
       className={cn(
         "h-10 flex-row items-center rounded-surface border border-input bg-card pl-2.5 pr-1",
@@ -115,7 +123,8 @@ function ComboboxInput({
         value={anchor.open ? ctx.query : current || ctx.query}
         placeholder={placeholder}
         placeholderTextColor={COLOR.mutedForeground}
-        onFocus={() => anchor.setOpen(true)}
+        aria-label={typeof props["aria-label"] === "string" ? props["aria-label"] : undefined}
+        onFocus={inContent ? undefined : () => anchor.setOpen(true)}
         onChangeText={(q) => {
           ctx.setQuery(q);
           if (!anchor.open) anchor.setOpen(true);
@@ -138,15 +147,20 @@ function ComboboxInput({
   );
 }
 
-function ComboboxTrigger({ className, children }: BoxProps) {
+function ComboboxTrigger({ className, children, disabled, ...props }: BoxProps & { disabled?: boolean }) {
   const anchor = useAnchor();
   return (
     <Pressable
       ref={anchor.triggerRef}
+      role="button"
+      aria-label={typeof props["aria-label"] === "string" ? props["aria-label"] : undefined}
+      disabled={Boolean(disabled)}
+      hitSlop={10}
       onPress={() => anchor.setOpen(!anchor.open)}
       className={cn("flex-row items-center gap-1", className)}
     >
-      {children ?? <ChevronDown size={16} color={COLOR.mutedForeground} />}
+      {textChildren(children)}
+      <ChevronDown size={16} color={COLOR.mutedForeground} />
     </Pressable>
   );
 }
@@ -161,19 +175,28 @@ function ComboboxValue({ children, placeholder }: BoxProps & { placeholder?: str
 
 function ComboboxContent({ className, children, ...props }: AnchorContentProps) {
   return (
-    <AnchorContent align="start" matchWidth {...props} className={cn("max-h-72 p-1", className)}>
-      {children}
+    <AnchorContent
+      align="start"
+      // A width of its own wins.
+      matchWidth={!/(^|\s)w-/.test(className ?? "")}
+      {...props}
+      className={cn("max-h-72 p-1", className)}
+    >
+      <InContentContext.Provider value>{children}</InContentContext.Provider>
     </AnchorContent>
   );
 }
 
 /** Render prop children get each filtered item, like Base UI. */
-function ComboboxList({ className, children }: BoxProps) {
+function ComboboxList({
+  className,
+  children,
+}: {
+  className?: string;
+  children?: React.ReactNode | ((item: never, index: number) => React.ReactNode);
+}) {
   const ctx = useCombo();
-  const content =
-    typeof children === "function"
-      ? ctx.filtered.map((item, i) => (children as (item: unknown, i: number) => React.ReactNode)(item, i))
-      : children;
+  const content = typeof children === "function" ? ctx.filtered.map((item, i) => children(item as never, i)) : children;
   return (
     <ScrollView keyboardShouldPersistTaps="handled" className={className}>
       {content}

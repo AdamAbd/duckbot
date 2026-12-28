@@ -101,6 +101,14 @@ The Sidebar shows the last message, its time, the unread count, and an open Appr
 - **Privacy:** The text is User content. Before the write, `UserHub` removes the Vault values, and the owner removes texts that look like Secrets. If `UserHub` does not answer, the owner writes nothing and tries again. The text is never in a log, an event, or an error. `duckbot.conversation-updated` has only the kind and the id.
 - **`New since you left`:** The divider still uses the time on the device (`duckbot.seen.<bot>`). `readAt` of `GET /api/conversations` can replace it. The page must read `readAt` before it moves the read position.
 
+## Group and Channel Deletion
+
+`deleteGroup` and `deleteChannel` (`apps/web/src/server/surfaces.ts`) delete the data in this order: the files in R2 `attachments/<user>/<group or channel>/`, the Durable Object, the D1 row, and the files again. The second pass finds a file whose upload ended during the deletion.
+
+- If the files or the Durable Object cannot be deleted, the D1 row stays, and the User can select `Delete` again. Each step is safe to repeat.
+- If only the second pass fails, the deletion is complete for the User, and the server writes `chat_files.delete_failed` to the log.
+- An upload that ends after the deletion deletes its own file and gets `404`.
+
 ## Bot Deletion
 
 `DELETE /api/bots/:bot` calls `UserHub.deleteBot(botId)`. `BotDeletions` (`packages/harness/src/bot/bot-deletion.ts`) removes every place that keeps data of one Bot, in this order:

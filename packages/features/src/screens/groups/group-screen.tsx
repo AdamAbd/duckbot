@@ -7,7 +7,7 @@ import {
   useSurfaceLive,
   useUpdateGroup,
 } from "@duckbot/data";
-import type { GroupMessage, GroupState, GroupView } from "@duckbot/domain";
+import { splitChatFiles, type GroupMessage, type GroupState, type GroupView } from "@duckbot/domain";
 import {
   Box,
   ChatMessage,
@@ -34,7 +34,14 @@ import { SurfaceLoadError, SurfaceRefreshError, surfaceLoad } from "../bots/surf
 import { SurfaceMenu } from "../bots/surface-menu";
 import { showError } from "../settings/parts";
 import { WhoRepliesDialog } from "./who-replies-dialog";
-import { SurfaceCards, WorkingLines, authorHeader, memberIndex, useSurfaceTime } from "../bots/surface-parts";
+import {
+  SurfaceCards,
+  UserMessage,
+  WorkingLines,
+  authorHeader,
+  memberIndex,
+  useSurfaceTime,
+} from "../bots/surface-parts";
 
 /**
  * `/groups/$group` (I3, I10): a synchronous conversation between the User and several Bots, one
@@ -43,6 +50,7 @@ import { SurfaceCards, WorkingLines, authorHeader, memberIndex, useSurfaceTime }
  */
 
 const draftKeyOf = (id: string) => `group.${id}`;
+const placeOf = (id: string) => `group:${id}`;
 
 export function GroupScreen() {
   const { group = "" } = useRouteParams();
@@ -51,7 +59,10 @@ export function GroupScreen() {
 
 function useDeliver(id: string): Deliver {
   const { mutateAsync } = usePostGroupMessage(id);
-  return (text, idempotencyKey) => mutateAsync({ text, idempotencyKey });
+  return (message, idempotencyKey) => {
+    const { text, files } = splitChatFiles(message);
+    return mutateAsync({ text, idempotencyKey, ...(files.length > 0 ? { attachments: files } : {}) });
+  };
 }
 
 /** One page for all load states, so a Retry that works does not reset the Composer. */
@@ -73,7 +84,12 @@ function GroupPage({ id }: { id: string }) {
         !group ? undefined : group.archived ? (
           <ArchivedComposer draftKey={draftKeyOf(id)} label="This group is archived." />
         ) : (
-          <SurfaceComposer draftKey={draftKeyOf(id)} placeholder={`Message ${group.name}`} deliver={deliver} />
+          <SurfaceComposer
+            place={placeOf(id)}
+            draftKey={draftKeyOf(id)}
+            placeholder={`Message ${group.name}`}
+            deliver={deliver}
+          />
         )
       }
     >
@@ -166,7 +182,8 @@ function GroupThread({ id, state, notice }: { id: string; state: GroupState; not
   };
 
   const renderMessage = (m: GroupMessage) => {
-    if (m.author.kind === "user") return <ChatMessage sender="user" text={m.text} />;
+    if (m.author.kind === "user")
+      return <UserMessage place={placeOf(id)} text={m.text} files={m.attachments} states={m.fileStates} />;
     if (m.author.kind === "system" || m.kind === "notice")
       return <Text className="text-center text-xs text-muted-foreground">{m.text}</Text>;
     const header = authorHeader(m.author, members, m.createdAt, time.timeZone);

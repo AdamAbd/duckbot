@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
 
@@ -275,7 +275,6 @@ describe("M8 Theme", () => {
     const me = call<{ user: { theme: string } }>("/api/me");
     expect(me.body.user.theme).toBe("system");
     a.open(`${servers.webUrl}/chat/${COS}?settings=account`);
-    a.waitText("Theme", 30_000);
     a.waitText(address, 30_000);
     // System follows the browser's colour scheme.
     const prefersDark = a.js<boolean>(`matchMedia("(prefers-color-scheme: dark)").matches`);
@@ -302,20 +301,12 @@ describe("M8 Theme", () => {
     shot("chat-dark");
   });
 
-  it("Light from the Settings Theme select paints at once and is stored", async () => {
+  it("Light from the Theme pictures in General paints at once and is stored", async () => {
     expect(call<{ user: { theme: string } }>("/api/me").body.user.theme).toBe("dark");
-    a.open(`${servers.webUrl}/chat/${COS}?settings=account`);
-    a.waitText("Theme", 30_000);
-    // The parts that load move the select, and the click then misses it.
-    a.waitText(address, 30_000);
-    a.click(`[aria-label="Theme"]`);
-    a.waitFor(
-      `[...document.querySelectorAll("[data-open] [role=option]")].some((o) => o.textContent.trim() === "Light")`,
-      10_000,
-    );
-    a.js(
-      `[...document.querySelectorAll("[data-open] [role=option]")].find((o) => o.textContent.trim() === "Light").click()`,
-    );
+    a.open(`${servers.webUrl}/chat/${COS}?settings=general`);
+    a.waitFor(`document.querySelector('[role="radio"][aria-label="Dark"]')?.ariaChecked === "true"`, 30_000);
+    shot("settings-general-dark");
+    a.js(`document.querySelector('[role="radio"][aria-label="Light"]').click()`);
     a.waitFor(`!document.documentElement.classList.contains("dark")`, 10_000);
     await until(() => call<{ user: { theme: string } }>("/api/me").body.user.theme === "light", 15_000, "theme stored");
     a.open(`${servers.webUrl}/chat/${COS}`);
@@ -323,5 +314,48 @@ describe("M8 Theme", () => {
     shot("chat-light");
     // Back to System for the next run.
     expect(call("/api/me", "PATCH", { theme: "system" }).status).toBe(200);
+  });
+});
+
+describe("Chat settings in General (#71)", () => {
+  type Me = { user: { sendWith: string; advancedMode: boolean } };
+  const me = () => call<Me>("/api/me").body.user;
+  const settingsOf = () => call<{ mode: string; policy: unknown }>(`/api/bots/${COS}/settings`).body;
+  const pressControl = (selector: string) =>
+    a.waitFor(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return false;
+      e.scrollIntoView({ block: "center" }); e.click(); return true; })()`);
+  const sent = (text: string) =>
+    JSON.stringify(call(`/api/bots/${COS}/messages`).body).includes(JSON.stringify(text).slice(1, -1));
+
+  it("Send with: Enter adds a new line, and the send key sends", async () => {
+    a.open(`${servers.webUrl}/chat/${COS}?settings=general`);
+    pressControl('[aria-label="Send with"] [role="radio"]:last-of-type');
+    await vi.waitFor(() => expect(me().sendWith).toBe("mod-enter"), { timeout: 15_000, interval: 500 });
+
+    a.open(`${servers.webUrl}/chat/${COS}`);
+    a.typeInComposer("First line");
+    a.press("Enter");
+    a.waitFor(`document.querySelectorAll('[contenteditable="true"] p').length === 2`);
+    // Not `typeInComposer`: its click moves the cursor.
+    a.press("2");
+    a.waitFor(`document.querySelectorAll('[contenteditable="true"] p')[1]?.textContent === "2"`);
+    expect(sent("First line")).toBe(false);
+    a.press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
+    await vi.waitFor(() => expect(sent("First line\n\n2")).toBe(true), { timeout: 15_000, interval: 500 });
+    expect(call("/api/me", "PATCH", { sendWith: "enter" }).status).toBe(200);
+  });
+
+  it("Advanced Mode is one setting of the User and changes no Policy", async () => {
+    const { policy } = settingsOf();
+    expect(me().advancedMode).toBe(false);
+    a.open(`${servers.webUrl}/chat/${COS}?settings=general`);
+    pressControl('[role="switch"][aria-label="Advanced Mode"]');
+    await vi.waitFor(() => expect(me().advancedMode).toBe(true), { timeout: 15_000, interval: 500 });
+    // Older apps read `mode` of the Bot, and what they send changes nothing.
+    expect(settingsOf()).toMatchObject({ mode: "advanced", policy });
+    expect(call(`/api/bots/${COS}/settings`, "PATCH", { mode: "simple" }).status).toBe(200);
+    expect(settingsOf()).toMatchObject({ mode: "advanced", policy });
+    expect(me().advancedMode).toBe(true);
+    expect(call("/api/me", "PATCH", { advancedMode: false }).status).toBe(200);
   });
 });

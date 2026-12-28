@@ -1,5 +1,5 @@
 import { useAddMcpServer, useConfirmMcpTools, useMcpServers, useRemoveMcpServer, useSecrets } from "@duckbot/data";
-import { AddMcpServerInput, type ActionClass } from "@duckbot/domain";
+import { ACTION_CLASSES, ACTION_CLASS_LABELS, AddMcpServerInput, type ActionClass } from "@duckbot/domain";
 import {
   Box,
   Button,
@@ -23,7 +23,6 @@ import { z } from "zod";
 import { hostOf } from "../catalog";
 import { useHeaderAction } from "../header";
 import { ConfirmDialog, ErrorState, LoadingRows, errorMessage, submitOnEnter } from "../parts";
-import { ACTION_CLASS_LABELS } from "../../bot/policy-model";
 
 const NONE = "__none";
 
@@ -75,7 +74,9 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
     loadingLabel: "Connecting…",
     onAction: submit,
   });
-  const keyNames = (secrets.data ?? []).filter((s) => s.kind === "tool" || s.kind === "app").map((s) => s.name);
+  const keyNames = (secrets.data ?? [])
+    .filter((s) => s.available && (s.kind === "tool" || s.kind === "app"))
+    .map((s) => s.name);
 
   return (
     <Box className="flex flex-col gap-5">
@@ -145,7 +146,6 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
   );
 }
 
-const CLASSES: ActionClass[] = ["read", "write", "send", "execute", "spend", "destructive"];
 const FIRST = 4;
 
 export function McpReviewPage({
@@ -240,7 +240,7 @@ export function McpReviewPage({
                   <SelectValue>{ACTION_CLASS_LABELS[classes[t.name] ?? "destructive"]}</SelectValue>
                 </SelectTrigger>
                 <SelectContent position="popper" align="end">
-                  {CLASSES.map((c) => (
+                  {ACTION_CLASSES.map((c) => (
                     <SelectItem key={c} value={c}>
                       {ACTION_CLASS_LABELS[c]}
                     </SelectItem>
@@ -256,7 +256,8 @@ export function McpReviewPage({
           </Button>
         ) : null}
         <Text className="text-sm text-muted-foreground">
-          Bots ask before Write and Destructive tools, based on each Bot's Policy.
+          Bots ask before {ACTION_CLASS_LABELS.write} and {ACTION_CLASS_LABELS.destructive} tools, based on each Bot's
+          Policy.
         </Text>
         {confirm.error ? <Text className="text-sm text-destructive">{errorMessage(confirm.error)}</Text> : null}
       </Box>

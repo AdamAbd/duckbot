@@ -1,5 +1,5 @@
 import { cn } from "../../lib/cn";
-import { useId } from "react";
+import { Fragment, useId } from "react";
 import { DuckAvatar } from "../brand/duck-avatar";
 import { ListCard, ListRow, SectionHeader } from "../list/list";
 import { CountBadge } from "../ui/count-badge";
@@ -71,19 +71,19 @@ export function ChoiceSection({ legend, options, value, onValueChange, className
       <FieldLegend className="mb-0 text-sm font-medium">{legend}</FieldLegend>
       <RadioGroup value={value} onValueChange={onValueChange} className="gap-2">
         {options.map((o) => (
-          <label
-            key={o.value}
-            className="flex cursor-pointer items-start gap-2 rounded-surface border border-border bg-card shadow-solid-card p-3 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-50"
-          >
-            {o.icon ? (
-              <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center [&_svg]:size-4">{o.icon}</span>
-            ) : null}
-            <span className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="font-medium">{o.title}</span>
-              {o.description ? <span className="text-muted-foreground">{o.description}</span> : null}
-            </span>
-            <RadioGroupItem value={o.value} disabled={o.disabled} aria-label={o.title} className="self-center" />
-          </label>
+          <Fragment key={o.value}>
+            <label className="flex cursor-pointer items-start gap-2 rounded-surface border border-border bg-card shadow-solid-card p-3 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-50">
+              {o.icon ? (
+                <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center [&_svg]:size-4">{o.icon}</span>
+              ) : null}
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="font-medium">{o.title}</span>
+                {o.description ? <span className="text-muted-foreground">{o.description}</span> : null}
+              </span>
+              <RadioGroupItem value={o.value} disabled={o.disabled} aria-label={o.title} className="self-center" />
+            </label>
+            {o.after}
+          </Fragment>
         ))}
       </RadioGroup>
     </FieldSet>

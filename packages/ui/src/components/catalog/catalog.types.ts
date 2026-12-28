@@ -46,13 +46,14 @@ export interface CatalogSectionProps {
 
 /** One card: a round picture, the name, a short text, and one control. */
 export interface CatalogCardProps {
-  media: ReactNode;
+  /** Without it, the card has no picture. A Skill never has one. */
+  media?: ReactNode;
   title: string;
   description?: string;
   /** `destructive` for something that the User must repair. Default `muted`. */
   tone?: ListValueTone;
   action?: ReactNode;
-  /** The full card opens something. Not together with `action`. */
+  /** The card opens something. With `action`, the control stays a second button beside it. */
   onSelect?: () => void;
   "data-testid"?: string;
 }

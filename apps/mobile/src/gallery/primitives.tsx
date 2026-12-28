@@ -118,6 +118,8 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
+  ThemePicker,
+  type ThemeValue,
 } from "@duckbot/ui";
 import { toast } from "../../../../packages/ui/src/lib/rn-toast";
 import { Bold, Italic, Plus } from "lucide-react-native";
@@ -218,6 +220,7 @@ function Controls() {
   const [on, setOn] = useState(true);
   const [checked, setChecked] = useState(true);
   const [radio, setRadio] = useState("a");
+  const [theme, setTheme] = useState<ThemeValue>("system");
   return (
     <>
       <Block label="Switch, Checkbox, Radio">
@@ -229,6 +232,9 @@ function Controls() {
             <RadioGroupItem value="b" />
           </RadioGroup>
         </View>
+      </Block>
+      <Block label="Theme Picker">
+        <ThemePicker label="Theme" value={theme} onValueChange={setTheme} />
       </Block>
       <Block label="Progress">
         <Progress value={40} />

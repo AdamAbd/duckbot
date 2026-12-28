@@ -16,7 +16,10 @@ export const Route = createFileRoute("/api/skills")({
           if (input instanceof Response) return input;
           const payload = await (await hubStub(s.userId)).takeSkillReview(input.reviewId);
           if (!payload) return apiError("not_found", "This review expired. Review the Skill again.");
-          return json(await installSkill(s.userId, payload), 201);
+          const skill = await installSkill(s.userId, payload);
+          return skill
+            ? json(skill, 201)
+            : apiError("conflict", "This Skill changed after the review. Review it again.");
         }),
     },
   },

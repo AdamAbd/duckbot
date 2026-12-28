@@ -41,7 +41,7 @@ export interface SettingsPage {
   /** The page fills the modal and scrolls by itself. A page with `Catalog` needs it. */
   fill?: true;
   /** Where Back goes. Default: the first page of the tab. */
-  back?: SettingsParams;
+  back?: SettingsParams | ((params: SettingsParams) => SettingsParams);
   /** The page sets its header action with `useHeaderAction`. */
   Page: ComponentType<SettingsPageProps>;
   /** Phone and narrow window: the controls of the bar below the page. Keep its state in the parameters. */
@@ -62,6 +62,10 @@ export interface SearchableSetting {
   words?: readonly string[];
   /** The page that has it. Default: the first page of the tab. */
   params?: SettingsParams;
+  /** The setting shows only in the Desktop app. */
+  desktopOnly?: true;
+  /** The mobile app does not have the setting. */
+  notOnMobile?: true;
 }
 
 export const SETTINGS_GROUPS = ["You", "Bots"] as const;

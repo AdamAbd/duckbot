@@ -4,6 +4,7 @@ import {
   isSkillScript,
   parseSkillFrontmatter,
   skillActionClasses,
+  type SkillFileChange,
   type SkillReview,
   type SkillReviewInput,
 } from "@duckbot/domain";
@@ -41,7 +42,7 @@ export interface SkillReviewPayload {
   files: Record<string, string>;
 }
 
-function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: Uint8Array): string {
   let s = "";
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s);
@@ -105,10 +106,58 @@ async function archiveIndex(response: Response) {
   return { sha, entries };
 }
 
+type ReviewOptions = SkillSourceOptions & { updatesCommitSha?: string | null; now?: () => number };
+
 export async function buildSkillReview(
   input: SkillReviewInput,
-  options: SkillSourceOptions & { updatesCommitSha?: string | null; now?: () => number } = {},
+  options: ReviewOptions = {},
 ): Promise<SkillReviewPayload> {
+  return (await readSkill(input, options))!;
+}
+
+/** The newest version, or null when its commit is in `known`: then it reads no files. */
+export function readNewerSkill(
+  input: SkillReviewInput,
+  options: SkillSourceOptions & { known: readonly string[] },
+): Promise<SkillReviewPayload | null> {
+  return readSkill(input, options);
+}
+
+/** Compares base64 file bytes by path. */
+export function skillFileChanges(
+  before: Readonly<Record<string, string>>,
+  after: Readonly<Record<string, string>>,
+): SkillFileChange[] {
+  const has = (files: Readonly<Record<string, string>>, path: string) => Object.hasOwn(files, path);
+  return [
+    ...Object.keys(after)
+      .filter((path) => !has(before, path) || before[path] !== after[path])
+      .map((path) => ({ path, kind: has(before, path) ? ("changed" as const) : ("added" as const) })),
+    ...Object.keys(before)
+      .filter((path) => !has(after, path))
+      .map((path) => ({ path, kind: "removed" as const })),
+  ];
+}
+
+/** Characters of one file that a page shows. */
+export const SKILL_TEXT_LIMIT = 64_000;
+
+/** The bytes of a file as text for the page. A binary file has no text. */
+export function skillFileText(bytes: Uint8Array): { content: string | null; truncated: boolean } {
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
+  } catch {
+    return { content: null, truncated: false };
+  }
+  if (text.includes("\0")) return { content: null, truncated: false };
+  return { content: text.slice(0, SKILL_TEXT_LIMIT), truncated: text.length > SKILL_TEXT_LIMIT };
+}
+
+async function readSkill(
+  input: SkillReviewInput,
+  options: ReviewOptions & { known?: readonly string[] },
+): Promise<SkillReviewPayload | null> {
   try {
     return await fetchSkillReview(input, options);
   } catch (error) {
@@ -122,8 +171,8 @@ export async function buildSkillReview(
 
 async function fetchSkillReview(
   input: SkillReviewInput,
-  options: SkillSourceOptions & { updatesCommitSha?: string | null; now?: () => number },
-): Promise<SkillReviewPayload> {
+  options: ReviewOptions & { known?: readonly string[] },
+): Promise<SkillReviewPayload | null> {
   const api = (options.apiUrl ?? "https://api.github.com").replace(/\/$/, "");
   const raw = (options.rawUrl ?? "https://raw.githubusercontent.com").replace(/\/$/, "");
   const f = options.fetch ?? ((i, init) => fetch(i, init));
@@ -150,6 +199,7 @@ async function fetchSkillReview(
     const commit = (await (await get(`${api}/repos/${owner}/${repo}/commits/${ref}`)).json()) as { sha: string };
     sha = commit.sha;
     if (!/^[0-9a-f]{40}$/.test(sha)) throw new SkillSourceError("GitHub returned no commit SHA", 502);
+    if (options.known?.includes(sha)) return null;
     const tree = (await (await get(`${api}/repos/${owner}/${repo}/git/trees/${sha}?recursive=1`)).json()) as {
       tree?: TreeEntry[];
       truncated?: boolean;
@@ -165,6 +215,7 @@ async function fetchSkillReview(
         signal: AbortSignal.timeout(20000),
       }),
     ));
+    if (options.known?.includes(sha)) return null;
   }
   const path = input.path.replace(/^\/+|\/+$/g, "");
   let prefix = path ? path + "/" : "";
@@ -235,6 +286,7 @@ async function fetchSkillReview(
       files: reviewFiles,
       actionClasses: skillActionClasses(reviewFiles, declared.length > 0 ? declared : ["read"]),
       updatesCommitSha: options.updatesCommitSha ?? null,
+      changes: null,
       expiresAt: new Date(now() + SKILL_REVIEW_TTL_MS).toISOString(),
     },
     files: Object.fromEntries(files),

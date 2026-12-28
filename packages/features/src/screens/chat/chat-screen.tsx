@@ -65,6 +65,7 @@ import { AppPage } from "../../app/app-page";
 import { BotTextWithGenUi, useGenUiFormSubmit } from "./genui-block";
 import { useFeaturesConfig } from "../../app/config";
 import { NotFoundScreen, useDocumentTitle, useRouteParams } from "../../app/route-frame";
+import { useSendWith } from "../../app/send-with";
 import { useSession } from "../../app/session";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { appLogo } from "../settings/catalog";
@@ -93,10 +94,12 @@ import {
 import { copySelection, messageActions } from "./message-actions";
 import { useQuoteDraft } from "./quote-draft";
 import { useReactions } from "./reaction-outbox";
+import { useSendFirstPrompt } from "./first-prompt";
 import { composerText } from "./composer-text";
 import { useSeenMessages } from "../bots/contacts";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
+import { useFileDrop } from "./use-file-drop";
 import { HandoffRow } from "../bots/handoff";
 
 /** True once `value` stayed true for `ms` (Connection Notice shows only after a short delay). */
@@ -190,8 +193,6 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   /** Items with open steps after `Show steps`. Only this screen knows it. */
   const [shownSteps, setShownSteps] = useState<ReadonlySet<string>>(new Set());
   const dropRef = useRef<HTMLDivElement>(null);
-  const dragCounter = useRef(0);
-  const [dragging, setDragging] = useState(false);
   const changeQuote = (next: QuoteData | undefined) => {
     uploads.touch();
     setQuote(next);
@@ -217,61 +218,12 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     else uploads.attach(files);
   };
   const locked = Boolean(editing) || uploads.sending;
-  const attachRef = useRef(addFiles);
-  attachRef.current = addFiles;
-
-  useEffect(() => {
-    if ((PLATFORM as string) !== "web") {
-      dragCounter.current = 0;
-      setDragging(false);
-      return;
-    }
-    const el = dropRef.current;
-    if (!el) return;
-    const target = el.closest?.("main") ?? el;
-    const hasFiles = (e: DragEvent) =>
-      Boolean(e.dataTransfer?.types && Array.from(e.dataTransfer.types).includes("Files"));
-    const onDragEnter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      dragCounter.current += 1;
-      setDragging(!locked);
-    };
-    const onDragOver = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
-    };
-    const onDragLeave = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      dragCounter.current = Math.max(0, dragCounter.current - 1);
-      if (dragCounter.current === 0) setDragging(false);
-    };
-    const onDrop = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      e.preventDefault();
-      dragCounter.current = 0;
-      setDragging(false);
-      const dropped = Array.from(e.dataTransfer?.files ?? []);
-      if (dropped.length > 0) attachRef.current(dropped);
-    };
-    target.addEventListener("dragenter", onDragEnter);
-    target.addEventListener("dragover", onDragOver);
-    target.addEventListener("dragleave", onDragLeave);
-    target.addEventListener("drop", onDrop);
-    return () => {
-      target.removeEventListener("dragenter", onDragEnter);
-      target.removeEventListener("dragover", onDragOver);
-      target.removeEventListener("dragleave", onDragLeave);
-      target.removeEventListener("drop", onDrop);
-      dragCounter.current = 0;
-      setDragging(false);
-    };
-  }, [locked]);
+  const dragging = useFileDrop(dropRef, { locked, onDrop: addFiles });
 
   const working = chat.active?.status === "working";
   const now = useNow(working ? 1000 : 30_000);
-  const mode = settings.data?.mode ?? "simple";
+  const sendWith = useSendWith();
+  const mode = session.me?.user.advancedMode ? "advanced" : "simple";
   const items = useMemo(() => buildThread({ ...chat.input, mode, now }), [chat.input, mode, now]);
 
   // "New since you left" (B26): Bot replies that arrived since the thread was last seen at the
@@ -335,6 +287,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     if (!trimmed) return;
     leaveOnboarding(() => chat.send({ text: trimmed }));
   };
+  useSendFirstPrompt(bot, chat.status === "open" && !onboarding.isPending, sendText);
 
   const onSubmit = (message: ComposerSubmit) => {
     if (editing && original) {
@@ -556,7 +509,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             }
           : undefined,
     });
-    const attachments = <SentFiles bot={bot} files={files} states={item.fileStates} onOpen={setPreview} />;
+    const attachments = <SentFiles place={bot} files={files} states={item.fileStates} onOpen={setPreview} />;
     const quoted = item.quote && itemOfMessage(items, item.quote.messageId);
     return (
       <ChatTurn>
@@ -755,6 +708,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           key={composerKey}
           placeholder={placeholder}
           state={working ? "running" : "idle"}
+          sendWith={sendWith}
           onSubmit={onSubmit}
           onStop={chat.stop}
           defaultValue={original ? original.text : (draft ?? draftStore.getCurrent()) || undefined}
@@ -826,7 +780,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       </Box>
       {web ? null : workPanel}
       {dragging ? <FileDropOverlay /> : null}
-      {preview ? <ChatFilePreview key={preview.id} bot={bot} file={preview} onClose={() => setPreview(null)} /> : null}
+      {preview ? (
+        <ChatFilePreview key={preview.id} place={bot} file={preview} onClose={() => setPreview(null)} />
+      ) : null}
     </AppPage>
   );
 }

@@ -39,7 +39,7 @@ Approvals stay outside the row.
 - When a step fails, the row keeps its error badge (for example, `1 failed`), and the failure stays visible below it.
 - The Worked Trace replaces the separate "is writing…" status line. The Handoff Card stays separate (see [Bot Tint and Handoffs](#bot-tint-and-handoffs)).
 - Simple Mode shows the steps as sentences only.
-- The User turns on Advanced Mode in Settings -> `General` (planned for M23). In the current code, each Bot has its own switch in Bot Panel -> `Policy`.
+- The User turns on Advanced Mode in Settings -> `General`. One switch applies to all Bots.
 - Advanced Mode can open a step to show its input and output (Tool pattern). It also shows the thinking text of the Bot between the steps (Reasoning pattern). The thinking text shows only in the open Worked Trace, never in the working row.
 
 ## Bot Tint and Handoffs
@@ -147,7 +147,7 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 
 ### Preview
 
-- `GET /api/bots/:bot/attachments?id=` returns the bytes of a file of the signed-in User. The response is a download with a CSP sandbox, so a browser never opens it as a page.
+- `GET /api/bots/:bot/attachments?id=` returns the bytes of a file of the signed-in User. Groups and Channels have the same route below `/api/groups/:group` and `/api/channels/:channel`. The response is a download with a CSP sandbox, so a browser never opens it as a page.
 - The preview runs no content of the file. An image is an image element. Text, also HTML and Markdown, shows as plain text. PDF.js draws a PDF on canvases, without its scripts, forms, and links.
 - The User can open a file that the Bot could not read, while the file is in storage.
 - The preview shows the first 200,000 characters of a text and the first 20 pages of a PDF.
@@ -168,6 +168,20 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 - Sent tiles show above the bubble. They use the same tile size, also for images.
 - The message stores file references. The Bot reads the files from R2 for the current Turn. It reads the files of each message that it did not answer yet.
 - If the Bot cannot read one file, it answers from the other files and names the missing file.
+
+### Groups, Channels, and Threads
+
+The Composer of a Group, a Channel, and a Thread has the same files, limits, states, preview, and File Names. These rules are different:
+
+- **Owner:** A file belongs to the Group or the Channel, not to one Bot. Each Bot that answers reads the same file. A Thread uses the files of its Channel. The R2 key is `attachments/<user>/<group or channel>/<file>`, from `chatFileKey()`.
+- **Check:** Before the server saves a message, `requireChatFiles()` looks for each file under the key of the signed-in User and of this conversation. A file of another User or of another conversation gives `400`. The server also refuses a text that ends with a file list.
+- **Input of a Bot:** The transcript has the name of each file. The Bot reads the files of the messages after its last answer, the newest message first. It reads at most 20 files and 20 MiB for one answer. It names a file that it did not read.
+- **States:** A tile shows the result of the last Bot that read the file.
+- **Mentions:** `@code-bot` in a File Name does not wake the Bot.
+- **Drop:** Files that the User drops on the Thread Panel go to the Thread. Files that the User drops on the page go to the Channel.
+- **Send after the User left the page:** The message goes out as an HTTP request, without a socket.
+- **Failed message:** A failed message with files shows above the Composer. `Retry` sends the same message with the same files. `Discard` deletes the files only if the server refused the message. After a lost connection, the server can already have the message.
+- **Deletion:** `Delete` of a Group or a Channel also deletes its files ([cloudflare.md](./cloudflare.md#group-and-channel-deletion)).
 - If the Bot can read no file, it answers the text of the message and names each missing file.
 - The Model input says which file is not available. It also says when it has only the first part of a text.
 - The server keeps `Not available` and `Read in part` with the message, so they stay after a reload. Each new read of the files updates them.
@@ -255,7 +269,6 @@ The bar, the More menu, the mobile menu, all copy actions, reactions, and Reply 
 - The bar and the menus in Groups, Channels, and Threads
 - Reactions in Groups, Channels, and Threads
 - Reply in Groups, Channels, and Threads
-- The `General` tab in Settings, with `Send with`. Today, Theme and Time zone are in `Account`, and Advanced Mode is in Bot Panel -> `Policy`
 
 ## Other Designed States
 

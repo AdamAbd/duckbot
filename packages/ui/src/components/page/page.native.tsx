@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Pressable, View } from "react-native";
 import { Text, cn, textChildren } from "../../lib/rn";
 import { DuckAvatar } from "../brand/duck-avatar.native";
@@ -74,22 +75,24 @@ export function ChoiceSection({ legend, options, value, onValueChange, className
       <Text className="font-medium">{legend}</Text>
       <RadioGroup value={value} onValueChange={onValueChange} className="gap-2">
         {options.map((o) => (
-          <Pressable
-            key={o.value}
-            role="radio"
-            aria-checked={value === o.value}
-            onPress={() => onValueChange?.(o.value)}
-            className={cn(
-              "flex-row items-start gap-3 rounded-surface border bg-card p-4 shadow-solid-card",
-              value === o.value ? "border-foreground" : "border-border",
-            )}
-          >
-            <RadioGroupItem value={o.value} className="mt-0.5" />
-            <View className="min-w-0 flex-1 flex-col gap-1">
-              <Text className="font-medium">{o.title}</Text>
-              {o.description ? <Text className="text-muted-foreground">{o.description}</Text> : null}
-            </View>
-          </Pressable>
+          <Fragment key={o.value}>
+            <Pressable
+              role="radio"
+              aria-checked={value === o.value}
+              onPress={() => onValueChange?.(o.value)}
+              className={cn(
+                "flex-row items-start gap-3 rounded-surface border bg-card p-4 shadow-solid-card",
+                value === o.value ? "border-foreground" : "border-border",
+              )}
+            >
+              <RadioGroupItem value={o.value} className="mt-0.5" />
+              <View className="min-w-0 flex-1 flex-col gap-1">
+                <Text className="font-medium">{o.title}</Text>
+                {o.description ? <Text className="text-muted-foreground">{o.description}</Text> : null}
+              </View>
+            </Pressable>
+            {o.after}
+          </Fragment>
         ))}
       </RadioGroup>
     </View>

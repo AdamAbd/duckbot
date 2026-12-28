@@ -1,9 +1,10 @@
-import { useApprovals, useBots } from "@duckbot/data";
+import { useApprovals, useBots, type ChatFilePlace } from "@duckbot/data";
 import { useNavigation } from "../../navigation";
-import type { MemberBot, SurfaceAuthor, SurfaceCard, SurfaceWork } from "@duckbot/domain";
-import { ThreadCard, type DuckCharacter } from "@duckbot/ui";
-import type { ReactNode } from "react";
+import type { ChatFileState, MemberBot, SentChatFile, SurfaceAuthor, SurfaceCard, SurfaceWork } from "@duckbot/domain";
+import { ChatMessage, ThreadCard, type DuckCharacter } from "@duckbot/ui";
+import { useState, type ReactNode } from "react";
 import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
+import { ChatFilePreview, SentFiles, type PreviewFile } from "../chat/file-tiles";
 import { ReportCard } from "../chat/report-card";
 import { SecretRequestBlock } from "../chat/secret-card";
 import { hm, useNowAt, useTimezone } from "../desk/shared";
@@ -36,6 +37,37 @@ export function authorHeader(
   if (author.kind !== "bot") return null;
   const bot = members.byId.get(author.botId);
   return { name: bot?.name ?? author.name ?? "Bot", character: botCharacter(bot), meta: hm(at, timeZone) };
+}
+
+/** A message of the User: its files, and its text when it has one. */
+export function UserMessage({
+  place,
+  text,
+  files,
+  states,
+}: {
+  place: ChatFilePlace;
+  text: string;
+  files: readonly SentChatFile[];
+  states?: Readonly<Record<string, ChatFileState>> | undefined;
+}) {
+  const [preview, setPreview] = useState<PreviewFile | null>(null);
+  return (
+    <>
+      <SentFiles place={place} files={files} states={states} onOpen={setPreview} />
+      {text ? (
+        <ChatMessage
+          sender="user"
+          text={text}
+          fileNames={files.map(({ id, name, at = [] }) => ({ id, name, at }))}
+          onOpenFile={(id) => setPreview(files.find((f) => f.id === id) ?? null)}
+        />
+      ) : null}
+      {preview ? (
+        <ChatFilePreview key={preview.id} place={place} file={preview} onClose={() => setPreview(null)} />
+      ) : null}
+    </>
+  );
 }
 
 export function useSurfaceTime() {

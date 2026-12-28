@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu.web";
 import { Drawer, DrawerContent, DrawerTitle } from "../ui/drawer.web";
 import { Sheet, SheetContent, SheetTitle } from "../ui/sheet.web";
@@ -33,6 +33,7 @@ function Settings({ onClose, children }: { onClose: () => void; children?: React
       open
       onOpenChange={(open) => !open && onClose()}
       groups={GROUPS}
+      search={{ query: "", onQueryChange: () => {}, results: [], onSelect: () => {} }}
       tab="account"
       onTabChange={() => {}}
     >
@@ -216,4 +217,133 @@ it("keeps the bottom bar below the page, outside its scroll area", async () => {
   const bar = (await screen.findByLabelText("Search models")).closest('[data-slot="action-bar"]')!;
   expect(bar.contains(screen.getByText("Page"))).toBe(false);
   expect(screen.getByText("Page").compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+describe("Search settings", () => {
+  const FOUND = [{ id: "vault/Secrets", label: "Secrets", tab: "Vault", icon: null }];
+  function Searchable({ onClose = () => {}, children }: { onClose?: () => void; children?: ReactNode }) {
+    const [tab, setTab] = useState("");
+    const [query, setQuery] = useState("");
+    return (
+      <SettingsModal
+        open
+        onOpenChange={(open) => !open && onClose()}
+        groups={GROUPS}
+        tab={tab || "account"}
+        onTabChange={setTab}
+        showIndex={!tab}
+        onShowIndex={() => setTab("")}
+        search={{
+          query,
+          onQueryChange: setQuery,
+          results: query === "secret" ? FOUND : [],
+          onSelect: () => setTab("vault"),
+        }}
+      >
+        {children}
+      </SettingsModal>
+    );
+  }
+  const field = () => screen.getByRole<HTMLInputElement>("searchbox", { name: "Search settings" });
+  const type = (value: string) => fireEvent.change(field(), { target: { value } });
+  /** The browser puts the character in the field only when nothing prevents the key. */
+  const slash = (init = {}) => fireEvent.keyDown(document.activeElement!, { key: "/", ...init });
+
+  it("replaces the tabs with the results, clears them with the first Escape, and closes with the second", async () => {
+    const onClose = vi.fn();
+    render(<Searchable onClose={onClose} />);
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Account"));
+    type("secret");
+    expect(screen.queryByRole("button", { name: "Models" })).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("1 setting found");
+    const result = screen.getByRole("button", { name: /Secrets\s*Vault/ });
+    result.focus();
+    fireEvent.click(result);
+    expect(screen.getByRole("dialog", { name: "Vault" })).toBeTruthy();
+    escape();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(field().value).toBe("");
+    expect(document.activeElement).toBe(field());
+    expect(screen.getByRole("button", { name: "Models" })).toBeTruthy();
+    escape();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an empty state without a match", async () => {
+    render(<Searchable />);
+    await screen.findByRole("dialog");
+    type("zzz");
+    expect(screen.getByText("No settings found")).toBeTruthy();
+  });
+
+  it("moves the focus to the field with `/`, except from a field, a shortcut, or a menu", async () => {
+    render(
+      <Searchable>
+        <input aria-label="Name" />
+        <DropdownMenu>
+          <DropdownMenuTrigger>Options</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Remove</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </Searchable>,
+    );
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Account"));
+    expect(slash({ metaKey: true })).toBe(true);
+    expect(document.activeElement).not.toBe(field());
+    expect(slash()).toBe(false);
+    expect(document.activeElement).toBe(field());
+    expect(slash()).toBe(true);
+    screen.getByLabelText("Name").focus();
+    expect(slash()).toBe(true);
+    expect(document.activeElement).toBe(screen.getByLabelText("Name"));
+    fireEvent.click(screen.getByRole("button", { name: "Options" }));
+    const item = await screen.findByRole("menuitem", { name: "Remove" });
+    item.focus();
+    slash();
+    expect(document.activeElement).not.toBe(field());
+  });
+
+  it("closes a menu first and keeps the search text", async () => {
+    render(
+      <Searchable>
+        <DropdownMenu>
+          <DropdownMenuTrigger>Options</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Remove</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </Searchable>,
+    );
+    await screen.findByRole("dialog");
+    type("secret");
+    fireEvent.click(screen.getByRole("button", { name: "Options" }));
+    await screen.findByRole("menuitem", { name: "Remove" });
+    escape();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(field().value).toBe("secret");
+  });
+
+  it("opens a separate page in a narrow window, and moves the focus with it", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    render(<Searchable />);
+    const bar = await screen.findByRole("button", { name: "Search settings" });
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    fireEvent.click(bar);
+    expect(screen.getByRole("dialog", { name: "Search" })).toBeTruthy();
+    expect(document.activeElement).toBe(field());
+    expect(screen.getByText("Find a setting by name, such as Theme.")).toBeTruthy();
+    type("secret");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Search settings" }));
+    fireEvent.click(document.activeElement!);
+    expect(field().value).toBe("");
+    type("secret");
+    fireEvent.click(screen.getByRole("button", { name: /Secrets\s*Vault/ }));
+    expect(screen.getByRole("dialog", { name: "Vault" })).toBeTruthy();
+    // Back of the page goes to the list.
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+  });
 });

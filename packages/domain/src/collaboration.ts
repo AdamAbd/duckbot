@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ChatFileState, MAX_CHAT_FILES, SentChatFile, splitChatFiles } from "./chat-files";
 import { Id, Slug, Timestamp } from "./ids";
 
 /** Phase 2 (M6). Every Group and Channel holds one User and multiple Bots (ADR 0006). */
@@ -174,12 +175,19 @@ export const SurfaceAuthor = z.discriminatedUnion("kind", [
 ]);
 export type SurfaceAuthor = z.infer<typeof SurfaceAuthor>;
 
+/** The files of a sent message. They belong to the Group or the Channel, not to one Bot. */
+const Attachments = z.array(SentChatFile).default([]);
+/** What the last Bot could not read, by file id. */
+const FileStates = z.record(z.string(), ChatFileState).optional();
+
 export const GroupMessage = z.object({
   id: Id,
   groupId: Id,
   author: SurfaceAuthor,
   /** Markdown (Bot) or plain text (User). */
   text: z.string().max(20_000),
+  attachments: Attachments,
+  fileStates: FileStates,
   /** `intro`: Bot introduction (no actions). `notice`: plain system line (Run limit, paused). */
   kind: z.enum(["normal", "intro", "notice"]),
   cards: z.array(SurfaceCard).default([]),
@@ -218,10 +226,18 @@ export type GroupState = z.infer<typeof GroupState>;
  */
 export const IdempotencyKey = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 
-export const PostGroupMessageInput = z.object({
-  text: z.string().trim().min(1).max(20_000),
-  idempotencyKey: IdempotencyKey.optional(),
-});
+/** The Group stores its files in the text. A text that looks like a file list could skip the check of the files. */
+const MessageText = z
+  .string()
+  .trim()
+  .max(20_000)
+  .refine((text) => splitChatFiles(text).files.length === 0, { error: "This text cannot be sent" });
+const NewAttachments = z.array(SentChatFile).max(MAX_CHAT_FILES).optional();
+const EMPTY = { error: "Write a message or attach a file" };
+
+export const PostGroupMessageInput = z
+  .object({ text: MessageText, attachments: NewAttachments, idempotencyKey: IdempotencyKey.optional() })
+  .refine((v) => v.text || v.attachments?.length, EMPTY);
 export const ContinueRoundsInput = z.object({ rounds: z.number().int().min(1).max(10).default(3) });
 
 // ---------------------------------------------------------------------------------------------
@@ -283,21 +299,14 @@ export function parseLabels(text: string): ThreadLabels {
   return out;
 }
 
-export const ChannelAttachment = z.object({
-  id: Id,
-  name: z.string().min(1).max(200),
-  mimeType: z.string().max(120),
-  size: z.number().int().min(0),
-});
-export type ChannelAttachment = z.infer<typeof ChannelAttachment>;
-
 export const ChannelPost = z.object({
   id: Id,
   channelId: Id,
   threadId: Id,
   author: SurfaceAuthor,
   markdown: z.string().max(20_000),
-  attachments: z.array(ChannelAttachment).default([]),
+  attachments: Attachments,
+  fileStates: FileStates,
   cards: z.array(SurfaceCard).default([]),
   createdAt: Timestamp,
 });
@@ -328,19 +337,19 @@ export const ThreadDetail = z.object({
 });
 export type ThreadDetail = z.infer<typeof ThreadDetail>;
 
-export const PostThreadInput = z.object({
-  markdown: z.string().trim().min(1).max(20_000),
-  labels: ThreadLabels.optional(),
-  attachments: z.array(ChannelAttachment).max(10).optional(),
-  idempotencyKey: IdempotencyKey.optional(),
-});
+export const PostThreadInput = z
+  .object({
+    markdown: MessageText,
+    labels: ThreadLabels.optional(),
+    attachments: NewAttachments,
+    idempotencyKey: IdempotencyKey.optional(),
+  })
+  .refine((v) => v.markdown || v.attachments?.length, EMPTY);
 export type PostThreadInput = z.infer<typeof PostThreadInput>;
 
-export const PostReplyInput = z.object({
-  markdown: z.string().trim().min(1).max(20_000),
-  attachments: z.array(ChannelAttachment).max(10).optional(),
-  idempotencyKey: IdempotencyKey.optional(),
-});
+export const PostReplyInput = z
+  .object({ markdown: MessageText, attachments: NewAttachments, idempotencyKey: IdempotencyKey.optional() })
+  .refine((v) => v.markdown || v.attachments?.length, EMPTY);
 export type PostReplyInput = z.infer<typeof PostReplyInput>;
 
 export const SetLabelsInput = z.object({ labels: ThreadLabels });

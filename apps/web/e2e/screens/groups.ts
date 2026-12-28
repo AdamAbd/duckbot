@@ -96,7 +96,11 @@ export const GROUPS = [
     name: "Tasks",
     screens: ["empty", "list", "board", "filter", "no-match", "task-details", "removed", "new-task"],
   },
-  { id: "09-account-settings", name: "Account settings", screens: ["settings-list", "account", "agent-consent"] },
+  {
+    id: "09-account-settings",
+    name: "Account settings",
+    screens: ["settings-list", "account", "general", "agent-consent"],
+  },
   {
     id: "10-models-and-providers",
     name: "Models and providers",
@@ -105,7 +109,16 @@ export const GROUPS = [
   {
     id: "11-apps-and-vault",
     name: "Apps and Vault",
-    screens: ["apps", "connected-apps", "app-search", "add-mcp", "review-mcp-tools", "vault"],
+    screens: [
+      "apps",
+      "connected-apps",
+      "app-details",
+      "app-not-connected",
+      "app-search",
+      "add-mcp",
+      "review-mcp-tools",
+      "vault",
+    ],
   },
   {
     id: "12-bot-settings",
@@ -128,7 +141,11 @@ export const GROUPS = [
   },
   { id: "17-email-for-bots", name: "Email for Bots", screens: ["email-approval", "email-settings"] },
   { id: "18-usage", name: "Usage", screens: ["usage"] },
-  { id: "19-skills", name: "Skills", screens: ["skills-empty", "installed", "add-skill", "skill-review"] },
+  {
+    id: "19-skills",
+    name: "Skills",
+    screens: ["skills-empty", "installed", "skill-details", "add-skill", "skill-review"],
+  },
   {
     id: "20-bots-and-sharing",
     name: "Bots and sharing",

@@ -5,7 +5,10 @@ import {
   NEW_BOT_POLICY,
   Policy,
   PolicyRuleError,
+  ACTION_CLASS_LABELS,
+  applyPolicyUpdate,
   canPermanentlyAllow,
+  UpdatePolicyInput,
   decide,
   presetPolicy,
   setActionClassLevel,
@@ -66,6 +69,29 @@ describe("Action Class rules", () => {
     expect(decide(p, "execute", { executeTarget: { kind: "directory", value: "~/code/duckbot" } })).toBe("allow");
     expect(decide(p, "execute", { executeTarget: { kind: "directory", value: "~/other" } })).toBe("ask");
     expect(decide(p, "execute")).toBe("ask");
+  });
+
+  it.each(["spend", "destructive"] as const)("refuses Allow for %s in each update, with or without a preset", (c) => {
+    const current = presetPolicy("ask-for-changes");
+    for (const preset of [undefined, "act-freely", "ask-everything"] as const) {
+      const update = UpdatePolicyInput.parse({ ...(preset ? { preset } : {}), levels: { read: "deny", [c]: "allow" } });
+      expect(() => applyPolicyUpdate(current, update)).toThrow(PolicyRuleError);
+    }
+    expect(current).toEqual(presetPolicy("ask-for-changes"));
+    // Old settings that have Allow cannot be saved again with a different change.
+    const old = { ...current, levels: { ...current.levels, [c]: "allow" as const } };
+    expect(() => applyPolicyUpdate(old, { levels: { read: "ask" } })).toThrow(PolicyRuleError);
+  });
+
+  it("the same preset again keeps the double-check, and another preset removes it", () => {
+    const freely = applyPolicyUpdate(presetPolicy("act-freely"), { autoReview: true, levels: { send: "ask" } });
+    const again = applyPolicyUpdate(freely, { preset: "act-freely" });
+    expect(again).toEqual({ ...presetPolicy("act-freely"), autoReview: true });
+    expect(applyPolicyUpdate(freely, { preset: "ask-everything" }).autoReview).toBe(false);
+  });
+
+  it("has one name for each Action Class", () => {
+    expect(Object.values(ACTION_CLASS_LABELS)).toEqual(["Read", "Write", "Send", "Run code", "Spend", "Delete"]);
   });
 
   it("allows Auto-Review only under Act freely", () => {

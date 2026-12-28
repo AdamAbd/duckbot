@@ -179,25 +179,17 @@ export function relativeDay(iso: string, now = new Date()): string {
   return then.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
-/** `Jakarta (GMT+7)` for an IANA zone. */
-export function timeZoneLabel(zone: string, now = new Date()): string {
-  const city = zone.split("/").pop()?.replace(/_/g, " ") ?? zone;
-  let offset = "";
-  try {
-    offset =
-      new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "shortOffset" })
-        .formatToParts(now)
-        .find((p) => p.type === "timeZoneName")?.value ?? "";
-  } catch {
-    offset = "";
-  }
-  return offset ? `${city} (${offset})` : city;
-}
-
-export function allTimeZones(): string[] {
-  const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
-  const zones = intl.supportedValuesOf?.("timeZone") ?? [];
-  return zones.length > 0 ? zones : ["UTC"];
+/** `Used today`, `Used 2 days ago`, or `Not used yet`. `on` is a date (`2026-12-28`) without a time. */
+export function lastUse(on: string | null, now = new Date()): string {
+  if (!on) return "Not used yet";
+  const then = new Date(on);
+  const today = Math.floor((now.getTime() - now.getTimezoneOffset() * 60_000) / 86_400_000);
+  const days = today - then.getTime() / 86_400_000;
+  if (days <= 0) return "Used today";
+  if (days === 1) return "Used yesterday";
+  if (days < 30) return `Used ${days} days ago`;
+  const year = then.getUTCFullYear() === now.getFullYear() ? {} : { year: "numeric" as const };
+  return `Used ${then.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC", ...year })}`;
 }
 
 /** Host of a URL (`https://mcp.linear.app/sse` → `mcp.linear.app`). No `URL` (partial on React Native). */

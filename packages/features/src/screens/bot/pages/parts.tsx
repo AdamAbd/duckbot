@@ -24,9 +24,11 @@ export function Lead({ children }: { children: ReactNode }) {
 export function useOptimisticSettings(bot: string) {
   const qc = useQueryClient();
   const update = useUpdateBotSettings(bot);
+  const key = queryKeys.botSettings(bot);
   return {
+    /** The newest values. The screen can be one render behind after two quick changes. */
+    latest: () => qc.getQueryData<BotSettings>(key),
     update: (patch: Partial<BotSettings>, body: Parameters<typeof update.mutate>[0]) => {
-      const key = queryKeys.botSettings(bot);
       const previous = qc.getQueryData<BotSettings>(key);
       if (previous) qc.setQueryData<BotSettings>(key, { ...previous, ...patch });
       update.mutate(body, { onError: () => qc.setQueryData(key, previous) });

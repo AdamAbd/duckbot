@@ -34,7 +34,7 @@ export interface BackgroundRunRequest {
 
 export interface BackgroundRunResult {
   runId: string;
-  status: "started" | "run-limit";
+  status: "started" | "run-limit" | "paused";
 }
 
 /** What a hook can do with the Bot that received the event. */

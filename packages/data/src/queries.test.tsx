@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -25,8 +25,10 @@ import {
   useTask,
   useTasks,
   useUpdateBotSettings,
+  useUpdateMe,
   useUpdatePolicy,
   useVendors,
+  useWindowFocus,
 } from "./queries";
 import { DUCKBOT_EVENTS } from "./ws";
 
@@ -364,7 +366,7 @@ describe("Bot settings saves", () => {
   function setup() {
     const answers: Answer[] = [];
     const save = () => new Promise((resolve, reject) => answers.push({ resolve, reject }));
-    const getBotSettings = vi.fn(async () => ({ mode: "advanced" }));
+    const getBotSettings = vi.fn(async () => ({ execution: "desktop" }));
     const client = makeClient({ getBotSettings, updateBotSettings: vi.fn(save), updatePolicy: vi.fn(save) });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(queryKeys.me, { user: { id: "u1" } });
@@ -374,16 +376,16 @@ describe("Bot settings saves", () => {
       const settings = useBotSettings("a");
       const update = useUpdateBotSettings("a");
       const policy = useUpdatePolicy("a");
-      seen.push((settings.data as { mode?: string } | undefined)?.mode);
-      const optimistic = (mode: "simple" | "advanced") => () => {
-        qc.setQueryData(queryKeys.botSettings("a"), { mode });
-        update.mutate({ mode });
+      seen.push((settings.data as { execution?: string } | undefined)?.execution);
+      const optimistic = (execution: "cloud" | "desktop") => () => {
+        qc.setQueryData(queryKeys.botSettings("a"), { execution });
+        update.mutate({ execution });
       };
       return (
         <>
-          <span>mode:{(settings.data as { mode?: string } | undefined)?.mode}</span>
-          <button onClick={optimistic("advanced")}>Advanced</button>
-          <button onClick={optimistic("simple")}>Simple</button>
+          <span>execution:{(settings.data as { execution?: string } | undefined)?.execution}</span>
+          <button onClick={optimistic("desktop")}>Desktop</button>
+          <button onClick={optimistic("cloud")}>Cloud</button>
           <button onClick={() => policy.mutate({ preset: "act-freely" })}>Preset</button>
         </>
       );
@@ -398,33 +400,33 @@ describe("Bot settings saves", () => {
 
   it("keeps the newest choice when the answer to an older save arrives late", async () => {
     const { answers, seen } = setup();
-    await screen.findByText("mode:advanced");
-    fireEvent.click(screen.getByText("Advanced"));
-    fireEvent.click(screen.getByText("Simple"));
-    await screen.findByText("mode:simple");
+    await screen.findByText("execution:desktop");
+    fireEvent.click(screen.getByText("Desktop"));
+    fireEvent.click(screen.getByText("Cloud"));
+    await screen.findByText("execution:cloud");
     seen.length = 0;
 
     // The second save waits for the first, so the server keeps the last choice too.
     expect(answers).toHaveLength(1);
-    await act(async () => answers[0]!.resolve({ mode: "advanced" }));
+    await act(async () => answers[0]!.resolve({ execution: "desktop" }));
     await waitFor(() => expect(answers).toHaveLength(2));
-    await act(async () => answers[1]!.resolve({ mode: "simple" }));
-    expect(screen.getByText("mode:simple")).toBeTruthy();
-    expect(seen).not.toContain("advanced");
+    await act(async () => answers[1]!.resolve({ execution: "cloud" }));
+    expect(screen.getByText("execution:cloud")).toBeTruthy();
+    expect(seen).not.toContain("desktop");
   });
 
-  it("orders a Mode save and a Policy save, and reads the settings again when the last one fails", async () => {
+  it("orders an execution save and a Policy save, and reads the settings again when the last one fails", async () => {
     const { answers, getBotSettings } = setup();
-    await screen.findByText("mode:advanced");
-    fireEvent.click(screen.getByText("Simple"));
+    await screen.findByText("execution:desktop");
+    fireEvent.click(screen.getByText("Cloud"));
     fireEvent.click(screen.getByText("Preset"));
     await waitFor(() => expect(answers).toHaveLength(1));
-    getBotSettings.mockResolvedValue({ mode: "from server" });
-    await act(async () => answers[0]!.resolve({ mode: "ignored" }));
+    getBotSettings.mockResolvedValue({ execution: "from server" });
+    await act(async () => answers[0]!.resolve({ execution: "ignored" }));
     await waitFor(() => expect(answers).toHaveLength(2));
-    expect(screen.getByText("mode:simple")).toBeTruthy();
+    expect(screen.getByText("execution:cloud")).toBeTruthy();
     await act(async () => answers[1]!.reject(new Error("refused")));
-    await screen.findByText("mode:from server");
+    await screen.findByText("execution:from server");
   });
 });
 
@@ -528,5 +530,70 @@ describe("Task moves", () => {
     await waitFor(() => expect(answers).toHaveLength(2));
     await act(async () => answers[1]!.resolve(null));
     await shows("a:todo b:done", "todo");
+  });
+});
+
+it("counts a window that gets the focus as a return to the app", () => {
+  const onFocus = vi.fn();
+  const stop = focusManager.subscribe(onFocus);
+  const Page = () => (useWindowFocus(), null);
+  const { unmount } = render(<Page />);
+  window.dispatchEvent(new Event("focus"));
+  expect(onFocus).toHaveBeenCalledTimes(1);
+  unmount();
+  window.dispatchEvent(new Event("focus"));
+  expect(onFocus).toHaveBeenCalledTimes(1);
+  stop();
+});
+
+describe("useUpdateMe", () => {
+  const start = async () => {
+    const user = { id: "u", name: "Alex", theme: "system", timezone: "Asia/Jakarta" };
+    const answers: { ok: () => void; fail: () => void }[] = [];
+    const updateMe = vi.fn(
+      () =>
+        new Promise((resolve, reject) =>
+          answers.push({ ok: () => resolve(user), fail: () => reject(new Error("offline")) }),
+        ),
+    );
+    // Only the first read works, as without a network.
+    const me = vi.fn<() => Promise<unknown>>(() => Promise.reject(new Error("offline")));
+    me.mockResolvedValueOnce({ user, bots: [], hasModelKey: true });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let save!: ReturnType<typeof useUpdateMe>["mutate"];
+    function Page() {
+      save = useUpdateMe().mutate;
+      const u = useMe().data?.user;
+      return <p>{u ? `${u.theme} ${u.timezone}` : "loading"}</p>;
+    }
+    render(
+      <Wrapper client={makeClient({ me, updateMe })} queryClient={queryClient}>
+        <Page />
+      </Wrapper>,
+    );
+    await screen.findByText("system Asia/Jakarta");
+    return { answers, updateMe, save: (body: Parameters<typeof save>[0]) => act(async () => save(body)) };
+  };
+
+  it("shows the new value at once, and the old value after a failure", async () => {
+    const t = await start();
+    await t.save({ theme: "dark" });
+    expect(await screen.findByText("dark Asia/Jakarta")).toBeTruthy();
+    expect(t.updateMe).toHaveBeenCalledTimes(1);
+    await act(async () => t.answers[0]!.fail());
+    expect(await screen.findByText("system Asia/Jakarta")).toBeTruthy();
+  });
+
+  it("sends one save at a time and keeps the newer choice", async () => {
+    const t = await start();
+    await t.save({ theme: "dark" });
+    await t.save({ theme: "light" });
+    expect(t.updateMe).toHaveBeenCalledTimes(1);
+    await act(async () => t.answers[0]!.fail());
+    expect(await screen.findByText("light Asia/Jakarta")).toBeTruthy();
+    await waitFor(() => expect(t.updateMe).toHaveBeenCalledTimes(2));
+    // Both saves failed: the value before the first one comes back.
+    await act(async () => t.answers[1]!.fail());
+    expect(await screen.findByText("system Asia/Jakarta")).toBeTruthy();
   });
 });

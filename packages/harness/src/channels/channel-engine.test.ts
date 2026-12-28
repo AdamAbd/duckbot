@@ -1,5 +1,12 @@
 import * as schema from "@duckbot/db/channel";
-import { THREAD_SUMMARY_REQUEST, type ChannelMember, type ChannelView, type PutDeskItemInput } from "@duckbot/domain";
+import {
+  splitChatFiles,
+  THREAD_SUMMARY_REQUEST,
+  type ChannelMember,
+  type ChannelView,
+  type PutDeskItemInput,
+  type SentChatFile,
+} from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
 import { FakeBots } from "../team/fake-bots.test-helper";
 import { testDoDb } from "../testing/do-sqlite";
@@ -365,5 +372,60 @@ describe("ChannelEngine", () => {
     expect(desk[0]!.botId).toBe(CODE.id);
     await engine.botReply(threadId, CODE.id, "Table is updated.");
     expect(engine.thread(threadId).replies.at(-1)!.markdown).toBe("Table is updated.");
+  });
+});
+
+describe("ChannelEngine files (#51)", () => {
+  const file = (n: number, name: string): SentChatFile => ({
+    id: `00000000-0000-4000-8000-00000000000${n}`,
+    name,
+    mime: "text/plain",
+    size: 5,
+  });
+  const PRICES = file(1, "prices.txt");
+  const filesOf = (run: { input: { prompt: string } }) => splitChatFiles(run.input.prompt).files.map((f) => f.name);
+  const BOTH = [RESEARCH, { ...CODE, subscriptions: ["new-thread" as const] }];
+
+  it("gives the file of a post, and of a reply, to each Bot that answers", async () => {
+    const { engine, bots } = setup(undefined, BOTH);
+    const threadId = await engine.postThread({ markdown: "Compare", attachments: [PRICES] });
+    await bots.drain();
+    expect(bots.started.map((r) => r.botId)).toEqual([RESEARCH.id, CODE.id]);
+    expect(bots.started.map(filesOf)).toEqual([["prices.txt"], ["prices.txt"]]);
+    expect(engine.thread(threadId).thread.opening.attachments).toEqual([PRICES]);
+
+    const next = file(2, "next.txt");
+    await engine.postReply(threadId, { markdown: "@research-bot @code-bot and this?", attachments: [next] });
+    await bots.drain();
+    // The Bots answered the first file already.
+    expect(bots.started.slice(2).map(filesOf)).toEqual([["next.txt"], ["next.txt"]]);
+    const reply = engine.thread(threadId).replies.find((r) => r.author.kind === "user");
+    expect(reply).toMatchObject({ attachments: [next] });
+  });
+
+  it("wakes no Bot for a mention in a File Name", async () => {
+    const { engine, bots } = setup(undefined, [{ ...RESEARCH, subscriptions: [] }, CODE]);
+    const named = { ...file(1, "@code-bot.txt"), at: [5] };
+    const threadId = await engine.postThread({ markdown: "Keep @code-bot.txt", attachments: [named] });
+    await engine.postReply(threadId, { markdown: "Keep @code-bot.txt", attachments: [named] });
+    expect(bots.started).toHaveLength(0);
+  });
+
+  it("refuses a used key with other files", async () => {
+    const { engine } = setup();
+    const body = { markdown: "", idempotencyKey: "key-number-1", attachments: [PRICES] };
+    const threadId = await engine.postThread(body);
+    expect(await engine.postThread(body)).toBe(threadId);
+    await expect(engine.postThread({ ...body, attachments: [file(2, "b.txt")] })).rejects.toThrow("[conflict]");
+  });
+
+  it("shows what the last Bot could not read", async () => {
+    const { engine, bots } = setup();
+    const threadId = await engine.postThread({ markdown: "Read", attachments: [PRICES] });
+    const { runId, botId } = bots.take()!;
+    await engine.botEvent({ type: "files", runId, botId, states: { [PRICES.id]: "partial" } });
+    expect(engine.thread(threadId).thread.opening.fileStates).toEqual({ [PRICES.id]: "partial" });
+    await engine.botEvent({ type: "files", runId, botId, states: { [PRICES.id]: null } });
+    expect(engine.thread(threadId).thread.opening.fileStates).toBeUndefined();
   });
 });

@@ -192,7 +192,7 @@ describe("F1 web app", () => {
 
   it("steers while working (Waiting…)", () => {
     // Long enough to type the second message on a slow machine.
-    send(a, "/slowstep 10");
+    send(a, "/slowstep 25");
     a.waitFor(`!!document.querySelector('[aria-label="Add to this while it works"]')`);
     a.waitFor(`!!document.querySelector('button[aria-label="Stop"]')`);
     shot(a, "B2-working");
@@ -200,7 +200,7 @@ describe("F1 web app", () => {
     a.waitText("Waiting…", 10_000);
     shot(a, "B11-typing-while-it-works");
     a.waitText("also this", 30_000);
-    a.waitFor(`!document.body.innerText.includes("Waiting…")`, 30_000);
+    a.waitFor(`!document.body.innerText.includes("Waiting…")`, 45_000);
     // The Bot reads the steer message inside the same turn (Echo: `Read: also this`).
     a.waitText("Read: also this", 30_000);
   });
@@ -560,12 +560,16 @@ describe("F1 web app", () => {
     const host = new URL(servers.fakeUrl).host;
     const key = { name: "COMPOSIO_API_KEY", kind: "composio-key", vendor: null, value: "ck-e2e-fake-composio-0002" };
     const binding = { host, header: "x-api-key", scheme: "" };
-    expect(request("POST", "/api/vault/secrets", { ...key, binding })).toBe(201);
+    // The fake Composio runs in this process, and a browser call blocks it. So do not wait in the page.
+    // The server tests the key with it before the Vault gets the key.
+    a.js(
+      `(fetch("/api/vault/secrets", { method: "POST", headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify({ ...key, binding }))} }).then((r) => { window.__key = r.status; }), true)`,
+    );
+    await vi.waitFor(() => expect(a.js("window.__key ?? null")).toBe(201), { timeout: 30_000, interval: 300 });
     await fetch(`${servers.fakeUrl}/__fake/composio/connect`, {
       method: "POST",
       body: JSON.stringify({ toolkit: "github" }),
     });
-    // The fake Composio runs in this process, and a browser call blocks it. So do not wait in the page.
     a.js(`(fetch("/api/apps/refresh", { method: "POST" }).then((r) => { window.__refresh = r.status; }), true)`);
     await vi.waitFor(() => expect(a.js("window.__refresh ?? null")).toBe(200), { timeout: 30_000, interval: 300 });
     a.clickButton("Approve", { last: true });

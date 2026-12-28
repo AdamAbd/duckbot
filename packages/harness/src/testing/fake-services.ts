@@ -5,17 +5,24 @@
  *
  * Paths: Composio `/api/v3.1/...`, `/api/v3/...`; Infisical `/api/v1/auth/...`, `/api/v4/...`,
  * `/api/v1/agent-vault/...`; GitHub API `/repos/...`; GitHub raw `/raw/<owner>/<repo>/<sha>/...`;
- * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one fixed user). Test controls: `POST /__fake/composio/connect {toolkit}`, `GET /__fake/state`.
+ * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one fixed user). Test controls: `POST /__fake/composio/connect {toolkit}`, `POST /__fake/composio/expire {toolkit}`, `POST /__fake/infisical {mode}`, `POST /__fake/skills/release`, `GET /__fake/state`.
  */
 
 export const FAKE_SKILL_SHA = "0123456789abcdef0123456789abcdef01234567";
 
+/** The version after `POST /__fake/skills/release`. */
+export const FAKE_SKILL_NEXT_SHA = "89abcdef0123456789abcdef0123456789abcdef";
+
 export interface FakeState {
+  skillSha: string;
   composioKeys: string[];
   composioSessions: Array<{ id: string; body: unknown }>;
   composioExecutions: Array<{ slug: string; arguments: unknown }>;
   connected: Map<string, string>;
+  /** By `<projectId>/<environment><secretPath>/<name>`: two projects can have the same name. */
   infisicalSecrets: Map<string, string>;
+  /** `refuse`: each delete fails with 403. `down`: no answer, as after a timeout. */
+  infisicalMode: "ok" | "refuse" | "down";
   infisicalLogins: number;
   agentVaultSessions: unknown[];
   mcpCalls: Array<{ name: string; arguments: unknown }>;
@@ -38,6 +45,15 @@ const SKILL_FILES: Record<string, string> = {
   "skills/other/SKILL.md": "# Other",
   "README.md": "repo readme",
 };
+const NEXT_SKILL_FILES: Record<string, string> = {
+  ...SKILL_FILES,
+  "skills/weekly-review/SKILL.md": SKILL_FILES["skills/weekly-review/SKILL.md"]!.replace(
+    "action-classes",
+    "version: 1.3\naction-classes",
+  ),
+  "skills/weekly-review/scripts/collect.sh": "#!/bin/sh\necho collect more\n",
+};
+const skillFiles = (sha: string | undefined) => (sha === FAKE_SKILL_NEXT_SHA ? NEXT_SKILL_FILES : SKILL_FILES);
 
 const SEARCH_SCHEMAS = {
   GMAIL_FETCH_EMAILS: {
@@ -59,11 +75,13 @@ export function createFakeServices(
   options: { mcpToken?: string | null; infisical?: { clientId: string; clientSecret: string } } = {},
 ): FakeServices {
   const state: FakeState = {
+    skillSha: FAKE_SKILL_SHA,
     composioKeys: [],
     composioSessions: [],
     composioExecutions: [],
     connected: new Map(),
     infisicalSecrets: new Map(),
+    infisicalMode: "ok",
     infisicalLogins: 0,
     agentVaultSessions: [],
     mcpCalls: [],
@@ -111,21 +129,35 @@ export function createFakeServices(
       state.connected.set(toolkit, `ca_${toolkit}`);
       return json({ ok: true });
     }
+    if (path === "/__fake/composio/expire" && method === "POST") {
+      state.connected.delete(String(data.toolkit));
+      return json({ ok: true });
+    }
+    if (path === "/__fake/skills/release" && method === "POST") {
+      state.skillSha = FAKE_SKILL_NEXT_SHA;
+      return json({ ok: true });
+    }
+    if (path === "/__fake/infisical" && method === "POST") {
+      state.infisicalMode = data.mode as FakeState["infisicalMode"];
+      return json({ ok: true });
+    }
     if (path === "/__fake/state") {
       return json({
         composioExecutions: state.composioExecutions,
         composioSessions: state.composioSessions.length,
-        infisicalSecretNames: [...state.infisicalSecrets.keys()],
+        infisicalSecretNames: [...state.infisicalSecrets.keys()].map((key) => key.split("/").at(-1)),
         mcpCalls: state.mcpCalls,
         connected: [...state.connected.keys()],
       });
     }
 
     // ------------------------------------------------------------------ Composio
-    if (path.startsWith("/api/v3.1/tool_router") || path.startsWith("/api/v3/connected_accounts")) {
+    if (path.startsWith("/api/v3.1/tool_router") || /^\/api\/v3(\.1)?\/connected_accounts/.test(path)) {
       const key = request.headers.get("x-api-key");
       if (!key) return json({ error: { message: "missing key" } }, 401);
       state.composioKeys.push(key);
+      if (key.includes("rejected")) return json({ error: { message: `Invalid API key: ${key}` } }, 401);
+      if (path === "/api/v3.1/connected_accounts" && method === "GET") return json({ items: [], next_cursor: null });
       if (path === "/api/v3.1/tool_router/session" && method === "POST") {
         const id = `trs_${state.composioSessions.length + 1}`;
         state.composioSessions.push({ id, body: data });
@@ -174,8 +206,10 @@ export function createFakeServices(
           return json({
             items: [...state.connected.entries()].map(([slug, id]) => ({
               slug,
-              connection: { connected_account: { id } },
+              connected_account: { id, status: "ACTIVE" },
             })),
+            next_cursor: null,
+            total_items: state.connected.size,
           });
         }
       }
@@ -188,6 +222,8 @@ export function createFakeServices(
     }
 
     // ----------------------------------------------------------------- Infisical
+    const infisical = path.startsWith("/api/v1/auth/") || path.startsWith("/api/v4/secrets/");
+    if (infisical && state.infisicalMode === "down") throw new DOMException("No answer", "TimeoutError");
     if (path === "/api/v1/auth/universal-auth/login" && method === "POST") {
       if (data.clientId !== infisicalCreds.clientId || data.clientSecret !== infisicalCreds.clientSecret) {
         return json({ message: "bad credentials" }, 401);
@@ -201,25 +237,28 @@ export function createFakeServices(
         state.agentVaultSessions.push(data);
         return json({ token: `avs_${state.agentVaultSessions.length}` });
       }
-      const name = decodeURIComponent(path.slice("/api/v4/secrets/".length));
+      const secret = decodeURIComponent(path.slice("/api/v4/secrets/".length));
+      const scope = method === "GET" ? Object.fromEntries(url.searchParams) : data;
+      const name = `${String(scope.projectId)}/${String(scope.environment)}${String(scope.secretPath)}/${secret}`;
       if (method === "GET") {
         const value = state.infisicalSecrets.get(name);
         return value === undefined
           ? json({ message: "not found" }, 404)
-          : json({ secret: { secretKey: name, secretValue: value } });
+          : json({ secret: { secretKey: secret, secretValue: value } });
       }
       if (method === "POST") {
         if (state.infisicalSecrets.has(name)) return json({ message: "exists" }, 400);
         state.infisicalSecrets.set(name, String(data.secretValue));
-        return json({ secret: { secretKey: name } });
+        return json({ secret: { secretKey: secret } });
       }
       if (method === "PATCH") {
         state.infisicalSecrets.set(name, String(data.secretValue));
-        return json({ secret: { secretKey: name } });
+        return json({ secret: { secretKey: secret } });
       }
       if (method === "DELETE") {
+        if (state.infisicalMode === "refuse") return json({ message: "forbidden" }, 403);
         state.infisicalSecrets.delete(name);
-        return json({ secret: { secretKey: name } });
+        return json({ secret: { secretKey: secret } });
       }
     }
 
@@ -227,19 +266,19 @@ export function createFakeServices(
     const commit = /^\/repos\/([^/]+)\/([^/]+)\/commits\/([^/]+)$/.exec(path);
     if (commit) {
       if (commit[1] !== "acme" || commit[2] !== "skills") return json({ message: "Not Found" }, 404);
-      return json({ sha: FAKE_SKILL_SHA });
+      return json({ sha: state.skillSha });
     }
     const tree = /^\/repos\/([^/]+)\/([^/]+)\/git\/trees\/([^/]+)$/.exec(path);
     if (tree) {
       return json({
-        sha: FAKE_SKILL_SHA,
-        tree: Object.entries(SKILL_FILES).map(([p, c]) => ({ path: p, type: "blob", size: c.length })),
+        sha: tree[3],
+        tree: Object.entries(skillFiles(tree[3])).map(([p, c]) => ({ path: p, type: "blob", size: c.length })),
         truncated: false,
       });
     }
     const raw = /^\/raw\/([^/]+)\/([^/]+)\/([0-9a-f]{40})\/(.+)$/.exec(path);
     if (raw) {
-      const content = SKILL_FILES[decodeURIComponent(raw[4]!)];
+      const content = skillFiles(raw[3])[decodeURIComponent(raw[4]!)];
       return content === undefined ? new Response("404", { status: 404 }) : new Response(content);
     }
 

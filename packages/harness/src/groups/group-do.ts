@@ -1,4 +1,12 @@
-import { botAgentName, userHubName, type GroupView, type MemberBot, type SurfaceCard } from "@duckbot/domain";
+import {
+  botAgentName,
+  splitChatFiles,
+  userHubName,
+  type GroupView,
+  type MemberBot,
+  type SentChatFile,
+  type SurfaceCard,
+} from "@duckbot/domain";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/group";
 import { Agent, getAgentByName, type Connection } from "agents";
@@ -73,12 +81,15 @@ export class GroupDO extends Agent<HarnessEnv> {
           .orderBy(desc(schema.messages.seq))
           .limit(limit)
           .all()
-          .map((r) => ({
-            at: r.createdAt,
-            from: r.authorKind,
-            text: r.text,
-            other: cardLine((r.cards as SurfaceCard[])[0]),
-          })),
+          .map((r) => {
+            const { text, files } = r.authorKind === "user" ? splitChatFiles(r.text) : { text: r.text, files: [] };
+            return {
+              at: r.createdAt,
+              from: r.authorKind,
+              text,
+              other: files.map((f) => f.name).join(", ") || cardLine((r.cards as SurfaceCard[])[0]),
+            };
+          }),
       redact: async (text) => {
         const hub = await getAgentByName(
           this.env.UserHub as unknown as DurableObjectNamespace<UserHub>,
@@ -146,10 +157,10 @@ export class GroupDO extends Agent<HarnessEnv> {
   }
 
   /** The message is saved when this returns; the Bot replies run in the background. */
-  async postMessage(text: string, idempotencyKey?: string) {
+  async postMessage(text: string, idempotencyKey?: string, files: SentChatFile[] = []) {
     return rpc(async () => {
       const engine = this.engine();
-      if (engine.saveUserMessage(text, idempotencyKey)) this.background(() => engine.answerUser(text));
+      if (engine.saveUserMessage(text, idempotencyKey, files)) this.background(() => engine.answerUser(text, files));
       return { ok: true as const };
     });
   }

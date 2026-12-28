@@ -25,6 +25,25 @@ export class InfisicalError extends Error {
   }
 }
 
+/** Longest wait for one answer. A timeout is not a success: the change can be done or not. */
+const TIMEOUT_MS = 10_000;
+
+interface InfisicalAnswer {
+  ok: boolean;
+  status: number;
+  /** Null when the body is not JSON. Never put it in an error or a log. */
+  body: unknown;
+}
+
+/** Where the values are. Two connections with the same source read the same Secrets. */
+export function infisicalSource(
+  config: Pick<InfisicalConfig, "siteUrl" | "projectId" | "environment" | "secretPath">,
+): string {
+  const site = new URL(config.siteUrl).href.replace(/\/$/, "");
+  const folder = config.secretPath.replace(/(.)\/+$/, "$1");
+  return JSON.stringify([site, config.projectId, config.environment, folder]);
+}
+
 export interface InfisicalClientOptions {
   config: Pick<InfisicalConfig, "siteUrl" | "clientId" | "projectId" | "environment" | "secretPath">;
   clientSecret: string;
@@ -32,6 +51,7 @@ export interface InfisicalClientOptions {
   /** Allow `http://localhost` (development and tests only). */
   allowInsecureLocalhost?: boolean;
   now?: () => number;
+  timeoutMs?: number;
 }
 
 export function assertInfisicalSiteUrl(siteUrl: string, allowInsecureLocalhost: boolean): void {
@@ -64,23 +84,46 @@ export class InfisicalClient {
     this.now = options.now ?? Date.now;
   }
 
+  private async send(path: string, init: RequestInit): Promise<InfisicalAnswer> {
+    try {
+      const res = await this.fetchImpl(`${this.base}${path}`, {
+        ...init,
+        signal: AbortSignal.timeout(this.options.timeoutMs ?? TIMEOUT_MS),
+      });
+      const text = await res.text();
+      let body: unknown = null;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        // `body` stays null.
+      }
+      return { ok: res.ok, status: res.status, body };
+    } catch (error) {
+      // The original message can have the address.
+      const slow = (error as { name?: unknown } | null)?.name === "TimeoutError";
+      throw slow
+        ? new InfisicalError("Infisical did not answer. Try again.", 504)
+        : new InfisicalError("Could not reach Infisical. Try again.", 502);
+    }
+  }
+
   private async accessToken(): Promise<string> {
     if (this.token && this.token.expiresAt > this.now() + 30_000) return this.token.value;
-    const res = await this.fetchImpl(`${this.base}/api/v1/auth/universal-auth/login`, {
+    const res = await this.send("/api/v1/auth/universal-auth/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ clientId: this.options.config.clientId, clientSecret: this.options.clientSecret }),
     });
     if (!res.ok) throw new InfisicalError(`Infisical login failed (${res.status})`, res.status);
-    const body = (await res.json()) as { accessToken?: string; expiresIn?: number };
-    if (!body.accessToken) throw new InfisicalError("Infisical login returned no token", 502);
+    const body = res.body as { accessToken?: string; expiresIn?: number } | null;
+    if (!body?.accessToken) throw new InfisicalError("Infisical login returned no token", 502);
     this.token = { value: body.accessToken, expiresAt: this.now() + (body.expiresIn ?? 600) * 1000 };
     return body.accessToken;
   }
 
-  private async request(method: string, path: string, body?: unknown): Promise<Response> {
+  private async request(method: string, path: string, body?: unknown): Promise<InfisicalAnswer> {
     const token = await this.accessToken();
-    return this.fetchImpl(`${this.base}${path}`, {
+    return this.send(path, {
       method,
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -103,23 +146,34 @@ export class InfisicalClient {
     const res = await this.request("GET", `/api/v4/secrets/${encodeURIComponent(name)}?${q.toString()}`);
     if (res.status === 404) throw new InfisicalError("Secret not found in Infisical", 404);
     if (!res.ok) throw new InfisicalError(`Infisical read failed (${res.status})`, res.status);
-    const body = (await res.json()) as { secret?: { secretValue?: string } };
-    const value = body.secret?.secretValue;
+    const body = res.body as { secret?: { secretValue?: string } } | null;
+    const value = body?.secret?.secretValue;
     if (typeof value !== "string") throw new InfisicalError("Infisical returned no value", 502);
     return value;
   }
 
-  async setSecretValue(name: string, value: string): Promise<void> {
+  /** Without `overwrite`, a Secret that is there already stays as it is, and this throws. */
+  async setSecretValue(name: string, value: string, { overwrite = true } = {}): Promise<void> {
     const path = `/api/v4/secrets/${encodeURIComponent(name)}`;
     const body = { ...this.scope(), secretValue: value };
     let res = await this.request("POST", path, body);
+    if (!overwrite && (res.status === 400 || res.status === 409))
+      throw new InfisicalError("This Infisical project has a different Secret with this name.", 409);
     if (res.status === 400 || res.status === 409) res = await this.request("PATCH", path, body);
     if (!res.ok) throw new InfisicalError(`Infisical write failed (${res.status})`, res.status);
   }
 
   async deleteSecret(name: string): Promise<void> {
     const res = await this.request("DELETE", `/api/v4/secrets/${encodeURIComponent(name)}`, this.scope());
-    if (!res.ok && res.status !== 404) throw new InfisicalError(`Infisical delete failed (${res.status})`, res.status);
+    // 404: it is gone already, for example after a timeout.
+    if (res.ok || res.status === 404) return;
+    throw new InfisicalError(
+      res.status === 401 || res.status === 403
+        ? "Infisical refused to delete it. Check the permissions of your Machine Identity."
+        : `Infisical delete failed (${res.status})`,
+      // Never 400 or 404: for the app, that is a wrong request or a Secret that does not exist.
+      502,
+    );
   }
 
   /**
@@ -156,8 +210,8 @@ export class InfisicalClient {
       services,
     });
     if (!res.ok) throw new InfisicalError(`Agent Vault session failed (${res.status})`, res.status);
-    const body = (await res.json()) as { token?: string; sessionToken?: string; session?: { token?: string } };
-    const token = body.sessionToken ?? body.token ?? body.session?.token;
+    const body = res.body as { token?: string; sessionToken?: string; session?: { token?: string } } | null;
+    const token = body?.sessionToken ?? body?.token ?? body?.session?.token;
     if (!token) throw new InfisicalError("Agent Vault returned no session token", 502);
     return { sessionToken: token };
   }

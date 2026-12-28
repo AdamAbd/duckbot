@@ -1,4 +1,4 @@
-import { ApiError, useApiClient, usePlatform } from "@duckbot/data";
+import { ApiError, useApiClient, usePlatform, type ChatFilePlace } from "@duckbot/data";
 import type { FilePreviewContent } from "@duckbot/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 /** The preview shows this many characters of a text file. */
 const MAX_PREVIEW_CHARS = 200_000;
 
-export const chatFileQueryKey = (bot: string, id: string) => ["chat-files", bot, id] as const;
+export const chatFileQueryKey = (place: ChatFilePlace, id: string) => ["chat-files", place, id] as const;
 
 /** For example `PDF · 1.8 MB`. */
 export function fileMeta({ mime, size }: { mime: string; size: number }): string {
@@ -40,11 +40,11 @@ function read<T>(start: (reader: FileReader) => void): Promise<T> {
 }
 
 /** A stored file. It loads one time, and only when `enabled`. */
-export function useChatFileBlob(bot: string, id: string, enabled: boolean, local?: () => Promise<Blob>) {
+export function useChatFileBlob(place: ChatFilePlace, id: string, enabled: boolean, local?: () => Promise<Blob>) {
   const api = useApiClient();
   return useQuery({
-    queryKey: chatFileQueryKey(bot, id),
-    queryFn: () => (local ? local() : api.chatFile(bot, id)),
+    queryKey: chatFileQueryKey(place, id),
+    queryFn: () => (local ? local() : api.chatFile(place, id)),
     enabled,
     // The bytes of an id never change.
     staleTime: Infinity,

@@ -1,6 +1,6 @@
 import { zipSync, strToU8 } from "fflate";
 import { it, expect } from "vite-plus/test";
-import { buildSkillReview } from "./github";
+import { buildSkillReview, readNewerSkill, skillFileChanges, skillFileText } from "./github";
 it.each([
   ["ponytail", "", "skills/ponytail"],
   ["skills", "grill-me", "skills/productivity/grill-me"],
@@ -43,4 +43,36 @@ it("keeps network errors actionable and hides upstream details", async () => {
     name: "SkillSourceError",
     message: "Could not read this Skill from GitHub. Check the folder link and try again.",
   });
+});
+
+it("reads no files when the newest commit is known", async () => {
+  const sha = "a".repeat(40);
+  const urls: string[] = [];
+  const newest = await readNewerSkill(
+    { source: "github", repo: "acme/skills", path: "demo" },
+    {
+      known: [sha],
+      fetch: async (url) => {
+        urls.push(url as string);
+        return Response.json({ sha });
+      },
+    },
+  );
+  expect(newest).toBeNull();
+  expect(urls).toHaveLength(1);
+});
+
+it("lists new, changed and removed files", () => {
+  expect(skillFileChanges({ a: "1", b: "1", c: "1" }, { a: "1", b: "2", d: "1" })).toEqual([
+    { path: "b", kind: "changed" },
+    { path: "d", kind: "added" },
+    { path: "c", kind: "removed" },
+  ]);
+});
+
+it("gives no text for a binary file and limits a long one", () => {
+  expect(skillFileText(new Uint8Array([0xff, 0xfe]))).toEqual({ content: null, truncated: false });
+  expect(skillFileText(strToU8("a\0b"))).toEqual({ content: null, truncated: false });
+  const long = skillFileText(strToU8("x".repeat(70_000)));
+  expect([long.content?.length, long.truncated]).toEqual([64_000, true]);
 });

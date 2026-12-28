@@ -20,30 +20,6 @@ export const ToolInfo = z.object({
 });
 export type ToolInfo = z.infer<typeof ToolInfo>;
 
-/**
- * Action Class for an App (Composio) tool from its tags and slug. Tags are hints from the
- * vendor; the slug verb decides when tags are missing. Anything unknown is `destructive`,
- * so it always asks and can never become permanent Allow.
- *
- * A write verb wins over a read verb and over a read-only tag: `TRELLO_CREATE_LIST` changes data
- * although `LIST` is also a read verb. `SET`, `DRAFT`, and `LABEL` can be nouns (`GET_LABEL`), so
- * for these the first verb of the slug decides.
- */
-export function classifyAppTool(slug: string, tags: ReadonlyArray<string> = []): ActionClass {
-  const t = new Set(tags.map((x) => x.toLowerCase()));
-  if (t.has("destructivehint") || t.has("destructive")) return "destructive";
-  const s = slug.toUpperCase();
-  if (/(^|_)(DELETE|REMOVE|TRASH|DESTROY|PURGE|CANCEL|REVOKE|ARCHIVE)(_|$)/.test(s)) return "destructive";
-  if (/(^|_)(PAY|PURCHASE|CHARGE|BUY|SUBSCRIBE|REFUND|TRANSFER)(_|$)/.test(s)) return "spend";
-  if (/(^|_)(SEND|REPLY|FORWARD|POST|PUBLISH|SHARE|INVITE|NOTIFY)(_|$)/.test(s)) return "send";
-  if (/(^|_)(CREATE|UPDATE|ADD|EDIT|PATCH|MOVE|INSERT|UPLOAD|MODIFY|RENAME|MARK)(_|$)/.test(s)) return "write";
-  const read = s.search(/(^|_)(GET|LIST|FETCH|SEARCH|FIND|READ|QUERY|DESCRIBE|LOOKUP|CHECK)(_|$)/);
-  const write = s.search(/(^|_)(SET|DRAFT|LABEL)(_|$)/);
-  if (write >= 0 && (read < 0 || write < read)) return "write";
-  if (read >= 0 || t.has("readonlyhint") || t.has("read_only")) return "read";
-  return "destructive";
-}
-
 // ---------------------------------------------------------------------------------------------
 // Apps (Composio)
 // ---------------------------------------------------------------------------------------------
@@ -71,6 +47,29 @@ export const AppCatalogItem = z.object({
   usageRank: z.number().int().min(0).nullable().default(null),
 });
 export type AppCatalogItem = z.infer<typeof AppCatalogItem>;
+
+/** Tools of one App with the same Action Class. */
+export const AppToolGroup = z.object({
+  /** `null`: the name does not say what the tool does. Duck Bot treats it as `destructive`. */
+  actionClass: ActionClass.nullable(),
+  count: z.number().int().min(1),
+  /** Names of the first tools. */
+  examples: z.array(z.string()).max(3),
+});
+export type AppToolGroup = z.infer<typeof AppToolGroup>;
+
+/** What one App can do. It comes from a file, so it needs no Composio Key and no connection. */
+export const AppDetails = z.object({
+  toolkit: z.string().min(1).max(64),
+  name: z.string().min(1).max(80),
+  description: z.string().max(500),
+  category: AppCategory.nullable(),
+  /** `null`: the file does not have this App. */
+  tools: z.array(AppToolGroup).nullable(),
+  /** Day of the public Composio list. */
+  toolsCheckedOn: z.string(),
+});
+export type AppDetails = z.infer<typeof AppDetails>;
 
 /** App sign-in link. Composio sign-in links expire after 10 minutes (harness.md §1). */
 export const AppConnectLink = z.object({
@@ -186,6 +185,10 @@ export const SkillReviewFile = z.object({
   content: z.string().nullable(),
 });
 
+/** One file that is different in a newer version of an installed Skill. */
+export const SkillFileChange = z.object({ path: z.string(), kind: z.enum(["added", "changed", "removed"]) });
+export type SkillFileChange = z.infer<typeof SkillFileChange>;
+
 /** Shown before install or update: every file, every script, and the requested Action Classes. */
 export const SkillReview = z.object({
   reviewId: Id,
@@ -200,9 +203,33 @@ export const SkillReview = z.object({
   actionClasses: z.array(ActionClass),
   /** Set when this review updates an installed Skill. */
   updatesCommitSha: z.string().nullable(),
+  /** The files that are different from the installed version. Null for a new Skill. */
+  changes: z.array(SkillFileChange).nullable().default(null),
   expiresAt: Timestamp,
 });
 export type SkillReview = z.infer<typeof SkillReview>;
+
+/** A newer version of an installed Skill. Nothing installs before the User reviews it. */
+export const SkillUpdate = z.object({
+  slug: Slug,
+  /** The installed version that this update is for. */
+  fromCommitSha: z.string(),
+  commitSha: z.string(),
+  /** From `SKILL.md`. Many Skills have none. */
+  version: z.string().nullable(),
+  changes: z.array(SkillFileChange).min(1),
+});
+export type SkillUpdate = z.infer<typeof SkillUpdate>;
+
+/** One file of an installed Skill, as plain text. */
+export const SkillFileText = z.object({
+  path: z.string(),
+  /** `null` for a file that is not text. */
+  content: z.string().nullable(),
+  /** The file is longer than `content`. */
+  truncated: z.boolean(),
+});
+export type SkillFileText = z.infer<typeof SkillFileText>;
 
 export const InstallSkillInput = z.object({ reviewId: Id });
 
@@ -236,6 +263,13 @@ export function parseSkillFrontmatter(markdown: string): Record<string, string> 
     if (m?.[1]) out[m[1]] = (m[2] ?? "").replace(/^["']|["']$/g, "").trim();
   }
   return out;
+}
+
+/** The version that `SKILL.md` declares: `version` or `metadata.version` in its frontmatter. */
+export function skillVersion(markdown: string): string | null {
+  const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(markdown)?.[1] ?? "";
+  const value = /^[ \t]*version:[ \t]*["']?([0-9A-Za-z][0-9A-Za-z.+-]{0,31})["']?[ \t]*\r?$/m.exec(head)?.[1];
+  return value ? value.replace(/^v(?=\d)/, "") : null;
 }
 
 // ---------------------------------------------------------------------------------------------

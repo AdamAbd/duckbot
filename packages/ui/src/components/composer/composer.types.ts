@@ -21,11 +21,16 @@ export interface ComposerSubmit {
   kept?: boolean;
 }
 
+/** `mod-enter`: `⌘ Enter` on macOS, `Ctrl Enter` on Windows and Linux. */
+export type SendWith = "enter" | "mod-enter";
+
 export interface ComposerProps {
   /** Situational: `Message Chief of Staff`, `Add to this while it works`, `Type your answer`, `Edit your message`. */
   placeholder?: string;
   /** `running`: the round Stop button replaces Send; typing steers the current turn. */
   state?: "idle" | "running";
+  /** The key that sends. Default: `enter`. Mobile ignores it: its Enter always adds a new line. */
+  sendWith?: SendWith;
   onSubmit?: (message: ComposerSubmit) => void;
   /** Fires on every edit with the current Markdown (empty string when cleared). */
   onChange?: (markdown: string) => void;

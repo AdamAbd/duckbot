@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { startF2Servers, type F2Servers } from "./f2-servers";
 
@@ -124,7 +124,10 @@ function checkVercelLogo(scope: string) {
 
 /** Replace a pre-filled input's value (select all, then insert). */
 function replaceValue(id: string, value: string): void {
-  ab("eval", `const e = document.getElementById(${JSON.stringify(id)}); e.focus(); e.select(); true`);
+  ab(
+    "eval",
+    `(() => { const e = document.getElementById(${JSON.stringify(id)}); e.focus(); e.select(); return true; })()`,
+  );
   ab("keyboard", "inserttext", value);
 }
 
@@ -154,6 +157,18 @@ async function foldsWithKeys(selector: string): Promise<void> {
   }
 }
 
+/** Connect the fake Infisical from the open Vault page. */
+async function connectInfisical(): Promise<void> {
+  click("button", "Connect Infisical");
+  waitText("Use a Machine Identity");
+  replaceValue("infisical-siteUrl", servers.fakeUrl);
+  fill("Client ID", "fake-client-id");
+  fill("Project ID", "proj-e2e");
+  fill("Client secret", "fake-client-secret-123");
+  click("button", "Connect");
+  await until(() => snapshot().includes('button "Infisical options"'));
+}
+
 /** Same-origin API call from the signed-in page (cookie auth). */
 function api(method: string, path: string, body?: unknown): { status: number; json: unknown } {
   return evalJs(`(async () => {
@@ -167,6 +182,24 @@ function api(method: string, path: string, body?: unknown): { status: number; js
     try { json = JSON.parse(text); } catch {}
     return JSON.stringify({ status: r.status, json });
   })().then((s) => JSON.parse(s))`);
+}
+
+/** As `api`, for a request that needs a fake service: the fakes run in this process, so it must not block. */
+async function apiWithFakes(method: string, path: string, body?: unknown): Promise<unknown> {
+  const script = `fetch(${JSON.stringify(path)}, {
+    method: ${JSON.stringify(method)},
+    headers: { "content-type": "application/json" },
+    body: ${body === undefined ? "undefined" : JSON.stringify(JSON.stringify(body))},
+  }).then(async (r) => ({ ok: r.ok, json: await r.json() }))`;
+  const out = await new Promise<string>((resolve, reject) => {
+    const args = ["--session", SESSION, "eval", script];
+    execFile("agent-browser", args, { encoding: "utf8", timeout: 60_000 }, (error, stdout) =>
+      error ? reject(error) : resolve(stdout),
+    );
+  });
+  const answer = JSON.parse(out.trim()) as { ok: boolean; json: unknown };
+  if (!answer.ok) throw new Error(`${method} ${path}: ${JSON.stringify(answer.json)}`);
+  return answer.json;
 }
 
 async function until(fn: () => boolean, timeoutMs = 20_000): Promise<void> {
@@ -313,47 +346,139 @@ describe("Settings (lanes G, H)", () => {
   it("connects Infisical (fake) and makes it the default for new secrets", async () => {
     open(`/chat/${BOT}?settings=vault`);
     waitText("Secret manager");
-    click("button", "Connect");
-    waitText("Connect Infisical");
-    replaceValue("infisical-siteUrl", servers.fakeUrl);
-    fill("Client ID", "fake-client-id");
-    fill("Project ID", "proj-e2e");
-    fill("Client secret", "fake-client-secret-123");
-    click("button", "Connect");
-    await until(() => snapshot().includes('button "Disconnect"'));
+    await connectInfisical();
     click("radio", "Infisical");
     await until(() => /radio "Infisical" \[checked=true/.test(snapshot()));
     expect(ab("get", "html", "body")).not.toContain("fake-client-secret-123");
   });
 
-  it("saves the Composio key and connects an App", async () => {
-    open(`/chat/${BOT}?settings=apps`);
-    // The catalog opens without a key.
-    waitText("Add your Composio key");
-    click("button", "Add key");
-    fill("Composio key", "ck-e2e-fake-composio-0001");
+  it("keeps a Secret that Infisical does not delete, and shows it as not available after Disconnect", async () => {
+    const value = "e2e-infisical-value-0001";
+    const infisical = (mode: "ok" | "refuse") =>
+      fetch(`${servers.fakeUrl}/__fake/infisical`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+    const saved = () =>
+      (api("GET", "/api/vault/secrets").json as { name: string; available: boolean }[]).find(
+        (s) => s.name === "E2E_KEPT_TOKEN",
+      );
+    const askDelete = () => {
+      click("button", "E2E_KEPT_TOKEN options");
+      click("menuitem", "Delete");
+      waitText("Delete E2E_KEPT_TOKEN?");
+    };
+    click("button", "Add secret");
+    fill("Name", "E2E_KEPT_TOKEN");
+    fill("Site", "api.example.test");
+    fill("Value", value);
     click("button", "Save");
-    // The key card goes away once the key is in Vault.
-    await until(() => !snapshot().includes('textbox "Composio key"'));
+    await until(() => snapshot().includes('button "E2E_KEPT_TOKEN options"'));
+
+    await infisical("refuse");
+    askDelete();
+    click("button", "Delete");
+    waitText("Not deleted.");
+    click("button", "Cancel");
+    await until(() => snapshot().includes('button "Try to delete E2E_KEPT_TOKEN again"'));
+    expect(saved()).toMatchObject({ available: true });
+    await infisical("ok");
+
+    click("button", "Infisical options");
+    click("menuitem", "Disconnect");
+    waitText("E2E_KEPT_TOKEN stops working.");
+    click("button", "Disconnect");
+    waitText("Not available");
+    expect(saved()).toMatchObject({ available: false });
+
+    await connectInfisical();
+    await until(() => saved()?.available === true);
+    // The later tests expect Infisical for new Secrets, as before this test.
+    click("radio", "Infisical");
+    await until(() => /radio "Infisical" \[checked=true/.test(snapshot()));
+    expect(ab("get", "html", "body")).not.toContain(value);
+    askDelete();
+    click("button", "Delete");
+    await until(() => !saved());
+  });
+
+  it("shows what an App can do, refuses a bad Composio key, then saves a good key and connects", async () => {
     open(`/chat/${BOT}?settings=apps&q=github`);
+    // The catalog opens without a key. `Connect` in it opens the page of the App.
     click("button", "Connect GitHub");
-    // The OAuth hand-off opens the Composio link in a new tab; the fake then marks it connected.
-    await until(() => ab("tab", "list").includes("connect.composio.example/link/github"));
+    await until(() => url().includes("app=github"));
+    waitText("What it can do");
+    waitText("Public Composio list");
+    click("button", "Connect GitHub");
+    fill("Composio key", "ck-e2e-fake-rejected-0001");
+    click("button", "Save and continue");
+    // The fake Composio runs in this process, so the checks must not wait in the page.
+    // `snapshot` has only controls, so it does not have this text.
+    await until(() => ab("get", "text", "body").includes("Composio did not accept this key"), 30_000);
+    const names = () => (api("GET", "/api/vault/secrets").json as Array<{ name: string }>).map((secret) => secret.name);
+    expect(names()).not.toContain("COMPOSIO_API_KEY");
+    expect(ab("get", "html", "body")).not.toContain("ck-e2e-fake-rejected-0001");
+    fill("Composio key", "ck-e2e-fake-composio-0001");
+    click("button", "Save and continue");
+    // The sign-in starts without a second `Connect`: the Composio link opens in a new tab.
+    await until(() => ab("tab", "list").includes("connect.composio.example/link/github"), 30_000);
     // Close the hand-off tab and go back to the app tab (tab ids vary per session).
     const tabs = ab("tab", "list").split("\n");
     const idOf = (line: string | undefined) => /\[(t\d+)\]/.exec(line ?? "")?.[1];
+    expect(tabs.filter((t) => t.includes("connect.composio.example"))).toHaveLength(1);
     const handoff = idOf(tabs.find((t) => t.includes("connect.composio.example")));
     const app = idOf(tabs.find((t) => t.includes(servers.webUrl)));
     if (handoff) ab("tab", "close", handoff);
     if (app) ab("tab", app);
-    await fetch(`${servers.fakeUrl}/__fake/composio/connect`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ toolkit: "github" }),
-    });
-    await until(() => snapshot().includes('button "1 connected"'), 30_000);
-    click("button", "1 connected");
-    await until(() => url().includes("show=connected") && snapshot().includes('button "GitHub options"'));
+    expect(names()).toContain("COMPOSIO_API_KEY");
+    const fake = (action: string) =>
+      fetch(`${servers.fakeUrl}/__fake/composio/${action}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ toolkit: "github" }),
+      });
+    await fake("connect");
+    await until(() => snapshot().includes('button "Try in chat"'), 30_000);
+    waitText("Used by");
+    // No second sign-in page opened in that time.
+    expect(ab("tab", "list")).not.toContain("connect.composio.example");
+
+    // The sign-in expires at Composio. The connected list asks one time when it opens.
+    await fake("expire");
+    open(`/chat/${BOT}?settings=apps&show=connected`);
+    await until(() => snapshot().includes('button "Sign in to GitHub"'), 30_000);
+    waitText("Needs you");
+    click("button", "Sign in to GitHub");
+    const again = () =>
+      idOf(
+        ab("tab", "list")
+          .split("\n")
+          .find((t) => t.includes("connect.composio.example")),
+      );
+    await until(() => again() !== undefined, 30_000);
+    ab("tab", "close", again()!);
+    if (app) ab("tab", app);
+    await fake("connect");
+    await until(() => !snapshot().includes('button "Sign in to GitHub"') && !snapshot().includes("Waiting…"), 30_000);
+  });
+
+  it("starts a chat with a prompt of the App", async () => {
+    open(`/chat/${BOT}?settings=apps&app=github`);
+    click("button", "Sum up my open GitHub issues.");
+    await until(() => !url().includes("settings="));
+    const messages = () => api("GET", `/api/bots/${BOT}/messages`).json as Array<{ role: string }>;
+    const isPrompt = (m: { role: string }) =>
+      m.role === "user" && JSON.stringify(m).includes("Sum up my open GitHub issues.");
+    const turns = () => api("GET", `/api/bots/${BOT}/turns`).json as Array<{ status: string }>;
+    // The fake Model service does not have the Model of the earlier test, so the Turn ends without an answer.
+    // After its end, a second prompt would be in the list too.
+    await until(
+      () =>
+        messages().some(isPrompt) && turns().length > 0 && turns().every((t) => ["done", "failed"].includes(t.status)),
+      30_000,
+    );
+    expect(messages().filter(isPrompt)).toHaveLength(1);
   });
 
   it("saves notification categories for the User without changing browser permission", async () => {
@@ -391,11 +516,16 @@ describe("Settings (lanes G, H)", () => {
     click("button", "Show 2 more");
     const review = snapshot();
     expect(review).toContain('combobox "lookup action class"');
-    expect(review).toMatch(/combobox "delete_record action class".*Destructive/);
+    expect(review).toMatch(/combobox "delete_record action class".*Delete/);
     const classes = () =>
       (api("GET", "/api/mcp").json as { tools: { name: string; actionClass: string | null }[] }[])[0]!.tools;
-    for (const label of ["Write", "Send", "Execute", "Spend"]) {
-      choose("sample_" + label.toLowerCase() + " action class", label);
+    for (const [name, label] of [
+      ["write", "Write"],
+      ["send", "Send"],
+      ["execute", "Run code"],
+      ["spend", "Spend"],
+    ] as const) {
+      choose(`sample_${name} action class`, label);
     }
     expect(classes().map((t) => t.actionClass)).toEqual(Array(6).fill(null));
     click("button", "Add");
@@ -425,7 +555,7 @@ describe("Settings (lanes G, H)", () => {
     await foldsWithKeys('[data-testid="skill-review"] [data-slot="collapsible-trigger"]');
     click("button", "Install");
     await until(() => url().endsWith("settings=skills"));
-    await until(() => snapshot().includes('button "Weekly Review options"'));
+    await until(() => /button "Weekly Review By acme/.test(snapshot()));
     const suggestions = api("GET", `/api/bots/${BOT}/suggestions?trigger=%2F`).json as Array<{ id: string }>;
     expect(suggestions.map((s) => s.id)).toContain("weekly-review");
     // The thread stayed mounted under Settings: `/` in the Composer now offers the new Skill.
@@ -441,6 +571,53 @@ describe("Settings (lanes G, H)", () => {
     await until(() => JSON.stringify(api("GET", `/api/bots/${BOT}/messages`).json).includes("/weekly-review plan"));
     await until(() => /"event":"skill\.invoked".*"skill":"weekly-review"/.test(servers.logs()), 30_000);
   });
+
+  it("shows an update first, installs what its review shows, and removes the Skill", async () => {
+    const reinstall = async () => {
+      const review = await apiWithFakes("POST", "/api/skills/review", {
+        source: "github",
+        repo: "acme/skills",
+        path: "skills/weekly-review",
+      });
+      await apiWithFakes("POST", "/api/skills", { reviewId: (review as { reviewId: string }).reviewId });
+    };
+    const body = () => ab("get", "text", "body");
+    const installed = () => (api("GET", "/api/skills").json as unknown[]).length;
+    // A new installation has no saved answer of an earlier update check.
+    expect(api("DELETE", "/api/skills/weekly-review").status).toBe(200);
+    await reinstall();
+    await fetch(`${servers.fakeUrl}/__fake/skills/release`, { method: "POST" });
+
+    open(`/chat/${BOT}?settings=skills`);
+    await until(() => snapshot().includes('button "Review Weekly Review"'), 30_000);
+    expect(body()).toContain("By acme · Version 1.3");
+    click("button", "Review Weekly Review");
+    await until(() => url().includes("review=update"), 30_000);
+    await until(() => body().includes("Changes one script and one more file"));
+    click("button", "Update");
+    await until(() => url().endsWith("skill=weekly-review"), 30_000);
+    await until(() => body().includes("1.3, commit 89abcde"), 30_000);
+    expect(body()).not.toContain("Update 1.3 is ready");
+    // The file is text on the page.
+    expect(body()).toContain("# Weekly Review");
+
+    const askToRemove = async () => {
+      click("button", "Weekly Review options");
+      await until(() => snapshot().includes('menuitem "Remove"'));
+      click("menuitem", "Remove");
+      await until(() => body().includes("Remove Weekly Review?"));
+    };
+    await askToRemove();
+    click("button", "Cancel");
+    await until(() => !body().includes("Remove Weekly Review?"));
+    expect(installed()).toBe(1);
+    await askToRemove();
+    click("button", "Remove");
+    await until(() => url().endsWith("settings=skills"));
+    await until(() => body().includes("No Skills yet"));
+    expect(installed()).toBe(0);
+    await reinstall();
+  });
 });
 
 describe("Bot Panel (lane J)", () => {
@@ -454,8 +631,8 @@ describe("Bot Panel (lane J)", () => {
       "act-freely",
     );
 
-    click("radio", "Advanced");
-    await until(() => url().includes("mode=advanced"));
+    click("radio", "Custom");
+    await until(() => url().includes("mode=custom"));
     openSelect("Spend level");
     const options = snapshot();
     expect(options).toMatch(/option "Ask"/);
@@ -467,6 +644,18 @@ describe("Bot Panel (lane J)", () => {
     expect(refused.status).toBe(409);
   });
 
+  it("pauses the Bot and shows the saved state after a reload", async () => {
+    const paused = () => (api("GET", `/api/bots/${BOT}/settings`).json as { paused: boolean }).paused;
+    open(`/chat/${BOT}?panel=policy`);
+    waitText("Pause this Bot");
+    click("switch", "Pause this Bot");
+    await until(paused);
+    open(`/chat/${BOT}?panel=policy`);
+    await until(() => /switch "Pause this Bot" \[checked=true/.test(snapshot()));
+    click("switch", "Pause this Bot");
+    await until(() => !paused());
+  });
+
   it("works with the keyboard: Toggle Group, Radio Group and Tabs", async () => {
     open(`/chat/${BOT}?panel=policy`);
     waitText("Before it acts");
@@ -475,10 +664,10 @@ describe("Bot Panel (lane J)", () => {
 
     // The arrows only move in a Toggle Group. Space chooses.
     await focus('[aria-label="Policy mode"] [aria-checked="true"]');
-    await pressTo("ArrowRight", "Advanced");
+    await pressTo("ArrowRight", "Custom");
     expect(evalJs(`document.activeElement.getAttribute("aria-checked")`)).toBe("false");
     await pressTo("Home", "Simple");
-    await pressTo("End", "Advanced");
+    await pressTo("End", "Custom");
     ab("press", "Space");
     await until(() => evalJs(`document.activeElement.getAttribute("aria-checked")`) === "true");
     await pressTo("ArrowLeft", "Simple");
@@ -533,23 +722,26 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
     const mcp = (api("GET", "/api/mcp").json as Array<{ id: string }>)[0]!;
 
     const screens: Array<[string, string, string]> = [
-      ["G1-account", "?settings=account", "Time zone"],
+      ["G1-account", "?settings=account", "Sign-in methods"],
+      ["G8-general", "?settings=general", "Time zone"],
       ["G2-models", "?settings=models", "Main model"],
       ["G3-apps", "?settings=apps", "Start here"],
       ["G4-skills", "?settings=skills", "Weekly Review"],
       ["G5-vault", "?settings=vault", "Secret manager"],
       ["G6-computers", "?settings=computers", "No Desktop yet"],
-      ["G7-usage", "?settings=usage", "Coding agents"],
+      ["G7-usage", "?settings=usage", "No limits yet"],
       ["G9-settings-notifications", "?settings=notifications", "Needs you"],
       ["H1-models-anthropic", "?settings=models&provider=anthropic", "Key"],
       ["H4-add-provider", "?settings=models&add=provider", "OpenRouter"],
+      ["G26-app", "?settings=apps&app=github", "Used by"],
+      ["G32-app-not-connected", "?settings=apps&app=notion", "What it can do"],
       ["H5-apps-search", "?settings=apps&q=lin", "Linear"],
       ["H6-add-skill", "?settings=skills&add=skill", "From a GitHub link"],
       ["H8-add-custom-mcp", "?settings=apps&add=mcp", "Server URL"],
       ["H9-review-mcp-tools", `?settings=apps&mcp=${mcp.id}`, "delete_record"],
       ["J1-profile", "?panel=profile", "Works with"],
       ["J2-policy-simple", "?panel=policy", "Before it acts"],
-      ["J3-policy-advanced", "?panel=policy&mode=advanced", "Destructive"],
+      ["J3-policy-custom", "?panel=policy&mode=custom", "Run code"],
       ["J4-memory", "?panel=memory", "Long-term memory"],
       ["J5-models", "?panel=profile&view=models", "Main model"],
       ["J6-apps", "?panel=profile&view=apps", "GitHub"],

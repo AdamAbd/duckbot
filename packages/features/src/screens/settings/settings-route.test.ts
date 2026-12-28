@@ -26,7 +26,7 @@ describe("Settings Modal address (routes.md)", () => {
 
   it("opens the same page as before for each link", () => {
     expect(view("settings=account")).toEqual(first("account"));
-    for (const tab of ["models", "apps", "skills", "vault", "computers", "usage"])
+    for (const tab of ["general", "models", "apps", "skills", "vault", "computers", "usage"])
       expect(view(`settings=${tab}`)).toEqual(first(tab));
     expect(view("settings=apps&q=google")).toEqual(first("apps", { q: "google" }));
     expect(view("settings=computers&add=cloud")).toEqual(first("computers", { add: "cloud" }));
@@ -49,6 +49,13 @@ describe("Settings Modal address (routes.md)", () => {
     ]);
     expect(applyParams("?view=board&settings=apps&show=connected", closedSettingsParams())).toBe("?view=board");
     expect(detail("settings=apps&mcp=m1")).toEqual(["apps", { mcp: true }, { mcp: "m1" }]);
+    const updateReview = resolveSettings(
+      new URLSearchParams("settings=skills&skill=w&review=update"),
+      "",
+      settingsTabs(false),
+    );
+    expect(updateReview.params).toEqual({ skill: "w", review: "update" });
+    expect(detail("settings=skills&skill=weekly")).toEqual(["skills", { skill: true }, { skill: "weekly" }]);
     expect(detail("settings=skills&add=skill")).toEqual(["skills", { add: "skill" }, { add: "skill" }]);
     expect(detail("settings=skills&add=skill&review=weekly")).toEqual([
       "skills",
@@ -70,7 +77,6 @@ describe("Settings Modal address (routes.md)", () => {
 
   it("opens a valid page for an unknown value", () => {
     expect(view("settings=unknown")).toEqual(first("account"));
-    expect(view("settings=general")).toEqual(first("account"));
     expect(view("settings=apps&add=unknown&mcp=")).toEqual(first("apps"));
     expect(view("settings=vault&provider=openai")).toEqual(first("vault"));
   });
@@ -98,13 +104,14 @@ describe("the tab list", () => {
           .map((t) => t.label),
       ]);
     const bots = ["Bots", ["Models", "Apps", "Skills", "Vault", "Computers"]];
-    expect(groups(false)).toEqual([["You", ["Account", "Usage"]], bots]);
-    expect(groups(true)).toEqual([["You", ["Account", "Notifications", "Usage"]], bots]);
+    expect(groups(false)).toEqual([["You", ["Account", "General", "Usage"]], bots]);
+    expect(groups(true)).toEqual([["You", ["Account", "General", "Notifications", "Usage"]], bots]);
   });
 
   it("owns each parameter, and each search entry opens a page that exists", () => {
     expect(settingsParamNames().sort()).toEqual([
       "add",
+      "app",
       "mcp",
       "pair",
       "provider",
@@ -112,6 +119,7 @@ describe("the tab list", () => {
       "review",
       "settings",
       "show",
+      "skill",
       "slot",
     ]);
     for (const tab of settingsTabs(true))

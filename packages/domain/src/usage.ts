@@ -54,12 +54,58 @@ export function crossesUsageWarning(
   return [snapshot.fiveHourPercent, snapshot.sevenDayPercent].some((p) => p !== null && p >= thresholdPercent);
 }
 
-/** `checked hh:mm` label in the User timezone. */
-export function checkedLabel(checkedAt: Date, timeZone: string): string {
-  const t = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
-    checkedAt,
-  );
-  return `checked ${t}`;
+const HOUR_MS = 3_600_000;
+/** Length of each limit of a Coding Agent. */
+export const LIMIT_WINDOW_MS = { fiveHour: 5 * HOUR_MS, weekly: 7 * 24 * HOUR_MS } as const;
+
+/** A limit that just started has too little data for a pace: 15 minutes of 5 hours, 8 hours of a week. */
+const MIN_PACE_PART = 0.05;
+
+export type LimitState =
+  /** The limit started again after the last check. Duck Bot has no number for it. */
+  | { kind: "reset" }
+  | {
+      kind: "left";
+      /** Percent left, 0 to 100. */
+      left: number;
+      /** `null`: the Desktop sent no usable reset time. */
+      resetsAt: number | null;
+      /** Percent of the time left at the check: an even pace has the same percent left. */
+      evenLeft: number | null;
+      /** At the current pace, the limit reaches 0% at this time, before its reset. */
+      runsOutAt: number | null;
+      /** After this time the number is too old to show. */
+      validUntil: number;
+    };
+
+/**
+ * What is left of one limit (ADR 0009). The vendors send the percent used. The pace compares two
+ * numbers of the same moment, the check, so it does not change while the page waits for a new one.
+ * All times are instants: a daylight-saving change does not move them.
+ */
+export function limitState(
+  limit: { usedPercent: number; resetsAt: string | null; checkedAt: string; windowMs: number },
+  now: number,
+): LimitState {
+  const { windowMs } = limit;
+  const checkedAt = Date.parse(limit.checkedAt);
+  const sent = limit.resetsAt === null ? Number.NaN : Date.parse(limit.resetsAt);
+  // A time that is too far from the check is not the reset of this limit.
+  const slack = windowMs * MIN_PACE_PART;
+  const resetsAt = sent > checkedAt - windowMs && sent <= checkedAt + windowMs + slack ? sent : null;
+  // Without a reset time, the limit starts again at the latest one full length after the check.
+  const validUntil = resetsAt ?? checkedAt + windowMs;
+  if (now >= validUntil) return { kind: "reset" };
+
+  // A part of a percent stays visible: `0% left` is only for a limit that the User reached.
+  const used = Math.floor(Math.min(100, Math.max(0, limit.usedPercent)));
+  const state = { kind: "left", left: 100 - used, resetsAt, evenLeft: null, runsOutAt: null, validUntil } as const;
+  if (resetsAt === null) return state;
+  const elapsed = Math.max(0, checkedAt - (resetsAt - windowMs));
+  const evenLeft = 100 - (elapsed / windowMs) * 100;
+  if (used === 0 || used === 100 || elapsed < windowMs * MIN_PACE_PART) return { ...state, evenLeft };
+  const runsOutAt = checkedAt + (elapsed * (100 - used)) / used;
+  return { ...state, evenLeft, runsOutAt: runsOutAt < resetsAt ? runsOutAt : null };
 }
 
 /**
@@ -76,6 +122,8 @@ export const UsageView = z.object({
     source: z.literal("desktop-statusline"),
     status: z.enum(["unavailable", "ok"]),
     snapshots: z.array(CodingAgentUsageSnapshot),
+    /** The paired Desktops. An earlier server does not send them. */
+    desktops: z.array(z.object({ id: Id, name: z.string() })).default([]),
   }),
 });
 export type UsageView = z.infer<typeof UsageView>;
