@@ -4,6 +4,7 @@ import {
   quoteOf,
   type ChatFileState,
   type MemberBot,
+  type PictureView,
   type SentChatFile,
   type SurfaceAuthor,
   type SurfaceCard,
@@ -26,13 +27,14 @@ import {
 import { useState, type ReactNode } from "react";
 import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
 import { ChatFilePreview, SentFiles, type PreviewFile } from "../chat/file-tiles";
+import { MadePictures } from "../chat/made-pictures";
 import { messageActions, userMessageText } from "../chat/message-actions";
 import type { useSurfaceReactions } from "../chat/reaction-outbox";
 import { ReportCard } from "../chat/report-card";
 import type { ReadAloudAction } from "../chat/use-read-aloud";
 import { SecretRequestBlock } from "../chat/secret-card";
 import { hm, useNowAt, useTimezone } from "../desk/shared";
-import { buildThread } from "../chat/thread-model";
+import { buildThread, isNothingToReportMessage } from "../chat/thread-model";
 import { botCharacter, useBotTints } from "./contacts";
 import { NEEDS_APPROVAL } from "../tasks/task-lines";
 import { ProgressRow } from "./handoff";
@@ -77,9 +79,19 @@ export interface SurfaceMessageData {
   fileStates?: Readonly<Record<string, ChatFileState>> | undefined;
   quote?: SurfaceQuote | undefined;
   reactions?: readonly SurfaceReaction[] | undefined;
+  pictures?: readonly PictureView[] | undefined;
   stepsOf?: string | undefined;
   createdAt: string;
 }
+
+/** The Bot had nothing to say, or the User closed the only card of its message. */
+export const isEmptyBotMessage = (
+  m: Pick<SurfaceMessageData, "author" | "text" | "attachments" | "pictures">,
+  cards: number,
+) =>
+  m.author.kind === "bot" &&
+  (m.text === "" || isNothingToReportMessage(m.text)) &&
+  cards + m.attachments.length + (m.pictures?.length ?? 0) === 0;
 
 /** What the Message Actions of one Surface need. */
 export interface SurfaceActions {
@@ -150,16 +162,25 @@ export function SurfaceMessage({
       </>
     );
   const header = authorHeader(author, members, message.createdAt, timeZone);
+  const { pictures } = message;
   return (
     <>
-      <ChatMessage
-        sender="bot"
-        text={text}
-        tint={tintOf(botId)}
-        {...(header ? { header } : {})}
-        actions={actions}
-        reactions={reactions}
-      />
+      {pictures?.length ? (
+        <>
+          {header ? <ChatMessage sender="bot" text="" header={header} /> : null}
+          <MadePictures bot={surface.archived ? undefined : bot} place={place} pictures={pictures} />
+        </>
+      ) : null}
+      {pictures?.length && !text ? null : (
+        <ChatMessage
+          sender="bot"
+          text={text}
+          tint={tintOf(botId)}
+          {...(header && !pictures?.length ? { header } : {})}
+          actions={actions}
+          reactions={reactions}
+        />
+      )}
       {steps && stepsShown ? <RunSteps {...steps} /> : null}
     </>
   );

@@ -65,6 +65,8 @@ import {
   ListCard,
   ListSection,
   AttachmentTile,
+  ChatPicture,
+  ChatPictures,
   NotificationPreview,
   NowLine,
   PageHeader,
@@ -625,6 +627,31 @@ export const sections: Section[] = [
           <AttachmentTile attachment={{ id: "c", kind: "file", name: "big.zip", state: "error" }} onRemove={() => {}} />
           <AttachmentTile attachment={{ id: "d", kind: "file", name: "renewal.pdf", state: "missing" }} />
           <AttachmentTile attachment={{ id: "e", kind: "file", name: "log.txt", state: "partial" }} />
+        </Row>
+        <Row label="Made pictures">
+          <ChatPicture
+            name="Picture"
+            width={3}
+            height={2}
+            doing="Making the image…"
+            note="OpenAI gets your description."
+          />
+          <ChatPictures>
+            {["Picture 1", "Picture 2"].map((name) => (
+              <ChatPicture
+                key={name}
+                name={name}
+                width={3}
+                height={2}
+                small
+                lost="Not available"
+                note="Made with OpenAI"
+                onDownload={NOTHING}
+                onCopy={NOTHING}
+                onAgain={NOTHING}
+              />
+            ))}
+          </ChatPictures>
         </Row>
         <ChatDivider kind="new" label="New since you left" />
         <ChatDivider kind="system" label="Research Bot joined" />

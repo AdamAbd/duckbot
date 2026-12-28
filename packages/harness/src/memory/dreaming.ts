@@ -54,6 +54,7 @@ export function modelDreamPlanner(adapter: AnyTextAdapter): DreamPlanner {
     const stream = chat({
       adapter,
       threadId: `dream_${crypto.randomUUID()}`,
+      debug: false,
       systemPrompts: [SYSTEM],
       messages: [{ role: "user", content: dreamPrompt(input) }],
     }) as AsyncIterable<StreamChunk>;

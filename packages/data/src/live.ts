@@ -72,7 +72,10 @@ export function reduceLive(state: LiveState, event: DuckbotEvent): LiveState {
     case DUCKBOT_EVENTS.hello: {
       // A Turn that is not in the list ended while the socket was down. The HTTP query has its result.
       const turns = Object.fromEntries(
-        Object.entries(state.turns).filter(([, t]) => t.status !== "working" && t.status !== "waiting"),
+        Object.entries(state.turns)
+          .filter(([, t]) => t.status !== "working" && t.status !== "waiting")
+          // `Make again` can end while the socket is down, and the HTTP query has that picture too.
+          .map(([id, t]): [string, LiveTurn] => [id, { ...t, pictures: undefined }]),
       );
       for (const t of event.value.activeTurns) {
         turns[t.runId] = { ...t, origin: t.origin, steps: t.steps };

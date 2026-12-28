@@ -1,9 +1,19 @@
 import { AdvancedSlot, type ModelSlots } from "@duckbot/domain";
 import { Box, Collapsible, CollapsibleContent, CollapsibleTrigger, Icon, Text, useIsMobile } from "@duckbot/ui";
-import { ChevronDown, ChevronUp, ListChecks, Mic, SlidersHorizontal, Volume2, type LucideIcon } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Image,
+  ListChecks,
+  Mic,
+  SlidersHorizontal,
+  Volume2,
+  type LucideIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { MODEL_LOGOS, modelLabel, vendorLabel } from "./catalog";
 import { Logo } from "./parts";
+import { PictureOptionsName } from "./picture-options";
 import { CardBody, PickerButton, type Choice } from "./slot-cards";
 import { SlotPicker, type SlotPickerProps } from "./slot-picker";
 import { VoiceName } from "./voices";
@@ -19,6 +29,19 @@ const ROWS: Record<
     about: [
       { title: "Used for", text: "Picks the Bots that reply in a Group in Auto mode." },
       { title: "Not sure?", text: "The Background model decides." },
+    ],
+  },
+  image: {
+    title: "Image model",
+    description: "Makes and edits pictures.",
+    icon: Image,
+    about: [
+      { title: "Used for", text: "Pictures that you ask a Bot for, up to 4 in one answer." },
+      {
+        title: "Your description",
+        text: "Goes to the provider of this model, with the picture that you want to change.",
+      },
+      { title: "Not set", text: "Your Bots can't make images." },
     ],
   },
   speech: {
@@ -111,7 +134,7 @@ export function AdvancedModels({ open, onOpenChange, slot, onSlot, ...picker }: 
             Advanced
           </Text>
           <Text as="span" className="text-sm text-muted-foreground">
-            Optional models for special work.
+            Decision, image and voice models.
           </Text>
         </Box>
         <Icon as={open ? ChevronUp : ChevronDown} className="size-4 shrink-0" />
@@ -132,6 +155,7 @@ export function AdvancedModels({ open, onOpenChange, slot, onSlot, ...picker }: 
                       {model ? modelLabel(model.model) : "None"}
                     </Text>
                     {id === "speech" && saved ? <VoiceName choice={saved} /> : null}
+                    {id === "image" && saved ? <PictureOptionsName choice={saved} /> : null}
                   </Box>
                 </Box>
               );

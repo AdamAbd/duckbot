@@ -58,6 +58,7 @@ import {
   UpdateVendorInput,
   VaultBackend,
   VENDOR_LABELS,
+  type PictureOptions,
   bindingAllows,
   notificationApproval,
   canApplyOnboardingAction,
@@ -140,6 +141,7 @@ import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import type { SkillReviewPayload } from "../skills/github";
 import { openSecret, resolveMasterKey, type SealedSecret, sealSecret, secretAad } from "../permissions/vault-crypto";
 import { readModelCatalog } from "../turn/remote-catalog";
+import { pictureModel } from "../turn/pictures";
 import { listVoices } from "../turn/speech";
 import { catalogNeedsKey, CatalogError, discoverModels, withSlotModels, withSuggestedModels } from "./vendor-models";
 import { gatewayHosts, workersBase } from "../turn/model-router";
@@ -1404,7 +1406,9 @@ export class UserHub extends Agent<HarnessEnv> {
         (m) => canonicalModelId(ref.vendor, m.id) === id,
       );
       if (modelType(ref, catalog, listed?.type) !== type)
-        throw new HubConflictError(`${ref.model} is not a ${type} model. Choose a different model.`);
+        throw new HubConflictError(
+          `${ref.model} is not ${type === "image" ? "an" : "a"} ${type} model. Choose a different model.`,
+        );
     }
   }
 
@@ -1417,6 +1421,21 @@ export class UserHub extends Agent<HarnessEnv> {
         logEvent("warn", "models.voices_failed", { vendor: ref.vendor, ...errorFields(error) });
         throw new HubConflictError("The voices are not available. Try again later.");
       });
+    });
+  }
+
+  /** The quality and the shapes of an Image Model. OpenRouter gives its list with the key of the User. */
+  async pictureOptions(raw: unknown): Promise<PictureOptions> {
+    return rpc(async () => {
+      const ref = ModelRef.parse(raw);
+      if (!ADVANCED_SLOT_VENDORS.image.includes(ref.vendor)) return { quality: [], shape: [] };
+      const model = await pictureModel(this.env, ref, (url) => this.resolveModelKey(ref.vendor, url)).catch(
+        (error: unknown) => {
+          logEvent("warn", "models.picture_options_failed", { vendor: ref.vendor, ...errorFields(error) });
+          throw new HubConflictError("The options are not available. Try again later.");
+        },
+      );
+      return { quality: model?.quality ?? [], shape: model?.shape ?? [] };
     });
   }
 

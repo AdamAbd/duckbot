@@ -127,13 +127,13 @@ const SNAPSHOT: [vendor: "anthropic" | "openai" | "google", levels: EffortLevels
 
 /**
  * Models that are not for chat. Checked on 28 December 2026 against the Model lists of
- * `@tanstack/ai-openai` and `@tanstack/ai-gemini`, which send the requests.
+ * `@tanstack/ai-openai` and `@tanstack/ai-gemini`. The Image Models: `pictures.ts`.
  */
 const NOT_FOR_CHAT: [vendor: "openai" | "google", type: ModelType, ids: string][] = [
   [
     "openai",
     "image",
-    `gpt-image-1 gpt-image-1-mini gpt-image-2 gpt-image-2.5-flare gpt-image-2.5-sunburst
+    `gpt-image-2 gpt-image-2.5-flare gpt-image-2.5-sunburst
      gpt-image-2.6-flare gpt-image-2.6-sunburst`,
   ],
   ["openai", "speech", "gpt-4o-mini-tts tts-1 tts-1-hd"],

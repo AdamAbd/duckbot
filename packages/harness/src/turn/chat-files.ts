@@ -83,7 +83,9 @@ export async function fileContent(
     }
     states[file.id] = null;
     if (file.mime.startsWith("image/") || file.mime === "application/pdf") {
-      parts.push({ type: "text", content: "Attached file: " + name });
+      // `make_pictures` takes this ID to edit the picture.
+      const id = file.mime.startsWith("image/") ? `\nPicture ID: ${file.id}` : "";
+      parts.push({ type: "text", content: "Attached file: " + name + id });
       parts.push({
         type: file.mime === "application/pdf" ? "document" : "image",
         source: { type: "data", mimeType: file.mime, value: base64(new Uint8Array(data)) },

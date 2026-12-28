@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id, Timestamp } from "./ids";
+import { PictureViews } from "./pictures";
 import { ActionClass } from "./policy";
 import { RunOrigin } from "./proactivity";
 
@@ -86,6 +87,8 @@ export const TurnState = z.object({
   steps: z.array(WorkStep).default([]),
   /** Absent from an older server. An older app reads a code that it does not know as no problem. */
   problem: TurnProblem.nullish().catch(null),
+  /** The pictures that the Bot made in this turn, in order. */
+  pictures: PictureViews,
   /**
    * M5 Handoff: the Bot that does delegated work shown in this thread (Worked Trace `actor`).
    * Null for the thread's own Bot.

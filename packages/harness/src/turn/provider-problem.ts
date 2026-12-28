@@ -8,6 +8,8 @@ export function classifyProviderFailure(status: number, text: string): ProviderP
   if (status === 402 || status === 429) return "limit_reached";
   if (status >= 500) return "unavailable";
   if (status !== 400 && status !== 401 && status !== 403) return null;
+  // The provider declined the content of one request. OpenRouter answers 403 for it.
+  if (/content_policy_violation|moderation_blocked|flagged_input|"error_type":\s*"refusal"/.test(text)) return null;
   // Anthropic answers 400 without credit, and Google answers 400 for a wrong key. ElevenLabs answers 401 for a used
   // quota, and for a key without the right.
   if (/credit balance|insufficient[ _](?:quota|credit|funds)|quota[ _]exceeded/i.test(text)) return "limit_reached";

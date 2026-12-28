@@ -22,7 +22,7 @@ import { errorFields, logEvent } from "../observability/log";
 import { cardLine, Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
 import { SurfaceWork } from "../surfaces/surface-work";
 import { closeSessionSockets, encodeSyncEvent, sessionTags, SYNC_EVENTS } from "../surfaces/ws-hub";
-import type { SurfaceRunEvent } from "../team/surface";
+import { savedPictures, type SurfaceRunEvent } from "../team/surface";
 import { GroupEngine, type GroupConfig } from "./group-engine";
 
 /**
@@ -97,7 +97,9 @@ export class GroupDO extends Agent<HarnessEnv> {
               at: r.createdAt,
               from: r.authorKind,
               text,
-              other: files.map((f) => f.name).join(", ") || cardLine((r.cards as SurfaceCard[])[0]),
+              other:
+                files.map((f) => f.name).join(", ") ||
+                cardLine((r.cards as SurfaceCard[])[0], savedPictures(r.pictures).pictures),
             };
           }),
       redact: async (text) => {

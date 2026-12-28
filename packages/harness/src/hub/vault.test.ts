@@ -504,3 +504,72 @@ it("saves a Speech Model of ElevenLabs with its voice, but never for chat (#216)
   expect(await hub.setModelSlots(saved)).toEqual(saved);
   await expect(hub.setModelSlots({ ...slots, main: { model, effort: "medium" } })).rejects.toThrow("[");
 });
+
+it("saves an Image Model with its options, and keeps them for an older app (#220)", async () => {
+  const { hub, storage } = start();
+  await hub.addVendor({ vendor: "openai", models: ["gpt-image-2", "gpt-5"] });
+  await hub.saveSecret({
+    kind: "model-key",
+    vendor: "openai",
+    binding: MODEL_KEY_BINDINGS.openai,
+    backend: "built-in",
+    name: "OPENAI_API_KEY",
+    value: "sample-image-key-0001",
+  });
+  const slots = { main: null, background: null, backup: null };
+  const image = { model: { vendor: "openai", model: "gpt-image-2" }, quality: "high", shape: "3:2" };
+  const saved = { ...slots, advanced: { image } };
+  expect(await hub.setModelSlots(saved)).toEqual(saved);
+  // An older app does not know the slot, and saves its other slots.
+  expect(await hub.setModelSlots(slots)).toEqual(saved);
+  expect(await hub.setModelSlots({ ...slots, advanced: { decision: null } })).toMatchObject(saved);
+  expect(await start(storage).hub.getModelSlots()).toMatchObject(saved);
+  const chat = { model: { vendor: "openai", model: "gpt-5" } };
+  await expect(hub.setModelSlots({ ...slots, advanced: { image: chat } })).rejects.toThrow(
+    "gpt-5 is not an image model",
+  );
+});
+
+it("lists the options that each vendor has for an Image Model (#220)", async () => {
+  const { hub } = start();
+  const list = (...values: string[]) => ({ type: "enum", values });
+  const model = (id: string, supported_parameters: object) => ({ id, supported_parameters });
+  const fetched = vi.fn(async () =>
+    Response.json({
+      data: [
+        model("a/levels", {
+          quality: list("auto", "low", "high"),
+          resolution: list("1K", "2K"),
+          aspect_ratio: list("1:1", "2:1"),
+        }),
+        model("a/sizes", { resolution: list("1K", "2K"), aspect_ratio: list("1:1") }),
+        model("a/new", { quality: "a new form" }),
+        { id: "a/broken" },
+      ],
+    }),
+  );
+  vi.stubGlobal("fetch", fetched);
+  const options = (vendor: string, id: string) => hub.pictureOptions({ vendor, model: id });
+  expect(await options("openai", "gpt-image-2")).toEqual({
+    quality: ["low", "medium", "high"],
+    shape: ["1:1", "3:2", "2:3"],
+  });
+  expect((await options("google", "gemini-3-pro-image")).quality).toEqual(["1K", "2K", "4K"]);
+  expect(await options("anthropic", "claude-opus-5-5")).toEqual({ quality: [], shape: [] });
+  expect(fetched).not.toHaveBeenCalled();
+  await expect(options("openrouter", "a/levels")).rejects.toThrow("[conflict] The options are not available.");
+  await hub.addVendor({ vendor: "openrouter", models: ["a/levels"] });
+  await hub.saveSecret({
+    kind: "model-key",
+    vendor: "openrouter",
+    binding: MODEL_KEY_BINDINGS.openrouter,
+    backend: "built-in",
+    name: "OPENROUTER_API_KEY",
+    value: "sample-image-key-0002",
+  });
+  expect(await options("openrouter", "a/levels")).toEqual({ quality: ["low", "high"], shape: ["1:1", "2:1"] });
+  // One value is no choice.
+  expect(await options("openrouter", "a/sizes")).toEqual({ quality: ["1K", "2K"], shape: [] });
+  for (const id of ["a/new", "a/broken", "a/unknown"])
+    expect(await options("openrouter", id)).toEqual({ quality: [], shape: [] });
+});

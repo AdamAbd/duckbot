@@ -10,6 +10,7 @@ import {
   type GroupState,
   type GroupView,
   type MemberBot,
+  type PictureView,
   type Quote,
   type SentChatFile,
   type SurfaceMessageReactions,
@@ -23,16 +24,19 @@ import { errorFields, logEvent } from "../observability/log";
 import { oneEmoji } from "../turn/reactions";
 import {
   canGetBotReaction,
+  changedPictures,
   earlierReactionNotes,
   fileStatesOf,
   firstLine,
   mergeFileStates,
   messageNotes,
+  savedPictures,
   quoteToSave,
   resultCards,
   sameQuote,
   savedQuote,
   surfacePrompt,
+  withPictureIds,
   type StartSurfaceRunInput,
   type StartSurfaceRunResult,
   type SurfaceRunEvent,
@@ -221,6 +225,7 @@ export class GroupEngine {
     runId?: string | null;
     idempotencyKey?: string;
     quote?: SurfaceQuote | null;
+    pictures?: PictureView[] | undefined;
   }): string {
     const id = `gmsg_${crypto.randomUUID()}`;
     const seq =
@@ -243,6 +248,7 @@ export class GroupEngine {
         createdAt: this.ports.now(),
         idempotencyKey: input.idempotencyKey ?? null,
         quote: input.quote ?? null,
+        pictures: input.pictures?.length ? input.pictures : null,
       })
       .run();
     return id;
@@ -287,6 +293,7 @@ export class GroupEngine {
         chips: (r.chips as string[]) ?? [],
         ...quoteOf(r.quote),
         ...(reactions.has(r.id) ? { reactions: reactionViews(reactions.get(r.id)!, formerName) } : {}),
+        ...savedPictures(r.pictures),
         ...(r.hasSteps && r.runId ? { stepsOf: r.runId } : {}),
         createdAt: new Date(r.createdAt).toISOString(),
       }));
@@ -585,7 +592,7 @@ export class GroupEngine {
     const read = all.slice(Math.max(from, all.length - 30));
     const lines = read.map((m) => ({
       speaker: name(m),
-      text: m.text,
+      text: withPictureIds(m.text, m.pictures),
       files: m.attachments,
       notes: messageNotes(m, reactions.get(m.id), reader),
     }));
@@ -639,6 +646,16 @@ export class GroupEngine {
       this.ports.changed();
       return;
     }
+    if (event.type === "pictures") {
+      const rows = this.db.select().from(schema.messages).where(eq(schema.messages.runId, event.runId)).all();
+      for (const { id, pictures: saved } of rows) {
+        const pictures = changedPictures(saved, event.pictures);
+        if (!pictures) continue;
+        this.db.update(schema.messages).set({ pictures }).where(eq(schema.messages.id, id)).run();
+        this.ports.changed();
+      }
+      return;
+    }
     const work = this.db.select().from(schema.work).where(eq(schema.work.runId, event.runId)).get();
     if (!work) return;
     switch (event.type) {
@@ -660,6 +677,7 @@ export class GroupEngine {
           kind: "normal",
           cards,
           runId: event.runId,
+          pictures: event.pictures,
         });
         this.db
           .update(schema.work)
@@ -679,16 +697,18 @@ export class GroupEngine {
           event.status === "done" &&
           work.purpose === "reply" &&
           cards.length === 0 &&
+          !event.pictures?.length &&
           this.reactAsBot(event.botId, event.reaction, work.startedAt);
         const silent = reacted || !event.text.trim() || isNothingToReport(event.text);
         const text = event.status === "done" && !silent ? event.text : "";
-        if (text || cards.length > 0) {
+        if (text || cards.length > 0 || event.pictures?.length) {
           this.append({
             author: { kind: "bot", botId: event.botId },
             text,
             kind: "normal",
             cards,
             runId: event.runId,
+            pictures: event.pictures,
           });
         }
         if (event.hasSteps) this.placeShowSteps(event.runId);

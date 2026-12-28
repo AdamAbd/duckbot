@@ -49,5 +49,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0011_reclassify_app_tools",
     "sql": "-- #187: the rules for `read` are stricter. Each Bot must find the Action Class of an App tool again.\nDELETE FROM `app_tool_classes` WHERE `action_class` = 'read';\n"
+  },
+  {
+    "tag": "0012_brief_brother_voodoo",
+    "sql": "CREATE TABLE `pictures` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`run_id` text NOT NULL,\n\t`answer_id` text NOT NULL,\n\t`tool_call_id` text NOT NULL,\n\t`position` integer NOT NULL,\n\t`owner_id` text NOT NULL,\n\t`state` text NOT NULL,\n\t`attempt` integer NOT NULL,\n\t`prompt` text NOT NULL,\n\t`source_file_id` text,\n\t`width` integer NOT NULL,\n\t`height` integer NOT NULL,\n\t`vendor` text,\n\t`file` text,\n\t`message` text,\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE UNIQUE INDEX `pictures_answer_idx` ON `pictures` (`answer_id`,`position`);--> statement-breakpoint\nCREATE INDEX `pictures_run_idx` ON `pictures` (`run_id`);--> statement-breakpoint\nCREATE INDEX `pictures_state_idx` ON `pictures` (`state`);"
   }
 ];

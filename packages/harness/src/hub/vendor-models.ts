@@ -76,6 +76,8 @@ function listUrls(vendor: ModelVendor, baseURL: string): string[] {
     // One list for each task: one page has 100 Models at most.
     return Object.keys(WORKERS_TASKS).map((task) => `${search}?task=${encodeURIComponent(task)}&per_page=100`);
   }
+  // This list has the same shape as the lists of the other vendors, and it takes the key as a bearer token.
+  if (vendor === "google") return [`${baseURL}/v1beta/openai/models`];
   // Without this parameter, OpenRouter lists only Models that write text.
   const outputs = vendor === "openrouter" ? `?output_modalities=${Object.keys(OPENROUTER_OUTPUTS).join(",")}` : "";
   return [`${baseURL}/models${outputs}`];

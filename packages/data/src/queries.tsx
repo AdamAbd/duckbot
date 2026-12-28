@@ -986,6 +986,35 @@ export function useSpeechVoices(model: ModelRef | null) {
   });
 }
 
+/** The quality and the shapes of an Image Model. */
+export function usePictureOptions(model: ModelRef | null) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: ["settings", "picture-options", model?.vendor, model?.model],
+    queryFn: () => api.listPictureOptions(model!),
+    enabled: model !== null,
+  });
+}
+
+/** `Try again` and `Make again` (with `attempt`), and `Not now` and `Stop` (without). The new state comes on the socket too. */
+export function usePictureAction(bot: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, attempt }: { id: string; attempt?: number }) => {
+      if (attempt === undefined) await api.closePicture(bot, id);
+      else await api.makePictureAgain(bot, id, attempt);
+    },
+    // A press that waits for the network must not cost money later.
+    networkMode: "always",
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["bots", bot, "turns"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.groups });
+      void qc.invalidateQueries({ queryKey: queryKeys.channels });
+    },
+  });
+}
+
 export function useVendors() {
   const api = useApiClient();
   return useAuthQuery({ queryKey: queryKeys.vendors, queryFn: () => api.listVendors() });

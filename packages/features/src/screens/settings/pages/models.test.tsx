@@ -568,7 +568,7 @@ describe("Advanced (#209)", () => {
     expect(href.current).toContain("show=advanced");
     expect((await card(/^Transcription model/)).textContent).toMatch(/Turns voice into text\..*None/);
     expect((await card(/^Speech model/)).textContent).toMatch(/Reads answers aloud\..*None/);
-    expect(screen.queryByText("Image model")).toBeNull();
+    expect((await card(/^Image model/)).textContent).toMatch(/Makes and edits pictures\..*None/);
   });
 
   it("selects a Decision Model, and removes it again", async () => {
@@ -614,6 +614,62 @@ describe("Advanced (#209)", () => {
     ...OPENAI,
     models: [...OPENAI.models, ...["gpt-4o-mini-tts", "tts-1"].map((id) => ({ id, enabled: true }))],
   };
+
+  it("offers only the quality and the shapes of the selected Image Model (#220)", async () => {
+    const model = { vendor: "openai" as const, model: "gpt-image-2" };
+    const next = { vendor: "openai" as const, model: "gpt-image-2.6-sunburst" };
+    const vendors = [vendor({ ...OPENAI, models: [model, next].map((m) => ({ id: m.model, enabled: true })) })];
+    const { setModelSlots } = open("&show=advanced&slot=image", { vendors });
+    const dialog = within(await picker("Image model"));
+    expect(dialog.queryByRole("radiogroup", { name: "Quality" })).toBeNull();
+    fireEvent.click(dialog.getByRole("radio", { name: /image[ -]2$/i }));
+    const names = (group: string) =>
+      within(dialog.getByRole("radiogroup", { name: group }))
+        .getAllByRole("radio")
+        .map((r) => r.textContent);
+    await dialog.findByRole("radiogroup", { name: "Quality" });
+    expect(names("Quality")).toEqual(["Auto", "Low", "Medium", "High"]);
+    expect(names("Shape")).toEqual(["Auto", "1:1", "3:2", "2:3"]);
+    fireEvent.click(dialog.getByRole("radio", { name: "High" }));
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { image: { model, quality: "high" } } }),
+    );
+    fireEvent.click(await dialog.findByRole("radio", { name: "3:2" }));
+    const saved = { quality: "high", shape: "3:2" };
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { image: { model, ...saved } } }),
+    );
+    // Another Model of this vendor keeps the choices, and has more levels.
+    fireEvent.click(dialog.getByRole("radio", { name: /Sunburst/i }));
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, advanced: { image: { model: next, ...saved } } }),
+    );
+    expect(names("Quality")).toEqual(["AutoDefault", "Low", "Medium", "High", "Extra high", "Max"]);
+    fireEvent.click(dialog.getByRole("radio", { name: /^Auto.*Default/ }));
+    await waitFor(() =>
+      expect(setModelSlots.mock.lastCall![0].advanced!.image).toEqual({
+        model: next,
+        quality: undefined,
+        shape: "3:2",
+      }),
+    );
+  });
+
+  it("loads the options that OpenRouter lists for an Image Model (#220)", async () => {
+    const model = { vendor: "openrouter" as const, model: "sample/painter" };
+    const listPictureOptions = vi.fn(async () => ({ quality: [], shape: ["1:1", "16:9", "9:16", "4:3"] }));
+    open("&show=advanced&slot=image", {
+      slots: { ...SLOTS, advanced: { image: { model, shape: "16:9" } } },
+      vendors: [vendor({ vendor: "openrouter", label: "OpenRouter", models: [{ id: model.model, enabled: true }] })],
+      listPictureOptions,
+    });
+    const dialog = within(await picker("Image model"));
+    const shape = within(await dialog.findByRole("radiogroup", { name: "Shape" }));
+    expect(shape.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Auto", "1:1", "16:9", "9:16", "4:3"]);
+    expect(shape.getByRole("radio", { name: "16:9" }).getAttribute("aria-checked")).toBe("true");
+    expect(dialog.queryByRole("radiogroup", { name: "Quality" })).toBeNull();
+    expect(listPictureOptions).toHaveBeenCalledWith(model);
+  });
 
   it("selects a Speech Model and one of its voices (#216)", async () => {
     const { setModelSlots } = open("&show=advanced", { vendors: [SPEAKS, OPENROUTER] });

@@ -76,6 +76,25 @@ vp run web#screens:compare /tmp/baseline/screens /tmp/screens/after
 
 The command sets fixed times, durations, and random IDs in the pictures. Dates in Desk, Memory, and Routines change with the day. Two runs on the same commit give the same files, but about 20 pictures can differ by some pixels. Examine each picture that the comparison lists.
 
+## Live AI Gateway test
+
+Only the owner runs this test. It calls paid vendors with real keys, so it is not part of `vp test`, `web#e2e`, or CI. It sends one very small request for each vendor and protocol through AI Gateway, with the code of Duck Bot. All requests together must cost less than US$1.
+
+1. Set a small spending limit for each key at its vendor.
+2. Use a gateway without authentication. Duck Bot does not send `cf-aig-authorization`, so a gateway with authentication answers 401. [New gateways need authentication](https://developers.cloudflare.com/ai-gateway/configuration/authentication/).
+3. Enter the address and the keys. The terminal does not show them. Press Enter to skip a vendor.
+
+   ```sh
+   export AI_GATEWAY_URL=https://gateway.ai.cloudflare.com/v1/<account ID>/<gateway>
+   for name in OPENAI_API_KEY ANTHROPIC_API_KEY GOOGLE_API_KEY OPENROUTER_API_KEY ELEVENLABS_API_KEY; do
+     printf '%s: ' "$name"; read -rs value; echo; export "$name=$value"
+   done
+   ```
+
+4. Run `vp run web#gateway:live`. Each vendor with a key must show `200, done`. The output has no key and no answer.
+5. In the logs of the gateway, open the new requests. They must have token counts, and no prompt and no reply.
+6. Close the terminal, and delete the test keys at the vendors.
+
 ## Task times and frame times
 
 One command completes five tasks and records the frame times. The tasks are sign-in, a reply, an Approval, a Routine, and a failed connection. M24 repeats the same command and compares the result with the [baseline numbers](./baseline/phase-3/measurements.md). That page also has the steps for a person.

@@ -1,4 +1,4 @@
-import { MAX_UNREAD, type SurfaceCard } from "@duckbot/domain";
+import { MAX_UNREAD, PICTURES_LINE, type PictureView, type SurfaceCard } from "@duckbot/domain";
 import type { HarnessEnv } from "../env";
 import { formatReplyPreview } from "../bot/bot-helpers";
 import { redactLikelySecrets } from "../memory/memory-store";
@@ -67,8 +67,8 @@ export const APPROVAL_LINE = "Asked for your Approval";
 export const SECRET_LINE = "Asked for a Secret";
 
 /** What a card says in the list. */
-export function cardLine(card: SurfaceCard | undefined): string | null {
-  if (!card) return null;
+export function cardLine(card: SurfaceCard | undefined, pictures: readonly PictureView[] = []): string | null {
+  if (!card) return pictures.some((p) => p.state === "ready") ? PICTURES_LINE : null;
   if (card.type === "approval") return APPROVAL_LINE;
   if (card.type === "secret-request") return SECRET_LINE;
   return card.type === "round-limit" ? "Round limit reached" : card.title;

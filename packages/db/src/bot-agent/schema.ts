@@ -56,6 +56,44 @@ export const reactions = sqliteTable(
   (t) => [primaryKey({ columns: [t.messageId, t.author] })],
 );
 
+/** Pictures that the Bot makes with its Image Model (M37). Only facts: the data of a picture is in R2. */
+export const pictures = sqliteTable(
+  "pictures",
+  {
+    id: text("id").primaryKey(),
+    /** The Turn that made it. */
+    runId: text("run_id").notNull(),
+    /** The first Turn of the answer. A Turn that continues after an Approval has the same answer. */
+    answerId: text("answer_id").notNull(),
+    toolCallId: text("tool_call_id").notNull(),
+    /** From 0, in the answer. */
+    position: integer("position").notNull(),
+    /** The Bot, the Group, or the Channel that has the files. */
+    ownerId: text("owner_id").notNull(),
+    state: text("state", { enum: ["making", "ready", "failed", "refused", "no_model"] }).notNull(),
+    /** Each call to the vendor counts one. */
+    attempt: integer("attempt").notNull(),
+    /** Redacted. */
+    prompt: text("prompt").notNull(),
+    /** An edit: the file that the vendor gets with the description. */
+    sourceFileId: text("source_file_id"),
+    /** The frame. */
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    vendor: text("vendor"),
+    /** JSON `MadePictureFile`. */
+    file: text("file", { mode: "json" }),
+    message: text("message"),
+    createdAt: ms("created_at").notNull(),
+    updatedAt: ms("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("pictures_answer_idx").on(t.answerId, t.position),
+    index("pictures_run_idx").on(t.runId),
+    index("pictures_state_idx").on(t.state),
+  ],
+);
+
 export const profileEntries = sqliteTable("profile_entries", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),

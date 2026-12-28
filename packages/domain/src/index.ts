@@ -28,6 +28,7 @@ export * from "./model-catalog";
 export * from "./notifications";
 export * from "./onboarding";
 export * from "./picture-info";
+export * from "./pictures";
 export * from "./policy";
 export * from "./proactivity";
 export * from "./schedule";

@@ -143,6 +143,8 @@ export const TurnStatusValue = z.object({
   /** M5 Handoff: the Bot doing this work for the chat's Bot (Worked Trace `actor`). */
   actor: TurnState.shape.actor,
   problem: TurnState.shape.problem,
+  /** The pictures of this Turn. After its end too, for example after `Make again`. */
+  pictures: TurnState.shape.pictures,
 });
 export type TurnStatusValue = z.infer<typeof TurnStatusValue>;
 export const ApprovalUpdatedValue = z.object({

@@ -4,6 +4,7 @@ import type {
   ChannelState,
   GroupMessage,
   GroupState,
+  PictureView,
   SurfaceReaction,
   ThreadDetail,
   TurnState,
@@ -78,6 +79,17 @@ const TURN = {
   ],
 } as unknown as TurnState;
 
+const PICTURE: PictureView = {
+  id: "pic_1",
+  state: "failed",
+  width: 3,
+  height: 2,
+  vendor: "openai",
+  edit: false,
+  message: "The service did not answer.",
+  attempt: 1,
+};
+
 interface Setup {
   archived?: boolean;
   thread?: string;
@@ -131,11 +143,15 @@ function setup(place: "group" | "channel", { archived = false, thread, advancedM
   const messages = () => [
     message("m_bot", "The price is 12.\n\nTell me more.", { ...fromBot, stepsOf: "run_1", ...saved }),
     message("m_user", "Is that right?", { quote: QUOTE }),
+    message("m_pic", "Here is the poster.", { ...fromBot, pictures: [PICTURE] }),
+    message("m_closed", "", fromBot),
     message("m_old", "And this?", { quote: { ...QUOTE, messageId: "gone", text: "An old line" } }),
   ];
   const opening = post("p_open", "New prices", {});
   const replies = () => [
     post("m_bot", "The price is 12.\n\nTell me more.", { ...fromBot, stepsOf: "run_1", ...saved }),
+    post("m_pic", "Here is the poster.", { ...fromBot, pictures: [PICTURE] }),
+    post("m_closed", "", fromBot),
     post("m_user", "Is that right?", { quote: { ...QUOTE, messageId: "p_open", author: "user", text: "New prices" } }),
   ];
   const summary = { replyCount: 2, replierIds: [BOT.id], lastReplyAt: NOW };
@@ -169,6 +185,7 @@ function setup(place: "group" | "channel", { archived = false, thread, advancedM
     listRunTurns: vi.fn(async () => [TURN]),
     postGroupMessage: vi.fn(async () => ({ ok: true })),
     postReply: vi.fn(async () => ({ ok: true })),
+    makePictureAgain: vi.fn(async () => PICTURE),
   };
   const storage = fakeStorage(new Map());
   function App() {
@@ -252,6 +269,20 @@ describe.each(PLACES)("Message Actions in a %s (#52)", (_name, place, thread) =>
       bar: ["React", "Reply", "Copy", "More actions"],
       rows: ["Copy this part"],
     });
+  });
+
+  it("shows the pictures of a Bot, and one press starts the Bot that made them (#220)", async () => {
+    const t = open();
+    await t.actionsOf("Here is the poster.");
+    expect(within(t.area()).getByText("The image was not made")).toBeTruthy();
+    // The card of a message without text is closed, so its author does not show alone.
+    expect(t.area().querySelectorAll('[data-sender="bot"]')).toHaveLength(3);
+    await act(async () => void fireEvent.click(within(t.area()).getByRole("button", { name: "Try again" })));
+    expect(t.methods.makePictureAgain).toHaveBeenCalledExactlyOnceWith(BOT.slug, "pic_1", 1);
+    cleanup();
+    const archived = open({ archived: true });
+    await archived.actionsOf("Here is the poster.");
+    expect(within(archived.area()).queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("stacks the reactions, and the User can add and remove one", async () => {

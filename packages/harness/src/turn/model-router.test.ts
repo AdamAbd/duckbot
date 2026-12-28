@@ -41,23 +41,36 @@ describe("resolveModelEndpoint", () => {
       headers: {},
     });
   });
-  it("uses the AI Gateway compat endpoint with provider-prefixed model", () => {
-    const e = resolveModelEndpoint(
-      { AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acc/gw" },
-      { vendor: "google", model: "gemini-3-flash" },
-    );
-    expect(e.baseURL).toBe("https://gateway.ai.cloudflare.com/v1/acc/gw/compat");
-    expect(e.model).toBe("google-ai-studio/gemini-3-flash");
+  it.each([
+    ["google", "gemini-3-flash", "gemini", "https://generativelanguage.googleapis.com", "google-ai-studio"],
+    ["openrouter", "google/gemini-3-flash", "openrouter", "https://openrouter.ai/api/v1", "openrouter"],
+  ] as const)("uses the own API of %s, also through AI Gateway", (vendor, model, protocol, base, path) => {
+    expect(resolveModelEndpoint({}, { vendor, model })).toMatchObject({ baseURL: base, model, protocol });
+    const gateway = { AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acc/gw/" };
+    expect(resolveModelEndpoint(gateway, { vendor, model })).toMatchObject({
+      baseURL: `https://gateway.ai.cloudflare.com/v1/acc/gw/${path}`,
+      model,
+      protocol,
+      headers: { "cf-aig-collect-log-payload": "false" },
+    });
   });
-  it("sends a decision to the path of the vendor, never to the unified chat endpoint", () => {
+  it("sends a Gemini Model to a server with one OpenAI-compatible address as Chat Completions", () => {
+    const local = { MODEL_BASE_URL: "http://localhost:4014/v1" };
+    expect(resolveModelEndpoint(local, { vendor: "google", model: "gemini-3-flash" })).toMatchObject({
+      baseURL: "http://localhost:4014/v1",
+      protocol: "chat-completions",
+    });
+  });
+  it("sends a decision to the vendor directly, because AI Gateway does not document its path", () => {
     const jev = { vendor: "openrouter", model: "typesafe/jev-1.16" } as const;
     const at = (config: Parameters<typeof resolveAdvancedEndpoint>[0]) =>
       resolveAdvancedEndpoint(config, "decision", jev);
     expect(at({})).toMatchObject({ baseURL: "https://openrouter.ai/api/v1", model: jev.model, headers: {} });
     expect(at({ AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acc/gw" })).toMatchObject({
-      baseURL: "https://gateway.ai.cloudflare.com/v1/acc/gw/openrouter",
+      baseURL: "https://openrouter.ai/api/v1",
       model: jev.model,
-      headers: { "cf-aig-collect-log-payload": "false" },
+      viaGateway: false,
+      headers: {},
     });
     expect(at({ MODEL_BASE_URL: "http://localhost:4014/v1" }).baseURL).toBe("http://localhost:4014/v1");
     expect(() => resolveAdvancedEndpoint({}, "decision", ref)).toThrow(ModelRoutingError);
@@ -77,7 +90,11 @@ describe("resolveModelEndpoint", () => {
   });
   it("falls back to the vendor endpoint", () => {
     expect(resolveModelEndpoint({}, ref).host).toBe("api.openai.com");
-    expect(() => resolveModelEndpoint({}, { vendor: "openai-compatible", model: "x" })).toThrow(ModelRoutingError);
+    // Its key must not go to a different vendor behind the gateway.
+    for (const config of [{}, { AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acc/gw" }])
+      expect(() => resolveModelEndpoint(config, { vendor: "openai-compatible", model: "x" })).toThrow(
+        ModelRoutingError,
+      );
   });
   it("lets a key reach only its vendor host or a configured gateway", () => {
     const b = MODEL_KEY_BINDINGS.openai;
@@ -138,7 +155,13 @@ describe("Effort in the vendor request (EG-11)", () => {
     ["openai", "gpt-6-luna", "max", "/responses", { reasoning: { effort: "max" } }],
     ["openai", "gpt-5-pro", "low", "/chat/completions", { reasoning_effort: "high" }],
     ["openai", "gpt-5.5-pro", "low", "/responses", { reasoning: { effort: "medium" } }],
-    ["google", "gemini-3-pro", "medium", "/chat/completions", { reasoning_effort: "medium" }],
+    [
+      "google",
+      "gemini-3-pro",
+      "medium",
+      "/v1beta/models/gemini-3-pro:streamGenerateContent",
+      { generationConfig: { thinkingConfig: { thinkingLevel: "MEDIUM" } } },
+    ],
     ["openrouter", "anthropic/claude-sonnet-5.5", "low", "/chat/completions", { reasoning: { effort: "low" } }],
     ["openrouter", "anthropic/claude-sonnet-5.5", "max", "/chat/completions", { reasoning: { effort: "max" } }],
     ["vercel-ai-gateway", "openai/gpt-5-mini", "high", "/chat/completions", { reasoning_effort: "high" }],
@@ -166,7 +189,7 @@ describe("Effort in the vendor request (EG-11)", () => {
     ["anthropic", "claude-opus-4-1"],
   ])("sends no Effort field for %s %s", async (vendor, model) => {
     const { body } = await sentRequest({ vendor, model }, "high");
-    for (const key of ["reasoning_effort", "reasoning", "thinking", "output_config"])
+    for (const key of ["reasoning_effort", "reasoning", "thinking", "output_config", "generationConfig.thinkingConfig"])
       expect(body).not.toHaveProperty(key);
   });
 
@@ -203,6 +226,7 @@ describe("AI Gateway logs (EG-12)", () => {
     { vendor: "openai", model: "gpt-5.5" },
     { vendor: "anthropic", model: "claude-sonnet-5-5" },
     { vendor: "google", model: "gemini-3-pro" },
+    { vendor: "openrouter", model: "google/gemini-3-pro" },
   ])("turns off prompt storage for $vendor $model", async (model) => {
     const viaGateway = await sentRequest(model, "low", GATEWAY);
     expect(viaGateway.url.startsWith(GATEWAY.AI_GATEWAY_URL)).toBe(true);
