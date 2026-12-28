@@ -466,6 +466,26 @@ describe("M6 Channels", () => {
   });
 });
 
+/** A second User, with a session of its own. */
+async function otherUser() {
+  let token: string | null = null;
+  const other = createApiClient({
+    baseUrl: servers.webUrl,
+    auth: { kind: "bearer", getToken: () => token, onToken: (t) => void (token = t) },
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("origin", servers.webUrl);
+      return fetch(input, { ...init, headers });
+    },
+  });
+  await other.signUpEmail({
+    name: "Sam Roe",
+    email: `p2a-other-${crypto.randomUUID()}@example.test`,
+    password: "password-e2e-1",
+  });
+  return { other, token };
+}
+
 describe("M6 Reports", () => {
   it("a Bot publishes a read-only report behind a revocable link", async () => {
     send(tool("publish_report", { title: "Pricing", markdown: "# Plans\n- Acme <script>x</script>" }));
@@ -489,13 +509,30 @@ describe("M6 Reports", () => {
     );
     const page = await fetch(`${servers.webUrl}${url}`);
     expect(page.status).toBe(200);
+    // No cache can keep the page after the User turns the link off.
+    expect(page.headers.get("cache-control")).toBe("no-store");
     const html = await page.text();
     expect(html).toContain("<h2>Plans</h2>");
     expect(html).not.toContain("<script>");
     const [report] = await api.listReports();
     expect(report!.title).toBe("Pricing");
-    await api.revokeReport(report!.id);
-    expect((await fetch(`${servers.webUrl}${url}`)).status).toBe(404);
+    expect(await api.getReport(report!.id)).toMatchObject({ title: "Pricing", revokedAt: null });
+
+    // A different User cannot see the Report or turn off its link.
+    const { other } = await otherUser();
+    expect(await other.listReports()).toEqual([]);
+    await expect(other.getReport(report!.id)).rejects.toMatchObject({ status: 404 });
+    await expect(other.revokeReport(report!.id)).rejects.toMatchObject({ status: 404 });
+    expect((await fetch(`${servers.webUrl}/api/reports/${report!.id}`, { method: "DELETE" })).ok).toBe(false);
+    expect(await api.getReport(report!.id)).toMatchObject({ revokedAt: null });
+    expect(await (await fetch(`${servers.webUrl}${url}`)).text()).toContain("<h2>Plans</h2>");
+
+    const off = await api.revokeReport(report!.id);
+    expect(off).toMatchObject({ url: null, revokedAt: expect.any(String) });
+    expect(await api.revokeReport(report!.id)).toEqual(off);
+    expect(await api.getReport(report!.id)).toEqual(off);
+    const gone = await fetch(`${servers.webUrl}${url}`);
+    expect([gone.status, await gone.text(), gone.headers.get("cache-control")]).toEqual([404, "Not found", "no-store"]);
     expect((await fetch(`${servers.webUrl}/api/r/not-a-token`)).status).toBe(404);
   });
 });
@@ -512,23 +549,9 @@ describe("M21 attached files", () => {
     expect(await (await api.chatFile(COS, id)).text()).toBe("hello");
     await expect(api.chatFile(COS, crypto.randomUUID())).rejects.toMatchObject({ status: 404 });
 
-    let token: string | null = null;
-    const other = createApiClient({
-      baseUrl: servers.webUrl,
-      auth: { kind: "bearer", getToken: () => token, onToken: (t) => void (token = t) },
-      fetch: (input, init) => {
-        const headers = new Headers(init?.headers);
-        headers.set("origin", servers.webUrl);
-        return fetch(input, { ...init, headers });
-      },
-    });
     const url = `${servers.webUrl}/api/bots/${COS}/attachments?id=${id}`;
     expect((await fetch(url)).status).toBe(401);
-    await other.signUpEmail({
-      name: "Sam Roe",
-      email: `p2a-other-${crypto.randomUUID()}@example.test`,
-      password: "password-e2e-1",
-    });
+    const { other, token } = await otherUser();
     await expect(other.chatFile(COS, id)).rejects.toMatchObject({ status: 404 });
     // The second upload with the same id is a file of the other User.
     await other.uploadChatFile(COS, { ...body, data: btoa("other") });

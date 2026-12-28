@@ -148,7 +148,16 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
 const CLASSES: ActionClass[] = ["read", "write", "send", "execute", "spend", "destructive"];
 const FIRST = 4;
 
-export function McpReviewPage({ id, onDone }: { id: string; onDone: () => void }) {
+export function McpReviewPage({
+  id,
+  onDone,
+  onMissing,
+}: {
+  id: string;
+  onDone: () => void;
+  /** The server does not exist any more. */
+  onMissing: () => void;
+}) {
   const servers = useMcpServers();
   const confirm = useConfirmMcpTools();
   const remove = useRemoveMcpServer();
@@ -189,7 +198,7 @@ export function McpReviewPage({ id, onDone }: { id: string; onDone: () => void }
   if (!server)
     return (
       <InlineEmpty title="This server is gone">
-        <Button variant="outline" onClick={onDone}>
+        <Button variant="outline" onClick={onMissing}>
           Back to Apps
         </Button>
       </InlineEmpty>

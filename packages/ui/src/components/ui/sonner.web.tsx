@@ -46,6 +46,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         classNames: {
           toast: "cn-toast text-sm! font-sans shadow-solid-menu!",
           title: "text-sm! font-medium!",
+          actionButton: "rounded-control! px-3! text-sm! font-medium!",
           description: "text-sm! text-muted-foreground!",
         },
       }}

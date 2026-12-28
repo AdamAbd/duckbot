@@ -1,4 +1,4 @@
-import { ThreadLabels } from "@duckbot/domain";
+import { PUBLISH_REPORT_TOOL, ThreadLabels, type PublishedReport } from "@duckbot/domain";
 import { z } from "zod";
 import type { HarnessTool } from "../tools/types";
 
@@ -28,7 +28,7 @@ export interface TeamPort {
     labels?: Record<string, string>;
   }): Promise<{ threadId: string }>;
   /** Write a static read-only report to R2 and return its revocable link. */
-  publishReport(input: { title: string; markdown: string; runId: string }): Promise<{ reportId: string; url: string }>;
+  publishReport(input: { title: string; markdown: string; runId: string }): Promise<PublishedReport>;
 }
 
 const DelegateInput = z.object({
@@ -109,7 +109,7 @@ export function teamTools(port: TeamPort): HarnessTool[] {
         }),
     },
     {
-      name: "publish_report",
+      name: PUBLISH_REPORT_TOOL,
       description:
         "Publish a static read-only report (Markdown) behind a link the User can revoke. Anyone with the link can read it.",
       source: "builtin",

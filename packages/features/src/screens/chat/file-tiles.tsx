@@ -1,6 +1,6 @@
 import { usePlatform } from "@duckbot/data";
 import type { ChatFile, ChatFileState } from "@duckbot/domain";
-import { AttachmentTile, AttachmentTiles, FilePreview } from "@duckbot/ui";
+import { AttachmentTile, AttachmentTiles, FilePreview, type PickerItem } from "@duckbot/ui";
 import { useState } from "react";
 import type { ChatUpload } from "./chat-uploads";
 import { fileMeta, isGone, useBlobUrl, useChatFileBlob, useFilePreviewContent } from "./file-content";
@@ -22,6 +22,17 @@ export function draftPreview({ id, source, raw }: ChatUpload): PreviewFile {
     mime: source.type,
     size: source.size,
     ...(raw ? { local: async () => raw } : uri ? { local: async () => (await fetch(uri)).blob() } : {}),
+  };
+}
+
+/** The row of a file in the `@` list. */
+export function filePickerItem({ id, name, mime, size }: Omit<PreviewFile, "local">): PickerItem {
+  return {
+    id,
+    label: name,
+    description: fileMeta({ mime, size }),
+    group: "Files in this message",
+    file: mime.startsWith("image/") ? "image" : "file",
   };
 }
 
