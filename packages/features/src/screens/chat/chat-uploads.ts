@@ -23,9 +23,35 @@ export interface ChatUpload {
 
 export type NewChatUpload = Pick<ChatUpload, "id" | "source" | "raw" | "previewUrl">;
 
+/** The Project of a message for a Coding Agent. */
+export interface MessageProject {
+  desktopId: string;
+  folder: string;
+  readOnly: boolean;
+}
+
+/** A message that the User sent, before its files are ready. */
+export interface OutgoingMessage {
+  text: string;
+  project?: MessageProject;
+  /** The Composer still shows the text, so it must become empty when the message goes out. */
+  kept?: boolean;
+}
+
 /** Whole percent of the bytes sent. `undefined`: the platform did not report bytes. */
 export function uploadPercent({ sent, total }: Pick<ChatUpload, "sent" | "total">): number | undefined {
   return total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : undefined;
+}
+
+/** Whole percent of all files together. `undefined`: the platform reported no bytes yet. */
+export function totalPercent(items: readonly ChatUpload[]): number | undefined {
+  if (!items.some((i) => i.status === "ready" || i.total > 0)) return undefined;
+  const size = items.reduce((sum, i) => sum + i.source.size, 0);
+  const sent = items.reduce(
+    (sum, i) => sum + i.source.size * (i.status === "ready" ? 1 : i.total > 0 ? Math.min(1, i.sent / i.total) : 0),
+    0,
+  );
+  return Math.floor((sent / size) * 100);
 }
 
 /** A request can fail before the application knows that the connection is gone. */
@@ -37,6 +63,9 @@ type Api = Pick<ApiClient, "uploadChatFile" | "removeChatFile">;
 /**
  * The draft files of one Composer. The state of each upload is only here. When the connection
  * returns, each waiting upload starts one time. A failed upload starts again only when the User asks.
+ *
+ * It also holds the message that the User sent before the files were ready. `onReady` tells the owner
+ * that the message can go out, and `release` gives it one time. A failed upload ends the hold.
  */
 export class ChatUploads {
   private items: readonly ChatUpload[] = [];
@@ -47,7 +76,14 @@ export class ChatUploads {
   /** The server got a request for these files, so it can have them also without an answer. */
   private readonly requested = new Set<string>();
   private connected = true;
+  /** The owner can send now. A message that waited must not wait again in the memory of a socket. */
+  private open = true;
   private closed = false;
+  private held: OutgoingMessage | null = null;
+  /** A hold that ended because no answer came. It goes on if the connection proves to be gone. */
+  private interrupted: OutgoingMessage | null = null;
+  private clears = 0;
+  private ready: () => void = () => {};
 
   constructor(
     private readonly api: Api,
@@ -57,13 +93,58 @@ export class ChatUploads {
 
   readonly getItems = (): readonly ChatUpload[] => this.items;
 
+  readonly isHeld = (): boolean => this.held !== null;
+
+  /** Changes each time a message goes out that the Composer still shows. */
+  readonly getClears = (): number => this.clears;
+
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
   };
 
+  /** One owner at a time. It gets a call at once if a held message can go out now. */
+  onReady(listener: () => void): void {
+    this.ready = listener;
+    this.check();
+  }
+
+  /** The User selected Send. The message goes out now, or when all files are ready. */
+  send(message: OutgoingMessage): void {
+    if (this.closed || this.held || this.items.some((i) => i.status === "failed")) return;
+    this.interrupted = null;
+    this.held = message;
+    // With all files ready the connection does not matter: the socket keeps the message.
+    if (this.allReady()) this.ready();
+    else this.publish(this.items);
+  }
+
+  /** The User stops the send. The text and the files stay. */
+  cancel(): void {
+    if (!this.held) return;
+    this.held = null;
+    this.publish(this.items);
+  }
+
+  /** The held message with its files, one time. `null`: nothing to send. */
+  release(): (OutgoingMessage & { files: ChatFile[] }) | null {
+    const message = this.held;
+    if (!message || !this.allReady()) return null;
+    this.held = null;
+    if (message.kept) this.clears += 1;
+    const files = this.items.flatMap((i) => (i.file ? [i.file] : []));
+    this.publish([]);
+    return { ...message, files };
+  }
+
+  /** The User changed the draft, so a hold that ended must not go on. */
+  touch(): void {
+    this.interrupted = null;
+  }
+
   add(upload: NewChatUpload): void {
     if (this.closed) return;
+    this.touch();
     this.publish([...this.items, { ...upload, status: "waiting", ...NOT_SENT }]);
     if (this.connected) void this.start(upload.id);
   }
@@ -71,6 +152,7 @@ export class ChatUploads {
   /** The User selected a failed tile. */
   retry(id: string): void {
     if (this.find(id)?.status !== "failed") return;
+    this.touch();
     if (this.connected) void this.start(id);
     else this.patch(id, { status: "waiting", ...NOT_SENT });
   }
@@ -79,16 +161,14 @@ export class ChatUploads {
   remove(id: string): void {
     const item = this.find(id);
     if (!item) return;
+    this.touch();
     this.publish(this.items.filter((i) => i.id !== id));
     this.forget(item, this.onDeleteFailed);
   }
 
-  /** The files for one message. `null`: not all files are ready, and nothing changes. */
-  take(): ChatFile[] | null {
-    const files = this.items.flatMap((i) => (i.file ? [i.file] : []));
-    if (files.length !== this.items.length) return null;
-    this.publish([]);
-    return files;
+  setOpen(open: boolean): void {
+    this.open = open;
+    this.check();
   }
 
   setConnected(connected: boolean): void {
@@ -104,14 +184,20 @@ export class ChatUploads {
         this.patch(id, { status: "waiting", ...NOT_SENT });
       }
       this.noAnswer.clear();
+      const message = this.interrupted;
+      this.interrupted = null;
+      if (message && !this.held) this.send(message);
       return;
     }
     for (const item of this.items) if (item.status === "waiting") void this.start(item.id);
+    this.check();
   }
 
   /** The Composer goes away. */
   clear(): void {
     const items = this.items;
+    this.held = null;
+    this.touch();
     this.publish([]);
     for (const item of items) this.forget(item);
   }
@@ -119,6 +205,8 @@ export class ChatUploads {
   /** Sign-out: stop the uploads and forget the files. The session is gone, so no delete request. */
   close(): void {
     this.closed = true;
+    this.held = null;
+    this.touch();
     for (const controller of this.running.values()) controller.abort();
     this.running.clear();
     this.publish([]);
@@ -128,9 +216,25 @@ export class ChatUploads {
     return this.items.find((i) => i.id === id);
   }
 
+  private allReady(): boolean {
+    return this.items.every((i) => i.status === "ready");
+  }
+
+  private check(): void {
+    if (this.held && this.connected && this.open && this.allReady()) this.ready();
+  }
+
   private publish(items: readonly ChatUpload[]): void {
     this.items = items;
+    const failed = items.filter((i) => i.status === "failed");
+    if (this.held && failed.length > 0) {
+      this.interrupted = failed.every((i) => this.noAnswer.has(i.id)) ? this.held : null;
+      this.held = null;
+    } else if (failed.some((i) => !this.noAnswer.has(i.id))) this.interrupted = null;
+    // The User removed the last file of a message without text.
+    if (items.length === 0 && !this.held?.text) this.held = null;
     for (const listener of this.listeners) listener();
+    this.check();
   }
 
   private patch(id: string, change: Partial<ChatUpload>): void {

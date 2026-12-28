@@ -36,7 +36,9 @@ export const GROUPS = [
       "question",
       "mention-menu",
       "working",
+      "working-send-waits",
       "draft-files",
+      "send-waits",
       "sent-files",
       "files-reaction",
       "file-preview",
@@ -50,7 +52,11 @@ export const GROUPS = [
     name: "Desk and Memory",
     screens: ["desk", "desk-empty", "memory", "long-term-memory", "memory-changes"],
   },
-  { id: "05-routines", name: "Routines", screens: ["agenda-empty", "agenda", "routine-details"] },
+  {
+    id: "05-routines",
+    name: "Routines",
+    screens: ["agenda-empty", "agenda", "routine-details", "trigger-approval", "trigger-not-connected"],
+  },
   {
     id: "06-computers-and-coding-agents",
     name: "Computers and Coding Agents",
