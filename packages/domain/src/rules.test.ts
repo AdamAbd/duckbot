@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { approvalExpiresAt, canonicalJson, effectiveApprovalStatus } from "./approval";
 import { botAgentName, parseBotAgentName } from "./bot";
-import { MissingModelKeyError, mapEffort, resolveBrain, EMPTY_MODEL_SLOTS } from "./brain";
+import { MissingModelKeyError, resolveBrain, EMPTY_MODEL_SLOTS } from "./brain";
 import {
   generatePairingCode,
   PairingCode,
@@ -27,11 +27,6 @@ describe("Brain and Effort", () => {
     const bg = { model: { vendor: "openai" as const, model: "gpt-mini" }, effort: "low" as const };
     expect(resolveBrain({ main, background: null, backup: null }).background).toEqual(main);
     expect(resolveBrain({ main, background: null, backup: null }, { background: bg }).background).toEqual(bg);
-  });
-  it("maps Effort per vendor", () => {
-    expect(mapEffort("claude-code", "max")).toBe("max");
-    expect(mapEffort("codex", "max")).toBe("xhigh");
-    expect(mapEffort("codex", "low")).toBe("low");
   });
 });
 

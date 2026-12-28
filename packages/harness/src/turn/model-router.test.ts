@@ -1,4 +1,11 @@
-import { bindingAllows, MODEL_KEY_BINDINGS, type Effort, type ModelCatalog, type ModelRef } from "@duckbot/domain";
+import {
+  bindingAllows,
+  MODEL_KEY_BINDINGS,
+  slotEffort,
+  type Effort,
+  type ModelCatalog,
+  type ModelRef,
+} from "@duckbot/domain";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { runTurn, type TurnDeps } from "./run-turn";
 import {
@@ -37,6 +44,7 @@ describe("resolveModelEndpoint", () => {
       model: "gpt-5-mini",
       host: "localhost:4014",
       viaGateway: true,
+      local: true,
       protocol: "chat-completions",
       headers: {},
     });
@@ -122,7 +130,7 @@ async function sentRequest(
     requests.push(new Request(url, init));
     return Response.json({ error: { type: "invalid_request_error", message: "refused" } }, { status: 400 });
   };
-  const routed = createModelAdapter({ model, effort }, resolveModelEndpoint(config, model), {
+  const routed = createModelAdapter({ model, ...slotEffort(effort) }, resolveModelEndpoint(config, model), {
     apiKey: "sk-ant-oat-fake",
     fetch: fake,
     ...(catalog ? { catalog } : {}),
@@ -152,6 +160,7 @@ describe("Effort in the vendor request (EG-11)", () => {
   it.each<[ModelRef["vendor"], string, Effort, string, Record<string, unknown>]>([
     ["openai", "gpt-5-mini", "low", "/chat/completions", { reasoning_effort: "low" }],
     ["openai", "gpt-5.5", "max", "/responses", { store: false, reasoning: { effort: "high" } }],
+    ["openai", "gpt-5.5", "extra", "/responses", { reasoning: { effort: "xhigh" } }],
     ["openai", "gpt-6-luna", "max", "/responses", { reasoning: { effort: "max" } }],
     ["openai", "gpt-5-pro", "low", "/chat/completions", { reasoning_effort: "high" }],
     ["openai", "gpt-5.5-pro", "low", "/responses", { reasoning: { effort: "medium" } }],

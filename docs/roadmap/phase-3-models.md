@@ -57,9 +57,9 @@ The owner made these decisions on 24 December 2026.
 
 ### Current state
 
-- `Effort` has four levels. The Codex and Claude Code level `xhigh` has no level of its own in Duck Bot (`packages/domain/src/brain.ts`).
+- `Effort` has five levels, and a Model can have a Fast speed ([Extra Effort and Fast speed](#extra-effort-and-fast-speed)).
 - `CodingAgent` contains `claude-code`, `codex`, and `agy` (`packages/domain/src/vendor-policy.ts`).
-- A Model slot stores the vendor, the Model, and Effort. It stores no speed or computer.
+- A Model Slot stores the vendor, the Model, Effort, and speed. It stores no computer.
 - The picker has search and favorites ([#202](https://github.com/AdamAbd/duckbot/issues/202)). `UserHub` stores the favorites, not the Model slot.
 
 ### Scope
@@ -67,9 +67,9 @@ The owner made these decisions on 24 December 2026.
 | Area | Work |
 |---|---|
 | Capabilities | Store the supported options of each Model in the Model catalog. Hide an option that the Model does not support |
-| Effort | Add `Extra` between `High` and `Max`. Show it only when the vendor supports it |
-| Speed | Add `Standard` and `Fast`. Show a bolt icon and `Fast` on the Model card |
-| Coding Agent options | Check `Ultracode` for Claude Code against the vendor documents. The Figma lists are examples |
+| Effort | Done. Add `Extra` between `High` and `Max`. Show it only when the vendor supports it |
+| Speed | Done. Add `Standard` and `Fast`. Show a bolt icon and `Fast` on the Model card |
+| Coding Agent options | Done. `Ultracode` is not in the picker, see the decisions below. The Figma lists are examples |
 | Access | The picker has no access options, such as `Full access`, `Read only`, `Build`, or `Plan`. The Policy of each Bot controls actions. The allowed folders control files. `Read only` for Codex moves out of the picker. Update [ADR 0012](../adr/0012-interactive-agent-brain.md) before the code |
 | OpenCode mode | Always start OpenCode in the mode that can work. The Policy Gate then checks each action. If OpenCode cannot send its permission requests to Duck Bot, do not add it |
 | Computers | Show one row for each Coding Agent on each computer. Two computers with Codex give two rows. The detail page shows one computer |
@@ -87,6 +87,37 @@ The owner made these decisions on 24 December 2026.
 - Codex on two computers shows two rows. A Run starts only on the selected computer.
 - When the User removes the last computer of a Coding Agent, its row disappears. The Bot shows a clear message.
 - Existing Model Slots work without a change from the User.
+
+### Extra Effort and Fast speed
+
+[#207](https://github.com/AdamAbd/duckbot/issues/207) adds the two options. [harness.md](../architecture/harness.md) describes the behavior. These are defaults that the owner can change.
+
+The vendor documents, read on 29 December 2026:
+
+| Vendor | `Extra` | Fast | Source |
+|---|---|---|---|
+| OpenAI | `xhigh`, from GPT-5.2 on, but not GPT-5.5 mini | `service_tier: "fast"` | [Reasoning](https://developers.openai.com/api/docs/guides/reasoning), [Fast mode](https://developers.openai.com/api/docs/guides/fast-mode), [pricing](https://developers.openai.com/api/docs/pricing) |
+| Anthropic | `xhigh`, for Claude 4.7 and later | `speed: "fast"` for Fable 5.2, Mythos 5.2, and Opus 5.5 | [Effort](https://platform.claude.com/docs/en/build-with-claude/effort), [Fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode) |
+| Google | `XHIGH`, for Gemini 4 Neon, Gemini 4 Hydrogen, and Gemini Helium | Not in Duck Bot | [Thinking](https://aistudio.google.com/docs/thinking), [API description](https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta), [Priority](https://aistudio.google.com/docs/priority-inference) |
+| OpenRouter | `xhigh`, for the same Models | `service_tier: "fast"`, for the same OpenAI and Anthropic Models, but not GPT-4o and GPT-4.1 | [Reasoning](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens), [Service tiers](https://openrouter.ai/docs/guides/features/service-tiers) |
+| Claude Code | `--effort xhigh` for Sonnet and Opus | Not in Duck Bot | [Model configuration](https://code.claude.com/docs/en/model-config) |
+| Codex | `model_reasoning_effort="xhigh"` | `service_tier="fast"` for the GPT-6 Models with a Fast rate | [Configuration](https://learn.chatgpt.com/docs/config-file/config-reference), [pricing](https://learn.chatgpt.com/docs/pricing) |
+
+AI Gateway passes a request to the vendor in the format of the vendor ([provider endpoints](https://developers.cloudflare.com/ai-gateway/usage/providers/)). Its pages do not name the speed fields.
+
+Decisions:
+
+- For Codex, `Extra` and `Max` both show, but not for a known Model without `xhigh`. `Max` says `same as Extra` when the Codex Model has no `max`, or when Duck Bot does not know the Model.
+- GPT-5.2 to GPT-5.5 have `xhigh` but no `max`. GPT-5.5 mini has neither. Before, `Max` sent `high` to them. A saved `Max` stays visible with `Same as High`, and its request does not change. A new choice offers `Extra` as the highest level. A change to a different Model of this group changes `Max` to `Extra`.
+- `Ultracode` is not in the picker. Claude Code documents it as a setting that starts workflows with many agents. That can use much more of the plan than one Effort level. A Run with an API key uses bare mode, and its page gives only the shell and file tools. The Figma screens do not have it.
+- Fast is not in the picker for Google: the page of priority processing names only the Interactions API, and chat uses `generateContent`.
+- Fast is not in the picker for Claude Code. It needs Opus 5.5, and Duck Bot gives Claude Code only the names `sonnet`, `opus`, and `haiku`.
+- Fast is not in the picker for Opus 5, which needs an agreement with Anthropic.
+- Fast is not in the picker for Vercel AI Gateway. Its list of Models was not in the check.
+- Codex shows Fast only when the User enters a Model ID that has it. Duck Bot does not know the default Model of the CLI.
+- Each vendor has a higher price or a higher use of the plan for Fast. The Figma screens have no text for it, so the picker shows `Fast can cost more.`
+- An empty Background Model uses the Main Model with its Effort, at Standard speed. Fast can cost more, and nobody waits for background work.
+- Claude Code Haiku shows no Effort. The Claude Code documents now give it levels, but that change is not in #207.
 
 ---
 

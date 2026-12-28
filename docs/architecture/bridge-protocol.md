@@ -226,7 +226,9 @@ Payload:
 | `budget.maxTurns` | Optional. Pass to the vendor flag if it has one |
 | `branch` | Desktop creates a worktree for edits. A task branch can continue from its last commit. |
 | `model` | Optional vendor model id |
-| `effort` | Optional Claude Code Effort of low, medium or high |
+| `effort` | Optional Effort of a Claude Code or Codex Run: `low`, `medium`, or `high` |
+| `exactEffort` | Optional: `xhigh` or `max`. The Desktop uses it in place of `effort: "high"`. An older Desktop app ignores it and uses `high` |
+| `speed` | Optional, for Codex only: `fast`. The Desktop starts Codex with `-c service_tier="fast"`. An older Desktop app ignores it |
 
 Spawn rules for the daemon:
 

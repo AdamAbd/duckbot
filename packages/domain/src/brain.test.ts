@@ -1,11 +1,17 @@
 import { expect, it } from "vite-plus/test";
+import { z } from "zod";
+import { SessionStartPayload } from "./bridge";
 import {
   BrainOverrides,
+  codingAgentEffort,
+  Effort,
+  effortOf,
   interactiveBrain,
   ModelSlots,
   resolveAdvancedModel,
   resolveBrain,
   shownSlots,
+  slotEffort,
   standInModel,
   usedModels,
   withAdvancedChanges,
@@ -87,4 +93,74 @@ it("changes only the Advanced Models that a request has, and `default` removes t
   expect(withAdvancedChanges({ decision }, { decision: null })).toEqual({ decision: null });
   expect(withAdvancedChanges({ decision }, { decision: "default" })).toEqual({});
   expect(withAdvancedChanges(undefined, { decision })).toEqual({ decision });
+});
+
+it("reads back each Effort level that it saves", () => {
+  for (const effort of Effort.options) {
+    const slots = ModelSlots.parse({
+      main: { ...main, ...slotEffort(effort) },
+      background: null,
+      backup: null,
+      claude: { model: "opus", ...codingAgentEffort(effort) },
+      codex: codingAgentEffort(effort),
+    });
+    for (const saved of [slots.main!, slots.claude!, slots.codex!]) expect(effortOf(saved)).toBe(effort);
+  }
+  expect(effortOf(codingAgentEffort(undefined))).toBeUndefined();
+  // An app that does not know `exactEffort` can change only `effort`.
+  expect(effortOf({ effort: "low", exactEffort: "extra" })).toBe("low");
+});
+
+it("saves `Extra` and Fast so that an app from before them reads the slots", () => {
+  const next: ModelSlots = {
+    main: { model: main.model, ...slotEffort("extra"), speed: "fast" },
+    background: null,
+    backup: null,
+    claude: { model: "opus", ...codingAgentEffort("max") },
+    codex: { model: "gpt-6-sol", ...codingAgentEffort("extra"), speed: "fast" },
+  };
+  const three = z.enum(["low", "medium", "high"]).optional();
+  const released = z.object({
+    main: z.object({ model: z.unknown(), effort: z.enum(["low", "medium", "high", "max"]) }),
+    claude: z.object({ model: z.string(), effort: three }),
+    codex: z.object({ model: z.string(), effort: three }),
+  });
+  expect(released.parse(JSON.parse(JSON.stringify(next)))).toEqual({
+    main: { model: main.model, effort: "high" },
+    claude: { model: "opus", effort: "high" },
+    codex: { model: "gpt-6-sol", effort: "high" },
+  });
+});
+
+it("runs background work at Standard speed, unless the Background Model has Fast", () => {
+  const fast = { ...main, speed: "fast" } as const;
+  expect(resolveBrain({ ...slots, main: fast })).toEqual({ main: fast, background: main, backup: null });
+  expect(resolveBrain({ ...slots, main: fast }, { main: fast }).background).toEqual(main);
+  expect(resolveBrain({ ...slots, background: fast }).background).toEqual(fast);
+});
+it("ignores an Effort or a speed of a newer version", () => {
+  const saved = { effort: "high", exactEffort: "ultra", speed: "ultrafast" };
+  const slots = ModelSlots.parse({ main: { ...main, ...saved }, background: null, backup: null, codex: saved });
+  expect(slots.main).toEqual({ ...main, effort: "high" });
+  expect(slots.codex).toEqual({ effort: "high" });
+});
+
+it("sends the options of a Coding Agent in fields that an older Desktop app ignores", () => {
+  const start = {
+    runId: "run_1",
+    agent: "codex",
+    projectDir: "/tmp",
+    prompt: "Fix it",
+    mode: "interactive",
+    auth: "local_login",
+    budget: { maxSeconds: 60 },
+    branch: "duckbot/run_1",
+    effort: "high",
+  };
+  expect(SessionStartPayload.parse({ ...start, exactEffort: "xhigh", speed: "fast" })).toMatchObject({
+    effort: "high",
+    exactEffort: "xhigh",
+    speed: "fast",
+  });
+  expect(SessionStartPayload.safeParse({ ...start, effort: "xhigh" }).success).toBe(false);
 });

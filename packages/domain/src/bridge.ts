@@ -165,6 +165,10 @@ export const SessionStartPayload = z.object({
   baseRef: z.string().min(1).max(200).default("HEAD"),
   model: z.string().max(100).optional(),
   effort: z.enum(["low", "medium", "high"]).optional(),
+  /** Used in place of `effort: "high"`. An older Desktop app ignores the two fields below. */
+  exactEffort: z.enum(["xhigh", "max"]).optional(),
+  /** Codex only. */
+  speed: z.literal("fast").optional(),
 });
 export type SessionStartPayload = z.infer<typeof SessionStartPayload>;
 export const SessionStartResult = z.object({

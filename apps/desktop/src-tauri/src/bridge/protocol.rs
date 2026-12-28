@@ -366,6 +366,12 @@ pub struct SessionStart {
     pub model: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
+    /// Used in place of `effort: "high"`. `parse` moves it to `effort`.
+    #[serde(default)]
+    exact_effort: Option<String>,
+    /// Codex only: `fast`.
+    #[serde(default)]
+    speed: Option<String>,
 }
 
 fn default_base_ref() -> String {
@@ -390,7 +396,7 @@ pub fn is_safe_ref(s: &str) -> bool {
 impl SessionStart {
     pub fn parse(payload: Value) -> Result<Self, BridgeError> {
         let invalid = |m: &str| BridgeError::new(ErrorCode::InvalidPayload, m);
-        let s: SessionStart = serde_json::from_value(payload).map_err(|_| invalid("session.start payload does not match"))?;
+        let mut s: SessionStart = serde_json::from_value(payload).map_err(|_| invalid("session.start payload does not match"))?;
         if !is_run_id(&s.run_id) {
             return Err(invalid("runId"));
         }
@@ -415,6 +421,10 @@ impl SessionStart {
         if s.effort.as_deref().is_some_and(|v| !matches!(v, "low" | "medium" | "high")) {
             return Err(invalid("effort"));
         }
+        // A newer server can send a value that this version does not know. The Run then uses `effort`.
+        if s.effort.as_deref() == Some("high") && matches!(s.exact_effort.as_deref(), Some("xhigh" | "max")) {
+            s.effort = s.exact_effort.take();
+        }
         if s.model.as_ref().is_some_and(|m| m.len() > 100 || m.starts_with('-') || m.chars().any(char::is_whitespace)) {
             return Err(invalid("model"));
         }
@@ -426,6 +436,10 @@ impl SessionStart {
             }
         }
         Ok(s)
+    }
+
+    pub fn fast(&self) -> bool {
+        self.speed.as_deref() == Some("fast")
     }
 
     /// Only direct chat can start a CLI. A local Claude login never accepts injected credentials.
@@ -605,6 +619,37 @@ mod tests {
         ] {
             assert_eq!(SessionStart::parse(start(bad.clone())).unwrap_err().code, ErrorCode::InvalidPayload, "{bad}");
         }
+    }
+
+    #[test]
+    fn exact_effort_and_speed() {
+        let args = |agent: &str, extra: Value| {
+            let mut payload = start(json!({"agent": agent}));
+            for (k, v) in extra.as_object().unwrap() {
+                payload[k] = v.clone();
+            }
+            let s = SessionStart::parse(payload).unwrap();
+            crate::bridge::vendors::invocation(s.agent, &s).args
+        };
+        let effort = |extra: Value| {
+            let args = args("claude-code", extra);
+            args.iter().position(|a| a == "--effort").map(|i| args[i + 1].clone())
+        };
+        for level in ["xhigh", "max"] {
+            assert_eq!(effort(json!({"effort": "high", "exactEffort": level})).as_deref(), Some(level));
+        }
+        assert_eq!(effort(json!({"effort": "high"})).as_deref(), Some("high"));
+        assert_eq!(effort(json!({})), None);
+        // Values from a newer server.
+        assert_eq!(effort(json!({"effort": "high", "exactEffort": "--ultra"})).as_deref(), Some("high"));
+        assert_eq!(effort(json!({"effort": "low", "exactEffort": "max"})).as_deref(), Some("low"));
+        assert!(SessionStart::parse(start(json!({"effort": "xhigh"}))).is_err());
+
+        assert_eq!(args("codex", json!({"speed": "fast"})), ["-c", "service_tier=\"fast\"", "app-server"]);
+        for speed in [json!({}), json!({"speed": "ultrafast"})] {
+            assert_eq!(args("codex", speed), ["app-server"]);
+        }
+        assert!(!args("claude-code", json!({"speed": "fast"})).iter().any(|a| a.contains("service_tier")));
     }
 
     #[test]

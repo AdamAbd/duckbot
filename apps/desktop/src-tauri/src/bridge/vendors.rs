@@ -137,7 +137,9 @@ pub fn invocation(agent: Agent, start: &SessionStart) -> Invocation {
         }
         Agent::Codex | Agent::Agy => {
             let args = if agent == Agent::Codex {
-                vec!["app-server".into()]
+                // An override of the Codex settings for this process only.
+                let speed: &[&str] = if start.fast() { &["-c", "service_tier=\"fast\""] } else { &[] };
+                speed.iter().chain(&["app-server"]).map(|a| a.to_string()).collect()
             } else {
                 vec!["acp".into(), "--sandbox".into()]
             };

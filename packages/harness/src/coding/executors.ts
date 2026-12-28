@@ -4,6 +4,7 @@ import type {
   CodingRunStatus,
   PermissionDecision,
   SessionEventType,
+  VendorEffortValue,
 } from "@duckbot/domain";
 
 /**
@@ -25,7 +26,9 @@ export interface ExecutorStart {
   branch: string | null;
   budgetSeconds: number;
   model?: string;
-  effort?: string;
+  effort?: VendorEffortValue;
+  /** Codex only. */
+  speed?: "fast";
   auth: "api_key" | "local_login";
   /** Desktop only: per-Run values (BYOK key). Never stored, never logged. */
   secretEnv: Record<string, string>;

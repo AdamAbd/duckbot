@@ -1,5 +1,7 @@
 import {
   CODING_AGENT_LABELS,
+  claudeCommand,
+  codexCommand,
   CodingAgent,
   CodingExecutor,
   MAX_CODING_TASK_CHARS,
@@ -117,10 +119,8 @@ export function codingTools(ctx: CodingToolContext): HarnessTool[] {
     pinnedFolder: !!i.desktopId,
     agent: i.agent,
     desktopId: ctx.desktopId,
-    ...(i.agent === "codex" ? ctx.codex : {}),
-    ...(i.agent === "claude-code" && ctx.claude
-      ? { model: ctx.claude.model, effort: ctx.claude.model === "haiku" ? undefined : ctx.claude.effort }
-      : {}),
+    ...(i.agent === "codex" && ctx.codex ? codexCommand(ctx.codex) : {}),
+    ...(i.agent === "claude-code" && ctx.claude ? claudeCommand(ctx.claude) : {}),
     prompt: i.task,
     ...(where ? { executor: where } : {}),
     ...(where === "desktop" && (i.agent !== "claude-code" || ctx.claude?.desktopAuth === "local_login")

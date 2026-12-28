@@ -5,13 +5,17 @@ import {
   CODING_AGENT_LABELS,
   Effort,
   EFFORT_LABELS,
+  effortForNewModel,
+  effortOf,
   isAdvancedSlot,
   modelKey,
   modelType,
   nearestEffort,
   sameEffortAs,
+  slotEffort,
   SPEECH_ONLY_VENDORS,
   supportedEfforts,
+  supportsFast,
   type AdvancedAssignment,
   type AdvancedSlot,
   type ModelCatalog,
@@ -25,7 +29,7 @@ import { Check, Plus, Star } from "lucide-react";
 import { useState } from "react";
 import { AGENT_LOGOS } from "../computer/bridge";
 import { MODEL_LOGOS, modelLabel, vendorLabel, visibleModels } from "./catalog";
-import { ClaudeControls, CodexControls, decodeModel, encodeModel, NONE_VALUE } from "./model-picker";
+import { ClaudeControls, CodexControls, decodeModel, encodeModel, NONE_VALUE, SpeedControl } from "./model-picker";
 import { PictureOptionsPicker } from "./picture-options";
 import { errorMessage, Logo, NotReady, SearchField, showError } from "./parts";
 import { VoiceList } from "./voices";
@@ -130,12 +134,19 @@ export function SlotPicker({
       }
       const old = saved[slot];
       // Start from the level that the User sees, not from a saved level that the old Model does not support.
-      const effort = old ? (nearestEffort(old.model, old.effort, catalog) ?? old.effort) : "medium";
+      const effort = old ? (nearestEffort(old.model, effortOf(old), catalog) ?? effortOf(old)) : "medium";
       return {
         ...saved,
         ...(slot === "main" ? { agent: undefined, claude: undefined } : {}),
         // A Model without Effort keeps the saved level for the next Model.
-        [slot]: model ? { model, effort: nearestEffort(model, effort, catalog) ?? effort } : null,
+        [slot]: model
+          ? {
+              model,
+              ...slotEffort(effortForNewModel(model, effort, catalog) ?? effort),
+              // Fast can cost more, so a Model without it does not keep it for later.
+              ...(old?.speed && supportsFast(model, catalog) ? { speed: old.speed } : {}),
+            }
+          : null,
       };
     });
   const setAgent = (next: CodingAgent) =>
@@ -147,7 +158,12 @@ export function SlotPicker({
   const setEffort = (effort: Effort) =>
     onChange((saved) => {
       const old = isAdvancedSlot(slot) ? null : saved[slot];
-      return old ? { ...saved, [slot]: { ...old, effort } } : saved;
+      return old ? { ...saved, [slot]: { ...old, ...slotEffort(effort) } } : saved;
+    });
+  const setSpeed = (speed: "fast" | undefined) =>
+    onChange((saved) => {
+      const old = isAdvancedSlot(slot) ? null : saved[slot];
+      return old ? { ...saved, [slot]: { ...old, speed } } : saved;
     });
 
   const found = (searching || favoritesPane ? vendors : vendor ? [vendor] : []).flatMap((v) =>
@@ -372,9 +388,12 @@ export function SlotPicker({
   ) : null;
 
   const levels = assignment
-    ? supportedEfforts(assignment.model, catalog).map((e) => ({ e, same: sameEffortAs(assignment.model, e, catalog) }))
+    ? supportedEfforts(assignment.model, catalog, effortOf(assignment)).map((e) => ({
+        e,
+        same: sameEffortAs(assignment.model, e, catalog),
+      }))
     : [];
-  const level = assignment && nearestEffort(assignment.model, assignment.effort, catalog);
+  const level = assignment && nearestEffort(assignment.model, effortOf(assignment), catalog);
   const own = advanced && slots.advanced?.[advanced];
   const setOption = (option: Partial<Omit<AdvancedAssignment, "model">>) =>
     onChange((saved) => {
@@ -444,6 +463,11 @@ export function SlotPicker({
             ) : null,
           )
         : null}
+      {supportsFast(assignment.model, catalog) ? (
+        <Box className="mt-2">
+          <SpeedControl label={`${title} speed`} fast={assignment.speed === "fast"} onChange={setSpeed} />
+        </Box>
+      ) : null}
     </Box>
   ) : null;
 
