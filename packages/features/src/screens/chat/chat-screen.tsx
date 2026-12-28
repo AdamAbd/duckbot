@@ -101,6 +101,7 @@ import { useSeenMessages } from "../bots/contacts";
 import type { ReadyMessage } from "./chat-uploads";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
+import { useDictation } from "./use-dictation";
 import { useFileDrop } from "./use-file-drop";
 import { HandoffRow } from "../bots/handoff";
 import { UnsentMessages, removeRefusedFiles } from "../bots/surface-composer";
@@ -189,6 +190,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const [preview, setPreview] = useState<PreviewFile | null>(null);
   const draftStore = useComposerDraft(draftKey);
   const [quote, setQuote] = useQuoteDraft(draftKey);
+  const dictation = useDictation(draftKey, [bot]);
   /** The message in the editor. The Composer shows its File Names as tokens. */
   const original = useMemo(() => {
     if (!editing) return null;
@@ -771,6 +773,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
               : undefined
           }
           docked={dockedNode}
+          {...dictation}
+          onMic={uploads.sending ? undefined : dictation.onMic}
         />
       }
     >

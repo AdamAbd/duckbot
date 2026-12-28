@@ -1,6 +1,6 @@
 import { AdvancedSlot, type ModelSlots } from "@duckbot/domain";
 import { Box, Collapsible, CollapsibleContent, CollapsibleTrigger, Icon, Text, useIsMobile } from "@duckbot/ui";
-import { ChevronDown, ChevronUp, ListChecks, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronUp, ListChecks, Mic, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { MODEL_LOGOS, modelLabel, vendorLabel } from "./catalog";
 import { Logo } from "./parts";
@@ -18,6 +18,16 @@ const ROWS: Record<
     about: [
       { title: "Used for", text: "Picks the Bots that reply in a Group in Auto mode." },
       { title: "Not sure?", text: "The Background model decides." },
+    ],
+  },
+  transcription: {
+    title: "Transcription model",
+    description: "Turns voice into text.",
+    icon: Mic,
+    about: [
+      { title: "Used for", text: "Voice messages. You check the text first." },
+      { title: "Your voice", text: "Goes to the provider of this model. Duck Bot does not store it." },
+      { title: "Not set", text: "The microphone button is hidden." },
     ],
   },
 };

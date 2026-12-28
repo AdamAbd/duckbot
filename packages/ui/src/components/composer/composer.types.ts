@@ -24,6 +24,33 @@ export interface ComposerSubmit {
 /** `mod-enter`: `⌘ Enter` on macOS, `Ctrl Enter` on Windows and Linux. */
 export type SendWith = "enter" | "mod-enter";
 
+/**
+ * Web and Desktop: the line that replaces the Composer while the User speaks. The text of the Composer stays.
+ * `line`: something that the User must read, with one action at most.
+ */
+export type ComposerDictation = {
+  /** Which vendor gets the audio. A small line above. */
+  note?: string | undefined;
+  /** `×` */
+  onCancel: () => void;
+} & (
+  | { state: "starting" | "writing" }
+  | {
+      state: "recording";
+      startedAt: number;
+      /** How loud the microphone is now, from 0 to 1. */
+      level: () => number;
+      /** `✓` */
+      onDone: () => void;
+    }
+  | {
+      state: "line";
+      icon: "alert" | "microphone";
+      text: string;
+      action?: { label: string; onAction: () => void } | undefined;
+    }
+);
+
 export interface ComposerProps {
   /** Situational: `Message Chief of Staff`, `Add to this while it works`, `Type your answer`, `Edit your message`. */
   placeholder?: string;
@@ -69,7 +96,13 @@ export interface ComposerProps {
   skillItems?: readonly PickerItem[];
   /** `↑` in an empty Composer edits the last User message. */
   onEditLast?: () => void;
-  onMic?: () => void;
+  /** Shows the microphone button. */
+  onMic?: (() => void) | undefined;
+  /** Web and Desktop. Mobile ignores it. */
+  dictation?: ComposerDictation | undefined;
+  /** Web and Desktop: words to add at the end of the text. `onAdded` runs when the Composer has them. */
+  addText?: string | undefined;
+  onAdded?: () => void;
   /** Markdown to start with (for example the last message while editing). Remount with `key` to reset. */
   defaultValue?: string;
   /** Docked item 8 px above the Composer (Docked Question, Docked Approval, Connection Notice). */

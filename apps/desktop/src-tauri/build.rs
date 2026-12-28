@@ -12,6 +12,7 @@ const COMMANDS: &[&str] = &[
     "autostart_status",
     "autostart_set_enabled",
     "autostart_open_settings",
+    "microphone_open_settings",
     "runs_pause_all",
     // M8 notification actions and Theme
     "notify_approval",

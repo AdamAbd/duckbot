@@ -75,6 +75,18 @@ A new chat has no special empty layout. It is a normal thread, and the Composer 
 - While the Bot works, a round, neutral Stop icon button replaces Send in the same place.
 - The Composer stays the Tiptap Composer ([harness.md](./harness.md#composer)). Duck Bot does not use the AI Elements Prompt Input and has no model selector in the Composer.
 
+### Speak to type
+
+Figma reference: screens `B51` to `B55` on lane 21.04. Web and Desktop only. Mobile has no microphone button yet.
+
+- The microphone button shows when the Bot has a [Transcription Model](../roadmap/phase-3-models.md#rules-for-the-transcription-model), and the device can record.
+- A line with a wave replaces the Composer. A small text above it tells which vendor gets the recording.
+- `✓` writes the words after the text that is already in the Composer. Duck Bot never sends the message by itself.
+- `×`, another conversation, and sign-out close the microphone. Nothing goes to the vendor before `✓`.
+- After `✓`, the recording is in IndexedDB of this device until its words are in the Composer. After a failure, a reload, or a visit to another conversation, the line shows `Try again` and `×`. No request starts by itself.
+- `×`, sign-out, and `Delete Bot` remove the recording. Duck Bot does not store the audio on the server.
+- The code is `dictation.ts` and `use-dictation.ts` in `packages/features/src/screens/chat`, and `dictation-bar.tsx` in `packages/ui`.
+
 ## Attachments
 
 Approved on 2026-12-23. Figma reference: screens `B24`, `B25`, `B29` to `B34`, `L35`, `L36`, and `L44` to `L49` on page `02 · Chat and replies`.

@@ -18,6 +18,7 @@
     "allow-autostart-status",
     "allow-autostart-set-enabled",
     "allow-autostart-open-settings",
+    "allow-microphone-open-settings",
     "allow-runs-pause-all",
     "allow-notify-approval",
     "allow-app-set-theme",

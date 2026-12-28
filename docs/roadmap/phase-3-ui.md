@@ -124,7 +124,7 @@ The `In the code today` column comes from the code. It names the phase that adde
 | Your Bots | Phase 2: the User finds Bots only in the sidebar | A page in the tab `Bots`, first in the group `Bots`. It shows the User's Bots and copies ([phase-3-expansion.md](phase-3-expansion.md#m28-shared-bots)) | M28 |
 | Ready-made Bots | Not available | The tab `Bots` opens with official Bots in topics. The button `Your 4 Bots` opens `Your Bots`. `Add` makes a copy ([phase-3-ready-made-bots.md](phase-3-ready-made-bots.md)) | M46 |
 | App accounts | Phase 1: one account for each App | Up to 5 named accounts, and a choice for each Bot ([phase-3-apps.md](phase-3-apps.md)) | M35 |
-| Composer | Phase 1: no voice. The microphone button shows only in the component gallery | Speak to type, and a wave button for a live call ([phase-3-models.md](phase-3-models.md)) | M37 and M44 |
+| Composer | Speak to type on web and Desktop. Mobile has no voice yet | Speak to type, and a wave button for a live call ([phase-3-models.md](phase-3-models.md)) | M37 and M44 |
 | Sign-in | Phase 1: Google, GitHub, or email on one server | `Use your own server`, and `Continue with Apple` on iOS ([phase-3-expansion.md](phase-3-expansion.md)) | M25 and M26 |
 | Theme and Time zone | Phase 1: Time zone in `Account`. Phase 2: Theme in `Account` | In `General`, with Theme pictures, `Send with`, and a notice for a different time zone | M23 |
 | Usage | Phase 1: percent used, two sections, and one `Warn me at 80%` switch | Percent left, `Limits` and `Bots` tabs, and a warning for each limit ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)) | M23 |

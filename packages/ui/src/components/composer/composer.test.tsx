@@ -441,3 +441,67 @@ describe("Composer", () => {
     }
   });
 });
+
+describe("Speak to type (#213)", () => {
+  it("adds the words at the end of the text, one time, and never sends them", async () => {
+    const onAdded = vi.fn();
+    const onChange = vi.fn();
+    const onSubmit = vi.fn();
+    const props = { onAdded, onChange, onSubmit, defaultValue: "Move the **meeting**" };
+    const view = render(<Composer {...props} />);
+    const text = () =>
+      view.container.querySelector<HTMLElement & { editor?: Editor }>(".tiptap")?.editor?.getMarkdown();
+    await waitFor(() => expect(text()).toBe("Move the **meeting**"));
+    view.rerender(<Composer {...props} addText="to Friday" />);
+    await waitFor(() => expect(onAdded).toHaveBeenCalledOnce());
+    view.rerender(<Composer {...props} addText="to Friday" />);
+    expect(text()).toContain("to Friday");
+    expect(text()?.match(/to Friday/g)).toHaveLength(1);
+    expect(view.container.querySelector(".tiptap")?.textContent).toBe("Move the meeting to Friday");
+    expect(onChange).toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each(["```\ncode\n```", "- one"])("adds the words below %j", async (defaultValue) => {
+    const { editor } = await setup({ defaultValue, addText: "spoken words" });
+    await waitFor(() => expect(editor.state.doc.lastChild?.textContent).toBe("spoken words"));
+    expect(editor.state.doc.lastChild?.type.name).toBe("paragraph");
+  });
+
+  it("waits while the message waits for its files", async () => {
+    const onAdded = vi.fn();
+    const props = { onAdded, addText: "spoken words", attachments: [], onCancelSend: () => {} };
+    const view = render(<Composer {...props} sending={{}} />);
+    await screen.findByRole("textbox");
+    expect(onAdded).not.toHaveBeenCalled();
+    view.rerender(<Composer {...props} />);
+    await waitFor(() => expect(onAdded).toHaveBeenCalledOnce());
+    expect(screen.getByRole("textbox").textContent).toBe("spoken words");
+  });
+
+  it("replaces the Composer while the User speaks, and keeps its text", async () => {
+    const onDone = vi.fn();
+    const onCancel = vi.fn();
+    const note = "OpenAI gets your recording.";
+    const recording = {
+      state: "recording",
+      note,
+      startedAt: Date.now() - 12_000,
+      level: () => 0.5,
+      onDone,
+      onCancel,
+    } as const;
+    const view = render(<Composer defaultValue="My text" onMic={() => {}} dictation={recording} />);
+    await waitFor(() => expect(view.container.querySelector(".tiptap")).toBeTruthy());
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(screen.getByText(note)).toBeTruthy();
+    expect(screen.getByRole("timer").textContent).toBe("0:12");
+    fireEvent.click(screen.getByRole("button", { name: "Write my words" }));
+    expect(onDone).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalledOnce();
+    view.rerender(<Composer defaultValue="My text" onMic={() => {}} />);
+    expect(screen.getByRole("textbox").textContent).toBe("My text");
+  });
+});

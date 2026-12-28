@@ -83,6 +83,7 @@ import { Route as ApiBotsBotPolicyRouteImport } from './routes/api/bots.$bot.pol
 import { Route as ApiBotsBotRunsRouteImport } from './routes/api/bots.$bot.runs'
 import { Route as ApiBotsBotSettingsRouteImport } from './routes/api/bots.$bot.settings'
 import { Route as ApiBotsBotSuggestionsRouteImport } from './routes/api/bots.$bot.suggestions'
+import { Route as ApiBotsBotTranscriptionsRouteImport } from './routes/api/bots.$bot.transcriptions'
 import { Route as ApiBotsBotTurnsRouteImport } from './routes/api/bots.$bot.turns'
 import { Route as ApiBotsBotWorkRouteImport } from './routes/api/bots.$bot.work'
 import { Route as ApiBotsBotWsTicketRouteImport } from './routes/api/bots.$bot.ws-ticket'
@@ -518,6 +519,11 @@ const ApiBotsBotSuggestionsRoute = ApiBotsBotSuggestionsRouteImport.update({
   path: '/suggestions',
   getParentRoute: () => ApiBotsBotRoute,
 } as any)
+const ApiBotsBotTranscriptionsRoute = ApiBotsBotTranscriptionsRouteImport.update({
+  id: '/transcriptions',
+  path: '/transcriptions',
+  getParentRoute: () => ApiBotsBotRoute,
+} as any)
 const ApiBotsBotTurnsRoute = ApiBotsBotTurnsRouteImport.update({
   id: '/turns',
   path: '/turns',
@@ -930,6 +936,7 @@ export interface FileRoutesByFullPath {
   '/api/bots/$bot/runs': typeof ApiBotsBotRunsRouteWithChildren
   '/api/bots/$bot/settings': typeof ApiBotsBotSettingsRoute
   '/api/bots/$bot/suggestions': typeof ApiBotsBotSuggestionsRoute
+  '/api/bots/$bot/transcriptions': typeof ApiBotsBotTranscriptionsRoute
   '/api/bots/$bot/turns': typeof ApiBotsBotTurnsRoute
   '/api/bots/$bot/work': typeof ApiBotsBotWorkRoute
   '/api/bots/$bot/ws-ticket': typeof ApiBotsBotWsTicketRoute
@@ -1067,6 +1074,7 @@ export interface FileRoutesByTo {
   '/api/bots/$bot/runs': typeof ApiBotsBotRunsRouteWithChildren
   '/api/bots/$bot/settings': typeof ApiBotsBotSettingsRoute
   '/api/bots/$bot/suggestions': typeof ApiBotsBotSuggestionsRoute
+  '/api/bots/$bot/transcriptions': typeof ApiBotsBotTranscriptionsRoute
   '/api/bots/$bot/turns': typeof ApiBotsBotTurnsRoute
   '/api/bots/$bot/work': typeof ApiBotsBotWorkRoute
   '/api/bots/$bot/ws-ticket': typeof ApiBotsBotWsTicketRoute
@@ -1205,6 +1213,7 @@ export interface FileRoutesById {
   '/api/bots/$bot/runs': typeof ApiBotsBotRunsRouteWithChildren
   '/api/bots/$bot/settings': typeof ApiBotsBotSettingsRoute
   '/api/bots/$bot/suggestions': typeof ApiBotsBotSuggestionsRoute
+  '/api/bots/$bot/transcriptions': typeof ApiBotsBotTranscriptionsRoute
   '/api/bots/$bot/turns': typeof ApiBotsBotTurnsRoute
   '/api/bots/$bot/work': typeof ApiBotsBotWorkRoute
   '/api/bots/$bot/ws-ticket': typeof ApiBotsBotWsTicketRoute
@@ -1344,6 +1353,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/runs'
     | '/api/bots/$bot/settings'
     | '/api/bots/$bot/suggestions'
+    | '/api/bots/$bot/transcriptions'
     | '/api/bots/$bot/turns'
     | '/api/bots/$bot/work'
     | '/api/bots/$bot/ws-ticket'
@@ -1481,6 +1491,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/runs'
     | '/api/bots/$bot/settings'
     | '/api/bots/$bot/suggestions'
+    | '/api/bots/$bot/transcriptions'
     | '/api/bots/$bot/turns'
     | '/api/bots/$bot/work'
     | '/api/bots/$bot/ws-ticket'
@@ -1618,6 +1629,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/runs'
     | '/api/bots/$bot/settings'
     | '/api/bots/$bot/suggestions'
+    | '/api/bots/$bot/transcriptions'
     | '/api/bots/$bot/turns'
     | '/api/bots/$bot/work'
     | '/api/bots/$bot/ws-ticket'
@@ -2252,6 +2264,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiBotsBotSuggestionsRouteImport
       parentRoute: typeof ApiBotsBotRoute
     }
+    '/api/bots/$bot/transcriptions': {
+      id: '/api/bots/$bot/transcriptions'
+      path: '/transcriptions'
+      fullPath: '/api/bots/$bot/transcriptions'
+      preLoaderRoute: typeof ApiBotsBotTranscriptionsRouteImport
+      parentRoute: typeof ApiBotsBotRoute
+    }
     '/api/bots/$bot/turns': {
       id: '/api/bots/$bot/turns'
       path: '/turns'
@@ -2873,6 +2892,7 @@ interface ApiBotsBotRouteChildren {
   ApiBotsBotRunsRoute: typeof ApiBotsBotRunsRouteWithChildren
   ApiBotsBotSettingsRoute: typeof ApiBotsBotSettingsRoute
   ApiBotsBotSuggestionsRoute: typeof ApiBotsBotSuggestionsRoute
+  ApiBotsBotTranscriptionsRoute: typeof ApiBotsBotTranscriptionsRoute
   ApiBotsBotTurnsRoute: typeof ApiBotsBotTurnsRoute
   ApiBotsBotWorkRoute: typeof ApiBotsBotWorkRoute
   ApiBotsBotWsTicketRoute: typeof ApiBotsBotWsTicketRoute
@@ -2894,6 +2914,7 @@ const ApiBotsBotRouteChildren: ApiBotsBotRouteChildren = {
   ApiBotsBotRunsRoute: ApiBotsBotRunsRouteWithChildren,
   ApiBotsBotSettingsRoute: ApiBotsBotSettingsRoute,
   ApiBotsBotSuggestionsRoute: ApiBotsBotSuggestionsRoute,
+  ApiBotsBotTranscriptionsRoute: ApiBotsBotTranscriptionsRoute,
   ApiBotsBotTurnsRoute: ApiBotsBotTurnsRoute,
   ApiBotsBotWorkRoute: ApiBotsBotWorkRoute,
   ApiBotsBotWsTicketRoute: ApiBotsBotWsTicketRoute,

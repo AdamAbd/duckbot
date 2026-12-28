@@ -18,7 +18,11 @@ import {
   botAgentName,
   parseBotAgentName,
   presetPolicy,
+  audioMime,
+  MAX_AUDIO_BYTES,
   resolveAdvancedModel,
+  type AdvancedSlot,
+  type Transcription,
   resolveBrain,
   withAdvancedChanges,
   quotedEmail,
@@ -143,10 +147,11 @@ import type { DesktopRelay } from "../relay/desktop-relay";
 import type { RelayRunEvent } from "../relay/relay-core";
 import { readModelCatalog } from "../turn/remote-catalog";
 import { createDecisionAdapter } from "../turn/decision-model";
-import { createModelAdapter, resolveDecisionEndpoint, resolveModelEndpoint } from "../turn/model-router";
+import { createModelAdapter, resolveAdvancedEndpoint, resolveModelEndpoint } from "../turn/model-router";
 import { watchProvider } from "../turn/provider-problem";
 import { chiefOfStaffSystemPrompt, runTurn, type ResumeItem, type TurnModel, type TurnResult } from "../turn/run-turn";
 import type { ChannelDO } from "../channels/channel-do";
+import { transcribe } from "../turn/transcription";
 import { decideGroupBots } from "../groups/decide-bots";
 import type { GroupDO } from "../groups/group-do";
 import { Delegations, isTraceRun, type PeerBot } from "../team/delegation";
@@ -238,6 +243,8 @@ export class BotAgent extends Agent<HarnessEnv> {
   private readonly active = new Map<string, ActiveTurn>();
   /** Groups for which this Bot selects the Bots that reply now. */
   private readonly routings = new Set<{ groupId: string; abortController: AbortController }>();
+  /** Recordings that a Transcription Model writes as text now. */
+  private readonly transcriptions = new Set<AbortController>();
   private memoryIndex: MemoryIndex | null = null;
   /** The User's Vault values, in memory only, to scrub every Memory write (ADR 0008, D4). */
   private vaultValues: string[] = [];
@@ -2942,6 +2949,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     // The Desktop or Computer stops its Coding Agent Runs within 5 seconds. The turns stop now, so
     // that no turn starts new work after its Run stopped.
     const coding = this.coding().cancelAll("pause_all");
+    for (const abort of this.transcriptions) abort.abort();
     let stopped = 0;
     for (const a of this.active.values()) {
       a.abort.abort();
@@ -3946,21 +3954,73 @@ export class BotAgent extends Agent<HarnessEnv> {
   private async decideGroup(text: string, members: MemberBot[], signal: AbortSignal): Promise<string[] | null> {
     try {
       const hub = await this.hub();
-      const ref = resolveAdvancedModel(await hub.getModelSlots(), this.settings().brain, "decision")?.model;
-      if (!ref) return null;
-      const endpoint = resolveDecisionEndpoint(this.env, ref);
-      const access = await this.vendorAccess(ref.vendor, endpoint.baseURL, new SecretLedger());
+      const model = await this.advancedModel("decision");
+      if (!model) return null;
+      const { vendor, endpoint, access } = model;
       const timezone = await hub.getTimezone().catch(() => "UTC");
       if (signal.aborted) return null;
       const picked = await decideGroupBots(createDecisionAdapter(endpoint, access), text, members, {
         signal,
-        onUsage: (u) => this.recordUsage(timezone, ref.vendor, u.promptTokens, u.completionTokens),
+        onUsage: (u) => this.recordUsage(timezone, vendor, u.promptTokens, u.completionTokens),
       });
       if (!picked) logEvent("info", "group.decision_unsure", { botId: this.ids.botId });
       return picked;
     } catch (error) {
       if (!signal.aborted) logEvent("warn", "group.decision_failed", { botId: this.ids.botId, ...errorFields(error) });
       return null;
+    }
+  }
+
+  /** The Advanced Model that this Bot uses for one slot, with its endpoint and its key. */
+  private async advancedModel(slot: AdvancedSlot) {
+    const hub = await this.hub();
+    const ref = resolveAdvancedModel(await hub.getModelSlots(), this.settings().brain, slot)?.model;
+    if (!ref) return null;
+    const endpoint = resolveAdvancedEndpoint(this.env, slot, ref);
+    const access = await this.vendorAccess(ref.vendor, endpoint.baseURL, new SecretLedger());
+    return { vendor: ref.vendor, endpoint, access };
+  }
+
+  /**
+   * The words of one recording of the User, for the Composer. The Bot does not save the audio or the words, and
+   * starts no Run. The User pays, so the tokens count for this Bot.
+   */
+  async transcribe(audio: ArrayBuffer, type: string): Promise<Transcription> {
+    return rpc(() => this.track(this.keepAliveWhile(() => this.writeWords(audio, type))));
+  }
+
+  private async writeWords(audio: ArrayBuffer, type: string): Promise<Transcription> {
+    const mime = audioMime(type);
+    if (!mime) throw codedError("bad_request", "Duck Bot cannot read this recording.");
+    if (audio.byteLength === 0) throw codedError("bad_request", "The recording is empty.");
+    if (audio.byteLength > MAX_AUDIO_BYTES) throw codedError("bad_request", "The recording is above 25 MB.");
+    const abort = new AbortController();
+    const check = () => {
+      if (this.deletion) throw codedError("not_found", "Bot not found");
+      if (this.settings().paused) throw codedError("conflict", "This Bot is paused. Resume it in the Bot Panel.");
+      if (abort.signal.aborted) throw codedError("conflict", "The work stopped.");
+    };
+    check();
+    this.transcriptions.add(abort);
+    try {
+      const hub = await this.hub();
+      const model = await this.advancedModel("transcription");
+      if (!model) throw codedError("conflict", "Select a Transcription Model in Settings first.");
+      const timezone = await hub.getTimezone().catch(() => "UTC");
+      check();
+      const result = await transcribe(model.endpoint, model.access, audio, mime, abort.signal).catch(
+        (error: unknown) => {
+          check();
+          // The error can have the text of the vendor, so only its name goes out of here.
+          logEvent("warn", "transcription.failed", { botId: this.ids.botId, ...errorFields(error) });
+          throw codedError("conflict", "The Transcription Model did not answer.");
+        },
+      );
+      // A Model that counts seconds has no tokens. The Bot still gets its row for the day.
+      this.recordUsage(timezone, model.vendor, result.usage?.promptTokens ?? 0, result.usage?.completionTokens ?? 0);
+      return { text: result.text };
+    } finally {
+      this.transcriptions.delete(abort);
     }
   }
 
