@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import type { LeaveGuard, Navigation } from "@duckbot/features";
+import { act, useEffect, useState, type ReactNode } from "react";
+import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
+import { ExpoNavigation } from "./expo-navigation";
+
+const phone = vi.hoisted(() => ({
+  params: {} as Record<string, string | undefined>,
+  changed: () => {},
+  back: (): boolean => false,
+  push: vi.fn(),
+  goBack: vi.fn(),
+  nav: null as unknown as Navigation,
+}));
+
+// The mobile app has its own version of React, so the test cannot use a hook of the package.
+vi.mock("@duckbot/features", async (original) => ({
+  ...(await original<typeof import("@duckbot/features")>()),
+  NavigationProvider: ({ value, children }: { value: Navigation; children: ReactNode }) => {
+    phone.nav = value;
+    return children;
+  },
+}));
+vi.mock("react-native", () => ({
+  BackHandler: {
+    addEventListener: (_event: string, listener: () => boolean) => {
+      phone.back = listener;
+      return { remove() {} };
+    },
+  },
+}));
+vi.mock("expo-router", async () => {
+  const react = await import("react");
+  return {
+    router: {
+      setParams: (patch: Record<string, string | undefined>) => {
+        phone.params = { ...phone.params, ...patch };
+        phone.changed();
+      },
+      push: phone.push,
+      replace: vi.fn(),
+      canGoBack: () => true,
+      back: phone.goBack,
+    },
+    useFocusEffect: react.useEffect,
+    useIsFocused: () => true,
+    useLocalSearchParams: () => {
+      const [, draw] = react.useState(0);
+      phone.changed = () => draw((n) => n + 1);
+      return phone.params;
+    },
+  };
+});
+
+// The mobile app has no types for `react-dom`.
+interface Root {
+  render(node: ReactNode): void;
+  unmount(): void;
+}
+const { createRoot } = await vi.importActual<{ createRoot: (element: Element) => Root }>("react-dom/client");
+
+let root: Root;
+beforeAll(() => vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true));
+afterEach(() => act(() => root.unmount()));
+
+/** A page with text that is not saved. */
+function Page({ ask }: { ask: LeaveGuard }) {
+  const [typed, setTyped] = useState(false);
+  const { guard } = phone.nav;
+  useEffect(() => (typed ? guard?.(ask) : undefined), [typed, guard, ask]);
+  return (
+    <>
+      <button onClick={() => setTyped(true)}>Type</button>
+      <button onClick={() => phone.nav.navigate("/chat/chief-of-staff")}>Close</button>
+      <button onClick={() => phone.nav.navigate("/desk")}>Desk</button>
+      <button onClick={() => phone.nav.back()}>Back</button>
+    </>
+  );
+}
+
+function open(ask: LeaveGuard) {
+  phone.params = { settings: "vault" };
+  phone.push.mockClear();
+  phone.goBack.mockClear();
+  root = createRoot(document.body.appendChild(document.createElement("main")));
+  act(() =>
+    root.render(
+      <ExpoNavigation pathname="/chat/chief-of-staff">
+        <Page ask={ask} />
+      </ExpoNavigation>,
+    ),
+  );
+}
+const search = () => JSON.stringify(phone.nav.search);
+const press = (name: string) =>
+  act(async () =>
+    [...document.querySelectorAll<HTMLElement>("main:last-of-type button")]
+      .find((b) => b.textContent === name)!
+      .click(),
+  );
+
+it("asks before Android Back, a close, another page and Back when text is not saved", async () => {
+  let answer = false;
+  const ask = vi.fn<LeaveGuard>(async () => answer);
+  open(ask);
+  await press("Type");
+  let handled = false;
+  await act(async () => void (handled = phone.back()));
+  // Duck Bot handles this Back: Android must not leave the screen.
+  expect(handled).toBe(true);
+  expect(ask).toHaveBeenLastCalledWith({ pathname: "/chat/chief-of-staff", search: {} });
+  for (const name of ["Close", "Desk", "Back"]) await press(name);
+  expect(ask).toHaveBeenCalledTimes(4);
+  expect(search()).toBe('{"settings":"vault"}');
+  expect(phone.push).not.toHaveBeenCalled();
+  expect(phone.goBack).not.toHaveBeenCalled();
+
+  answer = true;
+  await act(async () => void phone.back());
+  expect(search()).toBe("{}");
+});
+
+it("asks nothing when all text is saved", async () => {
+  const ask = vi.fn<LeaveGuard>(async () => false);
+  open(ask);
+  act(() => void phone.back());
+  expect(search()).toBe("{}");
+  await press("Desk");
+  expect(phone.push).toHaveBeenCalledWith("/desk");
+  expect(ask).not.toHaveBeenCalled();
+});

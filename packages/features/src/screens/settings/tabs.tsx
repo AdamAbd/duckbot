@@ -120,7 +120,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     id: "account",
     group: "You",
     label: "Account",
-    description: "Your sign-in, email, and notifications.",
+    description: "Your sign-in, email, and notifications on all devices.",
     icon: UserRound,
     pages: [{ Page: AccountPage }],
     settings: [
@@ -136,7 +136,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     id: "general",
     group: "You",
     label: "General",
-    description: "How Duck Bot looks, its chat, and its clock.",
+    description: "How Duck Bot looks, its chat, and its clock on all devices.",
     icon: SlidersHorizontal,
     pages: [{ Page: GeneralPage }],
     settings: [
@@ -193,7 +193,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     id: "models",
     group: "Bots",
     label: "Models",
-    description: "How your Bots think. Uses your own keys.",
+    description: "How all your Bots think. Uses your own keys.",
     icon: Brain,
     useStatus: useModelsStatus,
     pages: [

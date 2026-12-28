@@ -604,6 +604,22 @@ describe("BotPanelHost · Apps", () => {
     expect(await checked("switch", "Slack")).toBe("true");
   });
 
+  it("without a connection, quick changes return to the saved choices, also after the panel closes", async () => {
+    const { api, href } = open();
+    expect(await checked("switch", "Gmail")).toBe("true");
+    act(() => onlineManager.setOnline(false));
+    api.updateBotSettings.mockRejectedValue(new TypeError("Failed to fetch"));
+    api.getBotSettings.mockRejectedValue(new TypeError("Failed to fetch"));
+    fireEvent.click(screen.getByRole("switch", { name: "Gmail" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Slack" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(href.current).toBe(PROFILE));
+    await waitFor(() => expect(api.updateBotSettings).toHaveBeenCalledTimes(2));
+    fireEvent.click(await screen.findByRole("button", { name: /^Apps/ }));
+    await waitFor(async () => expect(await checked("switch", "Gmail")).toBe("true"));
+    expect(await checked("switch", "Slack")).toBe("true");
+  });
+
   it("opens the page of an App that needs a new sign-in", async () => {
     const { href } = open();
     fireEvent.click(await screen.findByRole("button", { name: "Sign in to GitHub" }));

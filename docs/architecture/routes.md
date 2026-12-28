@@ -204,7 +204,21 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - **`useStatus`:** the short value and the text of the amber dot. Read data that the app has already, with `useCached`. `Apps` and `Models` read their list one time when Settings opens, because their dot must show before the User opens the tab. Do not add a poll. The text says what the User must do, because a color alone is not sufficient.
 - **`settings`:** the names that `Search settings` finds. Use the same name as on the page. `words` has related words, and `params` opens a detail page. `desktopOnly` and `notOnMobile` hide a setting on a Surface that does not have it. This search is separate from `q`, the search in one page.
 - **Notifications:** remove `mobileOnly` from its entry to show the tab on each Surface, and remove `NotificationsSection` from the Account page. Both current links then open it.
+- **Errors:** follow [Changes that are not saved](#changes-that-are-not-saved).
 - **Parameter names:** Settings clears each parameter of its pages when it opens or closes. Planned names such as `view`, `bot`, and `app` also belong to the Bot Panel and to Tasks. The first ticket that adds one of them must keep the value of the page below.
+
+### Changes that are not saved
+
+These rules are for each page of Settings and of the Bot Panel:
+
+- **Typed text:** `×`, Back, `Esc`, a click outside, another page, and Back of the browser or of Android ask `Discard your changes?` first. `Keep editing` changes nothing. `Cancel` does not ask. A reload does not ask.
+- **Drafts:** The name and the instructions of a Bot stay as a draft, so they need no question. A Secret is never a draft.
+- **Log out:** It deletes the typed text and the drafts of the Bots, so it asks `Log out and discard your changes?`. It does not ask for a message in the Composer ([chat.md](./chat.md#drafts-and-sign-out)).
+- **Field error:** It shows below its field, and the text stays. A Secret field is empty after a save, also after a failed save.
+- **First load:** Without the data, the page shows one error with `Try again`. After a failed refresh, the page keeps its last data.
+- **Failed save:** The saved choice comes back, and one message says so. Offline, a save fails immediately and does not go out later.
+
+In code: a dialog with fields is a `FormDialog`, a page with fields calls `useUnsaved`, and a sign-out control calls `useLogOut` (`packages/features/src/screens/settings/unsaved.tsx`). `TextField`, `NotReady`, and `SaveError` are in `parts.tsx` beside it.
 
 ### New Bot, Group, or Channel
 
@@ -254,7 +268,7 @@ Use `Computers` to select a paired Desktop or Instabox.
 
 The 400 px Bot Panel is beside the chat on web and Desktop. The chat stays active, without blur. In a window below 1024 px, the panel covers the chat. On a phone, it is a drawer with a grabber and no ×.
 Use `?panel=<tab>` on `/chat/<bot>` to open the panel. Escape goes back from a page, then closes the panel.
-The User changes the name and the instructions in `Profile`. `Save` and `Cancel` show when there is a change. Text that is not saved stays until the User closes the app, reloads, or signs out.
+The User changes the name and the instructions in `Profile`. `Save` and `Cancel` show when there is a change. Text that is not saved stays until the User closes the app, reloads, or signs out. `Log out` asks first. The other pages follow [Changes that are not saved](#changes-that-are-not-saved).
 To add a page, add its name to `bot-route.ts` and an entry to `panel-pages.tsx` in `packages/features/src/screens/bot`.
 
 The earlier names `view=brain` and `view=computer` open `Models` and `Computers`. The earlier name `mode=advanced` opens `Custom`. M35 adds `app=<id>`.

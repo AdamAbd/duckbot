@@ -38,7 +38,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { showPauseResult } from "../../computer/pause-all";
-import { ErrorState, LoadingRows, isConflict } from "../../settings/parts";
+import { NotReady, isConflict } from "../../settings/parts";
 import { LEVEL_LABELS, PRESET_OPTIONS, policyRows, presetValue, type OfferedPreset } from "../policy-model";
 import { Cards, Lead, useOptimisticSettings } from "./parts";
 
@@ -87,8 +87,7 @@ export function PolicyTab({
     if (computersNotAnswered?.length) showPauseResult({ computersNotAnswered });
   });
   const optimistic = useOptimisticSettings(bot.slug);
-  if (settings.isPending) return <LoadingRows rows={4} />;
-  if (settings.isError) return <ErrorState error={settings.error} onRetry={() => settings.refetch()} />;
+  if (!settings.data) return <NotReady queries={[settings]} rows={4} />;
   const s = settings.data;
 
   const setLevel = (actionClass: ActionClass, level: PolicyLevel) =>

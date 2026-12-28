@@ -1,10 +1,11 @@
 import { usePlatform } from "@duckbot/data";
 import type { ModelVendor } from "@duckbot/domain";
-import { ActionDialog, Box, Button, Icon, Text, AppLogo } from "@duckbot/ui";
+import { Box, Button, Icon, Text, AppLogo } from "@duckbot/ui";
 import { ExternalLink } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { VENDOR_LOGOS, vendorLabel } from "./catalog";
 import { MaskedField, useMaskedValue } from "./parts";
+import { FormDialog } from "./unsaved";
 
 type Service = ModelVendor | "composio" | "instabox" | "infisical";
 const guides: Record<Service, [string, string, string, string]> = {
@@ -108,6 +109,7 @@ export function KeyDialog({
   placeholder = "Paste key",
   pending = false,
   blocked = false,
+  unsaved = false,
   error,
   onSubmit,
   children,
@@ -125,6 +127,8 @@ export function KeyDialog({
   pending?: boolean;
   /** Another field is not valid. */
   blocked?: boolean;
+  /** The User changed another field. */
+  unsaved?: boolean;
   error?: string | null;
   onSubmit?: (value: string) => void;
   /** Fields before the key. The first one gets the focus. */
@@ -139,9 +143,9 @@ export function KeyDialog({
     if (value) onSubmit?.(value);
   };
   return (
-    <ActionDialog
-      open
-      onOpenChange={(open) => (open ? undefined : onClose())}
+    <FormDialog
+      unsaved={unsaved || masked.typed}
+      onClose={onClose}
       media={logo ? <AppLogo app={logo} /> : null}
       title={title}
       description={description}
@@ -171,7 +175,7 @@ export function KeyDialog({
           onEnter={submit}
         />
       ) : null}
-    </ActionDialog>
+    </FormDialog>
   );
 }
 export function KeyHelp({ service }: { service: Service }) {

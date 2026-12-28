@@ -3,7 +3,8 @@ import { SCOPE_LABELS, type ControlPlaneClient } from "@duckbot/domain";
 import { Button, Icon, ListSection } from "@duckbot/ui";
 import { Terminal } from "lucide-react";
 import { useState } from "react";
-import { ConfirmDialog, errorMessage } from "../settings/parts";
+import { LoadFailure } from "../desk/load-failure";
+import { ConfirmDialog, errorMessage, failedToLoad } from "../settings/parts";
 
 /**
  * Settings → Apps → `Agents with access` (M7): Coding Agents connected to the MCP Control Plane.
@@ -13,6 +14,7 @@ export function AgentsSection() {
   const agents = useAgents();
   const revoke = useRevokeAgent();
   const [confirm, setConfirm] = useState<ControlPlaneClient | null>(null);
+  if (failedToLoad(agents)) return <LoadFailure subject="Agents with access" onRetry={() => agents.refetch()} />;
   const list = agents.data ?? [];
   if (list.length === 0) return null;
   return (

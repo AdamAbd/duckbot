@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider, focusManager, useQuery } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager, onlineManager, useQuery } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -9,6 +9,7 @@ import { PlatformProvider, createBrowserPlatform } from "./platform";
 import {
   ApiClientProvider,
   queryKeys,
+  showBotSettings,
   shouldRetryQuery,
   useApprovals,
   useBots,
@@ -33,7 +34,10 @@ import {
 } from "./queries";
 import { DUCKBOT_EVENTS } from "./ws";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  onlineManager.setOnline(true);
+});
 
 function makeClient(overrides: Partial<Record<keyof ApiClient, (...args: never[]) => unknown>>): ApiClient {
   return new Proxy({} as ApiClient, {
@@ -471,7 +475,7 @@ describe("Bot settings saves", () => {
       const policy = useUpdatePolicy("a");
       seen.push((settings.data as { execution?: string } | undefined)?.execution);
       const optimistic = (execution: "cloud" | "desktop") => () => {
-        qc.setQueryData(queryKeys.botSettings("a"), { execution });
+        showBotSettings(qc, "a", { execution });
         update.mutate({ execution });
       };
       return (
@@ -520,6 +524,35 @@ describe("Bot settings saves", () => {
     expect(screen.getByText("execution:cloud")).toBeTruthy();
     await act(async () => answers[1]!.reject(new Error("refused")));
     await screen.findByText("execution:from server");
+  });
+
+  it("without a connection, two quick choices fail at once and the saved settings come back", async () => {
+    const { answers, getBotSettings } = setup();
+    await screen.findByText("execution:desktop");
+    act(() => onlineManager.setOnline(false));
+    getBotSettings.mockRejectedValue(new TypeError("Failed to fetch"));
+    fireEvent.click(screen.getByText("Cloud"));
+    fireEvent.click(screen.getByText("Cloud"));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(screen.getByText("execution:cloud")).toBeTruthy();
+    await act(async () => answers[0]!.reject(new TypeError("Failed to fetch")));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => answers[1]!.reject(new TypeError("Failed to fetch")));
+    await screen.findByText("execution:desktop");
+  });
+
+  it("a failed save returns to the choice that the server saved before it", async () => {
+    const { answers, getBotSettings } = setup();
+    await screen.findByText("execution:desktop");
+    getBotSettings.mockRejectedValue(new TypeError("Failed to fetch"));
+    fireEvent.click(screen.getByText("Cloud"));
+    fireEvent.click(screen.getByText("Desktop"));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await act(async () => answers[0]!.resolve({ execution: "cloud" }));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(screen.getByText("execution:desktop")).toBeTruthy();
+    await act(async () => answers[1]!.reject(new TypeError("Failed to fetch")));
+    await screen.findByText("execution:cloud");
   });
 });
 

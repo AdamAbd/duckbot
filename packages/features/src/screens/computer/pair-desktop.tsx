@@ -4,6 +4,7 @@ import { formatPairingCode, isPairingCode, normalizePairingCode } from "@duckbot
 import { Box, Button, Field, FieldError, FieldLabel, Input, Text } from "@duckbot/ui";
 import { useEffect, useId, useState } from "react";
 import { ConfirmDialog, ErrorState, LoadingRows, submitOnEnter } from "../settings/parts";
+import { useUnsaved } from "../settings/unsaved";
 import { useBridge } from "./bridge";
 import { useOneClick } from "./one-click";
 
@@ -71,8 +72,13 @@ function PairWithCode({ onDone }: PairDesktopProps) {
       ? pairingError(confirm.error)
       : null;
   const valid = isPairingCode(code) && wait === 0;
+  const { question, release } = useUnsaved(code !== "");
   const submit = () => {
-    if (valid) pair(normalizePairingCode(code), onDone);
+    if (!valid) return;
+    pair(normalizePairingCode(code), () => {
+      release();
+      onDone();
+    });
   };
   return (
     <Box className="flex flex-col gap-4">
@@ -86,10 +92,12 @@ function PairWithCode({ onDone }: PairDesktopProps) {
           autoCapitalize="characters"
           placeholder="ABCD-2345"
           maxLength={9}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? `${id}-error` : undefined}
           onChange={(e: { target: { value: string } }) => setCode(e.target.value.toUpperCase())}
           {...submitOnEnter(submit)}
         />
-        {problem ? <FieldError>{problem}</FieldError> : null}
+        {problem ? <FieldError id={`${id}-error`}>{problem}</FieldError> : null}
       </Field>
       <Text className="text-sm text-muted-foreground">
         Your Desktop opens only the folders you allow in the Desktop app.
@@ -99,6 +107,7 @@ function PairWithCode({ onDone }: PairDesktopProps) {
           Pair
         </Button>
       </Box>
+      {question}
     </Box>
   );
 }

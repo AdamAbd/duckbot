@@ -1,10 +1,10 @@
 import { KeyDialog } from "../key-guide";
 import { useAddVendor, useVendors } from "@duckbot/data";
-import { CloudflareAccountId, workersAIBaseURL, type ModelVendor } from "@duckbot/domain";
-import { Box, Button, Input, ListSection, Text } from "@duckbot/ui";
+import { ACCOUNT_ID_ERROR, CloudflareAccountId, workersAIBaseURL, type ModelVendor } from "@duckbot/domain";
+import { Box, Button, ListSection, Text } from "@duckbot/ui";
 import { useState } from "react";
 import { ADDABLE_VENDORS, VENDOR_BLURBS, VENDOR_LOGOS, VENDOR_STARTER_MODELS, vendorLabel } from "../catalog";
-import { ErrorState, LoadingRows, Logo, errorMessage } from "../parts";
+import { Logo, NotReady, TextField, errorMessage } from "../parts";
 import { useSaveModelKey } from "./provider";
 
 function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: boolean; onDone: () => void }) {
@@ -21,14 +21,9 @@ function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: bool
       label={`${vendorLabel(vendor)} key`}
       placeholder={cloudflare ? "Paste API token" : "Paste API key"}
       blocked={cloudflare && !valid}
+      unsaved={cloudflare && account !== ""}
       pending={pending}
-      error={
-        cloudflare && account && !valid
-          ? "Enter the 32-character hexadecimal account ID."
-          : add.error
-            ? errorMessage(add.error)
-            : key.error
-      }
+      error={add.error ? errorMessage(add.error) : key.error}
       onSubmit={(value) => {
         // The vendor row first (if new), then the key straight into Vault.
         void (async () => {
@@ -44,12 +39,14 @@ function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: bool
       }}
     >
       {cloudflare ? (
-        <Input
+        <TextField
+          id="cloudflare-account"
           autoFocus
-          aria-label="Cloudflare account ID"
-          placeholder="Cloudflare account ID (32 characters)"
+          label="Cloudflare account ID"
+          placeholder="32 characters"
           value={account}
-          onChange={(e: { target: { value: string } }) => setAccount(e.target.value.trim().toLowerCase())}
+          error={account && !valid ? ACCOUNT_ID_ERROR : null}
+          onChange={(value) => setAccount(value.trim().toLowerCase())}
         />
       ) : null}
     </KeyDialog>
@@ -60,8 +57,7 @@ export function AddProviderPage() {
   const vendors = useVendors();
   const [open, setOpen] = useState<ModelVendor | null>(null);
 
-  if (vendors.isPending) return <LoadingRows rows={4} />;
-  if (vendors.isError) return <ErrorState error={vendors.error} onRetry={() => vendors.refetch()} />;
+  if (!vendors.data) return <NotReady queries={[vendors]} rows={4} />;
 
   return (
     <Box className="flex flex-col gap-3">

@@ -26,11 +26,12 @@ import {
   type ListSectionItem,
 } from "@duckbot/ui";
 import { Clock, Folder, Laptop, Monitor, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { hm } from "../desk/shared";
 import { useHeaderAction } from "../settings/header";
-import { ConfirmDialog, LoadingRows, Logo, RetryButton, errorMessage } from "../settings/parts";
-import { AGENT_LOGOS, AGENT_NAMES, AGENT_ORDER, needsPairAgain, useBridge } from "./bridge";
+import { ConfirmDialog, LoadingRows, Logo, RetryButton, TextField, errorMessage } from "../settings/parts";
+import { useUnsaved } from "../settings/unsaved";
+import { AGENT_LOGOS, FOLDER_ERROR, AGENT_NAMES, AGENT_ORDER, needsPairAgain, useBridge } from "./bridge";
 import { useOneClick } from "./one-click";
 import { PauseAllRuns } from "./pause-all";
 
@@ -193,7 +194,8 @@ export function ComputersSettings({
         />
         {boxes.map((view) => (
           <InstaboxSection
-            key={`${view.account ?? "PRIMARY"}:${checks}`}
+            key={view.account ?? "PRIMARY"}
+            checks={checks}
             retry={() => computers.refetch()}
             view={view}
             onAddKey={view.computer || view.hasKey ? () => onFixKey?.(view.account ?? "PRIMARY") : onAddCloud}
@@ -349,7 +351,10 @@ function InstaboxSection({
   view,
   onAddKey,
   retry,
+  checks,
 }: {
+  /** A new number is a new `Refresh`. It forgets a failed action and keeps the typed text. */
+  checks: number;
   retry: () => Promise<unknown>;
   view: ComputerView;
   onAddKey?: () => void;
@@ -359,12 +364,22 @@ function InstaboxSection({
   const [machine, setMachine] = useState("");
   const account = view.account ?? "PRIMARY";
   const [draft, setDraft] = useState<string | null>(null);
-  const folder = draft ?? view.folder ?? "work";
+  const saved = view.folder ?? "work";
+  const folder = draft ?? saved;
+  const folderValid = SandboxFolder.safeParse(folder).success;
+  const { question } = useUnsaved(folder !== saved || machine !== "");
   const send = useOneClick(action);
   const run = (a: "create" | "wake" | "pause" | "detect") => send({ action: a, account });
   const reason = action.error instanceof ApiError ? action.error.details.reason : undefined;
   /** Instabox refused one more Computer. It stays while the User links one that already exists. */
   const [full, setFull] = useState(false);
+  const forget = useEffectEvent(() => {
+    action.reset();
+    setFull(false);
+  });
+  useEffect(() => {
+    if (checks > 0) forget();
+  }, [checks]);
   if (reason === "quota_reached" && !full) setFull(true);
   const rejected = view.problem === "key_rejected" || reason === "key_rejected";
   const sent = action.isPending ? action.variables : null;
@@ -436,31 +451,27 @@ function InstaboxSection({
       />
       {view.computer ? (
         <Box className="flex flex-col gap-1.5">
-          <Text className="text-sm font-medium">Working folder</Text>
-          <Box className="flex flex-row items-center gap-2">
-            <Input
-              aria-label={`Working folder for ${view.computer.name}`}
-              value={folder}
-              onChange={(e: { target: { value: string } }) => setDraft(e.target.value)}
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={
-                action.isPending || !SandboxFolder.safeParse(folder).success || folder === (view.folder ?? "work")
-              }
-              loading={running === "folder"}
-              loadingLabel="Saving…"
-              onClick={() => send({ action: "folder", account, folder }, () => setDraft(null))}
-            >
-              Save
-            </Button>
-          </Box>
-          <Text className="text-sm text-muted-foreground">
-            {SandboxFolder.safeParse(folder).success
-              ? "Relative to each Bot’s directory on this Computer."
-              : "Use a relative folder such as projects/app. The runs directory is reserved."}
-          </Text>
+          <TextField
+            id={`folder-${account}`}
+            label="Working folder"
+            name={`Working folder for ${view.computer.name}`}
+            value={folder}
+            error={folderValid ? null : FOLDER_ERROR}
+            hint="Relative to each Bot’s directory on this Computer."
+            onChange={setDraft}
+            action={
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={action.isPending || !folderValid || folder === saved}
+                loading={running === "folder"}
+                loadingLabel="Saving…"
+                onClick={() => send({ action: "folder", account, folder }, () => setDraft(null))}
+              >
+                Save
+              </Button>
+            }
+          />
         </Box>
       ) : null}
       {view.hasKey && view.status === "none" ? (
@@ -482,7 +493,11 @@ function InstaboxSection({
               disabled={action.isPending || !machine.trim()}
               loading={running === "attach"}
               loadingLabel="Linking…"
-              onClick={() => send({ action: "attach", ...(view.account ? { account } : {}), machine: machine.trim() })}
+              onClick={() =>
+                send({ action: "attach", ...(view.account ? { account } : {}), machine: machine.trim() }, () =>
+                  setMachine(""),
+                )
+              }
             >
               Link Computer
             </Button>
@@ -524,6 +539,7 @@ function InstaboxSection({
         />
       ) : null}
       {action.error && !reason ? <Text className="text-sm text-destructive">{errorMessage(action.error)}</Text> : null}
+      {question}
     </Box>
   );
 }

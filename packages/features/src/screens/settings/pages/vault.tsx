@@ -18,7 +18,6 @@ import {
   type SecretMetadata,
 } from "@duckbot/domain";
 import {
-  ActionDialog,
   AppLogo,
   Box,
   Button,
@@ -30,12 +29,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-  Field,
-  FieldDescription,
-  FieldLabel,
   Icon,
   InlineEmpty,
-  Input,
   Text,
 } from "@duckbot/ui";
 import { useForm } from "@tanstack/react-form";
@@ -44,7 +39,16 @@ import { useState } from "react";
 import { z } from "zod";
 import { listNames } from "../../list-names";
 import { VENDOR_LOGOS, lastUse, secretKindLabel, secretLabel } from "../catalog";
-import { ConfirmDialog, ErrorState, MaskedField, errorMessage, useMaskedValue } from "../parts";
+import {
+  ConfirmDialog,
+  ErrorState,
+  MaskedField,
+  TextField,
+  errorMessage,
+  failedToLoad,
+  useMaskedValue,
+} from "../parts";
+import { FormDialog } from "../unsaved";
 
 /** Non-secret fields of `Add secret`. The value field is uncontrolled (never in form state). */
 export const AddSecretSchema = z.object({
@@ -61,40 +65,8 @@ export const InfisicalFormSchema = z.object({
   secretPath: z.string().min(1).max(200),
 });
 
-function TextField({
-  id,
-  label,
-  value,
-  placeholder,
-  invalid,
-  hint,
-  onChange,
-  onBlur,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  placeholder?: string;
-  invalid?: boolean;
-  hint?: string;
-  onChange: (v: string) => void;
-  onBlur: () => void;
-}) {
-  return (
-    <Field data-invalid={invalid || undefined}>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input
-        id={id}
-        value={value}
-        placeholder={placeholder}
-        aria-invalid={invalid || undefined}
-        onChange={(e: { target: { value: string } }) => onChange(e.target.value)}
-        onBlur={onBlur}
-      />
-      {hint ? <FieldDescription>{hint}</FieldDescription> : null}
-    </Field>
-  );
-}
+const hasError = (field: { state: { meta: { isTouched: boolean; errors: unknown[] } } }) =>
+  field.state.meta.isTouched && field.state.meta.errors.length > 0;
 
 export function InstaboxKeyDialog({ onClose, account = "PRIMARY" }: { onClose: () => void; account?: string }) {
   const [label, setLabel] = useState(account);
@@ -120,9 +92,9 @@ export function InstaboxKeyDialog({ onClose, account = "PRIMARY" }: { onClose: (
     );
   }
   return (
-    <ActionDialog
-      open
-      onOpenChange={(open) => (open ? undefined : onClose())}
+    <FormDialog
+      unsaved={label !== account || masked.typed}
+      onClose={onClose}
       title="Connect Instabox"
       description="Duck Bot saves your key in Vault and sends it only to api.instabox.sh."
       error={save.error ? errorMessage(save.error) : null}
@@ -136,32 +108,29 @@ export function InstaboxKeyDialog({ onClose, account = "PRIMARY" }: { onClose: (
     >
       <KeyGuide service="instabox" />
       {!account ? (
-        <>
-          <Input
-            aria-label="Account name"
-            placeholder="Account name"
-            value={label}
-            onChange={(e: { target: { value: string } }) => setLabel(e.target.value.toUpperCase())}
-          />
-          <Text className="text-sm text-muted-foreground">
-            {label && invalid
-              ? "Choose a unique account name. Use up to 32 letters, numbers or underscores."
-              : "Use a separate key for each account."}
-          </Text>
-        </>
+        <TextField
+          id="instabox-account"
+          label="Account name"
+          value={label}
+          error={
+            label && invalid ? "Choose a unique account name. Use up to 32 letters, numbers or underscores." : null
+          }
+          hint="Use a separate key for each account."
+          onChange={(value) => setLabel(value.toUpperCase())}
+        />
       ) : null}
       <MaskedField id="instabox-key" label="Instabox API key" masked={masked} onEnter={submit} />
-    </ActionDialog>
+    </FormDialog>
   );
 }
 
-function AddSecretDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+function AddSecretDialog({ onClose }: { onClose: () => void }) {
   const save = useSaveSecret();
   const masked = useMaskedValue();
   const form = useForm({
     defaultValues: { name: "", host: "" },
     validators: { onChange: AddSecretSchema },
-    onSubmit: async ({ value, formApi }) => {
+    onSubmit: async ({ value }) => {
       const secret = masked.take();
       if (secret === null) return;
       await save.mutateAsync({
@@ -171,8 +140,7 @@ function AddSecretDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
         binding: { host: value.host.trim().toLowerCase(), header: "authorization", scheme: "Bearer " },
         value: secret,
       });
-      formApi.reset();
-      onOpenChange(false);
+      onClose();
     },
   });
   const submit = () => {
@@ -183,9 +151,9 @@ function AddSecretDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   return (
     <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting, s.isDirty] as const}>
       {([can, submitting, dirty]) => (
-        <ActionDialog
-          open={open}
-          onOpenChange={onOpenChange}
+        <FormDialog
+          unsaved={dirty || masked.typed}
+          onClose={onClose}
           title="Add secret"
           description="Bots use it by name. It is sent only to the site you name."
           error={save.error ? errorMessage(save.error) : null}
@@ -204,7 +172,7 @@ function AddSecretDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
                 label="Name"
                 placeholder="LINEAR_TOKEN"
                 value={f.state.value}
-                invalid={f.state.meta.isTouched && f.state.meta.errors.length > 0}
+                error={hasError(f) ? "Use capital letters, digits and _. Start with a letter." : null}
                 hint="Capital letters, digits and _"
                 onChange={(v) => f.handleChange(v.toUpperCase())}
                 onBlur={f.handleBlur}
@@ -218,7 +186,7 @@ function AddSecretDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
                 label="Site"
                 placeholder="mcp.linear.app"
                 value={f.state.value}
-                invalid={f.state.meta.isTouched && f.state.meta.errors.length > 0}
+                error={hasError(f) ? "Enter a site such as mcp.linear.app, without https:// or a path." : null}
                 hint="Sent as a Bearer header to this site only"
                 onChange={f.handleChange}
                 onBlur={f.handleBlur}
@@ -226,13 +194,13 @@ function AddSecretDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
             )}
           </form.Field>
           <MaskedField id="secret-value" label="Value" masked={masked} onEnter={submit} />
-        </ActionDialog>
+        </FormDialog>
       )}
     </form.Subscribe>
   );
 }
 
-function InfisicalDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+function InfisicalDialog({ onClose }: { onClose: () => void }) {
   const connect = useConnectInfisical();
   const masked = useMaskedValue();
   const form = useForm({
@@ -248,15 +216,19 @@ function InfisicalDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
       const clientSecret = masked.take();
       if (clientSecret === null) return;
       await connect.mutateAsync({ ...value, clientSecret, agentVaultProjectId: null, defaultBackend: "built-in" });
-      onOpenChange(false);
+      onClose();
     },
   });
-  const fields: { name: "siteUrl" | "clientId" | "projectId" | "environment" | "secretPath"; label: string }[] = [
-    { name: "siteUrl", label: "Infisical address" },
-    { name: "clientId", label: "Client ID" },
-    { name: "projectId", label: "Project ID" },
-    { name: "environment", label: "Environment" },
-    { name: "secretPath", label: "Folder" },
+  const fields: {
+    name: "siteUrl" | "clientId" | "projectId" | "environment" | "secretPath";
+    label: string;
+    error: string;
+  }[] = [
+    { name: "siteUrl", label: "Infisical address", error: "Enter an address such as https://app.infisical.com." },
+    { name: "clientId", label: "Client ID", error: "Enter the client ID of the Machine Identity." },
+    { name: "projectId", label: "Project ID", error: "Enter the ID of your Infisical project." },
+    { name: "environment", label: "Environment", error: "Enter an environment, for example prod." },
+    { name: "secretPath", label: "Folder", error: "Enter a folder, for example /duckbot." },
   ];
   const submit = () => {
     if (form.state.isSubmitting) return;
@@ -264,11 +236,11 @@ function InfisicalDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
     form.handleSubmit().catch(() => undefined);
   };
   return (
-    <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting] as const}>
-      {([can, submitting]) => (
-        <ActionDialog
-          open={open}
-          onOpenChange={onOpenChange}
+    <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting, !s.isDefaultValue] as const}>
+      {([can, submitting, changed]) => (
+        <FormDialog
+          unsaved={changed || masked.typed}
+          onClose={onClose}
           title="Connect Infisical"
           description="Use a Machine Identity with Universal Auth. Duck Bot never shows the secret again."
           error={connect.error ? errorMessage(connect.error) : null}
@@ -288,7 +260,7 @@ function InfisicalDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
                   id={`infisical-${def.name}`}
                   label={def.label}
                   value={f.state.value}
-                  invalid={f.state.meta.isTouched && f.state.meta.errors.length > 0}
+                  error={hasError(f) ? def.error : null}
                   onChange={f.handleChange}
                   onBlur={f.handleBlur}
                 />
@@ -296,7 +268,7 @@ function InfisicalDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
             </form.Field>
           ))}
           <MaskedField id="infisical-secret" label="Client secret" masked={masked} onEnter={submit} />
-        </ActionDialog>
+        </FormDialog>
       )}
     </form.Subscribe>
   );
@@ -326,9 +298,9 @@ function ReplaceDialog({
     );
   };
   return (
-    <ActionDialog
-      open
-      onOpenChange={(open) => (open ? undefined : onClose())}
+    <FormDialog
+      unsaved={masked.typed}
+      onClose={onClose}
       title={`Replace ${secretLabel(secret)}`}
       description="Bots use the new value from now on. They never see it."
       primaryAction={{
@@ -348,7 +320,7 @@ function ReplaceDialog({
         error={save.error ? errorMessage(save.error) : null}
         onEnter={submit}
       />
-    </ActionDialog>
+    </FormDialog>
   );
 }
 
@@ -390,7 +362,7 @@ export function VaultPage() {
   /** Why the last delete of a Secret failed (`failKey`). */
   const [failed, setFailed] = useState<Record<string, string>>({});
 
-  const broken = secrets.isError ? secrets : status.isError ? status : null;
+  const broken = [secrets, status].find(failedToLoad);
   if (broken) {
     return (
       <Box className="px-4 md:px-6">
@@ -545,8 +517,8 @@ export function VaultPage() {
         ) : null}
         {setDefault.error ? <Text className="text-sm text-destructive">{errorMessage(setDefault.error)}</Text> : null}
       </Catalog>
-      <AddSecretDialog open={adding} onOpenChange={setAdding} />
-      {connecting ? <InfisicalDialog open={connecting} onOpenChange={setConnecting} /> : null}
+      {adding ? <AddSecretDialog onClose={() => setAdding(false)} /> : null}
+      {connecting ? <InfisicalDialog onClose={() => setConnecting(false)} /> : null}
       {replacing ? (
         <ReplaceDialog
           secret={replacing}

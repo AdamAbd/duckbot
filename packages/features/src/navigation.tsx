@@ -26,9 +26,32 @@ export interface NavigationState {
   focused?: boolean;
 }
 
+/** Answers false to stay on the current address. */
+export type LeaveGuard = (next: Pick<NavigationState, "pathname" | "search">) => Promise<boolean>;
+
 export interface Navigation extends NavigationState {
   navigate(to: string | NavigateTarget, options?: { replace?: boolean }): void;
   back(): void;
+  /** Asks `ask` before each change of the address, also for Back of the browser and Android. Returns its end. */
+  guard?: ((ask: LeaveGuard) => () => void) | undefined;
+}
+
+/** `guard` for a router that cannot block. `run` starts the change after each guard agrees. */
+export function createGuards() {
+  const guards = new Set<LeaveGuard>();
+  return {
+    guard: (ask: LeaveGuard) => {
+      guards.add(ask);
+      return () => void guards.delete(ask);
+    },
+    run(next: Parameters<LeaveGuard>[0], change: () => void) {
+      if (guards.size === 0) return change();
+      void (async () => {
+        for (const ask of guards) if (!(await ask(next))) return;
+        change();
+      })();
+    },
+  };
 }
 
 const NavigationContext = createContext<Navigation | null>(null);

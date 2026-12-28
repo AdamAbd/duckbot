@@ -393,6 +393,8 @@ export function useSetModelSlots() {
   const qc = useQueryClient();
   return useMutation({
     scope: { id: queryKeys.modelSlots.join("/") },
+    // Offline, fail now. A choice that waits would go out later without a click.
+    networkMode: "always",
     mutationFn: async (change: (saved: ModelSlots) => RouteBody<"setModelSlots">) =>
       api.setModelSlots(change(qc.getQueryData<ModelSlots>(queryKeys.modelSlots) ?? (await api.getModelSlots()))),
     onSuccess: (data) => {
@@ -513,6 +515,8 @@ export function useSignOut() {
   const qc = useQueryClient();
   const { phonePush } = usePlatform();
   return useMutation({
+    // Offline, fail now. A sign-out that waits would run later without a click.
+    networkMode: "always",
     mutationFn: async () => {
       const userId = qc.getQueryData<Awaited<ReturnType<typeof api.me>>>(queryKeys.me)?.user.id;
       // The device endpoint requires the current session. A push failure must not block sign-out.
@@ -634,6 +638,22 @@ export function useSettingsOfBots(bots: readonly string[]) {
 /** All saves of one Bot use this key and its scope. */
 const botSettingsSave = (bot: string) => [...queryKeys.botSettings(bot), "save"];
 
+/** The last settings from the server, while the screen shows a choice that is not saved yet. */
+const botSettingsConfirmed = (bot: string) => [...queryKeys.botSettings(bot), "confirmed"];
+
+/** Shows a choice before its save. Start the save in the same event. If it fails, the saved settings come back. */
+export function showBotSettings(qc: QueryClient, bot: string, patch: Partial<BotSettings>) {
+  const queryKey = queryKeys.botSettings(bot);
+  const now = qc.getQueryData<BotSettings>(queryKey);
+  if (!now) return;
+  const confirmedKey = botSettingsConfirmed(bot);
+  if (!qc.getQueryData(confirmedKey)) {
+    qc.setQueryDefaults(confirmedKey, { gcTime: Infinity });
+    qc.setQueryData(confirmedKey, now);
+  }
+  qc.setQueryData<BotSettings>(queryKey, { ...now, ...patch });
+}
+
 function useBotSettingsMutation<B>(
   bot: string,
   fn: (api: ApiClient, body: B) => ReturnType<ApiClient["getBotSettings"]>,
@@ -643,20 +663,31 @@ function useBotSettingsMutation<B>(
   const qc = useQueryClient();
   const queryKey = queryKeys.botSettings(bot);
   const mutationKey = botSettingsSave(bot);
+  const confirmedKey = botSettingsConfirmed(bot);
   /** False while a newer save waits. An older answer must not replace a newer choice on the screen. */
   const isLast = () => qc.isMutating({ mutationKey }) === 1;
   return useMutation({
     mutationKey,
     // One save at a time for each Bot: the server gets the choices in the order of the User.
     scope: { id: mutationKey.join("/") },
+    // Offline, fail now. A choice that waits would go out later without a click.
+    networkMode: "always",
     mutationFn: (body: B) => fn(api, body),
     onSuccess: (data) => {
       onSaved?.();
-      if (isLast()) qc.setQueryData(queryKey, data);
+      if (isLast()) {
+        qc.setQueryData(queryKey, data);
+        qc.removeQueries({ queryKey: confirmedKey, exact: true });
+      } else qc.setQueryData(confirmedKey, data);
     },
-    // The answers to the older saves were not used, so read the settings again.
     onError: () => {
-      if (isLast()) void qc.invalidateQueries({ queryKey });
+      if (!isLast()) return;
+      // Without a network, this is the only way back to the saved settings.
+      const confirmed = qc.getQueryData<BotSettings>(confirmedKey);
+      if (confirmed) qc.setQueryData(queryKey, confirmed);
+      qc.removeQueries({ queryKey: confirmedKey, exact: true });
+      // The answers to the older saves were not used, so read the settings again.
+      void qc.invalidateQueries({ queryKey, exact: true });
     },
   });
 }
@@ -797,6 +828,7 @@ function useVendorMutation<B>(fn: (api: ApiClient, body: B) => ReturnType<ApiCli
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: B) => fn(api, body),
+    networkMode: "always",
     onSuccess: (data) => qc.setQueryData(queryKeys.vendors, data),
   });
 }
@@ -831,7 +863,7 @@ export function useApp(toolkit: string) {
 
 export function useConnectApp() {
   const api = useApiClient();
-  return useMutation({ mutationFn: (toolkit: string) => api.connectApp(toolkit) });
+  return useMutation({ mutationFn: (toolkit: string) => api.connectApp(toolkit), networkMode: "always" });
 }
 
 export function useRefreshApps() {
@@ -839,6 +871,7 @@ export function useRefreshApps() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api.refreshApps(),
+    networkMode: "always",
     onSuccess: async (data) => {
       qc.setQueryData(queryKeys.apps, data);
       await qc.invalidateQueries({ queryKey: queryKeys.onboarding });
@@ -851,6 +884,7 @@ export function useDisconnectApp() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (toolkit: string) => api.disconnectApp(toolkit),
+    networkMode: "always",
     onSuccess: (data) => qc.setQueryData(queryKeys.apps, data),
   });
 }
@@ -872,6 +906,7 @@ function useMcpMutation<B, R>(fn: (api: ApiClient, body: B) => Promise<R>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: B) => fn(api, body),
+    networkMode: "always",
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.mcp }),
   });
 }
@@ -925,12 +960,12 @@ export function useSkillFile(slug: string, commitSha: string, path: string, { en
 /** Step 1: fetch every file for review (nothing installs yet). */
 export function useReviewSkill() {
   const api = useApiClient();
-  return useMutation({ mutationFn: (body: RouteBody<"reviewSkill">) => api.reviewSkill(body) });
+  return useMutation({ mutationFn: (body: RouteBody<"reviewSkill">) => api.reviewSkill(body), networkMode: "always" });
 }
 
 export function useReviewSkillUpdate() {
   const api = useApiClient();
-  return useMutation({ mutationFn: (slug: string) => api.reviewSkillUpdate(slug) });
+  return useMutation({ mutationFn: (slug: string) => api.reviewSkillUpdate(slug), networkMode: "always" });
 }
 
 /** Step 2: install exactly the reviewed files. */
@@ -939,6 +974,7 @@ export function useInstallSkill() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (reviewId: string) => api.installSkill({ reviewId }),
+    networkMode: "always",
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.skills }),
   });
 }
@@ -948,6 +984,7 @@ export function useRemoveSkill() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (slug: string) => api.removeSkill(slug),
+    networkMode: "always",
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.skills }),
   });
 }
@@ -1437,6 +1474,7 @@ export function useRevokeAgent() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (clientId: string) => api.revokeAgent(clientId),
+    networkMode: "always",
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.agents }),
   });
 }
@@ -1475,6 +1513,7 @@ export function useUpdateEmailSettings() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: RouteBody<"updateEmailSettings">) => api.updateEmailSettings(body),
+    networkMode: "always",
     onSuccess: (data) => qc.setQueryData(queryKeys.emailSettings, data),
   });
 }
@@ -1491,6 +1530,7 @@ export function useUpdateNotificationSettings() {
     // One at a time: an older answer must not replace a newer one.
     scope: { id: queryKeys.notificationSettings.join("/") },
     mutationFn: (body: RouteBody<"updateNotificationSettings">) => api.updateNotificationSettings(body),
+    networkMode: "always",
     onSuccess: (data) => qc.setQueryData(queryKeys.notificationSettings, data),
   });
 }

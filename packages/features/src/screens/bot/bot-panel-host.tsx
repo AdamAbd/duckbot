@@ -16,6 +16,7 @@ import { LoadFailure } from "../desk/load-failure";
 import { useOverlayNavigation } from "../settings/navigation";
 import { LoadingRows } from "../settings/parts";
 import { settingsParams } from "../settings/settings-route";
+import { UnsavedPlace } from "../settings/unsaved";
 import {
   BOT_PANEL_PARAMS,
   botFromPath,
@@ -136,7 +137,7 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
     ...(drillTitle ? { drillIn: { title: drillTitle, onBack: back } } : {}),
     children: (
       <>
-        {body}
+        <UnsavedPlace value={BOT_PANEL_PARAMS}>{body}</UnsavedPlace>
         {/* It stays when the list loses the Bot, so that a failure stays visible. */}
         {state.tab === "profile" && !state.drill ? (
           <DeleteBotDialog

@@ -5,9 +5,7 @@ import {
   Button,
   Field,
   FieldDescription,
-  FieldError,
   FieldLabel,
-  Input,
   ListSection,
   Select,
   SelectContent,
@@ -19,30 +17,23 @@ import {
 } from "@duckbot/ui";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useCallback, useMemo, useState } from "react";
+import { useUnsaved } from "../unsaved";
 import { z } from "zod";
 import { hostOf } from "../catalog";
 import { useHeaderAction } from "../header";
-import { ConfirmDialog, ErrorState, LoadingRows, errorMessage, submitOnEnter } from "../parts";
+import { ConfirmDialog, NotReady, TextField, errorMessage } from "../parts";
 
 const NONE = "__none";
 
 /** HTTPS only. Plain http is accepted for `localhost` (development and E2E). */
 export const McpFormSchema = z.object({
-  name: AddMcpServerInput.shape.name,
+  name: z.string().trim().pipe(AddMcpServerInput.shape.name),
   url: AddMcpServerInput.shape.url.refine(
     (u) => u.startsWith("https://") || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(u),
     "Use an HTTPS address.",
   ),
   authSecretName: z.string(),
 });
-
-function firstError(errors: unknown[]): string | null {
-  const e = errors[0];
-  if (!e) return null;
-  if (typeof e === "string") return e;
-  if (typeof e === "object" && e && "message" in e) return String((e as { message: unknown }).message);
-  return "Check this field.";
-}
 
 export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
   const add = useAddMcpServer();
@@ -56,9 +47,11 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
         url: value.url.trim(),
         ...(value.authSecretName !== NONE ? { authSecretName: value.authSecretName } : {}),
       });
+      release();
       onAdded(server.id);
     },
   });
+  const { question, release } = useUnsaved(useSelector(form.store, (s) => !s.isDefaultValue));
   const canSubmit = useSelector(form.store, (s) => s.canSubmit && s.isDirty);
   const submitting = useSelector(form.store, (s) => s.isSubmitting);
   const submit = useCallback(() => {
@@ -82,43 +75,39 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
     <Box className="flex flex-col gap-5">
       <form.Field name="name">
         {(field) => (
-          <Field>
-            <FieldLabel htmlFor="mcp-name">Name</FieldLabel>
-            <Input
-              id="mcp-name"
-              placeholder="Linear"
-              value={field.state.value}
-              onChange={(e: { target: { value: string } }) => field.handleChange(e.target.value)}
-              {...submitOnEnter(submit)}
-              onBlur={field.handleBlur}
-            />
-          </Field>
+          <TextField
+            id="mcp-name"
+            label="Name"
+            placeholder="Linear"
+            value={field.state.value}
+            error={
+              !field.state.meta.isTouched || field.state.meta.errors.length === 0
+                ? null
+                : field.state.value.trim()
+                  ? "Use 80 characters or fewer."
+                  : "Enter a name."
+            }
+            onChange={field.handleChange}
+            onEnter={submit}
+            onBlur={field.handleBlur}
+          />
         )}
       </form.Field>
       <form.Field name="url">
-        {(field) => {
-          const error = field.state.meta.isTouched ? firstError(field.state.meta.errors) : null;
-          return (
-            <Field data-invalid={error ? true : undefined}>
-              <FieldLabel htmlFor="mcp-url">Server URL</FieldLabel>
-              <Input
-                id="mcp-url"
-                inputMode="url"
-                placeholder="https://mcp.example.com/mcp"
-                value={field.state.value}
-                onChange={(e: { target: { value: string } }) => field.handleChange(e.target.value)}
-                {...submitOnEnter(submit)}
-                onBlur={field.handleBlur}
-                aria-invalid={error ? true : undefined}
-              />
-              {error ? (
-                <FieldError>Use an HTTPS address.</FieldError>
-              ) : (
-                <FieldDescription>HTTPS only.</FieldDescription>
-              )}
-            </Field>
-          );
-        }}
+        {(field) => (
+          <TextField
+            id="mcp-url"
+            label="Server URL"
+            inputMode="url"
+            placeholder="https://mcp.example.com/mcp"
+            value={field.state.value}
+            error={field.state.meta.isTouched && field.state.meta.errors.length > 0 ? "Use an HTTPS address." : null}
+            hint="HTTPS only."
+            onChange={field.handleChange}
+            onEnter={submit}
+            onBlur={field.handleBlur}
+          />
+        )}
       </form.Field>
       <form.Field name="authSecretName">
         {(field) => (
@@ -142,6 +131,7 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
         )}
       </form.Field>
       {add.error ? <Text className="text-sm text-destructive">{errorMessage(add.error)}</Text> : null}
+      {question}
     </Box>
   );
 }
@@ -173,13 +163,18 @@ export function McpReviewPage({
   }, [server, draft]);
   const needsConfirm = server?.tools.some((t) => t.actionClass === null) ?? false;
   const dirty = Object.keys(draft).length > 0;
-  const save = useCallback(() => {
+  const { question, release } = useUnsaved(dirty);
+  const done = () => {
+    release();
+    onDone();
+  };
+  const save = () => {
     if (!server) return;
     confirm.mutate(
       { id: server.id, tools: server.tools.map((t) => ({ name: t.name, actionClass: classes[t.name] ?? null })) },
-      { onSuccess: onDone },
+      { onSuccess: done },
     );
-  }, [server, classes, confirm, onDone]);
+  };
   useHeaderAction(
     server
       ? {
@@ -193,8 +188,7 @@ export function McpReviewPage({
       : null,
   );
 
-  if (servers.isPending) return <LoadingRows rows={4} />;
-  if (servers.isError) return <ErrorState error={servers.error} onRetry={() => servers.refetch()} />;
+  if (!servers.data) return <NotReady queries={[servers]} rows={4} />;
   if (!server)
     return (
       <InlineEmpty title="This server is gone">
@@ -270,8 +264,9 @@ export function McpReviewPage({
         pendingLabel="Removing…"
         pending={remove.isPending}
         error={remove.error ? errorMessage(remove.error) : null}
-        onConfirm={() => remove.mutate(server.id, { onSuccess: onDone })}
+        onConfirm={() => remove.mutate(server.id, { onSuccess: done })}
       />
+      {question}
     </Box>
   );
 }

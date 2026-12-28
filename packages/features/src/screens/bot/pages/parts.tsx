@@ -1,4 +1,4 @@
-import { queryKeys, useUpdateBotSettings } from "@duckbot/data";
+import { queryKeys, showBotSettings, useUpdateBotSettings } from "@duckbot/data";
 import type { BotSettings } from "@duckbot/domain";
 import { Box, ListSection, Text, type ListSectionItem, SectionHeader } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -20,7 +20,7 @@ export function Lead({ children }: { children: ReactNode }) {
   return <Text className="text-sm text-muted-foreground">{children}</Text>;
 }
 
-/** Harmless toggles update the cache first and roll back on error. */
+/** Harmless toggles show the choice first. A failed save brings the saved choice back, also when the page is closed. */
 export function useOptimisticSettings(bot: string) {
   const qc = useQueryClient();
   const update = useUpdateBotSettings(bot);
@@ -29,9 +29,8 @@ export function useOptimisticSettings(bot: string) {
     /** The newest values. The screen can be one render behind after two quick changes. */
     latest: () => qc.getQueryData<BotSettings>(key),
     update: (patch: Partial<BotSettings>, body: Parameters<typeof update.mutate>[0]) => {
-      const previous = qc.getQueryData<BotSettings>(key);
-      if (previous) qc.setQueryData<BotSettings>(key, { ...previous, ...patch });
-      update.mutate(body, { onError: () => qc.setQueryData(key, previous) });
+      showBotSettings(qc, bot, patch);
+      update.mutate(body);
     },
     error: update.error,
   };

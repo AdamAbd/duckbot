@@ -396,7 +396,7 @@ If the week does not load, or the User is offline, the page says that the Routin
 
 Duck Bot sends four notification kinds: **Approval needed**, **Secret needed**, **Missed Run**, and **Run started**. [M43](../roadmap/phase-3-notifications.md) adds Routine results and Channel replies for `Everything`.
 
-Notifications deliver through four Surfaces: **Mobile push** (Phase 2 FCM), **Web Push**, **Desktop native notification**, and **in-app toast**. Ask for browser notification permission only when the first `Needs you` item arrives, never at sign-up.
+Notifications deliver through four Surfaces: **Mobile push** (Phase 2 FCM), **Web Push**, **Desktop native notification**, and **in-app toast**. Ask for browser notification permission only when the first `Needs you` item arrives, never at sign-up. If notifications are blocked, Settings names the place to allow them: the site settings of the browser, or the phone settings. The Desktop app cannot read a refusal of the operating system, so its row always names the notification settings of the system.
 
 Android uses Firebase Cloud Messaging (FCM) for `Needs you` items. M43 adds the items of `Everything`.
 The production Worker gets an OIDC token from `FCM_OIDC`.

@@ -1,6 +1,7 @@
 import {
   NavigationProvider,
   buildHref,
+  createGuards,
   parseSearch,
   resolveHref,
   settingsParamNames,
@@ -23,6 +24,7 @@ import { backPatch } from "./back";
  *   screen, so the chat under the overlay keeps its socket and scroll.
  * - Expo Router has no hash: it lives in screen state (`?settings=account#notifications`).
  * - Android Back closes the open overlay before it leaves the screen.
+ * - A page with text that is not saved asks before each of these changes (`guard`).
  */
 export function ExpoNavigation({ pathname, children }: { pathname: string; children: ReactNode }) {
   const focused = useIsFocused();
@@ -32,6 +34,7 @@ export function ExpoNavigation({ pathname, children }: { pathname: string; child
   const searchKey = JSON.stringify(search);
   const stateRef = useRef({ focused, search });
   stateRef.current = { focused, search };
+  const [guards] = useState(createGuards);
 
   const value = useMemo<Navigation>(() => {
     const state = { pathname, search, hash, focused };
@@ -47,34 +50,45 @@ export function ExpoNavigation({ pathname, children }: { pathname: string; child
           const patch: Record<string, string | undefined> = {};
           for (const key of Object.keys(state.search)) patch[key] = undefined;
           Object.assign(patch, target.search);
-          setHash(target.hash);
-          router.setParams(patch);
+          guards.run(target, () => {
+            setHash(target.hash);
+            router.setParams(patch);
+          });
           return;
         }
         const next = buildHref({ pathname: target.pathname, search: target.search });
-        if (options?.replace) router.replace(next as never);
-        else router.push(next as never);
+        guards.run(target, () => {
+          if (options?.replace) router.replace(next as never);
+          else router.push(next as never);
+        });
       },
       back() {
         if (!focused || !stateRef.current.focused) return;
-        if (router.canGoBack()) router.back();
-        else router.replace("/");
+        guards.run({ pathname: "", search: {} }, () => {
+          if (router.canGoBack()) router.back();
+          else router.replace("/");
+        });
       },
+      guard: guards.guard,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- searchKey stands for `search`
-  }, [pathname, searchKey, hash, focused]);
+  }, [pathname, searchKey, hash, focused, guards]);
 
   useFocusEffect(
     useCallback(() => {
       const sub = BackHandler.addEventListener("hardwareBackPress", () => {
         const patch = backPatch(stateRef.current.search, settingsParamNames());
         if (!patch) return false;
-        setHash("");
-        router.setParams(patch);
+        const { search: now } = stateRef.current;
+        const next = Object.fromEntries(Object.entries(now).filter(([key]) => !(key in patch)));
+        guards.run({ pathname, search: next }, () => {
+          setHash("");
+          router.setParams(patch);
+        });
         return true;
       });
       return () => sub.remove();
-    }, []),
+    }, [guards, pathname]),
   );
 
   return <NavigationProvider value={value}>{children}</NavigationProvider>;
