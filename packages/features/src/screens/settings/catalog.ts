@@ -1,5 +1,5 @@
 import type { ModelVendor, SecretKind, SecretMetadata } from "@duckbot/domain";
-import { VENDOR_LABELS } from "@duckbot/domain";
+import { AppCategory, VENDOR_LABELS } from "@duckbot/domain";
 import type { AppLogoName } from "@duckbot/ui";
 
 /**
@@ -109,30 +109,26 @@ export function appLogo(toolkit: string): AppLogoName | null {
   return APP_LOGOS[toolkit] ?? null;
 }
 
-/**
- * Category chips (G3). The catalog API has no category yet, so known toolkits map here and the
- * rest go under `More`.
- */
-export const APP_CATEGORIES = ["Productivity", "Developer", "Communication", "Design", "Data"] as const;
-export type AppCategory = (typeof APP_CATEGORIES)[number] | "More";
-
-const APP_CATEGORY: Record<string, AppCategory> = {
-  gmail: "Productivity",
-  googlecalendar: "Productivity",
-  googledrive: "Productivity",
-  googlesheets: "Data",
-  googledocs: "Productivity",
-  notion: "Productivity",
-  github: "Developer",
-  linear: "Developer",
-  slack: "Communication",
-  figma: "Design",
-  airtable: "Data",
+const APP_CATEGORY_LABELS: Record<AppCategory, string> = {
+  email: "Email",
+  calendar: "Calendar",
+  messages: "Messages",
+  files: "Files",
+  tasks: "Tasks",
+  developer: "Developer",
+  design: "Design",
+  data: "Data",
 };
 
-export function appCategory(toolkit: string): AppCategory {
-  return APP_CATEGORY[toolkit] ?? "More";
-}
+const categoryItem = (id: AppCategory) => ({ id, label: APP_CATEGORY_LABELS[id] });
+
+/** Categories of the App catalog (Figma G3). */
+export const CATALOG_CATEGORIES = (["email", "files", "tasks", "developer", "design", "data"] as const).map(
+  categoryItem,
+);
+
+/** Every category. Connected Apps show only the ones that the User has (Figma G25). */
+export const APP_CATEGORIES = AppCategory.options.map(categoryItem);
 
 // ----------------------------------------------------------------------- Vault
 

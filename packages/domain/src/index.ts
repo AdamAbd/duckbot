@@ -2,6 +2,7 @@
  * @duckbot/domain — Zod schemas and pure rules. Zero platform dependencies (no DOM, no
  * Workers, no React Native). Every layer may import it.
  */
+export * from "./app-catalog";
 export * from "./approval";
 export * from "./bot";
 export * from "./brain";

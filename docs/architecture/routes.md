@@ -126,7 +126,7 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `q` (Apps), `mcp`, `review`, and `pair`. It has no `general`, `bots`, or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `q` and `show` (Apps), `mcp`, `review`, and `pair`. It has no `general`, `bots`, or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
 - `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
@@ -154,7 +154,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 - `?settings=models&add=provider` — Add a new Model vendor and save its BYOK Key
 - `?settings=models&add=provider&type=custom` — Add a vendor with its own address (M36)
 - `?settings=apps` — App catalog. The button at the top opens connected Apps
-- `?settings=apps&view=connected` — Connected Apps. An App that needs the User is first
+- `?settings=apps&show=connected` — Connected Apps and custom MCP servers. An App that needs the User is first. The name is `show`, because `view` belongs to Tasks and to the Bot Panel
 - `?settings=apps&app=<id>` — One App: accounts, tools by Action Class, Bots, and vendor information
 - `?settings=apps&add=key` — Add the Composio BYOK Key (dialog on desktop, bottom sheet on mobile)
 - `?settings=apps&q=<query>` — Filtered App catalog search results
@@ -195,7 +195,8 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `
 
 - **Tab:** `id` (the value of `?settings=`), `group`, `label`, `icon`, and `description` for a screen reader. The order in the list is the order on the screen.
 - **`pages`:** the first page, then the detail pages. `when` has the parameters that open a detail page, and the first match opens. `reads` has more parameters, for example `q`. A page gets them in `params` and opens another page with `open({ provider: "openai" })`. `back` is necessary only when Back does not go to the first page.
-- **Header action:** the page calls `useHeaderAction`.
+- **Header action:** the page calls `useHeaderAction`. `media` shows logos before the label. Keep its value with `useMemo`.
+- **`fill`:** the page fills the height, and scrolls its own content. The catalog uses it to keep the mobile search bar at the bottom.
 - **`useStatus`:** the short value and the text of the amber dot. Read data that the app has already, with `useCached`. `Apps` and `Models` read their list one time when Settings opens, because their dot must show before the User opens the tab. Do not add a poll. The text says what the User must do, because a color alone is not sufficient.
 - **`settings`:** the names that `Search settings` finds (#69).
 - **Notifications:** remove `mobileOnly` from its entry to show the tab on each Surface, and remove `NotificationsSection` from the Account page. Both current links then open it.
@@ -224,14 +225,22 @@ Select the User avatar and name at the bottom of the Sidebar. This opens the **U
 
 - **Bot chat:** The Bot Identity shows the avatar, the name, and the active Model. It opens `?panel=profile`. The avatar shows when the Bot thinks, works, or waits.
 - **Active Model:** The Main Model of the Bot, or its Coding Agent. If a different Model answers, the pill shows that Model and its role, for example `Gemini 3 Pro · Backup`. The server records this Model in the steps of the turn.
-- **Actions in a Bot chat:** `History` opens `?panel=memory&view=activity` (the Activity Log). `More` opens `?panel=profile`.
+- **Actions in a Bot chat:** `Work` opens and closes the Work Panel (`?panel=work`). `More` opens `?panel=profile`. On mobile, the two buttons share one pill.
 - **Group:** The pill shows two avatars, the name, and the number of Bots. The menu of the Group is at the right: `Rename`, `Who replies`, `Archive`, and `Delete`. The menu of a Channel has no `Who replies`. After `Delete`, the User goes to `/chat`.
 - **Channel:** The pill shows `#` and the name. The menu of the Channel is at the right.
 - **Other pages:** A centered title and the actions of the page. Tasks also shows `List` and `Board` at the left.
 - **Mobile:** Back is at the left of the pill and opens `/chat`. Pages without a conversation show the Sidebar button.
 - **Small width:** The pill shortens a long name. It does not cover an action.
 
-Planned for M22: the `Work` button opens the Work Panel. This panel shows the Computer screen and the activity, and it is separate from the Bot Panel. The current code does not have the button or the panel.
+### Work Panel
+
+The 400 px Work Panel is beside the chat on web and Desktop. In a narrow window, it covers the chat. On mobile, it is a drawer. The Work Panel and the Bot Panel use the same `panel` parameter, so only one of them is open. The Composer keeps its draft and its files.
+
+- `/chat/<bot>?panel=work` — The current step, the time, the name of the computer, `Stop`, and the activity of one day
+- `/chat/<bot>?panel=work&view=computer` — The computer settings of the Bot, with Back
+
+The panel gets the work of all threads of the Bot from `GET /api/bots/:bot/work`. `Stop` shows "Stopped" only after the server confirms and the work is gone from this list.
+The search of the Activity Log is in Bot Panel `Memory`. The Computer screen and `Take control` come with [M15](../roadmap/phase-3-computers.md).
 
 ### Bot Panel
 

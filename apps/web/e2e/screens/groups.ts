@@ -36,6 +36,8 @@ export const GROUPS = [
       "question",
       "mention-menu",
       "working",
+      "work-idle",
+      "work-panel",
       "working-send-waits",
       "draft-files",
       "send-waits",
@@ -94,7 +96,7 @@ export const GROUPS = [
   {
     id: "11-apps-and-vault",
     name: "Apps and Vault",
-    screens: ["apps", "app-search", "add-mcp", "review-mcp-tools", "vault"],
+    screens: ["apps", "connected-apps", "app-search", "add-mcp", "review-mcp-tools", "vault"],
   },
   {
     id: "12-bot-settings",

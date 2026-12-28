@@ -41,6 +41,13 @@ describe("Settings Modal address (routes.md)", () => {
     ]);
     expect(detail("settings=models&add=provider")).toEqual(["models", { add: "provider" }, { add: "provider" }]);
     expect(detail("settings=apps&add=mcp")).toEqual(["apps", { add: "mcp" }, { add: "mcp" }]);
+    // Tasks and the Bot Panel keep `view` of the page below Settings.
+    expect(detail("settings=apps&show=connected&view=board")).toEqual([
+      "apps",
+      { show: "connected" },
+      { show: "connected" },
+    ]);
+    expect(applyParams("?view=board&settings=apps&show=connected", closedSettingsParams())).toBe("?view=board");
     expect(detail("settings=apps&mcp=m1")).toEqual(["apps", { mcp: true }, { mcp: "m1" }]);
     expect(detail("settings=skills&add=skill")).toEqual(["skills", { add: "skill" }, { add: "skill" }]);
     expect(detail("settings=skills&add=skill&review=weekly")).toEqual([
@@ -96,7 +103,7 @@ describe("the tab list", () => {
   });
 
   it("owns each parameter, and each search entry opens a page that exists", () => {
-    expect(settingsParamNames().sort()).toEqual(["add", "mcp", "pair", "provider", "q", "review", "settings"]);
+    expect(settingsParamNames().sort()).toEqual(["add", "mcp", "pair", "provider", "q", "review", "settings", "show"]);
     for (const tab of settingsTabs(true))
       for (const { label, params } of tab.settings) {
         const search = new URLSearchParams(applyParams("", settingsParams(tab.id, params)));

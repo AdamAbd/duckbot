@@ -39,6 +39,7 @@ import {
   ErrorCard,
   FileDropOverlay,
   FieldDescription,
+  PLATFORM,
   JumpButton,
   MessageList,
   ModelError,
@@ -64,6 +65,8 @@ import { useSession } from "../../app/session";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { appLogo } from "../settings/catalog";
 import { CodingRunCard } from "../computer/coding-run-card";
+import { useNow } from "../desk/shared";
+import { WorkPanel } from "../work/work-panel";
 import { activeModel, isWork } from "./active-model";
 import { ApprovalBlock, useApprovalActions } from "./approval-block";
 import { A4_CHIP_LABELS, useOnboardingItems } from "./onboarding";
@@ -88,17 +91,6 @@ import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
 import { useFileDrop } from "./use-file-drop";
 import { HandoffRow } from "../bots/handoff";
-
-/** Ticks while something is working (Worked Trace timer, Approval expiry). */
-function useNow(intervalMs: number | null): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (intervalMs === null) return;
-    const id = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(id);
-  }, [intervalMs]);
-  return now;
-}
 
 /** True once `value` stayed true for `ms` (Connection Notice shows only after a short delay). */
 export function useReconnectWarning(value: boolean): boolean {
@@ -624,9 +616,17 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
 
   const placeholder = editing ? "Edit your message" : working ? "Add to this while it works" : `Message ${botName}`;
 
+  const workOpen = nav.search["panel"] === "work";
+  const workPanel = workOpen ? (
+    <WorkPanel bot={bot} botName={botName} character={character} store={chat.store} />
+  ) : null;
+  const web = (PLATFORM as string) === "web";
+
   return (
     <AppPage
       active="chats"
+      // On mobile, Work is a drawer. A right panel covers the full screen there.
+      rightPanel={web ? workPanel : null}
       topBar={
         <TopBar
           identity={{
@@ -638,11 +638,12 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
               status: chat.active?.status ?? null,
               step: chat.active && "steps" in chat.active && chat.active.steps.some(isWork) ? "step" : null,
             }),
-            onSelect: () => setSearch({ panel: "profile" }),
+            onSelect: () => setSearch({ panel: "profile", view: undefined }),
           }}
           onBack={() => nav.navigate("/chat")}
-          onHistory={() => setSearch({ panel: "memory", view: "activity" })}
-          onMore={() => setSearch({ panel: "profile" })}
+          onWork={() => setSearch({ panel: workOpen ? undefined : "work", view: undefined })}
+          workOpen={workOpen}
+          onMore={() => setSearch({ panel: "profile", view: undefined })}
         />
       }
       composer={
@@ -717,6 +718,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           </MessageSelection>
         )}
       </Box>
+      {web ? null : workPanel}
       {dragging ? <FileDropOverlay /> : null}
       {preview ? (
         <ChatFilePreview key={preview.id} place={bot} file={preview} onClose={() => setPreview(null)} />
