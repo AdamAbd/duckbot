@@ -127,7 +127,7 @@ The color of the bubbles of one Bot in Groups and Channels. Duck Bot selects it 
 *Do not use*: Bot color, theme color
 
 **Bot Panel**
-The 400 px right-side panel for one Bot with `Profile`, `Policy`, and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`). `Delete Bot` is the last row of `Profile`. The current code uses the names `Brain` and `Computer` and has no `Delete Bot` (planned for M23).
+The 400 px right-side panel for one Bot with `Profile`, `Policy`, and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`). `Delete Bot` is the last row of `Profile`. On a phone, it is a drawer. The current code has no `Delete Bot` (planned for M23).
 *Do not use*: Bot drawer, Customize popover, Context Drawer
 
 **Group**
@@ -182,7 +182,7 @@ The one row on each Bot work turn. While the Bot works, it shows the current ste
 *Do not use*: Thinking log, tool trace, work row, streaming status
 
 **Message Actions**
-The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Direct chat has the bar, React, Copy, and More. Reply and the actions in Groups, Channels, and Threads are planned for M21.
+The bar beside a message bubble with React, Reply, Copy, and More. On mobile, press and hold a message to see the same actions ([chat.md](./docs/architecture/chat.md#message-actions)). Direct chat has all of them. The actions in Groups, Channels, and Threads are planned for M21.
 *Do not use*: Message toolbar, context menu, footer actions
 
 **Reaction**
@@ -190,7 +190,7 @@ One emoji that a User or a Bot adds to a message. It never starts a Turn and nev
 *Do not use*: Emoticon, like, vote
 
 **Quote**
-The text above a message that shows which message, words, or file it replies to. Planned for M21.
+The text above a message that shows which message, words, or file it replies to. Direct chat has it. Groups, Channels, and Threads get it in M21 ([chat.md](./docs/architecture/chat.md#reply)).
 *Do not use*: Citation, reference, mention
 
 **Usage**

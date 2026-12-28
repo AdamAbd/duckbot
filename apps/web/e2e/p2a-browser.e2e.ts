@@ -76,8 +76,12 @@ describe("P2A screens", () => {
   });
 
   it("creates a Bot from the new dialog and lists it under Recent (I1)", () => {
-    a.clickButton("New group or channel");
-    a.waitText("New Bot");
+    a.clickButton("New Bot, Group or Channel");
+    a.waitFor(`document.querySelectorAll('[role="menu"][data-open] [role="menuitem"]').length === 3`);
+    a.js(
+      `[...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent === "New Bot").click() ?? true`,
+    );
+    a.waitFor(`!!document.querySelector("#new-name")`);
     a.fill("#new-name", "Research Bot");
     a.fill("#new-description", "Finds sources and checks facts.");
     shot("I1-new-bot");
@@ -86,6 +90,40 @@ describe("P2A screens", () => {
     a.waitFor(`!!document.querySelector('section[aria-label="Recent"]')`);
     expect(a.js<string>(`document.querySelector('section[aria-label="Recent"]').innerText`)).toContain("Research Bot");
     expect(a.js<number>(post("/api/bots", "POST", { name: "Code Bot", character: "code-bot" }))).toBeLessThan(300);
+  });
+
+  it("changes the name and the instructions beside the chat, and keeps them after a reload (#81)", () => {
+    const panel = `document.querySelector('[data-testid="bot-panel"]')`;
+    const value = (id: string) => `document.querySelector("#${id}")?.value`;
+    a.open(`${servers.webUrl}/chat/code-bot?panel=profile`);
+    a.waitFor(`${value("bot-instructions")} === ""`);
+    // Beside the chat: 400 px, no layer on the page, and the Composer works.
+    expect(a.js<number>(`${panel}.getBoundingClientRect().width`)).toBe(400);
+    expect(
+      a.js<boolean>(
+        `document.querySelector("main").getBoundingClientRect().right <= ${panel}.getBoundingClientRect().left && !document.querySelector('[data-slot$="-overlay"]')`,
+      ),
+    ).toBe(true);
+    a.fill("#bot-name", "Build Bot");
+    a.fill("#bot-instructions", "Write short answers.");
+    shot("J1-profile-changed");
+    a.clickButton("Save");
+    a.waitFor(`![...${panel}.querySelectorAll("button")].some((b) => /^(Save|Saving…|Cancel)$/.test(b.textContent))`);
+    a.waitFor(`document.querySelector('[data-slot="bot-identity"]').innerText.includes("Build Bot")`);
+    a.open(`${servers.webUrl}/chat/code-bot?panel=profile`);
+    a.waitFor(`${value("bot-name")} === "Build Bot" && ${value("bot-instructions")} === "Write short answers."`);
+
+    // On a phone: a drawer without ×. An old link opens the page with its new name.
+    a.viewport(390, 844);
+    a.open(`${servers.webUrl}/chat/code-bot?panel=profile&view=computer`);
+    a.waitFor(`${panel}?.closest('[data-slot="drawer-content"]')?.innerText.includes("Computers")`);
+    expect(a.js<boolean>(`!!${panel}.querySelector('[aria-label="Close"]')`)).toBe(false);
+    a.click('[data-testid="bot-panel"] [aria-label="Back"]');
+    a.waitFor(`${value("bot-name")} === "Build Bot"`);
+    shot("N1-profile");
+    a.viewport(1440, 900);
+    // The next tests use the first name.
+    expect(a.js<number>(post("/api/bots/code-bot", "PATCH", { name: "Code Bot", instructions: "" }))).toBe(200);
   });
 
   it("shows a Handoff with Pause and Reassign while the delegated Bot waits (I2)", () => {
@@ -112,7 +150,7 @@ describe("P2A screens", () => {
     a.fill("#new-name", "Launch team");
     a.click("#member-chief-of-staff");
     a.click("#member-research-bot");
-    a.clickButton("Create");
+    a.clickButton("Create Group");
     a.waitFor(`location.pathname.startsWith("/groups/")`, 30_000);
     a.waitText("I lead this Group", 30_000);
     expect(a.js<string>(`document.querySelector('section[aria-label="Recent"]')?.innerText ?? ""`)).toContain(
@@ -137,7 +175,7 @@ describe("P2A screens", () => {
     a.fill("#new-description", "Price checks and plan changes.");
     a.click("#member-chief-of-staff");
     a.click("#member-research-bot");
-    a.clickButton("Create");
+    a.clickButton("Create Channel");
     a.waitFor(`location.pathname === "/channels/pricing-desk"`, 30_000);
     a.waitText("Price checks and plan changes.", 30_000);
     shot("I4-channel");

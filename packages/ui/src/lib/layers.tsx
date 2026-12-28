@@ -197,3 +197,40 @@ export function useDrawerLayer() {
   };
   return { content, setContent, guard, Container: ContainerContext };
 }
+
+/**
+ * For a panel beside the page, which is not a dialog: the page stays active. The panel takes the focus when it opens
+ * and gives it back when it closes. Escape works from the panel, and when no control has the focus.
+ */
+export function usePanelLayer(keyboard: { page: string; onEscape: () => void } | undefined) {
+  const pressed = React.useRef(false);
+  const [panel, setPanel] = React.useState<HTMLElement | null>(null);
+  const on = keyboard !== undefined;
+  usePressedUnderLayer(on ? panel : null, pressed);
+  const escape = React.useEffectEvent(() => keyboard?.onEscape());
+
+  React.useEffect(() => {
+    if (!on || !panel) return;
+    const doc = panel.ownerDocument;
+    const opener = doc.activeElement;
+    if (!panel.contains(opener)) panel.focus({ preventScroll: true });
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || pressed.current) return;
+      if (event.target === doc.body || panel.contains(event.target as Node)) escape();
+    };
+    doc.addEventListener("keydown", onKey);
+    return () => {
+      doc.removeEventListener("keydown", onKey);
+      // The panel is gone, so its focus went to the body. Another control can have the focus already.
+      if (doc.activeElement === doc.body && opener instanceof HTMLElement) opener.focus({ preventScroll: true });
+    };
+  }, [on, panel]);
+
+  const page = keyboard?.page;
+  React.useEffect(() => {
+    // The control that opened the page is gone with the last page.
+    if (page !== undefined && panel && panel.ownerDocument.activeElement === panel.ownerDocument.body)
+      panel.focus({ preventScroll: true });
+  }, [page, panel]);
+  return setPanel;
+}

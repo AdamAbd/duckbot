@@ -10,7 +10,17 @@ import {
   type QueryKey,
   type UseQueryOptions,
 } from "@tanstack/react-query";
-import type { Approval, ConversationKind, TaskStatus, TaskView } from "@duckbot/domain";
+import type {
+  Approval,
+  Bot,
+  BotSettings,
+  ChannelView,
+  ConversationKind,
+  GroupView,
+  ModelSlots,
+  TaskStatus,
+  TaskView,
+} from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent } from "./ws";
 import {
   createContext,
@@ -351,14 +361,17 @@ export function useModelSlots() {
   return useAuthQuery({ queryKey: queryKeys.modelSlots, queryFn: () => api.getModelSlots() });
 }
 
+/** Each change waits for the one before it and starts from its result, so two fast choices are both saved. */
 export function useSetModelSlots() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: RouteBody<"setModelSlots">) => api.setModelSlots(body),
-    onSuccess: async (data) => {
+    scope: { id: queryKeys.modelSlots.join("/") },
+    mutationFn: async (change: (saved: ModelSlots) => RouteBody<"setModelSlots">) =>
+      api.setModelSlots(change(qc.getQueryData<ModelSlots>(queryKeys.modelSlots) ?? (await api.getModelSlots()))),
+    onSuccess: (data) => {
       qc.setQueryData(queryKeys.modelSlots, data);
-      await qc.invalidateQueries({ queryKey: queryKeys.me });
+      void qc.invalidateQueries({ queryKey: queryKeys.me });
     },
   });
 }
@@ -1525,8 +1538,19 @@ export function useUpdateBot(bot: string) {
   const invalidate = useInvalidateBots();
   const qc = useQueryClient();
   return useMutation({
+    // Without a connection, the save must fail and not wait: the User then sees the error and can try again.
+    networkMode: "always",
     mutationFn: (body: RouteBody<"updateBot">) => api.updateBot(bot, body),
-    onSuccess: async () => {
+    // The server can save the name and then fail on the instructions.
+    onError: () => {
+      void invalidate();
+      void qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) });
+    },
+    onSuccess: async (saved, { instructions }) => {
+      // The screens show the saved text also when the reads below fail.
+      qc.setQueryData<Bot[]>(queryKeys.bots, (all) => all?.map((b) => (b.id === saved.id ? saved : b)));
+      if (instructions !== undefined)
+        qc.setQueryData<BotSettings>(queryKeys.botSettings(bot), (s) => s && { ...s, instructions });
       await invalidate();
       await qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) });
     },
@@ -1632,8 +1656,12 @@ export function useDeleteGroup() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (group: string) => api.deleteGroup(group),
-    // Only the list: a refresh of the open Group returns 404 before the screen can leave it.
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groups, exact: true }),
+    onSuccess: (_answer, group) => {
+      // At once: `Chat` must not open the deleted Group again when the refresh fails.
+      qc.setQueryData<GroupView[]>(queryKeys.groups, (list) => list?.filter((g) => g.id !== group));
+      // Only the list: a refresh of the open Group returns 404 before the screen can leave it.
+      return qc.invalidateQueries({ queryKey: queryKeys.groups, exact: true });
+    },
   });
 }
 
@@ -1717,8 +1745,12 @@ export function useDeleteChannel() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (channel: string) => api.deleteChannel(channel),
-    // Only the list: a refresh of the open Channel returns 404 before the screen can leave it.
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels, exact: true }),
+    onSuccess: (_answer, channel) => {
+      // At once: `Chat` must not open the deleted Channel again when the refresh fails.
+      qc.setQueryData<ChannelView[]>(queryKeys.channels, (list) => list?.filter((c) => c.slug !== channel));
+      // Only the list: a refresh of the open Channel returns 404 before the screen can leave it.
+      return qc.invalidateQueries({ queryKey: queryKeys.channels, exact: true });
+    },
   });
 }
 

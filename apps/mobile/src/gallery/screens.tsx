@@ -198,15 +198,14 @@ function ChatScreen() {
           <BotPanel
             bot="Chief of Staff"
             character="chief-of-staff"
-            status="Asks before making changes"
             view={view}
             onViewChange={setView}
             onClose={() => setPanel(false)}
           >
             <ListSection
-              legend="Brain"
+              legend="Works with"
               items={[
-                { id: "m", title: "Model", description: "Claude Sonnet 5.5", onSelect: () => undefined },
+                { id: "m", title: "Models", description: "Claude Sonnet 5.5", onSelect: () => undefined },
                 { id: "a", title: "Apps", description: "Gmail, Google Calendar", onSelect: () => undefined },
               ]}
             />

@@ -84,7 +84,7 @@ export const ModelSlots = z.object({
 });
 export type ModelSlots = z.infer<typeof ModelSlots>;
 
-/** Per-Bot overrides (`/chat/<bot>?panel=profile&view=brain`). `undefined` = use the global default. */
+/** Per-Bot overrides (`/chat/<bot>?panel=profile&view=models`). `undefined` = use the global default. */
 export const BrainOverrides = z.object({
   /** Interactive chat only. Keep the BYOK slots for unattended work and failover. */
   ...interactive,
@@ -230,4 +230,8 @@ export function effortForModel(ref: ModelRef, effort: Effort): Effort | null {
   if (family !== "openai" && family !== "google" && family !== "anthropic") return null;
   if (!EFFORT_MODELS[family].test(id)) return null;
   return effort === "max" && ref.vendor !== "anthropic" ? "high" : effort;
+}
+
+export function supportsEffort(ref: ModelRef): boolean {
+  return effortForModel(ref, "medium") !== null;
 }

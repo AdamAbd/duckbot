@@ -31,6 +31,12 @@ export function pairOf(members: readonly Pick<MemberBot, "character">[]): readon
   return [a, b];
 }
 
+/** The name that the User sees. The address (`slug`) of a Channel does not change with a Rename. */
+export function useChannelName(): (slug: string) => string {
+  const channels = useChannels();
+  return (slug) => channels.data?.find((c) => c.slug === slug)?.name ?? slug;
+}
+
 const isLive = (item: { archived: boolean }) => !item.archived;
 
 /**
@@ -92,7 +98,7 @@ export function useSidebarRows(): { pinned: SidebarItem[]; recent: SidebarItem[]
     recent.push({
       id: c.id,
       kind: "channel",
-      name: c.slug,
+      name: c.name,
       ...row("channel", c, `/channels/${c.slug}`, c.description),
     });
   recent.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));

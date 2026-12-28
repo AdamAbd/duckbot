@@ -20,7 +20,10 @@ const GROUPS: SettingsModalGroup[] = [
   },
 ];
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const escape = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape", code: "Escape" });
 
@@ -193,4 +196,24 @@ it("closes above a Sheet when the focus is still in the Sheet", async () => {
   fireEvent.keyDown(lower, { key: "Escape", code: "Escape" });
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(onLowerClose).not.toHaveBeenCalled();
+});
+
+it("keeps the bottom bar below the page, outside its scroll area", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+  render(
+    <SettingsModal
+      open
+      onOpenChange={() => {}}
+      groups={GROUPS}
+      tab="models"
+      onTabChange={() => {}}
+      showIndex={false}
+      bottomBar={<input aria-label="Search models" />}
+    >
+      <p>Page</p>
+    </SettingsModal>,
+  );
+  const bar = (await screen.findByLabelText("Search models")).closest('[data-slot="action-bar"]')!;
+  expect(bar.contains(screen.getByText("Page"))).toBe(false);
+  expect(screen.getByText("Page").compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

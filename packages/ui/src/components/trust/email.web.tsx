@@ -1,3 +1,4 @@
+import { cn } from "../../lib/cn";
 import { ThreadCard } from "../card/thread-card";
 import { ApprovalDetails, ApprovalPending } from "./approval";
 import { Button } from "../ui/button";
@@ -7,13 +8,17 @@ import type { EmailCardProps, EmailSendPreviewProps } from "./email.types";
 /** Inbound email in a Bot chat. Read-only: no Approve or Deny. */
 export function EmailCard({ meta, subject, route, preview, onShowEmail, className }: EmailCardProps) {
   return (
-    <ThreadCard className={className} meta={meta} title={subject} description={route}>
-      <p className="rounded-surface bg-muted px-3 py-3">{preview}</p>
-      <div>
-        <Button variant="ghost" onClick={onShowEmail}>
-          Show email
-        </Button>
+    <ThreadCard className={cn("wrap-anywhere", className)} meta={meta} title={subject} description={route}>
+      <div className="rounded-surface bg-muted px-3 py-3">
+        <p className="line-clamp-4 whitespace-pre-wrap">{preview}</p>
       </div>
+      {onShowEmail ? (
+        <div>
+          <Button variant="ghost" onClick={onShowEmail}>
+            Show email
+          </Button>
+        </div>
+      ) : null}
     </ThreadCard>
   );
 }

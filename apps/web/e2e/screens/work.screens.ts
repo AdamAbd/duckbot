@@ -221,6 +221,24 @@ describe("Tasks", () => {
 describe("Groups and Channels", () => {
   it("saves a Group, a Channel, a Thread, and a Handoff, and has every picture", async () => {
     const bots = [COS, "research-bot"];
+    const open = (button: string, ready: string) => () => {
+      s.browser.clickButton(button);
+      s.browser.waitFor(ready);
+    };
+    const menu = `!!document.querySelector('[role="menu"][data-open]')`;
+    await s.shoot("07-groups-and-channels", "new-menu", {
+      path: "/tasks",
+      ready: hasText("Tasks"),
+      prepare: () => {
+        // The wide window shows the sidebar from the start.
+        s.browser.js(`document.querySelector('button[aria-label="Show sidebar"]')?.click() ?? true`);
+        open("New Bot, Group or Channel", menu)();
+      },
+    });
+    await s.shoot("07-groups-and-channels", "new-channel", {
+      path: `/chat/${COS}?new=channel`,
+      ready: dialog("New Channel"),
+    });
     await s.shoot("07-groups-and-channels", "new-group", {
       path: `/chat/${COS}?new=group`,
       ready: dialog("New Group"),
@@ -230,6 +248,24 @@ describe("Groups and Channels", () => {
     await s.shoot("07-groups-and-channels", "group", {
       path: `/groups/${group.id}`,
       ready: hasText("Round limit reached"),
+    });
+    const page = { path: `/groups/${group.id}`, ready: hasText("Round limit reached") };
+    await s.shoot("07-groups-and-channels", "group-menu", { ...page, prepare: open("Group options", menu) });
+    await s.shoot("07-groups-and-channels", "who-replies", {
+      ...page,
+      prepare: () => {
+        open("Group options", menu)();
+        s.browser.js(
+          `[...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent === "Who replies").click() ?? true`,
+        );
+        s.browser.waitFor(`document.querySelectorAll('[role="dialog"] [role="radio"]').length === 4`);
+      },
+    });
+    const old = await s.api.createGroup({ name: "Old launch", bots });
+    await s.api.updateGroup(old.id, { archived: true });
+    await s.shoot("07-groups-and-channels", "group-archived", {
+      path: `/groups/${old.id}`,
+      ready: hasText("This group is archived."),
     });
     const channel = await s.api.createChannel({ name: "pricing", description: "Price checks.", bots });
     const { threadId } = await s.api.postThread(channel.slug, {

@@ -144,6 +144,14 @@ it("opens the linked Thread after Discuss", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
+it("shows the new name of a renamed Channel and opens its address", async () => {
+  const listChannels = async () => [{ ...channel("launch"), name: "release" }];
+  const { navigate } = show({ ...FREE, thread }, { listChannels });
+  expect(await screen.findByText("#release")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Open thread" }));
+  expect(navigate).toHaveBeenCalledWith({ pathname: "/channels/launch", search: { thread: "cthr_1" } });
+});
+
 it("sends one key for a double click", async () => {
   const linkTaskThread = vi.fn(async () => ({ ...FREE, thread }));
   const { navigate } = show(FREE, { linkTaskThread });

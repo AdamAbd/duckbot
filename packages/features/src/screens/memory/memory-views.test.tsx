@@ -61,6 +61,7 @@ const queries: { current: QueryClient | null } = { current: null };
 function Panel() {
   queries.current = useQueryClient();
   const nav = useOverlayNavigation();
+  go.current = nav.setParams;
   return (
     <BotPanelHost
       renderMemory={(drill, bot, open) => (
@@ -69,6 +70,8 @@ function Panel() {
     />
   );
 }
+
+const go: { current: (update: Record<string, string | null>) => void } = { current: () => {} };
 
 function mount(query: string, methods: Parameters<typeof fakeClient>[0]) {
   const href = { current: "" };
@@ -233,6 +236,31 @@ describe("on a phone", () => {
     expect(href.current).toBe(`${MEMORY}&view=long-term`);
   });
 
+  it("a link opens the panel and its Memory page together, and Escape closes only the page", async () => {
+    phone(true);
+    const href = mount("", { memoryChangelog: async () => [] });
+    await screen.findByRole("button", { name: /^Changes/ });
+    // The list of Bots is in the cache from now on.
+    act(() => go.current({ panel: null }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    act(() => go.current(botPanelParams("memory", { view: "changes" })));
+    const page = await screen.findByRole("dialog", { name: "Memory changes" });
+    await waitFor(() => expect(page.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(page, { key: "Escape" });
+    await waitFor(() => expect(href.current).toBe(MEMORY));
+    expect(screen.getByTestId("bot-panel")).toBeTruthy();
+  });
+
+  it("a page that opens from the Memory drawer closes alone", async () => {
+    phone(true);
+    const href = mount("", { memoryChangelog: async () => [] });
+    fireEvent.click(await screen.findByRole("button", { name: /^Changes/ }));
+    const page = await screen.findByRole("dialog", { name: "Memory changes" });
+    fireEvent.keyDown(page, { key: "Escape" });
+    await waitFor(() => expect(href.current).toBe(MEMORY));
+    expect(screen.getByTestId("bot-panel")).toBeTruthy();
+  });
+
   it.each([
     ["view=profile", "About you"],
     ["view=long-term", "Long-term memory"],
@@ -249,6 +277,8 @@ describe("on a phone", () => {
     const drawer = await screen.findByRole("dialog", { name: title });
     expect(drawer.dataset["slot"]).toBe("drawer-content");
     expect(within(drawer).queryByRole("button", { name: "Close" })).toBeNull();
+    // The drawer is ready for the keyboard.
+    await waitFor(() => expect(drawer.contains(document.activeElement)).toBe(true));
     fireEvent.keyDown(drawer, { key: "Escape" });
     await waitFor(() => expect(href.current).toBe(MEMORY));
     expect(screen.getByRole("tab", { name: "Memory", hidden: true }).getAttribute("aria-selected")).toBe("true");
