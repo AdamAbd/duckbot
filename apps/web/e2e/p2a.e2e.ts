@@ -591,7 +591,7 @@ describe("M21 attached files", () => {
     const id = crypto.randomUUID();
     await api.uploadChatFile(COS, { id, name, mime: "image/png", size, data });
     const { token } = await otherUser();
-    const get = (auth: string) =>
+    const get = (auth: string | null) =>
       fetch(`${servers.webUrl}/api/bots/${COS}/attachments?id=${id}`, {
         headers: { authorization: `Bearer ${auth}`, origin: servers.webUrl },
       });
