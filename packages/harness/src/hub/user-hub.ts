@@ -23,6 +23,7 @@ import {
   type PushPayload,
   EMPTY_MODEL_SLOTS,
   catalogModelIds,
+  isChatModel,
   MAX_MODEL_FAVORITES,
   type ModelCatalog,
   ModelFavorites,
@@ -32,6 +33,8 @@ import {
   InfisicalConfigInput,
   MODEL_KEY_BINDINGS,
   MODEL_KEY_NAMES,
+  modelKey,
+  ModelSlot,
   ModelSlots,
   OnboardingAction,
   onboardingChips,
@@ -131,6 +134,9 @@ export class ModelKeyMissingError extends Error {
     this.name = "ModelKeyMissingError";
   }
 }
+
+/** The three slots, global or of one Bot. */
+type ChatSlots = Partial<Record<ModelSlot, { model: ModelRef } | null>>;
 
 /** A rule conflict the Worker maps to HTTP 409 (`conflict`). */
 export class HubConflictError extends Error {
@@ -1007,7 +1013,12 @@ export class UserHub extends Agent<HarnessEnv> {
 
   // ------------------------------------------------- vendors and Model Slots
 
-  private ensureVendor(vendor: ModelVendor, baseUrl: string | null = null, models: string[] = []): void {
+  private ensureVendor(
+    vendor: ModelVendor,
+    baseUrl: string | null = null,
+    models: string[] = [],
+    on = (_: string) => true,
+  ): void {
     const existing = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
     if (existing) return;
     const nowMs = Date.now();
@@ -1016,7 +1027,7 @@ export class UserHub extends Agent<HarnessEnv> {
       .values({
         vendor,
         baseUrl,
-        models: models.map((id) => ({ id, enabled: true })),
+        models: models.map((id) => ({ id, enabled: on(id) })),
         createdAt: nowMs,
         updatedAt: nowMs,
       })
@@ -1089,7 +1100,10 @@ export class UserHub extends Agent<HarnessEnv> {
     }
     const existing = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, input.vendor)).get();
     if (existing) throw new HubConflictError("This vendor is already added");
-    this.ensureVendor(input.vendor, input.baseUrl ?? null, input.models);
+    const catalog = await this.modelCatalog();
+    // A Model that is not for chat starts off.
+    const chat = (model: string) => isChatModel({ vendor: input.vendor, model }, catalog);
+    this.ensureVendor(input.vendor, input.baseUrl ?? null, input.models, chat);
     return this.listVendors();
   }
 
@@ -1106,20 +1120,33 @@ export class UserHub extends Agent<HarnessEnv> {
       if (input.models || input.baseUrl || vendor === "openai-compatible")
         throw new HubConflictError("Refresh a supported provider separately.");
       try {
-        const [ids, catalog] = await Promise.all([
-          discoverModels(vendor, existing.baseUrl, (url) => this.resolveModelKey(vendor, url)),
-          this.modelCatalog(),
-        ]);
+        const catalog = await this.modelCatalog();
+        const listed = await discoverModels(
+          vendor,
+          existing.baseUrl,
+          (url) => this.resolveModelKey(vendor, url),
+          undefined,
+          catalog,
+        );
+        const ids = listed.map((m) => m.id);
         const current = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
         if (!current || current.updatedAt !== existing.updatedAt) throw new Error();
         const models = existing.models as VendorEntry["models"];
         const known = new Set(models.map((m) => canonicalModelId(vendor, m.id)));
         const suggested = new Set(catalogModelIds(vendor, catalog, "suggested"));
+        const types = new Map(listed.map((m) => [canonicalModelId(vendor, m.id), m.type]));
+        const added = listed
+          .filter((m) => !known.has(canonicalModelId(vendor, m.id)))
+          .map((m) => ({ ...m, enabled: suggested.has(m.id) }));
+        const chat = (m: (typeof added)[number]) => isChatModel({ vendor, model: m.id }, catalog, m.type);
         input.models = [
-          ...models,
-          ...ids
-            .filter((id) => !known.has(canonicalModelId(vendor, id)))
-            .map((id) => ({ id, enabled: suggested.has(id) })),
+          ...models.map((m) => {
+            const type = types.get(canonicalModelId(vendor, m.id));
+            return type ? { ...m, type } : m;
+          }),
+          // Chat first: a long list must not lose them at the limit.
+          ...added.filter(chat),
+          ...added.filter((m) => !chat(m)),
         ].slice(0, 1000);
         // The live list is first: the picker does not suggest a Model that it does not have. A Model
         // that comes into the catalog later is new, so the picker can suggest it.
@@ -1149,8 +1176,14 @@ export class UserHub extends Agent<HarnessEnv> {
       // a choice of the User, so the catalog and the live list continue to control it.
       const suggested = new Set(catalogModelIds(vendor, await this.modelCatalog(), "suggested"));
       const current = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
-      const saved = new Set((current?.models as VendorEntry["models"] | undefined)?.map((m) => m.id));
-      input.models = input.models.filter((m) => !m.enabled || !suggested.has(m.id) || saved.has(m.id));
+      const saved = new Map((current?.models as VendorEntry["models"] | undefined)?.map((m) => [m.id, m.type]));
+      input.models = input.models
+        .filter((m) => !m.enabled || !suggested.has(m.id) || saved.has(m.id))
+        // The type is from the vendor, never from the app. An older app does not send it back.
+        .map(({ id, enabled }) => {
+          const type = saved.get(id);
+          return type ? { id, enabled, type } : { id, enabled };
+        });
     }
     this.db
       .update(schema.vendors)
@@ -1214,8 +1247,32 @@ export class UserHub extends Agent<HarnessEnv> {
       if (options.echoModelId && slot.model.model === options.echoModelId) continue;
       if (!(await this.hasModelKey(slot.model.vendor))) throw new ModelKeyMissingError(slot.model.vendor);
     }
+    await this.assertChatModels(slots, await this.getModelSlots());
     this.writeModelSlots(slots);
     return slots;
+  }
+
+  /**
+   * Refuse a Model that is not for chat as Main, Background, or Backup Model, also for one Bot. A
+   * Model that is in `saved` stays valid, so the User can change the other slots.
+   */
+  async assertChatModels(next: ChatSlots, saved: ChatSlots = {}): Promise<void> {
+    return rpc(async () => {
+      const models = (slots: ChatSlots) => ModelSlot.options.flatMap((slot) => slots[slot]?.model ?? []);
+      const kept = new Set(models(saved).map(modelKey));
+      const changed = models(next).filter((ref) => !kept.has(modelKey(ref)));
+      if (!changed.length) return;
+      const catalog = await this.modelCatalog();
+      const rows = this.db.select().from(schema.vendors).all();
+      for (const ref of changed) {
+        const id = canonicalModelId(ref.vendor, ref.model);
+        const listed = (rows.find((r) => r.vendor === ref.vendor)?.models as VendorEntry["models"] | undefined)?.find(
+          (m) => canonicalModelId(ref.vendor, m.id) === id,
+        );
+        if (!isChatModel(ref, catalog, listed?.type))
+          throw new HubConflictError(`${ref.model} is not a chat model. Choose a different model.`);
+      }
+    });
   }
 
   private modelFavorites(): ModelFavorites {
@@ -1293,6 +1350,7 @@ export class UserHub extends Agent<HarnessEnv> {
     switch (action.action) {
       case "choose-model": {
         const model: ModelRef = { vendor: action.vendor, model: action.model };
+        await this.assertChatModels({ main: { model } });
         const workersAI = action.vendor === "workers-ai";
         // Older apps send the account ID here. Now the A3 card asks for it together with the token.
         if (workersAI && action.accountId) this.setWorkersAccount(action.accountId, action.model);

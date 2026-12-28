@@ -1,16 +1,16 @@
-import { useComputers, useModelSlots, useSetModelSlots, useVendors } from "@duckbot/data";
-import { ModelSlot, type VendorEntry } from "@duckbot/domain";
+import { useComputers, useModelCatalog, useModelSlots, useSetModelSlots, useVendors } from "@duckbot/data";
+import { ModelSlot, type ModelCatalog, type VendorEntry } from "@duckbot/domain";
 import { Box, Button, Icon, InlineEmpty, ListRow, ListSection, SectionHeader, Text, useIsMobile } from "@duckbot/ui";
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
-import { VENDOR_LOGOS, modelLabel, providerProblem } from "../catalog";
+import { VENDOR_LOGOS, modelLabel, providerProblem, visibleModels } from "../catalog";
 import { Logo, NotReady, SearchField, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { SlotCards } from "../slot-cards";
 
 /** `10 models on` */
-function modelsOn(v: VendorEntry): string {
-  const on = v.models.filter((m) => m.enabled).length;
+function modelsOn(v: VendorEntry, catalog: ModelCatalog): string {
+  const on = visibleModels(v, catalog).filter((m) => m.enabled).length;
   return on ? `${on} ${on === 1 ? "model" : "models"} on` : "No models on";
 }
 
@@ -72,11 +72,12 @@ function Results({
   onOpenProvider: (vendor: string) => void;
   onClear: () => void;
 }) {
+  const catalog = useModelCatalog();
   const query = q.trim().toLowerCase();
   const hit = (text: string) => text.toLowerCase().includes(query);
   const found = vendors.flatMap((v) => [
-    ...(hit(v.label) ? [{ v, title: v.label, description: modelsOn(v) }] : []),
-    ...v.models
+    ...(hit(v.label) ? [{ v, title: v.label, description: modelsOn(v, catalog) }] : []),
+    ...visibleModels(v, catalog)
       .filter((m) => hit(`${m.id} ${modelLabel(m.id)}`))
       .map((m) => ({ v, title: modelLabel(m.id), description: `${v.label} · ${m.enabled ? "On" : "Off"}`, id: m.id })),
   ]);
@@ -149,6 +150,7 @@ export function ModelsPage({
   const slotsQuery = useModelSlots();
   const vendorsQuery = useVendors();
   const setSlots = useSetModelSlots();
+  const catalog = useModelCatalog();
 
   if (!slotsQuery.data || !vendorsQuery.data) return <NotReady queries={[slotsQuery, vendorsQuery]} rows={5} />;
   const slots = slotsQuery.data;
@@ -218,7 +220,7 @@ export function ModelsPage({
                         {problem.label}
                       </Text>
                     ) : (
-                      modelsOn(v)
+                      modelsOn(v, catalog)
                     )
                   }
                   broken={Boolean(problem)}

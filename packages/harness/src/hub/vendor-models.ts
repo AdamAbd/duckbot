@@ -1,4 +1,14 @@
-import { canonicalModelId, type ModelSlots, type ModelVendor, type VendorEntry } from "@duckbot/domain";
+import {
+  canonicalModelId,
+  isVisibleModelType,
+  MODEL_CATALOG,
+  modelType,
+  type ModelCatalog,
+  type ModelSlots,
+  type ModelType,
+  type ModelVendor,
+  type VendorEntry,
+} from "@duckbot/domain";
 import { resolveModelEndpoint } from "../turn/model-router";
 
 export class CatalogError extends Error {
@@ -12,6 +22,59 @@ interface CatalogModel {
   type?: string;
   task?: { name?: string };
   architecture?: { output_modalities?: string[] };
+  modalities?: { output?: string[] };
+}
+
+/** A Model of the live list. `type` is absent when the vendor gives none. */
+export interface ListedModel {
+  id: string;
+  type?: ModelType;
+}
+
+const WORKERS_TASKS: Record<string, ModelType> = {
+  "Text Generation": "chat",
+  "Text-to-Image": "image",
+  "Text-to-Speech": "speech",
+  "Automatic Speech Recognition": "transcription",
+};
+const GATEWAY_TYPES: Record<string, ModelType> = {
+  language: "chat",
+  image: "image",
+  speech: "speech",
+  transcription: "transcription",
+  evaluation: "decision",
+  realtime: "realtime",
+};
+const OPENROUTER_OUTPUTS: Record<string, ModelType> = {
+  text: "chat",
+  image: "image",
+  speech: "speech",
+  transcription: "transcription",
+  decisions: "decision",
+};
+
+/** The type that the vendor gives. OpenAI, Google, and Anthropic give none. */
+function listedType(vendor: ModelVendor, m: CatalogModel): ModelType | undefined {
+  if (vendor === "workers-ai") return m.task?.name ? (WORKERS_TASKS[m.task.name] ?? "other") : undefined;
+  if (vendor === "vercel-ai-gateway") {
+    // The gateway lists a chat Model that makes pictures as a language Model.
+    if (m.type === "language" && m.modalities?.output?.includes("image")) return "image";
+    return GATEWAY_TYPES[m.type ?? ""] ?? "other";
+  }
+  // The first output is the main one: `image, text` makes pictures, and `text, image` is a router.
+  const output = m.architecture?.output_modalities?.[0];
+  return output ? (OPENROUTER_OUTPUTS[output] ?? "other") : undefined;
+}
+
+function listUrls(vendor: ModelVendor, baseURL: string): string[] {
+  if (vendor === "workers-ai") {
+    const search = baseURL.replace(/\/v1$/, "/models/search");
+    // One list for each task: one page has 100 Models at most.
+    return Object.keys(WORKERS_TASKS).map((task) => `${search}?task=${encodeURIComponent(task)}&per_page=100`);
+  }
+  // Without this parameter, OpenRouter lists only Models that write text.
+  const outputs = vendor === "openrouter" ? `?output_modalities=${Object.keys(OPENROUTER_OUTPUTS).join(",")}` : "";
+  return [`${baseURL}/models${outputs}`];
 }
 
 /** Two providers show their list to everyone, so it does not test the key. */
@@ -22,37 +85,39 @@ export async function discoverModels(
   base: string | null,
   resolve: (url: string) => Promise<string>,
   request: typeof fetch = (url, init) => fetch(url, init),
-) {
+  catalog: ModelCatalog = MODEL_CATALOG,
+): Promise<ListedModel[]> {
   const { baseURL } = resolveModelEndpoint({}, { vendor, model: "catalog" }, base);
-  const url =
-    vendor === "workers-ai"
-      ? baseURL.replace(/\/v1$/, "/models/search?task=Text%20Generation&per_page=100")
-      : baseURL + "/models";
+  const urls = listUrls(vendor, baseURL);
   const headers = new Headers({ accept: "application/json" });
   if (catalogNeedsKey(vendor)) {
-    const key = await resolve(url);
+    const key = await resolve(urls[0]!);
     if (vendor === "anthropic") {
       headers.set("x-api-key", key);
       headers.set("anthropic-version", "2023-06-01");
     } else headers.set("authorization", "Bearer " + key);
   }
-  const res = await request(url, { headers, redirect: "manual", signal: AbortSignal.timeout(10000) });
-  if (!res.ok) throw new CatalogError(res.status);
-  const body = (await res.json()) as { data?: CatalogModel[]; result?: CatalogModel[] };
-  const ids = new Set<string>();
-  for (const m of (vendor === "workers-ai" ? body.result : body.data) ?? []) {
+  const lists = await Promise.all(
+    urls.map(async (url) => {
+      const res = await request(url, { headers, redirect: "manual", signal: AbortSignal.timeout(10000) });
+      if (!res.ok) throw new CatalogError(res.status);
+      const body = (await res.json()) as { data?: CatalogModel[]; result?: CatalogModel[] };
+      return (vendor === "workers-ai" ? body.result : body.data) ?? [];
+    }),
+  );
+  const models = new Map<string, ListedModel>();
+  for (const m of lists.flat()) {
     const id = vendor === "workers-ai" ? m.name : m.id?.replace(/^models\//, "");
     if (!id || id.length > 200 || /\s/.test(id)) continue;
-    if (vendor === "workers-ai" && m.task?.name && m.task.name !== "Text Generation") continue;
-    if (vendor === "vercel-ai-gateway" && m.type !== "language") continue;
-    if (m.architecture?.output_modalities && !m.architecture.output_modalities.includes("text")) continue;
-    if (vendor === "openai" && !/^(gpt-|o\d|chatgpt-)/.test(id)) continue;
-    if (vendor === "google" && !/^gem(ini|ma)/.test(id)) continue;
-    if (/embedding|realtime|transcrib|tts|image-|audio-|moderation|deep-research/i.test(id)) continue;
-    ids.add(id);
+    // These lists also have Models that Duck Bot cannot use, and they give no type.
+    if (vendor === "openai" && !/^(gpt-|o\d|chatgpt-|whisper-|tts-|dall-e-)/.test(id)) continue;
+    if (vendor === "google" && !/^(gem(ini|ma)|imagen|nano-banana)/.test(id)) continue;
+    const type = listedType(vendor, m);
+    if (!isVisibleModelType(modelType({ vendor, model: id }, catalog, type))) continue;
+    models.set(id, type ? { id, type } : { id });
   }
-  if (!ids.size) throw new Error("No chat models found");
-  return [...ids];
+  if (!models.size) throw new Error("No models found");
+  return [...models.values()];
 }
 
 /**

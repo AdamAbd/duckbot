@@ -358,13 +358,14 @@ it("preserves the main OpenRouter Model across a filtered search", async () => {
     </Providers>,
   );
   const search = await screen.findByPlaceholderText("Search models");
-  expect(await screen.findByText("Main model · Always on")).toBeTruthy();
+  expect(await screen.findByText("In use")).toBeTruthy();
   fireEvent.change(search, { target: { value: "SCOUT" } });
   expect(screen.getAllByRole("switch")).toHaveLength(1);
   expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
   fireEvent.change(search, { target: { value: "" } });
-  expect(screen.getByText("Main model · Always on")).toBeTruthy();
-  expect(screen.getAllByRole("switch")[0]?.hasAttribute("disabled")).toBe(true);
+  expect(screen.getByText("In use")).toBeTruthy();
+  // A Model in use has no switch.
+  expect(screen.getAllByRole("switch")).toHaveLength(1);
   expect(updateVendor).not.toHaveBeenCalled();
 });
 it("reviews all six MCP Action Classes before the User confirms access", async () => {

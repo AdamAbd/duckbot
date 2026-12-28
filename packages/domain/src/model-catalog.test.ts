@@ -5,7 +5,10 @@ import {
   effortForModel,
   EffortLevels,
   MODEL_CATALOG,
+  ModelCatalogFile,
   modelCapabilities,
+  modelType,
+  type ModelType,
   nearestEffort,
   sameEffortAs,
   supportedEfforts,
@@ -16,12 +19,13 @@ const ref = (vendor: ModelRef["vendor"], model: string): ModelRef => ({ vendor, 
 const ALL = ["low", "medium", "high", "max"];
 
 describe("Model catalog", () => {
-  it("has at least one Effort level in each entry of the snapshot", () => {
+  it("has a type in each entry of the snapshot, and an Effort level for each chat Model", () => {
     const entries = Object.entries(MODEL_CATALOG);
     expect(entries.length).toBeGreaterThan(80);
-    for (const [id, { effort }] of entries) {
+    for (const [id, { effort, type }] of entries) {
       expect(id).toMatch(/^(openai|anthropic|google)\/[a-z0-9.-]+$/);
-      expect(Object.keys(EffortLevels.parse(effort)).length).toBeGreaterThan(0);
+      expect(type).toBeTruthy();
+      if (type === "chat") expect(Object.keys(EffortLevels.parse(effort)).length).toBeGreaterThan(0);
     }
   });
 
@@ -101,5 +105,64 @@ describe("Model catalog", () => {
     expect(supportedEfforts(ref("openai", "gpt-9"), catalog)).toEqual(["low", "high"]);
     expect(effortForModel(ref("openai", "gpt-9"), "max", catalog)).toBe("xhigh");
     expect(modelCapabilities(ref("openai", "gpt-5.5"), catalog)).toBeNull();
+  });
+});
+
+describe("Model type", () => {
+  it.each<[ModelRef["vendor"], string, ModelType]>([
+    ["openai", "gpt-5.5", "chat"],
+    ["openai", "gpt-4.1", "chat"],
+    ["openai", "gpt-image-1.5", "image"],
+    ["openai", "chatgpt-image-latest", "image"],
+    ["openai", "dall-e-3", "image"],
+    ["openai", "gpt-4o-mini-tts-2025-12-15", "speech"],
+    ["openai", "gpt-4o-transcribe", "transcription"],
+    ["openai", "whisper-1", "transcription"],
+    ["openai", "gpt-realtime-mini", "realtime"],
+    ["openai", "gpt-4o-audio-preview", "other"],
+    ["openai", "o3-deep-research", "other"],
+    ["google", "models/gemini-3-pro-image", "image"],
+    ["google", "imagen-4.0-generate-001", "image"],
+    ["google", "gemini-2.5-flash-preview-tts", "speech"],
+    ["google", "gemini-3.1-flash-live-preview", "realtime"],
+    ["google", "gemini-embedding-001", "other"],
+    ["openrouter", "typesafe/jev-1.16", "decision"],
+    ["openrouter", "typesafe/jev-router", "chat"],
+    ["openrouter", "openai/gpt-image-2", "image"],
+    ["workers-ai", "@cf/meta/llama-4-scout", "chat"],
+    // The ID of a custom provider can be any text.
+    ["openai-compatible", "my-image-tts", "chat"],
+  ])("of %s %s is %s without vendor data", (vendor, model, type) => {
+    expect(modelType(ref(vendor, model))).toBe(type);
+  });
+
+  it("uses the Model catalog, then the vendor, then the Model ID", () => {
+    const flux = ref("openrouter", "example/flux");
+    expect(modelType(flux)).toBe("chat");
+    expect(modelType(flux, MODEL_CATALOG, "image")).toBe("image");
+    expect(modelType(flux, { "example/flux": { effort: null, type: "speech" } }, "image")).toBe("speech");
+    // An entry without a type, from before this field.
+    expect(modelType(flux, { "example/flux": { effort: null } }, "image")).toBe("image");
+    // Vendors list live voice as speech, and research agents as language Models.
+    expect(modelType(ref("vercel-ai-gateway", "elevenlabs/scribe-v2-realtime"), MODEL_CATALOG, "transcription")).toBe(
+      "realtime",
+    );
+    expect(modelType(ref("vercel-ai-gateway", "openai/o3-deep-research"), MODEL_CATALOG, "chat")).toBe("other");
+    expect(modelType(ref("openrouter", "bytedance-seed/seed-audio-1-5"), MODEL_CATALOG, "speech")).toBe("speech");
+  });
+
+  it("is optional in the remote file, and an unknown type hides only its Model", () => {
+    const { models } = ModelCatalogFile.parse({
+      version: 1,
+      models: {
+        "openai/gpt-9": { effort: null },
+        "openai/gpt-9-paint": { effort: null, type: "image", suggested: true },
+        "openai/gpt-9-smell": { effort: null, type: "smell", suggested: true },
+      },
+    });
+    const types = ["gpt-9", "gpt-9-paint", "gpt-9-smell"].map((id) => modelType(ref("openai", id), models));
+    expect(types).toEqual(["chat", "image", "other"]);
+    // A Model that is not for chat starts off.
+    expect(catalogModelIds("openai", models, "suggested")).toEqual([]);
   });
 });

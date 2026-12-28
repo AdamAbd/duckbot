@@ -271,14 +271,14 @@ describe("Settings (lanes G, H)", () => {
     const main = { model: { vendor: "openrouter", model: "meta-llama/llama-4-maverick" }, effort: "medium" };
     expect(api("PUT", "/api/settings/models", { main, background: null, backup: null }).status).toBe(200);
     open(`/chat/${BOT}?settings=models&provider=openrouter`);
-    waitText("Main model · Always on");
+    waitText("In use");
     fill("Search models", "scout");
-    await until(() => !ab("get", "text", "body").includes("Main model · Always on"));
-    waitText("1 result");
+    await until(() => !ab("get", "text", "body").includes("In use"));
+    waitText("All 1");
     ab("press", "Control+a");
     ab("press", "Backspace");
     await until(() => evalJs<boolean>('document.querySelector(\'input[placeholder="Search models"]\').value === ""'));
-    waitText("Main model · Always on");
+    waitText("In use");
     expect(api("GET", "/api/settings/models").json).toMatchObject({ main: { model: main.model } });
   });
   it("adds a provider with a key, then sets the model slots", async () => {

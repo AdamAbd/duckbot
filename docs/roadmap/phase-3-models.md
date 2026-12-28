@@ -2,7 +2,7 @@
 
 [Models flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) · Code and vendor check 24 December 2026
 
-**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The work has not started.
+**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The Models of a provider are in groups by type ([#204](https://github.com/AdamAbd/duckbot/issues/204)). The other work of M37 and M44 has not started.
 
 **Goal:** The User sees only the options that each Model supports. The User can also select Models for decisions, images, and voice.
 
@@ -108,6 +108,7 @@ The owner made these decisions on 24 December 2026.
 - The Background Model does the Auto-Review check. It must reply with the text `ALLOW` (`packages/harness/src/permissions/auto-review.ts`).
 - The Background Model also selects the Bots that reply in a Group in `Auto` mode (`packages/harness/src/groups/group-engine.ts`).
 - The harness installs `@tanstack/ai` 1.15.0. This version exports `decide`, `generateImage`, `generateSpeech`, and `generateTranscription`.
+- The Model catalog has a type for each Model ([harness.md](../architecture/harness.md)). Use `modelType()` to fill the picker of an Advanced Model.
 - The code has no image, speech, transcription, or live voice function.
 
 ### Delivery order

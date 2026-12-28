@@ -4,10 +4,12 @@ import {
   CODING_AGENT_LABELS,
   Effort,
   EFFORT_LABELS,
+  isChatModel,
   modelKey,
   nearestEffort,
   sameEffortAs,
   supportedEfforts,
+  type ModelCatalog,
   type ModelRef,
   type ModelSlot,
   type ModelSlots,
@@ -17,7 +19,7 @@ import { Box, Button, Icon, InlineEmpty, Text, ToggleGroup, ToggleGroupItem } fr
 import { Check, Plus, Star } from "lucide-react";
 import { useState } from "react";
 import { AGENT_LOGOS } from "../computer/bridge";
-import { MODEL_LOGOS, modelLabel } from "./catalog";
+import { MODEL_LOGOS, modelLabel, visibleModels } from "./catalog";
 import { ClaudeControls, CodexControls, decodeModel, encodeModel, NONE_VALUE } from "./model-picker";
 import { errorMessage, Logo, NotReady, SearchField, showError } from "./parts";
 
@@ -25,10 +27,13 @@ const FAVORITES = "favorites";
 const AGENT = "agent:";
 const isAgent = (source: string) => source.startsWith(AGENT);
 
-/** The Models of the pickers: the ones that are on, and the one in use, also when it is off. */
-function pickerModels(v: VendorEntry, current: ModelRef | null): string[] {
-  const on = v.models.filter((m) => m.enabled).map((m) => m.id);
-  return current?.vendor === v.vendor && !on.includes(current.model) ? [current.model, ...on] : on;
+/** The Models of the pickers: the chat Models that are on, and the one in use, also when it is off. */
+function pickerModels(v: VendorEntry, current: ModelRef | null, catalog: ModelCatalog): string[] {
+  const chat = visibleModels(v, catalog).filter((m) => m.type === "chat");
+  const on = chat.filter((m) => m.enabled).map((m) => m.id);
+  const used = current?.vendor === v.vendor && !on.includes(current.model) ? current : null;
+  const listed = v.models.find((m) => m.id === used?.model)?.type;
+  return used && isChatModel(used, catalog, listed) ? [used.model, ...on] : on;
 }
 
 export interface SlotPickerProps {
@@ -112,7 +117,7 @@ export function SlotPicker({
     });
 
   const found = (searching || favoritesPane ? vendors : vendor ? [vendor] : []).flatMap((v) =>
-    pickerModels(v, value?.model ?? null)
+    pickerModels(v, value?.model ?? null, catalog)
       .filter((id) => {
         const text = `${id} ${modelLabel(id)} ${v.label}`.toLowerCase();
         return words.every((word) => text.includes(word));
