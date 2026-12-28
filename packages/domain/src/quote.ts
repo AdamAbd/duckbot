@@ -19,6 +19,15 @@ export const Quote = z.object({
 });
 export type Quote = z.infer<typeof Quote>;
 
+/** A Quote in a Group or a Thread. The server finds the author from the original message. */
+export const SurfaceQuote = Quote.extend({
+  /** Only for a message of a Bot. */
+  botId: Id.optional(),
+  /** Only for a Bot that is no longer a member. */
+  name: z.string().optional(),
+});
+export type SurfaceQuote = z.infer<typeof SurfaceQuote>;
+
 /** The original message, as `quoteOf` needs it. */
 export interface QuoteSource {
   messageId: string;

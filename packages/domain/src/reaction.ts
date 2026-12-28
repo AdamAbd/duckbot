@@ -19,6 +19,18 @@ export const MessageReactions = z.object({
 });
 export type MessageReactions = z.infer<typeof MessageReactions>;
 
+/** A reaction in a Group, a Channel or a Thread, where more Bots react. */
+export const SurfaceReaction = Reaction.extend({
+  /** Only for a Bot. */
+  botId: Id.optional(),
+  /** Only for a Bot that is no longer a member. */
+  name: z.string().optional(),
+});
+export type SurfaceReaction = z.infer<typeof SurfaceReaction>;
+
+export const SurfaceMessageReactions = MessageReactions.extend({ reactions: z.array(SurfaceReaction) });
+export type SurfaceMessageReactions = z.infer<typeof SurfaceMessageReactions>;
+
 export const QUICK_EMOJIS = ["👍", "👎", "❤️", "😂", "🎉", "👀"] as const;
 
 /**

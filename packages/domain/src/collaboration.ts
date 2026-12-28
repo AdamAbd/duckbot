@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { ChatFileState, MAX_CHAT_FILES, SentChatFile, splitChatFiles } from "./chat-files";
 import { Id, Slug, Timestamp } from "./ids";
+import { Quote, SurfaceQuote } from "./quote";
+import { SurfaceReaction } from "./reaction";
 
 /** Phase 2 (M6). Every Group and Channel holds one User and multiple Bots (ADR 0006). */
 
@@ -180,6 +182,16 @@ const Attachments = z.array(SentChatFile).default([]);
 /** What the last Bot could not read, by file id. */
 const FileStates = z.record(z.string(), ChatFileState).optional();
 
+/** For the Message Actions. A value from a newer server must not break the list of messages. */
+const ActionFields = {
+  /** What this message of the User replies to. */
+  quote: SurfaceQuote.optional().catch(undefined),
+  /** The oldest first. At most one for each author. */
+  reactions: z.array(SurfaceReaction).optional().catch(undefined),
+  /** The Run whose steps `Show steps` opens. Only on its last bubble, and only when it has steps. */
+  stepsOf: Id.optional(),
+};
+
 export const GroupMessage = z.object({
   id: Id,
   groupId: Id,
@@ -193,6 +205,7 @@ export const GroupMessage = z.object({
   cards: z.array(SurfaceCard).default([]),
   /** Suggestion Chips (up to three), on the last introduction only. */
   chips: z.array(z.string()).max(3).default([]),
+  ...ActionFields,
   createdAt: Timestamp,
 });
 export type GroupMessage = z.infer<typeof GroupMessage>;
@@ -233,10 +246,17 @@ const MessageText = z
   .max(20_000)
   .refine((text) => splitChatFiles(text).files.length === 0, { error: "This text cannot be sent" });
 const NewAttachments = z.array(SentChatFile).max(MAX_CHAT_FILES).optional();
+/** The message goes out also with a Quote that is not correct. */
+const NewQuote = Quote.optional().catch(undefined);
 const EMPTY = { error: "Write a message or attach a file" };
 
 export const PostGroupMessageInput = z
-  .object({ text: MessageText, attachments: NewAttachments, idempotencyKey: IdempotencyKey.optional() })
+  .object({
+    text: MessageText,
+    attachments: NewAttachments,
+    quote: NewQuote,
+    idempotencyKey: IdempotencyKey.optional(),
+  })
   .refine((v) => v.text || v.attachments?.length, EMPTY);
 export const ContinueRoundsInput = z.object({ rounds: z.number().int().min(1).max(10).default(3) });
 
@@ -308,6 +328,7 @@ export const ChannelPost = z.object({
   attachments: Attachments,
   fileStates: FileStates,
   cards: z.array(SurfaceCard).default([]),
+  ...ActionFields,
   createdAt: Timestamp,
 });
 export type ChannelPost = z.infer<typeof ChannelPost>;
@@ -348,7 +369,12 @@ export const PostThreadInput = z
 export type PostThreadInput = z.infer<typeof PostThreadInput>;
 
 export const PostReplyInput = z
-  .object({ markdown: MessageText, attachments: NewAttachments, idempotencyKey: IdempotencyKey.optional() })
+  .object({
+    markdown: MessageText,
+    attachments: NewAttachments,
+    quote: NewQuote,
+    idempotencyKey: IdempotencyKey.optional(),
+  })
   .refine((v) => v.markdown || v.attachments?.length, EMPTY);
 export type PostReplyInput = z.infer<typeof PostReplyInput>;
 

@@ -185,6 +185,9 @@ interface UnreadSecretAnswer extends SecretAnswer {
 
 export { defaultBotSettings, formatReplyPreview };
 
+/** `Show steps` does not show the other kinds. */
+const isShownStep = (step: { kind: WorkStep["kind"] }) => step.kind !== "failover" && step.kind !== "notice";
+
 const userText = (content: string, quote: Quote | undefined): MessagePart => ({
   type: "text",
   content,
@@ -589,10 +592,14 @@ export class BotAgent extends Agent<HarnessEnv> {
     return current;
   }
 
-  private messageText(messageId: string | null): string {
-    if (!messageId) return "";
+  private messageParts(messageId: string | null): MessagePart[] {
+    if (!messageId) return [];
     const row = this.db.select().from(schema.messages).where(eq(schema.messages.id, messageId)).get();
-    return ((row?.parts as MessagePart[] | undefined) ?? [])
+    return (row?.parts as MessagePart[] | undefined) ?? [];
+  }
+
+  private messageText(messageId: string | null): string {
+    return this.messageParts(messageId)
       .filter((p) => p.type === "text")
       .map((p) => (p as { content: string }).content)
       .join("\n\n");
@@ -901,7 +908,8 @@ export class BotAgent extends Agent<HarnessEnv> {
           );
     const systemPrompts = [chiefOfStaffSystemPrompt(this.botName())];
     const direct = !background && active.threadId === DEFAULT_THREAD_ID;
-    if (direct) systemPrompts.push(REACTION_PROMPT, QUOTE_PROMPT);
+    if (direct || surface?.kind === "group" || surface?.kind === "channel")
+      systemPrompts.push(REACTION_PROMPT, QUOTE_PROMPT);
     if (settings.instructions.trim()) {
       systemPrompts.push(`Instructions from the User for you: ${settings.instructions.trim()}`);
     }
@@ -1142,6 +1150,11 @@ export class BotAgent extends Agent<HarnessEnv> {
       const rootRunId = this.rootRunId(active.runId);
       this.backgroundRequests.delete(rootRunId);
       const reply = active.ledger.redact(this.messageText(result.assistantMessageId));
+      const steps = this.runTurns(rootRunId);
+      const reaction =
+        result.status === "done" && steps.length === 1
+          ? reactionReply(this.messageParts(result.assistantMessageId))
+          : null;
       void this.proactivity()
         .onRunEnded({
           runId: rootRunId,
@@ -1163,6 +1176,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         status: result.status,
         text: reply,
         failedSteps: result.failedSteps,
+        ...(reaction ? { reaction } : {}),
+        ...(steps.some((t) => t.steps.some(isShownStep)) ? { hasSteps: true } : {}),
         secretRequestIds: [...active.secretRequests],
         reports: this.reportsOf(active.runId),
       });
@@ -2548,6 +2563,28 @@ export class BotAgent extends Agent<HarnessEnv> {
       .all()
       .reverse()
       .map((t) => this.toTurnState(t));
+  }
+
+  /** Worked Traces of one Run and its continuations after Approvals, the oldest first (`Show steps`). */
+  async listRunTurns(runId: string): Promise<TurnState[]> {
+    return this.runTurns(runId);
+  }
+
+  private runTurns(runId: string): TurnState[] {
+    const found: TurnState[] = [];
+    let next = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).all();
+    while (next.length > 0 && found.length < 50) {
+      found.push(...next.map((t) => this.toTurnState(t)));
+      const parents = next.map((t) => t.runId);
+      next = this.db
+        .select()
+        .from(schema.turns)
+        .where(inArray(schema.turns.parentRunId, parents))
+        .orderBy(asc(schema.turns.startedAt))
+        .all()
+        .filter((t) => !isTraceRun(t.runId));
+    }
+    return found;
   }
 
   /** Work that did not end yet, in all threads, newest first (Work Panel). */

@@ -9,23 +9,34 @@ import {
   type GroupState,
   type GroupView,
   type MemberBot,
+  type Quote,
   type SentChatFile,
+  type SurfaceMessageReactions,
+  type SurfaceQuote,
   type SurfaceCard,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/group";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, lte, ne, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
+import { oneEmoji } from "../turn/reactions";
 import {
+  canGetBotReaction,
+  earlierReactionNotes,
   fileStatesOf,
   firstLine,
   mergeFileStates,
+  messageNotes,
+  quoteToSave,
   resultCards,
+  sameQuote,
+  savedQuote,
   surfacePrompt,
   type StartSurfaceRunInput,
   type StartSurfaceRunResult,
   type SurfaceRunEvent,
 } from "../team/surface";
+import { reactionViews, SurfaceReactions } from "../team/surface-reactions";
 
 /**
  * Group conversation logic (M6, harness.md "Surface"): one User and several Bots, four
@@ -72,15 +83,21 @@ const STATE = {
   former: "formerNames",
   /** Files that a Bot could not read in full, by file id. */
   files: "fileStates",
+  /** The last reaction that each Bot read, by Bot id. */
+  reactionsRead: "reactionsRead",
 } as const;
 
 export const SUMMARY_PROMPT = "Summarize the discussion so far in a few short lines for the User.";
 
 export class GroupEngine {
+  private readonly reactions: SurfaceReactions;
+
   constructor(
     private readonly db: Db,
     private readonly ports: GroupPorts,
-  ) {}
+  ) {
+    this.reactions = new SurfaceReactions(db as never, schema.reactions);
+  }
 
   // ------------------------------------------------------------------ state
 
@@ -186,6 +203,7 @@ export class GroupEngine {
     chips?: string[];
     runId?: string | null;
     idempotencyKey?: string;
+    quote?: SurfaceQuote | null;
   }): string {
     const id = `gmsg_${crypto.randomUUID()}`;
     const seq =
@@ -207,6 +225,7 @@ export class GroupEngine {
         runId: input.runId ?? null,
         createdAt: this.ports.now(),
         idempotencyKey: input.idempotencyKey ?? null,
+        quote: input.quote ?? null,
       })
       .run();
     return id;
@@ -217,6 +236,13 @@ export class GroupEngine {
     const former = this.former();
     const states = this.get<Record<string, ChatFileState>>(STATE.files, {});
     const isMember = (id: string | null) => config?.group.members.some((m) => m.id === id) ?? false;
+    const formerName = (id: string) => (isMember(id) ? undefined : former[id]);
+    const reactions = this.reactions.all();
+    const quoteOf = (value: unknown) => {
+      const quote = savedQuote(value);
+      const name = quote?.botId ? formerName(quote.botId) : undefined;
+      return quote ? { quote: { ...quote, ...(name ? { name } : {}) } } : {};
+    };
     return this.db
       .select()
       .from(schema.messages)
@@ -242,6 +268,9 @@ export class GroupEngine {
         kind: r.kind,
         cards: (r.cards as SurfaceCard[]) ?? [],
         chips: (r.chips as string[]) ?? [],
+        ...quoteOf(r.quote),
+        ...(reactions.has(r.id) ? { reactions: reactionViews(reactions.get(r.id)!, formerName) } : {}),
+        ...(r.hasSteps && r.runId ? { stepsOf: r.runId } : {}),
         createdAt: new Date(r.createdAt).toISOString(),
       }));
   }
@@ -275,31 +304,75 @@ export class GroupEngine {
 
   // ------------------------------------------------------------ User input
 
-  async userMessage(text: string, idempotencyKey?: string, files: readonly SentChatFile[] = []): Promise<void> {
-    if (this.saveUserMessage(text, idempotencyKey, files)) await this.answerUser(text, files);
+  async userMessage(
+    text: string,
+    idempotencyKey?: string,
+    files: readonly SentChatFile[] = [],
+    quote?: Quote,
+  ): Promise<void> {
+    if (this.saveUserMessage(text, idempotencyKey, files, quote)) await this.answerUser(text, files);
   }
 
   /**
    * Save the message before the server answers. False: a message with this key exists, so this is
    * a retry after a lost answer and no Bot must reply again.
    */
-  saveUserMessage(message: string, idempotencyKey?: string, files: readonly SentChatFile[] = []): boolean {
+  saveUserMessage(
+    message: string,
+    idempotencyKey?: string,
+    files: readonly SentChatFile[] = [],
+    quoted?: Quote,
+  ): boolean {
     const text = withChatFiles(message, files);
+    const quote = quoteToSave(quoted, quoted && this.row(quoted.messageId));
     const saved = idempotencyKey
       ? this.db.select().from(schema.messages).where(eq(schema.messages.idempotencyKey, idempotencyKey)).get()
       : undefined;
     if (saved) {
-      if (saved.text !== text) throw new Error("[conflict] This key belongs to another message");
+      if (saved.text !== text || !sameQuote(savedQuote(saved.quote), quote))
+        throw new Error("[conflict] This key belongs to another message");
       return false;
     }
     this.requireOpen();
-    this.append({ author: { kind: "user" }, text, kind: "normal", idempotencyKey });
+    this.append({ author: { kind: "user" }, text, kind: "normal", idempotencyKey, quote });
     this.set(STATE.count, 0);
     this.set(STATE.extra, 0);
     this.set(STATE.reached, false);
     this.db.delete(schema.queue).run();
     this.ports.changed();
     return true;
+  }
+
+  private row(id: string) {
+    return this.db.select().from(schema.messages).where(eq(schema.messages.id, id)).get();
+  }
+
+  /** The User adds, changes or removes one reaction. It only saves data: it wakes no Bot and counts no round. */
+  setReaction(messageId: string, sent: string | null): SurfaceMessageReactions {
+    this.requireOpen();
+    const emoji = sent === null ? null : oneEmoji(sent);
+    if (sent !== null && emoji === null) throw new Error("[bad_request] Send one emoji");
+    const message = this.row(messageId);
+    if (!message || message.authorKind === "system") throw new Error("[not_found] Message not found");
+    if (this.reactions.set(messageId, "user", emoji)) this.ports.changed();
+    return { messageId, reactions: this.messages().find((m) => m.id === messageId)?.reactions ?? [] };
+  }
+
+  /**
+   * The Bot reacts to the message that it answers: the newest one at the start of its Run. False: it cannot,
+   * or it reacted before, so the emoji stays a normal reply.
+   */
+  private reactAsBot(botId: string, emoji: string, startedAt: number): boolean {
+    const message = this.db
+      .select()
+      .from(schema.messages)
+      .where(and(ne(schema.messages.authorKind, "system"), lte(schema.messages.createdAt, startedAt)))
+      .orderBy(desc(schema.messages.seq))
+      .limit(1)
+      .get();
+    if (!canGetBotReaction(message) || message.botId === botId) return false;
+    if (this.reactions.of(message.id).some((r) => r.author === botId)) return false;
+    return this.reactions.set(message.id, botId, emoji);
   }
 
   /** Wake the Bots that the Responder Mode selects for a saved User message. */
@@ -422,6 +495,7 @@ export class GroupEngine {
           startedAt: this.ports.now(),
         })
         .run();
+      const lastReaction = this.reactions.lastSeq();
       const result = await this.ports
         .startRun(bot.id, { ...this.runInput(config, bot, next.purpose), runId })
         .catch((error: unknown): StartSurfaceRunResult => {
@@ -443,12 +517,17 @@ export class GroupEngine {
         this.ports.changed();
         continue;
       }
+      this.set(STATE.reactionsRead, { ...this.reactionsRead(), [bot.id]: lastReaction });
       // An archive before the Run existed could not stop it.
       const kept = this.db.select().from(schema.work).where(eq(schema.work.runId, runId)).get();
       if (!kept) this.ports.stopRun(bot.id, runId);
       this.ports.changed();
       return;
     }
+  }
+
+  private reactionsRead(): Record<string, number> {
+    return this.get<Record<string, number>>(STATE.reactionsRead, {});
   }
 
   private reachLimit(): void {
@@ -473,15 +552,22 @@ export class GroupEngine {
     all.forEach((m, i) => {
       if (m.author.kind === "bot" && m.author.botId === bot.id) from = i + 1;
     });
-    const name = (m: GroupMessage) =>
-      m.author.kind === "user"
-        ? "User"
-        : m.author.kind === "bot"
-          ? (group.members.find((b) => b.id === (m.author as { botId: string }).botId)?.name ?? m.author.name ?? "Bot")
-          : "Group";
-    const lines = all
-      .slice(Math.max(from, all.length - 30))
-      .map((m) => ({ speaker: name(m), text: m.text, files: m.attachments }));
+    const nameOf = (id: string) => group.members.find((b) => b.id === id)?.name ?? this.former()[id] ?? "Bot";
+    const name = ({ author }: GroupMessage) =>
+      author.kind === "user" ? "User" : author.kind === "bot" ? nameOf(author.botId) : "Group";
+    const reader = { botId: bot.id, nameOf };
+    const reactions = this.reactions.all();
+    const read = all.slice(Math.max(from, all.length - 30));
+    const lines = read.map((m) => ({
+      speaker: name(m),
+      text: m.text,
+      files: m.attachments,
+      notes: messageNotes(m, reactions.get(m.id), reader),
+    }));
+    const newReactions = this.reactions
+      .fromUserSince(this.reactionsRead()[bot.id] ?? 0)
+      .filter((r) => !read.some((m) => m.id === r.messageId));
+    const before = [earlierReactionNotes(newReactions, all, reader)];
     const others = group.members.filter((m) => m.id !== bot.id);
     const system = [
       `You are ${bot.name} in the Group "${group.name}" with the User and ${others.map((o) => `${o.name} (@${o.slug})`).join(", ")}.`,
@@ -496,13 +582,26 @@ export class GroupEngine {
       targetId: group.id,
       threadId: `group:${group.id}`,
       prompt:
-        surfacePrompt(lines, purpose === "summary" ? { after: SUMMARY_PROMPT } : {}) || "The User opened the Group.",
+        surfacePrompt(lines, { before, ...(purpose === "summary" ? { after: SUMMARY_PROMPT } : {}) }) ||
+        "The User opened the Group.",
       systemPrompt: system,
       meta: { purpose },
     };
   }
 
   // ------------------------------------------------------------ Bot events
+
+  /** `Show steps` is on the last bubble of the Run. It can be the one before an Approval. */
+  private placeShowSteps(runId: string): void {
+    const last = this.db
+      .select()
+      .from(schema.messages)
+      .where(and(eq(schema.messages.runId, runId), ne(schema.messages.text, "")))
+      .orderBy(desc(schema.messages.seq))
+      .limit(1)
+      .get();
+    if (last) this.db.update(schema.messages).set({ hasSteps: true }).where(eq(schema.messages.id, last.id)).run();
+  }
 
   async botEvent(event: SurfaceRunEvent): Promise<void> {
     const config = this.config();
@@ -549,9 +648,15 @@ export class GroupEngine {
       case "ended": {
         this.db.delete(schema.work).where(eq(schema.work.runId, event.runId)).run();
         const bot = config.group.members.find((m) => m.id === event.botId);
-        const silent = !event.text.trim() || isNothingToReport(event.text);
-        const text = event.status === "done" && !silent ? event.text : "";
         const cards = resultCards(event);
+        const reacted =
+          event.reaction !== undefined &&
+          event.status === "done" &&
+          work.purpose === "reply" &&
+          cards.length === 0 &&
+          this.reactAsBot(event.botId, event.reaction, work.startedAt);
+        const silent = reacted || !event.text.trim() || isNothingToReport(event.text);
+        const text = event.status === "done" && !silent ? event.text : "";
         if (text || cards.length > 0) {
           this.append({
             author: { kind: "bot", botId: event.botId },
@@ -561,10 +666,12 @@ export class GroupEngine {
             runId: event.runId,
           });
         }
+        if (event.hasSteps) this.placeShowSteps(event.runId);
         if (event.status === "failed") {
           this.append({ author: { kind: "system" }, text: `${bot?.name ?? "A Bot"} couldn't finish.`, kind: "notice" });
         }
-        if (work.purpose === "reply") {
+        // A reaction is not a reply, so it is not a round.
+        if (work.purpose === "reply" && !reacted) {
           const count = this.get<number>(STATE.count, 0) + 1;
           this.set(STATE.count, count);
           if (work.chain && event.status === "done" && !silent) {

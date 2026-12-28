@@ -194,6 +194,11 @@ export class ChannelDO extends Agent<HarnessEnv> {
     });
   }
 
+  /** The reaction of the User on one message of this Channel. It starts no Run. */
+  async setReaction(messageId: string, emoji: string | null) {
+    return rpc(() => this.ready().setReaction(messageId, emoji));
+  }
+
   /** `post_to_channel` with a Thread id: the Bot replies in that Thread. */
   async postBotReply(threadId: string, botId: string, markdown: string) {
     return rpc(async () => {
