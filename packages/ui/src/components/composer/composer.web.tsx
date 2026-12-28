@@ -1,18 +1,30 @@
-import { Extension, type Editor } from "@tiptap/core";
-import Mention from "@tiptap/extension-mention";
+import { Extension, type Editor, type Range } from "@tiptap/core";
 import Placeholder from "@tiptap/extension-placeholder";
 import { Markdown } from "@tiptap/markdown";
 import { EditorContent, useEditor } from "@tiptap/react";
+import { Plugin, type EditorState } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion";
 import { cn } from "../../lib/cn";
-import { ArrowUp, Mic, Plus, Square } from "lucide-react";
+import { ArrowUp, Mic, Plus, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AttachmentTile, AttachmentTiles } from "../chat/attachment-tile";
+import { ProgressRing } from "../chat/progress-ring";
 import { Button } from "../ui/button";
 import type { ComposerMention, ComposerProps } from "./composer.types";
 import { Picker } from "./picker";
-import { filterPickerItems, mentionMarkdown } from "./filter";
+import {
+  ComposerMention as MentionNode,
+  canMention,
+  dropFileName,
+  fileNamesExtension,
+  isFileNameChange,
+  syncFileNames,
+  type PickCommand,
+} from "./file-mention";
+import { keepKnownFileNames } from "./file-names";
+import { filterPickerItems, knownFiles } from "./filter";
+import { useOnePress } from "./one-press";
 import type { PickerItem } from "./picker.types";
 
 type Trigger = "@" | "/";
@@ -26,7 +38,7 @@ interface PickerState {
 function collectMentions(editor: Editor): ComposerMention[] {
   const out: ComposerMention[] = [];
   editor.state.doc.descendants((node) => {
-    if (node.type.name === "mention") {
+    if (node.type.name === "mention" && !node.attrs.file) {
       out.push({
         trigger: node.attrs.mentionSuggestionChar === "/" ? "/" : "@",
         id: String(node.attrs.id),
@@ -40,6 +52,7 @@ function collectMentions(editor: Editor): ComposerMention[] {
 /**
  * Quiet-pill Composer (Tiptap 3): one 48 px pill with `+`, the editor, mic and a round Send.
  * While the Bot works (`state="running"`) a round Stop replaces Send; messages still send (they steer).
+ * While a message waits for its files (`sending`), Send is a stop button with a progress ring.
  * Auto-markdown and shortcuts follow harness.md#composer. `@`/`/` open the 640 picker 8 px above.
  */
 export function Composer({
@@ -48,7 +61,11 @@ export function Composer({
   onSubmit,
   onChange,
   onStop,
+  sending,
+  onCancelSend,
+  clearKey,
   onAttach,
+  attachOff = false,
   attachments = [],
   onOpenAttachment,
   onRemoveAttachment,
@@ -69,17 +86,27 @@ export function Composer({
   const [multiline, setMultiline] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  const onePress = useOnePress();
+
   // Live values for the editor extensions, which are created once.
   const live = useRef({
     placeholder,
     items: { "@": mentionItems, "/": skillItems } as Record<Trigger, readonly PickerItem[]>,
     picker: null as PickerState | null,
-    command: null as ((item: { id: string; label: string }) => void) | null,
+    command: null as PickCommand | null,
+    files: new Set<string>() as ReadonlySet<string>,
+    /** The tile that the User drags. */
+    dragged: null as { id: string; label: string } | null,
     submit: () => false as boolean,
     onEditLast,
     onAttach,
     onChange,
+    locked: false,
   });
+  const locked = sending !== undefined;
+  const files = knownFiles(mentionItems);
+  live.current.files = files;
+  live.current.locked = locked;
   live.current.placeholder = placeholder;
   live.current.items = { "@": mentionItems, "/": skillItems };
   live.current.picker = picker;
@@ -87,17 +114,21 @@ export function Composer({
   live.current.onAttach = onAttach;
   live.current.onChange = onChange;
 
+  const pick = (item: PickerItem) =>
+    live.current.command?.({ id: item.id, label: item.label, file: item.file !== undefined });
+
   const suggestion = (trigger: Trigger) => ({
     char: trigger,
-    allow: () => live.current.items[trigger].length > 0,
+    allow: ({ state, range }: { state: EditorState; range: Range }) =>
+      live.current.items[trigger].length > 0 && canMention(state, range.from),
     items: ({ query }: { query: string }) => filterPickerItems(live.current.items[trigger], query),
     render: () => ({
       onStart: (props: SuggestionProps<PickerItem>) => {
-        live.current.command = props.command as (item: { id: string; label: string }) => void;
+        live.current.command = props.command as PickCommand;
         setPicker({ trigger, items: props.items, index: 0 });
       },
       onUpdate: (props: SuggestionProps<PickerItem>) => {
-        live.current.command = props.command as (item: { id: string; label: string }) => void;
+        live.current.command = props.command as PickCommand;
         setPicker({ trigger, items: props.items, index: 0 });
       },
       onKeyDown: ({ event }: SuggestionKeyDownProps) => {
@@ -111,7 +142,7 @@ export function Composer({
         }
         if (event.key === "Enter" || event.key === "Tab") {
           const item = current.items[current.index];
-          if (item) live.current.command?.({ id: item.id, label: item.label });
+          if (item) pick(item);
           return true;
         }
         if (event.key === "Escape") {
@@ -131,7 +162,7 @@ export function Composer({
     immediatelyRender: false,
     editable: !disabled,
     autofocus: autoFocus ? "end" : false,
-    content: defaultValue ?? "",
+    content: keepKnownFileNames(defaultValue ?? "", files),
     contentType: "markdown",
     extensions: [
       StarterKit.configure({
@@ -141,14 +172,8 @@ export function Composer({
       }),
       Markdown,
       Placeholder.configure({ placeholder: () => live.current.placeholder }),
-      Mention.extend({
-        renderMarkdown: (node: { attrs?: { mentionSuggestionChar?: string; label?: string; id?: string } }) =>
-          mentionMarkdown(node.attrs),
-      }).configure({
-        HTMLAttributes: { class: "db-mention" },
-        deleteTriggerWithBackspace: true,
-        suggestions: [suggestion("@"), suggestion("/")],
-      }),
+      MentionNode.configure({ suggestions: [suggestion("@"), suggestion("/")] }),
+      fileNamesExtension(() => live.current.files),
       Extension.create({
         name: "composerKeys",
         addKeyboardShortcuts() {
@@ -180,6 +205,10 @@ export function Composer({
             },
           };
         },
+        // The editor keeps the focus during the wait, but its text does not change.
+        addProseMirrorPlugins: () => [
+          new Plugin({ filterTransaction: (tr) => !tr.docChanged || !live.current.locked || isFileNameChange(tr) }),
+        ],
       }),
     ],
     editorProps: {
@@ -195,8 +224,16 @@ export function Composer({
         live.current.onAttach(files);
         return true;
       },
-      handleDrop: (_view, event) => {
+      handleDrop: (view, event) => {
+        const { dragged } = live.current;
+        live.current.dragged = null;
         const files = Array.from(event.dataTransfer?.files ?? []);
+        // Files of the device win: a tile that went away during its drag sends no `dragend`.
+        if (dragged && files.length === 0) {
+          event.preventDefault();
+          if (!live.current.locked) dropFileName(view, event, dragged);
+          return true;
+        }
         if (files.length === 0 || !live.current.onAttach) return false;
         event.preventDefault();
         event.stopPropagation();
@@ -205,18 +242,25 @@ export function Composer({
       },
     },
     onUpdate: ({ editor: e }) => {
+      onePress.edited();
       setEmpty(e.isEmpty);
       setMultiline(e.view.dom.scrollHeight > 28);
       live.current.onChange?.(e.isEmpty ? "" : e.getMarkdown());
     },
   });
 
-  const uploadsReady = attachments.every((a) => !a.state || a.state === "idle");
-  const canSend = !disabled && uploadsReady && (!empty || attachments.length > 0);
+  const failed = attachments.some((a) => a.state === "error");
+  const uploading = attachments.some((a) => a.state === "uploading" || a.state === "waiting");
+  const canSend = !disabled && !failed && !locked && (!empty || attachments.length > 0);
   live.current.submit = () => {
+    if (locked) return true;
     if (!editor || !canSend) return false;
     const markdown = editor.getMarkdown().trim();
     const mentions = collectMentions(editor);
+    if (uploading) {
+      onSubmit?.({ markdown, mentions, kept: true });
+      return true;
+    }
     onSubmit?.({ markdown, mentions });
     editor.commands.clearContent(true);
     return true;
@@ -226,9 +270,24 @@ export function Composer({
     editor?.setEditable(!disabled);
   }, [editor, disabled]);
 
+  useEffect(() => {
+    editor?.view.dom.setAttribute("aria-readonly", String(locked));
+  }, [editor, locked]);
+
+  const cleared = useRef(clearKey);
+  useEffect(() => {
+    if (!editor || cleared.current === clearKey) return;
+    cleared.current = clearKey;
+    editor.commands.clearContent(true);
+  }, [editor, clearKey]);
+
+  const fileIds = [...files].join(" ");
+  useEffect(() => {
+    if (editor) syncFileNames(editor, live.current.files);
+  }, [editor, fileIds]);
+
   const running = state === "running";
   const expanded = attachments.length > 0 || multiline;
-  const pick = (item: PickerItem) => live.current.command?.({ id: item.id, label: item.label });
 
   return (
     <div
@@ -268,6 +327,13 @@ export function Composer({
                 <AttachmentTile
                   key={a.id}
                   attachment={a}
+                  onDrag={
+                    files.has(a.id)
+                      ? (dragging) => {
+                          live.current.dragged = dragging ? { id: a.id, label: a.name } : null;
+                        }
+                      : undefined
+                  }
                   onOpen={onOpenAttachment ? () => onOpenAttachment(a.id) : undefined}
                   onRetry={onRetryAttachment ? () => onRetryAttachment(a.id) : undefined}
                   onRemove={onRemoveAttachment ? () => onRemoveAttachment(a.id) : undefined}
@@ -276,15 +342,25 @@ export function Composer({
             </AttachmentTiles>
           ) : null}
           <div className={cn("flex gap-1", expanded ? "items-end" : "items-center")}>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Add files"
-              disabled={disabled || !onAttach}
-              onClick={() => fileInput.current?.click()}
-            >
-              <Plus />
-            </Button>
+            {running && locked ? (
+              // Stop ends the work of the Bot. This × cancels only the message, and the text keeps its width.
+              <span className="relative inline-flex shrink-0">
+                <Button size="icon-sm" aria-label="Cancel send" onClick={onCancelSend} className="rounded-control">
+                  <X className="size-3!" />
+                </Button>
+                <ProgressRing variant="button" value={sending.progress} label="Uploading files" />
+              </span>
+            ) : (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Add files"
+                disabled={disabled || locked || attachOff || !onAttach}
+                onClick={() => fileInput.current?.click()}
+              >
+                <Plus />
+              </Button>
+            )}
             <input
               ref={fileInput}
               type="file"
@@ -299,7 +375,12 @@ export function Composer({
             />
             <EditorContent editor={editor} className="min-w-0 flex-1 self-center px-1" />
             {running ? (
-              <Button size="icon-sm" aria-label="Stop" onClick={onStop} className="rounded-control">
+              <Button
+                size="icon-sm"
+                aria-label="Stop"
+                onClick={() => onePress.press("stop", () => onStop?.())}
+                className="rounded-control"
+              >
                 <Square className="size-3! fill-current" />
               </Button>
             ) : (
@@ -309,15 +390,26 @@ export function Composer({
                     <Mic />
                   </Button>
                 ) : null}
-                <Button
-                  size="icon-sm"
-                  aria-label="Send"
-                  disabled={!canSend}
-                  onClick={() => live.current.submit()}
-                  className="rounded-control"
-                >
-                  <ArrowUp />
-                </Button>
+                <span className="relative inline-flex shrink-0">
+                  <Button
+                    size="icon-sm"
+                    aria-label={locked ? "Cancel send" : "Send"}
+                    disabled={!locked && !canSend}
+                    onClick={() =>
+                      locked
+                        ? onePress.press("cancel", () => onCancelSend?.())
+                        : onePress.press("send", () => live.current.submit())
+                    }
+                    // A key that stays down must not send and cancel again and again.
+                    onKeyDown={(e) => {
+                      if (e.repeat) e.preventDefault();
+                    }}
+                    className="rounded-control"
+                  >
+                    {locked ? <Square className="size-2! fill-current" /> : <ArrowUp />}
+                  </Button>
+                  {locked ? <ProgressRing variant="button" value={sending.progress} label="Uploading files" /> : null}
+                </span>
               </>
             )}
           </div>

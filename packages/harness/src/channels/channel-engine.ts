@@ -20,7 +20,7 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
 import {
   firstLine,
-  secretCards,
+  resultCards,
   transcript,
   type StartSurfaceRunInput,
   type StartSurfaceRunResult,
@@ -668,7 +668,7 @@ export class ChannelEngine {
         const postId = this.addPost(threadId, { kind: "bot", botId: event.botId }, event.text, {
           cards: [
             ...event.approvalIds.map((approvalId) => ({ type: "approval" as const, approvalId, bot: event.botSlug })),
-            ...secretCards(event),
+            ...resultCards(event),
           ],
           runId: event.runId,
         });
@@ -683,7 +683,7 @@ export class ChannelEngine {
       case "ended": {
         this.db.delete(schema.work).where(eq(schema.work.runId, event.runId)).run();
         const silent = !event.text.trim() || isNothingToReport(event.text);
-        const cards = secretCards(event);
+        const cards = resultCards(event);
         if (event.status !== "done" || silent) {
           if (cards.length > 0)
             this.addPost(threadId, { kind: "bot", botId: event.botId }, "", { cards, runId: event.runId });

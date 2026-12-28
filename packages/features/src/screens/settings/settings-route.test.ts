@@ -1,9 +1,21 @@
 import { describe, expect, it } from "vite-plus/test";
 import { applyParams } from "./navigation";
-import { closedSettingsParams, isSettingsOpen, resolveSettingsView, settingsParams } from "./settings-route";
+import {
+  closedSettingsParams,
+  isSettingsOpen,
+  resolveSettings,
+  settingsParamNames,
+  settingsParams,
+  settingsTabs,
+} from "./settings-route";
 import { parseSkillLink } from "./skill-link";
 
-const view = (q: string, hash = "") => resolveSettingsView(new URLSearchParams(q), hash);
+/** Which page opens: the tab, the title of a detail page, and its parameters. */
+function view(q: string, hash = "", mobile = false) {
+  const { tab, page, params, section } = resolveSettings(new URLSearchParams(q), hash, settingsTabs(mobile));
+  return { tab: tab.id, page: tab.pages.indexOf(page), params, section };
+}
+const first = (tab: string, params = {}, section?: string) => ({ tab, page: 0, params, section });
 
 describe("Settings Modal address (routes.md)", () => {
   it("opens on `?settings` and closes without it", () => {
@@ -12,38 +24,92 @@ describe("Settings Modal address (routes.md)", () => {
     expect(isSettingsOpen(new URLSearchParams("panel=profile"))).toBe(false);
   });
 
-  it("resolves every drill-in", () => {
-    expect(view("settings=account").view).toEqual({ page: "account" });
-    expect(view("settings=account", "notifications").view).toEqual({ page: "account", section: "notifications" });
-    expect(view("settings=notifications")).toEqual({
-      tab: "account",
-      view: { page: "account", section: "notifications" },
-    });
-    expect(view("settings=models&provider=anthropic").view).toEqual({ page: "provider", provider: "anthropic" });
-    expect(view("settings=models&add=provider").view).toEqual({ page: "add-provider" });
-    expect(view("settings=apps&q=google").view).toEqual({ page: "apps", q: "google" });
-    expect(view("settings=apps&add=mcp").view).toEqual({ page: "add-mcp" });
-    expect(view("settings=apps&mcp=m1").view).toEqual({ page: "mcp", id: "m1" });
-    expect(view("settings=skills&add=skill").view).toEqual({ page: "add-skill" });
-    expect(view("settings=skills&add=skill&review=weekly").view).toEqual({ page: "skill-review", skill: "weekly" });
-    expect(view("settings=computers&pair=desktop").view).toEqual({ page: "computers", pair: true });
-    expect(view("settings=computers&add=cloud").view).toEqual({ page: "computers", pair: false, add: "cloud" });
-    expect(applyParams("", settingsParams({ page: "computers", pair: false, add: "cloud" }))).toBe(
-      "?settings=computers&add=cloud",
-    );
-    expect(view("settings=unknown").tab).toBe("account");
+  it("opens the same page as before for each link", () => {
+    expect(view("settings=account")).toEqual(first("account"));
+    for (const tab of ["models", "apps", "skills", "vault", "computers", "usage"])
+      expect(view(`settings=${tab}`)).toEqual(first(tab));
+    expect(view("settings=apps&q=google")).toEqual(first("apps", { q: "google" }));
+    expect(view("settings=computers&add=cloud")).toEqual(first("computers", { add: "cloud" }));
+    const detail = (q: string) => {
+      const { tab, page, params } = resolveSettings(new URLSearchParams(q), "", settingsTabs(false));
+      return [tab.id, page.when, params];
+    };
+    expect(detail("settings=models&provider=anthropic")).toEqual([
+      "models",
+      { provider: true },
+      { provider: "anthropic" },
+    ]);
+    expect(detail("settings=models&add=provider")).toEqual(["models", { add: "provider" }, { add: "provider" }]);
+    expect(detail("settings=apps&add=mcp")).toEqual(["apps", { add: "mcp" }, { add: "mcp" }]);
+    // Tasks and the Bot Panel keep `view` of the page below Settings.
+    expect(detail("settings=apps&show=connected&view=board")).toEqual([
+      "apps",
+      { show: "connected" },
+      { show: "connected" },
+    ]);
+    expect(applyParams("?view=board&settings=apps&show=connected", closedSettingsParams())).toBe("?view=board");
+    expect(detail("settings=apps&mcp=m1")).toEqual(["apps", { mcp: true }, { mcp: "m1" }]);
+    expect(detail("settings=skills&add=skill")).toEqual(["skills", { add: "skill" }, { add: "skill" }]);
+    expect(detail("settings=skills&add=skill&review=weekly")).toEqual([
+      "skills",
+      { add: "skill", review: true },
+      { add: "skill", review: "weekly" },
+    ]);
+    expect(detail("settings=computers&pair=desktop")).toEqual(["computers", { pair: "desktop" }, { pair: "desktop" }]);
   });
 
-  it("builds params that round-trip and clear other drill-ins", () => {
+  it("opens Notifications in Account on web and Desktop, and its own page in the mobile app", () => {
+    for (const [q, hash] of [
+      ["settings=notifications", ""],
+      ["settings=account", "notifications"],
+    ] as const) {
+      expect(view(q, hash)).toEqual(first("account", {}, "notifications"));
+      expect(view(q, hash, true)).toEqual(first("notifications"));
+    }
+  });
+
+  it("opens a valid page for an unknown value", () => {
+    expect(view("settings=unknown")).toEqual(first("account"));
+    expect(view("settings=general")).toEqual(first("account"));
+    expect(view("settings=apps&add=unknown&mcp=")).toEqual(first("apps"));
+    expect(view("settings=vault&provider=openai")).toEqual(first("vault"));
+  });
+
+  it("builds params that round-trip and clear the other pages", () => {
     const start = "?settings=models&provider=openai&thread=t1";
-    const next = applyParams(start, settingsParams({ page: "skill-review", skill: "weekly" }));
+    const next = applyParams(start, settingsParams("skills", { add: "skill", review: "weekly" }));
     expect(next).toBe("?settings=skills&thread=t1&add=skill&review=weekly");
-    expect(view(next.slice(1)).view).toEqual({ page: "skill-review", skill: "weekly" });
     expect(applyParams(next, closedSettingsParams())).toBe("?thread=t1");
+    expect(applyParams("?settings=apps&q=lin", settingsParams("apps", { q: "" }))).toBe("?settings=apps");
   });
 
   it("keeps `?settings` as a bare key", () => {
     expect(applyParams("", { settings: "" })).toBe("?settings");
+  });
+});
+
+describe("the tab list", () => {
+  it("shows the tabs of today in two groups, in the order of the design", () => {
+    const groups = (mobile: boolean) =>
+      ["You", "Bots"].map((group) => [
+        group,
+        settingsTabs(mobile)
+          .filter((t) => t.group === group)
+          .map((t) => t.label),
+      ]);
+    const bots = ["Bots", ["Models", "Apps", "Skills", "Vault", "Computers"]];
+    expect(groups(false)).toEqual([["You", ["Account", "Usage"]], bots]);
+    expect(groups(true)).toEqual([["You", ["Account", "Notifications", "Usage"]], bots]);
+  });
+
+  it("owns each parameter, and each search entry opens a page that exists", () => {
+    expect(settingsParamNames().sort()).toEqual(["add", "mcp", "pair", "provider", "q", "review", "settings", "show"]);
+    for (const tab of settingsTabs(true))
+      for (const { label, params } of tab.settings) {
+        const search = new URLSearchParams(applyParams("", settingsParams(tab.id, params)));
+        const opened = resolveSettings(search, "", settingsTabs(true));
+        expect([label, opened.tab.id, opened.params]).toEqual([label, tab.id, params ?? {}]);
+      }
   });
 });
 

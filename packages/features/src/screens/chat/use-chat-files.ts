@@ -5,13 +5,21 @@ import {
   type ChatFileSource,
   type PickedChatFile,
 } from "@duckbot/data";
-import { ChatFile, MAX_CHAT_BYTES, MAX_CHAT_FILES, withChatFiles } from "@duckbot/domain";
-import { toast, type ChatAttachmentData } from "@duckbot/ui";
+import { ChatFile, MAX_CHAT_BYTES, MAX_CHAT_FILES, withFileNames } from "@duckbot/domain";
+import { splitFileNames, toast, type ChatAttachmentData } from "@duckbot/ui";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useUserText } from "../../app/config";
-import { ChatUploads, uploadPercent, type ChatUpload } from "./chat-uploads";
+import {
+  ChatUploads,
+  totalPercent,
+  uploadPercent,
+  type ChatUpload,
+  type MessageProject,
+  type OutgoingMessage,
+} from "./chat-uploads";
 import { chatFileQueryKey, createObjectUrl, fileMeta, revokeObjectUrl } from "./file-content";
+import { keepSending, keptUploads, stopKeeping } from "./send-later";
 
 interface SelectedFile {
   source: PickedChatFile;
@@ -62,13 +70,15 @@ function withType(source: PickedChatFile): PickedChatFile {
   return { ...source, type: (extension && TYPES[extension]) || "" };
 }
 
+const shortName = (name: string) => (name.length > 40 ? `${name.slice(0, 40)}…` : name);
+
 /** Why this file cannot go to a Bot. */
 function refusal({ name, size, type }: PickedChatFile): string | null {
   if (size > MAX_CHAT_BYTES) return `${name} is over 5 MB.`;
   if (size <= 0) return `${name} is empty.`;
   if (!ChatFile.shape.mime.safeParse(type).success) return `${name} isn't supported.`;
   if (ChatFile.shape.name.safeParse(name).success) return null;
-  return `${name.length > 40 ? `${name.slice(0, 40)}…` : name} has a name that is too long or isn't allowed.`;
+  return `${shortName(name)} has a name that is too long or isn't allowed.`;
 }
 
 const STATE = { waiting: "waiting", uploading: "uploading", failed: "error", ready: "idle" } as const;
@@ -87,38 +97,97 @@ function tileOf(upload: ChatUpload): ChatAttachmentData {
   };
 }
 
-/** The draft files of the Composer. `connected`: the chat has a connection. */
-export function useChatFiles(bot: string, connected = true) {
+export interface ChatFilesOptions {
+  /** The chat has a connection. */
+  connected?: boolean;
+  /** Its socket is open. A message that waited goes out only then. */
+  open?: boolean;
+  /** Key of the draft text in `UserText`. */
+  draftKey: string;
+  /** Sends one message with its files. It gets each message one time. */
+  onSend: (text: string, project?: MessageProject) => void;
+}
+
+/**
+ * The draft files of the Composer, and Send. A message waits for its files. If the User leaves the
+ * chat during the wait, the message still goes out (`send-later.ts`).
+ */
+export function useChatFiles(bot: string, { connected = true, open = true, draftKey, onSend }: ChatFilesOptions) {
   const api = useApiClient();
   const platform = usePlatform();
   const qc = useQueryClient();
   const userText = useUserText();
   const uploads = useMemo(
-    () => new ChatUploads(api, bot, () => toast.error("Could not delete the uploaded file.")),
-    [api, bot],
+    () =>
+      keptUploads(userText, draftKey) ??
+      new ChatUploads(api, bot, () => toast.error("Could not delete the uploaded file.")),
+    [api, bot, userText, draftKey],
   );
+  const live = useRef(onSend);
+  live.current = onSend;
+  /** The Toasts with Undo, by file id. */
+  const undos = useRef(new Map<string, string | number>());
+  const bearer = platform.tokens !== null;
   const items = useSyncExternalStore(uploads.subscribe, uploads.getItems, uploads.getItems);
+  const sending = useSyncExternalStore(uploads.subscribe, uploads.isHeld, uploads.isHeld);
+  const clears = useSyncExternalStore(uploads.subscribe, uploads.getClears, uploads.getClears);
   const online = useSyncExternalStore(
     (listener) => onlineManager.subscribe(listener),
     () => onlineManager.isOnline(),
     () => true,
   );
-  useEffect(() => uploads.setConnected(online && connected), [uploads, online, connected]);
-  useEffect(() => userText.onClose(() => uploads.close()), [uploads, userText]);
+  // Before the effect that takes over a message from `send-later.ts`.
+  useEffect(() => uploads.setOpen(open), [uploads, open]);
   useEffect(() => {
     // A picture URL lives as long as its tile.
     let urls = new Set<string>();
     const release = () => {
-      const now = new Set(uploads.getItems().flatMap((i) => (i.previewUrl ? [i.previewUrl] : [])));
+      const now = new Set(uploads.allWithRemoved().flatMap((i) => (i.previewUrl ? [i.previewUrl] : [])));
       for (const url of urls) if (!now.has(url)) revokeObjectUrl(url);
       urls = now;
+      // Undo is not possible anymore, for example because the message went out.
+      for (const [id, shown] of undos.current) {
+        if (uploads.canRestore(id)) continue;
+        undos.current.delete(id);
+        toast.dismiss(shown);
+      }
     };
+    release();
     const unsubscribe = uploads.subscribe(release);
+    /** The held message as text for the Bot, one time. */
+    const take = () => {
+      const before = uploads.getItems();
+      const message = uploads.release();
+      if (!message) return null;
+      // The sent tile shows the picture at once, without a download.
+      for (const { id, raw, source } of before)
+        if (raw && source.type.startsWith("image/")) qc.setQueryData(chatFileQueryKey(bot, id), raw);
+      return {
+        text: withFileNames(splitFileNames(message.text), message.files),
+        project: message.project,
+        kept: message.kept,
+      };
+    };
+    stopKeeping(userText, draftKey);
+    uploads.onReady(() => {
+      const message = take();
+      // The User signed out in another tab during the wait, and its event is late.
+      if (message?.kept && !userText.isOpen) return;
+      if (message) live.current(message.text, message.project);
+    });
     return () => {
+      uploads.forgetRemoved();
+      release();
+      if (uploads.isHeld()) {
+        keepSending({ uploads, userText, draftKey, api, bot, bearer, take, onEnd: unsubscribe });
+        return;
+      }
       uploads.clear();
       unsubscribe();
     };
-  }, [uploads]);
+  }, [uploads, userText, draftKey, api, bot, bearer, qc]);
+  useEffect(() => uploads.setConnected(online && connected), [uploads, online, connected]);
+  useEffect(() => userText.onClose(() => uploads.close()), [uploads, userText]);
 
   function add(selected: SelectedFile[]) {
     const reasons: string[] = [];
@@ -146,6 +215,41 @@ export function useChatFiles(bot: string, connected = true) {
     });
   }
 
+  /** `named`: the text has the name of the file, which goes away too. Then the User gets Undo. */
+  function remove(id: string, named = false) {
+    const name = uploads.getItems().find((i) => i.id === id)?.source.name;
+    if (!named || name === undefined) return uploads.remove(id);
+    uploads.removeForNow(id);
+    // The message waited only for this file, and is out now.
+    if (!uploads.canRestore(id)) return;
+    const end = () => {
+      if (undos.current.get(id) !== shown) return;
+      undos.current.delete(id);
+      uploads.forgetRemoved(id);
+    };
+    const shown = toast(`${shortName(name)} removed`, {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          if (undos.current.get(id) !== shown) return;
+          undos.current.delete(id);
+          uploads.restore(id);
+        },
+      },
+      onAutoClose: end,
+      onDismiss: end,
+    });
+    undos.current.set(id, shown);
+  }
+
+  /** The text left its Composer, which knows the position of a removed name: Undo is not possible anymore. */
+  const endUndo = useCallback(() => {
+    const shown = [...undos.current.values()];
+    undos.current.clear();
+    uploads.forgetRemoved();
+    for (const id of shown) toast.dismiss(id);
+  }, [uploads]);
+
   const pick = platform.pickChatFiles;
   return {
     uploads: items,
@@ -164,16 +268,16 @@ export function useChatFiles(bot: string, connected = true) {
             })
       : undefined,
     retry: (id: string) => uploads.retry(id),
-    remove: (id: string) => uploads.remove(id),
-    /** The text with its files, or `null` while a file is not ready. */
-    consume(text: string) {
-      const before = uploads.getItems();
-      const files = uploads.take();
-      if (!files) return null;
-      // The sent tile shows the picture at once, without a download.
-      for (const { id, raw, source } of before)
-        if (raw && source.type.startsWith("image/")) qc.setQueryData(chatFileQueryKey(bot, id), raw);
-      return withChatFiles(text, files);
-    },
+    remove,
+    endUndo,
+    /** A message waits for its files. */
+    sending,
+    /** Percent of all files together, for the wait. */
+    progress: totalPercent(items),
+    clears,
+    send: (message: OutgoingMessage) => uploads.send(message),
+    cancel: () => uploads.cancel(),
+    /** The User changed the text of the draft. */
+    touch: () => uploads.touch(),
   };
 }

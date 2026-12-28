@@ -99,7 +99,7 @@ The brand-blue (`#0B4EB6`) panel with the yellow `duckvatar` shown beside sign-u
 *Do not use*: Hero panel, auth banner
 
 **Composer**
-The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach files, `@` to mention Bots or Apps (M21 adds names of attached files), and `/` to invoke Skills. While the Bot works, a round Stop icon button replaces Send, and a new message steers the current turn.
+The single-line quiet pill input bar (`Rich Chat Composer`). Use `+` to attach files and `/` to invoke Skills. Use `@` to name an attached file, or to mention Bots or Apps. While the Bot works, a round Stop icon button replaces Send, and a new message steers the current turn. While a message waits for its files, a stop button with a progress ring replaces Send.
 *Do not use*: Input box, prompt box
 
 **Attachment Tile**
@@ -107,7 +107,7 @@ The small tile that shows one file in the Composer or above a sent message. It s
 *Do not use*: File chip, attachment card
 
 **File Name**
-The inline label that shows the name of an attached file inside message text. The User adds it with `@` or drags an Attachment Tile into the text. Planned for M21.
+The inline label that shows the name of an attached file inside message text. The User adds it with `@` or drags an Attachment Tile into the text.
 *Do not use*: File tag, file mention pill
 
 **Suggestion Chips**
@@ -115,7 +115,7 @@ Up to three small action buttons shown outside a card to guide the next step.
 *Do not use*: Quick replies, prompt pills
 
 **Settings Modal**
-The global settings dialog with twelve tabs in two groups: `You` (`Account`, `General`, `Notifications`, `Usage`) and `Bots` (`All Bots`, `Ready-made Bots`, `Models`, `Apps`, `Skills`, `Email`, `Vault`, `Computers`). `Account` holds the name, picture, sign-in methods, devices, Agents with access, data download, and account deletion. `General` holds Theme, Send with, Advanced Mode, Time zone, and Open at login (Desktop app only). `Notifications` holds what to hear about, the devices, and quiet hours. `Search settings` finds a setting by name on all tabs. `All Bots` holds the User's Bots and copies (planned for M28). `Ready-made Bots` holds official Bots to add (planned for M46). `Email` holds the email service, the Bot addresses, and the allowed senders (planned for M47). Planned for M23. The current code has seven tabs in one list.
+The global settings dialog with eleven tabs in two groups: `You` (`Account`, `General`, `Notifications`, `Usage`) and `Bots` (`Bots`, `Models`, `Apps`, `Skills`, `Email`, `Vault`, `Computers`). `Account` holds the name, picture, sign-in methods, devices, Agents with access, data download, and account deletion. `General` holds Theme, Send with, Advanced Mode, Time zone, and Open at login (Desktop app only). `Notifications` holds what to hear about, the devices, and quiet hours. `Search settings` finds a setting by name on all tabs. `Bots` holds ready-made Bots to add (planned for M46), and `Your Bots` with the User's Bots and copies (planned for M28). `Email` holds the email service, the Bot addresses, and the allowed senders (planned for M47). A tab shows only when its page exists. The current code has the two groups, without `General`, `Bots`, `Email`, and the search. Only the mobile app has the tab `Notifications`; web and Desktop show this part in `Account`.
 *Do not use*: Preferences dialog, global drawer
 
 **Live Call**
@@ -165,6 +165,9 @@ The single proactive view with **Needs you** and **Done while you were away** se
 **Generative UI**
 Model-rendered choice cards and forms built with OpenUI (`@openuidev/react-lang`) in Phase 2. Risky Approval cards never use Generative UI.
 *Do not use*: Dynamic UI, AI cards
+
+**Report**
+A read-only page that a Bot publishes behind a public link. The User can turn off the link on the Report card, which also deletes the page.
 
 **Handoff Card**
 An inline card shown when one Bot delegates work to another Bot, with `Pause` and `Reassign` actions. M21 shows it as one progress row with both actions in its `…` menu.

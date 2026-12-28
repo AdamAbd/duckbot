@@ -140,6 +140,7 @@ export function createMobilePlatform(): Platform {
     pickChatFiles: async (from) =>
       Promise.all((from === "files" ? await pickDocuments() : await pickPictures(from)).map(toChatFile)),
     phonePush: createPhonePush(),
+    openNotificationSettings: () => Linking.openSettings(),
     tokens: createSecureTokenStore(),
     async notify(input) {
       ensureForegroundHandler();

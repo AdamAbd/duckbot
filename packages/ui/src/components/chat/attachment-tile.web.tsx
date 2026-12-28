@@ -13,36 +13,7 @@ import { Skeleton } from "../ui/skeleton";
 import { Spinner } from "../ui/spinner";
 import type { AttachmentTileProps, AttachmentTilesProps } from "./attachment-tile.types";
 import { attachmentNote, isPictureTile, tileAction, type ChatAttachmentData } from "./model";
-
-const RADIUS = 9;
-const LENGTH = 2 * Math.PI * RADIUS;
-
-function ProgressRing({ value, label }: { value: number; label: string }) {
-  return (
-    <svg
-      role="progressbar"
-      aria-label={label}
-      aria-valuenow={value}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      viewBox="0 0 22 22"
-      className="size-5.5 -rotate-90"
-      fill="none"
-      strokeWidth={2.5}
-    >
-      <circle cx={11} cy={11} r={RADIUS} className="stroke-border" />
-      <circle
-        cx={11}
-        cy={11}
-        r={RADIUS}
-        className="stroke-foreground"
-        strokeLinecap="round"
-        strokeDasharray={LENGTH}
-        strokeDashoffset={LENGTH * (1 - value / 100)}
-      />
-    </svg>
-  );
-}
+import { ProgressRing } from "./progress-ring";
 
 function StateMark({ state, progress, name }: ChatAttachmentData): ReactNode {
   if (state === "uploading") {
@@ -60,7 +31,15 @@ function pictureNote({ state, progress }: ChatAttachmentData) {
   return state === "error" ? "Try again" : undefined;
 }
 
-export function AttachmentTile({ attachment, onOpen, onRetry, onRemove, onShow, className }: AttachmentTileProps) {
+export function AttachmentTile({
+  attachment,
+  onOpen,
+  onRetry,
+  onRemove,
+  onDrag,
+  onShow,
+  className,
+}: AttachmentTileProps) {
   const tile = useRef<HTMLDivElement>(null);
   const show = useRef(onShow);
   show.current = onShow;
@@ -94,6 +73,17 @@ export function AttachmentTile({ attachment, onOpen, onRetry, onRemove, onShow, 
       data-file-state={state}
       state={failed ? "error" : state === "uploading" ? "uploading" : "done"}
       title={picture ? name : undefined}
+      draggable={onDrag ? true : undefined}
+      onDragStart={
+        onDrag &&
+        ((event) => {
+          // Some browsers start no drag without data.
+          event.dataTransfer?.setData("text/plain", name);
+          if (event.dataTransfer) event.dataTransfer.effectAllowed = "copy";
+          onDrag(true);
+        })
+      }
+      onDragEnd={onDrag && (() => onDrag(false))}
       className={cn(
         "h-16 flex-nowrap overflow-hidden bg-muted",
         picture ? "w-16 min-w-0" : "min-w-0 gap-2.5 px-2",
@@ -106,7 +96,7 @@ export function AttachmentTile({ attachment, onOpen, onRetry, onRemove, onShow, 
           {state === "loading" ? (
             <Skeleton role="status" aria-label={`Loading ${name}`} className="size-full rounded-none" />
           ) : (
-            <img src={src} alt={name} className="size-full object-cover" />
+            <img src={src} alt={name} draggable={onDrag ? false : undefined} className="size-full object-cover" />
           )}
           {marked ? (
             <span

@@ -373,6 +373,23 @@ it.each([
   expect(app.search()).toEqual({ new: kind });
 });
 
+it("opens the Settings list from a narrow window", async () => {
+  const wide = window.matchMedia;
+  window.matchMedia = (() => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as unknown as typeof window.matchMedia;
+  try {
+    const app = openApp("/tasks");
+    await app.click("Show sidebar");
+    await app.click("Settings");
+    expect(app.search()).toEqual({ settings: "" });
+  } finally {
+    window.matchMedia = wide;
+  }
+});
+
 it("orders Recent by the last message and shows its text and time", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-11T10:00:00Z") });
   try {

@@ -84,8 +84,27 @@ Approved on 2026-12-23. Figma reference: screens `B24`, `B25`, `B29` to `B34`, `
 ### File Names in the Text
 
 - The Composer does not add a file name by itself.
-- The User types `@` and selects a file, or drags a tile into the text. The list shows files of this message first, then Bots and Apps.
+- The User types `@` and selects a file, or drags a tile into the text. The list shows files of this message first, then Bots and Apps. With the keyboard, use `@`.
 - The name stays in the sent message. The Model receives the name at the same position in the text.
+- A File Name belongs to one file, not to its text. Two files with the same name each keep their own File Name. Select a File Name in a sent message to open its file.
+- If two files have the same name, each file of the message gets a number in the Model input. For example: `plan.pdf (file 2)`.
+- The name is User content. It never becomes Markdown, a link, or HTML. The Model input shows it in quotes on one line.
+- The saved text has the plain name, and the file list of the message has its positions (`at`). `withFileNames()` and `fileNameParts()` in `packages/domain/src/chat-files.ts` write and read them. An app that does not know the positions shows the plain name.
+- In the Composer, a File Name is the token `[[file:<id>:<name>]]` of `file-names.ts` in `packages/ui`. Only drafts and the Composer have this token. A saved message never has it.
+- On mobile, the File Name of a sent message has no icon, because React Native has no view inside text.
+
+| Event | What happens to the name |
+|---|---|
+| The upload runs, waits, or fails | The name stays |
+| The User selects `Cancel send` | The name and the file stay |
+| The User removes the file, also while the message waits | The name goes away. `Undo` restores both at the same position |
+| The message goes out, or the Toast closes | `Undo` is not possible anymore. Only then does the server delete the removed file |
+| The User starts or stops an edit, or the project picker opens or closes | `Undo` goes away, because the Composer starts again |
+| The User removes the file while the project picker is open | The name leaves the text of the picker too. `Undo` restores both |
+| The User adds files until there are four | `Undo` goes away, because there is no place for the file |
+| The app starts again with a saved draft | The files are gone. The name stays as plain text |
+| Copy of the message | The copy has the plain name |
+| `Edit` | The names stay, and `@` lists the files of the message. The User cannot add or remove files |
 
 ### States
 
@@ -109,7 +128,7 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 
 ### Upload
 
-- The class `ChatUploads` (`packages/features/src/screens/chat/chat-uploads.ts`) keeps the state of each draft file: `waiting`, `uploading`, `failed`, or `ready`, and the bytes sent. The Composer and Send read the state there.
+- The class `ChatUploads` (`packages/features/src/screens/chat/chat-uploads.ts`) keeps the state of each draft file: `waiting`, `uploading`, `failed`, or `ready`, and the bytes sent. The Composer and Send read the state there. It also holds the message that waits for its files.
 - The percentage comes from the bytes that the device sent. If the platform does not report bytes, the tile shows no number.
 - The Surface selects the ID of the file. A second upload with the same ID stores no second file.
 - When the connection goes away, an upload that runs shows `Waiting`. When the connection returns, each waiting upload starts one time. If the server refuses a file, only the User starts it again.
@@ -125,10 +144,18 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 
 ### Send
 
-- If the User sends during an upload, the message waits. It goes out when all uploads finish.
-- Send becomes a stop button with a progress ring. Select it to cancel.
+- If the User sends during an upload, the message waits. It goes out one time when all uploads finish.
+- Send becomes a stop button with a progress ring. Select it to cancel. The text and the files stay in the Composer.
+- During the wait, the User cannot change the text or add files. The User can remove a file.
+- If an upload fails, the message does not go out. The User retries or removes the file, and selects Send again.
+- If the connection stops, the message waits until it returns.
+- If the User opens another page, the message still goes out. `send-later.ts` sends it over its own socket.
+- After a reload, the text is a draft and the files are gone. Duck Bot never sends this draft by itself.
+- Sign-out deletes a message that waits.
+- If the Bot works during the wait, both buttons show. `Cancel send` with an × takes the place of `+`, and Stop stays in its place. The message then steers the current Turn.
+- If the User drops or pastes files during an edit or a wait, a Toast says why they were not added.
 - Sent tiles show above the bubble. They use the same tile size, also for images.
-- The message stores file references. The Bot reads the files from R2 for the current Turn.
+- The message stores file references. The Bot reads the files from R2 for the current Turn. It reads the files of each message that it did not answer yet.
 - If the Bot cannot read one file, it answers from the other files and names the missing file.
 - If the Bot can read no file, it answers the text of the message and names each missing file.
 - The Model input says which file is not available. It also says when it has only the first part of a text.
@@ -138,9 +165,6 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 
 These parts are design only:
 
-- File names in the text and files in the `@` list
-- Send during an upload. Until then, Send stays off until all uploads finish
-- `Undo` after the User removes a named file, also on the native Toast
 - The preview of a PDF in the mobile application, and the download of a file there
 
 ## Message Actions
@@ -238,6 +262,17 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
 - **Dividers:** System dividers (for example, a day) and a `New since you left` divider.
 - **Plan before a large job:** The Bot shows its plan (Plan pattern) before it starts.
 - **Sources:** A row of source chips under the reply (Sources pattern). Not in Phase 3, because no server data supplies them.
+
+## Report Card
+
+A Bot can publish a Report behind a public link. The card shows in direct chat, in Groups, and in Channels, after the reply of the Bot.
+
+- The card says if the link is on or off. The server has this state (`GET /api/reports/:id`), so it is the same after a reload and on each Surface. An open card reads it again every 30 seconds.
+- While the link is on, the card shows `Open report` and `Turn off link`.
+- `Turn off link` asks first. After the confirmation, the server deletes the page. The User also cannot open it, and cannot turn the link on again.
+- After a failed request, the dialog shows a message. The card shows the state of the server.
+- In direct chat, the card comes from the saved result of `publish_report`, never from Model text. A Group and a Channel get a card from the server.
+- A Report that a different Bot publishes during a Handoff has no card yet. Reports that a Bot published in a Group or a Channel before this change have no card.
 
 ## Drafts and Sign-out
 

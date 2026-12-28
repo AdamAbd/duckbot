@@ -2,7 +2,7 @@ import { Fields } from "./fields";
 import { Lists } from "./lists";
 import { SolidLayers } from "./solid-layers";
 import { SwitchComparison } from "./switch-comparison";
-import { Bell, Check, Plus } from "lucide-react";
+import { Bell, Blocks, Check, KeyRound, Monitor, Plus, UserRound } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
@@ -106,7 +106,7 @@ import {
   WorkedTrace,
   type ApprovalStatus,
   type BotPanelView,
-  type SettingsTab,
+  type SettingsModalGroup,
   type TasksView,
 } from "../src/index";
 import { failedSteps, mentionItems, sidebarPinned, sidebarRecent, skillItems, steps, turn, week } from "./data";
@@ -168,9 +168,21 @@ function ApprovalDemo() {
   );
 }
 
+const SETTINGS: SettingsModalGroup[] = [
+  { label: "You", tabs: [{ value: "account", label: "Account", icon: <UserRound className="size-4" /> }] },
+  {
+    label: "Bots",
+    tabs: [
+      { value: "apps", label: "Apps", icon: <Blocks className="size-4" />, attention: "1 needs sign-in" },
+      { value: "vault", label: "Vault", icon: <KeyRound className="size-4" />, status: "3 secrets" },
+      { value: "computers", label: "Computers", icon: <Monitor className="size-4" /> },
+    ],
+  },
+];
+
 function SettingsDemo() {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<SettingsTab>("vault");
+  const [tab, setTab] = useState("vault");
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)}>
@@ -179,6 +191,7 @@ function SettingsDemo() {
       <SettingsModal
         open={open}
         onOpenChange={setOpen}
+        groups={SETTINGS}
         tab={tab}
         onTabChange={setTab}
         action={
@@ -714,6 +727,11 @@ export const sections: Section[] = [
           ]}
           onRemoveAttachment={() => {}}
           onAttach={() => {}}
+        />
+        <Composer
+          defaultValue="Does the plan match?"
+          attachments={[{ id: "c", kind: "file", name: "plan.pdf", state: "uploading", progress: 62 }]}
+          sending={{ progress: 62 }}
         />
         <Picker items={mentionItems} activeIndex={1} onPick={() => {}} />
       </div>

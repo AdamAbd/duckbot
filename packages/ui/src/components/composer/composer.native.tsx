@@ -3,18 +3,21 @@
  * The editor is Tiptap inside an Expo DOM component (`composer-editor.dom.tsx`); if it is not ready
  * within 8 s (old WebView, blocked JS) a native `TextInput` takes its place with the same props.
  */
-import { ArrowUp, Mic, Plus, Square, SquareArrowOutUpRight } from "lucide-react-native";
+import { ArrowUp, Mic, Plus, Square, SquareArrowOutUpRight, X } from "lucide-react-native";
 import * as React from "react";
 import { TextInput, View } from "react-native";
 import { tokens } from "@duckbot/tokens";
 import { useUniwind } from "uniwind";
 import { COLOR, Icon, Text, cn } from "../../lib/rn";
 import { AttachmentTile, AttachmentTiles } from "../chat/attachment-tile.native";
+import { ProgressRing } from "../chat/progress-ring.native";
 import { Button } from "../ui/button.native";
 import { AddFilesDrawer } from "./add-files-drawer.native";
 import ComposerEditor, { type ComposerEditorRef, type EditorStatus, type EditorTrigger } from "./composer-editor.dom";
-import type { ComposerMention, ComposerProps } from "./composer.types";
-import { filterPickerItems } from "./filter";
+import type { ComposerMention, ComposerProps, ComposerSubmit } from "./composer.types";
+import { splitFileNames } from "./file-names";
+import { filterPickerItems, knownFiles } from "./filter";
+import { useOnePress } from "./one-press";
 import { Picker } from "./picker.native";
 import type { PickerItem } from "./picker.types";
 
@@ -46,6 +49,7 @@ function plainMentions(
     ["/", skillItems],
   ] as const) {
     for (const item of items) {
+      if (item.file) continue;
       if (text.includes(`${trigger}${item.label}`)) out.push({ trigger, id: item.id, label: item.label });
     }
   }
@@ -58,6 +62,9 @@ export function Composer({
   onSubmit,
   onChange,
   onStop,
+  sending,
+  onCancelSend,
+  clearKey,
   onAttachPress,
   attachments = [],
   onOpenAttachment,
@@ -84,7 +91,12 @@ export function Composer({
   const [height, setHeight] = React.useState(40);
   const [status, setStatus] = React.useState<EditorStatus>({ empty: !defaultValue, multiline: false, inCode: false });
   const [suggest, setSuggest] = React.useState<{ trigger: EditorTrigger; query: string } | null>(null);
-  const [text, setText] = React.useState(defaultValue ?? "");
+  const [text, setText] = React.useState(() =>
+    // The fallback has no File Names, only text.
+    splitFileNames(defaultValue ?? "")
+      .map((part) => (typeof part === "string" ? part : part.name))
+      .join(""),
+  );
 
   React.useEffect(() => {
     if (ready) return;
@@ -92,6 +104,7 @@ export function Composer({
     return () => clearTimeout(timer);
   }, [ready]);
 
+  const onePress = useOnePress();
   const live = React.useRef({ onSubmit, onEditLast, onChange });
   live.current = { onSubmit, onEditLast, onChange };
 
@@ -114,12 +127,19 @@ export function Composer({
           prev.empty === s.empty && prev.multiline === s.multiline && prev.inCode === s.inCode ? prev : s,
         ),
       onSuggest: async (s: { trigger: EditorTrigger; query: string } | null) => setSuggest(s),
-      onSubmitPayload: async (payload: { markdown: string; mentions: ComposerMention[] }) =>
-        live.current.onSubmit?.({ markdown: payload.markdown, mentions: payload.mentions }),
-      onChange: async (markdown: string) => live.current.onChange?.(markdown),
+      onSubmitPayload: async (payload: ComposerSubmit) =>
+        live.current.onSubmit?.({
+          markdown: payload.markdown,
+          mentions: payload.mentions,
+          ...(payload.kept ? { kept: true } : {}),
+        }),
+      onChange: async (markdown: string) => {
+        onePress.edited();
+        live.current.onChange?.(markdown);
+      },
       onEditLast: async () => live.current.onEditLast?.(),
     }),
-    [],
+    [onePress],
   );
 
   const { theme: scheme } = useUniwind();
@@ -127,11 +147,16 @@ export function Composer({
   const useFallback = fallback && !ready;
   const empty = useFallback ? text.trim() === "" : status.empty;
   const uploadsReady = attachments.every((a) => !a.state || a.state === "idle");
-  const canSend = !disabled && uploadsReady && (!empty || attachments.length > 0);
+  const failed = attachments.some((a) => a.state === "error");
+  const locked = sending !== undefined;
+  const canSend = !disabled && !failed && !locked && (!empty || attachments.length > 0);
   const running = state === "running";
   const multiline = useFallback ? text.includes("\n") || text.length > 40 : height > 44 || status.multiline;
   const expanded = attachments.length > 0 || multiline;
 
+  const known = [...knownFiles(mentionItems)].join(" ");
+  // The same array until the files change: it goes over the bridge.
+  const fileIds = React.useMemo(() => known.split(" ").filter(Boolean), [known]);
   const items = suggest ? filterPickerItems(suggest.trigger === "@" ? mentionItems : skillItems, suggest.query) : [];
 
   const send = () => {
@@ -142,6 +167,10 @@ export function Composer({
       // A leading `/Skill Name` sends the slug, as the editor does (the server matches slugs only).
       const skill = mentions.find((m) => m.trigger === "/" && typed.startsWith(`/${m.label}`));
       const markdown = skill ? `/${skill.id}${typed.slice(skill.label.length + 1)}` : typed;
+      if (!uploadsReady) {
+        onSubmit?.({ markdown, mentions, kept: true });
+        return;
+      }
       onSubmit?.({ markdown, mentions });
       setText("");
       onChange?.("");
@@ -150,6 +179,14 @@ export function Composer({
     editor.current?.submit();
   };
 
+  const cleared = React.useRef(clearKey);
+  React.useEffect(() => {
+    if (cleared.current === clearKey) return;
+    cleared.current = clearKey;
+    setText("");
+    live.current.onChange?.("");
+    editor.current?.clear();
+  }, [clearKey]);
   return (
     <View
       className={cn(
@@ -188,15 +225,27 @@ export function Composer({
             </AttachmentTiles>
           ) : null}
           <View className={cn("flex-row gap-1", expanded ? "items-end" : "items-center")}>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Add files"
-              disabled={disabled || !onAttachPress}
-              onPress={() => setAdding(true)}
-            >
-              <Icon as={Plus} className="size-5" />
-            </Button>
+            {running && locked ? (
+              // The size of `+`, so the text keeps its width.
+              <View className="size-8 items-center justify-center">
+                <View className="relative">
+                  <Button size="icon-sm" aria-label="Cancel send" onPress={onCancelSend} className="rounded-control">
+                    <Icon as={X} size={12} className="text-primary-foreground" />
+                  </Button>
+                  <ProgressRing variant="button" value={sending.progress} label="Uploading files" />
+                </View>
+              </View>
+            ) : (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Add files"
+                disabled={disabled || locked || !onAttachPress}
+                onPress={() => setAdding(true)}
+              >
+                <Icon as={Plus} className="size-5" />
+              </Button>
+            )}
             {/* The DOM view does not size its parent on Android: in the chat shell the row squeezed it to
                 the 32 px button height, so the wrapper carries the bridged 40–220 px height itself. */}
             <View className="min-w-0 flex-1 justify-center" style={useFallback ? undefined : { height }}>
@@ -204,12 +253,13 @@ export function Composer({
                 <TextInput
                   value={text}
                   onChangeText={(value) => {
+                    onePress.edited();
                     setText(value);
                     onChange?.(value);
                   }}
                   placeholder={placeholder}
                   placeholderTextColor={theme.mutedForeground}
-                  editable={!disabled}
+                  editable={!disabled && !locked}
                   autoFocus={autoFocus}
                   multiline
                   aria-label={placeholder}
@@ -231,7 +281,10 @@ export function Composer({
                   hasMentions={mentionItems.length > 0}
                   uploadsReady={uploadsReady}
                   hasFiles={attachments.length > 0}
+                  uploadFailed={failed}
+                  locked={locked}
                   hasSkills={skillItems.length > 0}
+                  fileIds={fileIds}
                   theme={theme}
                   {...actions}
                 />
@@ -255,7 +308,12 @@ export function Composer({
             {/* Touch keyboards insert a newline on Enter, so while the Bot works a typed message gets Send
               (it steers); an empty Composer shows Stop. */}
             {running && !canSend ? (
-              <Button size="icon-sm" aria-label="Stop" onPress={onStop} className="rounded-control">
+              <Button
+                size="icon-sm"
+                aria-label="Stop"
+                onPress={() => onePress.press("stop", () => onStop?.())}
+                className="rounded-control"
+              >
                 <Icon as={Square} size={12} fill={COLOR.primaryForeground} className="text-primary-foreground" />
               </Button>
             ) : (
@@ -265,9 +323,24 @@ export function Composer({
                     <Icon as={Mic} className="size-5" />
                   </Button>
                 ) : null}
-                <Button size="icon-sm" aria-label="Send" disabled={!canSend} onPress={send} className="rounded-control">
-                  <Icon as={ArrowUp} className="text-primary-foreground" />
-                </Button>
+                <View className="relative">
+                  <Button
+                    size="icon-sm"
+                    aria-label={locked ? "Cancel send" : "Send"}
+                    disabled={!locked && !canSend}
+                    onPress={() =>
+                      locked ? onePress.press("cancel", () => onCancelSend?.()) : onePress.press("send", send)
+                    }
+                    className="rounded-control"
+                  >
+                    {locked ? (
+                      <Icon as={Square} size={8} fill={COLOR.primaryForeground} className="text-primary-foreground" />
+                    ) : (
+                      <Icon as={ArrowUp} className="text-primary-foreground" />
+                    )}
+                  </Button>
+                  {locked ? <ProgressRing variant="button" value={sending.progress} label="Uploading files" /> : null}
+                </View>
               </>
             )}
           </View>
