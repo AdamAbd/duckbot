@@ -84,8 +84,27 @@ Approved on 2026-12-23. Figma reference: screens `B24`, `B25`, `B29` to `B34`, `
 ### File Names in the Text
 
 - The Composer does not add a file name by itself.
-- The User types `@` and selects a file, or drags a tile into the text. The list shows files of this message first, then Bots and Apps.
+- The User types `@` and selects a file, or drags a tile into the text. The list shows files of this message first, then Bots and Apps. With the keyboard, use `@`.
 - The name stays in the sent message. The Model receives the name at the same position in the text.
+- A File Name belongs to one file, not to its text. Two files with the same name each keep their own File Name. Select a File Name in a sent message to open its file.
+- If two files have the same name, each file of the message gets a number in the Model input. For example: `plan.pdf (file 2)`.
+- The name is User content. It never becomes Markdown, a link, or HTML. The Model input shows it in quotes on one line.
+- The saved text has the plain name, and the file list of the message has its positions (`at`). `withFileNames()` and `fileNameParts()` in `packages/domain/src/chat-files.ts` write and read them. An app that does not know the positions shows the plain name.
+- In the Composer, a File Name is the token `[[file:<id>:<name>]]` of `file-names.ts` in `packages/ui`. Only drafts and the Composer have this token. A saved message never has it.
+- On mobile, the File Name of a sent message has no icon, because React Native has no view inside text.
+
+| Event | What happens to the name |
+|---|---|
+| The upload runs, waits, or fails | The name stays |
+| The User selects `Cancel send` | The name and the file stay |
+| The User removes the file, also while the message waits | The name goes away. `Undo` restores both at the same position |
+| The message goes out, or the Toast closes | `Undo` is not possible anymore. Only then does the server delete the removed file |
+| The User starts or stops an edit, or the project picker opens or closes | `Undo` goes away, because the Composer starts again |
+| The User removes the file while the project picker is open | The name leaves the text of the picker too. `Undo` restores both |
+| The User adds files until there are four | `Undo` goes away, because there is no place for the file |
+| The app starts again with a saved draft | The files are gone. The name stays as plain text |
+| Copy of the message | The copy has the plain name |
+| `Edit` | The names stay, and `@` lists the files of the message. The User cannot add or remove files |
 
 ### States
 
@@ -134,7 +153,7 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 - After a reload, the text is a draft and the files are gone. Duck Bot never sends this draft by itself.
 - Sign-out deletes a message that waits.
 - If the Bot works during the wait, both buttons show. `Cancel send` with an × takes the place of `+`, and Stop stays in its place. The message then steers the current Turn.
-- If the User drops files on the chat during an edit or a wait, a Toast says why they were not added.
+- If the User drops or pastes files during an edit or a wait, a Toast says why they were not added.
 - Sent tiles show above the bubble. They use the same tile size, also for images.
 - The message stores file references. The Bot reads the files from R2 for the current Turn. It reads the files of each message that it did not answer yet.
 - If the Bot cannot read one file, it answers from the other files and names the missing file.
@@ -146,8 +165,6 @@ A Coding Agent gets only the text of a message. So a picture or a PDF shows `Not
 
 These parts are design only:
 
-- File names in the text and files in the `@` list
-- `Undo` after the User removes a named file, also on the native Toast
 - The preview of a PDF in the mobile application, and the download of a file there
 
 ## Message Actions

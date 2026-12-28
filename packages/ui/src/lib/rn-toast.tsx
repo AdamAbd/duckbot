@@ -5,18 +5,22 @@
  */
 import * as React from "react";
 
+export interface ToastAction {
+  label: React.ReactNode;
+  onClick: () => void;
+}
+
 export interface ToastItem {
   id: string | number;
   title: React.ReactNode;
   description?: React.ReactNode;
+  /** One button beside the text. A press also closes the toast. */
+  action?: ToastAction;
+  /** The User closed the toast, or a newer toast took its place. */
+  onDismiss?: () => void;
+  onAutoClose?: () => void;
   kind: "default" | "success" | "error" | "info" | "warning" | "loading";
   duration: number;
-  action?: ToastAction | undefined;
-}
-
-interface ToastAction {
-  label: React.ReactNode;
-  onClick: () => void;
 }
 
 interface ToastOptions {
@@ -24,6 +28,8 @@ interface ToastOptions {
   description?: React.ReactNode;
   duration?: number;
   action?: ToastAction;
+  onDismiss?: () => void;
+  onAutoClose?: () => void;
 }
 
 let items: ToastItem[] = [];
@@ -41,18 +47,30 @@ function show(kind: ToastItem["kind"], title: React.ReactNode, options: ToastOpt
     title,
     description: options.description,
     action: options.action,
+    onDismiss: options.onDismiss,
+    onAutoClose: options.onAutoClose,
     kind,
     duration: options.duration ?? (kind === "loading" ? Infinity : 4000),
   };
-  items = [...items.filter((t) => t.id !== id), item].slice(-3);
+  const all = [...items.filter((t) => t.id !== id), item];
+  items = all.slice(-3);
   emit();
-  if (Number.isFinite(item.duration)) setTimeout(() => dismiss(id), item.duration);
+  for (const old of all.slice(0, -3)) old.onDismiss?.();
+  if (Number.isFinite(item.duration))
+    setTimeout(() => {
+      if (!items.some((t) => t.id === id)) return;
+      items = items.filter((t) => t.id !== id);
+      emit();
+      item.onAutoClose?.();
+    }, item.duration);
   return id;
 }
 
 function dismiss(id?: string | number) {
-  items = id === undefined ? [] : items.filter((t) => t.id !== id);
+  const closed = items.filter((t) => id === undefined || t.id === id);
+  items = items.filter((t) => !closed.includes(t));
   emit();
+  for (const t of closed) t.onDismiss?.();
 }
 
 type ToastFn = ((title: React.ReactNode, options?: ToastOptions) => string | number) & {

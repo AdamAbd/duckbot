@@ -1,3 +1,4 @@
+import { FileText, Image } from "lucide-react";
 import { cn } from "../../lib/cn";
 import { AppLogo } from "../brand/app-logo";
 import { DuckAvatar } from "../brand/duck-avatar";
@@ -40,9 +41,14 @@ export function Picker({ items, activeIndex, onPick, onHover, emptyLabel = "No m
             >
               {item.character ? <DuckAvatar character={item.character} size={16} /> : null}
               {item.logo ? <AppLogo app={item.logo} /> : null}
-              <span className="shrink-0 text-foreground">{item.label}</span>
+              {item.file === "image" ? <Image className="size-4 shrink-0" aria-hidden /> : null}
+              {item.file === "file" ? <FileText className="size-4 shrink-0" aria-hidden /> : null}
+              {/* A file name can be long. The names of Bots, Apps and Skills are short. */}
+              <span className={cn("text-foreground", item.file ? "min-w-0 truncate" : "shrink-0")}>{item.label}</span>
               {item.description ? (
-                <span className="min-w-0 truncate text-muted-foreground">{item.description}</span>
+                <span className={cn("text-muted-foreground", item.file ? "shrink-0" : "min-w-0 truncate")}>
+                  {item.description}
+                </span>
               ) : null}
             </button>
           ))}

@@ -10,6 +10,8 @@ import { parseMarkdown } from "@tanstack/markdown/parser";
 import type { BlockNode, InlineNode } from "@tanstack/markdown";
 import * as React from "react";
 import { Linking, ScrollView, View } from "react-native";
+import type { MessageFileName } from "../components/chat/chat-message.types";
+import { markFileNames } from "./message-file-names";
 import { Text, cn } from "./rn";
 
 const STREAMING = [streamingMarkdownExtension()];
@@ -70,13 +72,31 @@ function inline(nodes: readonly InlineNode[], key = "i", inverted = false): Reac
         return "\n";
       case "footnoteReference":
         return `[${node.number}]`;
-      case "inlineComponent":
-        return inline(node.children, k, inverted);
+      case "inlineComponent": {
+        const id = node.properties?.id;
+        if (id === undefined) return inline(node.children, k, inverted);
+        // The nested text has the press, because React Native has no inline view.
+        return (
+          <OpenFile.Consumer key={k}>
+            {(open) => (
+              <Text
+                className={cn("font-medium", inverted ? "bg-primary-foreground/20" : "bg-card", fg)}
+                accessibilityRole={open && "button"}
+                onPress={open && (() => open(id))}
+              >
+                {inline(node.children, k, inverted)}
+              </Text>
+            )}
+          </OpenFile.Consumer>
+        );
+      }
       default:
         return null;
     }
   });
 }
+
+const OpenFile = React.createContext<((id: string) => void) | undefined>(undefined);
 
 const HEADING: Record<number, string> = {
   1: "text-2xl leading-[31px] font-semibold",
@@ -209,25 +229,32 @@ function block(node: BlockNode, key: string, first: boolean, inverted = false, s
 /** Renders Markdown with the chat typeset look. `streaming` hides half-typed trailing blocks. */
 export function NativeMarkdown({
   source,
+  fileNames,
+  onOpenFile,
   streaming = false,
   inverted = false,
   selectable = true,
   className,
 }: {
   source: string;
+  fileNames?: readonly MessageFileName[];
+  onOpenFile?: (id: string) => void;
   streaming?: boolean;
   inverted?: boolean;
   /** `false`: press and hold belongs to the message menu. */
   selectable?: boolean;
   className?: string;
 }) {
-  const doc = React.useMemo(
-    () => parseMarkdown(source, { extensions: streaming ? STREAMING : undefined, allowHtml: false }),
-    [source, streaming],
-  );
+  const doc = React.useMemo(() => {
+    const marked = fileNames?.length ? markFileNames(source, fileNames) : null;
+    const extensions = marked ? [marked.extension] : streaming ? STREAMING : undefined;
+    return parseMarkdown(marked?.source ?? source, { extensions, allowHtml: false });
+  }, [source, fileNames, streaming]);
   return (
-    <View className={className}>
-      {doc.children.map((node, i) => block(node, String(i), i === 0, inverted, selectable))}
-    </View>
+    <OpenFile.Provider value={onOpenFile}>
+      <View className={className}>
+        {doc.children.map((node, i) => block(node, String(i), i === 0, inverted, selectable))}
+      </View>
+    </OpenFile.Provider>
   );
 }

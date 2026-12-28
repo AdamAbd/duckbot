@@ -8,9 +8,16 @@ import {
   usePlatform,
   useSuggestions,
 } from "@duckbot/data";
-import { ChatFilePreview, SentFiles, draftPreview, type PreviewFile } from "./file-tiles";
+import { ChatFilePreview, SentFiles, draftPreview, filePickerItem, type PreviewFile } from "./file-tiles";
 import { useChatFiles } from "./use-chat-files";
-import { interactiveBrain, mustReadApproval, splitChatFiles, withChatFiles } from "@duckbot/domain";
+import {
+  fileNameParts,
+  interactiveBrain,
+  keepFileNames,
+  mustReadApproval,
+  splitChatFiles,
+  withFileNames,
+} from "@duckbot/domain";
 import { ProjectPicker } from "../computer/project-picker";
 import { useIsMutating } from "@tanstack/react-query";
 import {
@@ -24,6 +31,10 @@ import {
   ConnectionNotice,
   GenUi,
   splitGenUi,
+  escapeMarkdown,
+  fileNameToken,
+  type FileNameRef,
+  splitFileNames,
   DockedApproval,
   ErrorCard,
   FileDropOverlay,
@@ -94,6 +105,9 @@ export function useReconnectWarning(value: boolean): boolean {
 }
 
 const withoutProject = (text: string) => text.replace(/^\/project\s+/i, "");
+/** The Composer shows each File Name as a token. */
+const withTokens = (parts: readonly (string | FileNameRef)[]) =>
+  parts.map((p) => (typeof p === "string" ? p : fileNameToken(p))).join("");
 
 const SELECTION_ACTIONS = [copySelection];
 
@@ -144,6 +158,12 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const [preview, setPreview] = useState<PreviewFile | null>(null);
   const draftKey = `bot.${bot}`;
   const draftStore = useComposerDraft(draftKey);
+  /** The message in the editor. The Composer shows its File Names as tokens. */
+  const original = useMemo(() => {
+    if (!editing) return null;
+    const { text, files } = splitChatFiles(editing.text);
+    return { files, text: withTokens(fileNameParts(text, files)) };
+  }, [editing]);
   const uploads = useChatFiles(bot, {
     connected: chat.status !== "reconnecting",
     open: chat.status === "open",
@@ -271,6 +291,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
 
   const [draft, setDraft] = useState<string | null>(null);
   const [projectPrompt, setProjectPrompt] = useState<{ text: string; kept?: boolean } | null>(null);
+  const composerKey = editing ? `edit-${editing.id}` : draft !== null ? "restored" : "compose";
+  const { endUndo } = uploads;
+  useEffect(() => endUndo(), [endUndo, composerKey, projectPrompt]);
+  /** The text of the project picker for the Composer. The User can remove a file while the picker is open. */
+  const promptText = (text: string) => withTokens(keepFileNames(splitFileNames(text), uploads.uploads)).trim();
   const slots = useModelSlots();
   const agent =
     settings.data && slots.data ? interactiveBrain(slots.data, settings.data.brain).agent : settings.data?.brain?.agent;
@@ -281,10 +306,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   };
 
   const onSubmit = (message: ComposerSubmit) => {
-    if (editing) {
+    if (editing && original) {
       const text = composerText(message.markdown);
-      const original = splitChatFiles(editing.text);
-      if (text || original.files.length) chat.edit(editing.id, withChatFiles(text, original.files));
+      if (text || original.files.length) chat.edit(editing.id, withFileNames(splitFileNames(text), original.files));
       setEditing(null);
       return;
     }
@@ -469,6 +493,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     const actions = messageActions({
       react: react?.picker,
       text: text || files.map((f) => f.name).join(", "),
+      source: files.some((f) => f.at)
+        ? fileNameParts(text, files)
+            .map((part) => (typeof part === "string" ? part : escapeMarkdown(part.name)))
+            .join("")
+        : undefined,
       onlyFiles: !text,
       onEdit:
         isLast && idle && !item.pending && !item.waiting && !uploads.sending
@@ -484,7 +513,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         {text ? (
           <>
             {attachments}
-            <ChatMessage sender="user" text={text} actions={actions} reactions={react?.reactions} />
+            <ChatMessage
+              sender="user"
+              text={text}
+              fileNames={files.map(({ id, name, at = [] }) => ({ id, name, at }))}
+              onOpenFile={(id) => setPreview(files.find((f) => f.id === id) ?? null)}
+              actions={actions}
+              reactions={react?.reactions}
+            />
           </>
         ) : (
           <MessageActions sender="user" actions={actions} reactions={react?.reactions} className="self-end">
@@ -531,7 +567,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       desktopId={settings.data.desktopId}
       codex={agent === "codex"}
       onCancel={() => {
-        if (!projectPrompt.kept) setDraft(projectPrompt.text);
+        if (!projectPrompt.kept) {
+          const text = promptText(projectPrompt.text);
+          draftStore.onChange(text);
+          setDraft(text);
+        }
         setProjectPrompt(null);
       }}
       onSend={(project) => {
@@ -548,7 +588,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           return;
         }
         // The User added files after Send: the text goes back to the Composer, and waits with them.
-        const draftText = [text, current].filter(Boolean).join("\n\n");
+        const draftText = [promptText(text), current].filter(Boolean).join("\n\n");
         draftStore.onChange(draftText);
         draftStore.flush();
         setDraft(draftText);
@@ -599,7 +639,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       <JumpButton kind="new-reply" onJump={() => listRef.current?.scrollToEnd()} className="mx-auto self-center" />
     ) : undefined;
 
-  const mentionItems: PickerItem[] = (apps.data ?? []).map((s) =>
+  const fileItems = (original?.files ?? uploads.uploads.map(draftPreview)).map(filePickerItem);
+  const appItems: PickerItem[] = (apps.data ?? []).map((s) =>
     s.kind === "bot"
       ? {
           id: s.id,
@@ -657,12 +698,12 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       }
       composer={
         <Composer
-          key={editing ? `edit-${editing.id}` : draft !== null ? "restored" : "compose"}
+          key={composerKey}
           placeholder={placeholder}
           state={working ? "running" : "idle"}
           onSubmit={onSubmit}
           onStop={chat.stop}
-          defaultValue={editing ? splitChatFiles(editing.text).text : (draft ?? draftStore.getCurrent()) || undefined}
+          defaultValue={original ? original.text : (draft ?? draftStore.getCurrent()) || undefined}
           sending={uploads.sending ? { progress: uploads.progress } : undefined}
           onCancelSend={uploads.cancel}
           clearKey={editing ? undefined : uploads.clears}
@@ -675,17 +716,25 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
                 }
           }
           autoFocus={Boolean(editing)}
-          mentionItems={mentionItems}
+          mentionItems={[...fileItems, ...appItems]}
           skillItems={skillItems}
           attachments={editing ? undefined : uploads.files}
-          onAttach={editing ? undefined : addFiles}
+          onAttach={addFiles}
+          attachOff={Boolean(editing)}
           onOpenAttachment={(id) => {
             const upload = uploads.uploads.find((u) => u.id === id);
             if (upload) setPreview(draftPreview(upload));
           }}
           onAttachPress={editing ? undefined : uploads.pick}
           onRetryAttachment={uploads.retry}
-          onRemoveAttachment={uploads.remove}
+          onRemoveAttachment={(id) =>
+            uploads.remove(
+              id,
+              [projectPrompt?.text ?? "", draftStore.getCurrent()]
+                .flatMap(splitFileNames)
+                .some((part) => typeof part !== "string" && part.id === id),
+            )
+          }
           onEditLast={
             idle && lastUser && !uploads.sending
               ? () => {

@@ -13,5 +13,5 @@ Two constraints force this boundary:
 ## Consequences
 
 - First-run onboarding requires a Model BYOK Key in chat before the Chief of Staff can think. There is no Coding Agent fallback branch during sign-up.
-- Composer `@` mentions target Bots and Apps only. Users invoke Coding Agents by asking a Bot (such as Code Bot) to delegate a coding task. Direct Coding Agent `@` triggers are not supported.
+- Composer `@` mentions target Bots and Apps only. `@` also lists the files of the message, but a File Name is not a mention. Users invoke Coding Agents by asking a Bot (such as Code Bot) to delegate a coding task. Direct Coding Agent `@` triggers are not supported.
 - All Coding Agent Runs remain bounded by [ADR 0005](./0005-scheduled-coding-agents-cloud-scheduler.md) and [bridge.md](../architecture/bridge.md).
