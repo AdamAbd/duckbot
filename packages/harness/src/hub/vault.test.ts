@@ -1,0 +1,305 @@
+import type { DatabaseSync } from "node:sqlite";
+import { COMPOSIO_KEY_NAME, MODEL_KEY_BINDINGS, type ModelVendor } from "@duckbot/domain";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import type { HarnessEnv } from "../env";
+import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
+import { fakeDoStorage, tableNames } from "../testing/do-sqlite";
+import { createFakeServices } from "../testing/fake-services";
+
+/** The real `UserHub` on fake storage, with the fake Infisical. */
+
+vi.mock("agents", () => ({
+  getAgentByName: async () => ({}),
+  Agent: class {
+    constructor(
+      readonly ctx: unknown,
+      readonly env: unknown,
+    ) {}
+  },
+}));
+const { UserHub } = await import("./user-hub");
+
+const CLIENT_SECRET = "fake-client-secret-123";
+const URL_OK = "https://api.example.com/v1";
+const binding = { host: "api.example.com", header: "authorization", scheme: "Bearer " };
+const connection = {
+  siteUrl: "https://infisical.example",
+  clientId: "fake-client-id",
+  clientSecret: CLIENT_SECRET,
+  projectId: "project-a",
+};
+const token = (value: string, backend: "built-in" | "infisical" = "infisical") => ({
+  name: "ACME_TOKEN",
+  kind: "tool",
+  vendor: null,
+  binding,
+  value,
+  backend,
+});
+
+const fake = { ...createFakeServices() };
+const logged: string[] = [];
+beforeEach(() => {
+  Object.assign(fake, createFakeServices());
+  vi.stubGlobal("fetch", (input: RequestInfo, init?: RequestInit) => fake.fetch(input, init));
+  logged.length = 0;
+  for (const method of ["log", "info", "warn", "error"] as const) {
+    vi.spyOn(console, method).mockImplementation((...args) => void logged.push(JSON.stringify(args)));
+  }
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+function start(storage = fakeDoStorage()) {
+  const env = { ENVIRONMENT: "test", VAULT_MASTER_KEY: DEV_VAULT_MASTER_KEY } as unknown as HarnessEnv;
+  const hub = new UserHub({ storage, waitUntil: () => undefined } as never, env as never);
+  Object.assign(hub, { name: "user_1" });
+  hub.onStart();
+  return { hub, db: storage.db, storage };
+}
+const dump = (db: DatabaseSync) =>
+  JSON.stringify(tableNames(db).map((t) => [t, db.prepare(`SELECT * FROM "${t}"`).all()]));
+const names = () => [...fake.state.infisicalSecrets.keys()];
+
+it("records only the date of the last use, in the time zone of the User", async () => {
+  vi.useFakeTimers({ now: new Date("2026-12-28T20:00:00Z"), toFake: ["Date"] });
+  const { hub, db } = start();
+  await hub.setTimezone("Asia/Jakarta");
+  await hub.saveSecret(token("value-one-0001", "built-in"));
+  expect((await hub.listSecrets())[0]).toMatchObject({ lastUsedOn: null, available: true });
+
+  // A refused host and the redaction list are not a use.
+  await expect(hub.resolveSecretValue("ACME_TOKEN", "https://evil.example")).rejects.toThrow("binding");
+  await hub.secretValuesForRedaction();
+  expect((await hub.listSecrets())[0]!.lastUsedOn).toBeNull();
+
+  await hub.resolveSecretValue("ACME_TOKEN", URL_OK);
+  expect((await hub.listSecrets())[0]!.lastUsedOn).toBe("2026-12-29");
+
+  // The second use on the same day writes nothing.
+  db.exec("CREATE TRIGGER once BEFORE UPDATE ON secrets BEGIN SELECT RAISE(ABORT, 'second write'); END");
+  await hub.resolveSecretValue("ACME_TOKEN", URL_OK);
+  expect(logged.join()).not.toContain("vault.last_use_failed");
+  db.exec("DROP TRIGGER once");
+
+  // A new value and a new place keep the date.
+  await hub.saveSecret(token("value-two-0002", "built-in"));
+  await hub.connectInfisical(connection);
+  const [moved] = [await hub.saveSecret(token("value-two-0002"))];
+  expect(moved).toMatchObject({ backend: "infisical", lastUsedOn: "2026-12-29" });
+  vi.setSystemTime(new Date("2026-12-30T01:00:00Z"));
+  await hub.resolveSecretValue("ACME_TOKEN", URL_OK);
+  expect((await hub.listSecrets())[0]!.lastUsedOn).toBe("2026-12-30");
+});
+
+it("records a use inside the hub too, for example the Composio key", async () => {
+  const { hub } = start();
+  await hub.saveSecret({ ...token("ck-fake-0001", "built-in"), name: COMPOSIO_KEY_NAME, kind: "composio-key" });
+  await hub.refreshApps().catch(() => undefined);
+  expect((await hub.listSecrets())[0]!.lastUsedOn).toMatch(/^\d{4}-\d\d-\d\d$/);
+});
+
+it("gives the value also when it cannot save the date", async () => {
+  const { hub, db } = start();
+  await hub.saveSecret(token("value-one-0001", "built-in"));
+  db.exec("CREATE TRIGGER broken BEFORE UPDATE ON secrets BEGIN SELECT RAISE(ABORT, 'broken'); END");
+  expect(await hub.resolveSecretValue("ACME_TOKEN", URL_OK)).toBe("value-one-0001");
+  expect(logged.join()).toContain("vault.last_use_failed");
+});
+
+it.each([
+  ["refuse", "Infisical refused"],
+  ["down", "did not answer"],
+] as const)(
+  "keeps the Secret when Infisical does not delete it (%s), and deletes it on a retry",
+  async (mode, reason) => {
+    const { hub } = start();
+    await hub.connectInfisical(connection);
+    const { id } = await hub.saveSecret(token("value-one-0001"));
+    fake.state.infisicalMode = mode;
+    await expect(hub.deleteSecret(id)).rejects.toThrow(reason);
+    expect(await hub.listSecrets()).toMatchObject([{ id, available: true }]);
+    expect(names()).toHaveLength(1);
+
+    fake.state.infisicalMode = "ok";
+    // The first request can arrive although its answer did not. Then the value is gone already.
+    if (mode === "down") fake.state.infisicalSecrets.clear();
+    expect(await hub.deleteSecret(id)).toBe(true);
+    expect(await hub.listSecrets()).toEqual([]);
+    expect(names()).toEqual([]);
+  },
+);
+
+it("disconnects while Infisical does not answer, keeps the rows, and deletes the sign-in data", async () => {
+  const { hub, db, storage } = start();
+  await hub.connectInfisical(connection);
+  await hub.saveSecret(token("value-one-0001"));
+  fake.state.infisicalMode = "down";
+  expect(await hub.disconnectInfisical()).toEqual({ defaultBackend: "built-in", infisical: null });
+  expect(await hub.listSecrets()).toMatchObject([{ name: "ACME_TOKEN", available: false }]);
+  await expect(hub.resolveSecretValue("ACME_TOKEN", URL_OK)).rejects.toThrow();
+  const stored = dump(db);
+  for (const gone of [CLIENT_SECRET, "INFISICAL_CLIENT_SECRET", connection.clientId])
+    expect(stored).not.toContain(gone);
+  expect(names()).toHaveLength(1);
+
+  fake.state.infisicalMode = "ok";
+  // The same place in another form, after a restart.
+  const again = start(storage).hub;
+  await again.connectInfisical({ ...connection, siteUrl: "https://INFISICAL.example/" });
+  expect(await again.listSecrets()).toMatchObject([{ available: true }]);
+  expect(await again.resolveSecretValue("ACME_TOKEN", URL_OK)).toBe("value-one-0001");
+});
+
+it.each([
+  ["project", { projectId: "project-b" }],
+  ["environment", { environment: "dev" }],
+  ["folder", { secretPath: "/other" }],
+])("never gives the value of the same name in a different %s", async (_what, other) => {
+  const { hub } = start();
+  await hub.connectInfisical(connection);
+  const { id } = await hub.saveSecret(token("value-one-0001"));
+  await hub.disconnectInfisical();
+  const at = { projectId: "project-a", environment: "prod", secretPath: "/duckbot", ...other };
+  const foreign = `${at.projectId}/${at.environment}${at.secretPath}/ACME_TOKEN`;
+  fake.state.infisicalSecrets.set(foreign, "value-of-another-secret");
+
+  await hub.connectInfisical({ ...connection, ...other });
+  expect(await hub.listSecrets()).toMatchObject([{ id, available: false }]);
+  await expect(hub.resolveSecretValue("ACME_TOKEN", URL_OK)).rejects.toThrow();
+  expect(await hub.secretValuesForRedaction()).not.toContain("value-of-another-secret");
+
+  // Delete must not reach the other Secret. Remove changes only the list.
+  await expect(hub.deleteSecret(id)).rejects.toThrow("[conflict]");
+  expect(await hub.listSecrets()).toHaveLength(1);
+  expect(await hub.deleteSecret(id, true)).toBe(true);
+  expect(await hub.listSecrets()).toEqual([]);
+  expect(names()).toHaveLength(2);
+});
+
+it("does not count a Model key as present while it is not available, and keeps the setup of the User", async () => {
+  const { hub } = start();
+  await hub.connectInfisical(connection);
+  const vendor: ModelVendor = "anthropic";
+  await hub.saveSecret({
+    ...token("sk-ant-fake-0001"),
+    name: "ANTHROPIC_API_KEY",
+    kind: "model-key",
+    vendor,
+    binding: MODEL_KEY_BINDINGS[vendor],
+  });
+  await hub.setModelSlots({
+    main: { model: { vendor, model: "claude-opus-5-5" } },
+    background: null,
+    backup: null,
+  });
+  await hub.disconnectInfisical();
+  expect(await hub.hasModelKey(vendor)).toBe(false);
+  expect(await hub.listVendors()).toMatchObject([{ vendor, hasKey: false }]);
+  await expect(hub.resolveModelKey(vendor, "https://api.anthropic.com")).rejects.toThrow("No Model BYOK Key");
+  // The User does not go back to the first run.
+  expect(await hub.onboardingState()).toEqual({ hasModelKey: true });
+});
+
+it("keeps the provider when Infisical does not delete its key", async () => {
+  const { hub } = start();
+  await hub.connectInfisical(connection);
+  const key = { ...token("sk-fake-openai-0001"), name: "OPENAI_API_KEY", kind: "model-key", vendor: "openai" };
+  await hub.saveSecret({ ...key, binding: MODEL_KEY_BINDINGS.openai });
+  fake.state.infisicalMode = "refuse";
+  await expect(hub.removeVendor("openai")).rejects.toThrow("Infisical refused");
+  expect(await hub.listVendors()).toMatchObject([{ vendor: "openai", hasKey: true }]);
+});
+
+it("gives the current place to rows from before this version", async () => {
+  const { hub, db, storage } = start();
+  await hub.connectInfisical(connection);
+  await hub.saveSecret(token("value-one-0001"));
+  db.exec("UPDATE external_secrets SET source = NULL");
+  const next = start(storage).hub;
+  expect(await next.listSecrets()).toMatchObject([{ available: true }]);
+  await next.disconnectInfisical();
+  await next.connectInfisical({ ...connection, projectId: "project-b" });
+  expect(await next.listSecrets()).toMatchObject([{ available: false }]);
+});
+
+it("does not overwrite a different Secret with the same name in another project", async () => {
+  const { hub } = start();
+  await hub.connectInfisical(connection);
+  await hub.saveSecret(token("value-one-0001"));
+  await hub.disconnectInfisical();
+  await hub.connectInfisical({ ...connection, projectId: "project-b" });
+  const foreign = "project-b/prod/duckbot/ACME_TOKEN";
+  fake.state.infisicalSecrets.set(foreign, "value-of-another-secret");
+  await expect(hub.saveSecret(token("value-two-0002"))).rejects.toThrow("[conflict] This Infisical project has");
+  expect(fake.state.infisicalSecrets.get(foreign)).toBe("value-of-another-secret");
+  expect(await hub.listSecrets()).toMatchObject([{ available: false }]);
+
+  // No Secret with this name there: the new value goes to the connected project.
+  fake.state.infisicalSecrets.delete(foreign);
+  expect(await hub.saveSecret(token("value-two-0002"))).toMatchObject({ available: true });
+});
+
+/** Infisical handles the next DELETE, but its answer waits for `answer()`. */
+function slowDelete() {
+  let answer = () => {};
+  let arrived = () => {};
+  const gate = new Promise<void>((resolve) => (answer = resolve));
+  const sent = new Promise<void>((resolve) => (arrived = resolve));
+  vi.stubGlobal("fetch", async (input: RequestInfo, init?: RequestInit) => {
+    const res = await fake.fetch(input, init);
+    if (init?.method === "DELETE") {
+      arrived();
+      await gate;
+    }
+    return res;
+  });
+  return { sent, answer };
+}
+
+it("keeps a new value that the User saves while a delete waits for Infisical", async () => {
+  const { hub } = start();
+  await hub.connectInfisical(connection);
+  const { id } = await hub.saveSecret(token("value-one-0001"));
+  const slow = slowDelete();
+  const deleted = hub.deleteSecret(id);
+  await slow.sent;
+  const saved = hub.saveSecret(token("value-two-0002"));
+  // Time for the save to go first, if nothing holds it.
+  await new Promise((r) => setTimeout(r, 20));
+  slow.answer();
+  await Promise.all([deleted, saved]);
+  expect(await hub.listSecrets()).toMatchObject([{ name: "ACME_TOKEN", available: true }]);
+  expect(await hub.resolveSecretValue("ACME_TOKEN", URL_OK)).toBe("value-two-0002");
+});
+
+it("keeps a provider that a Model Slot starts to use while Infisical deletes its key", async () => {
+  const { hub } = start();
+  await hub.connectInfisical(connection);
+  const key = { ...token("sk-fake-openai-0001"), name: "OPENAI_API_KEY", kind: "model-key", vendor: "openai" };
+  await hub.saveSecret({ ...key, binding: MODEL_KEY_BINDINGS.openai });
+  const slow = slowDelete();
+  const removed = hub.removeVendor("openai");
+  await slow.sent;
+  await hub.setModelSlots({ main: { model: { vendor: "openai", model: "gpt-5" } }, background: null, backup: null });
+  slow.answer();
+  await expect(removed).rejects.toThrow("A Model Slot uses this vendor");
+  expect(await hub.listVendors()).toMatchObject([{ vendor: "openai", hasKey: false }]);
+});
+
+it("leaves no value in the list, the errors, the logs, or plain storage", async () => {
+  const { hub, db } = start();
+  await hub.connectInfisical(connection);
+  const { id } = await hub.saveSecret(token("value-one-0001"));
+  await hub.saveSecret({ ...token("value-two-0002", "built-in"), name: "OTHER_TOKEN" });
+  await hub.resolveSecretValue("ACME_TOKEN", URL_OK);
+  fake.state.infisicalMode = "refuse";
+  const error = String(await hub.deleteSecret(id).catch((e: unknown) => e));
+  await hub.disconnectInfisical();
+  const places = [JSON.stringify(await hub.listSecrets()), error, logged.join(), dump(db)];
+  for (const place of places)
+    for (const value of ["value-one-0001", "value-two-0002", CLIENT_SECRET]) expect(place).not.toContain(value);
+});

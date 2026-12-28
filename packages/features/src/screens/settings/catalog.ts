@@ -1,4 +1,4 @@
-import type { ModelVendor, SecretKind, SecretMetadata } from "@duckbot/domain";
+import type { ModelVendor, ProviderProblemCode, SecretKind, SecretMetadata, VendorEntry } from "@duckbot/domain";
 import { AppCategory, VENDOR_LABELS } from "@duckbot/domain";
 import type { AppLogoName } from "@duckbot/ui";
 
@@ -70,6 +70,20 @@ export const MODEL_LOGOS: Partial<Record<ModelVendor, AppLogoName>> = {
   "workers-ai": "cloudflare",
   "vercel-ai-gateway": "vercel",
 };
+
+/** The problem beside the name of a provider, and what repairs it. */
+const PROBLEMS: Record<ProviderProblemCode | "key_missing", { label: string; help: string }> = {
+  key_missing: { label: "Key missing", help: "Bots can't use these models without a key." },
+  key_refused: { label: "Key not accepted", help: "The provider refused this key. Replace it." },
+  limit_reached: { label: "Key limit reached", help: "Raise the limit at the provider, or use a different key." },
+  no_access: { label: "Key has no access", help: "This key does not have permission. Use a different key." },
+  unavailable: { label: "Not available", help: "The provider did not answer the last request." },
+};
+
+export function providerProblem(v: Pick<VendorEntry, "hasKey" | "problem">) {
+  const code = v.hasKey ? v.problem?.code : "key_missing";
+  return code ? { code, ...PROBLEMS[code] } : null;
+}
 
 /** Vendors offered by `Add provider` (H4), in Figma order. */
 export const ADDABLE_VENDORS: ModelVendor[] = [
@@ -163,6 +177,19 @@ export function relativeDay(iso: string, now = new Date()): string {
   if (diff === 1) return "yesterday";
   if (diff < 30) return `${diff} days ago`;
   return then.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+/** `Used today`, `Used 2 days ago`, or `Not used yet`. `on` is a date (`2026-12-28`) without a time. */
+export function lastUse(on: string | null, now = new Date()): string {
+  if (!on) return "Not used yet";
+  const then = new Date(on);
+  const today = Math.floor((now.getTime() - now.getTimezoneOffset() * 60_000) / 86_400_000);
+  const days = today - then.getTime() / 86_400_000;
+  if (days <= 0) return "Used today";
+  if (days === 1) return "Used yesterday";
+  if (days < 30) return `Used ${days} days ago`;
+  const year = then.getUTCFullYear() === now.getFullYear() ? {} : { year: "numeric" as const };
+  return `Used ${then.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC", ...year })}`;
 }
 
 /** `Jakarta (GMT+7)` for an IANA zone. */

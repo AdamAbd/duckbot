@@ -198,20 +198,20 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421833)
 
-- **Routes:** `?settings=models`, `?settings=models&provider=<id>`, `?settings=models&add=provider`.
+- **Routes:** `?settings=models`, `?settings=models&slot=<slot>`, `?settings=models&q=<query>` (phone), `?settings=models&provider=<id>`, `?settings=models&add=provider`.
 - **Planned routes:**
-  - M23: `?settings=models&slot=<slot>` ([#76]). M37 and M44 add more slots.
+  - M37 and M44 add more slots to `?settings=models&slot=<slot>`.
   - M36: `?settings=models&agent=<agent>&computer=<id>`, `?settings=models&add=provider&type=custom`.
   - M37: `?settings=models&view=advanced`, `?settings=models&provider=<id>&show=<list>`, `?settings=models&provider=<id>&q=<query>`, `?settings=models&provider=<id>&add=model`. Search and `Add model` exist today without a route.
 - **Actions:** Select a Model and Effort for three slots. Select a Coding Agent as Main Model. Add, replace, or remove a BYOK Key of a provider. Refresh, search, switch, and add Models by ID. Open Computers.
 - **Recovery today:**
   - `Retry`: the Models tab and one provider. A failed live list shows suggested Models.
   - `Denied`: a provider without a key shows `Key missing`. A rejected key stays in the form with its reason.
+  - A refused key, a reached provider limit, and a provider that does not answer show beside the provider with `Fix`. The provider page has one repair action.
   - An unknown provider offers `Back to Models`.
 - **Missing states:**
-  - Refused key and reached provider limit on the page, with one repair action: [#76].
   - Search with no result, and Model groups: M37.
-  - Custom address error, a Model without Effort, and an offline Coding Agent: M36. Realtime Model: M44.
+  - Custom address error, and an offline Coding Agent: M36. Realtime Model: M44.
 
 ### 11 · Apps and Vault
 
@@ -226,11 +226,11 @@ These rules apply to all groups today:
 - **Recovery today:**
   - `Retry`: Apps, one MCP server, and the Vault.
   - `Expired`: an App shows `Sign in again` or `Not working` with `Sign in`. A new connection waits for up to 10 minutes.
-  - `Denied`: an MCP server shows `Needs a key`. The server refuses to disconnect Infisical while it holds Secrets.
-  - A removed MCP server shows `This server is gone`. A search with no result has a text.
+  - `Denied`: an MCP server shows `Needs a key`. When Infisical does not delete a Secret, the row stays with the reason and `Try again` ([#80]).
+  - `Not available`: a Secret of an Infisical project that is not connected. The same project makes it available again.
+  - A removed MCP server shows `This server is gone`. A search with no result has a text. An empty Vault has its own state.
 - **Missing states:**
   - Catalog loading, error, and empty search in the new layout: [#77].
-  - New design for an empty Vault, last use, and Infisical Secrets that stop: [#80].
   - Failed MCP sign-in or connection: M34. Expired account of an App with several accounts: M35.
   - Vendor quota limit of an App: [M34](../roadmap/phase-3-apps.md).
 

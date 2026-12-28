@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { classifyAppTool } from "./app-tool-class";
-import { skillVersion } from "./tools";
+import { VendorEntry, skillVersion } from "./tools";
 
 describe("classifyAppTool (EG-02)", () => {
   it.each([
@@ -39,4 +39,21 @@ describe("skillVersion", () => {
     ["---\nversion: <b>x</b>\n---", null],
     ["version: 1", null],
   ])("reads only the frontmatter: %j", (text, version) => expect(skillVersion(text)).toBe(version));
+});
+
+it("reads a vendor without a problem, and one with a code that this version does not know", () => {
+  const vendor = {
+    vendor: "openai",
+    label: "OpenAI",
+    baseUrl: null,
+    models: [],
+    hasKey: true,
+    keyHint: null,
+    usedBySlots: [],
+    createdAt: "2026-12-28T00:00:00.000Z",
+  };
+  expect(VendorEntry.parse(vendor).problem).toBeUndefined();
+  const problem = { code: "limit_reached", at: "2026-12-28T00:00:00.000Z" };
+  expect(VendorEntry.parse({ ...vendor, problem }).problem).toEqual(problem);
+  expect(VendorEntry.parse({ ...vendor, problem: { ...problem, code: "new_code" } }).problem).toBeNull();
 });

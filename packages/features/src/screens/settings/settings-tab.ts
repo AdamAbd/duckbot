@@ -44,6 +44,8 @@ export interface SettingsPage {
   back?: SettingsParams | ((params: SettingsParams) => SettingsParams);
   /** The page sets its header action with `useHeaderAction`. */
   Page: ComponentType<SettingsPageProps>;
+  /** Phone and narrow window: the controls of the bar below the page. Keep its state in the parameters. */
+  BottomBar?: ComponentType<Pick<SettingsPageProps, "params" | "open">>;
 }
 
 export interface SettingsStatus {

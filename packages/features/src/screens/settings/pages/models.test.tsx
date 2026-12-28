@@ -1,0 +1,255 @@
+// @vitest-environment jsdom
+import type { ModelSlots, VendorEntry } from "@duckbot/domain";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { SettingsHost } from "../settings-host";
+import { BOT, MemoryNavigation, NOW, Providers, USER, fakeClient, stubDom } from "../test-utils";
+
+beforeAll(stubDom);
+
+const media = window.matchMedia;
+const width = { phone: false };
+beforeEach(() => {
+  width.phone = false;
+  window.matchMedia = ((query: string) => ({
+    ...media?.(query),
+    matches: width.phone,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as unknown as typeof window.matchMedia;
+});
+afterEach(cleanup);
+
+const vendor = (v: Partial<VendorEntry> & Pick<VendorEntry, "vendor" | "label">): VendorEntry => ({
+  baseUrl: null,
+  models: [],
+  hasKey: true,
+  keyHint: "••••0001",
+  usedBySlots: [],
+  createdAt: NOW,
+  ...v,
+});
+const OPENAI = vendor({
+  vendor: "openai",
+  label: "OpenAI",
+  models: [
+    { id: "gpt-5.5", enabled: true },
+    { id: "gpt-4.1", enabled: true },
+    { id: "gpt-5-nano", enabled: false },
+  ],
+});
+const ANTHROPIC = vendor({
+  vendor: "anthropic",
+  label: "Anthropic",
+  models: [{ id: "claude-opus-5-5", enabled: true }],
+});
+const SLOTS: ModelSlots = {
+  main: { model: { vendor: "openai", model: "gpt-5.5" }, effort: "high" },
+  background: { model: { vendor: "openai", model: "gpt-4.1" }, effort: "high" },
+  backup: null,
+};
+
+function open(
+  search: string,
+  {
+    slots = SLOTS,
+    vendors = [OPENAI, ANTHROPIC],
+    ...methods
+  }: Record<string, unknown> & { slots?: ModelSlots; vendors?: VendorEntry[] } = {},
+) {
+  let saved = slots;
+  const setModelSlots = vi.fn(async (next: ModelSlots) => (saved = next));
+  const updateVendor = vi.fn(async () => vendors);
+  const href = { current: "" };
+  const client = fakeClient({
+    setModelSlots,
+    updateVendor,
+    listVendors: async () => vendors,
+    getModelSlots: async () => saved,
+    listMcpServers: async () => [],
+    listApps: async () => ({ configured: true, catalog: [], connections: [] }),
+    getComputers: async () => ({ desktops: [], sandboxes: [] }),
+    me: async () => ({ user: USER, bots: [BOT], hasModelKey: true }),
+    ...(methods as object),
+  });
+  render(
+    <Providers client={client}>
+      <MemoryNavigation initial={`/?settings=models${search}`} hrefRef={href}>
+        <SettingsHost />
+      </MemoryNavigation>
+    </Providers>,
+  );
+  return { setModelSlots, updateVendor, href };
+}
+const card = (name: RegExp) => screen.findByRole("button", { name });
+const picker = (name: string) => screen.findByRole("dialog", { name });
+
+describe("Model Slot cards", () => {
+  it("show the function, the Model, and the Effort, and open the picker", async () => {
+    const { href, setModelSlots } = open("");
+    expect((await card(/^Main model/)).textContent).toMatch(/Chat and main work\..*GPT-5\.5.*High/);
+    // The saved Effort of a Model without Effort stays, but it has no function.
+    expect((await card(/^Background model/)).textContent).toMatch(/Titles and summaries\..*gpt-4\.1.*No effort/);
+    expect((await card(/^Backup model/)).textContent).toMatch(/If the main model fails\..*None/);
+    fireEvent.click(await card(/^Main model/));
+    expect(await picker("Main model")).toBeTruthy();
+    expect(href.current).toContain("slot=main");
+    expect(setModelSlots).not.toHaveBeenCalled();
+  });
+
+  it("show the Main Model that works in the background behind a Coding Agent", async () => {
+    open("", {
+      slots: { ...SLOTS, background: null, agent: "claude-code", claude: { model: "sonnet", effort: "low" } },
+    });
+    expect((await card(/^Main model/)).textContent).toMatch(/Claude Code.*Sonnet · Low/i);
+    expect((await card(/^Background model/)).textContent).toMatch(/GPT-5\.5/);
+  });
+});
+
+describe("Model picker", () => {
+  it("offers four Effort levels, or `No effort`", async () => {
+    const { setModelSlots } = open("&slot=main");
+    const main = await picker("Main model");
+    const effort = within(main).getByRole("radiogroup", { name: "Main model effort" });
+    expect(
+      within(effort)
+        .getAllByRole("radio")
+        .map((r) => r.getAttribute("aria-label")),
+    ).toEqual(["Low", "Medium", "High", "Max"]);
+    fireEvent.click(within(effort).getByRole("radio", { name: "Max" }));
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenCalledWith({ ...SLOTS, main: { ...SLOTS.main, effort: "max" } }),
+    );
+    cleanup();
+    open("&slot=background");
+    const background = await picker("Background model");
+    expect(within(background).getByText("No effort")).toBeTruthy();
+    expect(within(background).queryByRole("radio", { name: "Max" })).toBeNull();
+  });
+
+  it("selects a Model of a different provider and stays open", async () => {
+    const { setModelSlots } = open("&slot=backup");
+    const dialog = await picker("Backup model");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Anthropic" }));
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Opus 5\.5/ }));
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenCalledWith({
+        ...SLOTS,
+        backup: { model: { vendor: "anthropic", model: "claude-opus-5-5" }, effort: "medium" },
+      }),
+    );
+    expect(await within(dialog).findByRole("radiogroup", { name: "Backup model effort" })).toBeTruthy();
+  });
+
+  it("saves two fast choices, also when the first answer is slow", async () => {
+    const bodies: ModelSlots[] = [];
+    let answer = () => {};
+    open("&slot=main", {
+      setModelSlots: async (next: ModelSlots) => {
+        bodies.push(next);
+        if (bodies.length === 1) await new Promise<void>((resolve) => (answer = resolve));
+        return next;
+      },
+    });
+    const dialog = await picker("Main model");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Anthropic" }));
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Opus 5\.5/ }));
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Low" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    answer();
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]!.main).toEqual({ model: { vendor: "anthropic", model: "claude-opus-5-5" }, effort: "low" });
+  });
+
+  it("changes nothing for a search, a cleared search, or a second press on the Model in use", async () => {
+    const { setModelSlots } = open("&slot=main");
+    const dialog = await picker("Main model");
+    const search = within(dialog).getByRole("searchbox", { name: "Search models" });
+    fireEvent.change(search, { target: { value: "opus" } });
+    expect(within(dialog).queryByRole("radio", { name: /GPT-5\.5/ })).toBeNull();
+    fireEvent.change(search, { target: { value: "nothing" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear search" }));
+    const current = within(dialog).getByRole("radio", { name: /GPT-5\.5/ });
+    expect(current.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(current);
+    expect(setModelSlots).not.toHaveBeenCalled();
+  });
+
+  it("offers Coding Agents for the Main Model only", async () => {
+    const { setModelSlots } = open("&slot=main");
+    const dialog = await picker("Main model");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Codex" }));
+    expect(setModelSlots).not.toHaveBeenCalled();
+    fireEvent.click(within(within(dialog).getByRole("radiogroup", { name: "Main model" })).getByRole("radio"));
+    await waitFor(() => expect(setModelSlots).toHaveBeenCalledWith({ ...SLOTS, agent: "codex" }));
+    expect(await within(dialog).findByLabelText("Codex model ID")).toBeTruthy();
+    cleanup();
+    open("&slot=backup");
+    expect(within(await picker("Backup model")).queryByRole("radio", { name: "Codex" })).toBeNull();
+  });
+});
+
+describe("Provider problems", () => {
+  const broken = { ...OPENAI, problem: { code: "limit_reached" as const, at: NOW } };
+
+  it("show beside the provider with one `Fix`, which opens the repair", async () => {
+    const { href } = open("", { vendors: [broken, ANTHROPIC] });
+    expect(await screen.findByText("Key limit reached")).toBeTruthy();
+    expect(screen.getByText("1 model on")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Fix/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Fix OpenAI" }));
+    await waitFor(() => expect(href.current).toBe("/?settings=models&provider=openai"));
+    fireEvent.click(await screen.findByRole("button", { name: "Replace key" }));
+    expect(await screen.findByLabelText("OpenAI key")).toBeTruthy();
+  });
+
+  it("asks the provider again when it did not answer", async () => {
+    const { updateVendor } = open("&provider=openai", {
+      vendors: [{ ...OPENAI, problem: { code: "unavailable", at: NOW } }],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(updateVendor).toHaveBeenCalledWith("openai", { refresh: true }));
+  });
+
+  it("offers `Back to Models` for an unknown provider", async () => {
+    const { href } = open("&provider=nobody");
+    expect(await screen.findByText("Unknown provider")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Models" }));
+    await waitFor(() => expect(href.current).toBe("/?settings=models"));
+  });
+});
+
+it("offers `Add provider` when there is no provider", async () => {
+  const { href } = open("", { vendors: [], slots: { main: null, background: null, backup: null } });
+  expect(await screen.findByText("No provider yet")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Add provider" }));
+  await waitFor(() => expect(href.current).toContain("add=provider"));
+});
+
+describe("Phone", () => {
+  it("has the search and `+` below the page, and the search changes no Model Slot", async () => {
+    width.phone = true;
+    const { href, setModelSlots } = open("");
+    await card(/^Main model/);
+    expect(screen.getAllByRole("button", { name: "Add provider" })).toHaveLength(1);
+    const search = screen.getByRole("searchbox", { name: "Search models" });
+    expect(search.closest('[data-slot="action-bar"]')).toBeTruthy();
+    fireEvent.change(search, { target: { value: "opus" } });
+    expect(await screen.findByText("Anthropic · On")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Main model/ })).toBeNull();
+    fireEvent.change(search, { target: { value: "zzz" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Clear search" }));
+    expect((await card(/^Main model/)).textContent).toContain("GPT-5.5");
+    expect(href.current).toBe("/?settings=models");
+    expect(setModelSlots).not.toHaveBeenCalled();
+  });
+
+  it("opens the picker as a drawer", async () => {
+    width.phone = true;
+    open("");
+    fireEvent.click(await card(/^Main model/));
+    const drawer = await picker("Main model");
+    expect(drawer.getAttribute("data-slot")).toBe("drawer-content");
+    expect(within(drawer).getByRole("radiogroup", { name: "Main model effort" })).toBeTruthy();
+  });
+});
