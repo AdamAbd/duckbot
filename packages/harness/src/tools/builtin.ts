@@ -243,18 +243,19 @@ const MAX_FOUND_TOOLS = 20;
 /** The Policy Gate cuts a longer result, and then the Model cannot read it as JSON. */
 const MAX_FOUND_CHARS = LOOP_GUARDS.maxToolOutputChars - 1000;
 
-/** Best match first: each word of the query in the name of the tool or its server, then in the description. */
+/** An exact tool name gives only this tool. Else the best match is first: each word of the query in the name of the tool or its server, then in the description. */
 export function searchMcpTools(tools: ReadonlyArray<McpTurnTool>, query: string): McpTurnTool[] {
   const text = query.trim().toLowerCase();
+  const exact = tools.find((tool) => tool.toolName.toLowerCase() === text);
+  if (exact) return [exact];
   const words = [...new Set(text.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1))];
   const scored = tools.map((tool) => {
-    if (tool.toolName.toLowerCase() === text) return { tool, score: Infinity };
     const name = `${tool.serverName} ${tool.name}`.toLowerCase();
     const description = tool.description.toLowerCase();
     const score = words.reduce((n, w) => n + (name.includes(w) ? 3 : description.includes(w) ? 1 : 0), 0);
     return { tool, score };
   });
-  const found = scored.filter((s) => s.score > 0).sort((a, b) => (a.score === b.score ? 0 : b.score - a.score));
+  const found = scored.filter((s) => s.score > 0).sort((a, b) => b.score - a.score);
   // No word matches, for example in another language: the Model sees what there is.
   return (found.length > 0 ? found : scored).slice(0, MAX_FOUND_TOOLS).map((s) => s.tool);
 }
@@ -273,7 +274,11 @@ function foundMcpTools(tools: ReadonlyArray<McpTurnTool>, policy: Policy): unkno
     policy: decide(policy, t.actionClass),
     ...(full
       ? { inputSchema: t.inputSchema ?? null }
-      : { inputSchema: null, note: "Search for this exact tool name to see its input schema." }),
+      : { inputSchema: null, note:
+            tools.length > 1
+              ? "Search for this exact tool name to see its input schema."
+              : "The input schema is too large to show.",
+        }),
   });
   const length = (value: unknown) => JSON.stringify(value).length + 1;
   const out = tools.map((t) => entry(t, false));
@@ -363,7 +368,7 @@ export async function mcpTools(hub: HubPort, policy: Policy, options: McpToolsOp
     const use: HarnessTool<UseMcpToolInput> = {
       name: MCP_RUN_TOOL,
       description:
-        "Run one MCP tool by its name from find_mcp_tools, with arguments that match its input schema. When its policy is `ask`, the User approves first.",
+        "Run one MCP tool by its name from find_mcp_tools, with arguments that match its input schema. When its policy is `ask`, the User approves first: make this call alone, because every call in the same answer then asks.",
       source: "mcp",
       inputSchema: UseMcpToolInput,
       actionClass: "read",

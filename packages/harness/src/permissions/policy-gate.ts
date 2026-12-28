@@ -1,5 +1,6 @@
 import { canonicalJson, decide, LOOP_GUARDS, type ActionClass, type Policy, type PolicyLevel } from "@duckbot/domain";
 import { EventType, toolDefinition, type ChatMiddleware, type Tool } from "@tanstack/ai";
+import type { z } from "zod";
 import { errorFields, logEvent } from "../observability/log";
 import type { HarnessTool, ToolRuntime } from "../tools/types";
 import { needsAutoReview, type ReviewAction } from "./auto-review";
@@ -187,6 +188,11 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
         args ??= JSON.parse(call.json || "{}");
       } catch {
         return; // The call cannot run: its arguments are not JSON.
+      }
+      // The guard sees the checked input, with its default values. A review must be for the same input.
+      if ("safeParseAsync" in tool.inputSchema) {
+        const checked = await (tool.inputSchema as z.ZodType).safeParseAsync(args);
+        if (checked.success) args = checked.data;
       }
       const actionClass = await classOf(tool, args);
       if (!actionClass) return;

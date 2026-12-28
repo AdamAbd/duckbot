@@ -2900,8 +2900,10 @@ describe("Apps, Skills and folders of one Bot", () => {
     await continued(t);
     expect(t.mcpCalls).toHaveLength(1);
     t.reviewer.allow = true;
-    await runOf(t, bot, "Save it again", t.obey.call);
+    // Without `arguments` the checked input gets a default value: this is still one review.
+    await runOf(t, bot, "Save it again", { name: "use_mcp_tool", input: { tool: "mcp_notes_save" } });
     expect(t.mcpCalls).toHaveLength(2);
+    expect(t.reviews).toEqual(["Save it", "Save it again"]);
   });
 
   /** Change the Approval to one from before #198: the Model called the MCP tool by its own name. */
