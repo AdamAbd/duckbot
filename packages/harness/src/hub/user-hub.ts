@@ -461,7 +461,11 @@ export class UserHub extends Agent<HarnessEnv> {
     const accountId = workersAI ? input.accountId : undefined;
     const write = (saveRow: () => void) =>
       this.ctx.storage.transactionSync(() => {
-        if (input.kind === "model-key" && input.vendor) this.clearProviderProblem(input.vendor);
+        if (input.kind === "model-key" && input.vendor) {
+          this.clearProviderProblem(input.vendor);
+          // A different key can have different Models.
+          this.putSetting(notOfferedKey(input.vendor), []);
+        }
         if (accountId)
           this.setWorkersAccount(accountId, this.getSetting<StoredOnboarding>(ONBOARDING_KEY)?.model?.model);
         saveRow();
@@ -1119,7 +1123,8 @@ export class UserHub extends Agent<HarnessEnv> {
         ].slice(0, 1000);
         // The live list is first: the picker does not suggest a Model that it does not have. A Model
         // that comes into the catalog later is new, so the picker can suggest it.
-        const live = new Set(ids);
+        // A vendor can list `nova-1-20270101` only. Its alias `nova-1` works too.
+        const live = new Set([...ids, ...ids.map((id) => id.replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, ""))]);
         this.putSetting(
           notOfferedKey(vendor),
           catalogModelIds(vendor, catalog).filter((id) => !live.has(id)),
@@ -1139,6 +1144,13 @@ export class UserHub extends Agent<HarnessEnv> {
               : "The provider model list is unavailable. Try again later.",
         );
       }
+    } else if (input.models) {
+      // The app sends back the full list that it got. A suggestion that the User did not change is not
+      // a choice of the User, so the catalog and the live list continue to control it.
+      const suggested = new Set(catalogModelIds(vendor, await this.modelCatalog(), "suggested"));
+      const current = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
+      const saved = new Set((current?.models as VendorEntry["models"] | undefined)?.map((m) => m.id));
+      input.models = input.models.filter((m) => !m.enabled || !suggested.has(m.id) || saved.has(m.id));
     }
     this.db
       .update(schema.vendors)

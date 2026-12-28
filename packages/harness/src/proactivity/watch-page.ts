@@ -113,7 +113,7 @@ export async function readBody(res: Response, maxBytes: number): Promise<Uint8Ar
     size += value.byteLength;
     if (size > maxBytes) {
       await reader.cancel();
-      throw new Error("Watch address: size limit");
+      throw new Error("The answer is over the size limit");
     }
     chunks.push(value);
   }

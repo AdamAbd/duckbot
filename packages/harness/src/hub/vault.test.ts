@@ -348,32 +348,37 @@ it("offers a suggested Model of the remote catalog, after the live list and the 
   await hub.addVendor({ vendor: "openai", models: ["gpt-5.5"] });
   expect(await list()).toEqual(["gpt-5.5 on", "gpt-9-a on", "gpt-9-b on"]);
 
-  // The User turns one off.
+  // The User turns one off. The app sends the full list, also the suggestion that did not change.
+  const [entry] = await hub.listVendors();
   await hub.updateVendor("openai", {
-    models: [
-      { id: "gpt-5.5", enabled: true },
-      { id: "gpt-9-a", enabled: false },
-    ],
+    models: entry!.models.map((m) => (m.id === "gpt-9-a" ? { ...m, enabled: false } : m)),
   });
   expect(await list()).toEqual(["gpt-5.5 on", "gpt-9-a off", "gpt-9-b on"]);
 
   // The live list is first: the vendor does not offer `gpt-9-b` to this key.
-  await hub.saveSecret({
+  const key = {
     name: "OPENAI_API_KEY",
     kind: "model-key",
     vendor: "openai",
     binding: MODEL_KEY_BINDINGS.openai,
     value: "sample-openai-key-0001",
     backend: "built-in",
-  });
+  };
+  await hub.saveSecret(key);
+  models["openai/gpt-9-dated"] = { effort: null, suggested: true };
   models["openai/gpt-9-d"] = { effort: null, suggested: true };
   vi.stubGlobal("fetch", async () =>
-    Response.json({ data: ["gpt-5.5", "gpt-9-a", "gpt-9-d", "gpt-4.1"].map((id) => ({ id })) }),
+    Response.json({ data: ["gpt-5.5", "gpt-9-a", "gpt-9-d", "gpt-9-dated-20270101"].map((id) => ({ id })) }),
   );
   await hub.updateVendor("openai", { refresh: true });
-  expect(await list()).toEqual(["gpt-5.5 on", "gpt-9-a off", "gpt-9-d on", "gpt-4.1 off"]);
+  const live = ["gpt-5.5 on", "gpt-9-a off", "gpt-9-d on", "gpt-9-dated-20270101 off", "gpt-9-dated on"];
+  expect(await list()).toEqual(live);
 
   // An entry that is newer than the live list.
   models["openai/gpt-9-c"] = { effort: null, suggested: true };
-  expect(await list()).toEqual(["gpt-5.5 on", "gpt-9-a off", "gpt-9-d on", "gpt-4.1 off", "gpt-9-c on"]);
+  expect(await list()).toEqual([...live, "gpt-9-c on"]);
+
+  // A different key can have the Model.
+  await hub.saveSecret({ ...key, value: "sample-openai-key-0002" });
+  expect(await list()).toContain("gpt-9-b on");
 });

@@ -151,7 +151,9 @@ it("Settings: a new Model of the remote catalog is in the picker with its Effort
     expect(request.method).toBe("GET");
     for (const name of ["authorization", "cookie", "x-api-key", "origin", "referer"])
       expect(request.headers.get(name)).toBeNull();
-    expect(JSON.stringify([...request.headers])).not.toMatch(/sample-|example\.com/);
+    const headers = JSON.stringify([...request.headers]);
+    expect(headers).not.toContain("sample-");
+    expect(headers).not.toContain(email);
   }
 });
 
