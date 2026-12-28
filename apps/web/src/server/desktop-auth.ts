@@ -1,6 +1,8 @@
 import { DESKTOP_CALLBACK_URL } from "@duckbot/data";
 import { logEvent } from "@duckbot/harness";
+import { and, eq, notExists } from "drizzle-orm";
 import { auth, desktopProviders } from "./auth";
+import { db, schema } from "./db";
 import { env } from "./env";
 import { apiError, CORS_HEADERS, json } from "./http";
 
@@ -12,7 +14,8 @@ import { apiError, CORS_HEADERS, json } from "./http";
  * 2. Better Auth returns to `GET /api/auth/desktop/finish?state=` with a session cookie. The
  *    server stores the session token under a single-use code (KV, 60 s) and redirects to
  *    `duckbot://auth/callback?code=&state=`. The token never travels in the deep link.
- * 3. `POST /api/auth/desktop/exchange {code}` answers with the token in `set-auth-token`.
+ * 3. `POST /api/auth/desktop/exchange {code}` makes a session for the app and answers with its token in
+ *    `set-auth-token`. The browser keeps its own session, so each of them can log out and confirm alone.
  */
 
 const STATE = /^[A-Za-z0-9_-]{8,256}$/;
@@ -97,8 +100,21 @@ export async function desktopExchange(code: string): Promise<Response> {
   await env.KV.delete(key);
   const session = await auth.api.getSession({ headers: new Headers({ authorization: `Bearer ${stored.token}` }) });
   if (!session) return apiError("unauthorized", "This sign-in code is not valid. Sign in again.");
+  // The time of the sign-in stays: an old sign-in of the browser is also old in the app.
+  const { internalAdapter } = await auth.$context;
+  const app = await internalAdapter.createSession(session.user.id, false, { createdAt: session.session.createdAt });
+  // A password reset between the two steps ended the session of the browser, but not this new one.
+  const source = db
+    .select({ id: schema.session.id })
+    .from(schema.session)
+    .where(eq(schema.session.id, session.session.id));
+  const ended = await db
+    .delete(schema.session)
+    .where(and(eq(schema.session.id, app.id), notExists(source)))
+    .returning({ id: schema.session.id });
+  if (ended.length > 0) return apiError("unauthorized", "This sign-in code is not valid. Sign in again.");
   const res = json({ ok: true, userId: session.user.id });
-  res.headers.set("set-auth-token", stored.token);
+  res.headers.set("set-auth-token", app.token);
   res.headers.set("Access-Control-Expose-Headers", CORS_HEADERS["Access-Control-Expose-Headers"]);
   logEvent("info", "auth.desktop_exchanged", { userId: session.user.id });
   return res;

@@ -1,6 +1,6 @@
 import { cn } from "../../lib/cn";
 import { Eye, EyeOff, Mail } from "lucide-react";
-import { useId, useState, type SubmitEvent } from "react";
+import { useId, useState, type ComponentProps, type SubmitEvent } from "react";
 import { AppLogo } from "../brand/app-logo";
 import { BrandDuck, BrandMark } from "../brand/brand";
 import { Button } from "../ui/button";
@@ -9,7 +9,9 @@ import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
 import {
   BRAND_PROMISE,
+  RESET_PASSWORD_TEXT,
   checkAuthForm,
+  checkResetPassword,
   type AuthCardProps,
   type AuthEmailFormProps,
   type AuthFieldErrors,
@@ -17,6 +19,7 @@ import {
   type AuthFormValues,
   type AuthLayoutProps,
   type BrandPanelProps,
+  type ResetPasswordFormProps,
   type WelcomeActionsProps,
 } from "./auth.types";
 
@@ -75,6 +78,20 @@ function PasswordInput({ id, error, signUp }: { id: string; error: string | unde
   );
 }
 
+/** A quiet link in the forms. */
+function TextButton({ className, ...props }: ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "focus-line rounded-sm text-sm text-muted-foreground outline-none enabled:hover:text-foreground enabled:hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 function EmailForm({
   mode,
   status = "idle",
@@ -82,6 +99,7 @@ function EmailForm({
   fieldErrors,
   onSubmit,
   onSwitch,
+  onForgot,
   locked = false,
 }: AuthFormProps & { mode: "sign-in" | "sign-up"; locked?: boolean }) {
   const id = useId();
@@ -159,17 +177,17 @@ function EmailForm({
         >
           {signUp ? "Create account" : "Sign in"}
         </Button>
+        {onForgot && !signUp ? (
+          <TextButton onClick={onForgot} disabled={submitting || locked} className="self-center">
+            Forgot password?
+          </TextButton>
+        ) : null}
         {onSwitch ? (
           <p className="text-center text-sm text-muted-foreground">
             {signUp ? "Already have an account? " : "Don't have an account? "}
-            <button
-              type="button"
-              onClick={onSwitch}
-              disabled={submitting || locked}
-              className="focus-line rounded-sm outline-none enabled:hover:text-foreground enabled:hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
-            >
+            <TextButton onClick={onSwitch} disabled={submitting || locked}>
               {signUp ? "Sign in" : "Sign up"}
-            </button>
+            </TextButton>
           </p>
         ) : null}
       </div>
@@ -224,6 +242,83 @@ export function AuthCard({ mode, onGoogle, onGitHub, pendingProvider, className,
       ) : null}
       <EmailForm mode={mode} {...form} locked={Boolean(pendingProvider)} />
     </div>
+  );
+}
+
+/** One step of `/reset-password` (K5–K8), on the card of `AuthLayout`. */
+export function ResetPasswordForm({
+  view,
+  email = "",
+  status = "idle",
+  error,
+  onSubmit,
+  onBack,
+  className,
+}: ResetPasswordFormProps) {
+  const id = useId();
+  const text = RESET_PASSWORD_TEXT[view];
+  const submitting = status === "submitting";
+  const [invalid, setInvalid] = useState<string>();
+  const fieldError = view === "request" || view === "new-password" ? invalid : undefined;
+  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
+    const field = event.currentTarget.querySelector("input");
+    const value = field?.value ?? "";
+    const problem = checkResetPassword(view, value);
+    setInvalid(problem);
+    if (problem) field?.focus();
+    else onSubmit(value);
+  }
+  return (
+    <form
+      data-slot="reset-password"
+      onSubmit={handleSubmit}
+      className={cn("flex w-panel max-w-full flex-col gap-6 bg-raised p-6 text-sm", className)}
+      noValidate
+    >
+      <div className="flex flex-col gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight">{text.title}</h1>
+        <p className="wrap-anywhere text-muted-foreground">{text.description(email)}</p>
+      </div>
+      {view === "request" ? (
+        <Field data-invalid={Boolean(fieldError) || undefined}>
+          <FieldLabel htmlFor={id}>Email</FieldLabel>
+          <Input
+            id={id}
+            name="email"
+            type="email"
+            autoComplete="email"
+            placeholder="name@email.com"
+            required
+            {...errorProps(id, fieldError)}
+          />
+          {fieldError ? <FieldError id={`${id}-error`}>{fieldError}</FieldError> : null}
+        </Field>
+      ) : null}
+      {view === "new-password" ? (
+        <Field data-invalid={Boolean(fieldError) || undefined}>
+          <FieldLabel htmlFor={id}>New password</FieldLabel>
+          <PasswordInput id={id} error={fieldError} signUp />
+          {fieldError ? <FieldError id={`${id}-error`}>{fieldError}</FieldError> : null}
+        </Field>
+      ) : null}
+      <div className="flex flex-col gap-3">
+        {error ? (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <Button type="submit" loading={submitting} loadingLabel={text.pending} className="h-10 w-full">
+          {text.action}
+        </Button>
+        {onBack && view !== "new-password" ? (
+          <TextButton onClick={onBack} className="self-center">
+            Back to sign in
+          </TextButton>
+        ) : null}
+      </div>
+    </form>
   );
 }
 

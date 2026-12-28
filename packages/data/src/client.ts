@@ -56,6 +56,9 @@ export interface UploadOptions {
   signal?: AbortSignal;
 }
 
+/** `ApiError.details.reason` of a sensitive request with a sign-in that is more than one day old. */
+export const CONFIRM_SIGN_IN = "confirm_sign_in";
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -180,6 +183,20 @@ export function createApiClient(options: ApiClientOptions) {
     return (def.response as z.ZodType).parse(await res.json()) as RouteResponse<N>;
   }
 
+  /** For a request before sign-in. It does not read the Keychain, and sends no session. */
+  async function callAsGuest<N extends RouteName>(name: N, body?: RouteBody<N>): Promise<RouteResponse<N>> {
+    const def = API[name];
+    const res = await doFetch(base + def.path, {
+      method: def.method,
+      credentials: "omit",
+      ...(body === undefined
+        ? {}
+        : { headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store" }),
+    });
+    if (!res.ok) throw await parseError(res);
+    return (def.response as z.ZodType).parse(await res.json()) as RouteResponse<N>;
+  }
+
   /**
    * Upload with `XMLHttpRequest`: `fetch` tells the bytes sent in no browser, and the WebViews of Tauri and
    * React Native both have `xhr.upload`.
@@ -228,6 +245,7 @@ export function createApiClient(options: ApiClientOptions) {
         res.status,
         res.status === 401 ? "unauthorized" : "bad_request",
         data?.message ?? "Auth failed",
+        data?.code === "SESSION_NOT_FRESH" ? { reason: CONFIRM_SIGN_IN } : {},
       );
     }
     await storeToken(res, path === AUTH_PATHS.signInEmail || path === AUTH_PATHS.signUpEmail);
@@ -288,6 +306,16 @@ export function createApiClient(options: ApiClientOptions) {
     },
     unlinkAccount: (accountId: string) => authPost(AUTH_PATHS.unlinkAccount, { accountId }),
     setPassword: (newPassword: string) => call("setPassword", { body: { newPassword } }),
+    changePassword: (body: RouteBody<"changePassword">) => call("changePassword", { body }),
+    getPasswordReset: () => callAsGuest("getPasswordReset"),
+    requestPasswordReset: (email: string) => callAsGuest("requestPasswordReset", { email }),
+    checkPasswordReset: (token: string) => callAsGuest("checkPasswordReset", { token }),
+    resetPassword: (body: RouteBody<"resetPassword">) => callAsGuest("resetPassword", body),
+    /** Rejects with the reason `CONFIRM_SIGN_IN` when the User must confirm first. */
+    checkSignIn: () => call("checkSignIn"),
+    confirmPassword: (password: string) => call("confirmPassword", { body: { password } }),
+    confirmProvider: (provider: "google" | "github", returnTo: string) =>
+      call("confirmProvider", { body: { provider, returnTo } }),
     linkSocial: (provider: "google" | "github", callbackURL: string) =>
       authPost(AUTH_PATHS.linkSocial, {
         provider,
@@ -644,13 +672,7 @@ export function createApiClient(options: ApiClientOptions) {
     },
 
     // ---- Desktop / mobile OAuth (system browser, single-use code) ----
-    async desktopAuthProviders() {
-      // Discovery precedes sign-in. Do not read the Keychain or send a session.
-      const route = API.desktopAuthProviders;
-      const res = await doFetch(base + route.path, { method: route.method, credentials: "omit" });
-      if (!res.ok) throw await parseError(res);
-      return route.response.parse(await res.json());
-    },
+    desktopAuthProviders: () => callAsGuest("desktopAuthProviders"),
     /** URL to open in the system browser. It ends at `duckbot://auth/callback?code&state`. */
     desktopSignInUrl(provider: "google" | "github", state: string, surface?: "desktop"): string {
       const origin = base || (typeof location !== "undefined" ? location.origin : "");

@@ -965,7 +965,44 @@ export const API = {
     path: "/api/settings/password",
     body: z.object({ newPassword: z.string().min(8).max(128) }),
     response: z.object({ ok: z.boolean() }),
-    summary: "Add a password to a verified account.",
+    summary: "Add a password to a verified account. Needs a sign-in from the last day.",
+  }),
+  changePassword: route({
+    method: "PATCH",
+    path: "/api/settings/password",
+    body: z.object({
+      currentPassword: z.string().min(1).max(128),
+      newPassword: z.string().min(8).max(128),
+      /** Ends all other sessions of web, Desktop and mobile. */
+      logOutOthers: z.boolean().default(true),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    summary: "Change the password. Needs a sign-in from the last day.",
+  }),
+  checkSignIn: route({
+    method: "GET",
+    path: "/api/settings/confirm",
+    body: undefined,
+    response: z.object({ ok: z.boolean() }),
+    summary: "403 with the reason `confirm_sign_in` when a sensitive action needs `Confirm it's you` first.",
+  }),
+  confirmPassword: route({
+    method: "POST",
+    path: "/api/settings/confirm",
+    body: z.object({ password: z.string().min(1).max(128) }),
+    response: z.object({ ok: z.boolean() }),
+    summary: "Confirm it's you with the password. It applies to this session only.",
+  }),
+  confirmProvider: route({
+    method: "POST",
+    path: "/api/settings/confirm/provider",
+    body: z.object({
+      provider: z.string().min(1).max(40),
+      /** The page of Duck Bot that opens after the provider. It gets `confirmed` or `confirmFailed`. */
+      returnTo: z.string().min(1).max(1000).startsWith("/"),
+    }),
+    response: z.object({ url: z.string() }),
+    summary: "Confirm it's you with a linked method, in the browser. The answer is the address of the provider.",
   }),
   listSpeechVoices: route({
     method: "GET",
@@ -1196,6 +1233,42 @@ export const API = {
     body: undefined,
     response: Ok,
     summary: "Remove a Skill and its files.",
+  }),
+  getPasswordReset: route({
+    method: "GET",
+    path: "/api/password-reset",
+    body: undefined,
+    response: z.object({ available: z.boolean() }),
+    summary: "Can this server send a reset link by email? No session.",
+  }),
+  requestPasswordReset: route({
+    method: "POST",
+    path: "/api/password-reset",
+    body: z.object({
+      email: z
+        .string()
+        .trim()
+        .toLowerCase()
+        .max(254)
+        .pipe(z.email({ message: "Enter a valid email." })),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    summary: "Send a reset link. The answer is the same for an email without an account. No session.",
+  }),
+  checkPasswordReset: route({
+    method: "POST",
+    path: "/api/password-reset/check",
+    body: z.object({ token: z.string().min(1).max(256) }),
+    response: z.object({ ok: z.boolean() }),
+    summary: "410 `expired_code` when a reset link is used or old. It does not use the link. No session.",
+  }),
+  resetPassword: route({
+    method: "PUT",
+    path: "/api/password-reset",
+    body: z.object({ token: z.string().min(1).max(256), newPassword: z.string().min(8).max(128) }),
+    response: z.object({ ok: z.boolean() }),
+    summary:
+      "Save a new password with a reset link, and end all sessions of the User. 410 when the link is used or old.",
   }),
   desktopAuthProviders: route({
     method: "GET",

@@ -8,12 +8,16 @@ import { CONTROL_PLANE_OAUTH_SCOPES, CONTROL_PLANE_SCOPES, OFFLINE_ACCESS_SCOPE 
 import { bearer, jwt } from "better-auth/plugins";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { newTokenProblem } from "./agent-access";
+import { finishConfirmation, isConfirmation, markConfirmation } from "./confirm-provider";
 import { botStub, hubStub, leastUsedTint } from "./bots";
 import { db, schema } from "./db";
 import { controlPlaneIssuer, controlPlaneResource } from "./control-plane-config";
 import { env, isDevelopment } from "./env";
+import { CLOSED_AUTH_PATHS, isRecentSignIn, RECENT_SIGN_IN_SECONDS, SENSITIVE_AUTH_PATHS } from "./recent-sign-in";
 import { removeSignInMethod } from "./sign-in-methods";
+import { finishSignIn, passwordHashOf, startSignInTry } from "./sign-in-tries";
 import { signUpTimezone } from "./sign-up-timezone";
+import { tooManyTriesText } from "./tries";
 
 /** DEV ONLY. Production must set BETTER_AUTH_SECRET (Secrets Store). */
 const DEV_AUTH_SECRET = "dev-only-duckbot-better-auth-secret-0000";
@@ -68,6 +72,12 @@ export function withNativeOrigin(request: Request): Request {
   return new Request(request, { headers });
 }
 
+/** The hooks run before Better Auth examines the body. */
+function signInEmailOf(body: unknown): string {
+  const email = (body as { email?: unknown } | undefined)?.email;
+  return typeof email === "string" ? email : "";
+}
+
 /** Every new User gets one Chief of Staff Bot (Phase 1 has exactly one Bot). */
 async function createChiefOfStaff(userId: string): Promise<void> {
   const id = `bot_${crypto.randomUUID()}`;
@@ -96,6 +106,8 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema }),
   emailAndPassword: { enabled: true, minPasswordLength: 8 },
   socialProviders,
+  session: { freshAge: RECENT_SIGN_IN_SECONDS },
+  disabledPaths: CLOSED_AUTH_PATHS,
   user: {
     additionalFields: {
       timezone: { type: "string", required: false, defaultValue: DEFAULT_TIMEZONE, input: true },
@@ -104,7 +116,33 @@ export const auth = betterAuth({
     },
   },
   hooks: {
+    // By the path of the endpoint, so another form of the URL cannot skip it.
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/sign-in/email") {
+        const email = signInEmailOf(ctx.body);
+        const [waitMs, signInHash] = await Promise.all([startSignInTry(email, ctx.headers), passwordHashOf(email)]);
+        if (waitMs !== null)
+          throw APIError.from("TOO_MANY_REQUESTS", { code: "TOO_MANY_TRIES", message: tooManyTriesText(waitMs) });
+        return { context: { signInHash } };
+      }
+      if (!SENSITIVE_AUTH_PATHS.has(ctx.path)) return;
+      if (ctx.path === "/link-social" && (await markConfirmation())) return;
+      // Without a session, the endpoint answers 401.
+      const session = ctx.headers ? await getSession(ctx.headers) : null;
+      if (session && !isRecentSignIn(session.signedInAt))
+        throw APIError.from("FORBIDDEN", { code: "SESSION_NOT_FRESH", message: "Confirm it's you first" });
+    }),
     after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/sign-in/email" && ctx.context.newSession) {
+        // From the hook above.
+        const hash = (ctx as { signInHash?: string }).signInHash ?? "";
+        const tried = { email: signInEmailOf(ctx.body), headers: ctx.headers, hash };
+        if (await finishSignIn(tried, ctx.context.newSession.session)) return;
+        throw APIError.from("UNAUTHORIZED", {
+          code: "INVALID_EMAIL_OR_PASSWORD",
+          message: "Invalid email or password",
+        });
+      }
       if (ctx.path !== "/oauth2/token") return;
       const token = (ctx.context.returned as { access_token?: unknown } | undefined)?.access_token;
       const error = typeof token === "string" ? await newTokenProblem(token) : null;
@@ -116,6 +154,8 @@ export const auth = betterAuth({
   },
   databaseHooks: {
     account: {
+      create: { before: async () => ((await isConfirmation()) ? false : undefined) },
+      update: { after: finishConfirmation },
       delete: {
         // `/unlink-account` examined the session. The deletion of Better Auth after this hook finds no row.
         before: async (account, ctx) => {
@@ -194,10 +234,13 @@ export interface SessionInfo {
   userId: string;
   /** One sign-in of the User: one browser, or one app. It is not the token. */
   sessionId: string;
+  /** The last sign-in or `Confirm it's you` of this session. */
+  signedInAt: Date;
   user: {
     id: string;
     name: string;
     email: string;
+    emailVerified: boolean;
     timezone?: string | null;
     theme?: string | null;
     createdAt: Date;
@@ -207,5 +250,10 @@ export interface SessionInfo {
 export async function getSession(headers: Headers): Promise<SessionInfo | null> {
   const session = await auth.api.getSession({ headers });
   if (!session) return null;
-  return { userId: session.user.id, sessionId: session.session.id, user: session.user as SessionInfo["user"] };
+  return {
+    userId: session.user.id,
+    sessionId: session.session.id,
+    signedInAt: new Date(session.session.createdAt),
+    user: session.user as SessionInfo["user"],
+  };
 }

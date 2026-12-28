@@ -2,7 +2,7 @@ import { createApiClient, type ApiClient } from "@duckbot/data";
 import type { McpServerInfo, TurnState } from "@duckbot/domain";
 import WebSocket from "ws";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { startServers, type Servers } from "./servers";
+import { changeD1, startServers, type Servers } from "./servers";
 
 /**
  * Turn loop, Permissions, Vault v2, Tools, and Desktop auth, headless. The Echo Model
@@ -482,6 +482,19 @@ describe("Desktop auth", () => {
     expect(token).toBeTruthy();
     const me = await fetch(`${servers.webUrl}/api/me`, { headers: { authorization: `Bearer ${token}` } });
     expect(((await me.json()) as { user: { email: string } }).user.email).toBe("desktop.user@example.com");
+    // The app has its own session: its log out does not log out the browser.
+    const browserToken = decodeURIComponent(jar.get("better-auth.session_token")!);
+    expect(browserToken.split(".")[0]).not.toBe(token!.split(".")[0]);
+    const signOut = await fetch(`${servers.webUrl}/api/auth/sign-out`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...origin, authorization: `Bearer ${token}` },
+      body: "{}",
+    });
+    expect(signOut.status).toBe(200);
+    const status = async (headers: Record<string, string>) =>
+      (await fetch(`${servers.webUrl}/api/me`, { headers })).status;
+    expect(await status({ authorization: `Bearer ${token}` })).toBe(401);
+    expect(await status({ cookie: `better-auth.session_token=${jar.get("better-auth.session_token")}` })).toBe(200);
 
     const again = await fetch(`${servers.webUrl}/api/auth/desktop/exchange`, {
       method: "POST",
@@ -588,7 +601,7 @@ describe("Desktop auth", () => {
         return new URL(callback.headers.get("location")!, servers.webUrl).searchParams;
       };
       const unlink = (accountId: string) => send("/api/auth/unlink-account", { accountId });
-      return { email, methods, link, unlink };
+      return { email, methods, link, unlink, send, jar };
     }
 
     it("links a provider with the same email, and keeps one method when two requests unlink both", async () => {
@@ -623,6 +636,161 @@ describe("Desktop auth", () => {
       // A method of another User.
       expect((await user.unlink((await owner.methods())[0]!.id)).status).toBe(400);
       expect(await owner.methods()).toHaveLength(2);
+    });
+
+    describe("Confirm it's you (#221)", () => {
+      const NEXT = "password-e2e-2";
+      const confirmPage = `${AT}&confirm=yes`;
+      type NewUser = Awaited<ReturnType<typeof newUser>>;
+
+      /** All sign-ins of this User are now older than one day. */
+      const age = (email: string) =>
+        changeD1(
+          servers.stateDir,
+          "UPDATE session SET created_at = created_at - 172800000 WHERE user_id = (SELECT id FROM user WHERE email = ?)",
+          email,
+        );
+      const stale = async (user: NewUser) => (await user.send("/api/settings/confirm")).status === 403;
+      /** `PATCH`, which `send` does not have. */
+      const change = (user: NewUser, currentPassword: string) =>
+        fetch(`${servers.webUrl}/api/settings/password`, {
+          method: "PATCH",
+          headers: {
+            origin: servers.webUrl,
+            "content-type": "application/json",
+            cookie: [...user.jar].map(([k, v]) => `${k}=${v}`).join("; "),
+          },
+          body: JSON.stringify({ currentPassword, newPassword: NEXT }),
+        });
+      const signIn = (email: string, password: string) =>
+        fetch(`${servers.webUrl}/api/auth/sign-in/email`, {
+          method: "POST",
+          headers: { origin: "tauri://localhost", "content-type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        });
+      /** The way through the provider. Returns the page of Duck Bot that opens at the end. */
+      const confirmAt = async (user: NewUser, browser: NewUser = user) => {
+        const start = await user.send("/api/settings/confirm/provider", { provider: "fake", returnTo: confirmPage });
+        expect(start.status).toBe(200);
+        const { url } = (await start.json()) as { url: string };
+        const token = decodeURIComponent(user.jar.get("better-auth.session_token")!);
+        expect(decodeURIComponent(url)).not.toContain(token.split(".")[0]);
+        const provider = await fetch(url, { redirect: "manual" });
+        const callback = await browser.send(provider.headers.get("location")!);
+        return new URL(callback.headers.get("location")!, servers.webUrl).searchParams;
+      };
+
+      it("refuses an old sign-in, and changes the password after the confirmation", async () => {
+        const user = await newUser();
+        const token = (await signIn(user.email, PASSWORD)).headers.get("set-auth-token")!;
+        const phone = (path: string, method = "GET") =>
+          fetch(servers.webUrl + path, { method, headers: { authorization: `Bearer ${token}` } });
+        const { ticket } = (await (await phone(`/api/bots/${BOT}/ws-ticket`, "POST")).json()) as { ticket: string };
+        age(user.email);
+        const refused = await change(user, PASSWORD);
+        expect(refused.status).toBe(403);
+        expect(await refused.json()).toMatchObject({ error: { reason: "confirm_sign_in" } });
+        expect((await user.unlink((await user.methods())[0]!.id)).status).toBe(403);
+        expect((await user.send("/api/settings/password", { newPassword: NEXT })).status).toBe(403);
+
+        expect((await user.send("/api/settings/confirm", { password: "wrong-password" })).status).toBe(400);
+        expect(await stale(user)).toBe(true);
+        expect((await user.send("/api/settings/confirm", { password: PASSWORD })).status).toBe(200);
+        expect(await stale(user)).toBe(false);
+        // The confirmation is for this session only.
+        expect((await phone("/api/settings/confirm")).status).toBe(403);
+
+        expect((await change(user, "wrong-password")).status).toBe(400);
+        expect((await phone("/api/me")).status).toBe(200);
+        expect((await change(user, PASSWORD)).status).toBe(200);
+        expect((await phone("/api/me")).status).toBe(401);
+        expect((await user.send("/api/me")).status).toBe(200);
+        // A ticket from before the log out opens no chat.
+        const opened = await new Promise<boolean>((resolve) => {
+          const late = new WebSocket(api.chatSocketUrl(BOT, ticket));
+          late.on("open", () => (late.close(), resolve(true)));
+          late.on("error", () => resolve(false));
+        });
+        expect(opened).toBe(false);
+        expect((await signIn(user.email, PASSWORD)).status).toBe(401);
+        expect((await signIn(user.email, NEXT)).status).toBe(200);
+      });
+
+      it("confirms with a linked method, and then sets a first password", async () => {
+        const user = await newUser();
+        await atProvider({ sub: `sub-${user.email}`, email: user.email, deny: false });
+        expect((await user.link()).get("linkFailed")).toBeNull();
+        const password = (await user.methods()).find((m) => m.providerId === "credential")!;
+        expect((await user.unlink(password.id)).status).toBe(200);
+        age(user.email);
+        expect((await user.send("/api/settings/password", { newPassword: NEXT })).status).toBe(403);
+        const page = await confirmAt(user);
+        expect([page.get("confirmed"), page.get("show"), page.get("confirm")]).toEqual(["1", "sign-in", "yes"]);
+        expect((await user.methods()).map((m) => m.providerId)).toEqual(["fake"]);
+        expect(await stale(user)).toBe(false);
+        // Only a verified email can get a password.
+        expect((await user.send("/api/settings/password", { newPassword: NEXT })).status).toBe(403);
+        changeD1(servers.stateDir, "UPDATE user SET email_verified = 1 WHERE email = ?", user.email);
+        expect((await user.send("/api/settings/password", { newPassword: NEXT })).status).toBe(200);
+        expect((await signIn(user.email, NEXT)).status).toBe(200);
+      });
+
+      it("does not confirm with another account, a canceled sign-in, or in another browser", async () => {
+        const user = await newUser();
+        await atProvider({ sub: `sub-${user.email}`, email: user.email, deny: false });
+        await user.link();
+        const other = await newUser();
+        await atProvider({ sub: `sub-${other.email}`, email: other.email });
+        await other.link();
+        age(user.email);
+        const before = await user.methods();
+        const who = async () => ((await (await user.send("/api/me")).json()) as { user: { email: string } }).user.email;
+        const failsWith = async () => {
+          const page = await confirmAt(user);
+          expect(page.get("confirmFailed")).toBe("fake");
+          expect(page.get("confirmed")).toBeNull();
+          expect(await stale(user)).toBe(true);
+          expect(await user.methods()).toEqual(before);
+          expect(await who()).toBe(user.email);
+        };
+        // The account of another User, also with the email of this User.
+        await failsWith();
+        await atProvider({ email: user.email });
+        await failsWith();
+        // An account that nobody linked, with the same email.
+        await atProvider({ sub: "sub-nobody", email: user.email });
+        await failsWith();
+        await atProvider({ sub: "sub-nobody", email: "someone.else@example.com" });
+        await failsWith();
+        await atProvider({ sub: `sub-${user.email}`, email: user.email, deny: true });
+        await failsWith();
+        // The answer of the provider goes to another browser: the state cookie is not there.
+        await atProvider({ deny: false });
+        expect((await confirmAt(user, other)).get("confirmed")).toBeNull();
+        expect(await stale(user)).toBe(true);
+
+        const start = (body: object, origin = servers.webUrl) =>
+          fetch(`${servers.webUrl}/api/settings/confirm/provider`, {
+            method: "POST",
+            headers: {
+              origin,
+              "content-type": "application/json",
+              cookie: [...user.jar].map(([k, v]) => `${k}=${v}`).join("; "),
+            },
+            body: JSON.stringify(body),
+          });
+        const good = { provider: "fake", returnTo: AT };
+        expect((await start(good, "https://evil.example")).status).toBe(403);
+        expect((await start({ ...good, returnTo: "//evil.example/" })).status).toBe(400);
+        expect((await start({ ...good, provider: "google" })).status).toBe(400);
+        // The mark of a confirmation cannot come from a client.
+        const forged = await user.send("/api/auth/link-social", {
+          provider: "fake",
+          callbackURL: AT,
+          additionalData: { serverContext: { confirmSessionId: "x" } },
+        });
+        expect(forged.status).toBe(403);
+      });
     });
   });
 });

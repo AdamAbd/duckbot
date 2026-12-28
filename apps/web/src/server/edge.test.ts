@@ -20,6 +20,12 @@ describe("edge rules", () => {
     expect(kept.headers.get("content-security-policy")).toBe("default-src 'none'");
   });
 
+  it("sends no referrer from the page of a reset link (#218)", () => {
+    const page = withSecurityHeaders(new Request("https://duckbot.example/reset-password"), html());
+    expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(page.headers.get("cache-control")).toBe("no-store");
+  });
+
   it("keeps CORS headers and never blocks scripts or connections", () => {
     const api = Response.json({ ok: true }, { headers: { "access-control-allow-origin": "*" } });
     const out = withSecurityHeaders(new Request("https://duckbot.example/api/me"), api);

@@ -1,9 +1,10 @@
-import type { ApiErrorBody, ApiErrorCode } from "@duckbot/data";
+import { CONFIRM_SIGN_IN, type ApiErrorBody, type ApiErrorCode } from "@duckbot/data";
 import { KNOWS_VENDORS, LATER_VENDORS, SPEECH_CUT_HEADER } from "@duckbot/domain";
 import { errorFields, logEvent, ModelKeyMissingError, RPC_ERROR, SkillSourceError } from "@duckbot/harness";
 import type { z } from "zod";
 import { getSession, type SessionInfo } from "./auth";
 import { NotFoundError } from "./bots";
+import { isRecentSignIn } from "./recent-sign-in";
 
 // Desktop and mobile call from another origin with `Authorization: Bearer` (never cookies),
 // so any origin may call without credentials.
@@ -64,16 +65,23 @@ export async function parseBody<T>(request: Request, schema: z.ZodType<T>): Prom
 }
 
 /** Run a handler for the signed-in User (cookie or bearer), or answer 401. */
-export async function withUser(
+export function withUser(
   request: Request,
   route: string,
   handler: (session: SessionInfo) => Promise<Response>,
 ): Promise<Response> {
+  return withGuest(request, route, async () => {
+    const session = await getSession(request.headers);
+    return session ? handler(session) : apiError("unauthorized", "Sign in to continue");
+  });
+}
+
+/** Run a handler that needs no session: the errors and the log of `withUser`. */
+export async function withGuest(request: Request, route: string, handler: () => Promise<Response>): Promise<Response> {
   const started = Date.now();
   let res: Response;
   try {
-    const session = await getSession(request.headers);
-    res = session ? await handler(session) : apiError("unauthorized", "Sign in to continue");
+    res = await handler();
   } catch (error) {
     if (error instanceof NotFoundError) res = apiError("not_found", "Not found");
     else if (error instanceof ModelKeyMissingError || (error as Error)?.name === "ModelKeyMissingError")
@@ -98,6 +106,28 @@ export async function withUser(
   });
   return res;
 }
+
+/**
+ * `withUser` for a sensitive action: the sign-in must be from the last day. Else the answer is 403 with a reason, and
+ * the client opens `Confirm it's you`. Use it for each route that changes who can enter the account, or that takes or
+ * deletes all data.
+ */
+export function withRecentUser(
+  request: Request,
+  route: string,
+  handler: (session: SessionInfo) => Promise<Response>,
+): Promise<Response> {
+  return withUser(request, route, async (session) =>
+    isRecentSignIn(session.signedInAt)
+      ? handler(session)
+      : apiError("forbidden", "Confirm it's you first.", { reason: CONFIRM_SIGN_IN }),
+  );
+}
+
+/** A JSON request from a page of this server. Another site cannot send it with the cookie of the User. */
+export const isSameOrigin = (request: Request) =>
+  request.headers.get("origin") === new URL(request.url).origin &&
+  request.headers.get("content-type")?.split(";")[0] === "application/json";
 
 /** Parse URL query parameters with a schema (400 on failure). */
 export function parseQuery<T>(request: Request, schema: z.ZodType<T>): T | Response {

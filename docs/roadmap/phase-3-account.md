@@ -2,7 +2,7 @@
 
 [Account settings flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) · Code check 24 December 2026
 
-**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. The first part of M41 (#217) is in the code: the short list, `Ways to sign in`, and `Agents with access`.
+**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. Three parts of M41 are in the code. #217: the short list, `Ways to sign in`, and `Agents with access`. #221: `Change password` and `Confirm it's you`. #218: the password reset by email.
 
 **Goal:** The User sees who can enter the account, and can take the data or remove it.
 
@@ -41,7 +41,8 @@ Settings → Account is one short list. The name, the email, and the picture are
 | Picture | Not available. The app shows initials. |
 | Account page | A short list. A row shows only when its function exists, so `Where you're logged in` and `Download your data` do not show yet. `Delete account` shows, but it is off until M42. |
 | Sign-in methods | `Ways to sign in` links and unlinks. The server keeps one method that works. Mobile and Desktop open the web app to link (`Link on web`). With one method, a notice offers a second one. |
-| Password | The User can set the first password on the web, with a verified email and a sign-in from the last hour. No change and no reset exist. |
+| Password | The User can set the first password on the web, with a verified email. `Change password` works on web, Desktop, and mobile. `Forgot password?` sends a reset link, if the server has an email sender. |
+| Confirm it's you | Before a change of the sign-in methods or of the password, if the sign-in is more than one day old. |
 | Devices | No list. `Log out` ends only the current session. |
 | Agents with access | In Settings → Account. A removed agent loses its access at once and gets no new token. |
 | Email for Bots | A section in `Account` with the addresses, the allowed senders, and `Add sender`. It moves to the `Email` tab ([M47](./phase-3-email.md)). |
@@ -74,14 +75,14 @@ The server makes each decision. The page only shows the answer. This is the beha
 
 **Link a method**
 
-- Better Auth reads the session from the database. The session can be old: a link needs no recent sign-in.
+- Better Auth reads the session from the database. The session can be old. Duck Bot needs a sign-in from the last day (#221).
 - Better Auth keeps the User and the session in the state of the sign-in, and examines the session again when the provider answers.
 - A provider with a different email, without a verified email, or with an account that a different User linked does not link. Duck Bot does not turn on `allowDifferentEmails` and has no trusted provider.
 - An unlink is not a block. If the User signs in later with an unlinked provider that has the same verified email, Better Auth can link it again.
 
 **Unlink a method**
 
-- Better Auth needs a sign-in from the last day. If the session is older, it answers 403 and the page asks the User to sign in again.
+- Better Auth needs a sign-in from the last day. If the session is older, it answers 403 and the page shows `Confirm it's you`.
 - Better Auth counts the methods and then deletes one, in two steps. Two requests at the same time can thus delete both. Duck Bot deletes the method in [one D1 statement](../../apps/web/src/server/sign-in-methods.ts) that also examines the other methods.
 - Only a method that works counts: a password, or a provider that the server has.
 
@@ -91,6 +92,97 @@ The server makes each decision. The page only shows the answer. This is the beha
 - Better Auth does not examine the consent when an agent uses an authorization code or a refresh token. `Remove` thus deletes the consent, the tokens, and the codes that are not used yet, in [one transaction](../../apps/web/src/server/agent-access.ts). A check of each new token stops a request that ran at the same time. Duck Bot gives only tokens for `/mcp`: without the parameter `resource`, the agent gets the error `invalid_target`.
 - Better Auth saves the consent before it examines the client and its address. If `Allow` fails, Duck Bot puts the earlier consent back, so a link that failed gives no access.
 - `Deny` keeps an access that the User gave to the same agent before. `Remove` ends it.
+
+## Password and `Confirm it's you` on the server
+
+This is the behavior of Better Auth 1.7.30 and of Duck Bot (#221).
+
+**The check**
+
+- A sensitive action needs a sign-in from the last day. [One check](../../apps/web/src/server/recent-sign-in.ts) decides, and it uses `session.createdAt`, as Better Auth does.
+- A Duck Bot route uses `withRecentUser` in place of `withUser`. A route of Better Auth is in the list `SENSITIVE_AUTH_PATHS`. The later parts of M41 and M42 must use the same check.
+- With an old sign-in, the answer is 403 with the reason `confirm_sign_in`. The client then opens `Confirm it's you`, and it runs the action again after the confirmation ([`useConfirmIdentity`](../../packages/features/src/screens/settings/confirm-identity.tsx)).
+- Protected now: change the password, set the first password, link a method, and unlink a method.
+- Better Auth examines only `/unlink-account` and `/list-sessions`. Its routes to change a password, to link a method, and to end sessions accept an old sign-in.
+- Some routes of Better Auth answer 404, because Duck Bot does not use them and they skip its rules:
+  - `/change-password` and `/verify-password`
+  - `/list-sessions`, `/revoke-session`, `/revoke-sessions`, and `/revoke-other-sessions`
+  - `/get-access-token` and `/refresh-token`
+- A sign-in of an app through the browser makes two sessions, one for the browser and one for the app. A confirmation or a log out of one does not change the other.
+
+**The confirmation**
+
+- It writes the time of now in `session.createdAt` of this session. The session ID and the token stay. No other session changes. The device list must thus not show this value as the first sign-in.
+- **Password:** Each session has 5 tries in 15 minutes, and all sessions of one User together have 20. `Change password` and `Confirm it's you` share these limits. A correct password starts the count again. The counts are in the D1 table `verification`.
+- One stolen session can thus not stop the User on another device. The sign-in form has its own limits ([below](#password-reset-by-email-on-the-server)).
+- **Linked method:** Duck Bot uses the link flow of Better Auth. The state cookie binds the answer to one browser, and Better Auth examines the session again. Only an account that this User linked before confirms. A different account links nothing and changes no session.
+- If the email of the linked account changed at the provider, Better Auth refuses the confirmation. The User logs out and signs in again.
+- Google and GitHub get `prompt=select_account`, so the User sees which account confirms. The provider decides if it asks for a password.
+- The linked method works only in the browser. On mobile and Desktop, a User without a password selects `Continue on web`.
+- If the server does not have the only linked provider now, the User cannot confirm. The dialog says this, and the User stays logged in. After the owner of the server adds the provider again, the confirmation works.
+
+**Change the password**
+
+- Better Auth deletes all sessions and then writes the password, in separate steps on D1. A failure between them logs out each device and keeps the old password. It also makes a new session for this device.
+- Duck Bot writes the password and ends the other sessions in [one transaction](../../apps/web/src/server/password.ts). This device keeps its session.
+- `Log out my other devices` ends the sessions of web, Desktop, and mobile. Their next request gets 401. A WebSocket ticket from before the log out does not work.
+- A chat WebSocket that is already open stays open until it disconnects. The device list (#226) must close it.
+- The Pairing of a Desktop stays. The User removes it in Settings → Computers.
+- A Coding Agent keeps its access. It has its own `Remove`.
+- It also ends the reset links that are not used yet.
+
+## Password reset by email on the server
+
+This is the behavior of Better Auth 1.7.30 and of Duck Bot (#218). Duck Bot has [its own routes](../../apps/web/src/server/password-reset.ts) for the reset. The two POST routes of Better Auth answer 404. Its `GET /reset-password/:token` still answers, but it only redirects, and no token of Duck Bot matches it.
+
+| Subject | Better Auth 1.7.30 | Duck Bot |
+|---|---|---|
+| Token | Plain text in D1. A setting can hash it | D1 has only the SHA-256 hash of 32 random bytes |
+| One use | One statement takes the token | The same transaction examines the link and writes the password |
+| Sessions | On D1, it ends the sessions and writes the password in separate steps | One transaction. If it fails, the old password, the sessions, and the link stay |
+| Answer | It looks for the account first, and writes more if one exists | It answers first. The search for the account and the email come after the answer (`waitUntil`) |
+| Limit | In the memory of each Worker isolate | In D1, in the table `verification` |
+| User without a password | It adds a password | No link. See below |
+
+**The link**
+
+- It works one time and for 1 hour. Its address comes from `DUCKBOT_PUBLIC_URL`, never from the request.
+- The token is after `#`: `/reset-password#token=…`. The browser does not send this part. Thus Workers Logs, which keep the query of an address, and the `Referer` do not get it. This replaces `?token=` in the first design.
+- The page moves the token to its memory and removes it from the address bar and the history. It loads nothing from a different site, and has `Referrer-Policy: no-referrer`.
+- A new link does not end the links from before. If a different person asks for links, the User can still use each one. A reset, a password change, or a first password ends all of them.
+- A reset ends all sessions of web, Desktop, and mobile. The User then signs in with the new password. If a sign-in with the old password runs at the same time, its session ends too.
+- Desktop Pairings and the access of Coding Agents stay. Each has its own `Remove`.
+
+**Who has an account**
+
+- The page, the answer, and its time are the same for each email.
+- **User with only Google or GitHub:** The email has no link. It says that the account has no password, and names the method. Only the owner of the inbox reads this. A reset thus never adds a new way to sign in. The User adds a password in `Ways to sign in`.
+
+**Limits**
+
+| Action | For each | Limit |
+|---|---|---|
+| Ask for a link | Email | 5 in 1 hour |
+| Ask for a link | Network | 20 in 1 hour |
+| Wrong password in the sign-in form | Email on one network | 10 in 15 minutes |
+| Wrong password in the sign-in form | Network | 100 in 15 minutes |
+
+- The network is the value of `CF-Connecting-IP`. An IPv6 network (/64) is one network.
+- At the limit for one email, the last link in the inbox still works. A stranger can use up this limit.
+- The sign-in form has no limit for one email over all networks. A stranger could then lock the User out. Thus a person with many networks has more tries.
+- A correct password, or a reset, starts the count of this email on this network again.
+
+**The sender**
+
+- One function sends email about the account: [`accountEmailSender`](../../apps/web/src/server/account-email.ts). The first service is Cloudflare Email Service. M42 uses the same function.
+- `DUCKBOT_ACCOUNT_EMAIL_FROM` has the address. The binding `ACCOUNT_EMAIL` can send only from it. Without the address, `Forgot password?` does not show, and the server answers 404 for each email.
+- Bots and tools do not use this binding. A test runs the email sender of the Bots and searches the code of the harness for the name. The Bots run in the same Worker, so the platform itself does not hide the binding from their code.
+- The logs have the User ID and the error code of the service. They have no link, no token, and no email address.
+
+**Left for #226**
+
+- A chat WebSocket that is already open stays open until it disconnects.
+- Push notifications continue on a device that the reset logged out. A subscription has no session yet, and the web page still shows notifications as on.
 
 ---
 
@@ -105,13 +197,13 @@ The server makes each decision. The page only shows the answer. This is the beha
 - Save a device name with each session. The Desktop app and the Android app send their name. For a browser, read the name from the user agent.
 - In Better Auth 1.7.30, the `/list-sessions` route needs a sign-in from the last day. Read the list in a Duck Bot route, so that the page opens without a new sign-in.
 - Do not send a session token to the client in the list. Use a separate ID.
-- Change the password with the current password. `Log out my other devices` is on by default.
+- Change the password with the current password. `Log out my other devices` is on by default. Done in #221.
 - Move `Agents with access` from Apps to Account. Done in #217.
-- Add `Forgot password?` to the sign-in form. The User enters an email and gets a link. The link works one time and for 1 hour.
-- Show the same text for each email, so that nobody can find out who has an account. Limit how often a person can ask for a link.
-- A password reset ends all sessions.
-- Set up an email sender for the reset link. A self-hosted Worker without an email sender does not show `Forgot password?`.
-- `Confirm it's you` appears before a change of sign-in methods, a log out of other devices, a data download, and an account deletion. It appears only if the sign-in is more than one day old. The device list opens without it.
+- Add `Forgot password?` to the sign-in form. The User enters an email and gets a link. The link works one time and for 1 hour. Done in #218.
+- Show the same text for each email, so that nobody can find out who has an account. Limit how often a person can ask for a link. Done in #218.
+- A password reset ends all sessions. Done in #218.
+- Set up an email sender for the reset link. A self-hosted Worker without an email sender does not show `Forgot password?`. Done in #218.
+- `Confirm it's you` appears before a change of sign-in methods, a log out of other devices, a data download, and an account deletion. It appears only if the sign-in is more than one day old. The device list opens without it. Done in #221 for the sign-in methods and the password.
 - Connect each push subscription to its session. A log out of a device also removes its subscription.
 - A log out does not end the Pairing of a Desktop. The User removes the Desktop in Settings → Computers.
 
@@ -119,12 +211,12 @@ The server makes each decision. The page only shows the answer. This is the beha
 
 - [ ] After `Log out all`, each other device shows the sign-in page on its next request. This device stays logged in.
 - [ ] A Routine and an active Run continue after a log out.
-- [ ] A wrong current password changes nothing and keeps the text of the new password.
+- [x] A wrong current password changes nothing and keeps the text of the new password (#221).
 - [x] The server refuses to unlink the last sign-in method, also when two requests come at the same time (#217).
 - [ ] The device list contains no session token.
 - [ ] A phone that is logged out from a different device gets no notification.
-- [ ] A reset link works one time. A used or old link shows `This link has expired` and changes nothing.
-- [ ] The reset page shows the same text for an email with an account and an email without one.
+- [x] A reset link works one time. A used or old link shows `This link has expired` and changes nothing (#218).
+- [x] The reset page shows the same text for an email with an account and an email without one (#218).
 - [x] A removed agent gets no new access token. Its next call to `/mcp` fails (#217).
 
 ## M42: Download and delete

@@ -34,6 +34,7 @@ import { getSession } from "./auth";
 import { listBots, NotFoundError } from "./bots";
 import { db, schema } from "./db";
 import { env } from "./env";
+import { redeemTicket } from "./ws";
 
 /**
  * M6 Groups and Channels (directory rows in D1, conversation state in one `GroupDO` / `ChannelDO`
@@ -523,22 +524,6 @@ export async function serveReport(token: string): Promise<Response> {
 export const GROUP_SOCKET_PATTERN = /^\/api\/groups\/([A-Za-z0-9_-]{1,80})\/ws$/;
 export const CHANNEL_SOCKET_PATTERN = /^\/api\/channels\/([a-z0-9-]{1,64})\/ws$/;
 
-const TICKET_TTL_SECONDS = 60;
-const ticketKey = (ticket: string) => `ws-ticket:${ticket}`;
-
-/** Single-use ticket for one Group or Channel socket (value: userId and the D1 id). */
-export async function issueSurfaceTicket(
-  userId: string,
-  kind: "group" | "channel",
-  id: string,
-): Promise<{ ticket: string; expiresAt: string }> {
-  const ticket = `${crypto.randomUUID()}${crypto.randomUUID()}`.replaceAll("-", "");
-  await env.KV.put(ticketKey(ticket), JSON.stringify({ userId, botId: `${kind}:${id}` }), {
-    expirationTtl: TICKET_TTL_SECONDS,
-  });
-  return { ticket, expiresAt: new Date(Date.now() + TICKET_TTL_SECONDS * 1000).toISOString() };
-}
-
 export async function handleSurfaceSocket(request: Request, kind: "group" | "channel", key: string): Promise<Response> {
   if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
     return new Response("Expected a WebSocket upgrade", { status: 426 });
@@ -549,12 +534,10 @@ export async function handleSurfaceSocket(request: Request, kind: "group" | "cha
   try {
     let issuedFor: string | null = null;
     if (ticket) {
-      if (!/^[a-f0-9]{64}$/.test(ticket)) return new Response("Unauthorized", { status: 401 });
-      const value = await env.KV.get<{ userId: string; botId: string }>(ticketKey(ticket), "json");
-      if (!value) return new Response("Unauthorized", { status: 401 });
-      await env.KV.delete(ticketKey(ticket));
-      userId = value.userId;
-      issuedFor = value.botId;
+      const redeemed = await redeemTicket(ticket);
+      if (!redeemed) return new Response("Unauthorized", { status: 401 });
+      userId = redeemed.userId;
+      issuedFor = redeemed.target;
     } else {
       const session = await getSession(request.headers);
       if (!session) return new Response("Unauthorized", { status: 401 });

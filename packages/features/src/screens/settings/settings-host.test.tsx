@@ -229,6 +229,7 @@ describe("SettingsHost", () => {
     const client = fakeClient({
       accountLabel: async (id: string) => (id === "github-row" ? "@alexdev" : null),
       unlinkAccount,
+      checkSignIn: async () => ({ ok: true }),
       listAccounts: async () => linked,
       me: async () => ({ user: USER, bots: [BOT], hasModelKey: true }),
     });
@@ -249,7 +250,9 @@ describe("SettingsHost", () => {
     await waitFor(() => expect(unlinkAccount).toHaveBeenCalledWith("github-row"));
     await waitFor(() => expect(screen.queryByText("@alexdev")).toBeNull());
     // No provider is on, so the password is the last method that works.
-    expect(screen.queryByRole("button", { name: "Email and password options" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Email and password options" }));
+    expect(await screen.findByRole("menuitem", { name: "Change password" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Unlink" })).toBeNull();
   });
   it("saves a Model key straight to Vault and never shows it", async () => {
     const saveSecret = vi.fn(async (body: { value: string }) => ({

@@ -103,6 +103,22 @@ Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, no
 5. Outbound with Resend (BYOK, optional): set `DUCKBOT_EMAIL_PROVIDER=resend`, verify the domain in Resend, and save the key in Duck Bot Vault as `RESEND_API_KEY` bound to host `api.resend.com`. The key never goes to the Model.
 6. Test: send one email from the account email to `chief-of-staff.<handle>@<domain>` (the address is in Settings > Account > Email). Check that the inbound message carries an `Authentication-Results` header (Email Routing adds it); with `EMAIL_REQUIRE_AUTH=on`, mail is rejected unless DMARC passes, or DKIM or SPF passes for the domain of the `From` address.
 
+Account email notes (`Forgot password?`, #218):
+
+- No D1 migration and no secret. `DUCKBOT_ACCOUNT_EMAIL_FROM` is one address, for example `no-reply@mail.example.com`. A production build then adds the binding `ACCOUNT_EMAIL`, which can send only from this address. Without it, `Forgot password?` does not show.
+- This sender is for email about the account. Never use it in `packages/harness`: Bots must not reach it.
+- Tests: `ACCOUNT_EMAIL_FROM` and `ACCOUNT_EMAIL_FAKE_URL` send each email to a local server. E2E: `vp run web#e2e e2e/reset-password.e2e.ts` (ports 3184, 4184, 4284, 4384).
+
+Account email go-live (owner steps, not from an agent):
+
+1. Use a domain on Cloudflare DNS. A subdomain, for example `mail.example.com`, keeps the inbox of the main domain as it is.
+2. Use the Workers Paid plan. On the Free plan, Cloudflare sends only to addresses that you verified, so other Users get no link.
+3. In the Cloudflare dashboard, open Compute > Email Service > Email Sending and select `Onboard Domain`. Cloudflare adds the DNS records. Wait until the domain is verified.
+4. Set `DUCKBOT_ACCOUNT_EMAIL_FROM=no-reply@mail.example.com` for this deploy and each later deploy. `DUCKBOT_PUBLIC_URL` must be the address that Users open: the link uses it.
+5. Deploy: `vp run web#deploy:check`, then `vp run web#deploy`.
+6. Open `/sign-in`, select `Forgot password?`, and send one link to an inbox outside your account. Open it, save a new password, and open the link again. It must show `This link has expired`.
+7. If no email arrives, find `auth.reset_email_failed` in Workers Logs. Its `code` is the error code of Cloudflare.
+
 ## Android push
 
 The production Worker uses Google Workload Identity Federation for FCM.

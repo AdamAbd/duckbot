@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { ApiError, PlatformProvider, createBrowserPlatform } from "@duckbot/data";
+import { ApiError, CONFIRM_SIGN_IN, PlatformProvider, createBrowserPlatform } from "@duckbot/data";
 import { toast } from "@duckbot/ui";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -32,6 +32,7 @@ function open(path: string, methods: Parameters<typeof fakeClient>[0] = {}, conf
       client={fakeClient({
         me: async () => ({ user: USER, bots: [BOT], hasModelKey: true }),
         listAccounts: async () => [method("google"), method("credential")],
+        checkSignIn: async () => ({ ok: true }),
         listAgents: async () => [AGENT],
         listApps: async () => ({ configured: true, catalog: [], connections: [] }),
         listMcpServers: async () => [],
@@ -123,7 +124,7 @@ describe("Account", () => {
     expect(await screen.findByText("You only use Google now.")).toBeTruthy();
     expect(screen.getByText("Google only")).toBeTruthy();
     await press("Set password");
-    expect(href.current).toBe(`${SIGN_IN}&edit=password`);
+    await waitFor(() => expect(href.current).toBe(`${SIGN_IN}&edit=password`));
     expect(await screen.findByLabelText("New password")).toBeTruthy();
   });
 
@@ -148,15 +149,15 @@ describe("Ways to sign in", () => {
     open(SIGN_IN, { listAccounts: async () => [method("credential")] }, { socialProviders: ["google"] });
     expect(await button("Link · Google")).toBeTruthy();
     expect(screen.queryByText("GitHub")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Email and password options" })).toBeNull();
+    await press("Email and password options");
+    expect(await screen.findByRole("menuitem", { name: "Change password" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Unlink" })).toBeNull();
     expect(screen.getByText(`Every way must use ${USER.email}. Keep at least one.`)).toBeTruthy();
   });
 
-  it.each([
-    [400, "Keep at least one way to sign in."],
-    [403, "Log out and sign in again. Then unlink it."],
-  ])("shows why the server refuses to unlink (%s)", async (status, reason) => {
-    const unlinkAccount = async () => Promise.reject(new ApiError(status, "bad_request", "Session is not fresh"));
+  it("shows why the server refuses to unlink", async () => {
+    const reason = "Keep at least one way to sign in.";
+    const unlinkAccount = async () => Promise.reject(new ApiError(400, "bad_request", "No"));
     open(SIGN_IN, { unlinkAccount });
     await chooseUnlink("Google");
     const dialog = await screen.findByRole("alertdialog", { name: "Unlink Google?" });
@@ -215,6 +216,239 @@ describe("Ways to sign in", () => {
     expect(openWebAccount).toHaveBeenCalledTimes(2);
     expect(linkSocial).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("New password")).toBeNull();
+  });
+});
+
+/** The server refuses a sign-in that is more than one day old, until the User confirms. */
+function oldSignIn(password = "correct-password") {
+  let old = true;
+  const check = async () => {
+    if (old) throw new ApiError(403, "forbidden", "Confirm it's you first.", { reason: CONFIRM_SIGN_IN });
+    return { ok: true };
+  };
+  const confirmPassword = vi.fn(async (typed: string) => {
+    if (typed !== password)
+      throw new ApiError(400, "bad_request", "This password is not correct.", { reason: "wrong_password" });
+    old = false;
+    return { ok: true };
+  });
+  return { check, confirmPassword, checkSignIn: vi.fn(check), confirm: () => void (old = false) };
+}
+const type = async (label: string, value: string) =>
+  fireEvent.change(await screen.findByLabelText(label), { target: { value } });
+const valueOf = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
+const chooseChange = async () => {
+  await press("Email and password options");
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Change password" }));
+  return screen.findByRole("dialog", { name: "Change password" });
+};
+const pressIn = (dialog: HTMLElement, name: string) => fireEvent.click(within(dialog).getByRole("button", { name }));
+
+describe("Change password", () => {
+  it("logs out the other devices by default, and keeps both texts after a wrong password", async () => {
+    const changePassword = vi.fn(async (input: { currentPassword: string }) => {
+      if (input.currentPassword === "wrong-password")
+        throw new ApiError(400, "bad_request", "This password is not correct.", { reason: "wrong_password" });
+      return { ok: true };
+    });
+    open(SIGN_IN, { changePassword });
+    const dialog = await chooseChange();
+    expect(within(dialog).getByRole("switch").getAttribute("aria-checked")).toBe("true");
+    expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Change password" }).disabled).toBe(true);
+    await type("Current password", "wrong-password");
+    await type("New password", "new-password");
+    pressIn(dialog, "Change password");
+    expect(await within(dialog).findByText("This password is not correct.")).toBeTruthy();
+    expect(screen.getByLabelText("Current password").getAttribute("aria-invalid")).toBe("true");
+    expect([valueOf("Current password"), valueOf("New password")]).toEqual(["wrong-password", "new-password"]);
+    await type("Current password", "correct-password");
+    pressIn(dialog, "Change password");
+    expect(await screen.findByText("Your other devices are logged out.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Change password" })).toBeNull());
+    expect(changePassword).toHaveBeenLastCalledWith({
+      currentPassword: "correct-password",
+      newPassword: "new-password",
+      logOutOthers: true,
+    });
+  });
+
+  it("keeps the other devices when the User turns the switch off", async () => {
+    const changePassword = vi.fn(async () => ({ ok: true }));
+    open(SIGN_IN, { changePassword });
+    const dialog = await chooseChange();
+    await type("Current password", "correct-password");
+    await type("New password", "new-password");
+    fireEvent.click(within(dialog).getByRole("switch"));
+    pressIn(dialog, "Change password");
+    expect(await screen.findByText("Password changed")).toBeTruthy();
+    expect(screen.queryByText("Your other devices are logged out.")).toBeNull();
+    expect(changePassword).toHaveBeenCalledWith(expect.objectContaining({ logOutOthers: false }));
+  });
+});
+
+describe("Confirm it's you", () => {
+  const TITLE = "Confirm it's you";
+
+  it("asks for the password, then opens the form without a second selection", async () => {
+    const { checkSignIn, confirmPassword } = oldSignIn();
+    open(SIGN_IN, { checkSignIn, confirmPassword });
+    await press("Email and password options");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Change password" }));
+    const dialog = await screen.findByRole("dialog", { name: TITLE });
+    expect(within(dialog).getByRole("button", { name: "Use Google" })).toBeTruthy();
+    await type("Password", "wrong-password");
+    pressIn(dialog, "Continue");
+    expect(await within(dialog).findByText("This password is not correct.")).toBeTruthy();
+    await type("Password", "correct-password");
+    pressIn(dialog, "Continue");
+    expect(await screen.findByLabelText("New password")).toBeTruthy();
+    expect(screen.queryByText(TITLE)).toBeNull();
+  });
+
+  it("opens one form when the User selects two times before the answer", async () => {
+    let answer = () => {};
+    const checkSignIn = vi.fn(() => new Promise<{ ok: true }>((resolve) => (answer = () => resolve({ ok: true }))));
+    const href = open(ACCOUNT, { checkSignIn, listAccounts: async () => [method("google")] });
+    const set = await button("Set password");
+    fireEvent.click(set);
+    fireEvent.click(set);
+    expect(checkSignIn).toHaveBeenCalledOnce();
+    expect(set.getAttribute("aria-busy")).toBe("true");
+    await act(async () => answer());
+    expect(href.current).toBe(`${SIGN_IN}&edit=password`);
+  });
+
+  it("does not open the provider after the User cancels", async () => {
+    const { checkSignIn } = oldSignIn();
+    const storage = fakeStorage();
+    const openInPlace = vi.fn();
+    let answer = () => {};
+    const confirmProvider = () =>
+      new Promise<{ url: string }>((resolve) => (answer = () => resolve({ url: "https://accounts.example.com/o" })));
+    open(SIGN_IN, { checkSignIn, confirmProvider }, { openInPlace, storage });
+    await chooseUnlink("Google");
+    const dialog = await screen.findByRole("dialog", { name: TITLE });
+    pressIn(dialog, "Use Google");
+    pressIn(dialog, "Close");
+    await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
+    await act(async () => answer());
+    expect(openInPlace).not.toHaveBeenCalled();
+    expect(storage.get("duckbot.confirmIdentity")).toBeNull();
+  });
+
+  it("changes nothing after Close", async () => {
+    const { checkSignIn, confirmPassword } = oldSignIn();
+    const unlinkAccount = vi.fn();
+    open(SIGN_IN, { checkSignIn, confirmPassword, unlinkAccount });
+    await chooseUnlink("Google");
+    pressIn(await screen.findByRole("dialog", { name: TITLE }), "Close");
+    await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
+    expect(screen.queryByText("Unlink Google?")).toBeNull();
+    expect(unlinkAccount).not.toHaveBeenCalled();
+    expect(confirmPassword).not.toHaveBeenCalled();
+  });
+
+  it("keeps the typed passwords when the sign-in becomes too old while the form is open", async () => {
+    const { check, confirmPassword } = oldSignIn();
+    const changePassword = vi.fn(check);
+    open(SIGN_IN, { changePassword, confirmPassword });
+    const form = await chooseChange();
+    await type("Current password", "correct-password");
+    await type("New password", "new-password");
+    pressIn(form, "Change password");
+    const dialog = await screen.findByRole("dialog", { name: TITLE });
+    await type("Password", "correct-password");
+    pressIn(dialog, "Continue");
+    expect(await screen.findByText("Password changed")).toBeTruthy();
+    expect(changePassword).toHaveBeenCalledTimes(2);
+  });
+
+  it("confirms with a linked method, and continues after the return", async () => {
+    const server = oldSignIn();
+    const storage = fakeStorage();
+    const openInPlace = vi.fn();
+    const confirmProvider = vi.fn(async () => ({ url: "https://accounts.example.com/o" }));
+    const methods = {
+      checkSignIn: server.checkSignIn,
+      confirmProvider,
+      listAccounts: async () => [method("google"), method("github")],
+    };
+    open(SIGN_IN, methods, { openInPlace, storage });
+    await chooseUnlink("GitHub");
+    const dialog = await screen.findByRole("dialog", { name: TITLE });
+    expect(within(dialog).queryByLabelText("Password")).toBeNull();
+    pressIn(dialog, "Use Google");
+    await waitFor(() => expect(openInPlace).toHaveBeenCalledWith("https://accounts.example.com/o"));
+    expect(confirmProvider).toHaveBeenCalledWith("google", "/desk?settings=account&show=sign-in");
+    cleanup();
+
+    server.confirm();
+    const href = open(`${SIGN_IN}&confirmed=1`, methods, { openInPlace, storage });
+    expect(await screen.findByRole("alertdialog", { name: "Unlink GitHub?" })).toBeTruthy();
+    expect(href.current).toBe(SIGN_IN);
+    cleanup();
+
+    // The action is used. A copy of the address does nothing.
+    open(`${SIGN_IN}&confirmed=1`, methods, { openInPlace, storage });
+    expect(await button("GitHub options")).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("does not continue when the provider did not confirm", async () => {
+    const storage = fakeStorage(
+      new Map([["duckbot.confirmIdentity", JSON.stringify({ action: "unlink:github", at: Date.now() })]]),
+    );
+    open(
+      `${SIGN_IN}&confirmFailed=google&error=unable_to_link_account`,
+      { listAccounts: async () => [method("google"), method("github")] },
+      { storage },
+    );
+    expect(await screen.findByText("Could not confirm it's you")).toBeTruthy();
+    expect(screen.getByText("Use the Google account that you linked to Duck Bot.")).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("confirms before a link, and links in the same step", async () => {
+    const { check, confirmPassword } = oldSignIn();
+    const openInPlace = vi.fn();
+    const linkSocial = vi.fn(async () => {
+      await check();
+      return { url: "https://github.example.com/o" };
+    });
+    open(SIGN_IN, { linkSocial, confirmPassword }, { openInPlace });
+    await press("Link · GitHub");
+    const dialog = await screen.findByRole("dialog", { name: TITLE });
+    expect(openInPlace).not.toHaveBeenCalled();
+    await type("Password", "correct-password");
+    pressIn(dialog, "Continue");
+    await waitFor(() => expect(openInPlace).toHaveBeenCalledWith("https://github.example.com/o"));
+  });
+
+  it("continues on the web without a password on mobile and Desktop", async () => {
+    const openWebAccount = vi.fn(async () => {});
+    const { checkSignIn } = oldSignIn();
+    const listAccounts = async () => [method("google"), method("github")];
+    open(SIGN_IN, { checkSignIn, listAccounts }, { openWebAccount });
+    await chooseUnlink("GitHub");
+    const dialog = await screen.findByRole("dialog", { name: TITLE });
+    expect(within(dialog).queryByRole("button", { name: /^Use / })).toBeNull();
+    pressIn(dialog, "Continue on web");
+    await waitFor(() => expect(openWebAccount).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("does not log out a User whose method the server does not have", async () => {
+    const { checkSignIn } = oldSignIn();
+    open(SIGN_IN, { checkSignIn, listAccounts: async () => [method("github")] }, { socialProviders: ["google"] });
+    await press("Set password");
+    const dialog = await screen.findByRole("dialog", { name: TITLE });
+    expect(within(dialog).getByText(/You stay logged in/)).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: /Use|Continue/ })).toBeNull();
+    // The × and a button, because a phone has no ×.
+    const close = within(dialog).getAllByRole("button", { name: "Close" });
+    expect(close).toHaveLength(2);
+    fireEvent.click(close[0]!);
+    await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
   });
 });
 

@@ -144,7 +144,8 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       {
         when: SIGN_IN,
         // `linkFailed` is the provider, and Better Auth adds `error` and `error_description`.
-        reads: ["edit", "linkFailed", "error", "error_description"],
+        // `confirmed` and `confirmFailed`: the return from `Confirm it's you`.
+        reads: ["edit", "linkFailed", "confirmed", "confirmFailed", "error", "error_description"],
         title: "Ways to sign in",
         Page: SignInMethodsPage,
       },
@@ -152,7 +153,11 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     ],
     settings: [
       { label: "Name" },
-      { label: "Ways to sign in", words: ["sign-in methods", "Google", "GitHub", "password"], params: SIGN_IN },
+      {
+        label: "Ways to sign in",
+        words: ["sign-in methods", "Google", "GitHub", "password", "change password"],
+        params: SIGN_IN,
+      },
       { label: "Agents with access", words: ["Coding Agent", "MCP"], params: AGENTS },
       { label: "Allowed senders", words: ["email", "Bot address"] },
       { label: "Notifications", words: ["alerts", "Needs you"] },
