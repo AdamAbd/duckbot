@@ -48,7 +48,7 @@ export function ModelError({
       </Alert>
       <CardActions
         primaryAction={{ label: "Update key", onAction: onUpdateKey }}
-        secondaryAction={{ label: "Try again", onAction: onRetry }}
+        {...(onRetry ? { secondaryAction: { label: "Try again", onAction: onRetry } } : {})}
       />
     </div>
   );

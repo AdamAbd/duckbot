@@ -2,7 +2,7 @@ import { Fields } from "./fields";
 import { Lists } from "./lists";
 import { SolidLayers } from "./solid-layers";
 import { SwitchComparison } from "./switch-comparison";
-import { Bell, Check, Plus } from "lucide-react";
+import { Bell, Blocks, Check, KeyRound, Monitor, Plus, UserRound } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
@@ -106,7 +106,7 @@ import {
   WorkedTrace,
   type ApprovalStatus,
   type BotPanelView,
-  type SettingsTab,
+  type SettingsModalGroup,
   type TasksView,
 } from "../src/index";
 import { failedSteps, mentionItems, sidebarPinned, sidebarRecent, skillItems, steps, turn, week } from "./data";
@@ -168,9 +168,21 @@ function ApprovalDemo() {
   );
 }
 
+const SETTINGS: SettingsModalGroup[] = [
+  { label: "You", tabs: [{ value: "account", label: "Account", icon: <UserRound className="size-4" /> }] },
+  {
+    label: "Bots",
+    tabs: [
+      { value: "apps", label: "Apps", icon: <Blocks className="size-4" />, attention: "1 needs sign-in" },
+      { value: "vault", label: "Vault", icon: <KeyRound className="size-4" />, status: "3 secrets" },
+      { value: "computers", label: "Computers", icon: <Monitor className="size-4" /> },
+    ],
+  },
+];
+
 function SettingsDemo() {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<SettingsTab>("vault");
+  const [tab, setTab] = useState("vault");
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)}>
@@ -179,6 +191,7 @@ function SettingsDemo() {
       <SettingsModal
         open={open}
         onOpenChange={setOpen}
+        groups={SETTINGS}
         tab={tab}
         onTabChange={setTab}
         action={
@@ -476,7 +489,7 @@ export const sections: Section[] = [
                   logo: "gemini",
                   onSelect: () => {},
                 }}
-                onHistory={() => {}}
+                onWork={() => {}}
                 onMore={() => {}}
               />
             </div>
@@ -602,7 +615,7 @@ export const sections: Section[] = [
           ]}
         />
         <ErrorCard title="Couldn't finish" description="Notion didn't answer. Nothing was changed." />
-        <ModelError />
+        <ModelError onRetry={() => undefined} />
         <RoundLimit />
         <ChoiceListCard
           title="Which calendar?"
@@ -872,7 +885,7 @@ export const sections: Section[] = [
     render: () => (
       <div className={`${W} flex flex-col gap-6`}>
         <div className="flex flex-col">
-          <ActivityLogRow time="09:12" title="Asked to send a reply to Dana Lee" detail="Approval · waiting" />
+          <ActivityLogRow time="09:12" title="Asked to send a reply to Dana Lee" detail="Needs your Approval" waiting />
           <Separator />
           <ActivityLogRow time="08:02" title="Ran Morning brief" />
         </div>

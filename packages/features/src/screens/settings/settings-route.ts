@@ -1,107 +1,72 @@
-import type { SettingsTab } from "@duckbot/ui";
+import type { SettingsPage, SettingsParams, SettingsTab } from "./settings-tab";
+import { SETTINGS_TABS } from "./tabs";
 
 /**
- * Settings Modal address (routes.md "Global Settings Modal"). Every view is a set of query params
- * on the current route, so a link opens the exact page and Back closes drill-ins.
+ * Settings Modal address (routes.md "Global Settings Modal"). Every page is a set of query params
+ * on the current route, so a link opens the exact page and Back closes detail pages. The tab list
+ * declares the params.
  */
-export type SettingsView =
-  | { page: "account"; section?: "notifications" }
-  | { page: "models" }
-  | { page: "provider"; provider: string }
-  | { page: "add-provider" }
-  | { page: "apps"; q: string }
-  | { page: "add-mcp" }
-  | { page: "mcp"; id: string }
-  | { page: "skills" }
-  | { page: "add-skill" }
-  | { page: "skill-review"; skill: string }
-  | { page: "vault" }
-  | { page: "computers"; pair: boolean; add?: "cloud" }
-  | { page: "usage" };
 
-/** Every query param the Settings Modal owns (removed on close). */
-export const SETTINGS_PARAMS = ["settings", "provider", "add", "q", "mcp", "review", "pair"] as const;
+export interface SettingsView {
+  tab: SettingsTab;
+  page: SettingsPage;
+  params: SettingsParams;
+  section?: string;
+}
 
-const TABS: readonly SettingsTab[] = ["account", "models", "apps", "skills", "vault", "computers", "usage"];
+/** Every query param that the Settings Modal owns (removed on close). */
+export function settingsParamNames(): string[] {
+  const names = SETTINGS_TABS.flatMap((tab) =>
+    tab.pages.flatMap((page) => [...Object.keys(page.when ?? {}), ...(page.reads ?? [])]),
+  );
+  return ["settings", ...new Set(names)];
+}
 
 export function isSettingsOpen(search: URLSearchParams): boolean {
   return search.has("settings");
 }
 
-/** Resolve the open page from query params and hash. Unknown values fall back to Account. */
-export function resolveSettingsView(search: URLSearchParams, hash = ""): { tab: SettingsTab; view: SettingsView } {
-  const raw = search.get("settings") ?? "";
-  // `?settings=notifications` is the mobile list entry; desktop shows Account at that section.
-  if (raw === "notifications") return { tab: "account", view: { page: "account", section: "notifications" } };
-  const tab: SettingsTab = (TABS as readonly string[]).includes(raw) ? (raw as SettingsTab) : "account";
-  const add = search.get("add");
-  switch (tab) {
-    case "account":
-      return {
-        tab,
-        view: hash === "notifications" ? { page: "account", section: "notifications" } : { page: "account" },
-      };
-    case "models": {
-      if (add === "provider") return { tab, view: { page: "add-provider" } };
-      const provider = search.get("provider");
-      return { tab, view: provider ? { page: "provider", provider } : { page: "models" } };
-    }
-    case "apps": {
-      if (add === "mcp") return { tab, view: { page: "add-mcp" } };
-      const mcp = search.get("mcp");
-      if (mcp) return { tab, view: { page: "mcp", id: mcp } };
-      return { tab, view: { page: "apps", q: search.get("q") ?? "" } };
-    }
-    case "skills": {
-      const review = search.get("review");
-      if (add === "skill" && review) return { tab, view: { page: "skill-review", skill: review } };
-      if (add === "skill") return { tab, view: { page: "add-skill" } };
-      return { tab, view: { page: "skills" } };
-    }
-    case "vault":
-      return { tab, view: { page: "vault" } };
-    case "computers":
-      if (search.get("pair") === "desktop") return { tab, view: { page: "computers", pair: true } };
-      return { tab, view: { page: "computers", pair: false, ...(add === "cloud" ? { add } : {}) } };
-    case "usage":
-      return { tab, view: { page: "usage" } };
-  }
+/** The tabs of this Surface. */
+export function settingsTabs(mobile: boolean): SettingsTab[] {
+  return SETTINGS_TABS.filter((tab) => mobile || !tab.mobileOnly);
 }
 
-/** Params that open one view (drill-in params of other views are cleared). */
-export function settingsParams(view: SettingsView): Record<string, string | null> {
-  const cleared: Record<string, string | null> = Object.fromEntries(SETTINGS_PARAMS.map((k) => [k, null]));
-  switch (view.page) {
-    case "account":
-      return { ...cleared, settings: "account" };
-    case "models":
-      return { ...cleared, settings: "models" };
-    case "provider":
-      return { ...cleared, settings: "models", provider: view.provider };
-    case "add-provider":
-      return { ...cleared, settings: "models", add: "provider" };
-    case "apps":
-      return { ...cleared, settings: "apps", q: view.q || null };
-    case "add-mcp":
-      return { ...cleared, settings: "apps", add: "mcp" };
-    case "mcp":
-      return { ...cleared, settings: "apps", mcp: view.id };
-    case "skills":
-      return { ...cleared, settings: "skills" };
-    case "add-skill":
-      return { ...cleared, settings: "skills", add: "skill" };
-    case "skill-review":
-      return { ...cleared, settings: "skills", add: "skill", review: view.skill };
-    case "vault":
-      return { ...cleared, settings: "vault" };
-    case "computers":
-      return { ...cleared, settings: "computers", pair: view.pair ? "desktop" : null, add: view.add ?? null };
-    case "usage":
-      return { ...cleared, settings: "usage" };
+function opens(page: SettingsPage, search: URLSearchParams): boolean {
+  return Object.entries(page.when ?? {}).every(([name, value]) =>
+    value === true ? Boolean(search.get(name)) : search.get(name) === value,
+  );
+}
+
+/** Resolve the open page from query params and hash. Unknown values fall back to Account. */
+export function resolveSettings(search: URLSearchParams, hash: string, tabs: readonly SettingsTab[]): SettingsView {
+  const account = tabs[0]!;
+  const raw = search.get("settings");
+  let tab = tabs.find((t) => t.id === raw) ?? account;
+  let section: string | undefined;
+  // Both links open Notifications. Without this tab, they open its section in Account.
+  if (raw === "notifications" || (tab === account && hash === "notifications")) {
+    const notifications = tabs.find((t) => t.id === "notifications");
+    if (notifications) tab = notifications;
+    else section = "notifications";
   }
+  const [first, ...details] = tab.pages;
+  const page = details.find((p) => opens(p, search)) ?? first;
+  const params: Record<string, string> = {};
+  for (const name of [...Object.keys(page.when ?? {}), ...(page.reads ?? [])]) {
+    const value = search.get(name);
+    if (value) params[name] = value;
+  }
+  return { tab, page, params, ...(section ? { section } : {}) };
+}
+
+/** Params that open one page. The params of all other pages are cleared. */
+export function settingsParams(tab: string, params: SettingsParams = {}): Record<string, string | null> {
+  const out: Record<string, string | null> = { ...closedSettingsParams(), settings: tab };
+  for (const [name, value] of Object.entries(params)) out[name] = value || null;
+  return out;
 }
 
 /** Params that close the modal. */
 export function closedSettingsParams(): Record<string, null> {
-  return Object.fromEntries(SETTINGS_PARAMS.map((k) => [k, null]));
+  return Object.fromEntries(settingsParamNames().map((name) => [name, null]));
 }

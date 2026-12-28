@@ -3,6 +3,7 @@ import {
   buildHref,
   parseSearch,
   resolveHref,
+  settingsParamNames,
   type Navigation,
   type SearchParams,
 } from "@duckbot/features";
@@ -66,7 +67,7 @@ export function ExpoNavigation({ pathname, children }: { pathname: string; child
   useFocusEffect(
     useCallback(() => {
       const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-        const patch = backPatch(stateRef.current.search);
+        const patch = backPatch(stateRef.current.search, settingsParamNames());
         if (!patch) return false;
         setHash("");
         router.setParams(patch);

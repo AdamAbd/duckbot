@@ -17,6 +17,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -54,6 +55,7 @@ export const queryKeys = {
   secretRequest: (id: string) => ["vault", "requests", id] as const,
   modelSlots: ["settings", "models"] as const,
   turns: (bot: string, thread = "main") => ["bots", bot, "turns", thread] as const,
+  work: (bot: string) => ["bots", bot, "work"] as const,
   botSettings: (bot: string) => ["bots", bot, "settings"] as const,
   suggestions: (bot: string, trigger: string, q: string) => ["bots", bot, "suggestions", trigger, q] as const,
   desk: (bot?: string, type?: string) => ["desk", bot ?? "all", type ?? "all"] as const,
@@ -97,6 +99,7 @@ export const queryKeys = {
   channelState: (channel: string) => ["channels", channel, "state"] as const,
   thread: (channel: string, thread: string) => ["channels", channel, "threads", thread] as const,
   reports: ["reports"] as const,
+  report: (id: string) => ["reports", id] as const,
 };
 
 const ME_QUERY_HASH = hashKey(queryKeys.me);
@@ -455,7 +458,40 @@ export function useTurns(bot: string, thread?: string) {
 
 export function useStopRun(bot: string) {
   const api = useApiClient();
-  return useMutation({ mutationFn: (runId: string) => api.stopRun(bot, runId) });
+  return useMutation({
+    mutationFn: (runId: string) => api.stopRun(bot, runId),
+    // Offline, fail now. A stop that waits would go out later without a click.
+    networkMode: "always",
+  });
+}
+
+/**
+ * What the Bot does now, in all threads, from the server. A change on the socket of the chat loads it
+ * again. `refreshMs` finds the changes that the socket did not send.
+ */
+export function useActiveWork(bot: string, store: LiveStore, refreshMs: number) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const live = useLiveState(store);
+  const changes = [
+    live.approvalVersion ?? 0,
+    ...Object.values(live.turns).map((t) => `${t.runId}:${t.status}:${t.step}`),
+    ...Object.values(live.codingRuns ?? {}).map((r) => `${r.id}:${r.status}`),
+  ].join();
+  const first = useRef(changes);
+  useEffect(() => {
+    if (first.current === changes) return;
+    first.current = changes;
+    refreshLive(qc, { queryKey: queryKeys.work(bot) });
+    refreshLive(qc, { queryKey: ["bots", bot, "memory", "activity"] });
+  }, [qc, bot, changes]);
+  return useAuthQuery({
+    queryKey: queryKeys.work(bot),
+    queryFn: () => api.activeWork(bot),
+    refetchInterval: refreshMs,
+    // An old answer can say that work still runs.
+    staleTime: 0,
+  });
 }
 
 /** Kill switch: stop every active turn and Run of the User now. */
@@ -998,11 +1034,16 @@ export function useUndoMemoryChange(bot: string) {
   return useMemoryMutation(bot, (id: string) => api.undoMemoryChange(bot, id));
 }
 
-export function useActivityLog(bot: string, query: { day?: string; q?: string } = {}) {
+export function useActivityLog(
+  bot: string,
+  query: { day?: string; q?: string } = {},
+  options: { refreshMs?: number } = {},
+) {
   const api = useApiClient();
   return useAuthQuery({
     queryKey: queryKeys.activity(bot, query.day, query.q),
     queryFn: () => api.activityLog(bot, query),
+    ...(options.refreshMs ? { refetchInterval: options.refreshMs } : {}),
   });
 }
 
@@ -1734,12 +1775,32 @@ export function useReports() {
   return useAuthQuery({ queryKey: queryKeys.reports, queryFn: () => api.listReports() });
 }
 
+/** The link of one Report, as the server has it. While it is on, another Surface can turn it off. */
+export function useReport(id: string) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: queryKeys.report(id),
+    queryFn: () => api.getReport(id),
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) =>
+      query.state.data?.revokedAt === null && !isUnauthorizedError(query.state.error) ? 30_000 : false,
+  });
+}
+
 export function useRevokeReport() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.revokeReport(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.reports }),
+    // Offline, fail now. A request that waits would go out later without a click.
+    networkMode: "always",
+    onSuccess: async (report) => {
+      // A read that started before the change must not turn the link on again in the card.
+      await qc.cancelQueries({ queryKey: queryKeys.report(report.id) });
+      qc.setQueryData(queryKeys.report(report.id), report);
+    },
+    // Also after an error: the answer can be lost after the server turned the link off.
+    onSettled: () => void qc.invalidateQueries({ queryKey: queryKeys.reports }),
   });
 }
 

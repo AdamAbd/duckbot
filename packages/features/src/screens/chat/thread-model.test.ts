@@ -1,6 +1,7 @@
-import type { ChatMessage, CodingRun, TurnState } from "@duckbot/domain";
+import { ChatMessage as ChatMessageSchema, type ChatMessage, type CodingRun, type TurnState } from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  answersEmail,
   buildThread,
   firstNewIndex,
   itemOfMessage,
@@ -983,6 +984,33 @@ describe("One presenter for chat and Desk (#55)", () => {
     expect(segments.map((s) => s.kind)).toEqual(["text"]);
   });
 
+  it("shows a Report card only from the result of `publish_report`, also when the call is in an earlier message (#121)", () => {
+    const result = (id: string, content: unknown) =>
+      ({ type: "tool-result", toolCallId: id, content: JSON.stringify(content), state: "complete" }) as never;
+    const call = (id: string, name: string) =>
+      ({ type: "tool-call", id, name, arguments: "{}", state: "complete" }) as never;
+    const published = { reportId: "rpt_1", title: "Pricing", url: "https://duckbot.example/api/r/token" };
+    const asked = msg("a1", "assistant", "I ask you first.", "r1", 2);
+    asked.parts.push(call("c1", "publish_report"), call("c2", "mcp_tool"));
+    const done = msg("a2", "assistant", "Published.", "r2", 4);
+    done.parts.push(result("c1", published), result("c2", published), result("c1", { error: "R2 failed" }));
+    const items = buildThread(
+      input({
+        messages: [msg("u1", "user", "Hi", "r1", 1), asked, done],
+        turns: [turn("r1", "done", 1), turn("r2", "done", 3, { parentRunId: "r1" })],
+      }),
+    );
+    const segments = items.flatMap((i) => (i.kind === "bot" ? [...i.before, ...i.after] : []));
+    expect(segments.map((s) => s.kind)).toEqual(["text", "text", "report"]);
+    expect(segments.at(-1)).toEqual({ kind: "report", ...published });
+
+    const silent = msg("a3", "assistant", "NOTHING_TO_REPORT", "r3", 6);
+    silent.parts.push(call("c3", "publish_report"), result("c3", published));
+    expect(buildThread(input({ messages: [silent], turns: [turn("r3", "done", 5)] }))).toMatchObject([
+      { kind: "bot", after: [{ kind: "report", ...published }] },
+    ]);
+  });
+
   it("says `You denied` only after `Deny`", () => {
     const a = { toolName: "x", summary: "Do it", input: {}, actionClass: "send", status: "denied" } as const;
     expect(
@@ -996,13 +1024,92 @@ describe("One presenter for chat and Desk (#55)", () => {
   });
 });
 
+describe("incoming email (#67)", () => {
+  const email = { name: null, from: "pa@example.com", to: "b.a@x.test", subject: "Hi", text: "Hi", cut: false };
+  const mail = (id: string, runId: string | null, s: number, value: unknown = email) =>
+    ChatMessageSchema.parse({
+      ...msg(id, "user", "Email from pa@example.com\nSubject: Hi\n\nHi", runId, s),
+      parts: [{ type: "text", content: "Email from pa@example.com\nSubject: Hi\n\nHi", email: value }],
+    });
+
+  it("puts the answer and its Approval after the card, and offers no Edit or Retry", () => {
+    const items = buildThread(
+      input({
+        messages: [mail("e1", "r1", 1), msg("a1", "assistant", "I wrote an answer.", "r1", 2)],
+        turns: [turn("r1", "waiting", 1, { origin: "email" })],
+        approvals: [
+          {
+            id: "apr_1",
+            runId: "r1",
+            toolName: "send_email",
+            actionClass: "send",
+            summary: "Send email to pa@example.com",
+            input: {},
+            status: "pending",
+            createdAt: T(2),
+            expiresAt: T(600),
+          },
+        ],
+      }),
+    );
+    expect(items.map((i) => i.kind)).toEqual(["email", "bot"]);
+    expect((items[1] as { after: { kind: string }[] }).after.map((s) => s.kind)).toEqual(["text", "approval"]);
+    expect(lastUserMessage(items)).toBeNull();
+    expect(answersEmail(items)).toBe(true);
+    expect(firstNewIndex(items, Date.parse(T(0)))).toBe(0);
+  });
+
+  it("keeps the reply of the chat below its question when an email comes in between", () => {
+    const items = buildThread(
+      input({
+        messages: [
+          msg("u1", "user", "Question", "r1", 1),
+          mail("e1", null, 2),
+          msg("a1", "assistant", "Answer", "r1", 3),
+        ],
+        turns: [turn("r1", "done", 1)],
+      }),
+    );
+    expect(items.map((i) => i.kind)).toEqual(["user", "bot", "email"]);
+  });
+
+  it("keeps a late answer and an answered Approval below the card", () => {
+    const items = buildThread(
+      input({
+        messages: [
+          mail("e1", "r1", 1),
+          msg("a1", "assistant", "I ask you.", "r1", 2),
+          msg("u1", "user", "Question", "r2", 3),
+          msg("a2", "assistant", "Answer", "r2", 4),
+          msg("a3", "assistant", "Sent.", "r3", 5),
+        ],
+        turns: [
+          turn("r1", "done", 1, { origin: "email" }),
+          turn("r2", "done", 3),
+          turn("r3", "done", 5, { origin: "email", parentRunId: "r1" }),
+        ],
+      }),
+    );
+    expect(items.map((i) => i.kind)).toEqual(["email", "bot", "user", "bot"]);
+    expect(items[1]).toMatchObject({ runIds: ["r1", "r3"], after: [{ message: { text: "Sent." } }] });
+    expect(lastUserMessage(items)?.id).toBe("u1");
+  });
+
+  it("shows the saved text when the email comes from another version", () => {
+    const items = buildThread(input({ messages: [mail("e1", null, 1, { sender: "new shape" })] }));
+    expect(items).toMatchObject([{ kind: "user", text: expect.stringContaining("Email from pa@example.com") }]);
+  });
+});
+
 describe("Reactions", () => {
   const up = [{ author: "user" as const, emoji: "👍" }];
   const reactOf = (items: ReturnType<typeof buildThread>) =>
     items.flatMap((i): unknown[][] =>
       i.kind === "bot"
         ? [...i.before, ...i.after].map((s) => (s.kind === "text" ? [s.message.text, s.react] : [s.kind]))
-        : [[i.text, i.reactions]],
+        : i.kind === "user"
+          ? [[i.text, i.reactions]]
+          : [],
     );
   const parts = (...content: string[]) => content.map((c) => ({ type: "text", content: c }));
 

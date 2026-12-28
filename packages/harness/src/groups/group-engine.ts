@@ -13,7 +13,7 @@ import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
 import {
   firstLine,
-  secretCards,
+  resultCards,
   transcript,
   type StartSurfaceRunInput,
   type StartSurfaceRunResult,
@@ -460,7 +460,7 @@ export class GroupEngine {
       case "waiting": {
         const cards: SurfaceCard[] = [
           ...event.approvalIds.map((approvalId) => ({ type: "approval" as const, approvalId, bot: event.botSlug })),
-          ...secretCards(event),
+          ...resultCards(event),
         ];
         const messageId = this.append({
           author: { kind: "bot", botId: event.botId },
@@ -483,7 +483,7 @@ export class GroupEngine {
         const bot = config.group.members.find((m) => m.id === event.botId);
         const silent = !event.text.trim() || isNothingToReport(event.text);
         const text = event.status === "done" && !silent ? event.text : "";
-        const cards = secretCards(event);
+        const cards = resultCards(event);
         if (text || cards.length > 0) {
           this.append({
             author: { kind: "bot", botId: event.botId },

@@ -1,19 +1,24 @@
 import {
   APP_APPROVAL_TOOL,
+  PUBLISH_REPORT_TOOL,
   CODING_AGENT_LABELS,
   codingApproval,
   describeSchedule,
+  emailOf,
   isRoutineChange,
   isTriggerChange,
   mustReadApproval,
+  publishedReport,
   routineCard,
   isNothingToReport,
   looksLikeEmoji,
   type Approval,
+  type PublishedReport,
   type ChatFileState,
   type ChatMessage,
   type CodingPlace,
   type CodingRun,
+  type IncomingEmail,
   type Quote,
   type Reaction,
   type TurnState,
@@ -117,7 +122,8 @@ export type BotSegment =
       react?: { messageId: string; reactions?: readonly Reaction[] | undefined };
     }
   | { kind: "approval"; approval: ApprovalView & { status: Approval["status"] } }
-  | { kind: "secret"; requestId: string };
+  | { kind: "secret"; requestId: string }
+  | ({ kind: "report" } & PublishedReport);
 
 export type TurnProblem =
   | { kind: "model-key" }
@@ -147,7 +153,20 @@ export interface BotItem {
   createdAt: number;
 }
 
-export type ThreadItem = UserItem | BotItem;
+/** An incoming email. The User did not write it, so it has no Edit, and no Retry of its answer. */
+export interface EmailItem {
+  kind: "email";
+  id: string;
+  email: IncomingEmail;
+  createdAt: number;
+}
+
+export type ThreadItem = UserItem | BotItem | EmailItem;
+
+/** The answer at the end of the thread is for an email. An email Run can have sent something, so it never repeats. */
+export function answersEmail(items: readonly ThreadItem[]): boolean {
+  return [...items].reverse().find((i) => i.kind !== "bot")?.kind === "email";
+}
 
 const ACTIVE = new Set(["working", "waiting"]);
 
@@ -215,6 +234,9 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
 
   const lastItem = () => items[items.length - 1];
 
+  /** The answer to an email stays below its card, also when the User wrote in the chat meanwhile. */
+  const isEmailRun = (runId: string) => turns.get(runId)?.origin === "email";
+
   /** The Bot item for a run: merge into the parent lineage when it is the newest item. */
   const itemFor = (runId: string, createdAt: number): BotItem => {
     const existing = lineageOf.get(runId);
@@ -222,7 +244,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     const turn = turns.get(runId);
     const parent = turn?.parentRunId ? lineageOf.get(turn.parentRunId) : undefined;
     const last = lastItem();
-    if (parent && last === parent) {
+    if (parent && (last === parent || isEmailRun(runId))) {
       parent.runIds.push(runId);
       lineageOf.set(runId, parent);
       return parent;
@@ -246,6 +268,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   /** Where reply text of a run goes: below any User message sent after its item (steer). */
   const replyItemFor = (runId: string, createdAt: number, key: string): BotItem => {
     const item = itemFor(runId, createdAt);
+    if (isEmailRun(runId)) return item;
     const at = items.indexOf(item);
     if (!items.slice(at + 1).some((i) => i.kind === "user")) return item;
     const last = lastItem();
@@ -281,6 +304,12 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     return turn.messages.map((m) => ({ kind: "text" as const, message: m, messageId }));
   };
 
+  // After an Approval, the result of `publish_report` is in a later message than its call.
+  const reportCalls = new Set(
+    input.messages.flatMap((m) =>
+      m.parts.flatMap((p) => (p.type === "tool-call" && p.name === PUBLISH_REPORT_TOOL ? [p.id] : [])),
+    ),
+  );
   /** Returns the bubble that got the reactions, so a later part of a streaming reply can take them over. */
   const addReactions = (segments: BotSegment[], messageId: string, reactions: readonly Reaction[] | undefined) => {
     const bubble = segments.filter(isBubble).at(-1);
@@ -292,6 +321,12 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   for (const m of input.messages) {
     if (m.runId && hiddenHeartbeatRuns.has(m.runId)) continue;
     const created = time(m.createdAt);
+    const email = m.role === "user" ? emailOf(m.parts) : null;
+    if (email) {
+      items.push({ kind: "email", id: m.id, email, createdAt: created });
+      if (m.runId && turns.has(m.runId)) itemFor(m.runId, created);
+      continue;
+    }
     if (m.role === "user") {
       items.push({
         kind: "user",
@@ -309,14 +344,20 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
       continue;
     }
     if (m.role !== "assistant") continue;
-    if (isNothingToReportMessage(m.parts)) continue;
+    const reports = m.parts.flatMap((p) =>
+      p.type === "tool-result" && reportCalls.has(p.toolCallId) ? (publishedReport(p.content) ?? []) : [],
+    );
+    // A Bot that has nothing to say can still have published a Report: its link needs the card.
+    const silent = isNothingToReportMessage(m.parts);
+    if (silent && reports.length === 0) continue;
     const runId = m.runId ?? m.id;
     const item = replyItemFor(runId, created, m.id);
-    const segments = textOf(m as unknown as SourceMessage, false);
+    const segments = silent ? [] : textOf(m as unknown as SourceMessage, false);
     addReactions(segments, m.id, m.reactions);
     for (const p of m.parts) {
       if (p.type === "secret-request") segments.push({ kind: "secret", requestId: p.requestId });
     }
+    segments.push(...reports.map((report) => ({ kind: "report" as const, ...report })));
     pushSegments(item, runId, segments);
   }
 
@@ -354,7 +395,8 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   for (const t of visibleTurns) {
     if (lineageOf.has(t.runId) || input.pending.some((p) => p.runId === t.runId)) continue;
     const parent = t.parentRunId ? lineageOf.get(t.parentRunId) : undefined;
-    if (ACTIVE.has(t.status) || (parent && parent === lastItem())) itemFor(t.runId, time(t.startedAt));
+    if (ACTIVE.has(t.status) || (parent && (parent === lastItem() || isEmailRun(t.runId))))
+      itemFor(t.runId, time(t.startedAt));
   }
 
   // Optimistic User messages, each followed by its turn.
@@ -531,7 +573,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   // The Bot answered only with a reaction: there is nothing to show below the User message.
   return items.filter(
     (i) =>
-      i.kind === "user" ||
+      i.kind !== "bot" ||
       i.status !== "done" ||
       i.trace !== null ||
       i.problem !== null ||
@@ -583,6 +625,7 @@ export function itemOfMessage(items: readonly ThreadItem[], messageId: string): 
 export function lastUserMessage(items: readonly ThreadItem[]): UserItem | null {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!;
+    if (item.kind === "email") return null;
     if (item.kind === "user") return item.pending ? null : item;
   }
   return null;
@@ -591,7 +634,7 @@ export function lastUserMessage(items: readonly ThreadItem[]): UserItem | null {
 /** Index of the first item that arrived after `lastSeen` and is not the User's own. */
 export function firstNewIndex(items: readonly ThreadItem[], lastSeen: number | null): number {
   if (lastSeen === null) return -1;
-  const i = items.findIndex((it) => it.kind === "bot" && it.createdAt > lastSeen);
+  const i = items.findIndex((it) => it.kind !== "user" && it.createdAt > lastSeen);
   return i;
 }
 

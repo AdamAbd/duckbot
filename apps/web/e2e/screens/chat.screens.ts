@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { quoteOf, withChatFiles, withFileNames, type ChatFile } from "@duckbot/domain";
-import { afterAll, beforeAll, describe, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { startServers } from "../servers";
 import { COS, PASSWORD, Studio, hasText, until } from "./studio";
 import { SAMPLE } from "./sample";
@@ -202,6 +202,11 @@ describe("Chat and replies", () => {
       path: chat(COS),
       ready: `!!document.querySelector('button[data-slot="quote"]') && ${hasText("Duck Bot quote")}`,
     });
+    // Before the failed step, so that the list has one clear day.
+    await s.shoot("02-chat-and-replies", "work-idle", {
+      path: `${chat(COS)}?panel=work`,
+      ready: `${hasText("Not working right now")} && ${hasText("Activity today")}`,
+    });
     await s.ask(COS, "/fail");
     await s.shoot("02-chat-and-replies", "failed-step", { path: chat(COS), ready: hasText("/fail") });
     await s.ask(COS, "/openui question");
@@ -352,12 +357,76 @@ describe("Approvals and Secrets", () => {
     });
   });
 
+  it("saves an incoming email, and its full text", async () => {
+    const bot = "research-bot";
+    const settings = await s.api.updateEmailSettings({});
+    const to = settings.addresses.find((a) => a.botSlug === bot)!.address;
+    const raw = [
+      `From: ${SAMPLE.user} <${SAMPLE.email}>`,
+      `To: ${to}`,
+      "Subject: Weekly report",
+      "Message-ID: <chat-weekly-report@example.test>",
+      `Date: ${new Date().toUTCString()}`,
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      "Please send me the weekly report.",
+      "",
+      "I need the numbers for the three open tasks, and one line about the next step.",
+      "The last report is here: https://example.test/reports/a-very-long-address-that-does-not-fit-on-one-line-of-a-phone",
+      "",
+      "Thank you,",
+      SAMPLE.user,
+      `/tool send_email ${JSON.stringify({ to: SAMPLE.email, subject: "Re: Weekly report", body: "Three tasks are open." })}`,
+      "",
+    ].join("\r\n");
+    const res = await fetch(
+      `${s.servers.webUrl}/cdn-cgi/local/email?${new URLSearchParams({ from: SAMPLE.email, to })}`,
+      { method: "POST", headers: { "content-type": "message/rfc822" }, body: raw },
+    );
+    expect(res.ok).toBe(true);
+    await until(async () => (await s.api.listApprovals(bot, "pending"))[0]);
+    const card = { path: chat(bot), ready: `${button("Show email")} && ${button("Send")}` };
+    await s.shoot("02-chat-and-replies", "incoming-email", card);
+    await s.shoot("02-chat-and-replies", "incoming-email-text", {
+      ...card,
+      prepare: () => {
+        s.browser.clickButton("Show email");
+        s.browser.waitFor(`!!document.querySelector('[data-slot="file-preview"]')`);
+      },
+    });
+  });
+
+  it("saves a Report with its link on, the confirmation, and the link off", async () => {
+    const bot = "code-bot";
+    await s.send(bot, `/tool publish_report ${JSON.stringify({ title: "Project tool prices", markdown: "# Prices" })}`);
+    const approval = await until(async () =>
+      (await s.api.listApprovals(bot, "pending")).find((a) => a.toolName === "publish_report"),
+    );
+    await s.api.resolveApproval(bot, approval.id, { approved: true });
+    const card = { path: chat(bot), ready: button("Turn off link") };
+    await s.shoot("02-chat-and-replies", "report", card);
+    await s.shoot("02-chat-and-replies", "report-turn-off-link", {
+      ...card,
+      prepare: () => {
+        s.browser.clickButton("Turn off link");
+        s.browser.waitText("People with the link can no longer open this Report.");
+      },
+    });
+    const [report] = await s.api.listReports();
+    await s.api.revokeReport(report!.id);
+    await s.shoot("02-chat-and-replies", "report-link-off", { path: chat(bot), ready: hasText("The link is off.") });
+  });
+
   // Last: this Run works for 60 seconds.
   it("saves a Bot that works, and has every picture", async () => {
     await s.send(COS, "/slowstep 60");
     await s.shoot("02-chat-and-replies", "working", {
       path: chat(COS),
       ready: `!!document.querySelector('button[aria-label="Stop"]')`,
+    });
+    await s.shoot("02-chat-and-replies", "work-panel", {
+      path: `${chat(COS)}?panel=work`,
+      ready: hasText("Working for"),
     });
     await s.shoot("02-chat-and-replies", "working-send-waits", {
       path: chat(COS),

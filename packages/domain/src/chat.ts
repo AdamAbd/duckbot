@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ChatFileState } from "./chat-files";
+import { IncomingEmail } from "./email";
 import { Id, Timestamp } from "./ids";
 import { Quote } from "./quote";
 import { Reaction } from "./reaction";
@@ -24,6 +25,11 @@ export const TextPart = z.object({
    * Quote from another version must not break the list of messages.
    */
   quote: Quote.optional().catch(undefined),
+  /**
+   * This User message is an incoming email. `content` is what the Bot reads, and it is what an older app
+   * shows. A value from another version must not break the list of messages.
+   */
+  email: IncomingEmail.optional().catch(undefined),
 });
 export const ThinkingPart = z.object({ type: z.literal("thinking"), content: z.string() });
 
@@ -111,6 +117,12 @@ export function messageText(message: Pick<ChatMessage, "parts">): string {
     .filter((p): p is z.infer<typeof TextPart> => p.type === "text")
     .map((p) => p.content)
     .join("");
+}
+
+/** The incoming email that this message shows as a card. */
+export function emailOf(parts: readonly MessagePart[]): IncomingEmail | null {
+  for (const p of parts) if (p.type === "text" && p.email) return p.email;
+  return null;
 }
 
 /** Worked Trace status mapping from TanStack tool state (chat.md "Tool State to Trace Status"). */

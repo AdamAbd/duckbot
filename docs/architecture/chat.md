@@ -180,8 +180,8 @@ Approved on 2026-12-23. Figma reference: screens `B35` to `B40` and `L50` to `L5
 - **Keyboard:** Use Tab to go to a message. Press `E` to react, `R` to reply, or `C` to copy. Press Tab again to go to the bar. After a menu closes, the focus goes back to its button.
 - Press `↑` or `↓` on a message to mark another paragraph for `Copy this part`.
 - On a touch screen, the web app also opens the mobile menu after press and hold.
-- `messageActions()` in `packages/features/src/screens/chat/message-actions.ts` is the one list of actions for each message. The bar, the More menu, and the mobile menu read it.
-- A message that is only a card has no bubble, so it has no actions. `Retry` then shows on the last bubble of the same reply, if there is one.
+- `messageActions()` in `packages/features/src/screens/chat/message-actions.ts` is the one list of actions for each message. The bar, the More menu, and the mobile menu read it. An email card has its own list, `emailActions()`, because it copies plain text only.
+- A message of a Bot that is only a card has no bubble, so it has no actions. `Retry` then shows on the last bubble of the same reply, if there is one.
 - On a phone, `Select text` shows the Markdown source, because only a text field gives the selected words to the app.
 
 | Message | Desktop More menu | Mobile menu |
@@ -269,6 +269,17 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
 - **Plan before a large job:** The Bot shows its plan (Plan pattern) before it starts.
 - **Sources:** A row of source chips under the reply (Sources pattern). Not in Phase 3, because no server data supplies them.
 
+## Report Card
+
+A Bot can publish a Report behind a public link. The card shows in direct chat, in Groups, and in Channels, after the reply of the Bot.
+
+- The card says if the link is on or off. The server has this state (`GET /api/reports/:id`), so it is the same after a reload and on each Surface. An open card reads it again every 30 seconds.
+- While the link is on, the card shows `Open report` and `Turn off link`.
+- `Turn off link` asks first. After the confirmation, the server deletes the page. The User also cannot open it, and cannot turn the link on again.
+- After a failed request, the dialog shows a message. The card shows the state of the server.
+- In direct chat, the card comes from the saved result of `publish_report`, never from Model text. A Group and a Channel get a card from the server.
+- A Report that a different Bot publishes during a Handoff has no card yet. Reports that a Bot published in a Group or a Channel before this change have no card.
+
 ## Drafts and Sign-out
 
 Composer drafts and unsent messages stay on the device. Each storage key contains the ID of the User. `UserText` in `packages/features/src/app/user-text.ts` is the only code that reads and writes them.
@@ -279,11 +290,26 @@ Composer drafts and unsent messages stay on the device. Each storage key contain
 - If the session ends without sign-out, the text stays on the device. Only the same User gets it back.
 - Browser settings, for example the Theme, stay.
 
+## Incoming Email
+
+An allowed email shows as a card in the chat of the Bot. The answer of the Bot and its Approval follow the card, in the same chat.
+
+- The card shows the time, the subject, the name and address of the sender, the Bot address, and the first lines. `Show email` opens the full text, up to 20,000 characters.
+- All values come from outside, so each Surface shows them as plain text. HTML, Markdown, links, and remote pictures do not work. The server removes characters that hide or reorder text.
+- The server saves the values in the field `email` of the text part ([chat.ts](../../packages/domain/src/chat.ts)). The card needs no email service. An older app shows the text of the message.
+- `Copy` is the only action. There is no `Edit` and no `Retry`, because the Run can already have sent something.
+- The Run reads only its own email thread, because an allowed sender can be a different person. When the Bot writes to one more person from this Run, that answer shares the same context.
+- A message that the User sends during this Run starts its own Turn. The Run does not read it.
+- Other Turns in this chat read the email as marked text from outside.
+- A refused email leaves nothing in the chat. A second delivery of the same email adds nothing.
+- When the Bot is paused, or has no Runs left today, the card shows and no work starts. The Bot does not start it later.
+- The card does not count as unread. The answer does.
+
 ## Sidebar Rows
 
 - Rows have no status dots.
 - Rows keep the numeric unread badge. Above 99 it shows `99+`. The open conversation has no badge while its page is visible.
-- The description line shows the first of these: `Needs your Approval` (orange), `Paused`, or the last message. A message of the User starts with `You:`. Without a message, it shows the description or the members.
+- The description line shows the first of these: `Needs your Approval` (orange), `Paused`, or the last message. A message of the User starts with `You:`. An incoming email shows `Email from <name>: <subject>`. Without a message, it shows the description or the members.
 - The list does not show the current step or a failed Run yet.
 - The time of the last message is on the right, in the timezone of the User: `09:41` today, `Mon` in the six days before, and `8 Dec` for an older day.
 - `Recent` has the newest last message first. A conversation without a message uses its creation time.

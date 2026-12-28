@@ -1,4 +1,5 @@
 import {
+  ActiveWork,
   ChatFile,
   UploadChatFile,
   AutoPairResponse,
@@ -391,6 +392,13 @@ export const API = {
     body: undefined,
     response: z.array(TurnState),
     summary: "Worked Traces (one per turn, with steps) of a chat thread (`?thread=`, default `main`).",
+  }),
+  activeWork: route({
+    method: "GET",
+    path: "/api/bots/:bot/work",
+    body: undefined,
+    response: z.array(ActiveWork),
+    summary: "Work that did not end yet, in all threads of a Bot, newest first (Work Panel).",
   }),
   stopRun: route({
     method: "POST",
@@ -1363,6 +1371,13 @@ export const API = {
     body: undefined,
     response: z.array(Report),
     summary: "Read-only reports the Bots published (`url` is null once revoked).",
+  }),
+  getReport: route({
+    method: "GET",
+    path: "/api/reports/:id",
+    body: undefined,
+    response: Report,
+    summary: "One report of the User. 404 for an unknown report and for the report of another User.",
   }),
   revokeReport: route({
     method: "DELETE",

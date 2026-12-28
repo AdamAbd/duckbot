@@ -69,11 +69,16 @@ import { useSession } from "../../app/session";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { appLogo } from "../settings/catalog";
 import { CodingRunCard } from "../computer/coding-run-card";
+import { useNow } from "../desk/shared";
+import { WorkPanel } from "../work/work-panel";
 import { activeModel, isWork } from "./active-model";
 import { ApprovalBlock, useApprovalActions } from "./approval-block";
 import { A4_CHIP_LABELS, useOnboardingItems } from "./onboarding";
+import { IncomingEmailCard } from "./email-card";
+import { ReportCard } from "./report-card";
 import { SecretRequestBlock } from "./secret-card";
 import {
+  answersEmail,
   buildThread,
   dockedDescription,
   firstNewIndex,
@@ -93,17 +98,6 @@ import { useSeenMessages } from "../bots/contacts";
 import { useBotChat } from "./use-bot-chat";
 import { useComposerDraft } from "./use-composer-draft";
 import { HandoffDock, useOpenHandoffs } from "../bots/handoff";
-
-/** Ticks while something is working (Worked Trace timer, Approval expiry). */
-function useNow(intervalMs: number | null): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (intervalMs === null) return;
-    const id = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(id);
-  }, [intervalMs]);
-  return now;
-}
 
 /** True once `value` stayed true for `ms` (Connection Notice shows only after a short delay). */
 export function useReconnectWarning(value: boolean): boolean {
@@ -309,6 +303,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   }, [view.atEnd]);
 
   const lastUser = lastUserMessage(items);
+  const canRetry = !answersEmail(items);
   const idle = !chat.active;
   const step = onboarding.data?.step;
 
@@ -461,6 +456,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         );
       case "secret":
         return <SecretRequestBlock key={key} requestId={segment.requestId} />;
+      case "report":
+        return <ReportCard key={key} reportId={segment.reportId} title={segment.title} url={segment.url} />;
     }
   };
 
@@ -503,7 +500,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         ) : null}
         {item.after.map((s, i) => renderSegment(s, `a${i}`, moreFor(s)))}
         {item.problem?.kind === "model-key" ? (
-          <ModelError onRetry={chat.retry} onUpdateKey={() => setSearch({ settings: "models" })} />
+          <ModelError
+            onRetry={canRetry ? chat.retry : undefined}
+            onUpdateKey={() => setSearch({ settings: "models" })}
+          />
         ) : item.problem?.kind === "model" ? (
           <ErrorCard
             title="Couldn't finish"
@@ -530,7 +530,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   };
 
   const renderItem = (item: ThreadItem, index: number): ReactNode => {
-    if (item.kind === "bot") return renderBot(item, index === lastBotIndex, Boolean(editing) && index > editIndex);
+    if (item.kind === "bot")
+      return renderBot(item, index === lastBotIndex && canRetry, Boolean(editing) && index > editIndex);
+    if (item.kind === "email") return <IncomingEmailCard email={item.email} createdAt={item.createdAt} />;
     const { text, files } = splitChatFiles(item.text);
     const isLast = lastUser?.id === item.id;
     const react = item.pending ? undefined : reactionsOf(item.id, item.reactions);
@@ -720,9 +722,17 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
 
   const placeholder = editing ? "Edit your message" : working ? "Add to this while it works" : `Message ${botName}`;
 
+  const workOpen = nav.search["panel"] === "work";
+  const workPanel = workOpen ? (
+    <WorkPanel bot={bot} botName={botName} character={character} store={chat.store} />
+  ) : null;
+  const web = (PLATFORM as string) === "web";
+
   return (
     <AppPage
       active="chats"
+      // On mobile, Work is a drawer. A right panel covers the full screen there.
+      rightPanel={web ? workPanel : null}
       topBar={
         <TopBar
           identity={{
@@ -734,11 +744,12 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
               status: chat.active?.status ?? null,
               step: chat.active && "steps" in chat.active && chat.active.steps.some(isWork) ? "step" : null,
             }),
-            onSelect: () => setSearch({ panel: "profile" }),
+            onSelect: () => setSearch({ panel: "profile", view: undefined }),
           }}
           onBack={() => nav.navigate("/chat")}
-          onHistory={() => setSearch({ panel: "memory", view: "activity" })}
-          onMore={() => setSearch({ panel: "profile" })}
+          onWork={() => setSearch({ panel: workOpen ? undefined : "work", view: undefined })}
+          workOpen={workOpen}
+          onMore={() => setSearch({ panel: "profile", view: undefined })}
         />
       }
       composer={
@@ -815,6 +826,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           </MessageSelection>
         )}
       </Box>
+      {web ? null : workPanel}
       {dragging ? <FileDropOverlay /> : null}
       {preview ? <ChatFilePreview key={preview.id} bot={bot} file={preview} onClose={() => setPreview(null)} /> : null}
     </AppPage>

@@ -53,7 +53,7 @@ These rules apply to all groups today:
   - Select a project folder, `Read only`, `Remember for this Bot`, and `Continue without a project`.
   - Answer a question card or a docked Approval. Pause or Reassign a handoff. Jump to the newest message.
   - [PR #97](https://github.com/AdamAbd/duckbot/pull/97) (merged later) removes `Approve` from the docked Approval of a Routine change.
-  - Open History (Activity Log) and More (Bot Panel). The Bot Identity shows the active Model and also opens the Bot Panel. Each Bot keeps its own draft.
+  - Open Work (Work Panel) and More (Bot Panel). The Work Panel shows the current step, the time, and the computer. It stops work, and it shows the activity of one day ([#64]). The Bot Identity shows the active Model and also opens the Bot Panel. Each Bot keeps its own draft.
 - **Recovery today:**
   - `Retry`: chat history, a failed reply, a file upload. A BYOK Key error also has `Update key`. Failover shows a card.
   - `Offline`: a notice shows above the Composer after 1.5 seconds. Unsent messages wait and go out one time.
@@ -135,7 +135,7 @@ These rules apply to all groups today:
   - `Expired`: `That code expired. Get a new one in the Desktop app.` After too many tries, the page shows the wait time.
   - `Denied`: a folder shows `No access`. A rejected Instabox key shows `Fix`. A Desktop that the User removed shows `Pair again`.
 - **Missing states:**
-  - Work panel: [#64]. Mobile check of the computer name and the complete Coding Agent Approval: [#65].
+  - Screen of the Computer and `Take control` in the Work Panel: M15. Mobile check of the computer name and the complete Coding Agent Approval: [#65].
   - The Run list before Remove, a page for each computer, a folder request, and its expiry: M39.
   - Waiting for a new Desktop, and a server without the Desktop app: M38. Name, color, and agent control: M40.
   - Correct platform of a Windows or Linux Desktop: M13.
@@ -189,7 +189,7 @@ These rules apply to all groups today:
   - `Denied`: Deny on the consent screen gives no access. `Delete account` is disabled with `Account delete is not available yet.`
 - **Missing states:**
   - Message after a failed Theme or Time zone save, and the old value: [#70]. Error and offline pattern of all Settings pages: [#87].
-  - Notice for a different device time zone: [#70]. Settings search with no result: [#69]. Two tab groups: [#68].
+  - Notice for a different device time zone: [#70]. Settings search with no result: [#69].
   - Load error of `Agents with access`. Today the section disappears: M41.
   - Failed log out that names the device, and the notice for one sign-in method: M41.
   - Download and deletion states: M42. State of an own server: M11.
@@ -263,7 +263,7 @@ These rules apply to all groups today:
 - **Actions:** Turn on this device. Select `Needs you` and `Done while you were away`. Approve or Deny from an alert on web, Desktop, and Android. Open Desk from an alert. PR #97 makes `Approve` open Desk for a Routine change.
 - **Recovery today:**
   - `Retry`: the preferences, a failed save, and a device that does not register.
-  - `Denied`: a blocked permission and an unsupported device each show a text.
+  - `Denied`: a blocked permission shows one action: `Open settings` in the mobile app, or `Check again` on web. An unsupported device shows a text.
   - A failed answer opens Desk on web. Mobile says `Couldn't answer. Open Desk to try again.` or `That request was already answered.`
 - **Missing states:**
   - Desktop alerts on each page, alerts for results, device list, quiet hours, and a test alert: M43.

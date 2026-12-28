@@ -18,6 +18,7 @@ import { Folder } from "lucide-react";
 import { ErrorState, LoadingRows, errorMessage } from "../settings/parts";
 import { useState } from "react";
 import { displayPath, useBridge } from "./bridge";
+import { desktopOf } from "./computer-name";
 
 export interface BotComputerProps {
   /** Bot slug. */
@@ -49,9 +50,7 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
   if (computers.error) return <ErrorState error={computers.error} onRetry={() => computers.refetch()} />;
   const desktops = computers.data!.desktops;
   const chosen = settings.data!;
-  const desktop = chosen.desktopId
-    ? desktops.find((d) => d.id === chosen.desktopId)
-    : (desktops.find((d) => d.presence === "online") ?? desktops[0]);
+  const desktop = desktopOf(chosen, desktops);
   const boxes = (computers.data!.sandboxes ?? [computers.data!.computer]).filter((v) => v.hasKey && v.computer);
   const hasComputer = boxes.length > 0;
   const execution = chosen.execution;
