@@ -266,7 +266,7 @@ describe("Speed at strict vendors", () => {
       return new Response("no", { status: 400 });
     };
     const model = slot.model;
-    await turn([model], send, { slot, config });
+    await turn([model], send, { slot, config, tools: [] });
     expect(sent).toEqual(full);
   });
 

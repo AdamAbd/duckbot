@@ -84,7 +84,7 @@ Commit `62bc666` closed EG-11 after this check. [harness.md](../architecture/har
 - The Model catalog replaces the name patterns. A Model that is not in the Model catalog has no Effort. An entry also covers dated snapshots, previews, and later point versions of its Model.
 - The picker shows only the levels of the Model. When `Max` and `High` send the same value, the picker shows `Same as High`.
 - An unsupported level changes to the nearest supported level. If two levels are equally near, Duck Bot selects the lower one.
-- `Max` sends the vendor value `max` where the vendor supports it. `xhigh` waits for `Extra` in M36.
+- `Max` sends the vendor value `max` where the vendor supports it. `Extra` sends `xhigh` ([M36](./phase-3-models.md#extra-effort-and-fast-speed)).
 - Effort-3 adds the native adapters for Gemini and OpenRouter.
 
 **Effort-2 (28 December 2026):** [#200](https://github.com/AdamAbd/duckbot/issues/200) adds the other catalog layers. [harness.md](../architecture/harness.md) describes them. OD-11.1 puts this work before M36 and M37.
@@ -93,7 +93,7 @@ Commit `62bc666` closed EG-11 after this check. [harness.md](../architecture/har
 - The owner copies new Models from `models.dev` and the vendor pages into the file. The server does not read `models.dev` directly, because that file has no Duck Bot levels.
 - Set `suggested: true` only for a Model that each User must see in the picker. Keep an entry in the file while old servers are in use.
 - `type` is optional: `chat`, `image`, `speech`, `transcription`, `decision`, `realtime`, or `other`. Set it when the vendor and the Model ID do not show the type. A server reads an unknown type as `other` and hides the Model.
-- An old server cannot read a new Effort value. Such a change needs a new version and a new file.
+- An old server cannot read a new value in `effort`. Such a change needs a new version and a new file. An old server ignores a new field, so `extra` and `fast` are separate fields. Example: `"extra": "xhigh", "fast": true`.
 
 **Effort-3 (29 December 2026):** [#201](https://github.com/AdamAbd/duckbot/issues/201) adds the native adapters for Gemini and OpenRouter. It is the third ticket of this group, which comes before M36 and M37 (OD-11.1). [harness.md](../architecture/harness.md) describes the behavior.
 

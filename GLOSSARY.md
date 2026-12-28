@@ -49,8 +49,12 @@ Optional Models for one type of work: `Decision`, `Image`, `Speech`, and `Transc
 *Do not use*: Specialist models, extra models
 
 **Effort**
-The reasoning depth selected for a Model slot or Coding Agent (`Low`, `Medium`, `High`, or `Max`). The Model catalog stores the levels that each Model supports and the vendor value of each level. M36 adds `Extra` between `High` and `Max`.
+The reasoning depth selected for a Model slot or Coding Agent (`Low`, `Medium`, `High`, `Extra`, or `Max`). The Model catalog stores the levels that each Model supports and the vendor value of each level.
 *Do not use*: Thinking level, reasoning budget
+
+**Speed**
+The speed selected for a Model slot or for Codex: `Standard` or `Fast`. Fast can cost more. Only some Models have it.
+*Do not use*: Priority, service tier, turbo
 
 **Model catalog**
 The list of what each Model supports, for example its type and its Effort levels. `packages/domain` has a snapshot of it for offline use. A remote file adds new Models without a deploy. It is not the Catalog of Apps and Skills.

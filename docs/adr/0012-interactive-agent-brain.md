@@ -25,7 +25,7 @@ This decision does not enable a raw Model proxy or change sign-up requirements.
 - For local login, the User signs in through the CLI. Desktop checks the login status before each Run.
 - Duck Bot must not inject credentials into a local Claude Code session. The CLI manages authentication and billing.
 - Instabox uses its own API key. It cannot use a Desktop login.
-- Choose Sonnet, Opus or Haiku. Sonnet and Opus support Low, Medium and High Effort in Duck Bot.
+- Choose Sonnet, Opus or Haiku. Sonnet and Opus support Low, Medium, High, Extra and Max Effort in Duck Bot.
 - [Codex](https://developers.openai.com/codex/app-server/) manages its own sign-in on Desktop.
 - [Antigravity](https://antigravity.google/docs/cli/acp/) runs only through the official Desktop CLI. Never share entitlements or proxy inference.
 - A Routine uses the original prompt. Duck Bot ignores legacy Coding Agent assignments.
