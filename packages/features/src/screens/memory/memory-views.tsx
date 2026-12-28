@@ -359,18 +359,16 @@ export function ActivityView({ bot }: { bot: string }) {
       <Intro>{`What ${name} did and saw.`}</Intro>
       <Box className="flex flex-row items-center gap-2">
         <Select
-          value={search ? "all" : day}
+          value={day}
           onValueChange={(v: string) => {
-            if (v === "all") return;
             setQ("");
             setPicked(v === today ? null : v);
           }}
         >
           <SelectTrigger size="sm" aria-label="Day">
-            <SelectValue />
+            <SelectValue>{search ? "All days" : day === today ? "Today" : shortDay(day)}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {search ? <SelectItem value="all">All days</SelectItem> : null}
             {days.map((d) => (
               <SelectItem key={d} value={d}>
                 {d === today ? "Today" : shortDay(d)}
