@@ -60,7 +60,11 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
       setStatus(s);
       if (s === "open") {
         // After a reconnect, refetch what may have changed while the socket was down.
-        if (wasOpen.current) void qc.invalidateQueries({ queryKey: ["bots", bot] });
+        if (wasOpen.current) {
+          for (const queryKey of [["bots", bot], queryKeys.conversations, ["desk"], ["tasks"]])
+            void qc.invalidateQueries({ queryKey });
+          void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
+        }
         // The first time, only the thread: the cache can be older than the socket, which sends only new events.
         else
           for (const queryKey of [queryKeys.messages(bot, threadId), queryKeys.turns(bot, threadId)])

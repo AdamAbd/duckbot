@@ -113,7 +113,10 @@ export const DUCKBOT_EVENTS = {
   groupUpdated: "duckbot.group-updated",
   /** `{ channelId, threadId }` — M6: a Channel (threadId null) or one Thread changed. Channel socket only. */
   channelUpdated: "duckbot.channel-updated",
-  /** `{ kind, id }` — M20: the summary of this Bot, Group, or Channel changed; refetch `GET /api/conversations`. */
+  /**
+   * `{ kind, id, read? }` — M20: the summary of this Bot, Group, or Channel changed; refetch `GET /api/conversations`.
+   * With `read`, only the read position changed: no refetch is necessary.
+   */
   conversationUpdated: "duckbot.conversation-updated",
 } as const;
 export type DuckbotEventName = (typeof DUCKBOT_EVENTS)[keyof typeof DUCKBOT_EVENTS];
@@ -181,7 +184,13 @@ export type CodingOutputValue = z.infer<typeof CodingOutputValue>;
 export const CodingRunValue = z.object({ run: CodingRun });
 export const GroupUpdatedValue = z.object({ groupId: z.string() });
 export const ChannelUpdatedValue = z.object({ channelId: z.string(), threadId: z.string().nullable() });
-export const ConversationUpdatedValue = z.object({ kind: ConversationKind, id: z.string() });
+export const ConversationUpdatedValue = z.object({
+  kind: ConversationKind,
+  id: z.string(),
+  /** The new read position, when nothing else changed. An old server does not send it. */
+  read: z.object({ readAt: z.string().nullable(), unread: z.number().int().min(0) }).optional(),
+});
+export type ConversationUpdatedValue = z.infer<typeof ConversationUpdatedValue>;
 
 /** Typed Duck Bot event, parsed from a CUSTOM chunk. */
 export type DuckbotEvent =
@@ -203,7 +212,7 @@ export type DuckbotEvent =
   | { name: typeof DUCKBOT_EVENTS.codingRun; value: z.infer<typeof CodingRunValue> }
   | { name: typeof DUCKBOT_EVENTS.groupUpdated; value: z.infer<typeof GroupUpdatedValue> }
   | { name: typeof DUCKBOT_EVENTS.channelUpdated; value: z.infer<typeof ChannelUpdatedValue> }
-  | { name: typeof DUCKBOT_EVENTS.conversationUpdated; value: z.infer<typeof ConversationUpdatedValue> };
+  | { name: typeof DUCKBOT_EVENTS.conversationUpdated; value: ConversationUpdatedValue };
 
 const EVENT_SCHEMAS: Record<string, z.ZodType> = {
   [DUCKBOT_EVENTS.threadUpdated]: ThreadUpdatedValue,
