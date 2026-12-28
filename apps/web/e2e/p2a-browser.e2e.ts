@@ -404,6 +404,8 @@ describe("P2A screens", () => {
     a.waitFor(`${names} === "same.txt,same.txt" && ${tiles} === 2`);
     expect(a.js<string>(text)).toBe(full);
 
+    // `Remove` took the focus from the Composer.
+    a.js(`(${composer}.querySelector('[contenteditable="true"]').focus(), true)`);
     a.press("Enter");
     // The Model gets each name at its position, and knows which file it is.
     a.waitText('Is [attached file "same.txt (file 2)"] [attached file "same.txt (file 1)"]', 30_000);
