@@ -13,8 +13,9 @@ export class McpProblemError extends Error {
   constructor(
     readonly problem: McpProblem,
     detail: string,
+    cause?: unknown,
   ) {
-    super(PREFIX + JSON.stringify({ problem, detail }));
+    super(PREFIX + JSON.stringify({ problem, detail }), { cause });
     this.name = "McpProblemError";
   }
 }

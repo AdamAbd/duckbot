@@ -40,6 +40,9 @@ export class McpError extends Error {
   }
 }
 
+/** The server answered the call with an error, so the result is known. */
+export class McpAnswerError extends McpError {}
+
 /** HTTP 429 and similar answers. `retryAt`: null when the vendor gave no time. */
 export class McpLimitError extends McpError {
   constructor(readonly retryAt: number | null) {
@@ -49,13 +52,14 @@ export class McpLimitError extends McpError {
 
 /** Words of vendors for a limit, in the error of a call. Only such a tight text counts: it stops all calls. */
 const LIMIT_TEXT =
-  /\b(rate[ -]?limit(ed|s)?|too many requests|(daily|monthly|hourly|request|usage|api) (limit|quota) (was |is |has been )?(reached|exceeded)|quota exceeded)\b/i;
+  /\b(rate[ -]?limited|too many requests|(daily|monthly|hourly|request|usage|rate|api)[ -]?(limit|quota) (was |is |has been )?(reached|exceeded|hit)|quota exceeded)\b/i;
 
 /** `Retry-After`: seconds, or a date. */
 function retryTime(value: unknown): number | null {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const seconds = value === "" ? Number.NaN : Number(value);
-  const at = Number.isNaN(seconds) ? Date.parse(String(value)) : Date.now() + seconds * 1000;
+  // `0` means now. A pause of one second keeps a fast loop away from the server.
+  const at = Number.isNaN(seconds) ? Date.parse(String(value)) : Date.now() + (seconds === 0 ? 1 : seconds) * 1000;
   return Number.isFinite(at) && at > Date.now() ? at : null;
 }
 
@@ -109,13 +113,20 @@ function assertMcpUrl(url: URL, allowInsecureLocalhost: boolean): void {
   throw new McpError("Custom MCP servers must use HTTPS", 400);
 }
 
+/** Not from the server: this file makes it when an answer ends without a result. */
+const NO_ANSWER = "The server sent no answer";
+
 /** The SDK puts the HTTP body in some messages. A body can repeat a Secret, so it never leaves here. */
 function toMcpError(error: unknown): McpError {
   if (error instanceof McpError) return error;
   const status = error instanceof InsufficientScopeError ? 403 : (error as { status?: unknown } | null)?.status;
   if (status === 401 || status === 403) return new McpError("The MCP server needs sign-in", status);
   if (typeof status === "number") return new McpError(`MCP request failed (${status})`, status);
-  if (error instanceof ProtocolError) return limitIn(error) ?? new McpError(`MCP error: ${error.message}`, 502);
+  if (error instanceof ProtocolError) {
+    const message = `MCP error: ${error.message}`;
+    if (error.message.endsWith(NO_ANSWER)) return new McpError(message, 502);
+    return limitIn(error) ?? new McpAnswerError(message, 502);
+  }
   if (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout) {
     return new McpError("The MCP server did not answer in time", 504);
   }
@@ -134,7 +145,7 @@ class Transport extends StreamableHTTPClientTransport {
       this.onmessage?.({
         jsonrpc: "2.0",
         id: message.id,
-        error: { code: -32000, message: "The server sent no answer" },
+        error: { code: -32000, message: NO_ANSWER },
       });
     await super.send(message, { ...options, onRequestStreamEnd: noAnswer });
     if (!this.streamed) noAnswer();
@@ -256,7 +267,7 @@ export class McpClient {
       );
       const text = (result.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : `[${c.type}]`)).join("\n");
       if (result.isError)
-        throw LIMIT_TEXT.test(text) ? new McpLimitError(null) : new McpError(text || "The MCP tool failed", 502);
+        throw LIMIT_TEXT.test(text) ? new McpLimitError(null) : new McpAnswerError(text || "The MCP tool failed", 502);
       return result.structuredContent ?? text;
     });
   }

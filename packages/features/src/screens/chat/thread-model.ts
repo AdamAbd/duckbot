@@ -532,9 +532,14 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     const failover = steps.find((s) => s.kind === "failover");
     if (failover) item.problem = { kind: "failover", label: failover.label };
     const agents = agentsByItem.get(item);
+    // The next Run of the same work can find the server well again. Only an ended sign-in stays.
     const connection = [...lineage]
       .reverse()
-      .find((t) => t.problem?.code === "app_sign_in" || t.problem?.code === "mcp")?.problem;
+      .find(
+        ({ problem }) =>
+          problem?.code === "app_sign_in" ||
+          (problem?.code === "mcp" && (problem.reason === "sign-in" || problem === last.problem)),
+      )?.problem;
     const ended = last.status === "done" || last.status === "failed";
     if (ended && connection?.code === "app_sign_in") {
       item.problem = { kind: "app", app: connection.app, name: connection.name };

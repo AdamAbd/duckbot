@@ -1,4 +1,11 @@
-import type { ModelVendor, ProviderProblemCode, SecretKind, SecretMetadata, VendorEntry } from "@duckbot/domain";
+import type {
+  McpServerInfo,
+  ModelVendor,
+  ProviderProblemCode,
+  SecretKind,
+  SecretMetadata,
+  VendorEntry,
+} from "@duckbot/domain";
 import { AppCategory, isVisibleModelType, modelType, VENDOR_LABELS, type ModelCatalog } from "@duckbot/domain";
 import type { AppLogoName } from "@duckbot/ui";
 
@@ -204,4 +211,11 @@ export function lastUse(on: string | null, now = new Date()): string {
 /** Host of a URL (`https://mcp.linear.app/sse` → `mcp.linear.app`). No `URL` (partial on React Native). */
 export function hostOf(url: string): string {
   return /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(url)?.[1] ?? url;
+}
+
+/** Why a custom MCP server gives no tools now, in a few words. `null`: it works. */
+export function mcpServerProblem({ status, signedIn, limit }: McpServerInfo): string | null {
+  if (status === "needs-sign-in") return signedIn ? "Sign in again" : "Needs a key";
+  if (status === "error") return "Not working";
+  return limit ? "Reached its limit" : null;
 }

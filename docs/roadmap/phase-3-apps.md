@@ -48,8 +48,8 @@ These are defaults. The owner can change them.
 | Failed connection | The reply shows `<App> did not connect` with one action: `Try again`, or `Reconnect <App>` when the sign-in expired. The Bot gets the same result and does not repeat the call |
 | Vendor limit | The reply shows `<App> reached its limit`, and the time when it works again if the vendor supplies it. Duck Bot does not retry on its own |
 | Longest pause after a limit | 24 hours. Without a time from the vendor, 15 minutes |
-| Unknown result of a refresh | The User signs in again. Duck Bot never sends a refresh token two times |
-| Changed tool | A different description, input schema, or suggested class needs a new confirmation. A different order does not |
+| Unknown result of a refresh | The User signs in again. Duck Bot sends the same refresh token again only when the server says that it did not use it |
+| Changed tool | A different description, input schema, or annotation needs a new confirmation. A different order does not |
 
 ### Delivery order
 

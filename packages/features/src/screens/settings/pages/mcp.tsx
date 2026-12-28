@@ -42,7 +42,7 @@ import { ExternalLink, Globe } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUnsaved } from "../unsaved";
 import { z } from "zod";
-import { hostOf } from "../catalog";
+import { hostOf, mcpServerProblem } from "../catalog";
 import { useHeaderAction } from "../header";
 import { ConfirmDialog, NotReady, TextField, errorMessage } from "../parts";
 
@@ -367,15 +367,6 @@ export function McpReviewPage({
         onSuccess: start,
       },
     );
-  const state = connected
-    ? server.limit
-      ? "Reached its limit"
-      : "Connected"
-    : failed
-      ? "Not working"
-      : expired
-        ? "Sign in again"
-        : "Needs a key";
   return (
     <Box className="flex flex-col gap-6">
       <ListSection
@@ -383,7 +374,7 @@ export function McpReviewPage({
         items={[
           {
             id: "server",
-            title: state,
+            title: mcpServerProblem(server) ?? "Connected",
             description: connected || failed || expired ? host : `${host} · pick a Header Secret and add it again`,
             actions: (
               <>

@@ -68,11 +68,12 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 - **Refresh (#205):** When the access token expires or the server refuses it, `UserHub` gets a new one. All calls at the same time wait for one refresh.
   - **One use:** Duck Bot sends a refresh token one time. It first sends a request without a token, to find out if the server answers. It saves a mark before the refresh token goes out, and the new tokens before a call uses them.
   - **Refused:** The state becomes `needs-sign-in`. Each surface shows `Sign in`.
-  - **No answer to the first request, or an answer that the server is busy (`429`, `503`):** The connection stays. The refresh token did not go out, or the server did not use it. The reply shows `Try again`.
+  - **No answer to the first request:** The connection stays, because the refresh token did not go out. The reply shows `Try again`.
+  - **Not now:** The server answers the refresh with `429` or a temporary OAuth error. It did not use the token, so the connection stays. This is the only case where the same token can go out again.
   - **Unknown result:** The refresh token went out, and no clear answer came back, also after a restart. The state becomes `needs-sign-in`, because the server can have used the token.
 - **New sign-in (#205):** `Sign in` uses the same server ID, URL, tool names, Action Classes, and Bot access. The server does not change until the sign-in finishes. `Back` or a failure keeps it as it was.
-- **Changed tools (#205):** A new tool list keeps the Action Class of a tool only when its description, input schema, and suggested class are the same. All other tools need a new confirmation. The order of tools, of JSON keys, and of the lists `required`, `enum`, and `type` does not count.
-- **Limit of a vendor (#205):** HTTP `429`, an MCP error with the code `429`, or an error text that names a limit stops all calls to this server, for all Bots.
+- **Changed tools (#205):** A new tool list keeps the Action Class of a tool only when its description, input schema, and annotations are the same. All other tools need a new confirmation. The order of tools, of JSON keys, and of the lists `required`, `enum`, and `type` does not count.
+- **Limit of a vendor (#205):** HTTP `429`, an MCP error with the code `429`, or an error text that names a limit is a limit. It stops all calls of all Bots to this server.
   - Duck Bot reads `Retry-After` or `retryAfter`. It waits a maximum of 24 hours, and 15 minutes when the vendor gives no time. It does not retry on its own.
 - **Disconnect (#205):** Duck Bot deletes the local copy, and then asks the vendor to revoke both tokens (RFC 7009). It tries one time, for a maximum of 5 seconds for each token. The User does not wait. The address check is the same as for the sign-in.
 - **Result for the Bot (#205):** An expired sign-in, a failed connection, or a limit gives one clear answer. In the same Turn, the next calls to this server get the same answer, and no request goes out.

@@ -249,12 +249,12 @@ export class McpRefreshError extends McpError {
   }
 }
 
-/** OAuth error codes for a problem of the server, not of the refresh token. */
-const TEMPORARY = ["server_error", "temporarily_unavailable", "too_many_requests", "slow_down"];
+/** With these OAuth error codes, the server says that it did not use the refresh token. */
+const TEMPORARY = ["temporarily_unavailable", "too_many_requests", "slow_down"];
 
 /**
- * Gets a new access token. It sends the refresh token one time and never tries again, because many
- * servers accept it only one time and end the sign-in when it comes back.
+ * Gets a new access token. It sends the refresh token one time and never tries again. Many servers
+ * accept it only one time, and they end the sign-in when it comes back.
  *
  * `beforeSend` runs directly before the refresh token goes out.
  */
@@ -291,13 +291,10 @@ export async function refreshMcpSignIn(
     return { ...connection, tokens: next };
   } catch (error) {
     if (!sent) throw new McpRefreshError(false);
-    const { status } = requests;
-    const code = error instanceof OAuthError ? String(error.code) : null;
-    const refused = code !== null && !TEMPORARY.includes(code);
-    // These answers say that the server did not use the token.
-    const unused = status !== null && ((status >= 300 && status < 500) || status === 503);
-    // The rest: no answer, an answer that nobody can read, or an error in the middle of the work.
-    throw new McpRefreshError(status === 429 || status === 503 ? false : refused || !unused);
+    // Only a clear "not now" keeps the refresh token. A refusal, no answer, and an answer that nobody
+    // can read all end the sign-in, because the server can have used the token.
+    const later = error instanceof OAuthError && TEMPORARY.includes(String(error.code));
+    throw new McpRefreshError(requests.status !== 429 && !later);
   }
 }
 

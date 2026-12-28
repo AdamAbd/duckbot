@@ -16,7 +16,7 @@ import {
 import { Blocks, Check, Globe, KeyRound, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { AgentsSection } from "../../control-plane/agents-section";
-import { APP_CATEGORIES, CATALOG_CATEGORIES, appLogo } from "../catalog";
+import { APP_CATEGORIES, CATALOG_CATEGORIES, appLogo, mcpServerProblem } from "../catalog";
 import { useHeaderAction } from "../header";
 import { Logo, RetryButton, failedToLoad } from "../parts";
 import { ConnectButton, NotLoaded, useConnectFlow, useSyncConnections, connectionProblem } from "./app-connect";
@@ -223,9 +223,9 @@ interface ConnectedRow {
 }
 
 function serverLine(server: McpServerInfo): { text: string; needsUser: boolean } {
-  if (server.status === "needs-sign-in") return { text: "Sign in again", needsUser: true };
-  if (server.limit) return { text: "Reached its limit", needsUser: false };
-  if (server.status === "error") return { text: "Not working", needsUser: true };
+  const problem = mcpServerProblem(server);
+  // A limit ends without the User.
+  if (problem) return { text: problem, needsUser: server.status !== "connected" };
   const review = server.tools.filter((t) => t.actionClass === null).length;
   if (review > 0) return { text: `${review} ${review === 1 ? "tool" : "tools"} to review`, needsUser: true };
   return { text: `Custom, ${server.tools.length} ${server.tools.length === 1 ? "tool" : "tools"}`, needsUser: false };

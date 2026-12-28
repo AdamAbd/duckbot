@@ -113,7 +113,7 @@ import {
 } from "../apps/composio";
 import type { HarnessEnv } from "../env";
 import { codedError, rpc } from "./errors";
-import { type McpChallenge, McpClient, McpError, McpLimitError, type McpTool } from "../mcp/client";
+import { McpAnswerError, type McpChallenge, McpClient, McpError, McpLimitError, type McpTool } from "../mcp/client";
 import {
   finishMcpSignIn,
   type McpOAuthConnection,
@@ -127,7 +127,7 @@ import {
   revokeMcpSignIn,
   startMcpSignIn,
 } from "../mcp/oauth";
-import { McpProblemError } from "../mcp/problem";
+import { type McpProblem, McpProblemError } from "../mcp/problem";
 import type { McpToolRef, McpTurnTool } from "../tools/builtin";
 import { mcpToolName, mcpToolPrefix, prefixesOfOldServers } from "../mcp/tool-names";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
@@ -211,7 +211,8 @@ const MCP_SIGN_IN = "mcp-sign-in";
 const MCP_OAUTH = "mcp-oauth";
 
 type McpServerRow = typeof schema.mcpServers.$inferSelect;
-type StoredMcpTool = McpToolReview & { inputSchema?: unknown };
+/** `annotations`: a tool from before #205 has none until its server gives a new list. */
+type StoredMcpTool = McpToolReview & { inputSchema?: unknown; annotations?: McpTool["annotations"] };
 
 /** `until`: no call goes out before this time. `resetsAt`: the time of the vendor, if it gave one. */
 interface McpLimit {
@@ -232,10 +233,9 @@ interface McpAccess {
 const oauthVersion = (row: Pick<McpServerRow, "oauth"> | undefined): string => JSON.stringify(row?.oauth ?? null);
 
 /**
- * What the User confirmed about a tool: its description, its input, and its hints (as the suggested
- * class). The order of keys, and of the lists that JSON Schema reads as sets, is not a part of it.
+ * What the User confirmed about a tool: its description, its input, and its hints. The order of keys, and of the lists that JSON Schema reads as sets, is not a part of it.
  */
-function toolDefinition(tool: Pick<StoredMcpTool, "description" | "inputSchema" | "suggestedActionClass">): string {
+function toolDefinition({ description, inputSchema, suggestedActionClass }: StoredMcpTool, hints: unknown): string {
   const sorted = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(sorted);
     if (typeof value !== "object" || value === null) return value;
@@ -248,7 +248,7 @@ function toolDefinition(tool: Pick<StoredMcpTool, "description" | "inputSchema" 
       ]),
     );
   };
-  return canonicalJson([tool.description, sorted(tool.inputSchema ?? { type: "object" }), tool.suggestedActionClass]);
+  return canonicalJson([description, sorted(inputSchema ?? { type: "object" }), suggestedActionClass, hints]);
 }
 const infisicalWork = (name: string) => `infisical:${name}`;
 const ONBOARDING_KEY = "onboarding";
@@ -2212,13 +2212,17 @@ export class UserHub extends Agent<HarnessEnv> {
     return JSON.parse(await openSecret(master, sealed as SealedSecret, secretAad(this.userId, id, purpose))) as T;
   }
 
+  private findMcpRow(id: string): McpServerRow | undefined {
+    return this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get();
+  }
+
   private mcpRow(id: string): McpServerRow {
-    const row = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get();
+    const row = this.findMcpRow(id);
     if (!row) throw new HubConflictError("MCP server not found");
     return row;
   }
 
-  private mcpProblem(row: McpServerRow, reason: "sign-in" | "not-connected" | "limit", detail: string) {
+  private mcpProblem(row: McpServerRow, reason: McpProblem["reason"], detail: string, cause?: unknown) {
     const resetsAt = reason === "limit" ? ((row.limit as McpLimit | null)?.resetsAt ?? null) : null;
     return new McpProblemError(
       {
@@ -2229,6 +2233,7 @@ export class UserHub extends Agent<HarnessEnv> {
         resetsAt: resetsAt === null ? null : new Date(resetsAt).toISOString(),
       },
       detail,
+      cause,
     );
   }
 
@@ -2269,7 +2274,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const row = this.mcpRow(id);
     if (this.mcpStatus(row) === "needs-sign-in") throw this.mcpProblem(row, "sign-in", "The MCP server needs sign-in");
     const version = oauthVersion(row);
-    const now = () => oauthVersion(this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get());
+    const now = () => oauthVersion(this.findMcpRow(id));
     const connection = await this.unseal<McpOAuthConnection>(row.oauth, id, MCP_OAUTH);
     const { access_token: token } = connection.tokens;
     const expired = row.oauthExpiresAt !== null && row.oauthExpiresAt <= Date.now();
@@ -2348,6 +2353,9 @@ export class UserHub extends Agent<HarnessEnv> {
   private saveMcpLimit(id: string, { retryAt }: McpLimitError): McpServerRow {
     const now = Date.now();
     const until = Math.min(retryAt ?? now + UNKNOWN_MCP_LIMIT_MS, now + MAX_MCP_LIMIT_MS);
+    const before = this.mcpLimit(this.mcpRow(id));
+    // Two calls at the same time can get different answers. The longer pause counts.
+    if (before && before.until >= until) return this.mcpRow(id);
     const limit: McpLimit = { until, resetsAt: retryAt };
     this.db.update(schema.mcpServers).set({ limit }).where(eq(schema.mcpServers.id, id)).run();
     logEvent("info", "mcp.limit_reached", { userId: this.userId, serverId: id });
@@ -2381,7 +2389,11 @@ export class UserHub extends Agent<HarnessEnv> {
         if (error instanceof McpLimitError) throw this.mcpProblem(this.saveMcpLimit(id, error), "limit", error.message);
         if (!(error instanceof McpError) || error.status === 499) throw error;
         const detail = redactSecrets(error.message, access.secrets);
-        if (client.callSent) throw new McpError(detail, error.status);
+        if (client.callSent) {
+          // The server answered, also with a refusal. All other errors give no result.
+          if (error instanceof McpAnswerError || error.status < 500) throw new McpError(detail, error.status);
+          throw this.mcpProblem(row, "not-connected", `${detail}. Nobody knows if the tool ran.`);
+        }
         if (error.status === 401 && access.version !== null && access.token !== null) {
           if (refused === undefined) {
             refused = access.token;
@@ -2397,9 +2409,7 @@ export class UserHub extends Agent<HarnessEnv> {
               .run();
           throw this.mcpProblem(current, "sign-in", detail);
         }
-        // A server with a key gives these two when the key is wrong.
-        if (error.status === 401 || error.status === 403) throw new McpError(detail, error.status);
-        throw this.mcpProblem(row, "not-connected", detail);
+        throw this.mcpProblem(row, "not-connected", detail, error);
       }
     }
   }
@@ -2416,7 +2426,7 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private toMcp(row: McpServerRow): McpServerInfo {
-    const tools = (row.tools as StoredMcpTool[]).map(({ inputSchema: _schema, ...t }) => t);
+    const tools = (row.tools as StoredMcpTool[]).map(({ inputSchema: _schema, annotations: _hints, ...t }) => t);
     const limit = this.mcpLimit(row);
     return {
       id: row.id,
@@ -2454,11 +2464,16 @@ export class UserHub extends Agent<HarnessEnv> {
         description: t.description,
         suggestedActionClass: suggestMcpActionClass(t.annotations),
         inputSchema: t.inputSchema,
+        annotations: t.annotations,
+        // A tool is unusable until the User confirms its class.
+        actionClass: null,
       };
       const before = previous.find((p) => p.name === t.name);
-      const same = before && toolDefinition(before) === toolDefinition(tool);
-      // A tool is unusable until the User confirms its class.
-      return { ...tool, actionClass: same ? before.actionClass : null };
+      if (!before) return tool;
+      // An old tool has only its suggested class to compare.
+      const hints = before.annotations ? [before.annotations, t.annotations] : [null, null];
+      const same = toolDefinition(before, hints[0]) === toolDefinition(tool, hints[1]);
+      return same ? { ...tool, actionClass: before.actionClass } : tool;
     });
   }
 
@@ -2529,8 +2544,11 @@ export class UserHub extends Agent<HarnessEnv> {
     if (!page) return null;
     const stored: StoredMcpSignIn = { ...page.plan, state, sessionId };
     const sealed = await this.seal(stored, id, MCP_SIGN_IN);
-    const expiresAt = Date.now() + MCP_SIGN_IN_TTL_MS;
     this.removeOldMcpSignIns();
+    // Two sign-ins to one server have the same id. This time is different for each of them.
+    const { mcpSignIns } = schema;
+    const other = this.db.select().from(mcpSignIns).where(eq(mcpSignIns.id, id)).get();
+    const expiresAt = Math.max(Date.now() + MCP_SIGN_IN_TTL_MS, (other?.expiresAt ?? 0) + 1);
     const values = { name, url, status: "waiting" as const, sealed, problem: null, expiresAt };
     // The User can start a second sign-in to the same server. Only the newest one counts.
     this.db
@@ -2554,6 +2572,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const { signIn: surface } = McpSignInAgainInput.parse(raw);
     const row = this.mcpRow(id);
     if (!row.oauth) throw new HubConflictError("This server has no sign-in page");
+    if (this.mcpLimit(row)) throw new HubConflictError(`${row.name} reached its limit. Try again later.`);
     // Only a request without a token gives the data of the sign-in.
     const client = this.mcpClientWith(row.url, null);
     const asked = await client.listTools().then(
@@ -2626,6 +2645,7 @@ export class UserHub extends Agent<HarnessEnv> {
       .returning({ id: mcpSignIns.id })
       .all();
     if (mine.length === 0) throw refused;
+    const thisSignIn = and(eq(mcpSignIns.id, id), eq(mcpSignIns.expiresAt, row.expiresAt));
     try {
       const connection = await finishMcpSignIn(plan, answer, this.mcpOAuthOptions());
       const now = Date.now();
@@ -2633,13 +2653,9 @@ export class UserHub extends Agent<HarnessEnv> {
       const secrets = secretsOf(connection);
       const found = await this.mcpClientWith(row.url, token).listTools();
       const oauth = await this.seal(connection, id, MCP_OAUTH);
-      const server = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get();
+      const server = this.findMcpRow(id);
       // `Back` deletes the row, and a newer sign-in replaces it. Then nothing is saved.
-      const finished = this.db
-        .delete(mcpSignIns)
-        .where(and(eq(mcpSignIns.id, id), eq(mcpSignIns.status, "finishing")))
-        .returning({ id: mcpSignIns.id })
-        .all();
+      const finished = this.db.delete(mcpSignIns).where(thisSignIn).returning({ id: mcpSignIns.id }).all();
       if (finished.length === 0) {
         // With a server, the end of these tokens can also end its old sign-in at the vendor.
         if (!server) this.revokeInBackground(id, connection);
@@ -2664,11 +2680,7 @@ export class UserHub extends Agent<HarnessEnv> {
     } catch (error) {
       // A tool list can fail with the text of the server in the message. The messages of the sign-in are fixed.
       const problem = error instanceof McpSignInError ? error.message : "The server did not give its tools. Try again.";
-      this.db
-        .update(mcpSignIns)
-        .set({ status: "failed", problem })
-        .where(and(eq(mcpSignIns.id, id), eq(mcpSignIns.status, "finishing")))
-        .run();
+      this.db.update(mcpSignIns).set({ status: "failed", problem }).where(thisSignIn).run();
       logEvent("warn", "mcp.sign_in_failed", { userId: this.userId, serverId: id, ...errorFields(error) });
       return { id, status: "failed", problem };
     }
@@ -2688,8 +2700,12 @@ export class UserHub extends Agent<HarnessEnv> {
       if (error instanceof HubConflictError) throw error;
       // The row shows a limit and an ended sign-in.
       if (reason === "limit" || reason === "sign-in") return this.toMcp(this.mcpRow(id));
-      values.status = (error as { status?: number }).status === 401 ? "needs-sign-in" : "error";
+      const { status } = ((error as Error).cause ?? error) as { status?: number };
+      values.status = status === 401 ? "needs-sign-in" : "error";
     }
+    // Another call can end the sign-in while the list loads. This answer is then too old.
+    const now = this.mcpRow(id);
+    if (now.oauth && this.mcpStatus(now) === "needs-sign-in") return this.toMcp(now);
     this.db
       .update(schema.mcpServers)
       .set({ ...values, updatedAt: Date.now() })
@@ -2720,13 +2736,12 @@ export class UserHub extends Agent<HarnessEnv> {
    * vendor one time to end the sign-in, and the User does not wait for the answer.
    */
   async removeCustomMcpServer(id: string): Promise<boolean> {
-    const read = () => this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get();
-    const row = read();
+    const row = this.findMcpRow(id);
     if (!row) return false;
     let connection = row.oauth
       ? await this.unseal<McpOAuthConnection>(row.oauth, id, MCP_OAUTH).catch(() => null)
       : null;
-    const last = read();
+    const last = this.findMcpRow(id);
     // A refresh can finish during the decryption.
     if (last?.oauth && oauthVersion(last) !== oauthVersion(row))
       connection = await this.unseal<McpOAuthConnection>(last.oauth, id, MCP_OAUTH).catch(() => null);
@@ -2738,9 +2753,15 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** Confirmed tools of the connected MCP servers, with input schemas (`find_mcp_tools`). */
   async customMcpToolsForTurn(): Promise<McpTurnTool[]> {
+    return this.confirmedMcpTools(false);
+  }
+
+  /** `ended`: also the tools of a server whose sign-in ended. A call to one tells the User to sign in. */
+  private confirmedMcpTools(ended: boolean): McpTurnTool[] {
     const out: McpTurnTool[] = [];
     for (const row of this.db.select().from(schema.mcpServers).all()) {
-      if (this.mcpStatus(row) !== "connected") continue;
+      const status = this.mcpStatus(row);
+      if (status !== "connected" && !(ended && row.oauth && status === "needs-sign-in")) continue;
       const tools = row.tools as StoredMcpTool[];
       const prefix = row.toolPrefix ?? mcpToolPrefix(row);
       for (const t of tools) {
@@ -2761,7 +2782,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** One of these tools by its name for the Model (`use_mcp_tool`). `null` when no confirmed tool has the name. */
   async customMcpTool(toolName: string): Promise<McpToolRef | null> {
-    const tool = (await this.customMcpToolsForTurn()).find((t) => t.toolName === toolName);
+    const tool = this.confirmedMcpTools(true).find((t) => t.toolName === toolName);
     if (!tool) return null;
     const { description: _description, inputSchema: _schema, ...ref } = tool;
     return ref;
