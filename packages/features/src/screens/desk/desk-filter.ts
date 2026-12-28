@@ -32,9 +32,14 @@ export function useRememberDeskFilter(): void {
   }, [pathname, search, user]);
 }
 
-/** Opens Desk from the sidebar with the last filters, for example after a visit to chat or to a Task. */
-export function useOpenDesk(): () => void {
+/** Opens Desk with the last filters, for example after a visit to chat or to a Task. */
+export function useOpenDesk({ mobile = false } = {}): () => void {
   const nav = useNavigation();
   const user = useUserText();
-  return () => nav.navigate({ pathname: "/desk", search: { ...lastFilters.get(user) } });
+  return () => {
+    const { type, ...filter } = lastFilters.get(user) ?? {};
+    // On mobile, Approvals are a page without the tab bar. The Desk tab must not open it.
+    const keep = type && !(mobile && type === "approval");
+    nav.navigate({ pathname: "/desk", search: { ...filter, ...(keep ? { type } : {}) } });
+  };
 }

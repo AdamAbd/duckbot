@@ -27,14 +27,9 @@ export interface TopBarProps {
   /** The Work Panel is open. */
   workOpen?: boolean;
   onMore?: () => void;
-  /** Mobile only: Back on the left. Conversations use it. */
+  /** Mobile only: Back on the left, in place of the avatar. Pages without the tab bar use it. */
   onBack?: () => void;
-  /**
-   * Mobile only: the hamburger on the left, when there is no Back. Inside a mobile `AppShell` it
-   * opens the sidebar by default; set this to override. Desktop ignores it.
-   */
-  onMenu?: () => void;
-  /** The view switch of a page (`TasksViewTabs`), on the left. On mobile after the hamburger. */
+  /** The view switch of a page (`TasksViewTabs`), on the left. On mobile after the avatar. */
   leading?: ReactNode;
   /** Extra right-side actions (replaces Work/More when given). */
   actions?: ReactNode;

@@ -83,7 +83,7 @@ Duck Bot names the interaction component **Surface** to prevent naming collision
 
 ### Shell and Calm UI Layout
 
-Desktop and web Surfaces use one calm shell:
+Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#mobile-tab-bar) in place of the Sidebar:
 
 - **Sidebar:** One 300 px column. It has the main items, the search field, the lists `Pinned` and `Recent`, `Connect apps`, the **User Menu**, the **Usage Ring**, and **Settings**. See [routes.md](./routes.md#sidebar).
 - **Top Bar:** One raised pill, the **Bot Identity**, with `Work` and `More` on chat pages. See [routes.md](./routes.md#top-bar).
