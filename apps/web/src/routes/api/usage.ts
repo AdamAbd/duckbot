@@ -3,7 +3,7 @@ import { usageDays, type UsageView } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { hubStub } from "#/server/bots";
 import { pairedDesktops } from "#/server/desktops";
-import { json, parseQuery, preflight, withUser } from "#/server/http";
+import { json, parseQuery, preflight, readableBy, withUser } from "#/server/http";
 import { botsUsage } from "#/server/usage";
 
 /** Usage (ADR 0009). Part 1 from our own call records; Part 2 only from Desktop snapshots (M3). */
@@ -26,7 +26,7 @@ export const Route = createFileRoute("/api/usage")({
           // A removed Desktop sends no new numbers. After a new Pairing, it has a new ID.
           const snapshots = saved.filter((row) => desktops.some((d) => d.id === row.desktopId));
           const view: UsageView = {
-            bots: { days, ...bots },
+            bots: { days, ...bots, rows: readableBy(request, bots.rows) },
             codingAgents: {
               source: "desktop-statusline",
               status: snapshots.length > 0 ? "ok" : "unavailable",

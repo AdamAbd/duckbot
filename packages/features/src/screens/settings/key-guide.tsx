@@ -51,6 +51,12 @@ const guides: Record<Service, [string, string, string, string]> = {
     "Create an API key for chat requests.",
     "Copy the key and paste it into Duck Bot.",
   ],
+  elevenlabs: [
+    "https://elevenlabs.io/app/api/api-keys",
+    "Open API Keys in ElevenLabs.",
+    "Create a key. Allow Text to Speech, and read access to Voices and Models.",
+    "Copy the key and paste it into Duck Bot.",
+  ],
   composio: [
     "https://dashboard.composio.dev",
     "Select your Composio project.",

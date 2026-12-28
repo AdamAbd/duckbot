@@ -374,7 +374,15 @@ describe("ChannelEngine", () => {
     expect(bots.started.map((r) => r.botId)).toEqual([RESEARCH.id]);
     expect(desk[0]!.botId).toBe(CODE.id);
     await engine.botReply(threadId, CODE.id, "Table is updated.");
-    expect(engine.thread(threadId).replies.at(-1)!.markdown).toBe("Table is updated.");
+    const reply = engine.thread(threadId).replies.at(-1)!;
+    expect(reply.markdown).toBe("Table is updated.");
+    // `Read aloud` (#216) gets the text and its Bot, for a post and for a reply.
+    expect(engine.savedReply(reply.id)).toEqual({ botId: CODE.id, text: "Table is updated." });
+    expect(engine.savedReply(engine.thread(threadId).thread.opening.id)).toEqual({
+      botId: CODE.id,
+      text: "Nightly price check passed.",
+    });
+    expect(() => engine.savedReply("other")).toThrow("[not_found]");
   });
 });
 

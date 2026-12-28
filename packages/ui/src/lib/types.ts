@@ -19,6 +19,7 @@ export type AppLogoName =
   | "cloudflare"
   | "vercel"
   | "codex"
+  | "elevenlabs"
   | "gemini"
   | "github"
   | "gmail"

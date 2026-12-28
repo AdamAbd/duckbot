@@ -210,6 +210,11 @@ export class ChannelDO extends Agent<HarnessEnv> {
     });
   }
 
+  /** For `Read aloud`. */
+  async savedReply(messageId: string) {
+    return rpc(() => this.ready().savedReply(messageId));
+  }
+
   /** The reaction of the User on one message of this Channel. It starts no Run. */
   async setReaction(messageId: string, emoji: string | null) {
     return rpc(() => this.ready().setReaction(messageId, emoji));

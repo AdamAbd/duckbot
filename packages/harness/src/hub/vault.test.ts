@@ -484,3 +484,23 @@ it("accepts only a Decision Model as the Decision Model, and keeps it for an old
   await again.setModelSlots({ ...chat, advanced: { decision: null } });
   await again.removeVendor("openrouter");
 });
+
+it("saves a Speech Model of ElevenLabs with its voice, but never for chat (#216)", async () => {
+  const { hub } = start();
+  await hub.addVendor({ vendor: "elevenlabs", models: ["eleven_v4"] });
+  await hub.saveSecret({
+    kind: "model-key",
+    vendor: "elevenlabs",
+    binding: MODEL_KEY_BINDINGS.elevenlabs,
+    backend: "built-in",
+    name: "ELEVENLABS_API_KEY",
+    value: "sample-speech-key-0001",
+  });
+  // No chat picker has these Models, so nothing else turns them on.
+  expect((await hub.listVendors())[0]!.models).toMatchObject([{ id: "eleven_v4", enabled: true }]);
+  const model = { vendor: "elevenlabs", model: "eleven_v4" };
+  const slots = { main: null, background: null, backup: null };
+  const saved = { ...slots, advanced: { speech: { model, voice: "voice_1" } } };
+  expect(await hub.setModelSlots(saved)).toEqual(saved);
+  await expect(hub.setModelSlots({ ...slots, main: { model, effort: "medium" } })).rejects.toThrow("[");
+});

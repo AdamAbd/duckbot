@@ -1,5 +1,12 @@
 import { webSocket } from "@tanstack/ai-client";
-import { deviceTimeZone, type ConversationKind, type Transcription } from "@duckbot/domain";
+import {
+  deviceTimeZone,
+  KNOWS_VENDORS,
+  SPEECH_CUT_HEADER,
+  type ConversationKind,
+  type ModelRef,
+  type Transcription,
+} from "@duckbot/domain";
 import type { z } from "zod";
 import {
   API,
@@ -114,6 +121,18 @@ function chatFilesPath(place: ChatFilePlace): string {
   return buildPath(path, params as Record<string, string>);
 }
 
+/** Their answers have the ID of a vendor. The server must know that this app reads each one. */
+const VENDOR_ROUTES: ReadonlySet<RouteName> = new Set([
+  "listVendors",
+  "addVendor",
+  "updateVendor",
+  "removeVendor",
+  "listSecrets",
+  "getModelFavorites",
+  "setModelFavorite",
+  "getUsage",
+]);
+
 export function createApiClient(options: ApiClientOptions) {
   const doFetch = options.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const base = options.baseUrl.replace(/\/$/, "");
@@ -151,6 +170,7 @@ export function createApiClient(options: ApiClientOptions) {
     const def = API[name];
     let path = buildPath(def.path, args.params);
     const query = Object.entries(args.query ?? {}).filter((e): e is [string, string] => e[1] !== undefined);
+    if (VENDOR_ROUTES.has(name)) query.push([KNOWS_VENDORS.name, KNOWS_VENDORS.value]);
     if (query.length > 0) path += `?${new URLSearchParams(query).toString()}`;
     const res = await raw(path, {
       method: def.method,
@@ -326,6 +346,23 @@ export function createApiClient(options: ApiClientOptions) {
       if (!res.ok) throw await parseError(res);
       return API.transcribe.response.parse(await res.json());
     },
+
+    /**
+     * The audio of one saved reply of a Bot. The server reads the text itself, and stores no audio. `cut`: only the
+     * first part, because the reply is long.
+     */
+    async readAloud(place: ChatFilePlace, id: string, signal?: AbortSignal): Promise<{ audio: Blob; cut: boolean }> {
+      const params = placeParams(place);
+      const { path } = params.group ? API.readGroupReply : params.channel ? API.readChannelReply : API.readAloud;
+      const res = await raw(buildPath(path, { ...(params as Record<string, string>), id }), {
+        method: "POST",
+        cache: "no-store",
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) throw await parseError(res);
+      return { audio: await res.blob(), cut: res.headers.get(SPEECH_CUT_HEADER) === "1" };
+    },
+    listSpeechVoices: ({ vendor, model }: ModelRef) => call("listSpeechVoices", { query: { vendor, model } }),
 
     // ---- Typed routes ----
     health: () => call("health"),

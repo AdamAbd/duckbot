@@ -81,6 +81,10 @@ export function useDictation(
   };
 }
 
+/** The microphone is on, or the browser asks for it. */
+export const isRecording = (dictation: ComposerProps["dictation"]) =>
+  dictation?.state === "starting" || dictation?.state === "recording";
+
 function view(
   state: DictationState,
   dictation: Dictation,

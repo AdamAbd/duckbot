@@ -347,3 +347,28 @@ it("sends a recording as audio, not as JSON (#213)", async () => {
   expect(init?.body).toBe(audio);
   expect(new Headers(init?.headers).get("content-type")).toBe("audio/webm");
 });
+
+it("reads a saved reply aloud by its ID, in each type of conversation (#216)", async () => {
+  const fetch = mockFetch(() => new Response("mp3", { headers: { "x-duckbot-speech-cut": "1" } }));
+  const api = createApiClient({ baseUrl: "https://api.test", auth: { kind: "cookie" }, fetch });
+  const { audio, cut } = await api.readAloud("cos", "m1");
+  expect([await audio.text(), cut]).toEqual(["mp3", true]);
+  await api.readAloud("group:g1", "m2");
+  await api.readAloud("channel:news", "m3");
+  expect(fetch.mock.calls.map(([url, init]) => [url, init?.method, init?.body])).toEqual([
+    ["https://api.test/api/bots/cos/messages/m1/speech", "POST", undefined],
+    ["https://api.test/api/groups/g1/messages/m2/speech", "POST", undefined],
+    ["https://api.test/api/channels/news/messages/m3/speech", "POST", undefined],
+  ]);
+});
+
+it("tells the server that it knows each vendor", async () => {
+  const fetch = mockFetch(() => Response.json([]));
+  const api = createApiClient({ baseUrl: "https://api.test", auth: { kind: "cookie" }, fetch });
+  await api.listVendors();
+  await api.listSecrets();
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    "https://api.test/api/settings/vendors?vendors=2",
+    "https://api.test/api/vault/secrets?vendors=2",
+  ]);
+});

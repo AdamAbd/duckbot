@@ -451,6 +451,7 @@ export const VENDOR_LABELS: Record<z.infer<typeof ModelVendor>, string> = {
   "workers-ai": "Workers AI",
   "vercel-ai-gateway": "Vercel AI Gateway",
   "openai-compatible": "OpenAI-compatible",
+  elevenlabs: "ElevenLabs",
 };
 
 /**

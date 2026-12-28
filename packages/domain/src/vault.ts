@@ -149,6 +149,7 @@ export const MODEL_KEY_BINDINGS: Record<z.infer<typeof ModelVendor>, SecretBindi
   "vercel-ai-gateway": { host: "ai-gateway.vercel.sh", header: "authorization", scheme: "Bearer " },
   openrouter: { host: "openrouter.ai", header: "authorization", scheme: "Bearer " },
   "openai-compatible": { host: "localhost", header: "authorization", scheme: "Bearer " },
+  elevenlabs: { host: "api.elevenlabs.io", header: "xi-api-key", scheme: "" },
 };
 
 export const MODEL_KEY_NAMES: Record<z.infer<typeof ModelVendor>, SecretName> = {
@@ -159,6 +160,7 @@ export const MODEL_KEY_NAMES: Record<z.infer<typeof ModelVendor>, SecretName> = 
   "workers-ai": "WORKERS_AI_TOKEN",
   "vercel-ai-gateway": "VERCEL_AI_GATEWAY_KEY",
   "openai-compatible": "MODEL_API_KEY",
+  elevenlabs: "ELEVENLABS_API_KEY",
 };
 
 export function secretHint(value: string): string {

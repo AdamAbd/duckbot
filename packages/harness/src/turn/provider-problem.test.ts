@@ -10,6 +10,9 @@ it.each([
   [400, "Your credit balance is too low to access the Anthropic API.", "limit_reached"],
   [403, "", "no_access"],
   [503, "", "unavailable"],
+  // ElevenLabs sends 401 for these too (#216).
+  [401, '{"detail":{"status":"quota_exceeded","message":"This request exceeds your quota."}}', "limit_reached"],
+  [401, '{"detail":{"status":"missing_permissions","message":"The API key is missing a permission."}}', "no_access"],
   // The Model or the request is wrong, not the provider.
   [404, "model_not_found", null],
   [403, "Project `proj_1` does not have access to model `gpt-5.5`", null],

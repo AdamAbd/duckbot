@@ -8,8 +8,10 @@ export function classifyProviderFailure(status: number, text: string): ProviderP
   if (status === 402 || status === 429) return "limit_reached";
   if (status >= 500) return "unavailable";
   if (status !== 400 && status !== 401 && status !== 403) return null;
-  // Anthropic answers 400 without credit, and Google answers 400 for a wrong key.
-  if (/credit balance|insufficient[ _](?:quota|credit|funds)|quota exceeded/i.test(text)) return "limit_reached";
+  // Anthropic answers 400 without credit, and Google answers 400 for a wrong key. ElevenLabs answers 401 for a used
+  // quota, and for a key without the right.
+  if (/credit balance|insufficient[ _](?:quota|credit|funds)|quota[ _]exceeded/i.test(text)) return "limit_reached";
+  if (/missing_permissions/.test(text)) return "no_access";
   if (status === 401 || /api key (?:not valid|expired)|invalid[ _]api[ _]key|incorrect api key/i.test(text))
     return "key_refused";
   // OpenAI refuses one Model with 403. The other Models of the provider work.

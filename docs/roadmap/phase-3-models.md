@@ -110,7 +110,8 @@ The owner made these decisions on 24 December 2026.
 - The harness installs `@tanstack/ai` 1.15.0. This version exports `decide`, `generateImage`, `generateSpeech`, and `generateTranscription`.
 - `modelType()` gives the type of each Model ([harness.md](../architecture/harness.md)). Use it to fill the picker of an Advanced Model.
 - The Transcription Model writes a spoken message in the Composer on web and Desktop ([chat.md](../architecture/chat.md#speak-to-type)). Mobile does not have this yet.
-- The code has no image, speech, or live voice function.
+- The Speech Model reads a Bot reply aloud on web and Desktop ([chat.md](../architecture/chat.md#read-aloud)). Mobile does not have this yet.
+- The code has no image or live voice function.
 
 ### Delivery order
 
@@ -149,7 +150,7 @@ Lanes 21.01 to 21.04 and 21.07 of the [Images and voice flowchart](https://www.f
 
 Check the Model IDs again before work starts.
 
-`typesafeDecider` and `elevenlabsSpeech` need new packages.
+`typesafeDecider` needs a new package. `elevenlabsSpeech` needs `@tanstack/ai` 1.16.0, so Duck Bot has its own small adapter.
 
 | Model | First adapters | Source |
 |---|---|---|
@@ -181,6 +182,22 @@ Decisions for [#213](https://github.com/AdamAbd/duckbot/issues/213) (28 December
 - The wave replaces the Composer. A line about a problem shows above the Composer, so that the User can still type or stop the Bot. In Figma, this line replaces the Composer.
 - Figma does not show the text about the vendor. It also has no line for a missing microphone, for a recording without words, or for the limit.
 - During an edit of a sent message, the microphone button is hidden. Words that come during an edit wait for the draft.
+
+### Rules for the Speech Model
+
+Decisions for [#216](https://github.com/AdamAbd/duckbot/issues/216) (29 December 2026). The owner can change them.
+
+- The providers are OpenAI and ElevenLabs. ElevenLabs has its own BYOK Key, and the key goes only to `api.elevenlabs.io`, or through AI Gateway when the server uses it. It has only Speech Models, so onboarding and the chat pickers do not offer it.
+- The voice is part of the choice. Without a saved voice, or when the Model does not have it, the first voice in the list speaks.
+- OpenAI has no voice list, so its voices are in `packages/domain/src/speech.ts`. ElevenLabs gives the voices of the User. A professional voice shows only when the vendor trained it for the Model.
+- When the key cannot read the voice list, a call uses the saved voice. The picker then shows that it cannot load the voices.
+- One call reads 4,000 characters at most. OpenAI takes 4,096, and ElevenLabs counts each character. The player tells the User when it reads only the first part.
+- The Bot that wrote the reply reads it. A reply of a Bot that is not a member now has no `Read aloud`. A paused Bot cannot read, and a pause stops a call in progress.
+- The audio is MP3, because each supported browser and WebView plays it. Duck Bot does not store it.
+- `tts-1` and ElevenLabs send no token count. Their rows in Usage show 0 tokens.
+- Figma does not show the text about the vendor or the long text. It has a button that plays a sample of a voice. This button is not in the code, because each sample costs money.
+- **OpenAI stops all its Speech Models on 2027-01-06.** This includes `gpt-4o-mini-tts`, `tts-1`, and `tts-1-hd`. It recommends `gpt-realtime-2.1-mini`, which uses the Realtime API and not this one ([OpenAI](https://developers.openai.com/api/docs/deprecations), read on 2026-12-29). After this date, only ElevenLabs works.
+- **The default voices of ElevenLabs end on 2026-12-31.** So the code has no voice ID of ElevenLabs.
 
 ### Rules for the Decision Model
 
