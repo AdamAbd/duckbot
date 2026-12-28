@@ -2721,7 +2721,8 @@ export class UserHub extends Agent<HarnessEnv> {
         tools: this.reviewTools(found, secrets, server?.tools as StoredMcpTool[] | undefined),
         updatedAt: now,
       };
-      // Two sign-ins to one App can run at the same time. The first one counts.
+      // Two sign-ins to one App can run at the same time. The first one counts. Duck Bot does not revoke the
+      // tokens of the second one: at some vendors this also ends the first one, for the same account.
       if (!server && row.catalogId && this.hasMcpApp(row.catalogId)) {
         const problem = `${row.name} is already connected.`;
         this.db

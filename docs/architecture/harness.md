@@ -42,8 +42,8 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 | Priority | Path | Example | Execution Location |
 |---|---|---|---|
-| 1 | **App** (Composio BYOK) | Gmail, Calendar, GitHub | Worker to Composio API |
-| 2 | **HTTPS MCP** | Notion, Linear, or an MCP server that the User adds | Worker |
+| 1 | **HTTPS MCP** | Notion, Linear, or an MCP server that the User adds | Worker |
+| 2 | **App through Composio** (BYOK) | Gmail, Calendar, GitHub | Worker to Composio API |
 | 3 | **Skill** | `/weekly-review`, `/deploy` | Instructions in DO; scripts on Computer or Desktop only |
 | 4 | **Terminal** | `git`, `pnpm test` | Computer (Instabox) |
 | 5 | **Coding Agent** | Claude Code, Codex, Antigravity (`agy`) via Bot delegation | Desktop or Computer |
@@ -207,7 +207,7 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
 - **Admin:** A separate page at `/admin` for the owner of the service, with its own sidebar. `Analytics` has `Overview`, `Users`, `Features`, and `Health`. `Catalog` has `Skills` and `Bots`. All other accounts see the normal `404` page. It never shows chat, Memory, or Secrets ([ADR 0017](../adr/0017-admin-owner-only.md)). Planned for [M48](../roadmap/phase-3-admin.md).
 - **Bot Panel:** Right-side panel for one Bot with `Profile`, `Policy` (`Simple` / `Custom`), and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`).
   - **Models:** The same cards as Settings → Models. The Advanced Models follow in an open list. `Default` is first in each picker and uses the choice in Settings. For an Advanced Model, it shows the Model of Settings, and `None` follows it when Settings has a Model.
-  - **Apps:** One switch for each App and each custom MCP server. An App that is off for one Bot stays connected for the other Bots, and the server does not give its tools to that Bot in the next Run. The page of an App has one switch for each account.
+  - **Apps:** One switch for each connection of an App and for each custom MCP server. An App that is off for one Bot stays connected for the other Bots, and the server does not give its tools to that Bot in the next Run. The page of an App has one switch for each account.
   - **Skills:** Each row shows the name and the publisher, without an icon, and one switch. Installed Skills in Settings use the same row. A Skill that is off is not in the prompt of the Bot, and the Bot cannot run its scripts.
   - **Computers:** `Runs on` shows each computer and its state. The computer shows its color. `Folders` shows each folder that the Bot can use. The User selects the folder where the Bot starts, and that row shows `Starts here`. `Private folder` is the choice without a project. The server refuses a folder that the Desktop does not allow, for each request that sets a folder.
   - **Runs:** `Heartbeat` and `Quiet hours` use the same rows as Settings → Notifications.

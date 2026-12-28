@@ -166,6 +166,13 @@ it("keeps the Composio connection apart: `Disconnect` of one keeps the other", a
   expect(disconnectApp).not.toHaveBeenCalled();
 });
 
+it("says that the MCP server stays when the User disconnects Composio", async () => {
+  open({ listMcpServers: async () => [SERVER] }, [COMPOSIO]);
+  await press("Disconnect Notion from Composio");
+  const dialog = await screen.findByRole("alertdialog", { name: "Disconnect Notion?" });
+  expect(within(dialog).getByText(/The Notion MCP server stays connected/)).toBeTruthy();
+});
+
 it("keeps an old Composio connection without a change, and offers the MCP server beside it", async () => {
   open({}, [COMPOSIO]);
   expect(await screen.findByRole("button", { name: "Disconnect Notion from Composio" })).toBeTruthy();

@@ -120,7 +120,15 @@ function WhatItCanDo({
  * The connection of this App through Composio. It stays until the User changes it. Without one, the User can
  * add it for Triggers, because the MCP server sends no events.
  */
-function ThroughComposio({ app, connection }: { app: AppCatalogItem; connection: AppConnection | undefined }) {
+function ThroughComposio({
+  app,
+  connection,
+  server,
+}: {
+  app: AppCatalogItem;
+  connection: AppConnection | undefined;
+  server: McpServerInfo | undefined;
+}) {
   const apps = useApps();
   const flow = useConnectFlow(apps.data);
   const used = useBotsWith((settings) => !settings.disabledApps.includes(app.toolkit));
@@ -160,9 +168,17 @@ function ThroughComposio({ app, connection }: { app: AppCatalogItem; connection:
         ]}
       />
       {flow.error ? <Text className="text-sm text-destructive">{flow.error}</Text> : null}
-      {connection ? <UsedBy legend="Used by through Composio" used={used} view="apps" /> : null}
+      {connection ? <UsedBy legend="Used through Composio by" used={used} view="apps" /> : null}
       {flow.dialog}
-      <DisconnectDialog app={disconnecting} onClose={() => setDisconnecting(null)} />
+      <DisconnectDialog
+        app={disconnecting}
+        {...(server
+          ? {
+              description: `Bots lose the Composio tools and Triggers of ${app.name}. The ${appSource(app.name, "mcp")} stays connected.`,
+            }
+          : {})}
+        onClose={() => setDisconnecting(null)}
+      />
     </>
   );
 }
@@ -336,7 +352,7 @@ export function McpAppDetailsPage({
       {server ? <ListSection legend="Account" items={[serverRow(server)]} /> : null}
       <WhatItCanDo server={server} details={details} onReview={onReview} />
       <UsedBy legend={server ? "Used by" : "Bots that can use it"} used={used} view="apps" />
-      <ThroughComposio app={app} connection={connection} />
+      <ThroughComposio app={app} connection={connection} server={server} />
       <TriggerWebhook toolkit={app.toolkit} onOpenVault={onOpenVault} />
       <ListSection
         legend="Information"

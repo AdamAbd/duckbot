@@ -8,6 +8,8 @@ import { connectionProblem } from "../../settings/pages/app-connect";
 import { LoadingRows, Logo, NotReady, errorMessage, failedToLoad } from "../../settings/parts";
 import { Lead, useOptimisticSettings } from "./parts";
 
+const withSource = (source: string | null, text: string) => (source ? `${source} · ${text}` : text);
+
 /** `Apps` of one Bot (Figma 12.02 J6). An App that is off stays connected for the other Bots. */
 export function BotAppsView({
   bot,
@@ -41,6 +43,8 @@ export function BotAppsView({
       const on = !s.disabledApps.includes(c.toolkit);
       const ready = c.status === "connected";
       const mcpApp = appConnectionType(c.toolkit) === "mcp";
+      // Two rows with the same name need their source in each state.
+      const source = mcpApp ? "Composio" : null;
       const label = both.has(c.toolkit) ? `${c.name} through Composio` : c.name;
       return {
         id: c.toolkit,
@@ -48,12 +52,12 @@ export function BotAppsView({
         title: c.name,
         description: !ready ? (
           <Text as="span" className="text-destructive">
-            {connectionProblem(c)}
+            {withSource(source, connectionProblem(c))}
           </Text>
         ) : on ? (
-          (c.accountLabel ?? (mcpApp ? "Composio" : "Connected"))
+          withSource(source, c.accountLabel ?? "Connected")
         ) : (
-          "Off"
+          withSource(source, "Off")
         ),
         actions: ready ? (
           <Switch aria-label={label} checked={on} onCheckedChange={toggle("disabledApps", c.toolkit)} />
@@ -67,22 +71,19 @@ export function BotAppsView({
     ...(mcp.data ?? []).map((m) => {
       const on = !s.disabledMcpServers.includes(m.id);
       const expired = m.signedIn && m.status === "needs-sign-in";
+      const source = m.app ? appSource(m.name, "mcp") : null;
       return {
         id: `mcp-${m.id}`,
         media: m.app ? <Logo app={appLogo(m.app)} name={m.name} /> : <Icon as={Blocks} className="size-4" />,
         title: m.name,
         description: expired ? (
           <Text as="span" className="text-destructive">
-            Sign in again
+            {withSource(source, "Sign in again")}
           </Text>
         ) : on ? (
-          m.app ? (
-            appSource(m.name, "mcp")
-          ) : (
-            "Custom MCP"
-          )
+          (source ?? "Custom MCP")
         ) : (
-          "Off"
+          withSource(source, "Off")
         ),
         actions: expired ? (
           <Button

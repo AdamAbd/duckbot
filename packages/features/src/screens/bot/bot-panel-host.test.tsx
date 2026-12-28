@@ -720,8 +720,9 @@ describe("BotPanelHost · Apps", () => {
       },
     );
     expect(await screen.findByText("Notion MCP server")).toBeTruthy();
-    expect(screen.getByText("Composio")).toBeTruthy();
+    expect(screen.getByText("Composio · Connected")).toBeTruthy();
     fireEvent.click(screen.getByRole("switch", { name: "Notion" }));
+    expect(await screen.findByText("Notion MCP server · Off")).toBeTruthy();
     await waitFor(() =>
       expect(api.updateBotSettings).toHaveBeenLastCalledWith(BOT.slug, { disabledMcpServers: ["mcp_2"] }),
     );

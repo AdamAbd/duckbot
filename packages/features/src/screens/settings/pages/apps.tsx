@@ -20,6 +20,7 @@ import { APP_CATEGORIES, CATALOG_CATEGORIES, appLogo, mcpServerProblem } from ".
 import { useHeaderAction } from "../header";
 import { Logo, RetryButton, failedToLoad } from "../parts";
 import { ConnectButton, NotLoaded, useConnectFlow, useSyncConnections, connectionProblem } from "./app-connect";
+import { toolCount } from "./app-parts";
 
 /** Names that move at the top, and Apps in the list before `Show all`. */
 const MOVING_NAMES = 24;
@@ -233,15 +234,14 @@ interface ConnectedRow {
 }
 
 function serverLine(server: McpServerInfo): { text: string; needsUser: boolean } {
+  // An App can have two rows, so each state of them shows the source.
+  const source = server.app ? `${appSource(server.name, "mcp")} · ` : "";
   const problem = mcpServerProblem(server);
   // A limit ends without the User.
-  if (problem) return { text: problem, needsUser: server.status !== "connected" };
+  if (problem) return { text: source + problem, needsUser: server.status !== "connected" };
   const review = server.tools.filter((t) => t.actionClass === null).length;
-  if (review > 0) return { text: `${review} ${review === 1 ? "tool" : "tools"} to review`, needsUser: true };
-  return {
-    text: `${server.app ? appSource(server.name, "mcp") : "Custom"}, ${server.tools.length} ${server.tools.length === 1 ? "tool" : "tools"}`,
-    needsUser: false,
-  };
+  if (review > 0) return { text: `${source}${toolCount(review)} to review`, needsUser: true };
+  return { text: `${source || "Custom, "}${toolCount(server.tools.length)}`, needsUser: false };
 }
 
 /** Every App and custom MCP server that the User has. One that needs the User is first. */
@@ -264,14 +264,14 @@ export function ConnectedAppsPage({
   const isMcpApp = new Set(apps.data?.catalog.filter((a) => a.connection === "mcp").map((a) => a.toolkit));
   const appCard = (c: AppConnection) => {
     const connected = c.status === "connected";
-    const account = c.accountLabel ?? "1 account";
+    const source = isMcpApp.has(c.toolkit) ? "Composio · " : "";
     return (
       <CatalogCard
         key={c.toolkit}
         data-testid={`app-${c.toolkit}`}
         media={<Logo app={appLogo(c.toolkit)} name={c.name} />}
         title={c.name}
-        description={connected ? (isMcpApp.has(c.toolkit) ? `Composio, ${account}` : account) : connectionProblem(c)}
+        description={source + (connected ? (c.accountLabel ?? "1 account") : connectionProblem(c))}
         tone={connected ? "muted" : "destructive"}
         onSelect={() => onOpenApp(c.toolkit)}
         action={

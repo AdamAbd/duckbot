@@ -63,7 +63,7 @@ M34 notes (MCP servers, #195, #199, #205, and #224):
 - The `UserHub` migration `0010_mcp_catalog` adds the catalog ID of a server. It only adds, and it runs by itself. Servers from before stay custom servers.
 - `APP_MCP_BASE_URL` replaces the addresses of the catalog Apps in tests (`<base>/<app>/mcp`). It is empty in production.
 - `DUCKBOT_PUBLIC_URL` sets the callback (`<origin>/api/mcp/callback`) and the client ID (`<origin>/api/mcp/client-metadata`). Use a public HTTPS origin, because vendors read the client document. If the origin changes, each User must sign in to these servers again.
-- No new binding and no new secret. E2E: `vp run web#e2e e2e/mcp-sign-in.e2e.ts` (ports 3183, 4183, 4283).
+- No new secret. E2E: `vp run web#e2e e2e/mcp-sign-in.e2e.ts` (ports 3183, 4183, 4283).
 
 M23 notes (Delete Bot):
 

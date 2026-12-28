@@ -196,14 +196,22 @@ export function ConnectButton({
   );
 }
 
-export function DisconnectDialog({ app, onClose }: { app: AppConnection | null; onClose: () => void }) {
+export function DisconnectDialog({
+  app,
+  description = "Bots can't use this App until you connect it again.",
+  onClose,
+}: {
+  app: AppConnection | null;
+  description?: string;
+  onClose: () => void;
+}) {
   const disconnect = useDisconnectApp();
   return (
     <ConfirmDialog
       open={app !== null}
       onOpenChange={(open) => (open ? undefined : onClose())}
       title={`Disconnect ${app?.name ?? ""}?`}
-      description="Bots can't use this App until you connect it again."
+      description={description}
       confirmLabel="Disconnect"
       pendingLabel="Disconnecting…"
       pending={disconnect.isPending}
