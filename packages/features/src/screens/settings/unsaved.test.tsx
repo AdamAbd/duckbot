@@ -14,6 +14,7 @@ import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react
 import {
   RouterProvider,
   createBrowserHistory,
+  createHashHistory,
   createRootRoute,
   createRoute,
   createRouter,
@@ -66,9 +67,11 @@ const entry = {
 
 /** The real router over the real history of the browser, with Settings and the Bot Panel. */
 async function open(path: string, methods: Parameters<typeof fakeClient>[0] = {}, platform: Partial<Platform> = {}) {
+  const desktop = platform.kind === "desktop";
+  const url = (to: string) => (desktop ? `/#${to}` : to);
   // One entry before the page, for Back of the browser. The router counts its entries in their state.
-  window.history.pushState({ key: "0", __TSR_index: 0 }, "", "/chat/chief-of-staff?before");
-  window.history.pushState({ key: "1", __TSR_index: 1 }, "", path);
+  window.history.pushState({ key: "0", __TSR_index: 0 }, "", url("/chat/chief-of-staff?before"));
+  window.history.pushState({ key: "1", __TSR_index: 1 }, "", url(path));
   const client = fakeClient({
     me: async () => ({ user: USER, bots: [BOT], hasModelKey: true }),
     listBots: async () => [BOT],
@@ -96,7 +99,10 @@ async function open(path: string, methods: Parameters<typeof fakeClient>[0] = {}
     ),
   });
   const splat = createRoute({ getParentRoute: () => root, path: "$", component: () => null });
-  const router = createRouter({ routeTree: root.addChildren([splat]), history: createBrowserHistory() });
+  const router = createRouter({
+    routeTree: root.addChildren([splat]),
+    history: desktop ? createHashHistory() : createBrowserHistory(),
+  });
   render(
     <QueryClientProvider client={qc}>
       <ApiClientProvider client={client}>
@@ -212,6 +218,20 @@ describe.each(Object.entries(WAYS))("%s", (_name, { page, label, leave, to }) =>
     await waitFor(() => expect(at()).toBe(to));
     noQuestion();
   });
+});
+
+it.each(["×", "Back of the history"])("%s asks in the Desktop app, which has its address after #", async (way) => {
+  await open(MCP, {}, { kind: "desktop" });
+  const leave = () => (way === "×" ? press("Close") : window.history.back());
+  type(await field("Name"), "typed");
+  await leave();
+  fireEvent.click(within(await question()).getByRole("button", { name: "Keep editing" }));
+  await waitFor(noQuestion);
+  await waitFor(() => expect(window.location.hash).toBe(`#${MCP}`));
+  expect((await field("Name")).value).toBe("typed");
+  await leave();
+  fireEvent.click(within(await question()).getByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(window.location.hash).not.toContain("settings"));
 });
 
 it("Settings over the Bot Panel does not close the panel, so it asks nothing about the panel", async () => {
