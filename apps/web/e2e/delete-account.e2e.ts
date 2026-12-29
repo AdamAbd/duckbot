@@ -78,7 +78,8 @@ it("asks two times, refuses a wrong email, and changes nothing before the last c
   b.js(`[...document.querySelectorAll("button")].find((x) => x.textContent.startsWith("Delete account")).click()`);
   b.waitText("1 Bot with its chats and Memory");
   shot("g64-step-1");
-  b.clickButton("Continue");
+  // The first chat, behind the dialog, also has this button.
+  b.clickButton("Continue", { last: true });
   b.waitText(`Delete on ${DATE}?`);
   shot("g65-step-2");
   b.fill("#delete-account-email", "other@example.test");
@@ -118,7 +119,12 @@ it("a User who signs in again sees only the date", async () => {
   shot("k13-phone");
 
   await phone.signInEmail({ email: EMAIL, password: PASSWORD });
-  for (const request of [phone.me(), phone.listMessages(BOT), phone.getDataDownload(), phone.listSecrets()])
-    await expect(request).rejects.toMatchObject({ status: 403, details: { reason: ACCOUNT_STOPPED } });
+  for (const request of [
+    () => phone.me(),
+    () => phone.listMessages(BOT),
+    () => phone.getDataDownload(),
+    () => phone.listSecrets(),
+  ])
+    await expect(request()).rejects.toMatchObject({ status: 403, details: { reason: ACCOUNT_STOPPED } });
   expect(mails).toHaveLength(1);
 });

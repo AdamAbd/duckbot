@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot, type FeaturesConfig } from "../../../app/config";
 import { NavigationProvider } from "../../../navigation";
-import { SignInScreen } from "../../auth/auth-screen";
+import { RegistryOutlet } from "../../../routes";
 import { SettingsHost } from "../settings-host";
 import { BOT, MemoryNavigation, Providers, USER, fakeClient, fakeStorage, stubDom } from "../test-utils";
 
@@ -38,10 +38,10 @@ function server() {
   return {
     state,
     methods: {
-      me: async () => {
+      me: vi.fn(async () => {
         if (state.me) throw state.me;
         return { user: USER, bots: [BOT], hasModelKey: true, canDeleteAccount: state.available };
-      },
+      }),
       getAccountDeletion: vi.fn(async () => ({ bots: 6, secrets: 3, finalDate: FINAL })),
       getDataDownload: async () => state.file,
       deleteAccount: vi.fn(async (_email: string) => {
@@ -61,7 +61,7 @@ function server() {
 }
 const SignIn = () => (
   <NavigationProvider value={{ pathname: "/sign-in", search: {}, hash: "", navigate: () => {}, back: () => {} }}>
-    <SignInScreen />
+    <RegistryOutlet />
   </NavigationProvider>
 );
 type Server = ReturnType<typeof server>;
@@ -228,6 +228,9 @@ it("tells the date of the server to a User who signed in again, and forgets an o
   });
   open(s, { path: "/sign-in", signIn: true });
   expect(await screen.findByText("Deletion is set for 31 December")).toBeTruthy();
+  // The page must not load the session again: the guard would remove the page and open it again, without an end.
+  await act(() => new Promise((done) => setTimeout(done, 100)));
+  expect(s.methods.me).toHaveBeenCalledTimes(1);
   act(() => void toast.dismiss());
   cleanup();
 

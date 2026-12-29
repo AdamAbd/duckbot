@@ -94,6 +94,13 @@ M42 notes (Download your data):
 - Deploy the Worker before the Desktop and mobile apps, because they open `?settings=account&data=download` on the web.
 - E2E: `vp run web#e2e e2e/data-download.e2e.ts` (ports 3188, 4188, 4288).
 
+M42 notes (Delete account, #231):
+
+- D1 migration `0014_account_deletion` adds `user.deletion_started_at` and `user.deletion_at`. Each session check reads them, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. It only adds.
+- The `UserHub` migration `0020_account_deletion` adds one table. It only adds, and it runs by itself.
+- The text binding `ACCOUNT_DELETION` is empty in production, so `Delete account` stays off. Turn it on only with #236 and #239. No new secret.
+- E2E: `vp run web#e2e e2e/delete-account.e2e.ts` (ports 3194, 4194, 4294, and 4394 for the email).
+
 M20 notes (conversation list):
 
 - D1 migration `0007_narrow_riptide` adds the conversation summary to `bots`, `groups`, and `channels`, and the table `open_approvals`. Each Bot lookup reads the new columns, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. It only adds, so the earlier version continues to work.

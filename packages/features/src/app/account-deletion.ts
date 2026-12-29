@@ -1,5 +1,6 @@
-import { stoppedUntil, useMe } from "@duckbot/data";
+import { queryKeys, stoppedUntil, useMe } from "@duckbot/data";
 import { toast } from "@duckbot/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { UiStorage } from "./user-text";
 
@@ -27,7 +28,9 @@ export function AccountDeletionSync({ storage }: { storage: UiStorage }) {
  * It stays until the page closes.
  */
 export function useDeletionNotice(storage: UiStorage) {
-  const { error } = useMe();
+  const qc = useQueryClient();
+  // Only a look: a second `useMe()` below the guard loads the failed session again, and the guard then removes the page.
+  const error = qc.getQueryState(queryKeys.me)?.error;
   const saved = storage.get(DATE_KEY);
   const date = stoppedUntil(error) ?? (saved && Date.parse(saved) > Date.now() ? saved : null);
   useEffect(() => {
