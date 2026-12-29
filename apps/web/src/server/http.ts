@@ -125,7 +125,7 @@ export function withUser(
   });
 }
 
-/** Run a handler that needs no session: the errors and the log of `withUser`. */
+/** Run a handler that needs no session, or reads it itself: the errors and the log of `withUser`. */
 export async function withGuest(request: Request, route: string, handler: () => Promise<Response>): Promise<Response> {
   const started = Date.now();
   let res: Response;

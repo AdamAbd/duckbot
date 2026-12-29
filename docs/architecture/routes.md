@@ -27,7 +27,7 @@ Use `/404` and `/500` to check the pages.
 | `/sign-in` | Sign in with Google, GitHub, or email. During the request, all buttons are locked. A wrong password keeps the email. | 1 (M1) |
 | `/reset-password` | Ask for a reset link by email. With `#token=`, set a new password. `Forgot password?` on `/sign-in` opens this page if the server can send email. | 3 (M41) |
 | `/setup` | Owner setup of a new server with the code from the terminal | 3 (M10) |
-| `/keep-account` | Keep an account or let the deletion continue, during the 7 days after deletion | 3 (M42) |
+| `/keep-account` | `Keep your account?`, during the 7 days after `Delete account`. A signed-in User sees this page at each address, and the address does not change. After `Keep account`, the page of the address opens; `/keep-account` opens the start page. `Log out` changes nothing. | 3 (M42) |
 | `/chat` | Chats: the list of conversations (mobile). `?search=1` shows the search field | 2 (M4) |
 | `/chat/<bot>` | 1:1 conversation with one Bot (for example, `/chat/chief-of-staff`) | 1 (M1) |
 | `/desk` | Proactive Desk (`Needs you` and `Done while you were away`) | 1 (M2) |

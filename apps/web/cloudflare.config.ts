@@ -158,7 +158,7 @@ export default defineConfig(({ mode }) => {
           : {}),
 
         // `Delete account` (#231). Off in production until #239 deletes the data after the final date: it changes this
-        // line, together with `Keep account` (#236).
+        // line. `Keep account` (#236) does not read it.
         ACCOUNT_DELETION: bindings.text(isProduction ? "" : local("ACCOUNT_DELETION")),
 
         // Secrets: `.dev.vars` locally (see `.dev.vars.example`), Secrets Store in production.
