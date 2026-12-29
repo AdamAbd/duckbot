@@ -644,7 +644,10 @@ describe("up to five accounts for one App (#230)", () => {
   it("keeps the account when Composio does not delete it, and accepts one that Composio does not have", async () => {
     const w = await many(2);
     const [, second] = await w.accounts();
-    Object.assign(w.override, { path: LIST, answer: () => Response.json({ error: "x" }, { status: 500 }) });
+    Object.assign(w.override, {
+      path: "/connected_accounts/",
+      answer: () => Response.json({ error: "x" }, { status: 500 }),
+    });
     await expect(w.hub.endAppAccount("gmail", second!.id)).rejects.toThrow();
     expect(await w.accounts()).toMatchObject([{ status: "connected" }, { id: second!.id, status: "connected" }]);
     w.override.answer = () => Response.json({ error: "x" }, { status: 404 });
@@ -663,7 +666,7 @@ describe("up to five accounts for one App (#230)", () => {
   it("names the account of a Trigger event, and none for an account that it does not know (#235)", async () => {
     const w = await many(2);
     const secret = `whsec_${btoa("0123456789abcdef0123456789abcdef")}`;
-    await w.hub.saveSecret({ name: "COMPOSIO_WEBHOOK_SECRET", kind: "api-key", binding: null, value: secret });
+    await w.hub.saveSecret({ name: "COMPOSIO_WEBHOOK_SECRET", kind: "app", binding: BINDING, value: secret });
     const accountOf = async (connected: string | undefined) => {
       const metadata = { trigger_slug: "GMAIL_NEW_MAIL", user_id: "user_1", connected_account_id: connected };
       const body = JSON.stringify({
