@@ -157,6 +157,10 @@ export default defineConfig(({ mode }) => {
           ? { ACCOUNT_EMAIL: bindings.sendEmail({ allowedSenderAddresses: [ACCOUNT_EMAIL_FROM] }) }
           : {}),
 
+        // `Delete account` (#231). Off in production until #239 deletes the data after the final date: it changes this
+        // line, together with `Keep account` (#236).
+        ACCOUNT_DELETION: bindings.text(isProduction ? "" : local("ACCOUNT_DELETION")),
+
         // Secrets: `.dev.vars` locally (see `.dev.vars.example`), Secrets Store in production.
         // Required in production (dev falls back to dev-only keys).
         BETTER_AUTH_SECRET: bindings.secret(),

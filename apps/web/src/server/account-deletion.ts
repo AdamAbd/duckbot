@@ -1,0 +1,108 @@
+import { API, type RouteResponse } from "@duckbot/data";
+import { ACCOUNT_DELETION_DAYS } from "@duckbot/domain";
+import { registerAccountAccess, type AccountAccess, type AccountDates } from "@duckbot/harness";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { accountEmailSender } from "./account-email";
+import { endAgentAccess } from "./agent-access";
+import { hubStub, listBots } from "./bots";
+import { publicOrigin } from "./control-plane-config";
+import { db, schema } from "./db";
+import { env } from "./env";
+import { apiError, json, parseBody, withRecentUser, withUser } from "./http";
+import { signUpTimezone } from "./sign-up-timezone";
+
+/**
+ * `Delete account` (M42). The `UserHub` runs the steps (`AccountDeletion` in `@duckbot/harness`), and this file has the
+ * parts that need the Worker: the sessions, the access of Coding Agents, and the email of the operator.
+ */
+
+const { desktops, session, user } = schema;
+const PATH = API.accountDeletion.path;
+
+/** Off by default (`ACCOUNT_DELETION` in `cloudflare.config.ts`), until the data also goes after the final date. */
+export const accountDeletionOn = () => env.ACCOUNT_DELETION === "on";
+
+export const accountAccess: AccountAccess = {
+  async end(userId, { startedAt, deleteAt }) {
+    await db.batch([
+      db
+        .update(user)
+        .set({ deletionStartedAt: new Date(startedAt), deletionAt: new Date(deleteAt) })
+        .where(eq(user.id, userId)),
+      db.delete(session).where(eq(session.userId, userId)),
+      db
+        .update(desktops)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(desktops.userId, userId), isNull(desktops.revokedAt))),
+      ...endAgentAccess(userId, sql`1`),
+    ]);
+  },
+
+  async sendDate(userId, dates) {
+    const send = accountEmailSender();
+    if (!send) return;
+    const owner = await db
+      .select({ email: user.email, timezone: user.timezone })
+      .from(user)
+      .where(eq(user.id, userId))
+      .get();
+    if (owner) await send({ to: owner.email, ...finalDateEmail(dates, owner.timezone) });
+  },
+};
+
+export function finalDateEmail({ deleteAt }: Pick<AccountDates, "deleteAt">, timezone: string) {
+  const date = (year?: "numeric") =>
+    new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "long",
+      ...(year ? { year } : {}),
+      timeZone: signUpTimezone(timezone),
+    }).format(deleteAt);
+  return {
+    subject: `Your Duck Bot account will be deleted on ${date()}`,
+    text: `You asked to delete your Duck Bot account. Your Bots stopped, and all your devices are logged out.
+
+On ${date("numeric")}, all your Bots and data are deleted. To keep your account, sign in before that date:
+${publicOrigin()}/sign-in
+
+If you did not ask for this, sign in before that date to keep your account. Then change your password.
+`,
+  };
+}
+
+/** For an entry point that finds the User without a session, for example a webhook. */
+export async function isAccountStopped(userId: string): Promise<boolean> {
+  const row = await db.select({ startedAt: user.deletionStartedAt }).from(user).where(eq(user.id, userId)).get();
+  return !!row?.startedAt;
+}
+
+/** `server.ts` calls it. The `UserHub` runs in the same Worker, so its steps find it. */
+export const registerAccountDeletion = () => registerAccountAccess(accountAccess);
+
+const finalDateFromNow = () => new Date(Date.now() + ACCOUNT_DELETION_DAYS * 86_400_000).toISOString();
+
+/** Step 1 of the dialog: what goes away, and the final date of a deletion that starts now. */
+export const readAccountDeletion = (request: Request) =>
+  withUser(request, PATH, async ({ userId }) => {
+    if (!accountDeletionOn()) return apiError("not_found", "Not found");
+    const hub = await hubStub(userId);
+    const [bots, secrets] = await Promise.all([listBots(userId), hub.listSecrets()]);
+    const state: RouteResponse<"accountDeletion"> = {
+      bots: bots.length,
+      secrets: secrets.length,
+      finalDate: finalDateFromNow(),
+    };
+    return json(state);
+  });
+
+/** Step 2. The email is the confirmation of the User, so the server compares it, as the sign-in does. */
+export const deleteAccount = (request: Request) =>
+  withRecentUser(request, PATH, async (s) => {
+    if (!accountDeletionOn()) return apiError("not_found", "Not found");
+    const body = await parseBody(request, API.deleteAccount.body);
+    if (body instanceof Response) return body;
+    if (body.email.trim().toLowerCase() !== s.user.email.toLowerCase())
+      return apiError("bad_request", "This is not the email of your account.");
+    const { deleteAt } = await (await hubStub(s.userId)).startAccountDeletion();
+    return json({ finalDate: new Date(deleteAt).toISOString() });
+  });

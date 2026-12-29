@@ -1,4 +1,4 @@
-import { and, eq, exists, gt, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, gt, isNull, type SQL, sql } from "drizzle-orm";
 import { db, schema } from "./db";
 
 /**
@@ -6,14 +6,14 @@ import { db, schema } from "./db";
  * agent gets no new token, and `/mcp` refuses the tokens that it has.
  */
 
-const { oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken, verification } = schema;
+const { oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken, user, verification } = schema;
 
 const consentOf = (userId: string, clientId: string) =>
   and(eq(oauthConsent.userId, userId), eq(oauthConsent.clientId, clientId));
 
 /**
  * The client, only while the User's consent for it exists. `issuedAt` is the time of the access token in seconds: a
- * token from before the consent belongs to access that the User removed.
+ * token from before the consent belongs to access that the User removed. Never in a stopped account (`Delete account`).
  */
 export async function consentedClient(
   userId: string,
@@ -24,6 +24,7 @@ export async function consentedClient(
     .select({ name: oauthClient.name, disabled: oauthClient.disabled, createdAt: oauthConsent.createdAt })
     .from(oauthConsent)
     .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
+    .innerJoin(user, and(eq(user.id, oauthConsent.userId), isNull(user.deletionStartedAt)))
     .where(consentOf(userId, clientId))
     .all();
   if (!row || row.disabled) return null;

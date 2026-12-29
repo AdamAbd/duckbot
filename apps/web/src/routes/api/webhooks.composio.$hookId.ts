@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type { TriggerEventInput } from "@duckbot/domain";
 import { errorFields, logEvent } from "@duckbot/harness";
+import { isAccountStopped } from "#/server/account-deletion";
 import { botStub, chiefOfStaff, hubStub } from "#/server/bots";
 import { env } from "#/server/env";
 import { json } from "#/server/http";
@@ -25,6 +26,8 @@ export const Route = createFileRoute("/api/webhooks/composio/$hookId")({
         const started = Date.now();
         const userId = /^[a-f0-9]{64}$/.test(params.hookId) ? await env.KV.get(`composio-hook:${params.hookId}`) : null;
         if (!userId) return json({ error: { code: "not_found", message: "Not found" } }, 404);
+        // A stopped account (`Delete account`). With an error, Composio would send the event again.
+        if (await isAccountStopped(userId)) return json({ ok: true });
         const body = await request.text();
         if (body.length > MAX_BODY_BYTES) return json({ error: { code: "bad_request", message: "Too large" } }, 413);
         try {

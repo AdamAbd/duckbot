@@ -20,10 +20,11 @@ export class EmailStore {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
+  /** Null also in a stopped account (`Delete account`). */
   async owner(handle: string): Promise<EmailOwner | null> {
     const row = await this.db
       .prepare(
-        "SELECT s.user_id AS userId, s.allowed_senders AS allowed, u.email AS email FROM email_settings s JOIN user u ON u.id = s.user_id WHERE s.handle = ?1",
+        "SELECT s.user_id AS userId, s.allowed_senders AS allowed, u.email AS email FROM email_settings s JOIN user u ON u.id = s.user_id WHERE s.handle = ?1 AND u.deletion_started_at IS NULL",
       )
       .bind(handle)
       .first<{ userId: string; allowed: string; email: string }>();

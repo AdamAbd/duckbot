@@ -8,6 +8,7 @@ import { mcp } from "@better-auth/mcp";
 import { CONTROL_PLANE_OAUTH_SCOPES, CONTROL_PLANE_SCOPES, OFFLINE_ACCESS_SCOPE } from "@duckbot/domain";
 import { bearer, jwt } from "better-auth/plugins";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
+import { AccountStoppedError, OPEN_AUTH_PATHS } from "./account-state";
 import { newTokenProblem } from "./agent-access";
 import { finishConfirmation, isConfirmation, markConfirmation } from "./confirm-provider";
 import { botStub, hubStub, leastUsedTint } from "./bots";
@@ -135,6 +136,9 @@ export const auth = betterAuth({
       timezone: { type: "string", required: false, defaultValue: DEFAULT_TIMEZONE, input: true },
       // M8 Theme (`light`, `dark`, `system`). Changed only through `PATCH /api/me` (Zod-checked).
       theme: { type: "string", required: false, defaultValue: "system", input: false },
+      // M42 `Delete account`. `getSession` reads them.
+      deletionStartedAt: { type: "date", required: false, input: false },
+      deletionAt: { type: "date", required: false, input: false },
     },
   },
   hooks: {
@@ -147,6 +151,9 @@ export const auth = betterAuth({
           throw APIError.from("TOO_MANY_REQUESTS", { code: "TOO_MANY_TRIES", message: tooManyTriesText(waitMs) });
         return { context: { signInHash } };
       }
+      // A request from outside. The calls of the server through `auth.api` already have a session from `getSession`.
+      if (ctx.request && !OPEN_AUTH_PATHS.test(ctx.path) && (await findSession(ctx.request.headers, false))?.finalDate)
+        throw APIError.from("FORBIDDEN", { code: "ACCOUNT_STOPPED", message: "This account is stopped" });
       if (!SENSITIVE_AUTH_PATHS.has(ctx.path)) return;
       if (ctx.path === "/link-social" && (await markConfirmation())) return;
       // Without a session, the endpoint answers 401.
@@ -286,8 +293,24 @@ export interface SessionInfo {
   };
 }
 
-/** `isUse`: this request shows that the User uses the device. */
+/**
+ * The session of a request. In a stopped account (`Delete account`) it throws `AccountStoppedError`, so a new route is
+ * closed there without its own check.
+ */
 export async function getSession(headers: Headers, isUse = true): Promise<SessionInfo | null> {
+  const found = await findSession(headers, isUse);
+  if (found?.finalDate) throw new AccountStoppedError(found.finalDate);
+  return found?.session ?? null;
+}
+
+/**
+ * Also in a stopped account: `finalDate` is then the date of its deletion. Use `getSession` for each route that is not
+ * about that state. `isUse`: this request shows that the User uses the device.
+ */
+export async function findSession(
+  headers: Headers,
+  isUse = true,
+): Promise<{ session: SessionInfo; finalDate: Date | null } | null> {
   const found = await auth.api.getSession({ headers });
   if (!found) return null;
   const { session, user } = found;
@@ -297,9 +320,12 @@ export async function getSession(headers: Headers, isUse = true): Promise<Sessio
       .set({ updatedAt: new Date(), appSessionId: null })
       .where(eq(schema.session.id, session.id));
   return {
-    userId: user.id,
-    sessionId: session.id,
-    signedInAt: new Date(session.createdAt),
-    user: user as SessionInfo["user"],
+    session: {
+      userId: user.id,
+      sessionId: session.id,
+      signedInAt: new Date(session.createdAt),
+      user: user as SessionInfo["user"],
+    },
+    finalDate: user.deletionStartedAt ? new Date(user.deletionAt ?? user.deletionStartedAt) : null,
   };
 }

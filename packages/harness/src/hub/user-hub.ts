@@ -209,6 +209,7 @@ import { askedByDesktop, testForDesktops, type OpenDesktops } from "../notificat
 import { resolveVapidKeys, sendWebPush, type PushOutcome } from "../notifications/web-push";
 import type { BotAgent } from "../bot/bot-agent";
 import { deleteUnusedPictures, PICTURE_CLEANUP_SECONDS } from "./account-pictures";
+import { accountAccess, AccountDeletion, type AccountDates } from "../account/account-deletion";
 import { BotDeletions } from "../bot/bot-deletion";
 import { DataDownloads } from "../data-download/data-downloads";
 import { HUB_TABLES, readExportPage } from "../data-download/tables";
@@ -406,6 +407,7 @@ export class UserHub extends Agent<HarnessEnv> {
   private db!: DrizzleSqliteDODatabase<typeof schema>;
   private deletions!: BotDeletions;
   private downloads!: DataDownloads;
+  private accountDeletion!: AccountDeletion;
   /** Answers in progress, by Secret request id. */
   private readonly working = new Map<string, Promise<unknown>>();
 
@@ -426,6 +428,10 @@ export class UserHub extends Agent<HarnessEnv> {
     void this.downloads
       .recover()
       .catch((error: unknown) => logEvent("warn", "data_download.recover_failed", errorFields(error)));
+    this.accountDeletion = this.createAccountDeletion();
+    void this.accountDeletion
+      .recover()
+      .catch((error: unknown) => logEvent("warn", "account.stop_recover_failed", errorFields(error)));
     // A restart can come after an answer is saved, and before the Bot gets it.
     for (const id of this.untoldAnswers()) void this.tellBot(id);
   }
@@ -453,8 +459,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private createDeletions(): BotDeletions {
     const { env } = this;
-    const stub = <T extends Rpc.DurableObjectBranded | Agent<HarnessEnv>>(ns: DurableObjectNamespace, name: string) =>
-      getAgentByName(ns as unknown as DurableObjectNamespace<Agent<HarnessEnv>>, name) as unknown as Promise<T>;
+    const { stub } = this;
     return new BotDeletions({
       db: this.db,
       userId: this.userId,
@@ -462,7 +467,7 @@ export class UserHub extends Agent<HarnessEnv> {
       bot: (id) => stub<BotAgent>(env.BotAgent, botAgentName(this.userId, id)),
       group: (id) => stub<GroupDO>(env.GroupDO, groupObjectName(this.userId, id)),
       channel: (id) => stub<ChannelDO>(env.ChannelDO, channelObjectName(this.userId, id)),
-      relay: () => env.DesktopRelay.get(env.DesktopRelay.idFromName(this.userId)) as unknown as DesktopRelay,
+      relay: () => this.relay(),
       schedule: async (delayMs, botId) =>
         (await this.schedule(new Date(Date.now() + delayMs), "continueBotDeletion", { botId })).id,
       cancel: (id) => this.cancelSchedule(id),
@@ -488,8 +493,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private createDownloads(): DataDownloads {
     const { env } = this;
-    const stub = <T>(ns: DurableObjectNamespace, name: string) =>
-      getAgentByName(ns as unknown as DurableObjectNamespace<Agent<HarnessEnv>>, name) as unknown as Promise<T>;
+    const { stub } = this;
     return new DataDownloads({
       db: this.db,
       userId: this.userId,
@@ -576,6 +580,90 @@ export class UserHub extends Agent<HarnessEnv> {
   /** Scheduled by `DataDownloads`. Never rename: stored alarms use this name. */
   async continueDataDownload(payload: { id: string }): Promise<void> {
     await this.keepAliveWhile(() => this.downloads.resume(payload.id));
+  }
+
+  // ------------------------------------------------------- Delete account (M42)
+
+  private createAccountDeletion(): AccountDeletion {
+    const { env, stub, userId } = this;
+    const ids = async (table: "bots" | "groups" | "channels") =>
+      (
+        await env.DB.prepare(
+          `SELECT id FROM ${table} WHERE user_id = ?1${table === "bots" ? " AND deleting_at IS NULL" : ""}`,
+        )
+          .bind(userId)
+          .all<{ id: string }>()
+      ).results.map((row) => row.id);
+    /** All at once: one that does not answer must not hold the others, and not the next steps. */
+    const each = async (work: Array<Promise<unknown>>, confirm: boolean) => {
+      for (const result of await Promise.allSettled(work)) {
+        if (result.status === "fulfilled") continue;
+        if (confirm) throw result.reason;
+        logEvent("warn", "account.stop_late", { userId, ...errorFields(result.reason) });
+      }
+    };
+    return new AccountDeletion({
+      db: this.db,
+      userId,
+      endAccess: (dates) => accountAccess().end(userId, dates),
+      stopHub: async () => {
+        for (const call of this.mcpCalls.values()) call.abort();
+        this.db.delete(schema.pushSubscriptions).run();
+        const file = this.downloads.view();
+        if (file.status !== "preparing") return;
+        // The work ended with the first write of `stop`. Its alarm deletes the parts that a failure leaves.
+        await this.downloads
+          .stop(file.id)
+          .catch((error: unknown) => logEvent("warn", "data_download.stop_late", { userId, ...errorFields(error) }));
+      },
+      stopSurfaces: async (confirm) => {
+        const [groups, channels] = await Promise.all([ids("groups"), ids("channels")]);
+        const group = (id: string) => stub<GroupDO>(env.GroupDO, groupObjectName(userId, id));
+        const channel = (id: string) => stub<ChannelDO>(env.ChannelDO, channelObjectName(userId, id));
+        await each(
+          [
+            ...groups.map(async (id) => (await group(id)).stopForAccount()),
+            ...channels.map(async (id) => (await channel(id)).stopForAccount()),
+          ],
+          confirm,
+        );
+      },
+      stopBots: async (confirm) => {
+        const bot = (id: string) => stub<BotAgent>(env.BotAgent, botAgentName(userId, id));
+        await each(
+          (await ids("bots")).map(async (id) => (await bot(id)).stopForAccount()),
+          confirm,
+        );
+      },
+      revokeDesktops: () => this.relay().revokeAll(),
+      sendEmail: (dates) => accountAccess().sendDate(userId, dates),
+      schedule: async (delayMs) =>
+        (await this.schedule(new Date(Date.now() + delayMs), "continueAccountDeletion", {})).id,
+      cancel: (id) => this.cancelSchedule(id),
+      now: () => Date.now(),
+    });
+  }
+
+  /** Stops the account of this User at once. Returns when nobody has access any more. Safe to repeat. */
+  async startAccountDeletion(): Promise<AccountDates> {
+    return this.keepAliveWhile(() => this.accountDeletion.start());
+  }
+
+  /** Scheduled by `AccountDeletion`. Never rename: stored alarms use this name. */
+  async continueAccountDeletion(): Promise<void> {
+    await this.keepAliveWhile(() => this.accountDeletion.resume());
+  }
+
+  private refuseStoppedAccount(): void {
+    if (this.accountDeletion.stopped) throw codedError("forbidden", "This account is stopped");
+  }
+
+  private readonly stub = <T>(ns: DurableObjectNamespace, name: string) =>
+    getAgentByName(ns as unknown as DurableObjectNamespace<Agent<HarnessEnv>>, name) as unknown as Promise<T>;
+
+  private relay(): DesktopRelay {
+    const { DesktopRelay: ns } = this.env;
+    return ns.get(ns.idFromName(this.userId)) as unknown as DesktopRelay;
   }
 
   /** A late write must not bring data of a deleted Bot back. */
@@ -995,6 +1083,8 @@ export class UserHub extends Agent<HarnessEnv> {
    * Without `url`, the value stays inside this DO. Null: no such Secret, or it is not available.
    */
   private async useSecret(name: string, url?: string): Promise<string | null> {
+    // The key of Infisical opens the values for redaction, also in a stopped account.
+    if (name !== INFISICAL_SECRET_NAME && !this.accountDeletion.allowsSecret(name)) this.refuseStoppedAccount();
     const { row, found } = this.findSecret(name);
     if (!found) return null;
     if (url !== undefined && !bindingAllows(found.binding as SecretBinding, url, gatewayHosts(this.env))) {
@@ -2504,6 +2594,7 @@ export class UserHub extends Agent<HarnessEnv> {
     botId: string,
     value: { deskItemId: string; kind: string | null; title?: string; body?: string; openOnly?: boolean },
   ) {
+    if (this.accountDeletion.stopped) return;
     const stub = (await getAgentByName(
       this.env.BotAgent as unknown as DurableObjectNamespace<Agent<HarnessEnv>>,
       `${this.userId}:${botId}`,
@@ -2557,6 +2648,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** The devices that are on: each send to devices asks here. A Desktop is in the list, but `pushTo` skips it. */
   private async devicesOn() {
+    if (this.accountDeletion.stopped) return [];
     return (await this.pushDevices()).filter((d) => d.enabled && !d.blocked);
   }
 
@@ -3560,6 +3652,7 @@ export class UserHub extends Agent<HarnessEnv> {
     check: (row: McpServerRow) => void = () => undefined,
   ): Promise<{ result: T; secrets: string[] }> {
     const ready = () => {
+      this.refuseStoppedAccount();
       const row = this.mcpRow(id);
       check(row);
       if (mcpAppKey(row.catalogId) && this.mcpStatus(row) === "needs-sign-in")

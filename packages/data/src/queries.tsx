@@ -60,7 +60,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { ApiError, type ApiClient, type SignInInput, type SignUpInput } from "./client";
+import { ApiError, isSignedOut, type ApiClient, type SignInInput, type SignUpInput } from "./client";
 import type { MeResponse, PauseAllResponse, RouteBody } from "./contract";
 import { activeTurn, type LiveState, type LiveStore, type LiveTurn } from "./live";
 import { usePlatform, type PushPermission } from "./platform";
@@ -85,6 +85,7 @@ export function useApiClient(): ApiClient {
 export const queryKeys = {
   me: ["me"] as const,
   dataDownload: ["data-download"] as const,
+  accountDeletion: ["account-deletion"] as const,
   accountPicture: (id: string) => ["account-picture", id] as const,
   bots: ["bots"] as const,
   conversations: ["conversations"] as const,
@@ -155,10 +156,6 @@ export const CHAT_MUTATION = ["chat"] as const;
 
 const ME_QUERY_HASH = hashKey(queryKeys.me);
 
-function isUnauthorizedError(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 401;
-}
-
 /** Never retry 401/403/404 responses: retrying unauthorized calls creates a 401 burst. */
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
   if (error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 404)) {
@@ -170,7 +167,7 @@ export function shouldRetryQuery(failureCount: number, error: unknown): boolean 
 function isAuthAllowed(qc: QueryClient): boolean {
   const me = qc.getQueryCache().find({ queryKey: queryKeys.me, exact: true });
   if (!me) return true;
-  return !isUnauthorizedError(me.state.error);
+  return !isSignedOut(me.state.error);
 }
 
 function useAuthAllowed(): boolean {
@@ -215,7 +212,7 @@ function useAuthQuery<
   const { enabled = true, retry, refetchInterval, ...rest } = options;
   const safeRefetchInterval: UseQueryOptions<TQueryFnData, TError, TData, TQueryKey>["refetchInterval"] =
     typeof refetchInterval === "number"
-      ? (query) => (isUnauthorizedError(query.state.error) ? false : refetchInterval)
+      ? (query) => (isSignedOut(query.state.error) ? false : refetchInterval)
       : refetchInterval;
   return useQuery({
     ...rest,
@@ -348,7 +345,7 @@ export function useApprovals(bot: string, status?: string, { pollId }: { pollId?
     refetchInterval: (query) =>
       pollId &&
       query.state.data?.some((a) => a.id === pollId && a.status === "pending") &&
-      !isUnauthorizedError(query.state.error)
+      !isSignedOut(query.state.error)
         ? 10_000
         : false,
   });
@@ -401,7 +398,7 @@ export function useSecretRequest(id: string, { poll = false }: { poll?: boolean 
     queryKey: queryKeys.secretRequest(id),
     queryFn: () => api.getSecretRequest(id),
     refetchInterval: (query) =>
-      poll && query.state.data?.status === "pending" && !isUnauthorizedError(query.state.error) ? 10_000 : false,
+      poll && query.state.data?.status === "pending" && !isSignedOut(query.state.error) ? 10_000 : false,
   });
 }
 
@@ -596,9 +593,7 @@ export function useDataDownload({ enabled = true }: { enabled?: boolean } = {}) 
     queryFn: () => api.getDataDownload(),
     enabled,
     refetchInterval: (query) =>
-      query.state.data?.status === "preparing" && !isUnauthorizedError(query.state.error)
-        ? DATA_DOWNLOAD_POLL_MS
-        : false,
+      query.state.data?.status === "preparing" && !isSignedOut(query.state.error) ? DATA_DOWNLOAD_POLL_MS : false,
     refetchOnWindowFocus: true,
   });
 }
@@ -616,6 +611,24 @@ export function useChangeDataDownload() {
     return state;
   };
   return { start: run(() => api.startDataDownload()), stop: (id: string) => run(() => api.stopDataDownload(id))() };
+}
+
+/** What `Delete account` takes away (M42). */
+export function useAccountDeletion() {
+  const api = useApiClient();
+  return useAuthQuery({ queryKey: queryKeys.accountDeletion, queryFn: () => api.getAccountDeletion() });
+}
+
+/** Stops the account. This device forgets the User, as after a log out. `onDate` runs before the session goes away. */
+export function useDeleteAccount(onDate: (finalDate: string) => void) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return async (email: string) => {
+    const userId = qc.getQueryData<Awaited<ReturnType<typeof api.me>>>(queryKeys.me)?.user.id;
+    const { finalDate } = await api.deleteAccount(email);
+    onDate(finalDate);
+    forgetSession(qc, userId);
+  };
 }
 
 /** The bytes of the account picture. A new picture has a new ID, so an old one never shows in its place. */
@@ -746,7 +759,7 @@ export function useSessionEnded(listener: () => void) {
   const qc = useQueryClient();
   useEffect(() => {
     const onError = (error: unknown, isMe: boolean) => {
-      if (!isUnauthorizedError(error) || !qc.getQueryData(queryKeys.me)) return;
+      if (!isSignedOut(error) || !qc.getQueryData(queryKeys.me)) return;
       if (isMe) listener();
       else void qc.refetchQueries({ queryKey: queryKeys.me, exact: true }, { cancelRefetch: false });
     };
@@ -763,6 +776,11 @@ export function useSessionEnded(listener: () => void) {
   }, [qc, listener]);
 }
 
+function forgetSession(qc: QueryClient, userId: string | undefined) {
+  if (userId) for (const listener of signOutListeners.get(qc) ?? []) listener(userId);
+  clearSessionCache(qc);
+}
+
 export function useSignOut() {
   const api = useApiClient();
   const qc = useQueryClient();
@@ -777,10 +795,7 @@ export function useSignOut() {
       await api.signOut();
       return userId;
     },
-    onSuccess: (userId) => {
-      if (userId) for (const listener of signOutListeners.get(qc) ?? []) listener(userId);
-      clearSessionCache(qc);
-    },
+    onSuccess: (userId) => forgetSession(qc, userId),
   });
 }
 
@@ -1349,7 +1364,7 @@ export function useMcpSignIn(id: string | null) {
     enabled: id !== null,
     gcTime: 0,
     refetchInterval: (query) =>
-      isUnauthorizedError(query.state.error) || (query.state.data && query.state.data.status !== "waiting")
+      isSignedOut(query.state.error) || (query.state.data && query.state.data.status !== "waiting")
         ? false
         : SIGN_IN_POLL_MS,
     refetchIntervalInBackground: true,
@@ -2403,7 +2418,7 @@ export function useOpenHandoffs(bots: readonly string[], workKey: string): Array
       queryFn: () => api.listDelegations(bot),
       enabled: authAllowed,
       refetchInterval: (query: { state: { data?: Delegation[]; error: unknown } }) =>
-        !isUnauthorizedError(query.state.error) && (workKey !== "" || query.state.data?.some(isOpenDelegation))
+        !isSignedOut(query.state.error) && (workKey !== "" || query.state.data?.some(isOpenDelegation))
           ? HANDOFF_REFRESH_MS
           : false,
     })),
@@ -2648,7 +2663,7 @@ export function useReport(id: string) {
     queryFn: () => api.getReport(id),
     refetchOnWindowFocus: true,
     refetchInterval: (query) =>
-      query.state.data?.revokedAt === null && !isUnauthorizedError(query.state.error) ? 30_000 : false,
+      query.state.data?.revokedAt === null && !isSignedOut(query.state.error) ? 30_000 : false,
   });
 }
 

@@ -1,4 +1,4 @@
-import { ApiError } from "@duckbot/data";
+import { isSignedOut } from "@duckbot/data";
 import { useSession } from "./app/session";
 import { PLATFORM } from "@duckbot/ui";
 import { ChatListScreen } from "./app/app-page";
@@ -50,7 +50,7 @@ function MobileServerError() {
   const { refetch } = useSession();
   async function retry() {
     const result = await refetch();
-    if (result.isSuccess || (result.error instanceof ApiError && result.error.status === 401)) {
+    if (result.isSuccess || isSignedOut(result.error)) {
       nav.navigate("/", { replace: true });
     }
   }

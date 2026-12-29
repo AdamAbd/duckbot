@@ -189,6 +189,8 @@ export const ApiErrorBody = z.object({
     retryAfterSeconds: z.number().int().min(0).optional(),
     /** A more exact cause, for example `quota_reached`, `key_rejected`, or `model_stopped`. An older app ignores it. */
     reason: z.string().optional(),
+    /** With the reason `account_stopped`: the date on which the server deletes the account. */
+    finalDate: z.iso.datetime().optional(),
   }),
 });
 export type ApiErrorBody = z.infer<typeof ApiErrorBody>;
@@ -201,6 +203,8 @@ export const MeResponse = z.object({
   bots: z.array(Bot),
   /** True once a Model BYOK Key exists in Vault and the Main Model slot is set. */
   hasModelKey: z.boolean(),
+  /** This server has `Delete account`. */
+  canDeleteAccount: z.boolean().optional(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 
@@ -465,6 +469,26 @@ export const API = {
     response: z.instanceof(Blob),
     summary:
       "The ZIP file (`?id=`), not JSON. 404 after 7 days and for a different User. Needs a sign-in from the last day. Use `ApiClient.dataDownloadUrl`.",
+  }),
+  accountDeletion: route({
+    method: "GET",
+    path: "/api/me/deletion",
+    body: undefined,
+    response: z.object({
+      bots: z.number().int().min(0),
+      secrets: z.number().int().min(0),
+      finalDate: z.iso.datetime(),
+    }),
+    summary:
+      "What `Delete account` takes away, and the final date if it starts now. 404 without `canDeleteAccount` of `me`.",
+  }),
+  deleteAccount: route({
+    method: "POST",
+    path: "/api/me/deletion",
+    body: z.object({ email: z.string().max(320) }),
+    response: z.object({ finalDate: z.iso.datetime() }),
+    summary:
+      "Stop the account at once and log out all devices. The data stays until the final date. The body has the email of the account. Needs a sign-in from the last day.",
   }),
   removeAccountPicture: route({
     method: "DELETE",

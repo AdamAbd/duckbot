@@ -1,3 +1,4 @@
+import { registerAccountDeletion } from "./server/account-deletion";
 import { servePage } from "./server/status-page";
 import handler from "@tanstack/react-start/server-entry";
 import { CONTROL_PLANE_PATTERN, handleControlPlane } from "./server/control-plane";
@@ -9,6 +10,8 @@ import { CHAT_SOCKET_PATTERN, handleChatSocket } from "./server/ws";
 
 // Custom entry so the Worker exports its Durable Object classes (cloudflare.config.ts).
 export { BotAgent, ChannelDO, DesktopRelay, GroupDO, UserHub } from "@duckbot/harness";
+
+registerAccountDeletion();
 
 export default {
   fetch(request: Request): Response | Promise<Response> {

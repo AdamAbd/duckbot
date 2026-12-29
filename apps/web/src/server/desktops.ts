@@ -22,6 +22,7 @@ import {
   type DesktopRelay,
 } from "@duckbot/harness";
 import { and, eq, isNull } from "drizzle-orm";
+import { isAccountStopped } from "./account-deletion";
 import { hubStub } from "./bots";
 import { db, schema } from "./db";
 import { env } from "./env";
@@ -56,7 +57,7 @@ export async function handleRelaySocket(request: Request, desktopId: string): Pr
   }
   const row = await db.select().from(schema.desktops).where(eq(schema.desktops.id, desktopId)).get();
   if (!row) return apiError("not_found", "Not found");
-  if (row.revokedAt) return apiError("forbidden", "This Desktop was removed");
+  if (row.revokedAt || (await isAccountStopped(row.userId))) return apiError("forbidden", "This Desktop was removed");
   const headers = new Headers(request.headers);
   headers.delete("cookie");
   headers.delete("authorization");

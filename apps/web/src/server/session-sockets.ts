@@ -1,5 +1,5 @@
 import { errorFields, logEvent, SESSION_HEADER } from "@duckbot/harness";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { botStub, channelStub, groupStub } from "./bots";
 import { db, schema } from "./db";
 
@@ -14,11 +14,13 @@ interface SocketHost {
   closeSessions(sessionIds: string[]): Promise<void>;
 }
 
+/** False also in a stopped account (`Delete account`). */
 export async function sessionAlive(userId: string, sessionId: string): Promise<boolean> {
-  const { session } = schema;
+  const { session, user } = schema;
   const row = await db
     .select({ id: session.id })
     .from(session)
+    .innerJoin(user, and(eq(user.id, session.userId), isNull(user.deletionStartedAt)))
     .where(and(eq(session.id, sessionId), eq(session.userId, userId), gt(session.expiresAt, new Date())))
     .get();
   return row !== undefined;

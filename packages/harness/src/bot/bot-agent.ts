@@ -44,6 +44,7 @@ import {
   routineCard,
   routineIdOfApproval,
   selectedRoutineTime,
+  SESSION_ENDED_CLOSE_CODE,
   SetReactionInput,
   INSTABOX_DEFAULT_API,
   instaboxSecret,
@@ -132,6 +133,7 @@ import { proactivityHooks, type BackgroundRunRequest, type BackgroundRunResult, 
 import { skillInvocation } from "../skills/github";
 import { APPROVAL_LINE, Conversation, CONVERSATION_RETRY_SECONDS, SECRET_LINE } from "../surfaces/conversation";
 import {
+  closeAllSockets,
   closeSessionSockets,
   encodeChunk,
   encodeSyncEvent,
@@ -305,6 +307,7 @@ function cleanStrings<T>(value: T, clean: (text: string) => string): T {
 }
 
 const DELETION_KEY = "deletion";
+const ACCOUNT_STOPPED_KEY = "account-stopped";
 /** Wait before Desk gets the state of an Approval again. */
 const APPROVAL_DESK_RETRY_SECONDS = 30;
 /** Set after the one-time repair of Approvals that expired without their side effects (#111). */
@@ -317,6 +320,8 @@ const ANSWER_RETRY_SECONDS = 30;
 const ANSWER_ALARM_KEY = "approval-answer-alarm";
 /** Longest wait for running work to end. After it the deletion step fails and runs again later. */
 const STOP_WAIT_MS = 10_000;
+/** The next look at the Leases of a stopped account. */
+const LEASE_WAIT_SECONDS = 86_400;
 /** Ids per Vectorize delete call. */
 const INDEX_BATCH = 100;
 
@@ -358,6 +363,11 @@ export class BotAgent extends Agent<HarnessEnv> {
    * this marker stays, so a late call cannot start the Bot again.
    */
   private deletion: "deleting" | "deleted" | null = null;
+  /**
+   * `Delete account` (M42): the Bot starts no turn and no Run, as a paused Bot. Its alarms stay, so each Routine keeps
+   * its next time and nothing runs late. The setting `paused` of the User does not change.
+   */
+  private accountStopped = false;
   /** The expiry work in progress: an alarm, a second alarm, and a start share it. */
   private expiring: Promise<void> | null = null;
   /** Work outside a turn that a deletion must wait for (Dreaming, Memory writes, Surface events, Coding Agent starts). */
@@ -368,6 +378,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   override onStart(): void {
     this.deletion = this.ctx.storage.kv.get<"deleting" | "deleted">(DELETION_KEY) ?? null;
     if (this.deletion === "deleted") return;
+    this.accountStopped = this.ctx.storage.kv.get<boolean>(ACCOUNT_STOPPED_KEY) ?? false;
     migrateDurableObject(this.ctx.storage, schema.migrations);
     this.db = drizzle(this.ctx.storage, { schema });
     this.conversation().start();
@@ -790,6 +801,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       connection.close(1000, "Bot deleted");
       return;
     }
+    if (this.accountStopped) return connection.close(SESSION_ENDED_CLOSE_CODE, "Logged out");
     const activeTurns = this.db
       .select()
       .from(schema.turns)
@@ -941,7 +953,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     /** Server text for the Model after an answer to a Secret request. Not shown and not stored as a User message. */
     note?: string;
   }): void {
-    if (this.deletion) return;
+    if (this.deletion || this.accountStopped) return;
     const now = Date.now();
     this.db
       .insert(schema.turns)
@@ -2671,13 +2683,15 @@ export class BotAgent extends Agent<HarnessEnv> {
         : this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get();
     const parsed = BotSettings.safeParse(row?.value ?? DEFAULT_SETTINGS_INPUT);
     const settings = parsed.success ? parsed.data : BotSettings.parse(DEFAULT_SETTINGS_INPUT);
-    if (!this.deletion) return settings;
-    // A Bot in deletion is paused and has no Run budget, so every start path refuses. The other
-    // settings stay: the stop of a Computer Run needs the sandbox account.
+    if (!this.deletion && !this.accountStopped) return settings;
+    // A Bot in deletion or in a stopped account is paused and has no Run budget, so every start path refuses. The
+    // other settings stay: the stop of a Computer Run needs the sandbox account.
     return { ...settings, paused: true, runLimit: { ...settings.runLimit, runsPerDay: 0 } };
   }
 
   private saveSettings(settings: BotSettings): BotSettings {
+    // `settings()` says `paused` now. A save would keep it after the User keeps the account.
+    if (this.accountStopped) throw codedError("forbidden", "This account is stopped");
     const saved = BotSettings.parse(settings);
     // The old Advanced Mode of this Bot stays until the account has it (`oldAdvancedMode`).
     const mode = this.oldMode();
@@ -3468,6 +3482,14 @@ export class BotAgent extends Agent<HarnessEnv> {
     // The Desktop or Computer stops its Coding Agent Runs within 5 seconds. The turns stop now, so
     // that no turn starts new work after its Run stopped.
     const coding = this.coding().cancelAll("pause_all");
+    let stopped = this.stopTurns();
+    const runs = await coding;
+    stopped += runs.stopped;
+    logEvent("warn", "runs.pause_all", { botId: this.ids.botId, count: stopped });
+    return { stopped, unanswered: runs.unanswered };
+  }
+
+  private stopTurns(): number {
     for (const abort of this.paidCalls) abort.abort();
     let stopped = 0;
     for (const a of this.active.values()) {
@@ -3479,10 +3501,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.closeWaitingTurn(w.runId, "stopped");
       stopped += 1;
     }
-    const runs = await coding;
-    stopped += runs.stopped;
-    logEvent("warn", "runs.pause_all", { botId: this.ids.botId, count: stopped });
-    return { stopped, unanswered: runs.unanswered };
+    return stopped;
   }
 
   /** Usage Part 1 (ADR 0009): Runs per local day, and tokens per local day and vendor. Never money. */
@@ -3556,7 +3575,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** Composio Trigger seam: a verified event for this Bot. Proactivity decides what happens. */
   async receiveTriggerEvent(event: TriggerEventInput): Promise<void> {
-    if (this.deletion) return;
+    if (this.deletion || this.accountStopped) return;
     logEvent("info", "trigger.received", { botId: this.ids.botId, eventId: event.eventId.slice(0, 64) });
     await this.proactivity().onTriggerEvent(event);
     const hook = proactivityHooks().onTriggerEvent;
@@ -3580,7 +3599,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   async dream(): Promise<void> {
     if (this.deletion) return;
-    await this.refreshVaultRedaction();
+    if (!this.accountStopped) await this.refreshVaultRedaction();
     const outcome = await this.track(this.proactivity().dream());
     logEvent("info", "dream.fired", { botId: this.ids.botId, outcome });
   }
@@ -3913,6 +3932,11 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** Scheduled at each Lease expiry: expired Tasks return to `todo` (and may fire `task-ready`). */
   async expireLeases(): Promise<void> {
+    // An expired Lease can post in a Channel, and a Bot answers there. So this waits until the User keeps the account.
+    if (this.accountStopped) {
+      await this.schedule(LEASE_WAIT_SECONDS, "expireLeases", {});
+      return;
+    }
     const changes: TaskChange[] = this.taskStore().sweep();
     if (changes.length === 0) return;
     logEvent("info", "task.leases_expired", { botId: this.ids.botId, count: changes.length });
@@ -3993,6 +4017,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   async startCodingRun(raw: unknown) {
     return rpc(async () => {
       if (this.deletion) throw codedError("not_found", "Bot not found");
+      if (this.accountStopped) throw codedError("forbidden", "This account is stopped");
       const input = StartCodingRunInput.parse(raw);
       if (this.settings().policy.levels.execute === "deny") throw codedError("forbidden", "This Bot cannot run code");
       try {
@@ -4762,6 +4787,25 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (first) await this.releaseDependentTasks();
     for (const s of await this.listSchedules()) await this.cancelSchedule(s.id);
     for (const connection of this.getConnections()) connection.close(1000, "Bot deleted");
+    await this.endAllWork();
+  }
+
+  /**
+   * `Delete account` (M42): stop everything, and delete nothing. Returns when all running work has ended, and throws
+   * when some work does not end. Safe to repeat.
+   */
+  async stopForAccount(): Promise<void> {
+    if (this.deletion) return;
+    this.ctx.storage.kv.put(ACCOUNT_STOPPED_KEY, true);
+    this.accountStopped = true;
+    closeAllSockets(this);
+    this.stopRouting();
+    // Before the Coding Agents: a computer can be slow.
+    this.stopTurns();
+    await this.endAllWork();
+  }
+
+  private async endAllWork(): Promise<void> {
     await this.coding().stopAll();
     await this.stopOwnWork();
     const end = Date.now() + STOP_WAIT_MS;

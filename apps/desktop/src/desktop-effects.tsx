@@ -5,6 +5,7 @@ import {
   notificationActionMessage,
   parseMcpAppCallback,
   queryKeys,
+  stoppedUntil,
   useApiClient,
   usePlatform,
 } from "@duckbot/data";
@@ -161,6 +162,9 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
           }}
         />
       );
+  } else if (stoppedUntil(me.error)) {
+    // The sign-in page shows the final date.
+    return children;
   } else if (!me.data && (me.error || me.fetchStatus === "paused")) {
     return <Recovery state={loadFailure(me.error)} retry={() => void me.refetch()} />;
   }

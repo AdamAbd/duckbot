@@ -1,0 +1,478 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { migrateDurableObject } from "@duckbot/db";
+import * as hubSchema from "@duckbot/db/user-hub";
+import { botAgentName, SESSION_ENDED_CLOSE_CODE } from "@duckbot/domain";
+import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { HarnessEnv } from "../env";
+import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
+import { fakeDoStorage, tableNames } from "../testing/do-sqlite";
+import { echoModel } from "../turn/echo-model";
+import type { TurnModel } from "../turn/run-turn";
+import { ACCOUNT_STOP_STEPS, AccountDeletion, registerAccountAccess, type AccountDates } from "./account-deletion";
+
+const DAY = 86_400_000;
+
+beforeEach(() => {
+  for (const level of ["info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+/** The steps with fake stores. `boot` is a new instance with the same database, as after a restart. */
+describe("the steps of the stop", () => {
+  function setup() {
+    const storage = fakeDoStorage();
+    migrateDurableObject(storage as never, hubSchema.migrations);
+    const db = drizzle(storage as never, { schema: hubSchema }) as DrizzleSqliteDODatabase<typeof hubSchema>;
+    const t = {
+      db,
+      calls: [] as string[],
+      dates: [] as AccountDates[],
+      alarms: new Map<string, number>(),
+      /** The step that fails, and how often. */
+      fail: { step: "", times: 0 },
+      now: 1_000_000,
+      boot,
+      row: () => db.select().from(hubSchema.accountDeletion).get(),
+      /** The time of each alarm comes. */
+      fire: async (deletion: AccountDeletion) => {
+        t.alarms.clear();
+        await deletion.resume();
+      },
+    };
+    const call = async (step: string) => {
+      t.calls.push(step);
+      if (t.fail.step === step && t.fail.times > 0) {
+        t.fail.times -= 1;
+        throw new Error("injected failure");
+      }
+    };
+    function boot() {
+      return new AccountDeletion({
+        db,
+        userId: "user_1",
+        endAccess: async (dates) => {
+          t.dates.push(dates);
+          await call("access");
+        },
+        stopHub: () => call("hub"),
+        stopSurfaces: (confirm) => call(confirm ? "confirm surfaces" : "surfaces"),
+        stopBots: (confirm) => call(confirm ? "confirm bots" : "bots"),
+        revokeDesktops: () => call("desktops"),
+        sendEmail: () => call("email"),
+        schedule: async (delay) => {
+          const id = crypto.randomUUID();
+          t.alarms.set(id, delay);
+          return id;
+        },
+        cancel: async (id) => t.alarms.delete(id),
+        now: () => t.now,
+      });
+    }
+    return t;
+  }
+  const ALL = ["access", "hub", "surfaces", "bots", "desktops", "email", "confirm surfaces", "confirm bots"];
+
+  it("runs each step one time, with one final date after 7 days", async () => {
+    const t = setup();
+    const deletion = t.boot();
+    expect(deletion.stopped).toBe(false);
+    const dates = await deletion.start();
+    expect(dates).toEqual({ startedAt: t.now, deleteAt: t.now + 7 * DAY });
+    expect(t.calls).toEqual(ALL);
+    expect(t.alarms.size).toBe(0);
+    // A second request, and a restart, keep the first date and do no work again.
+    t.now += DAY;
+    expect(await t.boot().start()).toEqual(dates);
+    expect(t.calls).toEqual(ALL);
+    expect(t.boot().stopped).toBe(true);
+  });
+
+  it.each(["hub", "surfaces", "bots", "desktops", "email", "confirm surfaces", "confirm bots"])(
+    "continues from `%s` after a failure there, and the account stays stopped",
+    async (step) => {
+      const t = setup();
+      t.fail = { step, times: 2 };
+      const deletion = t.boot();
+      // The access is gone, so the User sees the success. The alarm does the rest.
+      await deletion.start();
+      expect(deletion.stopped).toBe(true);
+      expect(t.alarms.size).toBe(1);
+      await t.fire(t.boot());
+      expect(t.alarms.size).toBe(1);
+      await t.fire(t.boot());
+      expect(t.alarms.size).toBe(0);
+      expect(t.row()?.step).toBe("stopped");
+      const before = step.startsWith("confirm") ? ALL.slice(0, 6) : ALL.slice(0, ALL.indexOf(step));
+      // A failed email also stops these again.
+      const again = step === "email" ? ["surfaces", "bots"] : [];
+      for (const done of before.filter((c) => !again.includes(c)))
+        expect(t.calls.filter((c) => c === done)).toHaveLength(1);
+      expect(t.calls.at(-1)).toBe("confirm bots");
+    },
+  );
+
+  it("tells no success while a session can still have access, but the account is already stopped", async () => {
+    const t = setup();
+    t.fail = { step: "access", times: 1 };
+    const deletion = t.boot();
+    await expect(deletion.start()).rejects.toThrow("The deletion started, but it needs more time.");
+    expect(deletion.stopped).toBe(true);
+    expect(deletion.allowsSecret("OPENAI_API_KEY")).toBe(false);
+    expect(t.calls).toEqual(["access"]);
+    await t.fire(t.boot());
+    expect(t.calls).toEqual(["access", ...ALL]);
+    // Both attempts write the same dates.
+    expect(new Set(t.dates.map((d) => d.deleteAt)).size).toBe(1);
+  });
+
+  it("continues after a crash in a step, and before the first alarm", async () => {
+    const t = setup();
+    const add = (values: Partial<typeof hubSchema.accountDeletion.$inferInsert>) =>
+      t.db
+        .insert(hubSchema.accountDeletion)
+        .values({ id: "account", step: "access", startedAt: t.now, deleteAt: t.now + 7 * DAY, ...values })
+        .run();
+    add({});
+    await t.boot().recover();
+    expect(t.alarms.size).toBe(1);
+    // A second start finds the alarm.
+    await t.boot().recover();
+    expect(t.alarms.size).toBe(1);
+    await t.fire(t.boot());
+    expect(t.calls).toEqual(ALL);
+    await t.boot().recover();
+    expect(t.alarms.size).toBe(0);
+  });
+
+  it("sends no second email when a restart hides the result of the first", async () => {
+    const t = setup();
+    t.db
+      .insert(hubSchema.accountDeletion)
+      .values({ id: "account", step: "email", startedAt: 1, deleteAt: 2, emailedAt: 1 })
+      .run();
+    await t.boot().resume();
+    expect(t.calls).toEqual(["confirm surfaces", "confirm bots"]);
+  });
+
+  it("gives up the email after many failures, and the account stays stopped", async () => {
+    const t = setup();
+    t.fail = { step: "email", times: 1000 };
+    const deletion = t.boot();
+    await deletion.start();
+    for (let i = 0; i < 100 && t.alarms.size > 0; i += 1) {
+      expect(Math.max(...t.alarms.values())).toBeLessThanOrEqual(3_600_000);
+      await t.fire(deletion);
+    }
+    expect(t.calls.filter((c) => c === "email")).toHaveLength(40);
+    expect(t.row()?.step).toBe("stopped");
+  });
+
+  it("stops a Bot that missed its stop also while the email service fails", async () => {
+    const t = setup();
+    t.fail = { step: "email", times: 2 };
+    const deletion = t.boot();
+    await deletion.start();
+    expect(t.calls.slice(-3)).toEqual(["email", "surfaces", "bots"]);
+    await t.fire(deletion);
+    expect(t.calls.slice(-3)).toEqual(["email", "surfaces", "bots"]);
+    await t.fire(deletion);
+    expect(t.row()?.step).toBe("stopped");
+  });
+
+  it("answers after 15 seconds when a later step hangs", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    const deletion = t.boot();
+    vi.spyOn(deletion["p" as never] as { stopBots(): Promise<void> }, "stopBots").mockReturnValue(
+      new Promise(() => undefined),
+    );
+    const answer = deletion.start();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await answer).toEqual({ startedAt: t.now, deleteAt: t.now + 7 * DAY });
+    // The watchdog continues it after a restart.
+    expect(t.alarms.size).toBe(1);
+    expect(t.row()?.step).toBe("bots");
+  });
+
+  it("gives no Secret, but the key of a Computer until each Bot confirmed its stop", async () => {
+    const t = setup();
+    const deletion = t.boot();
+    expect(deletion.allowsSecret("OPENAI_API_KEY")).toBe(true);
+    t.fail = { step: "confirm bots", times: 1 };
+    await deletion.start();
+    expect(deletion.allowsSecret("OPENAI_API_KEY")).toBe(false);
+    expect(deletion.allowsSecret("INSTABOX_API_KEY")).toBe(true);
+    await t.fire(deletion);
+    expect(deletion.allowsSecret("INSTABOX_API_KEY")).toBe(false);
+  });
+
+  it("has a port for each step", () => expect(ACCOUNT_STOP_STEPS).toHaveLength(7));
+});
+
+const objects = vi.hoisted(() => ({ get: (_kind: unknown, _name: string): unknown => undefined }));
+vi.mock("agents", () => ({
+  getAgentByName: async (kind: unknown, name: string) => objects.get(kind, name),
+  Agent: class {
+    alarms = new Map<string, { id: string; callback: string; payload: unknown; when: unknown }>();
+    sockets: Array<{ close(code: number): void }> = [];
+    constructor(
+      readonly ctx: unknown,
+      readonly env: unknown,
+    ) {}
+    broadcast() {}
+    getConnection() {}
+    getConnections() {
+      return this.sockets;
+    }
+    keepAliveWhile<T>(work: () => Promise<T>) {
+      return work();
+    }
+    async schedule(when: unknown, callback: string, payload: unknown) {
+      const alarm = { id: crypto.randomUUID(), callback, payload, when };
+      this.alarms.set(alarm.id, alarm);
+      return alarm;
+    }
+    async listSchedules() {
+      return [...this.alarms.values()];
+    }
+    async getSchedules() {
+      return [...this.alarms.values()];
+    }
+    async getScheduleById(id: string) {
+      return this.alarms.get(id);
+    }
+    async cancelSchedule(id: string) {
+      return this.alarms.delete(id);
+    }
+  },
+}));
+const { BotAgent } = await import("../bot/bot-agent");
+const { UserHub } = await import("../hub/user-hub");
+const { GroupDO } = await import("../groups/group-do");
+const { ChannelDO } = await import("../channels/channel-do");
+class EchoBot extends BotAgent {
+  protected override async createModels(): Promise<TurnModel[]> {
+    return [{ adapter: echoModel(), vendor: "openai", modelId: "echo" }];
+  }
+}
+const CLASSES = { BotAgent: EchoBot, UserHub, GroupDO, ChannelDO };
+type Kind = keyof typeof CLASSES;
+type Instance<K extends Kind> = InstanceType<(typeof CLASSES)[K]>;
+interface Fake {
+  alarms: Map<string, { callback: string; payload: unknown }>;
+  sockets: Array<{ close(code: number): void }>;
+}
+type Row = Record<string, unknown>;
+
+/** Fills the columns that must have a value. */
+function insert(db: DatabaseSync, table: string, values: Row) {
+  const columns = db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{
+    name: string;
+    type: string;
+    notnull: number;
+  }>;
+  const row = columns
+    .filter((c) => c.name in values || c.notnull)
+    .map((c) => [c.name, values[c.name] ?? (/int/i.test(c.type) ? 1 : `"${c.name}"`)] as const);
+  db.prepare(
+    `INSERT INTO "${table}" (${row.map(([n]) => `"${n}"`).join(", ")}) VALUES (${row.map(() => "?").join(", ")})`,
+  ).run(...row.map(([, v]) => v as string));
+}
+const contentOf = (db: DatabaseSync) =>
+  Object.fromEntries(tableNames(db).map((t) => [t, db.prepare(`SELECT * FROM "${t}"`).all()]));
+
+/** One User with a Bot, a Group and a Channel, on the real Durable Objects. */
+class World {
+  readonly d1 = new DatabaseSync(":memory:");
+  readonly order: string[] = [];
+  readonly emails: AccountDates[] = [];
+  private readonly storages = new Map<string, ReturnType<typeof fakeDoStorage>>();
+  private readonly instances = new Map<string, unknown>();
+  private readonly env = {
+    BotAgent: "BotAgent",
+    UserHub: "UserHub",
+    GroupDO: "GroupDO",
+    ChannelDO: "ChannelDO",
+    ENVIRONMENT: "test",
+    ECHO_MODEL: "on",
+    VAULT_MASTER_KEY: DEV_VAULT_MASTER_KEY,
+    DesktopRelay: {
+      idFromName: (name: string) => name,
+      get: () => ({ revokeAll: async () => void this.order.push("desktops"), rememberBot: async () => undefined }),
+    },
+    DB: {
+      prepare: (query: string) => {
+        const statement = (values: unknown[]) => {
+          const all = () => this.d1.prepare(query).all(...(values as string[]));
+          return {
+            bind: (...next: unknown[]) => statement(next),
+            all: async () => ({ results: all() }),
+            first: async () => all()[0] ?? null,
+            run: async () => ({ results: all() }),
+          };
+        };
+        return statement([]);
+      },
+    },
+  } as unknown as HarnessEnv;
+
+  constructor() {
+    const folder = join(import.meta.dirname, "../../../db/migrations/d1");
+    for (const file of readdirSync(folder).sort())
+      if (file.endsWith(".sql")) this.d1.exec(readFileSync(join(folder, file), "utf8"));
+    this.d1.exec("PRAGMA foreign_keys = OFF");
+    insert(this.d1, "user", { id: "user_1", email: "alex@example.com", timezone: "UTC" });
+    insert(this.d1, "bots", { id: "bot_1", user_id: "user_1", slug: "chief", role: "chief-of-staff", name: "Chief" });
+    insert(this.d1, "groups", { id: "grp_1", user_id: "user_1", name: "Launch" });
+    insert(this.d1, "channels", { id: "chn_1", user_id: "user_1", slug: "news", name: "news" });
+    objects.get = (kind, name) => this.object(kind as Kind, name);
+    registerAccountAccess({
+      end: async () => void this.order.push("access"),
+      sendDate: async (_user, dates) => void this.emails.push(dates),
+    });
+  }
+  storage(kind: Kind, name: string) {
+    const key = `${kind} ${name}`;
+    if (!this.storages.has(key)) this.storages.set(key, fakeDoStorage());
+    return this.storages.get(key)!;
+  }
+  object<K extends Kind>(kind: K, name: string): Instance<K> & Fake {
+    const key = `${kind} ${name}`;
+    if (!this.instances.has(key)) {
+      const ctx = { storage: this.storage(kind, name), waitUntil: () => undefined };
+      const instance = new (CLASSES[kind] as unknown as new (ctx: unknown, env: unknown) => { onStart(): void })(
+        ctx,
+        this.env,
+      );
+      Object.assign(instance, { name });
+      this.instances.set(key, instance);
+      instance.onStart();
+    }
+    return this.instances.get(key) as Instance<K> & Fake;
+  }
+  /** The next call starts the object again from its storage. */
+  crash(kind: Kind, name: string) {
+    this.instances.delete(`${kind} ${name}`);
+  }
+  get hub() {
+    return this.object("UserHub", "user_1");
+  }
+  get bot() {
+    return this.object("BotAgent", BOT);
+  }
+  runs() {
+    return this.storage("BotAgent", BOT).db.prepare("SELECT status FROM runs").all() as Array<{ status: string }>;
+  }
+}
+const BOT = botAgentName("user_1", "bot_1");
+const groupRun = (runId: string, prompt = "Hello") =>
+  ({ kind: "group", runId, targetId: "grp_1", threadId: "group:grp_1", systemPrompt: "", prompt, meta: {} }) as const;
+
+describe("a stopped account", () => {
+  async function stopped() {
+    const w = new World();
+    // Each object has its tables and one open socket.
+    const closed: number[] = [];
+    for (const [kind, name] of [
+      ["BotAgent", BOT],
+      ["GroupDO", "user_1:grp_1"],
+      ["ChannelDO", "user_1:chn_1"],
+    ] as const)
+      w.object(kind, name).sockets = [{ close: (code) => closed.push(code) }];
+    await w.hub.saveSecret({
+      name: "TOOL_KEY",
+      kind: "tool",
+      vendor: null,
+      binding: { host: "api.example.com", header: "authorization", scheme: "Bearer " },
+      value: "secret-value-0001",
+      backend: "built-in",
+    });
+    insert(w.storage("UserHub", "user_1").db, "push_subscriptions", { id: "push_1" });
+    const engine = (w.bot as unknown as { proactivity(): { createRoutine(r: Row): Promise<{ id: string }> } })[
+      "proactivity"
+    ]();
+    const routine = await engine.createRoutine({ title: "Mail", prompt: "Read my email", schedule: "0 9 * * *" });
+    const before = {
+      d1: contentOf(w.d1),
+      bot: contentOf(w.storage("BotAgent", BOT).db),
+      secrets: await w.hub.listSecrets(),
+    };
+    const dates = await w.hub.startAccountDeletion();
+    return { w, closed, routine, before, dates };
+  }
+
+  it("ends the access first, closes each socket, and sends one email", async () => {
+    const { w, closed, dates } = await stopped();
+    expect(w.order).toEqual(["access", "desktops"]);
+    // Two times: `stopForAccount` runs again in the last step.
+    expect(new Set(closed)).toEqual(new Set([SESSION_ENDED_CLOSE_CODE]));
+    expect(closed).toHaveLength(6);
+    expect(w.emails).toEqual([dates]);
+    expect([...w.hub.alarms.values()].filter((a) => a.callback === "continueAccountDeletion")).toEqual([]);
+    // Also after a restart, no socket opens.
+    w.crash("BotAgent", BOT);
+    const close = vi.fn();
+    w.bot.onConnect({ close } as never);
+    expect(close).toHaveBeenCalledWith(SESSION_ENDED_CLOSE_CODE, expect.any(String));
+  });
+
+  it("starts no Run from a Group, a Channel, a Handoff, an email, a Trigger, a Routine or a Heartbeat", async () => {
+    const { w, routine } = await stopped();
+    for (const restart of [false, true]) {
+      if (restart) w.crash("BotAgent", BOT);
+      const { bot } = w;
+      for (const kind of ["group", "channel", "delegation"] as const)
+        expect((await bot.startSurfaceRun({ ...groupRun(`run_${kind}`), kind })).status).toBe("paused");
+      await bot.receiveTriggerEvent({ eventId: "e1", app: "gmail", event: "new", payload: {} } as never);
+      const next = () =>
+        [...bot.alarms.values()].filter(
+          (a) => a.callback === "fireRoutine" && (a.payload as { routineId: string }).routineId === routine.id,
+        );
+      await bot.fireRoutine({ routineId: routine.id, scheduledFor: new Date(Date.now() - DAY).toISOString() });
+      // The next time stays, and nothing waits to run late.
+      expect(next().length).toBeGreaterThan(0);
+      expect(await bot.missedRuns()).toEqual([]);
+      await bot.runRoutineNow(routine.id).catch(() => undefined);
+      await bot.heartbeat();
+      await expect(bot.startCodingRun({} as never)).rejects.toThrow("[forbidden]");
+      expect(w.runs()).toEqual([]);
+    }
+  });
+
+  it("stops an active Run", async () => {
+    const w = new World();
+    await w.bot.startSurfaceRun(groupRun("run_1", "/slowstep 60"));
+    expect(w.runs()).toHaveLength(1);
+    await w.hub.startAccountDeletion();
+    expect(w.runs().map((r) => r.status)).toEqual(["stopped"]);
+  });
+
+  it("uses no Secret and reaches no device, so no App, Model or person gets a request", async () => {
+    const { w } = await stopped();
+    const fetched = vi.fn();
+    vi.stubGlobal("fetch", fetched);
+    await expect(w.hub.resolveSecretValue("TOOL_KEY", "https://api.example.com/v1")).rejects.toThrow("[forbidden]");
+    expect(await (w.hub as unknown as { devicesOn(): Promise<unknown[]> }).devicesOn()).toEqual([]);
+    expect(w.storage("UserHub", "user_1").db.prepare("SELECT * FROM push_subscriptions").all()).toEqual([]);
+    expect(fetched).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("deletes no data", async () => {
+    const { w, before } = await stopped();
+    expect(contentOf(w.d1)).toEqual(before.d1);
+    expect(contentOf(w.storage("BotAgent", BOT).db)).toEqual(before.bot);
+    expect(await w.hub.listSecrets()).toEqual(before.secrets);
+    // The setting `Pause this Bot` of the User did not change either: the Bot is paused only from outside.
+    expect((await w.bot.getSettings()).paused).toBe(true);
+    w.storage("BotAgent", BOT).kv.delete("account-stopped");
+    w.crash("BotAgent", BOT);
+    expect((await w.bot.getSettings()).paused).toBe(false);
+  });
+});
