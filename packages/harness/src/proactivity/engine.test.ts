@@ -309,6 +309,16 @@ describe("Heartbeat", () => {
     expect((await result(async () => Promise.reject(new Error("Not reachable")))).notify).not.toBe(false);
   });
 
+  it.each([
+    ["stopped", false],
+    ["failed", undefined],
+  ] as const)("a Run that is %s has a Desk item with notify = %s (#228)", async (status, notify) => {
+    const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z" });
+    const { runId } = await t.engine.startRun({ origin: "routine", prompt: "Look" });
+    await t.engine.onRunEnded({ runId, status, reply: "", threadId: "main" });
+    expect(t.desk.get(`routine:${runId}`)!.notify).toBe(notify);
+  });
+
   it("turned off: no alarm, no Run", async () => {
     const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z", settings: { heartbeat: { enabled: false } } });
     await t.engine.ensureSchedules();

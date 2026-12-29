@@ -1,4 +1,4 @@
-import type { PushPayload } from "@duckbot/domain";
+import { isResultNotification, type PushPayload } from "@duckbot/domain";
 import { z } from "zod/v4";
 import type { HarnessEnv } from "../env";
 import { fcmAccess, invalidateFcmAccess } from "./fcm-auth";
@@ -9,9 +9,8 @@ import type { PushOutcome } from "./web-push";
 export function androidData(payload: PushPayload) {
   const { approval, kind, url, deskItemId } = payload;
   // Google can read an Android message. Only a result has the Bot name (#228).
-  const isResult = kind === "routine-result" || kind === "channel-reply";
   return {
-    title: isResult ? payload.title : "Duck Bot",
+    title: isResultNotification(kind) ? payload.title : "Duck Bot",
     message: payload.body,
     // An earlier app has only this channel.
     channelId: "needs_you",
@@ -65,7 +64,8 @@ export async function sendAndroidPush(
         body: JSON.stringify({
           message: {
             token: device.slice("fcm:android:".length),
-            android: { priority: "HIGH", ttl: "300s" },
+            // A result is not urgent, so it can wait one day for a phone that is off, as Web Push does.
+            android: { priority: "HIGH", ttl: isResultNotification(payload.kind) ? "86400s" : "300s" },
             data: androidData(payload),
           },
         }),

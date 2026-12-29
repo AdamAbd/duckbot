@@ -458,7 +458,15 @@ describe("M6 Channels", () => {
     expect(pushes[0]!.size).toBeGreaterThan(100);
     // One more reply in the same Thread updates the same Desk item.
     await api.postReply(CH, threadId, { markdown: "@research-bot and now?" });
-    await until(async () => (await thread(threadId)).replies.length === 3, 30_000, "second Bot reply");
+    // The reply is in the Thread before it is on Desk.
+    await until(
+      async () =>
+        (await api.listDesk({ type: "channel-reply" })).doneWhileAway.some(
+          (d) => d.refId === threadId && d.meta.source?.endsWith("3 replies"),
+        ),
+      30_000,
+      "second Bot reply on Desk",
+    );
     await pause();
     expect(pushes).toHaveLength(1);
 

@@ -173,6 +173,11 @@ export function notificationKindForDesk(type: string): NotificationKind | null {
   }
 }
 
+/** Only `Everything` sends these kinds. */
+export function isResultNotification(kind: NotificationKind): boolean {
+  return kind === "routine-result" || kind === "channel-reply";
+}
+
 type SelectedCard = Pick<NotificationSettings, "needsYou" | "doneWhileAway">;
 
 /**
@@ -186,8 +191,7 @@ export function deskNotification(
 ): { kind: NotificationKind; title: string; body: string } | null {
   const kind = notificationKindForDesk(item.type);
   if (!kind || item.meta["quiet"]) return null;
-  const isResult = kind === "routine-result" || kind === "channel-reply";
-  const wanted = isResult ? settings.doneWhileAway : deskItemNotifies(item) && settings.needsYou;
+  const wanted = isResultNotification(kind) ? settings.doneWhileAway : deskItemNotifies(item) && settings.needsYou;
   return wanted ? { kind, ...notificationText(kind, botName) } : null;
 }
 

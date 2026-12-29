@@ -1,6 +1,6 @@
 /* Duck Bot Web Push service worker (M2).
  *
- * Shows `Needs you` notifications. The payload carries fixed sentences and ids only (never chat
+ * Shows the notifications of the selected card (`Needs you` or `Everything`). The payload carries fixed sentences and ids only (never chat
  * text, Memory, or Secret values). Approval notifications get Deny and Approve actions (D8): the
  * action calls the same approval route as the app, with the session cookie. The server
  * ApprovalStore decides; this file never trusts the payload beyond the ids. It knows an answer from

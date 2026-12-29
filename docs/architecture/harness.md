@@ -522,8 +522,10 @@ Duck Bot sends six notification kinds: **Approval needed**, **Secret needed**, *
 - One rule (`deskNotification` in `packages/domain`) selects the kind and the text for Web Push, Android push, and Desktop alerts.
 - The text is `Finished something.` with the Bot name. It has no chat text, Memory, or Secret value.
 - A Routine result is the result of each background Run that goes to Desk: a Routine, a Trigger, a Heartbeat, or an email.
+- Web Push and Android push keep a result for one day for a device that is off.
 - One Desk item gives one notification on each device. A Thread has one item for all its replies.
 - A result gives no notification and no Toast while a Surface has the chat of the Bot or the Channel open. The first later reply in that Thread, with the Channel closed, gives the notification.
+- A Run that the User stopped gives no notification.
 - A Routine that posts its result to a Channel gives only the notification of the Channel reply.
 - A usage warning and a Dreaming summary give no push. The Toast of a usage warning is `A usage limit is close.`
 
@@ -551,7 +553,7 @@ The daily Run warning for each Bot stays separate.
 - The Desktop app looks for new Desk items each 30 seconds, on every page and with a hidden window. An open chat makes it faster.
 - One item gives one alert on each Desktop, also with more than one chat or window open. An item from before the start of the app gives no alert. It waits in Desk.
 - Before each alert, the app reads the selected card from the server and the switch `This Desktop` on the device. If the card does not load, the app tries again and shows no alert until then. An alert that the choice stopped does not come later.
-- A chat Approval gives no alert if a Surface had the chat open when the Bot asked, as for a push. The rule for results is the same (see above). Usage warnings and Dreaming summaries give no alert.
+- A chat Approval gives no alert if a Surface had the chat open when the Bot asked, as for a push. A result uses the rule in **Results**. Usage warnings and Dreaming summaries give no alert.
 - On macOS, an Approval that a notification can show has `Approve` and `Deny`. All other alerts have no buttons.
 - The notification plugin reports the click on macOS, Windows, and Linux, so the click opens the card. Windows reports it only while the notification is on the screen, not from the Action Center. On Linux, the notification service of the system must report clicks. If a system reports no click, the User opens the app and finds the item in Desk.
 - `backgroundThrottling` is off, so macOS 14 and later do not stop the alerts of a hidden window. An earlier macOS can stop them until the User opens the window.

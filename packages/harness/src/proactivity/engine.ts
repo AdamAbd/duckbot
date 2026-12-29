@@ -375,8 +375,8 @@ export class Proactivity {
       body: done ? deskContent.body.slice(0, 600) : "The Run stopped before it finished.",
       state: "resolved",
       meta: { source, threadId: input.threadId },
-      // The new Thread in the Channel notifies already: one result, one notification.
-      ...(posted ? { notify: false } : {}),
+      // The new Thread in the Channel notifies already: one result, one notification. A User who stopped the Run knows it.
+      ...(posted || input.status === "stopped" ? { notify: false } : {}),
     });
   }
 
