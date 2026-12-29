@@ -54,3 +54,25 @@ it("answers only after Approve or Deny", async () => {
   );
   expect(openWindow).not.toHaveBeenCalled();
 });
+
+it("shows a kind that this version does not know, without buttons (#228)", async () => {
+  const handlers = new Map<string, (event: object) => void>();
+  const showNotification = vi.fn(async () => undefined);
+  const self = {
+    addEventListener: (name: string, handler: (event: object) => void) => handlers.set(name, handler),
+    registration: { showNotification },
+  };
+  // oxlint-disable-next-line no-new-func -- a service worker is a script, not a module
+  new Function("self", SOURCE)(self);
+  const url = "/desk?item=desk_1";
+  const payload = { kind: "routine-result", title: "Alex", body: "Finished something.", url, deskItemId: "desk_1" };
+  const waits: Promise<unknown>[] = [];
+  handlers.get("push")!({ data: { json: () => payload }, waitUntil: (work: Promise<unknown>) => waits.push(work) });
+  await Promise.all(waits);
+  expect(showNotification).toHaveBeenCalledExactlyOnceWith("Alex", {
+    body: "Finished something.",
+    tag: "desk_1",
+    data: { url, approval: null },
+    actions: [],
+  });
+});

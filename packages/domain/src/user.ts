@@ -37,8 +37,15 @@ export const UpdateAccountInput = z.object({
 });
 export type UpdateAccountInput = z.infer<typeof UpdateAccountInput>;
 
-/** Four notification kinds (harness.md#notifications). */
-export const NotificationKind = z.enum(["approval-needed", "secret-needed", "missed-run", "run-started"]);
+/** Notification kinds (harness.md#notifications). `Everything` adds `routine-result` and `channel-reply`. */
+export const NotificationKind = z.enum([
+  "approval-needed",
+  "secret-needed",
+  "missed-run",
+  "run-started",
+  "routine-result",
+  "channel-reply",
+]);
 export type NotificationKind = z.infer<typeof NotificationKind>;
 
 export const NotificationPreferences = z.object({

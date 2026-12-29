@@ -1,4 +1,4 @@
-import type { PushPayload } from "@duckbot/domain";
+import { isResultNotification, type PushPayload } from "@duckbot/domain";
 import { z } from "zod/v4";
 import type { HarnessEnv } from "../env";
 import { fcmAccess, invalidateFcmAccess } from "./fcm-auth";
@@ -8,9 +8,11 @@ import type { PushOutcome } from "./web-push";
 /** Expo reads the action category and the JSON body from an Android data message. */
 export function androidData(payload: PushPayload) {
   const { approval, kind, url, deskItemId } = payload;
+  // Google can read an Android message. Only a result has the Bot name (#228).
   return {
-    title: "Duck Bot",
+    title: isResultNotification(kind) ? payload.title : "Duck Bot",
     message: payload.body,
+    // An earlier app has only this channel.
     channelId: "needs_you",
     ...(approval ? { categoryId: "approval" } : {}),
     body: JSON.stringify({
@@ -62,7 +64,8 @@ export async function sendAndroidPush(
         body: JSON.stringify({
           message: {
             token: device.slice("fcm:android:".length),
-            android: { priority: "HIGH", ttl: "300s" },
+            // A result is not urgent, so it can wait one day for a phone that is off, as Web Push does.
+            android: { priority: "HIGH", ttl: isResultNotification(payload.kind) ? "86400s" : "300s" },
             data: androidData(payload),
           },
         }),

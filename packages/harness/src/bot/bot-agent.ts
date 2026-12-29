@@ -520,7 +520,9 @@ export class BotAgent extends Agent<HarnessEnv> {
         return this.settings().disabledApps.includes(app) ? "off" : "connected";
       },
       putDesk: async (input) => {
-        await (await this.hub()).putDeskItem(input);
+        // A result is also a message in the chat. The User reads it there when the chat is open.
+        const seen = input.type === "routine" && this.chatOpen();
+        await (await this.hub()).putDeskItem(seen ? { ...input, notify: false } : input);
       },
       setDeskState: async (type, refId, state) => {
         await (await this.hub()).setDeskItemState(type, refId, state);
@@ -2742,13 +2744,18 @@ export class BotAgent extends Agent<HarnessEnv> {
     return new ApprovalStore(this.db, this.ids.botId, () => new Date());
   }
 
+  /** True while a Surface shows the chat of this Bot. */
+  private chatOpen(): boolean {
+    return [...this.getConnections()].length > 0;
+  }
+
   /** Never throws. Not awaited before the Run continues or closes: chat works when Desk is slow. */
   private syncDesk(approvalId: string): Promise<void> {
     const desk = new ApprovalDesk({
       botId: this.ids.botId,
       store: () => this.approvals(),
       hub: () => this.hub(),
-      chatOpen: () => [...this.getConnections()].length > 0,
+      chatOpen: () => this.chatOpen(),
       retry: (id) => this.schedule(APPROVAL_DESK_RETRY_SECONDS, "syncApprovalOnDesk", { approvalId: id }),
     });
     return this.track(this.keepAliveWhile(() => desk.sync(approvalId)));

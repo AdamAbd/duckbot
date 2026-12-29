@@ -515,11 +515,23 @@ If the week does not load, or the User is offline, the page says that the Routin
 
 ### Notifications
 
-Duck Bot sends four notification kinds: **Approval needed**, **Secret needed**, **Missed Run**, and **Run started**. [M43](../roadmap/phase-3-notifications.md) adds Routine results and Channel replies for `Everything`.
+Duck Bot sends six notification kinds: **Approval needed**, **Secret needed**, **Missed Run**, **Run started**, **Routine result**, and **Channel reply**. The last two need `Everything`.
+
+**Results (#228):**
+
+- One rule (`deskNotification` in `packages/domain`) selects the kind and the text for Web Push, Android push, and Desktop alerts.
+- The text is `Finished something.` with the Bot name. It has no chat text, Memory, or Secret value.
+- A Routine result is the result of each background Run that goes to Desk: a Routine, a Trigger, a Heartbeat, or an email.
+- Web Push and Android push keep a result for one day for a device that is off.
+- One Desk item gives one notification on each device. A Thread has one item for all its replies.
+- A result gives no notification and no Toast while a Surface has the chat of the Bot or the Channel open. The first later reply in that Thread, with the Channel closed, gives the notification.
+- A Run that the User stopped gives no notification.
+- A Routine that posts its result to a Channel gives only the notification of the Channel reply.
+- A usage warning and a Dreaming summary give no push. The Toast of a usage warning is `A usage limit is close.`
 
 Notifications deliver through four Surfaces: **Mobile push** (Phase 2 FCM), **Web Push**, **Desktop native notification**, and **in-app toast**. Ask for browser notification permission only when the first `Needs you` item arrives, never at sign-up. If notifications are blocked, Settings names the place to allow them: the site settings of the browser, or the phone settings. The Desktop app cannot read a refusal of the operating system, so its row always names the notification settings of the system.
 
-Android uses Firebase Cloud Messaging (FCM) for `Needs you` items. M43 adds the items of `Everything`.
+Android uses Firebase Cloud Messaging (FCM) for the items of the selected card.
 The production Worker gets an OIDC token from `FCM_OIDC`.
 Google Security Token Service exchanges the token through Workload Identity Federation.
 The Worker requests a short-lived FCM access token for the `duckbot-fcm` service account.
@@ -527,7 +539,7 @@ The Worker keeps only the FCM access token in memory. It requests a new token be
 See [Android push](../../apps/web/AGENTS.md#android-push) for deployment steps.
 A push does not go to a device whose session was ended. A log out of a device, a change of the password that logs it out, and a password reset thus also stop its notifications ([details](../roadmap/phase-3-account.md#devices-and-sessions-on-the-server)).
 The mobile app must use the same Firebase project.
-The Worker sends a fixed message and identifiers. The server checks each Approval answer.
+The Worker sends a fixed message and identifiers. A Routine result and a Channel reply also have the Bot name as the title. The other kinds have the title `Duck Bot`. The server checks each Approval answer.
 An unregistered device loses its subscription. A temporary delivery error keeps the subscription.
 
 The User can turn on a warning for Coding Agent limits in Usage. M23 adds one choice for each limit.
@@ -541,7 +553,7 @@ The daily Run warning for each Bot stays separate.
 - The Desktop app looks for new Desk items each 30 seconds, on every page and with a hidden window. An open chat makes it faster.
 - One item gives one alert on each Desktop, also with more than one chat or window open. An item from before the start of the app gives no alert. It waits in Desk.
 - Before each alert, the app reads the selected card from the server and the switch `This Desktop` on the device. If the card does not load, the app tries again and shows no alert until then. An alert that the choice stopped does not come later.
-- A chat Approval gives no alert if a Surface had the chat open when the Bot asked, as for a push. Usage warnings and Dreaming summaries give no alert.
+- A chat Approval gives no alert if a Surface had the chat open when the Bot asked, as for a push. A result uses the rule in **Results**. Usage warnings and Dreaming summaries give no alert.
 - On macOS, an Approval that a notification can show has `Approve` and `Deny`. All other alerts have no buttons.
 - The notification plugin reports the click on macOS, Windows, and Linux, so the click opens the card. Windows reports it only while the notification is on the screen, not from the Action Center. On Linux, the notification service of the system must report clicks. If a system reports no click, the User opens the app and finds the item in Desk.
 - `backgroundThrottling` is off, so macOS 14 and later do not stop the alerts of a hidden window. An earlier macOS can stop them until the User opens the window.
@@ -559,7 +571,7 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 - **States:** A notice is first if this device is off for the first time or if the browser or OS blocks notifications. The first-time notice does not show with `Nothing`. `Turn on` asks for the permission. If the User closes that question, the device stays off without an error. A failed device update shows on its row with `Try again`. A failed save shows one Toast, and the last choice comes back.
 - **Two states:** The choice belongs to the account. The permission, the registration, and the support belong to this device. If one of them does not load or fails, the User can still change the other.
 - **Saved values:** The server saves `needsYou` and `doneWhileAway`. `Needs you` = on and off. `Everything` = on and on. `Nothing` = off and off. The pair off and on is `Everything` at each read (`NotificationSettings` in `packages/domain`), so no saved data changes. An earlier app has two switches. There, `Needs you` goes on again if the User turns it off while `Done while you were away` is on. The User must turn off `Done while you were away` first.
-- **Planned:** The current code has the tab, the three cards, one switch for the current device (#219), and the Desktop alerts (#223). `Everything` shows results only in an open app. [phase-3-notifications.md](../roadmap/phase-3-notifications.md) covers the push of results, the device list, the test, and quiet hours.
+- **Planned:** The current code has the tab, the three cards, one switch for the current device (#219), the Desktop alerts (#223), and the push of results (#228). [phase-3-notifications.md](../roadmap/phase-3-notifications.md) covers the device list, the test, and quiet hours.
 
 **Task** is a work unit with status `todo -> in_progress -> blocked -> done`, one assigned Bot, an origin, and optional dependencies.
 

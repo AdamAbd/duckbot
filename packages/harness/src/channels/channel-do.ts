@@ -62,7 +62,8 @@ export class ChannelDO extends Agent<HarnessEnv> {
         stopRun: (botId, runId) => this.work.stopRun(botId, runId),
         stopAll: (botIds) => this.work.stopAll(botIds),
         putDesk: async (item) => {
-          await (await this.hub()).putDeskItem(item);
+          // The User reads the reply in the open Channel, so no notification.
+          await (await this.hub()).putDeskItem({ ...item, notify: [...this.getConnections()].length === 0 });
         },
         changed: (threadId) => {
           this.broadcast(encodeSyncEvent(SYNC_EVENTS.channelUpdated, { channelId: this.ids.channelId, threadId }));

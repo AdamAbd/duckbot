@@ -157,3 +157,27 @@ it.each(["oidc", "sts", "iam", "expired"])("keeps subscriptions when %s fails", 
   ).toEqual([{ id: "phone", outcome: "failed" }]);
   expect(request).toHaveBeenCalledTimes(stage === "oidc" ? 0 : stage === "sts" ? 1 : 2);
 });
+
+it("sends a result with the Bot name, in the channel that each app version has, and without buttons (#228)", async () => {
+  const url = "/desk?item=d1";
+  for (const kind of ["routine-result", "channel-reply"] as const)
+    expect(androidData({ kind, title: "Alex", body: "Finished something.", url, deskItemId: "d1" })).toEqual({
+      title: "Alex",
+      message: "Finished something.",
+      channelId: "needs_you",
+      body: JSON.stringify({ kind, url, deskItemId: "d1" }),
+    });
+
+  const auth = androidCredentials({
+    ENVIRONMENT: "development",
+    FCM_DEV_PROJECT_ID: "test-app",
+    FCM_DEV_ACCESS_TOKEN: "test-access",
+  })!;
+  const ttl = async (sent: PushPayload) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({}));
+    await sendAndroidPush(auth, [{ id: "phone", endpoint: "fcm:android:example" }], sent, request);
+    return JSON.parse(request.mock.calls[0]![1]!.body as string).message.android.ttl;
+  };
+  expect(await ttl({ kind: "routine-result", title: "Alex", body: "Finished something.", url })).toBe("86400s");
+  expect(await ttl(payload)).toBe("300s");
+});

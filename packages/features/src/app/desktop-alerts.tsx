@@ -34,7 +34,7 @@ function DeskWatcher() {
   const { data, dataUpdatedAt } = useDesk({}, { background: true });
   const startedAt = useRef(Date.now());
   /** `since`: the list has only the newest results, so an old one can come back into it. */
-  const known = useRef<{ ids: Set<string>; since: string }>(null);
+  const known = useRef<{ ids: Set<string>; quiet: Set<string>; since: string }>(null);
 
   const alert = async (items: DeskItem[]) => {
     // Another Surface can change the choice, so ask before each alert.
@@ -57,16 +57,19 @@ function DeskWatcher() {
 
   const check = useEffectEvent(() => {
     if (!data) return;
-    const items = [...data.needsYou, ...data.doneWhileAway];
+    const all = [...data.needsYou, ...data.doneWhileAway];
+    // The User saw these in the open chat or Channel. A later reply in the same Thread can still give an alert.
+    const items = all.filter((i) => !i.meta["quiet"]);
     if (!known.current) {
       // What waited before the start is on Desk and in the badge of the sidebar.
       // The first load can be late, for example without a network: an item from after the start is new.
       const old = items.filter((i) => Date.parse(i.createdAt) <= startedAt.current);
       const since = old.reduce((last, i) => (i.updatedAt > last ? i.updatedAt : last), "");
-      known.current = { ids: new Set(old.map((i) => i.id)), since };
+      known.current = { ids: new Set(old.map((i) => i.id)), quiet: new Set(), since };
     }
-    const { ids, since } = known.current;
-    const added = items.filter((i) => !ids.has(i.id) && i.createdAt >= since);
+    const { ids, quiet, since } = known.current;
+    for (const i of all) if (i.meta["quiet"]) quiet.add(i.id);
+    const added = items.filter((i) => !ids.has(i.id) && (i.createdAt >= since || quiet.has(i.id)));
     if (added.length === 0) return;
     for (const { id } of added) ids.add(id);
     // Without the choice of the User, there is no alert. The next check tries again.
