@@ -54,30 +54,34 @@ const BROWSER = { app: null, user_agent: "Mozilla/5.0 (Windows NT 10.0) Chrome/1
 function world() {
   const storage = fakeDoStorage();
   const state = { failures: 0, sessions: [] as Session[], work: [] as Promise<unknown>[] };
-  const hub = new UserHub(
-    { storage, waitUntil: (work: Promise<unknown>) => void state.work.push(work) } as never,
-    {
-      ENVIRONMENT: "test",
-      DB: {
-        prepare: (query: string) => ({
-          bind: (userId: string) => ({
-            first: async () => ({ name: "Alex", slug: "alex" }),
-            all: async () => {
-              if (query.includes("FROM session") && state.failures-- > 0) throw new Error("D1 is not available");
-              return {
-                results:
-                  query.includes("FROM session") && userId === "user_1"
-                    ? state.sessions.map((s) => ({ created_at: 2, ...s }))
-                    : [],
-              };
-            },
+  const start = () => {
+    const hub = new UserHub(
+      { storage, waitUntil: (work: Promise<unknown>) => void state.work.push(work) } as never,
+      {
+        ENVIRONMENT: "test",
+        DB: {
+          prepare: (query: string) => ({
+            bind: (userId: string) => ({
+              first: async () => ({ name: "Alex", slug: "alex" }),
+              all: async () => {
+                if (query.includes("FROM session") && state.failures-- > 0) throw new Error("D1 is not available");
+                return {
+                  results:
+                    query.includes("FROM session") && userId === "user_1"
+                      ? state.sessions.map((s) => ({ created_at: 2, ...s }))
+                      : [],
+                };
+              },
+            }),
           }),
-        }),
-      },
-    } as never,
-  );
-  Object.assign(hub, { name: "user_1" });
-  hub.onStart();
+        },
+      } as never,
+    );
+    Object.assign(hub, { name: "user_1" });
+    hub.onStart();
+    return hub;
+  };
+  const hub = start();
   let n = 0;
   /** The phones that get the notification of a new item in `Needs you`. */
   const notified = async () => {
@@ -94,7 +98,8 @@ function world() {
       .run(token, `fcm:android:${token}`);
   const records = () => storage.db.prepare("SELECT endpoint FROM push_subscriptions").all().length;
   const register = (token: string, sessionId: string) => hub.registerDevice({ platform: "android", token }, sessionId);
-  return { hub, state, notified, oldRecord, records, register };
+  /** `restart`: the object left the memory, and only its storage stays. */
+  return { hub, restart: start, state, notified, oldRecord, records, register };
 }
 
 beforeEach(() => {
@@ -236,7 +241,7 @@ async function devices(choice: keyof typeof NOTIFICATION_CHOICES) {
     for (let i = 0; i < w.state.work.length; i++) await w.state.work[i];
     return { item, android: sent.payloads, web: sent.web, toasts: sent.toasts };
   };
-  return Object.assign(put, { hub: w.hub, state: w.state });
+  return Object.assign(put, { hub: w.hub, restart: w.restart, state: w.state });
 }
 
 it.each([
@@ -486,16 +491,17 @@ describe("`Send a test` (#237)", () => {
     put.state.sessions.push({ id: "s_d", app: "desktop", user_agent: null });
     await put.hub.reportDevice({ surface: "desktop", state: "on" }, "s_d");
     vi.setSystemTime(new Date("2026-12-11T17:30:00Z"));
-    const test = async () => {
-      Object.assign(sent, { payloads: [], web: [], endpoints: [] });
-      return put.hub.sendTestNotification();
-    };
-    return {
+    const w = {
       hub: put.hub,
-      state: put.state,
-      test,
-      check: async () => (await put.hub.listDesk({}, "s_d")).test,
+      restart: () => void (w.hub = put.restart()),
+      test: () => {
+        Object.assign(sent, { payloads: [], web: [], endpoints: [] });
+        return w.hub.sendTestNotification();
+      },
+      /** The Desktop asks for Desk. */
+      check: async () => (await w.hub.listDesk({}, "s_d")).tests,
     };
+    return w;
   }
 
   it("arrives on each device that is on, also in the quiet hours", async () => {
@@ -503,14 +509,28 @@ describe("`Send a test` (#237)", () => {
     expect(await w.check()).toBeUndefined();
     expect(await w.test()).toEqual({ sent: 3, closed: 0, failed: 0 });
     expect([sent.payloads, sent.web]).toEqual([[TEST], [TEST]]);
-    const id = await w.check();
+    const [id] = (await w.check())!;
     expect(id).toMatch(/^test_/);
     // The Desktop knows the ID, so a lost answer or a second window gives no second alert.
-    expect(await w.check()).toBe(id);
+    expect(await w.check()).toEqual([id]);
+    // A second test before the next check of the Desktop.
+    await w.test();
+    expect(await w.check()).toHaveLength(2);
     // Another Surface reads Desk without it.
-    expect(await w.hub.listDesk()).not.toHaveProperty("test");
+    expect(await w.hub.listDesk()).not.toHaveProperty("tests");
     vi.setSystemTime(new Date("2026-12-11T17:33:00Z"));
     expect(await w.check()).toBeUndefined();
+  });
+
+  it("keeps the tests and the open Desktops when the object leaves the memory, and the Desktop sleeps for a time", async () => {
+    const w = await withDesktop();
+    await w.check();
+    w.restart();
+    vi.setSystemTime(new Date("2026-12-11T17:30:25Z"));
+    expect(await w.test()).toMatchObject({ sent: 3, closed: 0 });
+    w.restart();
+    vi.setSystemTime(new Date("2026-12-11T17:31:30Z"));
+    expect(await w.check()).toHaveLength(1);
   });
 
   it("does not count a closed Desktop, an off device, or a failed push as sent", async () => {

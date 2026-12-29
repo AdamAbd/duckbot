@@ -61,7 +61,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `updatePolicy` | `PATCH /api/bots/:bot/policy` | Preset or Action Class levels. `spend` and `destructive` can never be Allow (`409`). |
 | `setBotBrain` | `PUT /api/bots/:bot/brain` | Per-Bot Main, Background, Backup Model and Effort. |
 | `suggestions` | `GET /api/bots/:bot/suggestions?trigger=@\|/&q=` | Composer suggestions: `@` Apps, `/` Skills. |
-| `listDesk` | `GET /api/desk?bot=&type=` | Desk: `Needs you` and `Done while you were away`. A Desktop app adds `desktop=1`, and the answer can have a `test` to show. |
+| `listDesk` | `GET /api/desk?bot=&type=` | Desk: `Needs you` and `Done while you were away`. A Desktop app adds `desktop=1`, and the answer can have `tests` to show. |
 | `getUsage` | `GET /api/usage?days=` | Usage (ADR 0009). Part 1: Runs per local day and Bot (`bots.runs`), and BYOK tokens per vendor (`bots.rows`). Part 2: Coding Agent limits (`unavailable` until M3). |
 | `getOnboarding` | `GET /api/onboarding` | Onboarding step (A2 to A6, or done), chips, open card. |
 | `applyOnboarding` | `POST /api/onboarding` | `choose-model`, `connect-email-calendar`, `google-sign-in`, `skip`. |

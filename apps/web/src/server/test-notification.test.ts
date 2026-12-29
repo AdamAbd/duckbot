@@ -11,7 +11,10 @@ vi.mock("./bots", () => ({
   findBot: async () => ({ id: "bot_1" }),
   hubStub: async () => ({
     sendTestNotification: async () => (h.tests++, { sent: 1, closed: 0, failed: 0 }),
-    listDesk: async (...input: unknown[]) => (h.desk.push(input), { needsYou: [], doneWhileAway: [], test: "test_1" }),
+    listDesk: async (...input: unknown[]) => (
+      h.desk.push(input),
+      { needsYou: [], doneWhileAway: [], tests: ["test_1"] }
+    ),
   }),
 }));
 // The index of the harness needs the Workers runtime.
@@ -64,7 +67,7 @@ it("permits 5 tests in 10 minutes for one User, also at the same time", async ()
 
 it("gives the session to Desk only when a Desktop asks", async () => {
   const answer = await desk("GET", "/api/desk?desktop=1");
-  expect(API.listDesk.response.parse(await answer.json()).test).toBe("test_1");
+  expect(API.listDesk.response.parse(await answer.json()).tests).toEqual(["test_1"]);
   await desk("GET", "/api/desk");
   expect(h.desk.map((input) => (input as unknown[])[1])).toEqual(["s_1", undefined]);
 });

@@ -90,8 +90,8 @@ export type PutDeskItemInput = z.infer<typeof PutDeskItemInput>;
 export const DeskView = z.object({
   needsYou: z.array(DeskItem),
   doneWhileAway: z.array(DeskItem),
-  /** Only for a Desktop: the ID of a test that it must show (`Send a test`). It has no push address. */
-  test: Id.optional(),
+  /** Only for a Desktop: the IDs of the tests that it must show (`Send a test`). It has no push address. */
+  tests: z.array(Id).optional(),
 });
 export type DeskView = z.infer<typeof DeskView>;
 

@@ -517,8 +517,7 @@ describe("quiet hours (#237)", () => {
     let answer: (devices: unknown[]) => void = () => {};
     open({}, { listNotificationDevices: () => new Promise((resolve) => (answer = resolve)) });
     await card("Needs you");
-    await device();
-    expect(screen.queryByRole("switch", { name: "Quiet hours" })).toBeNull();
+    expect(screen.queryAllByRole("switch")).toEqual([]);
     expect(buttons()).toEqual([]);
     expect(screen.queryByRole("button", { name: "Send a test" })).toBeNull();
     await act(async () => answer([PIXEL]));

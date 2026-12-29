@@ -80,11 +80,12 @@ function DeskWatcher() {
     // Without the choice of the User and the switch, there is no alert. The next check tries again.
     void alert(added).catch(() => added.forEach(({ id }) => ids.delete(id)));
   });
-  const test = data?.test;
+  const tests = data?.tests?.join();
   // `Send a test` from each device. The server knows that this Desktop is on, and it sends a test in the quiet hours too.
   useEffect(() => {
-    if (test && claim(storage, test)) void platform.notify(TEST_NOTIFICATION).catch(() => undefined);
-  }, [test, storage, platform]);
+    for (const id of tests?.split(",") ?? [])
+      if (claim(storage, id)) void platform.notify(TEST_NOTIFICATION).catch(() => undefined);
+  }, [tests, storage, platform]);
   // `dataUpdatedAt` changes with each answer, also when Desk is the same.
   useEffect(() => check(), [dataUpdatedAt]);
   return null;

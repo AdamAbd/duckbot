@@ -37,6 +37,7 @@ import type {
   TaskView,
 } from "@duckbot/domain";
 import {
+  DESKTOP_CHECK_MS,
   isFavorite,
   isOpenDelegation,
   MODEL_CATALOG,
@@ -949,9 +950,6 @@ export function useSuggestions(bot: string, trigger: "@" | "/" | null, q = "") {
 /** Desk has no socket: while the page is visible, it looks for answers from other Surfaces. */
 const DESK_REFRESH_MS = 10_000;
 
-/** For the alerts of the Desktop app: slower, because it runs all day. */
-const DESK_ALERT_REFRESH_MS = 30_000;
-
 /** `live`: for the Desk page. `background`: for the Desktop alerts, also while the window is hidden. */
 export function useDesk(
   filter: { bot?: string; type?: string } = {},
@@ -969,7 +967,7 @@ export function useDesk(
           refetchOnWindowFocus: true,
         }
       : {}),
-    ...(background ? { refetchInterval: DESK_ALERT_REFRESH_MS, refetchIntervalInBackground: true } : {}),
+    ...(background ? { refetchInterval: DESKTOP_CHECK_MS, refetchIntervalInBackground: true } : {}),
   });
 }
 

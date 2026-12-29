@@ -203,6 +203,7 @@ import { catalogNeedsKey, CatalogError, discoverModels, withSlotModels, withSugg
 import { gatewayHosts, workersBase } from "../turn/model-router";
 import { InfisicalClient, InfisicalError, infisicalSource } from "../vault/infisical";
 import { androidCredentials, sendAndroidPush } from "../notifications/android-push";
+import { askedByDesktop, testForDesktops, type OpenDesktops } from "../notifications/open-desktops";
 import { resolveVapidKeys, sendWebPush, type PushOutcome } from "../notifications/web-push";
 import type { BotAgent } from "../bot/bot-agent";
 import { deleteUnusedPictures, PICTURE_CLEANUP_SECONDS } from "./account-pictures";
@@ -261,10 +262,8 @@ const NO_ADDRESS = "device:";
  */
 const REMOVED = "removed:";
 
-/** A Desktop app asks for Desk each 30 seconds. After this time without a question, it is not open. */
-const DESKTOP_OPEN_MS = 45_000;
-/** A test that a Desktop did not get in this time does not come later. */
-const DESKTOP_TEST_MS = 120_000;
+/** `OpenDesktops` in the settings. */
+const OPEN_DESKTOPS_KEY = "openDesktops";
 
 /** One device of `notificationDevices`. The session ID is only for the Worker, which finds the name with it. */
 export interface SavedDevice extends Pick<NotificationDevice, "id" | "app" | "state"> {
@@ -2166,28 +2165,19 @@ export class UserHub extends Agent<HarnessEnv> {
     this.ctx.waitUntil(this.broadcastDesk(row.botId, { deskItemId: row.id, kind: null }).catch(() => undefined));
   }
 
-  /** `desktopSession`: the session of a Desktop app that asks. It is open, and it can have a test to show. */
+  /** `desktopSession`: the session of a Desktop app that asks. This saves that it is open, and gives it its tests. */
   async listDesk(raw: unknown = {}, desktopSession?: string): Promise<DeskView> {
     return rpc(async () => {
       const view = await this.listDeskImpl(raw);
       if (desktopSession === undefined) return view;
-      const test = this.openDesktop(desktopSession)?.test;
-      this.openDesktops.set(desktopSession, { seenAt: Date.now(), ...(test ? { test } : {}) });
-      return test ? { ...view, test: test.id } : view;
+      const { tests, next } = askedByDesktop(this.openDesktops(), desktopSession, Date.now());
+      if (next) this.putSetting(OPEN_DESKTOPS_KEY, next);
+      return tests.length > 0 ? { ...view, tests } : view;
     });
   }
 
-  /**
-   * The Desktop apps that asked for Desk, by session. It is in memory: each open Desktop asks again in 30 seconds, and
-   * that also keeps this object in memory.
-   */
-  private readonly openDesktops = new Map<string, { seenAt: number; test?: { id: string; until: number } }>();
-
-  private openDesktop(sessionId: string | null) {
-    const known = sessionId === null ? undefined : this.openDesktops.get(sessionId);
-    if (!known || Date.now() - known.seenAt > DESKTOP_OPEN_MS) return undefined;
-    const { seenAt, test } = known;
-    return test && test.until > Date.now() ? known : { seenAt };
+  private openDesktops(): OpenDesktops {
+    return this.getSetting<OpenDesktops>(OPEN_DESKTOPS_KEY) ?? {};
   }
 
   private async listDeskImpl(raw: unknown = {}): Promise<DeskView> {
@@ -2541,18 +2531,14 @@ export class UserHub extends Agent<HarnessEnv> {
       if (notificationChoice(this.notificationSettings()) === "nothing")
         throw new Error("[conflict] Notifications are off. Select what to hear about first.");
       const on = await this.devicesOn();
-      const test = { id: `test_${crypto.randomUUID()}`, until: Date.now() + DESKTOP_TEST_MS };
-      const desktops = on.filter((d) => d.surface === "desktop");
-      // An open Desktop has no push address. It gets the test with its next check of Desk.
-      const open = desktops.filter(({ sessionId }) => {
-        const known = this.openDesktop(sessionId);
-        if (known) this.openDesktops.set(sessionId!, { seenAt: known.seenAt, test });
-        return known;
-      });
+      const desktops = on.filter((d) => d.surface === "desktop").map((d) => d.sessionId);
+      // A Desktop has no push address. An open one gets the test with its next check of Desk.
+      const open = testForDesktops(this.openDesktops(), desktops, `test_${crypto.randomUUID()}`, Date.now());
+      this.putSetting(OPEN_DESKTOPS_KEY, open.next);
       const sent = await this.pushTo(on, { kind: "test", ...TEST_NOTIFICATION, url: "/desk" });
       return {
-        sent: sent + open.length,
-        closed: desktops.length - open.length,
+        sent: sent + open.count,
+        closed: desktops.length - open.count,
         failed: on.length - desktops.length - sent,
       };
     });

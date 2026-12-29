@@ -218,6 +218,9 @@ export function notificationApproval(
 
 const RESULT_BODY = "Finished something.";
 
+/** An open Desktop app asks for Desk so often: for its alerts, and for a test. */
+export const DESKTOP_CHECK_MS = 30_000;
+
 /** `Send a test`. It is from no Bot. */
 export const TEST_NOTIFICATION = { title: "Duck Bot", body: "This is a test. Notifications work here." } as const;
 

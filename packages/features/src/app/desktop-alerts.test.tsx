@@ -32,7 +32,7 @@ let server: {
   on: boolean | null;
   switchFails: boolean;
   quietNow: boolean;
-  test?: string;
+  tests?: string[];
 };
 let values: Map<string, string>;
 
@@ -69,7 +69,7 @@ async function openWindow(kind: Platform["kind"] = "desktop") {
     return {
       needsYou: server.items.filter((i) => i.state === "open"),
       doneWhileAway: server.items.filter((i) => i.state !== "open"),
-      ...(server.test ? { test: server.test } : {}),
+      ...(server.tests ? { tests: server.tests } : {}),
     };
   });
   const client = fakeClient({
@@ -257,12 +257,13 @@ it("shows no alert in the quiet hours, and not after them (#237)", async () => {
 it("shows a test one time, also in the quiet hours and with two windows (#237)", async () => {
   const [a, b] = [await openWindow(), await openWindow()];
   expect(a.listDesk).toHaveBeenCalledWith({ desktop: "1" });
-  Object.assign(server, { quietNow: true, test: "test_1" });
+  Object.assign(server, { quietNow: true, tests: ["test_1"] });
   await check();
   await check();
   const shown = [...a.notify.mock.calls, ...b.notify.mock.calls];
   expect(shown).toEqual([[{ title: "Duck Bot", body: "This is a test. Notifications work here." }]]);
-  server.test = "test_2";
+  // Two tests between two checks.
+  server.tests = ["test_1", "test_2", "test_3"];
   await check();
-  expect(a.notify.mock.calls.length + b.notify.mock.calls.length).toBe(2);
+  expect(a.notify.mock.calls.length + b.notify.mock.calls.length).toBe(3);
 });

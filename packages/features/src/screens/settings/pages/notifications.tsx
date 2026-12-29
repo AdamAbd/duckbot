@@ -10,6 +10,7 @@ import {
   type PlatformKind,
 } from "@duckbot/data";
 import {
+  DESKTOP_CHECK_MS,
   NOTIFICATION_CHOICES,
   notificationChoice,
   type LoggedInDevice,
@@ -63,18 +64,19 @@ export function NotificationsPage({ params, open }: Pick<SettingsPageProps, "par
   const settings = useNotificationSettings();
   const save = useUpdateNotificationSettings();
   const device = useThisDevice();
-  const names = useDevices();
-  const current = names.data?.find((d) => d.current);
+  const loggedIn = useDevices();
+  const current = loggedIn.data?.find((d) => d.current);
   const me = useMe();
   // The choice shows at once. After a failed save, the last choice comes back.
   const choice = settings.data && notificationChoice({ ...settings.data, ...(save.isPending ? save.variables : {}) });
-  const waits = (query: { isPending: boolean; isPaused: boolean }) => query.isPending && !query.isPaused;
-  // A part above that loads later moves the parts below it. So they get their controls last.
+  const isLoading = (query: { isPending: boolean; isPaused: boolean }) => query.isPending && !query.isPaused;
+  // A part that loads later moves the controls below it. So the controls below the cards come together, at the end.
   const settled =
-    !waits(settings) &&
-    !waits(names) &&
-    !waits(me) &&
-    !waits(device.devices) &&
+    !isLoading(settings) &&
+    !isLoading(loggedIn) &&
+    !isLoading(me) &&
+    !isLoading(device.devices) &&
+    // A failed first check has no state to wait for.
     (device.state !== "loading" || device.failure !== null);
   const choose = (next: NotificationChoice) =>
     saveOrToast({
@@ -137,8 +139,15 @@ export function NotificationsPage({ params, open }: Pick<SettingsPageProps, "par
       <DeviceSection
         device={device}
         current={current}
+        settled={settled}
         // The box keeps the height of the header, so the switches stay in their place.
-        action={settled && choice && choice !== "nothing" ? <SendTest device={device} /> : <Box className="h-7" />}
+        action={
+          settled && choice && choice !== "nothing" ? (
+            <SendTest device={device} disabled={save.isPending} />
+          ) : (
+            <Box className="h-7" />
+          )
+        }
       />
       {failedToLoad(settings) ? null : (
         <QuietHoursSection
@@ -154,13 +163,15 @@ export function NotificationsPage({ params, open }: Pick<SettingsPageProps, "par
 }
 
 /** One notification to each device that is on. The server uses its send path for real notifications. */
-function SendTest({ device }: { device: ThisDevice }) {
+function SendTest({ device, disabled }: { device: ThisDevice; disabled: boolean }) {
   const send = useSendTestNotification();
   const otherDesktop = device.devices.data?.some((d) => !d.current && d.app === "desktop" && d.state === "on");
   return (
     <Button
       variant="outline"
       size="sm"
+      // The server must have the selected card first.
+      disabled={disabled}
       loading={send.isPending}
       loadingLabel="Sending…"
       onClick={() =>
@@ -198,7 +209,9 @@ function showTestResult({ sent, closed, failed }: TestNotificationResult, otherD
     description:
       description ||
       // It has no push address, so it asks the server each 30 seconds.
-      (otherDesktop ? "A Desktop can take 30 seconds." : "Nothing there? Check the device settings."),
+      (otherDesktop
+        ? `A Desktop can take ${DESKTOP_CHECK_MS / 1000} seconds.`
+        : "Nothing there? Check the device settings."),
   });
 }
 
@@ -242,10 +255,12 @@ function otherDevice({ name, app }: NotificationDevice) {
 function DeviceSection({
   device,
   current,
+  settled,
   action,
 }: {
   device: ThisDevice;
   current: LoggedInDevice | undefined;
+  settled: boolean;
   action: ReactNode;
 }) {
   const { title, noun, icon } = DEVICE[device.kind];
@@ -262,8 +277,7 @@ function DeviceSection({
     );
     setChanges(({ [id]: _, ...rest }) => (failed ? { ...rest, [id]: { on, failed } } : rest));
   };
-  // A failed first check has no state to wait for.
-  if (state === "loading" && !failure)
+  if (!settled)
     return (
       <Box className="flex flex-col gap-2">
         <SectionHeader title="Devices" action={action} />
