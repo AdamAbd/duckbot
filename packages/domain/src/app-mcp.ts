@@ -39,6 +39,8 @@ export interface McpAppKey {
    * gives a tool error with the text `refused`. Without this, the server answers a wrong key with a 401.
    */
   check?: { tool: string; arguments: Record<string, unknown>; refused: RegExp };
+  /** Text of a tool error that means a limit of this vendor. HTTP 429 and common words need no entry. */
+  limit?: RegExp;
 }
 
 export const MCP_APPS: readonly McpCatalogApp[] = [
@@ -99,6 +101,7 @@ export const MCP_APPS: readonly McpCatalogApp[] = [
           arguments: { urls: ["https://example.com"], maxCharacters: 100 },
           refused: /^\w+ error \(401\)/,
         },
+        limit: /^\w+ error \(429\)/,
       },
       scope: [
         { actionClass: "read", text: "Search the web and read public pages" },

@@ -293,7 +293,7 @@ export function McpReviewPage({
   const connected = server.status === "connected";
   const expired = server.signedIn === true && server.status === "needs-sign-in";
   const failed = server.status === "error";
-  const needsKey = server.app ? "add a key on the page of the App" : "pick a Header Secret and add it again";
+  const keyStep = server.app ? "add a key on the page of the App" : "pick a Header Secret and add it again";
   const signInAgain = (client?: McpClientInput | "change") => {
     if (signIn.isPending) return;
     flow.stop();
@@ -317,7 +317,7 @@ export function McpReviewPage({
           {
             id: "server",
             title: mcpServerProblem(server) ?? "Connected",
-            description: connected || failed || expired ? host : `${host} · ${needsKey}`,
+            description: connected || failed || expired ? host : `${host} · ${keyStep}`,
             actions: (
               <>
                 {expired && !flow.signIn ? (

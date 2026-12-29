@@ -10,7 +10,7 @@ Google is an exception for now. On 2026-12-23, the owner deferred direct MCP for
 A server is suitable when it passes these checks:
 
 1. The App vendor operates it over HTTPS.
-2. The User can sign in with OAuth, or connect with their own key of the vendor.
+2. The User can sign in with OAuth, or connect with a BYOK Key of the vendor.
 3. It lists each tool separately, so the User can confirm each Action Class.
 
 An App of the catalog uses a sign-in or a key of the User. It never uses a limit that Users share. The owner decided this on 2026-12-29 ([#283](https://github.com/AdamAbd/duckbot/issues/283)).
@@ -80,7 +80,7 @@ This is the record of [#229](https://github.com/AdamAbd/duckbot/issues/229). Onl
 | Hugging Face | `https://huggingface.co/mcp` | [Documentation](https://huggingface.co/docs/hub/agents-mcp), [server source](https://github.com/huggingface/hf-mcp-server), [terms](https://huggingface.co/terms-of-service) | 3 | `hub_repo_details` | `passed` |
 | Firecrawl | `https://mcp.firecrawl.dev/v2/mcp` | [Documentation](https://docs.firecrawl.dev/mcp-server/keyless), [terms](https://www.firecrawl.dev/terms-of-service) | 3 | `firecrawl_scrape` | `failed`: the server listed its tools, but refused the read and asked for an API key. It stays on Composio |
 
-DeepWiki passed the check, but it is not in the catalog since [#283](https://github.com/AdamAbd/duckbot/issues/283). It has no key and no sign-in, so its Users would share one limit. A User can add it as a custom MCP server.
+DeepWiki passed the check, but it is not in the catalog since [#283](https://github.com/AdamAbd/duckbot/issues/283). It has no key and no sign-in, so its Users would share one limit. A User can add it as a custom MCP server. A connection from #229 becomes a custom MCP server.
 
 The documentation of Context7, DeepWiki, Exa, and Firecrawl permits use without a key. The source of the Hugging Face server says that a request without a token gets read-only tools. The terms of Exa have a general rule against automatic collection of data. Its documentation offers this server to all MCP clients without a key.
 
@@ -121,11 +121,12 @@ The documentation of Context7, DeepWiki, Exa, and Firecrawl permits use without 
 The owner needs a test account at the vendor. No code change is necessary.
 
 1. Open Settings `Apps` and select `+`. Enter the name and the address from the table. Select `Connect`.
-2. If the page asks for a client ID, open the vendor page. Create an OAuth app with the callback address from Duck Bot. Enter the client ID and the secret.
-3. Sign in at the vendor. Examine the tools and confirm one read tool and one write tool.
-4. In a chat, ask the Bot for one read. Then ask for one write, and approve it. Use test data only.
-5. Select `Disconnect`. Make sure that the vendor no longer lists the connection, if it has such a list.
-6. Record the date and the result in the table. After `passed`, add one entry to `MCP_APPS` in `app-mcp.ts` and its name to `app-catalog.test.ts`.
+2. For an App with a BYOK Key, open its page in the catalog instead, and select `Connect`. Create the key on the vendor page. Enter a wrong key first: the page must refuse it. Then enter the correct key, and go to step 4.
+3. If the page asks for a client ID, open the vendor page. Create an OAuth app with the callback address from Duck Bot. Enter the client ID and the secret.
+4. Sign in at the vendor, if it has a sign-in. Examine the tools and confirm one read tool and one write tool.
+5. In a chat, ask the Bot for one read. Then ask for one write, and approve it. Use test data only.
+6. Select `Disconnect`. Make sure that the vendor no longer lists the connection, if it has such a list.
+7. Record the date and the result in the table. After `passed`, add one entry to `MCP_APPS` in `app-mcp.ts` and its name to `app-catalog.test.ts`.
 
 ## Current State
 

@@ -45,15 +45,22 @@ export function AppKeyDialog({
       busy.current = false;
     }
   };
+  const missing = server?.status === "needs-sign-in";
+  let title = `Connect ${app.name}`;
+  let submitLabel = "Connect";
+  if (server) {
+    title = missing ? `Add the ${app.name} key` : `Replace the ${app.name} key`;
+    submitLabel = missing ? "Add" : "Replace";
+  }
   let error = add.error ? errorMessage(add.error) : null;
   if (invalid) error = "Enter the key, without spaces.";
   return (
     <KeyDialog
       service={{ name: app.name, page: appKey.page }}
       onClose={onClose}
-      title={server ? `Replace the ${app.name} key` : `Connect ${app.name}`}
+      title={title}
       description="Duck Bot tests your key and saves it in Vault. Bots never see it."
-      submitLabel={server ? "Replace" : "Connect"}
+      submitLabel={submitLabel}
       submittingLabel="Checking your key…"
       label={`${app.name} key`}
       placeholder="Paste your key"

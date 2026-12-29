@@ -1271,14 +1271,17 @@ it("refuses a key with a space or for an App with a sign-in, and repeats no valu
   expect(w.sent).toEqual([]);
 });
 
-it("never sends the key after a redirect to a different origin", async () => {
-  const w = keyWorld();
-  const id = await w.connected();
-  w.oauth.redirects["/exa/mcp"] = "https://other.vendor.org/exa/mcp";
-  await expect(w.lookup(id)).rejects.toThrow("moved to a different address");
-  await expect(w.add("exa", { value: KEY_2 })).rejects.toThrow("Exa did not connect. Try again.");
-  expect(w.sent.map((x) => new URL(x.url).host)).not.toContain("other.vendor.org");
-});
+it.each(["https://other.vendor.org/exa/mcp", `${ORIGIN}/other/mcp`])(
+  "never sends the key after a redirect to %s",
+  async (to) => {
+    const w = keyWorld();
+    const id = await w.connected();
+    w.oauth.redirects["/exa/mcp"] = to;
+    await expect(w.lookup(id)).rejects.toThrow("moved to a different address");
+    await expect(w.add("exa", { value: KEY_2 })).rejects.toThrow("Exa did not connect. Try again.");
+    expect(new Set(w.sent.map((x) => x.url))).toEqual(new Set([`${ORIGIN}/exa/mcp`]));
+  },
+);
 
 it("replaces the key: the server, its confirmed tools and its id stay, and only new tools need a review", async () => {
   const w = keyWorld();
@@ -1436,6 +1439,84 @@ it("a limit in the words of Exa stops the calls", async () => {
     return Response.json({ jsonrpc: "2.0", id: rpc.id, result: { isError: true, content: [{ type: "text", text }] } });
   };
   await expect(w.lookup(id)).rejects.toThrow('"reason":"limit"');
+  // The same words from a custom server are not a limit of this server: they can be from a page that it read.
+  w.fake.handle = handle;
+  w.storage.db.exec("UPDATE mcp_servers SET catalog_id = NULL, vendor_limit = NULL, auth_secret_name = NULL");
+  w.fake.handle = async (request) => {
+    const body = await request.clone().text();
+    if (!body.includes('"lookup"')) return handle(request);
+    const rpc = JSON.parse(body) as { id: number };
+    const content = [{ type: "text", text: "Fetch error (429)" }];
+    return Response.json({ jsonrpc: "2.0", id: rpc.id, result: { isError: true, content } });
+  };
+  await expect(w.lookup(id)).rejects.toThrow("Fetch error (429)");
+  expect(await w.server()).toMatchObject({ limit: null });
+});
+
+it("a late limit or tool list of the old key does not change the connection of the new one", async () => {
+  for (const what of ["limit", "tools"] as const) {
+    const w = keyWorld();
+    const id = await w.connected();
+    const handle = w.fake.handle;
+    w.fake.handle = async (request) => {
+      const body = await request.clone().text();
+      if (!body.includes(what === "limit" ? '"lookup"' : "tools/list")) return handle(request);
+      w.fake.handle = handle;
+      await w.add("exa", { value: KEY_2 });
+      if (what === "limit") return new Response(null, { status: 429, headers: { "retry-after": "3600" } });
+      const { id } = JSON.parse(body) as { id: number };
+      return Response.json({ jsonrpc: "2.0", id, result: { tools: [] } });
+    };
+    if (what === "limit") await expect(w.lookup(id)).rejects.toThrow('"reason":"limit"');
+    else await w.hub.refreshCustomMcpServer(id);
+    expect(await w.server()).toMatchObject({ status: "connected", limit: null });
+    expect(await w.classes()).toContainEqual(["lookup", "read"]);
+    expect(await w.lookup(id)).toContain("record ok");
+  }
+});
+
+it("refuses a wrong key also when the vendor says it in a usual result", async () => {
+  const w = keyWorld();
+  const handle = w.fake.handle;
+  w.fake.handle = async (request) => {
+    const body = await request.clone().text();
+    if (!body.includes("tools/call")) return handle(request);
+    const { id } = JSON.parse(body) as { id: number };
+    const content = [{ type: "text", text: "Invalid API key. Please check your API key." }];
+    return Response.json({ jsonrpc: "2.0", id, result: { content } });
+  };
+  await expect(w.add("context7", { value: WRONG })).rejects.toThrow(refusedKey("Context7"));
+  await noConnection(w);
+});
+
+it("never replaces a Secret in Infisical that Duck Bot does not know", async () => {
+  const w = keyWorld();
+  await w.hub.connectInfisical({
+    siteUrl: "https://infisical.example",
+    clientId: "fake-client-id",
+    clientSecret: "fake-client-secret-123",
+    projectId: "project-a",
+    defaultBackend: "infisical",
+  });
+  const old = "project-a/prod/duckbot/EXA_API_KEY";
+  w.fake.state.infisicalSecrets.set(old, "value-of-the-user");
+  await w.add("exa", { value: KEY });
+  expect(await w.server()).toMatchObject({ status: "connected", authSecretName: "EXA_API_KEY_2" });
+  // A new key replaces the value that Duck Bot saved.
+  await w.add("exa", { value: KEY_2 });
+  expect(Object.fromEntries(w.fake.state.infisicalSecrets)).toEqual({
+    [old]: "value-of-the-user",
+    [`${old}_2`]: KEY_2,
+  });
+});
+
+it("a connection of DeepWiki from #229 becomes a custom MCP server with the same id", async () => {
+  const w = keyWorld();
+  const id = await w.connected();
+  w.storage.db.exec("UPDATE mcp_servers SET catalog_id = 'deepwiki', auth_secret_name = NULL");
+  const next = keyWorld("user_1", w.fake, w.storage);
+  expect(await next.server()).toMatchObject({ id, app: null });
+  expect(next.storage.db.prepare("SELECT * FROM app_accounts").all()).toEqual([]);
 });
 
 it("adds DeepWiki as a custom MCP server without a key", async () => {

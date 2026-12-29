@@ -292,9 +292,9 @@ it("asks for a key when the connection has none, and stays on the page after it"
   );
   await press("Add key Notion");
   await typeKey("sample-app-key");
-  await press("Replace");
+  await press("Add");
   await waitFor(() => expect(addMcpServer).toHaveBeenCalledOnce());
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Replace the Notion key" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add the Notion key" })).toBeNull());
   expect(href.current).not.toContain("mcp=mcp_1");
 });
 

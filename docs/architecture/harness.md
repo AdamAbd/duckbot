@@ -63,12 +63,12 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 - **Vendor identity:** For example an email address. Composio supplies it. Duck Bot treats it as untrusted text and personal data. It is only in `UserHub` and on the pages of the User. It is never in a log or in a prompt. `Disconnect` deletes it, and each account of this App that a sign-in from Duck Bot made at Composio. An MCP server gives no identity.
 - **Number:** One Composio account and one MCP account for each App. The server refuses a second one. More accounts come with [M35-2](https://github.com/AdamAbd/duckbot/issues/230).
 
-**Apps with a key of the User (#283):** `key` in `app-mcp.ts` marks an App that connects with a key, and never without one. It has the header, the page of the vendor for the key, and the test of the key. Nothing of this comes from a client.
+**Apps with a BYOK Key of the vendor (#283):** `key` in `app-mcp.ts` marks an App that connects with a key, and never without one. It has the header, the page of the vendor for the key, and the test of the key. Nothing of this comes from a client.
 
 - **Connect:** The page asks for the key. `UserHub` tests it first: it reads the tool list, and makes one small read when the vendor lists its tools for a wrong key also. A refused key saves nothing. The page shows the reason at the field.
-- **Storage:** The key is a Vault Secret with the host of the server and the header. No answer, log, or error contains it, and it never goes to a different origin after a redirect. Duck Bot uses an old Secret only when the User selects it, and never changes it.
+- **Storage:** The key is a Vault Secret with the host of the server and the header. No answer, log, or error contains it, and it never goes out after a redirect. Duck Bot uses an old Secret only when the User selects it, and never changes it.
 - **No key, no request:** `mcpClientWith` makes each MCP client, and refuses an App that has no key. The App then shows `Needs a key`. This also applies to a connection from #229, a deleted Secret, and a key that the vendor refuses later. The connection keeps its tools and its Bot switches.
-- **Replace the key:** The connection keeps its ID, its confirmed tools, and its Bot switches. The User reviews each new tool. If the new key does not work, the old one stays.
+- **Replace the key:** The connection keeps its ID, its confirmed tools, and its Bot switches. The User reviews each new tool. If the new key does not work, the old one stays. A late answer to the old key does not change the connection.
 - **Limit:** Each User has their own key, so a limit of the vendor stops the App for this User only. A different key ends the pause.
 
 **Custom HTTPS MCP:** The User adds a custom MCP server with `+` in Settings `Apps`. It accepts a server without sign-in, with OAuth sign-in, or with one Vault Secret in the `Authorization` header. MCP tool annotations are untrusted hints (MCP spec 2026-07-28; `destructiveHint` defaults to `true`). The User confirms each tool's Action Class before Bots use it.
