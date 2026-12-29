@@ -345,6 +345,7 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
 - **Error in the thread:** One error card. It has one button, but a vendor limit has none. A Model key error shows `Update key` and opens its provider. An App with an expired sign-in shows `Reconnect <App>`. All other errors show `Try again`.
   - A custom MCP server shows `<App> did not connect`, with `Reconnect <App>` when its sign-in expired, or `Try again`.
   - A vendor limit shows `<App> reached its limit`. The card shows when the App works again, if the vendor supplies the time.
+  - A Coding Agent without a computer shows `Codex has no computer`, with `Choose Model`. If the selected project is on a different computer than the Coding Agent, nothing starts. The card shows `The computer changed` and has no button.
   - The server saves the reason with the Turn (`problem` of `TurnState` in [work.ts](../../packages/domain/src/work.ts)), so the card stays after a reload.
   - When AI Gateway refuses the server, the card shows `The server could not reach the model. Your key is not the problem.` The operator must correct the token.
   - After a failed App tool, the server asks Composio one time if the sign-in still works.

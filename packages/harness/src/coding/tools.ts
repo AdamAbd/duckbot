@@ -24,6 +24,8 @@ import type { CodingRunManager, StartInput } from "./manager";
 
 const CodingAgentInput = z.object({
   desktopId: z.string().optional(),
+  /** The cloud Computer of the Model Slot. */
+  computerId: z.string().optional(),
   readOnly: z.boolean().optional(),
   projectTask: z.string().optional(),
   agent: CodingAgent.describe("claude-code, codex, or agy"),
@@ -49,6 +51,8 @@ export interface CodingToolContext {
   claude?: ClaudeOptions;
   codex?: CodexOptions;
   desktopId?: string;
+  /** The cloud Computer of the Model Slot. */
+  computerId?: string;
   target?: CodingExecutor;
   budgetSeconds?: number;
   /** Execution target of a background Run (Routine), by turn run id. */
@@ -121,6 +125,7 @@ export function codingTools(ctx: CodingToolContext): HarnessTool[] {
     pinnedFolder: !!i.desktopId,
     agent: i.agent,
     desktopId: ctx.desktopId,
+    computerId: ctx.computerId,
     ...(i.agent === "codex" && ctx.codex ? codexCommand(ctx.codex) : {}),
     ...(i.agent === "claude-code" && ctx.claude ? claudeCommand(ctx.claude) : {}),
     prompt: i.task,
@@ -157,7 +162,8 @@ export function codingTools(ctx: CodingToolContext): HarnessTool[] {
         const where = b.executor ?? ctx.target ?? i.where;
         if (runtime.background || ctx.chatAgent !== i.agent)
           return { error: "Choose this Coding Agent as the Main model for direct chat.", code: "auth_not_allowed" };
-        if (i.desktopId && (where !== "desktop" || i.desktopId !== ctx.desktopId))
+        // Two computers can have the same name, so the Approval of one is never for the other one.
+        if ((i.desktopId && (where !== "desktop" || i.desktopId !== ctx.desktopId)) || i.computerId !== ctx.computerId)
           return { error: "The selected Computer changed. Choose the project again." };
         return runAndWait(
           ctx,
