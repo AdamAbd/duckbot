@@ -1434,7 +1434,7 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
 
 /**
  * Notification events (`duckbot.notification`) as a callback: the shell shows a toast on web and
- * a native notification on Desktop (`usePlatform().notify`). Text is fixed sentences only.
+ * mobile. The Desktop app reads Desk for its alerts (`DesktopAlerts`). Text is fixed sentences only.
  */
 export function useLiveNotifications(
   store: LiveStore,

@@ -165,7 +165,7 @@ export function notificationKindForDesk(type: string): NotificationKind | null {
 }
 
 /** The alert of a routine result or a Channel reply, for `Everything`. */
-const RESULT_BODY = "Finished something.";
+export const RESULT_BODY = "Finished something.";
 
 /**
  * The alert of the Desktop app for one new Desk item, or `null`. `approve`: the alert can have `Approve` and

@@ -23,12 +23,12 @@ const item = (id: string, more: Record<string, unknown> = {}) => ({
 });
 type Item = ReturnType<typeof item>;
 
-let server: { items: Item[]; choice: NotificationChoice; failures: number };
+let server: { items: Item[]; choice: NotificationChoice; failures: number; offline: boolean };
 let values: Map<string, string>;
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  server = { items: [], choice: "needs-you", failures: 0 };
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-29T10:30:00.000Z") });
+  server = { items: [], choice: "needs-you", failures: 0, offline: false };
   values = new Map();
 });
 afterEach(() => {
@@ -46,10 +46,13 @@ const check = () => wait(31_000);
 /** One window of the app on a page without a chat. */
 async function openWindow(kind: Platform["kind"] = "desktop") {
   const notify = vi.fn(async (_input: Parameters<Platform["notify"]>[0]) => undefined);
-  const listDesk = vi.fn(async () => ({
-    needsYou: server.items.filter((i) => i.state === "open"),
-    doneWhileAway: server.items.filter((i) => i.state !== "open"),
-  }));
+  const listDesk = vi.fn(async () => {
+    if (server.offline) throw new Error("offline");
+    return {
+      needsYou: server.items.filter((i) => i.state === "open"),
+      doneWhileAway: server.items.filter((i) => i.state !== "open"),
+    };
+  });
   const client = fakeClient({
     me: async () => ({ user: USER, bots: [BOT] }),
     listBots: async () => [BOT],
@@ -149,6 +152,16 @@ it("shows no alert for an old result that comes back into the list", async () =>
   server.items = [item("old", { type: "routine", state: "resolved", createdAt: old, updatedAt: old })];
   await check();
   expect(app.notify).not.toHaveBeenCalled();
+});
+
+it("shows an alert for an item from after the start, also when Desk first loads later", async () => {
+  server.offline = true;
+  const app = await openWindow();
+  server.offline = false;
+  const at = "2026-12-29T10:30:20.000Z";
+  server.items = [item("new", { createdAt: at, updatedAt: at }), item("old")];
+  await check();
+  expect(app.ids()).toEqual(["new"]);
 });
 
 it("does nothing on web, which has Web Push", async () => {

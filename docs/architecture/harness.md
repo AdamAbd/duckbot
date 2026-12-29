@@ -518,7 +518,7 @@ The daily Run warning for each Bot stays separate.
 **Desktop alerts (#223):**
 
 - The Desktop app looks for new Desk items each 30 seconds, on every page and with a hidden window. An open chat makes it faster.
-- One item gives one alert on each Desktop, also with more than one chat or window open. Items from before the start of the app give no alert. They wait in Desk.
+- One item gives one alert on each Desktop, also with more than one chat or window open. An item from before the start of the app gives no alert. It waits in Desk.
 - Before each alert, the app reads the selected card from the server and the switch `This Desktop` on the device. If the card does not load, the app tries again and shows no alert until then. An alert that the choice stopped does not come later.
 - A chat Approval gives no alert if a Surface had the chat open when the Bot asked, as for a push. Usage warnings and Dreaming summaries give no alert.
 - On macOS, an Approval that a notification can show has `Approve` and `Deny`. All other alerts have no buttons.

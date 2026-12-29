@@ -103,7 +103,7 @@ export const DUCKBOT_EVENTS = {
   error: "duckbot.error",
   /** `{ deskItemId }` — a Desk item was added or changed; refetch Desk. */
   deskUpdated: "duckbot.desk-updated",
-  /** `{ kind, title, body, deskItemId, botId }` — show a toast (web) or a native notification (Desktop). Fixed sentences only. */
+  /** `{ kind, title, body, deskItemId, botId }` — show a toast (web and mobile). `openOnly` is only for an earlier Desktop app. Fixed sentences only. */
   notification: "duckbot.notification",
   /** `{ runId, threadId, seq, type, text, tool, at }` — live (redacted) Coding Agent Run output (M3). */
   codingOutput: "duckbot.coding-output",

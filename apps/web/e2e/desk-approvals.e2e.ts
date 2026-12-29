@@ -272,9 +272,12 @@ describe("a chat Approval on Desk", () => {
     };
     const command = await request('/tool terminal {"command":"ls"}', "terminal");
     expect(await approveInServiceWorker(command.id)).toBe(409);
+    // The User answers a refused request on Desk.
+    a.waitFor(`location.pathname === "/desk"`, 30_000);
     expect((await api.listApprovals(COS, "pending")).map((p) => p.id)).toContain(command.id);
     await api.resolveApproval(COS, command.id, { approved: false });
 
+    a.open(`${servers.webUrl}/chat/${COS}`);
     a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
     const message = await request("/send lina@example.com Fifth", "echo_send");
     expect(await approveInServiceWorker(message.id)).toBe(200);

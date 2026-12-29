@@ -3,7 +3,9 @@
 //! without secret material.
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+#[cfg(target_os = "macos")]
+use tauri::Emitter;
+use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -14,7 +16,7 @@ use crate::bridge::service::{BridgeStatus, PairMethod};
 use crate::bridge::BridgeState;
 use crate::downloads;
 use crate::microphone;
-use crate::notify_actions::{self, NOTIFICATION_ACTION_EVENT};
+use crate::notify_actions;
 use crate::runs::{self, PauseAllResult};
 use crate::state::AppState;
 use crate::urls;
@@ -112,12 +114,9 @@ pub fn notify_approval<R: Runtime>(
             notice,
             move |action| {
                 if action.action == notify_actions::ActionKind::Open {
-                    if let Some(window) = handle.get_webview_window(crate::tray::MAIN_WINDOW) {
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                    }
+                    crate::tray::show_main_window(&handle);
                 }
-                let _ = handle.emit(NOTIFICATION_ACTION_EVENT, action);
+                let _ = handle.emit(notify_actions::NOTIFICATION_ACTION_EVENT, action);
             },
         );
         Ok(true)

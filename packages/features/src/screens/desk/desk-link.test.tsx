@@ -37,7 +37,13 @@ const approval = (id: string, status = "pending") => ({
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 });
 
-let server: { open: object[]; done: object[]; closed: Array<{ id: string }>; approvals: object[] };
+let server: {
+  open: object[];
+  done: object[];
+  closed: Array<{ id: string }>;
+  approvals: object[];
+  failsToClose?: boolean;
+};
 beforeEach(() => void (server = { open: [], done: [], closed: [], approvals: [] }));
 
 function openLink(href: string) {
@@ -53,6 +59,7 @@ function openLink(href: string) {
       return found;
     },
     dismissDeskItem: async (id: string) => {
+      if (server.failsToClose) throw new Error("failed");
       server.closed.push(...(server.done as Array<{ id: string }>).filter((i) => i.id === id));
       server.done = (server.done as Array<{ id: string }>).filter((i) => i.id !== id);
       return { ok: true };
@@ -60,9 +67,11 @@ function openLink(href: string) {
     resolveApproval,
   });
   const url = { current: href };
+  let open: (href: string) => void = () => {};
   function App() {
     const [now, setNow] = useState(href);
     url.current = now;
+    open = setNow;
     const { pathname, search } = new URL(now, "http://test");
     const state = { pathname, search: parseSearch(search), hash: "" };
     return (
@@ -76,7 +85,7 @@ function openLink(href: string) {
       <App />
     </Providers>,
   );
-  return { url, resolveApproval };
+  return { url, open: (to: string) => open(to), resolveApproval };
 }
 const outlined = () => document.querySelector(".ring-2")?.textContent ?? null;
 const text = () => document.body.textContent;
@@ -105,7 +114,7 @@ it("shows the result of an answered item that the User closed, also by the id of
 it.each([
   ["approval", "resolved", "This was already answered."],
   ["approval", "expired", "No answer in 24 hours."],
-  ["secret-request", "resolved", "This was already answered."],
+  ["profile-proposal", "resolved", "This was already answered."],
   ["missed-run", "resolved", "This was already answered."],
 ])("shows a clear message for a %s that is %s and has no saved result", async (type, state, message) => {
   server.closed = [item("a", { type, state })];
@@ -117,12 +126,27 @@ it.each([
 it("keeps an item closed after Got it on its link", async () => {
   server.done = [item("a", { state: "resolved" })];
   server.approvals = [approval("a", "approved")];
-  openLink("/desk?item=a");
+  const { url, open } = openLink("/desk?item=a");
   await waitFor(() => expect(outlined()).toContain("You approved"));
   fireEvent.click(screen.getByRole("button", { name: "Got it" }));
   expect(await screen.findByText("All caught up")).toBeTruthy();
   await act(async () => new Promise((r) => setTimeout(r, 50)));
   expect(text()).not.toContain("Send a");
+  // The same link later shows the result again.
+  expect(url.current).toBe("/desk");
+  act(() => open("/desk?item=a"));
+  await waitFor(() => expect(outlined()).toContain("You approved"));
+});
+
+it("keeps the card and says it when Got it fails", async () => {
+  server.closed = [item("a", { state: "resolved" })];
+  server.approvals = [approval("a", "denied")];
+  server.failsToClose = true;
+  const { url } = openLink("/desk?item=a");
+  await waitFor(() => expect(outlined()).toContain("You denied"));
+  fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+  expect(await screen.findByText("Couldn't close this item. Try again.")).toBeTruthy();
+  expect(url.current).toBe("/desk?item=a");
 });
 
 it("shows a message for an item that does not exist, above the rest of Desk", async () => {

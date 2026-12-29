@@ -185,26 +185,6 @@ pub const fn actions_supported() -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_click_opens_the_item_of_the_notification_and_never_answers() {
-        let click = |action: &str, extra: serde_json::Value| {
-            clicked(
-                &serde_json::from_value(serde_json::json!({
-                    "actionId": action,
-                    "inputValue": null,
-                    "notification": { "id": 7, "title": "Alex", "extra": extra },
-                }))
-                .unwrap(),
-            )
-        };
-        let open = click("tap", serde_json::json!({ "deskItemId": "desk_1" })).unwrap().unwrap();
-        assert_eq!((open.desk_item_id.as_str(), open.action), ("desk_1", ActionKind::Open));
-        // `Run started` has no item: the click opens the app only.
-        assert_eq!(click("tap", serde_json::json!({})), Some(None));
-        assert_eq!(click("dismiss", serde_json::json!({ "deskItemId": "desk_1" })), None);
-        assert!(valid_target("desk_1").is_ok());
-        assert!(valid_target("../me").is_err());
-    }
     use std::sync::Mutex;
 
     struct FakeNotifier(Result<NativeResponse, String>, Mutex<Vec<ApprovalNotice>>);
@@ -250,6 +230,27 @@ mod tests {
         assert!(run(Ok(NativeResponse::None)).is_empty());
         assert!(run(Ok(NativeResponse::ActionButton("Something else".into()))).is_empty());
         assert!(run(Err("not authorized".into())).is_empty());
+    }
+
+    #[test]
+    fn a_click_opens_the_item_of_the_notification_and_never_answers() {
+        let click = |action: &str, extra: serde_json::Value| {
+            clicked(
+                &serde_json::from_value(serde_json::json!({
+                    "actionId": action,
+                    "inputValue": null,
+                    "notification": { "id": 7, "title": "Alex", "extra": extra },
+                }))
+                .unwrap(),
+            )
+        };
+        let open = click("tap", serde_json::json!({ "deskItemId": "desk_1" })).unwrap().unwrap();
+        assert_eq!((open.desk_item_id.as_str(), open.action), ("desk_1", ActionKind::Open));
+        // `Run started` has no item: the click opens the app only.
+        assert_eq!(click("tap", serde_json::json!({})), Some(None));
+        assert_eq!(click("dismiss", serde_json::json!({ "deskItemId": "desk_1" })), None);
+        assert!(valid_target("desk_1").is_ok());
+        assert!(valid_target("../me").is_err());
     }
 
     #[test]

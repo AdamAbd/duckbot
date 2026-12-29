@@ -3236,7 +3236,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   // --------------------------------------------- M2 RPC (Memory, Routines, Tasks)
 
-  /** UserHub tells open sockets about Desk changes (toast, Desktop native notification). */
+  /** UserHub tells open sockets about Desk changes (toast; `openOnly` is only for an earlier Desktop app). */
   async broadcastDeskEvent(value: {
     deskItemId: string;
     kind: string | null;

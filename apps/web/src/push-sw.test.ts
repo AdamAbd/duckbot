@@ -9,7 +9,12 @@ async function click(windows: object[], action = "") {
   const openWindow = vi.fn(async () => null);
   const self = {
     addEventListener: (name: string, handler: (event: object) => void) => handlers.set(name, handler),
-    clients: { matchAll: async () => windows, openWindow },
+    clients: {
+      // The browser hides a page that the worker does not control, if the worker does not ask for it.
+      matchAll: async (query: { includeUncontrolled?: boolean }) =>
+        windows.filter((w) => query.includeUncontrolled || !("uncontrolled" in w)),
+      openWindow,
+    },
   };
   const fetch = vi.fn(async () => ({ ok: true }));
   // oxlint-disable-next-line no-new-func -- a service worker is a script, not a module
@@ -33,10 +38,12 @@ it("opens the item in the open window, and a click alone never answers", async (
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it("opens a new window when there is none, or when the open one refuses", async () => {
+it("opens a new window when there is none, or when it cannot move the open one", async () => {
   expect((await click([])).openWindow).toHaveBeenCalledWith("/desk?item=desk_1");
-  const page = { focus: async () => page, navigate: () => Promise.reject(new TypeError("not controlled")) };
+  const page = { uncontrolled: true, focus: vi.fn(async () => page), navigate: vi.fn() };
   expect((await click([page])).openWindow).toHaveBeenCalledWith("/desk?item=desk_1");
+  // `focus` would use the one permission of the click.
+  expect(page.focus).not.toHaveBeenCalled();
 });
 
 it("answers only after Approve or Deny", async () => {

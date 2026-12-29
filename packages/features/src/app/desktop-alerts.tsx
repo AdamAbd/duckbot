@@ -32,6 +32,7 @@ function DeskWatcher() {
   const platform = usePlatform();
   const { storage } = useFeaturesConfig();
   const { data, dataUpdatedAt } = useDesk({}, { background: true });
+  const startedAt = useRef(Date.now());
   /** `since`: the list has only the newest results, so an old one can come back into it. */
   const known = useRef<{ ids: Set<string>; since: string }>(null);
 
@@ -59,9 +60,10 @@ function DeskWatcher() {
     const items = [...data.needsYou, ...data.doneWhileAway];
     if (!known.current) {
       // What waited before the start is on Desk and in the badge of the sidebar.
-      const since = items.reduce((last, i) => (i.updatedAt > last ? i.updatedAt : last), "");
-      known.current = { ids: new Set(items.map((i) => i.id)), since };
-      return;
+      // The first load can be late, for example without a network: an item from after the start is new.
+      const old = items.filter((i) => Date.parse(i.createdAt) <= startedAt.current);
+      const since = old.reduce((last, i) => (i.updatedAt > last ? i.updatedAt : last), "");
+      known.current = { ids: new Set(old.map((i) => i.id)), since };
     }
     const { ids, since } = known.current;
     const added = items.filter((i) => !ids.has(i.id) && i.createdAt >= since);

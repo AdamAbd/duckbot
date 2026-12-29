@@ -37,6 +37,7 @@ import {
   NotificationSettings,
   notificationKindForDesk,
   notificationText,
+  RESULT_BODY,
   PushSubscriptionInput,
   RegisterDeviceInput,
   UpdateNotificationSettingsInput,
@@ -2008,7 +2009,7 @@ export class UserHub extends Agent<HarnessEnv> {
    * Desk write API (upsert by `(type, refId)`). The harness writes Approval and Secret request
    * items; the Proactivity component writes Routine, Missed Run, Dreaming, and usage items.
    * A new `Needs you` item notifies once: Web Push (if the User allows it) and a WS event that
-   * Surfaces turn into a toast or a Desktop native notification.
+   * Surfaces turn into a toast. The Desktop app reads Desk for its alerts.
    */
   async putDeskItem(raw: unknown): Promise<DeskItem> {
     return rpc(() => this.putDeskItemImpl(raw));
@@ -2216,7 +2217,7 @@ export class UserHub extends Agent<HarnessEnv> {
     return { name: "Your Bot", slug: "chief-of-staff" };
   }
 
-  /** Tell the Bot's open sockets (toast or Desktop native notification). */
+  /** Tell the Bot's open sockets (toast; the Desktop app reads Desk). */
   private async broadcastDesk(
     botId: string,
     value: { deskItemId: string; kind: string | null; title?: string; body?: string; openOnly?: boolean },
@@ -2277,7 +2278,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const kind = notificationKindForDesk(item.type);
     const bot = await this.botRef(item.botId);
     const needsYou = deskItemNotifies(item);
-    const text = kind ? notificationText(kind, bot.name) : { title: bot.name, body: "Finished something." };
+    const text = kind ? notificationText(kind, bot.name) : { title: bot.name, body: RESULT_BODY };
     const wanted = needsYou ? settings.needsYou : settings.doneWhileAway;
     await this.broadcastDesk(item.botId, {
       deskItemId: item.id,
