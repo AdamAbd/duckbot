@@ -13,6 +13,8 @@ import {
   ACTION_CLASSES,
   ACTION_CLASS_LABELS,
   appSource,
+  appStateOfBot,
+  isAppOnForBot,
   type AppCatalogItem,
   type AppConnection,
   type McpClientInput,
@@ -39,8 +41,9 @@ import { appPrompts } from "../app-prompts";
 import { appLogo, mcpServerProblem, relativeDay } from "../catalog";
 import { ConfirmDialog, LoadingRows, RetryButton, errorMessage, failedToLoad } from "../parts";
 import { ConnectButton, DisconnectDialog, useConnectFlow, useSyncConnections } from "./app-connect";
+import { AppAccounts } from "./app-accounts";
 import { AppKeyDialog } from "./app-key";
-import { Example, TriggerWebhook, accountRow, toolCount, toolRow } from "./app-parts";
+import { Example, TriggerWebhook, toolCount, toolRow } from "./app-parts";
 import { Prompts, UsedBy, useBotsWith, usePromptChat } from "./detail-parts";
 import { ClientIdForm, useClientIdRequest } from "./mcp-client-id";
 import { SignInCard, useSignIn } from "./mcp-sign-in";
@@ -135,41 +138,40 @@ function ThroughComposio({
 }) {
   const apps = useApps();
   const flow = useConnectFlow(apps.data);
-  const used = useBotsWith((settings) => !settings.disabledApps.includes(app.toolkit));
+  const used = useBotsWith((settings) =>
+    connection ? isAppOnForBot(connection, settings) : !settings.disabledApps.includes(app.toolkit),
+  );
   const [disconnecting, setDisconnecting] = useState<AppConnection | null>(null);
   useSyncConnections(apps.data, flow.waiting !== null);
-  const connect = (label: "Connect" | "Sign in") => (
-    <ConnectButton label={label} name={`${app.name} through Composio`} toolkit={app.toolkit} flow={flow} />
-  );
+  const name = `${app.name} through Composio`;
   return (
     <>
-      <ListSection
+      <AppAccounts
         legend="Through Composio"
-        items={[
-          connection
-            ? {
-                ...accountRow(connection),
-                actions: (
-                  <>
-                    {connection.status === "connected" ? null : connect("Sign in")}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label={`Disconnect ${app.name} from Composio`}
-                      onClick={() => setDisconnecting(connection)}
-                    >
-                      Disconnect
-                    </Button>
-                  </>
-                ),
-              }
-            : {
-                id: "composio",
-                title: "Triggers",
-                description: `Only needed to wake a Bot when ${app.name} changes. Uses your Composio key.`,
-                actions: connect("Connect"),
-              },
-        ]}
+        toolkit={app.toolkit}
+        name={app.name}
+        signInName={name}
+        app={connection}
+        others={server ? 1 : 0}
+        flow={flow}
+        action={
+          connection ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Disconnect ${app.name} from Composio`}
+              onClick={() => setDisconnecting(connection)}
+            >
+              Disconnect
+            </Button>
+          ) : null
+        }
+        empty={{
+          id: "composio",
+          title: "Triggers",
+          description: `Only needed to wake a Bot when ${app.name} changes. Uses your Composio key.`,
+          actions: <ConnectButton label="Connect" name={name} toolkit={app.toolkit} flow={flow} />,
+        }}
       />
       {flow.error ? <Text className="text-sm text-destructive">{flow.error}</Text> : null}
       {connection ? <UsedBy legend="Used through Composio by" used={used} view="apps" /> : null}
@@ -277,8 +279,9 @@ export function McpAppDetailsPage({
   const [askingKey, setAskingKey] = useState(false);
   const used = useBotsWith((settings) => !server || !settings.disabledMcpServers.includes(server.id));
   const usable = server?.status === "connected" && server.tools.some((t) => t.actionClass !== null);
-  const usedComposio = useBotsWith((settings) => !settings.disabledApps.includes(app.toolkit));
-  const { bot, openChat } = usePromptChat(usable ? used : usedComposio);
+  const usedComposio = useBotsWith((settings) => !!connection && appStateOfBot(connection, settings) === "connected");
+  const chat = usePromptChat(usable ? used : usedComposio);
+  const { bot, openChat } = chat;
 
   if (failedToLoad(servers))
     return (
@@ -379,7 +382,7 @@ export function McpAppDetailsPage({
           onConnected={onReview}
         />
       ) : null}
-      {!canChat ? <Example prompt={prompts[0]} /> : bot ? <Prompts prompts={prompts} onStart={openChat} /> : null}
+      {canChat ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} />}
       {server ? <ListSection legend="Account" items={[serverRow(server)]} /> : null}
       <WhatItCanDo server={server} details={details} onReview={onReview} />
       <UsedBy legend={server ? "Used by" : "Bots that can use it"} used={used} view="apps" />

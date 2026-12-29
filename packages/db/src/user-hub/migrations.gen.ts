@@ -63,6 +63,10 @@ export const migrations: DoMigration[] = [
     "sql": "CREATE TABLE `app_accounts` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`app` text NOT NULL,\n\t`path` text NOT NULL,\n\t`name` text,\n\t`identity` text,\n\t`status` text,\n\t`composio_account_id` text,\n\t`sign_ins` text DEFAULT '[]' NOT NULL,\n\t`unused` text DEFAULT '[]' NOT NULL,\n\t`mcp_server_id` text,\n\t`connected_at` integer,\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL\n);\n--> statement-breakpoint\nCREATE INDEX `app_accounts_app_idx` ON `app_accounts` (`app`);--> statement-breakpoint\nCREATE UNIQUE INDEX `app_accounts_composio_uq` ON `app_accounts` (`composio_account_id`);--> statement-breakpoint\nCREATE UNIQUE INDEX `app_accounts_mcp_uq` ON `app_accounts` (`mcp_server_id`);--> statement-breakpoint\nINSERT OR IGNORE INTO `app_accounts` (`id`, `app`, `path`, `status`, `composio_account_id`, `connected_at`, `created_at`, `updated_at`)\nSELECT 'acc_' || lower(hex(randomblob(16))), `toolkit`, 'composio',\n\tCASE WHEN `connected_account_id` IS NULL AND `status` = 'connected' THEN 'needs-sign-in' ELSE `status` END,\n\t`connected_account_id`, `connected_at`, coalesce(`connected_at`, `updated_at`), `updated_at`\nFROM `apps`;\n"
   },
   {
+    "tag": "0015_app_account_switch",
+    "sql": "ALTER TABLE `app_accounts` ADD `on_for_bots` integer DEFAULT true NOT NULL;"
+  },
+  {
     "tag": "0016_device_switch",
     "sql": "ALTER TABLE `push_subscriptions` ADD `enabled` integer DEFAULT true NOT NULL;--> statement-breakpoint\nALTER TABLE `push_subscriptions` ADD `blocked` integer DEFAULT false NOT NULL;"
   },

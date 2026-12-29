@@ -67,6 +67,8 @@ export const ResolveApprovalInput = z.object({
     .min(0)
     .max(MAX_ROUTINE_CHOICES - 1)
     .optional(),
+  /** `Which account?`: the ID of the App Account that the User selected. */
+  account: z.string().min(1).max(64).optional(),
 });
 export type ResolveApprovalInput = z.infer<typeof ResolveApprovalInput>;
 

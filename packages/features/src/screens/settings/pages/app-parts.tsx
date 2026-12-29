@@ -1,10 +1,5 @@
 import { useAppsWebhook, useRoutines, useSecrets } from "@duckbot/data";
-import {
-  ACTION_CLASS_LABELS,
-  COMPOSIO_WEBHOOK_SECRET_NAME,
-  type AppConnection,
-  type AppToolGroup,
-} from "@duckbot/domain";
+import { ACTION_CLASS_LABELS, COMPOSIO_WEBHOOK_SECRET_NAME, type AppToolGroup } from "@duckbot/domain";
 import {
   Box,
   Button,
@@ -16,9 +11,8 @@ import {
   toast,
   type ListSectionItem,
 } from "@duckbot/ui";
-import { relativeDay } from "../catalog";
 import { LoadingRows, RetryButton, failedToLoad } from "../parts";
-import { COMPOSIO_HOST, connectionProblem } from "./app-connect";
+import { COMPOSIO_HOST } from "./app-connect";
 
 /** Parts that the page of a Composio App and the page of an MCP App have. */
 
@@ -120,20 +114,4 @@ export function TriggerWebhook({ toolkit, onOpenVault }: { toolkit: string; onOp
     );
   const triggers = routines.data?.triggers ?? [];
   return triggers.some((t) => t.app.toLowerCase() === toolkit) ? <Webhook onOpenVault={onOpenVault} /> : null;
-}
-
-export function accountRow(app: AppConnection): ListSectionItem {
-  const title = app.accountLabel ?? `${app.name} account`;
-  if (app.status === "connected")
-    return {
-      id: "account",
-      title,
-      description: app.connectedAt ? `Connected ${relativeDay(app.connectedAt)}` : "Connected",
-    };
-  return {
-    id: "account",
-    title,
-    value: connectionProblem(app),
-    valueTone: "destructive",
-  };
 }

@@ -51,6 +51,8 @@ export const BotSettings = z.object({
   disabledApps: z.array(z.string()).default([]),
   disabledSkills: z.array(z.string()).default([]),
   disabledMcpServers: z.array(z.string()).default([]),
+  /** App Accounts by ID. Without a value, the first account of an App is on and each other one is off (`isAccountOn`). */
+  appAccountChoices: z.record(z.string(), z.boolean()).default({}),
   /** M5: Bot Panel `Profile` → `Instructions`, added to the system prompt of every turn. */
   instructions: z.string().max(4000).default(""),
   /** M5: `Pause this Bot`. A paused Bot starts no turn and no Run until the User turns it on. */
@@ -93,6 +95,8 @@ export const UpdateBotSettingsInput = z.object({
   disabledApps: z.array(z.string()).max(200).optional(),
   disabledSkills: z.array(z.string()).max(200).optional(),
   disabledMcpServers: z.array(z.string()).max(200).optional(),
+  /** By account ID. Only the accounts in it change. No page sends it yet (#234). */
+  appAccountChoices: z.record(z.string().min(1).max(64), z.boolean()).optional(),
   /** M5: Bot Panel `Profile` → `Instructions`. */
   instructions: z.string().trim().max(4000).optional(),
 });

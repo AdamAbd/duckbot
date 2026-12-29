@@ -319,8 +319,12 @@ export function isTriggerChange(toolName: string | undefined): toolName is Trigg
   return TRIGGER_CHANGE_TOOLS.some((name) => name === toolName);
 }
 
+/** Tool that runs an App tool. It waits for the User only when another call of the same answer does. */
+export const APP_TOOL = "use_app_tool";
 /** Tool that runs an App tool after an Approval. The real tool and its values are inside the input. */
 export const APP_APPROVAL_TOOL = "use_app_tool_with_approval";
+/** The question `Which account?`. It is an Approval that needs one of its App Accounts as the answer. */
+export const CHOOSE_ACCOUNT_TOOL = "choose_app_account";
 /** Tool that runs a tool of a custom MCP server. The real tool and its values are inside the input. */
 export const MCP_RUN_TOOL = "use_mcp_tool";
 export const SEND_EMAIL_TOOL = "send_email";
@@ -333,7 +337,8 @@ export function mustReadApproval(toolName: string | undefined): boolean {
     isRoutineChange(toolName) ||
     isTriggerChange(toolName) ||
     toolName === "coding_agent" ||
-    toolName === SEND_EMAIL_TOOL
+    toolName === SEND_EMAIL_TOOL ||
+    toolName === CHOOSE_ACCOUNT_TOOL
   );
 }
 

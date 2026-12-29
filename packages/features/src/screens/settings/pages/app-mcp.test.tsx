@@ -330,3 +330,22 @@ it("asks for a client ID on the page of the App", async () => {
     client: { id: "own-client", issuer: ask.issuer },
   });
 });
+
+it("counts the MCP server and the Composio accounts together", async () => {
+  const accounts = ["a", "b", "c", "d"].map((id, i) => ({
+    id,
+    name: null,
+    identity: `${id}@example.com`,
+    status: "connected",
+    onForBots: i === 0,
+    connectedAt: NOW,
+    updatedAt: NOW,
+  }));
+  open({ listMcpServers: async () => [SERVER] }, [{ ...COMPOSIO, accounts }]);
+  expect(await screen.findByText("5 of 5")).toBeTruthy();
+  expect(screen.queryByText("Add account")).toBeNull();
+  cleanup();
+  open({}, [{ ...COMPOSIO, accounts }]);
+  expect(await screen.findByText("4 of 5")).toBeTruthy();
+  expect(screen.getByText("Add account")).toBeTruthy();
+});

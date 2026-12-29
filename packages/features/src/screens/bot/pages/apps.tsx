@@ -1,5 +1,5 @@
 import { useApps, useBotSettings, useMcpServers } from "@duckbot/data";
-import { appConnectionType, appSource, type Bot } from "@duckbot/domain";
+import { appConnectionType, appSource, appStateOfBot, type Bot } from "@duckbot/domain";
 import { Box, Button, Icon, ListSection, Switch, Text, type ListSectionItem } from "@duckbot/ui";
 import { Blocks, Plus } from "lucide-react";
 import { LoadFailure } from "../../desk/load-failure";
@@ -54,10 +54,12 @@ export function BotAppsView({
           <Text as="span" className="text-destructive">
             {withSource(source, connectionProblem(c))}
           </Text>
-        ) : on ? (
+        ) : !on ? (
+          withSource(source, "Off")
+        ) : appStateOfBot(c, s) === "connected" ? (
           withSource(source, c.accountLabel ?? "Connected")
         ) : (
-          withSource(source, "Off")
+          withSource(source, `${bot.name} can't use the accounts yet`)
         ),
         actions: ready ? (
           <Switch aria-label={label} checked={on} onCheckedChange={toggle("disabledApps", c.toolkit)} />

@@ -119,7 +119,7 @@ it("counts what the User has, and lists an App that needs the User first", async
     expect.stringContaining("Custom, 1 tool"),
   ]);
   fireEvent.click(screen.getByRole("button", { name: "Sign in to Notion" }));
-  await waitFor(() => expect(connectApp).toHaveBeenCalledWith("notion"));
+  await waitFor(() => expect(connectApp).toHaveBeenCalledWith("notion", undefined));
   fireEvent.click(screen.getByRole("button", { name: "Custom" }));
   fireEvent.click(await screen.findByRole("button", { name: /Acme CRM/ }));
   expect(href.current).toBe("/tasks?view=board&settings=apps&mcp=m1");

@@ -1,5 +1,9 @@
 import {
+  accountQuestion,
+  appAccountText,
   APP_APPROVAL_TOOL,
+  APP_TOOL,
+  approvalAccount,
   PUBLISH_REPORT_TOOL,
   CODING_AGENT_LABELS,
   codingApproval,
@@ -730,6 +734,15 @@ export function firstNewIndex(items: readonly ThreadItem[], lastSeen: number | n
   return i;
 }
 
+/** `From Work · alex@example.com` (Figma G87): the one account that the call uses, from the server. */
+function accountLine(a: Pick<ApprovalView, "actionClass" | "input">): string | null {
+  const account = approvalAccount(a.input);
+  const text = account && appAccountText(account);
+  if (!text) return null;
+  const from = a.actionClass === "send" || a.actionClass === "read" || a.actionClass === "spend";
+  return `${from ? "From" : "In"} ${visibleText(text)}`;
+}
+
 /** Approval card copy (Figma C1): `<Bot> wants to send this from your Gmail.` */
 export function approvalDescription(
   botName: string,
@@ -743,6 +756,8 @@ export function approvalDescription(
       return `${botName} wants to start ${coding.place.agent ? agent : "a Coding Agent"}${on}.`;
     return `${agent} wants to ${coding.kind === "command" ? "run this command" : "do this"}${on}.`;
   }
+  const account = accountLine(a);
+  if (account) return account;
   const app = appName(a);
   if (a.toolName === "create_trigger") {
     const slug = (a.input as { app?: unknown } | null)?.app;
@@ -768,7 +783,10 @@ export function approvalDescription(
 /** Docked Approval copy (Figma C7): `Send from your Gmail.` */
 export function dockedDescription(a: Pick<ApprovalView, "actionClass" | "toolName" | "input">): string {
   const app = appName(a);
+  if (accountQuestion(a)) return "Open the card to select an account.";
   if (mustReadApproval(a.toolName)) return "Open the card to see all values.";
+  const account = accountLine(a);
+  if (account) return account;
   switch (a.actionClass) {
     case "send":
       return app ? `Send from your ${app}.` : "Send this.";
@@ -801,9 +819,16 @@ function appName(a: Pick<ApprovalView, "toolName" | "input">): string | null {
 
 /** An App tool runs through one Duck Bot tool: the real tool and its values are inside the input. */
 function appCall({ toolName, input }: Pick<ApprovalView, "toolName" | "input">) {
-  if (toolName !== APP_APPROVAL_TOOL && toolName !== "use_app_tool") return null;
+  if (toolName !== APP_APPROVAL_TOOL && toolName !== APP_TOOL) return null;
   if (!input || typeof input !== "object") return null;
-  const { slug, arguments: values, ...others } = input as Record<string, unknown>;
+  // The line above the values shows the account.
+  const {
+    slug,
+    arguments: values,
+    account: _account,
+    accountOf: _accountOf,
+    ...others
+  } = input as Record<string, unknown>;
   return typeof slug === "string" ? { slug, values, others } : null;
 }
 
@@ -970,6 +995,14 @@ export function approvalResult(
   a: Pick<ApprovalView, "status" | "toolName" | "actionClass" | "summary" | "input" | "closedBy">,
 ): string {
   const newRoutine = routineCard(a) !== null;
+  const question = accountQuestion(a);
+  if (question && a.status !== "expired") {
+    const account = question.accounts.find((x) => x.id === question.account);
+    if (a.status === "approved" && account)
+      return `You selected ${visibleText(appAccountText(account) ?? `your ${question.app} account`)}`;
+    const why = a.closedBy && a.closedBy !== "late" && a.closedBy !== "loading" ? NOT_RUN[a.closedBy] : null;
+    return why ? `No account selected · ${why.charAt(0).toUpperCase()}${why.slice(1)}` : "No account selected";
+  }
   const outcome = newRoutine
     ? "no Routine was created"
     : isRoutineChange(a.toolName) || isTriggerChange(a.toolName)

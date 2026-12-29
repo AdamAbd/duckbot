@@ -31,6 +31,7 @@ import type {
   ModelRef,
   AddCustomProviderInput,
   ChangeCustomProviderInput,
+  ConnectAppInput,
   CustomProviderResult,
   ModelSlots,
   TaskStatus,
@@ -365,6 +366,7 @@ export function useResolveApproval(bot: string, { heard }: { heard?: (id: string
         approved: args.approved,
         editedArgs: args.editedArgs,
         ...(args.choice === undefined ? {} : { choice: args.choice }),
+        ...(args.account === undefined ? {} : { account: args.account }),
       }),
     // Offline, fail now. An answer that waits would run the action later without a click.
     networkMode: "always",
@@ -1224,7 +1226,23 @@ export function useApp(toolkit: string) {
 
 export function useConnectApp() {
   const api = useApiClient();
-  return useMutation({ mutationFn: (toolkit: string) => api.connectApp(toolkit), networkMode: "always" });
+  return useMutation({
+    mutationFn: ({ toolkit, input }: { toolkit: string; input?: ConnectAppInput }) => api.connectApp(toolkit, input),
+    networkMode: "always",
+  });
+}
+
+export function useRenameAppAccount(toolkit: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ account, name }: { account: string; name: string | null }) =>
+      api.renameAppAccount(toolkit, account, { name }),
+    // The name is private.
+    gcTime: 0,
+    networkMode: "always",
+    onSuccess: (data) => qc.setQueryData(queryKeys.apps, data),
+  });
 }
 
 export function useRefreshApps() {

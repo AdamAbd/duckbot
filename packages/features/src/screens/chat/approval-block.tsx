@@ -1,7 +1,8 @@
 import { ApiError, useEmailSettings, useResolveApproval } from "@duckbot/data";
-import { effectiveApprovalStatus, routineCard } from "@duckbot/domain";
+import { accountQuestion, effectiveApprovalStatus, routineCard } from "@duckbot/domain";
 import { ApprovalCard, ApprovalPending, ApprovalResult, EmailSendPreview } from "@duckbot/ui";
 import { useRef, useState, type ReactNode } from "react";
+import { AccountCard } from "./account-card";
 import { CreatedRoutineCard, NewRoutineCard } from "./routine-card";
 import {
   approvalDescription,
@@ -13,8 +14,8 @@ import {
 } from "./thread-model";
 
 type Busy = "approving" | "denying" | null;
-/** `choice`: the selected time of a Routine card. */
-type Answer = { editedArgs?: unknown; choice?: number };
+/** `choice`: the selected time of a Routine card. `account`: the selected App Account. */
+type Answer = { editedArgs?: unknown; choice?: number; account?: string };
 
 /**
  * Resolve through REST; the card changes only when the server confirms (ADR 0011). After an error the
@@ -25,7 +26,7 @@ export function useApprovalActions(bot: string, options?: Parameters<typeof useR
   const pending = useRef(new Set<string>());
   const [busy, setBusy] = useState<Record<string, Busy>>({});
   const [errors, setErrors] = useState<Record<string, string | null>>({});
-  const answer = (id: string, approved: boolean, { editedArgs, choice }: Answer = {}) => {
+  const answer = (id: string, approved: boolean, { editedArgs, choice, account }: Answer = {}) => {
     if (pending.current.has(id)) return;
     pending.current.add(id);
     setErrors((e) => ({ ...e, [id]: null }));
@@ -36,6 +37,7 @@ export function useApprovalActions(bot: string, options?: Parameters<typeof useR
         approved,
         ...(editedArgs !== undefined ? { editedArgs } : {}),
         ...(choice !== undefined ? { choice } : {}),
+        ...(account !== undefined ? { account } : {}),
       })
       .catch((error: unknown) => {
         if (choice !== undefined) {
@@ -92,6 +94,19 @@ export function ApprovalBlock({
   const emailSettings = useEmailSettings({ enabled: maybeEmail });
   const card = routineCard(approval);
   if (card && status === "approved") return <CreatedRoutineCard bot={bot} approvalId={approval.id} card={card} />;
+  const question = accountQuestion(approval);
+  if (question && (status === "pending" || status === "expired"))
+    return (
+      <AccountCard
+        approval={approval}
+        question={question}
+        meta={meta}
+        expired={status === "expired"}
+        busy={busy !== null}
+        error={error ?? null}
+        onChoose={(account) => onAnswer(true, { account })}
+      />
+    );
   if (status === "denied") return <ApprovalResult result="denied" label={approvalResult(approval)} />;
   if (card)
     return (

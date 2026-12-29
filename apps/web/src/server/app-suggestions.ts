@@ -1,4 +1,11 @@
-import type { AppCatalogItem, AppConnection, BotSettings, ComposerSuggestion, McpServerInfo } from "@duckbot/domain";
+import {
+  appStateOfBot,
+  type AppCatalogItem,
+  type AppConnection,
+  type BotSettings,
+  type ComposerSuggestion,
+  type McpServerInfo,
+} from "@duckbot/domain";
 import { hasConfirmedTool } from "./mcp-app-bots";
 
 /**
@@ -12,11 +19,15 @@ export function appSuggestions(
     connections,
     servers,
   }: { catalog: AppCatalogItem[]; connections: AppConnection[]; servers: McpServerInfo[] },
-  { disabledApps, disabledMcpServers }: Pick<BotSettings, "disabledApps" | "disabledMcpServers">,
+  settings: Pick<BotSettings, "disabledApps" | "disabledMcpServers"> & Partial<Pick<BotSettings, "appAccountChoices">>,
 ): ComposerSuggestion[] {
+  const { disabledApps, disabledMcpServers } = settings;
   const on = new Map<string, boolean>();
   const add = (app: string, isOn: boolean) => on.set(app, on.get(app) === true || isOn);
-  for (const c of connections) if (c.status === "connected") add(c.toolkit, !disabledApps.includes(c.toolkit));
+  for (const c of connections) {
+    const state = appStateOfBot(c, settings);
+    if (state !== "not-connected") add(c.toolkit, state === "connected");
+  }
   for (const m of servers)
     if (m.app && m.status === "connected" && hasConfirmedTool(m)) add(m.app, !disabledMcpServers.includes(m.id));
   return (

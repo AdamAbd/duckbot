@@ -7,7 +7,16 @@ import {
   useSaveSecret,
   type AppsResponse,
 } from "@duckbot/data";
-import { COMPOSIO_KEY_NAME, appName, type AppConnection } from "@duckbot/domain";
+import {
+  COMPOSIO_KEY_NAME,
+  allAppAccounts,
+  appAccountLimitText,
+  appAccounts,
+  appName,
+  type AppAccount,
+  type AppConnection,
+  type ConnectAppInput,
+} from "@duckbot/domain";
 import { Button, Icon, InlineEmpty } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plug } from "lucide-react";
@@ -19,17 +28,38 @@ import { ConfirmDialog, RetryButton, errorMessage } from "../parts";
 export const COMPOSIO_HOST = "backend.composio.dev";
 const COMPOSIO_BINDING = { host: COMPOSIO_HOST, header: "x-api-key", scheme: "" };
 const POLL_MS = 3_000;
-const LINK_TTL_MS = 10 * 60_000;
+export const LINK_TTL_MS = 10 * 60_000;
+
+interface SignIn {
+  toolkit: string;
+  /** Without it: the first account of the App. */
+  input?: ConnectAppInput | undefined;
+}
+const isSame = (a: SignIn | null | undefined, b: SignIn) =>
+  a?.toolkit === b.toolkit && JSON.stringify(a.input) === JSON.stringify(b.input);
+
+/** The result of a sign-in, when it has one. `known`: the accounts from before it. */
+function resultOf({ toolkit, input }: SignIn, known: ReadonlySet<string>, apps: AppsResponse) {
+  if (apps.notAdded?.includes(toolkit)) return { error: appAccountLimitText(appName(toolkit)) };
+  const app = apps.connections.find((c) => c.toolkit === toolkit);
+  if (!app) return null;
+  const isNew = appAccounts(app).some((a) => a.id && !known.has(a.id));
+  if (!input) return app.status === "connected" ? { error: null } : null;
+  if ("add" in input) return isNew ? { error: null } : null;
+  if (allAppAccounts(app).some((a) => a.id === input.account && a.status === "connected")) return { error: null };
+  // The User selected another account at the vendor. The server keeps the two apart.
+  return isNew ? { error: "You signed in with a different account, so Duck Bot added it as a new one." } : null;
+}
 
 /**
  * Connect one App: get the Composio sign-in link, open it in the system browser, then poll the
  * connection until it shows up (the link lives 10 minutes).
  */
-function useAppConnect() {
+function useAppConnect(apps: AppsResponse | undefined) {
   const platform = usePlatform();
   const connect = useConnectApp();
   const refresh = useRefreshApps();
-  const [waiting, setWaiting] = useState<{ toolkit: string; url: string } | null>(null);
+  const [waiting, setWaiting] = useState<(SignIn & { url: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   /** From the click to the answer: a second click in the same moment does nothing. */
@@ -46,15 +76,20 @@ function useAppConnect() {
     };
   }, []);
 
-  const start = async (toolkit: string) => {
+  const start = async (signIn: SignIn) => {
     if (busy.current) return;
     busy.current = true;
     setError(null);
+    const app = apps?.connections.find((c) => c.toolkit === signIn.toolkit);
+    const known = new Set((app ? appAccounts(app) : []).map((a) => a.id));
     try {
-      const { redirectUrl: url } = await connect.mutateAsync(toolkit);
+      const { redirectUrl: url } = await connect.mutateAsync({
+        toolkit: signIn.toolkit,
+        ...(signIn.input ? { input: signIn.input } : {}),
+      });
       // The User left the page: do not open a sign-in over the page that they use now.
       if (!open.current) return;
-      setWaiting({ toolkit, url });
+      setWaiting({ ...signIn, url });
       const until = Date.now() + LINK_TTL_MS;
       const stop = () => {
         if (timer.current) clearInterval(timer.current);
@@ -64,10 +99,14 @@ function useAppConnect() {
       timer.current = setInterval(() => {
         void refreshRef
           .current()
-          .then((apps) => apps.connections.some((c) => c.toolkit === toolkit && c.status === "connected"))
+          .then((now) => resultOf(signIn, known, now))
           // One failed poll does not end the sign-in.
-          .catch(() => false)
-          .then((done) => (done || Date.now() > until ? stop() : undefined));
+          .catch(() => null)
+          .then((result) => {
+            if (!result && Date.now() <= until) return;
+            stop();
+            if (result?.error) setError(result.error);
+          });
       }, POLL_MS);
       await platform.openExternal(url);
     } catch (e) {
@@ -79,13 +118,12 @@ function useAppConnect() {
   return { start, waiting, connecting: connect.isPending ? connect.variables : null, error };
 }
 
-/** What is wrong with an App that is not connected. */
-export const connectionProblem = (c: AppConnection) =>
+/** What is wrong with an App or an account that is not connected. */
+export const connectionProblem = (c: Pick<AppAccount, "status" | "connectedAt">) =>
   c.status === "error" ? "Not working" : c.connectedAt ? "Sign in again" : "Sign-in not finished";
 
 /** The User opened a sign-in page in the last 10 minutes and did not finish it. */
-const isSigningIn = (c: AppConnection) =>
-  c.status !== "connected" && Date.now() - Date.parse(c.updatedAt) < LINK_TTL_MS;
+const isSigningIn = (c: AppAccount) => c.status !== "connected" && Date.now() - Date.parse(c.updatedAt) < LINK_TTL_MS;
 
 /**
  * Reads the connections from Composio one time when the page opens, because a sign-in can expire. It
@@ -93,7 +131,7 @@ const isSigningIn = (c: AppConnection) =>
  */
 export function useSyncConnections(apps: AppsResponse | undefined, paused: boolean) {
   const { mutate } = useRefreshApps();
-  const connections = apps?.connections ?? [];
+  const connections = (apps?.connections ?? []).flatMap(allAppAccounts);
   const connectionsRef = useRef(connections);
   connectionsRef.current = connections;
   const asked = useRef(false);
@@ -118,13 +156,13 @@ export function useSyncConnections(apps: AppsResponse | undefined, paused: boole
 
 /** Every way to connect an App: the sign-in, and the Composio key before it when there is none. */
 export function useConnectFlow(apps: AppsResponse | undefined) {
-  const { start, waiting, connecting, error } = useAppConnect();
+  const { start, waiting, connecting, error } = useAppConnect(apps);
   const save = useSaveSecret();
   const qc = useQueryClient();
-  const [keyDialog, setKeyDialog] = useState<{ connectNext?: string } | null>(null);
+  const [keyDialog, setKeyDialog] = useState<{ connectNext?: SignIn } | null>(null);
   const next = keyDialog?.connectNext;
   const count = apps?.catalog.filter((a) => a.connection !== "mcp").length ?? 0;
-  const openKeyDialog = (to: { connectNext?: string }) => {
+  const openKeyDialog = (to: { connectNext?: SignIn }) => {
     // The error of the last key is not for this dialog.
     save.reset();
     setKeyDialog(to);
@@ -134,13 +172,18 @@ export function useConnectFlow(apps: AppsResponse | undefined) {
     connecting,
     error,
     addKey: () => openKeyDialog({}),
-    connect: (toolkit: string) => (apps?.configured ? void start(toolkit) : openKeyDialog({ connectNext: toolkit })),
+    /** The list of the accounts is here. */
+    loaded: apps !== undefined,
+    isBusy: (toolkit: string, input?: ConnectAppInput) =>
+      isSame(waiting, { toolkit, input }) || isSame(connecting, { toolkit, input }),
+    connect: (toolkit: string, input?: ConnectAppInput) =>
+      apps?.configured ? void start({ toolkit, input }) : openKeyDialog({ connectNext: { toolkit, input } }),
     dialog: keyDialog ? (
       <KeyDialog
         service="composio"
         onClose={() => setKeyDialog(null)}
         title="Add your Composio key"
-        description={`${next ? `${appName(next)} connects through Composio. ` : ""}Add your key once, then connect ${count} Apps. The key goes to the Vault. Bots never see it.`}
+        description={`${next ? `${appName(next.toolkit)} connects through Composio. ` : ""}Add your key once, then connect ${count} Apps. The key goes to the Vault. Bots never see it.`}
         submitLabel={next ? "Save and continue" : "Save"}
         submittingLabel="Checking your key…"
         label="Composio key"
@@ -170,6 +213,7 @@ export function ConnectButton({
   name,
   toolkit,
   flow,
+  input,
   primary = false,
   disabled = false,
 }: {
@@ -177,19 +221,20 @@ export function ConnectButton({
   name: string;
   toolkit: string;
   flow: ConnectFlow;
+  input?: ConnectAppInput;
   primary?: boolean;
   disabled?: boolean;
 }) {
-  const waiting = flow.waiting?.toolkit === toolkit;
+  const waiting = isSame(flow.waiting, { toolkit, input });
   return (
     <Button
       variant={primary ? "default" : "outline"}
       size="sm"
       disabled={disabled || flow.connecting !== null}
-      loading={waiting || flow.connecting === toolkit}
+      loading={flow.isBusy(toolkit, input)}
       loadingLabel={waiting ? "Waiting…" : "Connecting…"}
       aria-label={label === "Connect" ? `Connect ${name}` : `Sign in to ${name}`}
-      onClick={() => flow.connect(toolkit)}
+      onClick={() => flow.connect(toolkit, input)}
     >
       {label}
     </Button>
@@ -198,7 +243,7 @@ export function ConnectButton({
 
 export function DisconnectDialog({
   app,
-  description = "Bots can't use this App until you connect it again.",
+  description,
   onClose,
 }: {
   app: AppConnection | null;
@@ -206,12 +251,14 @@ export function DisconnectDialog({
   onClose: () => void;
 }) {
   const disconnect = useDisconnectApp();
+  const count = app ? appAccounts(app).length : 0;
+  const all = count > 1 ? `This disconnects all ${count} accounts. ` : "";
   return (
     <ConfirmDialog
       open={app !== null}
       onOpenChange={(open) => (open ? undefined : onClose())}
       title={`Disconnect ${app?.name ?? ""}?`}
-      description={description}
+      description={all + (description ?? "Bots can't use this App until you connect it again.")}
       confirmLabel="Disconnect"
       pendingLabel="Disconnecting…"
       pending={disconnect.isPending}

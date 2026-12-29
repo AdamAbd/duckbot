@@ -36,6 +36,7 @@ import {
   ChatMessage,
   ComposerSuggestion,
   ConfirmMcpToolsInput,
+  ConnectAppInput,
   ConnectMcpAppInput,
   CreateSecretRequestInput,
   ActivityDayView,
@@ -59,6 +60,7 @@ import {
   NotificationDevice,
   NotificationSettings,
   ProfileEntry,
+  RenameAppAccountInput,
   ProfileProposal,
   PushSubscriptionInput,
   RegisterDeviceInput,
@@ -271,6 +273,8 @@ export const AppsResponse = z.object({
   configured: z.boolean(),
   catalog: z.array(AppCatalogItem),
   connections: z.array(AppConnection),
+  /** Only after a refresh: a sign-in to one of these Apps finished, but the App has five accounts. Nothing was added. */
+  notAdded: z.array(z.string()).optional(),
 });
 export type AppsResponse = z.infer<typeof AppsResponse>;
 
@@ -526,7 +530,7 @@ export const API = {
     body: ResolveApprovalInput,
     response: Approval,
     summary:
-      "Approve, deny, or approve with `editedArgs`. A Routine card takes `choice`, the index of the selected time, and the approval creates the Routine. The response is the confirmed server state; the run continues when every Approval of it is answered.",
+      "Approve, deny, or approve with `editedArgs`. `Which account?` takes `account`, the ID of the selected App Account. A Routine card takes `choice`, the index of the selected time, and the approval creates the Routine. The response is the confirmed server state; the run continues when every Approval of it is answered.",
   }),
   listTurns: route({
     method: "GET",
@@ -569,7 +573,8 @@ export const API = {
     path: "/api/bots/:bot/settings",
     body: UpdateBotSettingsInput,
     response: BotSettings,
-    summary: "Change Heartbeat, Run budget, execution, or App/Skill/MCP toggles.",
+    summary:
+      "Change Heartbeat, Run budget, execution, or App/Skill/MCP toggles. `appAccountChoices` changes only the App Accounts in it.",
   }),
   updatePolicy: route({
     method: "PATCH",
@@ -1180,9 +1185,17 @@ export const API = {
   connectApp: route({
     method: "POST",
     path: "/api/apps/:toolkit/connect",
-    body: undefined,
+    body: ConnectAppInput.optional(),
     response: AppConnectLink,
-    summary: "Composio sign-in link for one App (expires in 10 minutes). Open it in the system browser.",
+    summary:
+      "Composio sign-in link for one App (expires in 10 minutes). Open it in the system browser. `add`: another account, at most five for each App. `account`: a new sign-in to this one.",
+  }),
+  renameAppAccount: route({
+    method: "PATCH",
+    path: "/api/apps/:toolkit/accounts/:account",
+    body: RenameAppAccountInput,
+    response: AppsResponse,
+    summary: "The name of one App Account. `null`: its address is the name again.",
   }),
   getApp: route({
     method: "GET",

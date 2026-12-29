@@ -55,13 +55,17 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 **Catalog Apps with MCP (#224):** `packages/domain/src/app-mcp.ts` contains the servers. The User selects an App, and Duck Bot takes the address from this file. The connection is the same as a custom MCP server, with a catalog ID. All rules below apply to it. An App can also have a Composio connection from before, or for Triggers. Each connection then has its own row and its own switch for each Bot.
 
-**App Accounts (#225):** `UserHub` has one record in `app_accounts` for each connection of an App.
+**App Accounts (#225, #230):** `UserHub` has one record in `app_accounts` for each account of an App.
 
 - **Fields:** The App, the connection path (`composio` or `mcp`), the name from the User, the vendor identity, and the status. For `mcp`, the row in `mcp_servers` has the status. It also says if the account uses a sign-in or a key of the User in Vault. A custom MCP server has no App, so it has no record.
 - **Calls:** Each Composio session has multi-account mode on. A session for a search or a tool call names the accounts that it can use. Each tool call also names one account. Only the session for a sign-in link has no account, because the account does not exist yet. Both come from the record of this User, never from a Model, a tool argument, or a client. Without a connected record, no call goes out.
-- **Source of an account:** Only a sign-in from Duck Bot adds an account. A second sign-in at Composio never replaces it, also when the first one ends. The App then shows `Sign in again`.
-- **Vendor identity:** For example an email address. Composio supplies it. Duck Bot treats it as untrusted text and personal data. It is only in `UserHub` and on the pages of the User. It is never in a log or in a prompt. `Disconnect` deletes it, and each account of this App that a sign-in from Duck Bot made at Composio. An MCP server gives no identity.
-- **Number:** One Composio account and one MCP account for each App. The server refuses a second one. More accounts come with [M35-2](https://github.com/AdamAbd/duckbot/issues/230).
+- **Source of an account:** Only a sign-in from Duck Bot adds an account. A sign-in at Composio itself never replaces it, also when the first one ends. The account then shows `Sign in again`.
+- **New sign-in:** It repairs the same account. If the vendor gives a different vendor identity, the sign-in becomes a new account, which is off for each Bot. The old account still needs a sign-in.
+- **Vendor identity:** For example an email address. Composio supplies it. Duck Bot treats it as untrusted text and personal data. It is in `UserHub`, on the pages of the User, and in the Approvals of the Bot that used the account. The Model gets it only for the accounts that its Bot can use, as data. It is never in a log. `Disconnect` deletes it from `UserHub`, and it stays in the earlier Approvals of the Bot. `Disconnect` also deletes each account of this App that a sign-in from Duck Bot made at Composio. An MCP server gives no identity.
+- **Number:** At most five accounts for each App, through Composio and MCP together. One of them can be through MCP until [#238](https://github.com/AdamAbd/duckbot/issues/238). An account with an expired sign-in counts. A sign-in that did not finish does not count. The server checks the limit before the sign-in and again at its end. `Disconnect` deletes a sign-in that ended too late.
+- **Bots:** The first Composio account of an App is on for the Bots. Each account after it is off for every Bot (`on_for_bots`). `appAccountChoices` in the settings of a Bot can change this for one account. No page writes it until [#234](https://github.com/AdamAbd/duckbot/issues/234).
+- **More than one account for one Bot (#233):** Each call uses one account ID. The server decides it (`tools/app-accounts.ts`), never the Model. The section [Which account?](#which-account) has the rules. As a second check, `UserHub` refuses a call without an account ID before a request goes out.
+- **Name:** The User gives it after the sign-in, or later with `Rename`. It does not go to Composio or to a log. `find_app_tools` gives the Model the ID, the name, and the vendor identity of each account that the Bot can use. The Model reads them as data. Without a name, the page and the cards show the vendor identity.
 
 **Apps with a BYOK Key of the vendor (#283):** `key` in `app-mcp.ts` marks an App that connects with a key, and never without one. It has the header, the page of the vendor for the key, and the test of the key. Nothing of this comes from a client.
 
@@ -128,6 +132,28 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 - Mark a BYOK Key rejected only after repeated `401` or `403` responses.
 - Run long work asynchronously on Computer or Desktop to avoid the 15-minute Durable Object alarm limit.
 
+### Which account?
+
+This applies to each App tool call, also to a read action (#233).
+
+| Case | Result |
+|---|---|
+| The Bot can use one account of the App | The call uses this account |
+| The User selected an account for this answer | The call uses this account |
+| The Model names an account by its ID, and it is the only account that the request names | The call uses this account |
+| All other calls with more than one account | The call becomes the question `Which account?` |
+| The account of the call is gone, or off for the Bot | Nothing runs. A different account never takes its place |
+
+- **Words of the User:** Only the message in the 1:1 chat, or the saved instructions of a Routine. An event, an email, a Group, a Channel, and a Handoff also contain text from other sources. Work from these always asks.
+- **Names in the request:** The text must have the full name with the same capital letters. Other letters count only beside the name of the App, for example `my work Gmail`. A vendor identity does not count, because an address can also be the recipient. When the text names two accounts, the Bot asks.
+- **Question:** It uses the record of an Approval, with the tool name `choose_app_account`, so it waits, expires, and shows in Desk as each Approval does. The server makes the card from the saved accounts. The answer is the ID of one account (`account`). `Approve` without an account gets an error.
+- **After the answer:** A read action that the Policy allows continues at once. A call with the level `Ask` does not run: the Bot asks again with a normal Approval that shows the account. The answer applies only to the Turns of the same answer. The next request asks again. When two calls ask about one App and name no different accounts, one answer is for both.
+- **Approval:** It saves the account ID with its name and its vendor identity, and they are part of the input hash. The Policy Gate reads the account again before the call. A new name, a different vendor identity, `Disconnect`, or a switch that is off makes the Approval invalid. `Approve` then shows an error, and the card stays open for `Deny`. Without a vendor identity, a new sign-in or a new key also makes it invalid. Changed values from a Surface (`editedArgs`) do not count.
+- **Approval from before #233:** It has no account, so it never runs. The User must ask the Bot again.
+- **`Allow` in a Policy:** It applies to an Action Class, and only to accounts that are on for the Bot. A new account is off. With more than one account, the server still asks which one. Auto-Review sees the account and its answer is for this account only.
+- **Composio and MCP together:** Both accounts of an App count. The User selects one of them. The tool of the other connection then refuses the call and tells the Bot which search to use. An MCP account has no name until #238, so each request asks. To stop the question, turn off one of the two connections for the Bot.
+- **Notification:** The question and an App tool have no buttons in a notification.
+
 ## 2. Surface
 
 Duck Bot names the interaction component **Surface** to prevent naming collisions with the Phase 2 **Channel** feature.
@@ -176,7 +202,8 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
     - **Update:** The owner runs `vp run web#apps:tools` after `web#apps:update`. It needs no key.
     - **Prompts:** A prompt goes to the Chief of Staff if the App is on for it, or else to the first Bot that has the App on. The prompt is never in the URL.
     - **Webhook:** An App with a Trigger shows the webhook address with `Copy`, and says that the signing Secret goes in the Vault. The page never shows the value.
-    - **Not in the current code:** Rename, a second account, and the picture for each App. Accounts are in [M35](../roadmap/phase-3-apps.md).
+    - **Accounts:** Each Composio account has a row with its name, its vendor identity, and its status. The page shows the count, for example `2 of 5`. At five accounts, `Add account` goes away and one line says why. The page also says which account the Bots use. `Disconnect` disconnects all accounts of the App until [#235](https://github.com/AdamAbd/duckbot/issues/235).
+    - **Not in the current code:** The picture for each App, and a switch for each account and Bot ([M35](../roadmap/phase-3-apps.md)).
   - **Expired sign-in:** Duck Bot reads the connections one time when the page of an App or the connected list opens. The catalog shows the saved state. A connected App becomes `Sign in again` only when Composio gives its complete list and the App is not active in it. An error, a timeout, or an incomplete list changes nothing. A Trigger of that App stays on. Its event still starts a Run, but the Run cannot use that App.
 - **Skills tab:** A Skill has no logo. It shows its publisher.
   - **Catalog:** Topic cards are first, each with an icon. `Official` is the first card and `All topics` is the last card. Desktop shows six cards and mobile shows four. The most installed Skills follow in a ranked list. `Add` opens the details page.
@@ -616,7 +643,7 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 - **Desk copy:** `ApprovalDesk` (`permissions/approval-desk.ts`) copies the saved status of each Approval to Desk. It never decides. If Desk does not answer, chat continues and an alarm tries again after 30 seconds. The store keeps the last status that Desk got, so the next start of the Bot finishes a copy that a restart stopped.
   - An Approval from chat sends no push while a Surface has the chat of this Bot open. A chat in a hidden tab or window is open too. An Approval from background work always sends one.
   - Chat and Desk use one presenter (`approvalRows` and `approvalResult`). It shows every field with the same labels, and the same result text for each Action Class. Vault values stay redacted.
-  - An App tool shows its App, its action, and each value. Known fields have clear labels, for example `To`. All other fields show their own name.
+  - An App tool shows its account, for example `From Work · alex@example.com`, its App, its action, and each value. Known fields have clear labels, for example `To`. All other fields show their own name.
   - Groups and Channels use the same card. They look for an answer from a different Surface each 10 seconds.
   - A waiting card shows `Needs your Approval` in orange. After an error, the card stays open and shows a message.
   - The Approval saves why it closed without an answer: a new message, Stop, or the end of the Run. `You denied` shows only after the User selects `Deny`.
