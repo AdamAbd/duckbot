@@ -71,7 +71,7 @@ export function allAppAccounts(app: AppConnection): AppAccount[] {
 }
 
 /** An account counts after its first sign-in, also when that sign-in expired. */
-export const isAppAccount = (a: { status: AppStatus | null; connectedAt: unknown }) =>
+export const isAppAccount = (a: { status: AppConnection["status"] | null; connectedAt: unknown }) =>
   a.status === "connected" || a.connectedAt !== null;
 
 /** The accounts that the User has. */

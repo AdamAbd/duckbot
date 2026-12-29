@@ -347,9 +347,7 @@ describe("several accounts", () => {
     expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: " Home " } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(renameAppAccount).toHaveBeenCalledExactlyOnceWith("gmail", "b", { name: "Home" }),
-    );
+    await waitFor(() => expect(renameAppAccount).toHaveBeenCalledExactlyOnceWith("gmail", "b", { name: "Home" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Name this account" })).toBeNull());
   }, 15_000);
 

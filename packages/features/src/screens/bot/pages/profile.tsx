@@ -129,7 +129,9 @@ export function ProfileTab({
   const onApps =
     settings && apps && servers
       ? [
-          ...apps.connections.filter((c) => isAppOnForBot(c, settings)).map((c) => ({ id: c.toolkit, app: c.toolkit, name: c.name })),
+          ...apps.connections
+            .filter((c) => isAppOnForBot(c, settings))
+            .map((c) => ({ id: c.toolkit, app: c.toolkit, name: c.name })),
           // An App with two connections shows one logo.
           ...servers
             .filter((m) => !settings.disabledMcpServers.includes(m.id))
