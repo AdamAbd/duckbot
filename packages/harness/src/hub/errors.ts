@@ -9,13 +9,15 @@ import { ApprovalNotFoundError, ApprovalStateError } from "../permissions/approv
  */
 export type RpcErrorCode =
   | "bad_request"
+  | "unauthorized"
   | "not_found"
   | "conflict"
   | "model_key_missing"
   | "model_stopped"
   | "forbidden";
 
-export const RPC_ERROR = /^\[(bad_request|not_found|conflict|model_key_missing|model_stopped|forbidden)\] (.*)$/s;
+export const RPC_ERROR =
+  /^\[(bad_request|unauthorized|not_found|conflict|model_key_missing|model_stopped|forbidden)\] (.*)$/s;
 
 export function codedError(code: RpcErrorCode, message: string): Error {
   return new Error(`[${code}] ${message}`);
@@ -34,6 +36,7 @@ export function toRpcError(error: unknown): unknown {
   }
   if (error instanceof ApprovalNotFoundError) return codedError("not_found", "Approval not found");
   if (error.name === "ZodError") return codedError("bad_request", "Invalid request");
+  if (error.name === "WebhookVerificationError") return codedError("unauthorized", error.message);
   if (error.name === "ModelKeyMissingError") return codedError("model_key_missing", "Add a Model key first");
   const status = (error as { status?: unknown }).status;
   if (typeof status === "number") {

@@ -89,7 +89,7 @@ export async function botBySlug(userId: string, slug: string) {
   return { bot, stub: await botStub(userId, bot.id) };
 }
 
-/** The User's Chief of Staff (onboarding, Trigger events, Apps). */
+/** The User's Chief of Staff (onboarding, Apps). */
 export async function chiefOfStaff(userId: string): Promise<Bot> {
   const bots = await listBots(userId);
   const bot = bots.find((b) => b.role === "chief-of-staff") ?? bots[0];

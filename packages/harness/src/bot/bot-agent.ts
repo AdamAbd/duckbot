@@ -556,6 +556,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       },
       isAccountOn: async (app, accountId) =>
         triggerAccounts(await this.findAppAccounts({ app }))?.accounts.some((a) => a.id === accountId) ?? false,
+      hasTurn: (runId) => this.turnRowsOf(runId).length > 0,
       accountsOfOldTriggers: async (triggers) => (await this.hub()).accountsOfOldTriggers(triggers),
       putDesk: async (input) => {
         // A result is also a message in the chat. The User reads it there when the chat is open.
@@ -3577,9 +3578,10 @@ export class BotAgent extends Agent<HarnessEnv> {
   async receiveTriggerEvent(event: TriggerEventInput): Promise<void> {
     if (this.deletion || this.accountStopped) return;
     logEvent("info", "trigger.received", { botId: this.ids.botId, eventId: event.eventId.slice(0, 64) });
-    await this.proactivity().onTriggerEvent(event);
+    const started = await this.proactivity().onTriggerEvent(event);
     const hook = proactivityHooks().onTriggerEvent;
-    if (hook) await hook(this.handle(), event);
+    // Each Bot of the User is asked: one without a matching Trigger must not get the event.
+    if (hook && started.length > 0) await hook(this.handle(), event);
   }
 
   // ------------------------------------------------- scheduled callbacks

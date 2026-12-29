@@ -45,7 +45,7 @@ export interface BotHandle {
 }
 
 export interface ProactivityHooks {
-  /** A verified Composio Trigger event for this Bot. Default: log only. */
+  /** A verified Composio event that started a Trigger of this Bot. Default: log only. */
   onTriggerEvent?: (bot: BotHandle, event: TriggerEventInput) => Promise<void>;
   /** A background Run ended (for Desk `Done while you were away`). */
   onBackgroundRunEnded?: (bot: BotHandle, run: { runId: string; status: string; origin: string }) => Promise<void>;
