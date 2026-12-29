@@ -29,6 +29,27 @@ export type ToolInfo = z.infer<typeof ToolInfo>;
 
 export const AppStatus = z.enum(["connected", "needs-sign-in", "error"]);
 
+/** One App has at most this number of accounts, through Composio and MCP together (OD-14.4). */
+export const MAX_APP_ACCOUNTS = 5;
+
+/** One account of an App through Composio. */
+export const AppAccount = z.object({
+  /** Empty only for an account from a server of before #230. */
+  id: z.string().max(64),
+  /** The name from the User. */
+  name: z.string().nullable(),
+  /** Who signed in, for example an email address. Personal data and untrusted text. */
+  identity: z.string().nullable(),
+  status: AppStatus,
+  /** False for each account after the first one: a Bot can use it only after a choice of the User for that Bot. */
+  onForBots: z.boolean(),
+  /** Null: the User did not finish the first sign-in. It is not an account yet. */
+  connectedAt: Timestamp.nullable(),
+  updatedAt: Timestamp,
+});
+export type AppAccount = z.infer<typeof AppAccount>;
+
+/** An App through Composio. `status`, `accountLabel` and the dates are the ones of the account that Bots use first. */
 export const AppConnection = z.object({
   /** Composio toolkit slug, for example `gmail`. */
   toolkit: z.string().min(1).max(64),
@@ -37,8 +58,71 @@ export const AppConnection = z.object({
   accountLabel: z.string().nullable().default(null),
   connectedAt: Timestamp.nullable().default(null),
   updatedAt: Timestamp,
+  /** The oldest is first. Read them with `appAccounts`. */
+  accounts: z.array(AppAccount).default([]),
 });
 export type AppConnection = z.infer<typeof AppConnection>;
+
+/** All accounts of an App, also a sign-in that did not finish. A server from before #230 sends no list. */
+export function allAppAccounts(app: AppConnection): AppAccount[] {
+  if (app.accounts?.length) return app.accounts;
+  const { status, accountLabel, connectedAt, updatedAt } = app;
+  return [{ id: "", name: null, identity: accountLabel, status, onForBots: true, connectedAt, updatedAt }];
+}
+
+/** An account counts after its first sign-in, also when that sign-in expired. */
+export const isAppAccount = (a: Pick<AppAccount, "status" | "connectedAt">) =>
+  a.status === "connected" || a.connectedAt !== null;
+
+/** The accounts that the User has. */
+export const appAccounts = (app: AppConnection): AppAccount[] => allAppAccounts(app).filter(isAppAccount);
+
+/** The name from the User, else the address. */
+export const appAccountLabel = (account: Pick<AppAccount, "name" | "identity">, app: string): string =>
+  account.name ?? account.identity ?? `${app} account`;
+
+/** What the User selected for one Bot, by account ID. Without a value, the first account is on and each other one is off. */
+export type AppAccountChoices = Readonly<Record<string, boolean>>;
+
+export const isAccountOn = (account: Pick<AppAccount, "id" | "onForBots">, choices: AppAccountChoices = {}): boolean =>
+  choices[account.id] ?? account.onForBots;
+
+/** Can this Bot use this App now? `off`: the App, or each account that works, is off for the Bot. */
+export function appStateOfBot(
+  app: AppConnection,
+  bot: { disabledApps: ReadonlyArray<string>; appAccounts?: AppAccountChoices },
+): "connected" | "off" | "not-connected" {
+  const working = allAppAccounts(app).filter((a) => a.status === "connected");
+  if (working.length === 0) return "not-connected";
+  if (bot.disabledApps.includes(app.toolkit)) return "off";
+  if (working.some((a) => isAccountOn(a, bot.appAccounts))) return "connected";
+  // An account that is on, but needs a sign-in: the other accounts do not replace it.
+  return appAccounts(app).some((a) => isAccountOn(a, bot.appAccounts)) ? "not-connected" : "off";
+}
+
+export const appAccountLimitText = (app: string) =>
+  `You have ${MAX_APP_ACCOUNTS} ${app} accounts. One App can have ${MAX_APP_ACCOUNTS}.`;
+
+/** Without a value: the first sign-in of an App, or a new sign-in to its first account. */
+export const ConnectAppInput = z.union([
+  /** Another account. */
+  z.strictObject({ add: z.literal(true) }),
+  /** A new sign-in to this account. */
+  z.strictObject({ account: z.string().min(1).max(64) }),
+]);
+export type ConnectAppInput = z.infer<typeof ConnectAppInput>;
+
+/** One line of plain text. `null`: the address is the name again. */
+export const RenameAppAccountInput = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u, "Use one line of plain text")
+    .nullable(),
+});
+export type RenameAppAccountInput = z.infer<typeof RenameAppAccountInput>;
 
 export const AppCatalogItem = z.object({
   toolkit: z.string().min(1).max(64),

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ApiError } from "@duckbot/data";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { SettingsHost } from "../settings-host";
 import { BOT, MemoryNavigation, NOW, Providers, fakeClient, stubDom } from "../test-utils";
 
@@ -157,14 +157,14 @@ it("shows why a key is not accepted, then saves the good key and starts one sign
   fireEvent.click(busy);
   fireEvent.keyDown(screen.getByLabelText("Composio key"), { key: "Enter" });
   answer();
-  await waitFor(() => expect(connectApp).toHaveBeenCalledWith("gmail"));
+  await waitFor(() => expect(connectApp).toHaveBeenCalledWith("gmail", undefined));
   await waitFor(() => expect(screen.queryByLabelText("Composio key")).toBeNull());
   expect(connectApp).toHaveBeenCalledOnce();
   expect(saveSecret).toHaveBeenCalledTimes(2);
   expect(document.body.innerHTML).not.toContain(KEY);
 });
 
-it("shows the account, the Bots that use it and its source, and offers no second account", async () => {
+it("shows the account, the Bots that use it and its source, and offers no second account from an older server", async () => {
   const href = open({ connections: [connection()] });
   expect(await screen.findByText("Gmail account")).toBeTruthy();
   expect(await screen.findByRole("button", { name: /Chief of Staff/ })).toBeTruthy();
@@ -293,4 +293,154 @@ it("sends the User to the catalog from an App that does not exist", async () => 
   const href = open({}, { getApp: () => Promise.reject(new Error("x")) }, "&app=nope");
   fireEvent.click(await screen.findByRole("button", { name: "Browse Apps" }));
   expect(href.current).toBe("/tasks?view=board&settings=apps");
+});
+
+describe("several accounts", () => {
+  const account = (id: string, over: object = {}) => ({
+    id,
+    name: null,
+    identity: `${id}@example.com`,
+    status: "connected",
+    onForBots: false,
+    connectedAt: NOW,
+    updatedAt: NOW,
+    ...over,
+  });
+  const first = account("a", { name: "Work", onForBots: true });
+  const gmail = (...accounts: object[]) => ({ ...connection(), accountLabel: "Work", accounts });
+  const list = (...accounts: object[]) => ({ configured: true, catalog: [GMAIL], connections: [gmail(...accounts)] });
+  const row = async (name: string) => (await screen.findByText(name)).closest("li")!;
+  const openMenu = async (name: string) => {
+    const menu = await screen.findByRole("button", { name });
+    fireEvent.pointerDown(menu, { button: 0, pointerType: "mouse" });
+    fireEvent.mouseDown(menu, { button: 0 });
+    fireEvent.click(menu);
+  };
+
+  it("shows the name first, then the address, the count, and which account the Bots use", async () => {
+    open({ connections: [gmail(first, account("b"))] });
+    expect((await row("Work")).textContent).toMatch(/^Work.*a@example\.com/);
+    expect(await row("b@example.com")).toBeTruthy();
+    expect(screen.getByText("2 of 5")).toBeTruthy();
+    expect(screen.getByText("Bots use only Work. They can't use the other accounts yet.")).toBeTruthy();
+    expect(screen.getByText("Add account")).toBeTruthy();
+  });
+
+  it("hides `Add account` at five accounts, and says why", async () => {
+    open({ connections: [gmail(first, ...["b", "c", "d", "e"].map((id) => account(id)))] });
+    expect(await screen.findByText("5 of 5")).toBeTruthy();
+    expect(screen.getByText("You have 5 accounts, the most for one App.")).toBeTruthy();
+    expect(screen.queryByText("Add account")).toBeNull();
+  });
+
+  it("adds an account, and asks for its name", async () => {
+    let now = list(first);
+    const connectApp = vi.fn(async () => LINK);
+    const renameAppAccount = vi.fn(async () => now);
+    open(now, { connectApp, renameAppAccount, listApps: async () => now, refreshApps: async () => now });
+    fireEvent.click(await screen.findByText("Add account"));
+    await waitFor(() => expect(connectApp).toHaveBeenCalledExactlyOnceWith("gmail", { add: true }));
+    expect(await screen.findByText("Waiting…")).toBeTruthy();
+    now = list(first, account("b", { connectedAt: new Date().toISOString() }));
+    const dialog = await screen.findByRole("dialog", { name: "Name this account" }, { timeout: 6_000 });
+    expect(within(dialog).getByText("b@example.com is connected.")).toBeTruthy();
+    expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: " Home " } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(renameAppAccount).toHaveBeenCalledExactlyOnceWith("gmail", "b", { name: "Home" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Name this account" })).toBeNull());
+  }, 15_000);
+
+  it("keeps the address as the name after `Skip`", async () => {
+    const connectApp = vi.fn(async () => LINK);
+    const renameAppAccount = vi.fn();
+    const refreshed = list(first, account("b", { connectedAt: new Date().toISOString() }));
+    let done = false;
+    open(list(first), {
+      connectApp,
+      renameAppAccount,
+      refreshApps: async () => (done ? refreshed : list(first)),
+    });
+    fireEvent.click(await screen.findByText("Add account"));
+    await screen.findByText("Waiting…");
+    done = true;
+    const dialog = await screen.findByRole("dialog", { name: "Name this account" }, { timeout: 6_000 });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Skip" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Name this account" })).toBeNull());
+    expect(renameAppAccount).not.toHaveBeenCalled();
+    expect(await row("b@example.com")).toBeTruthy();
+  }, 15_000);
+
+  it("stops with a clear message when the sign-in ended after the limit", async () => {
+    let answer: object = list(first);
+    open(list(first), { connectApp: async () => LINK, refreshApps: async () => answer });
+    fireEvent.click(await screen.findByText("Add account"));
+    await screen.findByText("Waiting…");
+    answer = { ...list(first), notAdded: ["gmail"] };
+    expect(
+      await screen.findByText("You have 5 Gmail accounts. One App can have 5.", {}, { timeout: 6_000 }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Waiting…")).toBeNull();
+  }, 15_000);
+
+  it("renames an account, and shows at the field why a name is refused", async () => {
+    const renameAppAccount = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(409, "conflict", "Another Gmail account has this name."))
+      .mockResolvedValueOnce(list({ ...first, name: null }));
+    open(list(first), { renameAppAccount });
+    await openMenu("Work options");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rename account" });
+    const field = within(dialog).getByLabelText<HTMLInputElement>("Name");
+    expect(field.value).toBe("Work");
+    fireEvent.change(field, { target: { value: "Home" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByText("Another Gmail account has this name.")).toBeTruthy();
+    // Without a name, the address is the name again.
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(renameAppAccount).toHaveBeenLastCalledWith("gmail", "a", { name: null }));
+    expect(await row("a@example.com")).toBeTruthy();
+  });
+
+  it("asks for a sign-in only for the account that expired", async () => {
+    const connectApp = vi.fn(async () => LINK);
+    open({ connections: [gmail(first, account("b", { status: "needs-sign-in" }))] }, { connectApp });
+    expect((await row("b@example.com")).textContent).toContain("Sign in again");
+    expect(within(await row("Work")).queryByRole("button", { name: /^Sign in/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to Gmail as b@example.com" }));
+    await waitFor(() => expect(connectApp).toHaveBeenCalledExactlyOnceWith("gmail", { account: "b" }));
+    expect(screen.getByRole("button", { name: "Try in chat" })).toBeTruthy();
+  });
+
+  it("does not show a sign-in that did not finish beside an account", async () => {
+    open({ connections: [gmail(first, account("b", { identity: null, status: "needs-sign-in", connectedAt: null }))] });
+    expect(await screen.findByText("1 of 5")).toBeTruthy();
+    expect(screen.queryByText("Sign-in not finished")).toBeNull();
+  });
+
+  it("says that `Disconnect` is for all accounts", async () => {
+    open({ connections: [gmail(first, account("b"))] });
+    await openMenu("Gmail options");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Disconnect Gmail?" });
+    expect(within(dialog).getByText(/This disconnects all 2 accounts\./)).toBeTruthy();
+  });
+
+  it("puts the App first in the list when one of its accounts expired", async () => {
+    const connectApp = vi.fn();
+    const href = open(
+      { connections: [gmail(first, account("b", { status: "needs-sign-in" }))] },
+      { connectApp },
+      "&show=connected",
+    );
+    const needs = (await screen.findByRole("heading", { name: "Needs you" })).closest("section")!;
+    expect(within(needs).getByText("b@example.com · Sign in again")).toBeTruthy();
+    fireEvent.click(within(needs).getByRole("button", { name: "Sign in to Gmail" }));
+    expect(href.current).toContain("app=gmail");
+    expect(connectApp).not.toHaveBeenCalled();
+  });
 });

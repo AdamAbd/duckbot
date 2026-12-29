@@ -140,7 +140,8 @@ describe("an App with an expired sign-in", () => {
     expect(before).toMatchObject({ status: "connected", connectedAt: start.toISOString() });
     w.expire();
     await w.hub.refreshApps();
-    expect(await w.app()).toEqual({ ...before, status: "needs-sign-in" });
+    const accounts = before!.accounts.map((a) => ({ ...a, status: "needs-sign-in" }));
+    expect(await w.app()).toEqual({ ...before, status: "needs-sign-in", accounts });
     // The new sign-in repairs it.
     expect((await w.signIn()).newlyConnected).toEqual(["gmail"]);
     expect(await w.app()).toMatchObject({ status: "connected" });
@@ -272,8 +273,9 @@ describe("App Accounts (#225)", () => {
     await w.hub.findAppTools("read email", { toolkits: ["gmail"] });
     await run(w);
     const sessions = sent.filter((s) => s.path.endsWith("/session")).map((s) => s.body);
+    // Duck Bot itself keeps the limit of five. An old account at Composio must not block a sign-in link.
     expect(sessions.map((s) => s.multi_account)).toEqual(
-      sessions.map(() => ({ enable: true, max_accounts_per_toolkit: 5, require_explicit_selection: true })),
+      [10, 5].map((max) => ({ enable: true, max_accounts_per_toolkit: max, require_explicit_selection: true })),
     );
     // The first session is only for the sign-in link: there is no account yet.
     expect(sessions.map((s) => s.connected_accounts)).toEqual([undefined, { gmail: ["ca_gmail_1"] }]);
@@ -305,7 +307,7 @@ describe("App Accounts (#225)", () => {
     expect(w.fake.state.composioUsed).toHaveLength(2);
   });
 
-  it("refuses a second account, also for a direct request", async () => {
+  it("starts no second account without `Add account`", async () => {
     const w = world();
     await w.connected();
     await expect(w.hub.connectApp("gmail")).rejects.toThrow("[conflict] Gmail is already connected.");
@@ -394,12 +396,221 @@ describe("App Accounts (#225)", () => {
   });
 });
 
+describe("up to five accounts for one App (#230)", () => {
+  const LIMIT = "[conflict] You have 5 Gmail accounts. One App can have 5.";
+  /** Gmail with the accounts 1@example.com to `count`@example.com. */
+  const many = async (count: number) => {
+    const w = world();
+    await w.connected("1@example.com");
+    const add = async (identity: string) => {
+      await w.hub.connectApp("gmail", { add: true });
+      later();
+      await w.atComposio("gmail", identity);
+      return w.hub.refreshApps();
+    };
+    for (let i = 2; i <= count; i++) await add(`${i}@example.com`);
+    const accounts = async () => (await w.app())!.accounts;
+    const atVendor = (id: string) => w.fake.state.composioAccounts.find((a) => a.id === id)!;
+    const run = (accountChoices: Record<string, boolean> = {}, accountId?: string) =>
+      w.hub.executeAppTool("GMAIL_FETCH_EMAILS", {}, { toolkits: ["gmail"], accounts: accountChoices }, accountId);
+    return { ...w, add, accounts, atVendor, run };
+  };
+  const addMcp = (w: { db: DatabaseSync }, app: string) =>
+    w.db.exec(`INSERT INTO app_accounts (id, app, path, mcp_server_id, connected_at, created_at, updated_at)
+      VALUES ('acc_mcp', '${app}', 'mcp', 'mcp_1', 1, 1, 1)`);
+
+  it("keeps each account connected, and only the first one is on for the Bots", async () => {
+    const w = await many(1);
+    // An account that is off changes nothing for a Trigger that waits for the App.
+    expect((await w.add("2@example.com")).newlyConnected).toEqual([]);
+    await w.hub.refreshApps();
+    expect(await w.accounts()).toMatchObject([
+      { identity: "1@example.com", status: "connected", onForBots: true },
+      { identity: "2@example.com", status: "connected", onForBots: false },
+    ]);
+    expect(await w.app()).toMatchObject({ status: "connected", accountLabel: "1@example.com" });
+    await w.run();
+    expect(w.fake.state.composioUsed).toEqual(["ca_gmail_1"]);
+  });
+
+  it("refuses the sixth account, also for a direct request", async () => {
+    const w = await many(5);
+    await expect(w.hub.connectApp("gmail", { add: true })).rejects.toThrow(LIMIT);
+    expect(await w.accounts()).toHaveLength(5);
+    expect(w.fake.state.composioAccounts).toHaveLength(5);
+    // The limit is for one App.
+    expect((await w.signIn("slack")).apps).toHaveLength(2);
+  });
+
+  it("counts an MCP account and an account with an expired sign-in", async () => {
+    const w = await many(4);
+    w.atVendor("ca_gmail_2").status = "EXPIRED";
+    await w.hub.refreshApps();
+    addMcp(w, "gmail");
+    await expect(w.hub.connectApp("gmail", { add: true })).rejects.toThrow(LIMIT);
+    // A new sign-in to an account that is there needs no place.
+    const [, expired] = await w.accounts();
+    await w.hub.connectApp("gmail", { account: expired!.id });
+    await w.atComposio("gmail", "2@example.com");
+    expect(await w.hub.refreshApps()).toMatchObject({ notAdded: [] });
+    expect((await w.accounts()).map((a) => a.status)).toEqual(Array(4).fill("connected"));
+  });
+
+  it("refuses an MCP account when the App has five Composio accounts", async () => {
+    const w = world();
+    await w.save();
+    await w.signIn("notion", "1@example.com");
+    for (let i = 2; i <= 5; i++) {
+      await w.hub.connectApp("notion", { add: true });
+      later();
+      await w.atComposio("notion", `${i}@example.com`);
+      await w.hub.refreshApps();
+    }
+    await expect(w.hub.addCustomMcpServer({ app: "notion", signIn: "web" })).rejects.toThrow(
+      "You have 5 Notion accounts. One App can have 5.",
+    );
+    expect(await w.hub.listCustomMcpServers()).toEqual([]);
+  });
+
+  it("keeps the limit for two requests at the same time and for a sign-in that ends too late", async () => {
+    const w = await many(4);
+    await Promise.all([w.hub.connectApp("gmail", { add: true }), w.hub.connectApp("gmail", { add: true })]);
+    later();
+    for (const a of w.fake.state.composioAccounts.slice(4)) Object.assign(a, { status: "ACTIVE" });
+    await w.hub.refreshApps();
+    expect(await w.accounts()).toHaveLength(5);
+    await w.hub.refreshApps();
+    expect(await w.accounts()).toHaveLength(5);
+
+    const late = await many(4);
+    await late.hub.connectApp("gmail", { add: true });
+    addMcp(late, "gmail");
+    later();
+    await late.atComposio("gmail", "late@example.com");
+    expect((await late.hub.refreshApps()).notAdded).toEqual(["gmail"]);
+    expect((await late.accounts()).filter((a) => a.status === "connected")).toHaveLength(4);
+    expect(dump(late.db)).not.toContain("late@example.com");
+    // It says so one time, and `Disconnect` deletes the sign-in at Composio.
+    expect((await late.hub.refreshApps()).notAdded).toEqual([]);
+    await late.hub.disconnectApp("gmail");
+    expect(late.fake.state.composioAccounts).toEqual([]);
+  });
+
+  it("asks for a sign-in only for the account that expired", async () => {
+    const w = await many(2);
+    w.atVendor("ca_gmail_2").status = "EXPIRED";
+    await w.hub.refreshApps();
+    expect((await w.accounts()).map((a) => a.status)).toEqual(["connected", "needs-sign-in"]);
+    await w.run();
+    // The first account expires. The other one does not take its calls.
+    w.atVendor("ca_gmail_2").status = "ACTIVE";
+    w.atVendor("ca_gmail_1").status = "EXPIRED";
+    await w.hub.refreshApps();
+    expect((await w.accounts()).map((a) => a.status)).toEqual(["needs-sign-in", "connected"]);
+    await expect(w.run()).rejects.toThrow("not connected");
+    expect(await w.hub.appSignInExpired("gmail")).toBe(true);
+    expect(w.fake.state.composioUsed).toEqual(["ca_gmail_1"]);
+  });
+
+  it("keeps a sign-in with a different address apart from the account that expired", async () => {
+    const w = await many(1);
+    const [first] = await w.accounts();
+    w.expire();
+    await w.hub.refreshApps();
+    await w.hub.connectApp("gmail", { account: first!.id });
+    later();
+    await w.atComposio("gmail", "other@example.com");
+    await w.hub.refreshApps();
+    expect(await w.accounts()).toMatchObject([
+      { id: first!.id, identity: "1@example.com", status: "needs-sign-in", onForBots: true },
+      { identity: "other@example.com", status: "connected", onForBots: false },
+    ]);
+    await expect(w.run()).rejects.toThrow("not connected");
+  });
+
+  it("does not count a sign-in that did not finish, and uses its record again", async () => {
+    const w = await many(4);
+    for (let i = 0; i < 3; i++) await w.hub.connectApp("gmail", { add: true });
+    expect((await w.accounts()).filter((a) => a.connectedAt === null)).toHaveLength(1);
+    await w.add("5@example.com");
+    expect((await w.accounts()).map((a) => a.identity)).toEqual([1, 2, 3, 4, 5].map((i) => `${i}@example.com`));
+  });
+
+  it("refuses a call without an account when the Bot can use two, before a request", async () => {
+    const w = await many(2);
+    const [first, second] = await w.accounts();
+    const both = { [second!.id]: true };
+    const requests = w.fake.state.composioKeys.length;
+    const error = String(await w.run(both).catch((e: Error) => e));
+    expect(error).toContain("[conflict] This Bot can use 2 Gmail accounts");
+    expect(error).toContain("Ask the User which account to use");
+    expect(error).not.toContain("example.com");
+    // Nobody knows which account failed, so nobody blames one of them.
+    expect(await w.hub.appSignInExpired("gmail", { accounts: both })).toBe(false);
+    expect(w.fake.state.composioKeys).toHaveLength(requests);
+    await w.run(both, second!.id);
+    expect(w.fake.state.composioUsed).toEqual(["ca_gmail_2"]);
+    // An account that is off, or that is not there.
+    await expect(w.run({}, second!.id)).rejects.toThrow("not connected");
+    await expect(w.run({}, "acc_other")).rejects.toThrow("not connected");
+    // An expired account counts too: the call does not go to the other one.
+    w.atVendor("ca_gmail_1").status = "EXPIRED";
+    await w.hub.refreshApps();
+    await expect(w.run(both)).rejects.toThrow("can use 2 Gmail accounts");
+    // Only the second account is on.
+    await w.run({ [first!.id]: false, [second!.id]: true });
+    expect(w.fake.state.composioUsed).toEqual(["ca_gmail_2", "ca_gmail_2"]);
+  });
+
+  it("saves the name from the User, and sends it to nobody", async () => {
+    const w = await many(2);
+    const [first, second] = await w.accounts();
+    const rename = (id: string, name: unknown, app = "gmail") => w.hub.renameAppAccount(app, id, { name });
+    await rename(first!.id, "  Work  ");
+    expect(await w.app()).toMatchObject({ accountLabel: "Work" });
+    expect((await w.accounts())[0]).toMatchObject({ name: "Work", identity: "1@example.com" });
+    await expect(rename(second!.id, "work")).rejects.toThrow("[conflict] Another Gmail account has this name.");
+    for (const bad of ["", "   ", "x".repeat(41), "a\nb", "a\u202eb"])
+      await expect(rename(second!.id, bad)).rejects.toThrow();
+    await expect(rename("acc_other", "Home")).rejects.toThrow("[not_found]");
+    await expect(rename(second!.id, "Home", "slack")).rejects.toThrow("[not_found]");
+    // The name stays after a new sign-in.
+    w.expire();
+    await w.hub.refreshApps();
+    await w.hub.connectApp("gmail", { account: first!.id });
+    later();
+    await w.atComposio("gmail", "1@example.com");
+    await w.hub.refreshApps();
+    expect((await w.accounts())[0]).toMatchObject({ name: "Work", status: "connected" });
+    await w.run();
+    expect(JSON.stringify([w.fake.state.composioSessions, w.fake.state.composioExecutions])).not.toContain("Work");
+    expect(logs.join()).not.toMatch(/Work|example\.com/);
+    await rename(first!.id, null);
+    expect(await w.app()).toMatchObject({ accountLabel: "1@example.com" });
+  });
+
+  it("starts no sign-in for an account that works or that is not there", async () => {
+    const w = await many(2);
+    const [, second] = await w.accounts();
+    await expect(w.hub.connectApp("gmail", { account: second!.id })).rejects.toThrow("already connected");
+    await expect(w.hub.connectApp("gmail", { account: "acc_other" })).rejects.toThrow("[not_found]");
+    expect(w.fake.state.composioAccounts).toHaveLength(2);
+  });
+
+  it("disconnects all accounts of the App", async () => {
+    const w = await many(3);
+    expect(await w.hub.disconnectApp("gmail")).toEqual([]);
+    expect(w.fake.state.composioAccounts).toEqual([]);
+    expect(dump(w.db)).not.toContain("example.com");
+  });
+});
+
 describe("the migration to App Accounts", () => {
   /** An account from before `0014_app_accounts`, with the rows of that version. */
   const old = async (...rows: string[]) => {
     const w = world();
     await w.save();
-    w.db.exec("DROP TABLE app_accounts; DELETE FROM __duckbot_migrations WHERE tag = '0014_app_accounts'");
+    w.db.exec("DROP TABLE app_accounts; DELETE FROM __duckbot_migrations WHERE tag >= '0014_app_accounts'");
     for (const row of rows) w.db.exec(row);
     return w;
   };
@@ -491,6 +702,20 @@ describe("the migration to App Accounts", () => {
     expect(await w.hub.appSignInExpired("github")).toBe(true);
     expect((await w.signIn("github", "mine@example.com")).newlyConnected).toEqual(["github"]);
     expect(await w.app("github")).toMatchObject({ status: "connected", accountLabel: "mine@example.com" });
+  });
+
+  it("adds the switch of an account by itself, and each account from before stays on for the Bots", async () => {
+    const w = await old(...all);
+    w.hub.onStart();
+    // The data of the version before `0015_app_account_switch`.
+    w.db.exec(`ALTER TABLE app_accounts DROP COLUMN on_for_bots;
+      DELETE FROM __duckbot_migrations WHERE tag = '0015_app_account_switch'`);
+    const before = table(w.db, "app_accounts");
+    w.hub.onStart();
+    expect(table(w.db, "app_accounts")).toEqual(before.map((row) => ({ ...row, on_for_bots: 1 })));
+    await w.atComposio("gmail");
+    await w.hub.executeAppTool("GMAIL_FETCH_EMAILS", {}, { toolkits: ["gmail"] });
+    expect(w.fake.state.composioUsed).toEqual(["ca_gmail_1"]);
   });
 
   it("repairs the MCP accounts after an earlier version ran", async () => {

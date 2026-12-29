@@ -551,7 +551,9 @@ export function createApiClient(options: ApiClientOptions) {
     listApps: () => call("listApps"),
     getApp: (toolkit: string) => call("getApp", { params: { toolkit } }),
     refreshApps: () => call("refreshApps"),
-    connectApp: (toolkit: string) => call("connectApp", { params: { toolkit } }),
+    connectApp: (toolkit: string, body?: RouteBody<"connectApp">) => call("connectApp", { params: { toolkit }, body }),
+    renameAppAccount: (toolkit: string, account: string, body: RouteBody<"renameAppAccount">) =>
+      call("renameAppAccount", { params: { toolkit, account }, body }),
     disconnectApp: (toolkit: string) => call("disconnectApp", { params: { toolkit } }),
     getAppsWebhook: () => call("getAppsWebhook"),
 

@@ -1,5 +1,6 @@
 import { queryKeys, useApps, useMcpServers, usePlatform, useVendors } from "@duckbot/data";
 import {
+  appAccounts,
   entryProvider,
   isAdvancedSlot,
   type ComputersView,
@@ -45,7 +46,9 @@ const count = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? on
 function useAppsStatus() {
   const apps = useApps().data?.connections ?? [];
   const all = [...apps, ...(useMcpServers().data ?? [])];
-  const expired = all.filter((a) => a.status === "needs-sign-in").length;
+  // An App also needs the User when only one of its accounts expired.
+  const isExpired = (a: { status: string }) => a.status === "needs-sign-in";
+  const expired = all.filter((a) => isExpired(a) || ("accounts" in a && appAccounts(a).some(isExpired))).length;
   const broken = all.filter((a) => a.status === "error").length;
   const connected = all.filter((a) => a.status === "connected").length;
   return {

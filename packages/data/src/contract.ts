@@ -35,6 +35,7 @@ import {
   ChatMessage,
   ComposerSuggestion,
   ConfirmMcpToolsInput,
+  ConnectAppInput,
   ConnectMcpAppInput,
   CreateSecretRequestInput,
   ActivityDayView,
@@ -55,6 +56,7 @@ import {
   MissedRunAction,
   NotificationSettings,
   ProfileEntry,
+  RenameAppAccountInput,
   ProfileProposal,
   PushSubscriptionInput,
   RegisterDeviceInput,
@@ -259,6 +261,8 @@ export const AppsResponse = z.object({
   configured: z.boolean(),
   catalog: z.array(AppCatalogItem),
   connections: z.array(AppConnection),
+  /** Only after a refresh: a sign-in to one of these Apps finished, but the App has five accounts. Nothing was added. */
+  notAdded: z.array(z.string()).optional(),
 });
 export type AppsResponse = z.infer<typeof AppsResponse>;
 
@@ -1117,9 +1121,17 @@ export const API = {
   connectApp: route({
     method: "POST",
     path: "/api/apps/:toolkit/connect",
-    body: undefined,
+    body: ConnectAppInput.optional(),
     response: AppConnectLink,
-    summary: "Composio sign-in link for one App (expires in 10 minutes). Open it in the system browser.",
+    summary:
+      "Composio sign-in link for one App (expires in 10 minutes). Open it in the system browser. `add`: another account, at most five for each App. `account`: a new sign-in to this one.",
+  }),
+  renameAppAccount: route({
+    method: "PATCH",
+    path: "/api/apps/:toolkit/accounts/:account",
+    body: RenameAppAccountInput,
+    response: AppsResponse,
+    summary: "The name of one App Account. `null`: its address is the name again.",
   }),
   getApp: route({
     method: "GET",

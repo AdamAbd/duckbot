@@ -469,14 +469,19 @@ describe("Settings (lanes G, H)", () => {
     if (handoff) ab("tab", "close", handoff);
     if (app) ab("tab", app);
     expect(names()).toContain("COMPOSIO_API_KEY");
-    const fake = (action: string) =>
+    const fake = (action: string, identity?: string) =>
       fetch(`${servers.fakeUrl}/__fake/composio/${action}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ toolkit: "github" }),
+        body: JSON.stringify({ toolkit: "github", identity }),
       });
-    await fake("connect");
+    await fake("connect", "first@example.com");
+    // The account is new, so the page asks for its name. `Skip` keeps the address.
+    await until(() => snapshot().includes('dialog "Name this account"'), 30_000);
+    waitText("first@example.com is connected.");
+    click("button", "Skip");
     await until(() => snapshot().includes('button "Try in chat"'), 30_000);
+    waitText("1 of 5");
     waitText("Used by");
     // No second sign-in page opened in that time.
     expect(ab("tab", "list")).not.toContain("connect.composio.example");
@@ -496,8 +501,47 @@ describe("Settings (lanes G, H)", () => {
     await until(() => again() !== undefined, 30_000);
     ab("tab", "close", again()!);
     if (app) ab("tab", app);
-    await fake("connect");
+    await fake("connect", "first@example.com");
     await until(() => !snapshot().includes('button "Sign in to GitHub"') && !snapshot().includes("Waiting…"), 30_000);
+  });
+
+  it("adds a second account with a name, and asks for a sign-in only for the account that expired", async () => {
+    const signInPage = () =>
+      /\[(t\d+)\]/.exec(
+        ab("tab", "list")
+          .split("\n")
+          .find((t) => t.includes("connect.composio.example")) ?? "",
+      )?.[1];
+    const fake = (action: string, identity: string) =>
+      fetch(`${servers.fakeUrl}/__fake/composio/${action}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ toolkit: "github", identity }),
+      });
+    open(`/chat/${BOT}?settings=apps&app=github`);
+    waitText("1 of 5");
+    const home = /\[(t\d+)\]/.exec(
+      ab("tab", "list")
+        .split("\n")
+        .find((t) => t.includes(servers.webUrl)) ?? "",
+    )?.[1];
+    retry(() => ab("find", "text", "Add account", "click"));
+    await until(() => signInPage() !== undefined, 30_000);
+    ab("tab", "close", signInPage()!);
+    if (home) ab("tab", home);
+    await fake("connect", "second@example.com");
+    await until(() => snapshot().includes('dialog "Name this account"'), 30_000);
+    fill("Name", "Work");
+    click("button", "Save");
+    waitText("2 of 5");
+    waitText("second@example.com");
+    waitText("Bots use only first@example.com.");
+
+    await fake("expire", "second@example.com");
+    open(`/chat/${BOT}?settings=apps&app=github`);
+    await until(() => snapshot().includes('button "Sign in to GitHub as Work"'), 30_000);
+    expect(snapshot()).toContain('button "first@example.com options"');
+    expect(snapshot()).toContain('button "Try in chat"');
   });
 
   it("starts a chat with a prompt of the App", async () => {

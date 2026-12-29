@@ -1,16 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { hubStub } from "#/server/bots";
+import { appsResponse } from "#/server/apps";
 import { json, preflight, withUser } from "#/server/http";
-
-async function appsResponse(userId: string) {
-  const hub = await hubStub(userId);
-  const [configured, catalog, connections] = await Promise.all([
-    hub.appsConfigured(),
-    hub.appCatalog(),
-    hub.listApps(),
-  ]);
-  return { configured, catalog, connections };
-}
 
 export const Route = createFileRoute("/api/apps")({
   server: {

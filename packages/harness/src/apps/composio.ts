@@ -1,4 +1,10 @@
-import { classifyAppTool, toolkitOfSlug, type ActionClass } from "@duckbot/domain";
+import {
+  MAX_APP_ACCOUNTS,
+  classifyAppTool,
+  toolkitOfSlug,
+  type ActionClass,
+  type AppAccountChoices,
+} from "@duckbot/domain";
 
 /**
  * Composio BYOK client (Tool Router v3.1, REST). The User's Composio API key goes in
@@ -58,11 +64,14 @@ export interface ComposioAccounts {
   complete: boolean;
 }
 
-/** The one account of each App that a session can use, by toolkit. Only `UserHub` fills it, from its App Accounts. */
-export type SessionAccounts = Readonly<Record<string, string>>;
+/** The accounts of each App that a session can use, by toolkit. Only `UserHub` fills it, from its App Accounts. */
+export type SessionAccounts = Readonly<Record<string, ReadonlyArray<string>>>;
 
-/** One App has at most this number of accounts (OD-14.4). */
-const MAX_ACCOUNTS = 5;
+/**
+ * The highest limit of Composio, for a session that makes a sign-in link. An expired account stays at Composio
+ * after its new sign-in, and must not stop a sign-in there. `UserHub` keeps the limit of Duck Bot.
+ */
+const MAX_LINK_ACCOUNTS = 10;
 
 /** One line of plain text, or null. A vendor can put control and direction characters in a name. */
 function identityOf(value: unknown): string | null {
@@ -79,6 +88,12 @@ export interface ComposioSessionConfig {
   toolkits?: string[];
   /** Switch off tools tagged `destructiveHint` (Policy denies `destructive`). */
   disableDestructive?: boolean;
+}
+
+/** What one Bot can use. It never comes from a Model or a tool argument. */
+export interface AppAccess extends ComposioSessionConfig {
+  /** The App Accounts that the User turned on or off for this Bot. */
+  accounts?: AppAccountChoices;
 }
 
 export interface AppToolMatch {
@@ -137,11 +152,13 @@ export class ComposioClient {
       user_id: userId,
       manage_connections: { enable: false },
       workbench: { enable: false },
-      multi_account: { enable: true, max_accounts_per_toolkit: MAX_ACCOUNTS, require_explicit_selection: true },
+      multi_account: {
+        enable: true,
+        max_accounts_per_toolkit: accounts ? MAX_APP_ACCOUNTS : MAX_LINK_ACCOUNTS,
+        require_explicit_selection: true,
+      },
     };
-    if (accounts) {
-      body.connected_accounts = Object.fromEntries(Object.entries(accounts).map(([toolkit, id]) => [toolkit, [id]]));
-    }
+    if (accounts) body.connected_accounts = accounts;
     if (config.toolkits && config.toolkits.length > 0) body.toolkits = { enable: config.toolkits };
     if (config.disableDestructive) body.tags = { disable: ["destructiveHint"] };
     const res = await this.call<{ session_id?: string; id?: string }>("POST", "/api/v3.1/tool_router/session", body);
@@ -283,7 +300,8 @@ export function isAppToolAllowed(slug: string, toolkits?: ReadonlyArray<string>)
 
 /**
  * Stable hash of a session config, so one Composio session is reused per config. `multi-account` separates it from
- * a session of before #225, which uses the account that connected last.
+ * a session of before #225, which uses the account that connected last. `link` separates it from one of before
+ * #230, which has a lower limit.
  */
 export async function sessionConfigHash(
   userId: string,
@@ -294,7 +312,7 @@ export async function sessionConfigHash(
     userId,
     [...(config.toolkits ?? [])].sort(),
     config.disableDestructive === true,
-    "multi-account",
+    accounts ? "multi-account" : "multi-account link",
     accounts && Object.entries(accounts).sort(([a], [b]) => (a < b ? -1 : 1)),
   ]);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));

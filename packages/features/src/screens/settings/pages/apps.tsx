@@ -1,5 +1,13 @@
 import { useApps, useMcpServers } from "@duckbot/data";
-import { START_APPS, appSource, type AppCatalogItem, type AppConnection, type McpServerInfo } from "@duckbot/domain";
+import {
+  START_APPS,
+  appAccountLabel,
+  appAccounts,
+  appSource,
+  type AppCatalogItem,
+  type AppConnection,
+  type McpServerInfo,
+} from "@duckbot/domain";
 import {
   AppLogo,
   Box,
@@ -263,17 +271,34 @@ export function ConnectedAppsPage({
   const appCard = (c: AppConnection) => {
     const connected = c.status === "connected";
     const source = isMcpApp.has(c.toolkit) ? "Composio · " : "";
+    const accounts = appAccounts(c);
+    const several = accounts.length > 1;
+    const expired = several ? accounts.find((a) => a.status !== "connected") : undefined;
+    let line = connected ? (c.accountLabel ?? "1 account") : connectionProblem(c);
+    if (several) line = `${accounts.length} accounts`;
+    if (expired) line = `${appAccountLabel(expired, c.name)} · ${connectionProblem(expired)}`;
+    const works = connected && !expired;
     return (
       <CatalogCard
         key={c.toolkit}
         data-testid={`app-${c.toolkit}`}
         media={<Logo app={appLogo(c.toolkit)} name={c.name} />}
         title={c.name}
-        description={source + (connected ? (c.accountLabel ?? "1 account") : connectionProblem(c))}
-        tone={connected ? "muted" : "destructive"}
+        description={source + line}
+        tone={works ? "muted" : "destructive"}
         onSelect={() => onOpenApp(c.toolkit)}
         action={
-          connected ? undefined : (
+          works ? undefined : several ? (
+            // The page says which account needs the sign-in.
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`Sign in to ${c.name}`}
+              onClick={() => onOpenApp(c.toolkit)}
+            >
+              Sign in
+            </Button>
+          ) : (
             <ConnectButton
               label="Sign in"
               name={isMcpApp.has(c.toolkit) ? `${c.name} through Composio` : c.name}
@@ -290,8 +315,8 @@ export function ConnectedAppsPage({
       id: c.toolkit,
       name: c.name,
       category: categoryOf.get(c.toolkit) ?? null,
-      needsUser: c.status !== "connected",
-      expired: c.status === "needs-sign-in" && c.connectedAt !== null,
+      needsUser: c.status !== "connected" || appAccounts(c).some((a) => a.status !== "connected"),
+      expired: appAccounts(c).some((a) => a.status === "needs-sign-in"),
       card: appCard(c),
     })),
     ...(mcp.data ?? []).map((server) => {

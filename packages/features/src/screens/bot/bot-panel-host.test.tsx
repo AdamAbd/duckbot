@@ -738,6 +738,14 @@ describe("BotPanelHost · Apps", () => {
     expect(await checked("switch", "Slack")).toBe("true");
   });
 
+  it("says that a Bot cannot use an App when each account is off for it", async () => {
+    const at = BOT.createdAt;
+    const account = { id: "b", name: null, identity: "b@example.com", status: "connected", onForBots: false };
+    const only = app("gmail", "Gmail", { accounts: [{ ...account, connectedAt: at, updatedAt: at }] });
+    open({}, { listApps: async () => ({ configured: true, catalog: [], connections: [only] }) });
+    expect(await screen.findByText(`${BOT.name} can't use the accounts yet`)).toBeTruthy();
+  });
+
   it("names the source of an App with two connections, and each one has its own switch", async () => {
     const notion = { id: "mcp_2", name: "Notion", app: "notion", status: "connected", signedIn: true, tools: [] };
     const { api } = open(
