@@ -112,7 +112,6 @@ import {
   CancelCustomProviderInput,
   ChangeCustomProviderInput,
   CustomProviderResult,
-  CustomProviderId,
   ChannelState,
   ChannelView,
   ContinueRoundsInput,
