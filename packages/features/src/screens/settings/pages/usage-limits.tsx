@@ -70,7 +70,7 @@ function whenLabel(name: Limit["name"], at: number, now: number, timeZone: strin
   return (name === "Weekly" && dayLabel(at, now, timeZone)) || hm(new Date(at), timeZone);
 }
 
-function checkedText(checkedAt: string, now: number, timeZone: string): string {
+export function checkedText(checkedAt: string, now: number, timeZone: string): string {
   const day = dayLabel(Date.parse(checkedAt), now, timeZone);
   return `Checked ${day ? `${day}, ` : ""}${hm(checkedAt, timeZone)}`;
 }

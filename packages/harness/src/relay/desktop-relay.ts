@@ -49,6 +49,13 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
         );
         await hub.recordCodingAgentSnapshot(snapshot);
       },
+      saveName: async (desktopId, name) => {
+        // A failure must not stop the connection. The next connection saves the name.
+        await env.DB.prepare("UPDATE desktops SET name = ?1 WHERE id = ?2 AND name <> ?1")
+          .bind(name, desktopId)
+          .run()
+          .catch((error: unknown) => logEvent("warn", "relay.name_failed", errorFields(error)));
+      },
       onDesktopOnline: async (botNames) => {
         for (const botName of botNames) {
           const stub = await getAgentByName(env.BotAgent as unknown as DurableObjectNamespace<BotAgent>, botName);

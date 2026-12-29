@@ -13,7 +13,14 @@ import {
   type PairingStartRequest,
   type PairingStartResponse,
 } from "@duckbot/domain";
-import { ComputerService, logEvent, newDesktopId, type DesktopRelay } from "@duckbot/harness";
+import {
+  computerColors,
+  ComputerService,
+  freeColor,
+  logEvent,
+  newDesktopId,
+  type DesktopRelay,
+} from "@duckbot/harness";
 import { and, eq, isNull } from "drizzle-orm";
 import { hubStub } from "./bots";
 import { db, schema } from "./db";
@@ -78,9 +85,10 @@ export async function registerDesktop(
     .get();
   if (existing) return { desktopId: existing.id, created: false };
   const desktopId = newDesktopId();
-  await db
-    .insert(schema.desktops)
-    .values({ id: desktopId, userId, name: input.name, platform: input.platform, publicKeyHash })
+  await env.DB.prepare(
+    `INSERT INTO desktops (id, user_id, name, platform, public_key_hash, color) VALUES (?1, ?2, ?3, ?4, ?5, ${freeColor("?2")})`,
+  )
+    .bind(desktopId, userId, input.name, input.platform, publicKeyHash)
     .run();
   await relayStub(userId).registerDevice({ userId, desktopId, ...input });
   logEvent("info", "desktop.paired", { userId, desktopId });
@@ -146,8 +154,17 @@ export async function confirmPairing(userId: string, rawCode: string): Promise<R
     .set({ userId, desktopId, confirmedAt: new Date() })
     .where(eq(schema.desktopPairings.id, row.id))
     .run();
-  const desktop = await relay.getDesktop(desktopId);
-  return json({ desktop: DesktopView.parse(desktop) });
+  return json({ desktop: await desktopView(userId, desktopId) });
+}
+
+/** The Desktops of the relay, with the color of the account. */
+export async function desktopViews(userId: string): Promise<DesktopView[]> {
+  const [desktops, colors] = await Promise.all([relayStub(userId).listDesktops(), computerColors(env.DB, userId)]);
+  return desktops.map((d) => DesktopView.parse({ ...d, color: colors.get(d.id) }));
+}
+
+export async function desktopView(userId: string, desktopId: string): Promise<DesktopView | undefined> {
+  return (await desktopViews(userId)).find((d) => d.id === desktopId);
 }
 
 /** The User's own Desktop row (404 for another User's id). */
@@ -196,15 +213,14 @@ export function computerService(userId: string, account = "PRIMARY"): ComputerSe
 }
 
 export async function computersView(userId: string, refresh = false): Promise<ComputersView> {
-  const [desktops, computer] = await Promise.all([
-    relayStub(userId).listDesktops(),
-    computerService(userId).view(refresh),
-  ]);
+  // First, because it gives each Computer without a color its color.
+  const desktops = await desktopViews(userId);
+  const computer = await computerService(userId).view(refresh);
   const keys = await (await hubStub(userId)).listSecrets();
   const accounts = keys
     .filter((k) => k.kind === "instabox-key" && k.name.startsWith(INSTABOX_KEY_SECRET + "_"))
     .map((k) => k.name.slice(INSTABOX_KEY_SECRET.length + 1))
     .filter((a) => a !== "PRIMARY" && SandboxAccount.safeParse(a).success);
   const extras = await Promise.all(accounts.map((a) => computerService(userId, a).view(refresh)));
-  return { desktops: desktops.map((d) => DesktopView.parse(d)), computer, sandboxes: [computer, ...extras] };
+  return { desktops, computer, sandboxes: [computer, ...extras] };
 }

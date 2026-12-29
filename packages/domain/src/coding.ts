@@ -231,9 +231,20 @@ export const CODING_AGENT_KEYS: Record<CodingAgent, { secretName: string; env: s
 export const DesktopPresence = z.enum(["online", "asleep", "offline"]);
 export type DesktopPresence = z.infer<typeof DesktopPresence>;
 
+/**
+ * The color of a Desktop or a Computer, in the order of the choice. The server gives a new computer a color that no
+ * other computer of the User has. When all are in use, it gives the one with the fewest computers, and the first one
+ * at equal use. The color is never the only sign: always show the name too.
+ */
+export const ComputerColor = z.enum(["violet", "cyan", "orange", "green", "pink", "yellow", "blue", "gray"]);
+export type ComputerColor = z.infer<typeof ComputerColor>;
+/** Absent: an older server, or a color of a newer one. */
+const computerColor = ComputerColor.optional().catch(undefined);
+
 export const DesktopView = z.object({
   id: Id,
   name: z.string(),
+  color: computerColor,
   platform: z.enum(["macos", "windows", "linux"]),
   appVersion: z.string().nullable(),
   presence: DesktopPresence,
@@ -273,6 +284,7 @@ export const ComputerView = z.object({
     .object({
       id: Id,
       name: z.string(),
+      color: computerColor,
       autoPauseMinutes: z.number().int(),
       createdAt: Timestamp,
     })

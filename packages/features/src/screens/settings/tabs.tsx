@@ -18,6 +18,7 @@ import { AddProviderPage } from "./pages/add-provider";
 import { AgentsPage } from "./pages/agents";
 import { AppDetailsPage } from "./pages/app";
 import { AppsPage, ConnectedAppsPage } from "./pages/apps";
+import { CodingAgentPage } from "./pages/coding-agents";
 import { ComputersPage } from "./pages/computers";
 import { DevicesPage } from "./pages/devices";
 import { GeneralPage } from "./pages/general";
@@ -280,6 +281,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
             onClearSearch={() => open({}, { replace: true })}
             onOpenProvider={(provider) => open({ provider })}
             onAddProvider={() => open({ add: "provider" })}
+            onOpenAgent={(agent, computer) => open({ agent, computer })}
             onOpenComputers={() => open({}, { tab: "computers" })}
           />
         ),
@@ -318,11 +320,26 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
           />
         ),
       },
+      {
+        // Also without `computer`: that address opens nothing, and the page says so.
+        when: { agent: true },
+        reads: ["computer"],
+        Page: ({ params, open }) => (
+          <CodingAgentPage
+            key={`${params["agent"]}/${params["computer"]}`}
+            agent={params["agent"]!}
+            computer={params["computer"]}
+            onBack={() => open({}, { replace: true })}
+            onOpenComputers={() => open({}, { tab: "computers" })}
+          />
+        ),
+      },
     ],
     settings: [
       { label: "Main model", words: ["Effort", "Speed", "Fast"] },
       { label: "Background model" },
       { label: "Backup model" },
+      { label: "Coding agents", words: ["Claude Code", "Codex", "Antigravity", "computer"] },
       ...(UNPROVEN_SLOTS.includes("decision")
         ? []
         : [{ label: "Decision model", words: ["advanced", "Group", "Auto"], params: { show: ADVANCED } }]),

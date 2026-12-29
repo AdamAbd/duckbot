@@ -102,6 +102,7 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
   const delivered: unknown[] = [];
   const usage: unknown[] = [];
   const online: string[][] = [];
+  const names: string[][] = [];
   const events: Array<{ event: string; value: Record<string, unknown> }> = [];
   const { kv, store } = fakeKv();
   let manager!: CodingRunManager;
@@ -120,6 +121,7 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
     },
     recordUsage: async (s) => void usage.push(s),
     onDesktopOnline: async (bots) => void online.push(bots),
+    saveName: async (id, name) => void names.push([id, name]),
     verify: async (...args) => {
       const ok = await verifyEd25519(...args);
       await beforeVerified?.();
@@ -234,6 +236,7 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
     delivered,
     usage,
     online,
+    names,
     kvStore: store,
     connect,
     pair,
@@ -291,6 +294,7 @@ describe("M3 Bridge: Pairing and device auth", () => {
     const view = t.relay.getDesktop(id)!;
     expect(view.presence).toBe("online");
     expect(view.folders[0]!.path).toBe(folder);
+    expect(t.names).toEqual([[id, "MacBook Pro"]]);
     d.presence("asleep");
     await until(() => t.relay.getDesktop(id)?.presence === "asleep");
     d.presence("online");

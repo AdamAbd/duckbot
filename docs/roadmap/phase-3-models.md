@@ -2,7 +2,7 @@
 
 [Models flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) · Code and vendor check 24 December 2026
 
-**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The Models of a provider are in groups by type ([#204](https://github.com/AdamAbd/duckbot/issues/204)). The global Decision Model selects the Bots in a Group ([#209](https://github.com/AdamAbd/duckbot/issues/209)). Its slot is hidden until a live comparison passes ([#212](https://github.com/AdamAbd/duckbot/issues/212)). Each Bot can have its own Advanced Models ([#211](https://github.com/AdamAbd/duckbot/issues/211)). The User can speak a message on web and Desktop ([#213](https://github.com/AdamAbd/duckbot/issues/213)). The User can open, copy, and download a sent picture ([#214](https://github.com/AdamAbd/duckbot/issues/214)). A Bot can make and edit pictures ([#220](https://github.com/AdamAbd/duckbot/issues/220)). The other work of M37 and M44 has not started.
+**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The Models of a provider are in groups by type ([#204](https://github.com/AdamAbd/duckbot/issues/204)). The global Decision Model selects the Bots in a Group ([#209](https://github.com/AdamAbd/duckbot/issues/209)). Its slot is hidden until a live comparison passes ([#212](https://github.com/AdamAbd/duckbot/issues/212)). Each Bot can have its own Advanced Models ([#211](https://github.com/AdamAbd/duckbot/issues/211)). The User can speak a message on web and Desktop ([#213](https://github.com/AdamAbd/duckbot/issues/213)). The User can open, copy, and download a sent picture ([#214](https://github.com/AdamAbd/duckbot/issues/214)). Each Coding Agent on each computer has its own row ([#197](https://github.com/AdamAbd/duckbot/issues/197)). A Bot can make and edit pictures ([#220](https://github.com/AdamAbd/duckbot/issues/220)). The other work of M37 and M44 has not started.
 
 **Goal:** The User sees only the options that each Model supports. The User can also select Models for decisions, images, and voice.
 
@@ -72,9 +72,9 @@ The owner made these decisions on 24 December 2026.
 | Coding Agent options | Done. `Ultracode` is not in the picker, see the decisions below. The Figma lists are examples |
 | Access | The picker has no access options, such as `Full access`, `Read only`, `Build`, or `Plan`. The Policy of each Bot controls actions. The allowed folders control files. `Read only` for Codex moves out of the picker. Update [ADR 0012](../adr/0012-interactive-agent-brain.md) before the code |
 | OpenCode mode | Always start OpenCode in the mode that can work. The Policy Gate then checks each action. If OpenCode cannot send its permission requests to Duck Bot, do not add it |
-| Computers | Show one row for each Coding Agent on each computer. Two computers with Codex give two rows. The detail page shows one computer |
-| Computer color | Save the name and one color for each computer in the account. Select a free color automatically. [M40](./phase-3-cli.md#m40-coding-agents-for-each-computer) lets the User change it. Always show its name in the list and in the open picker |
-| Hidden agents | Hide a Coding Agent that has no paired computer. If its computer is offline, show the row as `Offline` |
+| Computers | Done. Show one row for each Coding Agent on each computer. Two computers with Codex give two rows. The detail page shows one computer |
+| Computer color | Done, but not in the open picker. Save the name and one color for each computer in the account. Select a free color automatically. [M40](./phase-3-cli.md#m40-coding-agents-for-each-computer) lets the User change it. Always show its name in the list and in the open picker |
+| Hidden agents | Done. Hide a Coding Agent that has no paired computer. If its computer is offline, show the row as `Offline` |
 | OpenCode | Add it after the vendor policy check (OD-15.4). Add its vendor policy to KV ([ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md)) |
 | Custom provider | Done. Accept a name, an address, a BYOK Key, and a typed Model ID. Use the existing `openai-compatible` vendor. See [Custom providers](#custom-providers) |
 | Favorites | Done for BYOK Models. Let the User mark a Model. Show favorites first in the picker. [#208](https://github.com/AdamAbd/duckbot/issues/208) can add a Coding Agent on a computer as a favorite |
@@ -87,6 +87,16 @@ The owner made these decisions on 24 December 2026.
 - Codex on two computers shows two rows. A Run starts only on the selected computer.
 - When the User removes the last computer of a Coding Agent, its row disappears. The Bot shows a clear message.
 - Existing Model Slots work without a change from the User.
+
+### Coding Agents on each computer
+
+[#197](https://github.com/AdamAbd/duckbot/issues/197) adds them. [harness.md](../architecture/harness.md) describes the behavior. These are defaults that the owner can change:
+
+- The colors come from the Figma dialog `Name and color`, in its order. The app uses the nearest theme color with enough contrast in light and dark.
+- When all eight colors are in use, the server repeats the color with the fewest computers.
+- The details page has no Model switches and no count, such as `4 of 4 on`. Codex and Antigravity show `CLI default`, because Duck Bot does not know their list. Codex also shows the Model that the User entered.
+- `Refresh` never starts a Computer that is paused, because that can cost money.
+- The computer shows its name from the device. [M40](./phase-3-cli.md#m40-coding-agents-for-each-computer) lets the User change it, and must then keep the name of the User when the Desktop connects.
 
 ### Stopped Models
 

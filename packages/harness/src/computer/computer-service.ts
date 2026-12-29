@@ -1,10 +1,12 @@
 import {
+  ComputerColor,
   DEFAULT_COMPUTER_AUTO_PAUSE_MINUTES,
   type ComputerStatus,
   type ComputerView,
   type DetectedAgent,
 } from "@duckbot/domain";
 import { logEvent } from "../observability/log";
+import { freeColor } from "./computer-color";
 import { computerStatusOf, InstaboxClient, InstaboxError, isKeyRejected } from "./instabox";
 import { detectScript, parseDetect } from "../coding/vendors";
 
@@ -32,6 +34,7 @@ interface ComputerRow {
   id: string;
   external_id: string;
   name: string;
+  color?: string | null;
   status: string;
   auto_pause_minutes: number;
   created_at: number;
@@ -98,6 +101,7 @@ export class ComputerService {
         ? {
             id: row.id,
             name: row.name,
+            color: ComputerColor.safeParse(row.color).data,
             autoPauseMinutes: row.auto_pause_minutes,
             createdAt: new Date(row.created_at).toISOString(),
           }
@@ -167,7 +171,7 @@ export class ComputerService {
   private async record(machineId: string, name: string, status: ComputerStatus, minutes: number) {
     const result = await this.d.db
       .prepare(
-        "INSERT INTO computers (id,user_id,provider,external_id,name,status,auto_pause_minutes,created_at,account) SELECT ?1,?2,'instabox',?3,?4,?5,?6,?7,?8 WHERE NOT EXISTS (SELECT 1 FROM computers WHERE user_id = ?2 AND account = ?8)",
+        `INSERT INTO computers (id,user_id,provider,external_id,name,status,auto_pause_minutes,created_at,account,color) SELECT ?1,?2,'instabox',?3,?4,?5,?6,?7,?8,${freeColor("?2")} WHERE NOT EXISTS (SELECT 1 FROM computers WHERE user_id = ?2 AND account = ?8)`,
       )
       .bind(
         `cmp_${crypto.randomUUID()}`,
