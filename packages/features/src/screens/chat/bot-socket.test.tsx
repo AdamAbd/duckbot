@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { useReconnectWarning } from "./chat-screen";
 import { BotSocket } from "./bot-socket";
 import { useBotChat } from "./use-bot-chat";
+import { NavigationProvider } from "../../navigation";
 import { Providers, fakeClient } from "../settings/test-utils";
+
+const NAVIGATION = { pathname: "/", search: {}, hash: "", navigate: () => {}, back: () => {} };
 
 class FakeWebSocket {
   static instances: FakeWebSocket[] = [];
@@ -351,7 +354,11 @@ describe("BotSocket", () => {
       });
       const { result } = renderHook(() => useBotChat("chief-of-staff"), {
         reactStrictMode: true,
-        wrapper: ({ children }) => <Providers client={client}>{children}</Providers>,
+        wrapper: ({ children }) => (
+          <Providers client={client}>
+            <NavigationProvider value={NAVIGATION}>{children}</NavigationProvider>
+          </Providers>
+        ),
       });
       await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
       const ws = FakeWebSocket.instances[1]!;
@@ -384,7 +391,11 @@ describe("BotSocket", () => {
         listApprovals: none,
       });
       const { result } = renderHook(() => useBotChat("chief-of-staff"), {
-        wrapper: ({ children }) => <Providers client={client}>{children}</Providers>,
+        wrapper: ({ children }) => (
+          <Providers client={client}>
+            <NavigationProvider value={NAVIGATION}>{children}</NavigationProvider>
+          </Providers>
+        ),
       });
       await waitFor(() => expect(result.current.load).toBe("ready"));
       stored = [{ id: "m1", role: "user", parts: [{ type: "text", content: "Hi" }], runId: "r1", createdAt: "" }];

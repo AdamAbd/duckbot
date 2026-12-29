@@ -46,9 +46,27 @@ export function PageTarget({ children }: Pick<ColumnProps, "children">) {
   const card = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState(true);
   useEffect(() => {
-    card.current?.scrollIntoView({ block: "center", behavior: "instant" });
-    const timer = setTimeout(() => setHighlight(false), 4000);
-    return () => clearTimeout(timer);
+    const show = () => card.current?.scrollIntoView({ block: "center", behavior: "instant" });
+    show();
+    // Cards above can load later and move this one. It stays in view until the User moves the page.
+    const page = card.current?.closest<HTMLElement>("[data-slot=page-content]");
+    const resize = page && typeof ResizeObserver !== "undefined" ? new ResizeObserver(show) : null;
+    if (page?.firstElementChild) resize?.observe(page.firstElementChild);
+    const stop = () => resize?.disconnect();
+    const moves = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+    for (const move of moves) window.addEventListener(move, stop, { passive: true });
+    const end = () => {
+      stop();
+      for (const move of moves) window.removeEventListener(move, stop);
+    };
+    const timer = setTimeout(() => {
+      setHighlight(false);
+      end();
+    }, 4000);
+    return () => {
+      clearTimeout(timer);
+      end();
+    };
   }, []);
   return (
     <div ref={card} className={cn("rounded-surface", highlight && "ring-2 ring-ring ring-offset-2")}>

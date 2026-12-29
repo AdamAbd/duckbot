@@ -7,9 +7,12 @@
 //! `ApprovalStore` (`POST /api/bots/:bot/approvals/:id`), which accepts exactly one answer: a
 //! second answer (from the Desk card, Web Push, or another Desktop) gets `409`.
 //!
-//! Windows and Linux show a plain notification (click opens the app on Desk).
+//! Each other notification has no buttons. The notification plugin reports a click on macOS, Windows and
+//! Linux, and `on_click` opens the app on the Desk item of the notification. A click never answers.
 
 use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Runtime};
+use tauri_plugin_notification::{ActionPerformed, NotificationExt};
 
 /// Event the WebView listens to (`src/platform/commands.ts` EVENTS.notificationAction).
 pub const NOTIFICATION_ACTION_EVENT: &str = "duckbot://notification-action";
@@ -69,6 +72,39 @@ fn safe_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= MAX_ID
         && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == ':')
+}
+
+/// The Desk item of a notification, in its `extra` data.
+pub const DESK_ITEM_KEY: &str = "deskItemId";
+
+pub fn valid_target(desk_item_id: &str) -> Result<&str, String> {
+    safe_id(desk_item_id).then_some(desk_item_id).ok_or_else(|| "invalid notification target".into())
+}
+
+/// `None`: not a click on the notification itself. `Some(None)`: a click that only opens the app, for
+/// example on `Run started`.
+fn clicked(performed: &ActionPerformed) -> Option<Option<NotificationAction>> {
+    if performed.action_id() != "tap" {
+        return None;
+    }
+    let id = performed.notification().and_then(|n| n.extra().get(DESK_ITEM_KEY)).and_then(|id| id.as_str());
+    Some(id.map(|id| NotificationAction {
+        desk_item_id: id.to_string(),
+        bot: String::new(),
+        action: ActionKind::Open,
+    }))
+}
+
+/// Call it before the first notification: the plugin reports no click on an earlier one.
+pub fn on_click<R: Runtime>(app: &AppHandle<R>) -> tauri_plugin_notification::Result<()> {
+    let handle = app.clone();
+    app.notification().on_action(move |performed| {
+        let Some(target) = clicked(performed) else { return };
+        crate::tray::show_main_window(&handle);
+        if let Some(action) = target {
+            let _ = handle.emit(NOTIFICATION_ACTION_EVENT, action);
+        }
+    })
 }
 
 /// Check and trim WebView input. Ids must be plain tokens (they go into an API path later).
@@ -148,6 +184,7 @@ pub const fn actions_supported() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use std::sync::Mutex;
 
     struct FakeNotifier(Result<NativeResponse, String>, Mutex<Vec<ApprovalNotice>>);
@@ -193,6 +230,27 @@ mod tests {
         assert!(run(Ok(NativeResponse::None)).is_empty());
         assert!(run(Ok(NativeResponse::ActionButton("Something else".into()))).is_empty());
         assert!(run(Err("not authorized".into())).is_empty());
+    }
+
+    #[test]
+    fn a_click_opens_the_item_of_the_notification_and_never_answers() {
+        let click = |action: &str, extra: serde_json::Value| {
+            clicked(
+                &serde_json::from_value(serde_json::json!({
+                    "actionId": action,
+                    "inputValue": null,
+                    "notification": { "id": 7, "title": "Alex", "extra": extra },
+                }))
+                .unwrap(),
+            )
+        };
+        let open = click("tap", serde_json::json!({ "deskItemId": "desk_1" })).unwrap().unwrap();
+        assert_eq!((open.desk_item_id.as_str(), open.action), ("desk_1", ActionKind::Open));
+        // `Run started` has no item: the click opens the app only.
+        assert_eq!(click("tap", serde_json::json!({})), Some(None));
+        assert_eq!(click("dismiss", serde_json::json!({ "deskItemId": "desk_1" })), None);
+        assert!(valid_target("desk_1").is_ok());
+        assert!(valid_target("../me").is_err());
     }
 
     #[test]

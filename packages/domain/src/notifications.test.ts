@@ -3,6 +3,7 @@ import {
   NOTIFICATION_CHOICES,
   NotificationSettings,
   changeNotificationSettings,
+  desktopAlert,
   notificationApproval,
   notificationChoice,
 } from "./notifications";
@@ -47,4 +48,29 @@ it("saves a card, and an earlier app can still turn off all notifications", () =
   const needsYou = changeNotificationSettings(all, { doneWhileAway: false });
   expect(notificationChoice(needsYou)).toBe("needs-you");
   expect(notificationChoice(changeNotificationSettings(needsYou, { needsYou: false }))).toBe("nothing");
+});
+
+it("gives a Desktop alert only for the items of the selected card, with buttons only for a request that they can show", () => {
+  const bot = { name: "Alex", slug: "alex" };
+  const alert = (type: string, choice: keyof typeof NOTIFICATION_CHOICES, more = {}) =>
+    desktopAlert(
+      { type, state: "open", refId: "apr_1", meta: { toolName: "echo_send" }, ...more } as never,
+      NOTIFICATION_CHOICES[choice],
+      bot,
+    );
+  expect(alert("approval", "needs-you")).toEqual({ title: "Alex", body: "Needs your approval.", approve: true });
+  expect(alert("approval", "needs-you", { meta: { toolName: "terminal" } })).toMatchObject({ approve: false });
+  expect(alert("profile-proposal", "needs-you")).toMatchObject({ approve: false });
+  expect(alert("secret-request", "needs-you")).toMatchObject({ body: "Needs a key to continue.", approve: false });
+  // The User saw it in the open chat, or answered it before the check.
+  expect(alert("approval", "everything", { meta: { quiet: "1" } })).toBeNull();
+  expect(alert("approval", "everything", { state: "resolved" })).toBeNull();
+  for (const type of ["routine", "channel-reply"]) {
+    expect(alert(type, "everything", { state: "resolved" })).toMatchObject({ approve: false });
+    expect(alert(type, "needs-you", { state: "resolved" })).toBeNull();
+  }
+  for (const type of ["approval", "secret-request", "missed-run", "routine", "channel-reply"])
+    expect(alert(type, "nothing")).toBeNull();
+  // Usage and Dreaming have only their card on Desk.
+  for (const type of ["usage-warning", "dreaming"]) expect(alert(type, "everything")).toBeNull();
 });

@@ -61,7 +61,7 @@ export function createTauriPlatform(): Platform {
       setToken: (token) => invoke<void>(COMMANDS.authSetToken, { token }),
       clearToken: () => invoke<void>(COMMANDS.authClearToken),
     },
-    notify: async ({ title, body, approval }) => {
+    notify: async ({ title, body, approval, deskItemId }) => {
       // M8: "Needs you" Approvals get native Approve / Deny buttons (macOS).
       if (approval) {
         await invoke<boolean>(COMMANDS.notifyApproval, {
@@ -72,7 +72,7 @@ export function createTauriPlatform(): Platform {
         });
         return;
       }
-      await invoke<void>(COMMANDS.notify, { title, body: body ?? null });
+      await invoke<void>(COMMANDS.notify, { title, body: body ?? null, deskItemId: deskItemId ?? null });
     },
     onNotificationAction: (handler) =>
       listen<NotificationAction>(EVENTS.notificationAction, (event) => handler(event.payload)),

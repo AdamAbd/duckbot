@@ -37,7 +37,7 @@ export const DeskItem = z.object({
   /**
    * Plain display data for the card (no money, no Secret values): `source` (Routine or App
    * name), `field`/`from`/`to` (Profile Proposal), `used`/`limit` (usage warning), `approvalId`,
-   * `routineId`, `threadId`.
+   * `routineId`, `threadId`, `quiet` (the User saw the request in the open chat: no alert).
    */
   meta: z.record(z.string(), z.string()).default({}),
   createdAt: Timestamp,
