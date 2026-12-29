@@ -756,7 +756,8 @@ export function approvalDescription(
       return `${botName} wants to start ${coding.place.agent ? agent : "a Coding Agent"}${on}.`;
     return `${agent} wants to ${coding.kind === "command" ? "run this command" : "do this"}${on}.`;
   }
-  const account = accountLine(a);
+  // The rows of a Trigger show its account.
+  const account = isTriggerChange(a.toolName) ? null : accountLine(a);
   if (account) return account;
   const app = appName(a);
   if (a.toolName === "create_trigger") {
@@ -1073,15 +1074,27 @@ export function routineDetails(input: unknown): ApprovalDetail[] {
 export function triggerDetails(input: unknown, botName: string): ApprovalDetail[] {
   if (!input || typeof input !== "object") return [];
   const { trigger, triggerId: _id, ...created } = input as Record<string, unknown>;
-  const { title, app, event, prompt, debounceMs, status, ...others } = {
+  const {
+    title,
+    app,
+    event,
+    prompt,
+    debounceMs,
+    status,
+    account: _account,
+    accountOf: _of,
+    ...others
+  } = {
     ...created,
     ...(trigger && typeof trigger === "object" ? (trigger as Record<string, unknown>) : {}),
   };
+  const account = approvalAccount(input);
   const row = (label: string, value: unknown) =>
     typeof value === "string" && value ? [{ label, value: visibleText(value) }] : [];
   return [
     ...row("Name", title),
     ...row("App", typeof app === "string" ? triggerApp(app) : null),
+    ...row("Account", account && appAccountText(account)),
     ...row("Event", event),
     ...row("Bot", botName),
     ...row("What the Bot does", prompt),

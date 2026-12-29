@@ -43,6 +43,7 @@ import { appLogo, mcpServerProblem, relativeDay } from "../catalog";
 import { ConfirmDialog, LoadingRows, RetryButton, errorMessage, failedToLoad } from "../parts";
 import { ConnectButton, DisconnectDialog, useConnectFlow, useSyncConnections } from "./app-connect";
 import { AppAccounts } from "./app-accounts";
+import { onlyAccount, useDisconnectAccount } from "./disconnect-account";
 import { AppKeyDialog } from "./app-key";
 import { Example, TriggerWebhook, toolCount, toolRow } from "./app-parts";
 import { BotsOfApp } from "./bots-of-app";
@@ -147,6 +148,9 @@ function ThroughComposio({
   const [disconnecting, setDisconnecting] = useState<AppConnection | null>(null);
   useSyncConnections(apps.data, flow.waiting !== null);
   const name = `${app.name} through Composio`;
+  const stays = server ? `The ${appSource(app.name, "mcp")} stays connected.` : undefined;
+  const disconnect = useDisconnectAccount(stays && `They also lose the Triggers of ${app.name}. ${stays}`);
+  const only = connection ? onlyAccount(connection) : null;
   return (
     <>
       <AppAccounts
@@ -157,13 +161,15 @@ function ThroughComposio({
         app={connection}
         others={server ? 1 : 0}
         flow={flow}
+        disconnect={disconnect}
         action={
           connection ? (
             <Button
               variant="ghost"
               size="sm"
               aria-label={`Disconnect ${app.name} from Composio`}
-              onClick={() => setDisconnecting(connection)}
+              loading={only !== null && disconnect.loading === only.id}
+              onClick={() => (only ? disconnect.ask(connection, only) : setDisconnecting(connection))}
             >
               Disconnect
             </Button>
@@ -183,13 +189,10 @@ function ThroughComposio({
         <UsedBy legend="Used through Composio by" used={used} view="apps" />
       ) : null}
       {flow.dialog}
+      {disconnect.dialog}
       <DisconnectDialog
         app={disconnecting}
-        {...(server
-          ? {
-              description: `Bots lose the Composio tools and Triggers of ${app.name}. The ${appSource(app.name, "mcp")} stays connected.`,
-            }
-          : {})}
+        {...(stays ? { description: `Bots lose the Composio tools and Triggers of ${app.name}. ${stays}` } : {})}
         onClose={() => setDisconnecting(null)}
       />
     </>

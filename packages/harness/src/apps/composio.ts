@@ -111,6 +111,8 @@ export interface BotAppAccount {
   identity: string | null;
   status: "connected" | "needs-sign-in" | "error";
   connectedAt: number | null;
+  /** When Duck Bot got the account. A new sign-in does not change it. */
+  createdAt?: number;
 }
 
 /** All accounts of one App that a Bot can use, through both connection paths. */

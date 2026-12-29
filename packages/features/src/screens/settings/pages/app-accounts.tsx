@@ -30,6 +30,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { relativeDay } from "../catalog";
 import { errorMessage, submitOnEnter } from "../parts";
 import { ConnectButton, LINK_TTL_MS, connectionProblem, type ConnectFlow } from "./app-connect";
+import type { DisconnectAccount } from "./disconnect-account";
 
 /** `Name this account` after a sign-in (Figma G82), and `Rename`. */
 function NameDialog({
@@ -110,6 +111,7 @@ export function AppAccounts({
   app,
   others = 0,
   flow,
+  disconnect,
   signInName = name,
   action,
   empty,
@@ -121,6 +123,7 @@ export function AppAccounts({
   /** Accounts on the other connection path. The limit counts them too. */
   others?: number;
   flow: ConnectFlow;
+  disconnect: DisconnectAccount;
   /** The name of the App in the label of `Sign in`. */
   signInName?: string;
   action?: ReactNode;
@@ -151,29 +154,40 @@ export function AppAccounts({
           {address ? `${address} · ${problem}` : problem}
         </Text>
       ),
-      actions: connected ? (
-        account.id ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button variant="ghost" size="icon-sm" aria-label={`${label} options`}>
-                  <Icon as={Ellipsis} />
-                </Button>
-              }
+      actions: (
+        <Box className="flex flex-row items-center gap-1">
+          {connected ? null : (
+            <ConnectButton
+              label="Sign in"
+              name={several ? `${signInName} as ${label}` : signInName}
+              toolkit={toolkit}
+              flow={flow}
+              {...(account.id && isAppAccount(account) ? { input: { account: account.id } } : {})}
             />
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => setRenaming(account.id)}>Rename</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : undefined
-      ) : (
-        <ConnectButton
-          label="Sign in"
-          name={several ? `${signInName} as ${label}` : signInName}
-          toolkit={toolkit}
-          flow={flow}
-          {...(account.id && isAppAccount(account) ? { input: { account: account.id } } : {})}
-        />
+          )}
+          {account.id && isAppAccount(account) ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`${label} options`}
+                    loading={disconnect.loading === account.id}
+                  >
+                    <Icon as={Ellipsis} />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => setRenaming(account.id)}>Rename</DropdownMenuItem>
+                <DropdownMenuItem variant="destructive" onSelect={() => disconnect.ask(app, account)}>
+                  Disconnect
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+        </Box>
       ),
     };
   };
@@ -210,7 +224,7 @@ export function AppAccounts({
         ]}
       />
       {isFull ? (
-        <Text className="text-sm text-muted-foreground">{`You have ${MAX_APP_ACCOUNTS} accounts, the most for one App.`}</Text>
+        <Text className="text-sm text-muted-foreground">{`You have ${MAX_APP_ACCOUNTS} accounts, the most for one App. Disconnect one to add another.`}</Text>
       ) : null}
       {several ? (
         <Text className="text-sm text-muted-foreground">A new account is off until you turn it on for a Bot.</Text>

@@ -7,6 +7,7 @@ import { startServers, type Servers } from "./servers";
 
 /**
  * Two accounts of one App (M35-3, #233): `Which account?` in chat and on Desk, and the account on the Approval card.
+ * Then `Disconnect` of one account, with the Routine that pauses (M35-6, #235).
  * Screenshots: set ACCOUNT_SHOTS=<dir>.
  *
  * The fake Composio runs in this process, and a wait of the browser blocks it. So a step that calls Composio needs a
@@ -199,4 +200,64 @@ describe("An App with two accounts", () => {
     expect(used()[2]).toBe(servers.fake.state.composioAccounts[0]!.id);
     page.waitText("You selected Work · alex@example.com", 30_000);
   }, 120_000);
+
+  it("disconnects one account, and pauses only the Routine that the dialog shows", async () => {
+    await idle(5);
+    const routine = { title: "Personal digest", prompt: "Sum up my Personal email", schedule: "0 9 * * *" };
+    page.open(`${servers.webUrl}/chat/${COS}`);
+    say(`/tool create_routine ${JSON.stringify(routine)}`);
+    const card = await waiting("create_routine");
+    await api.resolveApproval(COS, card.id, { approved: true, choice: 0 });
+    const status = async () =>
+      Object.fromEntries((await api.listRoutines({ bot: COS })).routines.map((r) => [r.title, r.status]));
+    await until(async () => ((await status())["Personal digest"] ? true : undefined));
+    const accounts = async () => (await api.listApps()).connections[0]!.accounts.map((a) => a.id);
+
+    const dialog = `document.querySelector("[role=alertdialog]")`;
+    const press = (name: string) =>
+      `(() => { const b = [...(${dialog}?.querySelectorAll("button") ?? [])].find((x) => x.textContent === ${JSON.stringify(name)}); b?.click(); return !!b; })()`;
+    const ask = () => {
+      page.click('[aria-label="Personal options"]');
+      page.waitFor(
+        `(() => { const m = [...document.querySelectorAll("[role=menuitem]")].find((x) => x.textContent === "Disconnect"); m?.click(); return !!m; })()`,
+      );
+      page.waitFor(`!!${dialog}`, 30_000);
+    };
+    page.open(`${servers.webUrl}/chat/${COS}?settings=apps&app=gmail`);
+    page.waitFor(`!!document.querySelector('[aria-label="Personal options"]')`, 60_000);
+    ask();
+    page.waitText("Disconnect Personal?");
+    page.waitText("Your Bots lose alex.adams@example.com. Work stays connected.");
+    const text = page.js<string>(`${dialog}.textContent`);
+    expect(text).toContain("Personal digest");
+    expect(text).toContain("This Routine pauses");
+    // The last Run of this one used Work.
+    expect(text).not.toContain("Morning mail");
+    shot("disconnect");
+    page.resize(390, 844);
+    page.waitFor(`innerWidth === 390 && !!${dialog}`);
+    shot("disconnect-390");
+    page.resize(1440, 900);
+    page.waitFor(`innerWidth === 1440 && !!${dialog}`);
+    page.waitFor(press("Cancel"));
+    page.waitFor(`!${dialog}`);
+    expect(await accounts()).toEqual([work, personal]);
+    expect(await status()).toEqual({ "Morning mail": "active", "Personal digest": "active" });
+
+    ask();
+    page.waitFor(press("Disconnect"));
+    await until(async () => ((await accounts()).length === 1 ? true : undefined));
+    expect(await accounts()).toEqual([work]);
+    expect(servers.fake.state.composioAccounts.map((a) => a.identity)).toEqual(["alex@example.com"]);
+    expect(await status()).toEqual({ "Morning mail": "active", "Personal digest": "paused" });
+    page.waitFor(`!${dialog}`, 30_000);
+    shot("disconnected");
+
+    // The Bot has one account now, so it does not ask.
+    const before = used().length;
+    page.open(`${servers.webUrl}/chat/${COS}`);
+    say("/useapp GMAIL_FETCH_EMAILS {}");
+    await until(async () => (used().length > before ? true : undefined));
+    expect(used().at(-1)).toBe(servers.fake.state.composioAccounts[0]!.id);
+  }, 180_000);
 });

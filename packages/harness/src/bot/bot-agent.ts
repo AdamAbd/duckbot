@@ -12,6 +12,7 @@ import {
   SetBotBrainInput,
   appAccounts,
   isAppOnForBot,
+  type AccountPause,
   appStateOfBot,
   isMcpServerOn,
   canonicalJson,
@@ -142,7 +143,14 @@ import {
   type ResumeFrameItem,
 } from "../surfaces/ws-hub";
 import { collectTools } from "../tools";
-import { accountProblem, type AccountCall, type AppAccountPort } from "../tools/app-accounts";
+import {
+  accountProblem,
+  approvedAccount,
+  triggerAccounts,
+  type AccountCall,
+  type AppAccountPort,
+} from "../tools/app-accounts";
+import { accountPauses } from "./account-use";
 import {
   appTools,
   devEchoTools,
@@ -546,6 +554,9 @@ export class BotAgent extends Agent<HarnessEnv> {
         const found = (await hub.appsConfigured()) && (await hub.listApps()).find((a) => a.toolkit === app);
         return found ? appStateOfBot(found, this.settings()) : "not-connected";
       },
+      isAccountOn: async (app, accountId) =>
+        triggerAccounts(await this.findAppAccounts({ app }))?.accounts.some((a) => a.id === accountId) ?? false,
+      accountsOfOldTriggers: async (triggers) => (await this.hub()).accountsOfOldTriggers(triggers),
       putDesk: async (input) => {
         // A result is also a message in the chat. The User reads it there when the chat is open.
         const seen = input.type === "routine" && this.chatOpen();
@@ -1756,8 +1767,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     const card = approved && asked ? routineCard(asked) : null;
     if (approved && asked?.status === "pending" && isTriggerChange(asked.toolName)) {
       // An error leaves the card open. The User approves only the values on the card, never edited ones.
-      await this.proactivity().checkTriggerApproval(asked.toolName, asked.input);
-      answer = {};
+      const app = await this.proactivity().checkTriggerApproval(asked.toolName, asked.input);
+      answer = asked.toolName === "pause_trigger" ? {} : await this.triggerAnswer(app, asked);
     }
     const question = asked ? accountQuestion(asked) : null;
     if (question && approved && asked?.status === "pending")
@@ -1813,6 +1824,57 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (!now?.accounts.some((a) => a.id === id))
       throw codedError("bad_request", "This account is not available for this Bot any more. Select another one.");
     return { ...question, account: id };
+  }
+
+  /** The answer to a new or resumed Trigger: its account must be the one on the card. */
+  private async triggerAnswer(app: string, { toolName, input }: Approval): Promise<ApprovalAnswer> {
+    const port = { find: async () => triggerAccounts(await this.findAppAccounts({ app })), chosen: () => [] };
+    const call = { target: { app }, path: "composio" as const };
+    if (toolName === "create_trigger" && !approvalAccount(input)) {
+      // The User connected the App after the Bot asked. The answer saves the account when there is only one.
+      const account = await approvedAccount(port, call);
+      if (account?.accountOf) return { editedArgs: { ...(input as object), ...account } };
+    }
+    const problem = await accountProblem(port, call, input);
+    if (problem) throw codedError("bad_request", problem);
+    return {};
+  }
+
+  /** What pauses in this Bot when an App Account goes (#235). It changes nothing that the User can see. */
+  async pausesWithoutAccount(app: string, accountId: string): Promise<AccountPause[]> {
+    const engine = this.proactivity();
+    await engine.matchTriggerAccounts({ pauseUnknown: false });
+    return accountPauses(
+      {
+        botId: this.ids.botId,
+        engine,
+        turnsOf: (runId) =>
+          this.turnRowsOf(runId).map((turn) => ({
+            approvals: this.approvals().rowsForRun(turn.runId),
+            parts: this.messageParts(turn.assistantMessageId),
+          })),
+      },
+      { app, accountId, found: await this.findAppAccounts({ app }) },
+    );
+  }
+
+  /** Pauses only what the User saw in the dialog (`shown`) and what still needs the account. */
+  async pauseShown(app: string, accountId: string, shown: ReadonlyArray<AccountPause>): Promise<void> {
+    const engine = this.proactivity();
+    // The accounts of old Triggers are known only while each record is there.
+    await engine.matchTriggerAccounts();
+    for (const { kind, id } of await this.pausesWithoutAccount(app, accountId)) {
+      if (!shown.some((s) => s.kind === kind && s.id === id)) continue;
+      if (kind === "trigger") engine.setTriggerStatus(id, "paused");
+      else await engine.updateRoutine(id, { status: "paused" });
+    }
+  }
+
+  /** After `Disconnect` of the whole App: a new connection has a new account, so no event wakes these again. */
+  async pauseAppTriggers(app: string): Promise<void> {
+    const engine = this.proactivity();
+    for (const t of engine.listTriggers())
+      if (t.app === app && t.status === "active") engine.setTriggerStatus(t.id, "paused");
   }
 
   /** The App call that an Approval asks about, or null when it has no App Account. */
@@ -2468,6 +2530,10 @@ export class BotAgent extends Agent<HarnessEnv> {
       ...memoryTools(this.memory(ledger ? ledger.redact.bind(ledger) : undefined)),
       ...proactivityTools(engine, {
         background,
+        accounts: options.accounts && {
+          ...options.accounts,
+          find: async (target) => triggerAccounts(await options.accounts!.find(target)),
+        },
         createdRoutine: (toolCallId) => {
           const approval = this.approvals().byToolCall(toolCallId);
           return approval ? engine.getRoutine(routineIdOfApproval(approval.id)) : null;
@@ -3034,10 +3100,14 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private runTurns(runId: string): TurnState[] {
-    const found: TurnState[] = [];
+    return this.turnRowsOf(runId).map((t) => this.toTurnState(t));
+  }
+
+  private turnRowsOf(runId: string): Array<typeof schema.turns.$inferSelect> {
+    const found: Array<typeof schema.turns.$inferSelect> = [];
     let next = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).all();
     while (next.length > 0 && found.length < 50) {
-      found.push(...next.map((t) => this.toTurnState(t)));
+      found.push(...next);
       const parents = next.map((t) => t.runId);
       next = this.db
         .select()
@@ -3213,6 +3283,8 @@ export class BotAgent extends Agent<HarnessEnv> {
    * goes off for a Bot that had each account off.
    */
   async keepComposioAppOff(app: AppConnection): Promise<void> {
+    // The account of an old Trigger is known only while its record is there. No `await` comes after `now`.
+    await this.proactivity().matchTriggerAccounts();
     const now = this.settings();
     if (now.disabledApps.includes(app.toolkit) || isAppOnForBot(app, now)) return;
     this.saveSettings({ ...now, disabledApps: [...now.disabledApps, app.toolkit] });

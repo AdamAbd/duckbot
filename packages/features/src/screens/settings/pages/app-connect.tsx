@@ -252,7 +252,7 @@ export function DisconnectDialog({
 }) {
   const disconnect = useDisconnectApp();
   const count = app ? appAccounts(app).length : 0;
-  const all = count > 1 ? `This disconnects all ${count} accounts. ` : "";
+  const all = count > 1 ? `This disconnects all ${count} accounts and pauses their Triggers. ` : "";
   return (
     <ConfirmDialog
       open={app !== null}

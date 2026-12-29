@@ -157,6 +157,8 @@ import { Route as ApiBotsBotRoutinesIdRouteImport } from './routes/api/bots.$bot
 import { Route as ApiChannelsChannelThreadsThreadRouteImport } from './routes/api/channels.$channel.threads.$thread'
 import { Route as ApiConversationsKindIdReadRouteImport } from './routes/api/conversations.$kind.$id.read'
 import { Route as ApiVaultRequestsIdCancelRouteImport } from './routes/api/vault.requests.$id.cancel'
+import { Route as ApiAppsToolkitAccountsAccountDisconnectRouteImport } from './routes/api/apps.$toolkit.accounts.$account.disconnect'
+import { Route as ApiAppsToolkitAccountsAccountPausesRouteImport } from './routes/api/apps.$toolkit.accounts.$account.pauses'
 import { Route as ApiBotsBotCodingRunsIdInputRouteImport } from './routes/api/bots.$bot.coding-runs.$id.input'
 import { Route as ApiBotsBotCodingRunsIdStopRouteImport } from './routes/api/bots.$bot.coding-runs.$id.stop'
 import { Route as ApiBotsBotMemoryLongTermIdRouteImport } from './routes/api/bots.$bot.memory.long-term.$id'
@@ -947,6 +949,18 @@ const ApiVaultRequestsIdCancelRoute =
     path: '/cancel',
     getParentRoute: () => ApiVaultRequestsIdRoute,
   } as any)
+const ApiAppsToolkitAccountsAccountDisconnectRoute =
+  ApiAppsToolkitAccountsAccountDisconnectRouteImport.update({
+    id: '/disconnect',
+    path: '/disconnect',
+    getParentRoute: () => ApiAppsToolkitAccountsAccountRoute,
+  } as any)
+const ApiAppsToolkitAccountsAccountPausesRoute =
+  ApiAppsToolkitAccountsAccountPausesRouteImport.update({
+    id: '/pauses',
+    path: '/pauses',
+    getParentRoute: () => ApiAppsToolkitAccountsAccountRoute,
+  } as any)
 const ApiBotsBotCodingRunsIdInputRoute =
   ApiBotsBotCodingRunsIdInputRouteImport.update({
     id: '/input',
@@ -1180,7 +1194,7 @@ export interface FileRoutesByFullPath {
   '/api/vault/requests/$id': typeof ApiVaultRequestsIdRouteWithChildren
   '/api/vault/secrets/$id': typeof ApiVaultSecretsIdRoute
   '/api/webhooks/composio/$hookId': typeof ApiWebhooksComposioHookIdRoute
-  '/api/apps/$toolkit/accounts/$account': typeof ApiAppsToolkitAccountsAccountRoute
+  '/api/apps/$toolkit/accounts/$account': typeof ApiAppsToolkitAccountsAccountRouteWithChildren
   '/api/bots/$bot/approvals/$id': typeof ApiBotsBotApprovalsIdRoute
   '/api/bots/$bot/coding-runs/$id': typeof ApiBotsBotCodingRunsIdRouteWithChildren
   '/api/bots/$bot/delegations/$id': typeof ApiBotsBotDelegationsIdRoute
@@ -1197,6 +1211,8 @@ export interface FileRoutesByFullPath {
   '/api/channels/$channel/threads/$thread': typeof ApiChannelsChannelThreadsThreadRouteWithChildren
   '/api/conversations/$kind/$id/read': typeof ApiConversationsKindIdReadRoute
   '/api/vault/requests/$id/cancel': typeof ApiVaultRequestsIdCancelRoute
+  '/api/apps/$toolkit/accounts/$account/disconnect': typeof ApiAppsToolkitAccountsAccountDisconnectRoute
+  '/api/apps/$toolkit/accounts/$account/pauses': typeof ApiAppsToolkitAccountsAccountPausesRoute
   '/api/bots/$bot/coding-runs/$id/input': typeof ApiBotsBotCodingRunsIdInputRoute
   '/api/bots/$bot/coding-runs/$id/stop': typeof ApiBotsBotCodingRunsIdStopRoute
   '/api/bots/$bot/memory/long-term/$id': typeof ApiBotsBotMemoryLongTermIdRoute
@@ -1347,7 +1363,7 @@ export interface FileRoutesByTo {
   '/api/vault/requests/$id': typeof ApiVaultRequestsIdRouteWithChildren
   '/api/vault/secrets/$id': typeof ApiVaultSecretsIdRoute
   '/api/webhooks/composio/$hookId': typeof ApiWebhooksComposioHookIdRoute
-  '/api/apps/$toolkit/accounts/$account': typeof ApiAppsToolkitAccountsAccountRoute
+  '/api/apps/$toolkit/accounts/$account': typeof ApiAppsToolkitAccountsAccountRouteWithChildren
   '/api/bots/$bot/approvals/$id': typeof ApiBotsBotApprovalsIdRoute
   '/api/bots/$bot/coding-runs/$id': typeof ApiBotsBotCodingRunsIdRouteWithChildren
   '/api/bots/$bot/delegations/$id': typeof ApiBotsBotDelegationsIdRoute
@@ -1364,6 +1380,8 @@ export interface FileRoutesByTo {
   '/api/channels/$channel/threads/$thread': typeof ApiChannelsChannelThreadsThreadRouteWithChildren
   '/api/conversations/$kind/$id/read': typeof ApiConversationsKindIdReadRoute
   '/api/vault/requests/$id/cancel': typeof ApiVaultRequestsIdCancelRoute
+  '/api/apps/$toolkit/accounts/$account/disconnect': typeof ApiAppsToolkitAccountsAccountDisconnectRoute
+  '/api/apps/$toolkit/accounts/$account/pauses': typeof ApiAppsToolkitAccountsAccountPausesRoute
   '/api/bots/$bot/coding-runs/$id/input': typeof ApiBotsBotCodingRunsIdInputRoute
   '/api/bots/$bot/coding-runs/$id/stop': typeof ApiBotsBotCodingRunsIdStopRoute
   '/api/bots/$bot/memory/long-term/$id': typeof ApiBotsBotMemoryLongTermIdRoute
@@ -1515,7 +1533,7 @@ export interface FileRoutesById {
   '/api/vault/requests/$id': typeof ApiVaultRequestsIdRouteWithChildren
   '/api/vault/secrets/$id': typeof ApiVaultSecretsIdRoute
   '/api/webhooks/composio/$hookId': typeof ApiWebhooksComposioHookIdRoute
-  '/api/apps/$toolkit/accounts/$account': typeof ApiAppsToolkitAccountsAccountRoute
+  '/api/apps/$toolkit/accounts/$account': typeof ApiAppsToolkitAccountsAccountRouteWithChildren
   '/api/bots/$bot/approvals/$id': typeof ApiBotsBotApprovalsIdRoute
   '/api/bots/$bot/coding-runs/$id': typeof ApiBotsBotCodingRunsIdRouteWithChildren
   '/api/bots/$bot/delegations/$id': typeof ApiBotsBotDelegationsIdRoute
@@ -1532,6 +1550,8 @@ export interface FileRoutesById {
   '/api/channels/$channel/threads/$thread': typeof ApiChannelsChannelThreadsThreadRouteWithChildren
   '/api/conversations/$kind/$id/read': typeof ApiConversationsKindIdReadRoute
   '/api/vault/requests/$id/cancel': typeof ApiVaultRequestsIdCancelRoute
+  '/api/apps/$toolkit/accounts/$account/disconnect': typeof ApiAppsToolkitAccountsAccountDisconnectRoute
+  '/api/apps/$toolkit/accounts/$account/pauses': typeof ApiAppsToolkitAccountsAccountPausesRoute
   '/api/bots/$bot/coding-runs/$id/input': typeof ApiBotsBotCodingRunsIdInputRoute
   '/api/bots/$bot/coding-runs/$id/stop': typeof ApiBotsBotCodingRunsIdStopRoute
   '/api/bots/$bot/memory/long-term/$id': typeof ApiBotsBotMemoryLongTermIdRoute
@@ -1701,6 +1721,8 @@ export interface FileRouteTypes {
     | '/api/channels/$channel/threads/$thread'
     | '/api/conversations/$kind/$id/read'
     | '/api/vault/requests/$id/cancel'
+    | '/api/apps/$toolkit/accounts/$account/disconnect'
+    | '/api/apps/$toolkit/accounts/$account/pauses'
     | '/api/bots/$bot/coding-runs/$id/input'
     | '/api/bots/$bot/coding-runs/$id/stop'
     | '/api/bots/$bot/memory/long-term/$id'
@@ -1868,6 +1890,8 @@ export interface FileRouteTypes {
     | '/api/channels/$channel/threads/$thread'
     | '/api/conversations/$kind/$id/read'
     | '/api/vault/requests/$id/cancel'
+    | '/api/apps/$toolkit/accounts/$account/disconnect'
+    | '/api/apps/$toolkit/accounts/$account/pauses'
     | '/api/bots/$bot/coding-runs/$id/input'
     | '/api/bots/$bot/coding-runs/$id/stop'
     | '/api/bots/$bot/memory/long-term/$id'
@@ -2035,6 +2059,8 @@ export interface FileRouteTypes {
     | '/api/channels/$channel/threads/$thread'
     | '/api/conversations/$kind/$id/read'
     | '/api/vault/requests/$id/cancel'
+    | '/api/apps/$toolkit/accounts/$account/disconnect'
+    | '/api/apps/$toolkit/accounts/$account/pauses'
     | '/api/bots/$bot/coding-runs/$id/input'
     | '/api/bots/$bot/coding-runs/$id/stop'
     | '/api/bots/$bot/memory/long-term/$id'
@@ -3150,6 +3176,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiVaultRequestsIdCancelRouteImport
       parentRoute: typeof ApiVaultRequestsIdRoute
     }
+    '/api/apps/$toolkit/accounts/$account/disconnect': {
+      id: '/api/apps/$toolkit/accounts/$account/disconnect'
+      path: '/disconnect'
+      fullPath: '/api/apps/$toolkit/accounts/$account/disconnect'
+      preLoaderRoute: typeof ApiAppsToolkitAccountsAccountDisconnectRouteImport
+      parentRoute: typeof ApiAppsToolkitAccountsAccountRoute
+    }
+    '/api/apps/$toolkit/accounts/$account/pauses': {
+      id: '/api/apps/$toolkit/accounts/$account/pauses'
+      path: '/pauses'
+      fullPath: '/api/apps/$toolkit/accounts/$account/pauses'
+      preLoaderRoute: typeof ApiAppsToolkitAccountsAccountPausesRouteImport
+      parentRoute: typeof ApiAppsToolkitAccountsAccountRoute
+    }
     '/api/bots/$bot/coding-runs/$id/input': {
       id: '/api/bots/$bot/coding-runs/$id/input'
       path: '/input'
@@ -3272,14 +3312,33 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface ApiAppsToolkitAccountsAccountRouteChildren {
+  ApiAppsToolkitAccountsAccountDisconnectRoute: typeof ApiAppsToolkitAccountsAccountDisconnectRoute
+  ApiAppsToolkitAccountsAccountPausesRoute: typeof ApiAppsToolkitAccountsAccountPausesRoute
+}
+
+const ApiAppsToolkitAccountsAccountRouteChildren: ApiAppsToolkitAccountsAccountRouteChildren =
+  {
+    ApiAppsToolkitAccountsAccountDisconnectRoute:
+      ApiAppsToolkitAccountsAccountDisconnectRoute,
+    ApiAppsToolkitAccountsAccountPausesRoute:
+      ApiAppsToolkitAccountsAccountPausesRoute,
+  }
+
+const ApiAppsToolkitAccountsAccountRouteWithChildren =
+  ApiAppsToolkitAccountsAccountRoute._addFileChildren(
+    ApiAppsToolkitAccountsAccountRouteChildren,
+  )
+
 interface ApiAppsToolkitRouteChildren {
   ApiAppsToolkitConnectRoute: typeof ApiAppsToolkitConnectRoute
-  ApiAppsToolkitAccountsAccountRoute: typeof ApiAppsToolkitAccountsAccountRoute
+  ApiAppsToolkitAccountsAccountRoute: typeof ApiAppsToolkitAccountsAccountRouteWithChildren
 }
 
 const ApiAppsToolkitRouteChildren: ApiAppsToolkitRouteChildren = {
   ApiAppsToolkitConnectRoute: ApiAppsToolkitConnectRoute,
-  ApiAppsToolkitAccountsAccountRoute: ApiAppsToolkitAccountsAccountRoute,
+  ApiAppsToolkitAccountsAccountRoute:
+    ApiAppsToolkitAccountsAccountRouteWithChildren,
 }
 
 const ApiAppsToolkitRouteWithChildren = ApiAppsToolkitRoute._addFileChildren(
