@@ -1409,11 +1409,19 @@ it("a limit stops the App only for the User with this key, and two Users share n
   expect(await b.lookup(idB)).toContain("record ok");
   expect(await a.server()).toMatchObject({ limit: { resetsAt: expect.any(String) } });
   expect(await b.server()).toMatchObject({ limit: null });
+  // `fetch` is one for both, so the list of the last world has the requests of both.
+  const keysOf = async (call: Promise<unknown>, from = b.sent.length) => {
+    await call.catch(() => undefined);
+    return [...new Set(b.sent.slice(from).map((x) => x.headers["x-api-key"]))];
+  };
+  expect(await keysOf(b.lookup(idB))).toEqual([KEY_2]);
+  expect(await keysOf(a.lookup(idA))).toEqual([]);
   // The same key keeps its pause. A different key has its own limit.
   await expect(a.add("exa", { value: KEY })).rejects.toThrow("Exa reached its limit. Try again later.");
   expect(await a.add("exa", { value: KEY_2 })).toMatchObject({ id: idA, limit: null });
   expect(await a.lookup(idA)).toContain("record ok");
-  expect(new Set(b.sent.map((x) => x.headers["x-api-key"]))).toEqual(new Set([KEY_2]));
+  await a.hub.removeCustomMcpServer(idA);
+  expect(await b.server()).toMatchObject({ id: idB, status: "connected" });
 });
 
 it("a limit in the words of Exa stops the calls", async () => {

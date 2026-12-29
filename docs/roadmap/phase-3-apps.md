@@ -36,7 +36,7 @@ The owner made these decisions on 23 December 2026:
 - A User signs in to a custom MCP server with OAuth on web, Desktop, and mobile (#199). See [Harness](../architecture/harness.md).
 - A connection continues to work after its access token expires (#205). The next section has the rules.
 - Notion and Linear connect from the catalog without a Composio Key (#224). The live sign-in with test accounts is an open owner step.
-- Exa, Context7, DeepWiki, and Hugging Face connect from the catalog without a sign-in (#229). The other servers wait for a test with an account of the owner.
+- Exa, Context7, and Hugging Face connect from the catalog with a key of the User (#283). The test with real keys is an open owner step. The other servers wait for a test with an account of the owner.
 - The User can enter a client ID and an optional secret for a vendor without automatic registration (#229).
 - Each turn gets one search tool and one run tool for all MCP servers (#198), and no tool schemas (`packages/harness/src/tools/builtin.ts`).
 - Each server has its own tool prefix (#195), so two servers with one name have different tool names (`packages/harness/src/mcp/tool-names.ts`).
@@ -78,17 +78,30 @@ These are defaults. The owner can change them.
 
 | Subject | Decision |
 |---|---|
-| Servers in the catalog | Only the servers without a sign-in that passed the live check. [ADR 0015](../adr/0015-direct-mcp-first.md#server-tests-29-december-2026) has each result and the test steps |
+| Servers in the catalog | Only the servers without a sign-in that passed the live check. #283 replaces this: a server needs a sign-in or a key of the User. [ADR 0015](../adr/0015-direct-mcp-first.md#server-tests-29-december-2026) has each result and the test steps |
 | Firecrawl | It stays on Composio, because it refused a read without a key |
 | Exa | It moves from Composio to MCP. A Composio connection from before stays until the User disconnects it |
 | App that Composio does not have | Its page does not offer Composio for Triggers |
 | Change of the client ID | The old connection works until the new sign-in finishes, so `Back` loses nothing. Then Duck Bot revokes the old tokens |
 | Link for the client ID | Only a fixed link of Duck Bot. A server that Duck Bot does not know gets a text without a link |
 
+### Decisions of #283 (29 December 2026)
+
+The owner decided the first two rows. The other rows are defaults that the owner can change.
+
+| Subject | Decision |
+|---|---|
+| Limit of a vendor | An App of the catalog uses a sign-in or a key of the User, and never a shared limit |
+| Exa | It stays in the catalog, with the key of each User |
+| DeepWiki | It has no key and no sign-in, so it is not in the catalog. A User can add it as a custom MCP server |
+| Test of a key | One small read for Exa and Context7, because they list their tools for a wrong key also. It uses a small part of the quota of the User |
+| Old Secret of the User | The page offers a Secret for the same host. Duck Bot never uses or changes it without a selection |
+| `Disconnect` | The key stays in Vault, as for a custom MCP server. The User can delete it there |
+
 ### Delivery order
 
 1. Done in #224: Notion and Linear. Their servers advertise automatic client registration.
-2. Other servers from the table in [ADR 0015](../adr/0015-direct-mcp-first.md). Test each one before it enters the catalog. The servers without a sign-in are done in #229.
+2. Other servers from the table in [ADR 0015](../adr/0015-direct-mcp-first.md). Test each one before it enters the catalog. Exa, Context7, and Hugging Face are done in #229 and #283.
 
 ### Scope
 
@@ -102,7 +115,7 @@ These are defaults. The owner can change them.
 | Tokens | The encryption is done in #199. Encrypt tokens and client secrets in `UserHub`. Done in #205: only one refresh runs at a time for each connection |
 | Disconnect | Done in #205. Delete the local copy, and revoke the token when the vendor supports it |
 | Quota | Done in #205. Show a clear message when a vendor reports a daily limit. Do not retry until the limit resets |
-| Catalog | Done in #224 for Notion and Linear: they connect without a key. Duck Bot asks for the Composio Key only when the App needs it. Done in #229 for four servers without a sign-in. Add the other servers after their tests ([layout](../architecture/harness.md), lane `11.07`) |
+| Catalog | Done in #224 for Notion and Linear: they connect without a key. Duck Bot asks for the Composio Key only when the App needs it. Done in #283 for three servers with a key of the User. Add the other servers after their tests ([layout](../architecture/harness.md), lane `11.07`) |
 | Tool search | Done in #198: the Model gets a search tool and a run tool for MCP. The Policy Gate checks each call |
 | Tests | Use fake OAuth and MCP servers in CI. Test live vendors manually |
 
