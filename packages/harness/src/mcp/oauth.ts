@@ -15,7 +15,7 @@ import {
   startAuthorization,
   validateAuthorizationResponseIssuer,
 } from "@modelcontextprotocol/client";
-import { publicHttpsAddress } from "@duckbot/domain";
+import { type McpClientInput, publicHttpsAddress } from "@duckbot/domain";
 import { z } from "zod";
 import { type AddressCheck, isPublicAddress } from "../proactivity/watch-page";
 import { type McpChallenge, McpError } from "./client";
@@ -46,6 +46,13 @@ export const NOT_FINISHED = "The sign-in was not finished. Try again.";
 /** Its message is one of the fixed sentences above. */
 export class McpSignInError extends McpError {}
 const problem = (message: string) => new McpSignInError(message, 409);
+
+/** The User must give a client ID for this authorization server. */
+export class McpClientIdError extends McpSignInError {
+  constructor(readonly issuer: string) {
+    super(NEEDS_CLIENT_ID, 409);
+  }
+}
 
 export interface McpOAuthOptions extends AddressCheck {
   fetch?: typeof fetch;
@@ -138,6 +145,8 @@ export async function startMcpSignIn(
     redirectUrl: string;
     /** Address of the hosted client metadata document. */
     clientMetadataUrl: string;
+    /** The client of the User. It counts only at its own authorization server. `ask`: the User wants to enter one. */
+    client?: McpClientInput | "ask";
   },
   options: McpOAuthOptions = {},
 ): Promise<{ authorizationUrl: string; plan: McpSignInPlan } | null> {
@@ -165,19 +174,28 @@ export async function startMcpSignIn(
       scope += " offline_access";
 
     const { redirectUrl, clientMetadataUrl, state } = input;
+    const own = input.client;
     let client: OAuthClientInformationMixed;
+    if (own) {
+      // A server can change its authorization server. The secret of one vendor must not go to another one.
+      if (own === "ask" || own.issuer !== metadata.issuer) throw new McpClientIdError(metadata.issuer);
+      client = { client_id: own.id, ...(own.secret ? { client_secret: own.secret } : {}) };
+    }
     // A server cannot read the document from an address that is not public, for example in development.
-    if (metadata.client_id_metadata_document_supported === true && publicHttpsAddress(clientMetadataUrl)) {
+    else if (metadata.client_id_metadata_document_supported === true && publicHttpsAddress(clientMetadataUrl)) {
       client = { client_id: clientMetadataUrl };
     } else {
-      if (!metadata.registration_endpoint) throw problem(NEEDS_CLIENT_ID);
+      if (!metadata.registration_endpoint) throw new McpClientIdError(metadata.issuer);
       const clientMetadata = {
         ...mcpClientMetadata(redirectUrl),
         token_endpoint_auth_method: authMethod(metadata),
       };
       const registration = { metadata, clientMetadata, scope, fetchFn: requests.fetch };
       client = await registerClient(authorizationServerUrl, registration).catch((error: unknown) => {
-        throw requests.problem(error, NEEDS_CLIENT_ID);
+        const why = requests.problem(error, NEEDS_CLIENT_ID);
+        if (why.message !== NEEDS_CLIENT_ID) throw why;
+        const later = requests.status === 429 || (requests.status ?? 0) >= 500;
+        throw later ? problem(NO_ANSWER) : new McpClientIdError(metadata.issuer);
       });
     }
 

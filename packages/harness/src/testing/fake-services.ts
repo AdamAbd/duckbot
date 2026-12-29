@@ -209,6 +209,7 @@ export function createFakeServices(
     if (moved) return new Response(null, { status: 307, headers: { location: moved } });
     // The Apps of the catalog are at these paths with `APP_MCP_BASE_URL`.
     const signInPath = (p: string) => ["/signin/mcp", "/notion/mcp", "/linear/mcp"].includes(p);
+    const openPath = ["/exa/mcp", "/context7/mcp", "/deepwiki/mcp", "/huggingface/mcp"].includes(path);
     const described = path.replace("/.well-known/oauth-protected-resource", "");
     if (described !== path && signInPath(described)) {
       return json({
@@ -487,7 +488,10 @@ export function createFakeServices(
 
     // ----------------------------------------------------------------------- MCP
     if (path === "/mcp/moved") return new Response(null, { status: 307, headers: { location: "/mcp" } });
-    if ((["/mcp", "/mcp/review", "/mcp/stream", "/mcp/form"].includes(path) || signInPath(path)) && method === "POST") {
+    if (
+      (["/mcp", "/mcp/review", "/mcp/stream", "/mcp/form"].includes(path) || signInPath(path) || openPath) &&
+      method === "POST"
+    ) {
       const bearer = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
       if (signInPath(path)) {
         if (!bearer || !oauth.tokens.has(bearer)) {
@@ -495,7 +499,7 @@ export function createFakeServices(
           const challenge = `Bearer resource_metadata="${metadata}", scope="records"`;
           return new Response("unauthorized", { status: 401, headers: { "www-authenticate": challenge } });
         }
-      } else if (state.mcpAuth && request.headers.get("authorization") !== `Bearer ${state.mcpAuth}`) {
+      } else if (!openPath && state.mcpAuth && request.headers.get("authorization") !== `Bearer ${state.mcpAuth}`) {
         return new Response("unauthorized", { status: 401 });
       }
       const rpc = data as { id?: number; method: string; params?: { name?: string; arguments?: unknown } };

@@ -79,6 +79,10 @@ export const AppDetails = z.object({
       website: z.string(),
       /** What the server can do, from the documentation of the vendor. */
       scope: z.array(z.object({ actionClass: ActionClass, text: z.string() })),
+      /** The server gives its tools without a sign-in. */
+      noSignIn: z.boolean().optional(),
+      /** Composio also has this App, for example for Triggers. */
+      inComposio: z.boolean().optional(),
     })
     .nullish(),
 });
@@ -154,6 +158,8 @@ export const McpServerInfo = z.object({
   authSecretName: z.string().nullable(),
   /** The User signed in on the page of the vendor (OAuth). */
   signedIn: z.boolean().optional(),
+  /** The client ID from the User, for a vendor that needs one. Its secret never leaves `UserHub`. */
+  clientId: z.string().nullish(),
   /** The vendor reported a limit. Duck Bot sends no call until it ends. `resetsAt`: null when the vendor gave no time. */
   limit: z.object({ resetsAt: Timestamp.nullable() }).nullish(),
   tools: z.array(McpToolReview),
@@ -161,6 +167,32 @@ export const McpServerInfo = z.object({
   updatedAt: Timestamp,
 });
 export type McpServerInfo = z.infer<typeof McpServerInfo>;
+
+const ClientValue = z
+  .string()
+  .max(2048)
+  .regex(/^[\x21-\x7e]+$/, "Use only letters, numbers and symbols, without spaces.");
+
+/** An OAuth client that the User made at a vendor. Duck Bot encrypts the secret and never sends it back. */
+export const McpClientInput = z.strictObject({
+  id: ClientValue,
+  secret: ClientValue.optional(),
+  /** `issuer` of the `McpClientRequest` that the User saw. The client works only there. */
+  issuer: z.string().max(2048),
+});
+export type McpClientInput = z.infer<typeof McpClientInput>;
+
+/** The vendor needs an OAuth client from the User. Nothing is saved. Send the same request again with `client`. */
+export const McpClientRequest = z.object({
+  needsClientId: z.literal(true),
+  /** The User enters it at the vendor. */
+  callbackUrl: z.url(),
+  /** The authorization server. The client ID and its secret go only there. */
+  issuer: z.string(),
+  /** Page of the vendor for the client ID. Duck Bot knows it: it never comes from the server. */
+  clientPage: z.url().nullable(),
+});
+export type McpClientRequest = z.infer<typeof McpClientRequest>;
 
 export const AddMcpServerInput = z.object({
   name: z.string().min(1).max(80),
@@ -176,6 +208,7 @@ export const AddMcpServerInput = z.object({
    * through `duckbot://`. Without it, a server that needs a sign-in is saved as `needs-sign-in`.
    */
   signIn: z.enum(["web", "app"]).optional(),
+  client: McpClientInput.optional(),
 });
 export type AddMcpServerInput = z.infer<typeof AddMcpServerInput>;
 
@@ -183,11 +216,16 @@ export type AddMcpServerInput = z.infer<typeof AddMcpServerInput>;
 export const ConnectMcpAppInput = z.strictObject({
   app: z.string().regex(/^[a-z0-9_-]{1,64}$/),
   signIn: z.enum(["web", "app"]),
+  client: McpClientInput.optional(),
 });
 export type ConnectMcpAppInput = z.infer<typeof ConnectMcpAppInput>;
 
 /** A new sign-in to a server that the User has. The server keeps its id and its confirmed tools. */
-export const McpSignInAgainInput = z.object({ signIn: z.enum(["web", "app"]) });
+export const McpSignInAgainInput = z.object({
+  signIn: z.enum(["web", "app"]),
+  /** `change`: ask for a different client ID. Without `client`, Duck Bot uses the one that it has. */
+  client: z.union([McpClientInput, z.literal("change")]).optional(),
+});
 export type McpSignInAgainInput = z.infer<typeof McpSignInAgainInput>;
 
 /** The server needs a sign-in (OAuth). Nothing is saved. The connection gets the same `id` after the sign-in. */

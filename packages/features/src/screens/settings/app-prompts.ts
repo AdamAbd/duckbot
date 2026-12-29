@@ -34,6 +34,26 @@ const BY_APP: Record<string, Prompts> = {
     "Sum up my open GitHub issues.",
     "What changed in my GitHub repositories this week?",
   ],
+  exa: [
+    "Search the web with Exa for news about electric bikes.",
+    "Read react.dev with Exa and sum it up.",
+    "Find three good articles about sleep with Exa.",
+  ],
+  context7: [
+    "How do I use useEffect in React? Check Context7.",
+    "Find the current Tailwind CSS setup steps in Context7.",
+    "Show a Zod example from Context7.",
+  ],
+  deepwiki: [
+    "What does the repository facebook/react do? Ask DeepWiki.",
+    "How is the code of vitejs/vite organized? Ask DeepWiki.",
+    "Which wiki pages does DeepWiki have for honojs/hono?",
+  ],
+  huggingface: [
+    "Which models are popular on Hugging Face today?",
+    "Find a small speech-to-text model on Hugging Face.",
+    "Sum up a new paper from Hugging Face.",
+  ],
 };
 
 const BY_CATEGORY: Partial<Record<AppCategory, (app: string) => Prompts>> = {

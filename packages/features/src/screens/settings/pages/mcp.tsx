@@ -15,6 +15,7 @@ import {
   AddMcpServerInput,
   appSource,
   type ActionClass,
+  type McpClientInput,
   type McpToolReview,
 } from "@duckbot/domain";
 import {
@@ -39,6 +40,7 @@ import { z } from "zod";
 import { hostOf, mcpServerProblem } from "../catalog";
 import { useHeaderAction } from "../header";
 import { ConfirmDialog, NotReady, TextField, errorMessage } from "../parts";
+import { ClientIdForm, useClientIdRequest } from "./mcp-client-id";
 import { SignInCard, useSignIn } from "./mcp-sign-in";
 
 const NONE = "__none";
@@ -70,16 +72,24 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
     onAdded(id);
   });
   const secrets = useSecrets();
+  const clientId = useClientIdRequest();
+  /** For the next request only. It is not a value of the form, so no draft keeps it. */
+  const client = useRef<McpClientInput | undefined>(undefined);
   const form = useForm({
     defaultValues: { name: "", url: "", authSecretName: NONE },
     validators: { onChange: McpFormSchema },
     onSubmit: async ({ value }) => {
+      const own = client.current;
+      client.current = undefined;
       const server = await add.mutateAsync({
         name: value.name.trim(),
         url: value.url.trim(),
         ...(value.authSecretName !== NONE ? { authSecretName: value.authSecretName } : {}),
         signIn: platform.kind === "web" ? "web" : "app",
+        ...(own ? { client: own } : {}),
       });
+      if ("needsClientId" in server) return clientId.ask(server);
+      clientId.close();
       const signIn = "authorizationUrl" in server ? server : null;
       if (!onPage.current) {
         // `Back` during `Connecting` keeps no connection.
@@ -100,6 +110,7 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
   /** The sign-in belongs to the values that the User sent. */
   const change = (set: () => void) => {
     if (flow.signIn || flow.error) flow.stop();
+    clientId.close();
     set();
   };
   const waiting = flow.signIn !== null;
@@ -111,7 +122,7 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
   useHeaderAction({
     label: "Connect",
     variant: "default",
-    disabled: !canSubmit || waiting,
+    disabled: !canSubmit || waiting || clientId.state !== null,
     loading: connecting,
     loadingLabel: "Connecting…",
     onAction: submit,
@@ -179,6 +190,15 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
           </Field>
         )}
       </form.Field>
+      <ClientIdForm
+        name={name}
+        asked={clientId}
+        pending={connecting}
+        onSubmit={(own) => {
+          client.current = own;
+          submit();
+        }}
+      />
       <SignInCard name={name} flow={flow} />
       {flow.error || add.error ? (
         <Text className="text-sm text-destructive">{flow.error ?? errorMessage(add.error)}</Text>
@@ -212,6 +232,7 @@ export function McpReviewPage({
   // The list is new when the sign-in ends, so this page shows the result.
   const flow = useSignIn(() => setDraft({}));
   const { start } = flow;
+  const clientId = useClientIdRequest();
   const [draft, setDraft] = useState<Record<string, ActionClass>>({});
   const [all, setAll] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -272,13 +293,21 @@ export function McpReviewPage({
   const connected = server.status === "connected";
   const expired = server.signedIn === true && server.status === "needs-sign-in";
   const failed = server.status === "error";
-  const signInAgain = () =>
+  const signInAgain = (client?: McpClientInput | "change") => {
+    if (signIn.isPending) return;
+    flow.stop();
+    if (typeof client !== "object") clientId.close();
     signIn.mutate(
-      { id: server.id, signIn: platform.kind === "web" ? "web" : "app" },
+      { id: server.id, signIn: platform.kind === "web" ? "web" : "app", ...(client ? { client } : {}) },
       {
-        onSuccess: start,
+        onSuccess: (answer) => {
+          if ("needsClientId" in answer) return clientId.ask(answer);
+          clientId.close();
+          start(answer);
+        },
       },
     );
+  };
   return (
     <Box className="flex flex-col gap-6">
       <ListSection
@@ -291,7 +320,7 @@ export function McpReviewPage({
             actions: (
               <>
                 {expired && !flow.signIn ? (
-                  <Button variant="outline" size="sm" disabled={signIn.isPending} onClick={signInAgain}>
+                  <Button variant="outline" size="sm" disabled={signIn.isPending} onClick={() => signInAgain()}>
                     Sign in
                   </Button>
                 ) : null}
@@ -311,8 +340,29 @@ export function McpReviewPage({
               </>
             ),
           },
+          ...(server.clientId
+            ? [
+                {
+                  id: "client",
+                  title: "Client ID",
+                  description: server.clientId,
+                  actions: (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label="Change client ID"
+                      disabled={signIn.isPending}
+                      onClick={() => signInAgain("change")}
+                    >
+                      Change
+                    </Button>
+                  ),
+                },
+              ]
+            : []),
         ]}
       />
+      <ClientIdForm name={server.name} asked={clientId} pending={signIn.isPending} onSubmit={signInAgain} />
       <SignInCard name={server.name} flow={flow} />
       {flow.error || signIn.error || refresh.error ? (
         <Text className="text-sm text-destructive">{flow.error ?? errorMessage(signIn.error ?? refresh.error)}</Text>

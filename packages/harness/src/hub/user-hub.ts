@@ -26,7 +26,9 @@ import {
   CreateSecretRequestInput,
   APP_CATALOG,
   appConnectionType,
+  inComposio,
   mcpApp,
+  mcpClientPage,
   appName,
   appUsageRank,
   DeskFilter,
@@ -87,6 +89,8 @@ import {
   type DeskItem,
   type DeskView,
   type ActionClass,
+  type McpClientInput,
+  type McpClientRequest,
   type McpServerInfo,
   type McpSignIn,
   McpSignInAgainInput,
@@ -146,6 +150,7 @@ import { codedError, rpc } from "./errors";
 import { McpAnswerError, type McpChallenge, McpClient, McpError, McpLimitError, type McpTool } from "../mcp/client";
 import {
   finishMcpSignIn,
+  McpClientIdError,
   type McpOAuthConnection,
   type McpOAuthOptions,
   type McpSignInPlan,
@@ -236,6 +241,8 @@ export interface McpSignInStart {
 interface StoredMcpSignIn extends McpSignInPlan {
   state: string;
   sessionId: string;
+  /** The client is from the User. */
+  ownClient?: boolean;
 }
 
 /** Names in the encryption of the two sealed values, so that one cannot stand in for the other. */
@@ -2485,7 +2492,15 @@ export class UserHub extends Agent<HarnessEnv> {
       // The Composio tools are not the tools of the MCP server.
       tools: mcp ? null : appToolGroups(toolkit),
       toolsCheckedOn: APP_TOOLS_CHECKED_ON,
-      mcp: mcp ? { developer: mcp.developer, website: mcp.website, scope: [...mcp.scope] } : null,
+      mcp: mcp
+        ? {
+            developer: mcp.developer,
+            website: mcp.website,
+            scope: [...mcp.scope],
+            noSignIn: mcp.noSignIn === true,
+            inComposio: inComposio(toolkit),
+          }
+        : null,
     };
   }
 
@@ -2790,9 +2805,9 @@ export class UserHub extends Agent<HarnessEnv> {
           : this.mcpProblem(row, "not-connected", (error as McpRefreshError).message);
       }
     }
-    // The row changed during the refresh. After `Disconnect`, the new tokens must not stay alive.
-    if (next && !this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.id, id)).get())
-      this.revokeInBackground(id, next);
+    // The row changed during the refresh. After `Disconnect` or a new client ID, the new tokens must not stay alive.
+    const last = this.findMcpRow(id);
+    if (next && last?.oauthClientId !== row.oauthClientId) this.revokeInBackground(id, next);
     return this.readMcpSignIn(id, refused);
   }
 
@@ -2919,6 +2934,7 @@ export class UserHub extends Agent<HarnessEnv> {
       status: this.mcpStatus(row),
       authSecretName: row.authSecretName,
       signedIn: row.oauth !== null,
+      clientId: row.oauthClientId,
       limit: limit && { resetsAt: limit.resetsAt === null ? null : new Date(limit.resetsAt).toISOString() },
       tools,
       createdAt: new Date(row.createdAt).toISOString(),
@@ -2966,12 +2982,21 @@ export class UserHub extends Agent<HarnessEnv> {
    * `start`, a server that needs OAuth gives a sign-in page, and Duck Bot saves no server.
    */
   async addCustomMcpServer(raw: unknown): Promise<McpServerInfo>;
-  async addCustomMcpServer(raw: unknown, start: McpSignInStart | null): Promise<McpServerInfo | McpSignIn>;
-  async addCustomMcpServer(raw: unknown, start: McpSignInStart | null = null): Promise<McpServerInfo | McpSignIn> {
+  async addCustomMcpServer(
+    raw: unknown,
+    start: McpSignInStart | null,
+  ): Promise<McpServerInfo | McpSignIn | McpClientRequest>;
+  async addCustomMcpServer(
+    raw: unknown,
+    start: McpSignInStart | null = null,
+  ): Promise<McpServerInfo | McpSignIn | McpClientRequest> {
     return rpc(() => this.addCustomMcpServerImpl(raw, start));
   }
 
-  private async addCustomMcpServerImpl(raw: unknown, start: McpSignInStart | null): Promise<McpServerInfo | McpSignIn> {
+  private async addCustomMcpServerImpl(
+    raw: unknown,
+    start: McpSignInStart | null,
+  ): Promise<McpServerInfo | McpSignIn | McpClientRequest> {
     const { app: catalogId = null, ...input } = this.mcpServerInput(raw);
     if (catalogId && this.hasMcpApp(catalogId)) throw new HubConflictError(`${input.name} is already connected.`);
     const id = `mcp_${crypto.randomUUID()}`;
@@ -2984,6 +3009,7 @@ export class UserHub extends Agent<HarnessEnv> {
       authSecretName: input.authSecretName ?? null,
       status: "connected" as const,
       oauth: null,
+      oauthClientId: null,
       oauthExpiresAt: null,
       oauthRenews: null,
       oauthRefreshSentAt: null,
@@ -2998,8 +3024,9 @@ export class UserHub extends Agent<HarnessEnv> {
     try {
       row.tools = this.reviewTools(await client.listTools(), secrets);
     } catch (error) {
-      if (start && input.signIn && !row.authSecretName && (error as { status?: number }).status === 401) {
-        const signIn = await this.startMcpSignIn(row, input.signIn, client.challenge, start);
+      const canSignIn = !row.authSecretName && !(catalogId && mcpApp(catalogId)?.mcp.noSignIn);
+      if (start && input.signIn && canSignIn && (error as { status?: number }).status === 401) {
+        const signIn = await this.startMcpSignIn(row, input.signIn, client.challenge, start, input.client);
         if (signIn) return signIn;
       }
       if (catalogId) {
@@ -3024,11 +3051,11 @@ export class UserHub extends Agent<HarnessEnv> {
   private mcpServerInput(raw: unknown): AddMcpServerInput & { app?: string } {
     const chosen = ConnectMcpAppInput.safeParse(raw);
     if (!chosen.success) return AddMcpServerInput.parse(raw);
-    const { app, signIn } = chosen.data;
+    const { app, signIn, client } = chosen.data;
     const entry = mcpApp(app);
     if (!entry) throw codedError("bad_request", "This App does not connect through an MCP server");
     const base = this.env.APP_MCP_BASE_URL;
-    return { app, name: entry.name, url: base ? `${base}/${app}/mcp` : entry.mcp.url, signIn };
+    return { app, name: entry.name, url: base ? `${base}/${app}/mcp` : entry.mcp.url, signIn, client };
   }
 
   /** One server for each App of the catalog. More accounts come with M35. */
@@ -3042,18 +3069,23 @@ export class UserHub extends Agent<HarnessEnv> {
     surface: "web" | "app",
     challenge: McpChallenge,
     { sessionId, redirectUrl, clientMetadataUrl }: McpSignInStart,
-  ): Promise<McpSignIn | null> {
+    client?: McpClientInput | "ask",
+  ): Promise<McpSignIn | McpClientRequest | null> {
     const { id, name, url, catalogId } = server;
     // The callback finds the sign-in with the id. The random part proves that it comes from this sign-in.
     const random = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
     const secret = random.replaceAll("+", "-").replaceAll("/", "_").replace("=", "");
     const state = `${surface}.${id.slice("mcp_".length)}.${secret}`;
     const page = await startMcpSignIn(
-      { serverUrl: url, challenge, state, redirectUrl, clientMetadataUrl },
+      { serverUrl: url, challenge, state, redirectUrl, clientMetadataUrl, client },
       this.mcpOAuthOptions(),
-    );
-    if (!page) return null;
-    const stored: StoredMcpSignIn = { ...page.plan, state, sessionId };
+    ).catch((error: unknown): McpClientRequest => {
+      if (!(error instanceof McpClientIdError)) throw error;
+      const { issuer } = error;
+      return { needsClientId: true, callbackUrl: redirectUrl, issuer, clientPage: mcpClientPage(url) };
+    });
+    if (!page || "needsClientId" in page) return page;
+    const stored: StoredMcpSignIn = { ...page.plan, state, sessionId, ownClient: client !== undefined };
     const sealed = await this.seal(stored, id, MCP_SIGN_IN);
     this.removeOldMcpSignIns();
     // Two sign-ins to one server have the same id. This time is different for each of them.
@@ -3075,12 +3107,23 @@ export class UserHub extends Agent<HarnessEnv> {
    * A new sign-in to a server that the User has. The row of the server does not change until the
    * sign-in is finished, so a failure or `Back` loses nothing.
    */
-  async signInToMcpServer(id: string, raw: unknown, start: McpSignInStart): Promise<McpSignIn> {
+  async signInToMcpServer(id: string, raw: unknown, start: McpSignInStart): Promise<McpSignIn | McpClientRequest> {
     return rpc(() => this.signInToMcpServerImpl(id, raw, start));
   }
 
-  private async signInToMcpServerImpl(id: string, raw: unknown, start: McpSignInStart): Promise<McpSignIn> {
-    const { signIn: surface } = McpSignInAgainInput.parse(raw);
+  /** The client that the User gave for this server, with the authorization server that it is for. */
+  private async ownMcpClient({ id, oauth, oauthClientId }: McpServerRow): Promise<McpClientInput | undefined> {
+    if (oauthClientId === null) return undefined;
+    const { client, metadata } = await this.unseal<McpOAuthConnection>(oauth, id, MCP_OAUTH);
+    return { id: client.client_id, secret: client.client_secret, issuer: metadata.issuer };
+  }
+
+  private async signInToMcpServerImpl(
+    id: string,
+    raw: unknown,
+    start: McpSignInStart,
+  ): Promise<McpSignIn | McpClientRequest> {
+    const { signIn: surface, client: given } = McpSignInAgainInput.parse(raw);
     const row = this.mcpRow(id);
     if (!row.oauth) throw new HubConflictError("This server has no sign-in page");
     if (this.mcpLimit(row)) throw new HubConflictError(`${row.name} reached its limit. Try again later.`);
@@ -3090,7 +3133,9 @@ export class UserHub extends Agent<HarnessEnv> {
       () => false,
       (error: unknown) => (error as McpError).status === 401,
     );
-    const signIn = asked ? await this.startMcpSignIn(row, surface, client.challenge, start) : null;
+    const own = given === "change" ? "ask" : (given ?? (await this.ownMcpClient(row)));
+    const signIn = asked ? await this.startMcpSignIn(row, surface, client.challenge, start, own) : null;
+    if (signIn && "needsClientId" in signIn) return signIn;
     if (!signIn) throw new HubConflictError(`${row.name} did not connect. Try again.`);
     // `cancelMcpSignIn` knows a new server from its two equal times.
     const updatedAt = Math.max(Date.now(), row.createdAt + 1);
@@ -3145,7 +3190,12 @@ export class UserHub extends Agent<HarnessEnv> {
     const { mcpSignIns } = schema;
     const row = this.db.select().from(mcpSignIns).where(eq(mcpSignIns.id, id)).get();
     if (row?.status !== "waiting" || row.expiresAt <= Date.now()) throw refused;
-    const { state, sessionId: startedBy, ...plan } = await this.unseal<StoredMcpSignIn>(row.sealed, id, MCP_SIGN_IN);
+    const {
+      state,
+      sessionId: startedBy,
+      ownClient,
+      ...plan
+    } = await this.unseal<StoredMcpSignIn>(row.sealed, id, MCP_SIGN_IN);
     const same = timingSafeEqual(state, answer.state);
     if (!timingSafeEqual(startedBy, sessionId) || !same) throw refused;
     // From here the `state` is used. A second callback can come during the decryption.
@@ -3175,6 +3225,7 @@ export class UserHub extends Agent<HarnessEnv> {
       const values = {
         status: "connected" as const,
         oauth,
+        oauthClientId: ownClient ? connection.client.client_id : null,
         ...this.mcpTokenTimes(connection, now),
         oauthRefreshSentAt: null,
         tools: this.reviewTools(found, secrets, server?.tools as StoredMcpTool[] | undefined),
@@ -3190,8 +3241,17 @@ export class UserHub extends Agent<HarnessEnv> {
           .run();
         return { id, status: "failed", problem };
       }
-      if (server) this.db.update(schema.mcpServers).set(values).where(eq(schema.mcpServers.id, id)).run();
-      else
+      if (server) {
+        this.db.update(schema.mcpServers).set(values).where(eq(schema.mcpServers.id, id)).run();
+        // A different client ID ends the old connection, also at the vendor.
+        if (server.oauthClientId !== values.oauthClientId)
+          this.ctx.waitUntil(
+            this.unseal<McpOAuthConnection>(server.oauth, id, MCP_OAUTH).then(
+              (old) => this.revokeInBackground(id, old),
+              () => undefined,
+            ),
+          );
+      } else
         this.db
           .insert(schema.mcpServers)
           .values({
@@ -3230,7 +3290,9 @@ export class UserHub extends Agent<HarnessEnv> {
       // The row shows a limit and an ended sign-in.
       if (reason === "limit" || reason === "sign-in") return this.toMcp(this.mcpRow(id));
       const { status } = ((error as Error).cause ?? error) as { status?: number };
-      values.status = status === 401 ? "needs-sign-in" : "error";
+      const { catalogId, oauth } = this.mcpRow(id);
+      // An App without a sign-in has no sign-in page, so `Sign in` cannot help.
+      values.status = status === 401 && !(catalogId && !oauth) ? "needs-sign-in" : "error";
     }
     // Another call can end the sign-in while the list loads. This answer is then too old.
     const now = this.mcpRow(id);

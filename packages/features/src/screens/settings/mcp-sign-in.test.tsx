@@ -230,3 +230,68 @@ it("offers Try again for a server that did not connect, and shows a limit", asyn
   await screen.findByText("Reached its limit");
   expect(refreshMcpServer).toHaveBeenCalledWith("mcp_1");
 });
+
+const ASK = {
+  needsClientId: true,
+  callbackUrl: "https://duck.example.org/api/mcp/callback",
+  issuer: "https://auth.vendor.org",
+  clientPage: null,
+};
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+it("asks for the client ID, shows the callback address, and sends the secret one time", async () => {
+  const addMcpServer = vi.fn(async (body: object) => ("client" in body ? SIGN_IN : ASK));
+  open({ addMcpServer });
+  await connect();
+  expect(await screen.findByText(ASK.callbackUrl)).toBeTruthy();
+  expect(screen.getByText(/sends it only to auth\.vendor\.org, and never shows it again/)).toBeTruthy();
+  expect(screen.getByText(/developer settings of Records/)).toBeTruthy();
+  expect(screen.getByLabelText("Client secret (optional)").getAttribute("type")).toBe("password");
+  type("Client ID", "has a space");
+  await press("Continue");
+  await screen.findByText("Enter the client ID, without spaces.");
+  type("Client ID", " own-client ");
+  type("Client secret (optional)", "sample-own-secret");
+  await press("Continue");
+  await screen.findByText("auth.vendor.org asks you to sign in. Duck Bot never sees your password.");
+  expect(addMcpServer).toHaveBeenLastCalledWith({
+    name: "Records",
+    url: SERVER.url,
+    signIn: "web",
+    client: { id: "own-client", secret: "sample-own-secret", issuer: ASK.issuer },
+  });
+  expect(screen.queryByLabelText("Client ID")).toBeNull();
+});
+
+it("links only to the page that Duck Bot knows, and says when the sign-in moved", async () => {
+  const clientPage = "https://api.slack.com/apps";
+  let issuer = ASK.issuer;
+  open({ addMcpServer: async () => ({ ...ASK, clientPage, issuer }) });
+  await connect();
+  await press("Open api.slack.com");
+  expect(windowOpen).toHaveBeenCalledWith(clientPage, "_blank", "noopener,noreferrer");
+  issuer = "https://other.vendor.org";
+  type("Client ID", "own-client");
+  type("Client secret (optional)", "sample-own-secret");
+  await press("Continue");
+  await screen.findByText(/The sign-in is now at other\.vendor\.org/);
+  // The secret does not stay in the field.
+  expect(screen.getByLabelText<HTMLInputElement>("Client secret (optional)").value).toBe("");
+});
+
+it("changes the client ID of a server", async () => {
+  const signInMcpServer = vi.fn(async (_id: string, body: { client?: unknown }) =>
+    body.client === "change" ? ASK : SIGN_IN,
+  );
+  open({ signInMcpServer, listMcpServers: async () => [{ ...SERVER, clientId: "own-client" }] }, "mcp=mcp_1");
+  await screen.findByText("own-client");
+  await press("Change client ID");
+  await screen.findByText(ASK.callbackUrl);
+  type("Client ID", "new-client");
+  await press("Continue");
+  await screen.findByText(/^auth\.vendor\.org asks you to sign in/);
+  expect(signInMcpServer.mock.calls).toEqual([
+    ["mcp_1", { signIn: "web", client: "change" }],
+    ["mcp_1", { signIn: "web", client: { id: "new-client", issuer: ASK.issuer } }],
+  ]);
+});

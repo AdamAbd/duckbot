@@ -64,10 +64,58 @@ The addresses come from the vendor documentation. The sign-in facts come from th
 | PKCE `S256` and `iss` | Yes | Yes |
 | Tool list in the documentation | Yes | No |
 
+### Server tests (29 December 2026)
+
+This is the record of [#229](https://github.com/AdamAbd/duckbot/issues/229). Only a server with the result `passed` can enter the catalog. Notion and Linear are in the catalog from #224. Their live sign-in is an open owner step.
+
+**Servers without a sign-in.** One live check ran for each server from a computer, not from the Duck Bot Worker. It used the client code of Duck Bot, no key, and no account. It read the tool list and called one read tool with public data. The listed tools only read, so there is no write to test. `Disconnect` deletes the local copy only, because there is no token to revoke. The tests with fake servers cover this step.
+
+| Server | Address | Source | Tools | Read | Result |
+|---|---|---|---|---|---|
+| Context7 | `https://mcp.context7.com/mcp` | [Documentation](https://context7.com/docs/resources/all-clients), [terms](https://upstash.com/trust/terms.pdf) | 2 | `resolve-library-id` | `passed` |
+| DeepWiki | `https://mcp.deepwiki.com/mcp` | [Documentation](https://docs.devin.ai/work-with-devin/deepwiki-mcp), [terms](https://cognition.com/legal/platform-terms-of-service) | 3, without annotations | `read_wiki_structure` | `passed` |
+| Exa | `https://mcp.exa.ai/mcp` | [Documentation](https://exa.ai/docs/get-started/exa-mcp), [terms](https://exa.ai/assets/Exa_Labs_Terms_of_Service.pdf) | 2 | `web_fetch_exa` | `passed` |
+| Hugging Face | `https://huggingface.co/mcp` | [Documentation](https://huggingface.co/docs/hub/agents-mcp), [server source](https://github.com/huggingface/hf-mcp-server), [terms](https://huggingface.co/terms-of-service) | 3 | `hub_repo_details` | `passed` |
+| Firecrawl | `https://mcp.firecrawl.dev/v2/mcp` | [Documentation](https://docs.firecrawl.dev/mcp-server/keyless), [terms](https://www.firecrawl.dev/terms-of-service) | 3 | `firecrawl_scrape` | `failed`: the server listed its tools, but refused the read and asked for an API key. It stays on Composio |
+
+The documentation of Context7, DeepWiki, Exa, and Firecrawl permits use without a key. The source of the Hugging Face server says that a request without a token gets read-only tools. The terms of Exa have a general rule against automatic collection of data. Its documentation offers this server to all MCP clients without a key.
+
+**Limit:** Each of these vendors can limit requests without a key, for example by IP address. The requests come from the Duck Bot server, so its Users can share one limit. When a vendor reports a limit, the rules of [#205](https://github.com/AdamAbd/duckbot/issues/205) apply.
+
+**Servers with a sign-in.** We read only the vendor documentation and the public metadata at `/.well-known/`. No sign-in, read, write, or `Disconnect` ran. All these servers list PKCE `S256` and automatic registration.
+
+| Server | Address | Source | Hosted client document | `iss` | Revocation | Result |
+|---|---|---|---|---|---|---|
+| ClickUp | `https://mcp.clickup.com/mcp` | [Documentation](https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server) | Yes | Yes | No | `not tested: needs an account of the owner` |
+| Todoist | `https://ai.todoist.net/mcp` | [Documentation](https://developer.todoist.com/api/v1/) | Yes | No | Yes | `not tested: needs an account of the owner` |
+| Airtable | `https://mcp.airtable.com/mcp` | [Documentation](https://support.airtable.com/articles/9897799762-using-the-airtable-mcp-server) | Yes | No | No | `not tested: needs an account of the owner` |
+| Canva | `https://mcp.canva.com/mcp` | Metadata only. The [help page](https://www.canva.com/help/mcp-agent-setup/) refused an automatic read, so compare the address first | Yes | No | Yes | `not tested: needs an account of the owner` |
+| Sentry | `https://mcp.sentry.dev/mcp` | [Documentation](https://mcp.sentry.dev/) | Yes | Yes | Yes | `not tested: needs an account of the owner` |
+| Vercel | `https://mcp.vercel.com` | [Documentation](https://vercel.com/docs/agent-resources/vercel-mcp). It accepts clients with a hosted client document | Yes | Yes | Yes | `not tested: needs an account of the owner` |
+| Cloudflare | `https://mcp.cloudflare.com/mcp` | [Documentation](https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/) | Yes | Yes | Yes | `not tested: needs an account of the owner` |
+| Atlassian | `https://mcp.atlassian.com/v2/mcp` | [Documentation](https://support.atlassian.com/atlassian-ai-gateway/docs/get-started-with-the-atlassian-remote-mcp-server/) | Yes | No | Yes | `not tested: needs an account of the owner` |
+| Figma | `https://mcp.figma.com/mcp` | [Documentation](https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/) | No | Yes | Yes | `not tested: needs an account of the owner`. The documentation permits only clients from the Figma MCP catalog. Duck Bot must apply first |
+| Stripe | `https://mcp.stripe.com` | [Documentation](https://docs.stripe.com/mcp) | No | No | Yes | `not tested: needs an account of the owner` |
+| Supabase | `https://mcp.supabase.com/mcp` | [Documentation](https://supabase.com/docs/guides/ai-tools/mcp) | No | Yes | No | `not tested: needs an account of the owner` |
+
+**Servers that need a client ID from the User.** GitHub, Slack, Asana, HubSpot, and Box list no automatic registration. They are not in the catalog and are `not tested: needs an account of the owner`. `mcpClientPage()` in `app-mcp.ts` has the vendor page for each one.
+
+### Steps to test a server
+
+The owner needs a test account at the vendor. No code change is necessary.
+
+1. Open Settings `Apps` and select `+`. Enter the name and the address from the table. Select `Connect`.
+2. If the page asks for a client ID, open the vendor page. Create an OAuth app with the callback address from Duck Bot. Enter the client ID and the secret.
+3. Sign in at the vendor. Examine the tools and confirm one read tool and one write tool.
+4. In a chat, ask the Bot for one read. Then ask for one write, and approve it. Use test data only.
+5. Select `Disconnect`. Make sure that the vendor no longer lists the connection, if it has such a list.
+6. Record the date and the result in the table. After `passed`, add one entry to `MCP_APPS` in `app-mcp.ts` and its name to `app-catalog.test.ts`.
+
 ## Current State
 
-- Notion and Linear connect through the MCP servers of their vendors ([#224](https://github.com/AdamAbd/duckbot/issues/224)). They need no Composio Key. All other Apps of the catalog use Composio.
-- `packages/domain/src/app-mcp.ts` contains these servers. Each entry has its address, source, and check date. A new server needs only a new entry.
+- Notion and Linear connect through the MCP servers of their vendors ([#224](https://github.com/AdamAbd/duckbot/issues/224)). Exa, Context7, DeepWiki, and Hugging Face connect without a sign-in ([#229](https://github.com/AdamAbd/duckbot/issues/229)). They need no Composio Key. All other Apps of the catalog use Composio.
+- `packages/domain/src/app-mcp.ts` contains these servers. Each entry has its address, source, and check date. A new server needs only a new entry. A test refuses a Google App.
+- The User can enter a client ID and an optional client secret when a vendor has no automatic registration.
 - A custom MCP server accepts no sign-in, OAuth sign-in, or one static Vault Secret.
 - Duck Bot stores one Composio connection and one MCP connection for each App.
 
