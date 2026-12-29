@@ -90,7 +90,7 @@ The rule for Desktops is in [bridge.md](../architecture/bridge.md) and [ADR 0012
 - Release an npm package for Linux first.
 - Store the device key in the keyring of the system. If the server has no keyring, use a file with mode `0600`. If the User removes the computer in Settings, its key stops working.
 - Start at `No access`. Pairing gives no folder access.
-- Send the `Run started` alert to the phone and web. A server cannot show a Desktop notification.
+- Send the `Run started` alert to the phone and web. A server cannot show a Desktop notification. The alert obeys the cards, the device switches, and quiet hours ([Notifications](../architecture/harness.md#notifications)).
 - Never read or send the login of a Coding Agent.
 - Run each Coding Agent so that it cannot read the device key and cannot use `duckbot` to add or approve a folder. File mode `0600` is not sufficient if both use one system account.
 

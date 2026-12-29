@@ -48,6 +48,8 @@ export const NotificationKind = z.enum([
   "run-started",
   "routine-result",
   "channel-reply",
+  /** `Send a test` in Settings. */
+  "test",
 ]);
 export type NotificationKind = z.infer<typeof NotificationKind>;
 

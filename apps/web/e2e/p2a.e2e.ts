@@ -491,6 +491,27 @@ describe("M6 Channels", () => {
     await api.switchNotificationDevice(device!.id, true);
     await answered("The device is on again");
     await until(async () => pushes.length === 2, 20_000, "push after the device is on again");
+
+    // Quiet hours (#237): a range around the time of the server. A test comes also in them.
+    const clock = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString().slice(11, 16);
+    const { user } = await api.me();
+    await api.updateMe({ timezone: "UTC" });
+    const quiet = await api.updateNotificationSettings({
+      quietHours: { start: clock(-2), end: clock(2), enabled: true },
+    });
+    expect(quiet.quietNow).toBe(true);
+    expect((await answered("In the quiet hours")).item.meta).toHaveProperty("quiet");
+    await pause();
+    expect(pushes).toHaveLength(2);
+    expect(await api.sendTestNotification()).toEqual({ sent: 1, closed: 0, failed: 0 });
+    expect(pushes).toHaveLength(3);
+    const after = await api.updateNotificationSettings({ quietHours: { enabled: false } });
+    expect(after.quietNow).toBe(false);
+    await pause();
+    expect(pushes).toHaveLength(3);
+    await answered("After the quiet hours");
+    await until(async () => pushes.length === 4, 20_000, "push after the quiet hours");
+    await api.updateMe({ timezone: user.timezone });
     await api.removePushSubscription(endpoint);
     await api.updateNotificationSettings({ doneWhileAway: false });
   });

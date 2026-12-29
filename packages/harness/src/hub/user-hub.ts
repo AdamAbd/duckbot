@@ -46,11 +46,13 @@ import {
   deskItemNotifies,
   deskSectionFor,
   NotificationSettings,
+  TEST_NOTIFICATION,
   deskNotification,
   deskToast,
   type DeviceRemoved,
   type DeviceSaved,
   type NotificationDevice,
+  type TestNotificationResult,
   PushSubscriptionInput,
   RegisterDeviceInput,
   ReportDeviceInput,
@@ -92,6 +94,8 @@ import {
   type PictureOptions,
   bindingAllows,
   notificationApproval,
+  notificationChoice,
+  isInQuietHours,
   canApplyOnboardingAction,
   secretHint,
   localDayKey,
@@ -201,7 +205,8 @@ import { catalogNeedsKey, CatalogError, discoverModels, withSlotModels, withSugg
 import { gatewayHosts, workersBase } from "../turn/model-router";
 import { InfisicalClient, InfisicalError, infisicalSource } from "../vault/infisical";
 import { androidCredentials, sendAndroidPush } from "../notifications/android-push";
-import { resolveVapidKeys, sendWebPush } from "../notifications/web-push";
+import { askedByDesktop, testForDesktops, type OpenDesktops } from "../notifications/open-desktops";
+import { resolveVapidKeys, sendWebPush, type PushOutcome } from "../notifications/web-push";
 import type { BotAgent } from "../bot/bot-agent";
 import { deleteUnusedPictures, PICTURE_CLEANUP_SECONDS } from "./account-pictures";
 import { accountAccess, AccountDeletion, type AccountDates } from "../account/account-deletion";
@@ -261,6 +266,9 @@ const NO_ADDRESS = "device:";
  * This record is not in the list, and it goes away with the session.
  */
 const REMOVED = "removed:";
+
+/** `OpenDesktops` in the settings. */
+const OPEN_DESKTOPS_KEY = "openDesktops";
 
 /** One device of `notificationDevices`. The session ID is only for the Worker, which finds the name with it. */
 export interface SavedDevice extends Pick<NotificationDevice, "id" | "app" | "state"> {
@@ -2290,7 +2298,9 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async putDeskItemImpl(raw: unknown): Promise<DeskItem> {
-    const { notify = true, ...input } = PutDeskItemInput.parse(raw);
+    const { notify: wanted = true, ...input } = PutDeskItemInput.parse(raw);
+    // An item from the quiet hours stays without a notification, so nothing comes as a group after them.
+    const notify = wanted && !this.isQuietNow();
     this.refuseDeletedBot(input.botId);
     const nowMs = Date.now();
     const existing = this.db
@@ -2355,8 +2365,19 @@ export class UserHub extends Agent<HarnessEnv> {
     this.ctx.waitUntil(this.broadcastDesk(row.botId, { deskItemId: row.id, kind: null }).catch(() => undefined));
   }
 
-  async listDesk(raw: unknown = {}): Promise<DeskView> {
-    return rpc(() => this.listDeskImpl(raw));
+  /** `desktopSession`: the session of a Desktop app that asks. This saves that it is open, and gives it its tests. */
+  async listDesk(raw: unknown = {}, desktopSession?: string): Promise<DeskView> {
+    return rpc(async () => {
+      const view = await this.listDeskImpl(raw);
+      if (desktopSession === undefined) return view;
+      const { tests, next } = askedByDesktop(this.openDesktops(), desktopSession, Date.now());
+      if (next) this.putSetting(OPEN_DESKTOPS_KEY, next);
+      return tests.length > 0 ? { ...view, tests } : view;
+    });
+  }
+
+  private openDesktops(): OpenDesktops {
+    return this.getSetting<OpenDesktops>(OPEN_DESKTOPS_KEY) ?? {};
   }
 
   private async listDeskImpl(raw: unknown = {}): Promise<DeskView> {
@@ -2406,16 +2427,26 @@ export class UserHub extends Agent<HarnessEnv> {
 
   // --------------------------------------------------------- Notifications
 
-  async getNotificationSettings(): Promise<NotificationSettings> {
+  private notificationSettings(): NotificationSettings {
     return NotificationSettings.parse(this.getSetting<unknown>("notifications") ?? {});
+  }
+
+  /** The one check of the quiet hours, in the saved Time zone of the User. */
+  private isQuietNow(): boolean {
+    const timezone = this.getSetting<string>("timezone") ?? "UTC";
+    return isInQuietHours(new Date(), timezone, this.notificationSettings().quietHours);
+  }
+
+  /** With `quietNow`: a Desktop asks before each of its alerts. */
+  async getNotificationSettings(): Promise<NotificationSettings> {
+    return { ...this.notificationSettings(), quietNow: this.isQuietNow() };
   }
 
   async updateNotificationSettings(raw: unknown): Promise<NotificationSettings> {
     return rpc(async () => {
       const input = UpdateNotificationSettingsInput.parse(raw);
-      const next = changeNotificationSettings(await this.getNotificationSettings(), input);
-      this.putSetting("notifications", next);
-      return next;
+      this.putSetting("notifications", changeNotificationSettings(this.notificationSettings(), input));
+      return this.getNotificationSettings();
     });
   }
 
@@ -2622,7 +2653,7 @@ export class UserHub extends Agent<HarnessEnv> {
     return live;
   }
 
-  /** The devices that are on: each send to devices asks here. A Desktop is in the list, but it shows its own alerts. */
+  /** The devices that are on: each send to devices asks here. A Desktop is in the list, but `pushTo` skips it. */
   private async devicesOn() {
     if (this.accountDeletion.stopped) return [];
     return (await this.pushDevices()).filter((d) => d.enabled && !d.blocked);
@@ -2638,7 +2669,7 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async notify(item: DeskItem): Promise<void> {
-    const settings = await this.getNotificationSettings();
+    const settings = this.notificationSettings();
     const bot = await this.botRef(item.botId);
     const toast = deskToast(item, settings, bot.name);
     await this.broadcastDesk(item.botId, {
@@ -2648,7 +2679,6 @@ export class UserHub extends Agent<HarnessEnv> {
     }).catch(() => undefined);
     const push = deskNotification(item, settings, bot.name);
     if (!push) return;
-    const { kind } = push;
     const payload: PushPayload = {
       ...push,
       url: `/desk?item=${item.id}`,
@@ -2660,30 +2690,60 @@ export class UserHub extends Agent<HarnessEnv> {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       return this.devicesOn();
     });
-    const androidAuth = androidCredentials(this.env);
-    if (androidAuth) {
-      const devices = on.filter((d) => d.surface === "mobile");
-      this.ctx.waitUntil(
-        sendAndroidPush(androidAuth, devices, payload).then((results) => {
-          for (const { id, outcome } of results) {
-            const device = outcome === "gone" && devices.find((d) => d.id === id);
-            if (device) this.forgetDevice(device);
-            logEvent("info", "push.sent", { kind, outcome });
-          }
-        }),
-      );
-    }
-    const keys = resolveVapidKeys(this.env);
-    if (!keys) return;
-    for (const sub of on.filter((d) => d.surface === "web")) {
-      const keysOf = sub.keys as { p256dh: string; auth: string } | null;
-      if (!keysOf) continue;
-      const outcome = await sendWebPush({ endpoint: sub.endpoint, keys: keysOf }, payload, keys).catch(
-        () => "failed" as const,
-      );
-      if (outcome === "gone") this.forgetDevice(sub);
+    await this.pushTo(on, payload);
+  }
+
+  /**
+   * The one send path to phones and browsers. The result is the number of devices whose push service took it. Quiet
+   * hours stop each kind here, also the `Run started` of a server. Only a test arrives in them.
+   */
+  private async pushTo(on: Awaited<ReturnType<UserHub["devicesOn"]>>, payload: PushPayload): Promise<number> {
+    const { kind } = payload;
+    if (kind !== "test" && this.isQuietNow()) return 0;
+    let sent = 0;
+    const done = (device: (typeof on)[number], outcome: PushOutcome) => {
+      if (outcome === "gone") this.forgetDevice(device);
+      if (outcome === "sent") sent++;
       logEvent("info", "push.sent", { kind, outcome });
-    }
+    };
+    const phones = async () => {
+      const auth = androidCredentials(this.env);
+      const devices = on.filter((d) => d.surface === "mobile");
+      for (const { id, outcome } of auth ? await sendAndroidPush(auth, devices, payload) : []) {
+        const device = devices.find((d) => d.id === id);
+        if (device) done(device, outcome);
+      }
+    };
+    const vapid = resolveVapidKeys(this.env);
+    const browser = async (device: (typeof on)[number]) => {
+      const keys = device.keys as { p256dh: string; auth: string } | null;
+      if (!vapid || !keys) return;
+      done(
+        device,
+        await sendWebPush({ endpoint: device.endpoint, keys }, payload, vapid).catch(() => "failed" as const),
+      );
+    };
+    await Promise.all([phones(), ...on.filter((d) => d.surface === "web").map(browser)]);
+    return sent;
+  }
+
+  /** `Send a test`: one notification to each device that is on, also in the quiet hours. The Worker limits it. */
+  async sendTestNotification(): Promise<TestNotificationResult> {
+    return rpc(async () => {
+      if (notificationChoice(this.notificationSettings()) === "nothing")
+        throw new Error("[conflict] Notifications are off. Select what to hear about first.");
+      const on = await this.devicesOn();
+      const desktops = on.filter((d) => d.surface === "desktop").map((d) => d.sessionId);
+      // A Desktop has no push address. An open one gets the test with its next check of Desk.
+      const open = testForDesktops(this.openDesktops(), desktops, `test_${crypto.randomUUID()}`, Date.now());
+      this.putSetting(OPEN_DESKTOPS_KEY, open.next);
+      const sent = await this.pushTo(on, { kind: "test", ...TEST_NOTIFICATION, url: "/desk" });
+      return {
+        sent: sent + open.count,
+        closed: desktops.length - open.count,
+        failed: on.length - desktops.length - sent,
+      };
+    });
   }
 
   // ----------------------------------------------------------------- Usage

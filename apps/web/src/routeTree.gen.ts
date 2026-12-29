@@ -59,6 +59,7 @@ import { Route as ApiMeDataDownloadRouteImport } from './routes/api/me.data-down
 import { Route as ApiMeDeletionRouteImport } from './routes/api/me.deletion'
 import { Route as ApiMePictureRouteImport } from './routes/api/me.picture'
 import { Route as ApiNotificationsDevicesRouteImport } from './routes/api/notifications.devices'
+import { Route as ApiNotificationsSendTestRouteImport } from './routes/api/notifications.send-test'
 import { Route as ApiNotificationsSubscriptionsRouteImport } from './routes/api/notifications.subscriptions'
 import { Route as ApiNotificationsVapidKeyRouteImport } from './routes/api/notifications.vapid-key'
 import { Route as ApiPasswordResetCheckRouteImport } from './routes/api/password-reset.check'
@@ -428,6 +429,12 @@ const ApiNotificationsDevicesRoute = ApiNotificationsDevicesRouteImport.update({
   path: '/api/notifications/devices',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiNotificationsSendTestRoute =
+  ApiNotificationsSendTestRouteImport.update({
+    id: '/api/notifications/send-test',
+    path: '/api/notifications/send-test',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiNotificationsSubscriptionsRoute =
   ApiNotificationsSubscriptionsRouteImport.update({
     id: '/api/notifications/subscriptions',
@@ -1119,6 +1126,7 @@ export interface FileRoutesByFullPath {
   '/api/me/deletion': typeof ApiMeDeletionRouteWithChildren
   '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
+  '/api/notifications/send-test': typeof ApiNotificationsSendTestRoute
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
   '/api/password-reset/check': typeof ApiPasswordResetCheckRoute
@@ -1289,6 +1297,7 @@ export interface FileRoutesByTo {
   '/api/me/deletion': typeof ApiMeDeletionRouteWithChildren
   '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
+  '/api/notifications/send-test': typeof ApiNotificationsSendTestRoute
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
   '/api/password-reset/check': typeof ApiPasswordResetCheckRoute
@@ -1460,6 +1469,7 @@ export interface FileRoutesById {
   '/api/me/deletion': typeof ApiMeDeletionRouteWithChildren
   '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
+  '/api/notifications/send-test': typeof ApiNotificationsSendTestRoute
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
   '/api/password-reset/check': typeof ApiPasswordResetCheckRoute
@@ -1632,6 +1642,7 @@ export interface FileRouteTypes {
     | '/api/me/deletion'
     | '/api/me/picture'
     | '/api/notifications/devices'
+    | '/api/notifications/send-test'
     | '/api/notifications/subscriptions'
     | '/api/notifications/vapid-key'
     | '/api/password-reset/check'
@@ -1802,6 +1813,7 @@ export interface FileRouteTypes {
     | '/api/me/deletion'
     | '/api/me/picture'
     | '/api/notifications/devices'
+    | '/api/notifications/send-test'
     | '/api/notifications/subscriptions'
     | '/api/notifications/vapid-key'
     | '/api/password-reset/check'
@@ -1972,6 +1984,7 @@ export interface FileRouteTypes {
     | '/api/me/deletion'
     | '/api/me/picture'
     | '/api/notifications/devices'
+    | '/api/notifications/send-test'
     | '/api/notifications/subscriptions'
     | '/api/notifications/vapid-key'
     | '/api/password-reset/check'
@@ -2125,6 +2138,7 @@ export interface RootRouteChildren {
   ApiDevEmailRoute: typeof ApiDevEmailRoute
   ApiGenuiFormsRoute: typeof ApiGenuiFormsRoute
   ApiNotificationsDevicesRoute: typeof ApiNotificationsDevicesRouteWithChildren
+  ApiNotificationsSendTestRoute: typeof ApiNotificationsSendTestRoute
   ApiNotificationsSubscriptionsRoute: typeof ApiNotificationsSubscriptionsRoute
   ApiNotificationsVapidKeyRoute: typeof ApiNotificationsVapidKeyRoute
   ApiRTokenRoute: typeof ApiRTokenRoute
@@ -2500,6 +2514,13 @@ declare module '@tanstack/react-router' {
       path: '/api/notifications/devices'
       fullPath: '/api/notifications/devices'
       preLoaderRoute: typeof ApiNotificationsDevicesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/notifications/send-test': {
+      id: '/api/notifications/send-test'
+      path: '/api/notifications/send-test'
+      fullPath: '/api/notifications/send-test'
+      preLoaderRoute: typeof ApiNotificationsSendTestRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/notifications/subscriptions': {
@@ -4112,6 +4133,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiDevEmailRoute: ApiDevEmailRoute,
   ApiGenuiFormsRoute: ApiGenuiFormsRoute,
   ApiNotificationsDevicesRoute: ApiNotificationsDevicesRouteWithChildren,
+  ApiNotificationsSendTestRoute: ApiNotificationsSendTestRoute,
   ApiNotificationsSubscriptionsRoute: ApiNotificationsSubscriptionsRoute,
   ApiNotificationsVapidKeyRoute: ApiNotificationsVapidKeyRoute,
   ApiRTokenRoute: ApiRTokenRoute,

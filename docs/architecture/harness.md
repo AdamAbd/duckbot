@@ -605,13 +605,21 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
   - **Blocked:** The device itself reports it. Another device shows `Blocked` and cannot change it.
   - **Desktop:** The first start of this version sends the choice that was saved on the Desktop, one time. After that, the server has the choice.
   - **Which devices are on:** `devicesOn()` in the `UserHub` is the one place for each send.
-- **Send a test:** Sends one notification to each device that is on. A test also arrives during quiet hours. The button is hidden with `Nothing`.
+- **Send a test (#237):** Sends one notification to each device that is on. A test also arrives during quiet hours. The button is hidden with `Nothing`.
+  - **Path:** The server uses `devicesOn()` and the same send path as for a real notification.
+  - **Desktop:** A Desktop has no push address. An open Desktop app asks for Desk each 30 seconds, and the answer has the test. So a test from another device can take 30 seconds. The Desktop that sends the test shows it at once.
+  - **Number of devices:** The Toast counts a browser or a phone when its push service takes the test. It counts a Desktop when its app asked for Desk in the last 45 seconds. A Desktop that is not open is not in the number, and the Toast says so. The number does not show that the system displayed the notification.
+  - **Limit:** 5 tests in 10 minutes for each User.
 - **Quiet hours:** One time range for all Bots, in the Time zone from General. New items wait in Desk, and Duck Bot sends no notification. Approvals wait too, and so does the Bot that asked. Heartbeat has its own quiet hours in Bot Panel `Policy` -> `Runs`.
+  - **Start:** They are off for each account, with 22:00 to 07:00 as the times. `Edit` changes the times and not the switch.
+  - **One check:** `isQuietNow()` in the `UserHub` uses the clock of the server and the saved Time zone. It runs for each new item, and again before each push. The Desktop app asks the server before each alert.
+  - **After the range:** An item from quiet hours never gets a notification, also on a Desktop that starts or wakes later. It has no Toast. In a Channel Thread, the first later reply gives the notification.
+  - **Change of the clock:** The times are times on the local clock. A time that comes two times is quiet two times. The same start and end is no range, and the page does not save it.
 - **Run started on a Desktop:** That Desktop always shows it, also with `Nothing`, with its switch off, and during quiet hours. Every remote-started Run must announce itself on that Desktop.
 - **States:** A notice is first if this device is off for the first time or if the browser or OS blocks notifications. The first-time notice does not show with `Nothing`. `Turn on` asks for the permission. If the User closes that question, the device stays off without an error. A failed device update shows on its row with `Try again`, also for another device. A failed save shows one Toast, and the last choice comes back.
 - **Two states:** The choice belongs to the account. The permission, the registration, and the support belong to this device. If one of them does not load or fails, the User can still change the other.
 - **Saved values:** The server saves `needsYou` and `doneWhileAway`. `Needs you` = on and off. `Everything` = on and on. `Nothing` = off and off. The pair off and on is `Everything` at each read (`NotificationSettings` in `packages/domain`), so no saved data changes. An earlier app has two switches. There, `Needs you` goes on again if the User turns it off while `Done while you were away` is on. The User must turn off `Done while you were away` first.
-- **Planned:** The current code has the tab, the three cards, the device list (#232), the Desktop alerts (#223), and the push of results (#228). [phase-3-notifications.md](../roadmap/phase-3-notifications.md) covers the test and quiet hours.
+- **Current code:** It has the tab, the three cards, and the device list (#232). It also has the Desktop alerts (#223), the push of results (#228), quiet hours, and `Send a test` (#237). The `Run started` alert of a server comes with [M38](../roadmap/phase-3-cli.md). It must use `devicesOn()` for the switches and `pushTo()` for quiet hours, both in the `UserHub`.
 
 **Task** is a work unit with status `todo -> in_progress -> blocked -> done`, one assigned Bot, an origin, and optional dependencies.
 

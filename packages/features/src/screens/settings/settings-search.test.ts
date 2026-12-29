@@ -45,7 +45,11 @@ it("finds only what the Surface has", () => {
 
 it("finds the tab Notifications by its name and by its choices", () => {
   for (const surface of ["web", "desktop", "mobile"] as const) {
-    expect(find("notifications", surface)).toEqual(["notifications/Tell me about", "notifications/Devices"]);
+    expect(find("notifications", surface)).toEqual([
+      "notifications/Tell me about",
+      "notifications/Devices",
+      "notifications/Quiet hours",
+    ]);
     expect(find("needs you", surface)).toEqual(["notifications/Tell me about"]);
   }
   expect(find("this phone", "mobile")).toEqual(["notifications/Devices"]);
