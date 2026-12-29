@@ -59,7 +59,9 @@ export class AgentChat extends BaseTextAdapter<
     private readonly where: CodingExecutor,
     private readonly instructions: string,
     private readonly ledger: SecretLedger,
-    private readonly project?: { desktopId: string; folder?: string; readOnly: boolean; projectTask?: string },
+    private readonly project?:
+      | { desktopId: string; folder?: string; readOnly: boolean; projectTask?: string }
+      | { computerId: string },
   ) {
     super({}, agent);
   }

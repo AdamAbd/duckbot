@@ -679,14 +679,24 @@ describe("BotPanelHost · Models", () => {
   });
 
   it("offers Coding Agents only in Main model, with `Default` before them, and links to Computers", async () => {
-    const { saved, href } = open();
+    const codexAgent = { agent: "codex", installed: true, login: "signed_in", authMethods: [] };
+    const mac = { id: "dsk_1", name: "Test Mac", presence: "offline", folders: [], agents: [codexAgent] };
+    const { saved, href } = open(
+      {},
+      {
+        getComputers: async () => ({
+          desktops: [mac],
+          computer: { hasKey: false, status: "none", computer: null, agents: [], checkedAt: null },
+        }),
+      },
+    );
     let picker = await openPicker("Main model");
-    fireEvent.click(picker.getByRole("radio", { name: "Codex" }));
+    fireEvent.click(await picker.findByRole("radio", { name: "Codex on Test Mac, Offline" }));
     const [first, codex] = models(picker, "Main model");
     expect(first!.textContent).toBe("Default");
     fireEvent.click(codex!);
-    await waitFor(() => expect(saved().brain).toEqual({ agent: "codex" }));
-    expect(await screen.findByText(/Choose a Desktop or Instabox/)).toBeTruthy();
+    await waitFor(() => expect(saved().brain).toEqual({ agent: "codex", agentComputer: "dsk_1" }));
+    expect((await card(/^Main model/)).textContent).toMatch(/Codex.*Test Mac.*Offline/);
     fireEvent.click(models(picker, "Main model")[0]!);
     await waitFor(() => expect(saved().brain).toEqual({}));
     fireEvent.click(models(picker, "Main model")[1]!);
@@ -885,7 +895,8 @@ describe("BotPanelHost · Computers", () => {
         checkedAt: null,
       },
     }));
-    mount(`${PROFILE}&view=computers`, { ...server.api, getComputers });
+    const getModelSlots = async () => ({ main: null, background: null, backup: null });
+    mount(`${PROFILE}&view=computers`, { ...server.api, getComputers, getModelSlots });
     return { ...server, getComputers };
   }
   const folders = async () => within(await screen.findByRole("group", { name: "Folders" }));
@@ -936,6 +947,26 @@ describe("BotPanelHost · Computers", () => {
     expect((await folders()).queryByText("Starts here")).toBeNull();
     fireEvent.click(old);
     expect(api.updateBotSettings).not.toHaveBeenCalled();
+  });
+
+  it("selects the folder of the Coding Agent on its own Desktop, without a change of `Runs on` (#208)", async () => {
+    const { api } = open({
+      execution: "cloud",
+      desktopId: null,
+      brain: { agent: "codex", agentComputer: ID },
+      projectFolders: { [ID]: SITE },
+    });
+    expect(await screen.findByText("Codex chat runs on Test Mac. Change it in Models.")).toBeTruthy();
+    const list = within(screen.getByRole("group", { name: "Folders on Test Mac" }));
+    expect(list.getByText("Starts here").parentElement!.textContent).toBe("~/Code/siteStarts here");
+    const saved = (folder: string | null) =>
+      waitFor(() =>
+        expect(api.updateBotSettings).toHaveBeenLastCalledWith(BOT.slug, { projectFolder: { desktopId: ID, folder } }),
+      );
+    fireEvent.click(screen.getByRole("button", { name: "Start a new coding task" }));
+    await saved(SITE);
+    fireEvent.click(list.getByRole("radio", { name: "Private folder" }));
+    await saved(null);
   });
 
   it("a failed change of the computer returns to the saved one", async () => {

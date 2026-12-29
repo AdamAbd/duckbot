@@ -163,6 +163,7 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
   const relayPort: RelayPort = {
     pickDesktop: async () => relay.pickDesktop(),
     getDesktop: async (id) => relay.getDesktop(id),
+    listDesktops: async () => relay.listDesktops(),
     startSession: (bot, id, payload) => relay.startSession(bot, id, payload),
     sessionInput: (id, payload) => relay.sessionInput(id, payload),
     cancelRun: (runId, reason) => relay.cancelRun(runId, reason),

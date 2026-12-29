@@ -37,6 +37,10 @@ import {
   INSTABOX_DEFAULT_API,
   instaboxSecret,
   interactiveBrain,
+  settingsOnComputer,
+  type AgentPlace,
+  type CodingAgent,
+  withSavedComputer,
   modelKey,
   StartCodingRunInput,
   UpdateBotSettingsInput,
@@ -161,6 +165,7 @@ import { CodingRunManager, type RelayPort } from "../coding/manager";
 import { codingTools } from "../coding/tools";
 import { AgentChat, canChatOnDesktop } from "../turn/agent-chat";
 import { vendorGate } from "../coding/vendor-gate";
+import { agentPlace, assertAgentComputer } from "../computer/agent-place";
 import { ComputerExecutor } from "../computer/computer-executor";
 import { ComputerService } from "../computer/computer-service";
 import type { DesktopRelay } from "../relay/desktop-relay";
@@ -234,6 +239,19 @@ interface UnreadSecretAnswer extends SecretAnswer {
   runId: string;
   threadId: string;
   origin: RunOrigin;
+}
+
+/** The User selected a project, and the Coding Agent now runs on a different computer. */
+class ComputerChangedError extends Error {
+  constructor(readonly agent: CodingAgent | null) {
+    super("The computer changed. Choose the project again.");
+  }
+}
+
+interface ModelChoiceOptions {
+  /** The project of this message. `task`: a different folder starts this new coding task. */
+  project?: { desktopId: string; folder: string; readOnly: boolean; task: string };
+  onProblem?: (problem: TurnProblem) => void;
 }
 
 export { defaultBotSettings, formatReplyPreview };
@@ -537,9 +555,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     return ns.get(ns.idFromName(this.ids.userId)) as unknown as RelayPort;
   }
 
-  protected computerService(): ComputerService {
+  protected computerService(account = this.settings().sandboxAccount ?? "PRIMARY"): ComputerService {
     const baseUrl = this.env.INSTABOX_API_URL || INSTABOX_DEFAULT_API;
-    const account = this.settings().sandboxAccount ?? "PRIMARY";
     return new ComputerService({
       account,
       db: this.env.DB,
@@ -556,10 +573,13 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.codingManager) return this.codingManager;
     const { userId, botId } = this.ids;
 
-    /** Folder that this Bot uses on the selected Computer. */
-    const botFolder = () => {
-      const { sandboxFolders, sandboxAccount } = this.settings();
-      return sandboxFolders?.[sandboxAccount ?? "PRIMARY"];
+    /** One Computer of the User, and the folder that this Bot uses there. */
+    const computerOf = async (computerId?: string) => {
+      const { sandboxFolders, sandboxAccount = "PRIMARY" } = this.settings();
+      const place = computerId ? await agentPlace(this.env.DB, userId, computerId) : null;
+      if (computerId && place?.kind !== "computer") return null;
+      const account = place?.kind === "computer" ? place.account : sandboxAccount;
+      return { service: this.computerService(account), botFolder: sandboxFolders?.[account] };
     };
     this.codingManager = new CodingRunManager({
       db: this.db,
@@ -572,15 +592,17 @@ export class BotAgent extends Agent<HarnessEnv> {
       review: (action, userRequest) => this.autoReview(this.settings(), action, userRequest),
       relay: async () => this.relayStub(),
       computer: {
-        available: () => this.computerService().available(),
-        describe: async () => {
-          const found = await this.computerService().describe();
-          return found && { ...found, folder: botFolder() ?? found.folder };
+        available: async (id) => (await (await computerOf(id))?.service.available()) ?? false,
+        describe: async (id) => {
+          const computer = await computerOf(id);
+          const found = await computer?.service.describe();
+          return found ? { ...found, folder: computer?.botFolder ?? found.folder } : null;
         },
-        executor: async () => {
-          const running = await this.computerService().ensureRunning();
+        executor: async (id) => {
+          const computer = await computerOf(id);
+          const running = await computer?.service.ensureRunning();
           if (!running) return null;
-          const folder = botFolder() ?? running.folder;
+          const folder = computer?.botFolder ?? running.folder;
           return {
             computerId: running.computerId,
             name: running.name,
@@ -978,15 +1000,26 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
     let models: TurnModel[];
     try {
-      if (input.project) {
-        if (settings.execution !== "desktop" || (settings.desktopId && settings.desktopId !== input.project.desktopId))
-          throw new Error("Computer changed");
-        if (input.project.folder !== settings.workingFolder) settings.projectTask = active.runId;
-        settings.desktopId = input.project.desktopId;
-        settings.workingFolder = input.project.folder || null;
-      }
-      models = await this.createModels(settings, active.ledger, input.origin, input.project?.readOnly);
+      models = await this.createModels(settings, active.ledger, input.origin, {
+        ...(input.project ? { project: { ...input.project, task: active.runId } } : {}),
+        onProblem: (problem) => {
+          active.problem = problem;
+        },
+      });
     } catch (error) {
+      if (error instanceof ComputerChangedError) {
+        active.problem = { code: "agent_computer", agent: error.agent, reason: "changed" };
+        this.emit(active, {
+          type: EventType.RUN_ERROR,
+          runId: active.runId,
+          threadId: active.threadId,
+          message: error.message,
+          code: "conflict",
+          timestamp: Date.now(),
+        });
+        this.finishTurn(active, { status: "failed", failedSteps: 0, assistantMessageId: null });
+        return;
+      }
       logEvent("warn", "turn.no_model", { botId, runId: active.runId, ...errorFields(error) });
       const vendor = await this.mainVendor(settings).catch(() => null);
       active.problem = { code: "model_key", vendor };
@@ -2064,13 +2097,41 @@ export class BotAgent extends Agent<HarnessEnv> {
     settings: BotSettings,
     ledger: SecretLedger,
     origin: RunOrigin,
-    readOnly = false,
+    { project, onProblem }: ModelChoiceOptions = {},
   ): Promise<TurnModel[]> {
     const hub = await this.hub();
     const slots = await hub.getModelSlots();
     const brain = resolveBrain(slots, settings.brain);
-    const { agent, claude, codex } = interactiveBrain(slots, settings.brain);
-    if (agent && origin === "user" && settings.execution !== "cloud" && settings.policy.levels.execute !== "deny") {
+    const { agent, agentComputer, claude, codex } = interactiveBrain(slots, settings.brain);
+    // The slot decides where its Coding Agent runs. Without a computer in the slot, `Runs on` does, as before M36.
+    let place: AgentPlace | "removed" | "unknown" | null = null;
+    if (agentComputer && origin === "user") {
+      place = await agentPlace(this.env.DB, this.ids.userId, agentComputer).then(
+        (found) => found ?? "removed",
+        (error: unknown) => {
+          logEvent("warn", "brain.agent_unavailable", { botId: this.ids.botId, ...errorFields(error) });
+          return "unknown";
+        },
+      );
+    }
+    const noComputer = () => onProblem?.({ code: "agent_computer", agent: agent ?? null, reason: "removed" });
+    const lost = place === "removed" || place === "unknown";
+    if (place && typeof place === "object") Object.assign(settings, settingsOnComputer(settings, place));
+    if (project) {
+      if (lost || settings.execution !== "desktop" || (settings.desktopId && settings.desktopId !== project.desktopId))
+        throw new ComputerChangedError(agent ?? null);
+      if (project.folder !== settings.workingFolder) settings.projectTask = project.task;
+      settings.desktopId = project.desktopId;
+      settings.workingFolder = project.folder || null;
+    }
+    if (place === "removed") noComputer();
+    if (
+      agent &&
+      !lost &&
+      origin === "user" &&
+      settings.execution !== "cloud" &&
+      settings.policy.levels.execute !== "deny"
+    ) {
       try {
         const local = settings.execution === "desktop";
         const localLogin = local && (agent !== "claude-code" || claude?.desktopAuth === "local_login");
@@ -2081,13 +2142,17 @@ export class BotAgent extends Agent<HarnessEnv> {
             const relay = this.relayStub();
             const id = settings.desktopId ?? (await relay.pickDesktop());
             if (id) settings.desktopId = id;
+            const desktop = id ? await relay.getDesktop(id) : null;
+            if (!desktop && (id || (await relay.listDesktops()).length === 0)) noComputer();
             ready =
               (localLogin ||
                 (await hub.hasModelKey("anthropic")) ||
                 (await hub.listSecrets()).some((k) => k.name === "ANTHROPIC_API_KEY" && k.available)) &&
-              canChatOnDesktop(id ? await relay.getDesktop(id) : null, agent, settings.workingFolder, localLogin);
+              canChatOnDesktop(desktop, agent, settings.workingFolder, localLogin);
           } else if (agent !== "agy") {
-            const view = await this.computerService().view(false);
+            const view = await this.computerService(settings.sandboxAccount).view(false);
+            // Without its key, a second account and its Computer are not in the list of the User.
+            if (!view.computer || (!view.hasKey && view.account !== "PRIMARY")) noComputer();
             ready =
               view.hasKey &&
               (view.status === "running" || view.status === "paused") &&
@@ -2099,6 +2164,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             settings.brain = {
               ...settings.brain,
               agent,
+              agentComputer,
               codex,
               claude: agent === "claude-code" ? (claude ?? { model: "sonnet", effort: "medium" }) : undefined,
             };
@@ -2113,10 +2179,12 @@ export class BotAgent extends Agent<HarnessEnv> {
                     ? {
                         desktopId: settings.desktopId,
                         folder: settings.workingFolder ?? undefined,
-                        readOnly,
+                        readOnly: project?.readOnly ?? false,
                         projectTask: settings.projectTask,
                       }
-                    : undefined,
+                    : !local && agentComputer
+                      ? { computerId: agentComputer }
+                      : undefined,
                 ),
                 vendor: agent,
                 modelId: agent,
@@ -2321,6 +2389,7 @@ export class BotAgent extends Agent<HarnessEnv> {
               claude: settings.brain.claude,
               codex: settings.brain.codex,
               desktopId: settings.desktopId ?? undefined,
+              ...(settings.execution === "computer" ? { computerId: settings.brain.agentComputer } : {}),
             }
           : {}),
         ...(!background && settings.execution !== "cloud" ? { target: settings.execution } : {}),
@@ -2898,8 +2967,11 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private async updateSettingsImpl(raw: unknown): Promise<BotSettings> {
-    const input = UpdateBotSettingsInput.parse(raw);
+    const { projectFolder, ...input } = UpdateBotSettingsInput.parse(raw);
     const current = this.settings();
+    // The Desktop of `Runs on` has its folder in `workingFolder`.
+    const own = projectFolder && projectFolder.desktopId === (input.desktopId ?? current.desktopId);
+    if (own) input.workingFolder = projectFolder.folder;
     const sandboxFolders = { ...current.sandboxFolders };
     const account = input.sandboxAccount ?? current.sandboxAccount ?? "PRIMARY";
     if (input.sandboxFolder === null) delete sandboxFolders[account];
@@ -2915,13 +2987,22 @@ export class BotAgent extends Agent<HarnessEnv> {
           : desktopId && Object.hasOwn(projectFolders, desktopId)
             ? projectFolders[desktopId]
             : null;
+    const assertFolder = async (id: string | undefined, folder: string) => {
+      const device = id ? await this.relayStub().getDesktop(id) : null;
+      if (!device?.folders.some((f) => f.path === folder))
+        throw codedError("conflict", "This folder is not allowed on the Desktop. Choose another folder.");
+    };
+    if (projectFolder && !own) {
+      const { desktopId: id, folder } = projectFolder;
+      if (folder) await assertFolder(id, folder);
+      if (folder) projectFolders[id] = folder;
+      else delete projectFolders[id];
+    }
     if (input.workingFolder) {
       // A Bot without a selected Desktop uses the one that is online.
-      const relay = this.relayStub() as unknown as DesktopRelay;
+      const relay = this.relayStub();
       const id = desktopId ?? (await relay.pickDesktop()) ?? (await relay.listDesktops())[0]?.id;
-      const device = id ? await relay.getDesktop(id) : null;
-      if (!device?.folders.some((f) => f.path === input.workingFolder))
-        throw codedError("conflict", "This folder is not allowed on the Desktop. Choose another folder.");
+      await assertFolder(id, input.workingFolder);
       if (desktopId) projectFolders[desktopId] = input.workingFolder;
     } else if (desktopId && input.workingFolder === null) delete projectFolders[desktopId];
     const saved = this.saveSettings({
@@ -2932,7 +3013,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       sandboxFolders,
       workingFolder: workingFolder ?? null,
       projectTask:
-        input.workingFolder !== undefined || desktopId !== current.desktopId
+        projectFolder || input.workingFolder !== undefined || desktopId !== current.desktopId
           ? crypto.randomUUID()
           : current.projectTask,
     });
@@ -2960,6 +3041,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const { advanced: changes, ...brain } = SetBotBrainInput.parse(raw);
     const saved = this.settings().brain;
     if (brain.main || brain.background || brain.backup) await (await this.hub()).assertChatModels(brain, saved);
+    await assertAgentComputer(this.env.DB, this.ids.userId, brain, saved);
     if (changes)
       await (await this.hub()).assertAdvancedModels(withAdvancedChanges(saved.advanced, changes), saved.advanced);
     // An older app sends no Advanced Models, so the own ones stay. Read them again: they can change during the checks.
@@ -2967,7 +3049,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const advanced = withAdvancedChanges(current.brain.advanced, changes);
     return this.saveSettings({
       ...current,
-      brain: Object.keys(advanced).length ? { ...brain, advanced } : brain,
+      brain: withSavedComputer(Object.keys(advanced).length ? { ...brain, advanced } : brain, current.brain),
     });
   }
 
