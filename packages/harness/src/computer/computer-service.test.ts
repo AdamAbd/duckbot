@@ -46,6 +46,13 @@ describe("Computer lifecycle", () => {
     expect(calls).toEqual(["/v1/machines/m_1"]);
   });
 
+  it("does not wake a machine for a check without `wake`, also when D1 has an old state", async () => {
+    const { service, row, calls } = fixture([machine("suspended")]);
+    row.status = "running";
+    await expect(service.detect(false)).resolves.toMatchObject({ status: "paused" });
+    expect(calls).toEqual(["/v1/machines/m_1"]);
+  });
+
   it("checks the machine after resume even when the operation succeeds", async () => {
     const { service, row, calls } = fixture([machine("suspended"), operation("succeeded"), machine("starting")]);
     await expect(service.ensureRunning()).resolves.toBeNull();

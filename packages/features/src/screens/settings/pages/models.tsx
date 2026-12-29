@@ -1,20 +1,22 @@
-import { useComputers, useModelCatalog, useModelSlots, useSetModelSlots, useVendors } from "@duckbot/data";
+import { useModelCatalog, useModelSlots, useSetModelSlots, useVendors } from "@duckbot/data";
 import {
   type AdvancedSlot,
+  type CodingAgent,
   entryProvider,
   isAdvancedSlot,
   ModelSlot,
   type ModelCatalog,
   type VendorEntry,
 } from "@duckbot/domain";
-import { Box, Button, Icon, InlineEmpty, ListRow, ListSection, SectionHeader, Text, useIsMobile } from "@duckbot/ui";
+import { Box, Button, Icon, InlineEmpty, SectionHeader, Text, useIsMobile } from "@duckbot/ui";
 import { Plus } from "lucide-react";
-import type { ReactNode } from "react";
 import { AdvancedModels } from "../advanced-models";
 import { VENDOR_LOGOS, modelLabel, providerProblem, visibleModels } from "../catalog";
 import { Logo, NotReady, SearchField, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { SlotCards } from "../slot-cards";
+import { CodingAgents } from "./coding-agents";
+import { ProviderRow, Rows } from "./model-rows";
 
 /** `10 models on` */
 function modelsOn(v: VendorEntry, catalog: ModelCatalog): string {
@@ -22,50 +24,8 @@ function modelsOn(v: VendorEntry, catalog: ModelCatalog): string {
   return on ? `${on} ${on === 1 ? "model" : "models"} on` : "No models on";
 }
 
-/** One provider or one search result: a round logo, a name, and one line below it. */
-function ProviderRow({
-  vendor,
-  title,
-  description,
-  broken,
-  onOpen,
-}: {
-  vendor: VendorEntry;
-  title: string;
-  description: ReactNode;
-  /** Shows `Fix` instead of the arrow. Both open the provider. */
-  broken?: boolean;
-  onOpen: () => void;
-}) {
-  return (
-    <Box role="listitem" className="border-b border-divider last:border-b-0">
-      <ListRow
-        className="px-0"
-        media={
-          <Box className="flex size-10 flex-row items-center justify-center rounded-full border border-border">
-            <Logo app={VENDOR_LOGOS[vendor.vendor] ?? null} name={vendor.label} size={20} />
-          </Box>
-        }
-        title={title}
-        description={description}
-        {...(broken
-          ? {
-              actions: (
-                <Button variant="outline" size="sm" aria-label={`Fix ${vendor.label}`} onClick={onOpen}>
-                  Fix
-                </Button>
-              ),
-            }
-          : { chevron: true, onSelect: onOpen })}
-      />
-    </Box>
-  );
-}
-
-const Rows = ({ children }: { children: ReactNode }) => (
-  <Box role="list" className="grid gap-x-6 md:grid-cols-2">
-    {children}
-  </Box>
+const VendorLogo = ({ vendor }: { vendor: VendorEntry }) => (
+  <Logo app={VENDOR_LOGOS[vendor.vendor] ?? null} name={vendor.label} size={20} />
 );
 
 /** The search of a phone. It finds providers and Models, and it changes no Model Slot. */
@@ -102,7 +62,7 @@ function Results({
       {found.slice(0, 50).map((r) => (
         <ProviderRow
           key={`${entryProvider(r.v)}/${"id" in r ? r.id : ""}`}
-          vendor={r.v}
+          logo={<VendorLogo vendor={r.v} />}
           title={r.title}
           description={r.description}
           onOpen={() => onOpenProvider(entryProvider(r.v))}
@@ -144,6 +104,7 @@ export function ModelsPage({
   onClearSearch,
   onOpenProvider,
   onAddProvider,
+  onOpenAgent,
   onOpenComputers,
 }: {
   /** The card with the open picker. */
@@ -156,10 +117,10 @@ export function ModelsPage({
   onClearSearch: () => void;
   onOpenProvider: (vendor: string) => void;
   onAddProvider: () => void;
+  onOpenAgent: (agent: CodingAgent, computer: string) => void;
   onOpenComputers: () => void;
 }) {
   const phone = useIsMobile();
-  const computers = useComputers();
   const slotsQuery = useModelSlots();
   const vendorsQuery = useVendors();
   const setSlots = useSetModelSlots();
@@ -170,13 +131,6 @@ export function ModelsPage({
   const vendors = vendorsQuery.data;
   if (phone && q.trim())
     return <Results q={q} vendors={vendors} onOpenProvider={onOpenProvider} onClear={onClearSearch} />;
-
-  const targets = [
-    ...(computers.data?.desktops ?? []).map((d) => d.name + " · " + d.presence),
-    ...(computers.data?.sandboxes ?? (computers.data ? [computers.data.computer] : [])).flatMap((b) =>
-      b.computer ? ["Instabox · " + b.computer.name + " · " + b.status] : [],
-    ),
-  ];
 
   const picker = {
     slots,
@@ -234,7 +188,7 @@ export function ModelsPage({
               return (
                 <ProviderRow
                   key={entryProvider(v)}
-                  vendor={v}
+                  logo={<VendorLogo vendor={v} />}
                   title={v.label}
                   description={
                     problem ? (
@@ -259,27 +213,7 @@ export function ModelsPage({
           </InlineEmpty>
         )}
       </Box>
-      <ListSection
-        legend="Coding agents"
-        items={[
-          {
-            id: "pair",
-            title: targets.length
-              ? "Computers and Sandboxes"
-              : computers.isPending
-                ? "Checking Computers…"
-                : computers.data
-                  ? "No Computer yet"
-                  : "Cannot load Computers",
-            description: targets.length ? targets.join(" • ") : "Pair a Computer or connect Instabox.",
-            actions: (
-              <Button variant="outline" size="sm" onClick={onOpenComputers}>
-                Open Computers
-              </Button>
-            ),
-          },
-        ]}
-      />
+      <CodingAgents onOpenAgent={onOpenAgent} onOpenComputers={onOpenComputers} />
     </Box>
   );
 }

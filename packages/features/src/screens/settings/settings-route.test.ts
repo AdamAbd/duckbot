@@ -111,7 +111,9 @@ describe("the tab list", () => {
   it("owns each parameter, and each search entry opens a page that exists", () => {
     expect(settingsParamNames().sort((a, b) => (a < b ? -1 : 1))).toEqual([
       "add",
+      "agent",
       "app",
+      "computer",
       "confirmFailed",
       "confirmed",
       "edit",

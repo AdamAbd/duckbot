@@ -1,0 +1,54 @@
+import { ComputerColor } from "@duckbot/domain";
+
+/**
+ * The color of each Desktop and Computer, saved in D1. Both tables share the eight colors. A removed Desktop frees
+ * its color at once (`revoked_at`), and a deleted `computers` row does too.
+ */
+
+/**
+ * SQL for the color of a new computer: the one that the computers of this User use least, then the first in the list.
+ * It is a part of the INSERT or UPDATE: D1 runs one write at a time, so two new computers never get the same free color.
+ * `user` is a placeholder such as `?2`, never a value.
+ */
+export const freeColor = (user: `?${number}`) => `(
+  SELECT palette.value FROM json_each('${JSON.stringify(ComputerColor.options)}') AS palette
+  LEFT JOIN (
+    SELECT color FROM desktops WHERE user_id = ${user} AND revoked_at IS NULL
+    UNION ALL SELECT color FROM computers WHERE user_id = ${user}
+  ) AS used ON used.color = palette.value
+  GROUP BY palette.key, palette.value ORDER BY count(used.color), palette.key LIMIT 1
+)`;
+
+export interface SavedComputer {
+  name: string;
+  /** Absent: a color of a newer server version. */
+  color: ComputerColor | undefined;
+}
+
+/**
+ * The name and color of each computer in the account, by its ID. A removed Desktop is not in it. A computer from an earlier server version gets its color
+ * here. One statement for each computer, so that each one sees the colors before it. A second run changes nothing.
+ */
+export async function savedComputers(db: D1Database, userId: string): Promise<Map<string, SavedComputer>> {
+  const read = async () =>
+    (
+      await db
+        .prepare(
+          `SELECT id, name, color, 'desktops' AS source, paired_at AS added FROM desktops WHERE user_id = ?1 AND revoked_at IS NULL
+           UNION ALL SELECT id, name, color, 'computers', created_at FROM computers WHERE user_id = ?1 ORDER BY added, id`,
+        )
+        .bind(userId)
+        .all<{ id: string; name: string; color: string | null; source: "desktops" | "computers" }>()
+    ).results;
+  let rows = await read();
+  const missing = rows.filter((row) => row.color === null);
+  for (const { id, source } of missing) {
+    await db
+      .prepare(`UPDATE ${source} SET color = ${freeColor("?1")} WHERE id = ?2 AND user_id = ?1 AND color IS NULL`)
+      .bind(userId, id)
+      .run();
+  }
+  // Another request can have been first.
+  if (missing.length > 0) rows = await read();
+  return new Map(rows.map(({ id, name, color }) => [id, { name, color: ComputerColor.safeParse(color).data }]));
+}
