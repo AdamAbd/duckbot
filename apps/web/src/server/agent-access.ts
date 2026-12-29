@@ -1,4 +1,4 @@
-import { and, eq, exists, gt, sql } from "drizzle-orm";
+import { and, eq, exists, gt, type SQL, sql } from "drizzle-orm";
 import { db, schema } from "./db";
 
 /**
@@ -31,14 +31,18 @@ export async function consentedClient(
   return { name: row.name };
 }
 
-/** Deletes the consent, the tokens, and the authorization codes that the agent did not use yet. False: no such agent. */
-export async function removeAgentAccess(userId: string, clientId: string): Promise<boolean> {
+/**
+ * The statements that end the access, for one transaction: the authorization codes that no agent used yet, the tokens,
+ * and the consent. They run only if `when` is true. Without `clientId`, they end the access of each agent of the User.
+ * The consent goes last, because `when` can look for it.
+ */
+export function endAgentAccess(userId: string, when: SQL, clientId?: string) {
   // Better Auth keeps a code as JSON in `verification`. Other rows there can have a value that is not JSON.
   const codeField = (path: string) =>
     sql`CASE WHEN json_valid(${verification.value}) THEN json_extract(${verification.value}, ${path}) END`;
-  const own = exists(db.select({ id: oauthConsent.id }).from(oauthConsent).where(consentOf(userId, clientId)));
-  // One transaction. The consent goes last, because the other statements look for it.
-  const [, , , consent] = await db.batch([
+  const rowsIn = (table: typeof oauthAccessToken | typeof oauthRefreshToken | typeof oauthConsent) =>
+    and(eq(table.userId, userId), clientId === undefined ? undefined : eq(table.clientId, clientId), when);
+  return [
     db
       .delete(verification)
       .where(
@@ -46,18 +50,20 @@ export async function removeAgentAccess(userId: string, clientId: string): Promi
           gt(verification.expiresAt, new Date()),
           eq(codeField("$.type"), "authorization_code"),
           eq(codeField("$.userId"), userId),
-          eq(codeField("$.query.client_id"), clientId),
-          own,
+          clientId === undefined ? undefined : eq(codeField("$.query.client_id"), clientId),
+          when,
         ),
       ),
-    db
-      .delete(oauthAccessToken)
-      .where(and(eq(oauthAccessToken.userId, userId), eq(oauthAccessToken.clientId, clientId), own)),
-    db
-      .delete(oauthRefreshToken)
-      .where(and(eq(oauthRefreshToken.userId, userId), eq(oauthRefreshToken.clientId, clientId), own)),
-    db.delete(oauthConsent).where(consentOf(userId, clientId)).returning({ id: oauthConsent.id }),
-  ]);
+    db.delete(oauthAccessToken).where(rowsIn(oauthAccessToken)),
+    db.delete(oauthRefreshToken).where(rowsIn(oauthRefreshToken)),
+    db.delete(oauthConsent).where(rowsIn(oauthConsent)).returning({ id: oauthConsent.id }),
+  ] as const;
+}
+
+/** Ends the access of one agent. False: no such agent. */
+export async function removeAgentAccess(userId: string, clientId: string): Promise<boolean> {
+  const own = exists(db.select({ id: oauthConsent.id }).from(oauthConsent).where(consentOf(userId, clientId)));
+  const [, , , consent] = await db.batch(endAgentAccess(userId, own, clientId));
   return consent.length > 0;
 }
 
@@ -68,8 +74,15 @@ export async function removeAgentAccess(userId: string, clientId: string): Promi
 export async function rememberConsent(userId: string, clientId: string): Promise<() => Promise<void>> {
   const [before] = await db.select().from(oauthConsent).where(consentOf(userId, clientId)).all();
   return async () => {
-    if (!before) await removeAgentAccess(userId, clientId);
-    else await db.update(oauthConsent).set(before).where(eq(oauthConsent.id, before.id)).run();
+    const restored = before
+      ? await db
+          .update(oauthConsent)
+          .set(before)
+          .where(eq(oauthConsent.id, before.id))
+          .returning({ id: oauthConsent.id })
+      : [];
+    // Also when a password reset deleted the consent from before: a newer one must not stay.
+    if (restored.length === 0) await removeAgentAccess(userId, clientId);
   };
 }
 

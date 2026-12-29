@@ -13,10 +13,13 @@ import {
   AdvancedSlot,
   canonicalModelId,
   catalogModelIds,
+  entryProvider,
   isVisibleModelType,
   MODEL_SLOT_LABELS,
   ModelSlot,
   modelType,
+  providerModelId,
+  providerOf,
   supportedEfforts,
   VISIBLE_MODEL_TYPES,
   MODEL_KEY_BINDINGS,
@@ -57,12 +60,14 @@ import {
   ListChecks,
   MessageSquare,
   Mic,
+  Server,
   TriangleAlert,
   Volume2,
   type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { SUGGESTED_MODELS, modelLabel, modelNote, providerProblem, visibleModels } from "../catalog";
+import { AddModelDialog, ConnectDialog } from "../custom-provider";
 import { ConfirmDialog, NotReady, SearchField, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 
@@ -162,13 +167,19 @@ export function ProviderPage({
   show,
   q,
   onView,
+  addingModel,
+  onAddModel,
   onRemoved,
 }: {
+  /** A vendor, or the ID of a custom provider. */
   vendor: string;
   /** `on` or `off`. All other values show each Model. */
   show?: string;
   q: string;
   onView: (view: { show?: string; q?: string }) => void;
+  /** The dialog `Add a model` of a custom provider is open. */
+  addingModel: boolean;
+  onAddModel: (open: boolean) => void;
   onRemoved: () => void;
 }) {
   const phone = useIsMobile();
@@ -182,8 +193,13 @@ export function ProviderPage({
   // The groups that the User opened or closed in one view. A new search or tab starts again.
   const [folds, setFolds] = useState<{ view: string; open: Partial<Record<VisibleModelType, boolean>> }>();
   const [replacing, setReplacing] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const closeConnection = () => {
+    setChanging(false);
+    setReplacing(false);
+  };
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const entry = vendors.data?.find((v) => v.vendor === vendor);
+  const entry = vendors.data?.find((v) => entryProvider(v) === vendor);
   const key = useSaveModelKey((entry?.vendor ?? "openai") as ModelVendor);
 
   // Without the Model Slots, a Model in use would have a switch.
@@ -205,17 +221,19 @@ export function ProviderPage({
       ...ModelSlot.options.map((slot) => ({ label: MODEL_SLOT_LABELS[slot], use: slots.data[slot] })),
       ...AdvancedSlot.options.map((slot) => ({ label: ADVANCED_SLOT_LABELS[slot], use: slots.data.advanced?.[slot] })),
     ]
-      .filter(({ use }) => use?.model.vendor === entry.vendor && use.model.model === id)
+      .filter(({ use }) => use && providerOf(use.model) === vendor && use.model.model === id)
       .map(({ label }) => label.replace("Model", "model"))
       .join(", ");
+  const custom = entry.provider ? { ...entry, provider: entry.provider } : null;
   const query = q.trim().toLowerCase();
   const candidate = canonicalModelId(entry.vendor, q);
   const known = new Set(entry.models.map((m) => canonicalModelId(entry.vendor, m.id).toLowerCase()));
-  const suggestions = fallback
-    ? [...new Set([...(SUGGESTED_MODELS[entry.vendor] ?? []), ...catalogModelIds(entry.vendor, modelCatalog)])]
-        .filter((id) => !known.has(id.toLowerCase()))
-        .map((id) => ({ id, enabled: false }))
-    : [];
+  const suggestions =
+    fallback && !custom
+      ? [...new Set([...(SUGGESTED_MODELS[entry.vendor] ?? []), ...catalogModelIds(entry.vendor, modelCatalog)])]
+          .filter((id) => !known.has(id.toLowerCase()))
+          .map((id) => ({ id, enabled: false }))
+      : [];
   const suggested = new Set(suggestions.map((m) => m.id));
   const catalog = visibleModels({ vendor: entry.vendor, models: [...entry.models, ...suggestions] }, modelCatalog).map(
     (m) => {
@@ -251,6 +269,7 @@ export function ProviderPage({
     !/\s/.test(candidate) &&
     (entry.vendor !== "workers-ai" || /^@[\w.-]+\/[\w.-]+\/[\w.-]+$/.test(candidate));
   const canAdd =
+    !custom &&
     query.length > 1 &&
     valid &&
     isVisibleModelType(addType) &&
@@ -260,20 +279,17 @@ export function ProviderPage({
   const setModels = (models: VendorEntry["models"]) => {
     const show = (next: VendorEntry["models"]) =>
       qc.setQueryData<VendorEntry[]>(queryKeys.vendors, (list) =>
-        list?.map((v) => (v.vendor === entry.vendor ? { ...v, models: next } : v)),
+        list?.map((v) => (entryProvider(v) === vendor ? { ...v, models: next } : v)),
       );
     show(models);
     // Not the callbacks of `mutate`: they do not run after the page closes.
-    update.mutateAsync({ vendor: entry.vendor, models }).catch(() => show(entry.models));
+    update.mutateAsync({ vendor, models }).catch(() => show(entry.models));
   };
 
-  const canRefresh = entry.hasKey && entry.vendor !== "openai-compatible";
+  const canRefresh = entry.hasKey && (custom !== null || entry.vendor !== "openai-compatible");
   const refreshing = update.isPending && Boolean(update.variables?.refresh);
   const refresh = () =>
-    update.mutate(
-      { vendor: entry.vendor, refresh: true },
-      { onSuccess: () => setFallback(false), onError: () => setFallback(true) },
-    );
+    update.mutate({ vendor, refresh: true }, { onSuccess: () => setFallback(false), onError: () => setFallback(true) });
   const problem = providerProblem(entry);
   // A new key does not repair a provider that does not answer.
   const retry = problem?.code === "unavailable" && canRefresh;
@@ -302,6 +318,56 @@ export function ProviderPage({
               ) : (
                 <Button size="sm" variant="outline" onClick={() => setReplacing(true)}>
                   {entry.hasKey ? "Replace key" : "Add key"}
+                </Button>
+              ),
+            },
+          ]}
+        />
+      ) : null}
+      {custom ? (
+        <ListSection
+          legend="Connection"
+          items={[
+            {
+              id: "address",
+              media: <Icon as={Server} className="size-4" />,
+              title: "Address",
+              description: custom.baseUrl?.replace(/^https:\/\//, ""),
+              actions: (
+                <Box className="flex flex-row items-center gap-2">
+                  <Button size="sm" variant="outline" aria-label="Change address" onClick={() => setChanging(true)}>
+                    Change
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button variant="ghost" size="icon-sm" aria-label={`${entry.label} options`}>
+                          <Icon as={Ellipsis} />
+                        </Button>
+                      }
+                    />
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
+                        Remove provider
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </Box>
+              ),
+            },
+            {
+              id: "key",
+              media: <Icon as={KeyRound} className="size-4" />,
+              title: entry.keyHint ?? "No key yet",
+              description: entry.hasKey ? "Bots never see it." : "Bots can't use these models.",
+              actions: (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label={entry.hasKey ? "Replace key" : "Add key"}
+                  onClick={() => setReplacing(true)}
+                >
+                  {entry.hasKey ? "Replace" : "Add"}
                 </Button>
               ),
             },
@@ -361,13 +427,17 @@ export function ProviderPage({
             {models.map((m) => {
               const levels = supportedEfforts({ vendor: entry.vendor, model: m.id }, modelCatalog).length;
               const effort = levels ? `${levels} effort ${levels === 1 ? "level" : "levels"}` : "";
-              const note = suggested.has(m.id) ? m.id : modelNote(m.id);
+              const raw = providerModelId({ vendor: entry.vendor, model: m.id });
+              const longId = custom && raw !== modelLabel(m.id) ? raw : undefined;
+              const note = suggested.has(m.id) ? m.id : (modelNote(m.id) ?? longId);
               return (
                 <Box key={m.id} role="listitem" className="border-t border-divider">
                   <ListRow
                     className="px-0"
                     title={modelLabel(m.id)}
-                    description={[m.use, note, effort].filter(Boolean).join(" · ") || undefined}
+                    description={
+                      [m.use, note, effort || (custom && "No effort")].filter(Boolean).join(" · ") || undefined
+                    }
                     {...(m.use
                       ? { value: "In use" }
                       : {
@@ -435,44 +505,60 @@ export function ProviderPage({
           ]}
         />
       ) : null}
+      {custom ? (
+        <Button variant="link" size="sm" className="self-start" onClick={() => onAddModel(true)}>
+          Can’t find a model? Add it by its ID.
+        </Button>
+      ) : null}
       {update.error ? <Text className="text-sm text-destructive">{errorMessage(update.error)}</Text> : null}
-      <ListSection
-        legend="Key"
-        items={[
-          {
-            id: "key",
-            media: <Icon as={KeyRound} className="size-4" />,
-            title: `${entry.label} key`,
-            description: entry.hasKey
-              ? key.saved
-                ? "Saved in Vault"
-                : `Saved in Vault · ends in ${entry.keyHint?.replace(/•/g, "") ?? ""}`
-              : "No key yet. Bots can't use these models.",
-            actions: (
-              <Box className="flex flex-row items-center gap-2">
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={
-                      <Button variant="ghost" size="icon-sm" aria-label={`${entry.label} key options`}>
-                        <Icon as={Ellipsis} />
-                      </Button>
-                    }
-                  />
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => setReplacing(true)}>
-                      {entry.hasKey ? "Replace key" : "Add key"}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
-                      Remove provider
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </Box>
-            ),
-          },
-        ]}
-      />
-      {replacing ? (
+      {custom ? null : (
+        <ListSection
+          legend="Key"
+          items={[
+            {
+              id: "key",
+              media: <Icon as={KeyRound} className="size-4" />,
+              title: `${entry.label} key`,
+              description: entry.hasKey
+                ? key.saved
+                  ? "Saved in Vault"
+                  : `Saved in Vault · ends in ${entry.keyHint?.replace(/•/g, "") ?? ""}`
+                : "No key yet. Bots can't use these models.",
+              actions: (
+                <Box className="flex flex-row items-center gap-2">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button variant="ghost" size="icon-sm" aria-label={`${entry.label} key options`}>
+                          <Icon as={Ellipsis} />
+                        </Button>
+                      }
+                    />
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => setReplacing(true)}>
+                        {entry.hasKey ? "Replace key" : "Add key"}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
+                        Remove provider
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </Box>
+              ),
+            },
+          ]}
+        />
+      )}
+      {custom && (changing || replacing) ? (
+        <ConnectDialog
+          entry={custom}
+          {...(replacing ? { only: "key" as const } : {})}
+          onClose={closeConnection}
+          onSaved={closeConnection}
+        />
+      ) : null}
+      {custom && addingModel ? <AddModelDialog entry={custom} onClose={() => onAddModel(false)} /> : null}
+      {replacing && !custom ? (
         <KeyDialog
           service={entry.vendor}
           onClose={() => setReplacing(false)}
@@ -497,7 +583,7 @@ export function ProviderPage({
         pending={remove.isPending}
         error={remove.error ? errorMessage(remove.error) : null}
         onConfirm={() =>
-          remove.mutate(entry.vendor, {
+          remove.mutate(vendor, {
             onSuccess: () => {
               setConfirmRemove(false);
               onRemoved();

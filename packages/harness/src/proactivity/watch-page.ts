@@ -61,13 +61,31 @@ export const resolveWithDns: ResolveHost = async (host) => {
   return (await Promise.all([records(dns.resolve4(host)), records(dns.resolve6(host))])).flat();
 };
 
+export interface AddressCheck {
+  resolveHost?: ResolveHost;
+  /** For local development and tests: also permit `http://localhost`. */
+  allowInsecureLocalhost?: boolean;
+}
+
+/** True for a public HTTPS address: its text, and each address in its DNS answer. Follow no redirect without it. */
+export async function isPublicAddress(address: string, options: AddressCheck = {}): Promise<boolean> {
+  if (options.allowInsecureLocalhost && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(address)) return true;
+  const url = publicHttpsAddress(address);
+  if (!url) return false;
+  return resolvesPublic(url, options.resolveHost);
+}
+
+async function resolvesPublic(url: string, resolveHost: ResolveHost = resolveWithDns): Promise<boolean> {
+  const ips = await resolveHost(new URL(url).hostname);
+  return ips.length > 0 && ips.every(isPublicIp);
+}
+
 /** Read the page, or throw. The caller then wakes the Model, because it cannot tell if the page changed. */
 export async function readWatchPage(
   address: string,
   deps: { fetch?: typeof fetch; resolveHost?: ResolveHost; timeoutMs?: number; maxBytes?: number } = {},
 ): Promise<Uint8Array> {
   const send = deps.fetch ?? fetch;
-  const resolveHost = deps.resolveHost ?? resolveWithDns;
   const maxBytes = deps.maxBytes ?? WATCH_LIMITS.maxBytes;
   const abort = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -84,8 +102,7 @@ export async function readWatchPage(
     for (let hop = 0; hop <= WATCH_LIMITS.maxRedirects; hop += 1) {
       const url = publicHttpsAddress(next);
       if (!url) throw new Error("Watch address: not a public HTTPS address");
-      const ips = await resolveHost(new URL(url).hostname);
-      if (ips.length === 0 || !ips.every(isPublicIp)) throw new Error("Watch address: not a public host");
+      if (!(await resolvesPublic(url, deps.resolveHost))) throw new Error("Watch address: not a public host");
       abort.signal.throwIfAborted();
       const res = await send(url, { redirect: "manual", signal: abort.signal });
       const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;

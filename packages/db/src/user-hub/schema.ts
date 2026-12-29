@@ -128,6 +128,21 @@ export const vendors = sqliteTable("vendors", {
   updatedAt: ms("updated_at").notNull(),
 });
 
+/**
+ * Custom providers (M36-5), beside `vendors`: older code cannot read an unknown vendor there. `keyName` is the name of
+ * the key in Vault. A different host gets a new name, so a key can never have the host of an earlier key.
+ */
+export const customProviders = sqliteTable("custom_providers", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  baseUrl: text("base_url").notNull(),
+  keyName: text("key_name").notNull(),
+  /** JSON `{ id, enabled, effort? }[]`, with the Model IDs of the provider. */
+  models: text("models", { mode: "json" }).notNull(),
+  createdAt: ms("created_at").notNull(),
+  updatedAt: ms("updated_at").notNull(),
+});
+
 /** Composio App connections (narrow-scope OAuth tokens stay at Composio). */
 export const apps = sqliteTable("apps", {
   toolkit: text("toolkit").primaryKey(),

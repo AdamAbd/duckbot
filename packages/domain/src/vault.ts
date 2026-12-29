@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CloudflareAccountId, ModelVendor } from "./brain";
+import { CustomProviderId } from "./custom-provider";
 import { Id, Timestamp } from "./ids";
 
 /**
@@ -45,6 +46,8 @@ export const SecretMetadata = z.object({
   hint: z.string().max(8),
   /** Date of the last use in the time zone of the User. Null: not used yet. */
   lastUsedOn: z.iso.date().nullable().default(null),
+  /** The custom provider of this key. `vendor` is then null, because an older version knows one key for each vendor. */
+  provider: z.object({ id: CustomProviderId, name: z.string() }).optional().catch(undefined),
   /** False: the value is in an Infisical project that is not connected now. */
   available: z.boolean().default(true),
   createdAt: Timestamp,

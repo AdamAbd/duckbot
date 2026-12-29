@@ -1,4 +1,4 @@
-import { useBots, usePageVisible, useUsage } from "@duckbot/data";
+import { useBots, usePageVisible, useUsage, useVendors } from "@duckbot/data";
 import { ModelVendor, type UsageView } from "@duckbot/domain";
 import {
   Box,
@@ -18,7 +18,7 @@ import { RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { botCharacter } from "../../bots/contacts";
 import { addDays, shortDay, startOfLocalDay, useTimezone } from "../../desk/shared";
-import { VENDOR_LOGOS, vendorLabel } from "../catalog";
+import { VENDOR_LOGOS, providerLabel } from "../catalog";
 import { useHeaderAction } from "../header";
 import { LoadingRows, Logo, NotReady, showError } from "../parts";
 import { LimitsTab } from "./usage-limits";
@@ -60,6 +60,7 @@ function BotsTab({
   onNewDay: () => unknown;
 }) {
   const bots = useBots();
+  const vendors = useVendors().data;
   const today = part.days.at(-1);
   const visible = usePageVisible();
   // The open page reads the new days at midnight. A sleeping computer stops the timer, so the page also
@@ -77,7 +78,7 @@ function BotsTab({
     part.rows.flatMap((r) => {
       // A Coding Agent has no BYOK Key, so only its Runs count.
       const vendor = ModelVendor.safeParse(r.vendor);
-      return vendor.success ? [[vendor.data, r.inputTokens + r.outputTokens] as const] : [];
+      return vendor.success ? [[r.provider ?? vendor.data, r.inputTokens + r.outputTokens] as const] : [];
     }),
   );
   if (perBot.length === 0 && perVendor.length === 0)
@@ -121,8 +122,8 @@ function BotsTab({
           legend="Models"
           items={perVendor.map(([vendor, tokens]) => ({
             id: vendor,
-            media: <Logo app={VENDOR_LOGOS[vendor] ?? null} name={vendorLabel(vendor)} />,
-            title: vendorLabel(vendor),
+            media: <Logo app={VENDOR_LOGOS[vendor as ModelVendor] ?? null} name={providerLabel(vendor, vendors)} />,
+            title: providerLabel(vendor, vendors),
             value: `${compact(tokens)} ${tokens === 1 ? "token" : "tokens"}`,
           }))}
         />
