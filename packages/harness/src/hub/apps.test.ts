@@ -663,6 +663,14 @@ describe("up to five accounts for one App (#230)", () => {
     await expect(w.run()).rejects.toThrow("not connected for this Bot");
   });
 
+  it("rejects an unsigned event before checking the webhook Secret", async () => {
+    const w = await many(1);
+    await expect(w.hub.verifyTriggerWebhook({}, "{}")).rejects.toThrow("Missing webhook signature");
+    await expect(w.hub.verifyTriggerWebhook({ "webhook-signature": "v1,test" }, "{}")).rejects.toThrow(
+      "No webhook secret",
+    );
+  });
+
   it("names the account of a Trigger event, and none for an account that it does not know (#235)", async () => {
     const w = await many(2);
     const secret = `whsec_${btoa("0123456789abcdef0123456789abcdef")}`;

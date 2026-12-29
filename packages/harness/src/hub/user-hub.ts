@@ -3513,9 +3513,11 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async verifyTriggerWebhookImpl(headers: Record<string, string>, rawBody: string): Promise<TriggerEventInput> {
+    const fields = new Headers(headers);
+    if (!fields.get("webhook-signature")) throw codedError("unauthorized", "Missing webhook signature");
     const secret = await this.internalSecret(COMPOSIO_WEBHOOK_SECRET_NAME);
     if (!secret) throw new HubConflictError("No webhook secret");
-    await verifyComposioWebhook(secret, new Headers(headers), rawBody);
+    await verifyComposioWebhook(secret, fields, rawBody);
     let payload: unknown;
     try {
       payload = JSON.parse(rawBody);
