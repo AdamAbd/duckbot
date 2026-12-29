@@ -27,6 +27,9 @@ import type {
   ModelCatalog,
   ModelFavorites,
   ModelRef,
+  AddCustomProviderInput,
+  ChangeCustomProviderInput,
+  CustomProviderResult,
   ModelSlots,
   TaskStatus,
   TaskView,
@@ -37,6 +40,7 @@ import {
   MODEL_CATALOG,
   modelKey,
   SESSION_ENDED_CLOSE_CODE,
+  withCustomModels,
   withFavorite,
 } from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent, type ConversationUpdatedValue } from "./ws";
@@ -45,6 +49,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -460,7 +465,17 @@ export function useSetModelSlots() {
 export function useModelCatalog(): ModelCatalog {
   const api = useApiClient();
   const { data } = useAuthQuery({ queryKey: queryKeys.modelCatalog, queryFn: () => api.getModelCatalog() });
-  return data ?? MODEL_CATALOG;
+  const vendors = useVendors().data;
+  const catalog = data ?? MODEL_CATALOG;
+  // The User gives the Effort levels of the Models of a custom provider.
+  return useMemo(
+    () =>
+      withCustomModels(
+        catalog,
+        (vendors ?? []).flatMap((v) => (v.provider ? v.models : [])),
+      ),
+    [catalog, vendors],
+  );
 }
 
 export function useModelFavorites() {
@@ -1085,6 +1100,66 @@ export function useUpdateVendor() {
 
 export function useRemoveVendor() {
   return useVendorMutation((api, vendor: string) => api.removeVendor(vendor));
+}
+
+/**
+ * One connection test of a custom provider: `connect` adds or changes it, and `cancel` stops the test. A test in progress
+ * ignores a second `connect`. This is not a mutation: its variables, with the key, would stay in the cache.
+ */
+export function useCustomProvider(id?: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const attempt = useRef<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const stop = () => {
+    attempt.current = null;
+    setConnecting(false);
+  };
+  const refresh = () =>
+    Promise.all(
+      [queryKeys.vendors, queryKeys.secrets, queryKeys.modelFavorites].map((queryKey) =>
+        qc.invalidateQueries({ queryKey }),
+      ),
+    );
+  return {
+    connecting,
+    /** `null`: a test runs already, or the User cancelled this one. */
+    connect: async (
+      input: Omit<AddCustomProviderInput, "attempt"> | Omit<ChangeCustomProviderInput, "attempt">,
+    ): Promise<CustomProviderResult | null> => {
+      if (attempt.current) return null;
+      // Only this User sees it. React Native has no `crypto.randomUUID`.
+      const mine = `try_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      attempt.current = mine;
+      setConnecting(true);
+      try {
+        const body = { ...input, attempt: mine };
+        const result = id
+          ? await api.changeCustomProvider(id, body)
+          : await api.addCustomProvider(body as AddCustomProviderInput);
+        if (result.status === "saved") {
+          qc.setQueryData(queryKeys.vendors, result.vendors);
+          void qc.invalidateQueries({ queryKey: queryKeys.secrets });
+        }
+        return attempt.current === mine ? result : null;
+      } catch (error) {
+        if (attempt.current !== mine) return null;
+        throw error;
+      } finally {
+        if (attempt.current === mine) stop();
+      }
+    },
+    /** The User closed the form. If the server saved the provider just before, the list shows it. */
+    cancel: () => {
+      const running = attempt.current;
+      if (!running) return;
+      stop();
+      void api
+        .cancelCustomProvider(running)
+        .catch(() => undefined)
+        .then(refresh);
+    },
+  };
 }
 
 // --------------------------------------------------------------------------- Apps

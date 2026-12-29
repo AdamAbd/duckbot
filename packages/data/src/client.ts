@@ -1,6 +1,7 @@
 import { webSocket } from "@tanstack/ai-client";
 import {
   deviceTimeZone,
+  KNOWS_CUSTOM_PROVIDERS,
   KNOWS_VENDORS,
   SPEECH_CUT_HEADER,
   type ConversationKind,
@@ -126,14 +127,20 @@ function chatFilesPath(place: ChatFilePlace): string {
 
 /** Their answers have the ID of a vendor. The server must know that this app reads each one. */
 const VENDOR_ROUTES: ReadonlySet<RouteName> = new Set([
-  "listVendors",
-  "addVendor",
-  "updateVendor",
-  "removeVendor",
   "listSecrets",
   "getModelFavorites",
   "setModelFavorite",
   "getUsage",
+]);
+
+/** Their answers have the provider list. */
+const PROVIDER_ROUTES: ReadonlySet<RouteName> = new Set([
+  "listVendors",
+  "addVendor",
+  "updateVendor",
+  "removeVendor",
+  "addCustomProvider",
+  "changeCustomProvider",
 ]);
 
 export function createApiClient(options: ApiClientOptions) {
@@ -173,7 +180,8 @@ export function createApiClient(options: ApiClientOptions) {
     const def = API[name];
     let path = buildPath(def.path, args.params);
     const query = Object.entries(args.query ?? {}).filter((e): e is [string, string] => e[1] !== undefined);
-    if (VENDOR_ROUTES.has(name)) query.push([KNOWS_VENDORS.name, KNOWS_VENDORS.value]);
+    if (VENDOR_ROUTES.has(name) || PROVIDER_ROUTES.has(name)) query.push([KNOWS_VENDORS.name, KNOWS_VENDORS.value]);
+    if (PROVIDER_ROUTES.has(name)) query.push([KNOWS_CUSTOM_PROVIDERS.name, KNOWS_CUSTOM_PROVIDERS.value]);
     if (query.length > 0) path += `?${new URLSearchParams(query).toString()}`;
     const res = await raw(path, {
       method: def.method,
@@ -536,6 +544,11 @@ export function createApiClient(options: ApiClientOptions) {
     updateVendor: (vendor: string, body: RouteBody<"updateVendor">) =>
       call("updateVendor", { params: { vendor }, body }),
     removeVendor: (vendor: string) => call("removeVendor", { params: { vendor } }),
+
+    addCustomProvider: (body: RouteBody<"addCustomProvider">) => call("addCustomProvider", { body }),
+    changeCustomProvider: (id: string, body: RouteBody<"changeCustomProvider">) =>
+      call("changeCustomProvider", { params: { id }, body }),
+    cancelCustomProvider: (attempt: string) => call("cancelCustomProvider", { body: { attempt } }),
 
     // ---- Apps (Composio) ----
     listApps: () => call("listApps"),

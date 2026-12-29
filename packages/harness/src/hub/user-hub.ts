@@ -4,6 +4,19 @@ import {
   ConnectMcpAppInput,
   canonicalJson,
   canonicalModelId,
+  ChangeCustomProviderInput,
+  CustomModelId,
+  customModel,
+  customModelRef,
+  CustomProviderId,
+  type CustomProviderResult,
+  Effort,
+  MAX_CUSTOM_PROVIDERS,
+  MAX_VENDOR_MODELS,
+  providerOf,
+  publicHttpsAddress,
+  AddCustomProviderInput,
+  addressHost,
   AddVendorInput,
   APP_LINK_TTL_MS,
   COMPOSIO_KEY_NAME,
@@ -121,6 +134,14 @@ import {
   type ComposioSessionConfig,
 } from "../apps/composio";
 import type { HarnessEnv } from "../env";
+import {
+  ConnectionProblem,
+  type ConnectionOptions,
+  listProviderModels,
+  normalAddress,
+  providerBinding,
+  testConnection,
+} from "./custom-provider";
 import { codedError, rpc } from "./errors";
 import { McpAnswerError, type McpChallenge, McpClient, McpError, McpLimitError, type McpTool } from "../mcp/client";
 import {
@@ -272,6 +293,19 @@ const ONBOARDING_KEY = "onboarding";
 /** The catalog Models that the last live list of a vendor did not have. */
 const notOfferedKey = (vendor: ModelVendor) => `modelsNotOffered:${vendor}`;
 const PROVIDER_PROBLEMS_KEY = "providerProblems";
+
+type CustomProviderRow = typeof schema.customProviders.$inferSelect;
+/** A Model of a custom provider in the database, with the ID that the provider knows. */
+interface CustomModelRow {
+  id: string;
+  enabled: boolean;
+  effort?: Effort[];
+}
+/** The User cancelled the test of a connection. */
+const CANCELLED = { status: "cancelled" } as const;
+/** One at a time, so that two providers never get the same name. */
+const SAVE_CUSTOM_PROVIDER = "save-custom-provider";
+const customProviderWork = (id: string) => `custom-provider:${id}`;
 /** The limits that the User got a warning about, until they reset. */
 const LIMIT_WARNINGS_KEY = "limitWarnings";
 /** Answered Secret requests that the Bot did not get yet. */
@@ -492,8 +526,15 @@ export class UserHub extends Agent<HarnessEnv> {
 
   // ---------------------------------------------------------------- Vault
 
+  /** The custom provider of a key, for the row of the key in Settings. */
+  private keyOwner(keyName: string): Pick<SecretMetadata, "provider"> {
+    const row = this.customProviderByKey(keyName);
+    return row ? { provider: { id: row.id, name: row.name } } : {};
+  }
+
   private toMetadata(row: typeof schema.secrets.$inferSelect): SecretMetadata {
     return {
+      ...this.keyOwner(row.name),
       id: row.id,
       name: row.name,
       kind: row.kind,
@@ -510,6 +551,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private toExternalMetadata(row: typeof schema.externalSecrets.$inferSelect): SecretMetadata {
     return {
+      ...this.keyOwner(row.name),
       id: row.id,
       name: row.name,
       kind: row.kind as SecretMetadata["kind"],
@@ -582,7 +624,8 @@ export class UserHub extends Agent<HarnessEnv> {
     });
   }
 
-  private async saveSecretImpl(raw: SaveSecretInput): Promise<SecretMetadata> {
+  /** `alsoSave` runs in the transaction that saves the row of the Secret. */
+  private async saveSecretImpl(raw: SaveSecretInput, alsoSave: () => void = () => undefined): Promise<SecretMetadata> {
     let input = raw;
     let request: SecretRequest | null = null;
     if (input.requestId) {
@@ -590,6 +633,7 @@ export class UserHub extends Agent<HarnessEnv> {
       if (!request || request.status !== "pending") throw new HubConflictError("This request is no longer open");
       input = { ...input, name: request.name, kind: request.kind, vendor: request.vendor, binding: request.binding };
     }
+    input = this.withProviderHost(input);
     if (input.name === COMPOSIO_KEY_NAME) await this.testComposioKey(input.value);
     // One answer has both values of Workers AI. Check the account ID before anything is saved.
     const workersAI = request?.kind === "model-key" && request.vendor === "workers-ai";
@@ -603,10 +647,11 @@ export class UserHub extends Agent<HarnessEnv> {
           this.clearProviderProblem(input.vendor);
           // A different key can have different Models.
           this.putSetting(notOfferedKey(input.vendor), []);
-        }
+        } else this.clearProviderProblem(this.customProviderByKey(input.name)?.id ?? null);
         if (accountId)
           this.setWorkersAccount(accountId, this.getSetting<StoredOnboarding>(ONBOARDING_KEY)?.model?.model);
         saveRow();
+        alsoSave();
       });
     const backend: VaultBackend =
       input.kind === "infisical" ? "built-in" : (input.backend ?? (await this.vaultStatus()).defaultBackend);
@@ -647,6 +692,24 @@ export class UserHub extends Agent<HarnessEnv> {
     logEvent("info", "vault.saved", { userId: this.userId, secretId: meta.id, kind: input.kind, backend });
     if (request) await this.tellBot(request.id);
     return meta;
+  }
+
+  /**
+   * The host of a key can be wrong in the request: an app does not know the address of the old provider
+   * `openai-compatible`, and another host for the key of a custom provider needs a test first.
+   */
+  private withProviderHost(input: SaveSecretInput): SaveSecretInput {
+    const provider = this.customProviderByKey(input.name);
+    if (provider) {
+      if (input.kind !== "model-key" || input.binding.host !== providerBinding(provider.baseUrl)?.host)
+        throw new HubConflictError("Change the address of this provider in Models.");
+      return input;
+    }
+    if (input.kind !== "model-key" || input.vendor !== "openai-compatible" || input.binding.host !== "localhost")
+      return input;
+    const row = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, input.vendor)).get();
+    const host = row?.baseUrl ? providerBinding(row.baseUrl)?.host : undefined;
+    return host ? { ...input, binding: { ...input.binding, host } } : input;
   }
 
   private externalRow(column: typeof schema.externalSecrets.id | typeof schema.externalSecrets.name, value: string) {
@@ -693,13 +756,18 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private async deleteSecretImpl(id: string, keepValue: boolean): Promise<boolean> {
     const builtIn = this.db
-      .select({ id: schema.secrets.id, kind: schema.secrets.kind, vendor: schema.secrets.vendor })
+      .select({
+        id: schema.secrets.id,
+        name: schema.secrets.name,
+        kind: schema.secrets.kind,
+        vendor: schema.secrets.vendor,
+      })
       .from(schema.secrets)
       .where(eq(schema.secrets.id, id))
       .get();
     if (builtIn) {
       this.db.delete(schema.secrets).where(eq(schema.secrets.id, id)).run();
-      if (builtIn.kind === "model-key") this.clearProviderProblem(builtIn.vendor);
+      if (builtIn.kind === "model-key") this.clearProviderProblem(this.providerOfKey(builtIn));
       return true;
     }
     const name = this.externalRow(schema.externalSecrets.id, id)?.name;
@@ -721,7 +789,7 @@ export class UserHub extends Agent<HarnessEnv> {
       }
     }
     this.db.delete(schema.externalSecrets).where(eq(schema.externalSecrets.id, id)).run();
-    if (ext.kind === "model-key") this.clearProviderProblem(ext.vendor);
+    if (ext.kind === "model-key") this.clearProviderProblem(this.providerOfKey(ext));
     return true;
   }
 
@@ -822,30 +890,41 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.useSecret(name);
   }
 
-  /** `saved`: also a key that is not available now. For the first run only, never for a use. */
-  private modelKeyRow(vendor: ModelVendor, saved = false): { name: string; updatedAt: number } | null {
-    const builtIn = this.db
-      .select()
-      .from(schema.secrets)
-      .where(eq(schema.secrets.kind, "model-key"))
-      .all()
-      .find((r) => r.vendor === vendor);
-    if (builtIn) return builtIn;
-    const external = saved ? this.db.select().from(schema.externalSecrets).all() : this.availableExternal();
-    return external.find((r) => r.kind === "model-key" && r.vendor === vendor) ?? null;
+  private customProvider(id: string): CustomProviderRow | undefined {
+    return this.db.select().from(schema.customProviders).where(eq(schema.customProviders.id, id)).get();
   }
 
-  async hasModelKey(vendor?: ModelVendor): Promise<boolean> {
-    if (vendor) return this.modelKeyRow(vendor) !== null;
+  private customProviderByKey(keyName: string): CustomProviderRow | undefined {
+    return this.db.select().from(schema.customProviders).where(eq(schema.customProviders.keyName, keyName)).get();
+  }
+
+  private providerOfKey(key: { name: string; vendor: string | null }): string | null {
+    return key.vendor ?? this.customProviderByKey(key.name)?.id ?? null;
+  }
+
+  /**
+   * `provider`: see `providerOf`. `saved`: also a key that is not available now. For the first run only, never for a
+   * use.
+   */
+  private modelKeyRow(provider: string, saved = false): { name: string; updatedAt: number } | null {
+    const mine = (r: { name: string; vendor: string | null }) => this.providerOfKey(r) === provider;
+    const builtIn = this.db.select().from(schema.secrets).where(eq(schema.secrets.kind, "model-key")).all().find(mine);
+    if (builtIn) return builtIn;
+    const external = saved ? this.db.select().from(schema.externalSecrets).all() : this.availableExternal();
+    return external.find((r) => r.kind === "model-key" && mine(r)) ?? null;
+  }
+
+  async hasModelKey(provider?: string): Promise<boolean> {
+    if (provider) return this.modelKeyRow(provider) !== null;
     const builtIn = this.db.select().from(schema.secrets).where(eq(schema.secrets.kind, "model-key")).all();
     return builtIn.length > 0 || this.availableExternal().some((r) => r.kind === "model-key");
   }
 
-  /** Model BYOK Key for a vendor, for the given Model endpoint URL. */
-  async resolveModelKey(vendor: ModelVendor, url: string): Promise<string> {
-    const row = this.modelKeyRow(vendor);
-    if (!row) throw new ModelKeyMissingError(vendor);
-    return this.resolveSecretValue(row.name ?? MODEL_KEY_NAMES[vendor], url);
+  /** Model BYOK Key of a provider (`providerOf`), for the given Model endpoint URL. */
+  async resolveModelKey(provider: string, url: string): Promise<string> {
+    const row = this.modelKeyRow(provider);
+    if (!row) throw new ModelKeyMissingError(provider);
+    return this.resolveSecretValue(row.name, url);
   }
 
   // --------------------------------------------------- provider problems
@@ -863,18 +942,18 @@ export class UserHub extends Agent<HarnessEnv> {
    * The result of a Model request: a problem code, or `null` after a success. `keyReadAt` is the time when
    * the Bot asked for the key. A result of a key that the User replaced or deleted changes nothing.
    */
-  async reportModelRequest(vendor: ModelVendor, raw: ProviderProblemCode | null, keyReadAt: number): Promise<void> {
+  async reportModelRequest(provider: string, raw: ProviderProblemCode | null, keyReadAt: number): Promise<void> {
     const code = ProviderProblemCode.nullable().parse(raw);
-    const key = this.modelKeyRow(vendor);
+    const key = this.modelKeyRow(provider);
     if (!key || key.updatedAt > keyReadAt) return;
-    if (!code) return this.clearProviderProblem(vendor);
+    if (!code) return this.clearProviderProblem(provider);
     const problems = this.providerProblems();
-    const known = problems[vendor]?.code === code;
+    const known = problems[provider]?.code === code;
     this.putSetting(PROVIDER_PROBLEMS_KEY, {
       ...problems,
-      [vendor]: { code, at: new Date().toISOString() },
+      [provider]: { code, at: new Date().toISOString() },
     });
-    if (!known) logEvent("warn", "models.provider_problem", { userId: this.userId, vendor, code });
+    if (!known) logEvent("warn", "models.provider_problem", { userId: this.userId, vendor: provider, code });
   }
 
   // ------------------------------------------------- Infisical (Vault v2)
@@ -1191,7 +1270,29 @@ export class UserHub extends Agent<HarnessEnv> {
     const rows = this.db.select().from(schema.vendors).all();
     const secrets = await this.listSecrets();
     const problems = this.providerProblems();
-    return rows.map((r) => {
+    const used = (provider: string) =>
+      ModelSlot.options.filter((s) => {
+        const model = slots[s]?.model;
+        return model !== undefined && providerOf(model) === provider;
+      });
+    const custom = this.db.select().from(schema.customProviders).orderBy(asc(schema.customProviders.createdAt)).all();
+    const own = custom.map((r): VendorEntry => {
+      const key = secrets.find((s) => s.name === r.keyName && s.available);
+      const models = (r.models as CustomModelRow[]).map((m) => ({ ...m, id: customModelRef(r.id, m.id).model }));
+      return {
+        vendor: "openai-compatible",
+        provider: r.id,
+        label: r.name,
+        baseUrl: r.baseUrl,
+        models: withSlotModels(models, r.id, slots),
+        hasKey: key !== undefined,
+        keyHint: key?.hint ?? null,
+        usedBySlots: used(r.id),
+        problem: problems[r.id] ?? null,
+        createdAt: new Date(r.createdAt).toISOString(),
+      };
+    });
+    const known = rows.map((r) => {
       const vendor = r.vendor as ModelVendor;
       const key = secrets.find((s) => s.kind === "model-key" && s.vendor === vendor && s.available);
       return {
@@ -1210,11 +1311,12 @@ export class UserHub extends Agent<HarnessEnv> {
         ),
         hasKey: key !== undefined,
         keyHint: key?.hint ?? null,
-        usedBySlots: (["main", "background", "backup"] as const).filter((s) => slots[s]?.model.vendor === vendor),
+        usedBySlots: used(vendor),
         problem: problems[vendor] ?? null,
         createdAt: new Date(r.createdAt).toISOString(),
       };
     });
+    return [...known, ...own];
   }
 
   async addVendor(raw: unknown): Promise<VendorEntry[]> {
@@ -1227,9 +1329,7 @@ export class UserHub extends Agent<HarnessEnv> {
     if (input.vendor === "openai-compatible" && !input.baseUrl) {
       throw new HubConflictError("An OpenAI-compatible vendor needs a base URL");
     }
-    if (input.baseUrl && !input.baseUrl.startsWith("https://") && !this.allowInsecureLocalhost) {
-      throw new HubConflictError("Use an HTTPS base URL");
-    }
+    this.refusePrivateBase(input.baseUrl);
     const existing = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, input.vendor)).get();
     if (existing) throw new HubConflictError("This vendor is already added");
     const catalog = await this.modelCatalog();
@@ -1240,8 +1340,17 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.listVendors();
   }
 
-  async updateVendor(vendor: ModelVendor, raw: unknown): Promise<VendorEntry[]> {
-    return rpc(() => this.updateVendorImpl(vendor, raw));
+  private refusePrivateBase(baseUrl: string | undefined): void {
+    if (baseUrl && !publicHttpsAddress(baseUrl) && !this.allowInsecureLocalhost)
+      throw new HubConflictError("Use a public HTTPS base URL");
+  }
+
+  /** `provider`: a `ModelVendor`, or the ID of a custom provider. */
+  async updateVendor(provider: string, raw: unknown): Promise<VendorEntry[]> {
+    return rpc(() => {
+      const custom = CustomProviderId.safeParse(provider).data;
+      return custom ? this.updateCustomModels(custom, raw) : this.updateVendorImpl(provider as ModelVendor, raw);
+    });
   }
 
   private async updateVendorImpl(vendor: ModelVendor, raw: unknown): Promise<VendorEntry[]> {
@@ -1249,6 +1358,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const existing = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
     if (!existing) throw new HubConflictError("Vendor not found");
     if (vendor === "workers-ai") workersBase(input.baseUrl ?? existing.baseUrl);
+    this.refusePrivateBase(input.baseUrl);
     if (input.refresh) {
       if (input.models || input.baseUrl || vendor === "openai-compatible")
         throw new HubConflictError("Refresh a supported provider separately.");
@@ -1331,8 +1441,12 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   /** Remove a vendor and its Model BYOK Key. Refused while a Model Slot uses it. */
-  async removeVendor(vendor: ModelVendor): Promise<VendorEntry[]> {
-    return rpc(() => this.removeVendorImpl(vendor));
+  async removeVendor(provider: string): Promise<VendorEntry[]> {
+    return rpc(() => {
+      const custom = CustomProviderId.safeParse(provider).data;
+      if (!custom) return this.removeVendorImpl(provider as ModelVendor);
+      return this.oneAtATime(customProviderWork(custom), () => this.removeCustomProvider(custom));
+    });
   }
 
   private async removeVendorImpl(vendor: ModelVendor): Promise<VendorEntry[]> {
@@ -1347,16 +1461,270 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.listVendors();
   }
 
-  private async refuseUsedVendor(vendor: ModelVendor): Promise<void> {
+  private async refuseUsedVendor(provider: string): Promise<void> {
     const slots = await this.getModelSlots();
-    if (usedModels(slots).some((model) => model.vendor === vendor)) {
+    if (usedModels(slots).some((model) => providerOf(model) === provider)) {
       throw new HubConflictError("A Model Slot uses this vendor. Choose another Model first.");
     }
   }
 
-  async vendorBaseUrl(vendor: ModelVendor): Promise<string | null> {
-    const row = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, vendor)).get();
-    return row?.baseUrl ?? null;
+  // ----------------------------------------------------- custom providers
+
+  /** The tests that run now, by the `attempt` of the app. */
+  private readonly connecting = new Map<
+    string,
+    { controller: AbortController; result: Promise<CustomProviderResult> }
+  >();
+
+  /** The last cancelled attempts that did not run at that time: the cancel can come first, or the attempt can wait. */
+  private readonly cancelled = new Set<string>();
+
+  /** For the requests of a connection test. Tests replace it. */
+  protected connectionOptions(): ConnectionOptions {
+    return { allowInsecureLocalhost: this.allowInsecureLocalhost };
+  }
+
+  /**
+   * Runs one connection test. The same `attempt` again gets the same result, so a second click never makes a second
+   * provider. `save` runs after the test. A cancel comes before it, or not at all.
+   */
+  private async testThenSave(
+    attempt: string,
+    test: (options: ConnectionOptions) => Promise<string[] | null>,
+    save: (models: string[] | null) => Promise<string>,
+  ): Promise<CustomProviderResult> {
+    const running = this.connecting.get(attempt);
+    if (running) return running.result;
+    if (this.cancelled.delete(attempt)) return CANCELLED;
+    const controller = new AbortController();
+    const run = async (): Promise<CustomProviderResult> => {
+      try {
+        const models = await test({ ...this.connectionOptions(), signal: controller.signal });
+        controller.signal.throwIfAborted();
+        // From here the values go to Vault, so a cancel is too late.
+        this.connecting.delete(attempt);
+        const id = await this.oneAtATime(SAVE_CUSTOM_PROVIDER, () => save(models));
+        return { status: "saved", id, vendors: await this.listVendors() };
+      } catch (error) {
+        if (controller.signal.aborted) return CANCELLED;
+        if (!(error instanceof ConnectionProblem)) throw error;
+        logEvent("info", "models.connection_failed", { userId: this.userId, reason: error.field });
+        return { status: "failed", field: error.field, message: error.message };
+      } finally {
+        this.connecting.delete(attempt);
+      }
+    };
+    const result = Promise.resolve().then(run);
+    this.connecting.set(attempt, { controller, result });
+    return result;
+  }
+
+  /** `true`: the test stopped, and it saved nothing. `false`: it is complete, or it did not start and now never will. */
+  async cancelCustomProvider(attempt: string): Promise<boolean> {
+    const running = this.connecting.get(attempt);
+    if (running) {
+      running.controller.abort();
+      return true;
+    }
+    this.cancelled.add(attempt);
+    if (this.cancelled.size > 50) this.cancelled.delete([...this.cancelled][0]!);
+    return false;
+  }
+
+  private refuseUsedName(name: string, id?: string): void {
+    const same = (r: CustomProviderRow) => r.id !== id && r.name.toLowerCase() === name.toLowerCase();
+    if (this.db.select().from(schema.customProviders).all().some(same))
+      throw new ConnectionProblem("name", "You already have a provider with this name.");
+  }
+
+  private customKey(name: string, baseUrl: string, value: string): SaveSecretInput {
+    // `vendor` stays empty: an earlier version would use this key for the old provider `openai-compatible`.
+    return { name, kind: "model-key", vendor: null, binding: providerBinding(baseUrl)!, value };
+  }
+
+  private newKeyName(): string {
+    return `CUSTOM_${crypto.randomUUID().slice(0, 8).toUpperCase()}_API_KEY`;
+  }
+
+  /** Test a new provider, then save it with its key. A failed test saves nothing. */
+  async addCustomProvider(raw: unknown): Promise<CustomProviderResult> {
+    return rpc(() => {
+      const input = AddCustomProviderInput.parse(raw);
+      const id = `custom_${crypto.randomUUID().replaceAll("-", "").slice(-16)}`;
+      let baseUrl = "";
+      const check = () => {
+        this.refuseUsedName(input.name);
+        if (this.db.select().from(schema.customProviders).all().length >= MAX_CUSTOM_PROVIDERS)
+          throw new HubConflictError(`You can add ${MAX_CUSTOM_PROVIDERS} providers of your own. Remove one first.`);
+      };
+      return this.testThenSave(
+        input.attempt,
+        (options) => {
+          check();
+          baseUrl = normalAddress(input.baseUrl);
+          return testConnection(baseUrl, input.key, options);
+        },
+        async (models) => {
+          // Before the key goes to Infisical.
+          check();
+          const keyName = this.newKeyName();
+          await this.saveSecretImpl(this.customKey(keyName, baseUrl, input.key), () => {
+            const nowMs = Date.now();
+            this.db
+              .insert(schema.customProviders)
+              .values({
+                id,
+                name: input.name,
+                baseUrl,
+                keyName,
+                models: (models ?? []).map((model): CustomModelRow => ({ id: model, enabled: false })),
+                createdAt: nowMs,
+                updatedAt: nowMs,
+              })
+              .run();
+          });
+          return id;
+        },
+      );
+    });
+  }
+
+  /** Change the name, the address, or the key. A new address or key gets a test first. */
+  async changeCustomProvider(id: string, raw: unknown): Promise<CustomProviderResult> {
+    return rpc(() => {
+      const input = ChangeCustomProviderInput.parse(raw);
+      const running = this.connecting.get(input.attempt);
+      if (running) return running.result;
+      return this.oneAtATime(customProviderWork(id), () => this.changeCustomProviderImpl(id, input));
+    });
+  }
+
+  private async changeCustomProviderImpl(id: string, input: ChangeCustomProviderInput): Promise<CustomProviderResult> {
+    const row = this.customProvider(id);
+    if (!row) throw codedError("not_found", "Provider not found");
+    let baseUrl = row.baseUrl;
+    return this.testThenSave(
+      input.attempt,
+      async (options) => {
+        if (input.name) this.refuseUsedName(input.name, id);
+        if (input.baseUrl) baseUrl = normalAddress(input.baseUrl);
+        if (baseUrl === row.baseUrl && !input.key) return null;
+        const sameHost = addressHost(baseUrl) === addressHost(row.baseUrl);
+        const key = input.key ?? (sameHost ? await this.useSecret(row.keyName, baseUrl) : null);
+        if (!key)
+          throw new ConnectionProblem(
+            "key",
+            sameHost ? "Enter the key of this provider." : "This is a different server. Enter its key.",
+          );
+        return testConnection(baseUrl, key, options);
+      },
+      async (listed) => {
+        if (input.name) this.refuseUsedName(input.name, id);
+        const keyName = addressHost(baseUrl) === addressHost(row.baseUrl) ? row.keyName : this.newKeyName();
+        const saveRow = () => {
+          const saved = this.customProvider(id)!.models as CustomModelRow[];
+          const known = new Set(saved.map((m) => m.id));
+          const added = (listed ?? []).filter((m) => !known.has(m)).map((m) => ({ id: m, enabled: false }));
+          this.db
+            .update(schema.customProviders)
+            .set({
+              name: input.name ?? row.name,
+              baseUrl,
+              keyName,
+              models: [...saved, ...added].slice(0, MAX_VENDOR_MODELS),
+              updatedAt: Date.now(),
+            })
+            .where(eq(schema.customProviders.id, id))
+            .run();
+          if (baseUrl !== row.baseUrl) this.clearProviderProblem(id);
+        };
+        if (!input.key) this.ctx.storage.transactionSync(saveRow);
+        else await this.saveSecretImpl(this.customKey(keyName, baseUrl, input.key), saveRow);
+        if (keyName !== row.keyName) await this.deleteOldKey(row.keyName);
+        return id;
+      },
+    );
+  }
+
+  /** The provider already uses its new key. If Infisical does not answer, the old key stays in the list of Vault. */
+  private async deleteOldKey(name: string): Promise<void> {
+    const old = (await this.listSecrets()).find((s) => s.name === name);
+    if (!old) return;
+    await this.deleteSecretImpl(old.id, !old.available).catch((error: unknown) => {
+      logEvent("warn", "models.old_key_kept", { userId: this.userId, secretId: old.id, ...errorFields(error) });
+    });
+  }
+
+  /** The switches, the Models that the User adds by ID, and the list of the provider. */
+  private async updateCustomModels(id: CustomProviderId, raw: unknown): Promise<VendorEntry[]> {
+    const input = UpdateVendorInput.parse(raw);
+    const row = this.customProvider(id);
+    if (!row) throw codedError("not_found", "Provider not found");
+    if (input.baseUrl) throw new HubConflictError("Test the new address first.");
+    let models: CustomModelRow[] = row.models as CustomModelRow[];
+    if (input.refresh) {
+      const key = await this.resolveModelKey(id, row.baseUrl);
+      let listed: string[] | null;
+      try {
+        listed = await listProviderModels(row.baseUrl, key, this.connectionOptions());
+      } catch (error) {
+        logEvent("warn", "models.refresh_failed", { vendor: id, ...errorFields(error) });
+        throw new HubConflictError(
+          error instanceof ConnectionProblem
+            ? error.message
+            : "The provider model list is unavailable. Try again later.",
+        );
+      }
+      if (!listed) throw new HubConflictError("This provider gives no model list. Add a model by its ID.");
+      const current = this.customProvider(id);
+      if (!current || current.updatedAt !== row.updatedAt)
+        throw new HubConflictError("The provider changed. Try again.");
+      const known = new Set(models.map((m) => m.id));
+      models = [...models, ...listed.filter((m) => !known.has(m)).map((m) => ({ id: m, enabled: false }))];
+    } else if (input.models) {
+      const sent = input.models.map(({ id: model, enabled, effort }) => {
+        const own = customModel({ vendor: "openai-compatible", model });
+        const modelId = own?.provider === id ? CustomModelId.safeParse(own.model).data : undefined;
+        if (!modelId) throw codedError("bad_request", "Invalid model ID");
+        const levels = Effort.options.filter((e) => effort?.includes(e));
+        return { id: modelId, enabled, ...(levels.length ? { effort: levels } : {}) };
+      });
+      models = [...new Map(sent.map((m) => [m.id, m])).values()];
+    }
+    this.db
+      .update(schema.customProviders)
+      .set({ models: models.slice(0, MAX_VENDOR_MODELS), updatedAt: Date.now() })
+      .where(eq(schema.customProviders.id, id))
+      .run();
+    return this.listVendors();
+  }
+
+  /** The same rules as `removeVendorImpl`. The ID never comes back, so its favorites go too. */
+  private async removeCustomProvider(id: CustomProviderId): Promise<VendorEntry[]> {
+    const row = this.customProvider(id);
+    if (!row) return this.listVendors();
+    await this.refuseUsedVendor(id);
+    const key = (await this.listSecrets()).find((s) => s.name === row.keyName);
+    if (key) await this.deleteSecret(key.id, !key.available);
+    await this.refuseUsedVendor(id);
+    this.db.delete(schema.customProviders).where(eq(schema.customProviders.id, id)).run();
+    const favorites = this.modelFavorites();
+    const others = favorites.filter((model) => providerOf(model) !== id);
+    if (others.length !== favorites.length) this.putSetting("modelFavorites", others);
+    return this.listVendors();
+  }
+
+  /** The address of a provider (`providerOf`), and the Effort levels that the User gave to one of its Models. */
+  async modelProvider(raw: unknown): Promise<{ baseUrl: string | null; effort: Effort[] }> {
+    const ref = ModelRef.parse(raw);
+    const custom = customModel(ref);
+    if (!custom) {
+      const row = this.db.select().from(schema.vendors).where(eq(schema.vendors.vendor, ref.vendor)).get();
+      return { baseUrl: row?.baseUrl ?? null, effort: [] };
+    }
+    const row = this.customProvider(custom.provider);
+    const model = (row?.models as CustomModelRow[] | undefined)?.find((m) => m.id === custom.model);
+    return { baseUrl: row?.baseUrl ?? null, effort: model?.effort ?? [] };
   }
 
   async getModelSlots(): Promise<ModelSlots> {
@@ -1378,7 +1746,8 @@ export class UserHub extends Agent<HarnessEnv> {
     for (const slot of [slots.main, slots.background, slots.backup]) {
       if (!slot) continue;
       if (options.echoModelId && slot.model.model === options.echoModelId) continue;
-      if (!(await this.hasModelKey(slot.model.vendor))) throw new ModelKeyMissingError(slot.model.vendor);
+      const provider = providerOf(slot.model);
+      if (!(await this.hasModelKey(provider))) throw new ModelKeyMissingError(provider);
     }
     const saved = await this.getModelSlots();
     await this.assertChatModels(slots, saved);
@@ -1489,7 +1858,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const connected = (t: string) => google.some((a) => a.toolkit === t && a.status === "connected");
     return {
       hasMainModel: slots.main !== null,
-      hasModelKey: slots.main ? this.modelKeyRow(slots.main.model.vendor, true) !== null : false,
+      hasModelKey: slots.main ? this.modelKeyRow(providerOf(slots.main.model), true) !== null : false,
       hasComposioKey: this.secretExists(COMPOSIO_KEY_NAME),
       googleConnected: connected("gmail") && connected("googlecalendar"),
       stored: stored.step,
@@ -1500,7 +1869,7 @@ export class UserHub extends Agent<HarnessEnv> {
   /** M1 compatibility: true once a Model BYOK Key exists and Main Model is set. */
   async onboardingState(): Promise<{ hasModelKey: boolean }> {
     const slots = await this.getModelSlots();
-    return { hasModelKey: slots.main !== null && this.modelKeyRow(slots.main.model.vendor, true) !== null };
+    return { hasModelKey: slots.main !== null && this.modelKeyRow(providerOf(slots.main.model), true) !== null };
   }
 
   async getOnboarding(): Promise<OnboardingState> {

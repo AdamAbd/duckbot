@@ -1,5 +1,6 @@
 import { queryKeys, useApps, useMcpServers, usePlatform, useVendors } from "@duckbot/data";
 import {
+  entryProvider,
   isAdvancedSlot,
   type ComputersView,
   type ModelVendor,
@@ -27,7 +28,13 @@ import { AddSkillPage, SkillPage, SkillReviewPage, SkillsPage, skillReviewKey } 
 import { SignInMethodsPage } from "./pages/sign-in-methods";
 import { UsagePage } from "./pages/usage";
 import { VaultPage } from "./pages/vault";
-import { useCached, type SettingsPage, type SettingsParams, type SettingsTab } from "./settings-tab";
+import {
+  useCached,
+  type SettingsPage,
+  type SettingsPageProps,
+  type SettingsParams,
+  type SettingsTab,
+} from "./settings-tab";
 
 /** `1 key missing`, `2 keys missing`. */
 const count = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -76,13 +83,15 @@ function ProviderTitle({ params }: { params: SettingsParams }) {
   const vendor = params["provider"];
   const { data } = useVendors();
   if (!data) return vendorLabel(vendor as ModelVendor) ?? "Models";
-  return data.find((v) => v.vendor === vendor)?.label ?? "Models";
+  return data.find((v) => entryProvider(v) === vendor)?.label ?? "Models";
 }
 
 function ProviderDescription({ params }: { params: SettingsParams }) {
   const vendor = params["provider"];
   const { data } = useVendors();
-  if (data && !data.some((v) => v.vendor === vendor)) return null;
+  const entry = data?.find((v) => entryProvider(v) === vendor);
+  if (data && !entry) return null;
+  if (entry?.provider) return "Your own provider";
   return vendor === "openrouter"
     ? "Turn on only the models you want to see in pickers."
     : "Turn off models you don't use. They leave every model picker.";
@@ -112,6 +121,11 @@ const AGENTS = { show: "agents" };
 
 /** Settings → Models with the `Advanced` part open. */
 const ADVANCED = "advanced";
+
+const addProvider = (open: SettingsPageProps["open"]) => ({
+  onCustom: (next: boolean) => open({ add: next ? "custom" : "provider" }, { replace: true }),
+  onAdded: (provider: string) => open({ provider }, { replace: true }),
+});
 
 /** The `Bots` tab of Usage. */
 const USAGE_BOTS = { show: "bots" };
@@ -274,11 +288,18 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         when: { add: "provider" },
         title: "Add provider",
         description: "Your key is saved to the Vault. Bots never see it.",
-        Page: () => <AddProviderPage />,
+        Page: ({ open }) => <AddProviderPage {...addProvider(open)} />,
+      },
+      {
+        // `Add your own provider` is open on the page.
+        when: { add: "custom" },
+        title: "Add provider",
+        description: "Your key is saved to the Vault. Bots never see it.",
+        Page: ({ open }) => <AddProviderPage {...addProvider(open)} custom />,
       },
       {
         when: { provider: true },
-        reads: ["show", "q"],
+        reads: ["show", "q", "add"],
         BottomBar: ProviderBar,
         title: ProviderTitle,
         description: ProviderDescription,
@@ -289,6 +310,10 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
             show={params["show"]}
             q={params["q"] ?? ""}
             onView={(view) => open({ provider: params["provider"]!, ...view }, { replace: true })}
+            addingModel={params["add"] === "model"}
+            onAddModel={(next) =>
+              open({ provider: params["provider"]!, ...(next ? { add: "model" } : {}) }, { replace: true })
+            }
             onRemoved={() => open({}, { replace: true })}
           />
         ),
@@ -301,7 +326,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       ...(UNPROVEN_SLOTS.includes("decision")
         ? []
         : [{ label: "Decision model", words: ["advanced", "Group", "Auto"], params: { show: ADVANCED } }]),
-      { label: "Add provider", words: ["key", "vendor"], params: { add: "provider" } },
+      { label: "Add provider", words: ["key", "vendor", "custom", "OpenAI-compatible"], params: { add: "provider" } },
     ],
   },
   {
