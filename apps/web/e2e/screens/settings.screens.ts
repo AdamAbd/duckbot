@@ -179,8 +179,8 @@ describe("Apps and Vault", () => {
       path: settings("apps&app=github"),
       ready: hasText("2 of 5"),
     });
-    await s.shoot("12-bot-settings", "app-accounts", {
-      path: `/chat/${COS}?panel=profile&view=apps&app=github`,
+    await s.shoot("12-bot-settings", "bot-app-accounts", {
+      path: panel("profile&view=apps&app=github"),
       ready: hasText("Manage accounts"),
     });
     await s.shoot("11-apps-and-vault", "app-not-connected", {

@@ -367,7 +367,7 @@ The server-side check inside `BotAgent` DO that verifies vendor KV flags, auth m
 *Do not use*: Guardrail check, auth gate
 
 **Approval**
-A request from a Bot to the User to authorize one specific action whose Policy is `Ask`, or that always needs the User (for example, a Routine change). Rendered deterministically from server `ApprovalStore`.
+A request from a Bot to the User to authorize one specific action whose Policy is `Ask`, or that always needs the User (for example, a Routine change). The question `Which account?` uses the same record, and its answer selects an App Account but authorizes no action. Rendered deterministically from server `ApprovalStore`.
 *Do not use*: Confirmation, prompt, permission request
 
 **Vault**

@@ -1,4 +1,5 @@
 import {
+  accountQuestion,
   approvalExpiresAt,
   canonicalJson,
   effectiveApprovalStatus,
@@ -282,11 +283,17 @@ export class ApprovalStore {
 
   /**
    * `markNotRun()` for each approved call of a run that did not run. `past`: only the calls past their
-   * time. Not for the Routine card in chat: its answer already saved the Routine.
+   * time. Not for the Routine card in chat: its answer already saved the Routine. Not for `Which account?`:
+   * its answer selects an account and runs nothing.
    */
   markCallsNotRun(runId: string, closedBy: ApprovalClosedBy, { past = false } = {}): string[] {
     return this.rowsForRun(runId)
-      .filter((r) => !routineCard(this.toDomain(r)) && (!past || r.expiresAt <= this.now().getTime()))
+      .filter(
+        (r) =>
+          !routineCard(this.toDomain(r)) &&
+          !accountQuestion(this.toDomain(r)) &&
+          (!past || r.expiresAt <= this.now().getTime()),
+      )
       .filter((r) => this.markNotRun(r.id, closedBy))
       .map((r) => r.id);
   }

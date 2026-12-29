@@ -43,7 +43,8 @@ function BotAccountsDialog({
 export function BotsOfApp({ legend, app }: { legend: string; app: AppConnection }) {
   const { all, isPending, isError, retry } = useBotsAndSettings();
   const [openBot, setOpenBot] = useState<string | null>(null);
-  if (isPending)
+  // The rows keep their place while the settings load, so nothing moves under a click.
+  if (isPending && all.length === 0)
     return (
       <ListSection legend={legend}>
         <LoadingRows rows={1} />
@@ -60,20 +61,14 @@ export function BotsOfApp({ legend, app }: { legend: string; app: AppConnection 
     <>
       <ListSection
         legend={legend}
-        items={all.flatMap(({ bot, settings }) =>
-          settings
-            ? [
-                {
-                  id: bot.id,
-                  media: <DuckAvatar character={botCharacter(bot)} size={20} />,
-                  title: bot.name,
-                  description: isAppOnForBot(app, settings) ? accountNames(app, settings) : "Off",
-                  chevron: true,
-                  onSelect: () => setOpenBot(bot.id),
-                },
-              ]
-            : [],
-        )}
+        items={all.map(({ bot, settings }) => ({
+          id: bot.id,
+          media: <DuckAvatar character={botCharacter(bot)} size={20} />,
+          title: bot.name,
+          description: !settings ? "Loading…" : isAppOnForBot(app, settings) ? accountNames(app, settings) : "Off",
+          chevron: true,
+          ...(settings ? { onSelect: () => setOpenBot(bot.id) } : {}),
+        }))}
       />
       {selected?.settings ? (
         <BotAccountsDialog bot={selected.bot} app={app} settings={selected.settings} onClose={() => setOpenBot(null)} />

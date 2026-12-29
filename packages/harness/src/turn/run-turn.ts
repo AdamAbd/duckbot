@@ -1,4 +1,5 @@
 import {
+  CHOOSE_ACCOUNT_TOOL,
   LOOP_GUARDS,
   modelKey,
   providerModelId,
@@ -397,9 +398,9 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
               ? "denied"
               : part.outcome === "cancelled"
                 ? "stopped"
-                : gate === "needs_approval"
+                : gate === "needs_approval" || gate === "account_chosen"
                   ? "done"
-                  : part.state === "error"
+                  : gate === "account_refused" || part.state === "error"
                     ? "error"
                     : "done";
           finishStep(stepId, {
@@ -430,6 +431,23 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
             const toolName = i.metadata?.toolName ?? "";
             const tool = toolsByName.get(toolName);
             const args = i.metadata?.input ?? {};
+            const account = await tool?.account?.(args, i.toolCallId);
+            if (tool && account?.kind === "ask") {
+              // The question comes from the server. It keeps the class of the call, for its text.
+              const { question } = account;
+              const actionClass = (await tool.classify?.(args)) ?? tool.actionClass;
+              interrupts.push({
+                interruptId: i.id,
+                toolCallId: i.toolCallId,
+                toolName: CHOOSE_ACCOUNT_TOOL,
+                input: ledger.redactValue(question),
+                actionClass,
+                summary: `Which ${question.app} should I use?`,
+              });
+              const stepId = stepByCall.get(i.toolCallId);
+              if (stepId) finishStep(stepId, { status: "pending", endedAt: null, actionClass });
+              continue;
+            }
             const input = ledger.redactValue(tool?.approvalInput ? await tool.approvalInput(args) : args);
             const actionClass = tool?.classify
               ? ((await tool.classify(input as never)) ?? "destructive")

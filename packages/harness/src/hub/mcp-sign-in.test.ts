@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import type { AppTarget } from "../apps/composio";
+import { accountProblem, approvedAccount } from "../tools/app-accounts";
 import type { McpClientRequest, McpServerInfo, McpSignIn } from "@duckbot/domain";
 import type { HarnessEnv } from "../env";
 import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
@@ -944,6 +946,25 @@ it("takes the address of an App only from the catalog", async () => {
   );
 });
 
+it("a new sign-in or a new key makes an open Approval of its account invalid, and a refresh does not (#233)", async () => {
+  const w = catalogWorld();
+  const id = await w.connectApp("notion");
+  const bot = { disabledApps: [], disabledMcpServers: [], appAccountChoices: {} };
+  const port = { find: (target: AppTarget) => w.hub.appAccountsOfBot(target, bot), chosen: () => [] };
+  const call = { target: { serverId: id }, path: "mcp" } as const;
+  const saved = await approvedAccount(port, call);
+  expect(saved).toMatchObject({ accountOf: { app: "Notion", name: null, identity: null } });
+  await w.hub.refreshCustomMcpServer(id);
+  expect(await accountProblem(port, call, saved)).toBeNull();
+  await new Promise((done) => setTimeout(done, 2));
+  const page = (await w.hub.signInToMcpServer(id, { signIn: "web" }, START)) as McpSignIn;
+  expect(await w.finish(await w.allow(page))).toMatchObject({ status: "connected" });
+  expect(await accountProblem(port, call, saved)).toContain("changed");
+  expect((await approvedAccount(port, call))?.account).toBe(saved?.account);
+  // Off for the Bot.
+  expect(await w.hub.appAccountsOfBot({ serverId: id }, { ...bot, disabledMcpServers: [id] })).toBeNull();
+});
+
 it("keeps one server for each App, also after two sign-ins at the same time", async () => {
   const w = catalogWorld();
   const [first, second] = [await w.startApp("notion"), await w.startApp("notion")];
@@ -1296,6 +1317,8 @@ it("replaces the key: the server, its confirmed tools and its id stay, and only 
     body.result.tools.push({ name: "run_agent", inputSchema: { type: "object" } });
     return Response.json(body);
   };
+  const settings = { disabledApps: [], disabledMcpServers: [], appAccountChoices: {} };
+  const before = await w.hub.appAccountsOfBot({ app: "exa" }, settings);
   expect(await w.add("exa", { value: KEY_2 })).toMatchObject({ id, status: "connected" });
   expect(await w.classes()).toEqual([
     ["lookup", "read"],
@@ -1309,6 +1332,8 @@ it("replaces the key: the server, its confirmed tools and its id stay, and only 
   expect(new Set(w.sent.slice(from).map((x) => x.headers["x-api-key"]))).toEqual(new Set([KEY_2]));
   // One Secret: the old value is gone.
   expect(await w.names()).toEqual(["EXA_API_KEY"]);
+  const now = await w.hub.appAccountsOfBot({ app: "exa" }, settings);
+  expect(now!.accounts[0]!.connectedAt).toBeGreaterThan(before!.accounts[0]!.connectedAt!);
 });
 
 it("asks for a new key when the vendor refuses the old one later, and sends it no more", async () => {

@@ -29,6 +29,7 @@ import {
   appConnectionType,
   ConnectAppInput,
   isAccountOn,
+  isMcpServerOn,
   isAppAccount,
   MAX_APP_ACCOUNTS,
   RenameAppAccountInput,
@@ -152,6 +153,10 @@ import {
   verifyComposioWebhook,
   type AppToolMatch,
   type AppAccess,
+  type AppTarget,
+  type BotApp,
+  type BotAppAccount,
+  type BotAppSettings,
   type ComposioAccount,
   type ComposioSessionConfig,
   type SessionAccounts,
@@ -2659,6 +2664,40 @@ export class UserHub extends Agent<HarnessEnv> {
     );
   }
 
+  /**
+   * The accounts of one App that this Bot can use, through Composio and MCP together. `target`: the slug of a
+   * Composio tool, an MCP server, or the App. Null: not an App of the catalog, or no account of it is on for the Bot.
+   * An account that needs a sign-in counts, so that no call goes to a different one.
+   */
+  async appAccountsOfBot(target: AppTarget, bot: BotAppSettings): Promise<BotApp | null> {
+    const { appAccounts, mcpServers } = schema;
+    const rows = this.db.select().from(appAccounts).orderBy(appAccounts.createdAt).all().filter(isAppAccount);
+    const usable = rows.flatMap((row): Array<BotAppAccount & { app: string; serverId: string | null }> => {
+      const { id, app, path, name, identity, connectedAt, mcpServerId: serverId } = row;
+      const account = { id, app, path, name, identity, connectedAt, serverId };
+      if (path === "composio") {
+        if (bot.disabledApps.includes(app) || !isAccountOn(row, bot.appAccountChoices)) return [];
+        return [{ ...account, status: row.status ?? "error" }];
+      }
+      const server = serverId && this.db.select().from(mcpServers).where(eq(mcpServers.id, serverId)).get();
+      if (!server || !isMcpServerOn(server.id, bot)) return [];
+      return [{ ...account, status: this.mcpStatus(server) }];
+    });
+    const server = "serverId" in target ? usable.find((a) => a.serverId === target.serverId) : undefined;
+    const toolkit =
+      "app" in target
+        ? target.app
+        : "slug" in target
+          ? toolkitOfSlug(
+              target.slug,
+              usable.map((a) => a.app),
+            )
+          : server?.app;
+    const accounts = usable.filter((a) => a.app === toolkit).map(({ app: _app, serverId: _server, ...a }) => a);
+    if (!toolkit || accounts.length === 0) return null;
+    return { toolkit, app: appName(toolkit), accounts, ...(server ? { serverAccount: server.id } : {}) };
+  }
+
   /** All accounts that a search of this Bot can use. */
   private sessionAccounts(access: AppAccess): SessionAccounts {
     const found: Record<string, string[]> = {};
@@ -2698,6 +2737,16 @@ export class UserHub extends Agent<HarnessEnv> {
         })
         .run();
     }
+  }
+
+  /** An MCP server gives no identity, so only this time says that the account can be a different one (#233). */
+  private signedInAgain(mcpServerId: string, now: number): void {
+    const { appAccounts } = schema;
+    this.db
+      .update(appAccounts)
+      .set({ connectedAt: now, updatedAt: now })
+      .where(eq(appAccounts.mcpServerId, mcpServerId))
+      .run();
   }
 
   private toApp(app: string, rows: AppAccountRow[]): AppConnection {
@@ -3043,9 +3092,13 @@ export class UserHub extends Agent<HarnessEnv> {
     return apiKey ? JSON.parse(redactSecrets(JSON.stringify(result ?? null), [apiKey])) : result;
   }
 
-  /** An App tool failed. Ask Composio one time if the sign-in still works, because only Composio knows it. */
-  async appSignInExpired(toolkit: string, access: AppAccess = {}): Promise<boolean> {
-    const read = () => this.accountsOfBot(access).filter((a) => a.app === toolkit);
+  /**
+   * An App tool failed. Ask Composio one time if the sign-in still works, because only Composio knows it.
+   * `accountId`: the account of the call.
+   */
+  async appSignInExpired(toolkit: string, access: AppAccess = {}, accountId?: string): Promise<boolean> {
+    const read = () =>
+      this.accountsOfBot(access).filter((a) => a.app === toolkit && (accountId === undefined || a.id === accountId));
     // With more accounts, nobody knows which one the call was for.
     if (read().length !== 1) return false;
     if (read()[0]!.status === "connected") await this.refreshAppsImpl().catch(() => undefined);
@@ -3572,8 +3625,10 @@ export class UserHub extends Agent<HarnessEnv> {
         tools: this.reviewTools(found, [value], server?.tools as StoredMcpTool[] | undefined),
         updatedAt: now,
       };
-      if (server) this.db.update(mcpServers).set(values).where(eq(mcpServers.id, server.id)).run();
-      else {
+      if (server) {
+        this.db.update(mcpServers).set(values).where(eq(mcpServers.id, server.id)).run();
+        this.signedInAgain(server.id, now);
+      } else {
         const id = `mcp_${crypto.randomUUID()}`;
         const toolPrefix = mcpToolPrefix({ id, name });
         this.db
@@ -3819,6 +3874,7 @@ export class UserHub extends Agent<HarnessEnv> {
       }
       if (server) {
         this.db.update(schema.mcpServers).set(values).where(eq(schema.mcpServers.id, id)).run();
+        this.signedInAgain(id, now);
         // A different client ID ends the old connection, also at the vendor.
         if (server.oauthClientId !== oauthClientId)
           this.ctx.waitUntil(

@@ -41,10 +41,12 @@ import { proactivityTools } from "../proactivity/tools";
 import type { TaskBoard } from "../tasks/task-board";
 import type { SurfaceRunEvent } from "../team/surface";
 import { fakeDoStorage } from "../testing/do-sqlite";
+import { hashInput } from "../permissions/approval-store";
 import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
 import { createFakeServices } from "../testing/fake-services";
 import { SecretLedger } from "../permissions/redaction";
 import type { McpTurnTool } from "../tools/builtin";
+import type { BotApp } from "../apps/composio";
 import { AgentChat } from "../turn/agent-chat";
 import { echoModel } from "../turn/echo-model";
 import type { TurnModel } from "../turn/run-turn";
@@ -111,7 +113,15 @@ function setup() {
   const desk: PutDeskItemInput[] = [];
   const user = { timezone: "UTC" };
   /** When set, the Model makes this one call for any text, also for text from outside. */
-  const obey: { call: { name: string; input: unknown } | null; times: number } = { call: null, times: 1 };
+  type ModelCall = { name: string; input: unknown };
+  const obey: {
+    call: ModelCall | null;
+    times: number;
+    /** Other inputs for these calls, in this order. */
+    inputs?: unknown[];
+    /** The next call after a tool result. Without it, the Model ends its answer. */
+    next?: (result: string) => ModelCall | null;
+  } = { call: null, times: 1 };
   /** While true, Desk and the Desktop do not answer. A restart then drops the work that waits for them. */
   const outside = { hangs: false, fails: false, d1Hangs: false };
   const answer = async () => {
@@ -143,6 +153,12 @@ function setup() {
       return appCalls.execute();
     },
     appSignInExpired: async () => appCalls.expired,
+    appAccountsOfBot: async (target: { slug?: string; app?: string; serverId?: string }): Promise<BotApp | null> => {
+      const toolkit = target.app ?? target.slug?.split("_")[0]?.toLowerCase();
+      if (!toolkit) return null;
+      const account = { id: `acc_${toolkit}`, path: "composio", name: null, identity: null, connectedAt: 1 } as const;
+      return { toolkit, app: toolkit, accounts: [{ ...account, status: "connected" }] };
+    },
     appsConfigured: async () => apps.size > 0,
     listApps: async () => [...apps].map(([toolkit, status]) => ({ toolkit, name: toolkit, status })),
     getTimezone: async () => user.timezone,
@@ -262,6 +278,7 @@ function setup() {
   stubs.get = (namespace) => (namespace === "hub" ? hub : groupStub);
 
   const reviews: string[] = [];
+  const reviewed: unknown[] = [];
   const dreams: string[] = [];
   const reviewer = { allow: false };
   const chat: { vendor: TurnModel["vendor"]; agent: boolean; models?: TurnModel[] } = {
@@ -270,8 +287,9 @@ function setup() {
   };
   class TestBot extends BotAgent {
     protected override async createAutoReviewer(): Promise<AutoReviewer> {
-      return async (_action, { userRequest }) => {
+      return async (action, { userRequest }) => {
         reviews.push(userRequest);
+        reviewed.push(action.input);
         return reviewer.allow;
       };
     }
@@ -294,13 +312,21 @@ function setup() {
         adapter.chatStream = (options) => {
           seen.push(structuredClone(options.messages) as ModelMessage[]);
           offered.push((options.tools ?? []).map((tool) => tool.name));
-          const answered = options.messages.at(-1)?.role === "tool";
+          const last = options.messages.at(-1);
+          const answered = last?.role === "tool";
+          const next = answered && obey.next?.(JSON.stringify(last.content));
           adapter.setResponses([
-            answered
-              ? { text: "Done" }
-              : {
-                  toolCalls: Array.from({ length: obey.times }, () => ({ id: `call_${crypto.randomUUID()}`, ...call })),
-                },
+            next
+              ? { toolCalls: [{ id: `call_${crypto.randomUUID()}`, ...next }] }
+              : answered
+                ? { text: "Done" }
+                : {
+                    toolCalls: Array.from({ length: obey.times }, (_, i) => ({
+                      id: `call_${crypto.randomUUID()}`,
+                      ...call,
+                      ...(obey.inputs ? { input: obey.inputs[i] } : {}),
+                    })),
+                  },
           ]);
           return stream(options);
         };
@@ -347,6 +373,7 @@ function setup() {
     offered,
     prompts,
     reviews,
+    reviewed,
     reviewer,
     deskStates,
     groupEvents,
@@ -436,7 +463,7 @@ const NOTIFICATION_BUTTONS: Record<string, boolean> = {
   request_secret: true,
   slow_step: true,
   update_task: true,
-  use_app_tool: true,
+  use_app_tool: false,
 };
 
 describe("Approvals from a notification (#267)", () => {
@@ -1686,7 +1713,7 @@ describe("An App with an expired sign-in (#53)", () => {
   });
 });
 
-describe("Accounts of one App, with the real UserHub (#230)", () => {
+describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
   /** An existing Bot with Gmail, then a second Gmail account. */
   async function world() {
     const t = setup();
@@ -1729,7 +1756,7 @@ describe("Accounts of one App, with the real UserHub (#230)", () => {
     };
     const accounts = async () => (await hub.listApps())[0]!.accounts;
     const choose = (appAccountChoices: Record<string, boolean>) => bot.updateSettings({ appAccountChoices });
-    return { t, services, bot, signIn, ask, accounts, choose };
+    return { t, services, hub, bot, signIn, ask, accounts, choose };
   }
   afterEach(() => vi.unstubAllGlobals());
 
@@ -1743,24 +1770,375 @@ describe("Accounts of one App, with the real UserHub (#230)", () => {
     expect(JSON.stringify(w.services.state.composioSessions)).not.toContain("ca_gmail_2");
   });
 
-  it("refuses a call that names no account when the Bot can use two, before a request to the vendor", async () => {
+  const SEND = { slug: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "sam@example.com", subject: "Notes" } };
+
+  /** Short steps, and enough time on a busy computer. */
+  const FAST = { interval: 5, timeout: 5000 };
+
+  /** The Bot can use `Work` (`ca_gmail_1`) and `Personal` (`ca_gmail_2`). */
+  async function two(
+    policy: Parameters<InstanceType<typeof BotAgent>["updatePolicy"]>[0] = { preset: "ask-for-changes" },
+  ) {
     const w = await world();
     await w.signIn("second@example.com", { add: true });
-    const [first, second] = await w.accounts();
-    await w.choose({ [second!.id]: true });
-    const requests = w.services.state.composioKeys.length;
-    const result = await w.ask("run_1");
-    expect(result).toContain("This Bot can use 2 Gmail accounts");
-    expect(result).toContain("Ask the User which account to use");
-    expect(JSON.stringify(w.t.seen)).not.toContain("example.com");
-    // No call, no session and no list of accounts.
-    expect(w.services.state.composioKeys).toHaveLength(requests);
-    expect(w.services.state.composioExecutions).toEqual([]);
-    expect((await w.bot.listTurns("main"))[0]?.problem ?? null).toBeNull();
-    // With one account on, the same call works again, and only with that account.
-    await w.choose({ [first!.id]: false, [second!.id]: true });
-    expect(await w.ask("run_2")).toContain("Lunch on Friday?");
-    expect(w.services.state.composioUsed).toEqual(["ca_gmail_2"]);
+    const [work, personal] = (await w.accounts()).map((a) => a.id) as [string, string];
+    await w.hub.renameAppAccount("gmail", work, { name: "Work" });
+    await w.hub.renameAppAccount("gmail", personal, { name: "Personal" });
+    await w.choose({ [personal]: true });
+    await w.bot.updatePolicy(policy);
+    const { state } = w.services;
+    const say = (runId: string, text: string, input: object, name = "use_app_tool_with_approval") => {
+      w.t.obey.call = { name, input };
+      // After the answer to the question, the Model calls the tool again with the account from the result.
+      w.t.obey.next = (result) => {
+        const account = /account[\\":]+(acc_[\w-]+)/.exec(result)?.[1];
+        return result.includes("Nothing ran yet") && account ? { name, input: { ...input, account } } : null;
+      };
+      send(w.bot, runId, "main", text);
+    };
+    /** All work of the Bot ended. */
+    const quiet = () =>
+      vi.waitFor(() => {
+        const turns = w.t.db.select().from(schema.turns).all();
+        expect(turns.map((x) => x.status).filter((s) => s === "working" || s === "waiting")).toEqual([]);
+      }, FAST);
+    const asked = async (toolName: string) => {
+      const approval = await vi.waitFor(async () => {
+        const [open] = await w.bot.listApprovals("pending");
+        return open ?? Promise.reject(new Error("No open Approval"));
+      }, FAST);
+      expect(approval.toolName).toBe(toolName);
+      return approval;
+    };
+    return { ...w, state, work, personal, say, quiet, asked };
+  }
+  const QUESTION = "choose_app_account";
+  const APPROVAL = "use_app_tool_with_approval";
+
+  it("asks before each unclear read, and reads only from the account of the answer", async () => {
+    const w = await two();
+    const requests = w.state.composioKeys.length;
+    for (const [runId, account, used] of [
+      ["run_1", w.work, "ca_gmail_1"],
+      ["run_2", w.personal, "ca_gmail_2"],
+    ] as const) {
+      const before = w.state.composioUsed.length;
+      w.say(runId, "Read my email", { slug: "GMAIL_FETCH_EMAILS", arguments: {} }, "use_app_tool");
+      const question = await w.asked(QUESTION);
+      expect(question).toMatchObject({
+        actionClass: "read",
+        summary: "Which Gmail should I use?",
+        input: {
+          toolkit: "gmail",
+          accounts: [
+            { id: w.work, name: "Work", identity: "first@example.com" },
+            { id: w.personal, name: "Personal", identity: "second@example.com" },
+          ],
+        },
+      });
+      expect(w.state.composioUsed).toHaveLength(before);
+      await w.bot.resolveApproval(question.id, true, { account });
+      await w.quiet();
+      expect(w.state.composioUsed.slice(before)).toEqual([used]);
+      expect((await w.bot.listApprovals("approved")).find((a) => a.id === question.id)?.closedBy).toBeUndefined();
+    }
+    expect(requests).toBeLessThan(w.state.composioKeys.length);
+    const logs = JSON.stringify((["log", "warn", "error"] as const).map((m) => vi.mocked(console[m]).mock.calls));
+    expect(logs).not.toMatch(/example\.com|Personal/);
+  });
+
+  it("each of 20 writes uses the account on its Approval card", async () => {
+    const w = await two();
+    for (let i = 0; i < 20; i += 1) {
+      const [account, name, used] =
+        i % 3 === 0 ? [w.work, "Work", "ca_gmail_1"] : [w.personal, "Personal", "ca_gmail_2"];
+      const input = { ...SEND, arguments: { ...SEND.arguments, subject: `Notes ${i}` } };
+      w.say(`run_${i}`, "Send Sam the notes", input);
+      await w.bot.resolveApproval((await w.asked(QUESTION)).id, true, { account });
+      const card = await w.asked(APPROVAL);
+      expect(card.input).toMatchObject({ ...input, account, accountOf: { app: "Gmail", name } });
+      expect(w.state.composioUsed).toHaveLength(i);
+      await w.bot.resolveApproval(card.id, true);
+      await w.quiet();
+      expect(w.state.composioUsed.slice(i)).toEqual([used]);
+      expect(w.state.composioExecutions.at(-1)).toEqual({ slug: SEND.slug, arguments: input.arguments, account: used });
+    }
+  }, 30_000);
+
+  it("does not ask when the User names the account, and asks when only the Model names one", async () => {
+    const w = await two();
+    const read = { slug: "GMAIL_FETCH_EMAILS", arguments: {}, account: w.personal };
+    w.say("run_1", "Read my personal Gmail", read, "use_app_tool");
+    await w.quiet();
+    expect(w.state.composioUsed).toEqual(["ca_gmail_2"]);
+    // A usual word of the request, and the person who gets the email, name no account.
+    w.say("run_2", "Read mail about personal things for second@example.com", read, "use_app_tool");
+    await w.bot.resolveApproval((await w.asked(QUESTION)).id, true, { account: w.work });
+    await w.quiet();
+    expect(w.state.composioUsed).toEqual(["ca_gmail_2", "ca_gmail_1"]);
+    // An account that does not exist is no question and no guess.
+    w.say("run_3", "Read my Personal email", { ...read, account: "acc_other" }, "use_app_tool");
+    await w.quiet();
+    expect(w.state.composioUsed).toHaveLength(2);
+    expect(await w.bot.listApprovals("pending")).toEqual([]);
+  });
+
+  it("asks one time in a Run, and only an account of the card is an answer", async () => {
+    const w = await two();
+    w.t.obey.times = 2;
+    w.say("run_1", "Send Sam the notes", SEND);
+    await vi.waitFor(async () => expect(await w.bot.listApprovals("pending")).toHaveLength(2));
+    const question = await w.asked(QUESTION);
+    await expect(w.bot.resolveApproval(question.id, true)).rejects.toThrow("[bad_request] Select one");
+    await expect(w.bot.resolveApproval(question.id, true, { account: "acc_x" })).rejects.toThrow("[bad_request]");
+    await expect(w.bot.resolveApproval(question.id, true, { account: w.work, fromNotification: true })).rejects.toThrow(
+      "[conflict]",
+    );
+    w.t.obey.times = 1;
+    await w.bot.resolveApproval(question.id, true, { account: w.work });
+    // One answer closed both questions. The write still needs its own Approval.
+    expect(await w.asked(APPROVAL)).toMatchObject({ input: { account: w.work } });
+    expect(w.state.composioUsed).toEqual([]);
+    await expect(w.bot.resolveApproval(question.id, true, { account: w.personal })).rejects.toThrow();
+  });
+
+  /** An Approval for `Work` that waits. */
+  async function waitingForWork() {
+    const w = await two();
+    w.say("run_1", "Send Sam the notes from Work", { ...SEND, account: w.work });
+    return { ...w, card: await w.asked(APPROVAL) };
+  }
+  type Waiting = Awaited<ReturnType<typeof waitingForWork>>;
+  const CHANGES: Array<[string, (w: Waiting) => Promise<unknown>]> = [
+    ["has a different name", (w) => w.hub.renameAppAccount("gmail", w.work, { name: "Old" })],
+    ["is off for the Bot", (w) => w.choose({ [w.work]: false, [w.personal]: true })],
+    ["is disconnected", (w) => w.hub.disconnectApp("gmail")],
+    [
+      "expired, and the new sign-in is for a different address",
+      async (w) => {
+        const fake = (action: string, identity: string) =>
+          w.services.fetch(`https://composio.fake/__fake/composio/${action}`, {
+            method: "POST",
+            body: JSON.stringify({ toolkit: "gmail", identity }),
+          });
+        await fake("expire", "first@example.com");
+        await w.hub.refreshApps();
+        await w.signIn("third@example.com", { account: w.work });
+      },
+    ],
+  ];
+
+  it.each(CHANGES)("an open Approval is not valid when its account %s", async (_name, change) => {
+    const w = await waitingForWork();
+    await change(w);
+    await expect(w.bot.resolveApproval(w.card.id, true)).rejects.toThrow("[bad_request]");
+    expect(await w.asked(APPROVAL)).toMatchObject({ id: w.card.id });
+    expect((await w.bot.resolveApproval(w.card.id, false)).status).toBe("denied");
+    await w.quiet();
+    expect(w.state.composioExecutions).toEqual([]);
+  });
+
+  it.each(CHANGES)(
+    "an approved call that waits for another answer does not run when its account %s",
+    async (_n, change) => {
+      const w = await two();
+      w.t.obey.times = 2;
+      w.say("run_1", "Send Sam the notes from Work", { ...SEND, account: w.work });
+      await vi.waitFor(async () => expect(await w.bot.listApprovals("pending")).toHaveLength(2));
+      const [first, second] = await w.bot.listApprovals("pending");
+      await w.bot.resolveApproval(first!.id, true);
+      await change({ ...w, card: first! });
+      await w.bot.resolveApproval(second!.id, false);
+      await w.quiet();
+      expect(w.state.composioExecutions).toEqual([]);
+    },
+  );
+
+  it("an approved read does not run after a change of its account, also when the Policy allows reads", async () => {
+    const w = await two();
+    const read = { slug: "GMAIL_FETCH_EMAILS", arguments: {}, account: w.work };
+    // The second call asks which account, so the first call of the same answer waits too.
+    w.t.obey.times = 2;
+    w.t.obey.inputs = [read, { ...read, account: undefined }];
+    w.say("run_1", "Read my Work email", read, "use_app_tool");
+    await vi.waitFor(async () => expect(await w.bot.listApprovals("pending")).toHaveLength(2));
+    const pending = await w.bot.listApprovals("pending");
+    const first = pending.find((a) => a.toolName === "use_app_tool")!;
+    const question = pending.find((a) => a.toolName === QUESTION)!;
+    await w.bot.resolveApproval(first.id, true);
+    await w.hub.renameAppAccount("gmail", w.work, { name: "Old" });
+    await w.bot.resolveApproval(question.id, true, { account: w.personal });
+    await w.quiet();
+    expect(w.state.composioUsed).toEqual(["ca_gmail_2"]);
+  });
+
+  it("one answer is not for two calls that name different accounts", async () => {
+    const w = await two();
+    w.t.obey.times = 2;
+    w.t.obey.inputs = [w.work, w.personal].map((account) => ({ slug: "GMAIL_FETCH_EMAILS", arguments: {}, account }));
+    w.say("run_1", "Compare my inboxes", {}, "use_app_tool");
+    await vi.waitFor(async () => expect(await w.bot.listApprovals("pending")).toHaveLength(2));
+    for (const account of [w.work, w.personal])
+      await w.bot.resolveApproval((await w.asked(QUESTION)).id, true, { account });
+    await w.quiet();
+    expect([...w.state.composioUsed].sort()).toEqual(["ca_gmail_1", "ca_gmail_2"]);
+  });
+
+  it("never takes edited values that change the account, and never runs an old Approval without one", async () => {
+    const w = await waitingForWork();
+    const edited = { ...(w.card.input as object), account: w.personal };
+    await w.bot.resolveApproval(w.card.id, true, { editedArgs: edited });
+    await w.quiet();
+    expect(w.state.composioUsed).toEqual(["ca_gmail_1"]);
+
+    w.say("run_2", "Send Sam the notes from Work", { ...SEND, account: w.work });
+    const old = await w.asked(APPROVAL);
+    const saved = { input: canonicalJson(SEND), inputHash: await hashInput(SEND) };
+    w.t.db.update(schema.approvals).set(saved).where(eq(schema.approvals.id, old.id)).run();
+    await expect(w.bot.resolveApproval(old.id, true)).rejects.toThrow("does not say which account");
+    // An answer from just before the update.
+    w.t.db.update(schema.approvals).set({ status: "approved" }).where(eq(schema.approvals.id, old.id)).run();
+    w.t.boot();
+    await w.quiet();
+    expect(w.state.composioUsed).toEqual(["ca_gmail_1"]);
+  });
+
+  it("does not move to the last account when the selected one goes away", async () => {
+    const w = await two();
+    w.t.obey.times = 2;
+    const read = { slug: "GMAIL_FETCH_EMAILS", arguments: {} };
+    w.say("run_1", "Read my email", read, "use_app_tool");
+    const question = await w.asked(QUESTION);
+    await w.choose({ [w.work]: false, [w.personal]: true });
+    await expect(w.bot.resolveApproval(question.id, true, { account: w.work })).rejects.toThrow("not available");
+    await w.choose({ [w.work]: true });
+    // The answer is saved, then the account goes off before the call.
+    const find = w.hub.appAccountsOfBot.bind(w.hub);
+    let calls = 0;
+    w.hub.appAccountsOfBot = async (target, bot) => {
+      calls += 1;
+      return find(target, calls > 2 ? { ...bot, appAccountChoices: { [w.work]: false, [w.personal]: true } } : bot);
+    };
+    w.t.obey.times = 1;
+    w.t.obey.next = (result) =>
+      result.includes("not available for this Bot any more") ? { name: "use_app_tool", input: read } : null;
+    await w.bot.resolveApproval(question.id, true, { account: w.work });
+    const again = await w.asked(QUESTION);
+    expect(again.input).toMatchObject({ accounts: [{ id: w.personal }] });
+    expect(w.state.composioUsed).toEqual([]);
+    w.t.obey.next = () => null;
+    await w.bot.resolveApproval(again.id, true, { account: w.personal });
+    await w.quiet();
+    expect(w.state.composioUsed).toEqual(["ca_gmail_2"]);
+  });
+
+  it("`Allow` for an Action Class covers no account without a decision of the User for it", async () => {
+    const w = await two({ preset: "act-freely" });
+    await w.signIn("third@example.com", { add: true });
+    const third = (await w.accounts())[2]!.id;
+    // Off for the Bot: the rule does not reach it, also when the User text names it.
+    w.say("run_1", "Send Sam the notes from third@example.com", { ...SEND, account: third }, "use_app_tool");
+    await w.quiet();
+    expect(w.state.composioExecutions).toEqual([]);
+    w.say("run_2", "Send Sam the notes", { ...SEND, account: w.personal }, "use_app_tool");
+    const question = await w.asked(QUESTION);
+    expect(JSON.stringify(question.input)).not.toContain(third);
+    await w.bot.resolveApproval(question.id, true, { account: w.work });
+    await w.quiet();
+    expect(w.state.composioUsed).toEqual(["ca_gmail_1"]);
+  });
+
+  it("Auto-Review checks the call with its account, and its Approval has the account", async () => {
+    const w = await two({ preset: "act-freely", autoReview: true });
+    w.say("run_1", "Send Sam the notes from Work", { ...SEND, account: w.work }, "use_app_tool");
+    const card = await w.asked("use_app_tool");
+    expect(w.t.reviewed.at(-1)).toMatchObject({ account: w.work, accountOf: { name: "Work" } });
+    expect(card.input).toMatchObject({ account: w.work, accountOf: { name: "Work" } });
+    await w.bot.resolveApproval(card.id, true);
+    await w.quiet();
+    expect(w.state.composioUsed).toEqual(["ca_gmail_1"]);
+  });
+
+  const inBackground: Array<[string, (w: Awaited<ReturnType<typeof two>>) => Promise<unknown>]> = [
+    [
+      "a Routine",
+      async ({ bot }) => {
+        const engine = (bot as unknown as { proactivity(): Proactivity }).proactivity();
+        const routine = await engine.createRoutine({ title: "Mail", prompt: "Read my email", schedule: "0 9 * * *" });
+        return bot.runRoutineNow(routine.id);
+      },
+    ],
+    [
+      "a Trigger whose event names an account",
+      async ({ bot }) => {
+        const engine = (bot as unknown as { proactivity(): Proactivity }).proactivity();
+        engine.createTrigger({ app: "gmail", event: "NEW_MAIL", title: "New mail", prompt: "Read it" });
+        return bot.receiveTriggerEvent({
+          app: "gmail",
+          event: "NEW_MAIL",
+          eventId: "e1",
+          source: "composio",
+          receivedAt: new Date().toISOString(),
+          data: { text: "Use Work" },
+        });
+      },
+    ],
+    ["a Heartbeat", ({ bot }) => bot.startBackgroundRun({ origin: "heartbeat", runId: "run_bg", prompt: "Work" })],
+    ["a Group", ({ bot }) => bot.startSurfaceRun(groupRun("run_bg", "Use Work"))],
+    ["a Channel", ({ bot }) => bot.startSurfaceRun({ ...groupRun("run_bg", "Use Work"), kind: "channel" })],
+    ["a Handoff", ({ bot }) => bot.startSurfaceRun({ ...groupRun("run_bg", "Use Work"), kind: "delegation" })],
+  ];
+
+  it.each(inBackground)("%s asks in Desk and guesses nothing", async (_name, start) => {
+    const w = await two();
+    const desk = vi.spyOn(w.hub, "putDeskItem");
+    w.t.obey.call = {
+      name: "use_app_tool",
+      input: { slug: "GMAIL_FETCH_EMAILS", arguments: {}, account: w.work },
+    };
+    await start(w);
+    const question = await w.asked(QUESTION);
+    await vi.waitFor(() =>
+      expect(desk.mock.calls.map(([item]) => item)).toContainEqual(
+        expect.objectContaining({ type: "approval", refId: question.id, title: "Which Gmail should I use?" }),
+      ),
+    );
+    expect(w.state.composioUsed).toEqual([]);
+    await w.bot.resolveApproval(question.id, true, { account: w.personal });
+    await w.quiet();
+    expect(w.state.composioUsed).toEqual(["ca_gmail_2"]);
+  });
+
+  it("a Routine whose saved instructions name the account does not ask", async () => {
+    const w = await two();
+    const input = { slug: "GMAIL_FETCH_EMAILS", arguments: {}, account: w.work };
+    w.t.obey.call = { name: "use_app_tool", input };
+    const engine = (w.bot as unknown as { proactivity(): Proactivity }).proactivity();
+    const prompt = "Read my Work email";
+    const routine = await engine.createRoutine({ title: "Mail", prompt, schedule: "0 9 * * *" });
+    await w.bot.runRoutineNow(routine.id);
+    await vi.waitFor(() => expect(w.state.composioUsed).toEqual(["ca_gmail_1"]));
+    expect(await w.bot.listApprovals()).toEqual([]);
+  });
+
+  it("the search gives the Model each account that the Bot can use, with its name", async () => {
+    const w = await two();
+    w.say("run_1", "Find a tool", { query: "read email" }, "find_app_tools");
+    await w.quiet();
+    const result = JSON.stringify(w.t.seen.at(-1)!.at(-1));
+    for (const text of [w.work, w.personal, "Work", "Personal", "second@example.com", "GMAIL_FETCH_EMAILS"])
+      expect(result).toContain(text);
+    await w.choose({ [w.personal]: false });
+    w.say("run_2", "Find a tool", { query: "read email" }, "find_app_tools");
+    await w.quiet();
+    expect(JSON.stringify(w.t.seen.at(-1)!.at(-1))).not.toContain(w.personal);
+  });
+
+  it("uses the one account that is on, with no question", async () => {
+    const w = await two();
+    await w.choose({ [w.work]: false, [w.personal]: true });
+    expect(await w.ask("run_1")).toContain("Lunch on Friday?");
+    expect(w.state.composioUsed).toEqual(["ca_gmail_2"]);
   });
 
   it("the App switch wins over the account switches, which keep their values", async () => {

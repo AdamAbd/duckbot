@@ -133,7 +133,7 @@ export const GROUPS = [
   {
     id: "12-bot-settings",
     name: "Bot settings",
-    screens: ["new-bot", "profile", "models", "policy-simple", "policy-advanced", "runs"],
+    screens: ["new-bot", "profile", "models", "policy-simple", "policy-advanced", "runs", "bot-app-accounts"],
   },
   { id: "13-notifications", name: "Notifications", screens: ["notifications"] },
   { id: "14-page-recovery", name: "Page recovery", screens: ["not-found", "server-error"] },

@@ -5,6 +5,7 @@ import { CustomProviderFailure, CustomProviderId } from "./custom-provider";
 import { Id, Slug, Timestamp } from "./ids";
 import { OptionalModelType } from "./model-catalog";
 import { ActionClass } from "./policy";
+import { CHOOSE_ACCOUNT_TOOL } from "./proactivity";
 import { SecretName } from "./vault";
 
 /**
@@ -125,6 +126,89 @@ export function appStateOfBot(
 export const isAppOnForBot = (app: AppConnection, bot: Parameters<typeof appStateOfBot>[1]): boolean =>
   !bot.disabledApps.includes(app.toolkit) &&
   (appAccounts(app).length === 0 || accountsOnForBot(app, bot.appAccountChoices).length > 0);
+
+/** The one account that a call uses. The Approval stores it, so each change makes the Approval invalid. */
+export const CallAppAccount = z.object({
+  /** Name of the App, for example `Gmail`. */
+  app: z.string(),
+  /** From the User or the vendor: untrusted text and personal data. */
+  name: z.string().nullable(),
+  identity: z.string().nullable(),
+  /** Only without an identity: the sign-in. A new one can be a different account, and nobody can compare the two. */
+  signedInAt: z.number().optional(),
+});
+export type CallAppAccount = z.infer<typeof CallAppAccount>;
+
+/** The input of `CHOOSE_ACCOUNT_TOOL`. The server makes it, never the Model. The User answers with the ID of one account. */
+export const AccountQuestion = z.object({
+  toolkit: z.string(),
+  app: z.string(),
+  accounts: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string().nullable(),
+        identity: z.string().nullable(),
+        path: z.enum(["composio", "mcp"]),
+      }),
+    )
+    .min(1)
+    .max(MAX_APP_ACCOUNTS),
+  /** The ID from the Model. It decides nothing: it only says if two calls ask the same. */
+  proposed: z.string().optional(),
+  /** The ID that the User selected. */
+  account: z.string().optional(),
+});
+export type AccountQuestion = z.infer<typeof AccountQuestion>;
+
+export function accountQuestion(approval: { toolName: string; input: unknown }): AccountQuestion | null {
+  if (approval.toolName !== CHOOSE_ACCOUNT_TOOL) return null;
+  return AccountQuestion.safeParse(approval.input).data ?? null;
+}
+
+/** The account of the call of an Approval, or null: the call has none, or the Approval is from before #233. */
+export function approvalAccount(input: unknown): (CallAppAccount & { id: string }) | null {
+  const found = z.object({ account: z.string(), accountOf: CallAppAccount }).safeParse(input).data;
+  return found ? { id: found.account, ...found.accountOf } : null;
+}
+
+/**
+ * The accounts that the text of the User names. It is strict, because a wrong `yes` uses a wrong account without a
+ * question, and a wrong `no` only asks:
+ *
+ * - Only the full name counts, as the User wrote it in Settings. In other letters it counts only beside the name of
+ *   the App: "my work Gmail", and not "my work".
+ * - An address does not count. It can also be the person who gets the email.
+ * - The longest name wins: "Work EU" does not name `Work`.
+ */
+export function namedAccounts(
+  text: string,
+  app: string,
+  accounts: ReadonlyArray<Pick<AppAccount, "id" | "name">>,
+): string[] {
+  const plain = (value: string) => value.normalize("NFKC").replace(/\s+/g, " ").trim();
+  const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  let rest = plain(text);
+  const found: string[] = [];
+  const named = accounts.flatMap(({ id, name }) => (name && !name.includes("@") ? [{ id, name: plain(name) }] : []));
+  for (const { id, name } of named.sort((a, b) => b.name.length - a.name.length)) {
+    const whole = (pattern: string, flags: string) =>
+      new RegExp(
+        `(?<![\\p{L}\\p{N}_@+-]|[\\p{L}\\p{N}]\\.)(?:${pattern})(?![\\p{L}\\p{N}_@+-]|\\.[\\p{L}\\p{N}])`,
+        flags,
+      );
+    const [n, a] = [escape(name), escape(app)];
+    const matches = [whole(n, "gu"), whole(`${n} ${a}|${a} ${n}`, "giu")];
+    if (!matches.some((m) => rest.search(m) >= 0)) continue;
+    found.push(id);
+    for (const m of matches) rest = rest.replace(m, "\n");
+  }
+  return found;
+}
+
+/** `Work · alex@example.com`, or null when nobody named the account. */
+export const appAccountText = ({ name, identity }: Pick<AppAccount, "name" | "identity">): string | null =>
+  [name, identity].filter(Boolean).join(" · ") || null;
 
 export const appAccountLimitText = (app: string) =>
   `You have ${MAX_APP_ACCOUNTS} ${app} accounts. One App can have ${MAX_APP_ACCOUNTS}.`;

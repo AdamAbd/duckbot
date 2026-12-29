@@ -30,8 +30,15 @@ export function useBotsWith(isOn: (settings: BotSettings) => boolean) {
 }
 type BotsWith = ReturnType<typeof useBotsWith>;
 
+interface PromptChat {
+  bot: Bot | undefined;
+  /** It is not known yet which Bot gets the prompt. */
+  isPending: boolean;
+  openChat: (prompt?: string) => void;
+}
+
 /** Opens the chat with one Bot. A second click does nothing. */
-export function usePromptChat(used: BotsWith): { bot: Bot | undefined; openChat: (prompt?: string) => void } {
+export function usePromptChat(used: BotsWith): PromptChat {
   const nav = useOverlayNavigation();
   const giveFirstPrompt = useGiveFirstPrompt();
   const started = useRef(false);
@@ -40,6 +47,7 @@ export function usePromptChat(used: BotsWith): { bot: Bot | undefined; openChat:
   const bot = chief ?? (used.isPending || used.isError ? undefined : used.bots[0]);
   return {
     bot,
+    isPending: !bot && used.isPending,
     openChat: (prompt) => {
       if (!bot || started.current) return;
       started.current = true;
@@ -49,12 +57,22 @@ export function usePromptChat(used: BotsWith): { bot: Bot | undefined; openChat:
   };
 }
 
-export function Prompts({ prompts, onStart }: { prompts: readonly string[]; onStart: (prompt: string) => void }) {
+/**
+ * The prompts keep their place while the Bots load. If they came later, they would move the parts below them, and a
+ * click on `Add account` could start a chat.
+ */
+export function Prompts({ prompts, chat }: { prompts: readonly string[]; chat: PromptChat }) {
+  if (!chat.bot && !chat.isPending) return null;
   return (
     <Box className="rounded-surface bg-muted p-4">
       <ListCard>
         {prompts.map((prompt) => (
-          <ListRow key={prompt} title={prompt} value={<Icon as={ArrowRight} />} onSelect={() => onStart(prompt)} />
+          <ListRow
+            key={prompt}
+            title={prompt}
+            value={<Icon as={ArrowRight} />}
+            onSelect={chat.bot ? () => chat.openChat(prompt) : undefined}
+          />
         ))}
       </ListCard>
     </Box>

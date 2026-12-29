@@ -1,5 +1,5 @@
 import { useApp, useApps, usePlatform } from "@duckbot/data";
-import { appStateOfBot, isAppOnForBot, type AppConnection, type AppDetails } from "@duckbot/domain";
+import { allAppAccounts, appStateOfBot, isAppOnForBot, type AppConnection, type AppDetails } from "@duckbot/domain";
 import {
   Box,
   Button,
@@ -94,7 +94,8 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
   const apps = useApps();
   const details = useApp(toolkit);
   const connection = apps.data?.connections.find((c) => c.toolkit === toolkit);
-  const connected = connection?.status === "connected";
+  // One account works. It can be another one than the first.
+  const connected = !!connection && allAppAccounts(connection).some((a) => a.status === "connected");
   const used = useBotsWith((settings) =>
     connection ? isAppOnForBot(connection, settings) : !settings.disabledApps.includes(toolkit),
   );
@@ -129,7 +130,7 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
         description={app.description}
         action={
           <Box className="flex flex-row items-center gap-2">
-            {connected || bot ? (
+            {connected ? (
               <Button size="sm" disabled={!bot} onClick={() => openChat()}>
                 Try in chat
               </Button>
@@ -177,7 +178,7 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
           </Button>
         </Box>
       ) : null}
-      {bot ? <Prompts prompts={prompts} onStart={openChat} /> : connected ? null : <Example prompt={prompts[0]} />}
+      {connected ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} />}
       <AppAccounts legend="Accounts" toolkit={toolkit} name={app.name} app={connection} flow={flow} />
       <WhatItCanDo details={details} />
       {hasAccountSwitches(connection) ? (
