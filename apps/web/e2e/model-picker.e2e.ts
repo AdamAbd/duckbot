@@ -5,7 +5,7 @@ import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
 
 /**
- * The Model picker with favorites (M36-1), the remote Model catalog (Effort-2), and the Models of a
+ * The Model picker with favorites (M36-1), `Extra` and Fast (M36-2), the remote Model catalog (Effort-2), and the Models of a
  * provider by type (M37-1) in a real browser: Settings, the Bot Panel, and a phone.
  */
 
@@ -155,6 +155,33 @@ it("Settings: a new Model of the remote catalog is in the picker with its Effort
     expect(headers).not.toContain("sample-");
     expect(headers).not.toContain(email);
   }
+});
+
+it("Settings: Extra and Fast are saved, and a Model without them shows neither", async () => {
+  const page = `${servers.webUrl}/chat/${BOT}?settings=models&slot=main`;
+  const select = (group: string, name: string) =>
+    b.waitFor(
+      `(() => { const e = [...(${PICKER}?.querySelectorAll('[role="radiogroup"][aria-label="${group}"] [role="radio"]') ?? [])].find((x) => __name(x) === "${name}"); e?.click(); return !!e; })()`,
+    );
+  const card = `[...document.querySelectorAll("button")].find((e) => e.textContent.startsWith("Main model"))`;
+  b.open(page);
+  b.waitFor(`${rows("Main model effort")}.join() === "Low,Medium,High,Extra"`, 60_000);
+  expect(b.js<string[]>(rows("Main model speed"))).toEqual(["Standard", "Fast"]);
+  select("Main model effort", "Extra");
+  select("Main model speed", "Fast");
+  await expect.poll(main, { timeout: 15_000 }).toEqual({ ...MAIN, exactEffort: "extra", speed: "fast" });
+
+  b.open(page);
+  b.waitFor(`/Extra\\s*Fast/.test(${card}?.textContent) && !!${card}.querySelector(".lucide-zap")`, 60_000);
+  // The first sample Model is not in the Model catalog.
+  b.js(
+    `([...${PICKER}.querySelectorAll('[role="radiogroup"][aria-label="Main model"] [role="radio"]')].find((e) => __name(e).endsWith("${MANY[0]}")).click(), true)`,
+  );
+  await expect.poll(async () => (await main())?.model.model, { timeout: 15_000 }).toBe(MANY[0]);
+  b.waitFor(`${card}.textContent.includes("No effort") && !${card}.textContent.includes("Fast")`);
+  expect(b.js<string[]>(rows("Main model effort"))).toEqual([]);
+  expect(b.js<string[]>(rows("Main model speed"))).toEqual([]);
+  expect((await main())?.speed).toBeUndefined();
 });
 
 it("Settings: a provider shows its Models by type, and only chat Models are in the picker", async () => {

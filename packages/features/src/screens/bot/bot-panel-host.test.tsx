@@ -519,6 +519,14 @@ describe("BotPanelHost · Models", () => {
     expect(api.setBotBrain).toHaveBeenCalledTimes(2);
   });
 
+  it("saves Fast only for this Bot, and shows it on the card", async () => {
+    const { saved } = open({ main: OPUS });
+    const picker = await openPicker("Main model");
+    fireEvent.click(within(picker.getByRole("radiogroup", { name: "Main model speed" })).getByText("Fast"));
+    await waitFor(() => expect(saved().brain).toEqual({ main: { ...OPUS, speed: "fast" } }));
+    expect((await card(/^Main model/)).textContent).toMatch(/Opus 5\.5.*Medium.*Fast/);
+  });
+
   it("shows the favorites of the account", async () => {
     const { api } = open({}, { getModelFavorites: async () => [OPUS.model] });
     const picker = await openPicker("Backup model");
@@ -534,7 +542,7 @@ describe("BotPanelHost · Models", () => {
     expect((await card(/^Main model/)).textContent).toContain("Medium");
     const picker = await openPicker("Main model");
     const levels = within(picker.getByRole("radiogroup", { name: "Main model effort" })).getAllByRole("radio");
-    expect(levels.map((r) => r.getAttribute("aria-label"))).toEqual(["Medium", "High", "Max, same as High"]);
+    expect(levels.map((r) => r.getAttribute("aria-label"))).toEqual(["Medium", "High", "Extra"]);
   });
 
   it("does not lose a choice while an earlier save waits", async () => {

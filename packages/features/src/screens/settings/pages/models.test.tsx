@@ -126,17 +126,75 @@ describe("Model picker", () => {
       within(effort)
         .getAllByRole("radio")
         .map((r) => r.getAttribute("aria-label")),
-    ).toEqual(["Low", "Medium", "High", "Max, same as High"]);
-    expect(within(effort).getByText("Same as High")).toBeTruthy();
-    fireEvent.click(within(effort).getByRole("radio", { name: /^Max/ }));
+    ).toEqual(["Low", "Medium", "High", "Extra"]);
+    fireEvent.click(within(effort).getByRole("radio", { name: "Extra" }));
     await waitFor(() =>
-      expect(setModelSlots).toHaveBeenCalledWith({ ...SLOTS, main: { ...SLOTS.main, effort: "max" } }),
+      expect(setModelSlots).toHaveBeenCalledWith({
+        ...SLOTS,
+        main: { ...SLOTS.main, effort: "high", exactEffort: "extra" },
+      }),
     );
+    expect((await card(/^Main model/)).textContent).toMatch(/GPT-5\.5.*Extra/);
     cleanup();
     open("&slot=background");
     const background = await picker("Background model");
     expect(within(background).getByText("No effort")).toBeTruthy();
     expect(within(background).queryByRole("radio", { name: /^Max/ })).toBeNull();
+  });
+
+  it("keeps a saved `Max` visible, and says that it gives the same result as `High`", async () => {
+    open("&slot=main", { slots: { ...SLOTS, main: { ...SLOTS.main!, effort: "max" } } });
+    const effort = within(within(await picker("Main model")).getByRole("radiogroup", { name: "Main model effort" }));
+    expect(effort.getByRole("radio", { name: "Max, same as High" }).getAttribute("aria-checked")).toBe("true");
+    expect(effort.getByText("Same as High")).toBeTruthy();
+    // After a different choice, the weaker `Max` is not offered again.
+    fireEvent.click(effort.getByRole("radio", { name: "Extra" }));
+    await waitFor(() => expect(effort.queryByRole("radio", { name: /^Max/ })).toBeNull());
+  });
+
+  it("offers Fast only for a Model that has it, and the card shows it", async () => {
+    const { setModelSlots } = open("&slot=main", {
+      vendors: [{ ...OPENAI, models: [...OPENAI.models, { id: "gpt-5-mini", enabled: true }] }, ANTHROPIC],
+    });
+    const dialog = within(await picker("Main model"));
+    const speed = () => dialog.getByRole("radiogroup", { name: "Main model speed" });
+    expect(within(speed()).getByRole("radio", { name: "Standard" }).getAttribute("aria-checked")).toBe("true");
+    expect(dialog.getByText("Fast can cost more.")).toBeTruthy();
+    expect((await card(/^Main model/)).textContent).not.toContain("Fast");
+    fireEvent.click(within(speed()).getByRole("radio", { name: "Fast" }));
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, main: { ...SLOTS.main, speed: "fast" } }),
+    );
+    await waitFor(async () => expect((await card(/^Main model/)).textContent).toMatch(/High.*Fast/));
+    const main = await card(/^Main model/);
+    expect(main.querySelector(".lucide-zap")).toBeTruthy();
+
+    // A Model with Fast keeps the choice, and a Model without it removes the choice.
+    fireEvent.click(dialog.getByRole("radio", { name: /gpt-4\.1/ }));
+    await waitFor(() => expect(setModelSlots.mock.lastCall![0].main?.speed).toBe("fast"));
+    fireEvent.click(dialog.getByRole("radio", { name: /GPT-5 mini/ }));
+    await waitFor(() => expect(dialog.queryByRole("radiogroup", { name: "Main model speed" })).toBeNull());
+    expect(setModelSlots.mock.lastCall![0].main).not.toHaveProperty("speed");
+    expect((await card(/^Main model/)).textContent).not.toContain("Fast");
+  });
+
+  it("shows the options of a Coding Agent, and changes only what the User selects", async () => {
+    const codex = { model: "gpt-6-sol", effort: "high", exactEffort: "extra" } as const;
+    const { setModelSlots } = open("&slot=main", { slots: { ...SLOTS, agent: "codex", codex } });
+    const dialog = within(await picker("Main model"));
+    expect((await card(/^Main model/)).textContent).toMatch(/Codex.*Gpt-6-sol · Extra/);
+    const speed = within(dialog.getByRole("radiogroup", { name: "Codex speed" }));
+    fireEvent.click(speed.getByRole("radio", { name: "Fast" }));
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenLastCalledWith({ ...SLOTS, agent: "codex", codex: { ...codex, speed: "fast" } }),
+    );
+    await waitFor(async () => expect((await card(/^Main model/)).textContent).toMatch(/Extra.*Fast/));
+    // The default Model of the CLI: Duck Bot does not know if it has Fast.
+    const id = dialog.getByRole("textbox", { name: "Codex model ID" });
+    fireEvent.change(id, { target: { value: "" } });
+    fireEvent.blur(id);
+    await waitFor(() => expect(dialog.queryByRole("radiogroup", { name: "Codex speed" })).toBeNull());
+    expect((await card(/^Main model/)).textContent).not.toContain("Fast");
   });
 
   it("shows the Effort levels of a new Model that only the server knows", async () => {
@@ -541,7 +599,13 @@ describe("Phone", () => {
     const drawer = await picker("Main model");
     expect(drawer.getAttribute("data-slot")).toBe("drawer-content");
     expect(within(drawer).getByRole("radiogroup", { name: "Main model effort" })).toBeTruthy();
-    expect(within(drawer).getByText("Max: same as High")).toBeTruthy();
+    expect(within(drawer).getByRole("radiogroup", { name: "Main model speed" })).toBeTruthy();
+  });
+
+  it("explains a level with the same result below the levels", async () => {
+    width.phone = true;
+    open("&slot=main", { slots: { ...SLOTS, main: { ...SLOTS.main!, effort: "max" } } });
+    expect(within(await picker("Main model")).getByText("Max: same as High")).toBeTruthy();
   });
 });
 

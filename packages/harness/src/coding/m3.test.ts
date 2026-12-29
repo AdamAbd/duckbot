@@ -5,10 +5,13 @@ import {
   BotSettings,
   DEFAULT_VENDOR_POLICIES,
   NEW_BOT_POLICY,
+  claudeCommand,
+  codexCommand,
   codingApproval,
   fakeClock,
   presetPolicy,
   vendorPolicyKvKey,
+  type AgentCommand,
   type CodingRun,
   type Policy,
   type PutDeskItemInput,
@@ -33,7 +36,7 @@ import {
 import { fakeDoStorage, testDoDb } from "../testing/do-sqlite";
 import { createFakeInstabox, FAKE_CLI_DIR, FakeDaemon, makeGitRepo, type FakeInstabox } from "../testing/m3";
 import { CodingRunManager, insideAllowedFolder, type CodingDeps, type RelayPort } from "./manager";
-import { parseVendorLine } from "./vendors";
+import { parseVendorLine, vendorCommand } from "./vendors";
 
 /**
  * M3 exit criteria against fakes (no real Desktop, no real Instabox, no real vendor CLI):
@@ -621,6 +624,32 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     await until(() => d.activeRuns().length === 0);
   });
 
+  it("sends the options of a Coding Agent, and `Extra` stays `high` for an older Desktop app", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const options = async (agent: "claude-code" | "codex", command: AgentCommand) => {
+      const run = await t.manager.start({ kind: "coding-agent", agent, prompt: "A", mode: "interactive", ...command });
+      await t.manager.cancel(run.id, "user");
+      return d.sessionOptions.at(-1);
+    };
+    expect(await options("codex", codexCommand({ model: "gpt-5.5", effort: "low" }))).toEqual({
+      model: "gpt-5.5",
+      effort: "low",
+    });
+    const codex = codexCommand({ model: "gpt-6-sol", effort: "high", exactEffort: "extra", speed: "fast" });
+    expect(await options("codex", codex)).toEqual({
+      model: "gpt-6-sol",
+      effort: "high",
+      exactEffort: "xhigh",
+      speed: "fast",
+    });
+    const claude = claudeCommand({ model: "opus", effort: "high", exactEffort: "max" });
+    expect(await options("claude-code", claude)).toEqual({ model: "opus", effort: "high", exactEffort: "max" });
+  });
+
   it("kill switch stops every active Run within 5 seconds, even when the Desktop is slow", async () => {
     const t = setup();
     const d = newDaemon(repo());
@@ -1190,6 +1219,21 @@ describe("M3 audit: login tokens and Secret values", () => {
     const found = stdout.trim().split("\n");
     expect(found).toHaveLength(3);
     for (const path of found) expect(path.startsWith(FAKE_CLI_DIR)).toBe(true);
+  });
+
+  it.each(["low", "medium", "high", "xhigh", "max"] as const)("puts the Effort %s in the vendor command", (effort) => {
+    expect(vendorCommand("claude-code", "Fix it", { model: "opus", effort })).toContain(
+      ` --effort '${effort}' --model 'opus'`,
+    );
+    expect(vendorCommand("codex", "Fix it", { effort })).toContain(` -c 'model_reasoning_effort="${effort}"' 'Fix it'`);
+  });
+
+  it("puts Fast only in the Codex command, and changes nothing without it", () => {
+    const standard = vendorCommand("codex", "Fix it", codexCommand({ model: "gpt-6-sol" }));
+    expect(standard).toMatch(/--skip-git-repo-check --model 'gpt-6-sol' 'Fix it'$/);
+    const fast = vendorCommand("codex", "Fix it", codexCommand({ model: "gpt-6-sol", speed: "fast" }));
+    expect(fast).toBe(standard.replace(" 'Fix it'", ` -c 'service_tier="fast"' 'Fix it'`));
+    expect(vendorCommand("claude-code", "Fix it", { speed: "fast" })).toBe(vendorCommand("claude-code", "Fix it"));
   });
 
   it("parses vendor stream-json lines into output, permission, and result events", () => {

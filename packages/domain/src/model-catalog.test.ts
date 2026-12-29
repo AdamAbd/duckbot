@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { ModelRef } from "./brain";
+import { z } from "zod";
+import type { ClaudeOptions, CodexOptions, ModelRef } from "./brain";
 import {
   catalogModelIds,
+  claudeCommand,
+  claudeCapabilities,
+  codexCommand,
+  codexCapabilities,
   effortForModel,
+  effortForNewModel,
   EffortLevels,
   MODEL_CATALOG,
   ModelCatalogFile,
@@ -12,36 +18,54 @@ import {
   nearestEffort,
   sameEffortAs,
   supportedEfforts,
+  supportsFast,
   type ModelCatalog,
 } from "./model-catalog";
 
 const ref = (vendor: ModelRef["vendor"], model: string): ModelRef => ({ vendor, model });
-const ALL = ["low", "medium", "high", "max"];
+const ALL = ["low", "medium", "high", "extra", "max"];
+/** The vendor has no `xhigh`. */
+const NO_EXTRA = ["low", "medium", "high", "max"];
+/** The vendor has `xhigh` and no `max`. */
+const TO_EXTRA = ["low", "medium", "high", "extra"];
+/** The Models that have Fast and no Effort. */
+const NO_EFFORT = ["gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini"].map((id) => `openai/${id}`);
 
 describe("Model catalog", () => {
-  it("has a type in each entry of the snapshot, and an Effort level for each chat Model", () => {
+  it("has a type in each entry of the snapshot, and an Effort level for each chat Model with Effort", () => {
     const entries = Object.entries(MODEL_CATALOG);
     expect(entries.length).toBeGreaterThan(80);
-    for (const [id, { effort, type }] of entries) {
+    for (const [id, { effort, type, extra }] of entries) {
       expect(id).toMatch(/^(openai|anthropic|google)\/[a-z0-9.-]+$/);
       expect(type).toBeTruthy();
-      if (type === "chat") expect(Object.keys(EffortLevels.parse(effort)).length).toBeGreaterThan(0);
+      if (extra) expect(extra).toBe("xhigh");
+      if (NO_EFFORT.includes(id)) expect(effort).toBeNull();
+      else if (type === "chat") expect(Object.keys(EffortLevels.parse(effort)).length).toBeGreaterThan(0);
     }
   });
 
   it.each<[ModelRef["vendor"], string, string[]]>([
-    ["openai", "gpt-5.5", ALL],
+    ["openai", "gpt-5.5", TO_EXTRA],
+    ["openai", "gpt-5.4-nano", TO_EXTRA],
     ["openai", "GPT-6 Luna", ALL],
-    ["openai", "o3-pro-2025-06-10", ALL],
-    ["openai", "gpt-5.5-pro", ["medium", "high", "max"]],
+    ["openai", "o3-pro-2025-06-10", NO_EXTRA],
+    ["openai", "gpt-5.1", NO_EXTRA],
+    ["openai", "gpt-5.5-pro", ["medium", "high", "extra"]],
     ["openai", "gpt-5-pro-2025-10-06", ["high"]],
     ["google", "models/gemini-3-pro-preview", ["low", "high", "max"]],
-    ["google", "gemini-3.1-pro-preview", ALL],
-    ["google", "gemini-2.5-flash-preview-09-2025", ALL],
-    ["anthropic", "claude-haiku-4-5-20251001", ALL],
+    ["google", "gemini-3.1-pro-preview", NO_EXTRA],
+    ["google", "gemini-2.5-flash-preview-09-2025", NO_EXTRA],
+    ["google", "gemini-4-neon", TO_EXTRA],
+    ["google", "gemini-4-carbon", NO_EXTRA],
+    ["anthropic", "claude-haiku-4-5-20251001", NO_EXTRA],
+    ["anthropic", "claude-sonnet-4-6", NO_EXTRA],
     ["anthropic", "claude-opus-5-9", ALL],
-    ["openrouter", "anthropic/claude-sonnet-4.5:beta", ALL],
-    ["vercel-ai-gateway", "openai/gpt-5-mini", ALL],
+    ["openrouter", "anthropic/claude-sonnet-4.5:beta", NO_EXTRA],
+    ["openrouter", "google/gemini-4-neon", TO_EXTRA],
+    ["vercel-ai-gateway", "openai/gpt-5-mini", NO_EXTRA],
+    ["vercel-ai-gateway", "anthropic/claude-opus-5.6", ALL],
+    // Its documents change each level above `low` to `high` for Gemini.
+    ["vercel-ai-gateway", "google/gemini-4-neon", NO_EXTRA],
   ])("knows the levels of %s %s", (vendor, model, levels) => {
     expect(supportedEfforts(ref(vendor, model))).toEqual(levels);
   });
@@ -72,6 +96,26 @@ describe("Model catalog", () => {
     expect(nearestEffort(ref("openai", "gpt-5-pro"), "max")).toBe("high");
     // `Low` and `High` are equally near: the lower level uses fewer tokens.
     expect(nearestEffort(ref("google", "gemini-3-pro-preview"), "medium")).toBe("low");
+    const catalog: ModelCatalog = { "openai/gpt-9": { effort: { low: "low", max: "max" } } };
+    expect(nearestEffort(ref("openai", "gpt-9"), "high", catalog)).toBe("max");
+  });
+
+  it("changes `Extra` to `High` for a Model without it", () => {
+    for (const model of [ref("anthropic", "claude-sonnet-4-6"), ref("openai", "gpt-5-mini")]) {
+      expect(nearestEffort(model, "extra")).toBe("high");
+      expect(effortForModel(model, "extra")).toBe("high");
+    }
+    expect(effortForModel(ref("openai", "gpt-4.1"), "extra")).toBeNull();
+    expect(effortForModel(ref("anthropic", "claude-opus-5-6"), "extra")).toBe("xhigh");
+  });
+
+  it("keeps a saved `Max` and its request when the Model has `Extra` and no `max`", () => {
+    const model = ref("openai", "gpt-5.5");
+    expect(supportedEfforts(model, undefined, "max")).toEqual(ALL);
+    expect(nearestEffort(model, "max")).toBe("max");
+    // A new choice goes to the highest level that the User can select.
+    expect(effortForNewModel(model, "max")).toBe("extra");
+    expect(effortForNewModel(ref("openai", "gpt-5-mini"), "max")).toBe("max");
   });
 
   it("knows when `Max` and `High` give the same result", () => {
@@ -81,6 +125,27 @@ describe("Model catalog", () => {
     expect(sameEffortAs(ref("anthropic", "claude-opus-5-5"), "max")).toBeNull();
     expect(effortForModel(ref("anthropic", "claude-opus-5-5"), "max")).toBe("max");
     expect(sameEffortAs(ref("openai", "gpt-4.1"), "max")).toBeNull();
+  });
+
+  it.each<[ModelRef["vendor"], string, boolean]>([
+    ["openai", "gpt-6.3-astra", true],
+    ["openai", "gpt-4.1-2025-04-14", true],
+    ["openai", "gpt-5.4-nano", false],
+    ["openai", "gpt-5.5-pro", false],
+    ["anthropic", "claude-opus-5-5", true],
+    ["anthropic", "claude-opus-5", false],
+    ["anthropic", "claude-opus-5-6", false],
+    ["openrouter", "openai/gpt-5.5", true],
+    ["openrouter", "openai/gpt-4o", false],
+    ["openrouter", "anthropic/claude-fable-5.2", true],
+    ["openrouter", "anthropic/claude-opus-5.6", false],
+    // No document confirms a field for these.
+    ["google", "gemini-helium", false],
+    ["vercel-ai-gateway", "openai/gpt-5.5", false],
+    ["openai-compatible", "gpt-5.5", false],
+    ["workers-ai", "@cf/openai/gpt-oss-120b", false],
+  ])("Fast at %s %s: %s", (vendor, model, fast) => {
+    expect(supportsFast(ref(vendor, model))).toBe(fast);
   });
 
   it("lists the Models of one vendor", () => {
@@ -105,6 +170,107 @@ describe("Model catalog", () => {
     expect(supportedEfforts(ref("openai", "gpt-9"), catalog)).toEqual(["low", "high"]);
     expect(effortForModel(ref("openai", "gpt-9"), "max", catalog)).toBe("xhigh");
     expect(modelCapabilities(ref("openai", "gpt-5.5"), catalog)).toBeNull();
+  });
+});
+
+describe("Coding Agent options", () => {
+  it("Claude Code has `Extra` and `Max` for Sonnet and Opus, no Effort for Haiku, and no Fast", () => {
+    for (const model of ["sonnet", "opus"] as const) {
+      expect(claudeCapabilities(model)).toMatchObject({ efforts: ALL, fast: false });
+      expect(claudeCapabilities(model).sameAs("max")).toBeNull();
+    }
+    expect(claudeCapabilities("haiku")).toMatchObject({ efforts: [], fast: false });
+  });
+
+  it.each<[string | undefined, string[], string | null, boolean]>([
+    // Duck Bot does not know the Model, so `Max` stays at the level that each Codex Model has.
+    [undefined, ALL, "extra", false],
+    ["codex-next", ALL, "extra", false],
+    ["gpt-5.5", ALL, "extra", false],
+    ["gpt-5.1", ["low", "medium", "high"], null, false],
+    ["gpt-6.3-astra", ALL, null, true],
+    ["gpt-6-luna", ALL, null, true],
+    ["gpt-5.6-sol", ALL, null, false],
+  ])("Codex with the Model %s", (model, efforts, max, fast) => {
+    const options = codexCapabilities(model);
+    expect(options).toMatchObject({ efforts, fast });
+    expect(options.sameAs("max")).toBe(max);
+  });
+
+  it.each<[ClaudeOptions, object]>([
+    [
+      { model: "opus", effort: "medium" },
+      { model: "opus", effort: "medium" },
+    ],
+    [
+      { model: "opus", effort: "high", exactEffort: "extra" },
+      { model: "opus", effort: "xhigh" },
+    ],
+    [
+      { model: "sonnet", effort: "high", exactEffort: "max" },
+      { model: "sonnet", effort: "max" },
+    ],
+    [{ model: "haiku", effort: "high", exactEffort: "max" }, { model: "haiku" }],
+    [{ model: "sonnet" }, { model: "sonnet" }],
+  ])("the Claude Code command of %o", (saved, command) => {
+    expect(claudeCommand(saved)).toEqual(command);
+  });
+
+  it.each<[CodexOptions, object]>([
+    [{}, {}],
+    [{ effort: "low" }, { effort: "low" }],
+    [{ effort: "high", exactEffort: "extra" }, { effort: "xhigh" }],
+    [{ effort: "high", exactEffort: "max" }, { effort: "xhigh" }],
+    [
+      { model: "gpt-6-sol", effort: "high", exactEffort: "max", speed: "fast" },
+      { model: "gpt-6-sol", effort: "max", speed: "fast" },
+    ],
+    // The new Model has none of the saved options.
+    [
+      { model: "gpt-5.1", effort: "high", exactEffort: "extra", speed: "fast" },
+      { model: "gpt-5.1", effort: "high" },
+    ],
+    [{ speed: "fast" }, {}],
+  ])("the Codex command of %o", (saved, command) => {
+    expect(codexCommand(saved)).toEqual(command);
+  });
+});
+
+describe("The remote file and an older version", () => {
+  const file = {
+    version: 1,
+    models: {
+      "openai/gpt-9": { effort: { low: "low", high: "high", max: "max" }, extra: "xhigh", fast: true },
+      "openai/gpt-9-new": { effort: { high: "high" }, extra: "ultra", fast: "very" },
+    },
+  };
+
+  it("reads `extra` and `fast`, and an unknown value hides only that option", () => {
+    const { models } = ModelCatalogFile.parse(file);
+    expect(supportedEfforts(ref("openai", "gpt-9"), models)).toEqual(["low", "high", "extra", "max"]);
+    expect(supportsFast(ref("openai", "gpt-9"), models)).toBe(true);
+    expect(supportedEfforts(ref("openai", "gpt-9-new"), models)).toEqual(["high"]);
+    expect(supportsFast(ref("openai", "gpt-9-new"), models)).toBe(false);
+  });
+
+  it("is a file that the parser before these options reads", () => {
+    const released = z.object({
+      version: z.literal(1),
+      models: z.record(
+        z.string(),
+        z.object({
+          effort: z
+            .partialRecord(
+              z.enum(["low", "medium", "high", "max"]),
+              z.enum(["minimal", "low", "medium", "high", "xhigh", "max"]),
+            )
+            .nullable(),
+        }),
+      ),
+    });
+    expect(released.parse(file).models["openai/gpt-9"]).toEqual({ effort: { low: "low", high: "high", max: "max" } });
+    // The server sends its catalog to each app, also to an older one.
+    released.parse({ version: 1, models: JSON.parse(JSON.stringify(MODEL_CATALOG)) });
   });
 });
 

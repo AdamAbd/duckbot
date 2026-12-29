@@ -2,6 +2,7 @@ import { createApiClient, type ApiClient } from "@duckbot/data";
 import {
   MODEL_KEY_BINDINGS,
   MODEL_KEY_NAMES,
+  slotEffort,
   type Effort,
   type ModelRef,
   type SlotAssignment,
@@ -62,7 +63,7 @@ async function start(options: StartServersOptions) {
   return { servers, api, socket };
 }
 
-const slot = (model: ModelRef, effort: Effort): SlotAssignment => ({ model, effort });
+const slot = (model: ModelRef, effort: Effort): SlotAssignment => ({ model, ...slotEffort(effort) });
 
 /** Send one message and wait for one of these states. */
 async function send(
@@ -182,6 +183,23 @@ describe("with AI Gateway", () => {
   afterAll(() => {
     s?.socket.close();
     s?.servers.stop();
+  });
+
+  it("sends a saved Extra and Fast to the vendor (M36-2)", async () => {
+    for (const [model, fields] of [
+      [LUNA, { service_tier: "fast", reasoning: { effort: "xhigh" } }],
+      [
+        { vendor: "anthropic", model: "claude-opus-5-5" },
+        { speed: "fast", output_config: { effort: "xhigh" } },
+      ],
+    ] as const) {
+      const main: SlotAssignment = { ...slot(model, "extra"), speed: "fast" };
+      expect((await s.api.setModelSlots({ main, background: null, backup: null })).main).toEqual(main);
+      vendors.calls.length = 0;
+      const { status } = await send(s.api, s.socket, "Hello duck");
+      expect({ status, refused: vendors.refusals() }).toEqual({ status: "done", refused: [] });
+      expect(vendors.calls[0]!.body).toMatchObject({ model: model.model, ...fields });
+    }
   });
 
   it.each([

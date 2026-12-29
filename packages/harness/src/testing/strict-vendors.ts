@@ -92,6 +92,7 @@ function googleProblem(model: string, body: Json, issued: Map<string, string>): 
     else {
       if ("thinkingBudget" in thinking) return "Use thinking_level for this model.";
       const levels = model === "gemini-3-pro-preview" ? ["LOW", "HIGH"] : ["LOW", "MEDIUM", "HIGH"];
+      if (/^gemini-(4-neon|4-hydrogen|helium)$/.test(model)) levels.push("XHIGH");
       if (!levels.includes(thinking.thinkingLevel)) return `Thinking level ${thinking.thinkingLevel} is not supported.`;
     }
   }
@@ -119,7 +120,19 @@ function openaiEfforts(model: string): string[] {
   if (model.startsWith("gpt-5-pro")) return ["high"];
   if (/^gpt-5\.\d-pro/.test(model)) return ["medium", "high", "xhigh"];
   if (/^gpt-(5\.6|6)/.test(model)) return ["none", "low", "medium", "high", "xhigh", "max"];
+  if (/^gpt-5\.(2|3-codex|4|5)(-codex|-mini|-nano)?$/.test(model) && model !== "gpt-5.5-mini")
+    return ["none", "low", "medium", "high", "xhigh"];
   return /^(gpt-5|o\d)/.test(model) ? ["low", "medium", "high"] : [];
+}
+/** `service_tier` of OpenAI and OpenRouter. OpenAI accepts it only for the Models with a Fast price. */
+function tierProblem(model: string, body: Json): string | null {
+  if (!("service_tier" in body)) return null;
+  if (body.service_tier !== "fast") return `Invalid value for 'service_tier': ${body.service_tier}.`;
+  const openai =
+    /^gpt-(4o|4\.1|5\.4)(-mini)?$|^gpt-(5\.[1235]|5\.3-codex|5\.6-(luna|sol|terra)|6(\.\d)?-(astra|luna|sol|terra)(-healthcare)?)$/;
+  return openai.test(model) || /^claude-(opus-5\.5|fable-5\.2)$/.test(model)
+    ? null
+    : `Fast is not available for ${model}.`;
 }
 
 function chatProblem(vendor: "openai" | "openrouter" | "compatible", body: Json): string | null {
@@ -130,11 +143,17 @@ function chatProblem(vendor: "openai" | "openrouter" | "compatible", body: Json)
       if (!["max", "xhigh", "high", "medium", "low", "minimal", "none"].includes(body.reasoning.effort))
         return "Invalid value for 'reasoning.effort'.";
     }
+    const tier = body.model.startsWith("openai/gpt-4")
+      ? "service_tier" in body && "No endpoints found."
+      : tierProblem(String(body.model).replace(/^\w+\//, ""), body);
+    if (tier) return tier;
   } else {
     if ("reasoning" in body) return "Unknown parameter: 'reasoning'.";
     const effort = body.reasoning_effort as string | undefined;
     if (vendor === "openai" && String(body.model).includes("/")) return `The model '${body.model}' does not exist.`;
     const id = String(body.model).replace(/^openai\//, "");
+    const tier = vendor === "openai" ? tierProblem(id, body) : "service_tier" in body && "Unknown parameter.";
+    if (tier) return tier;
     if (effort && !openaiEfforts(id).includes(effort)) return `Unsupported value: 'reasoning_effort' ${effort}.`;
     if (effort && vendor === "openai" && body.tools?.length && newerOpenAI(id))
       return "Function tools with reasoning_effort are not supported. Use /v1/responses.";
@@ -158,6 +177,8 @@ function chatProblem(vendor: "openai" | "openrouter" | "compatible", body: Json)
 
 function responsesProblem(body: Json): string | null {
   if ("reasoning_effort" in body) return "Unsupported parameter: 'reasoning_effort'.";
+  const tier = tierProblem(body.model, body);
+  if (tier) return tier;
   const effort = body.reasoning?.effort as string | undefined;
   return effort && !openaiEfforts(body.model).includes(effort)
     ? `Unsupported value: 'reasoning.effort' ${effort}.`
@@ -167,6 +188,10 @@ function responsesProblem(body: Json): string | null {
 function anthropicProblem(body: Json): string | null {
   if ("reasoning_effort" in body || "reasoning" in body) return "Extra inputs are not permitted";
   const effort = body.output_config?.effort as string | undefined;
+  if ("service_tier" in body) return "Fast is `speed`.";
+  if ("speed" in body && (body.speed !== "fast" || !/^claude-(opus-5-5|(fable|mythos)-5-2)$/.test(body.model)))
+    return "speed: this model does not support fast mode.";
+  if (effort === "xhigh" && /-4-6(-|$)|mythos-preview/.test(body.model)) return "This model does not support xhigh.";
   const budget = /-(4-5|4-1)(-|$)/.test(body.model);
   if (effort && (budget || !["low", "medium", "high", "xhigh", "max"].includes(effort)))
     return "This model does not support the effort parameter.";

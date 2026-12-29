@@ -1,4 +1,12 @@
-import { ChatMessage, Effort, presetPolicy, type MessagePart, type ModelRef } from "@duckbot/domain";
+import {
+  ChatMessage,
+  Effort,
+  presetPolicy,
+  SlotAssignment,
+  slotEffort,
+  type MessagePart,
+  type ModelRef,
+} from "@duckbot/domain";
 import type { StreamChunk } from "@tanstack/ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { strictVendors, type VendorAnswer } from "../testing/strict-vendors";
@@ -40,15 +48,23 @@ function turn(
   send: typeof fetch,
   {
     effort = "medium",
+    speed,
+    slot = {},
     config = {},
     parentRunId,
     ...deps
-  }: Partial<TurnDeps> & { effort?: Effort; config?: RouterConfig; parentRunId?: string } = {},
+  }: Partial<TurnDeps> & {
+    effort?: Effort;
+    speed?: "fast";
+    slot?: Partial<SlotAssignment>;
+    config?: RouterConfig;
+    parentRunId?: string;
+  } = {},
 ) {
   const chunks: StreamChunk[] = [];
   const usage: unknown[] = [];
   const [first, ...rest] = models.map((model) => ({
-    ...createModelAdapter({ model, effort }, resolveModelEndpoint(config, model), {
+    ...createModelAdapter({ model, ...slotEffort(effort), speed, ...slot }, resolveModelEndpoint(config, model), {
       apiKey: "sample-key",
       fetch: send,
     }),
@@ -79,33 +95,42 @@ describe("Effort at strict vendors", () => {
   type Fields = Partial<Record<Effort, unknown>>;
   const at = (values: Partial<Record<Effort, string>>, field: (value: string) => unknown): Fields =>
     Object.fromEntries(Object.entries(values).map(([level, value]) => [level, field(value)]));
-  const LEVELS = { low: "low", medium: "medium", high: "high", max: "max" };
+  const LEVELS = { low: "low", medium: "medium", high: "high", extra: "xhigh", max: "max" };
+  /** A Model without `xhigh` gets `high` for a saved `Extra`. */
+  const NO_EXTRA = { ...LEVELS, extra: "high" };
+  /** The highest value is `xhigh`. `Max` keeps the value from before `Extra`. */
   const NO_MAX = { ...LEVELS, max: "high" };
+  const TO_HIGH = { ...NO_EXTRA, max: "high" };
   const thinking = (thinkingConfig: unknown) => ({ generationConfig: { thinkingConfig } });
 
   it.each<[ModelRef["vendor"], string, Fields]>([
-    ["openai", "gpt-5-mini", at(NO_MAX, (v) => ({ reasoning_effort: v }))],
+    ["openai", "gpt-5-mini", at(TO_HIGH, (v) => ({ reasoning_effort: v }))],
+    ["openai", "gpt-5.2", at(NO_MAX, (v) => ({ reasoning_effort: v }))],
+    ["openai", "gpt-5.5", at(NO_MAX, (effort) => ({ reasoning: { effort } }))],
     ["openai", "gpt-6-luna", at(LEVELS, (effort) => ({ reasoning: { effort } }))],
     ["anthropic", "claude-sonnet-5-5", at(LEVELS, (effort) => ({ output_config: { effort } }))],
-    ["google", "gemini-3-flash", at(NO_MAX, (v) => thinking({ thinkingLevel: v.toUpperCase() }))],
+    ["anthropic", "claude-sonnet-4-6", at(NO_EXTRA, (effort) => ({ output_config: { effort } }))],
+    ["google", "gemini-3-flash", at(TO_HIGH, (v) => thinking({ thinkingLevel: v.toUpperCase() }))],
     ["google", "gemini-helium", at(NO_MAX, (v) => thinking({ thinkingLevel: v.toUpperCase() }))],
     [
       "google",
       "gemini-3-pro-preview",
-      at({ low: "LOW", medium: "LOW", high: "HIGH", max: "HIGH" }, (v) => thinking({ thinkingLevel: v })),
+      at({ low: "LOW", medium: "LOW", high: "HIGH", extra: "HIGH", max: "HIGH" }, (v) =>
+        thinking({ thinkingLevel: v }),
+      ),
     ],
     ...(["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite"] as const).map(
       (model): [ModelRef["vendor"], string, Fields] => [
         "google",
         model,
-        at({ low: "1024", medium: "8192", high: "24576", max: "24576" }, (v) =>
+        at({ low: "1024", medium: "8192", high: "24576", extra: "24576", max: "24576" }, (v) =>
           thinking({ thinkingBudget: Number(v) }),
         ),
       ],
     ),
     ["openrouter", "anthropic/claude-sonnet-5.5", at(LEVELS, (effort) => ({ reasoning: { effort } }))],
-    ["openrouter", "google/gemini-3-flash", at(NO_MAX, (effort) => ({ reasoning: { effort } }))],
-    ["vercel-ai-gateway", "openai/gpt-5-mini", at(NO_MAX, (v) => ({ reasoning_effort: v }))],
+    ["openrouter", "google/gemini-3-flash", at(TO_HIGH, (effort) => ({ reasoning: { effort } }))],
+    ["vercel-ai-gateway", "openai/gpt-5-mini", at(TO_HIGH, (v) => ({ reasoning_effort: v }))],
   ])("sends the correct field for %s %s at each level, and no vendor refuses it", async (vendor, model, fields) => {
     const vendors = strictVendors();
     for (const effort of Effort.options)
@@ -117,7 +142,7 @@ describe("Effort at strict vendors", () => {
         if (vendor === "google") expect(Object.keys(body.generationConfig.thinkingConfig)).toHaveLength(1);
       }
     expect(vendors.refusals()).toEqual([]);
-    expect(vendors.calls).toHaveLength(vendor === "vercel-ai-gateway" ? 4 : 8);
+    expect(vendors.calls).toHaveLength(Effort.options.length * (vendor === "vercel-ai-gateway" ? 1 : 2));
   });
 
   it.each<ModelRef>([
@@ -131,6 +156,136 @@ describe("Effort at strict vendors", () => {
       expect(refused).toBeNull();
       expect(JSON.stringify(body)).not.toMatch(/reasoning|thinking|effort/i);
     }
+  });
+});
+
+describe("Speed at strict vendors", () => {
+  type Body = Record<string, unknown>;
+  const LOCAL = { MODEL_BASE_URL: "http://localhost:4014/v1" };
+
+  /** The body of the one request of a turn. */
+  async function body(model: ModelRef, options: { speed?: "fast"; config?: RouterConfig }) {
+    const vendors = strictVendors();
+    const { result } = await turn([model], vendors.fetch, options);
+    expect(vendors.refusals()).toEqual([]);
+    expect(result.status).toBe("done");
+    expect(vendors.calls).toHaveLength(1);
+    return vendors.calls[0]!.body as Body;
+  }
+
+  it.each<[ModelRef["vendor"], string, Body]>([
+    ["openai", "gpt-6.3-astra", { service_tier: "fast" }],
+    ["openai", "gpt-5.2", { service_tier: "fast" }],
+    // Fast without Effort.
+    ["openai", "gpt-4.1", { service_tier: "fast" }],
+    ["anthropic", "claude-opus-5-5", { speed: "fast" }],
+    ["anthropic", "claude-fable-5-2", { speed: "fast" }],
+    ["openrouter", "openai/gpt-5.5", { service_tier: "fast" }],
+    ["openrouter", "anthropic/claude-opus-5.5", { service_tier: "fast" }],
+  ])("Fast adds only its field to the request of %s %s", async (vendor, model, field) => {
+    for (const config of [{}, GATEWAY]) {
+      const standard = await body({ vendor, model }, { config });
+      expect(JSON.stringify(standard)).not.toMatch(/service_tier|serviceTier|"speed"/);
+      expect(await body({ vendor, model }, { config, speed: "fast" })).toEqual({ ...standard, ...field });
+    }
+  });
+
+  it.each<[ModelRef["vendor"], string]>([
+    ["openai", "gpt-5.4-nano"],
+    ["anthropic", "claude-opus-5-6"],
+    ["google", "gemini-helium"],
+    ["openrouter", "anthropic/claude-opus-5.6"],
+    ["openrouter", "meta-llama/llama-3.3-70b-instruct"],
+    ["vercel-ai-gateway", "openai/gpt-5.5"],
+  ])("a saved Fast does not change the request of %s %s, which has no Fast", async (vendor, model) => {
+    expect(await body({ vendor, model }, { speed: "fast" })).toEqual(await body({ vendor, model }, {}));
+  });
+
+  it.each(PROTOCOLS)("MODEL_BASE_URL never gets a speed for $vendor $model", async (model) => {
+    const bodies: unknown[] = [];
+    const send: typeof fetch = async (url, init) => {
+      bodies.push(await new Request(url, init).json());
+      return new Response("no", { status: 400 });
+    };
+    const fast = model.vendor === "anthropic" ? { ...model, model: "claude-opus-5-5" } : model;
+    await turn([fast], send, { config: LOCAL });
+    await turn([fast], send, { config: LOCAL, speed: "fast" });
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toEqual(bodies[0]);
+  });
+
+  const tool = expect.objectContaining({ name: "get_current_model" });
+  it.each<[string, unknown, RouterConfig, Body]>([
+    [
+      "OpenAI",
+      { model: { vendor: "openai", model: "gpt-5.5" }, effort: "max" },
+      {},
+      {
+        model: "gpt-5.5",
+        store: false,
+        stream: true,
+        instructions: "Be short.",
+        input: [expect.objectContaining({ role: "user" })],
+        reasoning: { effort: "high", summary: "auto" },
+        tools: [tool],
+      },
+    ],
+    [
+      "Anthropic",
+      { model: { vendor: "anthropic", model: "claude-opus-5-5" }, effort: "high" },
+      GATEWAY,
+      {
+        model: "claude-opus-5-5",
+        max_tokens: expect.any(Number),
+        stream: true,
+        system: expect.anything(),
+        messages: [expect.objectContaining({ role: "user" })],
+        output_config: { effort: "high" },
+        thinking: expect.anything(),
+        tools: [tool],
+      },
+    ],
+    [
+      "MODEL_BASE_URL",
+      { model: { vendor: "openai", model: "gpt-5.5" }, effort: "low" },
+      LOCAL,
+      {
+        model: "gpt-5.5",
+        stream: true,
+        stream_options: { include_usage: true },
+        messages: [expect.objectContaining({ role: "system" }), expect.objectContaining({ role: "user" })],
+        reasoning_effort: "low",
+        tools: [expect.objectContaining({ type: "function" })],
+      },
+    ],
+  ])("does not change the full request of a slot from before Extra and Fast: %s", async (_, saved, config, full) => {
+    const slot = SlotAssignment.parse(saved);
+    let sent: unknown;
+    const send: typeof fetch = async (url, init) => {
+      sent ??= await new Request(url, init).json();
+      return new Response("no", { status: 400 });
+    };
+    const model = slot.model;
+    await turn([model], send, { slot, config, tools: [] });
+    expect(sent).toEqual(full);
+  });
+
+  it.each<ModelRef>([
+    { vendor: "anthropic", model: "claude-sonnet-4-6" },
+    { vendor: "google", model: "gemini-3-flash" },
+    { vendor: "openai", model: "gpt-5.4-nano" },
+    { vendor: "openrouter", model: "meta-llama/llama-3.3-70b-instruct" },
+  ])("a Backup Model $vendor $model without Extra or Fast gets a valid request", async (backup) => {
+    const busy = { status: 529, body: { error: { message: "Overloaded" } } };
+    // The adapter of Anthropic sends a failed request three times.
+    const vendors = strictVendors([busy, busy, busy, { text: "Backup" }]);
+    const main = { vendor: "anthropic", model: "claude-opus-5-5" } as const;
+    const { result } = await turn([main, backup], vendors.fetch, { effort: "extra", speed: "fast" });
+    expect(result).toMatchObject({ status: "done", usedBackup: true });
+    expect(vendors.calls[0]!.body).toMatchObject({ speed: "fast", output_config: { effort: "xhigh" } });
+    const last = vendors.calls.at(-1)!;
+    expect(last.refused).toBeNull();
+    expect(JSON.stringify(last.body)).not.toMatch(/service_tier|"speed"/);
   });
 });
 

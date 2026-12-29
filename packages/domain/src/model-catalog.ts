@@ -1,6 +1,15 @@
 import { z } from "zod";
 
-import { canonicalModelId, Effort, SPEECH_ONLY_VENDORS, type ModelRef, type ModelVendor } from "./brain";
+import {
+  canonicalModelId,
+  Effort,
+  effortOf,
+  SPEECH_ONLY_VENDORS,
+  type ClaudeOptions,
+  type CodexOptions,
+  type ModelRef,
+  type ModelVendor,
+} from "./brain";
 
 /** The Effort values that vendors accept in a request, from lowest to highest. */
 export const VendorEffortValue = z.enum(["minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -30,9 +39,16 @@ export const isVisibleModelType = (type: ModelType): type is VisibleModelType =>
 /** An optional type in saved data and in the remote file. A type from a newer version hides its Model. */
 export const OptionalModelType = ModelType.optional().catch("other");
 
-/** What one Model can do. `effort: null`: the Model takes no Effort. */
+/**
+ * What one Model can do. `effort: null`: the Model takes no Effort. An older parser refuses an unknown level in `effort`,
+ * and ignores an unknown field. So `Extra` has a field of its own, here and in the remote file.
+ */
 export const ModelCapabilities = z.object({
   effort: EffortLevels.nullable(),
+  /** The vendor value of `Extra`. Absent: the Model does not have this level. */
+  extra: VendorEffortValue.optional().catch(undefined),
+  /** The Model has a Fast speed in the API of its vendor. */
+  fast: z.boolean().optional().catch(undefined),
   /** The picker offers this Model to each User of its vendor, until the User turns it off. */
   suggested: z.boolean().optional(),
   /** Absent: `modelType()` uses the live list of the vendor, then the Model ID. */
@@ -67,26 +83,28 @@ const LOW_TO_HIGH: EffortLevels = { low: "low", medium: "medium", high: "high", 
 const MEDIUM_TO_HIGH: EffortLevels = { medium: "medium", high: "high", max: "high" };
 
 /**
- * The offline snapshot. A Model that is not here has no Effort. Checked on 28 December 2026 against:
+ * The offline snapshot. A Model that is not here has no Effort. `Extra` is `xhigh` at each vendor. Checked on 28 December
+ * 2026, and for `Extra` on 29 December 2026, against:
  * - https://platform.claude.com/docs/en/build-with-claude/effort
  * - https://developers.openai.com/api/docs/guides/reasoning and the page of each Model
  * - https://aistudio.google.com/docs/thinking and https://aistudio.google.com/docs/openai
+ * - https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta (`XHIGH` in `generateContent`)
  * - https://openrouter.ai/docs/guides/best-practices/reasoning-tokens
  * - https://vercel.com/docs/ai-gateway/models-and-providers/reasoning
  * - https://models.dev/api.json (`reasoning_options`) and `@tanstack/ai-openai`, for the full list of Model IDs
- *
- * Some Models also accept `xhigh`. No Duck Bot level selects it before M36 adds `Extra`.
  */
-const SNAPSHOT: [vendor: "anthropic" | "openai" | "google", levels: EffortLevels, ids: string][] = [
+const SNAPSHOT: [vendor: "anthropic" | "openai" | "google", levels: EffortLevels, ids: string, extra?: "extra"][] = [
   [
     "anthropic",
     LOW_TO_MAX,
     `claude-fable-5 claude-fable-5-1 claude-fable-5-2 claude-fable-5-2-fast
-     claude-mythos-preview claude-mythos-5 claude-mythos-5-1 claude-mythos-5-2
-     claude-opus-4-6 claude-opus-4-7 claude-opus-4-8 claude-opus-5 claude-opus-5-fast claude-opus-5-5
+     claude-mythos-5 claude-mythos-5-1 claude-mythos-5-2
+     claude-opus-4-7 claude-opus-4-8 claude-opus-5 claude-opus-5-fast claude-opus-5-5
      claude-opus-5-5-fast claude-opus-5-6
-     claude-sonnet-4-6 claude-sonnet-5 claude-sonnet-5-5 claude-sonnet-5-6 claude-haiku-5-5`,
+     claude-sonnet-5 claude-sonnet-5-5 claude-sonnet-5-6 claude-haiku-5-5`,
+    "extra",
   ],
+  ["anthropic", LOW_TO_MAX, "claude-mythos-preview claude-opus-4-6 claude-sonnet-4-6"],
   // Sonnet 4.5 and Haiku 4.5 take a token budget. The adapter has one for each level up to `high`.
   ["anthropic", LOW_TO_HIGH, "claude-opus-4-5 claude-sonnet-4-5 claude-haiku-4-5"],
   [
@@ -101,6 +119,7 @@ const SNAPSHOT: [vendor: "anthropic" | "openai" | "google", levels: EffortLevels
      gpt-6.2-astra gpt-6.2-astra-fast gpt-6.2-astra-pro gpt-6.2-astra-healthcare
      gpt-6.2-sol gpt-6.2-sol-fast gpt-6.2-sol-pro gpt-6.2-sol-healthcare
      gpt-6.3-astra gpt-6.3-astra-fast gpt-6.3-astra-healthcare`,
+    "extra",
   ],
   [
     "openai",
@@ -108,10 +127,17 @@ const SNAPSHOT: [vendor: "anthropic" | "openai" | "google", levels: EffortLevels
     `o1 o1-pro o3 o3-pro o3-mini o4-mini
      gpt-5 gpt-5-mini gpt-5-nano gpt-5-codex
      gpt-5.1 gpt-5.1-codex gpt-5.1-codex-max gpt-5.1-codex-mini gpt-5.1-thinking gpt-5.1-thinking-fast
-     gpt-5.2 gpt-5.2-fast gpt-5.2-codex gpt-5.3-codex gpt-5.3-codex-fast
-     gpt-5.4 gpt-5.4-fast gpt-5.4-mini gpt-5.4-mini-fast gpt-5.4-nano gpt-5.5 gpt-5.5-fast gpt-5.5-mini`,
+     gpt-5.5-mini`,
   ],
-  ["openai", MEDIUM_TO_HIGH, "gpt-5.2-pro gpt-5.4-pro gpt-5.5-pro"],
+  // `xhigh` is the highest level of these Models. A saved `Max` keeps its earlier value, `high`.
+  [
+    "openai",
+    LOW_TO_HIGH,
+    `gpt-5.2 gpt-5.2-fast gpt-5.2-codex gpt-5.3-codex gpt-5.3-codex-fast
+     gpt-5.4 gpt-5.4-fast gpt-5.4-mini gpt-5.4-mini-fast gpt-5.4-nano gpt-5.5 gpt-5.5-fast`,
+    "extra",
+  ],
+  ["openai", MEDIUM_TO_HIGH, "gpt-5.2-pro gpt-5.4-pro gpt-5.5-pro", "extra"],
   ["openai", { high: "high" }, "gpt-5-pro"],
   [
     "google",
@@ -119,11 +145,35 @@ const SNAPSHOT: [vendor: "anthropic" | "openai" | "google", levels: EffortLevels
     `gemini-2.5-pro gemini-2.5-flash gemini-2.5-flash-lite
      gemini-3-pro gemini-3-flash gemini-3.1-pro gemini-3.1-pro-preview-customtools gemini-3.1-flash-lite
      gemini-3.5-flash gemini-3.5-flash-lite gemini-3.6-flash gemini-3.7-flash gemini-3.8-flash
-     gemini-4-argon gemini-4-carbon gemini-4-hydrogen gemini-4-neon gemini-4-neon-fast gemini-helium
+     gemini-4-argon gemini-4-carbon gemini-4-neon-fast
      gemini-pro-latest gemini-flash-latest gemini-flash-lite-latest`,
   ],
+  ["google", LOW_TO_HIGH, "gemini-4-hydrogen gemini-4-neon gemini-helium", "extra"],
   ["google", { low: "low", high: "high", max: "high" }, "gemini-3-pro-preview"],
 ];
+
+const keys = (vendor: ModelVendor, ids: string) => ids.split(/\s+/).map((id) => `${vendor}/${id}`);
+
+/**
+ * The Models with a Fast speed. Checked on 29 December 2026 against:
+ * - https://developers.openai.com/api/docs/guides/fast-mode and https://developers.openai.com/api/docs/pricing
+ * - https://platform.claude.com/docs/en/build-with-claude/fast-mode. Opus 5 needs a separate agreement with Anthropic.
+ * - https://openrouter.ai/docs/guides/features/service-tiers and the endpoint list of each Model at OpenRouter
+ *
+ * Google has priority processing, but its page confirms it only for the Interactions API, which chat does not use.
+ */
+const FAST = new Set([
+  ...keys("anthropic", "claude-fable-5-2 claude-mythos-5-2 claude-opus-5-5"),
+  ...keys(
+    "openai",
+    `gpt-4o gpt-4o-mini gpt-4.1 gpt-4.1-mini gpt-5.1 gpt-5.2 gpt-5.3-codex gpt-5.4 gpt-5.4-mini gpt-5.5
+     gpt-5.6-luna gpt-5.6-sol gpt-5.6-terra
+     gpt-6-astra gpt-6-astra-healthcare gpt-6-luna gpt-6-luna-healthcare gpt-6-sol
+     gpt-6.1-sol gpt-6.1-sol-healthcare gpt-6.1-terra gpt-6.1-terra-healthcare
+     gpt-6.2-astra gpt-6.2-astra-healthcare gpt-6.2-sol gpt-6.2-sol-healthcare
+     gpt-6.3-astra gpt-6.3-astra-healthcare`,
+  ),
+]);
 
 /**
  * Models that are not for chat. Checked on 28 December 2026 against the Model lists of
@@ -157,10 +207,13 @@ const NOT_FOR_CHAT: [vendor: "openai" | "google", type: ModelType, ids: string][
 ];
 
 const entries = (vendor: ModelVendor, ids: string, model: ModelCapabilities) =>
-  ids.split(/\s+/).map((id) => [`${vendor}/${id}`, model] as const);
+  keys(vendor, ids).map((key) => [key, FAST.has(key) ? { ...model, fast: true } : model] as const);
 
 export const MODEL_CATALOG: ModelCatalog = Object.fromEntries([
-  ...SNAPSHOT.flatMap(([vendor, effort, ids]) => entries(vendor, ids, { effort, type: "chat" })),
+  ...SNAPSHOT.flatMap(([vendor, effort, ids, extra]) =>
+    entries(vendor, ids, { effort, type: "chat", ...(extra ? { extra: "xhigh" } : {}) }),
+  ),
+  ...entries("openai", "gpt-4o gpt-4o-mini gpt-4.1 gpt-4.1-mini", { effort: null, type: "chat" }),
   ...NOT_FOR_CHAT.flatMap(([vendor, type, ids]) => entries(vendor, ids, { effort: null, type })),
 ]);
 
@@ -245,28 +298,53 @@ export function modelType(ref: ModelRef, catalog: ModelCatalog = MODEL_CATALOG, 
 export const isChatModel = (ref: ModelRef, catalog?: ModelCatalog, listed?: ModelType) =>
   modelType(ref, catalog, listed) === "chat";
 
-/** The Effort levels that the User can select for a Model, lowest first. Empty: the Model takes no Effort. */
-export function supportedEfforts(ref: ModelRef, catalog?: ModelCatalog): Effort[] {
-  const levels = modelCapabilities(ref, catalog)?.effort;
-  return levels ? Effort.options.filter((e) => levels[e]) : [];
+/** The vendor value of each level of a Model. Vercel AI Gateway gives a Gemini Model no more than `high`. */
+function modelLevels(ref: ModelRef, catalog?: ModelCatalog): EffortLevels {
+  const model = modelCapabilities(ref, catalog);
+  if (!model?.effort) return {};
+  const extra = ref.vendor === "vercel-ai-gateway" && ref.model.startsWith("google/") ? undefined : model.extra;
+  return extra ? { ...model.effort, extra } : model.effort;
 }
 
-/** The supported level nearest to `effort`, the lower one of two. `null`: the Model takes no Effort. */
-export function nearestEffort(ref: ModelRef, effort: Effort, catalog?: ModelCatalog): Effort | null {
-  const wanted = Effort.options.indexOf(effort);
-  const distance = (e: Effort) => Math.abs(Effort.options.indexOf(e) - wanted);
-  return supportedEfforts(ref, catalog).reduce<Effort | null>(
-    (best, e) => (best === null || distance(e) < distance(best) ? e : best),
-    null,
-  );
+/**
+ * The levels that the User can select, lowest first. A `Max` below `Extra` is there only while it is the `saved` level:
+ * the vendor has no `max`, and the request of an earlier choice must not change.
+ */
+function selectable(levels: EffortLevels, saved?: Effort): Effort[] {
+  const { extra, max } = levels;
+  const rank = (value: VendorEffortValue) => VendorEffortValue.options.indexOf(value);
+  const weakMax = extra && max && rank(max) < rank(extra);
+  return Effort.options.filter((e) => levels[e] && (e !== "max" || !weakMax || saved === "max"));
 }
 
-/** The lower level that gives the same vendor result as `effort`: `high` for `max` on many Models. */
-export function sameEffortAs(ref: ModelRef, effort: Effort, catalog?: ModelCatalog): Effort | null {
-  const levels = modelCapabilities(ref, catalog)?.effort;
-  const first = levels && supportedEfforts(ref, catalog).find((e) => levels[e] === levels[effort]);
+/** `Extra` is between two old levels, so it does not change which old level is nearest to a saved one. */
+const RANK: Record<Effort, number> = { low: 0, medium: 1, high: 2, extra: 2.5, max: 3 };
+
+function nearest(from: readonly Effort[], effort: Effort): Effort | null {
+  const distance = (e: Effort) => Math.abs(RANK[e] - RANK[effort]);
+  return from.reduce<Effort | null>((best, e) => (best === null || distance(e) < distance(best) ? e : best), null);
+}
+
+function sameLevel(levels: EffortLevels, effort: Effort): Effort | null {
+  const first = Effort.options.find((e) => levels[e] && levels[e] === levels[effort]);
   return first && first !== effort ? first : null;
 }
+
+/** The Effort levels that the User can select for a Model, lowest first. Empty: the Model takes no Effort. */
+export const supportedEfforts = (ref: ModelRef, catalog?: ModelCatalog, saved?: Effort): Effort[] =>
+  selectable(modelLevels(ref, catalog), saved);
+
+/** The level that a saved `effort` has at this Model: the nearest one, the lower of two. `null`: no Effort. */
+export const nearestEffort = (ref: ModelRef, effort: Effort, catalog?: ModelCatalog): Effort | null =>
+  nearest(supportedEfforts(ref, catalog, effort), effort);
+
+/** The level for a Model that the User selects now, from the level of the Model before it. */
+export const effortForNewModel = (ref: ModelRef, effort: Effort, catalog?: ModelCatalog): Effort | null =>
+  nearest(supportedEfforts(ref, catalog), effort);
+
+/** The lower level that gives the same vendor result as `effort`: `high` for `max` on many Models. */
+export const sameEffortAs = (ref: ModelRef, effort: Effort, catalog?: ModelCatalog): Effort | null =>
+  sameLevel(modelLevels(ref, catalog), effort);
 
 /**
  * The vendor value for the request, or `null` when the Model takes no Effort: then the request must
@@ -274,5 +352,90 @@ export function sameEffortAs(ref: ModelRef, effort: Effort, catalog?: ModelCatal
  */
 export function effortForModel(ref: ModelRef, effort: Effort, catalog?: ModelCatalog): VendorEffortValue | null {
   const level = nearestEffort(ref, effort, catalog);
-  return (level && modelCapabilities(ref, catalog)?.effort?.[level]) ?? null;
+  return (level && modelLevels(ref, catalog)[level]) ?? null;
 }
+
+/** The vendors with a documented field for Fast in the API that chat uses. */
+const FAST_VENDORS: readonly ModelVendor[] = ["openai", "anthropic", "openrouter"];
+
+/** OpenRouter has no fast endpoint for the GPT-4 Models. */
+const noFastEndpoint = (ref: ModelRef) => ref.vendor === "openrouter" && /^openai\/gpt-4/i.test(ref.model);
+
+/** True when the User can select Fast for a Model. A saved Fast has no function for a different Model. */
+export const supportsFast = (ref: ModelRef, catalog?: ModelCatalog): boolean =>
+  FAST_VENDORS.includes(ref.vendor) && !noFastEndpoint(ref) && modelCapabilities(ref, catalog)?.fast === true;
+
+// ------------------------------------------------------------------- Coding Agents
+
+/**
+ * The levels of Sonnet and Opus in Claude Code. Checked on 29 December 2026 against
+ * https://code.claude.com/docs/en/model-config. `ultracode` is not a level: it starts workflows with many agents, and the
+ * page of bare mode, which each Run with an API key uses, does not have workflows.
+ */
+const CLAUDE_LEVELS: EffortLevels = { low: "low", medium: "medium", high: "high", extra: "xhigh", max: "max" };
+
+/**
+ * The Models with Fast in Codex. A Run without a Model ID uses the default of the CLI, which Duck Bot does not know.
+ * Checked on 29 December 2026 against https://learn.chatgpt.com/docs/pricing and https://learn.chatgpt.com/docs/config-file/config-reference
+ */
+const CODEX_FAST = keys(
+  "openai",
+  "gpt-6-astra gpt-6-luna gpt-6-sol gpt-6.1-sol gpt-6.1-terra gpt-6.2-astra gpt-6.2-sol gpt-6.3-astra",
+);
+
+/** What the User can select for the Model of a Coding Agent. */
+export interface AgentOptions {
+  efforts: Effort[];
+  /** The lower level that gives the same result. */
+  sameAs: (effort: Effort) => Effort | null;
+  /** The level that a Run uses for a saved one: the Model can change after the level. */
+  levelFor: (effort: Effort) => Effort | null;
+  fast: boolean;
+}
+
+/**
+ * The levels of a Codex Model. Codex has `xhigh` for each Model, except the ones that the snapshot knows without it.
+ * `Max` is `xhigh` when the Model has no `max`, or when the snapshot does not know the Model.
+ */
+function codexLevels(model: string | undefined): EffortLevels {
+  const known = model ? modelCapabilities({ vendor: "openai", model }) : null;
+  const levels: EffortLevels = { low: "low", medium: "medium", high: "high" };
+  if (known && !known.extra) return levels;
+  return { ...levels, extra: "xhigh", max: known?.effort?.max === "max" ? "max" : "xhigh" };
+}
+
+const claudeLevels = (model: ClaudeOptions["model"]) => (model === "haiku" ? {} : CLAUDE_LEVELS);
+const agentOptions = (levels: EffortLevels, fast: boolean): AgentOptions => ({
+  efforts: selectable(levels),
+  sameAs: (effort) => sameLevel(levels, effort),
+  levelFor: (effort) => nearest(selectable(levels), effort),
+  fast,
+});
+
+export const claudeCapabilities = (model: ClaudeOptions["model"]) => agentOptions(claudeLevels(model), false);
+export const codexCapabilities = (model: string | undefined) =>
+  agentOptions(codexLevels(model), model !== undefined && CODEX_FAST.includes(`openai/${model.toLowerCase()}`));
+
+/** The values for the command of a Coding Agent. An absent value is not in the command. */
+export interface AgentCommand {
+  model?: string | undefined;
+  effort?: VendorEffortValue | undefined;
+  speed?: "fast" | undefined;
+}
+
+const agentValue = (levels: EffortLevels, saved: ClaudeOptions | CodexOptions) => {
+  const effort = effortOf(saved);
+  const level = effort && nearest(selectable(levels), effort);
+  return level ? levels[level] : undefined;
+};
+
+export const claudeCommand = (saved: ClaudeOptions): AgentCommand => ({
+  model: saved.model,
+  effort: agentValue(claudeLevels(saved.model), saved),
+});
+
+export const codexCommand = (saved: CodexOptions): AgentCommand => ({
+  model: saved.model,
+  effort: agentValue(codexLevels(saved.model), saved),
+  speed: saved.speed && codexCapabilities(saved.model).fast ? "fast" : undefined,
+});

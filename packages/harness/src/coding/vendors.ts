@@ -24,7 +24,7 @@ export const VENDOR_BINARIES: Record<CodingAgent, string> = { "claude-code": "cl
 export function vendorCommand(
   agent: CodingAgent,
   prompt: string,
-  options: { effort?: string; maxTurns?: number; model?: string } = {},
+  options: { effort?: string; maxTurns?: number; model?: string; speed?: "fast" } = {},
 ) {
   const p = shQuote(prompt);
   switch (agent) {
@@ -44,6 +44,7 @@ export function vendorCommand(
         'test -n "$CODEX_API_KEY" || test -n "$OPENAI_API_KEY" || { echo "Missing bearer"; exit 1; }; CODEX_API_KEY="${CODEX_API_KEY:-$OPENAI_API_KEY}" codex exec --json --sandbox workspace-write --skip-git-repo-check',
         options.model ? `--model ${shQuote(options.model)}` : "",
         options.effort ? `-c ${shQuote("model_reasoning_effort=" + JSON.stringify(options.effort))}` : "",
+        options.speed ? `-c ${shQuote('service_tier="fast"')}` : "",
         p,
       ]
         .filter(Boolean)

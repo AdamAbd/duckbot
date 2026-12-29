@@ -281,7 +281,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       },
     ],
     settings: [
-      { label: "Main model", words: ["Effort"] },
+      { label: "Main model", words: ["Effort", "Speed", "Fast"] },
       { label: "Background model" },
       { label: "Backup model" },
       { label: "Decision model", words: ["advanced", "Group", "Auto"], params: { show: ADVANCED } },
