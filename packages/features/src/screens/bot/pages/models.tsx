@@ -28,6 +28,7 @@ function agentHint(saved: BotSettings, computers?: ComputersView) {
   if (!computers) return "Check availability in Settings → Computers.";
   if (settings.execution === "cloud") return "Choose a Desktop or Instabox in Computers.";
   if (settings.execution === "computer") {
+    if (agent === "opencode") return "OpenCode needs a Desktop.";
     if (agent === "agy") return "Antigravity needs a Desktop.";
     const box = settings.sandboxAccount
       ? (computers.sandboxes ?? [computers.computer]).find((v) => (v.account ?? "PRIMARY") === settings.sandboxAccount)
@@ -44,6 +45,10 @@ function agentHint(saved: BotSettings, computers?: ComputersView) {
   if (settings.workingFolder && !desktop.folders.some((f) => f.path === settings.workingFolder))
     return "Choose an allowed working folder in Computers.";
   const detected = desktop.agents.find((a) => a.agent === agent);
+  if (agent === "opencode")
+    return detected?.installed && detected.version === "2.7.0"
+      ? "OpenCode uses your Anthropic key for direct chat. It has no sandbox."
+      : "Install OpenCode 2.7.0 on this Desktop.";
   if (agent === "claude-code" && detected?.installed) {
     if (settings.brain.claude?.desktopAuth !== "local_login")
       return "Uses your Anthropic API key from Models or Vault.";

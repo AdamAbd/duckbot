@@ -25,7 +25,8 @@ pub fn permission(agent: Agent, id: &str, input: &Value, decision: Decision) -> 
         .iter()
         .find(|o| o["kind"] == if allow { "allow_once" } else { "reject_once" });
     let outcome = match option.and_then(|o| o["optionId"].as_str()) {
-        Some(v) => json!({"outcome":"selected","optionId":v}),
+        Some(v) if agent != Agent::OpenCode || v == if allow { "once" } else { "reject" } => json!({"outcome":"selected","optionId":v}),
+        Some(_) => json!({"outcome":"cancelled"}),
         None => json!({"outcome":"cancelled"}),
     };
     Some(json!({"jsonrpc":"2.0","id":id,"result":{"outcome":outcome}}).to_string())
@@ -66,7 +67,8 @@ pub fn receive(
         let request = match (agent, method) {
             (Agent::Codex, "item/commandExecution/requestApproval") => Some(("command", p["command"].as_str())),
             (Agent::Codex, "item/fileChange/requestApproval") => Some(("file change", p["reason"].as_str())),
-            (Agent::Agy, "session/request_permission") => Some(("action", p["toolCall"]["title"].as_str())),
+            (Agent::OpenCode, "session/request_permission") if p["toolCall"]["name"] == "shell" || p["toolCall"]["rawInput"]["command"].is_string() => Some(("Bash", p["toolCall"]["title"].as_str())),
+            (Agent::Agy | Agent::OpenCode, "session/request_permission") => Some(("action", p["toolCall"]["title"].as_str())),
             _ => None,
         };
         if let Some((tool, detail)) = request {
@@ -85,7 +87,7 @@ pub fn receive(
                     )
                 }
                 // A folder in `rawInput` is a value of the Model, so it stays in `rest`.
-                (Agent::Agy, _) if !raw.is_null() => {
+                (Agent::Agy | Agent::OpenCode, _) if !raw.is_null() => {
                     let (command, rest) = split_input(raw, &["command"], false);
                     (Some(command), None, rest)
                 }
@@ -140,12 +142,18 @@ pub fn receive(
                     json!({"id":4,"method":"turn/start","params":{"threadId":thread,"effort":effort,"input":[{"type":"text","text":prompt}]}}),
                 )];
             }
+            (false, Some(1)) if agent == Agent::OpenCode && r["agentInfo"]["version"] != "2.7.0" => return fail(),
             (false, Some(1)) if r["protocolVersion"] == 1 => {
                 return vec![Write(
                     json!({"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":cwd,"mcpServers":[]}}),
                 )]
             }
             (false, Some(2)) => {
+                let safe;
+                let prompt = if agent == Agent::OpenCode && prompt.trim_start().starts_with('/') {
+                    safe = format!("User message:\n{prompt}");
+                    &safe
+                } else { prompt };
                 let Some(session) = r["sessionId"].as_str() else { return fail() };
                 return vec![Write(
                     json!({"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":session,"prompt":[{"type":"text","text":prompt}]}}),

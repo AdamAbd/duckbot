@@ -179,7 +179,7 @@ export const routines = sqliteTable("routines", {
     .default("cloud")
     .notNull(),
   /** Scheduled Coding Agent (M3): `claude-code`, `codex`, `agy`, or null. */
-  codingAgent: text("coding_agent", { enum: ["claude-code", "codex", "agy"] }),
+  codingAgent: text("coding_agent", { enum: ["claude-code", "codex", "agy", "opencode"] }),
   status: text("status", { enum: ["active", "paused"] })
     .default("active")
     .notNull(),
@@ -415,7 +415,7 @@ export const codingRuns = sqliteTable(
   {
     id: text("id").primaryKey(),
     kind: text("kind", { enum: ["coding-agent", "terminal", "skill-script"] }).notNull(),
-    agent: text("agent", { enum: ["claude-code", "codex", "agy"] }),
+    agent: text("agent", { enum: ["claude-code", "codex", "agy", "opencode"] }),
     executor: text("executor", { enum: ["desktop", "computer"] }).notNull(),
     desktopId: text("desktop_id"),
     computerId: text("computer_id"),

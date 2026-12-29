@@ -22,7 +22,7 @@ import { logEvent } from "../observability/log";
 export async function readVendorPolicy(kv: KVNamespace, agent: CodingAgent): Promise<VendorPolicy> {
   try {
     const raw = await kv.get(vendorPolicyKvKey(agent), "json");
-    if (raw === null) return DEFAULT_VENDOR_POLICIES[agent];
+    if (raw === null && agent !== "opencode") return DEFAULT_VENDOR_POLICIES[agent];
     const parsed = VendorPolicy.safeParse(raw);
     if (parsed.success && parsed.data.agent === agent) return parsed.data;
     logEvent("error", "vendor_policy.invalid", { kind: agent });

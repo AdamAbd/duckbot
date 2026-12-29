@@ -81,7 +81,9 @@ export function agentsOnComputers(view: ComputersView): AgentOnComputer[] {
 
 /** Antigravity needs a Desktop, so a Model Slot never offers it on a cloud Computer. */
 export const chatAgents = (view: ComputersView) =>
-  agentsOnComputers(view).filter(({ agent, computer }) => agent !== "agy" || computer.kind === "desktop");
+  agentsOnComputers(view).filter(
+    ({ agent, computer }) => (agent !== "agy" && agent !== "opencode") || computer.kind === "desktop",
+  );
 
 export const agentPlaceOf = ({ id, kind, account }: AgentComputer): AgentPlace =>
   kind === "desktop" ? { id, kind } : { id, kind: "computer", account: account ?? "PRIMARY" };

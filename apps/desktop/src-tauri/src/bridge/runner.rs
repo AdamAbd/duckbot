@@ -282,6 +282,16 @@ impl Runner {
             .locator
             .find(start.agent.binary())
             .ok_or_else(|| BridgeError::new(ErrorCode::AgentNotInstalled, "the Coding Agent is not installed on this Desktop"))?;
+        let isolated = if start.agent == Agent::OpenCode {
+            if !cfg!(any(target_os = "macos", target_os = "linux")) {
+                return Err(BridgeError::new(ErrorCode::AuthNotAllowed, "OpenCode needs macOS or Linux."));
+            }
+            let detected = agents::detect_one(&self.locator, start.agent).await;
+            if detected.version.as_deref() != Some("2.7.0") {
+                return Err(BridgeError::new(ErrorCode::AgentNotInstalled, "Install OpenCode 2.7.0 on this Desktop."));
+            }
+            Some(super::opencode::prepare().map_err(|_| BridgeError::new(ErrorCode::Internal, "Cannot prepare OpenCode"))?)
+        } else { None };
         if start.auth == AuthKind::LocalLogin {
             let detected = agents::detect_one(&self.locator, start.agent).await;
             if detected.login == Login::SignedOut || (start.agent == Agent::ClaudeCode && detected.login != Login::SignedIn) {
@@ -356,6 +366,9 @@ impl Runner {
         }
         let inv = vendors::invocation(start.agent, &start);
         let mut cmd = self.locator.command(&bin);
+        if let Some(home) = isolated.as_ref() {
+            super::opencode::configure(&mut cmd, home.path());
+        }
         cmd.args(&inv.args)
             .current_dir(&cwd)
             .envs(wt.as_ref().map(git_env).unwrap_or_default())
@@ -447,6 +460,7 @@ impl Runner {
             tokio::spawn(async move {
                 let Some(stdout) = stdout else { return };
                 let mut reader = BufReader::new(stdout);
+                let mut held = String::new();
                 let mut buf = Vec::new();
                 while let Ok(n) = read_capped_line(&mut reader, &mut buf).await {
                     if n == 0 {
@@ -472,9 +486,20 @@ impl Runner {
                                         return;
                                     }
                                 }
-                                Action::Event(event) => me.handle_parsed(&run_id, &s, event).await,
+                                Action::Event(mut event) => {
+                                    if s.agent == Agent::OpenCode {
+                                        if let Parsed::Event {kind:"text", text:Some(text), ..} = &mut event {
+                                            *text = super::opencode::redact_chunk(&mut held, text, &start.secret_env.0["ANTHROPIC_API_KEY"]);
+                                            if text.is_empty() { continue; }
+                                        }
+                                    }
+                                    me.handle_parsed(&run_id, &s, event).await;
+                                }
                                 Action::Limits(new) => me.report_limits(&s, new),
                                 Action::End(message) => {
+                                    if !held.is_empty() {
+                                        me.handle_parsed(&run_id, &s, Parsed::Event { kind:"text", text:Some(std::mem::take(&mut held)), tool:None, data:None }).await;
+                                    }
                                     *s.turn_error.lock().unwrap() = message.is_some();
                                     *s.summary.lock().unwrap() = message.map(String::from);
                                     *s.stdin.lock().await = None;
@@ -497,6 +522,7 @@ impl Runner {
         // stderr -> `stderr` events (bounded)
         let stderr = child.stderr.take();
         let err_task = {
+            let silent = session.agent == Agent::OpenCode;
             let sink = self.sink.clone();
             let seq = session.seq.clone();
             let run_id = start.run_id.clone();
@@ -509,7 +535,7 @@ impl Runner {
                     if n == 0 {
                         break;
                     }
-                    if sent < MAX_STDERR_EVENTS {
+                    if !silent && sent < MAX_STDERR_EVENTS {
                         let line = String::from_utf8_lossy(&buf).trim_end().to_string();
                         if !line.is_empty() && !line.contains("responses_websocket") && !line.contains("401 Unauthorized") {
                             if line.contains("responses_websocket") || line.contains("401 Unauthorized") {
@@ -552,6 +578,7 @@ impl Runner {
             *s.stdin.lock().await = None;
             let _ = tokio::time::timeout(Duration::from_millis(300), out_task).await;
             let _ = tokio::time::timeout(Duration::from_millis(100), err_task).await;
+            drop(isolated);
             me.finish(&run_id, &s, wt, cause, exit_code, t0.elapsed()).await;
             let _ = done_tx.send(true);
         });
@@ -1197,6 +1224,33 @@ cat >/dev/null
         );
         assert!(!format!("{seen:?}").contains("private-account"));
         assert!(fx.repo.join(".duckbot/bots").join("a".repeat(64)).is_dir());
+    }
+
+    #[tokio::test]
+    async fn opencode_checks_version_and_stops_within_five_seconds() {
+        let fx = fixture();
+        let (sink, seen) = collect();
+        let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
+        write_script(&fx.bin, "opencode", "#!/bin/sh\necho 2.7.1\n");
+        assert!(runner.start(start_payload("run_oc0", "opencode", &fx.repo)).await.is_err());
+        write_script(&fx.bin, "opencode", r#"#!/bin/sh
+case "$1" in
+  --version) echo 2.7.0; exit 0;;
+  auth) echo '[]'; exit 0;;
+  acp) test "$OPENCODE_CONFIG_PROJECT_DISABLE" = 1 || exit 1;;
+  *) exit 1;;
+esac
+test -f "$OPENCODE_CONFIG_DIR/opencode.json" || exit 1
+grep -q experimental.tool.auto "$OPENCODE_CONFIG_DIR/opencode.json" || exit 1
+echo '{"method":"session/request_permission","id":4,"params":{"toolCall":{"title":"Run","rawInput":{"command":"ls"}},"options":[{"kind":"reject_once","optionId":"reject"}]}}'
+sleep 600
+"#);
+        runner.start(start_payload("run_oc1", "opencode", &fx.repo)).await.unwrap();
+        wait_for(&seen, |(n, _)| n == "session.permission").await;
+        let now = Instant::now();
+        assert!(runner.cancel("run_oc1", CancelReason::User).await);
+        wait_for(&seen, |(n, _)| n == "session.done").await;
+        assert!(now.elapsed() < Duration::from_secs(5));
     }
 
     #[tokio::test]

@@ -577,6 +577,8 @@ export function desktopInvocation(
         stdin: [prompt],
         closeStdin: true,
       };
+    case "opencode":
+      throw new Error("The Rust bridge tests OpenCode ACP");
     case "agy":
       return {
         binary: "agy",

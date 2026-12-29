@@ -5,13 +5,14 @@ import { z } from "zod";
  * eligibility without a deploy. Checked by the Policy Gate before every scheduled Run.
  */
 
-export const CodingAgent = z.enum(["claude-code", "codex", "agy"]);
+export const CodingAgent = z.enum(["claude-code", "codex", "agy", "opencode"]);
 export type CodingAgent = z.infer<typeof CodingAgent>;
 
 export const CODING_AGENT_LABELS: Record<CodingAgent, string> = {
   "claude-code": "Claude Code",
   codex: "Codex",
   agy: "Antigravity",
+  opencode: "OpenCode",
 };
 
 export const AuthMode = z.enum(["byok-api-key", "personal-access-token", "local-login"]);
@@ -55,6 +56,14 @@ export const DEFAULT_VENDOR_POLICIES: Record<CodingAgent, VendorPolicy> = {
     interactive: { "byok-api-key": "allowed", "personal-access-token": "allowed", "local-login": "allowed" },
     updatedAt: "2026-12-06T00:00:00.000Z",
   },
+
+  opencode: {
+    agent: "opencode",
+    blocked: false,
+    scheduled: { "byok-api-key": "blocked", "personal-access-token": "blocked", "local-login": "blocked" },
+    interactive: { "byok-api-key": "allowed", "personal-access-token": "blocked", "local-login": "blocked" },
+    updatedAt: "2026-12-29T00:00:00.000Z",
+  },
   agy: {
     agent: "agy",
     blocked: false,
@@ -79,6 +88,8 @@ export function checkVendorPolicy(
   options: { allowDiscouraged?: boolean } = {},
 ): VendorGateResult {
   if (policy.blocked) return { ok: false, reason: "vendor-blocked" };
+  if (policy.agent === "opencode" && (kind !== "interactive" || authMode !== "byok-api-key"))
+    return { ok: false, reason: "auth-mode-blocked" };
   const eligibility = policy[kind][authMode] ?? "blocked";
   if (eligibility === "blocked") return { ok: false, reason: "auth-mode-blocked" };
   if (eligibility === "discouraged" && !options.allowDiscouraged) {

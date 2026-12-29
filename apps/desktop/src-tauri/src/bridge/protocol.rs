@@ -285,15 +285,18 @@ pub enum Agent {
     Codex,
     #[serde(rename = "agy")]
     Agy,
+    #[serde(rename = "opencode")]
+    OpenCode,
 }
 
 impl Agent {
-    pub const ALL: [Agent; 3] = [Agent::ClaudeCode, Agent::Codex, Agent::Agy];
+    pub const ALL: [Agent; 4] = [Agent::ClaudeCode, Agent::Codex, Agent::Agy, Agent::OpenCode];
     pub fn wire(self) -> &'static str {
         match self {
             Agent::ClaudeCode => "claude-code",
             Agent::Codex => "codex",
             Agent::Agy => "agy",
+            Agent::OpenCode => "opencode",
         }
     }
     pub fn binary(self) -> &'static str {
@@ -301,6 +304,7 @@ impl Agent {
             Agent::ClaudeCode => "claude",
             Agent::Codex => "codex",
             Agent::Agy => "agy",
+            Agent::OpenCode => "opencode",
         }
     }
 }
@@ -446,6 +450,9 @@ impl SessionStart {
     pub fn auth_allowed(&self) -> bool {
         match (self.auth, self.agent, self.mode) {
             (_, _, RunMode::Scheduled) => false,
+            (auth, Agent::OpenCode, _) => auth == AuthKind::ApiKey
+                && self.secret_env.0.len() == 1
+                && self.secret_env.0.get("ANTHROPIC_API_KEY").is_some_and(|key| !key.trim().is_empty()),
             (AuthKind::ApiKey, _, _) => true,
             (AuthKind::LocalLogin, Agent::ClaudeCode, _) => self.secret_env.0.is_empty(),
             (AuthKind::LocalLogin, Agent::Agy, _) => true,

@@ -94,7 +94,7 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     let r = relay.command("agents.detect", json!({}), T).await.unwrap();
     assert_eq!(r["ok"], true);
     let agents = r["payload"]["agents"].as_array().unwrap();
-    assert_eq!(agents.len(), 3);
+    assert_eq!(agents.len(), 4);
     assert_eq!(agents[0]["agent"], "claude-code");
     assert_eq!(agents[0]["login"], "signed_in");
     assert_eq!(agents[2]["installed"], false);

@@ -113,7 +113,7 @@ export const codingAgentUsage = sqliteTable(
   "coding_agent_usage",
   {
     desktopId: text("desktop_id").notNull(),
-    agent: text("agent", { enum: ["claude-code", "codex", "agy"] }).notNull(),
+    agent: text("agent", { enum: ["claude-code", "codex", "agy", "opencode"] }).notNull(),
     fiveHourPercent: integer("five_hour_percent"),
     sevenDayPercent: integer("seven_day_percent"),
     fiveHourResetsAt: ms("five_hour_resets_at"),

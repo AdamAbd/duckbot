@@ -18,7 +18,12 @@ export function shQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-export const VENDOR_BINARIES: Record<CodingAgent, string> = { "claude-code": "claude", codex: "codex", agy: "agy" };
+export const VENDOR_BINARIES: Record<CodingAgent, string> = {
+  "claude-code": "claude",
+  codex: "codex",
+  agy: "agy",
+  opencode: "opencode",
+};
 
 /** Command line that runs one Coding Agent task headless in the current directory. */
 export function vendorCommand(
@@ -49,6 +54,8 @@ export function vendorCommand(
       ]
         .filter(Boolean)
         .join(" ");
+    case "opencode":
+      throw new Error("OpenCode needs a Desktop");
     case "agy":
       return `agy -p ${p}`;
   }

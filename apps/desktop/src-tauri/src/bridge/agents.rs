@@ -159,7 +159,24 @@ pub async fn detect_one(locator: &AgentLocator, agent: Agent) -> DetectedAgent {
         return DetectedAgent { agent, installed: false, version: None, login: Login::Unknown, auth_methods: vec![] };
     };
     let version = run(locator, &bin, &["--version"]).await.and_then(|o| parse_version(&o.stdout));
+    if agent == Agent::OpenCode {
+        let supported = cfg!(any(target_os = "macos", target_os = "linux")) && version.as_deref() == Some("2.7.0");
+        let mut login = Login::Unknown;
+        if supported {
+            if let Some(out) = run(locator, &bin, &["auth", "list", "--format", "json", "--standalone"]).await {
+                if out.code == Some(0) {
+                    if let Ok(rows) = serde_json::from_slice::<Vec<serde_json::Value>>(&out.stdout) {
+                        login = if rows.iter().any(|r| r["connections"].as_array().is_some_and(|v| !v.is_empty())) {
+                            Login::SignedIn
+                        } else { Login::SignedOut };
+                    }
+                }
+            }
+        }
+        return DetectedAgent { agent, installed: true, version, login, auth_methods: if supported { vec![AuthKind::ApiKey] } else { vec![] } };
+    }
     let login = match agent {
+        Agent::OpenCode => unreachable!(),
         Agent::ClaudeCode => match run(locator, &bin, &["auth", "status", "--json"]).await {
             Some(o) => parse_claude_status(&o.stdout),
             None => Login::Unknown,
@@ -179,12 +196,13 @@ pub async fn detect_one(locator: &AgentLocator, agent: Agent) -> DetectedAgent {
 }
 
 pub async fn detect_all(locator: &AgentLocator) -> Vec<DetectedAgent> {
-    let (a, b, c) = tokio::join!(
+    let (a, b, c, d) = tokio::join!(
         detect_one(locator, Agent::ClaudeCode),
         detect_one(locator, Agent::Codex),
-        detect_one(locator, Agent::Agy)
+        detect_one(locator, Agent::Agy),
+        detect_one(locator, Agent::OpenCode)
     );
-    vec![a, b, c]
+    vec![a, b, c, d]
 }
 
 // Unix-only tests (shell scripts, symlinks, process groups). Windows CI runs the rest.

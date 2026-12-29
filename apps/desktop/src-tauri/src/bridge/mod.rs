@@ -14,6 +14,7 @@
 //! `invoke_handler` in `lib.rs`, and `src/platform/commands.ts`.
 
 pub mod agents;
+mod opencode;
 mod rpc;
 #[cfg(any(test, feature = "fake-relay"))]
 pub mod fake_relay;
@@ -90,6 +91,7 @@ fn agent_label(agent: protocol::Agent) -> &'static str {
         protocol::Agent::ClaudeCode => "Claude Code",
         protocol::Agent::Codex => "Codex",
         protocol::Agent::Agy => "Antigravity",
+        protocol::Agent::OpenCode => "OpenCode",
     }
 }
 

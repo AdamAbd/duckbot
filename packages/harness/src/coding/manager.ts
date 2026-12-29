@@ -425,6 +425,17 @@ export class CodingRunManager implements ExecutorSink {
     const secretEnv: Record<string, string> = {};
     let env: Record<string, string> = {};
     const ledger = new SecretLedger();
+    if (
+      agent === "opencode" &&
+      (!desktop?.agents.some(
+        (a) => a.agent === "opencode" && a.installed && a.version === "2.7.0" && a.authMethods.includes("api_key"),
+      ) ||
+        !input.privateChat ||
+        input.mode !== "interactive" ||
+        executor !== "desktop" ||
+        auth !== "api_key")
+    )
+      throw new ExecutorError("auth_not_allowed", "OpenCode needs direct chat on a Desktop and a BYOK Key");
     if (agent) {
       if (executor === "computer") {
         if (agent === "agy") throw new ExecutorError("auth_not_allowed", "Antigravity runs only on a Desktop");

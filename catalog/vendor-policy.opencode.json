@@ -1,0 +1,7 @@
+{
+  "agent": "opencode",
+  "blocked": false,
+  "scheduled": { "byok-api-key": "blocked", "personal-access-token": "blocked", "local-login": "blocked" },
+  "interactive": { "byok-api-key": "allowed", "personal-access-token": "blocked", "local-login": "blocked" },
+  "updatedAt": "2026-12-29T00:00:00.000Z"
+}
