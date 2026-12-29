@@ -135,9 +135,12 @@ export interface TurnResult {
   problem?: TurnProblem;
 }
 
-/** Errors that move the turn to the Backup Model: rate limits, overload, 5xx, network. */
+/**
+ * Errors that move the turn to the Backup Model: rate limits, overload, 5xx, network. `Connection error.` is the text of
+ * the OpenAI and Anthropic SDKs for each failed connection.
+ */
 export function isFailoverError(message: string): boolean {
-  return /\b(429|500|502|503|504|529)\b|rate.?limit|overloaded|capacity|temporarily|timeout|timed out|ECONN|network|fetch failed|unavailable/i.test(
+  return /\b(429|500|502|503|504|529)\b|rate.?limit|overloaded|capacity|temporarily|timeout|timed out|ECONN|network|fetch failed|connection error|unavailable/i.test(
     message,
   );
 }

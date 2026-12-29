@@ -529,6 +529,21 @@ describe("A failed request", () => {
     expect(result).toMatchObject({ status: "done", usedBackup: true });
   });
 
+  it.each<ModelRef>([
+    { vendor: "openai", model: "gpt-6-luna" },
+    { vendor: "openai", model: "gpt-5.2" },
+    { vendor: "anthropic", model: "claude-opus-5-5" },
+  ])("fails over when $vendor is not reachable, because its SDK hides the cause ($model)", async (model) => {
+    const vendors = strictVendors([{ text: "From the backup" }]);
+    const { result } = await turn([model, GEMINI], async (url, init) => {
+      if (new URL(url instanceof Request ? url.url : url).host !== "generativelanguage.googleapis.com")
+        throw new TypeError("fetch failed");
+      return vendors.fetch(url, init);
+    });
+    expect(result).toMatchObject({ status: "done", usedBackup: true });
+    expect(reply(result.parts)).toBe("From the backup");
+  });
+
   it.each([
     [
       GEMINI,
