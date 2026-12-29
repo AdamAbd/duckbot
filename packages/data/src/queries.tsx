@@ -74,6 +74,7 @@ export function useApiClient(): ApiClient {
 
 export const queryKeys = {
   me: ["me"] as const,
+  accountPicture: (id: string) => ["account-picture", id] as const,
   bots: ["bots"] as const,
   conversations: ["conversations"] as const,
   bot: (bot: string) => ["bots", bot] as const,
@@ -558,6 +559,47 @@ export function useUpdateMe() {
     // While a newer save waits, the answer of the server is older than the choice on the screen.
     onSettled: () =>
       qc.isMutating({ mutationKey: UPDATE_ME }) > 1 ? undefined : qc.invalidateQueries({ queryKey: queryKeys.me }),
+  });
+}
+
+/** The bytes of the account picture. A new picture has a new ID, so an old one never shows in its place. */
+export function useAccountPicture() {
+  const api = useApiClient();
+  const id = useMe().data?.user.picture;
+  return useAuthQuery({
+    queryKey: queryKeys.accountPicture(id ?? ""),
+    queryFn: () => api.accountPicture(id!),
+    enabled: !!id,
+    staleTime: Infinity,
+  });
+}
+
+/** Saves a new picture, or removes it (`null`). After a failure, the old picture stays. */
+export function useSetAccountPicture() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  type Me = Awaited<ReturnType<typeof api.me>>;
+  return useMutation({
+    // Without a network, the save fails at once and does not wait for the network.
+    networkMode: "always",
+    mutationFn: async (picture: Blob | null) => {
+      const saved = await (picture ? api.setAccountPicture(picture) : api.removeAccountPicture());
+      const id = saved.picture;
+      // Load it first, so that the initials do not show between the two pictures.
+      if (id)
+        await qc.prefetchQuery({
+          queryKey: queryKeys.accountPicture(id),
+          queryFn: () => api.accountPicture(id),
+          staleTime: Infinity,
+        });
+      return saved;
+    },
+    onSuccess: async ({ picture }) => {
+      // An answer from before this save has the old picture.
+      await qc.cancelQueries({ queryKey: queryKeys.me });
+      qc.setQueryData<Me>(queryKeys.me, (me) => me && { ...me, user: { ...me.user, picture } });
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.me }),
   });
 }
 

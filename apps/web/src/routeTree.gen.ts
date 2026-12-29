@@ -55,6 +55,7 @@ import { Route as ApiMcpIdRouteImport } from './routes/api/mcp.$id'
 import { Route as ApiMcpCallbackRouteImport } from './routes/api/mcp.callback'
 import { Route as ApiMcpClientMetadataRouteImport } from './routes/api/mcp.client-metadata'
 import { Route as ApiMcpSignInsRouteImport } from './routes/api/mcp.sign-ins'
+import { Route as ApiMePictureRouteImport } from './routes/api/me.picture'
 import { Route as ApiNotificationsDevicesRouteImport } from './routes/api/notifications.devices'
 import { Route as ApiNotificationsSubscriptionsRouteImport } from './routes/api/notifications.subscriptions'
 import { Route as ApiNotificationsVapidKeyRouteImport } from './routes/api/notifications.vapid-key'
@@ -394,6 +395,11 @@ const ApiMcpSignInsRoute = ApiMcpSignInsRouteImport.update({
   id: '/sign-ins',
   path: '/sign-ins',
   getParentRoute: () => ApiMcpRoute,
+} as any)
+const ApiMePictureRoute = ApiMePictureRouteImport.update({
+  id: '/picture',
+  path: '/picture',
+  getParentRoute: () => ApiMeRoute,
 } as any)
 const ApiNotificationsDevicesRoute = ApiNotificationsDevicesRouteImport.update({
   id: '/api/notifications/devices',
@@ -997,7 +1003,7 @@ export interface FileRoutesByFullPath {
   '/api/groups': typeof ApiGroupsRouteWithChildren
   '/api/health': typeof ApiHealthRoute
   '/api/mcp': typeof ApiMcpRouteWithChildren
-  '/api/me': typeof ApiMeRoute
+  '/api/me': typeof ApiMeRouteWithChildren
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/password-reset': typeof ApiPasswordResetRouteWithChildren
   '/api/reports': typeof ApiReportsRouteWithChildren
@@ -1029,6 +1035,7 @@ export interface FileRoutesByFullPath {
   '/api/mcp/callback': typeof ApiMcpCallbackRoute
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
+  '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRoute
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
@@ -1154,7 +1161,7 @@ export interface FileRoutesByTo {
   '/api/groups': typeof ApiGroupsRouteWithChildren
   '/api/health': typeof ApiHealthRoute
   '/api/mcp': typeof ApiMcpRouteWithChildren
-  '/api/me': typeof ApiMeRoute
+  '/api/me': typeof ApiMeRouteWithChildren
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/password-reset': typeof ApiPasswordResetRouteWithChildren
   '/api/reports': typeof ApiReportsRouteWithChildren
@@ -1186,6 +1193,7 @@ export interface FileRoutesByTo {
   '/api/mcp/callback': typeof ApiMcpCallbackRoute
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
+  '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRoute
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
@@ -1312,7 +1320,7 @@ export interface FileRoutesById {
   '/api/groups': typeof ApiGroupsRouteWithChildren
   '/api/health': typeof ApiHealthRoute
   '/api/mcp': typeof ApiMcpRouteWithChildren
-  '/api/me': typeof ApiMeRoute
+  '/api/me': typeof ApiMeRouteWithChildren
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/password-reset': typeof ApiPasswordResetRouteWithChildren
   '/api/reports': typeof ApiReportsRouteWithChildren
@@ -1344,6 +1352,7 @@ export interface FileRoutesById {
   '/api/mcp/callback': typeof ApiMcpCallbackRoute
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
+  '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRoute
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
@@ -1503,6 +1512,7 @@ export interface FileRouteTypes {
     | '/api/mcp/callback'
     | '/api/mcp/client-metadata'
     | '/api/mcp/sign-ins'
+    | '/api/me/picture'
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
     | '/api/notifications/vapid-key'
@@ -1660,6 +1670,7 @@ export interface FileRouteTypes {
     | '/api/mcp/callback'
     | '/api/mcp/client-metadata'
     | '/api/mcp/sign-ins'
+    | '/api/me/picture'
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
     | '/api/notifications/vapid-key'
@@ -1817,6 +1828,7 @@ export interface FileRouteTypes {
     | '/api/mcp/callback'
     | '/api/mcp/client-metadata'
     | '/api/mcp/sign-ins'
+    | '/api/me/picture'
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
     | '/api/notifications/vapid-key'
@@ -1943,7 +1955,7 @@ export interface RootRouteChildren {
   ApiGroupsRoute: typeof ApiGroupsRouteWithChildren
   ApiHealthRoute: typeof ApiHealthRoute
   ApiMcpRoute: typeof ApiMcpRouteWithChildren
-  ApiMeRoute: typeof ApiMeRoute
+  ApiMeRoute: typeof ApiMeRouteWithChildren
   ApiOnboardingRoute: typeof ApiOnboardingRoute
   ApiPasswordResetRoute: typeof ApiPasswordResetRouteWithChildren
   ApiReportsRoute: typeof ApiReportsRouteWithChildren
@@ -2308,6 +2320,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/mcp/sign-ins'
       preLoaderRoute: typeof ApiMcpSignInsRouteImport
       parentRoute: typeof ApiMcpRoute
+    }
+    '/api/me/picture': {
+      id: '/api/me/picture'
+      path: '/picture'
+      fullPath: '/api/me/picture'
+      preLoaderRoute: typeof ApiMePictureRouteImport
+      parentRoute: typeof ApiMeRoute
     }
     '/api/notifications/devices': {
       id: '/api/notifications/devices'
@@ -3571,6 +3590,16 @@ const ApiMcpRouteChildren: ApiMcpRouteChildren = {
 const ApiMcpRouteWithChildren =
   ApiMcpRoute._addFileChildren(ApiMcpRouteChildren)
 
+interface ApiMeRouteChildren {
+  ApiMePictureRoute: typeof ApiMePictureRoute
+}
+
+const ApiMeRouteChildren: ApiMeRouteChildren = {
+  ApiMePictureRoute: ApiMePictureRoute,
+}
+
+const ApiMeRouteWithChildren = ApiMeRoute._addFileChildren(ApiMeRouteChildren)
+
 interface ApiPasswordResetRouteChildren {
   ApiPasswordResetCheckRoute: typeof ApiPasswordResetCheckRoute
 }
@@ -3747,7 +3776,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiGroupsRoute: ApiGroupsRouteWithChildren,
   ApiHealthRoute: ApiHealthRoute,
   ApiMcpRoute: ApiMcpRouteWithChildren,
-  ApiMeRoute: ApiMeRoute,
+  ApiMeRoute: ApiMeRouteWithChildren,
   ApiOnboardingRoute: ApiOnboardingRoute,
   ApiPasswordResetRoute: ApiPasswordResetRouteWithChildren,
   ApiReportsRoute: ApiReportsRouteWithChildren,

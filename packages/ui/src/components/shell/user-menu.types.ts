@@ -3,6 +3,8 @@ export interface UserMenuProps {
   email: string;
   /** Initials in the avatar, for example `AA`. */
   initials: string;
+  /** The address of the account picture. It shows in place of the initials. */
+  picture?: string | undefined;
   onAccount?: () => void;
   onNotifications?: () => void;
   onLogOut?: () => void;

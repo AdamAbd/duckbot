@@ -1,5 +1,5 @@
 import { Bell, ChevronDown, LogOut, User } from "lucide-react";
-import { Avatar, AvatarFallback } from "../ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,6 +16,7 @@ export function UserMenu({
   name,
   email,
   initials,
+  picture,
   onAccount,
   onNotifications,
   onLogOut,
@@ -32,6 +33,7 @@ export function UserMenu({
             className="focus-line -ml-1 flex h-9 min-w-0 items-center gap-2 rounded-control px-1 text-sm font-medium text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <Avatar className="size-7">
+              {picture ? <AvatarImage src={picture} alt="" /> : null}
               <AvatarFallback className="text-xs text-foreground">{initials}</AvatarFallback>
             </Avatar>
             <span className="truncate">{name}</span>

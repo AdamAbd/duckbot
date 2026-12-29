@@ -392,7 +392,7 @@ describe("an error beside its field", () => {
   it("the name of the User", async () => {
     await open("/chat/chief-of-staff?settings=account");
     await screen.findByText(USER.name);
-    await press("Edit name");
+    await press("Edit name and picture");
     const input = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
     type(input, "x".repeat(121));
     await waitFor(() => expect(errorOf(input)).toBe("Use 120 characters or fewer."));

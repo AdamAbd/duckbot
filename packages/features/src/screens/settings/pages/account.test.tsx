@@ -92,7 +92,13 @@ describe("Account", () => {
     open(ACCOUNT, { listAccounts: never, listAgents: never, listDevices: never });
     expect(await screen.findByText(USER.name)).toBeTruthy();
     expect(screen.getAllByText("Loading…")).toHaveLength(3);
-    for (const name of [/^Ways to sign in/, /^Where you're logged in/, /^Agents with access/, "Edit name", "Log out"])
+    for (const name of [
+      /^Ways to sign in/,
+      /^Where you're logged in/,
+      /^Agents with access/,
+      "Edit name and picture",
+      "Log out",
+    ])
       expect((await button(name)).disabled).toBe(false);
   });
 
@@ -473,5 +479,139 @@ describe("Agents with access", () => {
     expect(await screen.findByText("No agents have access")).toBeTruthy();
     expect(revokeAgent).toHaveBeenCalledWith("agent_1");
     await act(async () => {});
+  });
+});
+
+describe("Name and picture", () => {
+  const EDIT = `${ACCOUNT}&edit=name`;
+  const OLD = "00000000-0000-4000-8000-000000000001";
+  const NEW = "00000000-0000-4000-8000-000000000002";
+  const png = (name = "me.png", type = "image/png", size = 3) => {
+    const file = new File([new Uint8Array(3)], name, { type });
+    Object.defineProperty(file, "size", { value: size });
+    return file;
+  };
+  const select = async (file: File) =>
+    fireEvent.change(await screen.findByLabelText("Picture file"), { target: { files: [file] } });
+  /** The addresses of the pictures on the page and in the dialog. */
+  const shown = () => screen.queryAllByAltText("Your picture").map((e) => e.getAttribute("src"));
+  /** A server with one picture. The address of a picture in the page has the text of its blob. */
+  function openEdit(first: string | null, methods: Parameters<typeof fakeClient>[0] = {}) {
+    let picture = first;
+    const texts = new WeakMap<Blob, string>();
+    vi.stubGlobal(
+      "Image",
+      class {
+        complete = true;
+        naturalWidth = 1;
+        onload?: () => void;
+        set src(_: string) {
+          queueMicrotask(() => this.onload?.());
+        }
+      },
+    );
+    URL.createObjectURL = (blob) => `blob:${texts.get(blob as Blob) ?? "draft"}`;
+    URL.revokeObjectURL = () => {};
+    const setAccountPicture = vi.fn(async (_: Blob) => ({ picture: (picture = NEW) }));
+    const removeAccountPicture = vi.fn(async () => ({ picture: (picture = null) }));
+    const updateMe = vi.fn(async () => USER);
+    const href = open(EDIT, {
+      me: async () => ({ user: { ...USER, picture }, bots: [BOT], hasModelKey: true }),
+      accountPicture: async (id: string) => {
+        const blob = new Blob([id]);
+        texts.set(blob, id);
+        return blob;
+      },
+      setAccountPicture,
+      removeAccountPicture,
+      updateMe,
+      ...methods,
+    });
+    return { href, setAccountPicture, removeAccountPicture, updateMe };
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("opens from the pencil, and closes with Cancel", async () => {
+    const href = open(ACCOUNT);
+    await screen.findByText(USER.name);
+    await press("Edit name and picture");
+    expect(href.current).toBe(EDIT);
+    const dialog = await screen.findByRole("dialog", { name: "Name and picture" });
+    expect(within(dialog).getByText("AA")).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Remove" })).toBeNull();
+    await press("Cancel");
+    expect(href.current).toBe(ACCOUNT);
+  });
+
+  it("shows the new picture before Save, and on the page after Save", async () => {
+    const t = openEdit(null);
+    await select(png());
+    await waitFor(() => expect(shown()).toEqual(["blob:draft"]));
+    expect(t.setAccountPicture).not.toHaveBeenCalled();
+    await press("Save");
+    await waitFor(() => expect(t.href.current).toBe(ACCOUNT));
+    await waitFor(() => expect(shown()).toEqual([`blob:${NEW}`]));
+    expect(t.setAccountPicture).toHaveBeenCalledOnce();
+    expect(t.updateMe).not.toHaveBeenCalled();
+  });
+
+  it("removes the picture only after Save, and the initials show", async () => {
+    const t = openEdit(OLD);
+    await waitFor(() => expect(shown()).toEqual([`blob:${OLD}`, `blob:${OLD}`]));
+    await press("Remove");
+    await waitFor(() => expect(shown()).toEqual([`blob:${OLD}`]));
+    expect(t.removeAccountPicture).not.toHaveBeenCalled();
+    await press("Save");
+    await waitFor(() => expect(t.href.current).toBe(ACCOUNT));
+    await waitFor(() => expect(shown()).toEqual([]));
+    expect(screen.getByText("AA")).toBeTruthy();
+  });
+
+  it("tells why a file does not work, and sends nothing", async () => {
+    const t = openEdit(OLD);
+    await select(png("me.gif", "image/gif"));
+    expect(await screen.findByText("Use a PNG, JPEG, or WebP picture.")).toBeTruthy();
+    await select(png("me.png", "image/png", 5 * 1024 * 1024 + 1));
+    expect(await screen.findByText("Use a picture of 5 MB or less.")).toBeTruthy();
+    await waitFor(() => expect(shown()).toEqual([`blob:${OLD}`, `blob:${OLD}`]));
+    expect(t.setAccountPicture).not.toHaveBeenCalled();
+  });
+
+  it("a failed upload keeps the old picture, and Try again sends the same file", async () => {
+    const setAccountPicture = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValue({ picture: NEW });
+    const t = openEdit(OLD, { setAccountPicture });
+    const file = png();
+    await select(file);
+    await press("Save");
+    expect(await screen.findByText("Check your connection. Then try again.")).toBeTruthy();
+    await waitFor(() => expect(shown()).toEqual([`blob:${OLD}`, "blob:draft"]));
+    await press("Try again");
+    await waitFor(() => expect(t.href.current).toBe(ACCOUNT));
+    expect(setAccountPicture.mock.calls).toEqual([[file], [file]]);
+  });
+
+  it("shows the reason of the server, and the old picture again", async () => {
+    const t = openEdit(OLD, {
+      setAccountPicture: async () => {
+        throw new ApiError(400, "bad_request", "Use a PNG, JPEG, or WebP picture.");
+      },
+    });
+    await select(png());
+    await press("Save");
+    expect(await screen.findByText("Use a PNG, JPEG, or WebP picture.")).toBeTruthy();
+    await waitFor(() => expect(shown()).toEqual([`blob:${OLD}`, `blob:${OLD}`]));
+    expect(await button("Save")).toBeTruthy();
+    expect(t.href.current).toBe(EDIT);
+  });
+
+  it("a picture that is not saved asks before it goes away", async () => {
+    const t = openEdit(OLD);
+    await select(png());
+    await press("Close");
+    expect(await screen.findByText("Discard your changes?")).toBeTruthy();
+    expect(t.href.current).toBe(EDIT);
   });
 });

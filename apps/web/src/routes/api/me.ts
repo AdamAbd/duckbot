@@ -1,4 +1,4 @@
-import { ThemeChoice, UpdateAccountInput, type SendWith, type User } from "@duckbot/domain";
+import { accountPictureId, ThemeChoice, UpdateAccountInput, type SendWith, type User } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { eq } from "drizzle-orm";
 import { advancedMode } from "#/server/advanced-mode";
@@ -12,6 +12,7 @@ interface Preferences {
   theme: string;
   sendWith: SendWith;
   advancedMode: boolean | null;
+  image: string | null;
 }
 
 async function toUser(u: SessionInfo["user"], saved: Preferences | undefined): Promise<User> {
@@ -24,6 +25,7 @@ async function toUser(u: SessionInfo["user"], saved: Preferences | undefined): P
     theme: parsed.success ? parsed.data : "system",
     sendWith: saved?.sendWith ?? "enter",
     advancedMode: await advancedMode(u.id, saved?.advancedMode),
+    picture: accountPictureId(saved?.image),
     createdAt: new Date(u.createdAt).toISOString(),
   };
 }
@@ -47,6 +49,7 @@ export const Route = createFileRoute("/api/me")({
                   theme: schema.user.theme,
                   sendWith: schema.user.sendWith,
                   advancedMode: schema.user.advancedMode,
+                  image: schema.user.image,
                 })
                 .from(schema.user)
                 .where(eq(schema.user.id, s.userId))

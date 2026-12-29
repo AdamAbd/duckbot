@@ -401,6 +401,27 @@ export function createApiClient(options: ApiClientOptions) {
     health: () => call("health"),
     me: () => call("me"),
     updateMe: (body: RouteBody<"updateMe">) => call("updateMe", { body }),
+    /** The picture of the User. `id` is `User.picture`. */
+    async accountPicture(id: string): Promise<Blob> {
+      const res = await raw(`${API.accountPicture.path}?id=${encodeURIComponent(id)}`, {
+        method: "GET",
+        cache: "no-store",
+      });
+      if (!res.ok) throw await parseError(res);
+      return res.blob();
+    },
+    /** The server examines the bytes. It ignores the name and the type. */
+    async setAccountPicture(picture: Blob): Promise<RouteResponse<"setAccountPicture">> {
+      const { path, method, response } = API.setAccountPicture;
+      const res = await raw(path, {
+        method,
+        headers: { "content-type": picture.type || "application/octet-stream" },
+        body: picture,
+      });
+      if (!res.ok) throw await parseError(res);
+      return response.parse(await res.json());
+    },
+    removeAccountPicture: () => call("removeAccountPicture"),
     listBots: () => call("listBots"),
     getBot: (bot: string) => call("getBot", { params: { bot } }),
     setReaction: (bot: string, id: string, emoji: string | null) =>

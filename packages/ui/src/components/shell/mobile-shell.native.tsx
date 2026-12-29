@@ -13,6 +13,7 @@ import {
 import { Pressable, View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import { AppLogo } from "../brand/app-logo.native";
+import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar.native";
 import { Button } from "../ui/button.native";
 import { CountBadge } from "../ui/count-badge.native";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu.native";
@@ -121,7 +122,7 @@ export function MobileCreateMenu({ onNew, onConnectApps }: MobileCreateMenuProps
   );
 }
 
-export function MobileAccountButton({ initials, onSelect }: MobileAccountButtonProps) {
+export function MobileAccountButton({ initials, picture, onSelect }: MobileAccountButtonProps) {
   return (
     <Button
       variant="outline"
@@ -130,7 +131,14 @@ export function MobileAccountButton({ initials, onSelect }: MobileAccountButtonP
       onPress={onSelect}
       className="size-11 rounded-full"
     >
-      <Text className="font-semibold">{initials}</Text>
+      {picture ? (
+        <Avatar alt="" className="size-full">
+          <AvatarImage src={picture} />
+          <AvatarFallback>{initials}</AvatarFallback>
+        </Avatar>
+      ) : (
+        <Text className="font-semibold">{initials}</Text>
+      )}
     </Button>
   );
 }
