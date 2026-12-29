@@ -8,8 +8,10 @@ import { SettingsHost } from "../settings-host";
 import { BOT, MemoryNavigation, NOW, Providers, USER, fakeClient, fakeStorage, stubDom } from "../test-utils";
 
 beforeAll(stubDom);
-afterEach(() => {
-  toast.dismiss();
+afterEach(async () => {
+  // Toasts are global. Close them while the Toaster is there, and wait for its timer.
+  act(() => void toast.dismiss());
+  await act(() => new Promise((done) => setTimeout(done, 300)));
   cleanup();
 });
 
