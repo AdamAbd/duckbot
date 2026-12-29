@@ -525,7 +525,13 @@ describe("Settings (lanes G, H)", () => {
         .split("\n")
         .find((t) => t.includes(servers.webUrl)) ?? "",
     )?.[1];
-    retry(() => ab("find", "text", "Add account", "click"));
+    // The parts above and below load at different times and move the row, so a click can miss it.
+    waitText("What it can do");
+    await until(() => {
+      if (ab("get", "text", "body").includes("Waiting…")) return true;
+      retry(() => ab("find", "text", "Add account", "click"));
+      return false;
+    }, 30_000);
     await until(() => signInPage() !== undefined, 30_000);
     ab("tab", "close", signInPage()!);
     if (home) ab("tab", home);
