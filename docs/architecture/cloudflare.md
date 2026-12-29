@@ -64,7 +64,7 @@ flowchart LR
 | DO | Key | State Owned |
 |---|---|---|
 | `BotAgent` | `userId:botId` | Conversations, Profile, Activity Log, Long-term Memory, Memory Changelog, Routines and Runs, Approvals, Tasks, installed Skills, and alarm schedules |
-| `UserHub` | `userId` | Desk, push subscriptions, encrypted BYOK Keys, Infisical configuration, Composio session metadata, and default Policy presets |
+| `UserHub` | `userId` | Desk, push subscriptions, encrypted BYOK Keys, Infisical configuration, App Accounts, Composio session metadata, and default Policy presets |
 | `DesktopRelay` | `desktopId` | Outbound Desktop WebSocket connection, command queue, and local Coding Agent status |
 | `GroupDO` / `ChannelDO` (Phase 2) | `groupId` / `channelId` | Messages, Threads, inter-Bot turn coordination, and Group or Channel Approvals |
 

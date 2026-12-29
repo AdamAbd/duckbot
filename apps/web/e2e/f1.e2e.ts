@@ -567,6 +567,8 @@ describe("F1 web app", () => {
       `(fetch("/api/vault/secrets", { method: "POST", headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify({ ...key, binding }))} }).then((r) => { window.__key = r.status; }), true)`,
     );
     await vi.waitFor(() => expect(a.js("window.__key ?? null")).toBe(201), { timeout: 30_000, interval: 300 });
+    a.js(`(fetch("/api/apps/github/connect", { method: "POST" }).then((r) => { window.__link = r.status; }), true)`);
+    await vi.waitFor(() => expect(a.js("window.__link ?? null")).toBe(200), { timeout: 30_000, interval: 300 });
     await fetch(`${servers.fakeUrl}/__fake/composio/connect`, {
       method: "POST",
       body: JSON.stringify({ toolkit: "github" }),

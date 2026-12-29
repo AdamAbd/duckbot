@@ -143,7 +143,40 @@ export const customProviders = sqliteTable("custom_providers", {
   updatedAt: ms("updated_at").notNull(),
 });
 
-/** Composio App connections (narrow-scope OAuth tokens stay at Composio). */
+/**
+ * One account of an App (#225). Composio has the tokens of its accounts. For `mcp`, the row in `mcp_servers` says how
+ * the account connects: `oauth` (a sign-in), `authSecretName` (a key of the User in Vault), or neither.
+ */
+export const appAccounts = sqliteTable(
+  "app_accounts",
+  {
+    id: text("id").primaryKey(),
+    /** App of the catalog, for example `gmail`. */
+    app: text("app").notNull(),
+    path: text("path", { enum: ["composio", "mcp"] }).notNull(),
+    /** The name from the User. Null: they gave none. */
+    name: text("name"),
+    /** Who signed in, as the vendor says it, for example an email address. Personal data and untrusted text: never log it. */
+    identity: text("identity"),
+    /** Null for `mcp`: the row in `mcp_servers` has the status. */
+    status: text("status", { enum: ["connected", "needs-sign-in", "error"] }),
+    /** The one Composio account that calls can use. Null: no sign-in finished. */
+    composioAccountId: text("composio_account_id"),
+    /** JSON `string[]`: Composio accounts of the sign-ins that Duck Bot started and that did not finish. The newest is last. */
+    signIns: text("sign_ins", { mode: "json" }).$type<string[]>().default([]).notNull(),
+    mcpServerId: text("mcp_server_id"),
+    connectedAt: ms("connected_at"),
+    createdAt: ms("created_at").notNull(),
+    updatedAt: ms("updated_at").notNull(),
+  },
+  (t) => [
+    index("app_accounts_app_idx").on(t.app),
+    uniqueIndex("app_accounts_composio_uq").on(t.composioAccountId),
+    uniqueIndex("app_accounts_mcp_uq").on(t.mcpServerId),
+  ],
+);
+
+/** Before #225. `0014_app_accounts` copied it to `app_accounts`. Only a rollback reads it, and nothing writes it. */
 export const apps = sqliteTable("apps", {
   toolkit: text("toolkit").primaryKey(),
   name: text("name").notNull(),
