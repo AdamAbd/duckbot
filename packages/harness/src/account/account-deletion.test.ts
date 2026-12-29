@@ -109,7 +109,10 @@ describe("the steps of the stop", () => {
       expect(t.alarms.size).toBe(0);
       expect(t.row()?.step).toBe("stopped");
       const before = step.startsWith("confirm") ? ALL.slice(0, 6) : ALL.slice(0, ALL.indexOf(step));
-      for (const done of before) expect(t.calls.filter((c) => c === done)).toHaveLength(1);
+      // A failed email also stops these again.
+      const again = step === "email" ? ["surfaces", "bots"] : [];
+      for (const done of before.filter((c) => !again.includes(c)))
+        expect(t.calls.filter((c) => c === done)).toHaveLength(1);
       expect(t.calls.at(-1)).toBe("confirm bots");
     },
   );
@@ -118,7 +121,7 @@ describe("the steps of the stop", () => {
     const t = setup();
     t.fail = { step: "access", times: 1 };
     const deletion = t.boot();
-    await expect(deletion.start()).rejects.toThrow("did not end yet");
+    await expect(deletion.start()).rejects.toThrow("The deletion started, but it needs more time.");
     expect(deletion.stopped).toBe(true);
     expect(deletion.allowsSecret("OPENAI_API_KEY")).toBe(false);
     expect(t.calls).toEqual(["access"]);
@@ -167,6 +170,18 @@ describe("the steps of the stop", () => {
       await t.fire(deletion);
     }
     expect(t.calls.filter((c) => c === "email")).toHaveLength(40);
+    expect(t.row()?.step).toBe("stopped");
+  });
+
+  it("stops a Bot that missed its stop also while the email service fails", async () => {
+    const t = setup();
+    t.fail = { step: "email", times: 2 };
+    const deletion = t.boot();
+    await deletion.start();
+    expect(t.calls.slice(-3)).toEqual(["email", "surfaces", "bots"]);
+    await t.fire(deletion);
+    expect(t.calls.slice(-3)).toEqual(["email", "surfaces", "bots"]);
+    await t.fire(deletion);
     expect(t.row()?.step).toBe("stopped");
   });
 

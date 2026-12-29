@@ -188,14 +188,14 @@ These items stay:
 
 ## Account Deletion
 
-`POST /api/me/deletion` ([M42](../roadmap/phase-3-account.md#account-deletion-on-the-server)) stops the account at once and keeps all data for 7 days. `AccountDeletions` (`packages/harness/src/account/account-deletion.ts`) does these steps in this order:
+`POST /api/me/deletion` ([M42](../roadmap/phase-3-account.md#account-deletion-on-the-server)) stops the account at once and keeps all data for 7 days. `AccountDeletion` (`packages/harness/src/account/account-deletion.ts`) does these steps in this order:
 
 | Step | What stops |
 |---|---|
-| `access` | One D1 transaction: `user.deletion_started_at` and `user.deletion_at`, then all sessions, Pairings, and the consents, tokens, and codes of Coding Agents. From now on the account counts as stopped |
-| `hub` | Push registrations, open MCP calls, open sockets, and a data download in work. A ready file stays |
+| `access` | One D1 transaction: `user.deletion_started_at` and `user.deletion_at`, then all sessions, Pairings, and the consents, tokens, and codes of Coding Agents |
+| `hub` | Push registrations, open MCP calls, and a data download in work. A ready file stays |
 | `surfaces` | Active replies and open sockets of each Group and Channel |
-| `bots` | Active Runs, Coding Agent Runs, Leases, and open sockets of each Bot. Each Bot saves the mark `account-stopped` |
+| `bots` | Active Runs, Coding Agent Runs, and open sockets of each Bot. Leases stay, and their alarm waits. Each Bot saves the mark `account-stopped` |
 | `desktops` | The relay ends the connection of each Desktop |
 | `email` | One email with the final date. Without an email sender, the step does nothing |
 | `confirm` | Each Group, Channel, and Bot confirms that nothing runs |
@@ -203,7 +203,11 @@ These items stay:
 Rules:
 
 - The `UserHub` saves the next step in `account_deletion` and sets an alarm before each step. After a crash or a failed step, the work continues from that step. Each step is safe to repeat.
-- The User gets the answer after a maximum of 15 seconds. The other steps then continue with the alarm. If `access` fails, the account does not stop and the User gets an error.
+- The account counts as stopped from the first write in the `UserHub`, before `access`. Then no Secret, App, or push notification works.
+- The User gets the answer after a maximum of 15 seconds. The other steps then continue with the alarm.
+- If `access` fails, the User reads that the deletion started and needs more time. The alarm tries again after 5 seconds. Until then, the sessions still work.
+- A failed email does not hold the stop: each attempt also stops the Groups, Channels, and Bots again. After 40 attempts, the server sends no email.
+- The server saves the time of the email before it sends it. If the `UserHub` stops at this moment, the User can get no email, but never two. The sign-in page still shows the date.
 - No step deletes User data. A Routine that passes during the 7 days does not run later.
 - The email of step 2 must be the email of the account. Capital letters and spaces at the ends do not count, as at the sign-in.
 
@@ -211,7 +215,7 @@ Each entry point has a gate:
 
 | Entry point | Gate |
 |---|---|
-| Web and API requests | `getSession` in `apps/web/src/server/auth.ts`. A new sign-in gets `403` with the reason `account_stopped` and the final date |
+| Web and API requests | `getSession` in `apps/web/src/server/auth.ts`. A new sign-in works, and each request after it gets `403` with the reason `account_stopped` and the final date |
 | Routes of Better Auth | `hooks.before` in `auth.ts`. Only sign-in, sign-up, callback, log out, and the read of the session stay open |
 | WebSockets of chats, Groups, and Channels | `sessionAlive`, and the mark of the Bot at the connection |
 | Desktop relay | `isAccountStopped`, and the Pairing is revoked |
@@ -221,7 +225,7 @@ Each entry point has a gate:
 | Report links | `serveReport` answers 404 |
 | Triggers, Routines, Heartbeats, Dreaming, Runs, Approvals, Handoffs, and Coding Agent Runs | The mark `account-stopped` in `BotAgent` |
 | Groups and Channels | `stopForAccount()` empties the queues. No session can send a message, and each Bot refuses a new Run |
-| Apps, MCP servers, Models, and Secrets | `UserHub` gives no Secret and opens no MCP server |
+| Apps, MCP servers, Models, and Secrets | `UserHub` gives no Secret and opens no MCP server. The key of a Computer works until `confirm`, to stop its Runs. The key of the Secret store works only to remove Secret values from texts |
 | Push and Desktop notifications | No registrations, and `UserHub` sends nothing |
 | Data download | The session, as for all API routes |
 

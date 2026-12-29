@@ -288,7 +288,7 @@ The sign-in page knows the date on the device that started the deletion. On a di
 - Show the same text for each email, so that nobody can find out who has an account. Limit how often a person can ask for a link. Done in #218.
 - A password reset ends all sessions. Done in #218. It also ends the access of all Coding Agents. Done in #266.
 - Set up an email sender for the reset link. A self-hosted Worker without an email sender does not show `Forgot password?`. Done in #218.
-- `Confirm it's you` appears before a change of sign-in methods, a log out of other devices, a data download, and an account deletion. It appears only if the sign-in is more than one day old. The device list opens without it. Done in #221 for the sign-in methods and the password, in #226 for the devices, in #227 for the data download, and in #231 for the account deletion.
+- `Confirm it's you` appears before a change of sign-in methods, a log out of other devices, a data download, and an account deletion. It appears only if the sign-in is more than one day old. The device list opens without it. Done for the sign-in methods and the password (#221), the devices (#226), the data download (#227), and the account deletion (#231).
 - Connect each push subscription to its session. A log out of a device also removes its subscription. Done in #226.
 - A log out does not end the Pairing of a Desktop. The User removes the Desktop in Settings → Computers.
 

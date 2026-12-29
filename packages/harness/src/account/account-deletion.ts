@@ -2,6 +2,7 @@ import * as schema from "@duckbot/db/user-hub";
 import { ACCOUNT_DELETION_DAYS, INSTABOX_KEY_SECRET } from "@duckbot/domain";
 import { isNull } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { codedError } from "../hub/errors";
 import { errorFields, logEvent } from "../observability/log";
 
 /**
@@ -40,6 +41,9 @@ const RETRY_MAX_MS = 3_600_000;
 const EMAIL_ATTEMPTS = 40;
 /** The User waits this long at most. The alarm does the rest. */
 const REQUEST_LIMIT_MS = 15_000;
+
+/** The work continues with the alarm, so the User must not read that nothing changed. */
+const STOP_IS_LATE = "The deletion started, but it needs more time. Duck Bot will log you out soon.";
 
 export interface AccountDates {
   startedAt: number;
@@ -107,7 +111,7 @@ export class AccountDeletion {
     await Promise.race([this.run(), limit]);
     clearTimeout(timer);
     const row = this.row()!;
-    if (row.step === ACCOUNT_STOP_STEPS[0]) throw new Error("The access to the account did not end yet");
+    if (row.step === ACCOUNT_STOP_STEPS[0]) throw codedError("conflict", STOP_IS_LATE);
     return datesOf(row);
   }
 
@@ -193,6 +197,9 @@ export class AccountDeletion {
           await this.p.sendEmail(datesOf(row));
         } catch (error) {
           this.update({ emailedAt: null });
+          // The email can wait for hours. A Bot that missed its stop must not wait with it.
+          await this.p.stopSurfaces(false);
+          await this.p.stopBots(false);
           throw error;
         }
       },
