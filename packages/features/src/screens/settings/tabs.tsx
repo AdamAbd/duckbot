@@ -158,7 +158,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     description: "Your sign-in, email, and notifications on all devices.",
     icon: UserRound,
     pages: [
-      { Page: AccountPage },
+      { reads: ["edit"], Page: AccountPage },
       {
         when: SIGN_IN,
         // `linkFailed` is the provider, and Better Auth adds `error` and `error_description`.
@@ -176,7 +176,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       { when: AGENTS, title: "Agents with access", Page: AgentsPage },
     ],
     settings: [
-      { label: "Name" },
+      { label: "Name and picture", words: ["photo", "avatar"] },
       {
         label: "Ways to sign in",
         words: ["sign-in methods", "Google", "GitHub", "password", "change password"],

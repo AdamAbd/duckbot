@@ -14,12 +14,14 @@ export interface SettingsView {
   section?: string;
 }
 
-/** Every query param that the Settings Modal owns (removed on close). */
+/**
+ * Every query param that the Settings Modal owns (removed on close). An address has them in this order:
+ * first the params that open a page, then the params that a page reads.
+ */
 export function settingsParamNames(): string[] {
-  const names = SETTINGS_TABS.flatMap((tab) =>
-    tab.pages.flatMap((page) => [...Object.keys(page.when ?? {}), ...(page.reads ?? [])]),
-  );
-  return ["settings", ...new Set(names)];
+  const pages = SETTINGS_TABS.flatMap((tab) => tab.pages);
+  const opened = pages.flatMap((page) => Object.keys(page.when ?? {}));
+  return ["settings", ...new Set([...opened, ...pages.flatMap((page) => page.reads ?? [])])];
 }
 
 export function isSettingsOpen(search: URLSearchParams): boolean {

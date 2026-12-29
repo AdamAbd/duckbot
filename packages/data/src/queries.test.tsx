@@ -8,6 +8,7 @@ import { createLiveStore } from "./live";
 import { PlatformProvider, createBrowserPlatform } from "./platform";
 import {
   ApiClientProvider,
+  clearSessionCache,
   queryKeys,
   showBotSettings,
   shouldRetryQuery,
@@ -19,7 +20,9 @@ import {
   useMarkConversationRead,
   useMcpServers,
   readSessionAgain,
+  useAccountPicture,
   useMe,
+  useSetAccountPicture,
   useModelFavorites,
   useModelSlots,
   useMoveTask,
@@ -960,4 +963,69 @@ it("useSetModelFavorite: a failed star goes back, and a newer star that waits st
   await act(async () => answers[3]!.fail());
   await waitFor(() => expect(onError).toHaveBeenCalledTimes(3));
   expect(screen.getByText("old b")).toBeTruthy();
+});
+
+describe("account picture", () => {
+  const [OLD, NEW] = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"];
+  const start = async (setAccountPicture: () => Promise<unknown>) => {
+    const user = { id: "u", name: "Alex", picture: OLD as string | null };
+    const me = vi.fn(async () => ({ user: { ...user }, bots: [], hasModelKey: true }));
+    const accountPicture = vi.fn(async (id: string) => ({ id }) as unknown as Blob);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let save!: ReturnType<typeof useSetAccountPicture>["mutateAsync"];
+    function Page() {
+      save = useSetAccountPicture().mutateAsync;
+      const picture = useAccountPicture().data as unknown as { id: string } | undefined;
+      return <p>{picture?.id ?? "initials"}</p>;
+    }
+    const client = makeClient({ me, accountPicture, setAccountPicture });
+    render(
+      <Wrapper client={client} queryClient={queryClient}>
+        <Page />
+      </Wrapper>,
+    );
+    await screen.findByText(OLD);
+    return { user, accountPicture, queryClient, save: () => act(() => save(new Blob())) };
+  };
+
+  it("shows the new picture without a new sign-in, and loads each one time", async () => {
+    const t = await start(async () => {
+      t.user.picture = NEW;
+      return { picture: NEW };
+    });
+    await t.save();
+    expect(await screen.findByText(NEW)).toBeTruthy();
+    expect(t.accountPicture.mock.calls).toEqual([[OLD], [NEW]]);
+  });
+
+  it("the save ends when the network stops directly after the upload", async () => {
+    const t = await start(async () => {
+      onlineManager.setOnline(false);
+      return { picture: NEW };
+    });
+    t.accountPicture.mockRejectedValue(new TypeError("Failed to fetch"));
+    try {
+      await expect(t.save()).resolves.toEqual({ picture: NEW });
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("a change on another Surface shows after the next read of the account", async () => {
+    const t = await start(async () => ({ picture: NEW }));
+    t.user.picture = null;
+    await act(() => t.queryClient.invalidateQueries({ queryKey: queryKeys.me }));
+    expect(await screen.findByText("initials")).toBeTruthy();
+  });
+
+  it("a failed save keeps the old picture, and a sign-out removes it from the memory", async () => {
+    const t = await start(async () => Promise.reject(new Error("offline")));
+    await expect(t.save()).rejects.toThrow("offline");
+    expect(screen.getByText(OLD)).toBeTruthy();
+    act(() => {
+      clearSessionCache(t.queryClient);
+    });
+    expect(await screen.findByText("initials")).toBeTruthy();
+    expect(t.queryClient.getQueriesData({ queryKey: ["account-picture"] }).filter(([, data]) => data)).toEqual([]);
+  });
 });
