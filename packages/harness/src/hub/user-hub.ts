@@ -212,6 +212,7 @@ import { resolveVapidKeys, sendWebPush, type PushOutcome } from "../notification
 import type { BotAgent } from "../bot/bot-agent";
 import { deleteUnusedPictures, PICTURE_CLEANUP_SECONDS } from "./account-pictures";
 import { accountAccess, AccountDeletion, type AccountDates } from "../account/account-deletion";
+import { AccountRemoval, OUTSIDE_ATTEMPTS, type RemovedObject } from "../account/account-removal";
 import { BotDeletions } from "../bot/bot-deletion";
 import { DataDownloads } from "../data-download/data-downloads";
 import { HUB_TABLES, readExportPage } from "../data-download/tables";
@@ -389,6 +390,18 @@ const customProviderWork = (id: string) => `custom-provider:${id}`;
 /** The limits that the User got a warning about, until they reset. */
 const LIMIT_WARNINGS_KEY = "limitWarnings";
 /** Answered Secret requests that the Bot did not get yet. */
+/** `RemovedObject[]`: also each Bot that the User deleted, because its `BotAgent` keeps a mark. */
+const REMOVED_OBJECTS_KEY = "account:removed-objects";
+const VENDOR_LIMIT_MS = 30_000;
+
+async function withLimit<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("The vendor did not answer")), VENDOR_LIMIT_MS);
+  });
+  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
+
 const UNTOLD_ANSWERS_KEY = "secret-answers-untold";
 
 interface StoredOnboarding {
@@ -476,7 +489,19 @@ export class UserHub extends Agent<HarnessEnv> {
         (await this.schedule(new Date(Date.now() + delayMs), "continueBotDeletion", { botId })).id,
       cancel: (id) => this.cancelSchedule(id),
       now: () => Date.now(),
+      remember: (id) => this.saveRemovedObjects([...this.removedObjects(), { kind: "bot", id }]),
+      stopAttempts: () => (this.accountDeletion.removing ? OUTSIDE_ATTEMPTS : Infinity),
     });
+  }
+
+  /** Durable Objects that the removal of the account must still empty. Without private data, only IDs. */
+  private removedObjects(): RemovedObject[] {
+    return this.getSetting<RemovedObject[]>(REMOVED_OBJECTS_KEY) ?? [];
+  }
+
+  private saveRemovedObjects(objects: RemovedObject[]): void {
+    const one = new Map(objects.map((o) => [`${o.kind}:${o.id}`, o]));
+    this.putSetting(REMOVED_OBJECTS_KEY, [...one.values()]);
   }
 
   /**
@@ -611,33 +636,59 @@ export class UserHub extends Agent<HarnessEnv> {
         (await ids("bots")).map(async (id) => work(await stub<BotAgent>(env.BotAgent, botAgentName(userId, id)))),
         confirm,
       );
+    const stopHub = async () => {
+      for (const call of this.mcpCalls.values()) call.abort();
+      this.db.delete(schema.pushSubscriptions).run();
+      const file = this.downloads.view();
+      if (file.status !== "preparing") return;
+      // The work ended with the first write of `stop`. Its alarm deletes the parts that a failure leaves.
+      await this.downloads
+        .stop(file.id)
+        .catch((error: unknown) => logEvent("warn", "data_download.stop_late", { userId, ...errorFields(error) }));
+    };
+    const stopSurfaces = async (confirm: boolean) => {
+      const [groups, channels] = await Promise.all([ids("groups"), ids("channels")]);
+      const group = (id: string) => stub<GroupDO>(env.GroupDO, groupObjectName(userId, id));
+      const channel = (id: string) => stub<ChannelDO>(env.ChannelDO, channelObjectName(userId, id));
+      await each(
+        [
+          ...groups.map(async (id) => (await group(id)).stopForAccount()),
+          ...channels.map(async (id) => (await channel(id)).stopForAccount()),
+        ],
+        confirm,
+      );
+    };
+    const stopBots = (confirm: boolean, startedAt: number) => eachBot((bot) => bot.stopForAccount(startedAt), confirm);
     return new AccountDeletion({
+      shortTestWindow: env.ENVIRONMENT === "development" && env.E2E_SHORT_REMOVAL === "on",
       db: this.db,
       userId,
       endAccess: (dates) => accountAccess().end(userId, dates),
-      stopHub: async () => {
-        for (const call of this.mcpCalls.values()) call.abort();
-        this.db.delete(schema.pushSubscriptions).run();
-        const file = this.downloads.view();
-        if (file.status !== "preparing") return;
-        // The work ended with the first write of `stop`. Its alarm deletes the parts that a failure leaves.
-        await this.downloads
-          .stop(file.id)
-          .catch((error: unknown) => logEvent("warn", "data_download.stop_late", { userId, ...errorFields(error) }));
-      },
-      stopSurfaces: async (confirm) => {
-        const [groups, channels] = await Promise.all([ids("groups"), ids("channels")]);
-        const group = (id: string) => stub<GroupDO>(env.GroupDO, groupObjectName(userId, id));
-        const channel = (id: string) => stub<ChannelDO>(env.ChannelDO, channelObjectName(userId, id));
-        await each(
-          [
-            ...groups.map(async (id) => (await group(id)).stopForAccount()),
-            ...channels.map(async (id) => (await channel(id)).stopForAccount()),
-          ],
-          confirm,
-        );
-      },
-      stopBots: (confirm, startedAt) => eachBot((bot) => bot.stopForAccount(startedAt), confirm),
+      stopHub,
+      stopSurfaces,
+      stopBots,
+      removal: new AccountRemoval({
+        userId,
+        env,
+        stop: async (startedAt) => {
+          await this.cancelOwnAlarms();
+          await stopHub();
+          await stopSurfaces(true);
+          await stopBots(true, startedAt);
+        },
+        endConnections: () => this.endConnections(),
+        deleteBot: (id) => this.deletions.delete(id),
+        bot: (id) => stub<BotAgent>(env.BotAgent, botAgentName(userId, id)),
+        group: (id) => stub<GroupDO>(env.GroupDO, groupObjectName(userId, id)),
+        channel: (id) => stub<ChannelDO>(env.ChannelDO, channelObjectName(userId, id)),
+        relay: () => this.relay(),
+        deleteDownloads: () => this.downloads.deleteAll(),
+        composioHook: () => this.getSetting<string>("composio:hookId"),
+        objects: () => this.removedObjects(),
+        saveObjects: (objects) => this.saveRemovedObjects(objects),
+        destroyHub: () => this.destroy(),
+        now: () => Date.now(),
+      }),
       openAccess: (now) => accountAccess().open(userId, now),
       continueBots: (startedAt) => eachBot((bot) => bot.continueForAccount(startedAt), true),
       continueTasks: () => eachBot((bot) => bot.expireLeases(), true),
@@ -658,6 +709,55 @@ export class UserHub extends Agent<HarnessEnv> {
   /** `Keep account`: false at and after the final date. Returns when the User has access again. Safe to repeat. */
   async keepAccount(): Promise<boolean> {
     return this.keepAliveWhile(() => this.accountDeletion.keep());
+  }
+
+  /** Only a committed removal can leave this retry. Never erase a live account. */
+  async finishAccountRemoval(): Promise<void> {
+    const pending = await this.env.DB.prepare(
+      "SELECT 1 FROM pending_hub_removal WHERE user_id=?1 AND NOT EXISTS (SELECT 1 FROM user WHERE id=?1)",
+    )
+      .bind(this.userId)
+      .first();
+    if (!pending) throw codedError("conflict", "No pending removal");
+    await this.destroy();
+  }
+
+  /** The cron of the Worker, for an account whose final date is here (`AccountDeletion.wake`). */
+  async wakeAccountDeletion(): Promise<void> {
+    await this.accountDeletion.wake();
+  }
+
+  /** Nothing starts late in the removal: a picture cleanup, or an answer for a Bot. The deletions keep their alarms. */
+  private async cancelOwnAlarms(): Promise<void> {
+    this.deleteSetting(UNTOLD_ANSWERS_KEY);
+    for (const { id, callback } of await this.listSchedules())
+      if (!callback.startsWith("continue")) await this.cancelSchedule(id);
+  }
+
+  /**
+   * As `Disconnect` for each App and each MCP server, but it waits for the vendor. It tries all of them, and then throws
+   * the first failure. A connection that ended is gone from this database, so the next try has only the others.
+   */
+  private async endConnections(): Promise<void> {
+    const ended = await Promise.allSettled([
+      ...this.composioAccounts().map(({ id }) => withLimit(this.removeAccount(id))),
+      ...this.db
+        .select()
+        .from(schema.mcpServers)
+        .all()
+        .map(async ({ id, oauth }) => {
+          if (oauth) {
+            const connection = await this.unseal<McpOAuthConnection>(oauth, id, MCP_OAUTH);
+            const result = await withLimit(revokeMcpSignIn(connection, this.mcpOAuthOptions()));
+            if (result === "failed") throw new Error("The MCP server did not end the sign-in");
+          }
+          this.db.delete(schema.mcpServers).where(eq(schema.mcpServers.id, id)).run();
+        }),
+    ]);
+    for (const result of ended) {
+      // Without its key, Duck Bot cannot reach Composio at all, and more tries do not help.
+      if (result.status === "rejected" && !(result.reason instanceof AppsNotConfiguredError)) throw result.reason;
+    }
   }
 
   /** Scheduled by `AccountDeletion`. Never rename: stored alarms use this name. */

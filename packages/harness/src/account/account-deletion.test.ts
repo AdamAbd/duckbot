@@ -11,6 +11,7 @@ import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
 import { fakeDoStorage, tableNames } from "../testing/do-sqlite";
 import { echoModel } from "../turn/echo-model";
 import type { TurnModel } from "../turn/run-turn";
+import { ACCOUNT_REMOVE_STEPS } from "./account-removal";
 import { ACCOUNT_STOP_STEPS, AccountDeletion, registerAccountAccess, type AccountDates } from "./account-deletion";
 
 const DAY = 86_400_000;
@@ -36,6 +37,9 @@ describe("the steps of the stop", () => {
       alarms: new Map<string, number>(),
       /** The step that fails, and how often. */
       fail: { step: "", times: 0 },
+      parts: [] as Array<{ step: string; dates: AccountDates; attempts: number }>,
+      /** Parts that a step of the removal needs before its last one. */
+      pages: {} as Record<string, number>,
       now: 1_000_000,
       boot,
       /** Runs in the middle of a step. */
@@ -77,6 +81,20 @@ describe("the steps of the stop", () => {
         },
         continueBots: () => call("continue bots"),
         continueTasks: () => call("continue tasks"),
+        removal: {
+          check: () => call("check"),
+          run: async (step, dates, attempts) => {
+            t.parts.push({ step, dates, attempts });
+            await call(step);
+            if (step === "remove-hub") {
+              t.db.delete(hubSchema.accountDeletion).run();
+              t.alarms.clear();
+            }
+            const left = t.pages[step] ?? 0;
+            t.pages[step] = left - 1;
+            return left <= 0;
+          },
+        },
         schedule: async (delay) => {
           const id = crypto.randomUUID();
           t.alarms.set(id, delay);
@@ -88,6 +106,8 @@ describe("the steps of the stop", () => {
     }
     return t;
   }
+  /** The one alarm of a stopped account: the final date, and one second for the clock of the alarm. */
+  const FINAL_DATE = [7 * DAY + 1000];
   const ALL = ["access", "hub", "surfaces", "bots", "desktops", "email", "confirm surfaces", "confirm bots"];
 
   it("runs each step one time, with one final date after 7 days", async () => {
@@ -97,7 +117,7 @@ describe("the steps of the stop", () => {
     const dates = await deletion.start();
     expect(dates).toEqual({ startedAt: t.now, deleteAt: t.now + 7 * DAY });
     expect(t.calls).toEqual(ALL);
-    expect(t.alarms.size).toBe(0);
+    expect([...t.alarms.values()]).toEqual(FINAL_DATE);
     // A second request, and a restart, keep the first date and do no work again.
     t.now += DAY;
     expect(await t.boot().start()).toEqual(dates);
@@ -118,7 +138,7 @@ describe("the steps of the stop", () => {
       await t.fire(t.boot());
       expect(t.alarms.size).toBe(1);
       await t.fire(t.boot());
-      expect(t.alarms.size).toBe(0);
+      expect([...t.alarms.values()]).toEqual(FINAL_DATE);
       expect(t.row()?.step).toBe("stopped");
       const before = step.startsWith("confirm") ? ALL.slice(0, 6) : ALL.slice(0, ALL.indexOf(step));
       // A failed email also stops these again.
@@ -159,14 +179,14 @@ describe("the steps of the stop", () => {
     await t.fire(t.boot());
     expect(t.calls).toEqual(ALL);
     await t.boot().recover();
-    expect(t.alarms.size).toBe(0);
+    expect([...t.alarms.values()]).toEqual(FINAL_DATE);
   });
 
   it("sends no second email when a restart hides the result of the first", async () => {
     const t = setup();
     t.db
       .insert(hubSchema.accountDeletion)
-      .values({ id: "account", step: "email", startedAt: 1, deleteAt: 2, emailedAt: 1 })
+      .values({ id: "account", step: "email", startedAt: t.now, deleteAt: t.now + 7 * DAY, emailedAt: 1 })
       .run();
     await t.boot().resume();
     expect(t.calls).toEqual(["confirm surfaces", "confirm bots"]);
@@ -177,7 +197,7 @@ describe("the steps of the stop", () => {
     t.fail = { step: "email", times: 1000 };
     const deletion = t.boot();
     await deletion.start();
-    for (let i = 0; i < 100 && t.alarms.size > 0; i += 1) {
+    for (let i = 0; i < 100 && t.row()?.step !== "stopped"; i += 1) {
       expect(Math.max(...t.alarms.values())).toBeLessThanOrEqual(3_600_000);
       await t.fire(deletion);
     }
@@ -391,11 +411,9 @@ describe("the steps of the stop", () => {
       expect(await second.keep()).toBe(false);
       expect(second.decide("remove")).toBe(true);
       expect(second.stopped).toBe(true);
-      expect(second.allowsSecret("INSTABOX_API_KEY")).toBe(false);
-      await second.recover();
-      await second.resume();
-      expect(other.calls).toEqual(ALL);
-      expect(other.alarms.size).toBe(0);
+      // The removal stops all work again, and a computer needs its key for that.
+      expect(second.allowsSecret("INSTABOX_API_KEY")).toBe(true);
+      expect(second.allowsSecret("OPENAI_API_KEY")).toBe(false);
     });
 
     it("a new deletion stops the account also while a Bot still waits to continue", async () => {
@@ -409,7 +427,160 @@ describe("the steps of the stop", () => {
       expect(second.startedAt).toBeGreaterThan(first.startedAt);
       expect(t.calls).toEqual(ALL);
       expect(deletion.stopped).toBe(true);
+      expect([...t.alarms.values()]).toEqual([second.deleteAt - t.now + 1000]);
+    });
+  });
+
+  describe("the removal after the final date", () => {
+    const REMOVE: string[] = [...ACCOUNT_REMOVE_STEPS];
+    /** A stopped account at its final date. */
+    async function due() {
+      const t = setup();
+      const dates = await t.boot().start();
+      t.calls.length = 0;
+      t.now = dates.deleteAt;
+      return { t, dates };
+    }
+    /** Fires alarms, with a new instance for each, until none is left. */
+    async function finish(t: ReturnType<typeof setup>) {
+      for (let i = 0; i < 200 && t.alarms.size > 0; i += 1) await t.fire(t.boot());
       expect(t.alarms.size).toBe(0);
+    }
+
+    it("deletes nothing before 7 days, also when the alarm is early", async () => {
+      const t = setup();
+      const { deleteAt } = await t.boot().start();
+      t.calls.length = 0;
+      t.now = deleteAt - 1;
+      await t.fire(t.boot());
+      expect(t.calls).toEqual([]);
+      expect(t.row()?.step).toBe("stopped");
+      expect([...t.alarms.values()]).toEqual([1001]);
+      t.now = deleteAt;
+      await t.fire(t.boot());
+      expect(t.calls).toEqual(["check", "removing"]);
+    });
+
+    it("runs each step in its own alarm, with a restart between each two, and leaves no alarm", async () => {
+      const { t, dates } = await due();
+      for (const step of ["check", ...REMOVE].slice(1)) {
+        expect(t.alarms.size).toBe(1);
+        await t.fire(t.boot());
+        expect(t.calls.at(-1)).toBe(step);
+      }
+      expect(t.calls).toEqual(["check", ...REMOVE]);
+      expect(t.parts.every((p) => p.dates.startedAt === dates.startedAt && p.dates.deleteAt === dates.deleteAt)).toBe(
+        true,
+      );
+      expect(t.alarms.size).toBe(0);
+      expect(t.row()).toBeUndefined();
+    });
+
+    it("repeats a large step in small parts", async () => {
+      const { t } = await due();
+      t.pages["remove-files"] = 3;
+      await finish(t);
+      expect(t.calls.filter((c) => c === "remove-files")).toHaveLength(4);
+      expect(t.calls.at(-1)).toBe("remove-hub");
+    });
+
+    it.each(REMOVE)("continues from `%s` after failures there, and the account is never open", async (step) => {
+      const { t } = await due();
+      t.fail = { step, times: 14 };
+      for (let i = 0; i < 100 && t.fail.times > 0; i += 1) {
+        await t.fire(t.boot());
+        expect(t.boot().stopped).toBe(true);
+        expect(await t.boot().keep()).toBe(false);
+        expect(Math.max(...t.alarms.values())).toBeLessThanOrEqual(3_600_000);
+      }
+      expect(t.row()?.step).toBe(step);
+      await finish(t);
+      expect(t.calls.filter((c) => c === step)).toHaveLength(15);
+      // The steps before it do not run again.
+      for (const other of REMOVE.filter((s) => s !== step)) expect(t.calls.filter((c) => c === other)).toHaveLength(1);
+      expect(t.parts.filter((p) => p.step === step).map((p) => p.attempts)).toEqual([...Array(15).keys()]);
+    });
+
+    it("does not start when the dates do not agree, and tries again", async () => {
+      const { t } = await due();
+      t.fail = { step: "check", times: 3 };
+      for (let i = 0; i < 3; i += 1) await t.fire(t.boot());
+      expect(t.calls).toEqual(["check", "check", "check"]);
+      expect(t.row()?.step).toBe("stopped");
+      expect(t.alarms.size).toBe(1);
+    });
+
+    it.each(["hub", "bots", "email", "confirm"])("starts also when the stop still waits in `%s`", async (step) => {
+      const t = setup();
+      t.db
+        .insert(hubSchema.accountDeletion)
+        .values({ id: "account", step, startedAt: 1, deleteAt: t.now, attempts: 30, scheduleId: "x" })
+        .run();
+      await t.boot().resume();
+      expect(t.calls).toEqual(["check", "removing"]);
+    });
+
+    it("writes the dates to D1 first when even that did not happen", async () => {
+      const t = setup();
+      t.fail = { step: "access", times: 1 };
+      await t
+        .boot()
+        .start()
+        .catch(() => undefined);
+      t.now += 8 * DAY;
+      await t.fire(t.boot());
+      expect(t.calls).toEqual(["access", "access", "check", "removing"]);
+    });
+
+    it("gives an account from before the removal its alarm on start, and by the cron", async () => {
+      const t = setup();
+      t.db
+        .insert(hubSchema.accountDeletion)
+        .values({ id: "account", step: "stopped", startedAt: t.now, deleteAt: t.now + DAY })
+        .run();
+      await t.boot().recover();
+      expect([...t.alarms.values()]).toEqual([DAY + 1000]);
+      await t.boot().recover();
+      expect(t.alarms.size).toBe(1);
+      // The alarm is lost, but its ID is still in the row.
+      t.alarms.clear();
+      t.now += DAY;
+      await t.boot().wake();
+      expect([...t.alarms.values()]).toEqual([0]);
+      await finish(t);
+      expect(t.calls.at(-1)).toBe("remove-hub");
+    });
+
+    it("the cron starts nothing without a deletion here, before the date, or after `Keep account`", async () => {
+      const t = setup();
+      await t.boot().wake();
+      expect(t.alarms.size).toBe(0);
+      await t.boot().start();
+      t.alarms.clear();
+      await t.boot().wake();
+      expect(t.alarms.size).toBe(0);
+      expect(vi.mocked(console.error).mock.calls.join()).toContain("account.removal_dates_differ");
+      t.fail = { step: "continue bots", times: 1 };
+      await t.boot().keep();
+      t.alarms.clear();
+      t.now += 9 * DAY;
+      await t.boot().wake();
+      expect(t.alarms.size).toBe(0);
+    });
+
+    it("opens only the Secrets that the removal needs", async () => {
+      const { t } = await due();
+      const seen: Record<string, string> = {};
+      for (let i = 0; i < 20 && t.alarms.size > 0; i += 1) {
+        const { step } = t.row()!;
+        seen[step] = ["OPENAI_API_KEY", "COMPOSIO_API_KEY", "INSTABOX_API_KEY"]
+          .filter((name) => t.boot().allowsSecret(name))
+          .join();
+        await t.fire(t.boot());
+      }
+      expect(seen["stopped"]).toBe("");
+      expect(seen["remove-apps"]).toBe("COMPOSIO_API_KEY,INSTABOX_API_KEY");
+      expect(seen["remove-bots"]).toBe("INSTABOX_API_KEY");
     });
   });
 });
@@ -633,7 +804,9 @@ describe("a stopped account", () => {
     expect(new Set(closed)).toEqual(new Set([SESSION_ENDED_CLOSE_CODE]));
     expect(closed).toHaveLength(6);
     expect(w.emails).toEqual([dates]);
-    expect([...w.hub.alarms.values()].filter((a) => a.callback === "continueAccountDeletion")).toEqual([]);
+    expect([...w.hub.alarms.values()].filter((a) => a.callback === "continueAccountDeletion")).toEqual([
+      expect.objectContaining({ at: expect.closeTo(dates.deleteAt + 1000, -4) }),
+    ]);
     // Also after a restart, no socket opens.
     w.crash("BotAgent", BOT);
     const close = vi.fn();

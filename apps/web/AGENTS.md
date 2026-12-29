@@ -98,7 +98,7 @@ M42 notes (Delete account, #231):
 
 - D1 migration `0014_account_deletion` adds `user.deletion_started_at` and `user.deletion_at`. Each session check reads them, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. It only adds.
 - The `UserHub` migration `0020_account_deletion` adds one table. It only adds, and it runs by itself.
-- The text binding `ACCOUNT_DELETION` is empty in production, so `Delete account` stays off. Turn it on only with #239. No new secret.
+- Apply D1 migration `0015_pending_hub_removal` before the Worker update. `ACCOUNT_DELETION` defaults to `on`. The hourly schedule retries incomplete removals.
 - `Keep account` (#236) needs no migration and no new binding. It works also with the switch off.
 - A rollback to a version from before #231 ignores the stop: a stopped account works again, and nothing is deleted. The next deploy with #231 and #236 stops it again. `Keep account` is then refused if the final date passed, and no manual repair exists. Thus deploy again before the first `user.deletion_at` in D1.
 - E2E: `vp run web#e2e e2e/delete-account.e2e.ts` (ports 3194, 4194, 4294, and 4394 for the email).

@@ -1,6 +1,6 @@
 import { ACCOUNT_REMOVED_SOON, API, type RouteResponse } from "@duckbot/data";
 import { ACCOUNT_DELETION_DAYS } from "@duckbot/domain";
-import { registerAccountAccess, type AccountAccess, type AccountDates } from "@duckbot/harness";
+import { logEvent, registerAccountAccess, type AccountAccess, type AccountDates } from "@duckbot/harness";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { accountEmailSender } from "./account-email";
 import { endAgentAccess } from "./agent-access";
@@ -20,7 +20,7 @@ import { signUpTimezone } from "./sign-up-timezone";
 const { desktops, session, user } = schema;
 const PATH = API.accountDeletion.path;
 
-/** Off by default (`ACCOUNT_DELETION` in `cloudflare.config.ts`), until the data also goes after the final date. */
+/** Only new requests use this switch. */
 export const accountDeletionOn = () => env.ACCOUNT_DELETION === "on";
 
 export const accountAccess: AccountAccess = {
@@ -30,6 +30,11 @@ export const accountAccess: AccountAccess = {
         .update(user)
         .set({ deletionStartedAt: new Date(startedAt), deletionAt: new Date(deleteAt) })
         .where(eq(user.id, userId)),
+      db
+        .delete(schema.verification)
+        .where(
+          sql`${schema.verification.id} IN (SELECT 'password-tries:session:' || id FROM session WHERE user_id = ${userId})`,
+        ),
       db.delete(session).where(eq(session.userId, userId)),
       db
         .update(desktops)
@@ -82,7 +87,7 @@ If you did not ask for this, sign in before that date to keep your account. Then
 /** For an entry point that finds the User without a session, for example a webhook. */
 export async function isAccountStopped(userId: string): Promise<boolean> {
   const row = await db.select({ startedAt: user.deletionStartedAt }).from(user).where(eq(user.id, userId)).get();
-  return !!row?.startedAt;
+  return !row || row.startedAt !== null;
 }
 
 /** `server.ts` calls it. The `UserHub` runs in the same Worker, so its steps find it. */
@@ -130,3 +135,32 @@ export const keepAccount = (request: Request) =>
       ? json({ ok: true })
       : apiError("conflict", "The time to keep this account is over.", { reason: ACCOUNT_REMOVED_SOON });
   });
+
+/** Recover old accounts without an alarm. A failed call must not block the next User. */
+export async function wakeDueAccounts() {
+  const now = Date.now();
+  let cursor = "";
+  for (;;) {
+    const { results } = await env.DB.prepare(
+      `SELECT id, 0 AS cleanup FROM user WHERE deletion_at <= ?1 AND id > ?2
+       UNION ALL SELECT user_id AS id, 1 AS cleanup FROM pending_hub_removal WHERE user_id > ?2
+       AND NOT EXISTS (SELECT 1 FROM user WHERE id = pending_hub_removal.user_id) ORDER BY id LIMIT 25`,
+    )
+      .bind(now, cursor)
+      .all<{ id: string; cleanup: number }>();
+    if (!results.length) break;
+    for (const { id, cleanup } of results) {
+      try {
+        const hub = await hubStub(id);
+        if (cleanup) {
+          await hub.finishAccountRemoval();
+          await env.DB.prepare("DELETE FROM pending_hub_removal WHERE user_id = ?").bind(id).run();
+        } else await hub.wakeAccountDeletion();
+      } catch {
+        logEvent("warn", "account.wake_failed", { userId: id });
+      }
+      cursor = id;
+    }
+    if (results.length < 25) break;
+  }
+}

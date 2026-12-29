@@ -162,6 +162,16 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
     for (const { id } of this.core.listDesktops()) await this.core.revoke(id);
   }
 
+  /** The removal of the account (M42): no row, no alarm, and no socket stays. A new start would make the tables again. */
+  async eraseForAccount(): Promise<void> {
+    for (const ws of this.ctx.getWebSockets()) ws.close(1000, "Account deleted");
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    await this.ctx.storage.sync();
+    // After the answer, so that the `UserHub` does not see a failure.
+    setTimeout(() => this.ctx.abort("Account deleted"), 0);
+  }
+
   async startPairingTry(): Promise<PairingTry> {
     return this.core.startPairingTry();
   }

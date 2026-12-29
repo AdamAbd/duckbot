@@ -334,3 +334,8 @@ export const emailMessages = sqliteTable(
       .where(sql`run_id IS NULL AND direction = 'in'`),
   ],
 );
+
+/** A retry survives the last alarm of the UserHub. The User row is already gone. */
+export const pendingHubRemoval = sqliteTable("pending_hub_removal", {
+  userId: text("user_id").primaryKey(),
+});
