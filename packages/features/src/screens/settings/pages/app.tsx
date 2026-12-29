@@ -173,7 +173,7 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
           </Button>
         </Box>
       ) : null}
-      {!connected ? <Example prompt={prompts[0]} /> : bot ? <Prompts prompts={prompts} onStart={openChat} /> : null}
+      {connected ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} />}
       <AppAccounts legend="Accounts" toolkit={toolkit} name={app.name} app={connection} flow={flow} />
       <WhatItCanDo details={details} />
       <UsedBy legend={connection ? "Used by" : "Bots that can use it"} used={used} view="apps" />

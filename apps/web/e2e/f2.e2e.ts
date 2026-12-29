@@ -525,16 +525,9 @@ describe("Settings (lanes G, H)", () => {
         .split("\n")
         .find((t) => t.includes(servers.webUrl)) ?? "",
     )?.[1];
-    // The prompts load above this row and move it, so a click can miss it. Another click during a sign-in does nothing.
-    await until(() => {
-      if (signInPage() !== undefined) return true;
-      try {
-        ab("find", "text", "Add account", "click");
-      } catch {
-        // The sign-in page can open, and be the active tab, between the two commands.
-      }
-      return false;
-    }, 30_000);
+    // The prompts are above this row. They have their place before the Bots load, so the row does not move under the click.
+    retry(() => ab("find", "text", "Add account", "click"));
+    await until(() => signInPage() !== undefined, 30_000);
     ab("tab", "close", signInPage()!);
     if (home) ab("tab", home);
     await fake("connect", "second@example.com");

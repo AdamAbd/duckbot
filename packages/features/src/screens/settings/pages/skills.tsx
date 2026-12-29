@@ -328,7 +328,8 @@ export function SkillPage({
   const skills = useSkills();
   const checks = useSkillChecks();
   const used = useBotsWith((settings) => !settings.disabledSkills.includes(slug));
-  const { bot, openChat } = usePromptChat(used);
+  const chat = usePromptChat(used);
+  const { bot, openChat } = chat;
   const start = useStartReview(onReview);
   const remove = useRemoveSkill();
   const [removing, setRemoving] = useState(false);
@@ -386,7 +387,7 @@ export function SkillPage({
           </Box>
         }
       />
-      {bot ? <Prompts prompts={skillPrompts(slug)} onStart={openChat} /> : null}
+      <Prompts prompts={skillPrompts(slug)} chat={chat} />
       {update ? (
         <ListCard>
           <ListRow
