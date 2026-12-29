@@ -68,6 +68,8 @@ export interface StartSurfaceRunResult {
   repeated?: true;
 }
 
+type StoppedModel = Extract<TurnProblem, { code: "model_stopped" }>;
+
 export type SurfaceRunEvent =
   | { type: "step"; runId: string; botId: string; step: string | null }
   /** The Bot read the files of the conversation. */
@@ -87,6 +89,8 @@ export type SurfaceRunEvent =
       reports?: PublishedReport[];
       /** Pictures that the last turn made. */
       pictures?: PictureView[];
+      /** The vendor stopped the Main Model, and the Backup Model answers. */
+      problem?: StoppedModel;
     }
   | { type: "approval"; runId: string; botId: string; approvalId: string; status: string }
   | {
@@ -108,7 +112,7 @@ export type SurfaceRunEvent =
       /** Pictures that the last turn made. */
       pictures?: PictureView[];
       /** The vendor stopped the Model. With `done`, the Backup Model answered. */
-      problem?: Extract<TurnProblem, { code: "model_stopped" }>;
+      problem?: StoppedModel;
     };
 
 /** `surface_runs.meta` of the receiving Bot (continuations after Approvals read it again). */
@@ -151,8 +155,8 @@ export function savedProblem(saved: unknown): { problem?: SurfaceProblem } {
   return problem ? { problem } : {};
 }
 
-/** The problem of an ended Run, to save with its message. */
-export function problemToSave(event: Extract<SurfaceRunEvent, { type: "ended" }>): SurfaceProblem | null {
+/** The problem of a Run, to save with its message. */
+export function problemToSave(event: { botId: string; problem?: StoppedModel }): SurfaceProblem | null {
   return event.problem ? { botId: event.botId, reason: event.problem } : null;
 }
 

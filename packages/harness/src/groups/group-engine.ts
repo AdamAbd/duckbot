@@ -19,7 +19,7 @@ import {
   type SurfaceCard,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/group";
-import { and, asc, desc, eq, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, lte, ne, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
 import { oneEmoji } from "../turn/reactions";
@@ -641,6 +641,12 @@ export class GroupEngine {
     if (last) this.db.update(schema.messages).set({ hasSteps: true }).where(eq(schema.messages.id, last.id)).run();
   }
 
+  /** For an answer of the Backup Model. One Run tells it one time, also when it waited for an Approval. */
+  private answerProblem(event: Extract<SurfaceRunEvent, { type: "ended" }>): SurfaceProblem | null {
+    const told = and(eq(schema.messages.runId, event.runId), isNotNull(schema.messages.problem));
+    return this.db.select().from(schema.messages).where(told).get() ? null : problemToSave(event);
+  }
+
   async botEvent(event: SurfaceRunEvent): Promise<void> {
     const config = this.config();
     if (!config) return;
@@ -684,6 +690,7 @@ export class GroupEngine {
           cards,
           runId: event.runId,
           pictures: event.pictures,
+          problem: problemToSave(event),
         });
         this.db
           .update(schema.work)
@@ -715,7 +722,7 @@ export class GroupEngine {
             cards,
             runId: event.runId,
             pictures: event.pictures,
-            problem: event.status === "done" ? problemToSave(event) : null,
+            problem: event.status === "done" ? this.answerProblem(event) : null,
           });
         }
         if (event.hasSteps) this.placeShowSteps(event.runId);

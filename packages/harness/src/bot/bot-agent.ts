@@ -1636,6 +1636,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           secretRequestIds: [...active.secretRequests],
           reports: this.reportsOf(active.runId),
           pictures: this.pictures().views(active.runId),
+          ...(result.problem?.code === "model_stopped" ? { problem: result.problem } : {}),
         }),
       );
     }

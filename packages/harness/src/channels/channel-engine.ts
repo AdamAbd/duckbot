@@ -24,7 +24,7 @@ import {
   type ThreadSummary,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/channel";
-import { and, asc, desc, eq, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, lte, ne, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
 import { oneEmoji } from "../turn/reactions";
@@ -834,6 +834,12 @@ export class ChannelEngine {
     return (this.db.select().from(schema.state).where(eq(schema.state.key, key)).get()?.value as number) ?? 0;
   }
 
+  /** For an answer of the Backup Model. One Run tells it one time, also when it waited for an Approval. */
+  private answerProblem(event: Extract<SurfaceRunEvent, { type: "ended" }>): SurfaceProblem | null {
+    const told = and(eq(schema.posts.runId, event.runId), isNotNull(schema.posts.problem));
+    return this.db.select().from(schema.posts).where(told).get() ? null : problemToSave(event);
+  }
+
   async botEvent(event: SurfaceRunEvent): Promise<void> {
     const config = this.config();
     if (!config) return;
@@ -874,6 +880,7 @@ export class ChannelEngine {
           ],
           runId: event.runId,
           pictures: event.pictures,
+          problem: problemToSave(event),
         });
         this.db
           .update(schema.work)
@@ -888,9 +895,7 @@ export class ChannelEngine {
         const silent = !event.text.trim() || isNothingToReport(event.text);
         const cards = resultCards(event);
         const { pictures = [] } = event;
-        const problem = problemToSave(event);
-        /** The Backup Model answered. */
-        const answerProblem = event.status === "done" ? problem : null;
+        const answerProblem = event.status === "done" ? this.answerProblem(event) : null;
         const reacted =
           event.reaction !== undefined &&
           event.status === "done" &&
@@ -908,7 +913,9 @@ export class ChannelEngine {
           if (event.hasSteps) this.placeShowSteps(event.runId);
           if (event.status === "failed") {
             const bot = config.channel.members.find((m) => m.id === event.botId);
-            this.addPost(threadId, { kind: "system" }, `${bot?.name ?? "A Bot"} couldn't finish.`, { problem });
+            this.addPost(threadId, { kind: "system" }, `${bot?.name ?? "A Bot"} couldn't finish.`, {
+              problem: problemToSave(event),
+            });
           }
           this.ports.changed(threadId);
           return;

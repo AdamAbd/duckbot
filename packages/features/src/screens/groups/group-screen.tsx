@@ -40,7 +40,7 @@ import { WhoRepliesDialog } from "./who-replies-dialog";
 import {
   SurfaceCards,
   SurfaceMessage,
-  SurfaceProblem,
+  SurfaceProblemCard,
   isEmptyBotMessage,
   WorkingLines,
   memberIndex,
@@ -225,7 +225,7 @@ function GroupThread({
       visibleMessages.some((m) => m.id === messageId) ? () => list.current?.scrollToItem(messageId) : undefined,
   };
   const renderMessage = (m: GroupMessage) => {
-    const problem = m.problem ? <SurfaceProblem author={m.author} problem={m.problem} members={members} /> : null;
+    const problem = m.problem ? <SurfaceProblemCard author={m.author} problem={m.problem} members={members} /> : null;
     if (m.author.kind === "system" || m.kind === "notice")
       return (
         <>

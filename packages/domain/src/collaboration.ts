@@ -349,7 +349,7 @@ export const ThreadSummary = z.object({
   labels: ThreadLabels,
   opening: ChannelPost,
   replies: ReplySummary,
-  /** The system lines with a `problem` since the last post of the User. The Reply Summary does not count them. */
+  /** The system lines with a `problem` since the last message of the User. The Reply Summary does not count them. */
   failures: z.array(ChannelPost).optional().catch(undefined),
   createdAt: Timestamp,
 });

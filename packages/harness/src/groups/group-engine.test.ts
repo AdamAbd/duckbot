@@ -694,6 +694,20 @@ describe("a Model that the vendor stopped (#278)", () => {
     expect(messages.at(-1)).not.toHaveProperty("problem");
   });
 
+  it("gives the reason with the answer that waits for an Approval, and one time for each Run", async () => {
+    const { engine, bots } = setup("lead");
+    await engine.userMessage("Hello");
+    const { runId, botId } = bots.take()!;
+    const base = { runId, botId, problem: stopped("gpt-5-mini") };
+    await engine.botEvent({ ...base, type: "waiting", botSlug: COS.slug, text: "May I?", approvalIds: ["apr_1"] });
+    await engine.botEvent({ ...base, type: "ended", status: "done", text: "Sent.", failedSteps: 0 });
+    expect(engine.state().messages.slice(-2)).toMatchObject([
+      { text: "May I?", problem: { botId, reason: stopped("gpt-5-mini") } },
+      { text: "Sent." },
+    ]);
+    expect(engine.state().messages.at(-1)).not.toHaveProperty("problem");
+  });
+
   it("adds no reason to work that the User stopped", async () => {
     const { engine, bots } = setup("lead");
     await engine.userMessage("Hello");

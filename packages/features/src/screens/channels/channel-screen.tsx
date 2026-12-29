@@ -55,7 +55,7 @@ import { showError } from "../settings/parts";
 import {
   SurfaceCards,
   SurfaceMessage,
-  SurfaceProblem,
+  SurfaceProblemCard,
   isEmptyBotMessage,
   WorkingLines,
   memberIndex,
@@ -259,7 +259,7 @@ function Post({
         />
       )}
       <SurfaceCards cards={post.cards} members={members} />
-      {post.problem ? <SurfaceProblem author={post.author} problem={post.problem} members={members} /> : null}
+      {post.problem ? <SurfaceProblemCard author={post.author} problem={post.problem} members={members} /> : null}
     </>
   );
 }

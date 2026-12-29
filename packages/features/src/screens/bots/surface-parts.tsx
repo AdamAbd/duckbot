@@ -8,7 +8,7 @@ import {
   type SentChatFile,
   type SurfaceAuthor,
   type SurfaceCard,
-  type SurfaceProblem as SurfaceProblemData,
+  type SurfaceProblem,
   type SurfaceQuote,
   type SurfaceReaction,
   type SurfaceWork,
@@ -341,13 +341,13 @@ export function SurfaceCards({ cards, members }: { cards: readonly SurfaceCard[]
 }
 
 /** Why a Bot failed, or why its Backup Model answered. The line or the message above it names the Bot. */
-export function SurfaceProblem({
+export function SurfaceProblemCard({
   author,
   problem: { botId, reason },
   members,
 }: {
   author: SurfaceAuthor;
-  problem: SurfaceProblemData;
+  problem: SurfaceProblem;
   members: MemberIndex;
 }) {
   const bot = useBotSlug(botId, members);

@@ -540,4 +540,18 @@ describe("a Model that the vendor stopped (#278)", () => {
     await engine.postReply(threadId, { markdown: "Try again" });
     expect(failures()).toBeUndefined();
   });
+
+  it("gives the reason with the answer that waits for an Approval, and one time for each Run", async () => {
+    const { engine, bots } = setup();
+    const threadId = await engine.postThread({ markdown: "Compare plans." });
+    const { runId, botId } = bots.take()!;
+    const base = { runId, botId, problem: stopped("gpt-5-mini") };
+    await engine.botEvent({ ...base, type: "waiting", botSlug: RESEARCH.slug, text: "May I?", approvalIds: ["apr_1"] });
+    await engine.botEvent({ ...base, type: "ended", status: "done", text: "Sent.", failedSteps: 0 });
+    const { replies } = engine.thread(threadId);
+    expect(replies.map((r) => [r.markdown, r.problem?.reason])).toEqual([
+      ["May I?", stopped("gpt-5-mini")],
+      ["Sent.", undefined],
+    ]);
+  });
 });
