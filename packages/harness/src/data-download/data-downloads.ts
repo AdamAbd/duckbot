@@ -7,6 +7,7 @@ import { RPC_ERROR } from "../hub/errors";
 import { redactLikelySecrets } from "../memory/memory-store";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import { deleteStoredFiles } from "../surfaces/stored-files";
+import { escapeHtml, REPORT_PATH } from "../team/report";
 import {
   BOT_TABLES,
   CHANNEL_TABLES,
@@ -46,22 +47,22 @@ const RETRY_BASE_MS = 5_000;
 const RETRY_MAX_MS = 3_600_000;
 /** Approximately 10 minutes with the waits. Then the User gets the failure. */
 export const MAX_ATTEMPTS = 8;
-/** After these attempts, a multipart upload that R2 does not know does not hold the deletion. R2 ends it in 7 days. */
-const ABORT_ATTEMPTS = 3;
+/** R2 ended this upload already: its message has this code or text. */
+const NO_UPLOAD = /10024|does not exist/;
 
 type Source =
   | { kind: "table"; of: "bot" | "group" | "channel" | "hub"; id: string; table: string; path: string }
   /** Each object of a folder in R2. */
   | { kind: "folder"; prefix: string; path: string }
-  /** One text file in R2. */
-  | { kind: "object"; key: string; path: string }
+  /** The reports of a Bot. Not one source for each: the plan is one row in SQLite. */
+  | { kind: "reports"; botId: string; path: string }
   | { kind: "json"; value: unknown; path: string }
   | { kind: "text"; value: string; path: string }
   /** The list of the entries before it, with the number of records. */
   | { kind: "contents"; path: string };
 
 interface Position {
-  phase: "collect" | "write";
+  phase: "collect" | "write" | "finish";
   /** Index in the plan. */
   source: number;
   /** Place in the table (number) or in the folder (key). */
@@ -89,9 +90,9 @@ export interface DataDownloadPorts {
   groupPage(groupId: string, table: GroupTable, after: number): Promise<ExportPage>;
   channelPage(channelId: string, table: ChannelTable, after: number): Promise<ExportPage>;
   hubPage(table: keyof typeof HUB_TABLES, after: number): ExportPage;
-  /** All Secret values and tokens of the User. It throws if one of them cannot be read. */
+  /** All Secret values and tokens that Duck Bot can open. It throws if a store does not answer. */
   secrets(): Promise<string[]>;
-  /** The Desk item and its Toast. */
+  /** The Desk item. The Surface shows the Toast (`DataDownloadWatch`). */
   tell(id: string, result: "ready" | "failed"): Promise<void>;
   /** `expired`: the item stays without its button. `gone`: the item goes away. */
   closeDesk(id: string, why: "expired" | "gone"): void;
@@ -101,14 +102,25 @@ export interface DataDownloadPorts {
   now(): number;
 }
 
-/** A name for a file or a folder in the ZIP file: no path, no control character. */
+const MAX_NAME = 100;
+/** A report opens for each person with its link. The report itself is in the file. */
+const REPORT_LINK = new RegExp(`(${REPORT_PATH.replace(/\/+$/, "")}/)[\\w-]+`, "g");
+
+/** Reports have HTML, and CSV files have double quotes. `redactSecrets` knows the forms of JSON and of addresses. */
+function withWrittenForms(values: readonly string[]): string[] {
+  const forms = values.flatMap((v) => [v, escapeHtml(v), v.replaceAll('"', '""')]);
+  // The longest first: a value can be a part of another value.
+  return [...new Set(forms)].sort((a, b) => b.length - a.length);
+}
+
+/** A name for a file or a folder in the ZIP file: no path, no control character. The end of a file name stays. */
 export function safeName(name: string): string {
   const clean = name
     // eslint-disable-next-line no-control-regex -- control characters must not be in a file name.
     .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, "_")
-    .replace(/^[.\s]+|[.\s]+$/g, "")
-    .slice(0, 100);
-  return clean || "file";
+    .replace(/^[.\s]+|[.\s]+$/g, "");
+  const end = /\.\w{1,10}$/.exec(clean)?.[0] ?? "";
+  return (clean.length > MAX_NAME ? clean.slice(0, MAX_NAME - end.length) + end : clean) || "file";
 }
 
 const EXTENSIONS: Record<string, string> = {
@@ -301,9 +313,8 @@ export class DataDownloads {
     if (row?.status === "ready") {
       const left = row.expiresAt! - this.p.now();
       if (left > 0) return this.arm(id, left);
-      this.p.closeDesk(id, "expired");
       this.update(id, { status: "removed", attempts: 0 });
-    } else if (row?.status === "removed") this.p.closeDesk(id, "gone");
+    }
     if (row?.status === "preparing") await this.prepare(id);
     const now = this.row(id);
     if (now?.status === "removed" || (now?.status === "failed" && now.hasObjects)) await this.clean(id);
@@ -324,12 +335,16 @@ export class DataDownloads {
       try {
         const position = row.position as Position;
         if (position.phase === "write") reads += await this.write(row, position);
-        else if (row.plan === null) {
-          const plan = await this.plan();
-          this.commit(id, () => this.update(id, { plan, attempts: 0 }));
-        } else {
-          secrets ??= (await this.p.secrets()).sort((a, b) => b.length - a.length);
-          await this.collect(row, row.plan as Source[], position, secrets);
+        else if (position.phase === "finish") await this.finish(row);
+        else {
+          secrets ??= withWrittenForms(await this.p.secrets());
+          const values = secrets;
+          const clean = (text: string) =>
+            redactLikelySecrets(redactSecrets(text, values)).replace(REPORT_LINK, "$1[secret]");
+          if (row.plan === null) {
+            const plan = await this.plan(clean);
+            this.commit(id, () => this.update(id, { plan, attempts: 0 }));
+          } else await this.collect(row, row.plan as Source[], position, clean);
         }
       } catch (error) {
         logEvent("warn", "data_download.step_failed", {
@@ -359,6 +374,7 @@ export class DataDownloads {
   private async clean(id: string): Promise<void> {
     await this.arm(id, WATCHDOG_MS);
     const row = this.row(id)!;
+    if (row.status === "removed") this.closeDesk(row);
     const { R2 } = this.p.env;
     try {
       if (row.status === "failed") await this.p.tell(id, "failed");
@@ -367,7 +383,8 @@ export class DataDownloads {
         await R2.resumeMultipartUpload(this.zipKey(id), row.uploadId)
           .abort()
           .catch((error: unknown) => {
-            if (row.attempts + 1 < ABORT_ATTEMPTS) throw error;
+            const old = this.p.now() - row.createdAt > DATA_DOWNLOAD_TTL_MS;
+            if (!old && !NO_UPLOAD.test(String(error))) throw error;
           });
     } catch (error) {
       logEvent("warn", "data_download.delete_failed", { userId: this.p.userId, ...errorFields(error) });
@@ -377,9 +394,17 @@ export class DataDownloads {
     this.layouts.delete(id);
     this.forgetWork(id);
     const { scheduleId, status } = this.row(id)!;
-    if (status === "removed") this.p.db.delete(schema.dataDownloads).where(eq(schema.dataDownloads.id, id)).run();
-    else this.update(id, { hasObjects: false, plan: null, uploadId: null, scheduleId: null });
+    if (status === "removed") {
+      // Also when a new download replaced this one during the deletion.
+      this.closeDesk(row);
+      this.p.db.delete(schema.dataDownloads).where(eq(schema.dataDownloads.id, id)).run();
+    } else this.update(id, { hasObjects: false, plan: null, uploadId: null, scheduleId: null });
     if (scheduleId) await this.p.cancel(scheduleId);
+  }
+
+  /** After 7 days the item stays and tells that the file is gone. In all other cases there is nothing to tell. */
+  private closeDesk({ id, expiresAt }: DownloadRow): void {
+    this.p.closeDesk(id, expiresAt !== null && expiresAt <= this.p.now() ? "expired" : "gone");
   }
 
   private forgetWork(id: string): void {
@@ -389,13 +414,21 @@ export class DataDownloads {
 
   // -------------------------------------------------------------- Collect
 
-  private async all<T>(query: string): Promise<T[]> {
-    return (await this.p.env.DB.prepare(query).bind(this.p.userId).all<T>()).results;
+  private async all<T>(query: string, ...values: string[]): Promise<T[]> {
+    return (
+      await this.p.env.DB.prepare(query)
+        .bind(this.p.userId, ...values)
+        .all<T>()
+    ).results;
   }
 
-  /** Each query names its columns and has the User. A new Bot after this moment is not in the file. */
-  private async plan(): Promise<Source[]> {
+  /**
+   * The permitted columns of D1 are here, and those of the Durable Objects are in `tables.ts`. Each query has the User.
+   * A new Bot after this moment is not in the file. `clean` before `safeName`: a changed value is not found any more.
+   */
+  private async plan(clean: (text: string) => string): Promise<Source[]> {
     const { userId } = this.p;
+    const folderName = (name: string) => safeName(clean(name));
     const time = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
     const bots = await this.all<{
       id: string;
@@ -407,9 +440,6 @@ export class DataDownloads {
       createdAt: number;
     }>(
       "SELECT id, slug, name, role, description, status, created_at AS createdAt FROM bots WHERE user_id = ?1 AND deleting_at IS NULL ORDER BY created_at, id",
-    );
-    const reports = await this.all<{ id: string; botId: string; title: string; key: string }>(
-      "SELECT id, bot_id AS botId, title, r2_key AS key FROM reports WHERE user_id = ?1 AND revoked_at IS NULL ORDER BY created_at, id",
     );
     const groups = await this.all<{ id: string; name: string; archivedAt: number | null; createdAt: number }>(
       "SELECT id, name, archived_at AS archivedAt, created_at AS createdAt FROM groups WHERE user_id = ?1 ORDER BY created_at, id",
@@ -440,22 +470,16 @@ export class DataDownloads {
       { kind: "text", value: README, path: "README.txt" },
       ...tables("hub", userId, HUB_TABLES, ""),
       ...bots.flatMap(({ createdAt, ...bot }): Source[] => {
-        const folder = `bots/${safeName(bot.slug)}/`;
+        const folder = `bots/${folderName(bot.slug)}/`;
         return [
           { kind: "json", value: { ...bot, createdAt: time(createdAt) }, path: `${folder}bot.json` },
           ...tables("bot", bot.id, BOT_TABLES, folder),
           chatFiles(bot.id, folder),
-          ...reports
-            .filter((r) => r.botId === bot.id)
-            .map(({ id, title, key }): Source => ({
-              kind: "object",
-              key,
-              path: `${folder}reports/${safeName(title)}-${id.slice(-8)}.html`,
-            })),
+          { kind: "reports", botId: bot.id, path: `${folder}reports/` },
         ];
       }),
       ...groups.flatMap(({ id, name, archivedAt, createdAt }): Source[] => {
-        const folder = `groups/${safeName(name)}-${id.slice(-8)}/`;
+        const folder = `groups/${folderName(name)}-${id.slice(-8)}/`;
         const value = { id, name, bots: membersOf(id), archivedAt: time(archivedAt), createdAt: time(createdAt) };
         return [
           { kind: "json", value, path: `${folder}group.json` },
@@ -464,7 +488,7 @@ export class DataDownloads {
         ];
       }),
       ...channels.flatMap(({ archivedAt, createdAt, ...channel }): Source[] => {
-        const folder = `channels/${safeName(channel.slug)}/`;
+        const folder = `channels/${folderName(channel.slug)}/`;
         const value = {
           ...channel,
           bots: membersOf(channel.id),
@@ -485,11 +509,10 @@ export class DataDownloads {
     row: DownloadRow,
     plan: readonly Source[],
     at: Position,
-    secrets: readonly string[],
+    clean: (text: string) => string,
   ): Promise<void> {
     const { id } = row;
     const { R2 } = this.p.env;
-    const clean = (text: string) => redactLikelySecrets(redactSecrets(text, secrets));
     const cleanBytes = (bytes: Uint8Array<ArrayBuffer>) => {
       const text = new TextDecoder().decode(bytes);
       const cleaned = clean(text);
@@ -511,7 +534,7 @@ export class DataDownloads {
       case "text":
         return saveOne(source.path, encode(source.value));
       case "json":
-        return saveOne(clean(source.path), encode(`${JSON.stringify(cleanValue(source.value, clean), null, 2)}\n`));
+        return saveOne(source.path, encode(`${JSON.stringify(cleanValue(source.value, clean), null, 2)}\n`));
       case "contents": {
         const files = this.entries(id).map(({ path, records, size }) => ({
           path,
@@ -521,11 +544,18 @@ export class DataDownloads {
         const value = { createdAt: new Date(row.createdAt).toISOString(), files };
         return saveOne(source.path, encode(`${JSON.stringify(value, null, 2)}\n`));
       }
-      case "object": {
-        const object = await R2.get(source.key);
-        // The User ended the link after the plan.
-        if (!object) return skip(nextSource);
-        return saveOne(clean(source.path), cleanBytes(new Uint8Array(await object.arrayBuffer())));
+      case "reports": {
+        const [report] = await this.all<{ id: string; title: string; key: string }>(
+          "SELECT id, title, r2_key AS key FROM reports WHERE user_id = ?1 AND bot_id = ?2 AND revoked_at IS NULL AND id > ?3 ORDER BY id LIMIT 1",
+          source.botId,
+          String(at.after ?? ""),
+        );
+        if (!report) return skip(nextSource);
+        const to = { after: report.id };
+        const object = await R2.get(report.key);
+        if (!object) return skip(to);
+        const path = `${source.path}${safeName(clean(report.title))}-${report.id.slice(-8)}.html`;
+        return saveOne(path, cleanBytes(new Uint8Array(await object.arrayBuffer())), to);
       }
       case "folder": {
         const startAfter = at.after === null ? {} : { startAfter: String(at.after) };
@@ -538,8 +568,8 @@ export class DataDownloads {
         const bytes = new Uint8Array(await object.arrayBuffer());
         const fileId = found.key.slice(source.prefix.length);
         const name = decodeName(object.customMetadata?.["name"]);
-        const file = name ? `${fileId}-${name}` : `${fileId}.${EXTENSIONS[type ?? ""] ?? "bin"}`;
-        return saveOne(clean(source.path) + safeName(clean(file)), isText(type) ? cleanBytes(bytes) : bytes, to);
+        const file = name ? `${fileId}-${safeName(clean(name))}` : `${fileId}.${EXTENSIONS[type ?? ""] ?? "bin"}`;
+        return saveOne(source.path + file, isText(type) ? cleanBytes(bytes) : bytes, to);
       }
       case "table": {
         const page = await this.page(source, Number(at.after ?? 0));
@@ -550,7 +580,7 @@ export class DataDownloads {
         const text = start + rows.join(",\n");
         const full = (open?.size ?? 0) + text.length >= ENTRY_BYTES;
         const ends = page.next === null || full;
-        const path = clean(at.volume > 0 ? source.path.replace(/\.json$/, `-${at.volume + 1}.json`) : source.path);
+        const path = at.volume > 0 ? source.path.replace(/\.json$/, `-${at.volume + 1}.json`) : source.path;
         const bytes = encode(ends ? `${text}\n]\n` : text);
         const to =
           page.next === null ? nextSource : { after: page.next, entry: null, volume: at.volume + (full ? 1 : 0) };
@@ -673,17 +703,24 @@ export class DataDownloads {
       const parts = this.p.db.select().from(t).where(eq(t.downloadId, id)).orderBy(asc(t.part)).all();
       await upload.complete(parts.map(({ part, etag }) => ({ partNumber: part, etag })));
     }
-    await deleteStoredFiles(R2, this.pieceKey(id, 0).slice(0, -1));
+    // Also after `Stop`: the upload is complete, so only the file must go.
+    this.update(id, { uploadId: null, position: { ...at, phase: "finish" }, attempts: 0 });
+    return 2;
+  }
+
+  /** The ZIP file is in R2. `Stop` can still come: then `clean` takes the Desk item away. */
+  private async finish({ id, size }: DownloadRow): Promise<void> {
+    await deleteStoredFiles(this.p.env.R2, this.pieceKey(id, 0).slice(0, -1));
+    if (this.row(id)?.status !== "preparing") return;
     await this.p.tell(id, "ready");
-    // `Stop` came: its own work comes next and takes the Desk item away.
-    if (this.row(id)?.status !== "preparing") return 3;
+    if (this.row(id)?.status !== "preparing") return;
     const expiresAt = this.p.now() + DATA_DOWNLOAD_TTL_MS;
-    this.update(id, { status: "ready", expiresAt, uploadId: null, plan: null, attempts: 0 });
+    this.update(id, { status: "ready", expiresAt, plan: null, attempts: 0 });
+    const files = this.entries(id).length;
     this.forgetWork(id);
     this.layouts.delete(id);
     await this.arm(id, DATA_DOWNLOAD_TTL_MS);
-    logEvent("info", "data_download.ready", { userId: this.p.userId, bytes: size, count: entries.length });
-    return 3;
+    logEvent("info", "data_download.ready", { userId: this.p.userId, bytes: size, count: files });
   }
 
   private async range(

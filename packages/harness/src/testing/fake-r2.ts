@@ -96,7 +96,7 @@ export class FakeR2 {
       },
       abort: async () => {
         await this.before("abort");
-        find();
+        // No error for a complete upload, as in the local R2 of Cloudflare.
         this.uploads.delete(uploadId);
       },
     };

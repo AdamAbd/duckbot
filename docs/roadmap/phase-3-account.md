@@ -42,7 +42,7 @@ Settings → Account is one short list. The name, the email, and the picture are
 | Account page | A short list. A row shows only when its function exists. `Delete account` shows, but it is off until M42. |
 | Sign-in methods | `Ways to sign in` links and unlinks. The server keeps one method that works. Mobile and Desktop open the web app to link (`Link on web`). With one method, a notice offers a second one. |
 | Password | The User can set the first password on the web, with a verified email. `Change password` works on web, Desktop, and mobile. `Forgot password?` sends a reset link, if the server has an email sender. |
-| Confirm it's you | Before a change of the sign-in methods or of the password, before a log out of other devices, and before a data download, if the sign-in is more than one day old. |
+| Confirm it's you | The User confirms if the sign-in is more than one day old. This applies to a change of the sign-in methods or of the password, a log out of other devices, and a data download. |
 | Devices | `Where you're logged in` shows this device first, then the other devices with the name, the app, and the last use. Each other device has `Log out`, and `Log out all` ends all of them. |
 | Agents with access | In Settings → Account. A removed agent loses its access at once and gets no new token. |
 | Email for Bots | A section in `Account` with the addresses, the allowed senders, and `Add sender`. It moves to the `Email` tab ([M47](./phase-3-email.md)). |
@@ -244,8 +244,8 @@ The code is from #227. The route is `/api/me/data-download`: `POST` starts the w
 | `bots/<bot>/` | Messages, reactions, Memory, Tasks, Routines, Triggers, chat files, and reports |
 | `groups/<group>/`, `channels/<channel>/` | Members, messages, Threads, reactions, and chat files. Archived ones too |
 
-- **Permitted data:** Only the tables and columns in `tables.ts` can be in the file. Settings, Approvals, work steps, the output of Coding Agents, thinking text, and cards are not in it.
-- **Secrets:** Each text loses the values of the Vault, the tokens of the MCP sign-ins, and each text that looks like a key. This includes tool results, names, text files, and reports. If one Secret value cannot be read, for example because Infisical does not answer, there is no file.
+- **Permitted data:** Only the columns in two lists can be in the file: `tables.ts` for the Durable Objects, and `plan()` in `data-downloads.ts` for D1. Settings, Approvals, work steps, the output of Coding Agents, thinking text, and cards are not in it.
+- **Secrets:** Each text loses the values of the Vault, the tokens of the MCP sign-ins, and each text that looks like a key. This includes tool results, names, text files, and reports. The private link of a report also goes away. If a Secret store does not answer, there is no file. Duck Bot does not know the exact value of a Secret that was deleted, or that it cannot open. For such a value, only the check for texts that look like a key remains.
 - **Pictures and PDF files:** They are in the file as the User or the Bot saved them. Duck Bot does not search inside them.
 - **Access:** `POST` and the file need a sign-in from the last day. The ID of a download of a different User gives `not_found`. No address has a User ID.
 - **One file:** A second request during the work gets the same work. A new file replaces the old one.

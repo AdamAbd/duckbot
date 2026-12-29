@@ -115,13 +115,14 @@ class World {
     }
   }
   keys = () => [...this.r2.objects.keys()].filter((k) => k.startsWith(FOLDER));
-  zip() {
+  bytes() {
     const view = this.engine.view();
     if (view.status !== "ready") throw new Error("Not ready");
     const { bytes } = this.r2.objects.get(this.engine.file(view.id)!.key)!;
     expect(bytes).toHaveLength(view.size);
-    return unzip(bytes);
+    return bytes;
   }
+  zip = () => unzip(this.bytes());
   expectNothingLeft() {
     expect(this.keys()).toEqual([]);
     expect(this.r2.uploads.size).toBe(0);
@@ -179,7 +180,8 @@ describe("Download your data", () => {
     plain.before = plain.r2.before = () => void (operations += 1);
     await plain.start();
     await plain.finish();
-    const expected = plain.zip();
+    const expected = plain.bytes();
+    expect(plain.zip()["bots/chief/files/att_2.bin"]).toBe("two");
     expect(operations).toBeGreaterThan(40);
 
     for (let crash = 1; crash <= operations; crash += 1) {
@@ -200,7 +202,7 @@ describe("Download your data", () => {
       await w.start();
       await Promise.race([w.finish(), crashes]);
       await w.finish();
-      expect(w.zip(), `crash ${crash}`).toEqual(expected);
+      expect(Buffer.compare(w.bytes(), expected), `crash ${crash}`).toBe(0);
       expect(w.keys()).toHaveLength(1);
       expect(w.r2.uploads.size).toBe(crashLeavesUpload(w) ? 1 : 0);
     }
@@ -271,7 +273,7 @@ describe("Download your data", () => {
     w.expectNothingLeft();
   });
 
-  it.each(["page bot_1 messages 1", "create", "part 1", "complete", "tell"])(
+  it.each(["page bot_1 messages 1", "create", "part 1", "complete", "head", "delete", "tell"])(
     "`Stop` during `%s` ends the work and deletes all parts",
     async (during) => {
       const w = new World();
@@ -285,8 +287,6 @@ describe("Download your data", () => {
       expect(w.keys()).toEqual([]);
       expect([...w.desk]).toEqual([]);
       expect(w.engine.file(id)).toBeNull();
-      // R2 does not know a complete upload any more, so its end is tried some more times.
-      while (await w.ring());
       w.expectNothingLeft();
     },
   );
@@ -308,6 +308,46 @@ describe("Download your data", () => {
     w.expectNothingLeft();
   });
 
+  it("tries to end the upload until R2 confirms it, or does not know it any more", async () => {
+    for (const [message, tries] of [
+      ["R2 is not available", 6],
+      ["The specified multipart upload does not exist. (10024)", 1],
+    ] as const) {
+      const w = new World();
+      const id = await w.start();
+      let aborts = 0;
+      let stopped: Promise<unknown> | undefined;
+      w.r2.before = (operation) => {
+        if (operation === "part 1") stopped = w.engine.stop(id);
+        if (operation !== "abort") return;
+        aborts += 1;
+        if (aborts < 6) throw new Error(message);
+      };
+      while (!stopped) await w.ring();
+      await stopped;
+      expect(w.keys()).toEqual([]);
+      while (await w.ring());
+      expect(aborts).toBe(tries);
+    }
+  });
+
+  it("takes the item of the failure away when a new file replaces it during the deletion", async () => {
+    const w = new World();
+    let next: Promise<unknown> | undefined;
+    w.before = (operation) => {
+      if (operation === "secrets" && !next) throw new Error("injected failure");
+    };
+    w.r2.before = (operation) => {
+      if (operation.startsWith("list")) next ??= w.engine.start();
+    };
+    await w.start();
+    while (!next) await w.ring();
+    await next;
+    await w.finish();
+    while (w.alarms.size > 1) await w.ring();
+    expect([...w.desk.values()]).toEqual(["ready"]);
+  });
+
   it("gives the file for 7 days and then deletes it", async () => {
     const w = new World();
     const id = await w.start();
@@ -320,6 +360,13 @@ describe("Download your data", () => {
     w.now += 1;
     expect(w.engine.file(id)).toBeNull();
     expect(w.engine.view()).toEqual({ status: "none" });
+    // The item also stays when the deletion must try again.
+    let fails = 0;
+    w.r2.before = (operation) => {
+      if (operation.startsWith("delete") && fails++ === 0) throw new Error("injected failure");
+    };
+    await w.ring();
+    expect(w.keys()).toHaveLength(1);
     await w.ring();
     w.expectNothingLeft();
     expect([...w.desk]).toEqual([[id, "expired"]]);
@@ -399,5 +446,6 @@ describe("Download your data", () => {
     expect(safeName("a\u0000b\\c:d")).toBe("a_b_c_d");
     expect(safeName(" .. ")).toBe("file");
     expect(safeName("x".repeat(500))).toHaveLength(100);
+    expect(safeName(`${"x".repeat(500)}.pdf`)).toMatch(/^x{96}\.pdf$/);
   });
 });

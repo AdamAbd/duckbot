@@ -531,7 +531,7 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   async stopDataDownload(id: string): Promise<DataDownload> {
-    return this.downloads.stop(id);
+    return this.keepAliveWhile(() => this.downloads.stop(id));
   }
 
   /** The R2 object of a file that this User can download now. */
@@ -541,12 +541,12 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** For the account deletion: ends the work and deletes each file and each part. Safe to repeat. */
   async deleteDataDownloads(): Promise<void> {
-    await this.downloads.deleteAll();
+    await this.keepAliveWhile(() => this.downloads.deleteAll());
   }
 
   /** Scheduled by `DataDownloads`. Never rename: stored alarms use this name. */
   async continueDataDownload(payload: { id: string }): Promise<void> {
-    await this.downloads.resume(payload.id);
+    await this.keepAliveWhile(() => this.downloads.resume(payload.id));
   }
 
   /** A late write must not bring data of a deleted Bot back. */

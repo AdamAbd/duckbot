@@ -8,6 +8,7 @@ import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
 import { fakeDoStorage, tableNames } from "../testing/do-sqlite";
 import { FakeR2 } from "../testing/fake-r2";
 import { createFakeServices } from "../testing/fake-services";
+import { escapeHtml } from "../team/report";
 import { unzip } from "../testing/unzip";
 
 /**
@@ -282,14 +283,21 @@ async function leaky(): Promise<World> {
     title: LEAK,
     r2_key: "reports/1",
   });
-  await w.r2.put("reports/1", `<p>${LEAK}</p>`, { httpMetadata: { contentType: "text/html" } });
+  await w.r2.put("reports/1", `<p>${escapeHtml(LEAK)}</p><a href="https://duck.example/api/r/live-report-link">`, {
+    httpMetadata: { contentType: "text/html" },
+  });
 
   const file = { id: "att_1", name: `${LEAK}.txt`, mime: "text/plain", size: 5 };
   const parts = [
     { type: "text", content: withChatFiles(LEAK, [file as never]), quote: { text: LEAK } },
     { type: "thinking", content: "private thinking" },
     { type: "tool-call", id: "c1", name: "read_page", arguments: JSON.stringify({ key: LEAK }), signature: "private" },
-    { type: "tool-result", toolCallId: "c1", content: JSON.stringify({ [LEAK]: LEAK }), state: "output-available" },
+    {
+      type: "tool-result",
+      toolCallId: "c1",
+      content: JSON.stringify({ [LEAK]: LEAK, url: "https://duck.example/api/r/live-report-link" }),
+      state: "output-available",
+    },
     { type: "ui-resource", url: "https://duck.example/r/private-token" },
   ];
   for (const id of ["bot_1", "bot_2"]) {
@@ -319,6 +327,9 @@ async function leaky(): Promise<World> {
     pictures: null,
   });
   await w.r2.put("attachments/user_1/grp_1/att_2", "of the Group");
+  await w.r2.put("attachments/user_1/grp_1/att_3", `"${LEAK.replaceAll('"', '""')}"`, {
+    httpMetadata: { contentType: "text/csv" },
+  });
   return w;
 }
 
@@ -327,10 +338,21 @@ it("has no Secret value, also when a text has one", async () => {
   const { zip } = await w.download();
   const everything = Object.entries(zip).flat().join("\n");
   for (const value of SECRETS) {
-    for (const form of [value, encodeURIComponent(value), JSON.stringify(value).slice(1, -1), btoa(value)])
+    const inPath = value.replace('"', "_");
+    const inCsv = value.replace('"', '""');
+    for (const form of [
+      value,
+      inPath,
+      inCsv,
+      escapeHtml(value),
+      encodeURIComponent(value),
+      JSON.stringify(value).slice(1, -1),
+      btoa(value),
+    ])
       expect(everything).not.toContain(form);
   }
-  expect(everything).not.toMatch(/canary|private|<x\.(work_steps|approvals|coding_run_output)/);
+  expect(everything).toContain("/api/r/[secret]");
+  expect(everything).not.toMatch(/canary|private|live-report|<x\.(work_steps|approvals|coding_run_output)/);
   for (const place of [
     "memory/profile.json",
     "bots/writer/bot.json",

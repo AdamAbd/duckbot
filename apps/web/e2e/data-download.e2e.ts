@@ -127,7 +127,8 @@ it("gives the file to nobody else, and asks `Confirm it's you` after one day", a
   b.clickButton("Prepare a new file");
   b.fill("#confirm-password", PASSWORD);
   b.screenshot(join(SHOTS, "confirm.png"));
-  b.clickButton("Continue");
+  // The chat behind the dialog can have the same button.
+  b.clickButton("Continue", { last: true });
   b.waitText("You can download it for 7 days.");
   // The new file replaced the old one.
   expect((await user.getDataDownload()) as { id?: string }).not.toMatchObject({ id: state.id });

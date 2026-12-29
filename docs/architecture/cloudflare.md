@@ -184,7 +184,7 @@ These items stay:
 - The parts of an upload have the same size, because R2 needs this. A file of more than 80 GB gets larger parts, because R2 permits 10,000 parts.
 - The folder is `exports/<user>/`. All its objects of a download go away 7 days after the file is ready, after `Stop`, and after the last failure. If R2 does not answer, the alarm tries again. If the `UserHub` stops at the moment when an upload starts, R2 ends this empty upload after 7 days.
 - `UserHub.deleteDataDownloads()` ends the work and deletes the folder. The account deletion must call it. It is safe to repeat.
-- `tables.ts` has the list of the tables and columns that can be in the file. A new table is never in it by itself. `account-data.test.ts` writes a text in each column of each table, and permits only the columns of its own list.
+- `tables.ts` has the list of the tables and columns of the Durable Objects that can be in the file. `plan()` in `data-downloads.ts` has the columns of D1. A new table is never in it by itself. `account-data.test.ts` writes a text in each column of each table, and permits only the columns of its own list.
 
 ## Routines and Timezones in `BotAgent` DO
 
