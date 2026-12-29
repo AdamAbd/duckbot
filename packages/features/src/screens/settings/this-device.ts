@@ -64,7 +64,9 @@ export function useThisDevice() {
 
   useEffect(() => {
     void check();
-    return () => void action.current++;
+    return () => {
+      action.current++;
+    };
   }, [check]);
   // The User can change the permission in the browser or in the phone settings and come back.
   useOnAppFocus(() => {
