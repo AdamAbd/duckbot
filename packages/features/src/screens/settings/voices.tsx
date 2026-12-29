@@ -1,8 +1,28 @@
 import { useSpeechVoices } from "@duckbot/data";
-import { fixedVoices, voiceInUse, type AdvancedAssignment } from "@duckbot/domain";
+import {
+  fixedVoices,
+  speechStop,
+  VENDOR_LABELS,
+  voiceInUse,
+  type AdvancedAssignment,
+  type ModelVendor,
+} from "@duckbot/domain";
 import { Box, Icon, Text, ToggleGroup, ToggleGroupItem } from "@duckbot/ui";
 import { Check } from "lucide-react";
 import { NotReady } from "./parts";
+
+/** The date when the vendor stops its Speech Models, for Settings. `null`: no date. */
+export function speechStopText(vendor: ModelVendor) {
+  const stop = speechStop(vendor, new Date());
+  if (!stop) return null;
+  const { day, stopped } = stop;
+  return {
+    stopped,
+    /** For example `Stops on 6 January 2027`. */
+    title: `${stopped ? "Stopped" : "Stops"} on ${day}`,
+    why: `${VENDOR_LABELS[vendor]} ${stopped ? "stopped" : "stops"} its speech models on ${day}.`,
+  };
+}
 
 /** The voices of the selected Speech Model (Figma 10.10 G41). Duck Bot has the list of OpenAI. ElevenLabs sends its own. */
 function useVoices({ model, voice }: AdvancedAssignment) {

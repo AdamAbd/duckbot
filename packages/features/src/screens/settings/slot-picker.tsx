@@ -1,6 +1,5 @@
 import { useModelCatalog, useModelFavorites, useSetModelFavorite } from "@duckbot/data";
 import {
-  ADVANCED_SLOT_VENDORS,
   CodingAgent,
   CODING_AGENT_LABELS,
   Effort,
@@ -12,6 +11,7 @@ import {
   modelKey,
   modelType,
   nearestEffort,
+  OFFERED_SLOT_VENDORS,
   providerOf,
   sameEffortAs,
   slotEffort,
@@ -24,6 +24,7 @@ import {
   type ModelRef,
   type ModelSlot,
   type ModelSlots,
+  type ModelVendor,
   type VendorEntry,
 } from "@duckbot/domain";
 import { Box, Button, Icon, InlineEmpty, Text, ToggleGroup, ToggleGroupItem } from "@duckbot/ui";
@@ -34,7 +35,7 @@ import { MODEL_LOGOS, modelLabel, vendorLabel, visibleModels } from "./catalog";
 import { ClaudeControls, CodexControls, decodeModel, encodeModel, NONE_VALUE, SpeedControl } from "./model-picker";
 import { PictureOptionsPicker } from "./picture-options";
 import { errorMessage, Logo, NotReady, SearchField, showError } from "./parts";
-import { VoiceList } from "./voices";
+import { speechStopText, VoiceList } from "./voices";
 
 const FAVORITES = "favorites";
 const DEFAULT_VALUE = "__default";
@@ -102,11 +103,12 @@ export function SlotPicker({
 }: SlotPickerProps) {
   const agent = slot === "main" ? slots.agent : undefined;
   const advanced = isAdvancedSlot(slot) ? slot : null;
-  const vendors = allVendors.filter((v) =>
-    advanced ? ADVANCED_SLOT_VENDORS[advanced].includes(v.vendor) : !SPEECH_ONLY_VENDORS.includes(v.vendor),
-  );
   const assignment = isAdvancedSlot(slot) ? null : slots[slot];
   const current = advanced ? (slots.advanced?.[advanced]?.model ?? null) : (assignment?.model ?? null);
+  // A saved Model stays in the list, also when its provider is not for a new choice.
+  const offers = (id: ModelVendor) =>
+    advanced ? OFFERED_SLOT_VENDORS[advanced].includes(id) : !SPEECH_ONLY_VENDORS.includes(id);
+  const vendors = allVendors.filter((v) => offers(v.vendor) || (advanced && v.vendor === current?.vendor));
   const [picked, setPicked] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const catalog = useModelCatalog();
@@ -120,8 +122,12 @@ export function SlotPicker({
     setQ(next);
     setFrozen(null);
   };
+  // The provider of a saved Model goes away with this Model.
+  const gone =
+    picked !== null && picked !== FAVORITES && !isAgent(picked) && !vendors.some((v) => entryProvider(v) === picked);
   const source =
-    picked ?? (agent ? AGENT + agent : current ? providerOf(current) : vendors[0] ? entryProvider(vendors[0]) : "");
+    (gone ? null : picked) ??
+    (agent ? AGENT + agent : current ? providerOf(current) : vendors[0] ? entryProvider(vendors[0]) : "");
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searching = words.length > 0;
   const favoritesPane = !searching && source === FAVORITES;
@@ -172,6 +178,7 @@ export function SlotPicker({
   const found = (searching || favoritesPane ? vendors : vendor ? [vendor] : []).flatMap((v) =>
     pickerModels(v, current, catalog, advanced ?? "chat")
       .filter((id) => {
+        if (!offers(v.vendor) && id !== current?.model) return false;
         const text = `${id} ${modelLabel(id)} ${v.label}`.toLowerCase();
         return words.every((word) => text.includes(word));
       })
@@ -180,6 +187,11 @@ export function SlotPicker({
   const isOnTop = (row: (typeof found)[number]) => onTop.has(modelKey(row.ref));
   const rows = [...found.filter(isOnTop), ...(favoritesPane ? [] : found.filter((row) => !isOnTop(row)))];
   const ownNone = advanced !== null && slots.advanced?.[advanced] === null;
+  // The Model in use can also be the choice in Settings.
+  const speaker = slot === "speech" ? (current ?? (ownNone ? null : defaultModel)) : null;
+  const stop = speaker ? speechStopText(speaker.vendor) : null;
+  const openAIStopped =
+    slot === "speech" && allVendors.some((v) => v.vendor === "openai") ? speechStopText("openai")?.why : undefined;
   // `None` is for one Bot only when it differs from `Default`, or when it is the saved choice.
   const choices: { value: string; label: string; note?: string }[] =
     defaultModel === undefined
@@ -334,7 +346,12 @@ export function SlotPicker({
           title="No provider yet"
           description={
             advanced
-              ? `Add ${ADVANCED_SLOT_VENDORS[advanced].map(vendorLabel).join(" or ")} with your own key.`
+              ? [
+                  openAIStopped,
+                  `Add ${OFFERED_SLOT_VENDORS[advanced].map(vendorLabel).join(" or ")} with your own key.`,
+                ]
+                  .filter(Boolean)
+                  .join(" ")
               : "Add a model provider with your own key."
           }
         >
@@ -405,7 +422,13 @@ export function SlotPicker({
     });
   const options = about ? (
     <Box className="flex flex-col gap-3">
-      {own && slot === "speech" ? (
+      {stop ? (
+        <Box className="flex flex-col gap-1">
+          <Text className="text-sm font-medium">{stop.title}</Text>
+          <Text className="text-sm text-muted-foreground">Choose an ElevenLabs model to keep Read aloud.</Text>
+        </Box>
+      ) : null}
+      {own && slot === "speech" && !stop?.stopped ? (
         <VoiceList choice={own} itemClass={line} onChange={(voice) => setOption({ voice })} />
       ) : null}
       {own && slot === "image" ? <PictureOptionsPicker choice={own} itemClass={line} onChange={setOption} /> : null}

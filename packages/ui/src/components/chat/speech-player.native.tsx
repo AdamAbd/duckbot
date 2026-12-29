@@ -36,6 +36,7 @@ export function SpeechPlayer({
   onToggle,
   onSpeed,
   onRetry,
+  onChoose,
   onClose,
 }: SpeechPlayerProps) {
   return (
@@ -54,6 +55,11 @@ export function SpeechPlayer({
             {onRetry ? (
               <Button variant="outline" size="sm" onPress={onRetry}>
                 Try again
+              </Button>
+            ) : null}
+            {onChoose ? (
+              <Button variant="outline" size="sm" onPress={onChoose}>
+                Choose Model
               </Button>
             ) : null}
           </>

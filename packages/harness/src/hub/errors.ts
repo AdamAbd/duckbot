@@ -7,9 +7,15 @@ import { ApprovalNotFoundError, ApprovalStateError } from "../permissions/approv
  * and strips it (`apps/web/src/server/http.ts`). Messages are fixed sentences: never Secret
  * values, never chat text.
  */
-export type RpcErrorCode = "bad_request" | "not_found" | "conflict" | "model_key_missing" | "forbidden";
+export type RpcErrorCode =
+  | "bad_request"
+  | "not_found"
+  | "conflict"
+  | "model_key_missing"
+  | "model_stopped"
+  | "forbidden";
 
-export const RPC_ERROR = /^\[(bad_request|not_found|conflict|model_key_missing|forbidden)\] (.*)$/s;
+export const RPC_ERROR = /^\[(bad_request|not_found|conflict|model_key_missing|model_stopped|forbidden)\] (.*)$/s;
 
 export function codedError(code: RpcErrorCode, message: string): Error {
   return new Error(`[${code}] ${message}`);

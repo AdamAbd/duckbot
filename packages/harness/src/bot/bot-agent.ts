@@ -8,9 +8,7 @@ import {
   DEFAULT_THREAD_ID,
   DelegationAction,
   groupObjectName,
-  groupRoutingPrompt,
   isNothingToReport,
-  parseGroupRouting,
   slugify,
   localDayKey,
   botExportFile,
@@ -21,6 +19,7 @@ import {
   audioMime,
   MAX_AUDIO_BYTES,
   resolveAdvancedModel,
+  speechStop,
   speechText,
   type AdvancedSlot,
   type Transcription,
@@ -45,6 +44,7 @@ import {
   CustomProviderId,
   providerOf,
   withCustomModels,
+  VENDOR_LABELS,
   type ActionClass,
   type ActiveWork,
   type Approval,
@@ -75,7 +75,7 @@ import {
 } from "@duckbot/domain";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/bot-agent";
-import { chat, EventType, fromSpecTokenUsage, type StreamChunk } from "@tanstack/ai";
+import { EventType, type StreamChunk } from "@tanstack/ai";
 import { Agent, getAgentByName, type Connection, type ConnectionContext, type WSMessage } from "agents";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
@@ -177,7 +177,7 @@ import {
 import type { ChannelDO } from "../channels/channel-do";
 import { speak, voiceForCall } from "../turn/speech";
 import { transcribe } from "../turn/transcription";
-import { decideGroupBots } from "../groups/decide-bots";
+import { decideGroupBots, selectInBackground } from "../groups/decide-bots";
 import type { GroupDO } from "../groups/group-do";
 import { Delegations, isTraceRun, type PeerBot } from "../team/delegation";
 import { hashReportToken, newReportToken, renderReportHtml, REPORT_PATH, reportR2Key } from "../team/report";
@@ -4123,6 +4123,13 @@ export class BotAgent extends Agent<HarnessEnv> {
     const choice = resolveAdvancedModel(await hub.getModelSlots(), this.settings().brain, slot);
     if (!choice) return null;
     const { model: ref, voice, quality, shape } = choice;
+    // Before the key: the vendor gets no request, and a missing key is not the problem.
+    const stop = slot === "speech" ? speechStop(ref.vendor, this.clock.now()) : null;
+    if (stop?.stopped)
+      throw codedError(
+        "model_stopped",
+        `${VENDOR_LABELS[ref.vendor]} stopped its speech models on ${stop.day}. Choose an ElevenLabs model.`,
+      );
     const endpoint = resolveAdvancedEndpoint(this.env, slot, ref);
     const access = await this.vendorAccess(ref.vendor, endpoint.baseURL, new SecretLedger());
     return { ref, vendor: ref.vendor, voice, quality, shape, endpoint, access };
@@ -4325,26 +4332,10 @@ export class BotAgent extends Agent<HarnessEnv> {
       const model = await this.modelFor(brain.background, new SecretLedger());
       const timezone = await hub.getTimezone().catch(() => "UTC");
       if (abortController.signal.aborted) return null;
-      let answer = "";
-      const stream = chat({
-        adapter: model.adapter,
-        threadId: `route_${crypto.randomUUID()}`,
-        debug: false,
+      return await selectInBackground(model.adapter, text, members, {
         abortController,
-        systemPrompts: ["You route messages in a group chat. Answer with JSON only."],
-        messages: [{ role: "user", content: groupRoutingPrompt(text, members) }],
-      }) as AsyncIterable<StreamChunk>;
-      for await (const chunk of stream) {
-        if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) answer += chunk.delta;
-        if (chunk.type === EventType.RUN_FINISHED && chunk.usage) {
-          const usage = Array.isArray(chunk.usage) ? fromSpecTokenUsage(chunk.usage) : chunk.usage;
-          if (usage) this.recordUsage(timezone, turnProvider(model), usage.promptTokens, usage.completionTokens);
-        }
-      }
-      return parseGroupRouting(
-        answer,
-        members.map((m) => m.slug),
-      );
+        onUsage: (u) => this.recordUsage(timezone, turnProvider(model), u.promptTokens, u.completionTokens),
+      });
     } catch (error) {
       logEvent("warn", "group.route_failed", { botId: this.ids.botId, ...errorFields(error) });
       return null;

@@ -8,6 +8,8 @@ export interface ReplyToRead {
   place: ChatFilePlace;
   id: string;
   vendor: ModelVendor;
+  /** The Bot, when it has its own Speech Model. Absent: the choice is in Settings. */
+  ownOf?: string | undefined;
   /** The vendor, the Model and the voice. A different one is a new call. */
   source: string;
 }

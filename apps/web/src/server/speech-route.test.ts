@@ -84,6 +84,15 @@ it.each([
   expect(JSON.stringify(vi.mocked(console.info).mock.calls)).not.toContain("private");
 });
 
+it("tells why a stopped Model does not read, with a code that an earlier app knows", async () => {
+  h.readMessage.mockRejectedValue(new Error("[model_stopped] The Model stopped."));
+  const res = await post(bots, { bot: "cos", id: "m1" });
+  expect(res.status).toBe(409);
+  expect(await res.json()).toEqual({
+    error: { code: "conflict", message: "The Model stopped.", reason: "model_stopped" },
+  });
+});
+
 it("refuses a request without a session, a conversation of another User, and a deleted Bot", async () => {
   expect((await post(bots, { bot: "other", id: "m1" })).status).toBe(404);
   expect((await post(groups, { group: "other", id: "m1" })).status).toBe(404);

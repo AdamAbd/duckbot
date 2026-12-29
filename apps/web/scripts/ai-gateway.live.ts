@@ -13,7 +13,7 @@ const CALLS: { call: "chat" | "speech"; ref: ModelRef; voice?: string }[] = [
   { call: "chat", ref: { vendor: "anthropic", model: "claude-haiku-5-5" } },
   { call: "chat", ref: { vendor: "google", model: "gemini-3.1-flash-lite" } },
   { call: "chat", ref: { vendor: "openrouter", model: "google/gemini-3.1-flash-lite" } },
-  { call: "speech", ref: { vendor: "openai", model: "gpt-4o-mini-tts" }, voice: "alloy" },
+  // No speech call to OpenAI: it stops these Models on 6 January 2027.
   // The voice in the example of Cloudflare for ElevenLabs.
   { call: "speech", ref: { vendor: "elevenlabs", model: "eleven_flash_v2_5" }, voice: "JBFqnCBsd6RMkjVDRZzb" },
 ];

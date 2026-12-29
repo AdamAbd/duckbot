@@ -7,6 +7,7 @@ import {
   canonicalJson,
   chatFileKey,
   ChatMessage,
+  fakeClock,
   isRoutineChange,
   messageText,
   isTriggerChange,
@@ -1232,6 +1233,7 @@ describe("Read aloud (#216)", () => {
     speech: object | null,
     answer: (url: string, init: RequestInit) => Response | Promise<Response> = mp3,
     markdown = TEXT,
+    now = "2026-12-29T12:00:00Z",
   ) {
     const t = setup();
     const requests: { url: string; headers: Headers; body: unknown; redirect: unknown }[] = [];
@@ -1248,6 +1250,8 @@ describe("Read aloud (#216)", () => {
       secretValuesForRedaction: async () => ["vault-value-0001"],
     });
     const bot = t.boot();
+    // OpenAI stops its Speech Models, so these tests have their own date.
+    Object.assign(bot, { clock: fakeClock(now) });
     let seq = 0;
     const save = (id: string, role: "user" | "assistant", threadId = "main") =>
       t.db
@@ -1259,7 +1263,7 @@ describe("Read aloud (#216)", () => {
     save("work", "assistant", "group:1");
     const usage = async () =>
       (await bot.usage([new Date().toISOString().slice(0, 10)], "UTC")).rows.map((r) => [r.vendor, r.inputTokens]);
-    return { bot, requests, report, usage, read: () => bot.readMessage("reply") };
+    return { bot, hub: t.hub, requests, report, usage, read: () => bot.readMessage("reply") };
   }
   const logs = () =>
     JSON.stringify([console.log, console.info, console.warn, console.error].map((log) => vi.mocked(log).mock?.calls));
@@ -1355,6 +1359,25 @@ describe("Read aloud (#216)", () => {
     await bot.setBrain({ advanced: { speech: null } });
     await expect(read()).rejects.toThrow("[conflict] Select a Speech Model in Settings first.");
     expect(requests).toHaveLength(1);
+  });
+
+  it("still reads with a saved OpenAI Model on its last day, and sends nothing to OpenAI after it (#268)", async () => {
+    const last = start(openai, mp3, TEXT, "2027-01-06T23:59:59Z");
+    expect(heard(await last.read())).toBe("sample mp3");
+    const { bot, hub, read, requests, report, usage } = start(openai, mp3, TEXT, "2027-01-07T00:00:00Z");
+    const stopped = "[model_stopped] OpenAI stopped its speech models on 6 January 2027. Choose an ElevenLabs model.";
+    await expect(read()).rejects.toThrow(stopped);
+    // A missing key is not the problem.
+    const noKey = vi.fn(async () => Promise.reject(new Error("no key")));
+    Object.assign(hub, { resolveModelKey: noKey });
+    await bot.setBrain({ advanced: { speech: { model: { vendor: "openai", model: "tts-1" } } } });
+    await expect(read()).rejects.toThrow(stopped);
+    expect([requests, report.mock.calls, noKey.mock.calls, await usage()]).toEqual([[], [], [], []]);
+  });
+
+  it("ElevenLabs reads after OpenAI stopped (#268)", async () => {
+    const answer = (url: string) => (url.includes("/v2/voices") ? voices("voice_1") : mp3());
+    expect(heard(await start(eleven, answer, TEXT, "2027-01-07T00:00:00Z").read())).toBe("sample mp3");
   });
 
   it("a pause stops the request", async () => {

@@ -578,3 +578,5 @@ export * from "./m3";
 
 export * from "./strict-vendors";
 export * from "./send-test-call";
+export * from "./decision-set";
+export * from "./decision-comparison";

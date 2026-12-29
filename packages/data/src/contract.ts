@@ -174,7 +174,7 @@ export const ApiErrorBody = z.object({
     message: z.string(),
     /** Seconds until the User can try again (`rate_limited`). */
     retryAfterSeconds: z.number().int().min(0).optional(),
-    /** A more exact cause, for example `quota_reached` or `key_rejected`. An older app ignores it. */
+    /** A more exact cause, for example `quota_reached`, `key_rejected`, or `model_stopped`. An older app ignores it. */
     reason: z.string().optional(),
   }),
 });
