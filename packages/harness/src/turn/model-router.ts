@@ -15,6 +15,7 @@ import {
 import type { AnyTextAdapter } from "@tanstack/ai";
 import { ANTHROPIC_MODELS, AnthropicTextAdapter } from "@tanstack/ai-anthropic";
 import { openaiCompatibleText } from "@tanstack/ai-openai/compatible";
+import { gatewayHeaders, type GatewayConfig } from "./ai-gateway";
 import { geminiAdapter, geminiThinking, openRouterAdapter } from "./native-adapters";
 
 /**
@@ -45,9 +46,6 @@ export interface ModelEndpoint {
   /** The server of `MODEL_BASE_URL`, not the API of the vendor. It gets no speed. */
   local?: true;
 }
-
-/** AI Gateway keeps its metadata log (tokens, status, time) but never the prompt or the reply. */
-const GATEWAY_HEADERS = { "cf-aig-collect-log-payload": "false" };
 
 const VENDOR_BASE_URLS: Record<ModelVendor, string | null> = {
   openai: "https://api.openai.com/v1",
@@ -90,9 +88,8 @@ const GATEWAY_PATHS: Record<ModelVendor, Partial<Record<ModelCall, string>>> = {
   "openai-compatible": {},
 };
 
-export interface RouterConfig {
+export interface RouterConfig extends GatewayConfig {
   MODEL_BASE_URL?: string;
-  AI_GATEWAY_URL?: string;
 }
 
 export class ModelRoutingError extends Error {}
@@ -146,7 +143,7 @@ export function resolveModelEndpoint(
       host: new URL(baseURL).host,
       viaGateway: true,
       protocol,
-      headers: GATEWAY_HEADERS,
+      headers: gatewayHeaders(config),
     };
   }
   const base = VENDOR_BASE_URLS[ref.vendor];

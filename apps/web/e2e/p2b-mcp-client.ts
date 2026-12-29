@@ -1,3 +1,4 @@
+import { signedOAuthQuery, type ApiClient } from "@duckbot/data";
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -7,6 +8,7 @@ import {
   type StoredOAuthClientInformation,
   type StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
+import { expect } from "vite-plus/test";
 
 /**
  * A test MCP client for the M7 Control Plane: the official `@modelcontextprotocol/client` SDK
@@ -124,4 +126,63 @@ export async function connectAgent(options: {
     tools: async () => (await connected.listTools()).tools.map((t) => t.name),
     close: () => connected.close(),
   };
+}
+
+/**
+ * The User's browser step: open the authorization URL with the signed-in session, follow the
+ * redirect to the consent screen, press Allow (or Deny). Returns the redirect with the code.
+ */
+export async function approveAgent(
+  { webUrl, api, token }: { webUrl: string; api: ApiClient; token: string },
+  authorizationUrl: URL,
+  accept = true,
+  scope?: string,
+): Promise<string> {
+  const res = await fetch(authorizationUrl, {
+    headers: { authorization: `Bearer ${token}`, origin: webUrl },
+    redirect: "manual",
+  });
+  // A browser gets a 302; a fetch with a session gets Better Auth's `{ redirect, url }` JSON.
+  const location = res.headers.get("location") ?? (res.ok ? ((await res.json()) as { url?: string }).url : undefined);
+  if (!location) throw new Error(`authorize did not redirect (${res.status}): ${await res.text()}`);
+  const consent = new URL(location, webUrl);
+  expect(consent.pathname).toBe("/oauth/consent");
+  const info = await api.consentInfo({
+    client_id: consent.searchParams.get("client_id")!,
+    scope: consent.searchParams.get("scope") ?? undefined,
+  });
+  expect(info.scopes.length).toBeGreaterThan(0);
+  const oauthQuery = signedOAuthQuery(consent.search);
+  if (!oauthQuery) throw new Error(`no signed query in ${consent.search}`);
+  const { url } = await api.decideConsent({ accept, oauthQuery, ...(scope ? { scope } : {}) });
+  if (!url) throw new Error("the agent has no safe address");
+  return url;
+}
+
+/** The status of one `/mcp` request with this access token. */
+export async function mcpStatusOf(webUrl: string, accessToken: string): Promise<number> {
+  const res = await fetch(`${webUrl}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${accessToken}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  });
+  return res.status;
+}
+
+export async function refreshAgent(webUrl: string, agent: ConnectedAgent, refreshToken: string) {
+  const res = await fetch(`${webUrl}/api/auth/oauth2/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+      client_id: agent.provider.info!.client_id,
+      resource: `${webUrl}/mcp`,
+    }),
+  });
+  return { status: res.status, body: (await res.json()) as Record<string, string | undefined> };
 }

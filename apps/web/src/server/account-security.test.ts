@@ -171,6 +171,12 @@ describe("access of a Coding Agent", () => {
     await undoNew();
     expect(scopes("other")).toBeUndefined();
     expect(count("oauth_consent")).toBe(3);
+
+    // A password reset deleted the consent from before, and the Allow then saved a new one.
+    const undoReset = await rememberConsent("user_1", "agent");
+    d1.exec("UPDATE oauth_consent SET id = 'new' WHERE user_id = 'user_1' AND client_id = 'agent'");
+    await undoReset();
+    expect(scopes("agent")).toBeUndefined();
   });
 });
 
@@ -295,6 +301,7 @@ describe("password and Confirm it's you (#221)", () => {
     "/refresh-token",
     "/request-password-reset",
     "/reset-password",
+    "/oauth2/consent",
   ])("does not open %s of Better Auth", async (path) => {
     const body = { currentPassword: "old-password", newPassword: "new-password", password: "old-password" };
     expect((await post(path, "s_mine", body)).status).toBe(404);

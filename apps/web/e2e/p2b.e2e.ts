@@ -2,7 +2,7 @@ import { createApiClient, signedOAuthQuery, type ApiClient } from "@duckbot/data
 import { CONTROL_PLANE_TOOLS, type TaskView } from "@duckbot/domain";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import WebSocket from "ws";
-import { connectAgent, type ConnectedAgent } from "./p2b-mcp-client";
+import { approveAgent, connectAgent, mcpStatusOf, refreshAgent, type ConnectedAgent } from "./p2b-mcp-client";
 import { startServers, type Servers } from "./servers";
 
 /**
@@ -62,31 +62,8 @@ async function until<T>(
   }
 }
 
-/**
- * The User's browser step: open the authorization URL with the signed-in session, follow the
- * redirect to the consent screen, press Allow (or Deny). Returns the redirect with the code.
- */
-async function approve(authorizationUrl: URL, accept = true, scope?: string): Promise<string> {
-  const res = await fetch(authorizationUrl, {
-    headers: { authorization: `Bearer ${token}`, origin: servers.webUrl },
-    redirect: "manual",
-  });
-  // A browser gets a 302; a fetch with a session gets Better Auth's `{ redirect, url }` JSON.
-  const location = res.headers.get("location") ?? (res.ok ? ((await res.json()) as { url?: string }).url : undefined);
-  if (!location) throw new Error(`authorize did not redirect (${res.status}): ${await res.text()}`);
-  const consent = new URL(location, servers.webUrl);
-  expect(consent.pathname).toBe("/oauth/consent");
-  const info = await api.consentInfo({
-    client_id: consent.searchParams.get("client_id")!,
-    scope: consent.searchParams.get("scope") ?? undefined,
-  });
-  expect(info.scopes.length).toBeGreaterThan(0);
-  const oauthQuery = signedOAuthQuery(consent.search);
-  if (!oauthQuery) throw new Error(`no signed query in ${consent.search}`);
-  const { url } = await api.decideConsent({ accept, oauthQuery, ...(scope ? { scope } : {}) });
-  if (!url) throw new Error("the agent has no safe address");
-  return url;
-}
+const approve = (url: URL, accept = true, scope?: string) =>
+  approveAgent({ webUrl: servers.webUrl, api, token: token! }, url, accept, scope);
 
 /** Connect an agent; `allow` narrows the scopes on the consent screen (default: all requested). */
 async function agent(name: string, allow?: string): Promise<ConnectedAgent> {
@@ -300,31 +277,8 @@ describe("M7 MCP Control Plane (OAuth 2.1)", () => {
     await api.revokeAgent(clientId);
     expect((await api.listAgents()).some((a) => a.name === name)).toBe(false);
   };
-  const mcpStatus = async (accessToken: string) =>
-    (
-      await fetch(`${servers.webUrl}/mcp`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${accessToken}`,
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-        },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-      })
-    ).status;
-  const refresh = async (a: ConnectedAgent, refreshToken: string) => {
-    const res = await fetch(`${servers.webUrl}/api/auth/oauth2/token`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: refreshToken,
-        client_id: a.provider.info!.client_id,
-        resource: `${servers.webUrl}/mcp`,
-      }),
-    });
-    return { status: res.status, body: (await res.json()) as Record<string, string | undefined> };
-  };
+  const mcpStatus = (accessToken: string) => mcpStatusOf(servers.webUrl, accessToken);
+  const refresh = (a: ConnectedAgent, refreshToken: string) => refreshAgent(servers.webUrl, a, refreshToken);
 
   it("Remove in Settings cuts the agent's access at once, and it gets no new token", async () => {
     const victim = await agent("Old Agent");

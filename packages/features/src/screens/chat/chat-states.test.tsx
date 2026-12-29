@@ -102,10 +102,22 @@ interface Server {
   vendors: object[];
   connections: object[];
   mcp: object[];
+  slots: object;
+  brain: object;
 }
 
 async function openChat(over: Partial<Server> = {}, connect = true) {
-  const server: Server = { messages: [ASK], turns: [], approvals: [], vendors: [], connections: [], mcp: [], ...over };
+  const server: Server = {
+    messages: [ASK],
+    turns: [],
+    approvals: [],
+    vendors: [],
+    connections: [],
+    mcp: [],
+    slots: {},
+    brain: {},
+    ...over,
+  };
   const stopRun = vi.fn(async () => ({ ok: true }));
   const resolveApproval = vi.fn(async () => ({ ok: true }));
   const client = fakeClient({
@@ -122,6 +134,8 @@ async function openChat(over: Partial<Server> = {}, connect = true) {
     listVendors: async () => server.vendors,
     listApps: async () => ({ configured: true, catalog: [], connections: server.connections }),
     listMcpServers: async () => server.mcp,
+    getModelSlots: async () => ({ main: null, background: null, backup: null, ...server.slots }),
+    getBotSettings: async () => ({ brain: server.brain, paused: false }),
     stopRun,
     resolveApproval,
   } as never);
@@ -366,6 +380,65 @@ describe("an error in the thread", () => {
     expect(await card("Couldn't finish")).toEqual(["Try again"]);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(sentRuns()).toHaveLength(1));
+  });
+
+  const uses = (model: string) => ({ main: { model: { vendor: "openai", model }, effort: "medium" } });
+  const stopped = {
+    code: "model_stopped",
+    vendor: "openai",
+    model: "gpt-5-mini",
+    slot: "main",
+    day: "11 December 2026",
+  };
+
+  it("names the stopped Model, opens the choice, and offers Try again after it (#271)", async () => {
+    const c = await openChat({ ...failed(stopped), slots: uses("gpt-5-mini") });
+    expect(await screen.findByText("OpenAI stopped GPT-5 mini on 11 December 2026.")).toBeTruthy();
+    await waitFor(async () => expect(await card("Model not available")).toEqual(["Choose Model"]));
+    expect(screen.queryByText(/key/i)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Choose Model" }));
+    expect(c.navigate.mock.calls.at(-1)![0]).toMatchObject({ search: { settings: "models", slot: "main" } });
+    c.server.slots = uses("gpt-6-luna");
+    await c.refresh();
+    expect(await card("Couldn't finish")).toEqual(["Try again"]);
+  });
+
+  it("names the custom provider that does not have the Model (#203)", async () => {
+    const provider = "custom_aaaaaaaaaaaaaaaa";
+    const model = `${provider}/lab/tiny-1`;
+    const c = await openChat({
+      ...failed({ ...stopped, vendor: "openai-compatible", model, day: null }),
+      vendors: [{ ...openai, vendor: "openai-compatible", provider, label: "My lab" }],
+      slots: { main: { model: { vendor: "openai-compatible", model }, effort: "medium" } },
+    });
+    expect(await screen.findByText("My lab does not offer tiny-1 now.")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Choose Model" }));
+    expect(c.navigate.mock.calls.at(-1)![0]).toMatchObject({ search: { settings: "models", slot: "main" } });
+  });
+
+  it("opens the Bot Panel for the own Model of the Bot, and tells that the Backup Model answered (#271)", async () => {
+    const c = await openChat({
+      turns: [turn("r1", "done", { problem: { ...stopped, day: null } })],
+      slots: uses("gpt-5.5"),
+      brain: uses("gpt-5-mini"),
+    });
+    expect(await screen.findByText("OpenAI does not offer GPT-5 mini now. Your backup model answered.")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Choose Model" }));
+    expect(c.navigate.mock.calls.at(-1)![0]).toMatchObject({
+      pathname: `/chat/${BOT.slug}`,
+      search: { panel: "profile", view: "models" },
+    });
+    c.server.brain = {};
+    await c.refresh();
+    await waitFor(() => expect(screen.queryByText("Model not available")).toBeNull());
+  });
+
+  it("tells that the Backup Model answers, and names no cause that it does not know", async () => {
+    const step = { id: "s1", runId: "r1", kind: "failover", label: "Switched to Backup Model", status: "done" };
+    await openChat({ turns: [turn("r1", "done", { steps: [{ ...step, startedAt: NOW, endedAt: NOW }] })] });
+    expect(await screen.findByText("Main model didn't answer")).toBeTruthy();
+    expect(screen.getByText("Your backup model is answering instead. Nothing was lost.")).toBeTruthy();
+    expect(screen.queryByText(/rate limit/)).toBeNull();
   });
 
   it("names the App whose sign-in expired", async () => {

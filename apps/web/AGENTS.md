@@ -44,6 +44,14 @@ Run these steps only when you are told to deploy. `cf` must be logged in.
 4. Set `DUCKBOT_D1_ID` to the new D1 id (`cf d1 list`). Apply migrations: `vp run web#db:migrate:remote`.
 5. Keep `DUCKBOT_D1_ID` set for every later deploy.
 
+AI Gateway (optional, #265):
+
+1. Set `AI_GATEWAY_URL=https://gateway.ai.cloudflare.com/v1/<account ID>/<gateway>` for this deploy and each later deploy.
+2. New gateways need authentication. In the settings of the gateway, select `Create token for this gateway`. The token needs only the permission `Individual AI Gateway Run`.
+3. Set the secret `AI_GATEWAY_TOKEN` with `cf workers secrets update`. Enter only the token, without `Bearer`.
+4. Set `DUCKBOT_AI_GATEWAY_AUTH=on` for this deploy and each later deploy. The Worker then declares the secret. Without it, the Worker does not get the token.
+5. If a Bot shows `The server could not reach the model`, find `models.gateway_refused` in Workers Logs. The token is missing, wrong, or for a different gateway.
+
 M7 notes:
 
 - D1 migration `0003_mcp_oauth` adds the OAuth tables of the MCP Control Plane. The `BotAgent` migrations `0005_task_thread`, `0006_run_task`, `0008_approval_desk`, `0009_lovely_stryfe` (reactions), and `0010_classy_scarecrow` (problem of a Turn) run by themselves in each Durable Object. The `BotAgent` migration `0011_reclassify_app_tools` does the same. It removes each saved `read` of an App tool.

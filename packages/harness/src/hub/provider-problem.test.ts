@@ -3,6 +3,7 @@ import { MODEL_KEY_BINDINGS, MODEL_KEY_NAMES, type ModelVendor } from "@duckbot/
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { HarnessEnv } from "../env";
 import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
+import { GATEWAY_401 } from "../testing/strict-vendors";
 import { fakeDoStorage, tableNames } from "../testing/do-sqlite";
 
 /** The real `UserHub` and `BotAgent` with a fake provider: what stays after a failed Model request. */
@@ -132,8 +133,8 @@ const reply = () => {
 };
 
 /** Main Model as an earlier version saved it. */
-async function ready() {
-  const w = world();
+async function ready(more?: Partial<HarnessEnv>) {
+  const w = world(more);
   await w.saveKey("openai");
   await w.hub.setModelSlots({
     main: { model: { vendor: "openai", model: "gpt-5-mini" }, effort: "high" },
@@ -264,4 +265,31 @@ it("a Run sends the Effort of a Model that only the remote catalog has, and does
   });
   await w.ask();
   expect(bodies[0]).toMatchObject({ model: "nova-1", reasoning_effort: "xhigh" });
+});
+
+it("keeps the key usable when AI Gateway refuses the server, and shows its token nowhere", async () => {
+  const token = "sample-gateway-token-0265";
+  const w = await ready({
+    AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acc/gw",
+    AI_GATEWAY_TOKEN: token,
+  });
+  const sent: Headers[] = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo, init?: RequestInit) => {
+    sent.push(new Request(input, init).headers);
+    return provider.answer();
+  });
+  provider.answer = () => Response.json(GATEWAY_401, { status: 401 });
+  await w.ask();
+  expect(sent.map((h) => h.get("cf-aig-authorization"))).toEqual([`Bearer ${token}`]);
+  expect(await w.problem()).toBeNull();
+  expect(w.everything()).toContain("model_server");
+  expect(logged.join("\n")).toContain("models.gateway_refused");
+
+  provider.answer = reply;
+  await w.ask();
+  expect(sent).toHaveLength(2);
+  expect(await w.problem()).toBeNull();
+  const seen = [w.everything(), logged.join("\n"), JSON.stringify(await w.hub.listVendors())].join("\n");
+  expect(seen).toContain("Hi");
+  expect(seen).not.toContain(token);
 });

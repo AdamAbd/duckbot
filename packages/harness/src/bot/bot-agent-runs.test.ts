@@ -31,6 +31,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { HarnessEnv } from "../env";
+import { GATEWAY_401 } from "../testing/strict-vendors";
 import { McpClient } from "../mcp/client";
 import type { DreamPlanner } from "../memory/dreaming";
 import type { AutoReviewer } from "../permissions/auto-review";
@@ -572,6 +573,11 @@ describe("Selection of the Bots in a Group (#209)", () => {
   });
 });
 
+const GATEWAY_ENV = {
+  AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acc/gw",
+  AI_GATEWAY_TOKEN: "sample-gateway-token-0265",
+};
+
 describe("Speak to type (#213)", () => {
   const KEY = "sample-openai-key-0001";
   const WORDS = "Move the meeting to Friday";
@@ -624,6 +630,18 @@ describe("Speak to type (#213)", () => {
     expect(await usage()).toEqual([["openai", 0]]);
   });
 
+  it("tells that the vendor does not have the Model (#271)", async () => {
+    const { write, requests } = start(() =>
+      Response.json({ error: { code: "model_not_found", message: `${KEY} ${WORDS}` } }, { status: 404 }),
+    );
+    // The date of `whisper-1` is after this test, or before it.
+    await expect(write()).rejects.toThrow(
+      /^\[model_stopped\] OpenAI (does not offer|stopped) whisper-1 .*Choose a different/,
+    );
+    expect(requests).toHaveLength(1);
+    expect(logs()).not.toContain(WORDS);
+  });
+
   it("does not send a failed request again, and hides the text of the vendor", async () => {
     const { write, requests, report, usage } = start(() =>
       Response.json({ error: { message: `${KEY} ${WORDS}` } }, { status: 503 }),
@@ -635,6 +653,15 @@ describe("Speak to type (#213)", () => {
     expect(logs()).toContain("transcription.failed");
     expect(logs()).not.toContain(WORDS);
     expect(logs()).not.toContain(KEY);
+  });
+
+  it("does not name the key when AI Gateway refuses the server (#265)", async () => {
+    const { bot, write, requests, report } = start(() => Response.json(GATEWAY_401, { status: 401 }));
+    Object.assign((bot as unknown as { env: object }).env, GATEWAY_ENV);
+    await expect(write()).rejects.toThrow("[conflict] The server could not reach the model.");
+    expect(requests).toHaveLength(1);
+    expect(report).not.toHaveBeenCalled();
+    expect(logs()).not.toContain(GATEWAY_ENV.AI_GATEWAY_TOKEN);
   });
 
   it("does not follow a redirect with the key and the recording", async () => {
@@ -894,6 +921,26 @@ describe("Pictures (#220)", () => {
     await bot.setBrain({ advanced: { image: null } });
     expect(await madeBy()).toMatchObject([{ state: "no_model" }]);
     expect(requests).toHaveLength(1);
+  });
+
+  it("offers a new choice when the vendor does not have the Model, and keeps the earlier picture (#271)", async () => {
+    const gone = () => Response.json({ error: { code: "model_not_found", message: PROMPT } }, { status: 404 });
+    const message = "OpenAI does not offer gpt-image-2.6-sunburst now. Choose a different model.";
+    expect(await start(openai, gone).madeBy()).toMatchObject([{ state: "no_model", vendor: "openai", message }]);
+    const removed = start({ model: { vendor: "openrouter", model: "sample/gone" } });
+    expect(await removed.madeBy()).toMatchObject([
+      { state: "no_model", message: "OpenRouter does not offer sample/gone now. Choose a different model." },
+    ]);
+    expect(removed.requests).toEqual([]);
+    const { bot, madeBy } = start(openai, (_request, i) => (i === 0 ? openaiAnswer() : gone()));
+    const [picture] = await madeBy();
+    await bot.makePictureAgain(picture!.id, picture!.attempt);
+    await vi.waitFor(async () =>
+      expect((await bot.listTurns("main")).flatMap((t) => t.pictures ?? [])).toMatchObject([
+        { state: "ready", message },
+      ]),
+    );
+    expect(logs()).not.toMatch(/yellow duck/);
   });
 
   it("makes at most four pictures in one answer, also with more calls at the same time", async () => {
@@ -1315,6 +1362,16 @@ describe("Read aloud (#216)", () => {
     expect(noList.report).not.toHaveBeenCalledWith("elevenlabs", "key_refused", expect.any(Number));
   });
 
+  it("does not name the key when AI Gateway refuses the server (#265)", async () => {
+    const { bot, read, requests, report } = start(openai, () => Response.json(GATEWAY_401, { status: 401 }));
+    Object.assign((bot as unknown as { env: object }).env, GATEWAY_ENV);
+    await expect(read()).rejects.toThrow("[conflict] The server could not reach the model.");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.headers.get("cf-aig-authorization")).toBe(`Bearer ${GATEWAY_ENV.AI_GATEWAY_TOKEN}`);
+    expect(report).not.toHaveBeenCalled();
+    expect(logs()).not.toContain(GATEWAY_ENV.AI_GATEWAY_TOKEN);
+  });
+
   it.each([
     ["OpenAI", openai, "openai"],
     ["ElevenLabs", eleven, "elevenlabs"],
@@ -1328,6 +1385,18 @@ describe("Read aloud (#216)", () => {
     expect(await usage()).toEqual([]);
     expect(logs()).toContain("speech.failed");
     expect(logs()).not.toMatch(/meeting|sample-speech-key/);
+  });
+
+  it.each([
+    ["OpenAI", openai, "gpt-4o-mini-tts"],
+    ["ElevenLabs", eleven, "eleven_v4"],
+  ])("tells that %s does not have the Model, also without a date (#271)", async (name, model, id) => {
+    const { read } = start(model, (url) =>
+      url.includes("/v2/voices")
+        ? voices("voice_1")
+        : Response.json({ error: { code: "model_not_found" }, detail: { status: "model_not_found" } }, { status: 404 }),
+    );
+    await expect(read()).rejects.toThrow(`[model_stopped] ${name} does not offer ${id} now. Choose a different model.`);
   });
 
   it("reads only a saved reply of this chat", async () => {

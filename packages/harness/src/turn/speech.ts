@@ -3,7 +3,9 @@ import { generateSpeech, type AnyTTSAdapter, type TokenUsage, type TTSOptions, t
 import { BaseTTSAdapter } from "@tanstack/ai/adapters";
 import { createOpenaiSpeech } from "@tanstack/ai-openai";
 import { z } from "zod";
+import { GATEWAY_REFUSED, GATEWAY_REFUSED_STATUS } from "./ai-gateway";
 import { resolveAdvancedEndpoint, type ModelEndpoint, type RouterConfig } from "./model-router";
+import { isModelGone } from "./stopped-model";
 
 /** The User waits for the audio of at most `MAX_SPEECH_CHARS`. */
 export const SPEECH_TIMEOUT_MS = 120_000;
@@ -51,7 +53,11 @@ class ElevenLabsAdapter extends BaseTTSAdapter {
         ...(abortSignal ? { signal: abortSignal } : {}),
       },
     );
-    if (!res.ok) throw new Error(`Speech request failed: ${res.status}`);
+    if (res.status === GATEWAY_REFUSED_STATUS) throw new Error(GATEWAY_REFUSED);
+    if (!res.ok) {
+      const gone = isModelGone(`${res.status} ${await res.text().catch(() => "")}`, null);
+      throw new Error(`Speech request failed: ${res.status}${gone ? " model_not_found" : ""}`);
+    }
     const audio = Buffer.from(await res.arrayBuffer()).toString("base64");
     return { id: this.generateId(), model, audio, format: "mp3", contentType: SPEECH_MIME };
   }

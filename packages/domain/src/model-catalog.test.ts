@@ -11,8 +11,10 @@ import {
   effortForNewModel,
   EffortLevels,
   MODEL_CATALOG,
+  ModelCapabilities,
   ModelCatalogFile,
   modelCapabilities,
+  modelStop,
   modelType,
   type ModelType,
   nearestEffort,
@@ -270,6 +272,73 @@ describe("The remote file and an older version", () => {
     });
     expect(released.parse(file).models["openai/gpt-9"]).toEqual({ effort: { low: "low", high: "high", max: "max" } });
     // The server sends its catalog to each app, also to an older one.
+    released.parse({ version: 1, models: JSON.parse(JSON.stringify(MODEL_CATALOG)) });
+  });
+});
+
+describe("The stop date of a Model", () => {
+  const CHECKED = new Date("2026-12-29T12:00:00Z");
+  const at = (time: string) => new Date(time);
+
+  it("counts to the end of the day in UTC", () => {
+    const tts = (now: string) => modelStop(ref("openai", "tts-1"), at(now));
+    expect(tts("2026-12-29T00:00:00Z")).toEqual({ day: "6 January 2027", stopped: false, soon: true, use: undefined });
+    expect(tts("2027-01-06T23:59:59.999Z")?.stopped).toBe(false);
+    expect(tts("2027-01-07T00:00:00Z")?.stopped).toBe(true);
+    const later = (now: string) => modelStop(ref("openai", "gpt-5.1"), at(now))?.soon;
+    expect([later("2026-12-29T00:00:00Z"), later("2027-01-02T00:00:00Z")]).toEqual([false, true]);
+  });
+
+  it("covers a dated snapshot, and not a later version or a different vendor", () => {
+    for (const id of ["gpt-5", "GPT-5", "gpt-5-2025-08-07"])
+      expect(modelStop(ref("openai", id), CHECKED)).toMatchObject({ stopped: true, use: "gpt-6.2-sol" });
+    expect(modelStop(ref("anthropic", "claude-sonnet-4-5-20250929"), CHECKED)?.stopped).toBe(true);
+    for (const id of ["gpt-5.9", "gpt-5-other", "gpt-5.5"]) expect(modelStop(ref("openai", id), CHECKED)).toBeNull();
+    expect(modelStop(ref("openrouter", "openai/gpt-5"), CHECKED)).toBeNull();
+    expect(modelStop(ref("vercel-ai-gateway", "openai/gpt-5"), CHECKED)).toBeNull();
+  });
+
+  it("names a replacement that does not stop before the Model or soon", () => {
+    for (const [key, { stops }] of Object.entries(MODEL_CATALOG)) {
+      if (!stops?.use) continue;
+      const vendor = key.split("/")[0] as ModelRef["vendor"];
+      expect(modelStop(ref(vendor, stops.use), CHECKED)?.soon ?? false, `${key} -> ${stops.use}`).toBe(false);
+    }
+  });
+
+  it("keeps the Effort levels of a stopped Model, and does not suggest it", () => {
+    expect(supportedEfforts(ref("openai", "gpt-5-mini"))).toEqual(NO_EXTRA);
+    const ids = catalogModelIds("openai", MODEL_CATALOG, undefined, CHECKED);
+    expect(ids).toContain("gpt-6-luna");
+    for (const id of ["gpt-5-mini", "gpt-4.1", "gpt-5.5-mini"]) expect(ids).not.toContain(id);
+    // The vendor can have this Model later.
+    const file = { "openai/gpt-6.2-sol-pro": { effort: null, type: "chat" as const, suggested: true } };
+    expect(catalogModelIds("openai", file, "suggested", CHECKED)).toEqual(["gpt-6.2-sol-pro"]);
+    // The date did not come yet.
+    expect(catalogModelIds("openai", MODEL_CATALOG, undefined, at("2026-01-01T00:00:00Z"))).toContain("gpt-4.1");
+  });
+
+  it("comes from the remote file, and an older version ignores it", () => {
+    const file = {
+      version: 1,
+      models: {
+        "openai/gpt-9": { effort: { high: "high" }, stops: { on: "2027-02-01", use: "gpt-10" } },
+        "openrouter/acme/duck": { effort: null, stops: { on: "2027-02-01" } },
+        "openai/gpt-9-bad": { effort: { high: "high" }, stops: { on: "soon" } },
+      },
+    };
+    const { models } = ModelCatalogFile.parse(file);
+    const now = at("2027-02-02T00:00:00Z");
+    expect(modelStop(ref("openai", "gpt-9"), now, models)).toMatchObject({ stopped: true, use: "gpt-10" });
+    expect(modelStop(ref("openrouter", "acme/duck"), now, models)?.stopped).toBe(true);
+    expect(modelStop(ref("openai", "gpt-9-bad"), now, models)).toBeNull();
+    expect(supportedEfforts(ref("openai", "gpt-9-bad"), models)).toEqual(["high"]);
+    // The parser of the last release has these fields.
+    const released = z.object({
+      version: z.literal(1),
+      models: z.record(z.string(), ModelCapabilities.omit({ stops: true })),
+    });
+    expect(released.parse(file).models["openai/gpt-9"]).toEqual({ effort: { high: "high" } });
     released.parse({ version: 1, models: JSON.parse(JSON.stringify(MODEL_CATALOG)) });
   });
 });

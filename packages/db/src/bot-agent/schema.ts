@@ -353,7 +353,7 @@ export const turns = sqliteTable(
     endedAt: ms("ended_at"),
     /** M5 Handoff: JSON `TurnState["actor"]` when another Bot does this work (Worked Trace `actor`). */
     actor: text("actor", { mode: "json" }),
-    /** JSON `TurnProblem`: the User must do something first, for example update the Model key. */
+    /** JSON `TurnProblem`: why the Turn failed, for example a Model key that the User must update. */
     problem: text("problem", { mode: "json" }),
   },
   (t) => [index("turns_thread_idx").on(t.threadId, t.startedAt), index("turns_status_idx").on(t.status)],

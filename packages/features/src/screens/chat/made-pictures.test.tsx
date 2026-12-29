@@ -162,6 +162,23 @@ it("offers `Choose Model` and `Not now` without an Image Model", async () => {
   expect(navigate.mock.lastCall![0]).toMatchObject({ pathname: "/chat/cos", search: { settings: "models" } });
 });
 
+it("tells which Image Model stopped, and opens its choice (#271)", async () => {
+  const message = "OpenAI stopped gpt-image-2 on 10 February 2027. Choose a different model.";
+  const { navigate } = show([{ ...MAKING, state: "no_model", message }]);
+  expect(screen.getByText(message)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Choose Model" }));
+  expect(navigate.mock.lastCall![0]).toMatchObject({ search: { settings: "models", slot: "image" } });
+});
+
+it("offers the choice below a picture when `Make again` found no Model (#271)", async () => {
+  const message = "OpenAI does not offer gpt-image-2 now. Choose a different model.";
+  const { navigate } = show([{ ...READY, message, attempt: 2 }]);
+  expect(await screen.findByRole("img", { name: "Picture" })).toBeTruthy();
+  expect(screen.getAllByText(message)).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Choose Model" }));
+  expect(navigate.mock.lastCall![0]).toMatchObject({ search: { settings: "models", slot: "image" } });
+});
+
 it("keeps only `Download` in an archived conversation", async () => {
   show([READY, { ...FAILED, id: "pic_2" }, { ...MAKING, id: "pic_3", state: "no_model", vendor: null }], {
     archived: true,

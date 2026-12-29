@@ -6,14 +6,17 @@ import {
   slotEffort,
   type MessagePart,
   type ModelRef,
+  type ModelStop,
 } from "@duckbot/domain";
 import type { StreamChunk } from "@tanstack/ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { strictVendors, type VendorAnswer } from "../testing/strict-vendors";
+import { GATEWAY_401, strictVendors, type VendorAnswer } from "../testing/strict-vendors";
 import { devEchoTools } from "../tools/builtin";
 import type { HarnessTool } from "../tools/types";
+import { GATEWAY_REFUSED, gatewayFetch } from "./ai-gateway";
 import { createModelAdapter, resolveModelEndpoint, type RouterConfig } from "./model-router";
 import { runTurn, type TurnDeps } from "./run-turn";
+import { isModelGone } from "./stopped-model";
 
 const GATEWAY = { AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acc/gw" };
 const GEMINI = { vendor: "google", model: "gemini-3-flash" } as const;
@@ -52,6 +55,7 @@ function turn(
     slot = {},
     config = {},
     parentRunId,
+    stop,
     ...deps
   }: Partial<TurnDeps> & {
     effort?: Effort;
@@ -59,6 +63,7 @@ function turn(
     slot?: Partial<SlotAssignment>;
     config?: RouterConfig;
     parentRunId?: string;
+    stop?: ModelStop;
   } = {},
 ) {
   const chunks: StreamChunk[] = [];
@@ -66,10 +71,11 @@ function turn(
   const [first, ...rest] = models.map((model) => ({
     ...createModelAdapter({ model, ...slotEffort(effort), speed, ...slot }, resolveModelEndpoint(config, model), {
       apiKey: "sample-key",
-      fetch: send,
+      fetch: gatewayFetch(config, send),
     }),
     vendor: model.vendor,
     modelId: model.model,
+    ...(stop ? { stop } : {}),
   }));
   const runId = `run_${crypto.randomUUID()}`;
   const run = runTurn(
@@ -549,8 +555,8 @@ describe("A failed request", () => {
       GEMINI,
       { status: 400, body: { error: { code: 400, message: "API key not valid. Please pass a valid API key." } } },
     ],
-    // AI Gateway has no status in its answer.
-    [GEMINI, { status: 401, body: { success: false, error: [{ code: 2009, message: "Unauthorized" }] } }],
+    // No status in the text of the answer.
+    [GEMINI, { status: 401, body: { error: { message: "Unauthorized" } } }],
     [ROUTER, { status: 401, body: { error: { code: 401, message: "User not found." } } }],
   ] as const)("asks for a new key when $vendor refuses it", async (model, answer) => {
     const vendors = strictVendors([answer]);
@@ -652,4 +658,61 @@ describe("AI Gateway gives the same result as the vendor", () => {
       if (name.includes("Backup")) expect(gateway.same).toMatchObject({ status: "done", usedBackup: true });
     },
   );
+});
+
+describe("AI Gateway refuses the server", () => {
+  const TOKEN = "sample-gateway-token-0265";
+  const config = { ...GATEWAY, AI_GATEWAY_TOKEN: TOKEN };
+
+  it.each(PROTOCOLS)("shows a problem of the server for $vendor $model", async (model) => {
+    const vendors = strictVendors([], { gatewayToken: "a-newer-token" });
+    const { result, chunks } = await turn([model], vendors.fetch, { config });
+    expect(result).toMatchObject({ status: "failed", problem: { code: "model_server" } });
+    expect(chunks).toContainEqual(expect.objectContaining({ type: "RUN_ERROR", code: "model_server" }));
+    // The SDKs do not send the request again.
+    expect(vendors.calls).toHaveLength(1);
+    expect(logs.join("\n")).toContain("models.gateway_refused");
+    expect(logs.join("\n") + JSON.stringify([result, chunks])).not.toContain(TOKEN);
+  });
+
+  it("does not read a number of the vendor as a refusal of the gateway", async () => {
+    const body = { error: { message: "Incorrect API key provided: 424", code: "invalid_api_key" } };
+    const { result } = await turn([LUNA], strictVendors([{ status: 401, body }]).fetch, { config: GATEWAY });
+    expect(result.problem).toEqual({ code: "model_key", vendor: "openai" });
+  });
+
+  const GONE = { status: 404, body: { error: { code: "model_not_found", message: "The model does not exist" } } };
+  it("does not say that the vendor stopped the Model, also after the stop date", async () => {
+    const stop = { day: "11 December 2026", stopped: true, soon: true };
+    const vendors = strictVendors([], { gatewayToken: "a-newer-token" });
+    const { result } = await turn([LUNA], vendors.fetch, { config, stop });
+    expect(result.problem).toEqual({ code: "model_server" });
+    expect(isModelGone(`424 ${GATEWAY_REFUSED}`, stop)).toBe(false);
+    expect(isModelGone(GATEWAY_REFUSED, stop)).toBe(false);
+  });
+
+  it("is not the reason when the vendor does not have the Model", async () => {
+    const { result } = await turn([LUNA], strictVendors([GONE]).fetch, { config: GATEWAY });
+    expect(result.problem).toMatchObject({ code: "model_stopped", model: LUNA.model });
+    expect(logs.join("\n")).not.toContain("models.gateway_refused");
+  });
+
+  it("keeps the stopped Main Model as the problem when the Backup Model meets the refusal", async () => {
+    let sent = 0;
+    const { result } = await turn(
+      [LUNA, ROUTER],
+      async () =>
+        (sent += 1) === 1 ? Response.json(GONE.body, { status: 404 }) : Response.json(GATEWAY_401, { status: 401 }),
+      { config },
+    );
+    expect(result).toMatchObject({ status: "failed", problem: { code: "model_stopped", model: LUNA.model } });
+  });
+
+  it("uses a Backup Model that has a direct address", async () => {
+    const vendors = strictVendors([], { gatewayToken: "a-newer-token" });
+    const backup = { vendor: "vercel-ai-gateway", model: "openai/gpt-5-mini" } as const;
+    const { result } = await turn([LUNA, backup], vendors.fetch, { config });
+    expect(result).toMatchObject({ status: "done", usedBackup: true });
+    expect(vendors.calls.map((c) => c.headers.get("cf-aig-authorization"))).toEqual([`Bearer ${TOKEN}`, null]);
+  });
 });

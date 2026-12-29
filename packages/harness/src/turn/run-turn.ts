@@ -9,6 +9,7 @@ import {
   type ModelVendor,
   type CodingAgent,
   type ModelSlot,
+  type ModelStop,
   type Policy,
   ModelVendor as ModelVendorSchema,
   type StandInModel,
@@ -30,8 +31,10 @@ import { buildGatedTools, type GateDeps, type GateErrorCode } from "../permissio
 import { SecretLedger, toolOutputText } from "../permissions/redaction";
 import { currentModelTool } from "../tools/builtin";
 import type { HarnessTool, ToolRuntime } from "../tools/types";
+import { gatewayRefused } from "./ai-gateway";
 import { fileContent, type ChatFileStates, type ReadChatFile } from "./chat-files";
 import { PartsBuilder, toModelMessages, toolResultPart, secretRequestIdOf } from "./messages";
+import { isModelGone } from "./stopped-model";
 
 /**
  * One Bot work turn: TanStack AI `chat()` over the persisted history (ADR 0002). Everything
@@ -65,6 +68,8 @@ export interface TurnModel {
   reasoning?: string;
   /** Vendor request fields for Effort that `reasoning` cannot give. */
   modelOptions?: Record<string, unknown>;
+  /** When the vendor stops the Model, if Duck Bot knows it. It explains a failure, and never prevents a request. */
+  stop?: ModelStop | null;
   /** The Model needs its signed thinking after a tool call: no Effort on an Approval continuation. */
   signedThinking?: boolean;
 }
@@ -133,7 +138,7 @@ export interface TurnResult {
   interrupts: TurnInterrupt[];
   usedBackup: boolean;
   parts: MessagePart[];
-  /** Set when the User must update the Model key first. */
+  /** The Model key, the Model, or the server is the problem. With `usedBackup`, the turn can still be `done`. */
   problem?: TurnProblem;
 }
 
@@ -509,17 +514,33 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     }
     if (errorMessage === null || deps.abortController.signal.aborted) break;
 
-    const code = /\b401\b|invalid_api_key|API_KEY_INVALID|API key (?:not valid|expired)/i.test(errorMessage)
-      ? "model_key_missing"
-      : /\b(403|404)\b|model_not_found|permission denied/i.test(errorMessage)
-        ? "model_access"
-        : /\b429\b|rate limit/i.test(errorMessage)
-          ? "model_rate_limit"
-          : /\b400\b|unsupported|invalid.request/i.test(errorMessage)
-            ? "model_request"
-            : "model_error";
+    const code = gatewayRefused(errorMessage)
+      ? "model_server"
+      : /\b401\b|invalid_api_key|API_KEY_INVALID|API key (?:not valid|expired)/i.test(errorMessage)
+        ? "model_key_missing"
+        : /\b(403|404)\b|model_not_found|permission denied/i.test(errorMessage)
+          ? "model_access"
+          : /\b429\b|rate limit/i.test(errorMessage)
+            ? "model_rate_limit"
+            : /\b400\b|unsupported|invalid.request/i.test(errorMessage)
+              ? "model_request"
+              : "model_error";
     logEvent("warn", "model.call_failed", { runId: ctx.runId, vendor: turnProvider(model), code, attempt });
-    const canFailover = attempt + 1 < deps.models.length && !builder.hasContent && isFailoverError(errorMessage);
+    const vendor = ModelVendorSchema.safeParse(model.vendor).data;
+    const gone = code !== "model_server" && vendor !== undefined && isModelGone(errorMessage, model.stop);
+    // The first Model without an answer is the one that the User must change.
+    if (gone && model.modelId)
+      problem ??= {
+        code: "model_stopped",
+        vendor,
+        model: model.modelId,
+        slot: model.slot ?? "main",
+        day: model.stop?.stopped ? model.stop.day : null,
+      };
+    const canFailover =
+      attempt + 1 < deps.models.length &&
+      !builder.hasContent &&
+      (gone || code === "model_server" || isFailoverError(errorMessage));
     if (canFailover) {
       usedBackup = true;
       logEvent("warn", "turn.failover", { botId: ctx.botId, runId: ctx.runId, slot: "backup" });
@@ -528,17 +549,15 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         label: "Switched to Backup Model",
         status: "done",
         output: standIn(deps.models[attempt + 1]!),
+        ...(gone ? { errorCode: "model_stopped" } : {}),
         endedAt: new Date(now()).toISOString(),
       });
       continue;
     }
     failed = true;
+    if (code === "model_server") problem ??= { code };
     // A Coding Agent has its own key, so there is no provider to open.
-    if (code === "model_key_missing")
-      problem = {
-        code: "model_key",
-        vendor: ModelVendorSchema.safeParse(model.vendor).success ? turnProvider(model) : null,
-      };
+    if (code === "model_key_missing") problem ??= { code: "model_key", vendor: vendor ? turnProvider(model) : null };
     deps.emit({
       type: EventType.RUN_ERROR,
       runId: ctx.runId,

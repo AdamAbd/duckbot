@@ -9,7 +9,8 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { sendTestCall } from "../testing/send-test-call";
 import { strictVendors } from "../testing/strict-vendors";
-import { gatewayHosts, type ModelCall } from "./model-router";
+import { GATEWAY_REFUSED_MESSAGE, gatewayRefused } from "./ai-gateway";
+import { gatewayHosts, resolveModelEndpoint, type ModelCall } from "./model-router";
 
 /**
  * Where each kind of Model call goes with `AI_GATEWAY_URL`. The strict vendors refuse a path that AI Gateway does not
@@ -18,6 +19,7 @@ import { gatewayHosts, type ModelCall } from "./model-router";
 const GATEWAY = "https://gateway.ai.cloudflare.com/v1/acc/gw";
 const ACCOUNT = `https://api.cloudflare.com/client/v4/accounts/${"a".repeat(32)}/ai/v1`;
 const KEY = "sample-key-0206";
+const TOKEN = "sample-gateway-token-0265";
 
 interface Row {
   model: string;
@@ -129,8 +131,14 @@ const ROWS = Object.entries(TABLE).flatMap(([name, rows]) => {
 
 it.each(ROWS)("sends a $call to $vendor $model on the documented path", async (row) => {
   const { vendor, call, model, base } = row;
-  for (const config of [{}, { AI_GATEWAY_URL: GATEWAY }, { AI_GATEWAY_URL: `${GATEWAY}/` }]) {
-    const vendors = strictVendors();
+  for (const config of [
+    {},
+    { AI_GATEWAY_TOKEN: TOKEN },
+    { AI_GATEWAY_URL: GATEWAY },
+    { AI_GATEWAY_URL: `${GATEWAY}/` },
+    { AI_GATEWAY_URL: GATEWAY, AI_GATEWAY_TOKEN: TOKEN },
+  ]) {
+    const vendors = strictVendors([], config.AI_GATEWAY_TOKEN ? { gatewayToken: TOKEN } : {});
     const redirects: unknown[] = [];
     await sendTestCall(call, { vendor, model }, { base, config, apiKey: KEY }, (url, init) => {
       redirects.push(init?.redirect);
@@ -142,6 +150,10 @@ it.each(ROWS)("sends a $call to $vendor $model on the documented path", async (r
     const expected = config.AI_GATEWAY_URL ? (row.gateway ?? row.direct) : row.direct;
     expect(url.split("?")[0]).toBe(expected);
     expect(headers.get("cf-aig-collect-log-payload")).toBe(expected.startsWith(GATEWAY) ? "false" : null);
+    expect(headers.get("cf-aig-authorization")).toBe(
+      expected.startsWith(GATEWAY) && config.AI_GATEWAY_TOKEN ? `Bearer ${TOKEN}` : null,
+    );
+    expect(url).not.toContain(TOKEN);
     // The key goes only to its host or to the gateway, in the header of the vendor, and not to a redirect.
     const binding = MODEL_KEY_BINDINGS[vendor];
     const host = vendor === "openai-compatible" ? "models.example.org" : binding.host;
@@ -154,11 +166,34 @@ it.each(ROWS)("sends a $call to $vendor $model on the documented path", async (r
 
 it("sends the edit of a picture to OpenAI on the documented path", async () => {
   const ref = { vendor: "openai", model: "gpt-image-2" } as const;
-  const config = { AI_GATEWAY_URL: GATEWAY };
-  const vendors = strictVendors();
+  const config = { AI_GATEWAY_URL: GATEWAY, AI_GATEWAY_TOKEN: TOKEN };
+  const vendors = strictVendors([], { gatewayToken: TOKEN });
   const source = async () => ({ bytes: new Uint8Array([1, 2, 3]).buffer, mime: "image/png" });
   await sendTestCall("image", ref, { config, apiKey: KEY, source }, vendors.fetch);
   expect(vendors.refusals()).toEqual([]);
   expect(vendors.calls.map((c) => c.url)).toEqual([`${GATEWAY}/openai/images/edits`]);
   expect(vendors.calls[0]!.headers.get("cf-aig-collect-log-payload")).toBe("false");
+});
+
+it.each(ROWS.filter((row) => row.gateway))(
+  "stops a $call to $vendor $model after one request when the gateway refuses the server",
+  async ({ vendor, call, model }) => {
+    const vendors = strictVendors([], { gatewayToken: TOKEN });
+    const config = { AI_GATEWAY_URL: GATEWAY, AI_GATEWAY_TOKEN: "old-gateway-token" };
+    const error = await sendTestCall(call, { vendor, model }, { config, apiKey: KEY }, vendors.fetch).then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(vendors.calls).toHaveLength(1);
+    // A chat has its own problem code (native-adapters.test.ts).
+    if (call === "image") expect(error?.message).toBe(GATEWAY_REFUSED_MESSAGE);
+    else if (call !== "chat") expect(gatewayRefused(error)).toBe(true);
+    expect(String(error)).not.toContain("old-gateway-token");
+  },
+);
+
+it("sends no gateway token to the server of MODEL_BASE_URL", () => {
+  const config = { MODEL_BASE_URL: "http://localhost:4014/v1", AI_GATEWAY_URL: GATEWAY, AI_GATEWAY_TOKEN: TOKEN };
+  for (const { vendor, model, base } of ROWS.filter((row) => row.call === "chat"))
+    expect(JSON.stringify(resolveModelEndpoint(config, { vendor, model }, base))).not.toContain(TOKEN);
 });

@@ -2,7 +2,7 @@
 
 [Account settings flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) · Code check 24 December 2026
 
-**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. Five parts of M41 are in the code. #217: the short list, `Ways to sign in`, and `Agents with access`. #221: `Change password` and `Confirm it's you`. #218: the password reset by email. #226: `Where you're logged in`. #222: `Name and picture`.
+**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. Six parts of M41 are in the code. #217: the short list, `Ways to sign in`, and `Agents with access`. #221: `Change password` and `Confirm it's you`. #218: the password reset by email. #226: `Where you're logged in`. #266: a password reset ends the access of Coding Agents. #222: `Name and picture`.
 
 **Goal:** The User sees who can enter the account, and can take the data or remove it.
 
@@ -139,7 +139,7 @@ This is the behavior of Better Auth 1.7.30 and of Duck Bot (#218). Duck Bot has 
 |---|---|---|
 | Token | Plain text in D1. A setting can hash it | D1 has only the SHA-256 hash of 32 random bytes |
 | One use | One statement takes the token | The same transaction examines the link and writes the password |
-| Sessions | On D1, it ends the sessions and writes the password in separate steps | One transaction. If it fails, the old password, the sessions, and the link stay |
+| Sessions and access of Coding Agents | On D1, it ends the sessions and writes the password in separate steps | One transaction. If it fails, the old password, the sessions, the access, and the link stay |
 | Answer | It looks for the account first, and writes more if one exists | It answers first. The search for the account and the email come after the answer (`waitUntil`) |
 | Limit | In the memory of each Worker isolate | In D1, in the table `verification` |
 | User without a password | It adds a password | No link. See below |
@@ -151,7 +151,11 @@ This is the behavior of Better Auth 1.7.30 and of Duck Bot (#218). Duck Bot has 
 - The page moves the token to its memory and removes it from the address bar and the history. It loads nothing from a different site, and has `Referrer-Policy: no-referrer`.
 - A new link does not end the links from before. If a different person asks for links, the User can still use each one. A reset, a password change, or a first password ends all of them.
 - A reset ends all sessions of web, Desktop, and mobile. The User then signs in with the new password. If a sign-in with the old password runs at the same time, its session ends too.
-- Desktop Pairings and the access of Coding Agents stay. Each has its own `Remove`.
+- A reset also ends the access of each Coding Agent (#266): the consents, the tokens, and the codes that are not used yet. Each Coding Agent gets 401 on its next request, and must connect again. The email and the reset page say this.
+- The access ends in the same transaction. If it cannot end, the old password stays and the link still works.
+- An `Allow` that runs during the reset gives no access: Duck Bot examines the session again after Better Auth saved the consent. The route `/oauth2/consent` of Better Auth answers 404, because it skips this check.
+- `Log out all` and `Change password` do not end the access of a Coding Agent (owner decision, 29 December 2026).
+- Desktop Pairings stay. Each has its own `Remove`.
 
 **Who has an account**
 
@@ -215,7 +219,7 @@ This is the behavior of Duck Bot (#226). A device in the list is one session of 
 
 **Coding Agents**
 
-- A Coding Agent is not a device, and the list does not show it. A log out, a password change, and a password reset do not end the access of an agent that has the scope `offline_access`. Usual agents have this scope. The User removes an agent in `Agents with access`.
+- A Coding Agent is not a device, and the list does not show it. A log out and a password change do not end the access of an agent that has the scope `offline_access`. Usual agents have this scope. A [password reset](#password-reset-by-email-on-the-server) ends the access of each Coding Agent. The User removes a Coding Agent in `Agents with access`.
 
 ## Account picture on the server
 
@@ -246,7 +250,7 @@ The code is from #222. The route is `/api/me/picture`: `PUT` saves a picture, `G
 - Move `Agents with access` from Apps to Account. Done in #217.
 - Add `Forgot password?` to the sign-in form. The User enters an email and gets a link. The link works one time and for 1 hour. Done in #218.
 - Show the same text for each email, so that nobody can find out who has an account. Limit how often a person can ask for a link. Done in #218.
-- A password reset ends all sessions. Done in #218.
+- A password reset ends all sessions. Done in #218. It also ends the access of all Coding Agents. Done in #266.
 - Set up an email sender for the reset link. A self-hosted Worker without an email sender does not show `Forgot password?`. Done in #218.
 - `Confirm it's you` appears before a change of sign-in methods, a log out of other devices, a data download, and an account deletion. It appears only if the sign-in is more than one day old. The device list opens without it. Done in #221 for the sign-in methods and the password, and in #226 for the devices.
 - Connect each push subscription to its session. A log out of a device also removes its subscription. Done in #226.
@@ -262,6 +266,7 @@ The code is from #222. The route is `/api/me/picture`: `PUT` saves a picture, `G
 - [ ] A phone that is logged out from a different device gets no notification. #226 has the server part with tests. The check on a phone is open.
 - [x] A reset link works one time. A used or old link shows `This link has expired` and changes nothing (#218).
 - [x] The reset page shows the same text for an email with an account and an email without one (#218).
+- [x] After a password reset, no Coding Agent has access. `Log out all` does not end this access (#266).
 - [x] A removed agent gets no new access token. Its next call to `/mcp` fails (#217).
 
 ## M42: Download and delete
