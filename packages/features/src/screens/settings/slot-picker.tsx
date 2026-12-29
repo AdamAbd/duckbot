@@ -1,6 +1,5 @@
-import { useModelCatalog, useModelFavorites, useSetModelFavorite } from "@duckbot/data";
+import { useComputers, useModelCatalog, useModelFavorites, useSetModelFavorite } from "@duckbot/data";
 import {
-  CodingAgent,
   CODING_AGENT_LABELS,
   Effort,
   EFFORT_LABELS,
@@ -20,6 +19,7 @@ import {
   supportsFast,
   type AdvancedAssignment,
   type AdvancedSlot,
+  type CodingAgent,
   type ModelCatalog,
   type ModelRef,
   type ModelSlot,
@@ -27,9 +27,20 @@ import {
   type ModelVendor,
   type VendorEntry,
 } from "@duckbot/domain";
-import { Box, Button, Icon, InlineEmpty, Text, ToggleGroup, ToggleGroupItem } from "@duckbot/ui";
+import {
+  Box,
+  Button,
+  ComputerDot,
+  ComputerLabel,
+  Icon,
+  InlineEmpty,
+  Text,
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@duckbot/ui";
 import { Check, Plus, Star } from "lucide-react";
 import { useState } from "react";
+import { chatAgents, slotComputer, type AgentComputer } from "../computer/agent-computers";
 import { AGENT_LOGOS } from "../computer/bridge";
 import { MODEL_LOGOS, modelLabel, modelStopText, vendorLabel, visibleModels } from "./catalog";
 import { ClaudeControls, CodexControls, decodeModel, encodeModel, NONE_VALUE, SpeedControl } from "./model-picker";
@@ -41,6 +52,8 @@ const FAVORITES = "favorites";
 const DEFAULT_VALUE = "__default";
 const AGENT = "agent:";
 const isAgent = (source: string) => source.startsWith(AGENT);
+/** One Coding Agent on one computer. Without a computer: a slot from before M36. */
+const agentSource = (agent: CodingAgent, computer: string | undefined) => `${AGENT}${agent}/${computer ?? ""}`;
 
 /** The Models of the pickers: the Models of one type that are on, and the one in use, also when it is off. */
 function pickerModels(
@@ -123,11 +136,25 @@ export function SlotPicker({
     setFrozen(null);
   };
   // The provider of a saved Model goes away with this Model.
+  const computers = useComputers().data;
+  const onComputers: { agent: CodingAgent; computer?: AgentComputer }[] =
+    slot === "main" && computers ? chatAgents(computers) : [];
+  const place = slotComputer(computers, slot === "main" ? slots : {});
+  // The choice in use has no entry of its own: a slot from before M36, or the list of computers did not load.
+  const agents =
+    agent && !place.problem && !onComputers.some((a) => a.agent === agent && a.computer?.id === slots.agentComputer)
+      ? [{ agent }, ...onComputers]
+      : onComputers;
+  const usedAgent = agent && agentSource(agent, slots.agentComputer);
+  const sourceOf = (a: (typeof agents)[number]) =>
+    agentSource(a.agent, a.computer?.id ?? (computers ? undefined : slots.agentComputer));
   const gone =
-    picked !== null && picked !== FAVORITES && !isAgent(picked) && !vendors.some((v) => entryProvider(v) === picked);
+    picked !== null &&
+    picked !== FAVORITES &&
+    !(isAgent(picked) ? agents.some((a) => sourceOf(a) === picked) : vendors.some((v) => entryProvider(v) === picked));
   const source =
     (gone ? null : picked) ??
-    (agent ? AGENT + agent : current ? providerOf(current) : vendors[0] ? entryProvider(vendors[0]) : "");
+    (usedAgent ? usedAgent : current ? providerOf(current) : vendors[0] ? entryProvider(vendors[0]) : "");
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searching = words.length > 0;
   const favoritesPane = !searching && source === FAVORITES;
@@ -146,7 +173,7 @@ export function SlotPicker({
       const effort = old ? (nearestEffort(old.model, effortOf(old), catalog) ?? effortOf(old)) : "medium";
       return {
         ...saved,
-        ...(slot === "main" ? { agent: undefined, claude: undefined } : {}),
+        ...(slot === "main" ? { agent: undefined, agentComputer: undefined, claude: undefined } : {}),
         // A Model without Effort keeps the saved level for the next Model.
         [slot]: model
           ? {
@@ -158,11 +185,16 @@ export function SlotPicker({
           : null,
       };
     });
-  const setAgent = (next: CodingAgent) =>
+  const setAgent = (next: CodingAgent, computer: string) =>
     onChange((saved) => ({
       ...saved,
       agent: next,
-      claude: next === "claude-code" ? { model: "sonnet", effort: "medium" } : undefined,
+      agentComputer: computer,
+      // A different computer keeps the options.
+      claude:
+        next !== "claude-code"
+          ? undefined
+          : ((saved.agent === next ? saved.claude : undefined) ?? { model: "sonnet", effort: "medium" }),
     }));
   const setEffort = (effort: Effort) =>
     onChange((saved) => {
@@ -233,13 +265,22 @@ export function SlotPicker({
           <Logo app={MODEL_LOGOS[v.vendor] ?? null} name={v.label} />
         </ToggleGroupItem>
       ))}
-      {slot === "main"
-        ? CodingAgent.options.map((a) => (
-            <ToggleGroupItem key={a} value={AGENT + a} aria-label={CODING_AGENT_LABELS[a]} className={round}>
-              <Logo app={AGENT_LOGOS[a]} name={CODING_AGENT_LABELS[a]} />
-            </ToggleGroupItem>
-          ))
-        : null}
+      {agents.map((a) => {
+        const label = CODING_AGENT_LABELS[a.agent];
+        const name = a.computer
+          ? [`${label} on ${a.computer.name}`, a.computer.state].filter(Boolean).join(", ")
+          : label;
+        return (
+          <ToggleGroupItem key={sourceOf(a)} value={sourceOf(a)} aria-label={name} className={`relative ${round}`}>
+            <Logo app={AGENT_LOGOS[a.agent]} name={label} />
+            {a.computer ? (
+              <Box className="absolute -bottom-0.5 right-1">
+                <ComputerDot color={a.computer.color} />
+              </Box>
+            ) : null}
+          </ToggleGroupItem>
+        );
+      })}
     </ToggleGroup>
   );
   const add = (
@@ -373,18 +414,42 @@ export function SlotPicker({
     </>
   );
 
-  const shownAgent = !searching && isAgent(source) ? CodingAgent.parse(source.slice(AGENT.length)) : null;
-  const agentPane = shownAgent ? (
+  const shown = !searching && isAgent(source) ? agents.find((a) => sourceOf(a) === source) : undefined;
+  const shownAgent = shown?.agent;
+  const shownInUse = shown !== undefined && source === usedAgent;
+  // The computer of the choice in use is gone, so it has no entry to show.
+  const lost = !searching && isAgent(source) && !shown;
+  const chatOnly = (
+    <Text className="text-sm text-muted-foreground">
+      Used in chat only. Routines and background work use a provider model.
+    </Text>
+  );
+  const agentPane = lost ? (
     <>
-      <Text className="text-sm text-muted-foreground">Coding agent</Text>
+      <InlineEmpty
+        title={place.problem ?? "Coding agent not available"}
+        description="Choose another computer or a model. Until then, your provider models answer."
+      />
+      {chatOnly}
+    </>
+  ) : shown && shownAgent ? (
+    <>
+      <Box className="flex min-w-0 flex-row items-center justify-between gap-3">
+        <Text className="shrink-0 text-sm text-muted-foreground">{CODING_AGENT_LABELS[shownAgent]}</Text>
+        {shown.computer ? (
+          <Box className="flex min-w-0 flex-row text-sm text-muted-foreground">
+            <ComputerLabel name={shown.computer.name} color={shown.computer.color} state={shown.computer.state} />
+          </Box>
+        ) : null}
+      </Box>
       <ToggleGroup
         type="single"
         orientation="vertical"
         aria-label={title}
-        value={agent === shownAgent ? shownAgent : selected}
+        value={shownInUse ? shownAgent : selected}
         onValueChange={(next: string) => {
           if (next === NONE_VALUE) setModel(null);
-          else if (next) setAgent(shownAgent);
+          else if (next && shown.computer) setAgent(shownAgent, shown.computer.id);
         }}
         className="w-full flex-col items-stretch gap-1"
       >
@@ -394,26 +459,29 @@ export function SlotPicker({
           <Text as="span" className="min-w-0 flex-1 text-left text-sm">
             {CODING_AGENT_LABELS[shownAgent]}
           </Text>
-          {agent === shownAgent ? <Icon as={Check} /> : null}
+          {shownInUse ? <Icon as={Check} /> : null}
         </ToggleGroupItem>
       </ToggleGroup>
-      {agent === "codex" && shownAgent === "codex" ? (
+      {shownInUse && shownAgent === "codex" ? (
         <CodexControls
           value={slots.codex}
           disabled={pending}
           onChange={(codex) => onChange((saved) => ({ ...saved, codex }))}
         />
       ) : null}
-      {agent === "claude-code" && shownAgent === "claude-code" ? (
+      {shownInUse && shownAgent === "claude-code" ? (
         <ClaudeControls
           value={slots.claude}
           disabled={pending}
           onChange={(claude) => onChange((saved) => ({ ...saved, claude }))}
         />
       ) : null}
-      <Text className="text-sm text-muted-foreground">
-        Used in chat only. Routines use a provider model. Each Bot needs a Computer and permission to run code.
-      </Text>
+      {shownInUse && computers && !shown.computer ? (
+        <Text className="text-sm text-muted-foreground">
+          Each Bot uses the computer in its Computers page. Choose a computer here to use only that one.
+        </Text>
+      ) : null}
+      {chatOnly}
     </>
   ) : null;
 

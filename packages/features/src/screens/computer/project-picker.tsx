@@ -6,11 +6,13 @@ import { useBridge, displayPath } from "./bridge";
 interface Props {
   bot: string;
   desktopId?: string | null;
+  /** The Model Slot selected `desktopId`, so `Remember for this Bot` keeps `Runs on` as it is. */
+  slotDesktop?: boolean;
   codex: boolean;
   onCancel: () => void;
   onSend: (project?: { desktopId: string; folder: string; readOnly: boolean }) => void;
 }
-export function ProjectPicker({ bot, desktopId, codex, onCancel, onSend }: Props) {
+export function ProjectPicker({ bot, desktopId, slotDesktop, codex, onCancel, onSend }: Props) {
   const local = useBridge();
   const computers = useComputers();
   const save = useUpdateBotSettings(bot);
@@ -29,7 +31,12 @@ export function ProjectPicker({ bot, desktopId, codex, onCancel, onSend }: Props
       const folder = path ?? (await local?.bridge.addFolder())?.path;
       if (!folder) return;
       if (!path) await computers.refetch();
-      if (remember) await save.mutateAsync({ desktopId: desktop.id, workingFolder: folder });
+      if (remember)
+        await save.mutateAsync(
+          slotDesktop
+            ? { projectFolder: { desktopId: desktop.id, folder } }
+            : { desktopId: desktop.id, workingFolder: folder },
+        );
       onSend({ desktopId: desktop.id, folder, readOnly });
     } catch {
       setError(true);

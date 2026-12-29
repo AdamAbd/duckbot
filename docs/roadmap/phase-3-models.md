@@ -2,7 +2,7 @@
 
 [Models flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180814) · Code and vendor check 24 December 2026
 
-**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The Models of a provider are in groups by type ([#204](https://github.com/AdamAbd/duckbot/issues/204)). The global Decision Model selects the Bots in a Group ([#209](https://github.com/AdamAbd/duckbot/issues/209)). Its slot is hidden until a live comparison passes ([#212](https://github.com/AdamAbd/duckbot/issues/212)). Each Bot can have its own Advanced Models ([#211](https://github.com/AdamAbd/duckbot/issues/211)). The User can speak a message on web and Desktop ([#213](https://github.com/AdamAbd/duckbot/issues/213)). The User can open, copy, and download a sent picture ([#214](https://github.com/AdamAbd/duckbot/issues/214)). Each Coding Agent on each computer has its own row ([#197](https://github.com/AdamAbd/duckbot/issues/197)). A Bot can make and edit pictures ([#220](https://github.com/AdamAbd/duckbot/issues/220)). The other work of M37 and M44 has not started.
+**Status:** The owner approved the Settings layout on 24 December 2026. It is in the Figma library and in lanes 10.01 to 10.08. The Models page of each Bot is in lanes 12.10 and 12.13 of the [Bot settings flowchart](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180828). The owner also made the four decisions below. The owner approved the chat screens for M37 and M44 on the same day. The milestones M36, M37, and M44 are still a proposal. No Development Plan board exists yet. The Models of a provider are in groups by type ([#204](https://github.com/AdamAbd/duckbot/issues/204)). The global Decision Model selects the Bots in a Group ([#209](https://github.com/AdamAbd/duckbot/issues/209)). Its slot is hidden until a live comparison passes ([#212](https://github.com/AdamAbd/duckbot/issues/212)). Each Bot can have its own Advanced Models ([#211](https://github.com/AdamAbd/duckbot/issues/211)). The User can speak a message on web and Desktop ([#213](https://github.com/AdamAbd/duckbot/issues/213)). The User can open, copy, and download a sent picture ([#214](https://github.com/AdamAbd/duckbot/issues/214)). Each Coding Agent on each computer has its own row ([#197](https://github.com/AdamAbd/duckbot/issues/197)). A Bot can make and edit pictures ([#220](https://github.com/AdamAbd/duckbot/issues/220)). A Run of a Coding Agent starts only on the computer that the User selects ([#208](https://github.com/AdamAbd/duckbot/issues/208)). The other work of M37 and M44 has not started.
 
 **Goal:** The User sees only the options that each Model supports. The User can also select Models for decisions, images, and voice.
 
@@ -59,7 +59,7 @@ The owner made these decisions on 24 December 2026.
 
 - `Effort` has five levels, and a Model can have a Fast speed ([Extra Effort and Fast speed](#extra-effort-and-fast-speed)).
 - `CodingAgent` contains `claude-code`, `codex`, and `agy` (`packages/domain/src/vendor-policy.ts`).
-- A Model Slot stores the vendor, the Model, Effort, and speed. It stores no computer.
+- A Model Slot stores the vendor, the Model, Effort, and speed. For a Coding Agent, it also stores the computer ([Computer of a Coding Agent](#computer-of-a-coding-agent)).
 - The picker has search and favorites ([#202](https://github.com/AdamAbd/duckbot/issues/202)). `UserHub` stores the favorites, not the Model slot.
 
 ### Scope
@@ -70,14 +70,14 @@ The owner made these decisions on 24 December 2026.
 | Effort | Done. Add `Extra` between `High` and `Max`. Show it only when the vendor supports it |
 | Speed | Done. Add `Standard` and `Fast`. Show a bolt icon and `Fast` on the Model card |
 | Coding Agent options | Done. `Ultracode` is not in the picker, see the decisions below. The Figma lists are examples |
-| Access | The picker has no access options, such as `Full access`, `Read only`, `Build`, or `Plan`. The Policy of each Bot controls actions. The allowed folders control files. `Read only` for Codex moves out of the picker. Update [ADR 0012](../adr/0012-interactive-agent-brain.md) before the code |
+| Access | Done. The picker has no access options, such as `Full access`, `Read only`, `Build`, or `Plan`. The Policy of each Bot controls actions. The allowed folders control files. `Read only` for Codex stays in the project picker of the chat ([ADR 0012](../adr/0012-interactive-agent-brain.md#computer-of-a-coding-agent)) |
 | OpenCode mode | Always start OpenCode in the mode that can work. The Policy Gate then checks each action. If OpenCode cannot send its permission requests to Duck Bot, do not add it |
 | Computers | Done. Show one row for each Coding Agent on each computer. Two computers with Codex give two rows. The detail page shows one computer |
 | Computer color | Done, but not in the open picker. Save the name and one color for each computer in the account. Select a free color automatically. [M40](./phase-3-cli.md#m40-coding-agents-for-each-computer) lets the User change it. Always show its name in the list and in the open picker |
 | Hidden agents | Done. Hide a Coding Agent that has no paired computer. If its computer is offline, show the row as `Offline` |
 | OpenCode | Add it after the vendor policy check (OD-15.4). Add its vendor policy to KV ([ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md)) |
 | Custom provider | Done. Accept a name, an address, a BYOK Key, and a typed Model ID. Use the existing `openai-compatible` vendor. See [Custom providers](#custom-providers) |
-| Favorites | Done for BYOK Models. Let the User mark a Model. Show favorites first in the picker. [#208](https://github.com/AdamAbd/duckbot/issues/208) can add a Coding Agent on a computer as a favorite |
+| Favorites | Done for BYOK Models. Let the User mark a Model. Show favorites first in the picker. A Coding Agent on a computer cannot be a favorite now |
 
 ### Exit criteria
 
@@ -98,6 +98,19 @@ The owner made these decisions on 24 December 2026.
 - `Refresh` never starts a Computer that is paused, because that can cost money.
 - The colors are eight classes of the Tailwind theme, not tokens of `packages/tokens`. The `tint` tokens are too pale for a dot.
 - The computer shows its name from the device. [M40](./phase-3-cli.md#m40-coding-agents-for-each-computer) lets the User change it, and must then keep the name of the User when the Desktop connects.
+
+### Computer of a Coding Agent
+
+[#208](https://github.com/AdamAbd/duckbot/issues/208) adds it. [ADR 0012](../adr/0012-interactive-agent-brain.md#computer-of-a-coding-agent) has the rules, and [harness.md](../architecture/harness.md) describes the behavior. These are defaults that the owner can change:
+
+- The computer of the slot replaces `Runs on` for the Coding Agent, also when `Runs on` is Duck Bot cloud. The Policy and the allowed folders still control access.
+- `Read only` stays in the project picker of the chat. It is an access choice, so it is not in the Model picker.
+- When the selected project is on a different computer than the Coding Agent, nothing starts. The User selects the project again.
+- An Approval for one computer never starts work on a different one, also when both have the same name.
+- After a removal, the slot keeps the old ID until the User makes a choice. BYOK Models answer, and the card tells the User.
+- An older app keeps the saved computer, also when it changes the Coding Agent. It cannot show the computer.
+- The picker does not offer Antigravity on a cloud Computer, because it needs a Desktop.
+- A Coding Agent on a computer cannot be a favorite. This part was optional.
 
 ### Stopped Models
 

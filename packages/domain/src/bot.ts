@@ -58,6 +58,23 @@ export const BotSettings = z.object({
 });
 export type BotSettings = z.infer<typeof BotSettings>;
 
+/** One computer of the User that can run a Coding Agent. `account`: the Instabox account of a cloud Computer. */
+export type AgentPlace = { id: string; kind: "desktop" } | { id: string; kind: "computer"; account: string };
+
+/**
+ * The settings of a Bot for a Coding Agent on the computer of its Model Slot. A project folder belongs to one
+ * computer, so a different Desktop gets the folder that the User saved for it, or the private Bot folder (`null`).
+ */
+export function settingsOnComputer<
+  T extends Pick<BotSettings, "execution" | "desktopId" | "sandboxAccount" | "workingFolder" | "projectFolders">,
+>(settings: T, place: AgentPlace): T {
+  if (place.kind === "computer")
+    return { ...settings, execution: "computer", desktopId: null, sandboxAccount: place.account, workingFolder: null };
+  const workingFolder =
+    settings.desktopId === place.id ? settings.workingFolder : (settings.projectFolders?.[place.id] ?? null);
+  return { ...settings, execution: "desktop", desktopId: place.id, workingFolder };
+}
+
 /** Partial update from the Bot Panel. Policy changes go through `UpdatePolicyInput`. */
 export const UpdateBotSettingsInput = z.object({
   heartbeat: HeartbeatSettings.optional(),
@@ -69,6 +86,8 @@ export const UpdateBotSettingsInput = z.object({
   sandboxAccount: SandboxAccount.optional(),
   sandboxFolder: SandboxFolder.nullable().optional(),
   workingFolder: z.string().min(1).max(1024).nullable().optional(),
+  /** The folder for a Coding Agent on the Desktop of its Model Slot. It does not change `Runs on`. */
+  projectFolder: z.object({ desktopId: z.string().min(1).max(100), folder: z.string().min(1).max(1024) }).optional(),
   disabledApps: z.array(z.string()).max(200).optional(),
   disabledSkills: z.array(z.string()).max(200).optional(),
   disabledMcpServers: z.array(z.string()).max(200).optional(),

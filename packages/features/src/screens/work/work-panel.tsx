@@ -1,5 +1,13 @@
-import { useActiveWork, useActivityLog, useBotSettings, useComputers, useStopRun, type LiveStore } from "@duckbot/data";
-import type { ActiveWork } from "@duckbot/domain";
+import {
+  useActiveWork,
+  useActivityLog,
+  useBotSettings,
+  useComputers,
+  useModelSlots,
+  useStopRun,
+  type LiveStore,
+} from "@duckbot/data";
+import { interactiveBrain, type ActiveWork } from "@duckbot/domain";
 import {
   ActionDialog,
   ActivityLogRow,
@@ -147,13 +155,16 @@ function CurrentWork({
   const timeZone = useTimezone();
   const settings = useBotSettings(bot);
   const computers = useComputers();
+  const slots = useModelSlots();
+  const agentComputer =
+    slots.data && settings.data ? interactiveBrain(slots.data, settings.data.brain).agentComputer : undefined;
 
   // After a failed request, work that ran before keeps its Stop.
   const [current, ...others] = (!query.isPaused && query.data) || [];
   const computer =
     current?.computerName ??
     (settings.data && computers.data
-      ? (computerNameOf(settings.data, computers.data) ?? "No computer")
+      ? (computerNameOf(settings.data, computers.data, agentComputer) ?? "No computer")
       : settings.isError || computers.isError || settings.isPaused || computers.isPaused
         ? "Computer not known"
         : "Loading…");

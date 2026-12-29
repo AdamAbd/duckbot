@@ -54,6 +54,7 @@ type Db = DrizzleSqliteDODatabase<typeof schema>;
 export interface RelayPort {
   pickDesktop(): Promise<string | null>;
   getDesktop(desktopId: string): Promise<DesktopView | null>;
+  listDesktops(): Promise<DesktopView[]>;
   startSession(
     botName: string,
     desktopId: string,
@@ -65,12 +66,18 @@ export interface RelayPort {
 }
 
 export interface ComputerPort {
+  /*
+   * `computerId`: the Computer of the Model Slot or of the Run. Absent: the one of `Runs on` in the Bot Panel. A
+   * Computer that is not in the account of the User gives null.
+   */
   /** The Computer executor (Instabox machine running), or null when no Computer is set up. */
-  executor(): Promise<{ executor: CodingExecutor; computerId: string; name: string; folder: string | null } | null>;
+  executor(
+    computerId?: string,
+  ): Promise<{ executor: CodingExecutor; computerId: string; name: string; folder: string | null } | null>;
   /** Name and base folder of the selected Computer (no wake). */
-  describe(): Promise<{ name: string; folder: string | null } | null>;
+  describe(computerId?: string): Promise<{ name: string; folder: string | null } | null>;
   /** True when a Computer exists and the key is in Vault (no wake). */
-  available(): Promise<boolean>;
+  available(computerId?: string): Promise<boolean>;
 }
 
 export interface CodingDeps {
@@ -123,6 +130,8 @@ export interface StartInput {
   prompt: string;
   executor?: ExecutorKind;
   desktopId?: string;
+  /** Cloud Computer that the User selected with the Coding Agent. */
+  computerId?: string;
   pinnedFolder?: boolean;
   projectTask?: string;
   privateChat?: boolean;
@@ -316,8 +325,8 @@ export class CodingRunManager implements ExecutorSink {
     };
   }
 
-  private async computer() {
-    const c = await this.d.computer.executor();
+  private async computer(computerId?: string) {
+    const c = await this.d.computer.executor(computerId);
     if (!c) throw new ExecutorError("no_executor", "Set up a Computer or pair a Desktop first");
     return c;
   }
@@ -338,7 +347,7 @@ export class CodingRunManager implements ExecutorSink {
       if (online || (input.executor === "desktop" && !input.allowFallback))
         return { executor: "desktop", desktop, online };
     }
-    if (await this.d.computer.available()) return { executor: "computer", desktop: null, online: true };
+    if (await this.d.computer.available(input.computerId)) return { executor: "computer", desktop: null, online: true };
     return { executor: null, desktop, online: false };
   }
 
@@ -371,7 +380,7 @@ export class CodingRunManager implements ExecutorSink {
     const agent = input.agent;
     const { executor, desktop } = await this.choose(input);
     if (executor === "computer" || input.executor === "computer") {
-      const computer = await this.d.computer.describe();
+      const computer = await this.d.computer.describe(input.computerId);
       return {
         agent,
         computer: computer?.name ?? null,
@@ -513,7 +522,7 @@ export class CodingRunManager implements ExecutorSink {
     this.prompts.set(runId, input.prompt);
     if (executor === "computer") {
       // Known before the Computer wakes. The wake then confirms it.
-      const c = await this.d.computer.describe().catch(() => null);
+      const c = await this.d.computer.describe(input.computerId).catch(() => null);
       if (c) this.update(runId, { computerName: c.name, folder: computerFolder(this.d.botId, c.folder, projectDir) });
     }
     this.broadcastRun(runId);
@@ -523,7 +532,7 @@ export class CodingRunManager implements ExecutorSink {
       let exec: CodingExecutor;
       if (executor === "desktop") exec = await this.desktopExecutor(desktop!.id);
       else {
-        const c = await this.computer();
+        const c = await this.computer(input.computerId);
         exec = c.executor;
         this.computerExecutors.set(runId, exec);
         this.update(runId, {
@@ -593,7 +602,7 @@ export class CodingRunManager implements ExecutorSink {
   private executorFor(run: CodingRun): Promise<CodingExecutor> {
     if (run.executor === "desktop") return this.desktopExecutor(run.desktopId!);
     const active = this.computerExecutors.get(run.id);
-    return active ? Promise.resolve(active) : this.computer().then((c) => c.executor);
+    return active ? Promise.resolve(active) : this.computer(run.computerId ?? undefined).then((c) => c.executor);
   }
 
   // ---------------------------------------------------------------- events (ExecutorSink)

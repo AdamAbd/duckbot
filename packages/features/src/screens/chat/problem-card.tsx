@@ -1,5 +1,6 @@
 import { useApps, useMcpServers, useModelSlots, useSettingsOfBots, useVendors } from "@duckbot/data";
 import {
+  CODING_AGENT_LABELS,
   canonicalModelId,
   entryProvider,
   interactiveBrain,
@@ -43,6 +44,8 @@ export function ProblemCard({
       return <McpCard problem={problem} onRetry={onRetry} />;
     case "model-stopped":
       return <ModelStoppedCard bot={bot} problem={problem} onRetry={onRetry} />;
+    case "agent-computer":
+      return <AgentComputerCard bot={bot} problem={problem} />;
     case "model":
       return <Failed description={problem.description} onRetry={onRetry} />;
     case "failed":
@@ -136,6 +139,33 @@ function ModelStoppedCard({
       title="Model not available"
       description={backup ? `${reason} Your backup model answered.` : reason}
       {...(same ? { retryLabel: "Choose Model", onRetry: () => choose(now.slot, now.own ? bot : undefined) } : {})}
+    />
+  );
+}
+
+/** No `Try again`: a message for one computer never starts again on a different one. */
+function AgentComputerCard({
+  bot,
+  problem: { agent, reason, backup },
+}: {
+  bot: string;
+  problem: Extract<TurnProblem, { kind: "agent-computer" }>;
+}) {
+  const choose = useChooseModel();
+  const slots = useModelSlots().data;
+  const brain = useSettingsOfBots([bot])[0]?.data?.brain;
+  if (reason === "changed")
+    return <ErrorCard title="The computer changed" description="Nothing started. Choose the project again." />;
+  const now = slots && brain && interactiveBrain(slots, brain);
+  // The User selected a different Model after this Turn.
+  if (backup && now && now.agent !== agent) return null;
+  const name = agent ? CODING_AGENT_LABELS[agent] : "The coding agent";
+  return (
+    <ErrorCard
+      title={`${name} has no computer`}
+      description={`Its computer was removed.${backup ? " Your provider model answered." : ""}`}
+      retryLabel="Choose Model"
+      onRetry={() => choose("main", brain?.agent || brain?.main ? bot : undefined)}
     />
   );
 }

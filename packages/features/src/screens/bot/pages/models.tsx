@@ -1,6 +1,7 @@
 import { useBotSettings, useComputers, useModelSlots, useSetBotBrain, useVendors } from "@duckbot/data";
 import {
   interactiveBrain,
+  settingsOnComputer,
   type AdvancedSlot,
   type Bot,
   type BotSettings,
@@ -15,13 +16,17 @@ import { useState } from "react";
 import { AdvancedList } from "../../settings/advanced-models";
 import { NotReady, errorMessage } from "../../settings/parts";
 import { SlotCards } from "../../settings/slot-cards";
+import { agentPlaceOf, slotComputer } from "../../computer/agent-computers";
 import { Lead } from "./parts";
 
-function agentHint(settings: BotSettings, computers?: ComputersView) {
-  const { agent } = settings.brain;
+function agentHint(saved: BotSettings, computers?: ComputersView) {
+  const { agent } = saved.brain;
+  const { computer, problem } = slotComputer(computers, saved.brain);
+  const settings = computer ? settingsOnComputer(saved, agentPlaceOf(computer)) : saved;
   if (settings.policy.levels.execute === "deny") return "Allow code execution in Policy to use this agent.";
-  if (settings.execution === "cloud") return "Choose a Desktop or Instabox in Computers.";
+  if (saved.brain.agentComputer && problem) return `${problem} Choose another computer in Main model.`;
   if (!computers) return "Check availability in Settings → Computers.";
+  if (settings.execution === "cloud") return "Choose a Desktop or Instabox in Computers.";
   if (settings.execution === "computer") {
     if (agent === "agy") return "Antigravity needs a Desktop.";
     const box = settings.sandboxAccount
@@ -66,9 +71,16 @@ const toSlots = ({ main, background, backup, advanced, ...agent }: BrainOverride
 });
 
 /** Without the Advanced Models: the server keeps a choice that the request does not have. */
-function toBrain({ main, background, backup, agent, claude, codex }: ModelSlots): SetBotBrainInput {
+function toBrain({ main, background, backup, agent, agentComputer, claude, codex }: ModelSlots): SetBotBrainInput {
   return {
-    ...(agent ? { agent, ...(claude ? { claude } : {}), ...(codex ? { codex } : {}) } : {}),
+    ...(agent
+      ? {
+          agent,
+          ...(agentComputer ? { agentComputer } : {}),
+          ...(claude ? { claude } : {}),
+          ...(codex ? { codex } : {}),
+        }
+      : {}),
     ...(main ? { main } : {}),
     ...(background ? { background } : {}),
     ...(backup ? { backup } : {}),

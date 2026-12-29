@@ -679,14 +679,24 @@ describe("BotPanelHost · Models", () => {
   });
 
   it("offers Coding Agents only in Main model, with `Default` before them, and links to Computers", async () => {
-    const { saved, href } = open();
+    const codexAgent = { agent: "codex", installed: true, login: "signed_in", authMethods: [] };
+    const mac = { id: "dsk_1", name: "Test Mac", presence: "offline", folders: [], agents: [codexAgent] };
+    const { saved, href } = open(
+      {},
+      {
+        getComputers: async () => ({
+          desktops: [mac],
+          computer: { hasKey: false, status: "none", computer: null, agents: [], checkedAt: null },
+        }),
+      },
+    );
     let picker = await openPicker("Main model");
-    fireEvent.click(picker.getByRole("radio", { name: "Codex" }));
+    fireEvent.click(await picker.findByRole("radio", { name: "Codex on Test Mac, Offline" }));
     const [first, codex] = models(picker, "Main model");
     expect(first!.textContent).toBe("Default");
     fireEvent.click(codex!);
-    await waitFor(() => expect(saved().brain).toEqual({ agent: "codex" }));
-    expect(await screen.findByText(/Choose a Desktop or Instabox/)).toBeTruthy();
+    await waitFor(() => expect(saved().brain).toEqual({ agent: "codex", agentComputer: "dsk_1" }));
+    expect((await card(/^Main model/)).textContent).toMatch(/Codex.*Test Mac.*Offline/);
     fireEvent.click(models(picker, "Main model")[0]!);
     await waitFor(() => expect(saved().brain).toEqual({}));
     fireEvent.click(models(picker, "Main model")[1]!);

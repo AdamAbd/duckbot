@@ -1,4 +1,12 @@
-import type { CodingAgent, ComputerColor, ComputersView, DetectedAgent } from "@duckbot/domain";
+import {
+  CODING_AGENT_LABELS,
+  type AgentPlace,
+  type BrainOverrides,
+  type CodingAgent,
+  type ComputerColor,
+  type ComputersView,
+  type DetectedAgent,
+} from "@duckbot/domain";
 import { AGENT_ORDER } from "./bridge";
 
 /** One Desktop or cloud Computer, for each list that shows computers. */
@@ -69,4 +77,29 @@ export function agentsOnComputers(view: ComputersView): AgentOnComputer[] {
       return found ? [{ agent, found, computer }] : [];
     }),
   );
+}
+
+/** Antigravity needs a Desktop, so a Model Slot never offers it on a cloud Computer. */
+export const chatAgents = (view: ComputersView) =>
+  agentsOnComputers(view).filter(({ agent, computer }) => agent !== "agy" || computer.kind === "desktop");
+
+export const agentPlaceOf = ({ id, kind, account }: AgentComputer): AgentPlace =>
+  kind === "desktop" ? { id, kind } : { id, kind: "computer", account: account ?? "PRIMARY" };
+
+/**
+ * The computer of the Coding Agent in a Model Slot. `problem`: one line, when the Coding Agent cannot run anywhere that
+ * the User selected. A slot from before M36 has no computer, so it only needs one computer with this Coding Agent.
+ */
+export function slotComputer(
+  view: ComputersView | undefined,
+  { agent, agentComputer }: Pick<BrainOverrides, "agent" | "agentComputer">,
+): { computer?: AgentComputer; problem?: string } {
+  if (!view || !agent) return {};
+  const name = CODING_AGENT_LABELS[agent];
+  if (!agentComputer)
+    return chatAgents(view).some((a) => a.agent === agent) ? {} : { problem: `No computer has ${name}.` };
+  const computer = agentComputers(view).find((c) => c.id === agentComputer);
+  if (!computer) return { problem: `The computer of ${name} was removed.` };
+  const found = chatAgents(view).some((a) => a.agent === agent && a.computer.id === agentComputer);
+  return found ? { computer } : { computer, problem: `${name} is not on this computer.` };
 }

@@ -433,6 +433,26 @@ describe("an error in the thread", () => {
     await waitFor(() => expect(screen.queryByText("Model not available")).toBeNull());
   });
 
+  it("tells that the Coding Agent has no computer, and opens the choice (#208)", async () => {
+    const problem = { code: "agent_computer", agent: "codex", reason: "removed" };
+    const c = await openChat({
+      turns: [turn("r1", "done", { problem })],
+      slots: { agent: "codex", agentComputer: "dsk_gone" },
+    });
+    expect(await screen.findByText("Its computer was removed. Your provider model answered.")).toBeTruthy();
+    expect(await card("Codex has no computer")).toEqual(["Choose Model"]);
+    fireEvent.click(screen.getByRole("button", { name: "Choose Model" }));
+    expect(c.navigate.mock.calls.at(-1)![0]).toMatchObject({ search: { settings: "models", slot: "main" } });
+    c.server.slots = uses("gpt-6-luna");
+    await c.refresh();
+    await waitFor(() => expect(screen.queryByText("Codex has no computer")).toBeNull());
+  });
+
+  it("does not offer to send a message again on a different computer (#208)", async () => {
+    await openChat(failed({ code: "agent_computer", agent: "codex", reason: "changed" }));
+    expect(await card("The computer changed")).toEqual([]);
+  });
+
   it("tells that the Backup Model answers, and names no cause that it does not know", async () => {
     const step = { id: "s1", runId: "r1", kind: "failover", label: "Switched to Backup Model", status: "done" };
     await openChat({ turns: [turn("r1", "done", { steps: [{ ...step, startedAt: NOW, endedAt: NOW }] })] });

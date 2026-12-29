@@ -15,7 +15,9 @@ import {
   standInModel,
   usedModels,
   withAdvancedChanges,
+  withSavedComputer,
 } from "./brain";
+import { settingsOnComputer } from "./bot";
 import { ComputerAction } from "./coding";
 const main = { model: { vendor: "openai", model: "demo" }, effort: "medium" } as const;
 const slots = ModelSlots.parse({
@@ -163,4 +165,45 @@ it("sends the options of a Coding Agent in fields that an older Desktop app igno
     speed: "fast",
   });
   expect(SessionStartPayload.safeParse({ ...start, effort: "xhigh" }).success).toBe(false);
+});
+
+it("keeps the computer of a Coding Agent when an older app saves the slot, and only then", () => {
+  const saved = { agent: "codex", agentComputer: "dsk_a" } as const;
+  // An older app does not send the computer.
+  expect(withSavedComputer({ agent: "codex", codex: { effort: "low" } }, saved)).toEqual({
+    ...saved,
+    codex: { effort: "low" },
+  });
+  expect(withSavedComputer({ agent: "claude-code" }, saved)).toEqual({ agent: "claude-code", agentComputer: "dsk_a" });
+  expect(withSavedComputer({ agent: "codex", agentComputer: "dsk_b" }, saved).agentComputer).toBe("dsk_b");
+  expect(withSavedComputer<BrainOverrides>({ main }, saved)).toEqual({ main });
+  // Duck Bot never adds a computer.
+  expect(withSavedComputer({ agent: "codex" }, { agent: "codex" })).toEqual({ agent: "codex" });
+  expect(withSavedComputer({ agentComputer: "dsk_b" }, {})).toEqual({});
+  // The own choice of a Bot does not mix with the computer of the global slot.
+  const global = { ...slots, ...saved, claude: undefined };
+  expect(interactiveBrain(global, {})).toMatchObject(saved);
+  expect(interactiveBrain(global, { agent: "codex" }).agentComputer).toBeUndefined();
+});
+
+it("uses only the folder that the User saved for the computer of the slot", () => {
+  const settings = {
+    execution: "desktop",
+    desktopId: "dsk_a",
+    workingFolder: "/a/app",
+    projectFolders: { dsk_a: "/a/old", dsk_b: "/b/app" },
+  } as const;
+  const folder = (id: string, from: Parameters<typeof settingsOnComputer>[0] = settings) =>
+    settingsOnComputer(from, { id, kind: "desktop" });
+  expect(folder("dsk_a").workingFolder).toBe("/a/app");
+  expect(folder("dsk_b")).toMatchObject({ desktopId: "dsk_b", workingFolder: "/b/app" });
+  expect(folder("dsk_c").workingFolder).toBeNull();
+  // A folder from before the User selected a Desktop: its computer is not known.
+  expect(folder("dsk_c", { execution: "desktop", workingFolder: "/a/app" }).workingFolder).toBeNull();
+  expect(settingsOnComputer(settings, { id: "cmp_1", kind: "computer", account: "SECOND" })).toMatchObject({
+    execution: "computer",
+    desktopId: null,
+    sandboxAccount: "SECOND",
+    workingFolder: null,
+  });
 });

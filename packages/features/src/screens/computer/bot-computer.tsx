@@ -1,11 +1,19 @@
-import { useBotSettings, useComputers, useUpdateBotSettings } from "@duckbot/data";
-import { SandboxFolder, type BotSettings, type ComputerView, type ExecutionTarget } from "@duckbot/domain";
+import { useBotSettings, useComputers, useModelSlots, useUpdateBotSettings } from "@duckbot/data";
+import {
+  CODING_AGENT_LABELS,
+  interactiveBrain,
+  SandboxFolder,
+  type BotSettings,
+  type ComputerView,
+  type ExecutionTarget,
+} from "@duckbot/domain";
 import { Box, Button, ChoiceSection, Icon, ListSection, Text } from "@duckbot/ui";
 import { Cloud, Folder, Laptop, Monitor, Plus } from "lucide-react";
 import { NotReady, TextField, errorMessage } from "../settings/parts";
 import { useUnsaved } from "../settings/unsaved";
 import { useState } from "react";
 import { displayPath, FOLDER_ERROR, useBridge } from "./bridge";
+import { slotComputer } from "./agent-computers";
 import { desktopOf } from "./computer-name";
 
 export interface BotComputerProps {
@@ -41,6 +49,7 @@ const PRIVATE = "@private";
 export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProps) {
   const settings = useBotSettings(bot);
   const computers = useComputers();
+  const slots = useModelSlots().data;
   const update = useUpdateBotSettings(bot);
   const local = useBridge();
   const [draft, setDraft] = useState<string | null>(null);
@@ -53,6 +62,9 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
   const desktops = computers.data.desktops;
   const chosen = settings.data;
   const desktop = desktopOf(chosen, desktops);
+  // The Model picker selects this computer, so `Runs on` does not change it.
+  const active = slots && interactiveBrain(slots, chosen.brain);
+  const agentOn = active ? slotComputer(computers.data, active).computer : undefined;
   const boxes = (computers.data.sandboxes ?? [computers.data.computer]).filter((v) => v.hasKey && v.computer);
   const hasComputer = boxes.length > 0;
   const execution = chosen.execution;
@@ -132,6 +144,11 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
   return (
     <Box className="flex flex-col gap-6">
       <Text className="text-sm text-muted-foreground">{`Where ${botName} runs commands and Skills.`}</Text>
+      {active?.agent && agentOn ? (
+        <Text className="text-sm text-muted-foreground">
+          {`${CODING_AGENT_LABELS[active.agent]} chat runs on ${agentOn.name}. Change it in Models.`}
+        </Text>
+      ) : null}
       <ChoiceSection
         legend="Runs on"
         options={options}

@@ -234,7 +234,16 @@ export function withAdvancedChanges(saved: AdvancedModels = {}, changes: Advance
   return next;
 }
 
-const interactive = { codex: CodexOptions.optional(), agent: CodingAgent.optional(), claude: ClaudeOptions.optional() };
+const interactive = {
+  codex: CodexOptions.optional(),
+  agent: CodingAgent.optional(),
+  /**
+   * The ID of the Desktop or cloud Computer that runs `agent`. Absent: `Runs on` in the Bot Panel, as before M36. In a
+   * request, an absent computer does not change the saved one (`withSavedComputer`): an older app does not know it.
+   */
+  agentComputer: z.string().min(1).max(100).optional(),
+  claude: ClaudeOptions.optional(),
+};
 export const ModelSlots = z.object({
   ...interactive,
   main: SlotAssignment.nullable(),
@@ -260,11 +269,25 @@ export type BrainOverrides = z.infer<typeof BrainOverrides>;
 export const SetBotBrainInput = BrainOverrides.extend({ advanced: AdvancedChanges.optional() });
 export type SetBotBrainInput = z.infer<typeof SetBotBrainInput>;
 
+type AgentChoice = Pick<BrainOverrides, "agent" | "agentComputer">;
+
+/**
+ * The slots of a request, with the computer that the User selected before. An older app does not send it, so the
+ * saved one stays, also with a different Coding Agent: only the User moves the work to another computer. A slot
+ * without a Coding Agent has no computer.
+ */
+export function withSavedComputer<T extends AgentChoice>(next: T, saved: AgentChoice): T {
+  const { agentComputer, ...rest } = next;
+  const computer = next.agent && (agentComputer ?? (saved.agent && saved.agentComputer));
+  return (computer ? { ...rest, agentComputer: computer } : rest) as T;
+}
+
 export function interactiveBrain(global: ModelSlots, bot: BrainOverrides) {
   const source = bot.agent || bot.main ? bot : global;
   return {
     codex: source.agent === "codex" ? source.codex : undefined,
     agent: source.agent,
+    agentComputer: source.agent && source.agentComputer,
     claude: source.agent === "claude-code" ? source.claude : undefined,
   };
 }
