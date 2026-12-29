@@ -630,6 +630,16 @@ export function useDeleteAccount(onDate: (finalDate: string) => void) {
   };
 }
 
+/** `Keep account`. After it, `me` answers again, and the page of the address opens. */
+export function useKeepAccount() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return async () => {
+    await api.keepAccount();
+    await qc.refetchQueries({ queryKey: queryKeys.me, exact: true });
+  };
+}
+
 /** The bytes of the account picture. A new picture has a new ID, so an old one never shows in its place. */
 export function useAccountPicture() {
   const api = useApiClient();

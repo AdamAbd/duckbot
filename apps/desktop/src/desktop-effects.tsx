@@ -163,7 +163,7 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
         />
       );
   } else if (stoppedUntil(me.error)) {
-    // The sign-in page shows the final date.
+    // Each route shows `Keep your account?`.
     return children;
   } else if (!me.data && (me.error || me.fetchStatus === "paused")) {
     return <Recovery state={loadFailure(me.error)} retry={() => void me.refetch()} />;

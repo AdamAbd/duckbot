@@ -38,6 +38,8 @@ describe("the steps of the stop", () => {
       fail: { step: "", times: 0 },
       now: 1_000_000,
       boot,
+      /** Runs in the middle of a step. */
+      during: { step: "", work: async () => {} },
       row: () => db.select().from(hubSchema.accountDeletion).get(),
       /** The time of each alarm comes. */
       fire: async (deletion: AccountDeletion) => {
@@ -47,6 +49,10 @@ describe("the steps of the stop", () => {
     };
     const call = async (step: string) => {
       t.calls.push(step);
+      if (t.during.step === step) {
+        t.during.step = "";
+        await t.during.work();
+      }
       if (t.fail.step === step && t.fail.times > 0) {
         t.fail.times -= 1;
         throw new Error("injected failure");
@@ -65,6 +71,12 @@ describe("the steps of the stop", () => {
         stopBots: (confirm) => call(confirm ? "confirm bots" : "bots"),
         revokeDesktops: () => call("desktops"),
         sendEmail: () => call("email"),
+        openAccess: async (before) => {
+          await call(before === undefined ? "open" : "open again");
+          return true;
+        },
+        continueBots: () => call("continue bots"),
+        continueTasks: () => call("continue tasks"),
         schedule: async (delay) => {
           const id = crypto.randomUUID();
           t.alarms.set(id, delay);
@@ -213,6 +225,193 @@ describe("the steps of the stop", () => {
   });
 
   it("has a port for each step", () => expect(ACCOUNT_STOP_STEPS).toHaveLength(7));
+
+  describe("Keep account", () => {
+    const KEEP = ["open", "continue bots", "continue tasks"];
+
+    it("opens the access before a Bot works again, and leaves no state and no alarm", async () => {
+      const t = setup();
+      await t.boot().start();
+      t.calls.length = 0;
+      const deletion = t.boot();
+      t.during = {
+        step: "continue bots",
+        work: async () => {
+          expect(deletion.stopped).toBe(false);
+          expect(deletion.allowsSecret("OPENAI_API_KEY")).toBe(true);
+        },
+      };
+      expect(await deletion.keep()).toBe(true);
+      expect(t.calls).toEqual(KEEP);
+      expect(t.row()).toBeUndefined();
+      expect(t.alarms.size).toBe(0);
+      // A second click only looks at the dates in D1.
+      expect(await deletion.keep()).toBe(true);
+      expect(t.calls).toEqual([...KEEP, "open again"]);
+    });
+
+    it("tells no success while the User has no access, and the account stays stopped until then", async () => {
+      const t = setup();
+      const deletion = t.boot();
+      await deletion.start();
+      t.fail = { step: "open", times: 1 };
+      await expect(deletion.keep()).rejects.toThrow("[conflict] Your account stays");
+      expect(deletion.stopped).toBe(true);
+      expect(deletion.allowsSecret("OPENAI_API_KEY")).toBe(false);
+      // The decision stays also when the final date passes meanwhile.
+      t.now += 8 * DAY;
+      await t.fire(t.boot());
+      expect(t.row()).toBeUndefined();
+      expect(t.calls.slice(-3)).toEqual(KEEP);
+    });
+
+    it.each(["continue bots", "continue tasks"])("continues from `%s` until each Bot confirmed it", async (step) => {
+      const t = setup();
+      const deletion = t.boot();
+      await deletion.start();
+      t.fail = { step, times: 12 };
+      expect(await deletion.keep()).toBe(true);
+      expect(deletion.stopped).toBe(false);
+      for (let i = 0; i < 12; i += 1) {
+        expect([...t.alarms.values()]).toHaveLength(1);
+        expect([...t.alarms.values()][0]).toBeLessThanOrEqual(300_000);
+        await t.fire(t.boot());
+      }
+      expect(t.row()).toBeUndefined();
+      expect(t.alarms.size).toBe(0);
+      expect(t.calls.filter((c) => c === "open")).toHaveLength(1);
+    });
+
+    it("continues at once after a restart", async () => {
+      const t = setup();
+      t.db
+        .insert(hubSchema.accountDeletion)
+        .values({ id: "account", step: "keep-bots", startedAt: 1, deleteAt: 2, scheduleId: "old" })
+        .run();
+      await t.boot().recover();
+      expect([...t.alarms.values()]).toEqual([0]);
+      await t.fire(t.boot());
+      expect(t.calls).toEqual(["continue bots", "continue tasks"]);
+      expect(t.row()).toBeUndefined();
+    });
+
+    it.each(ALL)("a click during `%s` ends the stop: no later step stops the account again", async (step) => {
+      const t = setup();
+      const deletion = t.boot();
+      let kept: Promise<boolean> | undefined;
+      t.during = {
+        step,
+        work: async () => {
+          kept = deletion.keep();
+          await Promise.resolve();
+          // The reverse waits for the end of this step.
+          expect(t.calls).not.toContain("open");
+        },
+      };
+      await deletion.start();
+      expect(await kept).toBe(true);
+      const last = step === "confirm surfaces" ? "confirm bots" : step;
+      expect(t.calls).toEqual([...ALL.slice(0, ALL.indexOf(last) + 1), ...KEEP]);
+      expect(t.row()).toBeUndefined();
+      expect(t.alarms.size).toBe(0);
+    });
+
+    it.each(ALL.slice(1))("a click while `%s` waits for its next attempt ends the stop", async (step) => {
+      const t = setup();
+      t.fail = { step, times: 100 };
+      const deletion = t.boot();
+      await deletion.start();
+      const before = t.calls.length;
+      expect(await deletion.keep()).toBe(true);
+      expect(t.calls.slice(before)).toEqual(KEEP);
+      expect(t.alarms.size).toBe(0);
+    });
+
+    it("a click between the failure of a step and its next alarm is not lost", async () => {
+      for (const times of [0, 1]) {
+        const t = setup();
+        t.fail = { step: "confirm bots", times };
+        const deletion = t.boot();
+        const ports = deletion["p" as never] as { schedule(ms: number): Promise<string>; cancel(id: string): unknown };
+        let kept: Promise<boolean> | undefined;
+        // The last `await` of the attempt: the alarm for the retry, or the end of the last alarm.
+        const click = () => {
+          if (!kept && t.calls.at(-1) === "confirm bots") kept = deletion.keep();
+        };
+        const schedule = ports.schedule.bind(ports);
+        const cancel = ports.cancel.bind(ports);
+        if (times === 1)
+          ports.schedule = async (ms) => {
+            click();
+            return schedule(ms);
+          };
+        else
+          ports.cancel = async (id) => {
+            click();
+            return cancel(id);
+          };
+        await deletion.start();
+        expect(await kept).toBe(true);
+        expect(t.row()).toBeUndefined();
+        expect(t.calls.slice(-3)).toEqual(KEEP);
+      }
+    });
+
+    it("stops at the final date, on the clock of the server", async () => {
+      const t = setup();
+      const { deleteAt } = await t.boot().start();
+      t.now = deleteAt;
+      expect(await t.boot().keep()).toBe(false);
+      expect(t.calls).toEqual(ALL);
+      expect(t.row()?.step).toBe("stopped");
+      t.now = deleteAt - 1;
+      expect(await t.boot().keep()).toBe(true);
+    });
+
+    it("gives the account to one winner: the click or the removal", async () => {
+      const t = setup();
+      const deletion = t.boot();
+      expect(deletion.decide("remove")).toBe(false);
+      const { deleteAt } = await deletion.start();
+      expect(deletion.decide("remove")).toBe(false);
+      // The click first. Its work is not ready at the final date.
+      t.now = deleteAt - 1;
+      t.fail = { step: "continue bots", times: 1 };
+      expect(await deletion.keep()).toBe(true);
+      t.now = deleteAt;
+      expect(deletion.decide("remove")).toBe(false);
+      expect(deletion.decide("keep")).toBe(true);
+
+      // The removal first. Also a clock that goes back does not give the account to the click.
+      const other = setup();
+      const second = other.boot();
+      other.now = (await second.start()).deleteAt;
+      expect(second.decide("remove")).toBe(true);
+      other.now -= DAY;
+      expect(await second.keep()).toBe(false);
+      expect(second.decide("remove")).toBe(true);
+      expect(second.stopped).toBe(true);
+      expect(second.allowsSecret("INSTABOX_API_KEY")).toBe(false);
+      await second.recover();
+      await second.resume();
+      expect(other.calls).toEqual(ALL);
+      expect(other.alarms.size).toBe(0);
+    });
+
+    it("a new deletion stops the account also while a Bot still waits to continue", async () => {
+      const t = setup();
+      const deletion = t.boot();
+      const first = await deletion.start();
+      t.fail = { step: "continue bots", times: 1 };
+      await deletion.keep();
+      t.calls.length = 0;
+      const second = await deletion.start();
+      expect(second.startedAt).toBeGreaterThan(first.startedAt);
+      expect(t.calls).toEqual(ALL);
+      expect(deletion.stopped).toBe(true);
+      expect(t.alarms.size).toBe(0);
+    });
+  });
 });
 
 const objects = vi.hoisted(() => ({ get: (_kind: unknown, _name: string): unknown => undefined }));
@@ -234,7 +433,8 @@ vi.mock("agents", () => ({
       return work();
     }
     async schedule(when: unknown, callback: string, payload: unknown) {
-      const alarm = { id: crypto.randomUUID(), callback, payload, when };
+      const at = when instanceof Date ? when.getTime() : Date.now() + (when as number) * 1000;
+      const alarm = { id: crypto.randomUUID(), callback, payload, when, at };
       this.alarms.set(alarm.id, alarm);
       return alarm;
     }
@@ -265,7 +465,7 @@ const CLASSES = { BotAgent: EchoBot, UserHub, GroupDO, ChannelDO };
 type Kind = keyof typeof CLASSES;
 type Instance<K extends Kind> = InstanceType<(typeof CLASSES)[K]>;
 interface Fake {
-  alarms: Map<string, { callback: string; payload: unknown }>;
+  alarms: Map<string, { callback: string; payload: unknown; at: number }>;
   sockets: Array<{ close(code: number): void }>;
 }
 type Row = Record<string, unknown>;
@@ -334,6 +534,10 @@ class World {
     objects.get = (kind, name) => this.object(kind as Kind, name);
     registerAccountAccess({
       end: async () => void this.order.push("access"),
+      open: async () => {
+        this.order.push("open");
+        return true;
+      },
       sendDate: async (_user, dates) => void this.emails.push(dates),
     });
   }
@@ -368,6 +572,21 @@ class World {
   }
   runs() {
     return this.storage("BotAgent", BOT).db.prepare("SELECT status FROM runs").all() as Array<{ status: string }>;
+  }
+  /** The alarms of the Bot, in the order of time. The clock goes with them. */
+  async advanceTo(end: string) {
+    const { bot } = this;
+    for (;;) {
+      const next = [...bot.alarms.entries()]
+        .filter(([, a]) => a.at <= Date.parse(end))
+        .sort((a, b) => a[1].at - b[1].at);
+      if (!next[0]) break;
+      const [id, alarm] = next[0];
+      bot.alarms.delete(id);
+      vi.setSystemTime(Math.max(alarm.at, Date.now()));
+      await (bot as unknown as Record<string, (payload: unknown) => Promise<void>>)[alarm.callback]!(alarm.payload);
+    }
+    vi.setSystemTime(end);
   }
 }
 const BOT = botAgentName("user_1", "bot_1");
@@ -475,4 +694,206 @@ describe("a stopped account", () => {
     w.crash("BotAgent", BOT);
     expect((await w.bot.getSettings()).paused).toBe(false);
   });
+});
+
+describe("a kept account", () => {
+  type Engine = {
+    createRoutine(r: Row): Promise<{ id: string }>;
+    getRoutine(id: string): { nextRunAt: string | null } | null;
+    catchUp(): Promise<{ caughtUp: string[] }>;
+    createTrigger(r: Row): { id: string };
+    p: { isAccountOn(app: string, account: string): Promise<boolean> };
+  };
+  const engineOf = (w: World) => (w.bot as unknown as { proactivity(): Engine }).proactivity();
+  const origins = (w: World) =>
+    (w.storage("BotAgent", BOT).db.prepare("SELECT origin FROM runs").all() as Array<{ origin: string }>).map(
+      (r) => r.origin,
+    );
+  /** Only the date is fake: the waits for the end of the work stay real. */
+  const clock = (now: string) => vi.useFakeTimers({ toFake: ["Date"], now: new Date(now) });
+  const next = (w: World, callback: string) =>
+    [...w.bot.alarms.values()].filter((a) => a.callback === callback).map((a) => new Date(a.at).toISOString());
+
+  it("has all its data, and each Bot and each Secret works again, also after a restart", async () => {
+    const w = new World();
+    await w.bot.startSurfaceRun(groupRun("run_1"));
+    await w.hub.saveSecret({
+      name: "TOOL_KEY",
+      kind: "tool",
+      vendor: null,
+      binding: { host: "api.example.com", header: "authorization", scheme: "Bearer " },
+      value: "secret-value-0001",
+      backend: "built-in",
+    });
+    await vi.waitFor(() => expect(w.runs().map((r) => r.status)).toEqual(["done"]));
+    // Only the next times of Heartbeat and Dreaming change.
+    const botData = () => {
+      const { settings, ...rest } = contentOf(w.storage("BotAgent", BOT).db);
+      return { ...rest, settings: settings!.filter((row) => !String(row["key"]).startsWith("proactivity.")) };
+    };
+    const data = () => ({
+      d1: contentOf(w.d1),
+      bot: botData(),
+      group: contentOf(w.storage("GroupDO", "user_1:grp_1").db),
+      channel: contentOf(w.storage("ChannelDO", "user_1:chn_1").db),
+    });
+    w.object("GroupDO", "user_1:grp_1");
+    w.object("ChannelDO", "user_1:chn_1");
+    const before = data();
+    await w.hub.startAccountDeletion();
+    expect(await w.hub.keepAccount()).toBe(true);
+    expect(w.order).toEqual(["access", "desktops", "open"]);
+    expect(data()).toEqual(before);
+    for (const restart of [false, true]) {
+      if (restart)
+        for (const [kind, name] of [
+          ["BotAgent", BOT],
+          ["UserHub", "user_1"],
+        ] as const)
+          w.crash(kind, name);
+      expect((await w.bot.getSettings()).paused).toBe(false);
+      expect(await w.hub.resolveSecretValue("TOOL_KEY", "https://api.example.com/v1")).toBeTruthy();
+      expect((await w.bot.startSurfaceRun(groupRun(`run_after_${restart}`))).status).toBe("started");
+    }
+  });
+
+  it("runs no missed Routine late, also with Catch-up, and the next one comes at its time", async () => {
+    clock("2026-12-29T08:00:00Z");
+    const w = new World();
+    const { id } = await engineOf(w).createRoutine({
+      title: "Mail",
+      prompt: "Read my email",
+      schedule: "0 9 * * *",
+      catchUp: "run-once",
+    });
+    await w.hub.startAccountDeletion();
+    await w.advanceTo("2027-01-02T08:59:59Z");
+    // The alarm of 09:00 is late: `Keep account` comes first.
+    const late = [...w.bot.alarms.values()].find((a) => a.callback === "fireRoutine")!;
+    vi.setSystemTime("2027-01-02T09:00:20Z");
+    expect(await w.hub.keepAccount()).toBe(true);
+    expect(late.at).toBe(Date.parse("2027-01-02T09:00:00Z"));
+    await w.bot.fireRoutine(late.payload as never);
+    expect(next(w, "fireRoutine")).toEqual(["2027-01-03T09:00:00.000Z"]);
+    expect(engineOf(w).getRoutine(id)?.nextRunAt).toBe("2027-01-03T09:00:00.000Z");
+    expect(await w.bot.missedRuns()).toEqual([]);
+    expect((await engineOf(w).catchUp()).caughtUp).toEqual([]);
+    expect(origins(w)).toEqual([]);
+    await w.advanceTo("2027-01-03T08:59:59Z");
+    expect(origins(w)).not.toContain("routine");
+    await w.advanceTo("2027-01-03T09:00:01Z");
+    expect(origins(w).filter((o) => o === "routine")).toHaveLength(1);
+    expect(next(w, "fireRoutine")).toEqual(["2027-01-04T09:00:00.000Z"]);
+  });
+
+  it("continues Heartbeat, Dreaming and Triggers from now", async () => {
+    clock("2026-12-29T08:00:00Z");
+    const w = new World();
+    engineOf(w).createTrigger({ app: "gmail", event: "new", title: "Mail", prompt: "Read it", account: "acc_1" });
+    Object.assign(w.bot, { findAppAccounts: async () => ({ accounts: [] }) });
+    const event = { eventId: "e1", source: "composio", app: "gmail", event: "new", account: "acc_1", data: {} };
+    const received = vi.spyOn(Object.getPrototypeOf(engineOf(w)), "onTriggerEvent");
+    await w.hub.startAccountDeletion();
+    await w.bot.receiveTriggerEvent(event as never);
+    expect(received).not.toHaveBeenCalled();
+    await w.advanceTo("2027-01-02T12:00:00Z");
+    expect(origins(w)).toEqual([]);
+    await w.hub.keepAccount();
+    expect(next(w, "heartbeat")).toEqual(["2027-01-02T16:00:00.000Z"]);
+    expect(next(w, "dream")).toEqual(["2027-01-03T03:00:00.000Z"]);
+    // The event of the stop is lost, and a new one arrives.
+    await w.bot.receiveTriggerEvent({ ...event, eventId: "e2" } as never);
+    expect(received).toHaveBeenCalledTimes(1);
+    await w.advanceTo("2027-01-02T16:00:01Z");
+    expect(origins(w)).toEqual(["heartbeat"]);
+  });
+
+  it("gives a Task with an old Lease back at once", async () => {
+    clock("2026-12-29T08:00:00Z");
+    const w = new World();
+    const task = await w.bot.createTask({ title: "Report" }, { kind: "user" } as never);
+    await w.bot.claimTask(task.id, { kind: "bot", id: "bot_1", name: "Chief" }, 3_600_000);
+    const status = () =>
+      (w.storage("BotAgent", BOT).db.prepare("SELECT status FROM tasks").get() as { status: string }).status;
+    const claimed = status();
+    await w.hub.startAccountDeletion();
+    await w.advanceTo("2026-12-30T12:00:00Z");
+    expect(status()).toBe(claimed);
+    await w.hub.keepAccount();
+    expect(status()).toBe("todo");
+  });
+
+  it("keeps a Run and its Approval closed", async () => {
+    const w = new World();
+    await w.bot.startSurfaceRun(groupRun("run_1", "/slowstep 60"));
+    await w.hub.startAccountDeletion();
+    await w.hub.keepAccount();
+    w.crash("BotAgent", BOT);
+    await w.bot.expireApproval({ approvalId: "none" });
+    expect(w.runs().map((r) => r.status)).toEqual(["stopped"]);
+  });
+
+  it("ignores a late call of the stop that ended, and obeys a new one", async () => {
+    const w = new World();
+    const { startedAt } = await w.hub.startAccountDeletion();
+    await w.hub.keepAccount();
+    await w.bot.stopForAccount(startedAt);
+    expect((await w.bot.getSettings()).paused).toBe(false);
+    const again = await w.hub.startAccountDeletion();
+    expect(again.startedAt).toBeGreaterThan(startedAt);
+    // A late call of the earlier `Keep account` does not open the Bot.
+    await w.bot.continueForAccount(startedAt);
+    expect((await w.bot.getSettings()).paused).toBe(true);
+    await w.hub.keepAccount();
+
+    // A Bot that did not get the stop before the click: the stop comes after it.
+    const other = new World();
+    await other.bot.continueForAccount(5);
+    await other.bot.stopForAccount(5);
+    expect((await other.bot.getSettings()).paused).toBe(false);
+  });
+
+  it("continues with a Bot that did not answer, and the others work at once", async () => {
+    const w = new World();
+    insert(w.d1, "bots", { id: "bot_2", user_id: "user_1", slug: "two", role: "custom", name: "Two" });
+    await w.hub.startAccountDeletion();
+    const other = w.object("BotAgent", botAgentName("user_1", "bot_2"));
+    const broken = vi.spyOn(w.bot, "continueForAccount").mockRejectedValue(new Error("no answer"));
+    expect(await w.hub.keepAccount()).toBe(true);
+    expect((await other.getSettings()).paused).toBe(false);
+    expect((await w.bot.getSettings()).paused).toBe(true);
+    broken.mockRestore();
+    await w.hub.continueAccountDeletion();
+    expect((await w.bot.getSettings()).paused).toBe(false);
+    expect([...w.hub.alarms.values()].filter((a) => a.callback === "continueAccountDeletion")).toEqual([]);
+  });
+
+  it.each([
+    [6, "ready"],
+    [8, "none"],
+  ])(
+    "a ready data download %i days after it was made is `%s`: the stop does not change its end",
+    async (days, status) => {
+      clock("2026-12-29T08:00:00Z");
+      const w = new World();
+      const made = Date.now();
+      const expiresAt = made + 7 * DAY;
+      expect(w.hub.alarms.size).toBe(0);
+      insert(w.storage("UserHub", "user_1").db, "data_downloads", {
+        id: "dl_1",
+        status: "ready",
+        position: "{}",
+        size: 10,
+        created_at: made,
+        expires_at: expiresAt,
+      });
+      vi.setSystemTime(made + 2 * DAY);
+      await w.hub.startAccountDeletion();
+      vi.setSystemTime(made + days * DAY);
+      expect(await w.hub.keepAccount()).toBe(true);
+      const view = (w.hub as unknown as { downloads: { view(): Row } }).downloads.view();
+      expect(view["status"]).toBe(status);
+      if (status === "ready") expect(view["expiresAt"]).toBe(new Date(expiresAt).toISOString());
+    },
+  );
 });

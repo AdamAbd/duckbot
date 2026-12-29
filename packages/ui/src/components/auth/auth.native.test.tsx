@@ -8,7 +8,7 @@ vi.mock("lucide-react-native", () => import("../../test/native-mocks").then((m) 
 vi.mock("react-native-svg", () => import("../../test/native-mocks").then((m) => m.svg));
 vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks").then((m) => m.safeArea));
 
-const { AuthEmailForm, ResetPasswordForm, WelcomeActions } = await import("./auth.native");
+const { AuthEmailForm, KeepAccountForm, ResetPasswordForm, WelcomeActions } = await import("./auth.native");
 
 afterEach(cleanup);
 
@@ -72,4 +72,22 @@ it("asks for a reset link, and shows the same text for each email", async () => 
   rerender(<ResetPasswordForm view="sent" email="alex@example.com" onSubmit={onSubmit} onBack={nothing} />);
   expect(screen.getByText("If alex@example.com has an account, the link is there. It works for 1 hour.")).toBeTruthy();
   expect(button("Back to sign in")).toBeTruthy();
+});
+
+it("asks to keep the account, and locks both actions during the work", () => {
+  const onKeep = vi.fn();
+  const onLogOut = vi.fn();
+  const form = (props: { pending?: "keep" | "log-out"; ended?: boolean }) => (
+    <KeepAccountForm date="31 December" onKeep={onKeep} onLogOut={onLogOut} {...props} />
+  );
+  const { rerender } = render(form({}));
+  expect(screen.getByText("Duck Bot deletes it on 31 December. Your Bots are stopped until you decide.")).toBeTruthy();
+  fireEvent.click(button("Keep account"));
+  fireEvent.click(button("Log out"));
+  expect([onKeep.mock.calls.length, onLogOut.mock.calls.length]).toEqual([1, 1]);
+  rerender(form({ pending: "keep" }));
+  expect(button("Log out").disabled).toBe(true);
+  rerender(form({ ended: true }));
+  expect(button("Keep account").disabled).toBe(true);
+  expect(button("Log out").disabled).toBe(false);
 });

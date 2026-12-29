@@ -307,7 +307,10 @@ function cleanStrings<T>(value: T, clean: (text: string) => string): T {
 }
 
 const DELETION_KEY = "deletion";
+/** The start time of the deletion that stopped this Bot. */
 const ACCOUNT_STOPPED_KEY = "account-stopped";
+/** The last deletion that the User ended with `Keep account`, and when this Bot continued. */
+const ACCOUNT_KEPT_KEY = "account-kept";
 /** Wait before Desk gets the state of an Approval again. */
 const APPROVAL_DESK_RETRY_SECONDS = 30;
 /** Set after the one-time repair of Approvals that expired without their side effects (#111). */
@@ -378,7 +381,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   override onStart(): void {
     this.deletion = this.ctx.storage.kv.get<"deleting" | "deleted">(DELETION_KEY) ?? null;
     if (this.deletion === "deleted") return;
-    this.accountStopped = this.ctx.storage.kv.get<boolean>(ACCOUNT_STOPPED_KEY) ?? false;
+    this.accountStopped = this.ctx.storage.kv.get(ACCOUNT_STOPPED_KEY) !== undefined;
     migrateDurableObject(this.ctx.storage, schema.migrations);
     this.db = drizzle(this.ctx.storage, { schema });
     this.conversation().start();
@@ -3587,6 +3590,9 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   async fireRoutine(payload: { routineId: string; scheduledFor?: string }): Promise<void> {
     if (this.deletion) return;
+    // An alarm from before `Keep account` that comes late. The Routine has its next alarm already.
+    const { scheduledFor } = payload;
+    if (scheduledFor && Date.parse(scheduledFor) <= (this.accountKept()?.at ?? 0)) return;
     const outcome = await this.proactivity().fireRoutine(payload);
     logEvent("info", "routine.fired", { botId: this.ids.botId, routineId: payload.routineId, outcome });
   }
@@ -4794,15 +4800,39 @@ export class BotAgent extends Agent<HarnessEnv> {
    * `Delete account` (M42): stop everything, and delete nothing. Returns when all running work has ended, and throws
    * when some work does not end. Safe to repeat.
    */
-  async stopForAccount(): Promise<void> {
-    if (this.deletion) return;
-    this.ctx.storage.kv.put(ACCOUNT_STOPPED_KEY, true);
+  async stopForAccount(startedAt: number): Promise<void> {
+    // A late call of a stop that the User ended already.
+    if (this.deletion || startedAt <= (this.accountKept()?.startedAt ?? 0)) return;
+    this.ctx.storage.kv.put(ACCOUNT_STOPPED_KEY, startedAt);
     this.accountStopped = true;
     closeAllSockets(this);
     this.stopRouting();
     // Before the Coding Agents: a computer can be slow.
     this.stopTurns();
     await this.endAllWork();
+  }
+
+  /**
+   * `Keep account` (M42): this Bot works again. Its Routines, Heartbeat, and Dreaming get their next time from now, and
+   * nothing that passed runs late. What the stop closed stays closed. Safe to repeat.
+   */
+  async continueForAccount(startedAt: number): Promise<void> {
+    const { kv } = this.ctx.storage;
+    const newer = () => (kv.get<number>(ACCOUNT_STOPPED_KEY) ?? 0) > startedAt;
+    if (this.deletion || newer() || this.accountKept()?.startedAt === startedAt) return;
+    // The stop did not come here yet, so nothing changed. If it comes late, this Bot ignores it.
+    if (!this.accountStopped) return kv.put(ACCOUNT_KEPT_KEY, { startedAt, at: 0 });
+    // Before the new times, so that each of them is later.
+    const at = this.clock.now().getTime();
+    await this.proactivity().scheduleAll();
+    if (newer()) return;
+    kv.put(ACCOUNT_KEPT_KEY, { startedAt, at });
+    kv.delete(ACCOUNT_STOPPED_KEY);
+    this.accountStopped = false;
+  }
+
+  private accountKept() {
+    return this.ctx.storage.kv.get<{ startedAt: number; at: number }>(ACCOUNT_KEPT_KEY);
   }
 
   private async endAllWork(): Promise<void> {

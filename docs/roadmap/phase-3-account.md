@@ -2,7 +2,7 @@
 
 [Account settings flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) · Code check 24 December 2026
 
-**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. Six parts of M41 and two parts of M42 are in the code. #217: the short list, `Ways to sign in`, and `Agents with access`. #221: `Change password` and `Confirm it's you`. #218: the password reset by email. #226: `Where you're logged in`. #266: a password reset ends the access of Coding Agents. #222: `Name and picture`. #227: `Download your data`. #231: the stop of the account at `Delete account`. A server switch keeps `Delete account` off until #236 and #239 are ready.
+**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. Six parts of M41 and three parts of M42 are in the code. #217: the short list, `Ways to sign in`, and `Agents with access`. #221: `Change password` and `Confirm it's you`. #218: the password reset by email. #226: `Where you're logged in`. #266: a password reset ends the access of Coding Agents. #222: `Name and picture`. #227: `Download your data`. #231: the stop of the account at `Delete account`. #236: `Keep account`. A server switch keeps `Delete account` off until #239 is ready.
 
 **Goal:** The User sees who can enter the account, and can take the data or remove it.
 
@@ -254,10 +254,10 @@ The code is from #227. The route is `/api/me/data-download`: `POST` starts the w
 
 ## Account deletion on the server
 
-The code is from #231. The route is `/api/me/deletion`: `GET` gives the counts and the final date, and `POST` with the email of the account starts the deletion. [Account Deletion](../architecture/cloudflare.md#account-deletion) has the steps, the saved state, and the list of all entry points.
+The code is from #231 and #236. The route is `/api/me/deletion`: `GET` gives the counts and the final date, and `POST` with the email of the account starts the deletion. `POST /api/me/deletion/keep` keeps the account. [Account Deletion](../architecture/cloudflare.md#account-deletion) has the steps, the saved state, and the list of all entry points.
 
-- **Off by default:** The binding `ACCOUNT_DELETION` is empty in production. The row then says `Not available yet`, and the route answers 404. #239 turns it on, together with #236.
-- **No data goes away:** #231 stops the account. #236 makes it work again, and #239 removes the data.
+- **Off by default:** The binding `ACCOUNT_DELETION` is empty in production. The row then says `Not available yet`, and the route answers 404. #239 turns it on. `Keep account` works also when the switch is off.
+- **No data goes away:** #231 stops the account. `Keep account` (#236) makes it work again, and #239 removes the data.
 
 The owner made these decisions on 28 December 2026 ([#231](https://github.com/AdamAbd/duckbot/issues/231)).
 
@@ -267,7 +267,9 @@ The owner made these decisions on 28 December 2026 ([#231](https://github.com/Ad
 | Where does the User see the final date? | In step 2, before the User confirms. The sign-in page shows it again during the 7 days. |
 | Does the dialog promise an email? | No. |
 
-The sign-in page knows the date on the device that started the deletion. On a different device, it shows the date after the User signs in.
+The sign-in page knows the date on the device that started the deletion. On a different device, `Keep your account?` shows the date after the User signs in.
+
+`Keep account` does not ask `Confirm it's you`. The deletion ended all sessions, so the User signed in again during the 7 days, and `Keep account` removes nothing.
 
 ---
 
@@ -315,12 +317,12 @@ The sign-in page knows the date on the device that started the deletion. On a di
 - Run the work in the background. The User can close the dialog or stop the work. Done in #227.
 - Show one Toast and one Desk item when the file is ready. Add the Desk type `data-download` to [routes.md](../architecture/routes.md#desk-type-filters). The link works for 7 days and only for this User. Then delete the file. Done in #227.
 - Step 1 of deletion shows what goes and what stays, and offers a download. Done in #231.
-- If the download is not ready, step 1 tells the User to wait for it. After deletion, only `Keep account` gives access to the file. #231 has the text and keeps the file. The access is #236.
+- If the download is not ready, step 1 tells the User to wait for it. After deletion, only `Keep account` gives access to the file. #231 has the text and keeps the file. `Keep account` gives the access (#236).
 - Step 2 needs the account email. The server checks the text again. Done in #231.
 - Deletion immediately stops all Runs and Routines, ends all sessions and agent access, ends each Pairing, and removes push subscriptions. Done in #231.
 - The data stays for 7 days. Send an email with the date, if the server has an email sender. Done in #231.
-- If the User signs in during the 7 days, show only `Keep your account?` with `Keep account` and `Log out`.
-- `Keep account` stops the deletion. Bots and Routines work again, and missed Routines do not run late. The User pairs each Desktop and connects each agent again.
+- If the User signs in during the 7 days, show only `Keep your account?` with `Keep account` and `Log out`. Done in #236.
+- `Keep account` stops the deletion. Bots and Routines work again, and missed Routines do not run late. The User pairs each Desktop and connects each agent again. Done in #236.
 - End the data download and delete its files with `UserHub.deleteDataDownloads()`. Do this before the data of `UserHub` goes away.
 - Delete the R2 folder `pictures/<user>/` with the other files ([Account picture on the server](#account-picture-on-the-server)).
 - After 7 days, remove the D1 records (with the daily activity rows of [M48](./phase-3-admin.md)), the Durable Object data, the files, the Memory index, and the Secrets.
@@ -335,7 +337,7 @@ The sign-in page knows the date on the device that started the deletion. On a di
 - [x] A test with known Secret values finds none of them in the ZIP file (#227).
 - [x] A different User cannot open the link. The link fails after 7 days (#227).
 - [x] During the 7 days, no Run starts and no App gets a request (#231).
-- [ ] `Keep account` returns all chats, files, Memory, Tasks, and Routines.
+- [x] `Keep account` returns all chats, files, Memory, Tasks, and Routines (#236).
 - [ ] After the 7 days, no data of the User remains in D1, Durable Objects, R2, or Vectorize.
 - [x] After deletion, a Desktop, an agent, and an old session get no access (#231).
 - [ ] A failed step continues and does not delete data of a different User.

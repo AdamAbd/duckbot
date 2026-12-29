@@ -30,6 +30,8 @@ export const featureRoutes: ReadonlyArray<FeatureRoute> = [
   { path: "/500", access: "public", component: (PLATFORM as string) === "native" ? MobileServerError : ErrorScreen },
   { path: "/sign-in", access: "guest", title: "Sign in", component: SignInScreen },
   { path: "/sign-up", access: "guest", title: "Sign up", component: SignUpScreen },
+  // The guard shows `Keep your account?` on each route. An account that is not in deletion goes home.
+  { path: "/keep-account", access: "public", component: HomeRedirect },
   // Also for a signed-in User: the link in the email must open.
   { path: "/reset-password", access: "public", title: "Reset password", component: ResetPasswordScreen },
   { path: "/chat", access: "user", component: (PLATFORM as string) === "native" ? ChatListScreen : HomeRedirect },

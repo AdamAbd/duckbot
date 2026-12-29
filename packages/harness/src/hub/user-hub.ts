@@ -594,6 +594,11 @@ export class UserHub extends Agent<HarnessEnv> {
         logEvent("warn", "account.stop_late", { userId, ...errorFields(result.reason) });
       }
     };
+    const eachBot = async (work: (bot: BotAgent) => Promise<unknown>, confirm: boolean) =>
+      each(
+        (await ids("bots")).map(async (id) => work(await stub<BotAgent>(env.BotAgent, botAgentName(userId, id)))),
+        confirm,
+      );
     return new AccountDeletion({
       db: this.db,
       userId,
@@ -620,13 +625,10 @@ export class UserHub extends Agent<HarnessEnv> {
           confirm,
         );
       },
-      stopBots: async (confirm) => {
-        const bot = (id: string) => stub<BotAgent>(env.BotAgent, botAgentName(userId, id));
-        await each(
-          (await ids("bots")).map(async (id) => (await bot(id)).stopForAccount()),
-          confirm,
-        );
-      },
+      stopBots: (confirm, startedAt) => eachBot((bot) => bot.stopForAccount(startedAt), confirm),
+      openAccess: (before) => accountAccess().open(userId, before),
+      continueBots: (startedAt) => eachBot((bot) => bot.continueForAccount(startedAt), true),
+      continueTasks: () => eachBot((bot) => bot.expireLeases(), true),
       revokeDesktops: () => this.relay().revokeAll(),
       sendEmail: (dates) => accountAccess().sendDate(userId, dates),
       schedule: async (delayMs) =>
@@ -639,6 +641,11 @@ export class UserHub extends Agent<HarnessEnv> {
   /** Stops the account of this User at once. Returns when nobody has access any more. Safe to repeat. */
   async startAccountDeletion(): Promise<AccountDates> {
     return this.keepAliveWhile(() => this.accountDeletion.start());
+  }
+
+  /** `Keep account`: false at and after the final date. Returns when the User has access again. Safe to repeat. */
+  async keepAccount(): Promise<boolean> {
+    return this.keepAliveWhile(() => this.accountDeletion.keep());
   }
 
   /** Scheduled by `AccountDeletion`. Never rename: stored alarms use this name. */

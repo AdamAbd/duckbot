@@ -124,6 +124,7 @@ import { Route as ApiMcpIdSignInRouteImport } from './routes/api/mcp.$id.sign-in
 import { Route as ApiMcpIdToolsRouteImport } from './routes/api/mcp.$id.tools'
 import { Route as ApiMcpSignInsIdRouteImport } from './routes/api/mcp.sign-ins.$id'
 import { Route as ApiMeDataDownloadFileRouteImport } from './routes/api/me.data-download.file'
+import { Route as ApiMeDeletionKeepRouteImport } from './routes/api/me.deletion.keep'
 import { Route as ApiNotificationsDevicesIdRouteImport } from './routes/api/notifications.devices.$id'
 import { Route as ApiNotificationsDevicesCurrentRouteImport } from './routes/api/notifications.devices.current'
 import { Route as ApiSettingsConfirmProviderRouteImport } from './routes/api/settings.confirm.provider'
@@ -766,6 +767,11 @@ const ApiMeDataDownloadFileRoute = ApiMeDataDownloadFileRouteImport.update({
   path: '/file',
   getParentRoute: () => ApiMeDataDownloadRoute,
 } as any)
+const ApiMeDeletionKeepRoute = ApiMeDeletionKeepRouteImport.update({
+  id: '/keep',
+  path: '/keep',
+  getParentRoute: () => ApiMeDeletionRoute,
+} as any)
 const ApiNotificationsDevicesIdRoute =
   ApiNotificationsDevicesIdRouteImport.update({
     id: '/$id',
@@ -1110,7 +1116,7 @@ export interface FileRoutesByFullPath {
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
   '/api/me/data-download': typeof ApiMeDataDownloadRouteWithChildren
-  '/api/me/deletion': typeof ApiMeDeletionRoute
+  '/api/me/deletion': typeof ApiMeDeletionRouteWithChildren
   '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
@@ -1178,6 +1184,7 @@ export interface FileRoutesByFullPath {
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
   '/api/me/data-download/file': typeof ApiMeDataDownloadFileRoute
+  '/api/me/deletion/keep': typeof ApiMeDeletionKeepRoute
   '/api/notifications/devices/$id': typeof ApiNotificationsDevicesIdRoute
   '/api/notifications/devices/current': typeof ApiNotificationsDevicesCurrentRoute
   '/api/settings/confirm/provider': typeof ApiSettingsConfirmProviderRoute
@@ -1279,7 +1286,7 @@ export interface FileRoutesByTo {
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
   '/api/me/data-download': typeof ApiMeDataDownloadRouteWithChildren
-  '/api/me/deletion': typeof ApiMeDeletionRoute
+  '/api/me/deletion': typeof ApiMeDeletionRouteWithChildren
   '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
@@ -1347,6 +1354,7 @@ export interface FileRoutesByTo {
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
   '/api/me/data-download/file': typeof ApiMeDataDownloadFileRoute
+  '/api/me/deletion/keep': typeof ApiMeDeletionKeepRoute
   '/api/notifications/devices/$id': typeof ApiNotificationsDevicesIdRoute
   '/api/notifications/devices/current': typeof ApiNotificationsDevicesCurrentRoute
   '/api/settings/confirm/provider': typeof ApiSettingsConfirmProviderRoute
@@ -1449,7 +1457,7 @@ export interface FileRoutesById {
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
   '/api/me/data-download': typeof ApiMeDataDownloadRouteWithChildren
-  '/api/me/deletion': typeof ApiMeDeletionRoute
+  '/api/me/deletion': typeof ApiMeDeletionRouteWithChildren
   '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
@@ -1517,6 +1525,7 @@ export interface FileRoutesById {
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
   '/api/me/data-download/file': typeof ApiMeDataDownloadFileRoute
+  '/api/me/deletion/keep': typeof ApiMeDeletionKeepRoute
   '/api/notifications/devices/$id': typeof ApiNotificationsDevicesIdRoute
   '/api/notifications/devices/current': typeof ApiNotificationsDevicesCurrentRoute
   '/api/settings/confirm/provider': typeof ApiSettingsConfirmProviderRoute
@@ -1688,6 +1697,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
     | '/api/me/data-download/file'
+    | '/api/me/deletion/keep'
     | '/api/notifications/devices/$id'
     | '/api/notifications/devices/current'
     | '/api/settings/confirm/provider'
@@ -1857,6 +1867,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
     | '/api/me/data-download/file'
+    | '/api/me/deletion/keep'
     | '/api/notifications/devices/$id'
     | '/api/notifications/devices/current'
     | '/api/settings/confirm/provider'
@@ -2026,6 +2037,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
     | '/api/me/data-download/file'
+    | '/api/me/deletion/keep'
     | '/api/notifications/devices/$id'
     | '/api/notifications/devices/current'
     | '/api/settings/confirm/provider'
@@ -2945,6 +2957,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMeDataDownloadFileRouteImport
       parentRoute: typeof ApiMeDataDownloadRoute
     }
+    '/api/me/deletion/keep': {
+      id: '/api/me/deletion/keep'
+      path: '/keep'
+      fullPath: '/api/me/deletion/keep'
+      preLoaderRoute: typeof ApiMeDeletionKeepRouteImport
+      parentRoute: typeof ApiMeDeletionRoute
+    }
     '/api/notifications/devices/$id': {
       id: '/api/notifications/devices/$id'
       path: '/$id'
@@ -3840,15 +3859,27 @@ const ApiMeDataDownloadRouteChildren: ApiMeDataDownloadRouteChildren = {
 const ApiMeDataDownloadRouteWithChildren =
   ApiMeDataDownloadRoute._addFileChildren(ApiMeDataDownloadRouteChildren)
 
+interface ApiMeDeletionRouteChildren {
+  ApiMeDeletionKeepRoute: typeof ApiMeDeletionKeepRoute
+}
+
+const ApiMeDeletionRouteChildren: ApiMeDeletionRouteChildren = {
+  ApiMeDeletionKeepRoute: ApiMeDeletionKeepRoute,
+}
+
+const ApiMeDeletionRouteWithChildren = ApiMeDeletionRoute._addFileChildren(
+  ApiMeDeletionRouteChildren,
+)
+
 interface ApiMeRouteChildren {
   ApiMeDataDownloadRoute: typeof ApiMeDataDownloadRouteWithChildren
-  ApiMeDeletionRoute: typeof ApiMeDeletionRoute
+  ApiMeDeletionRoute: typeof ApiMeDeletionRouteWithChildren
   ApiMePictureRoute: typeof ApiMePictureRoute
 }
 
 const ApiMeRouteChildren: ApiMeRouteChildren = {
   ApiMeDataDownloadRoute: ApiMeDataDownloadRouteWithChildren,
-  ApiMeDeletionRoute: ApiMeDeletionRoute,
+  ApiMeDeletionRoute: ApiMeDeletionRouteWithChildren,
   ApiMePictureRoute: ApiMePictureRoute,
 }
 

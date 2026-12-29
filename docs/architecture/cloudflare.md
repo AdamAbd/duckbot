@@ -208,14 +208,35 @@ Rules:
 - If `access` fails, the User reads that the deletion started and needs more time. The alarm tries again after 5 seconds. Until then, the sessions still work.
 - A failed email does not hold the stop: each attempt also stops the Groups, Channels, and Bots again. After 40 attempts, the server sends no email.
 - The server saves the time of the email before it sends it. If the `UserHub` stops at this moment, the User can get no email, but never two. The sign-in page still shows the date.
-- No step deletes User data. A Routine that passes during the 7 days does not run later.
+- No step deletes User data.
 - The email of step 2 must be the email of the account. Capital letters and spaces at the ends do not count, as at the sign-in.
+
+`Keep account` (`POST /api/me/deletion/keep`) is the reverse. It uses the same row, the same alarm, and the same rules, with these steps:
+
+| Step | What starts again |
+|---|---|
+| `keep-access` | D1: the two dates go away. The account is open |
+| `keep-bots` | Each Bot removes its mark. Its Routines, Heartbeat, and Dreaming get their next time from now |
+| `keep-tasks` | Each Bot examines its Leases. This is last, because a post about a Task can start a Run in a different Bot |
+
+After the last step, the row in `account_deletion` goes away. Groups and Channels have no mark, so they have no step.
+
+Rules for `Keep account`:
+
+- `AccountDeletion.decide()` is the one decision between `Keep account` and the removal of the data. It reads the clock and writes the next step without an `await` between them. `keep` can win only before the final date, and `remove` only at or after it. The first one wins, and the other gets `false`.
+- A stop that did not finish can still run a step. This step sees the decision at its end and does not continue the stop. The stop has a start time, and each Bot remembers the last stop that ended. Thus a late call cannot stop the Bot again.
+- The User gets the answer when the account is open, after a maximum of 15 seconds. A Bot that did not answer gets a new attempt from the alarm, at least each 5 minutes.
+- A Routine that passed during the 7 days does not run late, also with `Catch up`. No Missed Run is made for it.
+- Sessions, Pairings, access of Coding Agents, and push registrations do not come back. Approvals and Runs that the stop closed stay closed.
+- A data download has its own 7 days. The stop and `Keep account` do not change them.
+- The route does not read `ACCOUNT_DELETION`. Thus a User can keep the account also after the switch is off again.
 
 Each entry point has a gate:
 
 | Entry point | Gate |
 |---|---|
 | Web and API requests | `getSession` in `apps/web/src/server/auth.ts`. A new sign-in works, and each request after it gets `403` with the reason `account_stopped` and the final date |
+| `POST /api/me/deletion/keep` | None: this is the one action of a stopped account. It needs a session, and `decide()` refuses it at the final date |
 | Routes of Better Auth | `hooks.before` in `auth.ts`. Only sign-in, sign-up, callback, log out, and the read of the session stay open |
 | WebSockets of chats, Groups, and Channels | `sessionAlive`, and the mark of the Bot at the connection |
 | Desktop relay | `isAccountStopped`, and the Pairing is revoked |
@@ -231,7 +252,7 @@ Each entry point has a gate:
 
 `apps/web/src/server/account-deletion.test.ts` reads all files in `routes/api`. A new route without a session check fails, unless the list in the test has it with a reason.
 
-`ACCOUNT_DELETION` in `apps/web/cloudflare.config.ts` is the switch. It is empty in production until the server can also keep the account and delete the data.
+`ACCOUNT_DELETION` in `apps/web/cloudflare.config.ts` is the switch. It is empty in production until the server can also delete the data (#239).
 
 ## Routines and Timezones in `BotAgent` DO
 

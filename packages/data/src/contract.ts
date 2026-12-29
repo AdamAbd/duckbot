@@ -487,6 +487,14 @@ export const API = {
     summary:
       "Stop the account at once and log out all devices. The data stays until the final date. The body has the email of the account. Needs a sign-in from the last day.",
   }),
+  keepAccount: route({
+    method: "POST",
+    path: "/api/me/deletion/keep",
+    body: undefined,
+    response: z.object({ ok: z.literal(true) }),
+    summary:
+      "`Keep account`: opens a stopped account again. Works in a stopped account, and also without `canDeleteAccount`. 409 with the reason `account_removed_soon` at and after the final date.",
+  }),
   removeAccountPicture: route({
     method: "DELETE",
     path: "/api/me/picture",

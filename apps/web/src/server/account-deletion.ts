@@ -1,14 +1,15 @@
-import { API, type RouteResponse } from "@duckbot/data";
+import { ACCOUNT_REMOVED_SOON, API, type RouteResponse } from "@duckbot/data";
 import { ACCOUNT_DELETION_DAYS } from "@duckbot/domain";
 import { registerAccountAccess, type AccountAccess, type AccountDates } from "@duckbot/harness";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { accountEmailSender } from "./account-email";
 import { endAgentAccess } from "./agent-access";
+import { findSession } from "./auth";
 import { hubStub, listBots } from "./bots";
 import { publicOrigin } from "./control-plane-config";
 import { db, schema } from "./db";
 import { env } from "./env";
-import { apiError, json, parseBody, withRecentUser, withUser } from "./http";
+import { apiError, json, parseBody, withGuest, withRecentUser, withUser } from "./http";
 import { signUpTimezone } from "./sign-up-timezone";
 
 /**
@@ -36,6 +37,14 @@ export const accountAccess: AccountAccess = {
         .where(and(eq(desktops.userId, userId), isNull(desktops.revokedAt))),
       ...endAgentAccess(userId, sql`1`),
     ]);
+  },
+
+  async open(userId, before) {
+    await db
+      .update(user)
+      .set({ deletionStartedAt: null, deletionAt: null })
+      .where(and(eq(user.id, userId), before === undefined ? undefined : gt(user.deletionAt, new Date(before))));
+    return !(await isAccountStopped(userId));
   },
 
   async sendDate(userId, dates) {
@@ -105,4 +114,19 @@ export const deleteAccount = (request: Request) =>
       return apiError("bad_request", "This is not the email of your account.");
     const { deleteAt } = await (await hubStub(s.userId)).startAccountDeletion();
     return json({ finalDate: new Date(deleteAt).toISOString() });
+  });
+
+/**
+ * `Keep account` (#236): the only action of a User in a stopped account, so it reads the session without the gate of
+ * `getSession`. It needs no `Confirm it's you`: all sessions ended with the deletion, so this sign-in is a new one. It
+ * works also with the switch off, so nobody stays locked out. The `UserHub` decides with its own clock.
+ */
+export const keepAccount = (request: Request) =>
+  withGuest(request, API.keepAccount.path, async () => {
+    const found = await findSession(request.headers, false);
+    if (!found) return apiError("unauthorized", "Sign in to continue");
+    const kept = await (await hubStub(found.session.userId)).keepAccount();
+    return kept
+      ? json({ ok: true })
+      : apiError("conflict", "The time to keep this account is over.", { reason: ACCOUNT_REMOVED_SOON });
   });

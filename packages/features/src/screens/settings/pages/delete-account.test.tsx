@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { ACCOUNT_STOPPED, ApiError, CONFIRM_SIGN_IN, PlatformProvider, createBrowserPlatform } from "@duckbot/data";
+import { ApiError, CONFIRM_SIGN_IN, PlatformProvider, createBrowserPlatform } from "@duckbot/data";
 import type { DataDownload } from "@duckbot/domain";
 import { toast } from "@duckbot/ui";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -220,21 +220,7 @@ it("tells the User to wait for a file that is not ready, and `Download first` op
   expect(await screen.findByRole("dialog", { name: "Preparing your file" })).toBeTruthy();
 });
 
-it("tells the date of the server to a User who signed in again, and forgets an old date", async () => {
-  const s = server();
-  s.state.me = new ApiError(403, "forbidden", "This account will be deleted.", {
-    reason: ACCOUNT_STOPPED,
-    finalDate: FINAL,
-  });
-  open(s, { path: "/sign-in", signIn: true });
-  expect(await screen.findByText("Deletion is set for 31 December")).toBeTruthy();
-  // The page must not load the session again: the guard would remove the page and open it again, without an end.
-  await act(() => new Promise((done) => setTimeout(done, 100)));
-  expect(s.methods.me).toHaveBeenCalledTimes(1);
-  act(() => void toast.dismiss());
-  cleanup();
-
-  // A date in the past, and a date of a different account.
+it("forgets a date in the past, and a date of a different account", async () => {
   const storage = fakeStorage();
   storage.set("duckbot.accountDeletion", "2020-01-01T00:00:00.000Z");
   const guest = server();

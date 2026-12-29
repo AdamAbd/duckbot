@@ -1,13 +1,13 @@
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { ACCOUNT_STOPPED, createApiClient, type ApiClient } from "@duckbot/data";
-import { afterAll, beforeAll, expect, it } from "vite-plus/test";
+import { ACCOUNT_STOPPED, createApiClient, type ApiClient, type ApiError } from "@duckbot/data";
+import { afterAll, beforeAll, expect, it, vi } from "vite-plus/test";
 import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
 
 /**
- * `Delete account` (#231) in the real Worker, the real Durable Objects, D1 and a browser. A local server gets the email.
+ * `Delete account` (#231) and `Keep account` (#236) in the real Worker, the real Durable Objects, D1 and a browser. A local server gets the email.
  * `account-deletion.test.ts` in the harness and in `src/server` has the failures and each entry point.
  */
 const SHOTS = process.env["DELETE_ACCOUNT_SHOTS"] ?? join(homedir(), ".cache/duckbot/proof/delete-account");
@@ -21,6 +21,7 @@ let b: Browser;
 /** Another device with its own session. */
 let phone: ApiClient;
 let token: string | null = null;
+let file: Awaited<ReturnType<ApiClient["getDataDownload"]>>;
 
 const shot = (name: string) => b.screenshot(join(SHOTS, `${name}.png`));
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long" }).format(Date.now() + 7 * 86_400_000);
@@ -61,6 +62,17 @@ beforeAll(async () => {
     },
   });
   await phone.signUpEmail({ name: "Alex Adams", email: EMAIL, password: PASSWORD });
+  await phone.addLongTerm(BOT, "The User likes ducks.");
+  await phone.createTask({ bot: BOT, title: "Water the plants" });
+  await phone.startDataDownload();
+  file = await vi.waitFor(
+    async () => {
+      const download = await phone.getDataDownload();
+      if (download.status !== "ready") throw new Error(`The data download is ${download.status}.`);
+      return download;
+    },
+    { timeout: 30_000, interval: 500 },
+  );
   b = openBrowser(`delete-account-${process.pid}`);
   b.open(`${servers.webUrl}/sign-in`);
   signIn();
@@ -103,28 +115,75 @@ it("stops the account at once, logs out all devices, and sends one email with th
   expect(mails[0]!.text).toContain(`${servers.webUrl}/sign-in`);
 });
 
-it("a User who signs in again sees only the date", async () => {
+it("a User who signs in again sees only `Keep your account?` on each page, and `Log out` changes nothing", async () => {
   b.js(`(localStorage.clear(), true)`);
   b.open(`${servers.webUrl}/sign-in`);
   b.waitText("Sign in to Duck Bot");
   signIn();
-  b.waitText(`Deletion is set for ${DATE}`);
-  expect(b.js(`location.pathname`)).toBe("/sign-in");
-  // The form is ready again.
-  b.waitFor(`[...document.querySelectorAll("button")].some((x) => x.textContent === "Sign in" && !x.disabled)`);
-  b.open(`${servers.webUrl}/chat/${BOT}`);
-  b.waitFor(`location.pathname === "/sign-in"`);
-  b.viewport(390, 844);
-  b.waitText(`Deletion is set for ${DATE}`);
-  shot("k13-phone");
-
+  b.waitText("Keep your account?");
+  b.waitText(`Duck Bot deletes it on ${DATE}.`);
+  shot("k14-keep");
   await phone.signInEmail({ email: EMAIL, password: PASSWORD });
+  const { finalDate } = await phone.me().then(
+    () => ({ finalDate: "" }),
+    (error: ApiError) => ({ finalDate: error.details.finalDate }),
+  );
+  expect(Date.parse(finalDate!)).toBeGreaterThan(Date.now());
+  for (const path of [
+    `/chat/${BOT}`,
+    "/desk",
+    "/keep-account",
+    "/sign-in",
+    "/reset-password",
+    "/chat?settings=account",
+  ]) {
+    b.open(`${servers.webUrl}${path}`);
+    b.waitText("Keep your account?");
+    expect(b.js(`[...document.querySelectorAll("button")].map((x) => x.textContent)`)).toEqual([
+      "Keep account",
+      "Log out",
+    ]);
+  }
+  b.viewport(390, 844);
+  b.open(`${servers.webUrl}/desk`);
+  b.waitText("Keep your account?");
+  shot("k15-phone");
+  b.viewport(1440, 900);
+  b.open(`${servers.webUrl}/desk`);
+  b.waitText("Keep your account?");
+  b.clickButton("Log out");
+  b.waitText("Sign in to Duck Bot");
+
   for (const request of [
     () => phone.me(),
     () => phone.listMessages(BOT),
     () => phone.getDataDownload(),
     () => phone.listSecrets(),
   ])
-    await expect(request()).rejects.toMatchObject({ status: 403, details: { reason: ACCOUNT_STOPPED } });
+    // `Log out` in the browser did not move the date.
+    await expect(request()).rejects.toMatchObject({
+      status: 403,
+      details: { reason: ACCOUNT_STOPPED, finalDate },
+    });
+  expect(mails).toHaveLength(1);
+});
+
+it("`Keep account` opens the page of the address with all data, and the Bots work again", async () => {
+  b.open(`${servers.webUrl}/chat/${BOT}`);
+  b.waitText("Sign in to Duck Bot");
+  signIn();
+  b.waitText("Keep your account?");
+  b.clickButton("Keep account");
+  b.waitFor(`location.pathname === "/chat/${BOT}" && !!document.querySelector("[contenteditable=true]")`);
+  shot("k14-kept");
+  b.open(`${servers.webUrl}/tasks`);
+  b.waitText("Water the plants");
+
+  // The session of the phone, from the 7 days, works too.
+  expect((await phone.me()).user.email).toBe(EMAIL);
+  expect((await phone.getBotSettings(BOT)).paused).toBe(false);
+  expect(JSON.stringify(await phone.listLongTerm(BOT))).toContain("The User likes ducks.");
+  expect(await phone.getDataDownload()).toEqual(file);
+  await phone.keepAccount();
   expect(mails).toHaveLength(1);
 });

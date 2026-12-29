@@ -10,6 +10,7 @@ import { Field, FieldError, FieldGroup, FieldLabel, FieldSeparator } from "../ui
 import { Input } from "../ui/input.native";
 import {
   BRAND_PROMISE,
+  KEEP_ACCOUNT_TEXT,
   RESET_PASSWORD_TEXT,
   checkAuthForm,
   checkResetPassword,
@@ -19,6 +20,7 @@ import {
   type AuthFieldErrors,
   type AuthLayoutProps,
   type BrandPanelProps,
+  type KeepAccountFormProps,
   type ResetPasswordFormProps,
   type WelcomeActionsProps,
 } from "./auth.types";
@@ -320,6 +322,40 @@ export function ResetPasswordForm({
           {text.action}
         </Button>
         {onBack && view !== "new-password" ? <TextButton label="Back to sign in" onPress={onBack} /> : null}
+      </View>
+    </View>
+  );
+}
+
+export function KeepAccountForm({
+  date,
+  ended = false,
+  pending = null,
+  onKeep,
+  onLogOut,
+  className,
+}: KeepAccountFormProps) {
+  const text = KEEP_ACCOUNT_TEXT;
+  return (
+    <View className={cn("w-full flex-col gap-6 px-4 pt-2 pb-8", className)}>
+      <View className="flex-col gap-2">
+        <Text role="heading" className="text-base font-semibold">
+          {text.title}
+        </Text>
+        <Text className="text-muted-foreground">{text.description(date, ended)}</Text>
+      </View>
+      <View className="flex-col gap-3">
+        <Button
+          onPress={onKeep}
+          disabled={ended || pending === "log-out"}
+          loading={pending === "keep"}
+          loadingLabel={text.keeping}
+          size="lg"
+          className="w-full"
+        >
+          {text.keep}
+        </Button>
+        <TextButton label={text.logOut} onPress={onLogOut} disabled={pending !== null} />
       </View>
     </View>
   );

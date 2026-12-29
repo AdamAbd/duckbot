@@ -1,6 +1,5 @@
-import { queryKeys, stoppedUntil, useMe } from "@duckbot/data";
+import { useMe } from "@duckbot/data";
 import { toast } from "@duckbot/ui";
-import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { UiStorage } from "./user-text";
 
@@ -24,15 +23,12 @@ export function AccountDeletionSync({ storage }: { storage: UiStorage }) {
 }
 
 /**
- * Sign-in page (Figma 09.12 K13): the final date of the account, from the server after a sign-in, or from this device.
- * It stays until the page closes.
+ * Sign-in page (Figma 09.12 K13): the final date of a deletion that started on this device. It stays until the page
+ * closes. After a sign-in, `KeepAccountScreen` shows the date.
  */
 export function useDeletionNotice(storage: UiStorage) {
-  const qc = useQueryClient();
-  // Only a look: a second `useMe()` below the guard loads the failed session again, and the guard then removes the page.
-  const error = qc.getQueryState(queryKeys.me)?.error;
   const saved = storage.get(DATE_KEY);
-  const date = stoppedUntil(error) ?? (saved && Date.parse(saved) > Date.now() ? saved : null);
+  const date = saved && Date.parse(saved) > Date.now() ? saved : null;
   useEffect(() => {
     if (!date) return;
     toast.success(`Deletion is set for ${dayOf(date)}`, {

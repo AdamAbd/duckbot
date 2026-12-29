@@ -61,6 +61,7 @@ import {
   GroupHeader,
   Input,
   JumpButton,
+  KeepAccountForm,
   LimitMeter,
   ListCard,
   ListSection,
@@ -1141,6 +1142,15 @@ export const sections: Section[] = [
         <Row>
           {(["request", "sent", "new-password", "expired"] as const).map((view) => (
             <ResetPasswordForm key={view} view={view} email="name@email.com" onSubmit={() => {}} onBack={() => {}} />
+          ))}
+          {[false, true].map((ended) => (
+            <KeepAccountForm
+              key={String(ended)}
+              date="31 December"
+              ended={ended}
+              onKeep={() => {}}
+              onLogOut={() => {}}
+            />
           ))}
         </Row>
       </>

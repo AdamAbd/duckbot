@@ -1,4 +1,4 @@
-import { ACCOUNT_STOPPED, API, CONFIRM_SIGN_IN } from "@duckbot/data";
+import { ACCOUNT_REMOVED_SOON, ACCOUNT_STOPPED, API, CONFIRM_SIGN_IN } from "@duckbot/data";
 import type { AnyRoute } from "@tanstack/react-router";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { EmailStore } from "../../../../packages/harness/src/surfaces/email/store";
@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
   /** Each call to a Durable Object: a stopped account must reach none. */
   objects: [] as string[],
   logs: [] as string[],
+  /** The final date is not here. */
+  inTime: true,
 }));
 vi.mock("./env", () => ({ env: h.env, isDevelopment: () => h.env["ENVIRONMENT"] === "development" }));
 vi.mock("cloudflare:workers", () => ({ env: h.env, DurableObject: class {}, waitUntil: () => {} }));
@@ -28,6 +30,8 @@ vi.mock("agents", () => ({
         await accountAccess.end("user_1", DATES);
         return DATES;
       },
+      // The real decision is in the harness.
+      keepAccount: async () => h.inTime && accountAccess.open("user_1"),
       fetch: async () => new Response("socket"),
       closeSessions: async () => {},
     };
@@ -79,6 +83,7 @@ beforeEach(async () => {
   for (const table of ["user", "verification", "oauth_client"]) d1.exec(`DELETE FROM ${table}`);
   h.objects = [];
   h.logs = [];
+  h.inTime = true;
   for (const level of ["info", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation((...line: unknown[]) => void h.logs.push(line.map(String).join(" ")));
   const kv = new Map<string, string>([[`composio-hook:${HOOK}`, "user_1"]]);
@@ -342,6 +347,7 @@ describe("in a stopped account", () => {
    */
   const WITHOUT_SESSION: Record<string, string> = {
     "auth/$.ts": "Better Auth: the hook in `auth.ts` refuses all paths but the sign-in (test above)",
+    "me.deletion.keep.ts": "`Keep account`, the one action of a stopped account (tests below)",
     "auth/desktop.start.ts": "sign-in of an app",
     "auth/desktop.finish.ts": "sign-in of an app",
     "auth/desktop.exchange.ts": "sign-in of an app",
@@ -393,6 +399,69 @@ describe("in a stopped account", () => {
       params: {},
     });
     expect(h.objects).toEqual([]);
+  });
+});
+
+describe("POST /api/me/deletion/keep", async () => {
+  const { Route } = await import("../routes/api/me.deletion.keep");
+  const keep = (id = "new") =>
+    handlersOf(Route)["POST"]!({
+      params: {},
+      request: new Request("https://duckbot.example/api/me/deletion/keep", { method: "POST", headers: bearer(id) }),
+    });
+  beforeEach(async () => {
+    await stop();
+    session("user_1", "new");
+  });
+
+  it.each(["on", ""])("opens the account, and the switch %j does not matter", async (value) => {
+    h.env["ACCOUNT_DELETION"] = value;
+    const answer = await keep();
+    expect(answer.status).toBe(200);
+    expect(API.keepAccount.response.parse(await answer.json())).toEqual({ ok: true });
+    expect(h.objects).toEqual(["UserHub user_1"]);
+    expect(await getSession(bearer("new"))).toMatchObject({ userId: "user_1" });
+    expect(await sessionAlive("user_1", "new")).toBe(true);
+    // Each Desktop must pair again, each agent must connect again, and no old session comes back.
+    expect(count("desktops", "revoked_at IS NULL")).toBe(0);
+    expect(await consentedClient("user_1", "claude", NOW)).toBeNull();
+    expect(await getSession(bearer("1_web"))).toBeNull();
+    // A sign-in that is more than one day old can keep the account too.
+    await stop();
+    session("user_1", "old", Date.now() - 25 * HOUR);
+    expect((await keep("old")).status).toBe(200);
+  });
+
+  it("is refused at the final date, and changes nothing", async () => {
+    h.inTime = false;
+    const answer = await keep();
+    expect(answer.status).toBe(409);
+    expect(await answer.json()).toMatchObject({ error: { reason: ACCOUNT_REMOVED_SOON } });
+    expect(count("user", `deletion_at = ${DATES.deleteAt}`)).toBe(1);
+  });
+
+  it("needs a session", async () => {
+    expect((await keep("nobody")).status).toBe(401);
+    expect(h.objects).toEqual([]);
+  });
+
+  it("without a state in the `UserHub`, opens only an account whose date did not come", async () => {
+    expect(await accountAccess.open("user_1", DATES.deleteAt)).toBe(false);
+    expect(await accountAccess.open("user_1", DATES.deleteAt - 1)).toBe(true);
+    // An account that is open stays open.
+    expect(await accountAccess.open("user_1", DATES.deleteAt)).toBe(true);
+    expect(await accountAccess.open("user_2")).toBe(true);
+  });
+
+  it("`Log out` keeps the dates", async () => {
+    await auth.handler(
+      new Request("https://duckbot.example/api/auth/sign-out", {
+        method: "POST",
+        headers: new Headers([...bearer("new"), ["origin", "https://duckbot.example"]]),
+        body: "{}",
+      }),
+    );
+    expect(count("user", `deletion_started_at = ${NOW} AND deletion_at = ${DATES.deleteAt}`)).toBe(1);
   });
 });
 
