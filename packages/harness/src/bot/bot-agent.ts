@@ -4898,6 +4898,15 @@ export class BotAgent extends Agent<HarnessEnv> {
     setTimeout(() => this.ctx.abort("Bot deleted"), 0);
   }
 
+  /**
+   * The removal of the account (M42), after `destroyBot`: no row, no mark, and no alarm stays. Nothing calls this object
+   * again, because no row in D1 has its name.
+   */
+  async eraseForAccount(): Promise<void> {
+    this.deletion = "deleted";
+    await this.destroy();
+  }
+
   /** Rename and the Profile line under the name (Bot Panel Profile). */
   async rename(name: string): Promise<void> {
     await this.configure({ name });

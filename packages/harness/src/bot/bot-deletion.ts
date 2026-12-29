@@ -60,6 +60,13 @@ export interface BotDeletionPorts {
   schedule(delayMs: number, botId: string): Promise<string>;
   cancel(scheduleId: string): Promise<unknown>;
   now(): number;
+  /** The `BotAgent` keeps a mark that it is deleted. The removal of the account deletes it, and needs the ID. */
+  remember(botId: string): void;
+  /**
+   * The removal of the account goes on: a computer that never confirms the stop of a Run cannot hold it. Then `stop` has
+   * this number of tries.
+   */
+  stopAttempts(): number;
 }
 
 export class BotDeletions {
@@ -137,15 +144,19 @@ export class BotDeletions {
         await this.steps[step](botId);
       } catch (error) {
         logEvent("warn", "bot.delete_step_failed", { userId, botId, step, ...errorFields(error) });
-        this.update(botId, { attempts: row.attempts + 1 });
-        await this.arm(botId, Math.min(RETRY_BASE_MS * 2 ** row.attempts, RETRY_MAX_MS));
-        return { status: "deleting" };
+        if (step !== "stop" || row.attempts + 1 < this.p.stopAttempts()) {
+          this.update(botId, { attempts: row.attempts + 1 });
+          await this.arm(botId, Math.min(RETRY_BASE_MS * 2 ** row.attempts, RETRY_MAX_MS));
+          return { status: "deleting" };
+        }
+        logEvent("error", "bot.deleted_without_stop", { userId, botId });
       }
       const next = BOT_DELETION_STEPS[BOT_DELETION_STEPS.indexOf(step) + 1];
       if (next) {
         this.update(botId, { step: next, attempts: 0 });
         continue;
       }
+      this.p.remember(botId);
       const alarm = this.row(botId)?.scheduleId;
       this.p.db.delete(schema.botDeletions).where(eq(schema.botDeletions.botId, botId)).run();
       if (alarm) await this.p.cancel(alarm);

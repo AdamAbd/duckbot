@@ -1,12 +1,14 @@
 import * as schema from "@duckbot/db/user-hub";
-import { ACCOUNT_DELETION_DAYS, INSTABOX_KEY_SECRET } from "@duckbot/domain";
+import { ACCOUNT_DELETION_DAYS, COMPOSIO_KEY_NAME, INSTABOX_KEY_SECRET } from "@duckbot/domain";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { codedError } from "../hub/errors";
 import { errorFields, logEvent } from "../observability/log";
+import { ACCOUNT_REMOVE_STEPS, isRemove, type AccountRemoval, type AccountRemoveStep } from "./account-removal";
 
 /**
  * `Delete account` (M42): stop the account at once. It deletes no data: the User can keep the account until the final
- * date (docs/architecture/cloudflare.md, "Account Deletion"; keep both lists in the same order).
+ * date (docs/architecture/cloudflare.md, "Account Deletion"; keep both lists in the same order). At that date, the
+ * alarm starts the removal (`AccountRemoval`).
  *
  * The `UserHub` runs it, as it runs `BotDeletions`: the next step is stored before it runs, and an alarm is set before
  * each step. The account is stopped from the first write, before the first step. Every step is safe to repeat.
@@ -28,7 +30,7 @@ export const ACCOUNT_STOP_STEPS = [
   "confirm",
 ] as const;
 export type AccountStopStep = (typeof ACCOUNT_STOP_STEPS)[number];
-/** After the last step. The row stays, because the account is still stopped. */
+/** After the last step. The row stays, because the account is still stopped, and its alarm waits for the final date. */
 const STOPPED = "stopped";
 
 /**
@@ -45,13 +47,17 @@ export const ACCOUNT_KEEP_STEPS = [
 ] as const;
 type AccountKeepStep = (typeof ACCOUNT_KEEP_STEPS)[number];
 const [OPEN_ACCESS] = ACCOUNT_KEEP_STEPS;
-/** The removal of the data won (`decide`). Its steps are #239. */
-const REMOVING = "removing";
+/** The removal of the data won (`decide`). */
+const [REMOVING] = ACCOUNT_REMOVE_STEPS;
+/** The final date is here, also when the stop is not complete: the removal stops everything again. Never stored. */
+const DUE = "due";
 
 const isKeep = (step: string): step is AccountKeepStep => (ACCOUNT_KEEP_STEPS as readonly string[]).includes(step);
 /** Null: this was the last step. */
 const stepAfter = (step: string): string | null => {
-  const list: readonly string[] = isKeep(step) ? ACCOUNT_KEEP_STEPS : ACCOUNT_STOP_STEPS;
+  const list: readonly string[] = [ACCOUNT_KEEP_STEPS, ACCOUNT_REMOVE_STEPS, ACCOUNT_STOP_STEPS].find((steps) =>
+    (steps as readonly string[]).includes(step),
+  )!;
   return list[list.indexOf(step) + 1] ?? null;
 };
 
@@ -95,6 +101,7 @@ export interface AccountDeletionPorts {
   /** Throws if a Bot did not answer. The others work again. */
   continueBots(startedAt: number): Promise<void>;
   continueTasks(): Promise<void>;
+  removal: Pick<AccountRemoval, "check" | "run">;
   /** One alarm that calls `resume()`. Returns its id. */
   schedule(delayMs: number): Promise<string>;
   cancel(scheduleId: string): Promise<unknown>;
@@ -113,14 +120,20 @@ export class AccountDeletion {
     return step !== undefined && (!isKeep(step) || step === OPEN_ACCESS);
   }
 
+  /** The removal of the data started. It never goes back. */
+  get removing(): boolean {
+    return isRemove(this.row()?.step ?? "");
+  }
+
   /**
-   * No use of a Secret. One exception, until each Bot confirmed its stop: the stop of a Run on a Computer needs the key
-   * of the Computer.
+   * No use of a Secret. Two exceptions: the stop of a Run on a Computer needs the key of the Computer, until each Bot
+   * confirmed its stop and again in the removal. And the removal ends the accounts at Composio with its key.
    */
   allowsSecret(name: string): boolean {
     if (!this.stopped) return true;
     const { step } = this.row()!;
-    return (ACCOUNT_STOP_STEPS as readonly string[]).includes(step) && name.startsWith(INSTABOX_KEY_SECRET);
+    if (name === COMPOSIO_KEY_NAME) return step === "remove-apps";
+    return step !== STOPPED && !isKeep(step) && name.startsWith(INSTABOX_KEY_SECRET);
   }
 
   /** Start, or continue now. Throws if the account still gives access: then the User must not see a success. */
@@ -149,7 +162,7 @@ export class AccountDeletion {
   }
 
   /**
-   * The one decision between `Keep account` and the removal of the data (#239). The first of them wins, and the other
+   * The one decision between `Keep account` and the removal of the data. The first of them wins, and the other
    * gets `false`. No `await` is between the read and the write, and only the `UserHub` of this User decides, so a click
    * and the start of the removal cannot both win. A decision stays: the winner can call it again.
    */
@@ -157,7 +170,7 @@ export class AccountDeletion {
     const row = this.row();
     if (!row) return false;
     if (isKeep(row.step)) return choice === "keep";
-    if (row.step === REMOVING) return choice === "remove";
+    if (isRemove(row.step)) return choice === "remove";
     if (this.p.now() >= row.deleteAt !== (choice === "remove")) return false;
     // A step of the stop can still run. It sees the new step at its end, and does not continue the stop.
     this.update({ step: choice === "keep" ? OPEN_ACCESS : REMOVING, attempts: 0 });
@@ -188,7 +201,7 @@ export class AccountDeletion {
 
   /** The alarm. */
   async resume(): Promise<void> {
-    if (!this.nextStep()) return;
+    if (!this.nextStep()) return this.waitForFinalDate();
     // The running attempt used up this alarm: set the next one, in case the attempt never ends.
     if (this.running) await this.arm(WATCHDOG_MS);
     else await this.run();
@@ -197,16 +210,44 @@ export class AccountDeletion {
   /** On start: a crash between the first write and the first alarm leaves a row without an alarm. */
   async recover(): Promise<void> {
     const next = this.nextStep();
-    if (!next || this.running) return;
+    if (this.running) return;
+    if (!next) {
+      // An account that stopped before the removal existed has no alarm.
+      if (this.row()?.scheduleId === null) await this.waitForFinalDate();
+      return;
+    }
     // The User waits for `Keep account`, so it does not wait for the alarm of the instance before.
     if (isKeep(next.step)) await this.arm(0);
     else if (next.row.scheduleId === null) await this.arm(RETRY_BASE_MS);
   }
 
-  /** Null: no work, because the account is open, stopped, or in the hands of the removal. */
+  /**
+   * The Worker calls it each hour for an account whose final date in D1 is here: an alarm can get lost. The work itself
+   * runs in an alarm, because each part of the removal needs its own call.
+   */
+  async wake(): Promise<void> {
+    const row = this.row();
+    // Only `Keep account` works after the final date without a removal.
+    if (row && isKeep(row.step)) return;
+    if (row && this.p.now() >= row.deleteAt) return this.running ? undefined : this.arm(0);
+    logEvent("error", "account.removal_dates_differ", { userId: this.p.userId });
+  }
+
+  /** One alarm at the final date, if the account is stopped. The clock of the alarm can be one second early. */
+  private async waitForFinalDate(): Promise<void> {
+    const row = this.row();
+    if (row?.step === STOPPED) await this.arm(Math.max(0, row.deleteAt - this.p.now()) + 1000);
+  }
+
+  /** Null: no work now, because the account is open, or stopped until the final date. */
   private nextStep() {
     const row = this.row();
-    return row && row.step in this.steps ? { row, step: row.step as AccountStopStep | AccountKeepStep } : null;
+    if (!row) return null;
+    // `access` writes the final date to D1, so it always comes first.
+    const due = !isKeep(row.step) && !isRemove(row.step) && row.step !== ACCOUNT_STOP_STEPS[0];
+    if (due && this.p.now() >= row.deleteAt) return { row, step: DUE } as const;
+    if (row.step === STOPPED) return null;
+    return { row, step: row.step as AccountStopStep | AccountKeepStep | AccountRemoveStep };
   }
 
   private row() {
@@ -237,8 +278,9 @@ export class AccountDeletion {
       const now = this.nextStep();
       if (!now) return;
       const { row, step } = now;
+      if (isRemove(step)) return this.removePart(row, step);
       /** `Keep account`, or a new deletion, came during an `await`. Its first step is next. */
-      const replaced = () => this.row()?.step !== step || this.row()?.startedAt !== row.startedAt;
+      const replaced = () => this.row()?.step !== row.step || this.row()?.startedAt !== row.startedAt;
       await this.arm(WATCHDOG_MS);
       if (replaced()) continue;
       try {
@@ -263,17 +305,38 @@ export class AccountDeletion {
       const next = stepAfter(step);
       this.update({ step: next ?? STOPPED, attempts: 0 });
       if (next) continue;
-      const alarm = this.row()?.scheduleId;
-      if (isKeep(step)) this.p.db.delete(schema.accountDeletion).run();
-      else this.update({ scheduleId: null });
-      if (alarm) await this.p.cancel(alarm);
+      if (isKeep(step)) {
+        const alarm = this.row()?.scheduleId;
+        this.p.db.delete(schema.accountDeletion).run();
+        if (alarm) await this.p.cancel(alarm);
+      } else await this.waitForFinalDate();
       logEvent("info", isKeep(step) ? "account.kept" : "account.stopped", { userId });
       // Not the end of the work: another decision can come during the last `await`.
     }
   }
 
+  /** One part of the removal. The next part gets a new alarm, and so the full limits of a new call. */
+  private async removePart(row: typeof schema.accountDeletion.$inferSelect, step: AccountRemoveStep): Promise<void> {
+    const { userId } = this.p;
+    await this.arm(WATCHDOG_MS);
+    let complete: boolean;
+    try {
+      complete = await this.p.removal.run(step, datesOf(row), row.attempts);
+    } catch (error) {
+      logEvent("warn", "account.remove_step_failed", { userId, step, ...errorFields(error) });
+      this.update({ attempts: row.attempts + 1 });
+      return this.arm(Math.min(RETRY_BASE_MS * 2 ** row.attempts, RETRY_MAX_MS));
+    }
+    const next = complete ? stepAfter(step) : step;
+    if (complete) logEvent("info", "account.remove_step_done", { userId, step });
+    // The last step deleted this database and its alarm. Write nothing here again.
+    if (next === null) return;
+    this.update({ step: next, attempts: 0 });
+    await this.arm(0);
+  }
+
   private readonly steps: Record<
-    AccountStopStep | AccountKeepStep,
+    AccountStopStep | AccountKeepStep | typeof DUE,
     (row: typeof schema.accountDeletion.$inferSelect) => Promise<void>
   > = {
     access: (row) => this.p.endAccess(datesOf(row)),
@@ -298,6 +361,11 @@ export class AccountDeletion {
     confirm: async (row) => {
       await this.p.stopSurfaces(true);
       await this.p.stopBots(true, row.startedAt);
+    },
+    [DUE]: async (row) => {
+      await this.p.removal.check(datesOf(row));
+      if (!this.decide("remove")) throw new Error("The final date is not here");
+      logEvent("info", "account.removal_started", { userId: this.p.userId });
     },
     "keep-access": async () => {
       await this.p.openAccess();

@@ -115,6 +115,7 @@ const OWNERS: Record<string, string> = {
 };
 /** Any mention of the deleted Bot, but not of `bot_10`. */
 const MENTION = /bot_1\b/;
+const REMOVED_OBJECTS = "account:removed-objects";
 
 type Row = Record<string, unknown>;
 const rows = (db: DatabaseSync, table: string) => db.prepare(`SELECT * FROM "${table}"`).all() as Row[];
@@ -364,7 +365,11 @@ class World {
 
   expectNothingLeft() {
     expect(JSON.stringify(dump(this.d1))).not.toMatch(MENTION);
-    expect(JSON.stringify(dump(this.hubDb()))).not.toMatch(MENTION);
+    // Only the ID, so that the removal of the account can delete the mark in the `BotAgent`.
+    const { settings, ...hub } = dump(this.hubDb());
+    const removed = settings!.filter((s) => s.key === REMOVED_OBJECTS);
+    expect(removed.map((s) => JSON.parse(String(s.value)))).toEqual([[{ kind: "bot", id: VICTIM }]]);
+    expect(JSON.stringify([hub, settings!.filter((s) => s.key !== REMOVED_OBJECTS)])).not.toMatch(MENTION);
     expect(JSON.stringify(dump(this.relayDb.db))).not.toMatch(MENTION);
     expect([...this.r2.keys()].filter((k) => MENTION.test(k))).toEqual([]);
     expect(this.victimVectors.filter((id) => this.vectors.has(id))).toEqual([]);
@@ -526,6 +531,7 @@ describe("Delete Bot", () => {
     expect(tasks.length).toBeGreaterThan(0);
     expect(await w.hub().deleteBot(VICTIM)).toEqual(DELETED);
     const after = dump(hub);
+    after.settings = after.settings!.filter((s) => s.key !== REMOVED_OBJECTS);
     for (const [table, list] of Object.entries(before)) expect(after[table], table).toEqual(ofOthers(list));
     expect(rows(w.botDb(NEIGHBOR), "tasks")).toEqual(tasks);
   });

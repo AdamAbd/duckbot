@@ -303,4 +303,10 @@ export class ChannelDO extends Agent<HarnessEnv> {
     await this.ctx.storage.deleteAll();
     this.engineInstance = null;
   }
+
+  /** The removal of the account (M42), after `destroyChannel`: also the tables that a new start of this object made. */
+  async eraseForAccount(): Promise<void> {
+    this.destroyed = true;
+    await this.destroy();
+  }
 }
