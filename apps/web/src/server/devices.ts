@@ -67,12 +67,9 @@ export async function listNotificationDevices({ userId, sessionId }: Session): P
     .sort((a, b) => place(a.sessionId) - place(b.sessionId))
     .map(({ id, app, state, sessionId: owner }) => {
       const row = sessions[order.get(owner ?? "") ?? -1];
-      return {
-        id,
-        state,
-        ...(row ? appAndName(row) : { app, name: nameOfApp(app, "") }),
-        current: owner === sessionId,
-      };
+      // A Desktop says what it is. Its sign-in can look like the one of a browser.
+      const known = row && appAndName(app === "desktop" ? { ...row, app } : row);
+      return { id, state, ...(known ?? { app, name: nameOfApp(app, "") }), current: owner === sessionId };
     });
 }
 

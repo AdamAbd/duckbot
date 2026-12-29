@@ -333,6 +333,11 @@ it("lists the devices with notifications by name, this one first, without the se
     ["MacBook Pro", "desktop", "blocked", false],
     ["Pixel 9", "android", "off", false],
   ]);
+
+  session("s_webview", "user_1", { app: null });
+  h.saved = [{ id: "push_4", app: "desktop", state: "on", sessionId: "s_webview" }];
+  const webview = await send(Route as unknown as AnyRoute, "GET", "s_mine");
+  expect(await webview.json()).toMatchObject([{ name: "Windows PC", app: "desktop" }]);
 });
 
 describe("a new sign-in", () => {
