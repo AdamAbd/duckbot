@@ -1,5 +1,5 @@
 import { useApp, useApps, usePlatform } from "@duckbot/data";
-import { isAppOnForBot, type AppConnection, type AppDetails } from "@duckbot/domain";
+import { appStateOfBot, isAppOnForBot, type AppConnection, type AppDetails } from "@duckbot/domain";
 import {
   Box,
   Button,
@@ -24,7 +24,9 @@ import { ConnectButton, DisconnectDialog, NotLoaded, useConnectFlow, useSyncConn
 import { AppAccounts } from "./app-accounts";
 import { McpAppDetailsPage } from "./app-mcp";
 import { Example, TriggerWebhook, toolRow } from "./app-parts";
+import { BotsOfApp } from "./bots-of-app";
 import { Prompts, UsedBy, useBotsWith, usePromptChat } from "./detail-parts";
+import { hasAccountSwitches } from "../../bot/pages/app-switches";
 
 function WhatItCanDo({ details }: { details: ReturnType<typeof useApp> }) {
   if (failedToLoad(details))
@@ -96,7 +98,9 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
   const used = useBotsWith((settings) =>
     connection ? isAppOnForBot(connection, settings) : !settings.disabledApps.includes(toolkit),
   );
-  const chat = usePromptChat(used);
+  const chat = usePromptChat(
+    useBotsWith((settings) => !!connection && appStateOfBot(connection, settings) === "connected"),
+  );
   const platform = usePlatform();
   const flow = useConnectFlow(apps.data);
   const [disconnecting, setDisconnecting] = useState<AppConnection | null>(null);
@@ -125,7 +129,7 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
         description={app.description}
         action={
           <Box className="flex flex-row items-center gap-2">
-            {connected ? (
+            {connected || bot ? (
               <Button size="sm" disabled={!bot} onClick={() => openChat()}>
                 Try in chat
               </Button>
@@ -173,10 +177,14 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
           </Button>
         </Box>
       ) : null}
-      {!connected ? <Example prompt={prompts[0]} /> : bot ? <Prompts prompts={prompts} onStart={openChat} /> : null}
+      {bot ? <Prompts prompts={prompts} onStart={openChat} /> : connected ? null : <Example prompt={prompts[0]} />}
       <AppAccounts legend="Accounts" toolkit={toolkit} name={app.name} app={connection} flow={flow} />
       <WhatItCanDo details={details} />
-      <UsedBy legend={connection ? "Used by" : "Bots that can use it"} used={used} view="apps" />
+      {hasAccountSwitches(connection) ? (
+        <BotsOfApp legend="Bots" app={connection} />
+      ) : (
+        <UsedBy legend={connection ? "Used by" : "Bots that can use it"} used={used} view="apps" />
+      )}
       <TriggerWebhook toolkit={toolkit} onOpenVault={onOpenVault} />
       <ListSection legend="Information" items={information(details.data)} />
       {flow.dialog}

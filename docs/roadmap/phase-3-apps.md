@@ -146,7 +146,7 @@ Direct MCP does not replace Composio Triggers. A User who needs an App Trigger s
 - Done in #230: The User connects up to five accounts of one App, gives each one a name, and signs in again to one of them.
 - Done in #230: Each account after the first one is off for every Bot. A Bot with more than one account gets no result for a call that names no account.
 - `use_app_tool` has no account field (#233). The Approval card shows only the App and the tool.
-- `disabledApps` stores App names for each Bot. The server also reads `appAccountChoices`, one choice for each account, but no page writes it (#234). Thus no Bot can use an account after the first one yet.
+- Done in #234: The User selects the accounts of each Bot in Bot Panel, and on the App page in Settings. The first chat of a copy does not ask yet: it needs M28 or M46.
 - `Disconnect` disconnects all Composio accounts of an App. #235 adds it for one account.
 - A Trigger event contains `connected_account_id`. `onTriggerEvent` does not check it (#235).
 
@@ -181,6 +181,22 @@ These are defaults. The owner can change them.
 | Name of an MCP account | It comes with #238 |
 | Line at five accounts | `You have 5 accounts, the most for one App.` The design also says `Disconnect one to add another`. That comes back with #235 |
 | Rollback | After a User adds a second account, do not go back to a version before #230: that version can use a different account |
+
+### Decisions of #234 (29 December 2026)
+
+The owner decided the start of a copy. The other rows are defaults. The owner can change them.
+
+| Subject | Decision |
+|---|---|
+| Bot that the User made | It keeps its current behavior: the first account of an App is on |
+| Copied or ready-made Bot (owner) | All Apps and custom MCP servers are off, also those that the User connects later |
+| Permission | It turns on the App and one account. It does not change the Policy |
+| App off | The account switches show off and cannot change. Their values stay and come back with the App |
+| Bots on the App page | The list shows each Bot, also one with `Off`, so the User can turn it on there. The design shows only the Bots that can use the App |
+| No account on | The App switch can stay on. The page says that the Bot cannot use the App |
+| Change during a Run | It applies to the next call of this Run |
+| `Disconnect` | A Bot that had the App, or each of its accounts, off keeps `Off` after a new connection |
+| MCP account | One switch for each Bot, as before. More MCP accounts come with #238 |
 
 ### Scope
 

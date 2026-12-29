@@ -482,7 +482,7 @@ describe("Settings (lanes G, H)", () => {
     click("button", "Skip");
     await until(() => snapshot().includes('button "Try in chat"'), 30_000);
     waitText("1 of 5");
-    waitText("Used by");
+    waitText("Add account");
     // No second sign-in page opened in that time.
     expect(ab("tab", "list")).not.toContain("connect.composio.example");
 
@@ -543,7 +543,21 @@ describe("Settings (lanes G, H)", () => {
     click("button", "Save");
     waitText("2 of 5");
     waitText("second@example.com");
-    waitText("Bots use only first@example.com.");
+    waitText("A new account is off until you turn it on for a Bot.");
+
+    // One Bot gets the new account in its panel. Settings shows the same values (#234).
+    type Choices = { appAccountChoices: Record<string, boolean> };
+    const choices = () => (api("GET", `/api/bots/${BOT}/settings`).json as Choices).appAccountChoices;
+    open(`/chat/${BOT}?panel=profile&view=apps&app=github`);
+    waitText("uses first@example.com only. Work stays connected.");
+    click("switch", "Work");
+    await until(() => Object.values(choices()).join() === "true", 30_000);
+    ab("find", "text", "Manage accounts", "click");
+    await until(() => url().includes("settings=apps"));
+    waitText("first@example.com, Work");
+    // The next tests use one account.
+    const [work] = Object.keys(choices());
+    api("PATCH", `/api/bots/${BOT}/settings`, { appAccountChoices: { [work!]: false } });
 
     await fake("expire", "second@example.com");
     open(`/chat/${BOT}?settings=apps&app=github`);
@@ -828,7 +842,7 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
       ["G9-settings-notifications", "?settings=notifications", "Tell me about"],
       ["H1-models-anthropic", "?settings=models&provider=anthropic", "Key"],
       ["H4-add-provider", "?settings=models&add=provider", "OpenRouter"],
-      ["G26-app", "?settings=apps&app=github", "Used by"],
+      ["G26-app", "?settings=apps&app=github", "Accounts"],
       ["G32-app-not-connected", "?settings=apps&app=notion", "What it can do"],
       ["H5-apps-search", "?settings=apps&q=lin", "Linear"],
       ["H6-add-skill", "?settings=skills&add=skill", "From a GitHub link"],

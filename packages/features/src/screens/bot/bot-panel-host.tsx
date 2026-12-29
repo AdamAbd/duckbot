@@ -37,6 +37,9 @@ const MEMORY_TITLES: Record<MemoryDrill, string> = {
   export: "Export memory",
 };
 
+/** Settings also uses `app`, and the page of one App has no text to lose. */
+const UNSAVED_PLACE = BOT_PANEL_PARAMS.filter((name) => name !== "app");
+
 export interface BotPanelHostProps {
   /** Bot slug. Default: from `/chat/<bot>`. */
   bot?: string;
@@ -75,9 +78,11 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
       set({
         ...Object.fromEntries(BOT_PANEL_PARAMS.map((k) => [k, null])),
         panel: state.tab,
+        // Back from one App goes to the list of Apps.
+        view: state.tab === "profile" && state.app ? "apps" : null,
         mode: nav.search.get("mode"),
       }),
-    [set, state.tab, nav.search],
+    [set, state, nav.search],
   );
 
   const memory = state.tab === "memory" ? state.drill : null;
@@ -105,6 +110,7 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
     const props: BotPageProps = {
       bot,
       custom: state.tab === "policy" && state.custom,
+      app: state.tab === "profile" ? state.app : undefined,
       open: (tab, extra) => set(botPanelParams(tab, extra)),
       openSettings: (tab, params) => set(settingsParams(tab, params)),
       navigate: nav.navigate,
@@ -137,7 +143,7 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
     ...(drillTitle ? { drillIn: { title: drillTitle, onBack: back } } : {}),
     children: (
       <>
-        <UnsavedPlace value={BOT_PANEL_PARAMS}>{body}</UnsavedPlace>
+        <UnsavedPlace value={UNSAVED_PLACE}>{body}</UnsavedPlace>
         {/* It stays when the list loses the Bot, so that a failure stays visible. */}
         {state.tab === "profile" && !state.drill ? (
           <DeleteBotDialog

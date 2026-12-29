@@ -3,7 +3,9 @@ import {
   followsPreset,
   BotSettings,
   SetBotBrainInput,
+  appAccounts,
   appStateOfBot,
+  isMcpServerOn,
   canonicalJson,
   channelObjectName,
   DEFAULT_THREAD_ID,
@@ -2364,13 +2366,20 @@ export class BotAgent extends Agent<HarnessEnv> {
       const connectedApps = (await hub.listApps()).filter((a) => appStateOfBot(a, settings) === "connected");
       if (connectedApps.length > 0) {
         const connected = connectedApps.map((a) => a.toolkit);
+        const now = () => this.settings();
         tools.push(
           ...appTools(
             port,
             this.appClassStore(),
             {
-              toolkits: connected,
-              accountChoices: settings.appAccountChoices,
+              // Read again for each call: the User can turn off the App or an account during a Run.
+              get toolkits() {
+                const { disabledApps } = now();
+                return connected.filter((app) => !disabledApps.includes(app));
+              },
+              get accountChoices() {
+                return now().appAccountChoices;
+              },
               disableDestructive: settings.policy.levels.destructive === "deny",
             },
             settings.policy,
@@ -2381,7 +2390,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
     tools.push(
       ...(await mcpTools(port, settings.policy, {
-        disabledServers: () => this.settings().disabledMcpServers,
+        isServerOn: (id) => isMcpServerOn(id, this.settings()),
         resumedTools: options.resumedTools ?? [],
         onMcpProblem: options.onMcpProblem,
       })),
@@ -2775,15 +2784,18 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   // ------------------------------------------------------ RPC (from Worker)
 
-  /** Called by the Worker when the Bot is created; idempotent. New Bots start read-only. */
-  async configure(input: { name: string; role?: BotRole }): Promise<void> {
+  /**
+   * Called by the Worker when the Bot is created; idempotent. New Bots start read-only. `isCopy`: a copied (M28) or
+   * ready-made (M46) Bot, which starts with all Apps and custom MCP servers off.
+   */
+  async configure(input: { name: string; role?: BotRole; isCopy?: boolean }): Promise<void> {
     this.db
       .insert(schema.settings)
       .values({ key: "name", value: input.name, updatedAt: Date.now() })
       .onConflictDoUpdate({ target: schema.settings.key, set: { value: input.name, updatedAt: Date.now() } })
       .run();
     const existing = this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get();
-    if (!existing) this.saveSettings(defaultBotSettings(input.role));
+    if (!existing) this.saveSettings(defaultBotSettings(input.role, input.isCopy));
   }
 
   // ---------------------------------------------------------- conversation
@@ -3020,6 +3032,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       // Read again: the User can pause the Bot or change its Policy while the computer answers.
       ...this.settings(),
       ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
+      // Two Surfaces can change two accounts at the same time, so a request has only its own change.
+      appAccountChoices: { ...this.settings().appAccountChoices, ...input.appAccountChoices },
       projectFolders,
       sandboxFolders,
       workingFolder: workingFolder ?? null,
@@ -3030,6 +3044,20 @@ export class BotAgent extends Agent<HarnessEnv> {
     });
     if (input.heartbeat !== undefined || input.dreaming !== undefined) await this.proactivity().onSettingsChanged();
     return saved;
+  }
+
+  /**
+   * The permission of the User for one App in the first chat of a copy (M28, M46). It turns on the App and only the
+   * account that the User selected. The Worker calls it for the User. No tool of the Model can.
+   */
+  async allowAppAccount(app: string, accountId: string): Promise<BotSettings> {
+    return rpc(async () => {
+      const found = (await (await this.hub()).listApps()).find((a) => a.toolkit === app);
+      if (!found || !appAccounts(found).some((a) => a.id === accountId))
+        throw codedError("not_found", "This account is not there any more.");
+      const disabledApps = this.settings().disabledApps.filter((a) => a !== app);
+      return this.updateSettingsImpl({ disabledApps, appAccountChoices: { [accountId]: true } });
+    });
   }
 
   /** Bot Panel Policy. `spend`/`destructive` can never become permanent Allow (throws `PolicyRuleError`). */

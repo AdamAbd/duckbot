@@ -304,7 +304,7 @@ Use `?panel=<tab>` on `/chat/<bot>` to open the panel. Escape goes back from a p
 The User changes the name and the instructions in `Profile`. `Save` and `Cancel` show when there is a change. Text that is not saved stays until the User closes the app, reloads, or signs out. `Log out` asks first. The other pages follow [Changes that are not saved](#changes-that-are-not-saved).
 To add a page, add its name to `bot-route.ts` and an entry to `panel-pages.tsx` in `packages/features/src/screens/bot`.
 
-The earlier names `view=brain` and `view=computer` open `Models` and `Computers`. The earlier name `mode=advanced` opens `Custom`. M35 adds `app=<id>`.
+The earlier names `view=brain` and `view=computer` open `Models` and `Computers`. The earlier name `mode=advanced` opens `Custom`. Settings uses `app=<id>` too, so `Manage accounts` changes only the Settings part of the address.
 
 - `/chat/<bot>?panel=profile` — Name, instructions, the links `Models`, `Apps`, `Skills`, `Computers`, and `Routines`, and `Delete Bot`
 - `/chat/<bot>?panel=policy` — Policy (`Simple` presets, `Runs` link for Heartbeat and limits, Pause this Bot)
@@ -315,7 +315,7 @@ Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a ph
 
 - `/chat/<bot>?panel=profile&view=models` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort overrides, and the Advanced Models. These are `Decision Model`, `Image Model`, `Speech Model`, and `Transcription Model`. `Decision Model` shows only when a Model is saved for it, until its [comparison](../testing.md#decision-model-comparison) passes
 - `/chat/<bot>?panel=profile&view=apps` — Per-Bot App toggles
-- `/chat/<bot>?panel=profile&view=apps&app=<id>` — One App: one switch for each account ([M35](../roadmap/phase-3-apps.md))
+- `/chat/<bot>?panel=profile&view=apps&app=<id>` — One App: its switch, and one switch for each account ([M35](../roadmap/phase-3-apps.md)). Back returns to the list of Apps
 - `/chat/<bot>?panel=profile&view=skills` — Per-Bot Skill toggles
 - `/chat/<bot>?panel=profile&view=computers` — Execution target (`Desktop` or `Computer`) and `Folders`: each allowed folder, and the one where the Bot starts
 - `/chat/<bot>?panel=profile&delete=1` — Delete Bot dialog. The Chief of Staff does not have it

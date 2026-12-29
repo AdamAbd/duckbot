@@ -433,6 +433,24 @@ describe("up to five accounts for one App (#230)", () => {
     expect(w.fake.state.composioUsed).toEqual(["ca_gmail_1"]);
   });
 
+  it("refuses an account that is off for the Bot, also when the call names it (#234)", async () => {
+    const w = await many(2);
+    const [first, second] = await w.accounts();
+    const requests = w.fake.state.composioKeys.length;
+    const REFUSED = "This App is not connected for this Bot";
+    await expect(w.run({}, second!.id)).rejects.toThrow(REFUSED);
+    await expect(w.run({ [first!.id]: false }, first!.id)).rejects.toThrow(REFUSED);
+    await expect(w.run({ [first!.id]: false })).rejects.toThrow(REFUSED);
+    // The App is off, and the account is on.
+    const access = { toolkits: [], accountChoices: { [first!.id]: true } };
+    await expect(w.hub.executeAppTool("GMAIL_FETCH_EMAILS", {}, access, first!.id)).rejects.toThrow(REFUSED);
+    expect(await w.hub.findAppTools("read email", access)).toEqual([]);
+    expect(w.fake.state.composioKeys).toHaveLength(requests);
+    // Another Bot uses the same account.
+    await w.run({ [second!.id]: true }, second!.id);
+    expect(w.fake.state.composioUsed).toEqual(["ca_gmail_2"]);
+  });
+
   it("refuses the sixth account, also for a direct request", async () => {
     const w = await many(5);
     await expect(w.hub.connectApp("gmail", { add: true })).rejects.toThrow(LIMIT);

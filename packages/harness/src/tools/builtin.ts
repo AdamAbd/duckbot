@@ -315,8 +315,8 @@ async function callMcpTool(hub: HubPort, tool: McpToolRef, input: unknown, ctx: 
 export interface McpToolsOptions {
   /** A server gave no result, and the User must know why. */
   onMcpProblem?: ((problem: McpProblem) => void) | undefined;
-  /** Servers that are off for this Bot, read again for each call. */
-  disabledServers: () => ReadonlyArray<string>;
+  /** Can this Bot use the server? The answer comes from the saved settings at each call. */
+  isServerOn: (serverId: string) => boolean;
   /**
    * Tool names of the Approvals that this Run continues: they are always there. Before #198 the Model called each MCP tool
    * by its own name, so a tool with such a name is there for this one Run.
@@ -329,10 +329,7 @@ export interface McpToolsOptions {
  * state, and the Bot access of a call always come from `UserHub` and the Bot settings at that time.
  */
 export async function mcpTools(hub: HubPort, policy: Policy, options: McpToolsOptions): Promise<HarnessTool[]> {
-  const forBot = <T extends McpToolRef>(tools: ReadonlyArray<T>) => {
-    const off = options.disabledServers();
-    return tools.filter((t) => !off.includes(t.serverId));
-  };
+  const forBot = <T extends McpToolRef>(tools: ReadonlyArray<T>) => tools.filter((t) => options.isServerOn(t.serverId));
   const list = async () => forBot(await hub.customMcpToolsForTurn());
   /** Names for the Worked Trace and the summary only. They decide nothing. */
   const known = new Map<string, McpToolRef>();

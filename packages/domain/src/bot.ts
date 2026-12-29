@@ -95,6 +95,8 @@ export const UpdateBotSettingsInput = z.object({
   disabledApps: z.array(z.string()).max(200).optional(),
   disabledSkills: z.array(z.string()).max(200).optional(),
   disabledMcpServers: z.array(z.string()).max(200).optional(),
+  /** Only the changed App Accounts. The other choices of the Bot stay. */
+  appAccountChoices: z.record(z.string().regex(/^[a-z][\w-]{0,63}$/i), z.boolean()).optional(),
   /** M5: Bot Panel `Profile` → `Instructions`. */
   instructions: z.string().trim().max(4000).optional(),
 });
