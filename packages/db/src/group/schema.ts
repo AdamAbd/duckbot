@@ -35,6 +35,8 @@ export const messages = sqliteTable(
     hasSteps: integer("has_steps", { mode: "boolean" }).default(false).notNull(),
     /** JSON `PictureView[]`: the pictures of this reply. The Bot has the full record. */
     pictures: text("pictures", { mode: "json" }),
+    /** JSON `SurfaceProblem`: why the Bot failed, or why its Backup Model answered. */
+    problem: text("problem", { mode: "json" }),
   },
   (t) => [
     index("group_messages_seq_idx").on(t.seq),

@@ -9,8 +9,10 @@ import {
   type SentChatFile,
   type SurfaceAuthor,
   type Quote,
+  SurfaceProblem,
   SurfaceQuote,
   type SurfaceCard,
+  type TurnProblem,
   PictureViews,
 } from "@duckbot/domain";
 import type { ChatFileStates } from "../turn/chat-files";
@@ -66,6 +68,8 @@ export interface StartSurfaceRunResult {
   repeated?: true;
 }
 
+type StoppedModel = Extract<TurnProblem, { code: "model_stopped" }>;
+
 export type SurfaceRunEvent =
   | { type: "step"; runId: string; botId: string; step: string | null }
   /** The Bot read the files of the conversation. */
@@ -85,6 +89,8 @@ export type SurfaceRunEvent =
       reports?: PublishedReport[];
       /** Pictures that the last turn made. */
       pictures?: PictureView[];
+      /** The vendor stopped the Main Model, and the Backup Model answers. */
+      problem?: StoppedModel;
     }
   | { type: "approval"; runId: string; botId: string; approvalId: string; status: string }
   | {
@@ -105,6 +111,8 @@ export type SurfaceRunEvent =
       reports?: PublishedReport[];
       /** Pictures that the last turn made. */
       pictures?: PictureView[];
+      /** The vendor stopped the Model. With `done`, the Backup Model answered. */
+      problem?: StoppedModel;
     };
 
 /** `surface_runs.meta` of the receiving Bot (continuations after Approvals read it again). */
@@ -139,6 +147,17 @@ export function withPictureIds(text: string, pictures: readonly PictureView[] = 
 export function savedPictures(saved: unknown): { pictures?: PictureView[] } {
   const pictures = PictureViews.parse(saved ?? undefined);
   return pictures?.length ? { pictures } : {};
+}
+
+/** The saved problem of a message, for its view. */
+export function savedProblem(saved: unknown): { problem?: SurfaceProblem } {
+  const problem = SurfaceProblem.safeParse(saved).data;
+  return problem ? { problem } : {};
+}
+
+/** The problem of a Run, to save with its message. */
+export function problemToSave(event: { botId: string; problem?: StoppedModel }): SurfaceProblem | null {
+  return event.problem ? { botId: event.botId, reason: event.problem } : null;
 }
 
 /** The pictures of a message after a change, or `null` when it has none of them. */

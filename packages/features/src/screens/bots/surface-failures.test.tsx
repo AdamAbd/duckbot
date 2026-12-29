@@ -468,3 +468,100 @@ describe.each(ALL)("load states (%s)", (place) => {
     expect(await screen.findByText(saved)).toBeTruthy();
   });
 });
+
+describe("a Model that the vendor stopped (#278)", () => {
+  const HELPER = { ...MEMBER, id: "bot_helper", slug: "helper", name: "Helper", character: "research-bot" as const };
+  const uses = (model: string) => ({ main: { model: { vendor: "openai", model }, effort: "medium" } });
+  const problem = (botId: string, model: string, day: string | null) => ({
+    botId,
+    reason: { code: "model_stopped" as const, vendor: "openai" as const, model, slot: "main" as const, day },
+  });
+  const failed = { text: `${BOT.name} couldn't finish.`, problem: problem(BOT.id, "gpt-5-mini", "11 December 2026") };
+  const answered = { text: "Two plans.", problem: problem(HELPER.id, "gpt-5.5", null) };
+  const FAILED = "OpenAI stopped GPT-5 mini on 11 December 2026.";
+  const ANSWERED = "OpenAI does not offer GPT-5.5 now. Your backup model answered.";
+
+  /** `chief-of-staff` uses the global Model, and `helper` has its own. */
+  async function prepare() {
+    const models = { global: "gpt-5-mini", own: "gpt-5.5" };
+    const { methods } = server;
+    Object.assign(methods, {
+      listBots: async () => [BOT, { ...BOT, ...HELPER }],
+      listVendors: async () => [],
+      getModelSlots: async () => ({ background: null, backup: null, ...uses(models.global) }),
+      getBotSettings: async (bot: string) => ({ brain: bot === HELPER.slug ? uses(models.own) : {}, paused: false }),
+    });
+    const group = await methods.groupState();
+    const message = { ...group.messages[0]!, chips: [], cards: [] };
+    methods.groupState.mockResolvedValue({
+      ...group,
+      group: { ...group.group, members: [MEMBER, HELPER] },
+      messages: [
+        message,
+        { ...message, ...failed, id: "gmsg_failed", author: { kind: "system" }, kind: "notice" },
+        { ...message, ...answered, id: "gmsg_answered", author: { kind: "bot", botId: HELPER.id } },
+      ],
+    });
+    const members = [MEMBER, HELPER].map((m) => ({ ...m, subscriptions: [] }));
+    const posts: ChannelPost[] = [
+      { ...post("reply_failed", failed.text), problem: failed.problem, author: { kind: "system" } },
+      {
+        ...post("reply_answered", answered.text),
+        problem: answered.problem,
+        author: { kind: "bot", botId: HELPER.id },
+      },
+    ];
+    const channel = await methods.channelState();
+    const threads = channel.threads.map((t) => ({ ...t, failures: [posts[0]!] }));
+    methods.channelState.mockResolvedValue({ ...channel, channel: { ...channel.channel, members }, threads });
+    methods.getThread.mockResolvedValue({ ...(await methods.getThread()), replies: posts });
+    return models;
+  }
+  const choices = (place: Place) => within(root(place)).findAllByRole("button", { name: "Choose Model" });
+  const root = (place: Place) => (place === "reply" ? screen.getByTestId("right-panel") : screen.getByRole("main"));
+
+  it.each(["group", "reply"] as const)("shows the reason of each Bot, and opens its choice (%s)", async (place) => {
+    const models = await prepare();
+    open(place);
+    await waitFor(() => within(root(place)).getByText(FAILED));
+    expect(within(root(place)).getByText(ANSWERED)).toBeTruthy();
+    expect(within(root(place)).getByText("Two plans.")).toBeTruthy();
+    expect(root(place).textContent).not.toMatch(/\bkey\b/i);
+    await waitFor(async () => expect(await choices(place)).toHaveLength(2));
+    const [global, own] = await choices(place);
+    fireEvent.click(global!);
+    expect(navigate.mock.calls.at(-1)![0]).toMatchObject({ search: { settings: "models", slot: "main" } });
+    fireEvent.click(own!);
+    expect(navigate.mock.calls.at(-1)![0]).toMatchObject({
+      pathname: "/chat/helper",
+      search: { panel: "profile", view: "models" },
+    });
+
+    // After other choices, only the reason of the failure stays.
+    Object.assign(models, { global: "gpt-6-luna", own: "gpt-6-luna" });
+    await act(() => refresh());
+    await waitFor(() => expect(within(root(place)).queryByText(ANSWERED)).toBeNull());
+    expect(within(root(place)).getByText(FAILED)).toBeTruthy();
+    expect(within(root(place)).queryByRole("button", { name: "Choose Model" })).toBeNull();
+  });
+
+  it("shows a failure in the Channel, where no Reply Summary opens the Thread", async () => {
+    await prepare();
+    open("channel");
+    await waitFor(() => within(root("channel")).getByText(FAILED));
+    expect(within(root("channel")).getByText(failed.text)).toBeTruthy();
+    expect(await choices("channel")).toHaveLength(1);
+  });
+
+  it("shows only the line for a deleted Bot", async () => {
+    await prepare();
+    const state = await server.methods.groupState();
+    server.methods.groupState.mockResolvedValue({
+      ...state,
+      messages: state.messages.map((m) => (m.problem ? { ...m, problem: { ...m.problem, botId: "bot_gone" } } : m)),
+    });
+    open("group");
+    expect(await screen.findByText(failed.text)).toBeTruthy();
+    expect(screen.queryByText("Model not available")).toBeNull();
+  });
+});

@@ -17,5 +17,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0003_lively_leper_queen",
     "sql": "ALTER TABLE `group_messages` ADD `pictures` text;"
+  },
+  {
+    "tag": "0004_military_james_howlett",
+    "sql": "ALTER TABLE `group_messages` ADD `problem` text;"
   }
 ];
