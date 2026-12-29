@@ -28,6 +28,9 @@ import {
   appConnectionType,
   inComposio,
   mcpApp,
+  mcpAppKey,
+  type McpAppKey,
+  type McpAppKeyInput,
   mcpClientPage,
   appName,
   appUsageRank,
@@ -122,6 +125,7 @@ import {
   groupObjectName,
   effortOf,
   slotEffort,
+  withSavedComputer,
 } from "@duckbot/domain";
 import { APP_TOOLS_CHECKED_ON, appTools as appToolGroups } from "@duckbot/domain/app-tools";
 import { migrateDurableObject } from "@duckbot/db";
@@ -140,6 +144,7 @@ import {
   type ComposioSessionConfig,
   type SessionAccounts,
 } from "../apps/composio";
+import { assertAgentComputer } from "../computer/agent-place";
 import type { HarnessEnv } from "../env";
 import {
   ConnectionProblem,
@@ -176,7 +181,7 @@ import { pictureModel, PictureProblem } from "../turn/pictures";
 import { listVoices } from "../turn/speech";
 import { catalogNeedsKey, CatalogError, discoverModels, withSlotModels, withSuggestedModels } from "./vendor-models";
 import { gatewayHosts, workersBase } from "../turn/model-router";
-import { InfisicalClient, infisicalSource } from "../vault/infisical";
+import { InfisicalClient, InfisicalError, infisicalSource } from "../vault/infisical";
 import { androidCredentials, sendAndroidPush } from "../notifications/android-push";
 import { resolveVapidKeys, sendWebPush } from "../notifications/web-push";
 import type { BotAgent } from "../bot/bot-agent";
@@ -274,6 +279,15 @@ interface McpAccess {
   secrets: string[];
   version: string | null;
 }
+/** The detail of the problem when an App has no key, or the vendor refused it. */
+const NEEDS_KEY = "It needs a new key. The User adds it in Settings.";
+
+/** The vendor said that the key is wrong. Some vendors say it only in the error text of a tool. */
+function keyRefused(key: McpAppKey | undefined, error: unknown): boolean {
+  if (!key || !(error instanceof McpError)) return false;
+  return error.status === 401 || (error instanceof McpAnswerError && key.check?.refused.test(error.message) === true);
+}
+
 const oauthVersion = (row: Pick<McpServerRow, "oauth"> | undefined): string => JSON.stringify(row?.oauth ?? null);
 
 /**
@@ -349,6 +363,7 @@ export class UserHub extends Agent<HarnessEnv> {
     this.db = drizzle(this.ctx.storage, { schema });
     this.placeOldSecrets();
     this.nameOldMcpServers();
+    this.releaseOldMcpApps();
     this.matchMcpAccounts();
     this.removeOldMcpSignIns();
     this.endBrokenMcpRefreshes();
@@ -634,8 +649,15 @@ export class UserHub extends Agent<HarnessEnv> {
     });
   }
 
-  /** `alsoSave` runs in the transaction that saves the row of the Secret. */
-  private async saveSecretImpl(raw: SaveSecretInput, alsoSave: () => void = () => undefined): Promise<SecretMetadata> {
+  /**
+   * `alsoSave` runs in the transaction that saves the row of the Secret. With `keepUnknown`, a Secret in Infisical
+   * that Duck Bot does not know stays as it is, and this throws an `InfisicalError` with the status 409.
+   */
+  private async saveSecretImpl(
+    raw: SaveSecretInput,
+    alsoSave: () => void = () => undefined,
+    keepUnknown = false,
+  ): Promise<SecretMetadata> {
     let input = raw;
     let request: SecretRequest | null = null;
     if (input.requestId) {
@@ -667,7 +689,7 @@ export class UserHub extends Agent<HarnessEnv> {
       input.kind === "infisical" ? "built-in" : (input.backend ?? (await this.vaultStatus()).defaultBackend);
     let meta: SecretMetadata;
     if (backend === "infisical") {
-      meta = await this.oneAtATime(infisicalWork(input.name), () => this.saveToInfisical(input, write));
+      meta = await this.oneAtATime(infisicalWork(input.name), () => this.saveToInfisical(input, write, keepUnknown));
     } else {
       const existing = this.db.select().from(schema.secrets).where(eq(schema.secrets.name, input.name)).get();
       const id = existing?.id ?? `sec_${crypto.randomUUID()}`;
@@ -726,11 +748,17 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.db.select().from(schema.externalSecrets).where(eq(column, value)).get();
   }
 
-  private async saveToInfisical(input: SaveSecretInput, write: (saveRow: () => void) => void): Promise<SecretMetadata> {
+  private async saveToInfisical(
+    input: SaveSecretInput,
+    write: (saveRow: () => void) => void,
+    keepUnknown: boolean,
+  ): Promise<SecretMetadata> {
     const { client, source } = await this.infisical();
     // The row can be from another project. Then a Secret with this name here is a different one.
     const before = this.externalRow(schema.externalSecrets.name, input.name);
-    await client.setSecretValue(input.name, input.value, { overwrite: !before || before.source === source });
+    await client.setSecretValue(input.name, input.value, {
+      overwrite: before ? before.source === source : !keepUnknown,
+    });
     // The time after the write: a Model request that read the old key during the write is older.
     const nowMs = Date.now();
     const existing = this.externalRow(schema.externalSecrets.name, input.name);
@@ -818,9 +846,7 @@ export class UserHub extends Agent<HarnessEnv> {
    * Without `url`, the value stays inside this DO. Null: no such Secret, or it is not available.
    */
   private async useSecret(name: string, url?: string): Promise<string | null> {
-    const row = this.db.select().from(schema.secrets).where(eq(schema.secrets.name, name)).get();
-    const ext = row ? undefined : this.availableExternal().find((r) => r.name === name);
-    const found = row ?? ext;
+    const { row, found } = this.findSecret(name);
     if (!found) return null;
     if (url !== undefined && !bindingAllows(found.binding as SecretBinding, url, gatewayHosts(this.env))) {
       throw new Error("Secret binding does not allow this host");
@@ -830,6 +856,12 @@ export class UserHub extends Agent<HarnessEnv> {
       : await (await this.infisical()).client.getSecretValue(name);
     this.recordUse(row ? schema.secrets : schema.externalSecrets, found);
     return value;
+  }
+
+  /** `row`: the value is in built-in Vault. */
+  private findSecret(name: string) {
+    const row = this.db.select().from(schema.secrets).where(eq(schema.secrets.name, name)).get();
+    return { row, found: row ?? this.availableExternal().find((r) => r.name === name) };
   }
 
   /** Save the date, one time each day. A use never fails because of it. */
@@ -1762,9 +1794,11 @@ export class UserHub extends Agent<HarnessEnv> {
     const saved = await this.getModelSlots();
     await this.assertChatModels(slots, saved);
     await this.assertAdvancedModels(slots.advanced, saved.advanced);
+    await assertAgentComputer(this.env.DB, this.userId, slots, saved);
     // An older app sends no Advanced Models, so the saved ones stay. Read them again: they can change during the checks.
-    const advanced = { ...(await this.getModelSlots()).advanced, ...slots.advanced };
-    const next = Object.keys(advanced).length ? { ...slots, advanced } : slots;
+    const current = await this.getModelSlots();
+    const advanced = { ...current.advanced, ...slots.advanced };
+    const next = withSavedComputer(Object.keys(advanced).length ? { ...slots, advanced } : slots, current);
     this.writeModelSlots(next);
     return next;
   }
@@ -2496,6 +2530,14 @@ export class UserHub extends Agent<HarnessEnv> {
     );
   }
 
+  /** An App can leave the catalog, for example DeepWiki (#283). Its server is then a custom MCP server of the User. */
+  private releaseOldMcpApps(): void {
+    const { mcpServers } = schema;
+    const rows = this.db.select().from(mcpServers).where(isNotNull(mcpServers.catalogId)).all();
+    for (const { id, catalogId } of rows)
+      if (!mcpApp(catalogId!)) this.db.update(mcpServers).set({ catalogId: null }).where(eq(mcpServers.id, id)).run();
+  }
+
   /** Each MCP server of the catalog has one App Account. This also repairs a change from an older version. */
   private matchMcpAccounts(): void {
     const { appAccounts, mcpServers } = schema;
@@ -2578,7 +2620,7 @@ export class UserHub extends Agent<HarnessEnv> {
             developer: mcp.developer,
             website: mcp.website,
             scope: [...mcp.scope],
-            noSignIn: mcp.noSignIn === true,
+            key: mcp.key ? { page: mcp.key.page, host: new URL(this.mcpAppUrl(toolkit, mcp.url)).host } : null,
             inComposio: inComposio(toolkit),
           }
         : null,
@@ -2985,6 +3027,8 @@ export class UserHub extends Agent<HarnessEnv> {
     const ready = () => {
       const row = this.mcpRow(id);
       check(row);
+      if (mcpAppKey(row.catalogId) && this.mcpStatus(row) === "needs-sign-in")
+        throw this.mcpProblem(row, "not-connected", NEEDS_KEY, new McpError(NEEDS_KEY, 401));
       if (this.mcpLimit(row)) throw this.mcpProblem(row, "limit", "The MCP server reached its limit");
       return row;
     };
@@ -2993,16 +3037,27 @@ export class UserHub extends Agent<HarnessEnv> {
       const access = await this.mcpAccess(ready(), refused);
       // The User can change the server or a tool during the refresh.
       const row = ready();
-      const client = this.mcpClientWith(row.url, access.token);
+      const client = this.mcpClientWith(row, access.token);
       try {
         return { result: await run(client), secrets: access.secrets };
       } catch (error) {
-        if (error instanceof McpLimitError) throw this.mcpProblem(this.saveMcpLimit(id, error), "limit", error.message);
+        // The User can replace the key during the call. This answer is not for the new one.
+        const key = mcpAppKey(row.catalogId);
+        const sameKey = async () =>
+          !key || (await this.mcpAccess(this.mcpRow(id)).catch(() => null))?.token === access.token;
+        if (error instanceof McpLimitError)
+          throw this.mcpProblem((await sameKey()) ? this.saveMcpLimit(id, error) : row, "limit", error.message);
         if (!(error instanceof McpError) || error.status === 499) throw error;
         const detail = redactSecrets(error.message, access.secrets);
-        // An App without a sign-in now asks for one. Settings must not show it as connected.
-        if (error.status === 401 && row.catalogId && !row.oauth)
-          this.db.update(schema.mcpServers).set({ status: "error" }).where(eq(schema.mcpServers.id, id)).run();
+        if (keyRefused(key, error)) {
+          if (await sameKey())
+            this.db
+              .update(schema.mcpServers)
+              .set({ status: "needs-sign-in" })
+              .where(eq(schema.mcpServers.id, id))
+              .run();
+          throw this.mcpProblem(row, "not-connected", NEEDS_KEY, new McpError(NEEDS_KEY, 401));
+        }
         if (client.callSent) {
           // The server answered, also with a refusal. All other errors give no result.
           if (error instanceof McpAnswerError || error.status < 500) throw new McpError(detail, error.status);
@@ -3028,13 +3083,36 @@ export class UserHub extends Agent<HarnessEnv> {
     }
   }
 
-  private mcpClientWith(url: string, token: string | null): McpClient {
-    const auth = token === null ? {} : { headers: { authorization: `Bearer ${token}` } };
-    return new McpClient({ url, ...auth, allowInsecureLocalhost: this.allowInsecureLocalhost });
+  /** Each request to an MCP server starts here, so no request to an App that needs a key can go out without one. */
+  private mcpClientWith(
+    { name, url, catalogId }: Pick<McpServerRow, "name" | "url" | "catalogId">,
+    token: string | null,
+  ): McpClient {
+    const key = mcpAppKey(catalogId);
+    if (key && token === null) throw new HubConflictError(`${name} needs a key`);
+    const { header, scheme } = key ?? { header: "authorization", scheme: "Bearer " };
+    const auth = token === null ? {} : { headers: { [header]: scheme + token } };
+    return new McpClient({
+      url,
+      ...auth,
+      noRedirects: key !== undefined,
+      limitText: key?.limit,
+      allowInsecureLocalhost: this.allowInsecureLocalhost,
+    });
   }
 
-  /** Without a refresh token, the sign-in ends with its access token. Duck Bot then must not show `connected`. */
+  /** The Secret that the User selected for this server is in Vault, for the host of the server. */
+  private hasMcpKey({ authSecretName, url }: Pick<McpServerRow, "authSecretName" | "url">): boolean {
+    const found = authSecretName === null ? undefined : this.findSecret(authSecretName).found;
+    return found !== undefined && bindingAllows(found.binding as SecretBinding, url, gatewayHosts(this.env));
+  }
+
+  /**
+   * Without a refresh token, the sign-in ends with its access token. Duck Bot then must not show `connected`.
+   * The same for an App without its key: from #229, or after the User deleted the Secret.
+   */
   private mcpStatus(row: McpServerRow): McpServerRow["status"] {
+    if (mcpAppKey(row.catalogId) && !this.hasMcpKey(row)) return "needs-sign-in";
     const ended = row.oauth !== null && row.oauthExpiresAt !== null && row.oauthExpiresAt <= Date.now();
     return ended && row.oauthRenews === false ? "needs-sign-in" : row.status;
   }
@@ -3116,7 +3194,9 @@ export class UserHub extends Agent<HarnessEnv> {
     raw: unknown,
     start: McpSignInStart | null,
   ): Promise<McpServerInfo | McpSignIn | McpClientRequest> {
-    const { app: catalogId = null, ...input } = this.mcpServerInput(raw);
+    const { app: catalogId = null, key, ...input } = this.mcpServerInput(raw);
+    if (catalogId && mcpAppKey(catalogId)) return this.connectAppWithKey(catalogId, input, key);
+    if (key) throw codedError("bad_request", "This App does not connect with a key");
     if (catalogId && this.hasMcpApp(catalogId)) throw new HubConflictError(`${input.name} is already connected.`);
     const id = `mcp_${crypto.randomUUID()}`;
     const row = {
@@ -3138,13 +3218,12 @@ export class UserHub extends Agent<HarnessEnv> {
       updatedAt: Date.now(),
     };
     const { token, secrets } = await this.mcpAccess({ ...row, status: "connected" });
-    const client = this.mcpClientWith(row.url, token);
+    const client = this.mcpClientWith(row, token);
     let status: "connected" | "needs-sign-in" | "error" = "connected";
     try {
       row.tools = this.reviewTools(await client.listTools(), secrets);
     } catch (error) {
-      const canSignIn = !row.authSecretName && !(catalogId && mcpApp(catalogId)?.mcp.noSignIn);
-      if (start && input.signIn && canSignIn && (error as { status?: number }).status === 401) {
+      if (start && input.signIn && !row.authSecretName && (error as { status?: number }).status === 401) {
         const signIn = await this.startMcpSignIn(row, input.signIn, client.challenge, start, input.client);
         if (signIn) return signIn;
       }
@@ -3168,14 +3247,132 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   /** The User sends an address, or an App of the catalog. The address of an App comes only from the catalog. */
-  private mcpServerInput(raw: unknown): AddMcpServerInput & { app?: string } {
+  private mcpServerInput(raw: unknown): AddMcpServerInput & { app?: string; key?: McpAppKeyInput } {
     const chosen = ConnectMcpAppInput.safeParse(raw);
     if (!chosen.success) return AddMcpServerInput.parse(raw);
-    const { app, signIn, client } = chosen.data;
+    const { app, signIn, client, key } = chosen.data;
     const entry = mcpApp(app);
     if (!entry) throw codedError("bad_request", "This App does not connect through an MCP server");
+    return { app, name: entry.name, url: this.mcpAppUrl(app, entry.mcp.url), signIn, client, key };
+  }
+
+  private mcpAppUrl(app: string, url: string): string {
     const base = this.env.APP_MCP_BASE_URL;
-    return { app, name: entry.name, url: base ? `${base}/${app}/mcp` : entry.mcp.url, signIn, client };
+    return base ? `${base}/${app}/mcp` : url;
+  }
+
+  /**
+   * Connects an App with a key of the User, or replaces its key. The key must work first: a refused key saves
+   * nothing, and an old connection stays as it was. The server keeps its id, so its tools and its Bots stay.
+   */
+  private async connectAppWithKey(
+    app: string,
+    { name, url }: Pick<AddMcpServerInput, "name" | "url">,
+    given: McpAppKeyInput | undefined,
+  ): Promise<McpServerInfo> {
+    const { mcpServers } = schema;
+    const key = mcpAppKey(app)!;
+    if (!given) throw new HubConflictError(`${name} needs a key. Add it on the page of the App.`);
+    const find = () => this.db.select().from(mcpServers).where(eq(mcpServers.catalogId, app)).get();
+    const before = find();
+    let value: string;
+    if ("value" in given) value = given.value;
+    else {
+      if (!this.hasMcpKey({ authSecretName: given.secret, url }))
+        throw new HubConflictError(`This Secret is not in Vault for ${new URL(url).host}.`);
+      value = await this.resolveSecretValue(given.secret, url);
+    }
+    // The pause after a limit is for one key. A different key has its own limit.
+    if (before && this.mcpLimit(before) && this.hasMcpKey(before)) {
+      const { token } = await this.mcpAccess(before);
+      if (token === value) throw new HubConflictError(`${name} reached its limit. Try again later.`);
+    }
+    const server = { name, url, catalogId: app };
+    let found: McpTool[];
+    try {
+      found = await this.mcpClientWith(server, value).listTools();
+      if (key.check) {
+        const answer = await this.mcpClientWith(server, value).callTool(key.check.tool, key.check.arguments);
+        // A vendor can also give the refusal as a usual result.
+        if (typeof answer === "string" && key.check.refused.test(answer)) throw new McpAnswerError(answer, 401);
+      }
+    } catch (error) {
+      logEvent("warn", "mcp.app_not_connected", { userId: this.userId, toolkit: app, ...errorFields(error) });
+      let what = "did not connect. Try again.";
+      if (keyRefused(key, error)) what = "refused this key. Check the key, or create a new one.";
+      else if (error instanceof McpLimitError) what = "reached its limit for this key. Try again later.";
+      else if (error instanceof McpAnswerError) what = "could not test this key. Check your account there.";
+      throw new HubConflictError(`${name} ${what}`);
+    }
+    const save = (authSecretName: string) => {
+      const server = find();
+      if (before && !server) throw new HubConflictError(`${name} was disconnected.`);
+      // A refresh knows from this time that the key changed.
+      const now = Math.max(Date.now(), (server?.updatedAt ?? 0) + 1);
+      const values = {
+        authSecretName,
+        status: "connected" as const,
+        limit: null,
+        tools: this.reviewTools(found, [value], server?.tools as StoredMcpTool[] | undefined),
+        updatedAt: now,
+      };
+      if (server) this.db.update(mcpServers).set(values).where(eq(mcpServers.id, server.id)).run();
+      else {
+        const id = `mcp_${crypto.randomUUID()}`;
+        const toolPrefix = mcpToolPrefix({ id, name });
+        this.db
+          .insert(mcpServers)
+          .values({ id, name, url, catalogId: app, toolPrefix, createdAt: now, ...values })
+          .run();
+      }
+      this.matchMcpAccounts();
+    };
+    if ("secret" in given) save(given.secret);
+    else {
+      const { header, scheme } = key;
+      const binding = { host: new URL(url).host, header, scheme };
+      const taken = new Set<string>();
+      for (;;) {
+        const name = this.appSecretName(key, before, taken);
+        try {
+          const secret = { name, kind: "app" as const, vendor: null, binding, value };
+          await this.saveSecretImpl(secret, () => save(name), true);
+          break;
+        } catch (error) {
+          // Infisical has a Secret with this name that Duck Bot does not know.
+          if (!(error instanceof InfisicalError) || error.status !== 409 || taken.size >= 9) throw error;
+          taken.add(name);
+        }
+      }
+    }
+    return this.toMcp(find()!);
+  }
+
+  /**
+   * The Secret for a new key of an App. Only a key that Duck Bot saved for this App, and that no other server
+   * uses, gets a new value. A Secret of the User never changes without a question.
+   */
+  private appSecretName(
+    { secretName }: McpAppKey,
+    server: McpServerRow | undefined,
+    taken: ReadonlySet<string>,
+  ): string {
+    const mine = server?.authSecretName;
+    if (mine && !taken.has(mine) && this.findSecret(mine).found?.kind === "app") {
+      const users = this.db.select().from(schema.mcpServers).where(eq(schema.mcpServers.authSecretName, mine)).all();
+      if (users.length === 1) return mine;
+    }
+    const { secrets, externalSecrets } = schema;
+    const used = new Set(
+      [
+        ...[...taken].map((name) => ({ name })),
+        ...this.db.select({ name: secrets.name }).from(secrets).all(),
+        ...this.db.select({ name: externalSecrets.name }).from(externalSecrets).all(),
+      ].map((r) => r.name),
+    );
+    let name = secretName;
+    for (let n = 2; used.has(name); n += 1) name = `${secretName}_${n}`;
+    return name;
   }
 
   /** One MCP account for each App of the catalog. More come with #238. */
@@ -3249,7 +3446,7 @@ export class UserHub extends Agent<HarnessEnv> {
     if (!row.oauth) throw new HubConflictError("This server has no sign-in page");
     if (this.mcpLimit(row)) throw new HubConflictError(`${row.name} reached its limit. Try again later.`);
     // Only a request without a token gives the data of the sign-in.
-    const client = this.mcpClientWith(row.url, null);
+    const client = this.mcpClientWith(row, null);
     const asked = await client.listTools().then(
       () => false,
       (error: unknown) => (error as McpError).status === 401,
@@ -3333,7 +3530,7 @@ export class UserHub extends Agent<HarnessEnv> {
       const now = Date.now();
       const { access_token: token } = connection.tokens;
       const secrets = secretsOf(connection);
-      const found = await this.mcpClientWith(row.url, token).listTools();
+      const found = await this.mcpClientWith(row, token).listTools();
       const oauth = await this.seal(connection, id, MCP_OAUTH);
       const oauthClientId = ownClient ? connection.client.client_id : null;
       const server = this.findMcpRow(id);
@@ -3403,6 +3600,7 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async refreshCustomMcpServerImpl(id: string): Promise<McpServerInfo> {
+    const before = this.mcpRow(id);
     const values: { status: McpServerRow["status"]; tools?: StoredMcpTool[] } = { status: "connected" };
     try {
       const { result, secrets } = await this.withMcpServer(id, (client) => client.listTools());
@@ -3413,13 +3611,15 @@ export class UserHub extends Agent<HarnessEnv> {
       // The row shows a limit and an ended sign-in.
       if (reason === "limit" || reason === "sign-in") return this.toMcp(this.mcpRow(id));
       const { status } = ((error as Error).cause ?? error) as { status?: number };
-      const { catalogId, oauth } = this.mcpRow(id);
-      // An App without a sign-in has no sign-in page, so `Sign in` cannot help.
-      values.status = status === 401 && !(catalogId && !oauth) ? "needs-sign-in" : "error";
+      // The row of an App shows that it needs a key.
+      if (status === 401 && mcpAppKey(this.mcpRow(id).catalogId)) return this.toMcp(this.mcpRow(id));
+      values.status = status === 401 ? "needs-sign-in" : "error";
     }
-    // Another call can end the sign-in while the list loads. This answer is then too old.
+    // Another call can end the sign-in, or show that the key is refused, while the list loads. This answer is then too old.
     const now = this.mcpRow(id);
-    if (now.oauth && this.mcpStatus(now) === "needs-sign-in") return this.toMcp(now);
+    const key = mcpAppKey(now.catalogId);
+    if ((now.oauth || key) && this.mcpStatus(now) === "needs-sign-in") return this.toMcp(now);
+    if (key && now.updatedAt !== before.updatedAt) return this.toMcp(now);
     this.db
       .update(schema.mcpServers)
       .set({ ...values, updatedAt: Date.now() })

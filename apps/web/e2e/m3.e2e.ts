@@ -265,6 +265,26 @@ describe("M3 Coding Agents on a paired Desktop", () => {
       await api.updateBotSettings(BOT, { execution: "cloud", workingFolder: null });
     }
   });
+  it("runs Codex on the computer of the Model Slot, and refuses a computer that is not in the account", async () => {
+    // `Runs on` stays Duck Bot cloud.
+    const desktopId = (await api.getComputers()).desktops[0]!.id;
+    await expect(
+      api.setBotBrain(BOT, { agent: "codex", agentComputer: `dsk_${"0".repeat(26)}` }),
+    ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("not in your account") });
+    await api.setBotBrain(BOT, { agent: "codex", agentComputer: desktopId });
+    await api.updateBotSettings(BOT, { projectFolder: { desktopId, folder: repo } });
+    try {
+      // An older app sends no computer.
+      expect((await api.setBotBrain(BOT, { agent: "codex" })).brain.agentComputer).toBe(desktopId);
+      const id = send("Check the project again");
+      await until(async () => (await api.listTurns(BOT)).find((t) => t.runId === id && t.status === "done"));
+      const run = (await api.listCodingRuns(BOT)).runs.find((r) => r.turnRunId === id);
+      expect(run).toMatchObject({ agent: "codex", executor: "desktop", desktopId, status: "succeeded" });
+      expect((await api.getBotSettings(BOT)).execution).toBe("cloud");
+    } finally {
+      await api.setBotBrain(BOT, {});
+    }
+  });
   it("uses the explicit Desktop Claude login without sending a Vault key", async () => {
     await api.updateBotSettings(BOT, { execution: "desktop", workingFolder: repo });
     await api.setBotBrain(BOT, {

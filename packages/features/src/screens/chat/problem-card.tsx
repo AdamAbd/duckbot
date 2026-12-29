@@ -1,5 +1,6 @@
-import { useApps, useMcpServers, useModelSlots, useSettingsOfBots, useVendors } from "@duckbot/data";
+import { useApps, useComputers, useMcpServers, useModelSlots, useSettingsOfBots, useVendors } from "@duckbot/data";
 import {
+  CODING_AGENT_LABELS,
   canonicalModelId,
   entryProvider,
   interactiveBrain,
@@ -11,6 +12,7 @@ import {
 } from "@duckbot/domain";
 import { ErrorCard } from "@duckbot/ui";
 import { useEffect } from "react";
+import { slotComputer } from "../computer/agent-computers";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { dayKey, hm, shortDay, useTimezone } from "../desk/shared";
 import { modelLabel, providerLabel, providerProblem } from "../settings/catalog";
@@ -43,6 +45,8 @@ export function ProblemCard({
       return <McpCard problem={problem} onRetry={onRetry} />;
     case "model-stopped":
       return <ModelStoppedCard bot={bot} problem={problem} onRetry={onRetry} />;
+    case "agent-computer":
+      return <AgentComputerCard bot={bot} problem={problem} />;
     case "model":
       return <Failed description={problem.description} onRetry={onRetry} />;
     case "failed":
@@ -140,6 +144,35 @@ function ModelStoppedCard({
   );
 }
 
+/** No `Try again`: a message for one computer never starts again on a different one. */
+function AgentComputerCard({
+  bot,
+  problem: { agent, reason, backup },
+}: {
+  bot: string;
+  problem: Extract<TurnProblem, { kind: "agent-computer" }>;
+}) {
+  const choose = useChooseModel();
+  const slots = useModelSlots().data;
+  const computers = useComputers().data;
+  const brain = useSettingsOfBots([bot])[0]?.data?.brain;
+  if (reason === "changed")
+    return <ErrorCard title="The computer changed" description="Nothing started. Choose the project again." />;
+  const now = slots && brain && interactiveBrain(slots, brain);
+  // The User selected a different Model or computer after this Turn.
+  const repaired = now?.agentComputer && computers && !slotComputer(computers, now).problem;
+  if (backup && now && (now.agent !== agent || repaired)) return null;
+  const name = agent ? CODING_AGENT_LABELS[agent] : "The coding agent";
+  return (
+    <ErrorCard
+      title={`${name} has no computer`}
+      description={`Its computer is not in your account.${backup ? " Your provider model answered." : ""}`}
+      retryLabel="Choose Model"
+      onRetry={() => choose("main", brain?.agent || brain?.main ? bot : undefined)}
+    />
+  );
+}
+
 function AppSignInCard({ app, name, onRetry }: { app: string; name: string; onRetry?: (() => void) | undefined }) {
   const openSettings = useOpenSettings();
   const apps = useApps();
@@ -165,14 +198,7 @@ function McpCard({
 }) {
   const zone = useTimezone();
   if (reason === "sign-in") return <McpSignInCard server={server} name={name} onRetry={onRetry} />;
-  if (reason === "not-connected")
-    return (
-      <ErrorCard
-        title={`${name} did not connect`}
-        description="The server did not answer correctly."
-        {...(onRetry ? { onRetry } : {})}
-      />
-    );
+  if (reason === "not-connected") return <McpNotConnectedCard server={server} name={name} onRetry={onRetry} />;
   const key = resetsAt && dayKey(resetsAt, zone);
   const day = key && key !== dayKey(new Date(), zone) ? `${shortDay(key)}, ` : "at ";
   return (
@@ -181,6 +207,38 @@ function McpCard({
       description={
         resetsAt ? `It works again ${day}${hm(resetsAt, zone)}.` : `${name} did not say when it works again.`
       }
+    />
+  );
+}
+
+/** An App without its key, or a server that does not work. */
+function McpNotConnectedCard({
+  server,
+  name,
+  onRetry,
+}: {
+  server: string;
+  name: string;
+  onRetry?: (() => void) | undefined;
+}) {
+  const openSettings = useOpenSettings();
+  const servers = useMcpServers();
+  useFresh(servers);
+  const row = servers.data?.find((s) => s.id === server);
+  if (row?.app && row.status === "needs-sign-in" && !row.signedIn)
+    return (
+      <ErrorCard
+        title={`${name} did not connect`}
+        description={`${name} needs a new key.`}
+        retryLabel="Add key"
+        onRetry={() => openSettings("apps", { app: row.app! })}
+      />
+    );
+  return (
+    <ErrorCard
+      title={`${name} did not connect`}
+      description="The server did not answer correctly."
+      {...(onRetry ? { onRetry } : {})}
     />
   );
 }

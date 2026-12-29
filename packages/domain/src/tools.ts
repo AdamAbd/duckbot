@@ -5,6 +5,7 @@ import { CustomProviderFailure, CustomProviderId } from "./custom-provider";
 import { Id, Slug, Timestamp } from "./ids";
 import { OptionalModelType } from "./model-catalog";
 import { ActionClass } from "./policy";
+import { SecretName } from "./vault";
 
 /**
  * Tool registry, Apps (Composio BYOK), custom HTTPS MCP servers, Skills, and Composer
@@ -79,8 +80,8 @@ export const AppDetails = z.object({
       website: z.string(),
       /** What the server can do, from the documentation of the vendor. */
       scope: z.array(z.object({ actionClass: ActionClass, text: z.string() })),
-      /** The server gives its tools without a sign-in. */
-      noSignIn: z.boolean().optional(),
+      /** The App connects with a key of the User. `page`: where they get it. `host`: the only place where it goes. */
+      key: z.object({ page: z.url(), host: z.string() }).nullish(),
       /** Composio also has this App, for example for Triggers. */
       inComposio: z.boolean().optional(),
     })
@@ -212,11 +213,20 @@ export const AddMcpServerInput = z.object({
 });
 export type AddMcpServerInput = z.infer<typeof AddMcpServerInput>;
 
+/** The key of the User for an App: a new value, or a Secret in Vault that the User selected. */
+export const McpAppKeyInput = z.union([
+  z.strictObject({ value: ClientValue.min(8) }),
+  z.strictObject({ secret: SecretName }),
+]);
+export type McpAppKeyInput = z.infer<typeof McpAppKeyInput>;
+
 /** Connect an App of the catalog through the MCP server of its vendor. The address comes from the catalog. */
 export const ConnectMcpAppInput = z.strictObject({
   app: z.string().regex(/^[a-z0-9_-]{1,64}$/),
   signIn: z.enum(["web", "app"]),
   client: McpClientInput.optional(),
+  /** For an App that connects with a key. When the App is connected, it replaces the key. */
+  key: McpAppKeyInput.optional(),
 });
 export type ConnectMcpAppInput = z.infer<typeof ConnectMcpAppInput>;
 

@@ -1,5 +1,13 @@
-import { useActiveWork, useActivityLog, useBotSettings, useComputers, useStopRun, type LiveStore } from "@duckbot/data";
-import type { ActiveWork } from "@duckbot/domain";
+import {
+  useActiveWork,
+  useActivityLog,
+  useBotSettings,
+  useComputers,
+  useModelSlots,
+  useStopRun,
+  type LiveStore,
+} from "@duckbot/data";
+import { interactiveBrain, type ActiveWork } from "@duckbot/domain";
 import {
   ActionDialog,
   ActivityLogRow,
@@ -27,6 +35,7 @@ import { Monitor, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { BotComputer } from "../computer/bot-computer";
+import { slotComputer } from "../computer/agent-computers";
 import { computerNameOf } from "../computer/computer-name";
 import { Loaded, LoadFailure } from "../desk/load-failure";
 import { dayKey, hm, shortDay, useNow, useTimezone } from "../desk/shared";
@@ -147,13 +156,19 @@ function CurrentWork({
   const timeZone = useTimezone();
   const settings = useBotSettings(bot);
   const computers = useComputers();
-
+  const slots = useModelSlots();
   // After a failed request, work that ran before keeps its Stop.
   const [current, ...others] = (!query.isPaused && query.data) || [];
+  // Only chat uses the computer of the Coding Agent. When it is not ready, a BYOK Model works with `Runs on`.
+  const slot =
+    slots.data && settings.data && (!current || current.origin === "user")
+      ? slotComputer(computers.data, interactiveBrain(slots.data, settings.data.brain)).computer
+      : undefined;
+  const agentComputer = slot?.state === "Offline" || slot?.state === "Asleep" ? undefined : slot?.id;
   const computer =
     current?.computerName ??
     (settings.data && computers.data
-      ? (computerNameOf(settings.data, computers.data) ?? "No computer")
+      ? (computerNameOf(settings.data, computers.data, agentComputer) ?? "No computer")
       : settings.isError || computers.isError || settings.isPaused || computers.isPaused
         ? "Computer not known"
         : "Loading…");

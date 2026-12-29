@@ -433,6 +433,26 @@ describe("an error in the thread", () => {
     await waitFor(() => expect(screen.queryByText("Model not available")).toBeNull());
   });
 
+  it("tells that the Coding Agent has no computer, and opens the choice (#208)", async () => {
+    const problem = { code: "agent_computer", agent: "codex", reason: "removed" };
+    const c = await openChat({
+      turns: [turn("r1", "done", { problem })],
+      slots: { agent: "codex", agentComputer: "dsk_gone" },
+    });
+    expect(await screen.findByText("Its computer is not in your account. Your provider model answered.")).toBeTruthy();
+    expect(await card("Codex has no computer")).toEqual(["Choose Model"]);
+    fireEvent.click(screen.getByRole("button", { name: "Choose Model" }));
+    expect(c.navigate.mock.calls.at(-1)![0]).toMatchObject({ search: { settings: "models", slot: "main" } });
+    c.server.slots = uses("gpt-6-luna");
+    await c.refresh();
+    await waitFor(() => expect(screen.queryByText("Codex has no computer")).toBeNull());
+  });
+
+  it("does not offer to send a message again on a different computer (#208)", async () => {
+    await openChat(failed({ code: "agent_computer", agent: "codex", reason: "changed" }));
+    expect(await card("The computer changed")).toEqual([]);
+  });
+
   it("tells that the Backup Model answers, and names no cause that it does not know", async () => {
     const step = { id: "s1", runId: "r1", kind: "failover", label: "Switched to Backup Model", status: "done" };
     await openChat({ turns: [turn("r1", "done", { steps: [{ ...step, startedAt: NOW, endedAt: NOW }] })] });
@@ -467,6 +487,17 @@ describe("an error in the thread", () => {
     c.server.mcp = [{ id: "mcp_1", status: "connected" }];
     await c.refresh();
     expect(await card("Couldn't finish")).toEqual(["Try again"]);
+  });
+
+  it("says that an App needs a new key, and opens the page of the App", async () => {
+    const c = await openChat({
+      ...failed({ code: "mcp", server: "mcp_1", name: "Exa", reason: "not-connected", resetsAt: null }),
+      mcp: [{ id: "mcp_1", app: "exa", status: "needs-sign-in", signedIn: false }],
+    });
+    await screen.findByText("Exa needs a new key.");
+    expect(await card("Exa did not connect")).toEqual(["Add key"]);
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    expect(c.navigate.mock.calls.at(-1)![0]).toMatchObject({ search: { settings: "apps", app: "exa" } });
   });
 
   it("offers Try again for an MCP server that did not connect", async () => {

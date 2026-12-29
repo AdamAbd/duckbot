@@ -44,11 +44,6 @@ const BY_APP: Record<string, Prompts> = {
     "Find the current Tailwind CSS setup steps in Context7.",
     "Show a Zod example from Context7.",
   ],
-  deepwiki: [
-    "What does the repository facebook/react do? Ask DeepWiki.",
-    "How is the code of vitejs/vite organized? Ask DeepWiki.",
-    "Which wiki pages does DeepWiki have for honojs/hono?",
-  ],
   huggingface: [
     "Which models are popular on Hugging Face today?",
     "Find a small speech-to-text model on Hugging Face.",

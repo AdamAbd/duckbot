@@ -37,7 +37,7 @@ A language model from an AI vendor that Duck Bot accesses with a BYOK Key owned 
 *Do not use*: LLM
 
 **Model Slots**
-Three named Model assignments with global defaults and per-Bot overrides. **Main Model** handles primary turns, **Background Model** handles titles, summaries, Heartbeats, and Dreaming, and **Backup Model** handles failover.
+Three named Model assignments with global defaults and per-Bot overrides. **Main Model** handles primary turns, **Background Model** handles titles, summaries, Heartbeats, and Dreaming, and **Backup Model** handles failover. A Coding Agent in the Main Model slot has its computer in the same slot.
 *Do not use*: Primary model, Background tasks
 
 **Custom provider**
@@ -69,14 +69,14 @@ The private directory for one Bot on a Computer. A Bot can use this directory wi
 
 **Working folder**
 
-The project directory where a Bot starts its work on one Desktop or Computer. The User selects it from the list `Folders` in Bot Panel → `Computers`. The list shows each folder that the Bot can use. Desktop checks access before each Run.
+The project directory where a Bot starts its work on one Desktop or Computer. The User selects it from the list `Folders` in Bot Panel → `Computers`. A Coding Agent on a different Desktop has its own folder there. The list shows each folder that the Bot can use. Desktop checks access before each Run.
 
 **Coding Agent**
 An official vendor coding tool: Claude Code, Codex, or Antigravity (`agy`). A Bot invokes the unmodified binary as a tool on a Desktop or Computer. Each Coding Agent on each Desktop or Computer is a separate choice. OpenCode is a proposal in [M36](docs/roadmap/phase-3-models.md).
 *Do not use*: Engine, agent (standalone)
 
 **BYOK Key**
-An API key owned by the User for a third-party service (Model vendor, Composio, Instabox, or Infisical).
+An API key owned by the User for a third-party service (Model vendor, vendor of an App, Composio, Instabox, or Infisical).
 *Do not use*: API token, credential
 
 ## Interaction and Shell

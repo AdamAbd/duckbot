@@ -1225,7 +1225,10 @@ export function useMcpServers() {
   return useAuthQuery({ queryKey: queryKeys.mcp, queryFn: () => api.listMcpServers() });
 }
 
-function useMcpMutation<B, R>(fn: (api: ApiClient, body: B) => Promise<R>) {
+function useMcpMutation<B, R>(
+  fn: (api: ApiClient, body: B) => Promise<R>,
+  also: ReadonlyArray<readonly string[]> = [],
+) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
@@ -1234,12 +1237,12 @@ function useMcpMutation<B, R>(fn: (api: ApiClient, body: B) => Promise<R>) {
     gcTime: 0,
     networkMode: "always",
     // Also after an error: a tool that changed must show its new definition.
-    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.mcp }),
+    onSettled: () => Promise.all([queryKeys.mcp, ...also].map((queryKey) => qc.invalidateQueries({ queryKey }))),
   });
 }
 
 export function useAddMcpServer() {
-  return useMcpMutation((api, body: RouteBody<"addMcpServer">) => api.addMcpServer(body));
+  return useMcpMutation((api, body: RouteBody<"addMcpServer">) => api.addMcpServer(body), [queryKeys.secrets]);
 }
 
 const SIGN_IN_POLL_MS = 2_000;

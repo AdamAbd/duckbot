@@ -23,6 +23,7 @@ import {
   type QuoteSource,
   withFileNames,
 } from "@duckbot/domain";
+import { agentDesktopOf } from "../computer/computer-name";
 import { ProjectPicker } from "../computer/project-picker";
 import { useIsMutating } from "@tanstack/react-query";
 import {
@@ -322,8 +323,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   /** The text of the project picker for the Composer. The User can remove a file while the picker is open. */
   const promptText = (text: string) => withTokens(keepFileNames(splitFileNames(text), uploads.uploads)).trim();
   const slots = useModelSlots();
-  const agent =
-    settings.data && slots.data ? interactiveBrain(slots.data, settings.data.brain).agent : settings.data?.brain?.agent;
+  const chosen = settings.data && slots.data ? interactiveBrain(slots.data, settings.data.brain) : settings.data?.brain;
+  const agent = chosen?.agent;
+  /** The Desktop of the Coding Agent and the folder of the Bot there. Null: it runs on a cloud Computer or not at all. */
+  const agentDesktop = agentDesktopOf(settings.data, chosen?.agentComputer);
   const sendText = (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
@@ -354,9 +357,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     if (
       !working &&
       agent &&
-      settings.data?.execution === "desktop" &&
+      agentDesktop &&
       (/^\/project\s+./i.test(text) ||
-        (!settings.data.workingFolder &&
+        (!agentDesktop.workingFolder &&
           /\b(repo(sitory)?|codebase|pull request|project|proyek|fix (the )?bug|perbaiki bug)\b/i.test(text)))
     ) {
       // As the text, the Quote leaves the Composer, unless the Composer keeps them.
@@ -590,7 +593,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   ) : projectPrompt && settings.data && agent ? (
     <ProjectPicker
       bot={bot}
-      desktopId={settings.data.desktopId}
+      desktopId={agentDesktop?.desktopId}
+      slotDesktop={!!chosen?.agentComputer}
       codex={agent === "codex"}
       onCancel={() => {
         if (!projectPrompt.kept) {

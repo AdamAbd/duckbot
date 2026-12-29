@@ -81,6 +81,10 @@ export interface McpClientOptions {
   url: string;
   /** Headers with a Vault Secret. They go only to the origin of `url`. */
   headers?: Record<string, string>;
+  /** Refuse each redirect, also to the same origin. */
+  noRedirects?: boolean;
+  /** More words for a limit, from this vendor. */
+  limitText?: RegExp | undefined;
   fetch?: typeof fetch;
   allowInsecureLocalhost?: boolean;
 }
@@ -205,6 +209,7 @@ export class McpClient {
       const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
       if (!location && !(notification && res.ok)) return res;
       await res.body?.cancel();
+      if (location && this.options.noRedirects) throw new McpError("The MCP server moved to a different address.", 502);
       // A notification has no answer, and the SDK would read an open body to its end.
       if (!location) return new Response(null, { status: 202 });
       // Only these two keep the method and the body.
@@ -267,7 +272,9 @@ export class McpClient {
       );
       const text = (result.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : `[${c.type}]`)).join("\n");
       if (result.isError)
-        throw LIMIT_TEXT.test(text) ? new McpLimitError(null) : new McpAnswerError(text || "The MCP tool failed", 502);
+        throw LIMIT_TEXT.test(text) || this.options.limitText?.test(text)
+          ? new McpLimitError(null)
+          : new McpAnswerError(text || "The MCP tool failed", 502);
       return result.structuredContent ?? text;
     });
   }

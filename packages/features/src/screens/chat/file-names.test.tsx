@@ -308,6 +308,39 @@ describe("with the project picker open", () => {
   });
 });
 
+it("asks for a project on the Desktop of the Model Slot, and remembers it without a change of `Runs on`", async () => {
+  const [A, B] = [`dsk_${"0".repeat(25)}1`, `dsk_${"0".repeat(25)}2`];
+  const mac = (id: string, name: string, path: string) => ({
+    id,
+    name,
+    presence: "online",
+    folders: [{ path, name: "app" }],
+    agents: [],
+  });
+  const updateBotSettings = vi.fn(async () => ({}));
+  const c = await openChat([], {
+    getBotSettings: async () => ({
+      execution: "cloud",
+      desktopId: A,
+      workingFolder: "/a/app",
+      mode: "simple",
+      brain: { agent: "codex", agentComputer: B },
+    }),
+    getModelSlots: async () => ({}),
+    getComputers: async () => ({ desktops: [mac(A, "A", "/a/app"), mac(B, "B", "/b/app")] }),
+    updateBotSettings,
+  } as never);
+  c.type("Fix the bug");
+  await c.enter();
+  await c.click("Remember for this Bot");
+  await c.click("/b/app");
+  await waitFor(() =>
+    expect(updateBotSettings).toHaveBeenCalledExactlyOnceWith("chief-of-staff", {
+      projectFolder: { desktopId: B, folder: "/b/app" },
+    }),
+  );
+});
+
 it("sends text of the User that looks like a File Name", async () => {
   const c = await openChat();
   c.type("Use [[file:abc:notes]] now");

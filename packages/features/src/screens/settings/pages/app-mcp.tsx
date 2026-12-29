@@ -39,6 +39,7 @@ import { appPrompts } from "../app-prompts";
 import { appLogo, mcpServerProblem, relativeDay } from "../catalog";
 import { ConfirmDialog, LoadingRows, RetryButton, errorMessage, failedToLoad } from "../parts";
 import { ConnectButton, DisconnectDialog, useConnectFlow, useSyncConnections } from "./app-connect";
+import { AppKeyDialog } from "./app-key";
 import { Example, TriggerWebhook, accountRow, toolCount, toolRow } from "./app-parts";
 import { Prompts, UsedBy, useBotsWith, usePromptChat } from "./detail-parts";
 import { ClientIdForm, useClientIdRequest } from "./mcp-client-id";
@@ -112,8 +113,8 @@ function WhatItCanDo({
         }))}
       />
       <Text className="text-sm text-muted-foreground">
-        {details.data.mcp?.noSignIn ? "You see each tool after you connect." : "You see each tool after you sign in."}{" "}
-        Bots use only the tools that you confirm.
+        {details.data.mcp?.key ? "You see each tool after you connect." : "You see each tool after you sign in."} Bots
+        use only the tools that you confirm.
       </Text>
     </Box>
   );
@@ -273,6 +274,7 @@ export function McpAppDetailsPage({
   const refresh = useRefreshMcpServer();
   const remove = useRemoveMcpServer();
   const [disconnecting, setDisconnecting] = useState(false);
+  const [askingKey, setAskingKey] = useState(false);
   const used = useBotsWith((settings) => !server || !settings.disabledMcpServers.includes(server.id));
   const usable = server?.status === "connected" && server.tools.some((t) => t.actionClass !== null);
   const usedComposio = useBotsWith((settings) => !settings.disabledApps.includes(app.toolkit));
@@ -289,6 +291,11 @@ export function McpAppDetailsPage({
   const prompts = appPrompts(app);
   const canChat = usable || connection?.status === "connected";
   const info = details.data?.mcp;
+  const appKey = info?.key;
+  // Without a sign-in, only a new key can repair the connection.
+  const needsKey = server?.status === "needs-sign-in" && !server.signedIn;
+  let signInLabel = server ? "Sign in" : "Connect";
+  if (needsKey) signInLabel = "Add key";
   let action;
   if (usable)
     action = (
@@ -312,13 +319,15 @@ export function McpAppDetailsPage({
     action = (
       <Button
         size="sm"
-        disabled={(!server && !details.data) || connect.flow.signIn !== null || connect.clientId.state !== null}
+        disabled={
+          ((!server || needsKey) && !details.data) || connect.flow.signIn !== null || connect.clientId.state !== null
+        }
         loading={connect.connecting}
         loadingLabel="Connecting…"
-        aria-label={server ? `Sign in to ${app.name}` : `Connect ${app.name}`}
-        onClick={() => connect.start()}
+        aria-label={server && !needsKey ? `Sign in to ${app.name}` : `${signInLabel} ${app.name}`}
+        onClick={() => (appKey ? setAskingKey(true) : connect.start())}
       >
-        {server ? "Sign in" : "Connect"}
+        {signInLabel}
       </Button>
     );
   const error = connect.error ?? (refresh.error ? errorMessage(refresh.error) : null);
@@ -344,6 +353,7 @@ export function McpAppDetailsPage({
                   {server.clientId ? (
                     <DropdownMenuItem onSelect={() => connect.start("change")}>Change client ID</DropdownMenuItem>
                   ) : null}
+                  {appKey ? <DropdownMenuItem onSelect={() => setAskingKey(true)}>Replace key</DropdownMenuItem> : null}
                   <DropdownMenuItem variant="destructive" onSelect={() => setDisconnecting(true)}>
                     Disconnect
                   </DropdownMenuItem>
@@ -360,6 +370,15 @@ export function McpAppDetailsPage({
       ) : null}
       <ClientIdForm name={app.name} asked={connect.clientId} pending={connect.connecting} onSubmit={connect.start} />
       <SignInCard name={app.name} flow={connect.flow} />
+      {askingKey && appKey ? (
+        <AppKeyDialog
+          app={app}
+          appKey={appKey}
+          server={server}
+          onClose={() => setAskingKey(false)}
+          onConnected={onReview}
+        />
+      ) : null}
       {!canChat ? <Example prompt={prompts[0]} /> : bot ? <Prompts prompts={prompts} onStart={openChat} /> : null}
       {server ? <ListSection legend="Account" items={[serverRow(server)]} /> : null}
       <WhatItCanDo server={server} details={details} onReview={onReview} />
@@ -383,7 +402,7 @@ export function McpAppDetailsPage({
         description={
           connection
             ? `Bots lose the tools of the ${appSource(app.name, "mcp")}. The connection through Composio stays.`
-            : "Bots can't use this App until you connect it again."
+            : `Bots can't use this App until you connect it again.${appKey ? " The key stays in your Vault." : ""}`
         }
         confirmLabel="Disconnect"
         pendingLabel="Disconnecting…"
