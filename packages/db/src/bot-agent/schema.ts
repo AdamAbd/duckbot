@@ -206,6 +206,8 @@ export const triggers = sqliteTable("triggers", {
   debounceMs: integer("debounce_ms").default(60000).notNull(),
   lastFiredAt: ms("last_fired_at"),
   title: text("title").default("").notNull(),
+  /** ID of its App Account in `UserHub`. Null: nobody knows it, so no event wakes the Trigger. */
+  accountId: text("account_id"),
   createdAt: ms("created_at").notNull(),
 });
 

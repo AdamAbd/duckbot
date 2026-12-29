@@ -947,6 +947,25 @@ describe("Trigger Approval (#120)", () => {
     ]);
   });
 
+  it("shows the account by its name and address, and not its ID (#235)", () => {
+    const accountOf = { app: "GitHub", name: "Work", identity: "alex@example.com" };
+    const input = { ...created, account: "acc_1", accountOf };
+    const rows = approvalRows({ ...create, input }, "Chief of Staff");
+    expect(rows).toContainEqual({ label: "Account", value: "Work · alex@example.com" });
+    expect(JSON.stringify(rows)).not.toContain("acc_1");
+    expect(approvalDescription("Chief of Staff", { ...create, input })).toBe(
+      "Chief of Staff wants to start work when this happens in GitHub.",
+    );
+    const resume = {
+      triggerId: "trg_1",
+      trigger: { ...created, status: "paused", account: "acc_1" },
+      account: "acc_1",
+    };
+    const saved = approvalRows({ toolName: "resume_trigger", input: { ...resume, accountOf } }, "Chief of Staff");
+    expect(saved.filter((r) => r.label === "Account")).toHaveLength(1);
+    expect(JSON.stringify(saved)).not.toContain("acc_1");
+  });
+
   it("has no values on the docked card, and says that nothing changed", () => {
     for (const toolName of ["create_trigger", "pause_trigger", "resume_trigger"])
       expect(dockedDescription({ ...create, toolName })).toBe("Open the card to see all values.");

@@ -1,0 +1,1 @@
+ALTER TABLE `triggers` ADD `account_id` text;

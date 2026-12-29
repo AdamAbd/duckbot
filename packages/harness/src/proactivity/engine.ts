@@ -110,6 +110,12 @@ export interface ProactivityPorts {
   connectedApps?: () => Promise<string[]>;
   /** Whether this Bot can use an App (toolkit slug) now: a new or resumed Trigger needs it. */
   appState?: (app: string) => Promise<"connected" | "off" | "not-connected">;
+  /** Can this Bot use this App Account now? An account that needs a sign-in counts. */
+  isAccountOn?: (app: string, accountId: string) => Promise<boolean>;
+  /** The accounts of Triggers from before #235, by the ID of the Trigger. Null: not known. */
+  accountsOfOldTriggers?: (
+    triggers: Array<{ id: string; app: string; createdAt: number }>,
+  ) => Promise<Record<string, string | null>>;
 }
 
 export function heartbeatPrompt(connectedApps: ReadonlyArray<string> = []): string {
@@ -122,6 +128,8 @@ const STATE = {
   heartbeat: "proactivity.heartbeat",
   dream: "proactivity.dream",
   usageWarned: "proactivity.usageWarnedDay",
+  /** Each Trigger from before #235 got its account, or nobody knows it. */
+  triggerAccounts: "proactivity.triggerAccounts",
 } as const;
 
 export class ProactivityLimitError extends Error {
@@ -996,6 +1004,7 @@ export class Proactivity {
       status: r.status,
       debounceMs: r.debounceMs,
       title: r.title,
+      accountId: r.accountId,
       createdAt: new Date(r.createdAt).toISOString(),
       lastFiredAt: this.iso(r.lastFiredAt),
     };
@@ -1009,6 +1018,36 @@ export class Proactivity {
       .map((r) => this.toTrigger(r));
   }
 
+  /**
+   * One time: a Trigger from before #235 gets the account of its connection. When nobody knows the account, the Trigger
+   * pauses, because no event can wake it. The User can resume it with an account. `pauseUnknown: false` leaves that to
+   * the next call, for a step that must change nothing.
+   */
+  async matchTriggerAccounts({ pauseUnknown = true } = {}): Promise<void> {
+    if (!this.p.accountsOfOldTriggers || this.getState(STATE.triggerAccounts)) return;
+    const { triggers } = schema;
+    const old = and(eq(triggers.source, "composio"), isNull(triggers.accountId));
+    const rows = this.db.select().from(triggers).where(old).all();
+    const found =
+      rows.length > 0
+        ? await this.p.accountsOfOldTriggers(rows.map(({ id, app, createdAt }) => ({ id, app, createdAt })))
+        : {};
+    let unknown = 0;
+    for (const { id } of rows) {
+      const accountId = found[id] ?? null;
+      if (!accountId) unknown += 1;
+      if (!accountId && !pauseUnknown) continue;
+      this.db
+        .update(triggers)
+        .set(accountId ? { accountId } : { status: "paused" })
+        .where(and(eq(triggers.id, id), isNull(triggers.accountId)))
+        .run();
+    }
+    if (unknown > 0 && !pauseUnknown) return;
+    if (unknown > 0) logEvent("warn", "trigger.account_unknown", { botId: this.p.botId, count: unknown });
+    this.setState(STATE.triggerAccounts, true);
+  }
+
   /** The values of a Trigger that an Approval shows, or null. */
   triggerSnapshot(id: string): TriggerSnapshot | null {
     const t = this.db.select().from(schema.triggers).where(eq(schema.triggers.id, id)).get();
@@ -1020,20 +1059,29 @@ export class Proactivity {
       prompt: t.prompt,
       debounceMs: t.debounceMs,
       status: t.status,
+      account: t.accountId,
     };
   }
 
   /** A new Trigger with each default filled in, so the User confirms exactly what is saved. */
   resolveNewTrigger(raw: unknown): NewTrigger {
-    const { app, event, title, prompt, debounceMs } = CreateTriggerInput.parse(raw);
-    return { app: app.toLowerCase(), event, title, prompt, debounceMs: debounceMs ?? DEFAULT_TRIGGER_DEBOUNCE_MS };
+    const { app, event, title, prompt, debounceMs, account } = CreateTriggerInput.parse(raw);
+    return {
+      app: app.toLowerCase(),
+      event,
+      title,
+      prompt,
+      debounceMs: debounceMs ?? DEFAULT_TRIGGER_DEBOUNCE_MS,
+      account: account ?? null,
+    };
   }
 
   /**
    * Checks an `Approve` of a Trigger change before the answer is saved, so an error shows on the card
    * and the card stays open. An Approval from an older version does not have all values: it never passes.
+   * Returns the App of the Trigger.
    */
-  async checkTriggerApproval(toolName: TriggerChangeTool, shown: unknown): Promise<void> {
+  async checkTriggerApproval(toolName: TriggerChangeTool, shown: unknown): Promise<string> {
     const seen = toolName === "create_trigger" ? undefined : SeenTrigger.safeParse(shown).data;
     const app = (seen?.trigger ?? NewTrigger.safeParse(shown).data)?.app;
     if (!app) {
@@ -1044,6 +1092,7 @@ export class Proactivity {
     if (seen && this.triggerSnapshot(seen.triggerId)?.status !== seen.trigger.status) {
       throw codedError("bad_request", "The Trigger changed after this request. Select Deny, then ask the Bot again.");
     }
+    return app;
   }
 
   private async checkTriggerApp(app: string): Promise<void> {
@@ -1062,8 +1111,10 @@ export class Proactivity {
 
   /** Only after an Approval (the Bot calls this through `create_trigger`). */
   createTrigger(raw: unknown): TriggerView {
+    const { account: accountId, ...values } = this.resolveNewTrigger(raw);
     const row = {
-      ...this.resolveNewTrigger(raw),
+      ...values,
+      accountId,
       id: `trg_${crypto.randomUUID()}`,
       source: "composio" as const,
       status: "active" as const,
@@ -1074,11 +1125,13 @@ export class Proactivity {
     return this.toTrigger(row);
   }
 
-  setTriggerStatus(id: string, status: "active" | "paused"): TriggerView {
+  /** `accountId`: the account on the card of a resume. */
+  setTriggerStatus(id: string, status: "active" | "paused", accountId?: string): TriggerView {
     const row = this.db.select().from(schema.triggers).where(eq(schema.triggers.id, id)).get();
     if (!row) throw new Error("[not_found] Trigger not found");
-    this.db.update(schema.triggers).set({ status }).where(eq(schema.triggers.id, id)).run();
-    return this.toTrigger({ ...row, status });
+    const values = { status, ...(accountId ? { accountId } : {}) };
+    this.db.update(schema.triggers).set(values).where(eq(schema.triggers.id, id)).run();
+    return this.toTrigger({ ...row, ...values });
   }
 
   deleteTrigger(id: string): boolean {
@@ -1088,18 +1141,32 @@ export class Proactivity {
     return true;
   }
 
-  /** A verified Composio event: start one Run per matching active Trigger (debounced per source). */
+  /**
+   * A verified Composio event: start one Run per matching active Trigger (debounced per source). Only a Trigger of the
+   * account of the event wakes, and only while this Bot can use that account. Else the Bot never gets the event data.
+   */
   async onTriggerEvent(event: TriggerEventInput): Promise<string[]> {
-    if (this.p.settings().paused) return [];
+    const { account } = event;
+    if (this.p.settings().paused || !account) return [];
+    await this.matchTriggerAccounts();
     const app = event.app.toLowerCase();
+    const { triggers } = schema;
+    const wakes = and(eq(triggers.status, "active"), eq(triggers.app, app), eq(triggers.accountId, account));
     const matches = this.db
-      .select()
-      .from(schema.triggers)
-      .where(and(eq(schema.triggers.status, "active"), eq(schema.triggers.app, app)))
-      .all()
-      .filter((t) => t.event === event.event || t.event === "*");
+      .select({ id: triggers.id })
+      .from(triggers)
+      .where(and(wakes, inArray(triggers.event, [event.event, "*"])))
+      .all();
     const started: string[] = [];
-    for (const t of matches) {
+    for (const { id } of matches) {
+      // The User can turn the account off, or pause the Trigger, while an earlier Run starts.
+      if (!(await this.p.isAccountOn?.(app, account))) return started;
+      const t = this.db
+        .select()
+        .from(triggers)
+        .where(and(wakes, eq(triggers.id, id)))
+        .get();
+      if (!t) continue;
       const last = t.lastFiredAt === null ? null : new Date(t.lastFiredAt);
       if (!shouldFireTrigger(last, this.now(), t.debounceMs)) continue;
       this.db

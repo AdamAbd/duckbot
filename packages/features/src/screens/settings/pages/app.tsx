@@ -22,6 +22,7 @@ import { appLogo } from "../catalog";
 import { LoadingRows, RetryButton, failedToLoad } from "../parts";
 import { ConnectButton, DisconnectDialog, NotLoaded, useConnectFlow, useSyncConnections } from "./app-connect";
 import { AppAccounts } from "./app-accounts";
+import { onlyAccount, useDisconnectAccount } from "./disconnect-account";
 import { McpAppDetailsPage } from "./app-mcp";
 import { Example, TriggerWebhook, toolRow } from "./app-parts";
 import { BotsOfApp } from "./bots-of-app";
@@ -105,6 +106,7 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
   const platform = usePlatform();
   const flow = useConnectFlow(apps.data);
   const [disconnecting, setDisconnecting] = useState<AppConnection | null>(null);
+  const disconnect = useDisconnectAccount();
   useSyncConnections(apps.data, flow.waiting !== null);
 
   if (failedToLoad(apps)) return <NotLoaded onRetry={() => apps.refetch()} />;
@@ -122,6 +124,7 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
   const prompts = appPrompts(app);
   const { bot, openChat } = chat;
   const waiting = flow.waiting;
+  const only = connection ? onlyAccount(connection) : null;
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader
@@ -154,7 +157,10 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
                   }
                 />
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem variant="destructive" onSelect={() => setDisconnecting(connection)}>
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onSelect={() => (only ? disconnect.ask(connection, only) : setDisconnecting(connection))}
+                  >
                     Disconnect
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -179,7 +185,14 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
         </Box>
       ) : null}
       {connected ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} />}
-      <AppAccounts legend="Accounts" toolkit={toolkit} name={app.name} app={connection} flow={flow} />
+      <AppAccounts
+        legend="Accounts"
+        toolkit={toolkit}
+        name={app.name}
+        app={connection}
+        flow={flow}
+        disconnect={disconnect}
+      />
       <WhatItCanDo details={details} />
       {hasAccountSwitches(connection) ? (
         <BotsOfApp legend="Bots" app={connection} />
@@ -189,6 +202,7 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
       <TriggerWebhook toolkit={toolkit} onOpenVault={onOpenVault} />
       <ListSection legend="Information" items={information(details.data)} />
       {flow.dialog}
+      {disconnect.dialog}
       <DisconnectDialog app={disconnecting} onClose={() => setDisconnecting(null)} />
     </Box>
   );

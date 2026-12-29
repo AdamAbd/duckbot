@@ -92,6 +92,8 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `refreshApps` | `POST /api/apps/refresh` | Sync connections (call after the sign-in tab closes). The first App moves Bots out of read-only. `notAdded`: Apps with a sign-in that ended after the limit of five accounts. |
 | `connectApp` | `POST /api/apps/:toolkit/connect` | Sign-in link (10 minutes). Open it in the system browser. Body: none for the first account, `{ add: true }` for one more, or `{ account }` for a new sign-in. `409` at five accounts. |
 | `renameAppAccount` | `PATCH /api/apps/:toolkit/accounts/:account` | Name of one account. `null`: the vendor identity is the name again. |
+| `getAppAccountPauses` | `GET /api/apps/:toolkit/accounts/:account/pauses` | The Routines and Triggers that pause when this account goes. |
+| `disconnectAppAccount` | `POST /api/apps/:toolkit/accounts/:account/disconnect` | Disconnect one account. Body: the `pauses` that the User saw. `409`: something else needs the account now. Show the new list. |
 | `disconnectApp` | `DELETE /api/apps/:toolkit` | Disconnect one App with all its accounts. |
 | `getAppsWebhook` | `GET /api/apps/webhook` | Trigger webhook URL. The signing secret goes in Vault as `COMPOSIO_WEBHOOK_SECRET`. |
 | `composioWebhook` | `POST /api/webhooks/composio/:hookId` | Server to server (Standard Webhooks signature). Not for Surfaces. |

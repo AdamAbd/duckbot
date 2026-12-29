@@ -86,6 +86,8 @@ export const Trigger = z.object({
   debounceMs: z.number().int().min(0).default(60_000),
   /** Plain words shown in `/routines` (E8). */
   title: z.string().max(120).default(""),
+  /** The App Account that it belongs to. Null: not known, so no event wakes it. */
+  accountId: z.string().nullable().default(null),
   createdAt: Timestamp,
 });
 export type Trigger = z.infer<typeof Trigger>;
@@ -483,10 +485,12 @@ export const CreateTriggerInput = z.object({
   title: z.string().trim().min(1).max(120),
   prompt: z.string().trim().min(1).max(4000),
   debounceMs: z.number().int().min(0).max(86_400_000).optional(),
+  /** ID of an App Account. Null: the App had no account when the Bot asked. */
+  account: z.string().min(1).max(64).nullish(),
 });
 export type CreateTriggerInput = z.infer<typeof CreateTriggerInput>;
 
-/** All values of a new Trigger that an Approval shows. An Approval from an older version has no `debounceMs`. */
+/** All values of a new Trigger that an Approval shows. An Approval from an older version has no `debounceMs` or `account`. */
 export const NewTrigger = CreateTriggerInput.required();
 export type NewTrigger = z.infer<typeof NewTrigger>;
 
