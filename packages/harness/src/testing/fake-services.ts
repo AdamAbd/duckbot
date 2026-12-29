@@ -423,7 +423,12 @@ export function createFakeServices(
       if (path === "/api/v3.1/tool_router/session" && method === "POST") {
         const max = (data.multi_account as { max_accounts_per_toolkit?: number } | undefined)?.max_accounts_per_toolkit;
         const pins = Object.values((data.connected_accounts ?? {}) as Record<string, string[]>);
-        if ((max !== undefined && (max < 2 || max > 10)) || pins.some((ids) => ids.length === 0))
+        const own = (id: string) =>
+          state.composioAccounts.some((a) => a.id === id && (a.userId ?? data.user_id) === data.user_id);
+        if (
+          (max !== undefined && (max < 2 || max > 10)) ||
+          pins.some((ids) => ids.length === 0 || ids.length > (max ?? 1) || !ids.every(own))
+        )
           return json({ error: { message: "Invalid session config" } }, 400);
         const id = `trs_${state.composioSessions.length + 1}`;
         state.composioSessions.push({ id, body: data });

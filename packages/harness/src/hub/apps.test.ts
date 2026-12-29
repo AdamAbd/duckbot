@@ -321,6 +321,35 @@ describe("App Accounts (#225)", () => {
     await w.hub.refreshApps();
     await run(w);
     expect(w.fake.state.composioUsed).toEqual(["ca_gmail_1"]);
+    // Then the User also finishes the newer page. It never becomes the account, and `Disconnect` deletes it.
+    later();
+    w.fake.state.composioAccounts[1]!.status = "ACTIVE";
+    w.fake.state.composioAccounts[0]!.status = "EXPIRED";
+    await w.hub.refreshApps();
+    expect(await w.app()).toMatchObject({ status: "needs-sign-in" });
+    await w.hub.disconnectApp("gmail");
+    expect(w.fake.state.composioAccounts).toEqual([]);
+  });
+
+  it("keeps the App when Composio does not delete the account, and also ends a sign-in that starts meanwhile", async () => {
+    const w = world();
+    await w.connected();
+    w.expire();
+    await w.hub.refreshApps();
+    const path = "/api/v3/connected_accounts/";
+    Object.assign(w.override, { path, answer: () => new Response("{}", { status: 500 }) });
+    await expect(w.hub.disconnectApp("gmail")).rejects.toThrow();
+    expect(await w.app()).toMatchObject({ status: "needs-sign-in" });
+    w.override.answer = async () => {
+      w.override.answer = undefined;
+      await w.hub.connectApp("gmail");
+      return w.fake.fetch("https://composio.fake" + path + "ca_gmail_1", {
+        method: "DELETE",
+        headers: { "x-api-key": KEY },
+      });
+    };
+    expect(await w.hub.disconnectApp("gmail")).toEqual([]);
+    expect(w.fake.state.composioAccounts).toEqual([]);
   });
 
   it("searches the other Apps when one account ended at Composio", async () => {

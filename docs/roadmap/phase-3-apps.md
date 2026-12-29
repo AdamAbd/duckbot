@@ -129,7 +129,7 @@ Direct MCP does not replace Composio Triggers. A User who needs an App Trigger s
 
 - Done in #225: `app_accounts` has one record for each connection (`packages/db/src/user-hub/schema.ts`). It can hold more than one account for each App. The server permits one for each connection path until #230.
 - Done in #225: The App page shows the vendor identity of a Composio account.
-- Done in #225: Multi-account mode is on, and each Composio call names its account.
+- Done in #225: Multi-account mode is on, and each search and tool call names its account.
 - `use_app_tool` has no account field. The Approval card shows only the App and the tool.
 - `disabledApps` stores App names for each Bot. It cannot turn off one account.
 - A Trigger event contains `connected_account_id`. `onTriggerEvent` does not check it (#235).
@@ -146,8 +146,8 @@ These are defaults. The owner can change them.
 | Connection without a known Composio account | It keeps its data and its Bot switches, and asks for a new sign-in. Duck Bot never selects an account for it |
 | Account that Duck Bot did not start | An account from a sign-in at Composio itself does not enter Duck Bot |
 | Two connection paths | An App with an MCP server can still have a Composio account for Triggers |
-| Account at Composio after a new sign-in | Duck Bot does not delete the expired one, because this can also delete its Triggers |
-| Old table | `apps` stays for a rollback. A later release can remove it |
+| Account at Composio after a new sign-in | The expired one stays until `Disconnect`, because its deletion can also delete its Triggers. No call uses it |
+| Old table | `apps` stays for a rollback. A later release can remove it. A change of a Composio connection during a rollback does not come to `app_accounts`: the User signs in again |
 
 ### Scope
 

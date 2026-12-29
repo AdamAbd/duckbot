@@ -7,6 +7,7 @@ CREATE TABLE `app_accounts` (
 	`status` text,
 	`composio_account_id` text,
 	`sign_ins` text DEFAULT '[]' NOT NULL,
+	`unused` text DEFAULT '[]' NOT NULL,
 	`mcp_server_id` text,
 	`connected_at` integer,
 	`created_at` integer NOT NULL,

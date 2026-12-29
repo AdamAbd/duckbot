@@ -164,6 +164,8 @@ export const appAccounts = sqliteTable(
     composioAccountId: text("composio_account_id"),
     /** JSON `string[]`: Composio accounts of the sign-ins that Duck Bot started and that did not finish. The newest is last. */
     signIns: text("sign_ins", { mode: "json" }).$type<string[]>().default([]).notNull(),
+    /** JSON `string[]`: earlier Composio accounts and sign-ins. No call uses them. `Disconnect` deletes them at Composio. */
+    unused: text("unused", { mode: "json" }).$type<string[]>().default([]).notNull(),
     mcpServerId: text("mcp_server_id"),
     connectedAt: ms("connected_at"),
     createdAt: ms("created_at").notNull(),

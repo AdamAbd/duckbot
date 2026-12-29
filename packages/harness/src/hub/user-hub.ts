@@ -253,9 +253,6 @@ const MCP_SIGN_IN = "mcp-sign-in";
 const MCP_OAUTH = "mcp-oauth";
 
 type AppAccountRow = typeof schema.appAccounts.$inferSelect;
-/** Unfinished Composio sign-ins that one App Account remembers. Each link works for 10 minutes. */
-const MAX_SIGN_INS = 5;
-
 type McpServerRow = typeof schema.mcpServers.$inferSelect;
 /** `annotations`: a tool from before #205 has none until its server gives a new list. */
 type StoredMcpTool = McpToolReview & { inputSchema?: unknown; annotations?: McpTool["annotations"] };
@@ -1868,8 +1865,8 @@ export class UserHub extends Agent<HarnessEnv> {
   // ------------------------------------------------------------ onboarding
 
   private onboardingFacts(stored: StoredOnboarding, slots: ModelSlots) {
-    const google = this.composioAccounts();
-    const connected = (t: string) => google.some((a) => a.app === t && a.status === "connected");
+    const accounts = this.composioAccounts();
+    const connected = (t: string) => accounts.some((a) => a.app === t && a.status === "connected");
     return {
       hasMainModel: slots.main !== null,
       hasModelKey: slots.main ? this.modelKeyRow(providerOf(slots.main.model), true) !== null : false,
@@ -2586,18 +2583,18 @@ export class UserHub extends Agent<HarnessEnv> {
     const { appAccounts } = schema;
     const name = appName(toolkit);
     // A second account needs a choice of the User for each call (#230, #233).
-    const notConnected = () => {
+    const requireNotConnected = () => {
       const account = this.composioAccount(toolkit);
       if (account?.status === "connected") throw new HubConflictError(`${name} is already connected.`);
       return account;
     };
-    notConnected();
+    requireNotConnected();
     const link = await this.withSession({}, null, (c, s) => c.link(s, toolkit));
-    const existing = notConnected();
+    const existing = requireNotConnected();
     const nowMs = Date.now();
     if (existing) {
       // The User can finish an older page, so its account stays known.
-      const signIns = [...existing.signIns, link.connectedAccountId].slice(-MAX_SIGN_INS);
+      const signIns = [...existing.signIns, link.connectedAccountId];
       this.db.update(appAccounts).set({ signIns, updatedAt: nowMs }).where(eq(appAccounts.id, existing.id)).run();
     } else {
       this.db
@@ -2662,6 +2659,10 @@ export class UserHub extends Agent<HarnessEnv> {
         composioAccountId: account.id,
         identity: account.identity,
         signIns: [],
+        // Another finished sign-in must not become the account later without the User.
+        unused: [...row.unused, ...row.signIns, ...(row.composioAccountId ? [row.composioAccountId] : [])].filter(
+          (id) => id !== account.id,
+        ),
         connectedAt: nowMs,
         updatedAt: nowMs,
       });
@@ -2676,18 +2677,21 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** The record, with the vendor identity, goes only after Composio deleted each of its accounts. */
   private async disconnectAppImpl(toolkit: string): Promise<AppConnection[]> {
-    const row = this.composioAccount(toolkit);
-    if (!row) return this.listApps();
-    const ids = new Set([...(row.composioAccountId ? [row.composioAccountId] : []), ...row.signIns]);
-    if (ids.size > 0) {
-      const client = await this.composio();
-      for (const id of ids)
-        await client.deleteConnectedAccount(id).catch((error: unknown) => {
-          if ((error as { status?: number }).status !== 404) throw error;
-        });
+    const deleted = new Set<string>();
+    for (;;) {
+      // A sign-in can start while Composio deletes an account, so each step reads the record again.
+      const row = this.composioAccount(toolkit);
+      if (!row) return this.listApps();
+      const id = [row.composioAccountId, ...row.signIns, ...row.unused].find((a) => a !== null && !deleted.has(a));
+      if (!id) {
+        this.db.delete(schema.appAccounts).where(eq(schema.appAccounts.id, row.id)).run();
+        return this.listApps();
+      }
+      await (await this.composio()).deleteConnectedAccount(id).catch((error: unknown) => {
+        if ((error as { status?: number }).status !== 404) throw error;
+      });
+      deleted.add(id);
     }
-    this.db.delete(schema.appAccounts).where(eq(schema.appAccounts.id, row.id)).run();
-    return this.listApps();
   }
 
   /** `find_app_tools` backend. Classes come from server rules (`classifyAppTool`). */

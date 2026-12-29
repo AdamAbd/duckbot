@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "b35a8b0b-ecc0-4880-b777-f1fda209159f",
+  "id": "7f33521e-f479-4a08-8116-9703feb4b2fe",
   "prevId": "1151f2e4-07ba-4a4c-a410-bc316977a7c4",
   "tables": {
     "app_accounts": {
@@ -58,6 +58,14 @@
         },
         "sign_ins": {
           "name": "sign_ins",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "unused": {
+          "name": "unused",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
