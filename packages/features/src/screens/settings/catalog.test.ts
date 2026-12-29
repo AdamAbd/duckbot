@@ -1,6 +1,6 @@
 import { MODEL_CATALOG, modelStop, ModelVendor, type ModelRef } from "@duckbot/domain";
 import { expect, it } from "vite-plus/test";
-import { modelLabel, modelStopText, SUGGESTED_MODELS, VENDOR_STARTER_MODELS } from "./catalog";
+import { lastingModels, modelLabel, modelStopText, SUGGESTED_MODELS, VENDOR_STARTER_MODELS } from "./catalog";
 
 /** The day of the check against the vendors. A fixed date, so that this test does not fail later. */
 const CHECKED = new Date("2026-12-29T12:00:00Z");
@@ -11,6 +11,11 @@ it("has no starter or suggested Model that stops in the next 90 days", () => {
   );
   expect(found.length).toBeGreaterThan(15);
   expect(found.filter((ref) => modelStop(ref, CHECKED)?.soon)).toEqual([]);
+});
+
+it("leaves out a starter Model that the remote catalog stops", () => {
+  const file = { "openai/gpt-5.5": { effort: null, stops: { on: "2027-02-01" } } };
+  expect(lastingModels("openai", VENDOR_STARTER_MODELS.openai, file, CHECKED)).toEqual(["gpt-6-luna"]);
 });
 
 it("tells the stop date and the replacement in one line", () => {

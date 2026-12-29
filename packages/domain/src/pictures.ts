@@ -106,11 +106,14 @@ export const MadePictureFile = z.object({
 });
 export type MadePictureFile = z.infer<typeof MadePictureFile>;
 
+/** The end of a `message` when the vendor does not have the Model. Then the chat offers the choice of a Model. */
+export const CHOOSE_ANOTHER = "Choose a different model.";
+
 /**
  * - `making`: the vendor works. With a `file`: `Make again`, and the earlier picture stays until the new one is saved.
  * - `failed`: `Try again` starts one new call.
  * - `refused`: the vendor declined the request, so the same request does not start again.
- * - `no_model`: the Bot has no Image Model, and made no request. With a `message`: the vendor does not have the Model.
+ * - `no_model`: the Bot has no Image Model. With a `message`, it has one, but the vendor does not have this Model.
  */
 export const PictureState = z.enum(["making", "ready", "failed", "refused", "no_model"]);
 export type PictureState = z.infer<typeof PictureState>;

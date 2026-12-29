@@ -36,7 +36,11 @@ describe("A vendor without the Model", () => {
   it("is the reason for each `not found` after the stop date, and not for a wrong key", () => {
     expect(isModelGone("404 page not found", STOPPED)).toBe(true);
     expect(isModelGone("404 page not found", LATER)).toBe(false);
-    expect(isModelGone("401 Unauthorized", STOPPED)).toBe(false);
+    // The vendor can still have the Model, so a problem of the key is not about the date.
+    for (const failure of ["401 Unauthorized", "403 PERMISSION_DENIED"])
+      expect(isModelGone(failure, STOPPED)).toBe(false);
+    // Only the first number is the status.
+    expect(isModelGone("404 The model `x` does not exist: buy 500 ducks", null)).toBe(true);
   });
 
   it("has the date only when it passed", () => {

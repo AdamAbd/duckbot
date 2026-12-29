@@ -231,7 +231,7 @@ const userText = (content: string, quote: Quote | undefined): MessagePart => ({
 });
 
 /** The error of a voice request. `error` can have the text of the vendor, so it stays here. */
-function noAnswer({ ref, stop }: { ref: ModelRef; stop: ModelStop | null }, error: unknown, otherwise: string) {
+function voiceError({ ref, stop }: { ref: ModelRef; stop: ModelStop | null }, error: unknown, otherwise: string) {
   // OpenAI has `model_not_found` in `code`, and not always in the message.
   const failure = error instanceof Error ? [error.message, "code" in error ? error.code : ""].join(" ") : "";
   return isModelGone(failure, stop)
@@ -4144,7 +4144,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         check();
         // The error can have the text of the vendor, so only its name goes out of here.
         logEvent("warn", "transcription.failed", { botId: this.ids.botId, ...errorFields(error) });
-        throw noAnswer(model, error, "The Transcription Model did not answer.");
+        throw voiceError(model, error, "The Transcription Model did not answer.");
       });
       // A Model that counts seconds has no tokens. The Bot still gets its row for the day.
       this.recordUsage(timezone, model.vendor, result.usage?.promptTokens ?? 0, result.usage?.completionTokens ?? 0);
@@ -4296,7 +4296,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             check();
             // The error can have the text of the vendor, so only its name goes out of here.
             logEvent("warn", "speech.failed", { botId: this.ids.botId, ...errorFields(error) });
-            throw noAnswer(model, error, "The Speech Model did not answer.");
+            throw voiceError(model, error, "The Speech Model did not answer.");
           },
         );
         // Most Speech Models count no tokens. The Bot still gets its row for the day.

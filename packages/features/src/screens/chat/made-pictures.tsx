@@ -1,5 +1,5 @@
 import { usePictureAction, useSettingsOfBots, type ChatFilePlace } from "@duckbot/data";
-import { VENDOR_LABELS, type PictureView } from "@duckbot/domain";
+import { CHOOSE_ANOTHER, VENDOR_LABELS, type PictureView } from "@duckbot/domain";
 import { ChatPicture, ChatPictures, ErrorCard, ThreadCard, canCopyPicture, toast } from "@duckbot/ui";
 import { useState } from "react";
 import { isGone, useBlobUrl, useChatFileBlob } from "./file-content";
@@ -10,6 +10,9 @@ const NO_BOTS: readonly string[] = [];
 
 /** The first call comes from the Bot, and `Stop` of the Composer ends it. The next ones come from a button here. */
 const isPressed = (picture: PictureView) => picture.attempt > 1;
+
+/** The vendor does not have the Model of the last `Make again`. */
+const isStopped = ({ state, message }: PictureView) => state === "ready" && Boolean(message?.endsWith(CHOOSE_ANOTHER));
 
 /** Which vendor gets the words of the User, and the picture of an edit. */
 function vendorNote({ vendor, edit, state, message }: PictureView): string | undefined {
@@ -51,9 +54,10 @@ export function MadePictures({
   const failed = pictures.filter((p) => p.state === "failed");
   const noModel = bot ? pictures.find((p) => p.state === "no_model") : undefined;
   // With a message, the Bot has an Image Model that does not work: its own, or the one in Settings.
-  const settings = useSettingsOfBots(bot && noModel?.message ? [bot] : NO_BOTS)[0]?.data;
-  const chooseModel = () =>
-    noModel?.message ? choose("image", settings?.brain.advanced?.image ? bot : undefined) : openSettings("models");
+  // `Make again` keeps the earlier picture, so its reason is in a card below.
+  const stopped = bot ? frames.find(isStopped)?.message : undefined;
+  const settings = useSettingsOfBots(bot && (noModel?.message || stopped) ? [bot] : NO_BOTS)[0]?.data;
+  const chooseOther = () => choose("image", settings?.brain.advanced?.image ? bot : undefined);
   return (
     <>
       {frames.length > 0 ? (
@@ -72,6 +76,14 @@ export function MadePictures({
             />
           ))}
         </ChatPictures>
+      ) : null}
+      {stopped ? (
+        <ErrorCard
+          title="The image was not made"
+          description={stopped}
+          retryLabel="Choose Model"
+          onRetry={chooseOther}
+        />
       ) : null}
       {failed.map((picture) => (
         <ErrorCard
@@ -96,7 +108,10 @@ export function MadePictures({
         <ThreadCard
           title="Choose an image Model first"
           description={noModel.message ?? "Your Bots can’t make images yet."}
-          primaryAction={{ label: "Choose Model", onAction: chooseModel }}
+          primaryAction={{
+            label: "Choose Model",
+            onAction: noModel.message ? chooseOther : () => openSettings("models"),
+          }}
           secondaryAction={{ label: "Not now", onAction: () => press(noModel, false) }}
         />
       ) : null}
@@ -143,7 +158,7 @@ function MadePicture({
             : undefined
         }
         note={vendorNote(picture)}
-        problem={making ? undefined : (message ?? undefined)}
+        problem={making || (onAgain && isStopped(picture)) ? undefined : (message ?? undefined)}
         onShow={() => setShown(true)}
         onOpen={file ? () => setOpen(true) : undefined}
         onDownload={blob && !making ? () => save(blob) : undefined}

@@ -16,7 +16,6 @@ import {
   isVisibleModelType,
   MODEL_SLOT_LABELS,
   ModelSlot,
-  modelStop,
   modelType,
   supportedEfforts,
   VISIBLE_MODEL_TYPES,
@@ -63,7 +62,15 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { SUGGESTED_MODELS, modelLabel, modelNote, modelStopText, providerProblem, visibleModels } from "../catalog";
+import {
+  SUGGESTED_MODELS,
+  lastingModels,
+  modelLabel,
+  modelNote,
+  modelStopText,
+  providerProblem,
+  visibleModels,
+} from "../catalog";
 import { ConfirmDialog, NotReady, SearchField, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 
@@ -215,9 +222,7 @@ export function ProviderPage({
   const suggestions = fallback
     ? [
         ...new Set([
-          ...(SUGGESTED_MODELS[entry.vendor] ?? []).filter(
-            (model) => !modelStop({ vendor: entry.vendor, model }, new Date(), modelCatalog)?.soon,
-          ),
+          ...lastingModels(entry.vendor, SUGGESTED_MODELS[entry.vendor] ?? [], modelCatalog),
           ...catalogModelIds(entry.vendor, modelCatalog),
         ]),
       ]

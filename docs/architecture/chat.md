@@ -84,7 +84,7 @@ Figma reference: screens `B51` to `B55` on lane 21.04. Web and Desktop only. Mob
 - A line about a problem, such as a failed request, shows above the Composer. The User can still type.
 - `✓` writes the words after the text that is already in the Composer. Duck Bot never sends the message by itself.
 - `×`, another conversation, and sign-out close the microphone. Nothing goes to the vendor before `✓`.
-- After `✓`, the recording is in IndexedDB of this device until its words are in the Composer. After a failure, a reload, or a visit to another conversation, the line shows `Try again` and `×`. No request starts by itself.
+- After `✓`, the recording is in IndexedDB of this device until its words are in the Composer. After a failure, a reload, or a visit to another conversation, the line shows `Try again` and `×`. When the vendor does not have the Model any more, `Choose Model` replaces `Try again` until the User selects a different one. No request starts by itself.
 - `×`, sign-out, and `Delete Bot` remove the recording. Duck Bot does not store the audio on the server.
 - The code is `dictation.ts` and `use-dictation.ts` in `packages/features/src/screens/chat`, and `dictation-bar.web.tsx` in `packages/ui`.
 
@@ -112,6 +112,7 @@ Figma reference: screens `B41` to `B47` on lane 21.03, and `L58` to `L60` on mob
 - The line below the frame tells which vendor gets the description, and the picture of an edit. After an edit, it says for example `OpenAI got your picture.`
 - A failure shows `Try again`. A refusal shows the reason without `Try again`. No call starts by itself, because the User pays.
 - Without an Image Model, the Bot makes no request. One card has `Choose Model`, which opens Settings → Models, and `Not now`, which closes the card.
+- When the vendor does not have the Image Model any more, a card gives the reason. `Choose Model` opens the picker in Settings, or the Bot Panel when the Bot has its own Image Model. An earlier picture stays.
 - `Stop` in the Composer stops the pictures of the answer. After `Try again` or `Make again`, the frame has its own `Stop`.
 - `Make again` keeps the earlier picture until the new one is saved.
 - In a Group, Channel, or Thread, the message comes with its finished pictures.

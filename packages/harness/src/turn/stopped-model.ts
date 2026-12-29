@@ -1,4 +1,4 @@
-import { VENDOR_LABELS, type ModelStop, type ModelVendor } from "@duckbot/domain";
+import { CHOOSE_ANOTHER, VENDOR_LABELS, type ModelStop, type ModelVendor } from "@duckbot/domain";
 
 /**
  * How each vendor says that it does not have a Model:
@@ -14,16 +14,16 @@ const UNKNOWN_MODEL =
 
 /**
  * True: a request failed because the vendor does not have the Model. After the stop date, each "not found" means this. The
- * date never stops a request, because it can be wrong. `failure`: the HTTP status and the text of the vendor. The text can
+ * date never stops a request, because it can be wrong. `failure`: the HTTP status, then the text of the vendor. The text can
  * quote the User, so nothing else may use it.
  */
 export function isModelGone(failure: string, stop: ModelStop | null | undefined): boolean {
-  if (/\b(?:401|429|5\d\d)\b/.test(failure)) return false;
-  if (stop?.stopped && /\b(?:403|404|410)\b/.test(failure)) return true;
+  const status = /\b[45]\d\d\b/.exec(failure)?.[0];
+  if (stop?.stopped && (status === "404" || status === "410")) return true;
   // A key without access to one Model gets 403.
-  return !/\b403\b/.test(failure) && UNKNOWN_MODEL.test(failure);
+  return (!status || ["400", "404", "410", "422"].includes(status)) && UNKNOWN_MODEL.test(failure);
 }
 
 /** The sentence for the User. Without a passed date, Duck Bot does not know that the Model stopped. */
 export const stoppedModelText = (vendor: ModelVendor, model: string, stop: ModelStop | null | undefined) =>
-  `${VENDOR_LABELS[vendor]} ${stop?.stopped ? `stopped ${model} on ${stop.day}` : `does not offer ${model} now`}. Choose a different model.`;
+  `${VENDOR_LABELS[vendor]} ${stop?.stopped ? `stopped ${model} on ${stop.day}` : `does not offer ${model} now`}. ${CHOOSE_ANOTHER}`;

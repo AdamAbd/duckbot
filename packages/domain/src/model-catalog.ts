@@ -265,7 +265,7 @@ const STOP_DATES = new Map(
 
 /**
  * Models above that only OpenRouter or Vercel AI Gateway has with this ID, or that the vendor does not list. They keep their
- * Effort levels, but they are not in a list of suggestions. Checked on 29 December 2026 against the Model list of each vendor.
+ * Effort levels, but they are not in a list of suggestions, unless the remote file has `suggested`. Checked on 29 December 2026 against the Model list of each vendor.
  */
 const NOT_AT_VENDOR = new Set([
   ...keys("anthropic", "claude-fable-5-2-fast claude-opus-5-fast claude-opus-5-5-fast"),
@@ -309,7 +309,7 @@ export function catalogModelIds(
 ): string[] {
   if (vendor === "openrouter" || vendor === "vercel-ai-gateway") return [];
   return Object.entries(catalog).flatMap(([key, { suggested }]) => {
-    if (!key.startsWith(`${vendor}/`) || NOT_AT_VENDOR.has(key)) return [];
+    if (!key.startsWith(`${vendor}/`) || (NOT_AT_VENDOR.has(key) && !suggested)) return [];
     const model = key.slice(vendor.length + 1);
     if (only && !(suggested && isChatModel({ vendor, model }, catalog))) return [];
     return modelStop({ vendor, model }, now, catalog)?.soon ? [] : [model];

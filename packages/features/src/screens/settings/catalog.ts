@@ -48,6 +48,10 @@ export const SUGGESTED_MODELS: Partial<Record<ModelVendor, string[]>> = {
   openai: ["gpt-6-luna", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-5.5", "gpt-5.4"],
   "workers-ai": ["@cf/deepseek-ai/deepseek-v4.1-flash-1214", ...VENDOR_STARTER_MODELS["workers-ai"]],
 };
+/** The Models of a list that do not stop in the next 90 days. The remote catalog can have a newer date than this app. */
+export const lastingModels = (vendor: ModelVendor, ids: readonly string[], catalog: ModelCatalog, now = new Date()) =>
+  ids.filter((model) => !modelStop({ vendor, model }, now, catalog)?.soon);
+
 /** A Model that a vendor stopped keeps its name here: a saved Model Slot can have it. */
 const MODEL_LABELS: Record<string, { label: string; note?: string }> = {
   "claude-opus-5-5": { label: "Opus 5.5", note: "Best for hard work" },

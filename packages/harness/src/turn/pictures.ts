@@ -86,7 +86,9 @@ export async function pictureModel(
     signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`Image Model list failed: ${res.status}`);
-  const can = ImageModelList.parse(await res.json()).data.find((m) => m?.id === ref.model)?.supported_parameters;
+  const listed = ImageModelList.parse(await res.json()).data.find((m) => m?.id === ref.model);
+  if (!listed) throw new PictureProblem("no_model", stoppedModelText(ref.vendor, ref.model, null));
+  const can = listed.supported_parameters;
   if (!can || can.output_format?.values.every((format) => format === "svg")) return null;
   // `auto` is the same as no option. One option is no choice.
   const choices = (list: z.infer<typeof listOf>) => {
@@ -522,12 +524,13 @@ export async function choiceForCall(
   let model: PictureModel | null;
   try {
     model = await pictureModel(config, ref, resolveKey);
-  } catch {
+  } catch (error) {
+    if (error instanceof PictureProblem) throw error;
     throw new PictureProblem("failed", "Duck Bot could not check what this Image Model can do. Nothing was sent.");
   }
   // Before the request, so the User pays nothing.
   if (!model)
-    throw new PictureProblem("no_model", "Duck Bot cannot show the pictures of this Image Model. Choose another one.");
+    throw new PictureProblem("failed", "Duck Bot cannot show the pictures of this Image Model. Choose another one.");
   if (edit && !model.edits)
     throw new PictureProblem("failed", "This Image Model cannot edit a picture. Choose another one in Settings.");
   if (!edit && !model.makes)

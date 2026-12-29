@@ -311,6 +311,9 @@ describe("The stop date of a Model", () => {
     const ids = catalogModelIds("openai", MODEL_CATALOG, undefined, CHECKED);
     expect(ids).toContain("gpt-6-luna");
     for (const id of ["gpt-5-mini", "gpt-4.1", "gpt-5.5-mini"]) expect(ids).not.toContain(id);
+    // The vendor can have this Model later.
+    const file = { "openai/gpt-6.2-sol-pro": { effort: null, type: "chat" as const, suggested: true } };
+    expect(catalogModelIds("openai", file, "suggested", CHECKED)).toEqual(["gpt-6.2-sol-pro"]);
     // The date did not come yet.
     expect(catalogModelIds("openai", MODEL_CATALOG, undefined, at("2026-01-01T00:00:00Z"))).toContain("gpt-4.1");
   });

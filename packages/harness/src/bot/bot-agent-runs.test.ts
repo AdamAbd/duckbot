@@ -912,6 +912,11 @@ describe("Pictures (#220)", () => {
     const gone = () => Response.json({ error: { code: "model_not_found", message: PROMPT } }, { status: 404 });
     const message = "OpenAI does not offer gpt-image-2.6-sunburst now. Choose a different model.";
     expect(await start(openai, gone).madeBy()).toMatchObject([{ state: "no_model", vendor: "openai", message }]);
+    const removed = start({ model: { vendor: "openrouter", model: "sample/gone" } });
+    expect(await removed.madeBy()).toMatchObject([
+      { state: "no_model", message: "OpenRouter does not offer sample/gone now. Choose a different model." },
+    ]);
+    expect(removed.requests).toEqual([]);
     const { bot, madeBy } = start(openai, (_request, i) => (i === 0 ? openaiAnswer() : gone()));
     const [picture] = await madeBy();
     await bot.makePictureAgain(picture!.id, picture!.attempt);

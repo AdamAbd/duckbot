@@ -38,7 +38,7 @@ export const WorkStep = z.object({
   /** Advanced Mode only: redacted, size-capped output or error text. In a
    * `failover` or `notice` step: a `StandInModel` as JSON. */
   output: z.string().nullable().default(null),
-  /** Deterministic error code when `status` is `error` (for example `tool_error`, `policy_denied`). */
+  /** Why a `failover` step came: `model_stopped`, or null. In other steps, the error code when `status` is `error` (for example `tool_error`, `policy_denied`). */
   errorCode: z.string().nullable().default(null),
   approvalId: z.string().nullable().default(null),
   startedAt: Timestamp,
