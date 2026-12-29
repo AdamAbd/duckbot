@@ -92,7 +92,7 @@ pub fn notify<R: Runtime>(
     builder.show().map_err(|e| format!("notification failed: {e}"))
 }
 
-/// M8 "Needs you" Approval notification. macOS shows `Approve` and `Deny` buttons; the pressed
+/// M8 "Needs you" Approval notification. macOS shows `Approve`. A press of that
 /// button comes back as `duckbot://notification-action` and the WebView answers the server
 /// `ApprovalStore`. Other platforms show a notification without buttons (a click opens the item). Returns
 /// whether action buttons were shown.

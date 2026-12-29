@@ -1,6 +1,6 @@
 //! M8 Desktop native notification actions (roadmap phase-2.md "Desktop Native Notification
 //! Actions"). The Tauri notification plugin has action buttons on mobile only, so macOS uses
-//! `mac-notification-sys` directly: one `Approve` button and one `Deny` close button.
+//! `mac-notification-sys` with one `Approve` button. The User can select `Deny` in Desk.
 //!
 //! The decision never happens here. Rust only reports which button the User pressed as the
 //! `duckbot://notification-action` event. The WebView then sends the answer to the server
@@ -17,7 +17,6 @@ use tauri_plugin_notification::{ActionPerformed, NotificationExt};
 /// Event the WebView listens to (`src/platform/commands.ts` EVENTS.notificationAction).
 pub const NOTIFICATION_ACTION_EVENT: &str = "duckbot://notification-action";
 pub const APPROVE_LABEL: &str = "Approve";
-pub const DENY_LABEL: &str = "Deny";
 const MAX_TITLE: usize = 120;
 const MAX_BODY: usize = 240;
 const MAX_ID: usize = 128;
@@ -62,7 +61,8 @@ pub enum NativeResponse {
 pub fn map_response(response: &NativeResponse) -> Option<ActionKind> {
     match response {
         NativeResponse::ActionButton(label) if label == APPROVE_LABEL => Some(ActionKind::Approve),
-        NativeResponse::CloseButton(label) if label == DENY_LABEL => Some(ActionKind::Deny),
+        // macOS also returns CloseButton when the User dismisses the alert.
+        NativeResponse::CloseButton(_) => None,
         NativeResponse::Click => Some(ActionKind::Open),
         _ => None,
     }
@@ -161,7 +161,6 @@ impl NativeNotifier for MacNotifier {
         let mut n = Notification::new();
         n.title(&notice.title)
             .main_button(MainButton::SingleAction(APPROVE_LABEL))
-            .close_button(DENY_LABEL)
             .wait_for_click(true);
         if let Some(body) = notice.body.as_deref() {
             n.message(body);
@@ -176,7 +175,7 @@ impl NativeNotifier for MacNotifier {
     }
 }
 
-/// True when this platform shows Approve and Deny buttons on the notification.
+/// True when this platform shows an Approve button on the notification.
 pub const fn actions_supported() -> bool {
     cfg!(target_os = "macos")
 }

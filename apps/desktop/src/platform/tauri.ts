@@ -62,7 +62,7 @@ export function createTauriPlatform(): Platform {
       clearToken: () => invoke<void>(COMMANDS.authClearToken),
     },
     notify: async ({ title, body, approval, deskItemId }) => {
-      // M8: "Needs you" Approvals get native Approve / Deny buttons (macOS).
+      // M8: "Needs you" Approvals get a native Approve button (macOS).
       if (approval) {
         await invoke<boolean>(COMMANDS.notifyApproval, {
           deskItemId: approval.deskItemId,
