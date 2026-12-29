@@ -181,7 +181,7 @@ describe("Apps and Vault", () => {
     });
     await s.shoot("11-apps-and-vault", "app-not-connected", {
       path: settings("apps&app=notion"),
-      ready: hasText("Public Composio list"),
+      ready: hasText("Notion MCP server"),
     });
     await s.shoot("11-apps-and-vault", "app-search", { path: settings("apps&q=lin"), ready: hasText("Linear") });
     await s.shoot("11-apps-and-vault", "add-mcp", { path: settings("apps&add=mcp"), ready: hasText("Server URL") });
