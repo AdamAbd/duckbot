@@ -280,7 +280,8 @@ export function McpAppDetailsPage({
   const used = useBotsWith((settings) => !server || !settings.disabledMcpServers.includes(server.id));
   const usable = server?.status === "connected" && server.tools.some((t) => t.actionClass !== null);
   const usedComposio = useBotsWith((settings) => !!connection && appStateOfBot(connection, settings) === "connected");
-  const { bot, openChat } = usePromptChat(usable ? used : usedComposio);
+  const chat = usePromptChat(usable ? used : usedComposio);
+  const { bot, openChat } = chat;
 
   if (failedToLoad(servers))
     return (
@@ -381,7 +382,7 @@ export function McpAppDetailsPage({
           onConnected={onReview}
         />
       ) : null}
-      {!canChat ? <Example prompt={prompts[0]} /> : bot ? <Prompts prompts={prompts} onStart={openChat} /> : null}
+      {canChat ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} />}
       {server ? <ListSection legend="Account" items={[serverRow(server)]} /> : null}
       <WhatItCanDo server={server} details={details} onReview={onReview} />
       <UsedBy legend={server ? "Used by" : "Bots that can use it"} used={used} view="apps" />

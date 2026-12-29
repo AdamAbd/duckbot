@@ -2,6 +2,7 @@
 import { ApiError } from "@duckbot/data";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { appPrompts } from "../app-prompts";
 import { SettingsHost } from "../settings-host";
 import { BOT, MemoryNavigation, NOW, Providers, fakeClient, stubDom } from "../test-utils";
 
@@ -324,6 +325,20 @@ describe("several accounts", () => {
     expect(screen.getByText("2 of 5")).toBeTruthy();
     expect(screen.getByText("Bots use only Work. They can't use the other accounts yet.")).toBeTruthy();
     expect(screen.getByText("Add account")).toBeTruthy();
+  });
+
+  it("shows the prompts before the Bots load, so `Add account` does not move under a click", async () => {
+    let load: () => void = () => {};
+    const loaded = new Promise<void>((resolve) => (load = resolve));
+    const getBotSettings = () => loaded.then(() => ({ disabledApps: [] }));
+    open({ connections: [gmail(first)] }, { getBotSettings });
+    await screen.findByText("Add account");
+    const prompt = appPrompts({ ...GMAIL, category: "email" })[0]!;
+    fireEvent.click(screen.getByText(prompt));
+    expect(give).not.toHaveBeenCalled();
+    load();
+    fireEvent.click(await screen.findByRole("button", { name: prompt }));
+    expect(give).toHaveBeenCalledOnce();
   });
 
   it("hides `Add account` at five accounts, and says why", async () => {
