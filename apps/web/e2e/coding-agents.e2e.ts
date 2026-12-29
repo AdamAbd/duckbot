@@ -37,14 +37,14 @@ const rows = () =>
   b.js<string[]>(
     `[...document.querySelectorAll('[data-testid="settings"] button')].map((e) => e.innerText).filter((t) => t.startsWith("Codex\\n"))`,
   );
-/** Each row is one line high for its two texts, and its arrow is on the screen: a long name is cut. */
-const expectRowsFit = () =>
+/** The arrow of each row is on the screen, beside the text. A long name is cut in a list and has two lines on its page. */
+const expectRowsFit = (height = 80) =>
   expect(
     b.js<boolean[]>(
       `[...document.querySelectorAll('[data-testid="settings"] button:has([data-color])')].map((row) => {
         const arrow = row.querySelector('[data-slot="item-actions"]').getBoundingClientRect();
         const text = row.querySelector('[data-slot="item-content"]').getBoundingClientRect();
-        return arrow.right <= innerWidth && arrow.left >= text.right && row.offsetHeight < 80;
+        return arrow.right <= innerWidth && arrow.left >= text.right && row.offsetHeight < ${height};
       })`,
     ),
   ).not.toContain(false);
@@ -125,7 +125,7 @@ it("shows one row for Codex on each computer, its details, and the real connecti
   expect(settings()).toContain("Signed in");
   expect(settings()).toContain("CLI default");
   expect(settings()).not.toContain("MacBook Pro");
-  expectRowsFit();
+  expectRowsFit(100);
   shot("details-phone-dark");
 
   b.viewport(1440, 900);

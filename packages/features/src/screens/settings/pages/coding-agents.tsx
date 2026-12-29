@@ -29,14 +29,14 @@ import {
   type ListSectionItem,
 } from "@duckbot/ui";
 import { TriangleAlert } from "lucide-react";
-import { agentsOnComputers } from "../../computer/agent-computers";
+import { agentComputers, agentsOnComputers } from "../../computer/agent-computers";
 import { AGENT_LOGOS } from "../../computer/bridge";
 import { useTimezone } from "../../desk/shared";
 import { modelLabel } from "../catalog";
 import { useHeaderAction } from "../header";
 import { Logo, NotReady, RetryButton, errorMessage } from "../parts";
 import { ProviderRow, Rows } from "./model-rows";
-import { checkedText } from "./usage-limits";
+import { checkedTime } from "./usage-limits";
 
 const MAKER: Record<CodingAgent, string> = { "claude-code": "Anthropic", codex: "OpenAI", agy: "Google" };
 
@@ -66,6 +66,7 @@ export function CodingAgents({
 }) {
   const computers = useComputers();
   const rows = computers.data ? agentsOnComputers(computers.data) : [];
+  const unchecked = computers.data && agentComputers(computers.data).some((c) => !c.checkedAt);
   return (
     <Box className="flex flex-col gap-1">
       <SectionHeader title="Coding agents" />
@@ -87,7 +88,11 @@ export function CodingAgents({
       ) : (
         <InlineEmpty
           title="No coding agent yet"
-          description="Pair a computer that has Claude Code, Codex, or Antigravity."
+          description={
+            unchecked
+              ? "A computer is not checked yet. Open it in Computers and refresh it."
+              : "Pair a computer that has Claude Code, Codex, or Antigravity."
+          }
         >
           <Button variant="outline" onClick={onOpenComputers}>
             Open Computers
@@ -150,10 +155,10 @@ export function CodingAgentPage({
     detect.reset();
     action.reset();
     const { computer } = entry;
-    // A check never wakes a Computer: that can cost money.
+    // A check never wakes a Computer: that can cost money. The server looks at its state again.
     if (computer.state !== null) retry();
     else if (computer.kind === "desktop") detect.mutate(computer.id);
-    else action.mutate({ action: "detect", account: computer.account });
+    else action.mutate({ action: "detect", account: computer.account, wake: false });
   };
   useHeaderAction(entry ? { label: "Refresh", loading: checking, loadingLabel: "Checking…", onAction: refresh } : null);
   if (!computers.data) return <NotReady queries={[computers]} rows={4} />;
@@ -213,7 +218,7 @@ export function CodingAgentPage({
           {
             id: "checked",
             title: "Last check",
-            value: computer.checkedAt ? checkedText(computer.checkedAt, Date.now(), timeZone) : "Not checked yet",
+            value: computer.checkedAt ? checkedTime(computer.checkedAt, Date.now(), timeZone) : "Not checked yet",
           },
         ]}
       />

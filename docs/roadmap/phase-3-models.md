@@ -96,6 +96,7 @@ The owner made these decisions on 24 December 2026.
 - When all eight colors are in use, the server repeats the color with the fewest computers.
 - The details page has no Model switches and no count, such as `4 of 4 on`. Codex and Antigravity show `CLI default`, because Duck Bot does not know their list. Codex also shows the Model that the User entered.
 - `Refresh` never starts a Computer that is paused, because that can cost money.
+- The colors are eight classes of the Tailwind theme, not tokens of `packages/tokens`. The `tint` tokens are too pale for a dot.
 - The computer shows its name from the device. [M40](./phase-3-cli.md#m40-coding-agents-for-each-computer) lets the User change it, and must then keep the name of the User when the Desktop connects.
 
 ### Stopped Models

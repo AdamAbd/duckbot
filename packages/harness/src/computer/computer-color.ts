@@ -19,20 +19,26 @@ export const freeColor = (user: `?${number}`) => `(
   GROUP BY palette.key, palette.value ORDER BY count(used.color), palette.key LIMIT 1
 )`;
 
+export interface SavedComputer {
+  name: string;
+  /** Absent: a color of a newer server version. */
+  color: ComputerColor | undefined;
+}
+
 /**
- * The saved color of each computer of the User, by its ID. A computer from an earlier server version gets its color
+ * The name and color of each computer in the account, by its ID. A removed Desktop is not in it. A computer from an earlier server version gets its color
  * here. One statement for each computer, so that each one sees the colors before it. A second run changes nothing.
  */
-export async function computerColors(db: D1Database, userId: string): Promise<Map<string, ComputerColor>> {
+export async function savedComputers(db: D1Database, userId: string): Promise<Map<string, SavedComputer>> {
   const read = async () =>
     (
       await db
         .prepare(
-          `SELECT id, color, 'desktops' AS source, paired_at AS added FROM desktops WHERE user_id = ?1 AND revoked_at IS NULL
-           UNION ALL SELECT id, color, 'computers', created_at FROM computers WHERE user_id = ?1 ORDER BY added, id`,
+          `SELECT id, name, color, 'desktops' AS source, paired_at AS added FROM desktops WHERE user_id = ?1 AND revoked_at IS NULL
+           UNION ALL SELECT id, name, color, 'computers', created_at FROM computers WHERE user_id = ?1 ORDER BY added, id`,
         )
         .bind(userId)
-        .all<{ id: string; color: string | null; source: "desktops" | "computers" }>()
+        .all<{ id: string; name: string; color: string | null; source: "desktops" | "computers" }>()
     ).results;
   let rows = await read();
   const missing = rows.filter((row) => row.color === null);
@@ -44,10 +50,5 @@ export async function computerColors(db: D1Database, userId: string): Promise<Ma
   }
   // Another request can have been first.
   if (missing.length > 0) rows = await read();
-  return new Map(
-    rows.flatMap(({ id, color }) => {
-      const known = ComputerColor.safeParse(color);
-      return known.success ? [[id, known.data] as const] : [];
-    }),
-  );
+  return new Map(rows.map(({ id, name, color }) => [id, { name, color: ComputerColor.safeParse(color).data }]));
 }

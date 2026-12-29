@@ -122,6 +122,19 @@ it("shows one computer, its sign-in state, and its Models", async () => {
   await waitFor(() => expect(detectDesktopAgents).toHaveBeenCalledWith("dsk_2"));
 });
 
+it("tells the User about a paired computer that nobody checked", async () => {
+  open("", view([], box({ agents: [], checkedAt: null })));
+  expect(await screen.findByText(/A computer is not checked yet/)).toBeTruthy();
+});
+
+it("checks a Computer that runs, and never asks the server to wake it", async () => {
+  const computerAction = vi.fn(async () => box());
+  open("&agent=codex&computer=cmp_1", view([], box()), { computerAction });
+  fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(computerAction).toHaveBeenCalled());
+  expect(computerAction.mock.calls[0]).toEqual([{ action: "detect", account: "PRIMARY", wake: false }]);
+});
+
 it("does not wake a paused Computer when the User refreshes", async () => {
   const computerAction = vi.fn();
   const getComputers = vi.fn(async () => view([], box({ status: "paused", agents: [claude] })));

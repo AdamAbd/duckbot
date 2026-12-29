@@ -331,7 +331,9 @@ export const CodingRunsQuery = z.object({ limit: z.coerce.number().int().min(1).
 export const ComputerAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("desktop-folder"), desktopId: Id, folder: z.string().min(1).max(1024) }),
   z.object({ action: z.literal("folder"), account: SandboxAccount, folder: SandboxFolder }),
-  z.object({ account: SandboxAccount.optional(), action: z.enum(["create", "wake", "pause", "detect"]) }),
+  z.object({ account: SandboxAccount.optional(), action: z.enum(["create", "wake", "pause"]) }),
+  /** `wake: false` checks only a Computer that runs: a start can cost money. */
+  z.object({ account: SandboxAccount.optional(), action: z.literal("detect"), wake: z.boolean().optional() }),
   z.object({
     account: SandboxAccount.optional(),
     action: z.literal("attach"),

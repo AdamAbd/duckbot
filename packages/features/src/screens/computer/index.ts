@@ -14,7 +14,6 @@ export {
   RUN_STOPPED_COPY,
   type CodingRunCardProps,
 } from "./coding-run-card";
-export { agentComputers, agentsOnComputers, type AgentComputer, type AgentOnComputer } from "./agent-computers";
 export { BotComputer, type BotComputerProps } from "./bot-computer";
 export { MissedRunCard, type MissedRunCardProps } from "./missed-run-card";
 export { AGENT_LOGOS, AGENT_NAMES, displayPath, formatElapsed, useBridge, useBridgeSessions } from "./bridge";

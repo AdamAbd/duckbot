@@ -213,7 +213,12 @@ export class ComputerService {
   }
 
   /** Install and login detection (versions and status commands only, never token files). */
-  async detect(): Promise<ComputerView> {
+  async detect(wake = true): Promise<ComputerView> {
+    if (!wake) {
+      // The state of the machine now, not the one that the Surface or D1 has.
+      const view = await this.view();
+      if (view.status !== "running") return view;
+    }
     const running = await this.ensureRunning();
     if (!running) throw new Error("[conflict] Set up a Computer first");
     const res = await running.client.exec(running.machineId, { cmd: detectScript(), timeoutSeconds: 60 });

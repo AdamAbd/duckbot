@@ -145,6 +145,10 @@ A voice conversation with one Bot in its chat. A spoken `yes` is never an Approv
 The color of the bubbles of one Bot in Groups and Channels. Duck Bot selects it from eight tints when the User makes the Bot, and saves it. Direct chat has no tint.
 *Do not use*: Bot color, theme color
 
+**Computer Color**
+The color of the dot beside the name of one Desktop or Computer. Duck Bot selects it from eight colors when the User adds the computer, and saves it. It never replaces the name.
+*Do not use*: Desktop color, computer tint
+
 **Bot Panel**
 The 400 px right-side panel for one Bot with `Profile`, `Policy`, and `Memory` tabs plus drill-ins (`Models`, `Apps`, `Skills`, `Computers`, `Runs`, `Activity log`). `Delete Bot` is the last row of `Profile`. On a phone, it is a drawer.
 *Do not use*: Bot drawer, Customize popover, Context Drawer

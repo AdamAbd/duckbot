@@ -70,10 +70,11 @@ function whenLabel(name: Limit["name"], at: number, now: number, timeZone: strin
   return (name === "Weekly" && dayLabel(at, now, timeZone)) || hm(new Date(at), timeZone);
 }
 
-export function checkedText(checkedAt: string, now: number, timeZone: string): string {
+export function checkedTime(checkedAt: string, now: number, timeZone: string): string {
   const day = dayLabel(Date.parse(checkedAt), now, timeZone);
-  return `Checked ${day ? `${day}, ` : ""}${hm(checkedAt, timeZone)}`;
+  return `${day ? `${day}, ` : ""}${hm(checkedAt, timeZone)}`;
 }
+const checkedText = (...at: Parameters<typeof checkedTime>) => `Checked ${checkedTime(...at)}`;
 
 /**
  * The time of the page. One timer waits for the next time that changes a text: a limit resets or can

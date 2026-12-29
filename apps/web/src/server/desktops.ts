@@ -14,11 +14,11 @@ import {
   type PairingStartResponse,
 } from "@duckbot/domain";
 import {
-  computerColors,
   ComputerService,
   freeColor,
   logEvent,
   newDesktopId,
+  savedComputers,
   type DesktopRelay,
 } from "@duckbot/harness";
 import { and, eq, isNull } from "drizzle-orm";
@@ -72,24 +72,30 @@ export async function registerDesktop(
   input: PairingStartRequest,
 ): Promise<{ desktopId: string; created: boolean }> {
   const publicKeyHash = await sha256Hex(input.publicKey);
-  const existing = await db
-    .select()
-    .from(schema.desktops)
-    .where(
-      and(
-        eq(schema.desktops.userId, userId),
-        eq(schema.desktops.publicKeyHash, publicKeyHash),
-        isNull(schema.desktops.revokedAt),
-      ),
-    )
-    .get();
+  const find = () =>
+    db
+      .select()
+      .from(schema.desktops)
+      .where(
+        and(
+          eq(schema.desktops.userId, userId),
+          eq(schema.desktops.publicKeyHash, publicKeyHash),
+          isNull(schema.desktops.revokedAt),
+        ),
+      )
+      .get();
+  const existing = await find();
   if (existing) return { desktopId: existing.id, created: false };
   const desktopId = newDesktopId();
-  await env.DB.prepare(
-    `INSERT INTO desktops (id, user_id, name, platform, public_key_hash, color) VALUES (?1, ?2, ?3, ?4, ?5, ${freeColor("?2")})`,
+  const added = await env.DB.prepare(
+    `INSERT INTO desktops (id, user_id, name, platform, public_key_hash, color) SELECT ?1, ?2, ?3, ?4, ?5, ${freeColor("?2")}
+     WHERE NOT EXISTS (SELECT 1 FROM desktops WHERE user_id = ?2 AND public_key_hash = ?5 AND revoked_at IS NULL)`,
   )
     .bind(desktopId, userId, input.name, input.platform, publicKeyHash)
     .run();
+  // The same Desktop came two times at once. Without this, the second row keeps a color that nobody sees.
+  const first = added.meta.changes === 0 ? await find() : null;
+  if (first) return { desktopId: first.id, created: false };
   await relayStub(userId).registerDevice({ userId, desktopId, ...input });
   logEvent("info", "desktop.paired", { userId, desktopId });
   return { desktopId, created: true };
@@ -154,13 +160,22 @@ export async function confirmPairing(userId: string, rawCode: string): Promise<R
     .set({ userId, desktopId, confirmedAt: new Date() })
     .where(eq(schema.desktopPairings.id, row.id))
     .run();
-  return json({ desktop: await desktopView(userId, desktopId) });
+  const desktop = await desktopView(userId, desktopId);
+  return desktop ? json({ desktop }) : apiError("not_found", "Not found");
 }
 
-/** The Desktops of the relay, with the color of the account. */
+/**
+ * The account has the list, the names, and the colors. The relay has the live state. The relay is first: a Desktop that
+ * pairs between the two reads is then only absent until the next read.
+ */
 export async function desktopViews(userId: string): Promise<DesktopView[]> {
-  const [desktops, colors] = await Promise.all([relayStub(userId).listDesktops(), computerColors(env.DB, userId)]);
-  return desktops.map((d) => DesktopView.parse({ ...d, color: colors.get(d.id) }));
+  const live = await relayStub(userId).listDesktops();
+  const saved = await savedComputers(env.DB, userId);
+  return live.flatMap((desktop) => {
+    // If the relay did not answer when the User removed a Desktop, it still has it.
+    const own = saved.get(desktop.id);
+    return own ? [DesktopView.parse({ ...desktop, ...own })] : [];
+  });
 }
 
 export async function desktopView(userId: string, desktopId: string): Promise<DesktopView | undefined> {

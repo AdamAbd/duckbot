@@ -73,7 +73,7 @@ export interface RelayPorts {
   deliverToBot(botName: string, event: RelayRunEvent): Promise<void>;
   recordUsage(snapshot: CodingAgentUsageSnapshot): Promise<void>;
   /** The Desktop said its name at connect. D1 keeps the same name for the account. */
-  saveName?(desktopId: string, name: string): Promise<void>;
+  saveName(desktopId: string, name: string): Promise<void>;
   /** A Desktop came online: Bots run Catch-up (Missed Runs). */
   onDesktopOnline(botNames: string[]): Promise<void>;
   verify(publicKeyB64: string, message: string, signatureB64: string): Promise<boolean>;
@@ -454,7 +454,7 @@ export class RelayCore {
     );
     logEvent("info", "relay.online", { count: hello.activeRuns.length });
     // Without a wait: a Run that starts now is not in `activeRuns`.
-    if (hello.name) void this.p.saveName?.(att.desktopId, hello.name);
+    if (hello.name) void this.p.saveName(att.desktopId, hello.name);
     // Runs this relay thinks are active but the daemon does not: they ended while offline.
     await this.failRuns(att.desktopId, new Set(hello.activeRuns), "offline");
     // Runs that ended here while this Desktop was offline (a stop, or a deleted Bot): stop them.

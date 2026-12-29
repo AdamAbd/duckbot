@@ -37,7 +37,7 @@ export const Route = createFileRoute("/api/computers")({
               case "pause":
                 return json(await service.pause());
               case "detect":
-                return json(await service.detect());
+                return json(await service.detect(input.wake));
             }
           } catch (error) {
             if (error instanceof InstaboxError) {

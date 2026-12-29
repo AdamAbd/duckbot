@@ -134,3 +134,21 @@ it("hides a color of a newer version, and does not change it", async () => {
   expect(await colorOf("user_1", id)).toBeUndefined();
   expect(d1.prepare("SELECT color FROM desktops").get()).toEqual({ color: "silver" });
 });
+
+it("adds the same Desktop one time when it comes two times at once", async () => {
+  const input = { publicKey: "same", name: "Mac", platform: "linux", appVersion: "1" } as const;
+  const [a, b] = await Promise.all([registerDesktop("user_1", input), registerDesktop("user_1", input)]);
+  expect(a.desktopId).toBe(b.desktopId);
+  expect(d1.prepare("SELECT count(*) AS n FROM desktops").get()).toEqual({ n: 1 });
+});
+
+it("does not show a removed Desktop that the relay still has, and shows the name of the account", async () => {
+  const gone = await pair("user_1");
+  const kept = await pair("user_1", "Old name");
+  d1.exec(`UPDATE desktops SET revoked_at = 1 WHERE id = '${gone}'`);
+  d1.exec(`UPDATE desktops SET name = 'New name' WHERE id = '${kept}'`);
+  const { desktops } = await computersView("user_1");
+  expect(desktops.map((d) => [d.id, d.name])).toEqual([[kept, "New name"]]);
+  expect(await desktopView("user_1", gone)).toBeUndefined();
+  expect(await desktopView("user_2", kept)).toBeUndefined();
+});
