@@ -40,7 +40,7 @@ export function endAgentAccess(userId: string, when: SQL, clientId?: string) {
   // Better Auth keeps a code as JSON in `verification`. Other rows there can have a value that is not JSON.
   const codeField = (path: string) =>
     sql`CASE WHEN json_valid(${verification.value}) THEN json_extract(${verification.value}, ${path}) END`;
-  const of = (table: typeof oauthAccessToken | typeof oauthRefreshToken | typeof oauthConsent) =>
+  const rowsIn = (table: typeof oauthAccessToken | typeof oauthRefreshToken | typeof oauthConsent) =>
     and(eq(table.userId, userId), clientId === undefined ? undefined : eq(table.clientId, clientId), when);
   return [
     db
@@ -54,9 +54,9 @@ export function endAgentAccess(userId: string, when: SQL, clientId?: string) {
           when,
         ),
       ),
-    db.delete(oauthAccessToken).where(of(oauthAccessToken)),
-    db.delete(oauthRefreshToken).where(of(oauthRefreshToken)),
-    db.delete(oauthConsent).where(of(oauthConsent)).returning({ id: oauthConsent.id }),
+    db.delete(oauthAccessToken).where(rowsIn(oauthAccessToken)),
+    db.delete(oauthRefreshToken).where(rowsIn(oauthRefreshToken)),
+    db.delete(oauthConsent).where(rowsIn(oauthConsent)).returning({ id: oauthConsent.id }),
   ] as const;
 }
 

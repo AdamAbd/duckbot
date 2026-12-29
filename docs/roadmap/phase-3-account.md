@@ -151,7 +151,7 @@ This is the behavior of Better Auth 1.7.30 and of Duck Bot (#218). Duck Bot has 
 - The page moves the token to its memory and removes it from the address bar and the history. It loads nothing from a different site, and has `Referrer-Policy: no-referrer`.
 - A new link does not end the links from before. If a different person asks for links, the User can still use each one. A reset, a password change, or a first password ends all of them.
 - A reset ends all sessions of web, Desktop, and mobile. The User then signs in with the new password. If a sign-in with the old password runs at the same time, its session ends too.
-- A reset also ends the access of each Coding Agent (#266): the consents, the tokens, and the codes that are not used yet. Each agent gets 401 on its next request, and must connect again. The email and the reset page say this.
+- A reset also ends the access of each Coding Agent (#266): the consents, the tokens, and the codes that are not used yet. Each Coding Agent gets 401 on its next request, and must connect again. The email and the reset page say this.
 - The access ends in the same transaction. If it cannot end, the old password stays and the link still works.
 - An `Allow` that runs during the reset gives no access: Duck Bot examines the session again after Better Auth saved the consent. The route `/oauth2/consent` of Better Auth answers 404, because it skips this check.
 - `Log out all` and `Change password` do not end the access of a Coding Agent (owner decision, 29 December 2026).
@@ -219,7 +219,7 @@ This is the behavior of Duck Bot (#226). A device in the list is one session of 
 
 **Coding Agents**
 
-- A Coding Agent is not a device, and the list does not show it. A log out and a password change do not end the access of an agent that has the scope `offline_access`. Usual agents have this scope. A [password reset](#password-reset-by-email-on-the-server) ends the access of each agent. The User removes an agent in `Agents with access`.
+- A Coding Agent is not a device, and the list does not show it. A log out and a password change do not end the access of an agent that has the scope `offline_access`. Usual agents have this scope. A [password reset](#password-reset-by-email-on-the-server) ends the access of each Coding Agent. The User removes a Coding Agent in `Agents with access`.
 
 ---
 

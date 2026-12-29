@@ -342,12 +342,15 @@ export async function decideConsent(
   const query = new URLSearchParams(input.oauthQuery);
   const undo = input.accept ? await rememberConsent(userId, query.get("client_id") ?? "") : null;
   let url: string | undefined;
+  let ended = false;
   try {
     const result = (await auth.api.oauth2Consent({
       headers,
       body: { accept: input.accept, oauth_query: input.oauthQuery, ...(scope ? { scope } : {}) },
     })) as { url?: string };
     url = result?.url;
+    // A password reset can end the session after Better Auth examined it, and before Better Auth saved the consent.
+    ended = input.accept && !(await getSession(headers, false));
   } catch (error) {
     // The signature is wrong or too old, or the request is not valid.
     if (!isAPIError(error) || error.statusCode >= 500) {
@@ -356,8 +359,6 @@ export async function decideConsent(
     }
   }
   const answersAgent = !!url && sameAddress(url, query.get("redirect_uri"));
-  // A password reset can end the session after Better Auth examined it, and before Better Auth saved the consent.
-  const ended = undo !== null && !(await getSession(headers, false));
   if (undo && (ended || !(answersAgent && new URL(url!).searchParams.has("code")))) await undo();
   if (url && !input.accept) return { url: answersAgent ? url : null };
   // An error page of the server, for example because the agent changed its address.

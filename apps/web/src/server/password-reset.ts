@@ -134,9 +134,9 @@ export function checkResetLink(request: Request): Promise<Response> {
 }
 
 /**
- * One transaction: it writes the password only if the link still works, then it ends all sessions, all links, and the
- * access of all Coding Agents of the User. If one part fails, nothing changes and the link still works. The second of two
- * requests at the same time finds no link and changes nothing.
+ * One transaction: it writes the password only if the link still works. Then it ends all sessions, all links, and the
+ * access of all Coding Agents of the User. If one part fails, nothing changes and the link still works. The second of
+ * two requests at the same time finds no link and changes nothing.
  */
 export function saveNewPassword(request: Request): Promise<Response> {
   return withGuest(request, API.resetPassword.path, async () => {

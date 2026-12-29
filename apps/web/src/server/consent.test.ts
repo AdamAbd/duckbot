@@ -5,11 +5,11 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 const h = vi.hoisted(() => ({
   answer: async (): Promise<{ url?: string }> => ({}),
   undo: vi.fn(),
-  session: {} as object | null,
+  session: async (): Promise<object | null> => ({}),
 }));
 vi.mock("./auth", () => ({
   auth: { api: { oauth2Consent: () => h.answer() } },
-  getSession: async () => h.session,
+  getSession: () => h.session(),
 }));
 vi.mock("./agent-access", () => ({ rememberConsent: async () => h.undo }));
 vi.mock("./bots", () => ({}));
@@ -29,7 +29,7 @@ const EXPIRED = "[bad_request] This link has expired. Start again from the agent
 beforeEach(() => {
   h.answer = async () => ({});
   h.undo.mockReset();
-  h.session = {};
+  h.session = async () => ({});
 });
 
 it("gives the answer to the registered address of the agent", async () => {
@@ -61,10 +61,17 @@ it("says that the link has expired when Better Auth refuses the request", async 
 
 it("gives no access when a password reset ended the session during the Allow", async () => {
   h.answer = async () => {
-    h.session = null;
+    h.session = async () => null;
     return { url: `${CALLBACK}?code=abc` };
   };
   await expect(decide(true)).rejects.toThrow(EXPIRED);
+  expect(h.undo).toHaveBeenCalledOnce();
+});
+
+it("takes the consent back when the check of the session fails", async () => {
+  h.answer = async () => ({ url: `${CALLBACK}?code=abc` });
+  h.session = async () => Promise.reject(new TypeError("no database"));
+  await expect(decide(true)).rejects.toThrow("no database");
   expect(h.undo).toHaveBeenCalledOnce();
 });
 
