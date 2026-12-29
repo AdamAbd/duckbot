@@ -28,6 +28,9 @@ export type User = z.infer<typeof User>;
 
 export const DEFAULT_TIMEZONE = "UTC";
 
+/** `Delete account` (M42): the account is stopped at once, and the User can keep it for this time. */
+export const ACCOUNT_DELETION_DAYS = 7;
+
 export const UpdateAccountInput = z.object({
   name: z.string().min(1).max(120).optional(),
   timezone: TimeZone.optional(),
@@ -45,6 +48,8 @@ export const NotificationKind = z.enum([
   "run-started",
   "routine-result",
   "channel-reply",
+  /** `Send a test` in Settings. */
+  "test",
 ]);
 export type NotificationKind = z.infer<typeof NotificationKind>;
 

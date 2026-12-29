@@ -318,6 +318,26 @@ export const botDeletions = sqliteTable("bot_deletions", {
   startedAt: ms("started_at").notNull(),
 });
 
+/**
+ * `Delete account` (M42): no row, or one row from the first write until the User keeps the account. A crash or a failed
+ * step continues from `step` (packages/harness/src/account/account-deletion.ts). While the row exists, the account is
+ * stopped, also after the last step.
+ */
+export const accountDeletion = sqliteTable("account_deletion", {
+  id: text("id", { enum: ["account"] }).primaryKey(),
+  /** The step to run next, or `stopped` after the last one. */
+  step: text("step").notNull(),
+  /** Failed attempts of this step, for the retry delay. */
+  attempts: integer("attempts").default(0).notNull(),
+  /** `agents` schedule id of the alarm that continues the work. */
+  scheduleId: text("schedule_id"),
+  startedAt: ms("started_at").notNull(),
+  /** The final date. */
+  deleteAt: ms("delete_at").notNull(),
+  /** Set before the email goes out, so that a restart cannot send a second one. */
+  emailedAt: ms("emailed_at"),
+});
+
 // ---------------------------------------------------------------------------------------------
 // `Download your data` (M42). Places and sizes only: the content is in R2 (`dataDownloadFolder`).
 // ---------------------------------------------------------------------------------------------

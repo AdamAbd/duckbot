@@ -81,6 +81,7 @@ import {
   SurfaceMessageReactions,
   TaskStatus,
   TaskView,
+  TestNotificationResult,
   UpdateNotificationSettingsInput,
   VapidKeyResponse,
   InfisicalConfigInput,
@@ -188,6 +189,8 @@ export const ApiErrorBody = z.object({
     retryAfterSeconds: z.number().int().min(0).optional(),
     /** A more exact cause, for example `quota_reached`, `key_rejected`, or `model_stopped`. An older app ignores it. */
     reason: z.string().optional(),
+    /** With the reason `account_stopped`: the date on which the server deletes the account. */
+    finalDate: z.iso.datetime().optional(),
   }),
 });
 export type ApiErrorBody = z.infer<typeof ApiErrorBody>;
@@ -200,6 +203,8 @@ export const MeResponse = z.object({
   bots: z.array(Bot),
   /** True once a Model BYOK Key exists in Vault and the Main Model slot is set. */
   hasModelKey: z.boolean(),
+  /** This server has `Delete account`. */
+  canDeleteAccount: z.boolean().optional(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 
@@ -224,6 +229,8 @@ export const TurnsQuery = z.object({
 export const DeskQuery = z.object({
   bot: z.string().optional(),
   type: DeskItemType.optional(),
+  /** A Desktop app asks: it is open, and it shows the test in the answer. */
+  desktop: z.literal("1").optional(),
   /** See `KNOWS_DATA_DOWNLOAD`. */
   downloads: z.string().optional(),
 });
@@ -462,6 +469,26 @@ export const API = {
     response: z.instanceof(Blob),
     summary:
       "The ZIP file (`?id=`), not JSON. 404 after 7 days and for a different User. Needs a sign-in from the last day. Use `ApiClient.dataDownloadUrl`.",
+  }),
+  accountDeletion: route({
+    method: "GET",
+    path: "/api/me/deletion",
+    body: undefined,
+    response: z.object({
+      bots: z.number().int().min(0),
+      secrets: z.number().int().min(0),
+      finalDate: z.iso.datetime(),
+    }),
+    summary:
+      "What `Delete account` takes away, and the final date if it starts now. 404 without `canDeleteAccount` of `me`.",
+  }),
+  deleteAccount: route({
+    method: "POST",
+    path: "/api/me/deletion",
+    body: z.object({ email: z.string().max(320) }),
+    response: z.object({ finalDate: z.iso.datetime() }),
+    summary:
+      "Stop the account at once and log out all devices. The data stays until the final date. The body has the email of the account. Needs a sign-in from the last day.",
   }),
   removeAccountPicture: route({
     method: "DELETE",
@@ -871,7 +898,7 @@ export const API = {
     path: "/api/settings/notifications",
     body: undefined,
     response: NotificationSettings,
-    summary: "Settings Account -> Notifications.",
+    summary: "Settings -> Notifications, with the quiet hours and `quietNow`.",
   }),
   updateNotificationSettings: route({
     method: "PUT",
@@ -928,6 +955,14 @@ export const API = {
     body: SwitchDeviceInput,
     response: Ok,
     summary: "Turn one device on or off. 404 when it left the list, 409 when it blocks notifications.",
+  }),
+  sendTestNotification: route({
+    method: "POST",
+    path: "/api/notifications/send-test",
+    body: undefined,
+    response: TestNotificationResult,
+    summary:
+      "One notification to each device that is on, also in the quiet hours. 409 with `Nothing`, 429 after 5 tests.",
   }),
   removeDevice: route({
     method: "DELETE",

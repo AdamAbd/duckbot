@@ -126,6 +126,33 @@ describe("Routine, Dreaming, Heartbeat with a fake clock", () => {
     expect(isInQuietHours(new Date("2026-12-11T10:00:00Z"), BERLIN, DEFAULT_QUIET_HOURS)).toBe(false);
   });
 
+  it("keeps quiet hours on the local clock over midnight and both changes of the clock (#237)", () => {
+    const quiet = (at: string, zone: string, start = "22:00", end = "07:00") =>
+      isInQuietHours(fakeClock(at).now(), zone, { start, end });
+    // Jakarta is UTC+7. The start is in the range, and the end is not.
+    expect(quiet("2026-12-11T14:59:59Z", JAKARTA)).toBe(false);
+    expect(quiet("2026-12-11T15:00:00Z", JAKARTA)).toBe(true);
+    expect(quiet("2026-12-11T17:00:00Z", JAKARTA)).toBe(true);
+    expect(quiet("2026-12-11T23:59:59Z", JAKARTA)).toBe(true);
+    expect(quiet("2026-12-12T00:00:00Z", JAKARTA)).toBe(false);
+    // New York, spring: 07:00 is 11:00Z on the day of the change, and it was 12:00Z the day before.
+    expect(quiet("2027-03-13T11:59:00Z", NY)).toBe(true);
+    expect(quiet("2027-03-14T10:59:00Z", NY)).toBe(true);
+    expect(quiet("2027-03-14T11:00:00Z", NY)).toBe(false);
+    // 02:00 to 03:00 does not exist on that day.
+    expect(quiet("2027-03-14T06:59:00Z", NY, "02:00", "03:00")).toBe(false);
+    expect(quiet("2027-03-14T07:00:00Z", NY, "02:00", "03:00")).toBe(false);
+    // New York, autumn: 07:00 is 12:00Z on the day of the change.
+    expect(quiet("2026-11-01T11:59:00Z", NY)).toBe(true);
+    expect(quiet("2026-11-01T12:00:00Z", NY)).toBe(false);
+    // 01:00 to 02:00 comes two times on that day.
+    expect(quiet("2026-11-01T05:30:00Z", NY, "01:00", "02:00")).toBe(true);
+    expect(quiet("2026-11-01T06:30:00Z", NY, "01:00", "02:00")).toBe(true);
+    expect(quiet("2026-11-01T07:00:00Z", NY, "01:00", "02:00")).toBe(false);
+    // The same start and end is no range.
+    expect(quiet("2026-12-11T15:00:00Z", JAKARTA, "22:00", "22:00")).toBe(false);
+  });
+
   it("runs Heartbeat every 4 hours outside quiet hours", () => {
     const clock = fakeClock("2026-12-11T08:00:00Z"); // 09:00 Berlin
     const settings = { enabled: true, quietHours: DEFAULT_QUIET_HOURS };

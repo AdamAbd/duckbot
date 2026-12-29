@@ -160,6 +160,12 @@ export class GroupEngine {
     this.ports.changed();
   }
 
+  /** `Delete account`: stop all work. The Group is not archived, because the User can keep the account. */
+  halt(): void {
+    const config = this.config();
+    if (config) this.stopMembers(config);
+  }
+
   /** Delete: first as Archive, so that nothing new starts. If a later step fails, the Group stays archived here. */
   close(): void {
     const config = this.config();

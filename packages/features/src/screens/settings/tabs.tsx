@@ -228,13 +228,17 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     label: "Notifications",
     description: "What Duck Bot tells you about, and on which device.",
     icon: Bell,
-    pages: [{ Page: NotificationsPage }],
+    pages: [{ reads: ["edit"], Page: NotificationsPage }],
     settings: [
       {
         label: "Tell me about",
         words: ["Notifications", "alerts", "Needs you", "Approvals", "Everything", "Routines", "Nothing", "mute"],
       },
-      { label: "Devices", words: ["Notifications", "push", "This browser", "This Desktop", "This phone"] },
+      {
+        label: "Devices",
+        words: ["Notifications", "push", "This browser", "This Desktop", "This phone", "Send a test"],
+      },
+      { label: "Quiet hours", words: ["Notifications", "do not disturb", "night", "sleep", "mute"] },
     ],
   },
   {

@@ -1,4 +1,5 @@
 import { logEvent } from "@duckbot/harness";
+import { AccountStoppedError } from "./account-state";
 import { getSession, type SessionInfo } from "./auth";
 import { botStub, findBot, NotFoundError } from "./bots";
 import { env } from "./env";
@@ -52,6 +53,7 @@ export async function handleChatSocket(request: Request, slug: string): Promise<
     if (redeemed && redeemed.target !== botId) return new Response("Unauthorized", { status: 401 });
   } catch (error) {
     if (error instanceof NotFoundError) return new Response("Not found", { status: 404 });
+    if (error instanceof AccountStoppedError) return new Response("Unauthorized", { status: 401 });
     throw error;
   }
   logEvent("info", "ws.connect", { userId: session.userId, botId });

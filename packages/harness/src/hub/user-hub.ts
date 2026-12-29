@@ -47,11 +47,13 @@ import {
   deskItemNotifies,
   deskSectionFor,
   NotificationSettings,
+  TEST_NOTIFICATION,
   deskNotification,
   deskToast,
   type DeviceRemoved,
   type DeviceSaved,
   type NotificationDevice,
+  type TestNotificationResult,
   PushSubscriptionInput,
   RegisterDeviceInput,
   ReportDeviceInput,
@@ -93,6 +95,8 @@ import {
   type PictureOptions,
   bindingAllows,
   notificationApproval,
+  notificationChoice,
+  isInQuietHours,
   canApplyOnboardingAction,
   secretHint,
   localDayKey,
@@ -203,9 +207,11 @@ import { catalogNeedsKey, CatalogError, discoverModels, withSlotModels, withSugg
 import { gatewayHosts, workersBase } from "../turn/model-router";
 import { InfisicalClient, InfisicalError, infisicalSource } from "../vault/infisical";
 import { androidCredentials, sendAndroidPush } from "../notifications/android-push";
-import { resolveVapidKeys, sendWebPush } from "../notifications/web-push";
+import { askedByDesktop, testForDesktops, type OpenDesktops } from "../notifications/open-desktops";
+import { resolveVapidKeys, sendWebPush, type PushOutcome } from "../notifications/web-push";
 import type { BotAgent } from "../bot/bot-agent";
 import { deleteUnusedPictures, PICTURE_CLEANUP_SECONDS } from "./account-pictures";
+import { accountAccess, AccountDeletion, type AccountDates } from "../account/account-deletion";
 import { BotDeletions } from "../bot/bot-deletion";
 import { DataDownloads } from "../data-download/data-downloads";
 import { HUB_TABLES, readExportPage } from "../data-download/tables";
@@ -262,6 +268,9 @@ const NO_ADDRESS = "device:";
  * This record is not in the list, and it goes away with the session.
  */
 const REMOVED = "removed:";
+
+/** `OpenDesktops` in the settings. */
+const OPEN_DESKTOPS_KEY = "openDesktops";
 
 /** One device of `notificationDevices`. The session ID is only for the Worker, which finds the name with it. */
 export interface SavedDevice extends Pick<NotificationDevice, "id" | "app" | "state"> {
@@ -402,6 +411,7 @@ export class UserHub extends Agent<HarnessEnv> {
   private db!: DrizzleSqliteDODatabase<typeof schema>;
   private deletions!: BotDeletions;
   private downloads!: DataDownloads;
+  private accountDeletion!: AccountDeletion;
   /** Answers in progress, by Secret request id. */
   private readonly working = new Map<string, Promise<unknown>>();
 
@@ -422,6 +432,10 @@ export class UserHub extends Agent<HarnessEnv> {
     void this.downloads
       .recover()
       .catch((error: unknown) => logEvent("warn", "data_download.recover_failed", errorFields(error)));
+    this.accountDeletion = this.createAccountDeletion();
+    void this.accountDeletion
+      .recover()
+      .catch((error: unknown) => logEvent("warn", "account.stop_recover_failed", errorFields(error)));
     // A restart can come after an answer is saved, and before the Bot gets it.
     for (const id of this.untoldAnswers()) void this.tellBot(id);
   }
@@ -449,8 +463,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private createDeletions(): BotDeletions {
     const { env } = this;
-    const stub = <T extends Rpc.DurableObjectBranded | Agent<HarnessEnv>>(ns: DurableObjectNamespace, name: string) =>
-      getAgentByName(ns as unknown as DurableObjectNamespace<Agent<HarnessEnv>>, name) as unknown as Promise<T>;
+    const { stub } = this;
     return new BotDeletions({
       db: this.db,
       userId: this.userId,
@@ -458,7 +471,7 @@ export class UserHub extends Agent<HarnessEnv> {
       bot: (id) => stub<BotAgent>(env.BotAgent, botAgentName(this.userId, id)),
       group: (id) => stub<GroupDO>(env.GroupDO, groupObjectName(this.userId, id)),
       channel: (id) => stub<ChannelDO>(env.ChannelDO, channelObjectName(this.userId, id)),
-      relay: () => env.DesktopRelay.get(env.DesktopRelay.idFromName(this.userId)) as unknown as DesktopRelay,
+      relay: () => this.relay(),
       schedule: async (delayMs, botId) =>
         (await this.schedule(new Date(Date.now() + delayMs), "continueBotDeletion", { botId })).id,
       cancel: (id) => this.cancelSchedule(id),
@@ -484,8 +497,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private createDownloads(): DataDownloads {
     const { env } = this;
-    const stub = <T>(ns: DurableObjectNamespace, name: string) =>
-      getAgentByName(ns as unknown as DurableObjectNamespace<Agent<HarnessEnv>>, name) as unknown as Promise<T>;
+    const { stub } = this;
     return new DataDownloads({
       db: this.db,
       userId: this.userId,
@@ -572,6 +584,90 @@ export class UserHub extends Agent<HarnessEnv> {
   /** Scheduled by `DataDownloads`. Never rename: stored alarms use this name. */
   async continueDataDownload(payload: { id: string }): Promise<void> {
     await this.keepAliveWhile(() => this.downloads.resume(payload.id));
+  }
+
+  // ------------------------------------------------------- Delete account (M42)
+
+  private createAccountDeletion(): AccountDeletion {
+    const { env, stub, userId } = this;
+    const ids = async (table: "bots" | "groups" | "channels") =>
+      (
+        await env.DB.prepare(
+          `SELECT id FROM ${table} WHERE user_id = ?1${table === "bots" ? " AND deleting_at IS NULL" : ""}`,
+        )
+          .bind(userId)
+          .all<{ id: string }>()
+      ).results.map((row) => row.id);
+    /** All at once: one that does not answer must not hold the others, and not the next steps. */
+    const each = async (work: Array<Promise<unknown>>, confirm: boolean) => {
+      for (const result of await Promise.allSettled(work)) {
+        if (result.status === "fulfilled") continue;
+        if (confirm) throw result.reason;
+        logEvent("warn", "account.stop_late", { userId, ...errorFields(result.reason) });
+      }
+    };
+    return new AccountDeletion({
+      db: this.db,
+      userId,
+      endAccess: (dates) => accountAccess().end(userId, dates),
+      stopHub: async () => {
+        for (const call of this.mcpCalls.values()) call.abort();
+        this.db.delete(schema.pushSubscriptions).run();
+        const file = this.downloads.view();
+        if (file.status !== "preparing") return;
+        // The work ended with the first write of `stop`. Its alarm deletes the parts that a failure leaves.
+        await this.downloads
+          .stop(file.id)
+          .catch((error: unknown) => logEvent("warn", "data_download.stop_late", { userId, ...errorFields(error) }));
+      },
+      stopSurfaces: async (confirm) => {
+        const [groups, channels] = await Promise.all([ids("groups"), ids("channels")]);
+        const group = (id: string) => stub<GroupDO>(env.GroupDO, groupObjectName(userId, id));
+        const channel = (id: string) => stub<ChannelDO>(env.ChannelDO, channelObjectName(userId, id));
+        await each(
+          [
+            ...groups.map(async (id) => (await group(id)).stopForAccount()),
+            ...channels.map(async (id) => (await channel(id)).stopForAccount()),
+          ],
+          confirm,
+        );
+      },
+      stopBots: async (confirm) => {
+        const bot = (id: string) => stub<BotAgent>(env.BotAgent, botAgentName(userId, id));
+        await each(
+          (await ids("bots")).map(async (id) => (await bot(id)).stopForAccount()),
+          confirm,
+        );
+      },
+      revokeDesktops: () => this.relay().revokeAll(),
+      sendEmail: (dates) => accountAccess().sendDate(userId, dates),
+      schedule: async (delayMs) =>
+        (await this.schedule(new Date(Date.now() + delayMs), "continueAccountDeletion", {})).id,
+      cancel: (id) => this.cancelSchedule(id),
+      now: () => Date.now(),
+    });
+  }
+
+  /** Stops the account of this User at once. Returns when nobody has access any more. Safe to repeat. */
+  async startAccountDeletion(): Promise<AccountDates> {
+    return this.keepAliveWhile(() => this.accountDeletion.start());
+  }
+
+  /** Scheduled by `AccountDeletion`. Never rename: stored alarms use this name. */
+  async continueAccountDeletion(): Promise<void> {
+    await this.keepAliveWhile(() => this.accountDeletion.resume());
+  }
+
+  private refuseStoppedAccount(): void {
+    if (this.accountDeletion.stopped) throw codedError("forbidden", "This account is stopped");
+  }
+
+  private readonly stub = <T>(ns: DurableObjectNamespace, name: string) =>
+    getAgentByName(ns as unknown as DurableObjectNamespace<Agent<HarnessEnv>>, name) as unknown as Promise<T>;
+
+  private relay(): DesktopRelay {
+    const { DesktopRelay: ns } = this.env;
+    return ns.get(ns.idFromName(this.userId)) as unknown as DesktopRelay;
   }
 
   /** A late write must not bring data of a deleted Bot back. */
@@ -991,6 +1087,8 @@ export class UserHub extends Agent<HarnessEnv> {
    * Without `url`, the value stays inside this DO. Null: no such Secret, or it is not available.
    */
   private async useSecret(name: string, url?: string): Promise<string | null> {
+    // The key of Infisical opens the values for redaction, also in a stopped account.
+    if (name !== INFISICAL_SECRET_NAME && !this.accountDeletion.allowsSecret(name)) this.refuseStoppedAccount();
     const { row, found } = this.findSecret(name);
     if (!found) return null;
     if (url !== undefined && !bindingAllows(found.binding as SecretBinding, url, gatewayHosts(this.env))) {
@@ -2197,7 +2295,9 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async putDeskItemImpl(raw: unknown): Promise<DeskItem> {
-    const { notify = true, ...input } = PutDeskItemInput.parse(raw);
+    const { notify: wanted = true, ...input } = PutDeskItemInput.parse(raw);
+    // An item from the quiet hours stays without a notification, so nothing comes as a group after them.
+    const notify = wanted && !this.isQuietNow();
     this.refuseDeletedBot(input.botId);
     const nowMs = Date.now();
     const existing = this.db
@@ -2262,8 +2362,19 @@ export class UserHub extends Agent<HarnessEnv> {
     this.ctx.waitUntil(this.broadcastDesk(row.botId, { deskItemId: row.id, kind: null }).catch(() => undefined));
   }
 
-  async listDesk(raw: unknown = {}): Promise<DeskView> {
-    return rpc(() => this.listDeskImpl(raw));
+  /** `desktopSession`: the session of a Desktop app that asks. This saves that it is open, and gives it its tests. */
+  async listDesk(raw: unknown = {}, desktopSession?: string): Promise<DeskView> {
+    return rpc(async () => {
+      const view = await this.listDeskImpl(raw);
+      if (desktopSession === undefined) return view;
+      const { tests, next } = askedByDesktop(this.openDesktops(), desktopSession, Date.now());
+      if (next) this.putSetting(OPEN_DESKTOPS_KEY, next);
+      return tests.length > 0 ? { ...view, tests } : view;
+    });
+  }
+
+  private openDesktops(): OpenDesktops {
+    return this.getSetting<OpenDesktops>(OPEN_DESKTOPS_KEY) ?? {};
   }
 
   private async listDeskImpl(raw: unknown = {}): Promise<DeskView> {
@@ -2313,16 +2424,26 @@ export class UserHub extends Agent<HarnessEnv> {
 
   // --------------------------------------------------------- Notifications
 
-  async getNotificationSettings(): Promise<NotificationSettings> {
+  private notificationSettings(): NotificationSettings {
     return NotificationSettings.parse(this.getSetting<unknown>("notifications") ?? {});
+  }
+
+  /** The one check of the quiet hours, in the saved Time zone of the User. */
+  private isQuietNow(): boolean {
+    const timezone = this.getSetting<string>("timezone") ?? "UTC";
+    return isInQuietHours(new Date(), timezone, this.notificationSettings().quietHours);
+  }
+
+  /** With `quietNow`: a Desktop asks before each of its alerts. */
+  async getNotificationSettings(): Promise<NotificationSettings> {
+    return { ...this.notificationSettings(), quietNow: this.isQuietNow() };
   }
 
   async updateNotificationSettings(raw: unknown): Promise<NotificationSettings> {
     return rpc(async () => {
       const input = UpdateNotificationSettingsInput.parse(raw);
-      const next = changeNotificationSettings(await this.getNotificationSettings(), input);
-      this.putSetting("notifications", next);
-      return next;
+      this.putSetting("notifications", changeNotificationSettings(this.notificationSettings(), input));
+      return this.getNotificationSettings();
     });
   }
 
@@ -2477,6 +2598,7 @@ export class UserHub extends Agent<HarnessEnv> {
     botId: string,
     value: { deskItemId: string; kind: string | null; title?: string; body?: string; openOnly?: boolean },
   ) {
+    if (this.accountDeletion.stopped) return;
     const stub = (await getAgentByName(
       this.env.BotAgent as unknown as DurableObjectNamespace<Agent<HarnessEnv>>,
       `${this.userId}:${botId}`,
@@ -2528,8 +2650,9 @@ export class UserHub extends Agent<HarnessEnv> {
     return live;
   }
 
-  /** The devices that are on: each send to devices asks here. A Desktop is in the list, but it shows its own alerts. */
+  /** The devices that are on: each send to devices asks here. A Desktop is in the list, but `pushTo` skips it. */
   private async devicesOn() {
+    if (this.accountDeletion.stopped) return [];
     return (await this.pushDevices()).filter((d) => d.enabled && !d.blocked);
   }
 
@@ -2543,7 +2666,7 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async notify(item: DeskItem): Promise<void> {
-    const settings = await this.getNotificationSettings();
+    const settings = this.notificationSettings();
     const bot = await this.botRef(item.botId);
     const toast = deskToast(item, settings, bot.name);
     await this.broadcastDesk(item.botId, {
@@ -2553,7 +2676,6 @@ export class UserHub extends Agent<HarnessEnv> {
     }).catch(() => undefined);
     const push = deskNotification(item, settings, bot.name);
     if (!push) return;
-    const { kind } = push;
     const payload: PushPayload = {
       ...push,
       url: `/desk?item=${item.id}`,
@@ -2565,30 +2687,60 @@ export class UserHub extends Agent<HarnessEnv> {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       return this.devicesOn();
     });
-    const androidAuth = androidCredentials(this.env);
-    if (androidAuth) {
-      const devices = on.filter((d) => d.surface === "mobile");
-      this.ctx.waitUntil(
-        sendAndroidPush(androidAuth, devices, payload).then((results) => {
-          for (const { id, outcome } of results) {
-            const device = outcome === "gone" && devices.find((d) => d.id === id);
-            if (device) this.forgetDevice(device);
-            logEvent("info", "push.sent", { kind, outcome });
-          }
-        }),
-      );
-    }
-    const keys = resolveVapidKeys(this.env);
-    if (!keys) return;
-    for (const sub of on.filter((d) => d.surface === "web")) {
-      const keysOf = sub.keys as { p256dh: string; auth: string } | null;
-      if (!keysOf) continue;
-      const outcome = await sendWebPush({ endpoint: sub.endpoint, keys: keysOf }, payload, keys).catch(
-        () => "failed" as const,
-      );
-      if (outcome === "gone") this.forgetDevice(sub);
+    await this.pushTo(on, payload);
+  }
+
+  /**
+   * The one send path to phones and browsers. The result is the number of devices whose push service took it. Quiet
+   * hours stop each kind here, also the `Run started` of a server. Only a test arrives in them.
+   */
+  private async pushTo(on: Awaited<ReturnType<UserHub["devicesOn"]>>, payload: PushPayload): Promise<number> {
+    const { kind } = payload;
+    if (kind !== "test" && this.isQuietNow()) return 0;
+    let sent = 0;
+    const done = (device: (typeof on)[number], outcome: PushOutcome) => {
+      if (outcome === "gone") this.forgetDevice(device);
+      if (outcome === "sent") sent++;
       logEvent("info", "push.sent", { kind, outcome });
-    }
+    };
+    const phones = async () => {
+      const auth = androidCredentials(this.env);
+      const devices = on.filter((d) => d.surface === "mobile");
+      for (const { id, outcome } of auth ? await sendAndroidPush(auth, devices, payload) : []) {
+        const device = devices.find((d) => d.id === id);
+        if (device) done(device, outcome);
+      }
+    };
+    const vapid = resolveVapidKeys(this.env);
+    const browser = async (device: (typeof on)[number]) => {
+      const keys = device.keys as { p256dh: string; auth: string } | null;
+      if (!vapid || !keys) return;
+      done(
+        device,
+        await sendWebPush({ endpoint: device.endpoint, keys }, payload, vapid).catch(() => "failed" as const),
+      );
+    };
+    await Promise.all([phones(), ...on.filter((d) => d.surface === "web").map(browser)]);
+    return sent;
+  }
+
+  /** `Send a test`: one notification to each device that is on, also in the quiet hours. The Worker limits it. */
+  async sendTestNotification(): Promise<TestNotificationResult> {
+    return rpc(async () => {
+      if (notificationChoice(this.notificationSettings()) === "nothing")
+        throw new Error("[conflict] Notifications are off. Select what to hear about first.");
+      const on = await this.devicesOn();
+      const desktops = on.filter((d) => d.surface === "desktop").map((d) => d.sessionId);
+      // A Desktop has no push address. An open one gets the test with its next check of Desk.
+      const open = testForDesktops(this.openDesktops(), desktops, `test_${crypto.randomUUID()}`, Date.now());
+      this.putSetting(OPEN_DESKTOPS_KEY, open.next);
+      const sent = await this.pushTo(on, { kind: "test", ...TEST_NOTIFICATION, url: "/desk" });
+      return {
+        sent: sent + open.count,
+        closed: desktops.length - open.count,
+        failed: on.length - desktops.length - sent,
+      };
+    });
   }
 
   // ----------------------------------------------------------------- Usage
@@ -3567,6 +3719,7 @@ export class UserHub extends Agent<HarnessEnv> {
     check: (row: McpServerRow) => void = () => undefined,
   ): Promise<{ result: T; secrets: string[] }> {
     const ready = () => {
+      this.refuseStoppedAccount();
       const row = this.mcpRow(id);
       check(row);
       if (mcpAppKey(row.catalogId) && this.mcpStatus(row) === "needs-sign-in")

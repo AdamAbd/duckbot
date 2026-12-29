@@ -172,11 +172,17 @@ export function sessionTags(request: Request): string[] {
   return sessionId ? [sessionTag(sessionId)] : [];
 }
 
+interface SocketHost {
+  getConnections(tag?: string): Iterable<{ close(code: number, reason: string): void }>;
+}
+
+/** `Delete account`: all sessions of the User ended. */
+export function closeAllSockets(host: SocketHost): void {
+  for (const connection of host.getConnections()) connection.close(SESSION_ENDED_CLOSE_CODE, "Logged out");
+}
+
 /** The User logged out these sessions. Only their sockets close: a Run continues. */
-export function closeSessionSockets(
-  host: { getConnections(tag: string): Iterable<{ close(code: number, reason: string): void }> },
-  sessionIds: readonly string[],
-): void {
+export function closeSessionSockets(host: SocketHost, sessionIds: readonly string[]): void {
   for (const id of sessionIds)
     for (const connection of host.getConnections(sessionTag(id)))
       connection.close(SESSION_ENDED_CLOSE_CODE, "Logged out");

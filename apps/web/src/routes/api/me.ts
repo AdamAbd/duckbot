@@ -1,6 +1,7 @@
 import { accountPictureId, ThemeChoice, UpdateAccountInput, type SendWith, type User } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { eq } from "drizzle-orm";
+import { accountDeletionOn } from "#/server/account-deletion";
 import { advancedMode } from "#/server/advanced-mode";
 import type { SessionInfo } from "#/server/auth";
 import { forEachBot, hubStub, listBots } from "#/server/bots";
@@ -55,7 +56,12 @@ export const Route = createFileRoute("/api/me")({
                 .where(eq(schema.user.id, s.userId))
                 .get(),
             ]);
-            return json({ user: await toUser(s.user, row), bots, hasModelKey: state.hasModelKey });
+            return json({
+              user: await toUser(s.user, row),
+              bots,
+              hasModelKey: state.hasModelKey,
+              canDeleteAccount: accountDeletionOn(),
+            });
           },
           false,
         ),

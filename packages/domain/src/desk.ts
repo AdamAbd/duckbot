@@ -38,7 +38,8 @@ export const DeskItem = z.object({
   /**
    * Plain display data for the card (no money, no Secret values): `source` (Routine or App
    * name), `field`/`from`/`to` (Profile Proposal), `used`/`limit` (usage warning), `approvalId`,
-   * `routineId`, `threadId`, `quiet` (the User saw it in the open chat or Channel: no notification).
+   * `routineId`, `threadId`, `quiet` (no notification: the User saw it in the open chat or Channel, or it came in
+   * the quiet hours).
    */
   meta: z.record(z.string(), z.string()).default({}),
   createdAt: Timestamp,
@@ -91,6 +92,8 @@ export type PutDeskItemInput = z.infer<typeof PutDeskItemInput>;
 export const DeskView = z.object({
   needsYou: z.array(DeskItem),
   doneWhileAway: z.array(DeskItem),
+  /** Only for a Desktop: the IDs of the tests that it must show (`Send a test`). It has no push address. */
+  tests: z.array(Id).optional(),
 });
 export type DeskView = z.infer<typeof DeskView>;
 

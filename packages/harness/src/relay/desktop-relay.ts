@@ -157,6 +157,11 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
     return this.core.revoke(desktopId);
   }
 
+  /** `Delete account`: the Pairing of each Desktop ends. */
+  async revokeAll(): Promise<void> {
+    for (const { id } of this.core.listDesktops()) await this.core.revoke(id);
+  }
+
   async startPairingTry(): Promise<PairingTry> {
     return this.core.startPairingTry();
   }
