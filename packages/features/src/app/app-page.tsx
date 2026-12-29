@@ -13,6 +13,7 @@ import {
   type SidebarDestination,
 } from "@duckbot/ui";
 import { useFeaturesConfig } from "./config";
+import { useAccountPictureUrl } from "./account-picture";
 import { initials } from "./initials";
 import { useState, type ReactNode } from "react";
 import { useNavigation, useSearchUpdater } from "../navigation";
@@ -55,6 +56,7 @@ function UserSlot() {
   const session = useSession();
   const setSearch = useSearchUpdater();
   const { logOut, question } = useLogOut(() => nav.navigate("/sign-in", { replace: true }));
+  const picture = useAccountPictureUrl();
   const user = session.me?.user;
   if (!user) return null;
   return (
@@ -63,6 +65,7 @@ function UserSlot() {
         name={user.name}
         email={user.email}
         initials={initials(user.name)}
+        picture={picture}
         onAccount={() => setSearch({ settings: "account" })}
         onNotifications={() => setSearch({ settings: "account" }, { hash: "notifications" })}
         onLogOut={logOut}
@@ -134,9 +137,14 @@ function Tabs({ active }: { active?: SidebarDestination }) {
 function Account() {
   const session = useSession();
   const setSearch = useSearchUpdater();
+  const picture = useAccountPictureUrl();
   const user = session.me?.user;
   return user ? (
-    <MobileAccountButton initials={initials(user.name)} onSelect={() => setSearch({ settings: "" })} />
+    <MobileAccountButton
+      initials={initials(user.name)}
+      picture={picture}
+      onSelect={() => setSearch({ settings: "" })}
+    />
   ) : null;
 }
 

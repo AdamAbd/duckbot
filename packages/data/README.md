@@ -38,8 +38,11 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | Name | Method and path | Purpose |
 | --- | --- | --- |
 | `health` | `GET /api/health` | Liveness. No auth. |
-| `me` | `GET /api/me` | User, Bots, `hasModelKey`. |
+| `me` | `GET /api/me` | User, Bots, `hasModelKey`. `user.picture` is the ID of the account picture, or `null`. |
 | `updateMe` | `PATCH /api/me` | Name, IANA timezone, or Theme (`light`, `dark`, `system`). `GET /api/me` returns `user.theme` (default `system`). |
+| `accountPicture` | `GET /api/me/picture?id=` | The picture of the session User. An ID that is not the current picture gives `not_found`. |
+| `setAccountPicture` | `PUT /api/me/picture` | Raw PNG, JPEG, or WebP bytes, 5 MB or less. The server removes the metadata and answers with the new ID. |
+| `removeAccountPicture` | `DELETE /api/me/picture` | Removes the picture. |
 | `listBots` | `GET /api/bots` | Bots of the User (Phase 1: one Chief of Staff). |
 | `getBot` | `GET /api/bots/:bot` | One Bot. |
 | `listMessages` | `GET /api/bots/:bot/messages?thread=` | Persisted chat messages with `delivery` (`sent` or `waiting`). |
@@ -235,7 +238,7 @@ Better Auth endpoints live under `/api/auth/*` (`AUTH_PATHS`). `GET /api/auth/de
 
 ## Hooks
 
-`useMe`, `useUpdateMe`, `useBots`, `useConversations` (refreshes every 15 s while the page is visible), `useMarkConversationRead(kind, id, seenAt)`, `useMessages`, `useTurns`, `useStopRun`, `usePauseAll`, `useApprovals`, `useResolveApproval`, `useBotSettings`, `useUpdateBotSettings`, `useUpdatePolicy`, `useSetBotBrain`, `useSuggestions`, `useDesk`, `useUsage`, `useOnboarding`, `useApplyOnboarding`, `useSecrets`, `useSaveSecret`, `useDeleteSecret`, `useSecretRequest`, `useCreateSecretRequest`, `useCancelSecretRequest`, `useVaultStatus`, `useConnectInfisical`, `useDisconnectInfisical`, `useSetVaultDefault`, `useModelSlots`, `useSetModelSlots`, `useModelCatalog` (the snapshot until the server answers), `useModelFavorites`, `useSetModelFavorite`, `useVendors`, `useAddVendor`, `useUpdateVendor`, `useRemoveVendor`, `useApps`, `useConnectApp`, `useRefreshApps`, `useDisconnectApp`, `useAppsWebhook`, `useMcpServers`, `useAddMcpServer`, `useConfirmMcpTools`, `useRefreshMcpServer`, `useRemoveMcpServer`, `useSkills`, `useReviewSkill`, `useReviewSkillUpdate`, `useInstallSkill`, `useRemoveSkill`, `useSignUp`, `useSignIn`, `useSignOut`.
+`useMe`, `useUpdateMe`, `useAccountPicture`, `useSetAccountPicture`, `useBots`, `useConversations` (refreshes every 15 s while the page is visible), `useMarkConversationRead(kind, id, seenAt)`, `useMessages`, `useTurns`, `useStopRun`, `usePauseAll`, `useApprovals`, `useResolveApproval`, `useBotSettings`, `useUpdateBotSettings`, `useUpdatePolicy`, `useSetBotBrain`, `useSuggestions`, `useDesk`, `useUsage`, `useOnboarding`, `useApplyOnboarding`, `useSecrets`, `useSaveSecret`, `useDeleteSecret`, `useSecretRequest`, `useCreateSecretRequest`, `useCancelSecretRequest`, `useVaultStatus`, `useConnectInfisical`, `useDisconnectInfisical`, `useSetVaultDefault`, `useModelSlots`, `useSetModelSlots`, `useModelCatalog` (the snapshot until the server answers), `useModelFavorites`, `useSetModelFavorite`, `useVendors`, `useAddVendor`, `useUpdateVendor`, `useRemoveVendor`, `useApps`, `useConnectApp`, `useRefreshApps`, `useDisconnectApp`, `useAppsWebhook`, `useMcpServers`, `useAddMcpServer`, `useConfirmMcpTools`, `useRefreshMcpServer`, `useRemoveMcpServer`, `useSkills`, `useReviewSkill`, `useReviewSkillUpdate`, `useInstallSkill`, `useRemoveSkill`, `useSignUp`, `useSignIn`, `useSignOut`.
 
 M2: `useDeskItem`, `useDismissDeskItem`, `useResolveDeskApproval`, `useResolveMissedRun`, `useMemorySummary`, `useProfile`, `useSetProfileEntry`, `useProfileProposals`, `useResolveProposal`, `useLongTermMemory`, `useAddLongTerm`, `useUpdateLongTerm`, `useDeleteLongTerm`, `useMemoryChangelog`, `useUndoMemoryChange`, `useActivityLog`, `useExportMemory`, `useDreamNow`, `useRoutines`, `useRoutine`, `useRunRoutineNow`, `useRuns`, `useTasks`, `useNotificationSettings`, `useUpdateNotificationSettings`, `usePushDevice` (this browser: `permission`, `enable`, `disable`), `useNotificationPrompt(needsYouCount)` (D7: ask only when the first `Needs you` item arrives, never at sign-up), `useLiveNotifications(store, onNotify)` (toast on web, `usePlatform().notify` on Desktop).
 

@@ -20,6 +20,8 @@ export const User = z.object({
   sendWith: SendWith.default("enter"),
   /** More detail of the work steps, for all Bots. It never changes what a Bot can do. */
   advancedMode: z.boolean().default(false),
+  /** The ID of the account picture. It changes with each new picture. None: the initials show. */
+  picture: z.uuid().nullish(),
   createdAt: Timestamp,
 });
 export type User = z.infer<typeof User>;

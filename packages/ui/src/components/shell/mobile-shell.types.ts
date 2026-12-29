@@ -21,5 +21,7 @@ export interface MobileCreateMenuProps {
 export interface MobileAccountButtonProps {
   /** For example `AA`. */
   initials: string;
+  /** The address of the account picture. It shows in place of the initials. */
+  picture?: string | undefined;
   onSelect?: () => void;
 }

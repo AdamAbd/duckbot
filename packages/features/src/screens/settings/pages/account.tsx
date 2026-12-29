@@ -1,11 +1,11 @@
-import { useAgents, useDevices, useMe, usePlatform, useUpdateMe } from "@duckbot/data";
-import { UpdateAccountInput } from "@duckbot/domain";
+import { useAgents, useDevices, useMe, usePlatform } from "@duckbot/data";
 import {
   Alert,
   AlertDescription,
   AlertTitle,
   Avatar,
   AvatarFallback,
+  AvatarImage,
   Box,
   Button,
   Icon,
@@ -16,89 +16,20 @@ import {
   Text,
   toast,
 } from "@duckbot/ui";
-import { useForm } from "@tanstack/react-form";
 import { BellOff, KeyRound, MonitorSmartphone, Pencil, Terminal, TriangleAlert } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { z } from "zod";
+import { useEffect, useRef } from "react";
+import { useAccountPictureUrl } from "../../../app/account-picture";
 import { useFeaturesConfig } from "../../../app/config";
 import { initials } from "../../../app/initials";
 import { useConfirmIdentity } from "../confirm-identity";
 import { useNotificationSettings } from "../notifications";
-import {
-  ErrorState,
-  LoadingRows,
-  RetryButton,
-  SaveError,
-  TextField,
-  errorMessage,
-  failedToLoad,
-  showError,
-} from "../parts";
+import { ErrorState, LoadingRows, RetryButton, SaveError, failedToLoad, showError } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
-import { FormDialog, useLogOut } from "../unsaved";
+import { useLogOut } from "../unsaved";
 import { EmailSection } from "./email";
+import { NameAndPictureDialog } from "./name-and-picture";
 import { useLinkMethod } from "./sign-in-methods";
 import { inSentence, useSignInMethods } from "./use-sign-in-methods";
-
-const NameSchema = z.object({ name: z.string().trim().pipe(UpdateAccountInput.shape.name.unwrap()) });
-
-function NameDialog({ onClose, name }: { onClose: () => void; name: string }) {
-  const update = useUpdateMe();
-  const form = useForm({
-    defaultValues: { name },
-    validators: { onChange: NameSchema },
-    onSubmit: async ({ value }) => {
-      await update.mutateAsync({ name: value.name.trim() });
-      onClose();
-    },
-  });
-  const submit = () => {
-    if (form.state.isSubmitting) return;
-    // The page shows the error of the mutation.
-    form.handleSubmit().catch(() => undefined);
-  };
-  return (
-    <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting, s.values.name !== name] as const}>
-      {([canSubmit, submitting, changed]) => (
-        <FormDialog
-          unsaved={changed}
-          onClose={onClose}
-          title="Name"
-          description="Your Bots call you by this name."
-          error={update.error ? errorMessage(update.error) : null}
-          primaryAction={{
-            label: "Save",
-            disabled: !canSubmit,
-            loading: submitting,
-            loadingLabel: "Saving…",
-            onAction: submit,
-          }}
-        >
-          <form.Field name="name">
-            {(field) => (
-              <TextField
-                id={field.name}
-                label="Name"
-                autoFocus
-                value={field.state.value}
-                error={
-                  field.state.meta.errors.length === 0
-                    ? null
-                    : field.state.value.trim()
-                      ? "Use 120 characters or fewer."
-                      : "Enter your name."
-                }
-                onChange={field.handleChange}
-                onEnter={submit}
-                onBlur={field.handleBlur}
-              />
-            )}
-          </form.Field>
-        </FormDialog>
-      )}
-    </form.Subscribe>
-  );
-}
 
 export function NotificationsSection({ focus, standalone = false }: { focus: boolean; standalone?: boolean }) {
   const n = useNotificationSettings();
@@ -309,16 +240,17 @@ function methodNames(titles: string[]): string {
 }
 
 export function AccountPage({
+  params,
   section,
   open,
   onSignedOut,
-}: Pick<SettingsPageProps, "section" | "open" | "onSignedOut">) {
+}: Pick<SettingsPageProps, "params" | "section" | "open" | "onSignedOut">) {
   const me = useMe();
   const { accounts, methods } = useSignInMethods();
   const agents = useAgents();
   const devices = useDevices();
   const { logOut, pending: loggingOut, question } = useLogOut(onSignedOut);
-  const [editName, setEditName] = useState(false);
+  const picture = useAccountPictureUrl();
 
   const user = me.data?.user;
   const failed = [me, accounts, devices, agents].filter(failedToLoad);
@@ -382,29 +314,31 @@ export function AccountPage({
     <Box className="flex flex-col gap-6">
       <SecondMethodNotice open={open} />
       <Box className="flex flex-col items-center gap-1">
-        {user ? (
-          <Avatar className="mb-2 size-16">
-            <AvatarFallback>{initials(user.name)}</AvatarFallback>
-          </Avatar>
-        ) : (
-          <Skeleton className="mb-2 size-16 rounded-full" />
-        )}
-        <Box className="flex max-w-full flex-row items-center gap-1">
+        <Box className="relative mb-2">
           {user ? (
-            <Text className="min-w-0 text-center text-2xl font-semibold break-words">{user.name}</Text>
+            <Avatar className="size-16">
+              {picture ? <AvatarImage src={picture} alt="Your picture" /> : null}
+              <AvatarFallback>{initials(user.name)}</AvatarFallback>
+            </Avatar>
           ) : (
-            <Skeleton className="h-8 w-40" />
+            <Skeleton className="size-16 rounded-full" />
           )}
           <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Edit name"
+            variant="outline"
+            size="icon-xs"
+            aria-label="Edit name and picture"
             disabled={!user}
-            onClick={() => setEditName(true)}
+            className="absolute -right-1 -bottom-1 rounded-full"
+            onClick={() => open({ edit: "name" })}
           >
             <Icon as={Pencil} />
           </Button>
         </Box>
+        {user ? (
+          <Text className="max-w-full text-center text-2xl font-semibold break-words">{user.name}</Text>
+        ) : (
+          <Skeleton className="h-8 w-40" />
+        )}
         {user ? (
           <Text className="text-center text-sm break-all text-muted-foreground">{user.email}</Text>
         ) : (
@@ -431,7 +365,14 @@ export function AccountPage({
       />
       {logOutCard}
       <NotificationsSection focus={section === "notifications"} />
-      {editName && user ? <NameDialog onClose={() => setEditName(false)} name={user.name} /> : null}
+      {params["edit"] === "name" && user ? (
+        <NameAndPictureDialog
+          name={user.name}
+          picture={picture}
+          hasPicture={!!user.picture}
+          onClose={() => open({}, { replace: true })}
+        />
+      ) : null}
       {question}
     </Box>
   );

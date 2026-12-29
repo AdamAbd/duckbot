@@ -2,7 +2,7 @@
 
 [Account settings flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) · Code check 24 December 2026
 
-**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. Five parts of M41 are in the code. #217: the short list, `Ways to sign in`, and `Agents with access`. #221: `Change password` and `Confirm it's you`. #218: the password reset by email. #226: `Where you're logged in`. #266: a password reset ends the access of Coding Agents.
+**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. Six parts of M41 are in the code. #217: the short list, `Ways to sign in`, and `Agents with access`. #221: `Change password` and `Confirm it's you`. #218: the password reset by email. #226: `Where you're logged in`. #266: a password reset ends the access of Coding Agents. #222: `Name and picture`.
 
 **Goal:** The User sees who can enter the account, and can take the data or remove it.
 
@@ -38,7 +38,7 @@ Settings → Account is one short list. The name, the email, and the picture are
 | Area | Today |
 |---|---|
 | Name | The User can change it. |
-| Picture | Not available. The app shows initials. |
+| Picture | The User adds, replaces, or removes a PNG, JPEG, or WebP picture of 5 MB or less in `Name and picture`. Without a picture, the app shows initials. |
 | Account page | A short list. A row shows only when its function exists, so `Download your data` does not show yet. `Delete account` shows, but it is off until M42. |
 | Sign-in methods | `Ways to sign in` links and unlinks. The server keeps one method that works. Mobile and Desktop open the web app to link (`Link on web`). With one method, a notice offers a second one. |
 | Password | The User can set the first password on the web, with a verified email. `Change password` works on web, Desktop, and mobile. `Forgot password?` sends a reset link, if the server has an email sender. |
@@ -221,6 +221,18 @@ This is the behavior of Duck Bot (#226). A device in the list is one session of 
 
 - A Coding Agent is not a device, and the list does not show it. A log out and a password change do not end the access of an agent that has the scope `offline_access`. Usual agents have this scope. A [password reset](#password-reset-by-email-on-the-server) ends the access of each Coding Agent. The User removes a Coding Agent in `Agents with access`.
 
+## Account picture on the server
+
+The code is from #222. The route is `/api/me/picture`: `PUT` saves a picture, `GET` with `?id=` reads it, and `DELETE` removes it.
+
+- The file is in R2 at `pictures/<user>/<id>`. The column `user.image` has `picture:<id>`. A picture address from Google or GitHub in this column is not used.
+- The server reads the type from the bytes, not from the name or the header. It stops an upload at 5 MB.
+- The server removes the metadata before it saves the file: Exif, XMP, IPTC, comments, unknown parts, and all data after the end of the picture. It keeps only the orientation and the color profile. The code is in [`picture-metadata.ts`](../../packages/domain/src/picture-metadata.ts). It has a list of the parts to keep, so a new type of metadata also goes away.
+- The server saves the new file, changes the record, and then deletes the old file. If a step fails, the old picture stays. The callback `cleanAccountPictures` of `UserHub` deletes a file that a failure leaves. It runs 10 minutes after each change and tries again after a failure.
+- The user ID in the key comes from the session. The ID of a picture of a different User gives `not_found`, the same as an ID that does not exist.
+- Each picture has a new ID, and a response is never in a cache. Thus a new picture shows immediately, and a different User of the same browser cannot see the old one.
+- A second window or device gets the new picture when the User opens or selects it. No new sign-in is necessary.
+
 ---
 
 ## M41: Sign-in and devices
@@ -229,7 +241,7 @@ This is the behavior of Duck Bot (#226). A device in the list is one session of 
 
 **Scope**
 
-- Save the picture in the file storage of the User. Accept PNG, JPEG, and WebP. Remove location data from the image.
+- Save the picture in the file storage of the User. Accept PNG, JPEG, and WebP. Remove location data from the image. Done in #222.
 - Add routes for the session list, one log out, and all other log outs. Use routes of Duck Bot, not of Better Auth. Done in #226.
 - Save a device name with each session. The Desktop app and the Android app send their name. For a browser, read the name from the user agent. Done in #226.
 - In Better Auth 1.7.30, the `/list-sessions` route needs a sign-in from the last day. Read the list in a Duck Bot route, so that the page opens without a new sign-in. Done in #226.
@@ -273,6 +285,7 @@ This is the behavior of Duck Bot (#226). A device in the list is one session of 
 - The data stays for 7 days. Send an email with the date.
 - If the User signs in during the 7 days, show only `Keep your account?` with `Keep account` and `Log out`.
 - `Keep account` stops the deletion. Bots and Routines work again, and missed Routines do not run late. The User pairs each Desktop and connects each agent again.
+- Delete the R2 folder `pictures/<user>/` with the other files ([Account picture on the server](#account-picture-on-the-server)).
 - After 7 days, remove the D1 records (with the daily activity rows of [M48](./phase-3-admin.md)), the Durable Object data, the files, the Memory index, and the Secrets.
 - Use `UserHub.deleteBot` for each Bot, also for the Chief of Staff ([Bot Deletion](../architecture/cloudflare.md#bot-deletion)).
 - If one step fails, continue from that step. Do not show the account again as active.

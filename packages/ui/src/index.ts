@@ -183,6 +183,8 @@ export * from "./components/ui/native-select";
 export type * from "./components/ui/native-select.types";
 export * from "./components/ui/pagination";
 export type * from "./components/ui/pagination.types";
+export * from "./components/ui/picture-field";
+export type * from "./components/ui/picture-field.types";
 export * from "./components/ui/popover";
 export type * from "./components/ui/popover.types";
 export * from "./components/ui/progress";

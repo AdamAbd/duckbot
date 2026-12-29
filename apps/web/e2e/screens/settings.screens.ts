@@ -224,6 +224,10 @@ describe("Account settings", () => {
       // The text of the amber dot, or the narrow page.
       ready: `${hasText("Email and password only")} && (innerWidth < 768 || ${hasText("1 needs sign-in")})`,
     });
+    await s.shoot("09-account-settings", "name-and-picture", {
+      path: settings("account&edit=name"),
+      ready: hasText("Upload picture"),
+    });
     await s.shoot("09-account-settings", "sign-in-methods", {
       path: settings("account&show=sign-in"),
       ready: hasText("Every way must use"),

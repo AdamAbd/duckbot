@@ -60,12 +60,11 @@ it("a form that failed sends one request for a second Enter, then the button com
   render(
     <Providers client={fakeClient({ me: async () => ({ user: USER, bots: [BOT] }), updateMe })}>
       <NavigationProvider value={{ pathname: "/", search: {}, hash: "", navigate: vi.fn(), back: vi.fn() }}>
-        <AccountPage open={() => {}} onSignedOut={() => {}} />
+        <AccountPage params={{ edit: "name" }} open={() => {}} onSignedOut={() => {}} />
       </NavigationProvider>
     </Providers>,
   );
   await screen.findByText(USER.name);
-  fireEvent.click(button("Edit name"));
   const name = await screen.findByRole("textbox", { name: "Name" });
   fireEvent.change(name, { target: { value: "Ada" } });
   for (const calls of [1, 2]) {
@@ -88,7 +87,7 @@ it("Account stays open when its refresh fails without a network", async () => {
   render(
     <Providers client={fakeClient({ me })}>
       <NavigationProvider value={{ pathname: "/", search: {}, hash: "", navigate: vi.fn(), back: vi.fn() }}>
-        <AccountPage open={() => {}} onSignedOut={() => {}} />
+        <AccountPage params={{}} open={() => {}} onSignedOut={() => {}} />
       </NavigationProvider>
     </Providers>,
   );

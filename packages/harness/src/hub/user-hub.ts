@@ -172,6 +172,7 @@ import { InfisicalClient, infisicalSource } from "../vault/infisical";
 import { androidCredentials, sendAndroidPush } from "../notifications/android-push";
 import { resolveVapidKeys, sendWebPush } from "../notifications/web-push";
 import type { BotAgent } from "../bot/bot-agent";
+import { deleteUnusedPictures, PICTURE_CLEANUP_SECONDS } from "./account-pictures";
 import { BotDeletions } from "../bot/bot-deletion";
 import type { ChannelDO } from "../channels/channel-do";
 import type { GroupDO } from "../groups/group-do";
@@ -347,6 +348,25 @@ export class UserHub extends Agent<HarnessEnv> {
       .catch((error: unknown) => logEvent("warn", "bot.delete_recover_failed", errorFields(error)));
     // A restart can come after an answer is saved, and before the Bot gets it.
     for (const id of this.untoldAnswers()) void this.tellBot(id);
+  }
+
+  // ------------------------------------------------------- Account picture (M41)
+
+  /**
+   * The Worker calls it before each change of the picture. The change deletes the old file itself. If it fails or stops
+   * at any step, this alarm deletes each file that the User does not use.
+   */
+  async planPictureCleanup(): Promise<void> {
+    await this.schedule(PICTURE_CLEANUP_SECONDS, "cleanAccountPictures", {});
+  }
+
+  /** Never rename: stored alarms use this name. */
+  async cleanAccountPictures(): Promise<void> {
+    const done = await deleteUnusedPictures(this.env, this.userId).catch((error: unknown) => {
+      logEvent("warn", "account_picture.cleanup_failed", { userId: this.userId, ...errorFields(error) });
+      return false;
+    });
+    if (!done) await this.planPictureCleanup();
   }
 
   // ---------------------------------------------------------- Delete Bot (M23)

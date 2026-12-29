@@ -27,6 +27,12 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => phone.insets,
 }));
 
+vi.mock("@rn-primitives/avatar", () => ({
+  Root: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  Image: ({ source }: { source: { uri: string } }) => <img src={source.uri} alt="" />,
+  Fallback: () => null,
+}));
+
 const { AppShell, PageContent } = await import("./app-shell.native");
 const { MobileAccountButton, MobileCreateMenu, MobileTabBar } = await import("./mobile-shell.native");
 const { TopBar } = await import("./top-bar.native");
@@ -143,4 +149,11 @@ it("each control has a touch area of 48 or more", async () => {
   fireEvent.click(screen.getByLabelText("New"));
   const item = (await screen.findByText("New group")).closest("button")!;
   expect(px(item.className, "h")).toBeGreaterThanOrEqual(48);
+});
+
+it("the account picture shows in place of the initials", () => {
+  const { rerender, container } = render(<MobileAccountButton initials="AA" />);
+  expect(screen.getByText("AA")).toBeTruthy();
+  rerender(<MobileAccountButton initials="AA" picture="data:image/png;base64,AA" />);
+  expect(container.innerHTML).toContain("data:image/png;base64,AA");
 });
