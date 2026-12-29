@@ -115,11 +115,7 @@ describe("Models and providers", () => {
     });
     await s.shoot("10-models-and-providers", "advanced-models", {
       path: settings("models&show=advanced"),
-      ready: hasText("Decision model"),
-    });
-    await s.shoot("10-models-and-providers", "decision-model-picker", {
-      path: settings("models&show=advanced&slot=decision"),
-      ready: hasText("The Background model decides."),
+      ready: hasText("Image model"),
     });
     await s.shoot("10-models-and-providers", "provider", {
       path: settings("models&provider=anthropic"),
@@ -231,6 +227,10 @@ describe("Account settings", () => {
     await s.shoot("09-account-settings", "sign-in-methods", {
       path: settings("account&show=sign-in"),
       ready: hasText("Every way must use"),
+    });
+    await s.shoot("09-account-settings", "devices", {
+      path: settings("account&show=devices"),
+      ready: hasText("This device"),
     });
     await s.shoot("09-account-settings", "agents-with-access", {
       path: settings("account&show=agents"),

@@ -1,4 +1,4 @@
-import { AdvancedSlot, type ModelRef, type ModelSlots } from "@duckbot/domain";
+import { type AdvancedSlot, type ModelRef, type ModelSlots, shownSlots } from "@duckbot/domain";
 import { Box, Collapsible, CollapsibleContent, CollapsibleTrigger, Icon, Text, useIsMobile } from "@duckbot/ui";
 import {
   ChevronDown,
@@ -127,6 +127,7 @@ function AdvancedRow({
 /** The foldable `Advanced` part of Settings → Models (Figma 10.04 G38, 10.07 M37). Not Advanced Mode. */
 export function AdvancedModels({ open, onOpenChange, slot, onSlot, ...picker }: AdvancedModelsProps) {
   const phone = useIsMobile();
+  const shown = shownSlots(picker.slots.advanced);
   return (
     <Collapsible
       open={open}
@@ -140,14 +141,14 @@ export function AdvancedModels({ open, onOpenChange, slot, onSlot, ...picker }: 
             Advanced
           </Text>
           <Text as="span" className="text-sm text-muted-foreground">
-            Decision, image and voice models.
+            {shown.includes("decision") ? "Decision, image and voice models." : "Image and voice models."}
           </Text>
         </Box>
         <Icon as={open ? ChevronUp : ChevronDown} className="size-4 shrink-0" />
       </CollapsibleTrigger>
       <CollapsibleContent>
         {open
-          ? AdvancedSlot.options.map((id) => {
+          ? shown.map((id) => {
               const { title, icon, about } = ROWS[id];
               const saved = picker.slots.advanced?.[id];
               const model = saved?.model;
@@ -201,7 +202,7 @@ export function AdvancedList({ defaults, slot, onSlot, onChange, ...picker }: Ad
   const phone = useIsMobile();
   return (
     <Box className="w-full overflow-hidden rounded-surface border border-border bg-card shadow-solid-card">
-      {AdvancedSlot.options.map((id, i) => {
+      {shownSlots(defaults.advanced, picker.slots.advanced).map((id, i) => {
         const { title, about, icon } = ROWS[id];
         const own = picker.slots.advanced?.[id];
         const global = defaults.advanced?.[id]?.model ?? null;

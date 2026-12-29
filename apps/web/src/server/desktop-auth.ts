@@ -1,8 +1,9 @@
 import { DESKTOP_CALLBACK_URL } from "@duckbot/data";
 import { logEvent } from "@duckbot/harness";
-import { and, eq, notExists } from "drizzle-orm";
-import { auth, desktopProviders } from "./auth";
+import { and, eq, isNotNull, notExists } from "drizzle-orm";
+import { auth, DESKTOP_FINISH_PATH, desktopProviders } from "./auth";
 import { db, schema } from "./db";
+import { appOfRequest } from "./device-names";
 import { env } from "./env";
 import { apiError, CORS_HEADERS, json } from "./http";
 
@@ -46,7 +47,7 @@ export async function desktopStart(request: Request): Promise<Response> {
 
   const finish = new URLSearchParams({ state });
   if (url.searchParams.get("surface") === "desktop") finish.set("surface", "desktop");
-  const callbackURL = `/api/auth/desktop/finish?${finish.toString()}`;
+  const callbackURL = `${DESKTOP_FINISH_PATH}?${finish.toString()}`;
   const res = await auth.handler(
     new Request(new URL("/api/auth/sign-in/social", url.origin), {
       method: "POST",
@@ -93,7 +94,7 @@ export async function desktopFinish(request: Request): Promise<Response> {
   return redirect(target.toString());
 }
 
-export async function desktopExchange(code: string): Promise<Response> {
+export async function desktopExchange(code: string, headers = new Headers()): Promise<Response> {
   const key = codeKey(code);
   const stored = await env.KV.get<{ token: string }>(key, "json");
   if (!stored) return apiError("unauthorized", "This sign-in code is not valid. Sign in again.");
@@ -102,16 +103,27 @@ export async function desktopExchange(code: string): Promise<Response> {
   if (!session) return apiError("unauthorized", "This sign-in code is not valid. Sign in again.");
   // The time of the sign-in stays: an old sign-in of the browser is also old in the app.
   const { internalAdapter } = await auth.$context;
-  const app = await internalAdapter.createSession(session.user.id, false, { createdAt: session.session.createdAt });
+  const app = await internalAdapter.createSession(session.user.id, false, {
+    createdAt: session.session.createdAt,
+    app: appOfRequest(headers),
+    userAgent: headers.get("user-agent") ?? "",
+  });
   // A password reset between the two steps ended the session of the browser, but not this new one.
   const source = db
     .select({ id: schema.session.id })
     .from(schema.session)
     .where(eq(schema.session.id, session.session.id));
-  const ended = await db
-    .delete(schema.session)
-    .where(and(eq(schema.session.id, app.id), notExists(source)))
-    .returning({ id: schema.session.id });
+  const [ended] = await db.batch([
+    db
+      .delete(schema.session)
+      .where(and(eq(schema.session.id, app.id), notExists(source)))
+      .returning({ id: schema.session.id }),
+    // Without another use, this session of the browser is not a second device in the list.
+    db
+      .update(schema.session)
+      .set({ appSessionId: app.id })
+      .where(and(eq(schema.session.id, session.session.id), isNotNull(schema.session.appSessionId))),
+  ]);
   if (ended.length > 0) return apiError("unauthorized", "This sign-in code is not valid. Sign in again.");
   const res = json({ ok: true, userId: session.user.id });
   res.headers.set("set-auth-token", app.token);

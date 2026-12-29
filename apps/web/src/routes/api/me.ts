@@ -32,24 +32,30 @@ export const Route = createFileRoute("/api/me")({
   server: {
     handlers: {
       OPTIONS: () => preflight(),
+      // Not a use: the browser page that only signs in an app also reads it.
       GET: ({ request }) =>
-        withUser(request, "/api/me", async (s) => {
-          const hub = await hubStub(s.userId);
-          const [bots, state, row] = await Promise.all([
-            listBots(s.userId),
-            hub.onboardingState(),
-            db
-              .select({
-                theme: schema.user.theme,
-                sendWith: schema.user.sendWith,
-                advancedMode: schema.user.advancedMode,
-              })
-              .from(schema.user)
-              .where(eq(schema.user.id, s.userId))
-              .get(),
-          ]);
-          return json({ user: await toUser(s.user, row), bots, hasModelKey: state.hasModelKey });
-        }),
+        withUser(
+          request,
+          "/api/me",
+          async (s) => {
+            const hub = await hubStub(s.userId);
+            const [bots, state, row] = await Promise.all([
+              listBots(s.userId),
+              hub.onboardingState(),
+              db
+                .select({
+                  theme: schema.user.theme,
+                  sendWith: schema.user.sendWith,
+                  advancedMode: schema.user.advancedMode,
+                })
+                .from(schema.user)
+                .where(eq(schema.user.id, s.userId))
+                .get(),
+            ]);
+            return json({ user: await toUser(s.user, row), bots, hasModelKey: state.hasModelKey });
+          },
+          false,
+        ),
       PATCH: ({ request }) =>
         withUser(request, "/api/me", async (s) => {
           const input = await parseBody(request, UpdateAccountInput);

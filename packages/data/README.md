@@ -124,6 +124,9 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `listTasks` | `GET /api/tasks` | Tasks of all Bots (`?bot=&status=&label=`). M7: the Kanban board reads this list. |
 | `getNotificationSettings` / `updateNotificationSettings` | `GET` / `PUT /api/settings/notifications` | Settings Account → Notifications. |
 | `vapidKey` | `GET /api/notifications/vapid-key` | Web Push public key (`null` when push is off). |
+| `listDevices` | `GET /api/devices` | `Where you're logged in`: this device first, then the last used one. No token. |
+| `logOutDevice` / `logOutOtherDevices` | `DELETE /api/devices/:id`, `DELETE /api/devices` | End one other session, or all others. `403` (`confirm_sign_in`) if the sign-in is more than one day old. |
+| `nameDevice` | `PUT /api/devices/current` | The Desktop and Android apps send their name at the start (`Platform.thisDevice?`). |
 | `savePushSubscription` / `removePushSubscription` | `POST` / `DELETE /api/notifications/subscriptions` | This browser's Web Push subscription. |
 | `registerDevice` / `removeDevice` | `POST` / `DELETE /api/notifications/devices` | Mobile FCM token (stored now; delivery ships with the FCM wave). |
 

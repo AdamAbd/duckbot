@@ -5,7 +5,7 @@ import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
 
 /**
- * The Decision Model (M37-2): the User selects it in Settings, and it selects the Bots that reply in a Group in
+ * The Decision Model (M37-2): a User who has it can change it in Settings, and it selects the Bots that reply in a Group in
  * `Auto` mode. `emulate` answers its requests. The Echo Model is the Background Model: it selects the first Bot
  * when the message names none, so a reply of the second Bot is a choice of the Decision Model. The lead Bot can have
  * its own choice in the Bot Panel (M37-3).
@@ -14,6 +14,7 @@ import { startServers, type Servers } from "./servers";
 const COS = "chief-of-staff";
 const KEY = "sample-openrouter-key-0001";
 const JEV = { vendor: "openrouter", model: "typesafe/jev-1.16" } as const;
+const OLD_JEV = { vendor: "openrouter", model: "typesafe/jev-1.13" } as const;
 const email = `decision-model-${Date.now()}@example.com`;
 const password = "password-e2e-1234";
 
@@ -73,11 +74,12 @@ beforeAll(async () => {
   await api.signUpEmail({ name: "Alex Adams", email, password });
   const echo = { model: { vendor: "openai", model: ECHO_MODEL_ID }, effort: "low" } as const;
   await api.setModelSlots({ main: echo, background: echo, backup: null });
-  await api.addVendor({ vendor: "openrouter", models: ["example/chat", JEV.model] });
+  await api.addVendor({ vendor: "openrouter", models: ["example/chat", JEV.model, OLD_JEV.model] });
   await api.updateVendor("openrouter", {
     models: [
       { id: "example/chat", enabled: true },
       { id: JEV.model, enabled: true },
+      { id: OLD_JEV.model, enabled: true },
     ],
   });
   await api.saveSecret({
@@ -137,12 +139,17 @@ it("without a Decision Model, the Background Model selects the Bot", async () =>
   expect(await decisionCalls()).toBe(0);
 });
 
-it("the User opens `Advanced` and selects the Decision Model", async () => {
+it("`Advanced` offers no Decision Model, and the User can change one that is saved", async () => {
   b.open(`${servers.webUrl}/chat/${COS}?settings=models`);
   b.waitFor(`${trigger("Advanced")}?.ariaExpanded === "false"`, 60_000);
-  expect(b.js<boolean>(`!${trigger("Decision model")}`)).toBe(true);
   click(trigger("Advanced"));
-  b.waitFor(`${trigger("Decision model")}?.textContent.includes("None")`);
+  b.waitFor(`!!${trigger("Image model")}`);
+  // The comparison of #212 did not pass yet.
+  expect(b.js<boolean>(`!${trigger("Decision model")}`)).toBe(true);
+
+  await api.setModelSlots({ ...(await api.getModelSlots()), advanced: { decision: { model: OLD_JEV } } });
+  b.open(`${servers.webUrl}/chat/${COS}?settings=models&show=advanced`);
+  b.waitFor(`${trigger("Decision model")}?.textContent.includes("Jev 1.13")`, 60_000);
   click(trigger("Decision model"));
   b.waitFor(`!!${row("Jev 1.16")} && !${row("chat")}`);
   b.js(`(${row("Jev 1.16")}.click(), true)`);
@@ -179,7 +186,7 @@ it("the lead Bot keeps its own Decision Model, and `Default` uses the choice in 
   const setGlobal = async (model: typeof JEV | null) =>
     api.setModelSlots({ ...(await api.getModelSlots()), advanced: { decision: model && { model } } });
   /** Select one row of the picker in the Bot Panel, and wait until the server has the choice. */
-  const choose = async (label: string, saved: object | undefined, shown: string) => {
+  const choose = async (label: string, saved: object | undefined, shown: string | null) => {
     b.open(`${servers.webUrl}/chat/${COS}?panel=profile&view=models`);
     b.waitFor(`!!${trigger("Decision model")}`, 60_000);
     click(trigger("Decision model"));
@@ -188,7 +195,11 @@ it("the lead Bot keeps its own Decision Model, and `Default` uses the choice in 
       `[...(${PICKER}?.querySelectorAll('[role="radiogroup"][aria-label="Decision model"] [role="radio"]') ?? [])].find((e) => __name(e).startsWith("${label}"))`,
     );
     await expect.poll(async () => (await api.getBotSettings(COS)).brain.advanced, { timeout: 15_000 }).toEqual(saved);
-    b.waitFor(`${trigger("Decision model")}?.textContent.endsWith("${shown}")`);
+    b.waitFor(
+      shown === null
+        ? `!${trigger("Decision model")} && !!${trigger("Image model")}`
+        : `${trigger("Decision model")}?.textContent.endsWith("${shown}")`,
+    );
   };
 
   await choose("Jev 1.16", { decision: { model: JEV } }, "Jev 1.16");
@@ -198,7 +209,8 @@ it("the lead Bot keeps its own Decision Model, and `Default` uses the choice in 
   await api.setBotBrain(COS, {});
   expect(await whoReplies(text)).toBe("research-bot");
 
-  await choose("Default", undefined, "Not set");
+  // Nobody has a Decision Model now, so the Bot does not offer the slot.
+  await choose("Default", undefined, null);
   expect(await whoReplies(text)).toBe(COS);
   await setGlobal(JEV);
   expect(await whoReplies(text)).toBe("research-bot");

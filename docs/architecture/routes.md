@@ -156,13 +156,13 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, Skills, one vendor, and Models on a phone), `show` (Account, Apps, Usage, Models, and one vendor), `edit`, `linkFailed`, `confirmed`, `confirmFailed`, `error`, and `error_description` (Ways to sign in), `app` (Apps), `skill`, `mcp`, `review`, and `pair`. It has no `bots` or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, Skills, one vendor, and Models on a phone), `show` (Account, Apps, Usage, Models, and one vendor), `edit`, `linkFailed`, `confirmed`, `confirmFailed`, `error`, and `error_description` (Ways to sign in and Where you're logged in), `app` (Apps), `skill`, `mcp`, `review`, and `pair`. It has no `bots` or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
 - `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
 - `?settings=account&edit=name` — Name and picture. The picture is planned for [M41](../roadmap/phase-3-account.md)
 - `?settings=account&show=sign-in` — Ways to sign in: link, unlink, and `Change password`. `&edit=password` sets the first password. The dialog `Change password` has no address. The name is `show`, because `view` belongs to Tasks and to the Bot Panel. After a link that failed, the provider sends the browser here with `&linkFailed=<provider>&error=<code>`. The page shows the reason one time and removes these parameters. After `Confirm it's you` with a linked method, it opens with `&confirmed=1` or `&confirmFailed=<provider>&error=<code>`. The action continues only if this browser started it in the last 10 minutes. The mobile app and the Desktop open this address in the browser, without a session token
-- `?settings=account&view=devices` — Where the User is logged in. `&confirm=others` logs out all other devices (M41)
+- `?settings=account&show=devices` — Where the User is logged in: this device, then the other devices with `Log out` and `Log out all`. After `Confirm it's you` with a linked method, it opens with `&confirmed=1` or `&confirmFailed=<provider>`, as for `show=sign-in`
 - `?settings=account&show=agents` — Coding Agents with access through the MCP Control Plane. Before #217, this list was in `?settings=apps`, and that address opens the App catalog
 - `?settings=account&data=download` — Download the User data. `&data=delete` deletes the account in two steps ([M42](../roadmap/phase-3-account.md))
 - `?settings=account&view=server` — The User's own server: version, backups, and commands. Hidden on the Duck Bot server ([M11](../roadmap/phase-3.md))
@@ -310,7 +310,7 @@ The earlier names `view=brain` and `view=computer` open `Models` and `Computers`
 
 Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a phone, each Memory page is a drawer over the `Memory` tab, and Back returns to that tab. The other pages open in the drawer of the panel:
 
-- `/chat/<bot>?panel=profile&view=models` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort overrides, and the Advanced Models. These are `Decision Model`, `Image Model`, `Speech Model`, and `Transcription Model`
+- `/chat/<bot>?panel=profile&view=models` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort overrides, and the Advanced Models. These are `Decision Model`, `Image Model`, `Speech Model`, and `Transcription Model`. `Decision Model` shows only when a Model is saved for it, until its [comparison](../testing.md#decision-model-comparison) passes
 - `/chat/<bot>?panel=profile&view=apps` — Per-Bot App toggles
 - `/chat/<bot>?panel=profile&view=apps&app=<id>` — One App: one switch for each account ([M35](../roadmap/phase-3-apps.md))
 - `/chat/<bot>?panel=profile&view=skills` — Per-Bot Skill toggles

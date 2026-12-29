@@ -11,7 +11,7 @@ import {
 } from "@duckbot/domain";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/group";
-import { Agent, getAgentByName, type Connection } from "agents";
+import { Agent, getAgentByName, type Connection, type ConnectionContext } from "agents";
 import { desc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { BotAgent } from "../bot/bot-agent";
@@ -21,7 +21,7 @@ import type { UserHub } from "../hub/user-hub";
 import { errorFields, logEvent } from "../observability/log";
 import { cardLine, Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
 import { SurfaceWork } from "../surfaces/surface-work";
-import { encodeSyncEvent, SYNC_EVENTS } from "../surfaces/ws-hub";
+import { closeSessionSockets, encodeSyncEvent, sessionTags, SYNC_EVENTS } from "../surfaces/ws-hub";
 import { savedPictures, type SurfaceRunEvent } from "../team/surface";
 import { GroupEngine, type GroupConfig } from "./group-engine";
 
@@ -127,6 +127,15 @@ export class GroupDO extends Agent<HarnessEnv> {
     const lead = this.engine().config()?.group.leadBotId ?? members[0]?.id;
     if (!lead) return null;
     return (await this.bot(lead)).routeGroup(text, [...members], this.ids.groupId);
+  }
+
+  override getConnectionTags(_connection: Connection, { request }: ConnectionContext): string[] {
+    return sessionTags(request);
+  }
+
+  /** The User logged out these sessions (#226). */
+  async closeSessions(sessionIds: string[]): Promise<void> {
+    closeSessionSockets(this, sessionIds);
   }
 
   override onConnect(connection: Connection): void {

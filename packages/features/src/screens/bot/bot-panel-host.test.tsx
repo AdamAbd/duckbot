@@ -658,9 +658,14 @@ describe("BotPanelHost · Models", () => {
       expect(await screen.findByText("2 own models")).toBeTruthy();
     });
 
-    it("has no `None` when Settings has no Model: `Default` is the same", async () => {
+    it("does not offer the Decision Model when nobody saved one", async () => {
       openAdvanced({}, defaults);
-      expect((await card(/^Decision model/)).textContent).toMatch(/Not set$/);
+      expect((await card(/^Image model/)).textContent).toMatch(/Not set$/);
+      expect(screen.queryByText(NAME)).toBeNull();
+    });
+
+    it("has no `None` when Settings has no Model: `Default` is the same", async () => {
+      openAdvanced({ advanced: { decision: jev("1.13") } }, defaults);
       const picker = await openPicker(NAME);
       expect(models(picker, NAME).map((r) => r.textContent)).toEqual(["DefaultNot set", "Jev 1.16", "Jev 1.13"]);
     });

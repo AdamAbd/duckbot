@@ -97,6 +97,8 @@ export const pushSubscriptions = sqliteTable(
     /** Web Push endpoint or FCM token. Not a Secret value, but never logged. */
     endpoint: text("endpoint").notNull(),
     keys: text("keys", { mode: "json" }),
+    /** The sign-in that saved it last. Null: saved before this column (#226). */
+    sessionId: text("session_id"),
     createdAt: ms("created_at").notNull(),
   },
   (t) => [uniqueIndex("push_endpoint_uq").on(t.endpoint)],

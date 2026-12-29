@@ -1,0 +1,40 @@
+{
+  "source": "synthetic",
+  "date": "2026-12-29",
+  "requests": "synthetic",
+  "decision": {
+    "model": "synthetic/decision",
+    "answers": {
+      "clear-1": { "chief-of-staff": 0.04, "research-bot": 0.95, "writer-bot": 0.04, "editor-bot": 0.04 },
+      "clear-2": { "chief-of-staff": 0.04, "research-bot": 0.04, "writer-bot": 0.95, "editor-bot": 0.04 },
+      "clear-3": { "chief-of-staff": 0.04, "research-bot": 0.95, "writer-bot": 0.95, "editor-bot": 0.04 },
+      "sure-and-wrong": { "chief-of-staff": 0.03, "research-bot": 0.03, "writer-bot": 0.97, "editor-bot": 0.03 },
+      "wrong-with-0.79": { "chief-of-staff": 0.04, "research-bot": 0.04, "writer-bot": 0.79, "editor-bot": 0.21 },
+      "correct-with-0.86": { "chief-of-staff": 0.04, "research-bot": 0.86, "writer-bot": 0.14, "editor-bot": 0.04 },
+      "background-is-wrong": { "chief-of-staff": 0.04, "research-bot": 0.95, "writer-bot": 0.04, "editor-bot": 0.95 },
+      "background-names-no-bot": {
+        "chief-of-staff": 0.04,
+        "research-bot": 0.04,
+        "writer-bot": 0.95,
+        "editor-bot": 0.04
+      },
+      "decision-failed": null,
+      "no-clear-bot": { "chief-of-staff": 0.4, "research-bot": 0.4, "writer-bot": 0.4, "editor-bot": 0.4 }
+    }
+  },
+  "background": {
+    "model": "synthetic/background",
+    "answers": {
+      "clear-1": ["research-bot"],
+      "clear-2": ["writer-bot"],
+      "clear-3": ["writer-bot", "research-bot"],
+      "sure-and-wrong": ["writer-bot"],
+      "wrong-with-0.79": ["editor-bot"],
+      "correct-with-0.86": ["research-bot"],
+      "background-is-wrong": ["research-bot"],
+      "background-names-no-bot": null,
+      "decision-failed": ["writer-bot"],
+      "no-clear-bot": ["chief-of-staff"]
+    }
+  }
+}

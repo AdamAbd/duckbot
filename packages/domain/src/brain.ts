@@ -153,6 +153,12 @@ export const ADVANCED_SLOT_LABELS: Record<AdvancedSlot, string> = {
   transcription: "Transcription Model",
 };
 
+/**
+ * Slots whose Model did not pass its test yet, so Settings does not offer them. The `decision` slot comes off this list
+ * when the live comparison passes (docs/roadmap/phase-3-models.md "Rules for the Decision Model").
+ */
+export const UNPROVEN_SLOTS: readonly AdvancedSlot[] = ["decision"];
+
 /** The vendors that Duck Bot can call for each slot. */
 export const ADVANCED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]> = {
   decision: ["openrouter"],
@@ -208,6 +214,10 @@ const eachAdvancedSlot = <T extends z.ZodType>(entry: T) =>
  */
 export const AdvancedModels = eachAdvancedSlot(AdvancedAssignment.nullable());
 export type AdvancedModels = z.infer<typeof AdvancedModels>;
+
+/** The slots that the User sees. A Model that the User saved before keeps its slot, so that the User can change it. */
+export const shownSlots = (...saved: (AdvancedModels | undefined)[]): AdvancedSlot[] =>
+  AdvancedSlot.options.filter((slot) => !UNPROVEN_SLOTS.includes(slot) || saved.some((models) => models?.[slot]));
 
 /** Changes to the own Advanced Models of one Bot: `default` removes the own choice, and an absent slot does not change. */
 export const AdvancedChanges = eachAdvancedSlot(z.union([z.literal("default"), AdvancedAssignment.nullable()]));

@@ -1,9 +1,8 @@
 import { logEvent } from "@duckbot/harness";
-import { and, eq, gt } from "drizzle-orm";
 import { getSession, type SessionInfo } from "./auth";
 import { botStub, findBot, NotFoundError } from "./bots";
-import { db, schema } from "./db";
 import { env } from "./env";
+import { openSocket, sessionAlive } from "./session-sockets";
 
 /** `GET /api/bots/:bot/ws` upgrade. Matched before TanStack: the DO must accept the socket. */
 export const CHAT_SOCKET_PATTERN = /^\/api\/bots\/([a-z0-9-]{1,64})\/ws$/;
@@ -26,23 +25,15 @@ export async function issueWsTicket(
   return { ticket, expiresAt: new Date(Date.now() + TICKET_TTL_SECONDS * 1000).toISOString() };
 }
 
-export async function redeemTicket(ticket: string): Promise<{ userId: string; target: string } | null> {
+export async function redeemTicket(
+  ticket: string,
+): Promise<{ userId: string; sessionId: string; target: string } | null> {
   if (!/^[a-f0-9]{64}$/.test(ticket)) return null;
   const value = await env.KV.get<{ userId: string; sessionId?: string; target: string }>(ticketKey(ticket), "json");
   if (!value) return null;
   await env.KV.delete(ticketKey(ticket));
-  const session = await db
-    .select({ id: schema.session.id })
-    .from(schema.session)
-    .where(
-      and(
-        eq(schema.session.id, value.sessionId ?? ""),
-        eq(schema.session.userId, value.userId),
-        gt(schema.session.expiresAt, new Date()),
-      ),
-    )
-    .get();
-  return session ? value : null;
+  const { userId, sessionId = "", target } = value;
+  return (await sessionAlive(userId, sessionId)) ? { userId, sessionId, target } : null;
 }
 
 export async function handleChatSocket(request: Request, slug: string): Promise<Response> {
@@ -51,37 +42,18 @@ export async function handleChatSocket(request: Request, slug: string): Promise<
   }
   const url = new URL(request.url);
   const ticket = url.searchParams.get("ticket");
-  let userId: string;
+  let session: Pick<SessionInfo, "userId" | "sessionId"> | null;
   let botId: string;
   try {
-    if (ticket) {
-      const redeemed = await redeemTicket(ticket);
-      if (!redeemed) return new Response("Unauthorized", { status: 401 });
-      const bot = await findBot(redeemed.userId, slug);
-      if (bot.id !== redeemed.target) return new Response("Unauthorized", { status: 401 });
-      ({ userId, botId } = { userId: redeemed.userId, botId: bot.id });
-    } else {
-      const session = await getSession(request.headers);
-      if (!session) return new Response("Unauthorized", { status: 401 });
-      userId = session.userId;
-      botId = (await findBot(userId, slug)).id;
-    }
+    const redeemed = ticket ? await redeemTicket(ticket) : null;
+    session = ticket ? redeemed : await getSession(request.headers);
+    if (!session) return new Response("Unauthorized", { status: 401 });
+    botId = (await findBot(session.userId, slug)).id;
+    if (redeemed && redeemed.target !== botId) return new Response("Unauthorized", { status: 401 });
   } catch (error) {
     if (error instanceof NotFoundError) return new Response("Not found", { status: 404 });
     throw error;
   }
-  logEvent("info", "ws.connect", { userId, botId });
-  // Forward only the upgrade itself: no cookies or tickets reach the DO.
-  const forwarded = new Request(`https://bot.internal/ws`, { headers: { upgrade: "websocket" } });
-  for (const h of [
-    "sec-websocket-key",
-    "sec-websocket-version",
-    "sec-websocket-protocol",
-    "sec-websocket-extensions",
-  ]) {
-    const v = request.headers.get(h);
-    if (v) forwarded.headers.set(h, v);
-  }
-  const stub = await botStub(userId, botId);
-  return stub.fetch(forwarded);
+  logEvent("info", "ws.connect", { userId: session.userId, botId });
+  return openSocket(request, session, await botStub(session.userId, botId));
 }

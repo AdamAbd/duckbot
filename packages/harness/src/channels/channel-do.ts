@@ -8,7 +8,7 @@ import {
 } from "@duckbot/domain";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/channel";
-import { Agent, getAgentByName, type Connection } from "agents";
+import { Agent, getAgentByName, type Connection, type ConnectionContext } from "agents";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { BotAgent } from "../bot/bot-agent";
@@ -18,7 +18,7 @@ import type { UserHub } from "../hub/user-hub";
 import { errorFields, logEvent } from "../observability/log";
 import { cardLine, Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
 import { SurfaceWork } from "../surfaces/surface-work";
-import { encodeSyncEvent, SYNC_EVENTS } from "../surfaces/ws-hub";
+import { closeSessionSockets, encodeSyncEvent, sessionTags, SYNC_EVENTS } from "../surfaces/ws-hub";
 import { savedPictures, type SurfaceRunEvent } from "../team/surface";
 import { ChannelEngine, type LinkTaskInput, type ReplyInput } from "./channel-engine";
 
@@ -117,6 +117,15 @@ export class ChannelDO extends Agent<HarnessEnv> {
       retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
       active: () => !this.destroyed,
     }));
+  }
+
+  override getConnectionTags(_connection: Connection, { request }: ConnectionContext): string[] {
+    return sessionTags(request);
+  }
+
+  /** The User logged out these sessions (#226). */
+  async closeSessions(sessionIds: string[]): Promise<void> {
+    closeSessionSockets(this, sessionIds);
   }
 
   override onConnect(connection: Connection): void {

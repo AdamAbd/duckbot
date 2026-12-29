@@ -95,6 +95,49 @@ Only the owner runs this test. It calls paid vendors with real keys, so it is no
 5. In the logs of the gateway, open the new requests. They must have token counts, and no prompt and no reply.
 6. Close the terminal, and delete the test keys at the vendors.
 
+## Decision Model comparison
+
+Only the owner starts this comparison. It sends the [labeled test set](./analysis/decision-model-cases.md) to the Decision Model and the Background Model, with the code of a Group. It calls paid Models, so it is not part of `vp test`, `web#e2e`, or CI. All requests go to OpenRouter with one key. The [rules](./roadmap/phase-3-models.md#rules-for-the-decision-model) define a pass.
+
+1. Check the labels on the page of the test set. Correct a label in `packages/harness/src/testing/decision-set.ts`. Then update the page:
+
+   ```sh
+   vp test run -u packages/harness/src/testing/decision-comparison.test.ts
+   ```
+
+2. Show the plan. This step sends nothing:
+
+   ```sh
+   vp run web#decision:live
+   ```
+
+   It shows the two Model IDs, the number of requests, and a high estimate of the cost. The default Background Model is `anthropic/claude-haiku-5.5`. To use a different one, set `DECISION_BACKGROUND` to `openai/gpt-6-luna` or `google/gemini-3.1-flash-lite`.
+3. Set a spending limit of US$1 for the key at OpenRouter. Enter the key. The terminal does not show it:
+
+   ```sh
+   printf 'OPENROUTER_API_KEY: '; read -rs OPENROUTER_API_KEY; echo; export OPENROUTER_API_KEY
+   ```
+
+4. Start the comparison with the number of requests from the plan:
+
+   ```sh
+   DECISION_CONFIRM=104 vp run web#decision:live
+   ```
+
+   Each question is one request, and nothing sends it again. The run stops when it costs more than US$0.50, when a request of the Background Model fails, or at an HTTP error of the Decisions API. Then it saves nothing. A new run asks all questions again.
+5. Format `packages/harness/src/testing/decision-answers.live.json`. It has Bot names, probabilities, and Model IDs. It has no key.
+
+   ```sh
+   vp fmt packages/harness/src/testing/decision-answers.live.json
+   ```
+
+6. Write the result in the [table of the roadmap](./roadmap/phase-3-models.md#rules-for-the-decision-model).
+7. If it shows `PASSED`, set `SURE` in `packages/harness/src/groups/decide-bots.ts` to the limit. Remove `decision` from `UNPROVEN_SLOTS` in `packages/domain/src/brain.ts`. Then change the tests that expect a hidden slot, and the old limit in the roadmap and in [harness.md](./architecture/harness.md). If it shows `FAILED`, change none of this: the slot stays hidden.
+8. Commit the live file together with these changes. CI fails when they do not agree.
+9. Close the terminal, and delete the key at OpenRouter.
+
+CI repeats the calculation with the saved live answers and calls no Model. The test fails when the limit or the slot is different from the result. It also fails when a message, a Bot, or a prompt changed after the run. Until the live file exists, CI uses synthetic answers. They prove only the calculation.
+
 ## Task times and frame times
 
 One command completes five tasks and records the frame times. The tasks are sign-in, a reply, an Approval, a Routine, and a failed connection. M24 repeats the same command and compares the result with the [baseline numbers](./baseline/phase-3/measurements.md). That page also has the steps for a person.

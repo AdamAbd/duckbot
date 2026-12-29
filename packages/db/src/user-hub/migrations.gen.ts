@@ -45,5 +45,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0010_mcp_catalog",
     "sql": "ALTER TABLE `mcp_servers` ADD `catalog_id` text;--> statement-breakpoint\nALTER TABLE `mcp_sign_ins` ADD `catalog_id` text;"
+  },
+  {
+    "tag": "0011_push_session",
+    "sql": "ALTER TABLE `push_subscriptions` ADD `session_id` text;"
   }
 ];

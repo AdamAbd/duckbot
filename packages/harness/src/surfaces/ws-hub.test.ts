@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vite-plus/test";
-import { parseClientFrame } from "./ws-hub";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { closeSessionSockets, parseClientFrame, SESSION_HEADER, sessionTags } from "./ws-hub";
 
 const run = (messages: unknown[]) =>
   JSON.stringify({ threadId: "main", runId: "r1", messages, tools: [], context: [], state: {}, forwardedProps: {} });
@@ -42,5 +42,21 @@ describe("parseClientFrame", () => {
   it("rejects junk", async () => {
     expect((await parseClientFrame("not json")).kind).toBe("invalid");
     expect((await parseClientFrame(run([]))).kind).toBe("invalid");
+  });
+});
+
+describe("sockets of a session (#226)", () => {
+  const open = (sessionId?: string) =>
+    new Request("https://x/ws", sessionId ? { headers: { [SESSION_HEADER]: sessionId } } : {});
+
+  it("closes only the sockets of the sessions that ended", () => {
+    const sockets = ["s_phone", "s_web", undefined, "s_phone", "s_old"].map((id) => ({
+      tags: sessionTags(open(id)),
+      close: vi.fn(),
+    }));
+    const host = { getConnections: (tag: string) => sockets.filter((s) => s.tags.includes(tag)) };
+    closeSessionSockets(host, ["s_phone", "s_old"]);
+    expect(sockets.map((s) => s.close.mock.calls.length)).toEqual([1, 0, 0, 1, 1]);
+    expect(sockets[0]!.close).toHaveBeenCalledWith(4401, "Logged out");
   });
 });

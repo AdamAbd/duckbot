@@ -34,6 +34,10 @@ function open(path: string, methods: Parameters<typeof fakeClient>[0] = {}, conf
         listAccounts: async () => [method("google"), method("credential")],
         checkSignIn: async () => ({ ok: true }),
         listAgents: async () => [AGENT],
+        listDevices: async () => [
+          { id: "s_1", name: "Chrome on Mac", app: "web", lastUsedAt: NOW, current: true },
+          { id: "s_2", name: "Pixel 9", app: "android", lastUsedAt: NOW, current: false },
+        ],
         listApps: async () => ({ configured: true, catalog: [], connections: [] }),
         listMcpServers: async () => [],
         listVendors: async () => [],
@@ -68,7 +72,8 @@ describe("Account", () => {
     expect(await screen.findByText("Google, email and password")).toBeTruthy();
     expect(await screen.findByText("Release helper")).toBeTruthy();
     expect(screen.getByText(USER.email)).toBeTruthy();
-    for (const later of ["Where you're logged in", "Download your data"]) expect(screen.queryByText(later)).toBeNull();
+    expect(await screen.findByText("This device and 1 more")).toBeTruthy();
+    expect(screen.queryByText("Download your data")).toBeNull();
     expect((await button("Delete")).disabled).toBe(true);
     expect(screen.queryByText("Add a second way to sign in")).toBeNull();
     await press(/^Ways to sign in/);
@@ -78,13 +83,16 @@ describe("Account", () => {
     expect(href.current).toBe(ACCOUNT);
     await press(/^Agents with access/);
     expect(href.current).toBe(`${ACCOUNT}&show=agents`);
+    await press("Back");
+    await press(/^Where you're logged in/);
+    expect(href.current).toBe(`${ACCOUNT}&show=devices`);
   });
 
   it("waits only for the values", async () => {
-    open(ACCOUNT, { listAccounts: never, listAgents: never });
+    open(ACCOUNT, { listAccounts: never, listAgents: never, listDevices: never });
     expect(await screen.findByText(USER.name)).toBeTruthy();
-    expect(screen.getAllByText("Loading…")).toHaveLength(2);
-    for (const name of [/^Ways to sign in/, /^Agents with access/, "Edit name", "Log out"])
+    expect(screen.getAllByText("Loading…")).toHaveLength(3);
+    for (const name of [/^Ways to sign in/, /^Where you're logged in/, /^Agents with access/, "Edit name", "Log out"])
       expect((await button(name)).disabled).toBe(false);
   });
 

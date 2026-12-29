@@ -99,12 +99,20 @@ export const GROUPS = [
   {
     id: "09-account-settings",
     name: "Account settings",
-    screens: ["settings-list", "account", "sign-in-methods", "agents-with-access", "general", "agent-consent"],
+    screens: [
+      "settings-list",
+      "account",
+      "sign-in-methods",
+      "devices",
+      "agents-with-access",
+      "general",
+      "agent-consent",
+    ],
   },
   {
     id: "10-models-and-providers",
     name: "Models and providers",
-    screens: ["models", "model-picker", "advanced-models", "decision-model-picker", "provider", "add-provider"],
+    screens: ["models", "model-picker", "advanced-models", "provider", "add-provider"],
   },
   {
     id: "11-apps-and-vault",

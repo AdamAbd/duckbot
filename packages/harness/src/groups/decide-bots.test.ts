@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { createDecisionAdapter } from "../turn/decision-model";
-import { DECISION_TIMEOUT_MS, decideGroupBots } from "./decide-bots";
+import { DECISION_TIMEOUT_MS, decideGroupBots, SURE } from "./decide-bots";
 
 const KEY = "sample-openrouter-key-0001";
 const members = [
@@ -40,7 +40,7 @@ const yes = (...answers: unknown[]) =>
   });
 
 it("asks one yes or no question for each Bot, and returns the Bots with a sure yes", async () => {
-  const { requests, usage, result } = ask(() => yes(0.02, 0.97, 0.7));
+  const { requests, usage, result } = ask(() => yes(0.02, 0.97, SURE));
   expect(await result).toEqual(["research-bot", "code-bot"]);
   expect(usage).toEqual([[40, 3]]);
   expect(requests).toHaveLength(1);
