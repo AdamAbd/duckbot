@@ -517,7 +517,7 @@ export class UserHub extends Agent<HarnessEnv> {
       .from(schema.mcpServers)
       .where(isNotNull(schema.mcpServers.oauth))
       .all()) {
-      // A sign-in that does not open cannot leak its tokens.
+      // Nobody can read the tokens of a sign-in that does not open. The check for texts that look like a key stays.
       const connection = await this.unseal<McpOAuthConnection>(oauth, id, MCP_OAUTH).catch(() => null);
       if (connection) values.push(...secretsOf(connection));
     }

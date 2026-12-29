@@ -79,6 +79,14 @@
           "notNull": false,
           "autoincrement": false
         },
+        "on_for_bots": {
+          "name": "on_for_bots",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
+        },
         "connected_at": {
           "name": "connected_at",
           "type": "integer",
