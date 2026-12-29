@@ -498,6 +498,7 @@ describe("up to five accounts for one App (#230)", () => {
 
   it("asks for a sign-in only for the account that expired", async () => {
     const w = await many(2);
+    later();
     w.atVendor("ca_gmail_2").status = "EXPIRED";
     await w.hub.refreshApps();
     expect((await w.accounts()).map((a) => a.status)).toEqual(["connected", "needs-sign-in"]);

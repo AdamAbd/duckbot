@@ -309,7 +309,7 @@ describe("several accounts", () => {
   const first = account("a", { name: "Work", onForBots: true });
   const gmail = (...accounts: object[]) => ({ ...connection(), accountLabel: "Work", accounts });
   const list = (...accounts: object[]) => ({ configured: true, catalog: [GMAIL], connections: [gmail(...accounts)] });
-  const row = async (name: string) => (await screen.findByText(name)).closest("li")!;
+  const row = async (name: string) => (await screen.findByText(name)).closest<HTMLElement>('[data-slot="item"]')!;
   const openMenu = async (name: string) => {
     const menu = await screen.findByRole("button", { name });
     fireEvent.pointerDown(menu, { button: 0, pointerType: "mouse" });
