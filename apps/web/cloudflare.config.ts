@@ -79,7 +79,10 @@ export default defineConfig(({ mode }) => {
       entrypoint: "./src/server.ts",
       observability: { enabled: true, issues: { enabled: true }, traces: { enabled: true } },
       // M8: one catch-all Email Routing rule (Email Routing allows only 200 rules per domain).
-      ...(isProduction && EMAIL_DOMAIN ? { triggers: [triggers.email({ addresses: [`*@${EMAIL_DOMAIN}`] })] } : {}),
+      triggers: [
+        triggers.scheduled({ schedule: "17 * * * *" }),
+        ...(isProduction && EMAIL_DOMAIN ? [triggers.email({ addresses: [`*@${EMAIL_DOMAIN}`] })] : []),
+      ],
       exports: {
         // One per Bot (`userId:botId`): chat socket, turn loop, per-Bot SQLite.
         BotAgent: exports.durableObject({ storage: "sqlite" }),
@@ -157,9 +160,11 @@ export default defineConfig(({ mode }) => {
           ? { ACCOUNT_EMAIL: bindings.sendEmail({ allowedSenderAddresses: [ACCOUNT_EMAIL_FROM] }) }
           : {}),
 
-        // `Delete account` (#231). Off in production until #239 deletes the data after the final date: it changes this
-        // line. `Keep account` (#236) does not read it.
-        ACCOUNT_DELETION: bindings.text(isProduction ? "" : local("ACCOUNT_DELETION")),
+        // Only new requests use this switch. A saved decision stays in effect.
+        ACCOUNT_DELETION: bindings.text(
+          isProduction ? (process.env.ACCOUNT_DELETION ?? "on") : local("ACCOUNT_DELETION", "on"),
+        ),
+        E2E_SHORT_REMOVAL: bindings.text(mode === "e2e" ? local("E2E_SHORT_REMOVAL") : ""),
 
         // Secrets: `.dev.vars` locally (see `.dev.vars.example`), Secrets Store in production.
         // Required in production (dev falls back to dev-only keys).

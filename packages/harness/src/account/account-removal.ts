@@ -43,6 +43,7 @@ export const OUTSIDE_ATTEMPTS = 12;
 const STEP_LIMIT_MS = 600_000;
 /** One alarm: far below the limits of one call, also on the free plan of Cloudflare. */
 const FILE_PAGES = 10;
+const KEY_PAGE = 18;
 const ROWS = 500;
 const ROW_PAGES = 40;
 const OBJECTS = 10;
@@ -138,6 +139,10 @@ export class AccountRemoval {
         return this.user(dates);
       case "remove-hub":
         await this.p.destroyHub();
+        // An alarm cannot retry after destroy(). The hourly Worker owns the remaining retry.
+        await this.sql("DELETE FROM pending_hub_removal WHERE user_id = ?1")
+          .run()
+          .catch(() => logEvent("warn", "account.retry_cleanup_failed", {}));
         return true;
     }
   }
@@ -242,10 +247,10 @@ export class AccountRemoval {
     const hook = this.p.composioHook();
     const agents = `computer-agents:${userId}`;
     // The colon keeps the ID `abc` apart from `abcd`.
-    const more = await KV.list({ prefix: `${agents}:`, limit: ROWS });
+    const more = await KV.list({ prefix: `${agents}:`, limit: KEY_PAGE });
     const skills = await this.sql(
       "SELECT id, installed_at AS at FROM skills WHERE user_id = ?1 ORDER BY id LIMIT ?2",
-      ROWS,
+      KEY_PAGE,
     ).all<{
       id: string;
       at: number;
@@ -261,10 +266,10 @@ export class AccountRemoval {
     if (skills.results.length > 0)
       await this.sql(
         "DELETE FROM skills WHERE user_id = ?1 AND id IN (SELECT id FROM skills WHERE user_id = ?1 ORDER BY id LIMIT ?2)",
-        ROWS,
+        KEY_PAGE,
       ).run();
     this.log("remove-keys", keys.length);
-    return more.list_complete && skills.results.length < ROWS;
+    return more.list_complete && skills.results.length < KEY_PAGE;
   }
 
   private async rows(): Promise<boolean> {
@@ -313,7 +318,22 @@ export class AccountRemoval {
       if (!("rows" in place)) throw new Error("This table has no rows of a User");
       return this.sql(`DELETE FROM ${table} WHERE ${place.rows}`);
     };
+    const owner = await this.sql("SELECT email FROM user WHERE id = ?1").first<{ email: string }>();
+    if (!owner) return true;
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(owner.email));
+    const resetId =
+      "reset-tries:email:" + Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
     await this.p.env.DB.batch([
+      this.sql(
+        "INSERT OR IGNORE INTO pending_hub_removal(user_id) SELECT id FROM user WHERE id=?1 AND deletion_started_at=?2 AND deletion_at=?3",
+        dates.startedAt,
+        dates.deleteAt,
+      ),
+      this.sql(
+        "DELETE FROM verification WHERE id=?2 AND EXISTS (SELECT 1 FROM user WHERE id=?1 AND email=?3)",
+        resetId,
+        owner.email,
+      ),
       // A sign-in of the last minutes can have made new rows.
       this.sql(RELEASE_SHARED_CLIENTS),
       own("verification"),

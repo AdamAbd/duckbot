@@ -660,6 +660,7 @@ export class UserHub extends Agent<HarnessEnv> {
     };
     const stopBots = (confirm: boolean, startedAt: number) => eachBot((bot) => bot.stopForAccount(startedAt), confirm);
     return new AccountDeletion({
+      shortTestWindow: env.ENVIRONMENT === "development" && env.E2E_SHORT_REMOVAL === "on",
       db: this.db,
       userId,
       endAccess: (dates) => accountAccess().end(userId, dates),
@@ -708,6 +709,17 @@ export class UserHub extends Agent<HarnessEnv> {
   /** `Keep account`: false at and after the final date. Returns when the User has access again. Safe to repeat. */
   async keepAccount(): Promise<boolean> {
     return this.keepAliveWhile(() => this.accountDeletion.keep());
+  }
+
+  /** Only a committed removal can leave this retry. Never erase a live account. */
+  async finishAccountRemoval(): Promise<void> {
+    const pending = await this.env.DB.prepare(
+      "SELECT 1 FROM pending_hub_removal WHERE user_id=?1 AND NOT EXISTS (SELECT 1 FROM user WHERE id=?1)",
+    )
+      .bind(this.userId)
+      .first();
+    if (!pending) throw codedError("conflict", "No pending removal");
+    await this.destroy();
   }
 
   /** The cron of the Worker, for an account whose final date is here (`AccountDeletion.wake`). */

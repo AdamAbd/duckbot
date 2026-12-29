@@ -1,4 +1,4 @@
-import { registerAccountDeletion } from "./server/account-deletion";
+import { registerAccountDeletion, wakeDueAccounts } from "./server/account-deletion";
 import { servePage } from "./server/status-page";
 import handler from "@tanstack/react-start/server-entry";
 import { CONTROL_PLANE_PATTERN, handleControlPlane } from "./server/control-plane";
@@ -14,6 +14,9 @@ export { BotAgent, ChannelDO, DesktopRelay, GroupDO, UserHub } from "@duckbot/ha
 registerAccountDeletion();
 
 export default {
+  async scheduled() {
+    await wakeDueAccounts();
+  },
   fetch(request: Request): Response | Promise<Response> {
     const pathname = new URL(request.url).pathname;
     const match = CHAT_SOCKET_PATTERN.exec(pathname);

@@ -254,7 +254,32 @@ Each entry point has a gate:
 
 `apps/web/src/server/account-deletion.test.ts` reads all files in `routes/api`. A new route without a session check fails, unless the list in the test has it with a reason.
 
-`ACCOUNT_DELETION` in `apps/web/cloudflare.config.ts` is the switch. It is empty in production until the server can also delete the data (#239).
+`ACCOUNT_DELETION` defaults to `on`. Set it to `off` to prevent new requests. Existing alarms and `Keep account` still work.
+
+## Account Removal
+
+After seven days, the alarm checks both dates in D1 and the `UserHub`. A mismatch stops removal.
+An hourly Worker schedule wakes accounts that missed the alarm. The saved step continues after a restart.
+The server logs only the step, IDs, counts and error types.
+
+| Storage | Decision |
+|---|---|
+| D1 recovery | Keep `pending_hub_removal` until the `UserHub` is empty. The hourly Worker retries this step even after an alarm stops. |
+| D1 directories | Remove `group_members`, `channel_members`, `groups`, `channels` and `bots` with their objects. |
+| D1 work | Remove `open_approvals`, `reports`, `skills`, `email_messages`, `email_threads` and `email_settings`. |
+| D1 devices | Remove `computers`, `desktops`, `pairing_codes` and confirmed `desktop_pairings`. |
+| D1 authorization | Remove `oauth_access_token`, `oauth_refresh_token`, `oauth_consent` and private `oauth_client` rows. Release shared clients. |
+| D1 service data | Keep `oauth_resource`, `oauth_client_assertion` and `jwks`. Each `oauth_client_resource` row follows its client. |
+| Better Auth | Remove related `verification`, `session` and `account` rows. Delete the `user` row last. |
+| R2 | Delete only folders with the exact User ID and a final slash under `pictures`, `attachments`, `archive`, `exports`, `reports` and `skills`. End incomplete data downloads. |
+| KV | Remove `composio-hook`, `computer-agents` and `skill-check`. Short access codes in `ws-ticket` and `desktop-code` expire automatically. |
+| Shared KV | Keep `model-catalog`, `vendor-policy` and server limits in `email`. |
+| Vectorize | Each Bot removes its Memory vectors before it deletes their IDs. |
+| Durable Objects | Empty each `GroupDO`, `ChannelDO`, `BotAgent` and `DesktopRelay`. Empty the `UserHub` last, including Vault, alarms and removal state. |
+
+Duck Bot requests disconnection from Composio and MCP servers up to 12 times.
+It keeps external files, code and emails. A failed storage step retries with the same User ID.
+A new account with the same email gets a new ID.
 
 ## Routines and Timezones in `BotAgent` DO
 

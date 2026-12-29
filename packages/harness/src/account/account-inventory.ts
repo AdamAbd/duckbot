@@ -28,6 +28,7 @@ const json = (path: string) => `CASE WHEN json_valid(value) THEN json_extract(va
 
 /** In the order of the deletion: a row goes before the row that it refers to. */
 export const D1_PLACES: Record<string, D1Place> = {
+  pending_hub_removal: { stays: "The last step removes this retry after it empties the UserHub" },
   open_approvals: own,
   email_messages: own,
   email_threads: own,
@@ -55,7 +56,8 @@ export const D1_PLACES: Record<string, D1Place> = {
   verification: {
     rows: [
       "identifier IN ('password-reset:' || ?1, 'password-tries:user:' || ?1)",
-      "value = ?1",
+      "id IN (SELECT 'password-tries:session:' || id FROM session WHERE user_id = ?1)",
+      "(value = ?1 AND identifier NOT LIKE '%-tries:%')",
       json("$.userId"),
       json("$.link.userId"),
     ].join(" OR "),

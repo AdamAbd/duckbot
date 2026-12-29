@@ -86,6 +86,7 @@ export interface AccountDates {
 const datesOf = ({ startedAt, deleteAt }: AccountDates): AccountDates => ({ startedAt, deleteAt });
 
 export interface AccountDeletionPorts {
+  shortTestWindow?: boolean;
   db: DrizzleSqliteDODatabase<typeof schema>;
   userId: string;
   endAccess(dates: AccountDates): Promise<void>;
@@ -149,7 +150,7 @@ export class AccountDeletion {
           id: "account",
           step: ACCOUNT_STOP_STEPS[0],
           startedAt,
-          deleteAt: startedAt + ACCOUNT_DELETION_DAYS * DAY_MS,
+          deleteAt: startedAt + (this.p.shortTestWindow ? 3000 : ACCOUNT_DELETION_DAYS * DAY_MS),
           scheduleId: before?.scheduleId ?? null,
         })
         .run();

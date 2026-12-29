@@ -18,6 +18,7 @@ export interface HarnessEnv {
 
   /** `development` enables the dev Vault key and dev auth secret fallbacks. */
   ENVIRONMENT?: string;
+  E2E_SHORT_REMOVAL?: string;
   /**
    * Built-in Vault master key, base64 of 32 bytes. Production reads it from Cloudflare Secrets
    * Store (`VAULT_MASTER_KEY_STORE`); local dev may set it in `.dev.vars` or use the dev key.
