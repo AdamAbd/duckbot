@@ -283,6 +283,9 @@ impl Runner {
             .find(start.agent.binary())
             .ok_or_else(|| BridgeError::new(ErrorCode::AgentNotInstalled, "the Coding Agent is not installed on this Desktop"))?;
         let isolated = if start.agent == Agent::OpenCode {
+            if !cfg!(any(target_os = "macos", target_os = "linux")) {
+                return Err(BridgeError::new(ErrorCode::AuthNotAllowed, "OpenCode needs macOS or Linux."));
+            }
             let detected = agents::detect_one(&self.locator, start.agent).await;
             if detected.version.as_deref() != Some("2.7.0") {
                 return Err(BridgeError::new(ErrorCode::AgentNotInstalled, "Install OpenCode 2.7.0 on this Desktop."));
@@ -457,6 +460,7 @@ impl Runner {
             tokio::spawn(async move {
                 let Some(stdout) = stdout else { return };
                 let mut reader = BufReader::new(stdout);
+                let mut held = String::new();
                 let mut buf = Vec::new();
                 while let Ok(n) = read_capped_line(&mut reader, &mut buf).await {
                     if n == 0 {
@@ -482,9 +486,20 @@ impl Runner {
                                         return;
                                     }
                                 }
-                                Action::Event(event) => me.handle_parsed(&run_id, &s, event).await,
+                                Action::Event(mut event) => {
+                                    if s.agent == Agent::OpenCode {
+                                        if let Parsed::Event {kind:"text", text:Some(text), ..} = &mut event {
+                                            *text = super::opencode::redact_chunk(&mut held, text, &start.secret_env.0["ANTHROPIC_API_KEY"]);
+                                            if text.is_empty() { continue; }
+                                        }
+                                    }
+                                    me.handle_parsed(&run_id, &s, event).await;
+                                }
                                 Action::Limits(new) => me.report_limits(&s, new),
                                 Action::End(message) => {
+                                    if !held.is_empty() {
+                                        me.handle_parsed(&run_id, &s, Parsed::Event { kind:"text", text:Some(std::mem::take(&mut held)), tool:None, data:None }).await;
+                                    }
                                     *s.turn_error.lock().unwrap() = message.is_some();
                                     *s.summary.lock().unwrap() = message.map(String::from);
                                     *s.stdin.lock().await = None;
@@ -507,6 +522,7 @@ impl Runner {
         // stderr -> `stderr` events (bounded)
         let stderr = child.stderr.take();
         let err_task = {
+            let silent = session.agent == Agent::OpenCode;
             let sink = self.sink.clone();
             let seq = session.seq.clone();
             let run_id = start.run_id.clone();
@@ -519,7 +535,7 @@ impl Runner {
                     if n == 0 {
                         break;
                     }
-                    if sent < MAX_STDERR_EVENTS {
+                    if !silent && sent < MAX_STDERR_EVENTS {
                         let line = String::from_utf8_lossy(&buf).trim_end().to_string();
                         if !line.is_empty() && !line.contains("responses_websocket") && !line.contains("401 Unauthorized") {
                             if line.contains("responses_websocket") || line.contains("401 Unauthorized") {

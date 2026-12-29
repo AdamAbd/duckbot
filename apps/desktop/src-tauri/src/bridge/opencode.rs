@@ -58,3 +58,20 @@ mod tests {
         assert!(matches!(receive(Agent::OpenCode,request,"/work","hi",None,None,false)[0], Action::Event(_)));
     }
 }
+
+/// Hold a possible prefix until the next ACP message. Never put fragments on the relay.
+pub fn redact_chunk(pending: &mut String, chunk: &str, key: &str) -> String {
+    pending.push_str(chunk);
+    let mut result = pending.replace(key, "[redacted]");
+    let keep = key.char_indices().rev().find_map(|(n, _)| result.ends_with(&key[..n]).then_some(n)).unwrap_or(0);
+    *pending = result.split_off(result.len() - keep);
+    result
+}
+
+#[test]
+fn keeps_split_keys_off_the_relay() {
+    let mut held = String::new();
+    assert_eq!(redact_chunk(&mut held, "Hello sk-", "sk-test"), "Hello ");
+    assert_eq!(redact_chunk(&mut held, "te", "sk-test"), "");
+    assert_eq!(redact_chunk(&mut held, "st!", "sk-test"), "[redacted]!");
+}

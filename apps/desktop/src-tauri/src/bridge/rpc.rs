@@ -67,6 +67,7 @@ pub fn receive(
         let request = match (agent, method) {
             (Agent::Codex, "item/commandExecution/requestApproval") => Some(("command", p["command"].as_str())),
             (Agent::Codex, "item/fileChange/requestApproval") => Some(("file change", p["reason"].as_str())),
+            (Agent::OpenCode, "session/request_permission") if p["toolCall"]["name"] == "shell" || p["toolCall"]["rawInput"]["command"].is_string() => Some(("Bash", p["toolCall"]["title"].as_str())),
             (Agent::Agy | Agent::OpenCode, "session/request_permission") => Some(("action", p["toolCall"]["title"].as_str())),
             _ => None,
         };

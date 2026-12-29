@@ -513,3 +513,8 @@ See [ADR 0009](../adr/0009-usage-official-interfaces-only.md#interfaces) for the
 
 `detail` keeps its maximum of 4000 bytes, so an older server still works. Codex and Antigravity prompts now have it too.
 An older Desktop app sends no `command`. The server then uses `detail`, and the Approval says when a part of the action can be missing.
+
+OpenCode uses `opencode acp` with an isolated configuration on Linux and macOS.
+The Desktop checks version 2.7.0 before launch and during ACP initialization.
+Only direct chat with `api_key` can start a Run. The only environment Secret is `ANTHROPIC_API_KEY`.
+The Desktop accepts only `once` or `reject` for each permission. Other options cancel the action.

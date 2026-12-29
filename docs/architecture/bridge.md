@@ -91,3 +91,14 @@ Duck Bot protects Bridge data in these ways:
 - **Device authentication:** Each Desktop authenticates its outbound WebSocket with an Ed25519 private key stored in the macOS Keychain via Rust `keyring`. Directly after a login, the Keychain can be locked. The daemon then keeps the Pairing and tries again for about eight minutes.
 - **Vault Secret isolation:** Built-in Vault encrypts Secrets at rest in `UserHub` DO SQLite using a master key in Cloudflare Secrets Store. Secret values never enter prompts, chat messages, Memory, or logs, and the harness redacts them from tool output.
 - **Local Coding Agent logins:** The Bridge never reads, copies, or transmits Coding Agent login tokens from the Desktop.
+
+## OpenCode
+
+The User selects OpenCode 2.7.0 on a paired Linux or macOS Desktop for direct chat.
+The operator must put [the policy](../../catalog/vendor-policy.opencode.json) in KV under `vendor-policy:opencode` before use.
+A missing or invalid policy blocks new Runs. Scheduled Runs and local sign-ins stay blocked.
+
+Each Run uses a temporary home and the Anthropic BYOK Key from Vault.
+OpenCode runs without a sandbox. A shell command can read the key.
+The Desktop asks the Policy Gate about each ACP request. It never saves a permission.
+Stop ends the process group. A process that leaves the group can stay active.

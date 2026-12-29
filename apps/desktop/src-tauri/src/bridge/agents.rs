@@ -160,7 +160,7 @@ pub async fn detect_one(locator: &AgentLocator, agent: Agent) -> DetectedAgent {
     };
     let version = run(locator, &bin, &["--version"]).await.and_then(|o| parse_version(&o.stdout));
     if agent == Agent::OpenCode {
-        let supported = version.as_deref() == Some("2.7.0");
+        let supported = cfg!(any(target_os = "macos", target_os = "linux")) && version.as_deref() == Some("2.7.0");
         let mut login = Login::Unknown;
         if supported {
             if let Some(out) = run(locator, &bin, &["auth", "list", "--format", "json", "--standalone"]).await {
