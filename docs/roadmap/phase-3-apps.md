@@ -69,7 +69,7 @@ The owner decided on 28 December 2026 that Duck Bot has its own catalog file, an
 | Two sign-ins at the same time | The first one counts. Duck Bot does not revoke the second one, because this can also end the first one |
 | Triggers | The page offers Composio only for Triggers, because the MCP server sends no events |
 | Page before the sign-in | It shows what the vendor documentation says. The server gives its tool list only after the sign-in |
-| Number of accounts | One for each App until M35 |
+| Number of accounts | One MCP account for each App until #238 |
 | Old tool list | A confirmation contains the version of each tool that the User saw. Duck Bot refuses it when a tool changed |
 
 ### Decisions of #229 (29 December 2026)
@@ -140,13 +140,15 @@ Direct MCP does not replace Composio Triggers. A User who needs an App Trigger s
 
 ### Current state
 
-- Done in #225: `app_accounts` has one record for each connection (`packages/db/src/user-hub/schema.ts`). It can hold more than one account for each App. The server permits one for each connection path until #230.
+- Done in #225: `app_accounts` has one record for each connection (`packages/db/src/user-hub/schema.ts`). It can hold more than one account for each App.
 - Done in #225: The App page shows the vendor identity of a Composio account.
 - Done in #225: Multi-account mode is on, and each search and tool call names its account.
-- `use_app_tool` has no account field. The Approval card shows only the App and the tool.
-- `disabledApps` stores App names for each Bot. It cannot turn off one account.
+- Done in #230: The User connects up to five accounts of one App, gives each one a name, and signs in again to one of them.
+- Done in #230: Each account after the first one is off for every Bot. A Bot with more than one account gets no result for a call that names no account.
+- `use_app_tool` has no account field (#233). The Approval card shows only the App and the tool.
+- `disabledApps` stores App names for each Bot. The server also reads `appAccounts`, one choice for each account, but no page writes it (#234). Thus no Bot can use an account after the first one yet.
+- `Disconnect` disconnects all Composio accounts of an App. #235 adds it for one account.
 - A Trigger event contains `connected_account_id`. `onTriggerEvent` does not check it (#235).
-- Settings `Apps` does not offer a second account ([#78](https://github.com/AdamAbd/duckbot/issues/78)), and the server refuses one.
 
 **Defect before #225:** Composio uses the most recent account when multi-account mode is off. A second sign-in to a connected App could thus change the account without a notice. This result comes from the code and the Composio documentation. The test with two real accounts is an open owner step.
 
@@ -161,6 +163,22 @@ These are defaults. The owner can change them.
 | Two connection paths | An App with an MCP server can still have a Composio account for Triggers |
 | Account at Composio after a new sign-in | The expired one stays until `Disconnect`, because its deletion can also delete its Triggers. No call uses it |
 | Old table | `apps` stays for a rollback. A later release can remove it. A change of a Composio connection during a rollback does not come to `app_accounts`: the User signs in again |
+
+### Decisions of #230 (29 December 2026)
+
+These are defaults. The owner can change them.
+
+| Subject | Decision |
+|---|---|
+| First account | It stays on for the Bots, as before. Each account after it is off for every Bot, also for a new Bot |
+| Limit | An expired account counts. A sign-in that did not finish does not count. A sign-in that ends after the limit does not enter Duck Bot, and the page says so |
+| New sign-in with a different address | It becomes a new account that is off. It never gets the Bots of the old account |
+| Expired account of a Bot with more accounts | It counts as a possible account. Duck Bot refuses the call and does not use the other account |
+| Text for the Model | The number of accounts and the App. No name and no address |
+| Name | At most 40 characters in one line, and different for each account of an App. `Skip`, or an empty name in `Rename`, shows the address |
+| Name of an MCP account | It comes with #238 |
+| Line at five accounts | `You have 5 accounts, the most for one App.` The design also says `Disconnect one to add another`. That comes back with #235 |
+| Rollback | After a User adds a second account, do not go back to a version before #230: that version can use a different account |
 
 ### Scope
 
