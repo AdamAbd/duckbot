@@ -245,6 +245,56 @@ describe("POST /api/webhooks/composio/:hookId", () => {
     expect(logs.join()).not.toContain(PRIVATE);
   });
 
+  it("sends no payload to a Bot without a matching Trigger", async () => {
+    const w = await ready();
+    w.trigger(SECOND);
+    const receive = vi.spyOn(w.bot(THIRD), "receiveTriggerEvent");
+    expect((await w.send("filtered")).status).toBe(200);
+    await w.quiet();
+    expect(receive).not.toHaveBeenCalled();
+  });
+
+  it("pauses an old Trigger when two App Accounts fit", async () => {
+    const w = await ready();
+    w.trigger(SECOND);
+    w.db(SECOND).exec("UPDATE triggers SET account_id = NULL");
+    expect((await w.send("old")).status).toBe(200);
+    expect(w.db(SECOND).prepare("SELECT status FROM triggers").get()).toMatchObject({ status: "paused" });
+    expect(w.runs(SECOND)).toEqual([]);
+  });
+
+  it("checks App Account access again after the Usage warning", async () => {
+    const w = await ready();
+    const bot = w.bot(SECOND);
+    await bot.updateSettings({ runLimit: { ...(await bot.getSettings()).runLimit, runsPerDay: 1 } });
+    w.trigger(SECOND);
+    const put = w.hub.putDeskItem.bind(w.hub);
+    vi.spyOn(w.hub, "putDeskItem").mockImplementationOnce(async (input) => {
+      await bot.updateSettings({ appAccountChoices: { acc_work: false } });
+      return put(input);
+    });
+    expect((await w.send("switch")).status).toBe(200);
+    await w.quiet();
+    expect(w.runs(SECOND)).toMatchObject([{ status: "stopped" }]);
+    expect(seen[SECOND]).toBeUndefined();
+  });
+
+  it("keeps one Run during the Usage warning", async () => {
+    const w = await ready();
+    const bot = w.bot(SECOND);
+    await bot.updateSettings({ runLimit: { ...(await bot.getSettings()).runLimit, runsPerDay: 1 } });
+    w.trigger(SECOND, { debounceMs: 0 });
+    const put = w.hub.putDeskItem.bind(w.hub);
+    const warning = vi.spyOn(w.hub, "putDeskItem").mockImplementationOnce(async (input) => {
+      expect((await w.send("warning")).status).toBe(200);
+      return put(input);
+    });
+    expect((await w.send("warning")).status).toBe(200);
+    await w.quiet();
+    expect(warning).toHaveBeenCalledWith(expect.objectContaining({ type: "usage-warning" }));
+    expect(seen[SECOND]).toHaveLength(1);
+  });
+
   it("starts one Run in each of two Bots", async () => {
     const w = await ready();
     w.trigger(CHIEF);
@@ -327,6 +377,24 @@ describe("POST /api/webhooks/composio/:hookId", () => {
     await w.quiet();
     expect(w.runs(SECOND)).toMatchObject([{ id: run!.id }]);
     expect(seen[SECOND]).toHaveLength(1);
+  });
+
+  it("rejects invalid JSON and limits the signed body in bytes", async () => {
+    const w = await ready();
+    expect((await w.send("invalid", { body: "{" })).status).toBe(400);
+    expect((await w.send("large", { body: "é".repeat(131073) })).status).toBe(413);
+  });
+
+  it("reports a failed hook lookup without exposing its error", async () => {
+    const w = await ready();
+    h.env["KV"] = {
+      get: async () => {
+        throw new Error(PRIVATE);
+      },
+    };
+    expect((await w.send("lookup")).status).toBe(500);
+    expect(logs.join()).toContain("hook_lookup");
+    expect(logs.join()).not.toContain(PRIVATE);
   });
 
   it("answers 401 only for a wrong signature, and logs each reason without private data", async () => {

@@ -3569,10 +3569,15 @@ export class BotAgent extends Agent<HarnessEnv> {
     return this.proactivity().startRun({ ...request, execution: this.settings().execution });
   }
 
+  async acceptsTrigger(app: string, event: string, account: string): Promise<boolean> {
+    if (this.deletion || this.accountStopped) return false;
+    return this.proactivity().acceptsTrigger(app, event, account);
+  }
+
   /** Composio Trigger seam: a verified event for this Bot. Proactivity decides what happens. */
   async receiveTriggerEvent(event: TriggerEventInput): Promise<void> {
     if (this.deletion || this.accountStopped) return;
-    logEvent("info", "trigger.received", { botId: this.ids.botId, eventId: event.eventId.slice(0, 64) });
+    logEvent("info", "trigger.received", { botId: this.ids.botId });
     const started = await this.proactivity().onTriggerEvent(event);
     const hook = proactivityHooks().onTriggerEvent;
     // Each Bot of the User is asked: one without a matching Trigger must not get the event.

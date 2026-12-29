@@ -4,11 +4,12 @@ import { errorFields, logEvent, RPC_ERROR } from "@duckbot/harness";
 import { isAccountStopped } from "#/server/account-deletion";
 import { botStub, hubStub, listBots } from "#/server/bots";
 import { env } from "#/server/env";
-import { apiError, json } from "#/server/http";
+import { apiError, json, readLimited } from "#/server/http";
 
 /** `Record<string, unknown>` payloads do not survive the DO RPC type mapping. */
 interface TriggerPort {
   verifyTriggerWebhook(headers: Record<string, string>, rawBody: string): Promise<TriggerEventInput>;
+  acceptsTrigger(app: string, event: string, account: string): Promise<boolean>;
   receiveTriggerEvent(event: TriggerEventInput): Promise<void>;
 }
 
@@ -20,11 +21,13 @@ const MAX_BODY_BYTES = 256 * 1024;
  */
 async function askBots(userId: string, event: TriggerEventInput): Promise<number> {
   // Duck Bot does not know the account of the event, so it wakes no Bot.
-  if (!event.account) return 0;
+  const { account } = event;
+  if (!account) return 0;
   const results = await Promise.all(
     (await listBots(userId)).map(async ({ id: botId }) => {
       try {
-        await ((await botStub(userId, botId)) as unknown as TriggerPort).receiveTriggerEvent(event);
+        const bot = (await botStub(userId, botId)) as unknown as TriggerPort;
+        if (await bot.acceptsTrigger(event.app, event.event, account)) await bot.receiveTriggerEvent(event);
         return true;
       } catch (error) {
         logEvent("error", "webhook.composio_bot_failed", { userId, botId, ...errorFields(error) });
@@ -37,8 +40,7 @@ async function askBots(userId: string, event: TriggerEventInput): Promise<number
 
 /**
  * Composio Trigger webhook (server to server). The opaque hook id maps to one User in KV; the
- * UserHub verifies the Standard Webhooks signature with that User's signing secret. The event goes to each Bot of the
- * User (`receiveTriggerEvent`, the Proactivity seam). Composio sends an event again, 3 times at most, after each answer
+ * UserHub verifies the Standard Webhooks signature with that User's signing secret. Only matching Bots get the event (`receiveTriggerEvent`, the Proactivity seam). Composio sends an event again, 3 times at most, after each answer
  * that is not 2xx. Payloads are never logged.
  */
 export const Route = createFileRoute("/api/webhooks/composio/$hookId")({
@@ -46,17 +48,30 @@ export const Route = createFileRoute("/api/webhooks/composio/$hookId")({
     handlers: {
       POST: async ({ request, params }) => {
         const started = Date.now();
-        const userId = /^[a-f0-9]{64}$/.test(params.hookId) ? await env.KV.get(`composio-hook:${params.hookId}`) : null;
-        if (!userId) return json({ error: { code: "not_found", message: "Not found" } }, 404);
+        let step = "hook_lookup";
+        let userId: string | null = null;
         try {
+          userId = /^[a-f0-9]{64}$/.test(params.hookId) ? await env.KV.get(`composio-hook:${params.hookId}`) : null;
+          if (!userId) {
+            logEvent("warn", "webhook.composio_rejected", { step, reason: "not_found" });
+            return apiError("not_found", "Not found");
+          }
+          step = "account";
           // A stopped account (`Delete account`). With an error, Composio would send the event again.
           if (await isAccountStopped(userId)) return json({ ok: true });
-          const body = await request.text();
-          if (body.length > MAX_BODY_BYTES) return json({ error: { code: "bad_request", message: "Too large" } }, 413);
+          step = "body";
+          const bytes = await readLimited(request, MAX_BODY_BYTES);
+          if (!bytes) {
+            logEvent("warn", "webhook.composio_rejected", { step, reason: "too_large" });
+            return apiError("bad_request", "Too large", {}, 413);
+          }
+          step = "verify";
+          const body = new TextDecoder().decode(bytes);
           const hub = (await hubStub(userId)) as unknown as TriggerPort;
           const event = await hub.verifyTriggerWebhook(Object.fromEntries(request.headers), body);
+          step = "dispatch";
           const failed = await askBots(userId, event);
-          const fields = { userId, eventId: event.eventId, durationMs: Date.now() - started };
+          const fields = { userId, durationMs: Date.now() - started };
           if (failed > 0) {
             logEvent("error", "webhook.composio_failed", { ...fields, reason: "bot_failed", count: failed });
             return apiError("internal", "Something went wrong");
@@ -65,7 +80,12 @@ export const Route = createFileRoute("/api/webhooks/composio/$hookId")({
           return json({ ok: true });
         } catch (error) {
           const code = error instanceof Error ? RPC_ERROR.exec(error.message)?.[1] : undefined;
-          logEvent("warn", "webhook.composio_rejected", { userId, reason: code ?? "internal", ...errorFields(error) });
+          logEvent("warn", "webhook.composio_rejected", {
+            userId: userId ?? undefined,
+            step,
+            reason: code ?? "internal",
+            ...errorFields(error),
+          });
           if (code === "unauthorized") return apiError("unauthorized", "Invalid signature");
           if (code === "bad_request" || code === "conflict") return apiError(code, "Event not accepted");
           return apiError("internal", "Something went wrong");

@@ -3516,7 +3516,13 @@ export class UserHub extends Agent<HarnessEnv> {
     const secret = await this.internalSecret(COMPOSIO_WEBHOOK_SECRET_NAME);
     if (!secret) throw new HubConflictError("No webhook secret");
     await verifyComposioWebhook(secret, new Headers(headers), rawBody);
-    const event = ComposioTriggerEvent.parse(JSON.parse(rawBody));
+    let payload: unknown;
+    try {
+      payload = JSON.parse(rawBody);
+    } catch {
+      throw codedError("bad_request", "Invalid JSON");
+    }
+    const event = ComposioTriggerEvent.parse(payload);
     const owner = event.metadata.user_id;
     if (owner && owner !== this.userId) throw new HubConflictError("Webhook user does not match");
     // Only the account that calls use now. An earlier one, or one that Duck Bot does not know, wakes no Bot.

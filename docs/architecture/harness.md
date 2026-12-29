@@ -520,7 +520,7 @@ If the week does not load, or the User is offline, the page says that the Routin
 
 **Events of Triggers (#303):**
 
-- Duck Bot asks each Bot of the User about a verified event, at the same time. Only a Bot knows its Triggers, so no second list can become old. A Bot without a matching Trigger starts nothing and does not save the event.
+- Duck Bot checks the App, event type, and App Account with each Bot. Only a Bot with a matching active Trigger and access to the App Account gets the data.
 - An event starts a maximum of one Run for each Trigger. The ID of the Run comes from the ID of the Trigger and the ID of the event. The shortest time between two starts is a separate rule.
 - Composio waits 3 seconds for the answer. After an answer that is not `2xx`, it sends the event again, a maximum of 3 times.
 - If one Bot fails, the webhook answers `500`. The next delivery starts only the Triggers that did not start.

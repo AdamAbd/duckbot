@@ -251,6 +251,7 @@ export class Proactivity {
     request: BackgroundRunRequest & { execution?: ExecutionTarget },
     /** Saved together with the Run row, before the first `await`. */
     onSaved?: () => void,
+    stillAllowed?: () => Promise<boolean>,
   ): Promise<BackgroundRunResult> {
     const runId = request.runId ?? `run_${crypto.randomUUID()}`;
     const settings = this.p.settings();
@@ -280,7 +281,7 @@ export class Proactivity {
     logEvent("info", "run.started", { botId: this.p.botId, runId, origin: request.origin });
     await this.maybeWarnUsage(count + 1, settings, today);
     // The User paused the Bot during the `await`: `pauseAll` did not see this Run, because it had no turn.
-    if (this.p.settings().paused) {
+    if ((stillAllowed && !(await stillAllowed())) || this.p.settings().paused) {
       this.finishRun(runId, "stopped");
       return { runId, status: "paused" };
     }
@@ -1155,6 +1156,30 @@ export class Proactivity {
     return true;
   }
 
+  private matchingTriggers(app: string, event: string, account: string) {
+    const { triggers } = schema;
+    return and(
+      eq(triggers.status, "active"),
+      eq(triggers.app, app),
+      eq(triggers.accountId, account),
+      inArray(triggers.event, [event, "*"]),
+    );
+  }
+
+  /** Check the routing fields before the Worker sends the data. Check again when the data arrives. */
+  async acceptsTrigger(app: string, event: string, account: string): Promise<boolean> {
+    if (this.p.settings().paused || !account) return false;
+    await this.matchTriggerAccounts();
+    const key = app.toLowerCase();
+    const { triggers } = schema;
+    const match = this.db
+      .select({ id: triggers.id })
+      .from(triggers)
+      .where(this.matchingTriggers(key, event, account))
+      .get();
+    return !!match && !!(await this.p.isAccountOn?.(key, account));
+  }
+
   /** Runs of events that start now, so a second delivery at the same time does not see them as lost. */
   private readonly eventStarts = new Set<string>();
 
@@ -1171,12 +1196,8 @@ export class Proactivity {
     await this.matchTriggerAccounts();
     const app = event.app.toLowerCase();
     const { triggers } = schema;
-    const wakes = and(eq(triggers.status, "active"), eq(triggers.app, app), eq(triggers.accountId, account));
-    const matches = this.db
-      .select({ id: triggers.id })
-      .from(triggers)
-      .where(and(wakes, inArray(triggers.event, [event.event, "*"])))
-      .all();
+    const wakes = this.matchingTriggers(app, event.event, account);
+    const matches = this.db.select({ id: triggers.id }).from(triggers).where(wakes).all();
     const started: string[] = [];
     if (matches.length === 0) return started;
     const timezone = await this.p.timezone();
@@ -1204,8 +1225,17 @@ export class Proactivity {
       const prompt = `${t.prompt}\n\nEvent: ${event.event} from ${event.app}.\nData: ${data}`;
       this.eventStarts.add(runId);
       // No `await` comes between the checks above and the Run row.
-      const result = await this.startRunIn(timezone, { runId, origin: "trigger", triggerId: id, prompt }, () =>
-        this.db.update(triggers).set({ lastFiredAt: this.now().getTime() }).where(eq(triggers.id, id)).run(),
+      const result = await this.startRunIn(
+        timezone,
+        { runId, origin: "trigger", triggerId: id, prompt },
+        () => this.db.update(triggers).set({ lastFiredAt: this.now().getTime() }).where(eq(triggers.id, id)).run(),
+        async () =>
+          !!(await this.p.isAccountOn?.(app, account)) &&
+          !!this.db
+            .select({ id: triggers.id })
+            .from(triggers)
+            .where(and(wakes, eq(triggers.id, id)))
+            .get(),
       ).finally(() => this.eventStarts.delete(runId));
       if (result.status === "started") started.push(result.runId);
     }
