@@ -463,7 +463,8 @@ describe("the place to allow notifications", () => {
   });
 
   it("is the notification settings of the system on Desktop", async () => {
-    await open(PAGE, settings, { kind: "desktop", bridge } as Partial<Platform>);
+    const desktop = { ...settings, reportNotificationDevice: async () => ({ state: "on" }) };
+    await open(PAGE, desktop, { kind: "desktop", bridge } as Partial<Platform>);
     expect(await screen.findByText(/allow Duck Bot in the notification settings of your system/)).toBeTruthy();
   });
 

@@ -203,11 +203,15 @@ describe("a browser", () => {
 
   it("shows one action when it blocks notifications, and removes it after the User allows them", async () => {
     const b = browser("default", "denied");
-    open({ push: b.push });
+    const own: Own = { state: "unregistered" };
+    open({ push: b.push }, {}, new Map(), own);
     await press("Turn on");
     expect(await screen.findByText("Chrome blocks notifications")).toBeTruthy();
     expect(screen.getByText("Allow them in the site settings of Chrome.")).toBeTruthy();
     expect(screen.getByText("Blocked")).toBeTruthy();
+    // The other devices show it too.
+    await focusApp();
+    await waitFor(() => expect(own.state).toBe("blocked"));
     expect(screen.queryByText("Couldn’t turn on")).toBeNull();
     fireEvent.click(await device());
     expect([isOn(await device()), isDisabled(await device())]).toEqual([false, true]);

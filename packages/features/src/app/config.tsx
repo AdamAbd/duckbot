@@ -135,7 +135,10 @@ function DeviceSync({ storage }: { storage: UiStorage }) {
     const lastUser = storage.get(SESSION_USER_KEY);
     const otherUser = lastUser !== null && lastUser !== userId;
     const saveDevice = async () => {
-      if (kind === "desktop") return void (await syncDesktop(api, storage));
+      if (kind === "desktop") {
+        await syncDesktop(api, storage);
+        return;
+      }
       if (await push?.isSubscribed?.()) {
         if (!otherUser) {
           const on = await register(lastSwitch(storage));
