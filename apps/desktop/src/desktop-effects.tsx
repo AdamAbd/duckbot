@@ -30,7 +30,7 @@ function loadFailure(error: unknown): RecoveryState {
  * - `duckbot://mcp/callback`: the end of a sign-in to an MCP server, sent with the session of this app.
  * - Tray `Pause all Runs`: the Rust side stops local Runs and calls `POST /api/runs/pause-all`;
  *   the SPA refreshes Runs and shows the result.
- * - M8 notification buttons (`Approve` / `Deny`): the answer goes to the server ApprovalStore;
+ * - M8 notification button (`Approve`): the answer goes to the server ApprovalStore;
  *   a second answer gets `This was already answered.`
  * - A click on a notification only opens its item: `/desk?item=<id>`.
  */

@@ -600,7 +600,7 @@ The daily Run warning for each Bot stays separate.
 - One item gives one alert on each Desktop, also with more than one chat or window open. An item from before the start of the app gives no alert. It waits in Desk.
 - Before each alert, the app reads the selected card and the switch of this Desktop from the server. If one of them does not load, the app tries again and shows no alert until then. An alert that the choice stopped does not come later.
 - A chat Approval gives no alert if a Surface had the chat open when the Bot asked, as for a push. A result uses the rule in **Results**. Usage warnings and Dreaming summaries give no alert.
-- On macOS, an Approval that a notification can show has `Approve` and `Deny`. All other alerts have no buttons.
+- On macOS, an eligible Approval alert has only `Approve`. A click on the alert opens the card in Desk. The User can select `Deny` there. Dismissal and timeout leave the Approval pending. All other alerts have no buttons.
 - The notification plugin reports the click on macOS, Windows, and Linux, so the click opens the card. Windows reports it only while the notification is on the screen, not from the Action Center. On Linux, the notification service of the system must report clicks. If a system reports no click, the User opens the app and finds the item in Desk.
 - `backgroundThrottling` is off, so macOS 14 and later do not stop the alerts of a hidden window. An earlier macOS can stop them until the User opens the window.
 
