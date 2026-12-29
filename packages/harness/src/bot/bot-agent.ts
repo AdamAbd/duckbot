@@ -2323,7 +2323,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     ) {
       try {
         const local = settings.execution === "desktop";
-        const localLogin = local && (agent !== "claude-code" || claude?.desktopAuth === "local_login");
+        const localLogin =
+          local && agent !== "opencode" && (agent !== "claude-code" || claude?.desktopAuth === "local_login");
         const gate = await vendorGate(this.env.KV, agent, "interactive", localLogin ? "local-login" : "byok-api-key");
         if (gate.ok) {
           let ready = false;
@@ -2338,7 +2339,7 @@ export class BotAgent extends Agent<HarnessEnv> {
                 (await hub.hasModelKey("anthropic")) ||
                 (await hub.listSecrets()).some((k) => k.name === "ANTHROPIC_API_KEY" && k.available)) &&
               canChatOnDesktop(desktop, agent, settings.workingFolder, localLogin);
-          } else if (agent !== "agy") {
+          } else if (agent !== "agy" && agent !== "opencode") {
             const view = await this.computerService(settings.sandboxAccount).view(false);
             // Without its key, a second account and its Computer are not in the list of the User.
             if (!view.computer || (!view.hasKey && view.account !== "PRIMARY")) noComputer();

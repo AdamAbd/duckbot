@@ -8,7 +8,7 @@ export function canChatOnDesktop(
   desktop: DesktopView | null,
   agent: CodingAgent,
   folder: string | null,
-  localLogin = agent !== "claude-code",
+  localLogin = agent !== "claude-code" && agent !== "opencode",
 ) {
   return (
     desktop?.presence === "online" &&
@@ -17,6 +17,7 @@ export function canChatOnDesktop(
       (a) =>
         a.agent === agent &&
         a.installed &&
+        (agent !== "opencode" || (a.version === "2.7.0" && !localLogin)) &&
         (!localLogin
           ? a.authMethods.includes("api_key")
           : a.login === "signed_in" && a.authMethods.includes("local_login")),

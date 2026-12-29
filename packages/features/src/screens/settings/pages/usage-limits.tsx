@@ -30,6 +30,7 @@ const AGENT_LOGOS: Record<CodingAgent, AppLogoName> = {
   "claude-code": "claude-code",
   codex: "codex",
   agy: "antigravity",
+  opencode: "opencode",
 };
 
 interface Limit {

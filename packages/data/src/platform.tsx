@@ -224,7 +224,7 @@ export interface BridgeStatus {
   protocol: number;
 }
 
-export type BridgeAgent = "claude-code" | "codex" | "agy";
+export type BridgeAgent = "claude-code" | "codex" | "agy" | "opencode";
 
 export interface BridgeSession {
   runId: string;

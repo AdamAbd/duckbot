@@ -8,13 +8,15 @@ export const AGENT_NAMES: Record<CodingAgent, string> = {
   "claude-code": "Claude Code",
   codex: "Codex",
   agy: "Antigravity",
+  opencode: "OpenCode",
 };
 export const AGENT_LOGOS: Record<CodingAgent, AppLogoName> = {
   "claude-code": "claude-code",
   codex: "codex",
   agy: "antigravity",
+  opencode: "opencode",
 };
-export const AGENT_ORDER: CodingAgent[] = ["claude-code", "codex", "agy"];
+export const AGENT_ORDER: CodingAgent[] = ["claude-code", "codex", "agy", "opencode"];
 
 /**
  * The Desktop daemon seam, only in the Desktop app (`platform.kind === "desktop"` and

@@ -135,11 +135,13 @@ pub fn invocation(agent: Agent, start: &SessionStart) -> Invocation {
                 close_stdin: false,
             }
         }
-        Agent::Codex | Agent::Agy => {
+        Agent::Codex | Agent::Agy | Agent::OpenCode => {
             let args = if agent == Agent::Codex {
                 // An override of the Codex settings for this process only.
                 let speed: &[&str] = if start.fast() { &["-c", "service_tier=\"fast\""] } else { &[] };
                 speed.iter().chain(&["app-server"]).map(|a| a.to_string()).collect()
+            } else if agent == Agent::OpenCode {
+                vec!["acp".into()]
             } else {
                 vec!["acp".into(), "--sandbox".into()]
             };
@@ -164,7 +166,7 @@ pub const CLAUDE_USAGE_LINE: &str = "{\"type\":\"user\",\"message\":{\"role\":\"
 pub fn user_message(agent: Agent, text: &str) -> Option<String> {
     match agent {
         Agent::ClaudeCode => Some(claude_user_message(text)),
-        Agent::Codex | Agent::Agy => None,
+        Agent::Codex | Agent::Agy | Agent::OpenCode => None,
     }
 }
 
@@ -182,7 +184,7 @@ pub fn permission_response(agent: Agent, vendor_id: &str, input: &Value, decisio
                     .to_string(),
             )
         }
-        Agent::Codex | Agent::Agy => super::rpc::permission(agent, vendor_id, input, decision),
+        Agent::Codex | Agent::Agy | Agent::OpenCode => super::rpc::permission(agent, vendor_id, input, decision),
     }
 }
 
@@ -221,7 +223,7 @@ pub fn parse_line(agent: Agent, line: &str) -> Vec<Parsed> {
     match agent {
         Agent::ClaudeCode => parse_claude(&v),
         Agent::Codex => parse_codex(&v),
-        Agent::Agy => parse_generic(&v),
+        Agent::Agy | Agent::OpenCode => parse_generic(&v),
     }
 }
 

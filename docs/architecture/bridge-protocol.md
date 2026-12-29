@@ -26,7 +26,7 @@ This document is the wire contract between the `DesktopRelay` Durable Object and
 | Nonce | 32 random bytes, base64url without padding (43 characters) |
 | Time | Milliseconds since the Unix epoch, integer (`at`, `expiresAt`) |
 | Pairing code | 8 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no `0`, `1`, `I`, `L`, `O`). Show it as `ABCD-EFGH`. The server ignores case, spaces, and `-` |
-| Agent | `claude-code`, `codex`, or `agy` (Antigravity). Same values as `CodingAgent` in `@duckbot/domain` |
+| Agent | `claude-code`, `codex`, `agy` (Antigravity), or `opencode`. Same values as `CodingAgent` in `@duckbot/domain` |
 
 ## 3. Pairing (HTTP)
 

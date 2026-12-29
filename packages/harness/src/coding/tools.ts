@@ -28,7 +28,7 @@ const CodingAgentInput = z.object({
   computerId: z.string().optional(),
   readOnly: z.boolean().optional(),
   projectTask: z.string().optional(),
-  agent: CodingAgent.describe("claude-code, codex, or agy"),
+  agent: CodingAgent.describe("claude-code, codex, agy, or opencode"),
   task: z.string().min(1).max(MAX_CODING_TASK_CHARS).describe("The full task for the Coding Agent, in plain words"),
   folder: z.string().max(1024).optional().describe("Project folder (Desktop: an allowed folder)"),
   where: CodingExecutor.optional().describe("desktop or computer. Leave empty to choose automatically"),
@@ -130,7 +130,9 @@ export function codingTools(ctx: CodingToolContext): HarnessTool[] {
     ...(i.agent === "claude-code" && ctx.claude ? claudeCommand(ctx.claude) : {}),
     prompt: i.task,
     ...(where ? { executor: where } : {}),
-    ...(where === "desktop" && (i.agent !== "claude-code" || ctx.claude?.desktopAuth === "local_login")
+    ...(where === "desktop" &&
+    i.agent !== "opencode" &&
+    (i.agent !== "claude-code" || ctx.claude?.desktopAuth === "local_login")
       ? { auth: "local_login" as const }
       : {}),
     ...(ctx.budgetSeconds ? { budgetSeconds: ctx.budgetSeconds } : {}),

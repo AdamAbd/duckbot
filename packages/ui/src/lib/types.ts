@@ -17,6 +17,7 @@ export type ComputerColor = "violet" | "cyan" | "orange" | "green" | "pink" | "y
 export type AppLogoName =
   | "anthropic"
   | "antigravity"
+  | "opencode"
   | "claude"
   | "claude-code"
   | "cloudflare"

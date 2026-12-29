@@ -38,7 +38,12 @@ import { Logo, NotReady, RetryButton, errorMessage } from "../parts";
 import { ProviderRow, Rows } from "./model-rows";
 import { checkedTime } from "./usage-limits";
 
-const MAKER: Record<CodingAgent, string> = { "claude-code": "Anthropic", codex: "OpenAI", agy: "Google" };
+const MAKER: Record<CodingAgent, string> = {
+  "claude-code": "Anthropic",
+  codex: "OpenAI",
+  agy: "Google",
+  opencode: "Anomaly",
+};
 
 /** The states come from the last answer, so an old answer says that it is old. */
 function OldState() {
@@ -120,6 +125,14 @@ function agentModels(agent: CodingAgent, slots: ModelSlots | undefined): ListSec
       title: modelLabel(model).replace(/^./, (c) => c.toUpperCase()),
       description: optionsText(claudeCapabilities(model)),
     }));
+  if (agent === "opencode")
+    return [
+      {
+        id: "anthropic/claude-sonnet-4-6",
+        title: "Claude Sonnet 4.6",
+        description: "Direct chat with your Anthropic key.",
+      },
+    ];
   const standard = {
     id: "default",
     title: "CLI default",
@@ -196,7 +209,13 @@ export function CodingAgentPage({
             },
           ]}
         />
-        {found.login === "signed_out" ? (
+        {entry.agent === "opencode" ? (
+          <Text className="text-sm text-muted-foreground">
+            {found.version === "2.7.0"
+              ? "Use your Anthropic key in Vault. OpenCode has no sandbox. Commands can read the key."
+              : "Install OpenCode 2.7.0 and select Refresh."}
+          </Text>
+        ) : found.login === "signed_out" ? (
           <Text className="text-sm text-muted-foreground">
             {`Sign in to ${label} on this computer. Then select Refresh.`}
           </Text>

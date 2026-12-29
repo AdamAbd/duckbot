@@ -278,7 +278,10 @@ export type AgentChoice = Pick<BrainOverrides, "agent" | "agentComputer">;
  */
 export function withSavedComputer<T extends AgentChoice>(next: T, saved: AgentChoice): T {
   const { agentComputer, ...rest } = next;
-  const kept = next.agent === "agy" && !saved.agentComputer?.startsWith("dsk_") ? undefined : saved.agentComputer;
+  const kept =
+    (next.agent === "agy" || next.agent === "opencode") && !saved.agentComputer?.startsWith("dsk_")
+      ? undefined
+      : saved.agentComputer;
   const computer = next.agent && (agentComputer ?? (saved.agent && kept));
   return (computer ? { ...rest, agentComputer: computer } : rest) as T;
 }

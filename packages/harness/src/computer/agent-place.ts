@@ -34,5 +34,6 @@ export async function assertAgentComputer(
   const place = await agentPlace(db, userId, id);
   if (!place && id !== saved.agentComputer)
     throw codedError("conflict", "This computer is not in your account. Choose another computer.");
+  if (agent === "opencode" && place?.kind === "computer") throw codedError("conflict", "OpenCode needs a Desktop.");
   if (agent === "agy" && place?.kind === "computer") throw codedError("conflict", "Antigravity needs a Desktop.");
 }

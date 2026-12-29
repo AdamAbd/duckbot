@@ -62,6 +62,7 @@ Duck Bot always runs **official, unmodified vendor binaries** as tools ([ADR 001
 |---|---|---|
 | **Claude Code** | `claude -p` | Local sign-in or an API key. Only the API key path uses `--bare` ([ADR 0012](../adr/0012-interactive-agent-brain.md)) |
 | **Codex** | `codex exec` | The CLI manages Desktop sign-in |
+| **OpenCode** | `opencode acp` | Desktop 2.7.0 binary only. Direct chat uses an Anthropic BYOK Key. |
 | **Antigravity** | `agy -p` | Official Desktop CLI only |
 
 Only direct chat can use a Coding Agent as the Main model. Routines use BYOK Models. See [ADR 0012](../adr/0012-interactive-agent-brain.md).

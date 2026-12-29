@@ -222,6 +222,7 @@ export const CODING_AGENT_KEYS: Record<CodingAgent, { secretName: string; env: s
   "claude-code": { secretName: "ANTHROPIC_API_KEY", env: "ANTHROPIC_API_KEY", host: "api.anthropic.com" },
   codex: { secretName: "OPENAI_API_KEY", env: "OPENAI_API_KEY", host: "api.openai.com" },
   agy: null,
+  opencode: { secretName: "ANTHROPIC_API_KEY", env: "ANTHROPIC_API_KEY", host: "api.anthropic.com" },
 };
 
 // ---------------------------------------------------------------------------------------------
