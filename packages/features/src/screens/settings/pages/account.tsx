@@ -13,7 +13,7 @@ import {
   Skeleton,
   Text,
 } from "@duckbot/ui";
-import { KeyRound, MonitorSmartphone, Pencil, Terminal, TriangleAlert } from "lucide-react";
+import { Download, KeyRound, MonitorSmartphone, Pencil, Terminal, TriangleAlert } from "lucide-react";
 import { useAccountPictureUrl } from "../../../app/account-picture";
 import { useFeaturesConfig } from "../../../app/config";
 import { initials } from "../../../app/initials";
@@ -21,6 +21,7 @@ import { useConfirmIdentity } from "../confirm-identity";
 import { RetryButton, failedToLoad, showError } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { useLogOut } from "../unsaved";
+import { DataDownloadDialog } from "./data-download";
 import { EmailSection } from "./email";
 import { NameAndPictureDialog } from "./name-and-picture";
 import { useLinkMethod } from "./sign-in-methods";
@@ -203,6 +204,14 @@ export function AccountPage({ params, open, onSignedOut }: Pick<SettingsPageProp
       <ListSection
         items={[
           {
+            id: "download",
+            media: <Icon as={Download} className="size-4" />,
+            title: "Download your data",
+            description: "Chats, Memory, Tasks and files",
+            chevron: true,
+            onSelect: () => open({ data: "download" }),
+          },
+          {
             id: "delete",
             title: "Delete account",
             // M42 adds it.
@@ -221,6 +230,13 @@ export function AccountPage({ params, open, onSignedOut }: Pick<SettingsPageProp
           name={user.name}
           picture={picture}
           hasPicture={!!user.picture}
+          onClose={() => open({}, { replace: true })}
+        />
+      ) : null}
+      {params["data"] === "download" ? (
+        <DataDownloadDialog
+          params={params}
+          clear={() => open({ data: "download" }, { replace: true })}
           onClose={() => open({}, { replace: true })}
         />
       ) : null}

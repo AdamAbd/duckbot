@@ -2,6 +2,7 @@ import { usePlatform } from "@duckbot/data";
 import { Icon, SettingsModal, type SettingsModalGroup } from "@duckbot/ui";
 import { useCallback, useMemo, useState } from "react";
 import { HeaderActionContext, type PageHeaderAction } from "./header";
+import { DataDownloadWatch } from "./data-download";
 import { useOverlayNavigation } from "./navigation";
 import { searchSettings } from "./settings-search";
 import {
@@ -59,9 +60,15 @@ function text(value: SettingsText | undefined, params: SettingsParams) {
 export function SettingsHost({ onSignedOut }: SettingsHostProps) {
   const nav = useOverlayNavigation();
   const mobile = usePlatform().kind === "mobile";
-  if (!isSettingsOpen(nav.search)) return null;
   const tabs = settingsTabs(mobile);
-  return <OpenSettings tabs={tabs} view={resolveSettings(nav.search, nav.hash, tabs)} onSignedOut={onSignedOut} />;
+  return (
+    <>
+      <DataDownloadWatch />
+      {isSettingsOpen(nav.search) ? (
+        <OpenSettings tabs={tabs} view={resolveSettings(nav.search, nav.hash, tabs)} onSignedOut={onSignedOut} />
+      ) : null}
+    </>
+  );
 }
 
 function OpenSettings({
