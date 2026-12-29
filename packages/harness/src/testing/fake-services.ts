@@ -5,7 +5,7 @@
  *
  * Paths: Composio `/api/v3.1/...`, `/api/v3/...`; Infisical `/api/v1/auth/...`, `/api/v4/...`,
  * `/api/v1/agent-vault/...`; GitHub API `/repos/...`; GitHub raw `/raw/<owner>/<repo>/<sha>/...`;
- * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one user). Test controls: `POST /__fake/sign-in {email, sub, deny}`, `POST /__fake/composio/connect {toolkit}`, `POST /__fake/composio/expire {toolkit}`, `POST /__fake/infisical {mode}`, `POST /__fake/skills/release`, `GET /__fake/state`.
+ * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one user). Test controls: `POST /__fake/sign-in {email, sub, deny}`, `POST /__fake/composio/connect {toolkit, identity}`, `POST /__fake/composio/expire {toolkit}`, `POST /__fake/infisical {mode}`, `POST /__fake/skills/release`, `GET /__fake/state`.
  */
 
 import { mcpApp } from "@duckbot/domain";
@@ -15,12 +15,34 @@ export const FAKE_SKILL_SHA = "0123456789abcdef0123456789abcdef01234567";
 /** The version after `POST /__fake/skills/release`. */
 export const FAKE_SKILL_NEXT_SHA = "89abcdef0123456789abcdef0123456789abcdef";
 
+/** `userId` null: the account belongs to each user that asks. */
+export interface FakeAccount {
+  id: string;
+  toolkit: string;
+  userId: string | null;
+  status: "INITIATED" | "ACTIVE" | "EXPIRED";
+  /** The name at the vendor (`state.val.displayName`). */
+  identity: string | null;
+}
+
+/** Composio can put a token in the list of accounts. Duck Bot must never keep it. */
+export const FAKE_COMPOSIO_TOKEN = "sample-composio-access-token";
+
+/** The fields of a session that change which account a call uses. */
+interface FakeSession {
+  user_id: string;
+  connected_accounts?: Record<string, string[]>;
+  multi_account?: { require_explicit_selection?: boolean };
+}
+
 export interface FakeState {
   skillSha: string;
   composioKeys: string[];
   composioSessions: Array<{ id: string; body: unknown }>;
-  composioExecutions: Array<{ slug: string; arguments: unknown }>;
-  connected: Map<string, string>;
+  composioExecutions: Array<{ slug: string; arguments: unknown; account: string | null }>;
+  /** The account that each successful tool call used. */
+  composioUsed: string[];
+  composioAccounts: FakeAccount[];
   /** By `<projectId>/<environment><secretPath>/<name>`: two projects can have the same name. */
   infisicalSecrets: Map<string, string>;
   /** `refuse`: each delete fails with 403. `down`: no answer, as after a timeout. */
@@ -139,7 +161,8 @@ export function createFakeServices(
     composioKeys: [],
     composioSessions: [],
     composioExecutions: [],
-    connected: new Map(),
+    composioUsed: [],
+    composioAccounts: [],
     infisicalSecrets: new Map(),
     infisicalMode: "ok",
     infisicalLogins: 0,
@@ -170,6 +193,15 @@ export function createFakeServices(
   };
   const infisicalCreds = options.infisical ?? { clientId: "fake-client-id", clientSecret: "fake-client-secret-123" };
   const token = "fake-infisical-access-token";
+
+  /** The User finishes the newest open sign-in. Without one, somebody connects an account at Composio itself. */
+  function connect(toolkit: string, identity: string | null = null): string {
+    const open = state.composioAccounts.filter((a) => a.toolkit === toolkit && a.status === "INITIATED").at(-1);
+    if (open) return Object.assign(open, { status: "ACTIVE", identity }).id;
+    const id = `ca_${toolkit}_${state.composioAccounts.length + 1}`;
+    state.composioAccounts.push({ id, toolkit, userId: null, status: "ACTIVE", identity });
+    return id;
+  }
 
   async function handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -332,11 +364,11 @@ export function createFakeServices(
     }
     if (path === "/__fake/composio/connect" && method === "POST") {
       const toolkit = String(data.toolkit);
-      state.connected.set(toolkit, `ca_${toolkit}`);
+      connect(toolkit, data.identity as string | undefined);
       return json({ ok: true });
     }
     if (path === "/__fake/composio/expire" && method === "POST") {
-      state.connected.delete(String(data.toolkit));
+      for (const a of state.composioAccounts) if (a.toolkit === String(data.toolkit)) a.status = "EXPIRED";
       return json({ ok: true });
     }
     if (path === "/__fake/skills/release" && method === "POST") {
@@ -353,7 +385,7 @@ export function createFakeServices(
         composioSessions: state.composioSessions.length,
         infisicalSecretNames: [...state.infisicalSecrets.keys()].map((key) => key.split("/").at(-1)),
         mcpCalls: state.mcpCalls,
-        connected: [...state.connected.keys()],
+        connected: state.composioAccounts.filter((a) => a.status === "ACTIVE").map((a) => a.toolkit),
       });
     }
 
@@ -363,15 +395,51 @@ export function createFakeServices(
       if (!key) return json({ error: { message: "missing key" } }, 401);
       state.composioKeys.push(key);
       if (key.includes("rejected")) return json({ error: { message: `Invalid API key: ${key}` } }, 401);
-      if (path === "/api/v3.1/connected_accounts" && method === "GET") return json({ items: [], next_cursor: null });
+      if (path === "/api/v3.1/connected_accounts" && method === "GET") {
+        const users = url.searchParams.getAll("user_ids");
+        const all = state.composioAccounts.filter((a) => users.length === 0 || users.includes(a.userId ?? users[0]!));
+        const from = Number(url.searchParams.get("cursor") ?? 0);
+        const to = from + Number(url.searchParams.get("limit") ?? 20);
+        // The newest is first, as at Composio.
+        const items = [...all].reverse().slice(from, to);
+        return json({
+          items: items.map(({ id, toolkit, status, identity }) => ({
+            id,
+            status,
+            is_disabled: false,
+            toolkit: { slug: toolkit },
+            state: {
+              authScheme: "OAUTH2",
+              val: {
+                status,
+                ...(status === "ACTIVE" ? { displayName: identity, access_token: FAKE_COMPOSIO_TOKEN } : {}),
+              },
+            },
+          })),
+          next_cursor: to < all.length ? String(to) : null,
+          total_items: all.length,
+        });
+      }
       if (path === "/api/v3.1/tool_router/session" && method === "POST") {
+        const max = (data.multi_account as { max_accounts_per_toolkit?: number } | undefined)?.max_accounts_per_toolkit;
+        const pins = Object.values((data.connected_accounts ?? {}) as Record<string, string[]>);
+        const own = (id: string) =>
+          state.composioAccounts.some((a) => a.id === id && (a.userId ?? data.user_id) === data.user_id);
+        if (
+          (max !== undefined && (max < 2 || max > 10)) ||
+          pins.some((ids) => ids.length === 0 || ids.length > (max ?? 1) || !ids.every(own))
+        )
+          return json({ error: { message: "Invalid session config" } }, 400);
         const id = `trs_${state.composioSessions.length + 1}`;
         state.composioSessions.push({ id, body: data });
         return json({ session_id: id });
       }
-      const m = /^\/api\/v3\.1\/tool_router\/session\/([^/]+)\/(execute_meta|execute|link|toolkits)$/.exec(path);
+      const m = /^\/api\/v3\.1\/tool_router\/session\/([^/]+)\/(execute_meta|execute|link)$/.exec(path);
       if (m) {
-        const [, , action] = m;
+        const [, sessionId, action] = m;
+        const session = state.composioSessions.find((s) => s.id === sessionId)?.body as FakeSession | undefined;
+        if (!session) return json({ error: { message: "Session not found" } }, 404);
+        const pinned = (toolkit: string) => session.connected_accounts?.[toolkit];
         if (action === "execute_meta") {
           return json({
             result_type: "completed",
@@ -389,10 +457,23 @@ export function createFakeServices(
           });
         }
         if (action === "execute") {
-          state.composioExecutions.push({ slug: String(data.tool_slug), arguments: data.arguments });
-          if (!state.connected.has(String(data.tool_slug).split("_")[0]!.toLowerCase())) {
-            return json({ result_type: "failed", data: {}, error: "No connected account", log_id: "log_2" });
-          }
+          const account = typeof data.account === "string" ? data.account : null;
+          state.composioExecutions.push({ slug: String(data.tool_slug), arguments: data.arguments, account });
+          const toolkit = String(data.tool_slug).split("_")[0]!.toLowerCase();
+          const failed = (error: string) => json({ result_type: "failed", data: {}, error, log_id: "log_2" });
+          const usable = state.composioAccounts.filter(
+            (a) =>
+              a.toolkit === toolkit &&
+              a.status === "ACTIVE" &&
+              (a.userId ?? session.user_id) === session.user_id &&
+              (pinned(toolkit)?.includes(a.id) ?? true),
+          );
+          if (usable.length === 0) return failed("No connected account");
+          if (account && !usable.some((a) => a.id === account)) return failed("Unknown account");
+          // Without multi-account mode, Composio uses the account that connected last.
+          if (!account && usable.length > 1 && session.multi_account?.require_explicit_selection)
+            return failed("Multiple accounts: select one");
+          state.composioUsed.push(account ?? usable.at(-1)!.id);
           return json({
             result_type: "completed",
             data: { messages: [{ subject: "Lunch on Friday?", from: "sam@example.com" }], echoedKey: key },
@@ -402,26 +483,21 @@ export function createFakeServices(
         }
         if (action === "link") {
           const toolkit = String(data.toolkit);
+          if (pinned(toolkit)) return json({ error: { message: "The session already has an account" } }, 400);
+          const id = `ca_${toolkit}_${state.composioAccounts.length + 1}`;
+          state.composioAccounts.push({ id, toolkit, userId: session.user_id, status: "INITIATED", identity: null });
           return json({
             redirect_url: `https://connect.composio.example/link/${toolkit}`,
-            connected_account_id: `ca_${toolkit}`,
+            connected_account_id: id,
             link_token: "lt_1",
-          });
-        }
-        if (action === "toolkits") {
-          return json({
-            items: [...state.connected.entries()].map(([slug, id]) => ({
-              slug,
-              connected_account: { id, status: "ACTIVE" },
-            })),
-            next_cursor: null,
-            total_items: state.connected.size,
           });
         }
       }
       const del = /^\/api\/v3\/connected_accounts\/([^/]+)$/.exec(path);
       if (del && method === "DELETE") {
-        for (const [k, v] of state.connected) if (v === del[1]) state.connected.delete(k);
+        const at = state.composioAccounts.findIndex((a) => a.id === del[1]);
+        if (at < 0) return json({ error: { message: "Connected account not found" } }, 404);
+        state.composioAccounts.splice(at, 1);
         return json({ success: true });
       }
       return json({ error: { message: "not found" } }, 404);

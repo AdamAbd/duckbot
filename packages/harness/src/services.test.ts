@@ -20,7 +20,7 @@ describe("Composio client (fake)", () => {
   it("creates a session, searches, classifies, links, and executes", async () => {
     const fake = createFakeServices();
     const c = new ComposioClient({ apiKey: "ck_test_123456", baseUrl: BASE, fetch: fake.fetch });
-    const session = await c.createSession("u1", { disableDestructive: true, toolkits: ["gmail"] });
+    const session = await c.createSession("u1", { disableDestructive: true, toolkits: ["gmail"] }, null);
     expect(fake.state.composioSessions[0]?.body).toMatchObject({
       user_id: "u1",
       tags: { disable: ["destructiveHint"] },
@@ -35,15 +35,20 @@ describe("Composio client (fake)", () => {
     });
     const link = await c.link(session, "gmail");
     expect(link.redirectUrl).toContain("gmail");
-    await expect(c.executeTool(session, "GMAIL_FETCH_EMAILS", {})).rejects.toThrow(/No connected account/);
-    fake.state.connected.set("gmail", "ca_gmail");
-    expect(await c.connectedToolkits(session)).toEqual({
-      connected: [{ toolkit: "gmail", connectedAccountId: "ca_gmail" }],
+    const id = link.connectedAccountId;
+    const run = (account: string) => c.executeTool(session, "GMAIL_FETCH_EMAILS", {}, account);
+    await expect(run(id)).rejects.toThrow(/No connected account/);
+    Object.assign(fake.state.composioAccounts[0]!, { status: "ACTIVE", identity: "sam@example.com" });
+    expect(await c.connectedAccounts("u1")).toEqual({
+      accounts: [{ id, toolkit: "gmail", active: true, identity: "sam@example.com" }],
       complete: true,
     });
-    expect(await c.executeTool(session, "GMAIL_FETCH_EMAILS", {})).toMatchObject({ messages: expect.any(Array) });
-    await c.deleteConnectedAccount("ca_gmail");
-    expect(fake.state.connected.size).toBe(0);
+    expect((await c.connectedAccounts("u2")).accounts).toEqual([]);
+    expect(await run(id)).toMatchObject({ messages: expect.any(Array) });
+    await expect(run("ca_other")).rejects.toThrow(/Unknown account/);
+    await expect(run("")).rejects.toThrow(/needs an account/);
+    await c.deleteConnectedAccount(id);
+    expect(fake.state.composioAccounts).toEqual([]);
   });
 
   it("enforces toolkit allowlist case-insensitively and scopes find_app_tools description", () => {

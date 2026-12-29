@@ -253,7 +253,7 @@ The list of Apps or Skills that the User can add. It is the first page of the `A
 *Do not use*: Store, marketplace, directory
 
 **App Account**
-One signed-in account of an App, with its own name and tokens. Phase 3 lets the User connect more than one App Account to an App.
+One account of an App, with its own name, vendor identity, and status. It connects through Composio or an MCP server. Its sign-in can be open or expired. The vendor identity is who signed in, for example an email address. Phase 3 lets the User connect more than one App Account to an App.
 *Do not use*: Profile, identity, connected account
 
 **Skill**

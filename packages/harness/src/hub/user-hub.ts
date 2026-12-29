@@ -31,6 +31,7 @@ import {
   mcpClientPage,
   appName,
   appUsageRank,
+  toolkitOfSlug,
   DeskFilter,
   deskItemNotifies,
   deskSectionFor,
@@ -136,6 +137,7 @@ import {
   verifyComposioWebhook,
   type AppToolMatch,
   type ComposioSessionConfig,
+  type SessionAccounts,
 } from "../apps/composio";
 import type { HarnessEnv } from "../env";
 import {
@@ -250,6 +252,7 @@ interface StoredMcpSignIn extends McpSignInPlan {
 const MCP_SIGN_IN = "mcp-sign-in";
 const MCP_OAUTH = "mcp-oauth";
 
+type AppAccountRow = typeof schema.appAccounts.$inferSelect;
 type McpServerRow = typeof schema.mcpServers.$inferSelect;
 /** `annotations`: a tool from before #205 has none until its server gives a new list. */
 type StoredMcpTool = McpToolReview & { inputSchema?: unknown; annotations?: McpTool["annotations"] };
@@ -339,14 +342,13 @@ export class UserHub extends Agent<HarnessEnv> {
   private deletions!: BotDeletions;
   /** Answers in progress, by Secret request id. */
   private readonly working = new Map<string, Promise<unknown>>();
-  /** The last `Disconnect` of each App: an answer from before it must not bring the App back. */
-  private readonly disconnectedAt = new Map<string, number>();
 
   override onStart(): void {
     migrateDurableObject(this.ctx.storage, schema.migrations);
     this.db = drizzle(this.ctx.storage, { schema });
     this.placeOldSecrets();
     this.nameOldMcpServers();
+    this.matchMcpAccounts();
     this.removeOldMcpSignIns();
     this.endBrokenMcpRefreshes();
     this.deletions = this.createDeletions();
@@ -1863,8 +1865,8 @@ export class UserHub extends Agent<HarnessEnv> {
   // ------------------------------------------------------------ onboarding
 
   private onboardingFacts(stored: StoredOnboarding, slots: ModelSlots) {
-    const google = this.db.select().from(schema.apps).all();
-    const connected = (t: string) => google.some((a) => a.toolkit === t && a.status === "connected");
+    const accounts = this.composioAccounts();
+    const connected = (t: string) => accounts.some((a) => a.app === t && a.status === "connected");
     return {
       hasMainModel: slots.main !== null,
       hasModelKey: slots.main ? this.modelKeyRow(providerOf(slots.main.model), true) !== null : false,
@@ -1965,9 +1967,9 @@ export class UserHub extends Agent<HarnessEnv> {
       }
       case "google-sign-in": {
         await this.refreshApps().catch(() => undefined);
-        const apps = this.db.select().from(schema.apps).all();
+        const apps = this.composioAccounts();
         const next = ["gmail", "googlecalendar"].find(
-          (t) => !apps.some((a) => a.toolkit === t && a.status === "connected"),
+          (t) => !apps.some((a) => a.app === t && a.status === "connected"),
         );
         if (next) {
           const link = await this.connectApp(next);
@@ -2432,47 +2434,95 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.secretExists(COMPOSIO_KEY_NAME);
   }
 
-  private async composioSession(client: ComposioClient, config: ComposioSessionConfig, fresh = false): Promise<string> {
-    const key = `composio:session:${await sessionConfigHash(this.userId, config)}`;
+  private async composioSession(
+    client: ComposioClient,
+    config: ComposioSessionConfig,
+    accounts: SessionAccounts | null,
+    fresh = false,
+  ): Promise<string> {
+    const key = `composio:session:${await sessionConfigHash(this.userId, config, accounts)}`;
     const cached = fresh ? null : this.getSetting<string>(key);
     if (cached) return cached;
-    const id = await client.createSession(this.userId, config);
+    const id = await client.createSession(this.userId, config, accounts);
     this.putSetting(key, id);
     return id;
   }
 
   private async withSession<T>(
     config: ComposioSessionConfig,
+    accounts: SessionAccounts | null,
     fn: (c: ComposioClient, s: string) => Promise<T>,
   ): Promise<T> {
     const client = await this.composio();
     try {
-      return await fn(client, await this.composioSession(client, config));
+      return await fn(client, await this.composioSession(client, config, accounts));
     } catch (error) {
       // An expired session id: create a new one once.
       if ((error as { status?: number }).status === 404)
-        return fn(client, await this.composioSession(client, config, true));
+        return fn(client, await this.composioSession(client, config, accounts, true));
       throw error;
     }
   }
 
-  private toApp(row: typeof schema.apps.$inferSelect): AppConnection {
+  private composioAccounts(): AppAccountRow[] {
+    return this.db.select().from(schema.appAccounts).where(eq(schema.appAccounts.path, "composio")).all();
+  }
+
+  /** One Composio account for each App. More come with #230. */
+  private composioAccount(app: string): AppAccountRow | undefined {
+    return this.composioAccounts().find((a) => a.app === app);
+  }
+
+  /** The accounts that a Bot can use, from the App Accounts of this User only. `toolkits`: the Apps of the Bot. */
+  private sessionAccounts(toolkits: ReadonlyArray<string> | undefined): SessionAccounts {
+    const allowed = toolkits && new Set(toolkits.map((t) => t.toLowerCase()));
+    return Object.fromEntries(
+      this.composioAccounts().flatMap((a) =>
+        a.status === "connected" && a.composioAccountId && (!allowed || allowed.has(a.app))
+          ? [[a.app, a.composioAccountId]]
+          : [],
+      ),
+    );
+  }
+
+  /** Each MCP server of the catalog has one App Account. This also repairs a change from an older version. */
+  private matchMcpAccounts(): void {
+    const { appAccounts, mcpServers } = schema;
+    const accounts = this.db.select().from(appAccounts).where(eq(appAccounts.path, "mcp")).all();
+    const servers = this.db.select().from(mcpServers).where(isNotNull(mcpServers.catalogId)).all();
+    for (const account of accounts)
+      if (!servers.some((s) => s.id === account.mcpServerId))
+        this.db.delete(appAccounts).where(eq(appAccounts.id, account.id)).run();
+    for (const { id, catalogId, createdAt } of servers) {
+      if (accounts.some((a) => a.mcpServerId === id)) continue;
+      this.db
+        .insert(appAccounts)
+        .values({
+          id: `acc_${crypto.randomUUID()}`,
+          app: catalogId!,
+          path: "mcp",
+          mcpServerId: id,
+          connectedAt: createdAt,
+          createdAt,
+          updatedAt: createdAt,
+        })
+        .run();
+    }
+  }
+
+  private toApp(row: AppAccountRow): AppConnection {
     return {
-      toolkit: row.toolkit,
-      name: row.name,
-      status: row.status,
-      accountLabel: row.accountLabel,
+      toolkit: row.app,
+      name: appName(row.app),
+      status: row.status ?? "error",
+      accountLabel: row.name ?? row.identity,
       connectedAt: row.connectedAt === null ? null : new Date(row.connectedAt).toISOString(),
       updatedAt: new Date(row.updatedAt).toISOString(),
     };
   }
 
   async listApps(): Promise<AppConnection[]> {
-    return this.db
-      .select()
-      .from(schema.apps)
-      .all()
-      .map((r) => this.toApp(r));
+    return this.composioAccounts().map((r) => this.toApp(r));
   }
 
   async appCatalog(): Promise<AppCatalogItem[]> {
@@ -2530,28 +2580,34 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async connectAppImpl(toolkit: string): Promise<AppConnectLink> {
-    const link = await this.withSession({}, (c, s) => c.link(s, toolkit));
-    const nowMs = Date.now();
+    const { appAccounts } = schema;
     const name = appName(toolkit);
-    const existing = this.db.select().from(schema.apps).where(eq(schema.apps.toolkit, toolkit)).get();
-    if (!existing) {
+    // A second account needs a choice of the User for each call (#230, #233).
+    const requireNotConnected = () => {
+      const account = this.composioAccount(toolkit);
+      if (account?.status === "connected") throw new HubConflictError(`${name} is already connected.`);
+      return account;
+    };
+    requireNotConnected();
+    const link = await this.withSession({}, null, (c, s) => c.link(s, toolkit));
+    const existing = requireNotConnected();
+    const nowMs = Date.now();
+    if (existing) {
+      // The User can finish an older page, so its account stays known.
+      const signIns = [...existing.signIns, link.connectedAccountId];
+      this.db.update(appAccounts).set({ signIns, updatedAt: nowMs }).where(eq(appAccounts.id, existing.id)).run();
+    } else {
       this.db
-        .insert(schema.apps)
+        .insert(appAccounts)
         .values({
-          toolkit,
-          name,
+          id: `acc_${crypto.randomUUID()}`,
+          app: toolkit,
+          path: "composio",
           status: "needs-sign-in",
-          connectedAccountId: link.connectedAccountId,
-          accountLabel: null,
-          connectedAt: null,
+          signIns: [link.connectedAccountId],
+          createdAt: nowMs,
           updatedAt: nowMs,
         })
-        .run();
-    } else if (existing.status !== "connected") {
-      this.db
-        .update(schema.apps)
-        .set({ connectedAccountId: link.connectedAccountId, updatedAt: nowMs })
-        .where(eq(schema.apps.toolkit, toolkit))
         .run();
     }
     logEvent("info", "apps.link_created", { userId: this.userId, toolkit });
@@ -2559,55 +2615,58 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   /**
-   * Sync connection state from Composio. Returns toolkits that became connected now. An App whose
+   * Sync the App Accounts from Composio. Returns toolkits that became connected now. An App whose
    * sign-in expired needs a new sign-in, but only a complete answer can say that. An error changes nothing.
+   *
+   * An account at Composio counts only when a sign-in of Duck Bot made it. Another account of the same App
+   * never replaces it: the User did not choose it here.
    */
   async refreshApps(): Promise<{ apps: AppConnection[]; newlyConnected: string[] }> {
     return rpc(() => this.refreshAppsImpl());
   }
 
   private async refreshAppsImpl(): Promise<{ apps: AppConnection[]; newlyConnected: string[] }> {
+    const { appAccounts } = schema;
     const askedAt = Date.now();
-    const { connected, complete } = await this.withSession({}, (c, s) => c.connectedToolkits(s));
+    const { accounts, complete } = await (await this.composio()).connectedAccounts(this.userId);
     const nowMs = Date.now();
     const newlyConnected: string[] = [];
-    for (const c of connected) {
-      const existing = this.db.select().from(schema.apps).where(eq(schema.apps.toolkit, c.toolkit)).get();
-      const name = appName(c.toolkit);
-      if (!existing) {
-        // The answer is older than the `Disconnect` of the User.
-        if ((this.disconnectedAt.get(c.toolkit) ?? 0) >= askedAt) continue;
-        this.db
-          .insert(schema.apps)
-          .values({
-            toolkit: c.toolkit,
-            name,
-            status: "connected",
-            connectedAccountId: c.connectedAccountId,
-            accountLabel: null,
-            connectedAt: nowMs,
-            updatedAt: nowMs,
-          })
-          .run();
-        newlyConnected.push(c.toolkit);
-      } else if (existing.status !== "connected") {
-        this.db
-          .update(schema.apps)
-          .set({ status: "connected", connectedAccountId: c.connectedAccountId, connectedAt: nowMs, updatedAt: nowMs })
-          .where(eq(schema.apps.toolkit, c.toolkit))
-          .run();
-        newlyConnected.push(c.toolkit);
+    for (const row of this.composioAccounts()) {
+      const active = (id: string | null) =>
+        accounts.find((a) => a.id === id && a.toolkit === row.app && a.active) ?? null;
+      const save = (values: Partial<typeof appAccounts.$inferInsert>) =>
+        this.db.update(appAccounts).set(values).where(eq(appAccounts.id, row.id)).run();
+      if (row.status === "connected") {
+        const account = active(row.composioAccountId);
+        if (account) {
+          if (account.identity && account.identity !== row.identity) save({ identity: account.identity });
+        } else if (complete && row.updatedAt < askedAt) {
+          // An App that connected after the question is not in the answer.
+          // `connectedAt` stays: it worked before. `updatedAt` stays too, because it is the start of a sign-in.
+          save({ status: "needs-sign-in" });
+          logEvent("info", "apps.sign_in_expired", { userId: this.userId, toolkit: row.app });
+        }
+        continue;
       }
-    }
-    if (complete) {
-      const active = new Set(connected.map((c) => c.toolkit));
-      for (const app of this.db.select().from(schema.apps).where(eq(schema.apps.status, "connected")).all()) {
-        // An App that connected after the question is not in the answer.
-        if (active.has(app.toolkit) || app.updatedAt >= askedAt) continue;
-        // `connectedAt` stays: it worked before. `updatedAt` stays too, because it is the start of a sign-in.
-        this.db.update(schema.apps).set({ status: "needs-sign-in" }).where(eq(schema.apps.toolkit, app.toolkit)).run();
-        logEvent("info", "apps.sign_in_expired", { userId: this.userId, toolkit: app.toolkit });
-      }
+      const account = [...row.signIns]
+        .reverse()
+        .concat(row.composioAccountId ?? [])
+        .map(active)
+        .find(Boolean);
+      if (!account) continue;
+      save({
+        status: "connected",
+        composioAccountId: account.id,
+        identity: account.identity,
+        signIns: [],
+        // Another finished sign-in must not become the account later without the User.
+        unused: [...row.unused, ...row.signIns, ...(row.composioAccountId ? [row.composioAccountId] : [])].filter(
+          (id) => id !== account.id,
+        ),
+        connectedAt: nowMs,
+        updatedAt: nowMs,
+      });
+      newlyConnected.push(row.app);
     }
     return { apps: await this.listApps(), newlyConnected };
   }
@@ -2616,17 +2675,23 @@ export class UserHub extends Agent<HarnessEnv> {
     return rpc(() => this.disconnectAppImpl(toolkit));
   }
 
+  /** The record, with the vendor identity, goes only after Composio deleted each of its accounts. */
   private async disconnectAppImpl(toolkit: string): Promise<AppConnection[]> {
-    const row = this.db.select().from(schema.apps).where(eq(schema.apps.toolkit, toolkit)).get();
-    if (row?.connectedAccountId) {
-      const client = await this.composio();
-      await client.deleteConnectedAccount(row.connectedAccountId).catch((error: unknown) => {
+    const deleted = new Set<string>();
+    for (;;) {
+      // A sign-in can start while Composio deletes an account, so each step reads the record again.
+      const row = this.composioAccount(toolkit);
+      if (!row) return this.listApps();
+      const id = [row.composioAccountId, ...row.signIns, ...row.unused].find((a) => a !== null && !deleted.has(a));
+      if (!id) {
+        this.db.delete(schema.appAccounts).where(eq(schema.appAccounts.id, row.id)).run();
+        return this.listApps();
+      }
+      await (await this.composio()).deleteConnectedAccount(id).catch((error: unknown) => {
         if ((error as { status?: number }).status !== 404) throw error;
       });
+      deleted.add(id);
     }
-    this.db.delete(schema.apps).where(eq(schema.apps.toolkit, toolkit)).run();
-    this.disconnectedAt.set(toolkit, Date.now());
-    return this.listApps();
   }
 
   /** `find_app_tools` backend. Classes come from server rules (`classifyAppTool`). */
@@ -2635,7 +2700,21 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private async findAppToolsImpl(query: string, config: ComposioSessionConfig): Promise<AppToolMatch[]> {
-    return this.withSession(config, (c, s) => c.searchTools(s, query, config.toolkits));
+    const search = (accounts: SessionAccounts) => {
+      const toolkits = Object.keys(accounts);
+      if (toolkits.length === 0) return Promise.resolve([]);
+      return this.withSession({ ...config, toolkits }, accounts, (c, s) => c.searchTools(s, query, toolkits));
+    };
+    const accounts = this.sessionAccounts(config.toolkits);
+    try {
+      return await search(accounts);
+    } catch (error) {
+      // One account that ended at Composio must not stop the search in the other Apps.
+      await this.refreshAppsImpl().catch(() => undefined);
+      const now = this.sessionAccounts(config.toolkits);
+      if (JSON.stringify(now) === JSON.stringify(accounts)) throw error;
+      return search(now);
+    }
   }
 
   /** `use_app_tool` backend. The Composio key never leaves this DO. */
@@ -2651,14 +2730,20 @@ export class UserHub extends Agent<HarnessEnv> {
     if (!isAppToolAllowed(slug, config.toolkits)) {
       throw codedError("forbidden", "This App is not connected for this Bot");
     }
+    const accounts = this.sessionAccounts(config.toolkits);
+    const app = toolkitOfSlug(slug, Object.keys(accounts));
+    const account = app && accounts[app];
+    if (!account) throw codedError("forbidden", "This App is not connected for this Bot");
     const apiKey = await this.internalSecret(COMPOSIO_KEY_NAME);
-    const result = await this.withSession(config, (c, s) => c.executeTool(s, slug, args));
+    const result = await this.withSession({ ...config, toolkits: [app] }, { [app]: account }, (c, s) =>
+      c.executeTool(s, slug, args, account),
+    );
     return apiKey ? JSON.parse(redactSecrets(JSON.stringify(result ?? null), [apiKey])) : result;
   }
 
   /** An App tool failed. Ask Composio one time if the sign-in still works, because only Composio knows it. */
   async appSignInExpired(toolkit: string): Promise<boolean> {
-    const read = () => this.db.select().from(schema.apps).where(eq(schema.apps.toolkit, toolkit)).get();
+    const read = () => this.composioAccount(toolkit);
     if (read()?.status === "connected") await this.refreshAppsImpl().catch(() => undefined);
     const app = read();
     return app?.status === "needs-sign-in" && app.connectedAt !== null;
@@ -3067,6 +3152,7 @@ export class UserHub extends Agent<HarnessEnv> {
       .insert(schema.mcpServers)
       .values({ ...row, status })
       .run();
+    this.matchMcpAccounts();
     return this.toMcp({ ...row, status });
   }
 
@@ -3081,10 +3167,11 @@ export class UserHub extends Agent<HarnessEnv> {
     return { app, name: entry.name, url: base ? `${base}/${app}/mcp` : entry.mcp.url, signIn, client };
   }
 
-  /** One server for each App of the catalog. More accounts come with M35. */
-  private hasMcpApp(catalogId: string): boolean {
-    const { mcpServers } = schema;
-    return this.db.select().from(mcpServers).where(eq(mcpServers.catalogId, catalogId)).get() !== undefined;
+  /** One MCP account for each App of the catalog. More come with #238. */
+  private hasMcpApp(app: string): boolean {
+    const { appAccounts } = schema;
+    const mine = and(eq(appAccounts.app, app), eq(appAccounts.path, "mcp"));
+    return this.db.select().from(appAccounts).where(mine).get() !== undefined;
   }
 
   private async startMcpSignIn(
@@ -3288,6 +3375,7 @@ export class UserHub extends Agent<HarnessEnv> {
             ...values,
           })
           .run();
+      this.matchMcpAccounts();
       logEvent("info", "mcp.sign_in_finished", { userId: this.userId, serverId: id });
       return { id, status: "connected", problem: null };
     } catch (error) {
@@ -3368,6 +3456,7 @@ export class UserHub extends Agent<HarnessEnv> {
     if (last?.oauth && oauthVersion(last) !== oauthVersion(row))
       connection = await this.unseal<McpOAuthConnection>(last.oauth, id, MCP_OAUTH).catch(() => null);
     this.db.delete(schema.mcpServers).where(eq(schema.mcpServers.id, id)).run();
+    this.matchMcpAccounts();
     this.db.delete(schema.mcpSignIns).where(eq(schema.mcpSignIns.id, id)).run();
     if (connection) this.revokeInBackground(id, connection);
     return true;

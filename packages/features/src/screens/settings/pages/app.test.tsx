@@ -177,6 +177,13 @@ it("shows the account, the Bots that use it and its source, and offers no second
   expect(href.current).toBe("/chat/chief-of-staff?panel=profile&view=apps");
 });
 
+it("shows the vendor identity of the account as plain text", async () => {
+  const identity = "sam@example.com <b>x</b>";
+  open({ connections: [{ ...connection(), accountLabel: identity }] });
+  expect(await screen.findByText(identity)).toBeTruthy();
+  expect(screen.queryByText("Gmail account")).toBeNull();
+});
+
 it("starts one chat with a prompt", async () => {
   const href = open({ connections: [connection()] });
   const prompt = await screen.findByRole("button", { name: /Sum up my unread Gmail threads/ });

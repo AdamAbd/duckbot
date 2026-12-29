@@ -99,6 +99,13 @@
       "when": 1798514808678,
       "tag": "0013_mcp_own_client",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1798519076676,
+      "tag": "0014_app_accounts",
+      "breakpoints": true
     }
   ]
 }
