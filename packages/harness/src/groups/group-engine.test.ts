@@ -1,5 +1,6 @@
 import * as schema from "@duckbot/db/group";
 import {
+  GroupState,
   splitChatFiles,
   type GroupRoute,
   type GroupView,
@@ -658,5 +659,69 @@ describe("GroupEngine Message Actions (#52)", () => {
     await t.engine.userMessage("Hi");
     await end(t, "Hello");
     expect(byUser(t.engine, "Hello").stepsOf).toBeUndefined();
+  });
+});
+
+describe("a Model that the vendor stopped (#278)", () => {
+  const stopped = (model: string, day: string | null = null) =>
+    ({ code: "model_stopped", vendor: "openai", model, slot: "main", day }) as const;
+
+  it("keeps the reason of each Bot, and the answer of a Backup Model with its reason", async () => {
+    const { engine, bots } = setup("all", undefined, { members: [COS, RESEARCH, CODE] });
+    await engine.userMessage("Hello");
+    const end = async (status: "done" | "failed", text: string, problem?: ReturnType<typeof stopped>) => {
+      const { runId, botId } = bots.take()!;
+      await engine.botEvent({ type: "ended", runId, botId, status, text, failedSteps: 0, ...(problem && { problem }) });
+    };
+    await end("failed", "", stopped("gpt-5-mini", "11 December 2026"));
+    await end("done", "Here it is.", stopped("gpt-5.1"));
+    // An earlier version of a Bot sends no reason.
+    await end("failed", "");
+    const { messages } = GroupState.parse(engine.state());
+    expect(messages.slice(-3)).toMatchObject([
+      {
+        author: { kind: "system" },
+        text: "Chief of Staff couldn't finish.",
+        problem: { botId: COS.id, reason: stopped("gpt-5-mini", "11 December 2026") },
+      },
+      {
+        author: { kind: "bot", botId: RESEARCH.id },
+        text: "Here it is.",
+        problem: { botId: RESEARCH.id, reason: stopped("gpt-5.1") },
+      },
+      { author: { kind: "system" }, text: "Code Bot couldn't finish." },
+    ]);
+    expect(messages.at(-1)).not.toHaveProperty("problem");
+  });
+
+  it("gives the reason with the answer that waits for an Approval, and one time for each Run", async () => {
+    const { engine, bots } = setup("lead");
+    await engine.userMessage("Hello");
+    const { runId, botId } = bots.take()!;
+    const base = { runId, botId, problem: stopped("gpt-5-mini") };
+    await engine.botEvent({ ...base, type: "waiting", botSlug: COS.slug, text: "May I?", approvalIds: ["apr_1"] });
+    await engine.botEvent({ ...base, type: "ended", status: "done", text: "Sent.", failedSteps: 0 });
+    expect(engine.state().messages.slice(-2)).toMatchObject([
+      { text: "May I?", problem: { botId, reason: stopped("gpt-5-mini") } },
+      { text: "Sent." },
+    ]);
+    expect(engine.state().messages.at(-1)).not.toHaveProperty("problem");
+  });
+
+  it("adds no reason to work that the User stopped", async () => {
+    const { engine, bots } = setup("lead");
+    await engine.userMessage("Hello");
+    const before = engine.state().messages.length;
+    const { runId, botId } = bots.take()!;
+    const event = {
+      runId,
+      botId,
+      status: "stopped",
+      text: "",
+      failedSteps: 0,
+      problem: stopped("gpt-5-mini"),
+    } as const;
+    await engine.botEvent({ type: "ended", ...event });
+    expect(engine.state().messages).toHaveLength(before);
   });
 });

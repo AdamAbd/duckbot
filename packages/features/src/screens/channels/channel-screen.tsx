@@ -55,6 +55,7 @@ import { showError } from "../settings/parts";
 import {
   SurfaceCards,
   SurfaceMessage,
+  SurfaceProblemCard,
   isEmptyBotMessage,
   WorkingLines,
   memberIndex,
@@ -258,6 +259,7 @@ function Post({
         />
       )}
       <SurfaceCards cards={post.cards} members={members} />
+      {post.problem ? <SurfaceProblemCard author={post.author} problem={post.problem} members={members} /> : null}
     </>
   );
 }
@@ -288,17 +290,17 @@ function ChannelThreads({
   const visibleThreads = state.threads.filter((t) => !isHiddenChannelPost(t.opening));
   const items: MessageListItem[] = visibleThreads.map((t) => {
     const working = state.working.filter((w) => w.threadId === t.id);
+    const surface: SurfaceActions = {
+      archived: channel.archived,
+      reactionsOf,
+      readAloud,
+      onReply: (quote) => onReply(t.id, quote),
+    };
     return {
       id: t.id,
       node: (
         <ChatTurn>
-          <Post
-            slug={channel.slug}
-            post={t.opening}
-            members={members}
-            timeZone={time.timeZone}
-            surface={{ archived: channel.archived, reactionsOf, readAloud, onReply: (quote) => onReply(t.id, quote) }}
-          />
+          <Post slug={channel.slug} post={t.opening} members={members} timeZone={time.timeZone} surface={surface} />
           <Labels labels={t.labels} />
           {t.replies.replyCount > 0 ? (
             <ReplySummary
@@ -308,6 +310,16 @@ function ChannelThreads({
               onOpen={() => setSearch({ thread: t.id })}
             />
           ) : null}
+          {t.failures?.map((failure) => (
+            <Post
+              key={failure.id}
+              slug={channel.slug}
+              post={failure}
+              members={members}
+              timeZone={time.timeZone}
+              surface={surface}
+            />
+          ))}
           <WorkingLines working={working} members={members} />
           {handoffs(`channel:${channel.id}:${t.id}`)}
         </ChatTurn>
