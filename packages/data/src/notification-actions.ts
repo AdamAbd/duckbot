@@ -14,6 +14,14 @@ export type NotificationActionResult =
   | { status: "not-an-approval" }
   | { status: "failed" };
 
+/** The notification does not show the values of this Approval, so its `Approve` only opens it. */
+export async function mustOpenFromNotification(
+  api: Pick<ApiClient, "getDeskItem">,
+  deskItemId: string,
+): Promise<boolean> {
+  return mustOpenApproval((await api.getDeskItem(deskItemId)).meta["toolName"]);
+}
+
 export async function answerNotificationAction(
   api: Pick<ApiClient, "getDeskItem" | "resolveApproval">,
   action: NotificationAction,

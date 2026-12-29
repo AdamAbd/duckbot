@@ -78,8 +78,8 @@ describe("M8 notification actions -> server ApprovalStore", () => {
     expect(await answerNotificationAction(s.api, { deskItemId: "desk_routine", bot: "b", action: "approve" })).toEqual({
       status: "not-an-approval",
     });
-    // A notification does not show the values of a Routine or Trigger change, so `Approve` only opens Desk.
-    for (const toolName of ["create_routine", "create_trigger", "resume_trigger", "pause_trigger"]) {
+    // A notification does not show the values of these actions, so `Approve` only opens Desk.
+    for (const toolName of ["create_routine", "create_trigger", "terminal", "run_skill_script", "publish_report"]) {
       const change = {
         ...s.api,
         getDeskItem: async (id: string) =>

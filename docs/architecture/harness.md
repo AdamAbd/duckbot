@@ -577,7 +577,9 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 - **Values of a Coding Agent Approval:** The card shows the full command or task, each other value of the tool call, the computer, the folder, the branch, and the account.
   - The values come from the server and the Desktop, never from the text of a Coding Agent or a Model. A value that is not known shows `Not known`.
   - The account is one of four fixed texts, for example `Your API key`. It never contains a token, a key, or an account name.
-  - A notification and the docked card have no `Approve` button. The User answers on the full card, in chat or on Desk. The same rule applies to a Routine change, a Trigger change, and `send_email`. A notification also has no `Approve` button for an App tool.
+  - A notification and the docked card have no `Approve` button. The User answers on the full card, in chat or on Desk. The same rule applies to a Routine change, a Trigger change, and `send_email`.
+  - A notification also has no `Approve` and no `Deny` for an App tool, an MCP tool, a terminal command, a Skill script, and a Report, which gets a public link. The owner decided this on 29 December 2026. On web and mobile, a click opens the Approval in Desk. On Desktop, a click opens only the app. The cards in chat and in Desk keep their buttons.
+  - An earlier notification can still show `Approve` for these actions. The server refuses that answer from the web service worker, which it knows by the `Referer`. The Desktop and mobile apps read the Desk item first, and open Desk.
   - If the computer, the folder, the branch, or the account changes before the answer, the Run does not start.
   - `Run folder` is the folder where the Run started. If the Desktop knows that the command uses another folder, the card shows that folder too.
 - **Task length:** A task for a Coding Agent has a maximum of 64,000 characters. The computer can set a lower limit, because it counts bytes. In a direct chat, the Bot replies that a longer message is too long, and no Run starts.
