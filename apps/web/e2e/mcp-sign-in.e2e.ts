@@ -385,6 +385,16 @@ it("connects two accounts of one App: names, separate sign-ins and tools, and a 
 
   await agent("open", page);
   await shows("1 of 5");
+  // Wait for the reviewed account and the Bot list before the pointer click.
+  await shows("Review tools");
+  await shows("Which tasks are late in Notion?");
+  await until(
+    () =>
+      js<boolean>(
+        'Array.from(document.querySelectorAll("button:enabled")).some((button) => button.innerText.trim() === "Try in chat")',
+      ),
+    "Notion ready for chat",
+  );
   await press("Add account");
   await allow({ sub: "sub-home", email: "home@example.com" });
   await shows("Name this account");
