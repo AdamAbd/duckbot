@@ -2089,6 +2089,18 @@ describe("Each Approval on Desk (#55)", () => {
     await vi.waitFor(() => expect(t.desk).toMatchObject([{ notify: true, meta: { source: "Inbox" } }]));
   });
 
+  it("a Routine result sends a push only when no Surface shows the chat (#228)", async () => {
+    const result = async () => {
+      const t = setup();
+      await t.boot().startBackgroundRun({ origin: "routine", prompt: "Look" });
+      await vi.waitFor(() => expect(t.desk).toMatchObject([{ type: "routine" }]));
+      return t.desk[0]!;
+    };
+    expect((await result()).notify).not.toBe(false);
+    stubs.connections = [{}];
+    expect((await result()).notify).toBe(false);
+  });
+
   it("two sessions get one result, and the action runs one time", async () => {
     const t = await asked();
     const answers = await Promise.allSettled([

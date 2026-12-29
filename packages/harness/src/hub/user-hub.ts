@@ -45,9 +45,8 @@ import {
   deskItemNotifies,
   deskSectionFor,
   NotificationSettings,
-  notificationKindForDesk,
-  notificationText,
-  RESULT_BODY,
+  deskNotification,
+  deskToast,
   PushSubscriptionInput,
   RegisterDeviceInput,
   UpdateNotificationSettingsInput,
@@ -2060,7 +2059,7 @@ export class UserHub extends Agent<HarnessEnv> {
   /**
    * Desk write API (upsert by `(type, refId)`). The harness writes Approval and Secret request
    * items; the Proactivity component writes Routine, Missed Run, Dreaming, and usage items.
-   * A new `Needs you` item notifies once: Web Push (if the User allows it) and a WS event that
+   * A new item notifies once, as the selected card says: Web Push, Android push, and a WS event that
    * Surfaces turn into a toast. The Desktop app reads Desk for its alerts.
    */
   async putDeskItem(raw: unknown): Promise<DeskItem> {
@@ -2076,8 +2075,11 @@ export class UserHub extends Agent<HarnessEnv> {
       .from(schema.deskItems)
       .where(and(eq(schema.deskItems.type, input.type), eq(schema.deskItems.refId, input.refId)))
       .get();
-    // Desktop alerts read it (`desktopAlert`). The first call decides, as for the push.
-    const quiet = existing ? !!(existing.meta as Record<string, string> | null)?.["quiet"] : !notify;
+    // Each notification reads it (`deskNotification`). The first call decides. But a Thread has one item for all its
+    // replies, so the first reply that the User did not see can still notify.
+    const wasQuiet = !!(existing?.meta as Record<string, string> | null | undefined)?.["quiet"];
+    const firstUnseen = wasQuiet && notify && input.type === "channel-reply";
+    const quiet = existing ? wasQuiet && !firstUnseen : !notify;
     const meta = quiet ? { ...input.meta, quiet: "1" } : input.meta;
     if (existing) {
       this.db
@@ -2097,7 +2099,8 @@ export class UserHub extends Agent<HarnessEnv> {
       .where(and(eq(schema.deskItems.type, input.type), eq(schema.deskItems.refId, input.refId)))
       .get()!;
     const item = this.toDeskItem(row);
-    if (row.notifiedAt === null && (deskItemNotifies(item) || deskSectionFor(item) === "done-while-away")) {
+    const isNew = row.notifiedAt === null && (deskItemNotifies(item) || deskSectionFor(item) === "done-while-away");
+    if (isNew || firstUnseen) {
       this.db.update(schema.deskItems).set({ notifiedAt: nowMs }).where(eq(schema.deskItems.id, row.id)).run();
       this.ctx.waitUntil(
         (notify ? this.notify(item) : this.broadcastDesk(item.botId, { deskItemId: item.id, kind: null })).catch(
@@ -2327,21 +2330,18 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private async notify(item: DeskItem): Promise<void> {
     const settings = await this.getNotificationSettings();
-    const kind = notificationKindForDesk(item.type);
     const bot = await this.botRef(item.botId);
-    const needsYou = deskItemNotifies(item);
-    const text = kind ? notificationText(kind, bot.name) : { title: bot.name, body: RESULT_BODY };
-    const wanted = needsYou ? settings.needsYou : settings.doneWhileAway;
+    const toast = deskToast(item, settings, bot.name);
     await this.broadcastDesk(item.botId, {
       deskItemId: item.id,
-      kind: wanted ? (kind ?? "done") : null,
       openOnly: item.type === "approval" && !notificationApproval(item, bot.slug).approval,
-      ...(wanted ? text : {}),
+      ...(toast ?? { kind: null }),
     }).catch(() => undefined);
-    if (!needsYou || !kind || !settings.needsYou) return;
+    const push = deskNotification(item, settings, bot.name);
+    if (!push) return;
+    const { kind } = push;
     const payload: PushPayload = {
-      kind,
-      ...text,
+      ...push,
       url: `/desk?item=${item.id}`,
       deskItemId: item.id,
       ...notificationApproval(item, bot.slug),

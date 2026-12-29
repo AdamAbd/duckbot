@@ -164,6 +164,22 @@ it("shows an alert for an item from after the start, also when Desk first loads 
   expect(app.ids()).toEqual(["new"]);
 });
 
+it("shows no alert for a reply in the open Channel, but one for the first later reply (#228)", async () => {
+  server.choice = "everything";
+  // The Thread is older than the newest item from before the start.
+  const at = "2026-12-20T10:00:00.000Z";
+  const reply = (meta: Record<string, string>) =>
+    item("thread", { type: "channel-reply", state: "resolved", createdAt: at, meta } as never);
+  server.items = [item("old"), reply({ quiet: "1" })];
+  const app = await openWindow();
+  await check();
+  expect(app.notify).not.toHaveBeenCalled();
+  server.items = [item("old"), reply({})];
+  await check();
+  await check();
+  expect(app.ids()).toEqual(["thread"]);
+});
+
 it("does nothing on web, which has Web Push", async () => {
   const app = await openWindow("web");
   await check();

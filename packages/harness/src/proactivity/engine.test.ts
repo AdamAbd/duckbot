@@ -40,6 +40,7 @@ function setup(options: {
   connectedApps?: () => Promise<string[]>;
   fetch?: typeof fetch;
   resolveExecution?: () => Promise<"desktop" | "computer" | null>;
+  postToChannel?: (channelId: string, markdown: string) => Promise<void>;
 }) {
   const clock = fakeClock(options.start);
   const db = testDoDb(schema, schema.migrations);
@@ -79,6 +80,9 @@ function setup(options: {
     memory,
     resolveHost: async () => ["93.184.215.14"],
     ...(options.fetch ? { fetch: options.fetch } : {}),
+    ...(options.postToChannel
+      ? { postToChannel: options.postToChannel, resolveChannel: async (slug: string) => slug }
+      : {}),
     dreamPlanner: async () => async (input) => parseDreamPlan(echoDreamPlan(dreamPrompt(input))),
     ...(options.connectedApps ? { connectedApps: options.connectedApps } : {}),
     ...(options.resolveExecution ? { resolveExecution: options.resolveExecution } : {}),
@@ -285,6 +289,34 @@ describe("Heartbeat", () => {
     expect(item.state).toBe("resolved");
     const activity = t.memory.activitySince(0).map((a) => a.detail);
     expect(activity).toContain("Nothing to report");
+  });
+
+  it("gives one notification for a result that also goes to a Channel (#228)", async () => {
+    const result = async (postToChannel: () => Promise<void>) => {
+      const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z", postToChannel });
+      const routine = await t.engine.createRoutine({
+        title: "Prices",
+        prompt: "Look",
+        schedule: "0 7 * * *",
+        channel: "pricing",
+      });
+      const run = await t.engine.startRun({ origin: "routine", routineId: routine.id, prompt: "Look" });
+      await t.engine.onRunEnded({ runId: run.runId, status: "done", reply: "No changes", threadId: "main" });
+      return t.desk.get(`routine:${run.runId}`)!;
+    };
+    // The Thread in the Channel has its own notification.
+    expect((await result(async () => undefined)).notify).toBe(false);
+    expect((await result(async () => Promise.reject(new Error("Not reachable")))).notify).not.toBe(false);
+  });
+
+  it.each([
+    ["stopped", false],
+    ["failed", undefined],
+  ] as const)("a Run that is %s has a Desk item with notify = %s (#228)", async (status, notify) => {
+    const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z" });
+    const { runId } = await t.engine.startRun({ origin: "routine", prompt: "Look" });
+    await t.engine.onRunEnded({ runId, status, reply: "", threadId: "main" });
+    expect(t.desk.get(`routine:${runId}`)!.notify).toBe(notify);
   });
 
   it("turned off: no alarm, no Run", async () => {

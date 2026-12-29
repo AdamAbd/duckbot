@@ -11,12 +11,29 @@ import { startServers, type Servers } from "./servers";
  */
 
 const COS = "chief-of-staff";
+/** What the fake push service got. */
+const pushes: Array<{ encoding: string | null; size: number }> = [];
+const PUSH_PORT = 4297;
 let servers: Servers;
 let api: ApiClient;
 let socket: WebSocket;
 
 beforeAll(async () => {
-  servers = await startServers({ webPort: 3105, emulatePort: 4119, fakePort: 4196 });
+  servers = await startServers({
+    webPort: 3105,
+    emulatePort: 4119,
+    fakePort: 4196,
+    extraServers: [
+      {
+        port: PUSH_PORT,
+        handle: async (request) => {
+          const encoding = request.headers.get("content-encoding");
+          pushes.push({ encoding, size: (await request.arrayBuffer()).byteLength });
+          return new Response(null, { status: 201 });
+        },
+      },
+    ],
+  });
   let token: string | null = null;
   api = createApiClient({
     baseUrl: servers.webUrl,
@@ -404,6 +421,66 @@ describe("M6 Channels", () => {
     );
     expect(desk).toMatchObject({ title: "New replies in #pricing-desk" });
     expect(desk.meta.source).toBe("#pricing-desk · 1 reply");
+  });
+
+  it("`Everything` sends one push for a Thread, and none while the Channel is open (#228)", async () => {
+    const endpoint = `http://localhost:${PUSH_PORT}/push/p2a`;
+    await api.savePushSubscription({
+      surface: "web",
+      endpoint,
+      keys: {
+        p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
+        auth: "tBHItJI5svbpez7KI4CCXg",
+      },
+    });
+    /** A new Thread, after the reply of the Bot is on Desk. */
+    const answered = async (markdown: string) => {
+      const { threadId } = await api.postThread(CH, { markdown });
+      const item = await until(
+        async () => (await api.listDesk({ type: "channel-reply" })).doneWhileAway.find((d) => d.refId === threadId),
+        30_000,
+        "desk channel-reply",
+      );
+      return { threadId, item };
+    };
+    // Time for a push that must not come.
+    const pause = () => new Promise((r) => setTimeout(r, 2000));
+
+    await api.updateNotificationSettings({ needsYou: true, doneWhileAway: false });
+    await answered("Needs you only");
+    await pause();
+    expect(pushes).toHaveLength(0);
+
+    await api.updateNotificationSettings({ needsYou: true, doneWhileAway: true });
+    const { threadId } = await answered("Everything");
+    await until(async () => pushes.length === 1, 20_000, "push");
+    expect(pushes[0]).toMatchObject({ encoding: "aes128gcm" });
+    expect(pushes[0]!.size).toBeGreaterThan(100);
+    // One more reply in the same Thread updates the same Desk item.
+    await api.postReply(CH, threadId, { markdown: "@research-bot and now?" });
+    // The reply is in the Thread before it is on Desk.
+    await until(
+      async () =>
+        (await api.listDesk({ type: "channel-reply" })).doneWhileAway.some(
+          (d) => d.refId === threadId && d.meta.source?.endsWith("3 replies"),
+        ),
+      30_000,
+      "second Bot reply on Desk",
+    );
+    await pause();
+    expect(pushes).toHaveLength(1);
+
+    const channel = new WebSocket(await api.surfaceSocketUrl("channel", CH));
+    await new Promise<void>((resolve, reject) => {
+      channel.on("open", () => resolve());
+      channel.on("error", reject);
+    });
+    expect((await answered("Channel is open")).item.meta).toHaveProperty("quiet");
+    await pause();
+    expect(pushes).toHaveLength(1);
+    channel.close();
+    await api.removePushSubscription(endpoint);
+    await api.updateNotificationSettings({ doneWhileAway: false });
   });
 
   it("a label change Channel Trigger wakes a subscribed Bot", async () => {

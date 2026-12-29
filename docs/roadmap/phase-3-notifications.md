@@ -2,7 +2,7 @@
 
 [Notifications flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) · Code check 24 December 2026
 
-**Status:** The owner approved the layout and the new functions on 24 December 2026. The layout is in the Figma library and in lanes 13.02 to 13.06. The milestone is still a proposal. No Development Plan board exists yet. One part is in the code: #219 added the tab, the three cards, and the notices of the current device.
+**Status:** The owner approved the layout and the new functions on 24 December 2026. The layout is in the Figma library and in lanes 13.02 to 13.06. The milestone is still a proposal. No Development Plan board exists yet. These parts are in the code: the tab, the three cards, and the notices of the current device (#219), the Desktop alerts (#223), and the push of results (#228).
 
 **Goal:** The User selects what to hear about, on which device, and when.
 
@@ -13,7 +13,7 @@
 | Area | Today |
 |---|---|
 | Place | The tab `Notifications` in the group `You` on web, Desktop, and mobile (#219). |
-| Events | Three cards: `Needs you` (default), `Everything`, and `Nothing` (#219). The results of `Everything` show only in an open app. They send no Web Push and no Android push. |
+| Events | Three cards: `Needs you` (default), `Everything`, and `Nothing` (#219). `Everything` sends Web Push and Android push for Routine results and Channel replies (#228). |
 | Devices | One switch for the current device. No list of the other devices. |
 | Desktop switch | Saved only on that Desktop. The server does not know it. The Desktop reads it before each alert (#223). |
 | Desktop alerts | On every page, one for each item. A click opens the card in Desk (#223). |
@@ -41,7 +41,7 @@ The owner made these decisions on 24 December 2026.
 - A User can have `Needs you` off and `Done while you were away` on. Change this pair to `Everything`, because the User wants at least the results. Done in #219 at each read, without a migration.
 - Save a name and an on or off state for each device on the server. Move the Desktop switch from local storage to the server.
 - When the User turns a device off, keep its subscription, so that another device can turn it on again. A blocked device can change only on that device.
-- Send Web Push and Android push for Routine results and Channel replies when `Everything` is on. This needs two new notification kinds.
+- Send Web Push and Android push for Routine results and Channel replies when `Everything` is on. Done in #228, with two new notification kinds.
 - A server has no screen. Its `Run started` alert goes to the phone and web, and it obeys the cards, the device switches, and quiet hours.
 - `Send a test` uses the same send path as a real notification. Limit how often a User can send it.
 - Save one quiet time range for the User. Check it on the server before each send. Use the Time zone from General, also when the clock changes.

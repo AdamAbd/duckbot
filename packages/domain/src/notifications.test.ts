@@ -3,6 +3,8 @@ import {
   NOTIFICATION_CHOICES,
   NotificationSettings,
   changeNotificationSettings,
+  deskNotification,
+  deskToast,
   desktopAlert,
   notificationApproval,
   notificationChoice,
@@ -73,4 +75,24 @@ it("gives a Desktop alert only for the items of the selected card, with buttons 
     expect(alert(type, "nothing")).toBeNull();
   // Usage and Dreaming have only their card on Desk.
   for (const type of ["usage-warning", "dreaming"]) expect(alert(type, "everything")).toBeNull();
+});
+
+it("notifies of a result only with `Everything`, and gives a usage warning its own Toast (#228)", () => {
+  const item = (type: string, more = {}) => ({ type, state: "resolved", meta: {}, ...more }) as never;
+  for (const [type, kind] of [
+    ["routine", "routine-result"],
+    ["channel-reply", "channel-reply"],
+  ] as const) {
+    const text = { kind, title: "Alex", body: "Finished something." };
+    expect(deskNotification(item(type), NOTIFICATION_CHOICES.everything, "Alex")).toEqual(text);
+    expect(deskNotification(item(type), NOTIFICATION_CHOICES["needs-you"], "Alex")).toBeNull();
+    expect(deskNotification(item(type), NOTIFICATION_CHOICES.nothing, "Alex")).toBeNull();
+    expect(deskNotification(item(type, { meta: { quiet: "1" } }), NOTIFICATION_CHOICES.everything, "Alex")).toBeNull();
+  }
+  const warning = item("usage-warning", { state: "open" });
+  expect(deskToast(warning, NOTIFICATION_CHOICES["needs-you"], "Alex")).toMatchObject({
+    body: "A usage limit is close.",
+  });
+  expect(deskToast(warning, NOTIFICATION_CHOICES.nothing, "Alex")).toBeNull();
+  expect(deskNotification(warning, NOTIFICATION_CHOICES.everything, "Alex")).toBeNull();
 });
