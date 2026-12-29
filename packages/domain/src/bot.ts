@@ -95,6 +95,8 @@ export const UpdateBotSettingsInput = z.object({
   disabledApps: z.array(z.string()).max(200).optional(),
   disabledSkills: z.array(z.string()).max(200).optional(),
   disabledMcpServers: z.array(z.string()).max(200).optional(),
+  /** By account ID. Only the accounts in it change. No page sends it yet (#234). */
+  appAccountChoices: z.record(z.string().min(1).max(64), z.boolean()).optional(),
   /** M5: Bot Panel `Profile` → `Instructions`. */
   instructions: z.string().trim().max(4000).optional(),
 });

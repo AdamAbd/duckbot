@@ -883,7 +883,7 @@ describe("App tools follow the Bot Policy", () => {
       const hub = { findAppTools: async () => [match], executeAppTool } as unknown as HubPort;
       const tools = appTools(hub, { get: () => actionClass, put: () => undefined }, {}, policy);
       const found = await tools[0]!.execute({ query: "email" }, {} as never);
-      expect(found).toMatchObject([{ slug, policy: expected[index] }]);
+      expect(found).toMatchObject({ tools: [{ slug, policy: expected[index] }] });
 
       // The Model calls the tool that the description names for this level.
       const ask = expected[index] === "ask";

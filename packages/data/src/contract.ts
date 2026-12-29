@@ -494,7 +494,7 @@ export const API = {
     body: ResolveApprovalInput,
     response: Approval,
     summary:
-      "Approve, deny, or approve with `editedArgs`. A Routine card takes `choice`, the index of the selected time, and the approval creates the Routine. The response is the confirmed server state; the run continues when every Approval of it is answered.",
+      "Approve, deny, or approve with `editedArgs`. `Which account?` takes `account`, the ID of the selected App Account. A Routine card takes `choice`, the index of the selected time, and the approval creates the Routine. The response is the confirmed server state; the run continues when every Approval of it is answered.",
   }),
   listTurns: route({
     method: "GET",
@@ -537,7 +537,8 @@ export const API = {
     path: "/api/bots/:bot/settings",
     body: UpdateBotSettingsInput,
     response: BotSettings,
-    summary: "Change Heartbeat, Run budget, execution, or App/Skill/MCP toggles.",
+    summary:
+      "Change Heartbeat, Run budget, execution, or App/Skill/MCP toggles. `appAccountChoices` changes only the App Accounts in it.",
   }),
   updatePolicy: route({
     method: "PATCH",

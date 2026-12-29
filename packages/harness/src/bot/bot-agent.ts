@@ -1,5 +1,12 @@
 import {
+  accountQuestion,
+  APP_APPROVAL_TOOL,
+  APP_TOOL,
   applyPolicyUpdate,
+  approvalAccount,
+  CHOOSE_ACCOUNT_TOOL,
+  MCP_RUN_TOOL,
+  type AccountQuestion,
   followsPreset,
   BotSettings,
   SetBotBrainInput,
@@ -129,6 +136,7 @@ import {
   type ResumeFrameItem,
 } from "../surfaces/ws-hub";
 import { collectTools } from "../tools";
+import { accountProblem, type AccountCall, type AppAccountPort } from "../tools/app-accounts";
 import {
   appTools,
   devEchoTools,
@@ -197,7 +205,7 @@ import { teamTools, type TeamPort } from "../team/tools";
 import { emailConfig, emailSenderFor, EmailStore, emailTools, sendBotEmail } from "../surfaces/email";
 
 /** What the User sends with `approved`: changed arguments, or the selected time of a Routine card. */
-type ApprovalAnswer = Pick<ResolveApprovalInput, "editedArgs" | "choice"> & {
+type ApprovalAnswer = Pick<ResolveApprovalInput, "editedArgs" | "choice" | "account"> & {
   /** The User pressed a button of a notification, so the values were not on the screen. */
   fromNotification?: boolean;
 };
@@ -1045,6 +1053,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     await this.refreshVaultRedaction();
     const tools = (
       await this.buildTools(settings, background, active.ledger, {
+        accounts: this.accountPort(active),
         onSignInExpired: (app) => {
           active.problem = { code: "app_sign_in", app: app.toolkit, name: app.name };
         },
@@ -1627,7 +1636,9 @@ export class BotAgent extends Agent<HarnessEnv> {
       void this.syncDesk(approval.id);
       void this.logActivity({
         kind: "approval",
-        summary: `Asked to ${approval.summary.slice(0, 160)}`,
+        summary: accountQuestion(approval)
+          ? "Asked which account to use"
+          : `Asked to ${approval.summary.slice(0, 160)}`,
         approvalId: approval.id,
       }).catch(() => undefined);
     }
@@ -1728,6 +1739,18 @@ export class BotAgent extends Agent<HarnessEnv> {
       await this.proactivity().checkTriggerApproval(asked.toolName, asked.input);
       answer = {};
     }
+    const question = asked ? accountQuestion(asked) : null;
+    if (question && approved && asked?.status === "pending")
+      answer = { editedArgs: await this.accountAnswer(question, answer.account) };
+    else if (approved && asked?.status === "pending") {
+      const call = await this.accountCallOf(asked);
+      if (call) {
+        // The account is part of what the User approves, so this Approval has no edited values.
+        answer = {};
+        const problem = await accountProblem({ find: (target) => this.findAppAccounts(target) }, call, asked.input);
+        if (problem) throw codedError("bad_request", problem);
+      }
+    }
     // A retry, a second click, or a second Surface: the Routine exists, so show the first answer.
     if (card && asked?.status === "approved") return { approval: asked, desk: Promise.resolve() };
     const approval = card
@@ -1753,6 +1776,80 @@ export class BotAgent extends Agent<HarnessEnv> {
     // The Surface that answered reads the conversation list next.
     await this.conversationChanged();
     return { approval, desk };
+  }
+
+  // ------------------------------------------------------------ App Accounts
+
+  private async findAppAccounts(target: Parameters<AppAccountPort["find"]>[0]) {
+    const { disabledApps, disabledMcpServers, appAccountChoices } = this.settings();
+    const port = (await this.hub()) as unknown as HubPort;
+    return port.appAccountsOfBot(target, { disabledApps, disabledMcpServers, appAccountChoices });
+  }
+
+  /** The input of the question with the account of the answer, by its ID. */
+  private async accountAnswer(question: AccountQuestion, id: string | undefined): Promise<AccountQuestion> {
+    if (!question.accounts.some((a) => a.id === id)) throw codedError("bad_request", "Select one of the accounts.");
+    const now = await this.findAppAccounts({ app: question.toolkit });
+    if (!now?.accounts.some((a) => a.id === id))
+      throw codedError("bad_request", "This account is not available for this Bot any more. Select another one.");
+    return { ...question, account: id };
+  }
+
+  /** The App call that an Approval asks about, or null when it has no App Account. */
+  private async accountCallOf({ toolName, input }: Pick<Approval, "toolName" | "input">): Promise<AccountCall | null> {
+    const { slug, tool } = (input ?? {}) as { slug?: unknown; tool?: unknown };
+    if (toolName === APP_TOOL || toolName === APP_APPROVAL_TOOL)
+      return { target: { slug: String(slug) }, path: "composio" };
+    const mcpName = toolName === MCP_RUN_TOOL ? tool : toolName.startsWith("mcp_") ? toolName : null;
+    if (typeof mcpName !== "string") return null;
+    const hub = (await this.hub()) as unknown as HubPort;
+    const server = await hub.customMcpTool(mcpName);
+    const target = server && { serverId: server.serverId };
+    return target && (approvalAccount(input) || (await this.findAppAccounts(target))) ? { target, path: "mcp" } : null;
+  }
+
+  /** What the User said about accounts in the answer that this turn belongs to. */
+  private accountPort(active: ActiveTurn): AppAccountPort {
+    const answer = (row: typeof schema.approvals.$inferSelect) => {
+      if (row.status !== "approved" || row.closedBy) return null;
+      const input = JSON.parse(row.input) as unknown;
+      const question = accountQuestion({ toolName: row.toolName, input });
+      const account = question ? question.account : approvalAccount(input)?.id;
+      return account ? { account, question: question !== null, toolkit: question?.toolkit } : null;
+    };
+    return {
+      find: (target) => this.findAppAccounts(target),
+      answered: (toolCallId) => {
+        const row = this.approvals().byToolCall(toolCallId);
+        return row && answer(row);
+      },
+      chosen: (toolkit) =>
+        this.answerRuns(active.runId)
+          .flatMap((runId) => this.approvals().rowsForRun(runId))
+          .flatMap((row) => {
+            const found = answer(row);
+            return found?.question && found.toolkit === toolkit ? [found.account] : [];
+          })
+          .filter((id, at, all) => all.indexOf(id) === at),
+      request: () => this.userWords(active),
+    };
+  }
+
+  /**
+   * The words of the User for this turn: their message in the 1:1 chat, or the instructions of the Routine that they
+   * approved. An event, an email, a page, a Group, a Channel, and another Bot also bring text from other people.
+   */
+  private userWords(active: ActiveTurn): string {
+    if (active.origin === "user" && !this.surfaceOf(active.runId)) return splitChatFiles(this.requestText(active)).text;
+    if (active.origin !== "routine") return "";
+    const { runs, routines } = schema;
+    const row = this.db
+      .select({ prompt: routines.prompt })
+      .from(runs)
+      .innerJoin(routines, eq(routines.id, runs.routineId))
+      .where(eq(runs.id, this.rootRunId(active.runId)))
+      .get();
+    return row?.prompt ?? "";
   }
 
   /**
@@ -1803,7 +1900,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         const approved = r.status === "approved" && !r.closedBy;
         const original = callArgs.get(r.toolCallId ?? "");
         let edited: unknown;
-        if (approved && original !== undefined) {
+        // The answer to `Which account?` never replaces the values of the call.
+        if (approved && original !== undefined && r.toolName !== CHOOSE_ACCOUNT_TOOL) {
           try {
             if (canonicalJson(JSON.parse(original)) !== r.input) edited = JSON.parse(r.input);
           } catch {
@@ -2338,8 +2436,9 @@ export class BotAgent extends Agent<HarnessEnv> {
   protected async buildTools(
     settings: BotSettings,
     background: boolean,
-    ledger?: SecretLedger,
-    options: Pick<AppToolsOptions, "onSignInExpired"> & Pick<McpToolsOptions, "resumedTools" | "onMcpProblem"> = {},
+    ledger: SecretLedger | undefined,
+    options: { accounts: AppAccountPort } & Pick<AppToolsOptions, "onSignInExpired"> &
+      Pick<McpToolsOptions, "resumedTools" | "onMcpProblem">,
   ): Promise<HarnessTool[]> {
     const hub = await this.hub();
     const port = hub as unknown as HubPort;
@@ -2368,13 +2467,20 @@ export class BotAgent extends Agent<HarnessEnv> {
           ...appTools(
             port,
             this.appClassStore(),
-            {
-              toolkits: connected,
-              accountChoices: settings.appAccountChoices,
-              disableDestructive: settings.policy.levels.destructive === "deny",
+            () => {
+              const { disabledApps, appAccountChoices } = this.settings();
+              return {
+                toolkits: connected.filter((toolkit) => !disabledApps.includes(toolkit)),
+                accountChoices: appAccountChoices,
+                disableDestructive: settings.policy.levels.destructive === "deny",
+              };
             },
             settings.policy,
-            { connectedApps: connectedApps.map((a) => a.name || a.toolkit), onSignInExpired: options.onSignInExpired },
+            {
+              connectedApps: connectedApps.map((a) => a.name || a.toolkit),
+              onSignInExpired: options.onSignInExpired,
+              accounts: options.accounts,
+            },
           ),
         );
       }
@@ -2384,6 +2490,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         disabledServers: () => this.settings().disabledMcpServers,
         resumedTools: options.resumedTools ?? [],
         onMcpProblem: options.onMcpProblem,
+        accounts: options.accounts,
       })),
     );
     tools.push(
@@ -3020,6 +3127,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       // Read again: the User can pause the Bot or change its Policy while the computer answers.
       ...this.settings(),
       ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
+      appAccountChoices: { ...this.settings().appAccountChoices, ...input.appAccountChoices },
       projectFolders,
       sandboxFolders,
       workingFolder: workingFolder ?? null,
@@ -3092,10 +3200,25 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (approved && answer?.fromNotification && mustOpenApproval(this.approvals().get(id)?.toolName))
       throw codedError("conflict", "Open Duck Bot to read this request first.");
     const { approval, desk } = await this.resolveAndSync(id, approved, answer);
+    await this.answerSameQuestions(approval);
     if (approval.runId) await this.maybeContinue(approval.runId, null);
     // The Surface that answered reads Desk next.
     await desk;
     return approval;
+  }
+
+  /** Two calls of one answer can ask the same question. One answer is for both, but not for two different accounts. */
+  private async answerSameQuestions(approval: Approval): Promise<void> {
+    const question = approval.status === "approved" && accountQuestion(approval);
+    if (!question || !approval.runId) return;
+    for (const row of this.approvals().rowsForRun(approval.runId)) {
+      const other = row.status === "pending" && accountQuestion({ ...row, input: JSON.parse(row.input) as unknown });
+      if (!other || other.toolkit !== question.toolkit || other.proposed !== question.proposed) continue;
+      // Another Surface can answer it at the same time: that answer counts.
+      await this.resolveAndSync(row.id, true, { account: question.account }).catch((error: unknown) =>
+        logEvent("warn", "approval.resolve_failed", { botId: this.ids.botId, ...errorFields(error) }),
+      );
+    }
   }
 
   /** The scheduler drops the milliseconds of the time, so an alarm at `expiresAt` comes too early. */
@@ -4363,13 +4486,18 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** The first Turn of the answer. After an Approval, the same answer continues in a new Turn. */
   private answerOf(runId: string): string {
+    return this.answerRuns(runId).at(-1)!;
+  }
+
+  /** The Turns of one answer. The newest is first. */
+  private answerRuns(runId: string): string[] {
     const approvals = this.approvals();
-    let current = runId;
-    for (let parent = this.parentOf(current); parent && approvals.rowsForRun(parent).length > 0;) {
-      current = parent;
-      parent = this.parentOf(current);
+    const out = [runId];
+    for (let parent = this.parentOf(runId); parent && approvals.rowsForRun(parent).length > 0;) {
+      out.push(parent);
+      parent = this.parentOf(parent);
     }
-    return current;
+    return out;
   }
 
   /** `Try again` and `Make again`: one press is one new call. */

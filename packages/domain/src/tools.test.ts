@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 import { classifyAppTool, knownAppToolClass, toolkitOfSlug } from "./app-tool-class";
-import { VendorEntry, allAppAccounts, appStateOfBot, skillVersion, type AppAccount, type AppConnection } from "./tools";
+import {
+  VendorEntry,
+  allAppAccounts,
+  appStateOfBot,
+  namedAccounts,
+  skillVersion,
+  type AppAccount,
+  type AppConnection,
+} from "./tools";
 
 describe("classifyAppTool (EG-02)", () => {
   it.each([
@@ -138,4 +146,30 @@ describe("appStateOfBot", () => {
 
   it("reads the account of a server that sends no list", () =>
     expect(allAppAccounts(app())).toMatchObject([{ id: "", identity: "a@example.com", onForBots: true }]));
+});
+
+describe("namedAccounts (#233)", () => {
+  const accounts = [
+    { id: "w", name: "Work" },
+    { id: "eu", name: "Work EU" },
+    { id: "p", name: "R&D (EU)" },
+    { id: "at", name: "alex@example.com" },
+    { id: "none", name: null },
+  ];
+  it.each([
+    ["Send it from Work.", ["w"]],
+    ["use my work Gmail", ["w"]],
+    ["Gmail Work", ["w"]],
+    ["Send it from Work EU", ["eu"]],
+    ["Compare Work EU and Work", ["eu", "w"]],
+    ["read R&D  (EU) mail", ["p"]],
+    ["Email Sam about my work", []],
+    ["Send the Workbook", []],
+    ["Ask team@Work.com", []],
+    ["Send it to alex@example.com", []],
+    ["Send it", []],
+    ["", []],
+  ])("%s: %j", (text, ids) => {
+    expect(namedAccounts(text, "Gmail", accounts)).toEqual(ids);
+  });
 });

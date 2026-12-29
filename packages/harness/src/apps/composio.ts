@@ -4,6 +4,7 @@ import {
   toolkitOfSlug,
   type ActionClass,
   type AppAccountChoices,
+  type BotSettings,
 } from "@duckbot/domain";
 
 /**
@@ -94,6 +95,31 @@ export interface ComposioSessionConfig {
 export interface AppAccess extends ComposioSessionConfig {
   /** The App Accounts that the User turned on or off for this Bot. */
   accountChoices?: AppAccountChoices;
+}
+
+/** What the settings of one Bot say about Apps now. */
+export type BotAppSettings = Pick<BotSettings, "disabledApps" | "disabledMcpServers" | "appAccountChoices">;
+
+/** An App: by the slug of a Composio tool, by its MCP server, or by its ID. */
+export type AppTarget = { slug: string } | { serverId: string } | { app: string };
+
+/** One App Account that a Bot can use for a call. */
+export interface BotAppAccount {
+  id: string;
+  path: "composio" | "mcp";
+  name: string | null;
+  identity: string | null;
+  status: "connected" | "needs-sign-in" | "error";
+  connectedAt: number | null;
+}
+
+/** All accounts of one App that a Bot can use, through both connection paths. */
+export interface BotApp {
+  toolkit: string;
+  app: string;
+  accounts: BotAppAccount[];
+  /** The account of the MCP server of this call. */
+  serverAccount?: string;
 }
 
 export interface AppToolMatch {

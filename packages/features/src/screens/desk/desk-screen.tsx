@@ -12,6 +12,7 @@ import {
   useUndoMemoryChange,
 } from "@duckbot/data";
 import {
+  accountQuestion,
   effectiveApprovalStatus,
   routineCard,
   type Bot,
@@ -314,8 +315,8 @@ function DeskApproval({
   const waiting = `${source} · Waiting since ${hm(item.meta.waitingSince ?? item.createdAt, tz)}`;
   const answer = (approved: boolean, values?: Parameters<typeof actions.answer>[2]) =>
     actions.answer(approval.id, approved, values);
-  // An email can change before `Send`, and a new Routine has times to select: both keep the chat card.
-  if (emailPreview(approval) || routineCard(approval))
+  // An email can change before `Send`, a new Routine has times to select, and a question has accounts: they keep the chat card.
+  if (emailPreview(approval) || routineCard(approval) || accountQuestion(approval))
     return (
       <ApprovalBlock
         bot={bot.slug}
