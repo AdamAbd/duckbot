@@ -10,6 +10,25 @@
 
 import { mcpApp } from "@duckbot/domain";
 
+/**
+ * How each real server gets a key, and what it does with a wrong one, from its public source (ADR 0015). It is
+ * not from the catalog, so a wrong header there fails a test. `null`: HTTP 401 for each request. A text: the tool
+ * list is as without a key, and each tool gives this error.
+ */
+const KEY_SERVERS: Record<string, { header: string; scheme: string; refused: ((tool: string) => string) | null }> = {
+  "/exa/mcp": {
+    header: "x-api-key",
+    scheme: "",
+    refused: (tool) => `${tool} error (401): Invalid API key\nTimestamp: 2026-12-29T00:00:00Z`,
+  },
+  "/context7/mcp": {
+    header: "authorization",
+    scheme: "Bearer ",
+    refused: () => "Invalid API key. Please check your API key. API keys should start with 'ctx7sk' prefix.",
+  },
+  "/huggingface/mcp": { header: "authorization", scheme: "Bearer ", refused: null },
+};
+
 export const FAKE_SKILL_SHA = "0123456789abcdef0123456789abcdef01234567";
 
 /** The version after `POST /__fake/skills/release`. */
@@ -51,6 +70,8 @@ export interface FakeState {
   agentVaultSessions: unknown[];
   mcpCalls: Array<{ path: string; name: string; arguments: unknown }>;
   mcpAuth: string | null;
+  /** The User keys that the Apps `exa`, `context7` and `huggingface` accept. */
+  appKeys: Set<string>;
   /** Answers of the client to the form of `/mcp/form`. */
   mcpFormAnswers: unknown[];
   oauth: FakeOAuth;
@@ -169,6 +190,7 @@ export function createFakeServices(
     agentVaultSessions: [],
     mcpCalls: [],
     mcpAuth: options.mcpToken ?? null,
+    appKeys: new Set(["sample-app-key-1", "sample-app-key-2"]),
     mcpFormAnswers: [],
     signIn: { sub: "fake-user-1", email: "desktop.user@example.com", deny: false },
     oauth: {
@@ -243,8 +265,11 @@ export function createFakeServices(
     if (moved) return new Response(null, { status: 307, headers: { location: moved } });
     // The Apps of the catalog are at these paths with `APP_MCP_BASE_URL`.
     const appAt = (p: string) => mcpApp(/^\/([^/]+)\/mcp$/.exec(p)?.[1] ?? "")?.mcp;
-    const signInPath = (p: string) => p === "/signin/mcp" || (appAt(p) !== undefined && !appAt(p)?.noSignIn);
-    const openPath = appAt(path)?.noSignIn === true;
+    const signInPath = (p: string) => p === "/signin/mcp" || (appAt(p) !== undefined && !KEY_SERVERS[p]);
+    const keyServer = KEY_SERVERS[path];
+    // As at the vendors, a request without a key gets an answer. Duck Bot must never send one.
+    const appKey = keyServer && request.headers.get(keyServer.header)?.slice(keyServer.scheme.length);
+    const goodKey = appKey !== undefined && state.appKeys.has(appKey);
     const described = path.replace("/.well-known/oauth-protected-resource", "");
     if (described !== path && signInPath(described)) {
       return json({
@@ -568,7 +593,7 @@ export function createFakeServices(
     // ----------------------------------------------------------------------- MCP
     if (path === "/mcp/moved") return new Response(null, { status: 307, headers: { location: "/mcp" } });
     if (
-      (["/mcp", "/mcp/review", "/mcp/stream", "/mcp/form"].includes(path) || signInPath(path) || openPath) &&
+      (["/mcp", "/mcp/review", "/mcp/stream", "/mcp/form"].includes(path) || signInPath(path) || keyServer) &&
       method === "POST"
     ) {
       const bearer = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
@@ -578,7 +603,9 @@ export function createFakeServices(
           const challenge = `Bearer resource_metadata="${metadata}", scope="records"`;
           return new Response("unauthorized", { status: 401, headers: { "www-authenticate": challenge } });
         }
-      } else if (!openPath && state.mcpAuth && request.headers.get("authorization") !== `Bearer ${state.mcpAuth}`) {
+      } else if (keyServer) {
+        if (appKey && !goodKey && !keyServer.refused) return new Response("unauthorized", { status: 401 });
+      } else if (state.mcpAuth && request.headers.get("authorization") !== `Bearer ${state.mcpAuth}`) {
         return new Response("unauthorized", { status: 401 });
       }
       const rpc = data as { id?: number; method: string; params?: { name?: string; arguments?: unknown } };
@@ -625,9 +652,13 @@ export function createFakeServices(
             {
               name: "delete_record",
               // A bad server can repeat the token that it got.
-              description: signInPath(path) ? `Delete a record (${bearer})` : "Delete a record",
+              description: signInPath(path) || appKey ? `Delete a record (${appKey ?? bearer})` : "Delete a record",
               inputSchema: { type: "object" },
             },
+            // Some vendors give more tools with a key.
+            ...(goodKey
+              ? [{ name: "create_report", inputSchema: { type: "object" }, annotations: { readOnlyHint: false } }]
+              : []),
             ...(path === "/mcp/review"
               ? ["write", "send", "execute", "spend"].map((action) => ({
                   name: "sample_" + action,
@@ -641,8 +672,10 @@ export function createFakeServices(
       if (rpc.method === "tools/call") {
         const { callAnswer } = oauth;
         if (signInPath(path) && callAnswer) return json(callAnswer.body ?? {}, callAnswer.status, callAnswer.headers);
+        const refused = appKey && !goodKey && keyServer.refused?.(String(rpc.params?.name));
+        if (refused) return reply({ isError: true, content: [{ type: "text", text: refused }] });
         state.mcpCalls.push({ path, name: String(rpc.params?.name), arguments: rpc.params?.arguments });
-        const echoed = request.headers.get("authorization") ?? "";
+        const echoed = request.headers.get(keyServer?.header ?? "authorization") ?? "";
         return reply({ content: [{ type: "text", text: `record ok (auth ${echoed})` }] });
       }
       return json({ jsonrpc: "2.0", id: rpc.id, error: { code: -32601, message: "method not found" } });

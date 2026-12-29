@@ -10,8 +10,10 @@ Google is an exception for now. On 2026-12-23, the owner deferred direct MCP for
 A server is suitable when it passes these checks:
 
 1. The App vendor operates it over HTTPS.
-2. The User can sign in with OAuth, or the server needs no sign-in.
+2. The User can sign in with OAuth, or connect with a BYOK Key of the vendor.
 3. It lists each tool separately, so the User can confirm each Action Class.
+
+An App of the catalog uses a sign-in or a key of the User. It never uses a limit that Users share. The owner decided this on 2026-12-29 ([#283](https://github.com/AdamAbd/duckbot/issues/283)).
 
 Use this order for each App:
 
@@ -78,9 +80,23 @@ This is the record of [#229](https://github.com/AdamAbd/duckbot/issues/229). Onl
 | Hugging Face | `https://huggingface.co/mcp` | [Documentation](https://huggingface.co/docs/hub/agents-mcp), [server source](https://github.com/huggingface/hf-mcp-server), [terms](https://huggingface.co/terms-of-service) | 3 | `hub_repo_details` | `passed` |
 | Firecrawl | `https://mcp.firecrawl.dev/v2/mcp` | [Documentation](https://docs.firecrawl.dev/mcp-server/keyless), [terms](https://www.firecrawl.dev/terms-of-service) | 3 | `firecrawl_scrape` | `failed`: the server listed its tools, but refused the read and asked for an API key. It stays on Composio |
 
+DeepWiki passed the check, but it is not in the catalog since [#283](https://github.com/AdamAbd/duckbot/issues/283). It has no key and no sign-in, so its Users would share one limit. A User can add it as a custom MCP server. A connection from #229 becomes a custom MCP server.
+
 The documentation of Context7, DeepWiki, Exa, and Firecrawl permits use without a key. The source of the Hugging Face server says that a request without a token gets read-only tools. The terms of Exa have a general rule against automatic collection of data. Its documentation offers this server to all MCP clients without a key.
 
-**Limit:** Each of these vendors can limit requests without a key, for example by IP address. The requests come from the Duck Bot server, so its Users can share one limit. When a vendor reports a limit, the rules of [#205](https://github.com/AdamAbd/duckbot/issues/205) apply.
+**Limit without a key:** Each of these vendors can limit requests without a key, for example by IP address. The requests come from the Duck Bot server, so its Users would share one limit. Thus each User connects with their own key. When a vendor reports a limit, the rules of [#205](https://github.com/AdamAbd/duckbot/issues/205) apply to this User only.
+
+**Key of the User (checked on 29 December 2026).** These facts come from the documentation and the public source of each vendor. No test with a real key ran. The owner does this test.
+
+| App | Header | Page for the key | Answer to a wrong key |
+|---|---|---|---|
+| Exa | `x-api-key` | [Exa](https://dashboard.exa.ai/api-keys) | The server lists its tools. A tool call gives an error with the status 401 ([source](https://github.com/exa-labs/exa-mcp-server)) |
+| Context7 | `Authorization: Bearer` | [Context7](https://context7.com/dashboard) | The server lists its tools. A tool call gives the error `Invalid API key` ([source](https://github.com/upstash/context7)) |
+| Hugging Face | `Authorization: Bearer` | [Hugging Face](https://huggingface.co/settings/tokens) | HTTP 401 for each request ([source](https://github.com/huggingface/hf-mcp-server)) |
+
+- **Test of a key:** For Exa and Context7, Duck Bot also makes one small read before it saves the key. This read uses a small part of the quota of the User.
+- **Known limit:** When Hugging Face cannot check a token, its server accepts the request. A wrong token can then connect. The next refusal shows `Needs a key`.
+- **More tools:** A key can give tools that write or cost money. The User reviews each tool first.
 
 **Servers with a sign-in.** We read only the vendor documentation and the public metadata at `/.well-known/`. No sign-in, read, write, or `Disconnect` ran. All these servers list PKCE `S256` and automatic registration.
 
@@ -105,15 +121,16 @@ The documentation of Context7, DeepWiki, Exa, and Firecrawl permits use without 
 The owner needs a test account at the vendor. No code change is necessary.
 
 1. Open Settings `Apps` and select `+`. Enter the name and the address from the table. Select `Connect`.
-2. If the page asks for a client ID, open the vendor page. Create an OAuth app with the callback address from Duck Bot. Enter the client ID and the secret.
-3. Sign in at the vendor. Examine the tools and confirm one read tool and one write tool.
-4. In a chat, ask the Bot for one read. Then ask for one write, and approve it. Use test data only.
-5. Select `Disconnect`. Make sure that the vendor no longer lists the connection, if it has such a list.
-6. Record the date and the result in the table. After `passed`, add one entry to `MCP_APPS` in `app-mcp.ts` and its name to `app-catalog.test.ts`.
+2. For an App with a BYOK Key, open its page in the catalog instead, and select `Connect`. Create the key on the vendor page. Enter a wrong key first: the page must refuse it. Then enter the correct key, and go to step 4.
+3. If the page asks for a client ID, open the vendor page. Create an OAuth app with the callback address from Duck Bot. Enter the client ID and the secret.
+4. Sign in at the vendor, if it has a sign-in. Examine the tools and confirm one read tool and one write tool.
+5. In a chat, ask the Bot for one read. Then ask for one write, and approve it. Use test data only.
+6. Select `Disconnect`. Make sure that the vendor no longer lists the connection, if it has such a list.
+7. Record the date and the result in the table. After `passed`, add one entry to `MCP_APPS` in `app-mcp.ts` and its name to `app-catalog.test.ts`.
 
 ## Current State
 
-- Notion and Linear connect through the MCP servers of their vendors ([#224](https://github.com/AdamAbd/duckbot/issues/224)). Exa, Context7, DeepWiki, and Hugging Face connect without a sign-in ([#229](https://github.com/AdamAbd/duckbot/issues/229)). They need no Composio Key. All other Apps of the catalog use Composio.
+- Notion and Linear connect through the MCP servers of their vendors ([#224](https://github.com/AdamAbd/duckbot/issues/224)). Exa, Context7, and Hugging Face connect with a key of the User ([#283](https://github.com/AdamAbd/duckbot/issues/283)). They need no Composio Key. All other Apps of the catalog use Composio.
 - `packages/domain/src/app-mcp.ts` contains these servers. Each entry has its address, source, and check date. A new server needs only a new entry and its name in the test. A test refuses a Google App.
 - The User can enter a client ID and an optional client secret when a vendor has no automatic registration.
 - A custom MCP server accepts no sign-in, OAuth sign-in, or one static Vault Secret.
@@ -126,6 +143,7 @@ The owner needs a test account at the vendor. No code change is necessary.
 - Show one catalog in Settings `Apps`. The User selects an App, not a protocol.
 - Encrypt MCP OAuth tokens with the built-in Vault encryption. This adds to [ADR 0008](./0008-vault-secrets-never-in-context.md). Composio still holds the tokens of its own connections.
 - Never store these tokens in plain Durable Object storage. The default OAuth provider of the Agents SDK does this, so Duck Bot needs its own provider.
+- Make no request to an App that needs a key without the key of that User. The key is in Vault and goes only to the host of the server.
 - The User owns the OAuth client when a vendor needs one. This follows [ADR 0007](./0007-byok-everything.md).
 - Keep the Action Class review and the Policy Gate for each MCP tool. A tool annotation from a server is only a hint.
 - Resolve Approvals through `ApprovalStore` only. An approval form from a server must not replace it.
