@@ -362,13 +362,13 @@ it("reads a saved reply aloud by its ID, in each type of conversation (#216)", a
   ]);
 });
 
-it("tells the server that it knows each vendor", async () => {
+it("tells the server that it knows each vendor, and custom providers in the provider list", async () => {
   const fetch = mockFetch(() => Response.json([]));
   const api = createApiClient({ baseUrl: "https://api.test", auth: { kind: "cookie" }, fetch });
   await api.listVendors();
   await api.listSecrets();
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-    "https://api.test/api/settings/vendors?vendors=2",
+    "https://api.test/api/settings/vendors?vendors=2&custom=1",
     "https://api.test/api/vault/secrets?vendors=2",
   ]);
 });

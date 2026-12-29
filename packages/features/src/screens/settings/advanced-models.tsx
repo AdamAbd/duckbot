@@ -1,4 +1,5 @@
-import { type AdvancedSlot, type ModelRef, type ModelSlots, shownSlots } from "@duckbot/domain";
+import { useModelCatalog } from "@duckbot/data";
+import { type AdvancedSlot, type ModelCatalog, type ModelRef, type ModelSlots, shownSlots } from "@duckbot/domain";
 import { Box, Collapsible, CollapsibleContent, CollapsibleTrigger, Icon, Text, useIsMobile } from "@duckbot/ui";
 import {
   ChevronDown,
@@ -11,12 +12,12 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { MODEL_LOGOS, modelLabel, vendorLabel } from "./catalog";
+import { MODEL_LOGOS, modelLabel, modelStopText, vendorLabel } from "./catalog";
 import { Logo } from "./parts";
 import { PictureOptionsName } from "./picture-options";
 import { CardBody, PickerButton, type Choice } from "./slot-cards";
 import { SlotPicker, type SlotPickerProps } from "./slot-picker";
-import { speechStopText, VoiceName } from "./voices";
+import { VoiceName } from "./voices";
 
 const ROWS: Record<
   AdvancedSlot,
@@ -66,10 +67,9 @@ const ROWS: Record<
   },
 };
 
-/** The function of a slot, or the stop date of the Speech Model in use. */
-function describe(id: AdvancedSlot, model: ModelRef | null | undefined): string {
-  const stop = id === "speech" && model ? speechStopText(model.vendor) : null;
-  return stop ? `${stop.title}. Choose ElevenLabs.` : ROWS[id].description;
+/** The function of a slot, or the stop date of the Model in use. */
+function describe(id: AdvancedSlot, model: ModelRef | null | undefined, catalog: ModelCatalog): string {
+  return (model && modelStopText(model, catalog)?.line) || ROWS[id].description;
 }
 
 export interface AdvancedModelsProps extends Pick<
@@ -127,6 +127,7 @@ function AdvancedRow({
 /** The foldable `Advanced` part of Settings → Models (Figma 10.04 G38, 10.07 M37). Not Advanced Mode. */
 export function AdvancedModels({ open, onOpenChange, slot, onSlot, ...picker }: AdvancedModelsProps) {
   const phone = useIsMobile();
+  const catalog = useModelCatalog();
   const shown = shownSlots(picker.slots.advanced);
   return (
     <Collapsible
@@ -182,7 +183,7 @@ export function AdvancedModels({ open, onOpenChange, slot, onSlot, ...picker }: 
                       {title}
                     </Text>
                     <Text as="span" className="text-left text-sm font-normal text-muted-foreground">
-                      {describe(id, model)}
+                      {describe(id, model, catalog)}
                     </Text>
                     {phone ? choice : null}
                   </Box>
@@ -200,6 +201,7 @@ export function AdvancedModels({ open, onOpenChange, slot, onSlot, ...picker }: 
 /** The Advanced Models of one Bot in an open list (Figma 12.10 J22, 12.13 N18). `slots` has only its own choices. */
 export function AdvancedList({ defaults, slot, onSlot, onChange, ...picker }: AdvancedListProps) {
   const phone = useIsMobile();
+  const catalog = useModelCatalog();
   return (
     <Box className="w-full overflow-hidden rounded-surface border border-border bg-card shadow-solid-card">
       {shownSlots(defaults.advanced, picker.slots.advanced).map((id, i) => {
@@ -234,7 +236,7 @@ export function AdvancedList({ defaults, slot, onSlot, onChange, ...picker }: Ad
               />
             }
           >
-            <CardBody card={{ title, icon, description: describe(id, model) }} choice={choice} stacked />
+            <CardBody card={{ title, icon, description: describe(id, model, catalog) }} choice={choice} stacked />
           </AdvancedRow>
         );
       })}

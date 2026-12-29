@@ -76,7 +76,7 @@ The owner made these decisions on 24 December 2026.
 | Computer color | Save the name and one color for each computer in the account. Select a free color automatically. [M40](./phase-3-cli.md#m40-coding-agents-for-each-computer) lets the User change it. Always show its name in the list and in the open picker |
 | Hidden agents | Hide a Coding Agent that has no paired computer. If its computer is offline, show the row as `Offline` |
 | OpenCode | Add it after the vendor policy check (OD-15.4). Add its vendor policy to KV ([ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md)) |
-| Custom provider | Accept a name, an address, a BYOK Key, and a typed Model ID. Use the existing `openai-compatible` vendor |
+| Custom provider | Done. Accept a name, an address, a BYOK Key, and a typed Model ID. Use the existing `openai-compatible` vendor. See [Custom providers](#custom-providers) |
 | Favorites | Done for BYOK Models. Let the User mark a Model. Show favorites first in the picker. [#208](https://github.com/AdamAbd/duckbot/issues/208) can add a Coding Agent on a computer as a favorite |
 
 ### Exit criteria
@@ -87,6 +87,16 @@ The owner made these decisions on 24 December 2026.
 - Codex on two computers shows two rows. A Run starts only on the selected computer.
 - When the User removes the last computer of a Coding Agent, its row disappears. The Bot shows a clear message.
 - Existing Model Slots work without a change from the User.
+
+### Stopped Models
+
+Decisions for [#271](https://github.com/AdamAbd/duckbot/issues/271) (29 December 2026). The owner can change them.
+
+- Lists of suggested and starter Models have no Model that stops in the next 90 days. The code has the vendor page for each date and each starter Model.
+- A saved choice stays, and Settings shows the date and the replacement. Duck Bot never changes the choice by itself, because a different Model can cost more.
+- A stop date does not stop a request. The date can be wrong or move, and a refused request costs nothing. Google and Workers AI continue to answer for some stopped Models with a newer one. The Speech Models of OpenAI are the exception ([#268](https://github.com/AdamAbd/duckbot/issues/268)).
+- A Model that the User turned on stays in the pickers after its date, with the note `Stopped`.
+- A Group or a Channel shows only that the Bot could not finish, as for each other failure.
 
 ### Extra Effort and Fast speed
 
@@ -118,6 +128,16 @@ Decisions:
 - Each vendor has a higher price or a higher use of the plan for Fast. The Figma screens have no text for it, so the picker shows `Fast can cost more.`
 - An empty Background Model uses the Main Model with its Effort, at Standard speed. Fast can cost more, and nobody waits for background work.
 - Claude Code Haiku shows no Effort. The Claude Code documents now give it levels, but that change is not in #207.
+
+### Custom providers
+
+[#203](https://github.com/AdamAbd/duckbot/issues/203) adds them. [harness.md](../architecture/harness.md) describes the behavior. These are defaults that the owner can change:
+
+- The earlier `openai-compatible` provider stays beside the new ones. Duck Bot does not change it, so its Model Slots and its key continue to work.
+- The connection test sends an empty chat request after the list of Models. Some servers show their list without a key, and then only this request finds a wrong key.
+- An account can have 20 custom providers. Two of them cannot have the same name.
+- A Model from the live list has no Effort levels. The User selects them, because the list does not give them.
+- An address that sends a redirect gives an error. The User must enter the final address.
 
 ---
 

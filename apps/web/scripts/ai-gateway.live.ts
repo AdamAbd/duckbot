@@ -8,7 +8,8 @@ import { expect, it } from "vite-plus/test";
  * It shows the path and the HTTP status, never a key or an answer.
  */
 const CALLS: { call: "chat" | "speech"; ref: ModelRef; voice?: string }[] = [
-  { call: "chat", ref: { vendor: "openai", model: "gpt-5-mini" } },
+  // Chat Completions. The next one uses Responses.
+  { call: "chat", ref: { vendor: "openai", model: "gpt-5.2" } },
   { call: "chat", ref: { vendor: "openai", model: "gpt-6-luna" } },
   { call: "chat", ref: { vendor: "anthropic", model: "claude-haiku-5-5" } },
   { call: "chat", ref: { vendor: "google", model: "gemini-3.1-flash-lite" } },

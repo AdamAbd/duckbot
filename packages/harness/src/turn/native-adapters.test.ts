@@ -6,15 +6,17 @@ import {
   slotEffort,
   type MessagePart,
   type ModelRef,
+  type ModelStop,
 } from "@duckbot/domain";
 import type { StreamChunk } from "@tanstack/ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { strictVendors, type VendorAnswer } from "../testing/strict-vendors";
+import { GATEWAY_401, strictVendors, type VendorAnswer } from "../testing/strict-vendors";
 import { devEchoTools } from "../tools/builtin";
 import type { HarnessTool } from "../tools/types";
-import { gatewayFetch } from "./ai-gateway";
+import { GATEWAY_REFUSED, gatewayFetch } from "./ai-gateway";
 import { createModelAdapter, resolveModelEndpoint, type RouterConfig } from "./model-router";
 import { runTurn, type TurnDeps } from "./run-turn";
+import { isModelGone } from "./stopped-model";
 
 const GATEWAY = { AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acc/gw" };
 const GEMINI = { vendor: "google", model: "gemini-3-flash" } as const;
@@ -53,6 +55,7 @@ function turn(
     slot = {},
     config = {},
     parentRunId,
+    stop,
     ...deps
   }: Partial<TurnDeps> & {
     effort?: Effort;
@@ -60,6 +63,7 @@ function turn(
     slot?: Partial<SlotAssignment>;
     config?: RouterConfig;
     parentRunId?: string;
+    stop?: ModelStop;
   } = {},
 ) {
   const chunks: StreamChunk[] = [];
@@ -71,6 +75,7 @@ function turn(
     }),
     vendor: model.vendor,
     modelId: model.model,
+    ...(stop ? { stop } : {}),
   }));
   const runId = `run_${crypto.randomUUID()}`;
   const run = runTurn(
@@ -674,6 +679,33 @@ describe("AI Gateway refuses the server", () => {
     const body = { error: { message: "Incorrect API key provided: 424", code: "invalid_api_key" } };
     const { result } = await turn([LUNA], strictVendors([{ status: 401, body }]).fetch, { config: GATEWAY });
     expect(result.problem).toEqual({ code: "model_key", vendor: "openai" });
+  });
+
+  const GONE = { status: 404, body: { error: { code: "model_not_found", message: "The model does not exist" } } };
+  it("does not say that the vendor stopped the Model, also after the stop date", async () => {
+    const stop = { day: "11 December 2026", stopped: true, soon: true };
+    const vendors = strictVendors([], { gatewayToken: "a-newer-token" });
+    const { result } = await turn([LUNA], vendors.fetch, { config, stop });
+    expect(result.problem).toEqual({ code: "model_server" });
+    expect(isModelGone(`424 ${GATEWAY_REFUSED}`, stop)).toBe(false);
+    expect(isModelGone(GATEWAY_REFUSED, stop)).toBe(false);
+  });
+
+  it("is not the reason when the vendor does not have the Model", async () => {
+    const { result } = await turn([LUNA], strictVendors([GONE]).fetch, { config: GATEWAY });
+    expect(result.problem).toMatchObject({ code: "model_stopped", model: LUNA.model });
+    expect(logs.join("\n")).not.toContain("models.gateway_refused");
+  });
+
+  it("keeps the stopped Main Model as the problem when the Backup Model meets the refusal", async () => {
+    let sent = 0;
+    const { result } = await turn(
+      [LUNA, ROUTER],
+      async () =>
+        (sent += 1) === 1 ? Response.json(GONE.body, { status: 404 }) : Response.json(GATEWAY_401, { status: 401 }),
+      { config },
+    );
+    expect(result).toMatchObject({ status: "failed", problem: { code: "model_stopped", model: LUNA.model } });
   });
 
   it("uses a Backup Model that has a direct address", async () => {

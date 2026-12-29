@@ -6,6 +6,7 @@ import {
   pictureOptionsInUse,
   VENDOR_LABELS,
   type ModelRef,
+  type ModelStop,
   type ModelVendor,
   type PictureChoice,
   type PictureInfo,
@@ -27,6 +28,7 @@ import { GATEWAY_REFUSED_MESSAGE, GATEWAY_REFUSED_STATUS } from "./ai-gateway";
 import { resolveAdvancedEndpoint, type RouterConfig } from "./model-router";
 import { classifyProviderFailure } from "./provider-problem";
 import type { Access, Endpoint } from "./speech";
+import { isModelGone, stoppedModelText } from "./stopped-model";
 
 /** The best quality can need some minutes. */
 const PICTURE_TIMEOUT_MS = 300_000;
@@ -85,7 +87,9 @@ export async function pictureModel(
     signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`Image Model list failed: ${res.status}`);
-  const can = ImageModelList.parse(await res.json()).data.find((m) => m?.id === ref.model)?.supported_parameters;
+  const listed = ImageModelList.parse(await res.json()).data.find((m) => m?.id === ref.model);
+  if (!listed) throw new PictureProblem("no_model", stoppedModelText(ref.vendor, ref.model, null));
+  const can = listed.supported_parameters;
   if (!can || can.output_format?.values.every((format) => format === "svg")) return null;
   // `auto` is the same as no option. One option is no choice.
   const choices = (list: z.infer<typeof listOf>) => {
@@ -280,7 +284,7 @@ function requestFor(ref: ModelRef, endpoint: Endpoint, access: Access, { quality
 export class PictureProblem extends Error {
   override readonly name = "PictureProblem";
   constructor(
-    readonly state: "failed" | "refused",
+    readonly state: "failed" | "refused" | "no_model",
     message: string,
   ) {
     super(message);
@@ -349,8 +353,16 @@ function refusalOf(vendor: ModelVendor, text: string): PictureProblem | null {
   );
 }
 
-function failureOf(vendor: ModelVendor, status: number, text: string): PictureProblem {
+function failureOf(
+  { vendor, model }: ModelRef,
+  stop: PictureJob["stop"],
+  status: number,
+  text: string,
+): PictureProblem {
   if (status === GATEWAY_REFUSED_STATUS) return new PictureProblem("failed", GATEWAY_REFUSED_MESSAGE);
+  // The card offers the choice of an Image Model.
+  if (isModelGone(`${status} ${text}`, stop))
+    return new PictureProblem("no_model", stoppedModelText(vendor, model, stop));
   const name = VENDOR_LABELS[vendor];
   const messages = {
     key_refused: `${name} refused the key. Look at it in Settings.`,
@@ -417,6 +429,8 @@ export interface PictureJob extends PictureChoice {
   /** An edit: reads the picture that the vendor gets. It is in memory only during the request. */
   source?: () => Promise<{ bytes: ArrayBuffer; mime: string }>;
   signal: AbortSignal;
+  /** When the vendor stops the Model, if Duck Bot knows it. */
+  stop?: ModelStop | null;
   /** The vendor counted these tokens, also for a picture that failed. */
   onUsage: (usage: TokenUsage | undefined) => void;
 }
@@ -446,7 +460,7 @@ export async function makePicture<T>(
       const text = await limited(res, 256 * 1024, () => {})
         .text()
         .catch(() => "");
-      problem = refusalOf(ref.vendor, text) ?? failureOf(ref.vendor, res.status, text);
+      problem = refusalOf(ref.vendor, text) ?? failureOf(ref, job.stop, res.status, text);
       return new Response(text, { status: res.status, headers: { "content-type": "application/json" } });
     }
     answered = true;
@@ -512,7 +526,8 @@ export async function choiceForCall(
   let model: PictureModel | null;
   try {
     model = await pictureModel(config, ref, resolveKey);
-  } catch {
+  } catch (error) {
+    if (error instanceof PictureProblem) throw error;
     throw new PictureProblem("failed", "Duck Bot could not check what this Image Model can do. Nothing was sent.");
   }
   // Before the request, so the User pays nothing.

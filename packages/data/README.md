@@ -80,6 +80,9 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `listVendors` | `GET /api/settings/vendors` | Model vendors, key hints, and the slots that use them. |
 | `addVendor` | `POST /api/settings/vendors` | Add a vendor. Its key goes through a `request_secret` card. |
 | `updateVendor` | `PATCH /api/settings/vendors/:vendor` | Change models or base URL. |
+| `addCustomProvider` | `POST /api/settings/custom-providers` | Test an OpenAI-compatible server, then save it with its key. `failed` has the field with the error. |
+| `changeCustomProvider` | `PATCH /api/settings/custom-providers/:id` | Change the name, address, or key, after the same test. |
+| `cancelCustomProvider` | `POST /api/settings/custom-providers/cancel` | Stop a test. |
 | `removeVendor` | `DELETE /api/settings/vendors/:vendor` | Remove a vendor and its key (`409` while a slot uses it). |
 | `listApps` | `GET /api/apps` | Composio BYOK: `configured`, catalog, connections. |
 | `getApp` | `GET /api/apps/:toolkit` | What one App can do, by Action Class. It needs no Composio Key. |

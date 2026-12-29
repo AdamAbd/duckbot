@@ -24,7 +24,10 @@ beforeEach(() => {
     removeEventListener() {},
   })) as unknown as typeof window.matchMedia;
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const vendor = (v: Partial<VendorEntry> & Pick<VendorEntry, "vendor" | "label">): VendorEntry => ({
   baseUrl: null,
@@ -40,8 +43,8 @@ const OPENAI = vendor({
   label: "OpenAI",
   models: [
     { id: "gpt-5.5", enabled: true },
-    { id: "gpt-4.1", enabled: true },
-    { id: "gpt-5-nano", enabled: false },
+    { id: "gpt-4.5", enabled: true },
+    { id: "gpt-5.4-pro", enabled: false },
   ],
 });
 const ANTHROPIC = vendor({
@@ -51,7 +54,7 @@ const ANTHROPIC = vendor({
 });
 const SLOTS: ModelSlots = {
   main: { model: { vendor: "openai", model: "gpt-5.5" }, effort: "high" },
-  background: { model: { vendor: "openai", model: "gpt-4.1" }, effort: "high" },
+  background: { model: { vendor: "openai", model: "gpt-4.5" }, effort: "high" },
   backup: null,
 };
 
@@ -100,11 +103,31 @@ describe("Model Slot cards", () => {
     const { href, setModelSlots } = open("");
     expect((await card(/^Main model/)).textContent).toMatch(/Chat and main work\..*GPT-5\.5.*High/);
     // The saved Effort of a Model without Effort stays, but it has no function.
-    expect((await card(/^Background model/)).textContent).toMatch(/Titles and summaries\..*gpt-4\.1.*No effort/);
+    expect((await card(/^Background model/)).textContent).toMatch(/Titles and summaries\..*gpt-4\.5.*No effort/);
     expect((await card(/^Backup model/)).textContent).toMatch(/If the main model fails\..*None/);
     fireEvent.click(await card(/^Main model/));
     expect(await picker("Main model")).toBeTruthy();
     expect(href.current).toContain("slot=main");
+    expect(setModelSlots).not.toHaveBeenCalled();
+  });
+
+  it("show the stop date and the replacement of a saved Model, and keep the choice (#271)", async () => {
+    vi.setSystemTime("2026-12-29T12:00:00Z");
+    const saved = (model: string) => ({ model: { vendor: "openai" as const, model }, effort: "low" as const });
+    const old = ["gpt-5-mini", "gpt-4o"].map((id) => ({ id, enabled: true }));
+    const { setModelSlots } = open("&slot=main", {
+      vendors: [{ ...OPENAI, models: [...OPENAI.models, ...old] }],
+      slots: { main: saved("gpt-5-mini"), background: saved("gpt-4o"), backup: saved("gpt-5.5") },
+    });
+    const dialog = within(await picker("Main model"));
+    expect(dialog.getByText("Stopped on 11 December 2026")).toBeTruthy();
+    expect(dialog.getByText("Use GPT-6.1 Terra.")).toBeTruthy();
+    expect(dialog.getByRole("radio", { name: /GPT-5 mini.*Stopped/ }).getAttribute("aria-checked")).toBe("true");
+    expect(dialog.getByRole("radio", { name: /gpt-4o.*Stops soon/ })).toBeTruthy();
+    const text = async (name: RegExp) => (await card(name)).textContent;
+    expect(await text(/^Main model/)).toMatch(/Stopped on 11 December 2026\. Use GPT-6\.1 Terra\..*GPT-5 mini/);
+    expect(await text(/^Background model/)).toMatch(/Stops on 14 January 2027\. Use GPT-6 Luna\./);
+    expect(await text(/^Backup model/)).toMatch(/If the main model fails\./);
     expect(setModelSlots).not.toHaveBeenCalled();
   });
 
@@ -170,7 +193,7 @@ describe("Model picker", () => {
     expect(main.querySelector(".lucide-zap")).toBeTruthy();
 
     // A Model with Fast keeps the choice, and a Model without it removes the choice.
-    fireEvent.click(dialog.getByRole("radio", { name: /gpt-4\.1/ }));
+    fireEvent.click(dialog.getByRole("radio", { name: /gpt-4\.5/ }));
     await waitFor(() => expect(setModelSlots.mock.lastCall![0].main?.speed).toBe("fast"));
     fireEvent.click(dialog.getByRole("radio", { name: /GPT-5 mini/ }));
     await waitFor(() => expect(dialog.queryByRole("radiogroup", { name: "Main model speed" })).toBeNull());
@@ -326,7 +349,7 @@ describe("Model picker", () => {
 });
 
 describe("Favorite Models", () => {
-  const GPT_41 = { vendor: "openai" as const, model: "gpt-4.1" };
+  const GPT_41 = { vendor: "openai" as const, model: "gpt-4.5" };
   const OPUS = { vendor: "anthropic" as const, model: "claude-opus-5-5" };
   const names = (dialog: HTMLElement, group = "Main model") =>
     within(within(dialog).getByRole("radiogroup", { name: group }))
@@ -337,14 +360,14 @@ describe("Favorite Models", () => {
   it("come first in the list of a provider and in the search, and have their own list", async () => {
     const { setModelSlots } = open("&slot=main", { favorites: [OPUS, GPT_41] });
     const dialog = await picker("Main model");
-    await within(dialog).findByRole("button", { name: "Remove OpenAI gpt-4.1 from favorites" });
-    expect(names(dialog)).toEqual(["gpt-4.1", "GPT-5.5"]);
+    await within(dialog).findByRole("button", { name: "Remove OpenAI gpt-4.5 from favorites" });
+    expect(names(dialog)).toEqual(["gpt-4.5", "GPT-5.5"]);
     const search = within(dialog).getByRole("searchbox", { name: "Search models" });
     fireEvent.change(search, { target: { value: "gpt" } });
-    expect(names(dialog)).toEqual(["gpt-4.1", "GPT-5.5"]);
+    expect(names(dialog)).toEqual(["gpt-4.5", "GPT-5.5"]);
     fireEvent.change(search, { target: { value: "" } });
     source(dialog, "Favorites");
-    expect(names(dialog)).toEqual(["gpt-4.1", "Opus 5.5"]);
+    expect(names(dialog)).toEqual(["gpt-4.5", "Opus 5.5"]);
     expect(setModelSlots).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("radio", { name: /Opus 5\.5/ }));
     await waitFor(() => expect(setModelSlots.mock.lastCall![0].main!.model).toEqual(OPUS));
@@ -356,15 +379,15 @@ describe("Favorite Models", () => {
     source(dialog, "Favorites");
     expect(await within(dialog).findByText("No favorites yet")).toBeTruthy();
     source(dialog, "OpenAI");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add OpenAI gpt-4.1 to favorites" }));
-    const remove = { name: "Remove OpenAI gpt-4.1 from favorites" };
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add OpenAI gpt-4.5 to favorites" }));
+    const remove = { name: "Remove OpenAI gpt-4.5 from favorites" };
     await within(dialog).findByRole("button", remove);
-    expect(names(dialog)).toEqual(["GPT-5.5", "gpt-4.1"]);
+    expect(names(dialog)).toEqual(["GPT-5.5", "gpt-4.5"]);
     source(dialog, "Favorites");
-    expect(names(dialog)).toEqual(["gpt-4.1"]);
+    expect(names(dialog)).toEqual(["gpt-4.5"]);
     fireEvent.click(within(dialog).getByRole("button", remove));
     // The row stays, so the User can put the star back.
-    await within(dialog).findByRole("button", { name: "Add OpenAI gpt-4.1 to favorites" });
+    await within(dialog).findByRole("button", { name: "Add OpenAI gpt-4.5 to favorites" });
     source(dialog, "OpenAI");
     source(dialog, "Favorites");
     expect(within(dialog).getByText("No favorites yet")).toBeTruthy();
@@ -398,7 +421,7 @@ describe("Favorite Models", () => {
     expect(within(dialog).queryByText("No favorites yet")).toBeNull();
     source(dialog, "OpenAI");
     expect(within(dialog).queryByRole("button", { name: /favorites$/ })).toBeNull();
-    fireEvent.click(within(dialog).getByRole("radio", { name: /gpt-4\.1/ }));
+    fireEvent.click(within(dialog).getByRole("radio", { name: /gpt-4\.5/ }));
     await waitFor(() => expect(setModelSlots).toHaveBeenCalled());
   });
 
@@ -466,7 +489,7 @@ describe("Models of one provider", () => {
     expect(chat.getAllByText("In use")).toHaveLength(2);
     expect(chat.getByText(/^Main model/)).toBeTruthy();
     expect(chat.getByText(/^Background model/)).toBeTruthy();
-    expect(chat.getAllByRole("switch").map((s) => s.getAttribute("aria-label"))).toEqual(["gpt-5-nano"]);
+    expect(chat.getAllByRole("switch").map((s) => s.getAttribute("aria-label"))).toEqual(["gpt-5.4-pro"]);
   });
 
   it("the search opens each group with results, and the tabs count the results", async () => {
@@ -697,7 +720,7 @@ describe("Advanced (#209)", () => {
     const { setModelSlots } = open("&show=advanced&slot=image", { vendors });
     const dialog = within(await picker("Image model"));
     expect(dialog.queryByRole("radiogroup", { name: "Quality" })).toBeNull();
-    fireEvent.click(dialog.getByRole("radio", { name: /image[ -]2$/i }));
+    fireEvent.click(dialog.getByRole("radio", { name: /image[ -]2(?:Stop.*)?$/i }));
     const names = (group: string) =>
       within(dialog.getByRole("radiogroup", { name: group }))
         .getAllByRole("radio")
@@ -754,7 +777,6 @@ describe("Advanced (#209)", () => {
     within(dialog.getByRole("radiogroup", { name: group }))
       .getAllByRole("radio")
       .map((r) => r.getAttribute("aria-label") ?? r.textContent);
-  afterEach(() => void vi.useRealTimers());
 
   it("selects a Speech Model of ElevenLabs, and offers no Model of OpenAI (#268)", async () => {
     const { setModelSlots } = open("&show=advanced", { vendors: [SPEAKS, ELEVEN], listSpeechVoices: async () => [] });

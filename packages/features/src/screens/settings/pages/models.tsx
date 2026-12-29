@@ -1,5 +1,12 @@
 import { useComputers, useModelCatalog, useModelSlots, useSetModelSlots, useVendors } from "@duckbot/data";
-import { type AdvancedSlot, isAdvancedSlot, ModelSlot, type ModelCatalog, type VendorEntry } from "@duckbot/domain";
+import {
+  type AdvancedSlot,
+  entryProvider,
+  isAdvancedSlot,
+  ModelSlot,
+  type ModelCatalog,
+  type VendorEntry,
+} from "@duckbot/domain";
 import { Box, Button, Icon, InlineEmpty, ListRow, ListSection, SectionHeader, Text, useIsMobile } from "@duckbot/ui";
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
@@ -94,11 +101,11 @@ function Results({
     <Rows>
       {found.slice(0, 50).map((r) => (
         <ProviderRow
-          key={`${r.v.vendor}/${"id" in r ? r.id : ""}`}
+          key={`${entryProvider(r.v)}/${"id" in r ? r.id : ""}`}
           vendor={r.v}
           title={r.title}
           description={r.description}
-          onOpen={() => onOpenProvider(r.v.vendor)}
+          onOpen={() => onOpenProvider(entryProvider(r.v))}
         />
       ))}
     </Rows>
@@ -226,7 +233,7 @@ export function ModelsPage({
               const problem = providerProblem(v);
               return (
                 <ProviderRow
-                  key={v.vendor}
+                  key={entryProvider(v)}
                   vendor={v}
                   title={v.label}
                   description={
@@ -239,7 +246,7 @@ export function ModelsPage({
                     )
                   }
                   broken={Boolean(problem)}
-                  onOpen={() => onOpenProvider(v.vendor)}
+                  onOpen={() => onOpenProvider(entryProvider(v))}
                 />
               );
             })}

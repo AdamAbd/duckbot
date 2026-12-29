@@ -3,6 +3,7 @@ import {
   isVisibleModelType,
   MODEL_CATALOG,
   modelType,
+  providerOf,
   type ModelCatalog,
   type ModelSlots,
   type ModelType,
@@ -148,12 +149,13 @@ export function withSuggestedModels(
  */
 export function withSlotModels(
   models: VendorEntry["models"],
-  vendor: ModelVendor,
+  provider: string,
   slots: ModelSlots,
 ): VendorEntry["models"] {
   const out = [...models];
   for (const used of usedModels(slots)) {
-    if (used.vendor === vendor && !out.some((m) => m.id === used.model)) out.push({ id: used.model, enabled: true });
+    if (providerOf(used) === provider && !out.some((m) => m.id === used.model))
+      out.push({ id: used.model, enabled: true });
   }
   return out;
 }

@@ -19,7 +19,7 @@ import {
   audioMime,
   MAX_AUDIO_BYTES,
   resolveAdvancedModel,
-  speechStop,
+  modelStop,
   speechText,
   type AdvancedSlot,
   type Transcription,
@@ -40,6 +40,10 @@ import {
   UpdateBotSettingsInput,
   UpdatePolicyInput,
   UsageVendor,
+  customModel,
+  CustomProviderId,
+  providerOf,
+  withCustomModels,
   VENDOR_LABELS,
   type ActionClass,
   type ActiveWork,
@@ -68,7 +72,8 @@ import {
   type BotRole,
   type GroupRoute,
   type MemberBot,
-  type ModelVendor,
+  type ModelRef,
+  type ModelStop,
 } from "@duckbot/domain";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/bot-agent";
@@ -160,10 +165,19 @@ import type { DesktopRelay } from "../relay/desktop-relay";
 import type { RelayRunEvent } from "../relay/relay-core";
 import { readModelCatalog } from "../turn/remote-catalog";
 import { GATEWAY_REFUSED_MESSAGE, gatewayFetch, gatewayRefused } from "../turn/ai-gateway";
+import { isModelGone, stoppedModelText } from "../turn/stopped-model";
 import { createDecisionAdapter } from "../turn/decision-model";
 import { createModelAdapter, resolveAdvancedEndpoint, resolveModelEndpoint } from "../turn/model-router";
+import { type ConnectionOptions, providerTurnFetch } from "../hub/custom-provider";
 import { watchProvider } from "../turn/provider-problem";
-import { chiefOfStaffSystemPrompt, runTurn, type ResumeItem, type TurnModel, type TurnResult } from "../turn/run-turn";
+import {
+  chiefOfStaffSystemPrompt,
+  runTurn,
+  turnProvider,
+  type ResumeItem,
+  type TurnModel,
+  type TurnResult,
+} from "../turn/run-turn";
 import type { ChannelDO } from "../channels/channel-do";
 import { speak, voiceForCall } from "../turn/speech";
 import { transcribe } from "../turn/transcription";
@@ -227,6 +241,16 @@ const userText = (content: string, quote: Quote | undefined): MessagePart => ({
   content,
   ...(quote ? { quote } : {}),
 });
+
+/** The error of a voice request, with the text for its own cause. `error` can have the text of the vendor, so it stays here. */
+function voiceError({ ref, stop }: { ref: ModelRef; stop: ModelStop | null }, error: unknown, otherwise: string) {
+  if (gatewayRefused(error)) return codedError("conflict", GATEWAY_REFUSED_MESSAGE);
+  // OpenAI has `model_not_found` in `code`, and not always in the message.
+  const failure = error instanceof Error ? [error.message, "code" in error ? error.code : ""].join(" ") : "";
+  return isModelGone(failure, stop)
+    ? codedError("model_stopped", stoppedModelText(ref.vendor, ref.model, stop))
+    : codedError("conflict", otherwise);
+}
 
 /** Change each text in a JSON value. The keys stay. */
 function cleanStrings<T>(value: T, clean: (text: string) => string): T {
@@ -1160,8 +1184,10 @@ export class BotAgent extends Agent<HarnessEnv> {
         recordUsage: (u) => this.recordUsage(timezone, u.vendor, u.inputTokens, u.outputTokens),
       },
     );
-    active.problem = result.problem ?? active.problem;
-    this.recordRunCount(timezone, models[0]!.vendor);
+    // The Backup Model finished the Turn, so an App or a server that needs the User comes first.
+    if (!(result.problem?.code === "model_stopped" && result.status !== "failed" && active.problem))
+      active.problem = result.problem ?? active.problem;
+    this.recordRunCount(timezone, turnProvider(models[0]!));
 
     if (isHeartbeat) {
       const replyText = extractTextParts(result.parts);
@@ -2130,42 +2156,61 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private async mainVendor(settings: BotSettings): Promise<string> {
     const slots = await (await this.hub()).getModelSlots();
-    return resolveBrain(slots, settings.brain).main.model.vendor;
+    return providerOf(resolveBrain(slots, settings.brain).main.model);
   }
 
   protected async modelFor(assignment: SlotAssignment, ledger: SecretLedger): Promise<TurnModel> {
     if (echoModelEnabled(this.env) && assignment.model.model === ECHO_MODEL_ID) {
       return { adapter: echoModel(), vendor: "echo", modelId: ECHO_MODEL_ID };
     }
-    const [hub, catalog] = await Promise.all([
-      this.hub(),
-      readModelCatalog(this.env, (refresh) => this.ctx.waitUntil(refresh)),
-    ]);
-    const vendor = assignment.model.vendor;
-    const endpoint = resolveModelEndpoint(this.env, assignment.model, await hub.vendorBaseUrl(vendor));
+    const [hub, catalog] = await Promise.all([this.hub(), this.modelCatalog()]);
+    const { vendor } = assignment.model;
+    const { baseUrl, effort } = await hub.modelProvider(assignment.model);
+    const endpoint = resolveModelEndpoint(this.env, assignment.model, baseUrl);
+    const custom = customModel(assignment.model) !== null && !endpoint.local;
     return {
       ...createModelAdapter(assignment, endpoint, {
-        catalog,
-        ...(await this.vendorAccess(vendor, endpoint.baseURL, ledger)),
+        catalog: withCustomModels(catalog, [{ id: assignment.model.model, effort }]),
+        ...(await this.vendorAccess(providerOf(assignment.model), endpoint.baseURL, ledger, custom)),
       }),
       vendor,
       modelId: canonicalModelId(vendor, assignment.model.model),
+      stop: modelStop(assignment.model, this.clock.now(), catalog),
+    };
+  }
+
+  private modelCatalog() {
+    return readModelCatalog(this.env, (refresh) => this.ctx.waitUntil(refresh));
+  }
+
+  /** For the requests to a custom provider. Tests replace it. */
+  protected connectionOptions(): ConnectionOptions {
+    return {
+      allowInsecureLocalhost: this.env.ALLOW_INSECURE_LOCALHOST === "on" && this.env.ENVIRONMENT !== "production",
     };
   }
 
   /** The BYOK Key for one endpoint, and a `fetch` that reports the problems of the provider. */
-  private async vendorAccess(vendor: ModelVendor, baseURL: string, ledger: SecretLedger) {
+  private async vendorAccess(provider: string, baseURL: string, ledger: SecretLedger, custom = false) {
     const hub = await this.hub();
     const keyReadAt = Date.now();
-    const apiKey = await hub.resolveModelKey(vendor, baseURL);
+    const apiKey = await hub.resolveModelKey(provider, baseURL);
     ledger.add(apiKey);
     return {
       apiKey,
-      fetch: watchProvider((code) => {
-        void hub.reportModelRequest(vendor, code, keyReadAt).catch((error: unknown) => {
-          logEvent("warn", "models.report_failed", { botId: this.ids.botId, vendor, ...errorFields(error) });
-        });
-      }, gatewayFetch(this.env)),
+      fetch: watchProvider(
+        (code) => {
+          void hub.reportModelRequest(provider, code, keyReadAt).catch((error: unknown) => {
+            logEvent("warn", "models.report_failed", {
+              botId: this.ids.botId,
+              vendor: provider,
+              ...errorFields(error),
+            });
+          });
+        },
+        // The User typed this address, so each request checks it again.
+        custom ? providerTurnFetch(this.connectionOptions()) : gatewayFetch(this.env),
+      ),
     };
   }
 
@@ -3128,11 +3173,13 @@ export class BotAgent extends Agent<HarnessEnv> {
       .all()
       .flatMap((r) => {
         // One stored row with an unknown vendor (such as the test Model) must not break the page.
-        const vendor = UsageVendor.safeParse(r.vendor);
+        const provider = CustomProviderId.safeParse(r.vendor).data;
+        const vendor = UsageVendor.safeParse(provider ? "openai-compatible" : r.vendor);
         if (!vendor.success) return [];
         return {
           botId: this.ids.botId,
           vendor: vendor.data,
+          ...(provider ? { provider } : {}),
           day: r.day,
           inputTokens: r.inputTokens,
           outputTokens: r.outputTokens,
@@ -4094,16 +4141,16 @@ export class BotAgent extends Agent<HarnessEnv> {
     const choice = resolveAdvancedModel(await hub.getModelSlots(), this.settings().brain, slot);
     if (!choice) return null;
     const { model: ref, voice, quality, shape } = choice;
-    // Before the key: the vendor gets no request, and a missing key is not the problem.
-    const stop = slot === "speech" ? speechStop(ref.vendor, this.clock.now()) : null;
-    if (stop?.stopped)
+    const stop = modelStop(ref, this.clock.now(), await this.modelCatalog());
+    // Only for speech (#268), and before the key: the vendor gets no request, and a missing key is not the problem.
+    if (slot === "speech" && ref.vendor === "openai" && stop?.stopped)
       throw codedError(
         "model_stopped",
         `${VENDOR_LABELS[ref.vendor]} stopped its speech models on ${stop.day}. Choose an ElevenLabs model.`,
       );
     const endpoint = resolveAdvancedEndpoint(this.env, slot, ref);
     const access = await this.vendorAccess(ref.vendor, endpoint.baseURL, new SecretLedger());
-    return { ref, vendor: ref.vendor, voice, quality, shape, endpoint, access };
+    return { ref, vendor: ref.vendor, voice, quality, shape, endpoint, access, stop };
   }
 
   /**
@@ -4129,10 +4176,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         check();
         // The error can have the text of the vendor, so only its name goes out of here.
         logEvent("warn", "transcription.failed", { botId: this.ids.botId, ...errorFields(error) });
-        throw codedError(
-          "conflict",
-          gatewayRefused(error) ? GATEWAY_REFUSED_MESSAGE : "The Transcription Model did not answer.",
-        );
+        throw voiceError(model, error, "The Transcription Model did not answer.");
       });
       // A Model that counts seconds has no tokens. The Bot still gets its row for the day.
       this.recordUsage(timezone, model.vendor, result.usage?.promptTokens ?? 0, result.usage?.completionTokens ?? 0);
@@ -4284,10 +4328,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             check();
             // The error can have the text of the vendor, so only its name goes out of here.
             logEvent("warn", "speech.failed", { botId: this.ids.botId, ...errorFields(error) });
-            throw codedError(
-              "conflict",
-              gatewayRefused(error) ? GATEWAY_REFUSED_MESSAGE : "The Speech Model did not answer.",
-            );
+            throw voiceError(model, error, "The Speech Model did not answer.");
           },
         );
         // Most Speech Models count no tokens. The Bot still gets its row for the day.
@@ -4311,7 +4352,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       if (abortController.signal.aborted) return null;
       return await selectInBackground(model.adapter, text, members, {
         abortController,
-        onUsage: (u) => this.recordUsage(timezone, model.vendor, u.promptTokens, u.completionTokens),
+        onUsage: (u) => this.recordUsage(timezone, turnProvider(model), u.promptTokens, u.completionTokens),
       });
     } catch (error) {
       logEvent("warn", "group.route_failed", { botId: this.ids.botId, ...errorFields(error) });

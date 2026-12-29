@@ -506,7 +506,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         ) : null}
         {item.after.map((s, i) => renderSegment(s, `a${i}`, moreFor(s)))}
         {item.problem ? (
-          <ProblemCard problem={item.problem} onRetry={isLast && idle && !editing ? retry : undefined} />
+          <ProblemCard bot={bot} problem={item.problem} onRetry={isLast && idle && !editing ? retry : undefined} />
         ) : null}
       </ChatTurn>
     );

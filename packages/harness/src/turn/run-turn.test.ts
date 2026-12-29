@@ -204,6 +204,58 @@ describe("A refused Model key", () => {
   });
 });
 
+describe("A Model that the vendor stopped", () => {
+  const stop = { day: "11 December 2026", stopped: true, soon: true };
+  const problem = { code: "model_stopped", vendor: "openai", model: "gpt-5-mini", slot: "main", day: stop.day };
+  const turn = (error: string, more: { stop?: typeof stop; backup?: boolean } = {}) => {
+    const lines = spyConsole();
+    const main = fakeText();
+    main.setResponses([{ error }]);
+    const backup = fakeText();
+    backup.setResponses([{ text: "from backup" }]);
+    const t = base([user(USER_TEXT)], {
+      models: [
+        { adapter: main, vendor: "openai", modelId: "gpt-5-mini", slot: "main", ...(more.stop ? { stop } : {}) },
+        ...(more.backup
+          ? [{ adapter: backup, vendor: "anthropic" as const, modelId: "claude-opus-5-5", slot: "backup" as const }]
+          : []),
+      ],
+    });
+    return { ...t, lines, result: runTurn(ctx("run_s"), t.deps) };
+  };
+
+  it.each([
+    ["the date", { stop }, stop.day],
+    ["no date", {}, null],
+  ])("fails with this reason, with %s, and an older app keeps its text", async (_name, more, day) => {
+    const { result, chunks, lines } = turn(`404 The model \`gpt-5-mini\` does not exist: ${USER_TEXT}`, more);
+    expect(await result).toMatchObject({ status: "failed", problem: { ...problem, day } });
+    expect(chunks.find((c) => c.type === EventType.RUN_ERROR)).toMatchObject({ code: "model_access" });
+    expect(JSON.stringify(chunks) + lines.join("")).not.toContain("Elm");
+  });
+
+  it("gives the Turn to the Backup Model, and keeps the reason", async () => {
+    const { result, steps } = turn("404 model_not_found", { stop, backup: true });
+    expect(await result).toMatchObject({ status: "done", usedBackup: true, problem });
+    expect([...steps.values()].find((s) => s.kind === "failover")).toMatchObject({ errorCode: "model_stopped" });
+  });
+
+  it("does not blame the date for a different failure", async () => {
+    expect((await turn("401 Unauthorized", { stop }).result).problem).toMatchObject({ code: "model_key" });
+  });
+
+  it("works after the date while the vendor still answers", async () => {
+    spyConsole();
+    const adapter = fakeText();
+    adapter.setResponses([{ text: "still here" }]);
+    const { deps } = base([user("hi")], {
+      models: [{ adapter, vendor: "openai", modelId: "gpt-5-mini", slot: "main", stop }],
+    });
+    const result = await runTurn(ctx("run_late"), deps);
+    expect([result.status, result.problem]).toEqual(["done", undefined]);
+  });
+});
+
 describe("Backup Model failover", () => {
   it("switches to the Backup Model on a 429 before any output", async () => {
     spyConsole();

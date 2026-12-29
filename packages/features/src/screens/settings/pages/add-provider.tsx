@@ -1,14 +1,24 @@
 import { KeyDialog } from "../key-guide";
-import { useAddVendor, useVendors } from "@duckbot/data";
+import { useAddVendor, useModelCatalog, useVendors } from "@duckbot/data";
 import { ACCOUNT_ID_ERROR, CloudflareAccountId, workersAIBaseURL, type ModelVendor } from "@duckbot/domain";
-import { Box, Button, ListSection, Text } from "@duckbot/ui";
+import { Box, Button, Icon, ListSection, Text } from "@duckbot/ui";
+import { Server } from "lucide-react";
 import { useState } from "react";
-import { ADDABLE_VENDORS, VENDOR_BLURBS, VENDOR_LOGOS, VENDOR_STARTER_MODELS, vendorLabel } from "../catalog";
+import {
+  ADDABLE_VENDORS,
+  VENDOR_BLURBS,
+  VENDOR_LOGOS,
+  VENDOR_STARTER_MODELS,
+  lastingModels,
+  vendorLabel,
+} from "../catalog";
+import { ConnectDialog } from "../custom-provider";
 import { Logo, NotReady, TextField, errorMessage } from "../parts";
 import { useSaveModelKey } from "./provider";
 
 function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: boolean; onDone: () => void }) {
   const add = useAddVendor();
+  const catalog = useModelCatalog();
   const key = useSaveModelKey(vendor);
   const [account, setAccount] = useState("");
   const cloudflare = vendor === "workers-ai" && !exists;
@@ -31,7 +41,7 @@ function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: bool
             await add.mutateAsync({
               vendor,
               ...(cloudflare ? { baseUrl: workersAIBaseURL(account) } : {}),
-              models: VENDOR_STARTER_MODELS[vendor],
+              models: lastingModels(vendor, VENDOR_STARTER_MODELS[vendor], catalog),
             });
           await key.saveAsync(value);
           onDone();
@@ -53,7 +63,16 @@ function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: bool
   );
 }
 
-export function AddProviderPage() {
+export function AddProviderPage({
+  custom = false,
+  onCustom,
+  onAdded,
+}: {
+  /** `Add your own provider` is open. */
+  custom?: boolean;
+  onCustom: (open: boolean) => void;
+  onAdded: (provider: string) => void;
+}) {
   const vendors = useVendors();
   const [open, setOpen] = useState<ModelVendor | null>(null);
 
@@ -98,6 +117,23 @@ export function AddProviderPage() {
           };
         })}
       />
+      <ListSection
+        legend="Your own"
+        items={[
+          {
+            id: "custom",
+            media: <Icon as={Server} className="size-4" />,
+            title: "Custom provider",
+            description: "Your own server",
+            actions: (
+              <Button variant="outline" size="sm" aria-label="Add Custom provider" onClick={() => onCustom(true)}>
+                Add
+              </Button>
+            ),
+          },
+        ]}
+      />
+      {custom ? <ConnectDialog onClose={() => onCustom(false)} onSaved={onAdded} /> : null}
       {open ? (
         <KeyForm
           key={open}

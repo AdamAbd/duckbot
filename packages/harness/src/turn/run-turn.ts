@@ -1,12 +1,15 @@
 import {
   LOOP_GUARDS,
   modelKey,
+  providerModelId,
+  providerOf,
   type ActionClass,
   type ChatMessage,
   type MessagePart,
   type ModelVendor,
   type CodingAgent,
   type ModelSlot,
+  type ModelStop,
   type Policy,
   ModelVendor as ModelVendorSchema,
   type StandInModel,
@@ -31,6 +34,7 @@ import type { HarnessTool, ToolRuntime } from "../tools/types";
 import { gatewayRefused } from "./ai-gateway";
 import { fileContent, type ChatFileStates, type ReadChatFile } from "./chat-files";
 import { PartsBuilder, toModelMessages, toolResultPart, secretRequestIdOf } from "./messages";
+import { isModelGone } from "./stopped-model";
 
 /**
  * One Bot work turn: TanStack AI `chat()` over the persisted history (ADR 0002). Everything
@@ -64,6 +68,8 @@ export interface TurnModel {
   reasoning?: string;
   /** Vendor request fields for Effort that `reasoning` cannot give. */
   modelOptions?: Record<string, unknown>;
+  /** When the vendor stops the Model, if Duck Bot knows it. It explains a failure, and never prevents a request. */
+  stop?: ModelStop | null;
   /** The Model needs its signed thinking after a tool call: no Effort on an Approval continuation. */
   signedThinking?: boolean;
 }
@@ -132,7 +138,7 @@ export interface TurnResult {
   interrupts: TurnInterrupt[];
   usedBackup: boolean;
   parts: MessagePart[];
-  /** Set when the Model key or the server is the problem. */
+  /** The Model key, the Model, or the server is the problem. With `usedBackup`, the turn can still be `done`. */
   problem?: TurnProblem;
 }
 
@@ -153,6 +159,9 @@ export const MAX_MODEL_CALLS = 25;
 const signerOf = (model: TurnModel) =>
   model.modelId ? modelKey({ vendor: model.vendor as ModelVendor, model: model.modelId }) : undefined;
 
+/** What has the key of this Model: see `providerOf`. */
+export const turnProvider = (model: TurnModel) => providerOf({ vendor: model.vendor, model: model.modelId ?? "" });
+
 const WRAP_UP_PROMPT = "Time is almost up for this turn. Stop calling tools soon and give the User a short summary.";
 
 export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnResult> {
@@ -165,7 +174,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
   let current = deps.models[0];
   const identity = currentModelTool(() => ({
     provider: current.vendor,
-    model: current.modelId ?? null,
+    model: current.modelId ? providerModelId({ vendor: current.vendor, model: current.modelId }) : null,
     slot: current.slot ?? null,
   }));
   const tools = [identity, ...(deps.tools ?? []).filter((t) => t.name !== identity.name)];
@@ -318,7 +327,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     const usage = Array.isArray(raw) ? fromSpecTokenUsage(raw) : (raw as TokenUsage | undefined);
     if (usage)
       await deps.recordUsage?.({
-        vendor: model.vendor,
+        vendor: turnProvider(model),
         inputTokens: usage.promptTokens,
         outputTokens: usage.completionTokens,
       });
@@ -516,11 +525,22 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
             : /\b400\b|unsupported|invalid.request/i.test(errorMessage)
               ? "model_request"
               : "model_error";
-    logEvent("warn", "model.call_failed", { runId: ctx.runId, vendor: model.vendor, code, attempt });
+    logEvent("warn", "model.call_failed", { runId: ctx.runId, vendor: turnProvider(model), code, attempt });
+    const vendor = ModelVendorSchema.safeParse(model.vendor).data;
+    const gone = code !== "model_server" && vendor !== undefined && isModelGone(errorMessage, model.stop);
+    // The first Model without an answer is the one that the User must change.
+    if (gone && model.modelId)
+      problem ??= {
+        code: "model_stopped",
+        vendor,
+        model: model.modelId,
+        slot: model.slot ?? "main",
+        day: model.stop?.stopped ? model.stop.day : null,
+      };
     const canFailover =
       attempt + 1 < deps.models.length &&
       !builder.hasContent &&
-      (code === "model_server" || isFailoverError(errorMessage));
+      (gone || code === "model_server" || isFailoverError(errorMessage));
     if (canFailover) {
       usedBackup = true;
       logEvent("warn", "turn.failover", { botId: ctx.botId, runId: ctx.runId, slot: "backup" });
@@ -529,15 +549,15 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         label: "Switched to Backup Model",
         status: "done",
         output: standIn(deps.models[attempt + 1]!),
+        ...(gone ? { errorCode: "model_stopped" } : {}),
         endedAt: new Date(now()).toISOString(),
       });
       continue;
     }
     failed = true;
-    if (code === "model_server") problem = { code };
+    if (code === "model_server") problem ??= { code };
     // A Coding Agent has its own key, so there is no provider to open.
-    if (code === "model_key_missing")
-      problem = { code: "model_key", vendor: ModelVendorSchema.safeParse(model.vendor).data ?? null };
+    if (code === "model_key_missing") problem ??= { code: "model_key", vendor: vendor ? turnProvider(model) : null };
     deps.emit({
       type: EventType.RUN_ERROR,
       runId: ctx.runId,

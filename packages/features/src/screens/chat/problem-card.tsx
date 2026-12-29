@@ -1,9 +1,19 @@
-import { useApps, useMcpServers, useVendors } from "@duckbot/data";
+import { useApps, useMcpServers, useModelSlots, useSettingsOfBots, useVendors } from "@duckbot/data";
+import {
+  canonicalModelId,
+  entryProvider,
+  interactiveBrain,
+  providerOf,
+  type AdvancedSlot,
+  type BrainOverrides,
+  type ModelSlot,
+  type ModelSlots,
+} from "@duckbot/domain";
 import { ErrorCard } from "@duckbot/ui";
 import { useEffect } from "react";
-import { useSearchUpdater } from "../../navigation";
+import { useNavigation, useSearchUpdater } from "../../navigation";
 import { dayKey, hm, shortDay, useTimezone } from "../desk/shared";
-import { providerProblem } from "../settings/catalog";
+import { modelLabel, providerLabel, providerProblem } from "../settings/catalog";
 import { settingsParams } from "../settings/settings-route";
 import type { SettingsParams } from "../settings/settings-tab";
 import type { TurnProblem } from "./thread-model";
@@ -14,7 +24,16 @@ import type { TurnProblem } from "./thread-model";
  *
  * `onRetry` is only for the newest reply. Work that must not start again has none.
  */
-export function ProblemCard({ problem, onRetry }: { problem: TurnProblem; onRetry?: (() => void) | undefined }) {
+export function ProblemCard({
+  bot,
+  problem,
+  onRetry,
+}: {
+  /** The slug of the Bot. */
+  bot: string;
+  problem: TurnProblem;
+  onRetry?: (() => void) | undefined;
+}) {
   switch (problem.kind) {
     case "model-key":
       return <ModelKeyCard vendor={problem.vendor} onRetry={onRetry} />;
@@ -22,6 +41,8 @@ export function ProblemCard({ problem, onRetry }: { problem: TurnProblem; onRetr
       return <AppSignInCard app={problem.app} name={problem.name} onRetry={onRetry} />;
     case "mcp":
       return <McpCard problem={problem} onRetry={onRetry} />;
+    case "model-stopped":
+      return <ModelStoppedCard bot={bot} problem={problem} onRetry={onRetry} />;
     case "model":
       return <Failed description={problem.description} onRetry={onRetry} />;
     case "failed":
@@ -29,7 +50,7 @@ export function ProblemCard({ problem, onRetry }: { problem: TurnProblem; onRetr
     case "failover":
       return (
         <ErrorCard
-          title="Main model hit a rate limit"
+          title="Main model didn't answer"
           description="Your backup model is answering instead. Nothing was lost."
         />
       );
@@ -40,6 +61,16 @@ export function useOpenSettings() {
   const setSearch = useSearchUpdater();
   return (tab: string, params?: SettingsParams) =>
     setSearch(Object.fromEntries(Object.entries(settingsParams(tab, params)).map(([k, v]) => [k, v ?? undefined])));
+}
+
+/** Opens the picker of one slot. `ownOf`: the slug of the Bot, when the Bot has its own Model there. */
+export function useChooseModel() {
+  const openSettings = useOpenSettings();
+  const nav = useNavigation();
+  return (slot: ModelSlot | AdvancedSlot, ownOf?: string) =>
+    ownOf
+      ? nav.navigate({ pathname: `/chat/${ownOf}`, search: { panel: "profile", view: "models" } })
+      : openSettings("models", { slot });
 }
 
 const Failed = ({ description, onRetry }: { description: string; onRetry?: (() => void) | undefined }) => (
@@ -57,7 +88,7 @@ function ModelKeyCard({ vendor, onRetry }: { vendor: string | null; onRetry?: ((
   const openSettings = useOpenSettings();
   const vendors = useVendors();
   const fresh = useFresh(vendors);
-  const entry = vendors.data?.find((v) => v.vendor === vendor);
+  const entry = vendors.data?.find((v) => entryProvider(v) === vendor);
   if (fresh && entry && !providerProblem(entry))
     return <Failed description={onRetry ? "The key works now." : "The model key did not work."} onRetry={onRetry} />;
   return (
@@ -65,7 +96,46 @@ function ModelKeyCard({ vendor, onRetry }: { vendor: string | null; onRetry?: ((
       title="Model key unavailable"
       description="Check the key for this provider."
       retryLabel="Update key"
-      onRetry={() => openSettings("models", entry && { provider: entry.vendor })}
+      onRetry={() => openSettings("models", entry && { provider: entryProvider(entry) })}
+    />
+  );
+}
+
+/** The Model of a slot now, and where the User changes it. An empty Background Model is the Main Model. */
+function slotNow(slots: ModelSlots, brain: BrainOverrides, slot: ModelSlot) {
+  if (slot === "main" && interactiveBrain(slots, brain).agent) return null;
+  const used = slot === "background" && !brain.background && !slots.background ? "main" : slot;
+  const model = (brain[used] ?? slots[used])?.model;
+  return model ? { slot: used, model, own: Boolean(brain[used]) } : null;
+}
+
+function ModelStoppedCard({
+  bot,
+  problem: { vendor, model, slot, day, backup },
+  onRetry,
+}: {
+  bot: string;
+  problem: Extract<TurnProblem, { kind: "model-stopped" }>;
+  onRetry?: (() => void) | undefined;
+}) {
+  const choose = useChooseModel();
+  const slots = useModelSlots().data;
+  const vendors = useVendors().data;
+  const brain = useSettingsOfBots([bot])[0]?.data?.brain;
+  const now = slots && brain ? slotNow(slots, brain, slot) : undefined;
+  const same = now?.model.vendor === vendor && canonicalModelId(vendor, now.model.model) === model;
+  if (now !== undefined && !same) {
+    if (backup) return null;
+    if (onRetry) return <Failed description="You chose a different model." onRetry={onRetry} />;
+  }
+  const name = modelLabel(model);
+  const provider = providerLabel(providerOf({ vendor, model }), vendors);
+  const reason = day ? `${provider} stopped ${name} on ${day}.` : `${provider} does not offer ${name} now.`;
+  return (
+    <ErrorCard
+      title="Model not available"
+      description={backup ? `${reason} Your backup model answered.` : reason}
+      {...(same ? { retryLabel: "Choose Model", onRetry: () => choose(now.slot, now.own ? bot : undefined) } : {})}
     />
   );
 }
