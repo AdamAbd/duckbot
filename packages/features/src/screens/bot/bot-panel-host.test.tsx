@@ -828,6 +828,12 @@ describe("BotPanelHost · Apps", () => {
       expect(href.current).toContain("settings=apps");
     });
 
+    it("does not say that an expired account stays connected", async () => {
+      withAccounts([work, { ...personal, status: "needs-sign-in" }]);
+      fireEvent.click(await screen.findByRole("button", { name: "Accounts of Gmail" }));
+      expect(await screen.findByText("Chief of Staff uses Work only.")).toBeTruthy();
+    });
+
     it.each([
       ["the one account", [work], { a: true }, false],
       ["no account when there are two, and opens the page", [work, personal], {}, true],

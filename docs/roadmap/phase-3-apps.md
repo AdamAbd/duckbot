@@ -213,6 +213,7 @@ The owner decided the start of a copy. The other rows are defaults. The owner ca
 | No account on | The App switch can stay on. The page says that the Bot cannot use the App |
 | Change during a Run | It applies to the next call of this Run |
 | `Disconnect` | A Bot that had the App, or each of its accounts, off keeps `Off` after a new connection |
+| Address of the page in Bot Panel | `botApp=<id>` and not `app=<id>` as in the design, because Settings clears `app` when it closes |
 | MCP account | One switch for each Bot, as before. More MCP accounts come with #238 |
 
 ### Scope

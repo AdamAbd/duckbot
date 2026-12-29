@@ -67,9 +67,12 @@ function switchesText(bot: string, app: AppConnection, settings: BotSettings): s
   if (working.length === 0) return `${bot} cannot use ${app.name} until you sign in again.`;
   if (working.length < on.length) return `${bot} uses ${names(working)} until you sign in again.`;
   if (on.length > 1) return "When it is not clear, the Bot asks which account to use.";
-  const off = all.filter((a) => !on.includes(a));
-  if (off.length === 0) return null;
-  return `${bot} uses ${names(on)} only. ${off.length === 1 ? `${names(off)} stays` : "The other accounts stay"} connected.`;
+  if (all.length === 1) return null;
+  const only = `${bot} uses ${names(on)} only.`;
+  // An account that needs a sign-in shows that in its row.
+  const off = all.filter((a) => !on.includes(a) && a.status === "connected");
+  if (off.length === 0) return only;
+  return `${only} ${off.length === 1 ? `${names(off)} stays` : "The other accounts stay"} connected.`;
 }
 
 /** One switch for each account of an App (Figma J25, N22 to N25, G83). The App switch wins, and the values stay. */
