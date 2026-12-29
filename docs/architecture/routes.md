@@ -156,11 +156,11 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=custom`, `add=model` (one custom provider), `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, Skills, one vendor, and Models on a phone), `show` (Account, Apps, Usage, Models, and one vendor), `edit`, `linkFailed`, `confirmed`, `confirmFailed`, `error`, and `error_description` (Ways to sign in and Where you're logged in), `app` (Apps), `skill`, `mcp`, `review`, and `pair`. It has no `bots` or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=custom`, `add=model` (one custom provider), `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, Skills, one vendor, and Models on a phone), `show` (Account, Apps, Usage, Models, and one vendor), `edit` (Account and Ways to sign in), `linkFailed`, `confirmed`, `confirmFailed`, `error`, and `error_description` (Ways to sign in and Where you're logged in), `app` (Apps), `skill`, `mcp`, `review`, `pair`, and `agent` with `computer` (Models). It has no `bots` or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
 - `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
-- `?settings=account&edit=name` — Name and picture. The picture is planned for [M41](../roadmap/phase-3-account.md)
+- `?settings=account&edit=name` — Name and picture ([M41](../roadmap/phase-3-account.md))
 - `?settings=account&show=sign-in` — Ways to sign in: link, unlink, and `Change password`. `&edit=password` sets the first password. The dialog `Change password` has no address. The name is `show`, because `view` belongs to Tasks and to the Bot Panel. After a link that failed, the provider sends the browser here with `&linkFailed=<provider>&error=<code>`. The page shows the reason one time and removes these parameters. After `Confirm it's you` with a linked method, it opens with `&confirmed=1` or `&confirmFailed=<provider>&error=<code>`. The action continues only if this browser started it in the last 10 minutes. The mobile app and the Desktop open this address in the browser, without a session token
 - `?settings=account&show=devices` — Where the User is logged in: this device, then the other devices with `Log out` and `Log out all`. After `Confirm it's you` with a linked method, it opens with `&confirmed=1` or `&confirmFailed=<provider>`, as for `show=sign-in`
 - `?settings=account&show=agents` — Coding Agents with access through the MCP Control Plane. Before #217, this list was in `?settings=apps`, and that address opens the App catalog
@@ -181,7 +181,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 - `?settings=models&provider=<id>&show=<list>` — The same page with the `on` or `off` list selected
 - `?settings=models&provider=<id>&q=<query>` — Search results in the Models of one vendor
 - `?settings=models&provider=<id>&add=model` — Add a Model with its ID and its Effort levels. Only for a custom provider
-- `?settings=models&agent=<agent>&computer=<id>` — One Coding Agent on one computer
+- `?settings=models&agent=<agent>&computer=<id>` — One Coding Agent on one computer: its computer, its sign-in state, and its Models. Without a Coding Agent of the User at this address, the page shows `Coding agent not found` and `Back to Models`. The text is the same for each reason
 - `?settings=models&add=provider` — Add a new Model vendor and save its BYOK Key
 - `?settings=models&add=custom` — Add a custom provider: name, address, and key. Not `type=custom`, because `type` belongs to the Desk
 - `?settings=apps` — App catalog. The button at the top opens connected Apps

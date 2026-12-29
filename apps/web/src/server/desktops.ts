@@ -13,7 +13,14 @@ import {
   type PairingStartRequest,
   type PairingStartResponse,
 } from "@duckbot/domain";
-import { ComputerService, logEvent, newDesktopId, type DesktopRelay } from "@duckbot/harness";
+import {
+  ComputerService,
+  freeColor,
+  logEvent,
+  newDesktopId,
+  savedComputers,
+  type DesktopRelay,
+} from "@duckbot/harness";
 import { and, eq, isNull } from "drizzle-orm";
 import { hubStub } from "./bots";
 import { db, schema } from "./db";
@@ -65,23 +72,30 @@ export async function registerDesktop(
   input: PairingStartRequest,
 ): Promise<{ desktopId: string; created: boolean }> {
   const publicKeyHash = await sha256Hex(input.publicKey);
-  const existing = await db
-    .select()
-    .from(schema.desktops)
-    .where(
-      and(
-        eq(schema.desktops.userId, userId),
-        eq(schema.desktops.publicKeyHash, publicKeyHash),
-        isNull(schema.desktops.revokedAt),
-      ),
-    )
-    .get();
+  const find = () =>
+    db
+      .select()
+      .from(schema.desktops)
+      .where(
+        and(
+          eq(schema.desktops.userId, userId),
+          eq(schema.desktops.publicKeyHash, publicKeyHash),
+          isNull(schema.desktops.revokedAt),
+        ),
+      )
+      .get();
+  const existing = await find();
   if (existing) return { desktopId: existing.id, created: false };
   const desktopId = newDesktopId();
-  await db
-    .insert(schema.desktops)
-    .values({ id: desktopId, userId, name: input.name, platform: input.platform, publicKeyHash })
+  const added = await env.DB.prepare(
+    `INSERT INTO desktops (id, user_id, name, platform, public_key_hash, color) SELECT ?1, ?2, ?3, ?4, ?5, ${freeColor("?2")}
+     WHERE NOT EXISTS (SELECT 1 FROM desktops WHERE user_id = ?2 AND public_key_hash = ?5 AND revoked_at IS NULL)`,
+  )
+    .bind(desktopId, userId, input.name, input.platform, publicKeyHash)
     .run();
+  // The same Desktop came two times at once. Without this, the second row keeps a color that nobody sees.
+  const first = added.meta.changes === 0 ? await find() : null;
+  if (first) return { desktopId: first.id, created: false };
   await relayStub(userId).registerDevice({ userId, desktopId, ...input });
   logEvent("info", "desktop.paired", { userId, desktopId });
   return { desktopId, created: true };
@@ -146,8 +160,26 @@ export async function confirmPairing(userId: string, rawCode: string): Promise<R
     .set({ userId, desktopId, confirmedAt: new Date() })
     .where(eq(schema.desktopPairings.id, row.id))
     .run();
-  const desktop = await relay.getDesktop(desktopId);
-  return json({ desktop: DesktopView.parse(desktop) });
+  const desktop = await desktopView(userId, desktopId);
+  return desktop ? json({ desktop }) : apiError("not_found", "Not found");
+}
+
+/**
+ * The account has the list, the names, and the colors. The relay has the live state. The relay is first: a Desktop that
+ * pairs between the two reads is then only absent until the next read.
+ */
+export async function desktopViews(userId: string): Promise<DesktopView[]> {
+  const live = await relayStub(userId).listDesktops();
+  const saved = await savedComputers(env.DB, userId);
+  return live.flatMap((desktop) => {
+    // If the relay did not answer when the User removed a Desktop, it still has it.
+    const own = saved.get(desktop.id);
+    return own ? [DesktopView.parse({ ...desktop, ...own })] : [];
+  });
+}
+
+export async function desktopView(userId: string, desktopId: string): Promise<DesktopView | undefined> {
+  return (await desktopViews(userId)).find((d) => d.id === desktopId);
 }
 
 /** The User's own Desktop row (404 for another User's id). */
@@ -196,15 +228,14 @@ export function computerService(userId: string, account = "PRIMARY"): ComputerSe
 }
 
 export async function computersView(userId: string, refresh = false): Promise<ComputersView> {
-  const [desktops, computer] = await Promise.all([
-    relayStub(userId).listDesktops(),
-    computerService(userId).view(refresh),
-  ]);
+  // First, because it gives each Computer without a color its color.
+  const desktops = await desktopViews(userId);
+  const computer = await computerService(userId).view(refresh);
   const keys = await (await hubStub(userId)).listSecrets();
   const accounts = keys
     .filter((k) => k.kind === "instabox-key" && k.name.startsWith(INSTABOX_KEY_SECRET + "_"))
     .map((k) => k.name.slice(INSTABOX_KEY_SECRET.length + 1))
     .filter((a) => a !== "PRIMARY" && SandboxAccount.safeParse(a).success);
   const extras = await Promise.all(accounts.map((a) => computerService(userId, a).view(refresh)));
-  return { desktops: desktops.map((d) => DesktopView.parse(d)), computer, sandboxes: [computer, ...extras] };
+  return { desktops, computer, sandboxes: [computer, ...extras] };
 }

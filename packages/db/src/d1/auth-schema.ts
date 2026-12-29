@@ -12,6 +12,7 @@ export const user = sqliteTable("user", {
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   emailVerified: integer("email_verified", { mode: "boolean" }).default(false).notNull(),
+  /** `accountPictureRecord()`. A sign-in with Google or GitHub can write an address here, and Duck Bot ignores it. */
   image: text("image"),
   timezone: text("timezone").default("UTC").notNull(),
   /** M8 Theme: `light`, `dark`, or `system` (Better Auth additional field, like `timezone`). */

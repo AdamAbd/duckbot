@@ -1,7 +1,7 @@
 import { Bell, LogOut, User } from "lucide-react-native";
 import { Pressable, View } from "react-native";
 import { Icon, Text } from "../../lib/rn";
-import { Avatar, AvatarFallback } from "../ui/avatar.native";
+import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar.native";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,6 +18,7 @@ export function UserMenu({
   name,
   email,
   initials,
+  picture,
   onAccount,
   onNotifications,
   onLogOut,
@@ -33,6 +34,7 @@ export function UserMenu({
           className="size-9 items-center justify-center rounded-control active:bg-sidebar-accent"
         >
           <Avatar className="size-7 border border-border">
+            <AvatarImage src={picture} />
             <AvatarFallback className="bg-transparent">{initials}</AvatarFallback>
           </Avatar>
         </Pressable>

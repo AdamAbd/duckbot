@@ -116,6 +116,13 @@ Device notes (`Where you're logged in`, #226):
 - The limits and the sessions read the IP address only from `CF-Connecting-IP`.
 - E2E: `vp run web#e2e e2e/devices.e2e.ts` (ports 3186, 4186, 4286).
 
+Computer color notes (Settings > Models > Coding agents, #197):
+
+- D1 migration `0013_computer_color` adds `color` to `desktops` and `computers`. Each list of computers reads it, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. It only adds, so the earlier version continues to work. D1 records it, so a second start does nothing.
+- A computer without a color gets one at the next list of computers. No User action is necessary. This includes a computer that the earlier version adds between the migration and the deploy.
+- Installed apps ignore the color.
+- E2E: `vp run web#e2e e2e/coding-agents.e2e.ts` (ports 3231, 4233, 4331).
+
 Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, not from an agent):
 
 1. Pick a domain (or subdomain) on a Cloudflare zone, for example `bots.example.com`. Set `DUCKBOT_EMAIL_DOMAIN=bots.example.com` for the deploy.
@@ -130,6 +137,11 @@ Account email notes (`Forgot password?`, #218):
 - No D1 migration and no secret. `DUCKBOT_ACCOUNT_EMAIL_FROM` is one address, for example `no-reply@mail.example.com`. A production build then adds the binding `ACCOUNT_EMAIL`, which can send only from this address. Without it, `Forgot password?` does not show.
 - This sender is for email about the account. Never use it in `packages/harness`: Bots must not reach it.
 - Tests: `ACCOUNT_EMAIL_FROM` and `ACCOUNT_EMAIL_FAKE_URL` send each email to a local server. E2E: `vp run web#e2e e2e/reset-password.e2e.ts` (ports 3184, 4184, 4284, 4384).
+
+Account picture notes (#222):
+
+- No D1 migration, no secret, and no new binding. Deploy the Worker before the Desktop and mobile versions that use the picture.
+- E2E: `vp run web#e2e e2e/account-picture.e2e.ts` (ports 3187, 4187, 4287).
 
 Account email go-live (owner steps, not from an agent):
 

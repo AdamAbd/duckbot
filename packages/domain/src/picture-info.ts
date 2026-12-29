@@ -10,11 +10,16 @@ export interface PictureInfo {
 const ascii = (bytes: Uint8Array, at: number, length: number) =>
   String.fromCharCode(...bytes.subarray(at, at + length));
 
-/** 5 to 8: the picture is on its side. `undefined`: this segment of a JPEG is not Exif, or has no orientation. */
-function exifOrientation(view: DataView, at: number, end: number): number | undefined {
-  const tiff = at + 6;
-  if (tiff + 8 > end || view.getUint32(at) !== 0x45786966) return undefined;
-  const little = view.getUint16(tiff) === 0x4949;
+/**
+ * 1 to 8, and 5 to 8 is a picture on its side. `undefined`: no orientation. The data starts with `Exif` in a JPEG, and
+ * can start without it in a PNG and a WebP.
+ */
+export function exifOrientation(view: DataView, at: number, end: number): number | undefined {
+  if (at + 8 > end) return undefined;
+  const tiff = view.getUint32(at) === 0x45786966 ? at + 6 : at;
+  const order = tiff + 8 > end ? 0 : view.getUint16(tiff);
+  if (order !== 0x4949 && order !== 0x4d4d) return undefined;
+  const little = order === 0x4949;
   const list = tiff + view.getUint32(tiff + 4, little);
   if (list + 2 > end) return undefined;
   const count = view.getUint16(list, little);

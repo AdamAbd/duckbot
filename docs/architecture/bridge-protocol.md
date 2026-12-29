@@ -394,7 +394,7 @@ These routes are in `packages/data` (`contract.ts`). All use the web or Desktop 
 | `POST /api/desktops/pairing` | Start code Pairing (no auth). Section 3.3 |
 | `GET /api/desktops/pairing/<pairingId>` | Daemon polls Pairing (no auth) |
 | `POST /api/desktops/pairing/confirm` | Web confirms the code |
-| `GET /api/desktops` | List Desktops with presence, agents, and folders |
+| `GET /api/desktops` | List Desktops with presence, agents, folders, and color |
 | `GET /api/desktops/<desktopId>` | One Desktop |
 | `POST /api/desktops/<desktopId>/detect` | Run `agents.detect` now |
 | `DELETE /api/desktops/<desktopId>` | Unpair. The relay sends `revoked` and closes with `4403`. A repeated request is safe |

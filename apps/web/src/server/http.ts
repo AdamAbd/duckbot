@@ -91,6 +91,19 @@ export async function parseBody<T>(request: Request, schema: z.ZodType<T>): Prom
   return apiError("bad_request", parsed.error.issues[0]?.message ?? "Invalid request body");
 }
 
+/** The body, or `null` when it is too large. It stops the upload there: the length in the header can be wrong. */
+export async function readLimited(request: Request, maxBytes: number): Promise<ArrayBuffer | null> {
+  if (Number(request.headers.get("content-length")) > maxBytes) return null;
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  for await (const chunk of (request.body ?? []) as AsyncIterable<Uint8Array<ArrayBuffer>>) {
+    size += chunk.byteLength;
+    if (size > maxBytes) return null;
+    chunks.push(chunk);
+  }
+  return new Blob(chunks).arrayBuffer();
+}
+
 /** Run a handler for the signed-in User (cookie or bearer), or answer 401. */
 export function withUser(
   request: Request,

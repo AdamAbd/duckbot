@@ -4,7 +4,7 @@ import type { TaskStatus, TaskView } from "@duckbot/domain";
 import type { ComposerProps } from "@duckbot/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import {
   NavigationProvider,
@@ -39,7 +39,12 @@ vi.mock(
   "../../../ui/node_modules/react-native-safe-area-context/lib/commonjs/index.js",
   async () => (await vi.importActual<Mocks>(mocks)).safeArea,
 );
-// Its ES module does not load in Node.
+// Their ES modules do not load in Node.
+vi.mock("../../../ui/node_modules/@rn-primitives/avatar/dist/index.mjs", () => ({
+  Root: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  Image: () => null,
+  Fallback: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+}));
 vi.mock("../../../ui/node_modules/@rn-primitives/separator/dist/index.mjs", () => ({ Root: () => null }));
 vi.mock("@duckbot/ui", async (original) => {
   const native = await Promise.all(

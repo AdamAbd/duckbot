@@ -42,7 +42,7 @@ flowchart LR
 | **Durable Objects (SQLite)** | `BotAgent`, `UserHub`, `DesktopRelay`; Phase 2 adds `GroupDO` and `ChannelDO` | 1, 2 |
 | **Agents SDK (`agents` 0.35.x)** | Base `Agent` class as DO host: `schedule()`, `queue()`, SQLite, and WebSocket Hibernation (not experimental `@cloudflare/think`) | 1 |
 | **D1** + Drizzle ORM | Cross-entity directory and auth tables (see Data Placement) | 1 |
-| **R2** | Skill files (commit-SHA pinned), attachments, and Activity Log archives | 1 |
+| **R2** | Skill files (commit-SHA pinned), attachments, account pictures, and Activity Log archives | 1 |
 | **KV** | Coding Agent vendor policy and feature flags for zero-deploy kill switches ([ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md)). The last valid remote [Model catalog](./harness.md) | 1 |
 | **Vectorize** | Vector recall for Long-term Memory (up to 1,536 dimensions, 20M vectors per index) | 1 |
 | **AI Gateway** | Route per-request BYOK Keys to vendors ([paths](./harness.md)). For a gateway with authentication, the operator sets the Secret `AI_GATEWAY_TOKEN`. Duck Bot sends it as `cf-aig-authorization`, and only to `AI_GATEWAY_URL`. The gateway does caching, rate limiting, and logging of metadata only (each request sends `cf-aig-collect-log-payload: false`, so the gateway does not store prompts or replies; logs are stored in Workers Logs when the account creates its first gateway on or after September 24, 2026; older accounts use Legacy Logs) | 1 |
@@ -71,7 +71,7 @@ flowchart LR
 Mandatory DO rules:
 
 - **Derive every DO name from the authenticated session**, never from URL parameters (`twibbot/app` security rule).
-- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`, `continueBotDeletion`, `syncConversation`, `expireApproval`, `syncApprovalOnDesk`) because stored alarms depend on exact method names.
+- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`, `continueBotDeletion`, `syncConversation`, `expireApproval`, `syncApprovalOnDesk`, `cleanAccountPictures`) because stored alarms depend on exact method names.
 - **WebSocket Hibernation is always active (~10s idle) and DOs evict after ~70–140s idle.** Never keep durable state in JavaScript memory. Persist state to SQLite or `connection.state`, and wrap long operations in `keepAliveWhile()`.
 - **Accept only HTTPS and WSS.** Reject plain HTTP and WS connections.
 - **DO alarms have a 15-minute wall-time limit.** Dispatch long tasks asynchronously to Computer or Desktop and receive results as messages.
@@ -84,7 +84,7 @@ Mandatory DO rules:
 | **D1** (copy) | Summary of each conversation (`last_message_text`, `last_message_at`, `unread_count`, `read_at`) and `open_approvals` | The Sidebar reads all conversations without a call to each DO. See [Conversation Summary](#conversation-summary) |
 | **DO SQLite** | All per-Bot, per-User, and per-Group or Channel state (up to 10 GB per DO) | Transactional consistency with active turns and zero D1 latency |
 | **KV** | Coding Agent vendor policy, feature flags, and the remote Model catalog | Fast global reads and instant updates without deploys |
-| **R2** | Skill file contents, attachments, Activity Log archives | Large objects read infrequently |
+| **R2** | Skill file contents, attachments, account pictures, Activity Log archives | Large objects read infrequently |
 | **Vectorize** | Long-term Memory embeddings | Vector similarity search |
 
 ## Conversation Summary

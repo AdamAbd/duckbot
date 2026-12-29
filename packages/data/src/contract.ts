@@ -316,6 +316,9 @@ function route<
   return def;
 }
 
+/** The ID of the picture now. */
+const AccountPictureResponse = z.object({ picture: z.uuid().nullable() });
+
 /** Every HTTP route the Worker implements in this wave. */
 export const API = {
   // Generative UI (M4): a submitted OpenUI form passes server Zod before the chat uses it.
@@ -396,6 +399,28 @@ export const API = {
     body: UpdateAccountInput,
     response: User,
     summary: "Update name, IANA timezone, or Theme (`light`, `dark`, `system`) (Settings Account).",
+  }),
+  accountPicture: route({
+    method: "GET",
+    path: "/api/me/picture",
+    body: undefined,
+    response: z.instanceof(Blob),
+    summary: "The bytes of the account picture (`?id=` from `User.picture`), not JSON. Use `ApiClient.accountPicture`.",
+  }),
+  setAccountPicture: route({
+    method: "PUT",
+    path: "/api/me/picture",
+    body: undefined,
+    response: AccountPictureResponse,
+    summary:
+      "Save or replace the account picture. The body is the picture, not JSON. Use `ApiClient.setAccountPicture`.",
+  }),
+  removeAccountPicture: route({
+    method: "DELETE",
+    path: "/api/me/picture",
+    body: undefined,
+    response: AccountPictureResponse,
+    summary: "Remove the account picture.",
   }),
   listBots: route({
     method: "GET",

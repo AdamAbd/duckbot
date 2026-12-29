@@ -10,6 +10,9 @@ export type DuckCharacter = "chief-of-staff" | "code-bot" | "research-bot";
 /** Bot Tint of the bubbles in Groups and Channels (tokens `tint/*`). */
 export type BotTint = "chief-of-staff" | "research-bot" | "code-bot" | "blue" | "violet" | "pink" | "cyan" | "yellow";
 
+/** Color of a Desktop or a Computer, saved in the account. */
+export type ComputerColor = "violet" | "cyan" | "orange" | "green" | "pink" | "yellow" | "blue" | "gray";
+
 /** App and vendor logos (Figma `icon/brand-*`). */
 export type AppLogoName =
   | "anthropic"
