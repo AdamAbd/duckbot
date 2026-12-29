@@ -1,5 +1,5 @@
 import { useApiClient, useDesk, useMe, usePlatform } from "@duckbot/data";
-import { desktopAlert, type DeskItem } from "@duckbot/domain";
+import { TEST_NOTIFICATION, desktopAlert, type DeskItem } from "@duckbot/domain";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { useFeaturesConfig } from "./config";
 import { syncDesktop } from "./device-switch";
@@ -43,7 +43,8 @@ function DeskWatcher() {
       syncDesktop(api, storage),
       api.listBots().catch(() => []),
     ]);
-    if (!on) return;
+    // The server marks an item from the quiet hours. This stops an item from just before them.
+    if (!on || settings.quietNow) return;
     for (const item of items) {
       const { name, slug } = bots.find((b) => b.id === item.botId) ?? { name: "Your Bot", slug: "" };
       const text = desktopAlert(item, settings, { name, slug });
@@ -79,6 +80,12 @@ function DeskWatcher() {
     // Without the choice of the User and the switch, there is no alert. The next check tries again.
     void alert(added).catch(() => added.forEach(({ id }) => ids.delete(id)));
   });
+  const tests = data?.tests?.join();
+  // `Send a test` from each device. The server knows that this Desktop is on, and it sends a test in the quiet hours too.
+  useEffect(() => {
+    for (const id of tests?.split(",") ?? [])
+      if (claim(storage, id)) void platform.notify(TEST_NOTIFICATION).catch(() => undefined);
+  }, [tests, storage, platform]);
   // `dataUpdatedAt` changes with each answer, also when Desk is the same.
   useEffect(() => check(), [dataUpdatedAt]);
   return null;

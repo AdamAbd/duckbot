@@ -471,7 +471,7 @@ export function createApiClient(options: ApiClientOptions) {
       call("suggestions", { params: { bot }, query: { trigger, q } }),
 
     // ---- Desk, Usage, onboarding ----
-    listDesk: (filter: { bot?: string; type?: string } = {}) =>
+    listDesk: (filter: { bot?: string; type?: string; desktop?: "1" } = {}) =>
       call("listDesk", { query: { ...filter, [KNOWS_DATA_DOWNLOAD.name]: KNOWS_DATA_DOWNLOAD.value } }),
     getUsage: (days?: number) => call("getUsage", { query: { days: days === undefined ? undefined : String(days) } }),
     dismissDeskItem: (id: string) => call("dismissDeskItem", { params: { id } }),
@@ -534,6 +534,7 @@ export function createApiClient(options: ApiClientOptions) {
     listNotificationDevices: () => call("listNotificationDevices"),
     reportNotificationDevice: (body: RouteBody<"reportNotificationDevice">) =>
       call("reportNotificationDevice", { body }),
+    sendTestNotification: () => call("sendTestNotification"),
     switchNotificationDevice: (id: string, enabled: boolean) =>
       call("switchNotificationDevice", { params: { id }, body: { enabled } }),
     removeDevice: (token: string) => call("removeDevice", { body: { token } }),

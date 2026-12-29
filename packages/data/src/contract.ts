@@ -81,6 +81,7 @@ import {
   SurfaceMessageReactions,
   TaskStatus,
   TaskView,
+  TestNotificationResult,
   UpdateNotificationSettingsInput,
   VapidKeyResponse,
   InfisicalConfigInput,
@@ -224,6 +225,8 @@ export const TurnsQuery = z.object({
 export const DeskQuery = z.object({
   bot: z.string().optional(),
   type: DeskItemType.optional(),
+  /** A Desktop app asks: it is open, and it shows the test in the answer. */
+  desktop: z.literal("1").optional(),
   /** See `KNOWS_DATA_DOWNLOAD`. */
   downloads: z.string().optional(),
 });
@@ -871,7 +874,7 @@ export const API = {
     path: "/api/settings/notifications",
     body: undefined,
     response: NotificationSettings,
-    summary: "Settings Account -> Notifications.",
+    summary: "Settings -> Notifications, with the quiet hours and `quietNow`.",
   }),
   updateNotificationSettings: route({
     method: "PUT",
@@ -928,6 +931,14 @@ export const API = {
     body: SwitchDeviceInput,
     response: Ok,
     summary: "Turn one device on or off. 404 when it left the list, 409 when it blocks notifications.",
+  }),
+  sendTestNotification: route({
+    method: "POST",
+    path: "/api/notifications/send-test",
+    body: undefined,
+    response: TestNotificationResult,
+    summary:
+      "One notification to each device that is on, also in the quiet hours. 409 with `Nothing`, 429 after 5 tests.",
   }),
   removeDevice: route({
     method: "DELETE",

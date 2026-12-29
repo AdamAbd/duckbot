@@ -39,6 +39,7 @@ import type {
   TaskView,
 } from "@duckbot/domain";
 import {
+  DESKTOP_CHECK_MS,
   isFavorite,
   isOpenDelegation,
   MODEL_CATALOG,
@@ -989,25 +990,24 @@ export function useSuggestions(bot: string, trigger: "@" | "/" | null, q = "") {
 /** Desk has no socket: while the page is visible, it looks for answers from other Surfaces. */
 const DESK_REFRESH_MS = 10_000;
 
-/** For the alerts of the Desktop app: slower, because it runs all day. */
-const DESK_ALERT_REFRESH_MS = 30_000;
-
 /** `live`: for the Desk page. `background`: for the Desktop alerts, also while the window is hidden. */
 export function useDesk(
   filter: { bot?: string; type?: string } = {},
   { live = false, background = false }: { live?: boolean; background?: boolean } = {},
 ) {
   const api = useApiClient();
+  // This answer can have a test for this Desktop. Each reader of this key asks for it, because they share the answer.
+  const desktop = usePlatform().kind === "desktop" && !filter.bot && !filter.type;
   return useAuthQuery({
     queryKey: queryKeys.desk(filter.bot, filter.type),
-    queryFn: () => api.listDesk(filter),
+    queryFn: () => api.listDesk(desktop ? { desktop: "1" } : filter),
     ...(live
       ? {
           refetchInterval: DESK_REFRESH_MS,
           refetchOnWindowFocus: true,
         }
       : {}),
-    ...(background ? { refetchInterval: DESK_ALERT_REFRESH_MS, refetchIntervalInBackground: true } : {}),
+    ...(background ? { refetchInterval: DESKTOP_CHECK_MS, refetchIntervalInBackground: true } : {}),
   });
 }
 
@@ -2021,6 +2021,20 @@ export function useUpdateNotificationSettings() {
     mutationFn: (body: RouteBody<"updateNotificationSettings">) => api.updateNotificationSettings(body),
     networkMode: "always",
     onSuccess: (data) => qc.setQueryData(queryKeys.notificationSettings, data),
+  });
+}
+
+/** `Send a test`. This Desktop looks for the test at once, and does not wait for its next check of Desk. */
+export function useSendTestNotification() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const { kind } = usePlatform();
+  return useMutation({
+    mutationFn: () => api.sendTestNotification(),
+    networkMode: "always",
+    onSuccess: () => {
+      if (kind === "desktop") void qc.invalidateQueries({ queryKey: queryKeys.desk() });
+    },
   });
 }
 
