@@ -542,3 +542,10 @@ describe("Delete Bot (#86)", () => {
     }
   });
 });
+
+it("the User Menu opens the tab Notifications", async () => {
+  const app = openApp("/chat/research-bot");
+  fireEvent.click(await screen.findByRole("button", { name: "Account menu" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Notifications" }));
+  await waitFor(() => expect(app.search()).toEqual({ settings: "notifications" }));
+});
