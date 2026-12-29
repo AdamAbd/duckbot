@@ -24,6 +24,8 @@ import { processGroup, startServers, type Servers } from "../../web/e2e/servers"
  *    drag-and-drop file attachment (outside `<main>` does not navigate; inside `<main>` attaches once).
  * 4. `NOTHING_TO_REPORT` not displayed in thread and `lastReplyPreview` rendered in sidebar.
  * 5. Chat states (#53): refusal, a lost connection, and Stop keep the draft and the scroll position.
+ * 6. Alerts (#223): one alert on the Desk page for one Approval, and its click opens the card. The browser has no
+ *    system notifications, so the page gets the alert and sends the click (`platform/memory.ts`).
  */
 
 const desktopDir = fileURLToPath(new URL("..", import.meta.url));
@@ -68,6 +70,15 @@ async function waitForUrl(url: string, timeoutMs: number): Promise<void> {
     await new Promise((r) => setTimeout(r, 300));
   }
   throw new Error(`Timed out waiting for ${url}`);
+}
+
+async function until<T>(fn: () => Promise<T | undefined | false>): Promise<T> {
+  for (let i = 0; i < 100; i++) {
+    const value = await fn();
+    if (value) return value;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error("Timed out");
 }
 
 async function createAuthedApiClient(webUrl: string) {
@@ -301,5 +312,48 @@ describe("Linux Desktop SPA E2E", () => {
     await keepsDraftAfterRefusal(t);
     await sendsOnceAfterReconnect(t);
     await keepsPlaceAfterStop(t);
+  });
+
+  it("alerts one time on the Desk page, and a click opens that card", { timeout: 180_000 }, async () => {
+    const api = await createAuthedApiClient(servers.webUrl);
+    const bot = "chief-of-staff";
+    browser.js(`(location.hash = "#/chat/${bot}", true)`);
+    browser.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 30_000);
+    await until(async () => (await api.listTurns(bot)).every((t) => t.status !== "working"));
+    browser.typeInComposer(
+      `/tool create_routine {"title":"Reply to Dana","prompt":"/send dana@example.com Hello","schedule":"0 9 * * *"}`,
+    );
+    browser.press("Enter");
+    const create = await until(async () =>
+      (await api.listApprovals(bot, "pending")).find((a) => a.toolName === "create_routine"),
+    );
+    await api.resolveApproval(bot, create.id, { approved: true });
+    const routine = await until(async () =>
+      (await api.listRoutines()).routines.find((r) => r.title === "Reply to Dana"),
+    );
+    await until(async () => (await api.listTurns(bot)).every((t) => t.status !== "working"));
+
+    browser.js(
+      `(window.alerts = [], window.addEventListener("duckbot:notify", (e) => window.alerts.push(e.detail)), location.hash = "#/desk", true)`,
+    );
+    browser.waitFor(`!!document.querySelector('button[aria-label="Filter Desk"]')`, 15_000);
+    await api.runRoutineNow(bot, routine.id);
+    const item = await until(async () =>
+      (await api.listDesk()).needsYou.find((d) => d.type === "approval" && d.title.includes("dana@example.com")),
+    );
+    const alerts = `window.alerts.filter((a) => a.deskItemId === ${JSON.stringify(item.id)}).length`;
+    browser.waitFor(`${alerts} === 1`, 45_000);
+
+    browser.js(
+      `(window.dispatchEvent(new CustomEvent("duckbot:notification-action", { detail: ${JSON.stringify({ deskItemId: item.id, bot: "", action: "open" })} })), true)`,
+    );
+    browser.waitFor(
+      `location.hash === ${JSON.stringify(`#/desk?item=${item.id}`)} && !!document.querySelector('[data-slot="page-content"] .ring-2')?.innerText.includes("dana@example.com")`,
+      15_000,
+    );
+    // The page also loads Desk each 10 seconds. The alert does not come again.
+    await new Promise((done) => setTimeout(done, 12_000));
+    expect(browser.js<number>(alerts)).toBe(1);
+    expect((await api.listApprovals(bot)).find((a) => a.id === item.refId)?.status).toBe("pending");
   });
 });

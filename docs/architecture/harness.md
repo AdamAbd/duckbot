@@ -513,7 +513,17 @@ The User can turn on a warning for Coding Agent limits in Usage. M23 adds one ch
 A new Coding Agent limit warning appears in Desk when a Desktop report crosses the selected percent.
 The daily Run warning for each Bot stays separate.
 
-Phase 1 Desktop native notifications have no action buttons. A click opens the Desktop app, and the tray menu keeps the kill switch. Phase 2 adds Desktop notification action buttons in Rust on macOS because the Tauri notification plugin supports actions on mobile only.
+**A click only opens the item.** It opens `/desk?item=<id>` on web, Desktop, and mobile. It never answers. Only `Approve`, `Deny`, or an action on the card answers. The Toast in the app has the button `Open` for the same address.
+
+**Desktop alerts (#223):**
+
+- The Desktop app looks for new Desk items each 30 seconds, on every page and with a hidden window. An open chat makes it faster.
+- One item gives one alert on each Desktop, also with more than one chat or window open. Items from before the start of the app give no alert. They wait in Desk.
+- Before each alert, the app reads the selected card from the server and the switch `This Desktop` on the device. If the card does not load, the app tries again and shows no alert until then. An alert that the choice stopped does not come later.
+- A chat Approval gives no alert if a Surface had the chat open when the Bot asked, as for a push. Usage warnings and Dreaming summaries give no alert.
+- On macOS, an Approval that a notification can show has `Approve` and `Deny`. All other alerts have no buttons.
+- The notification plugin reports the click on macOS, Windows, and Linux, so the click opens the card. Windows reports it only while the notification is on the screen, not from the Action Center. On Linux, the notification service of the system must report clicks. If a system reports no click, the User opens the app and finds the item in Desk.
+- `backgroundThrottling` is off, so macOS 14 and later do not stop the alerts of a hidden window. An earlier macOS can stop them until the User opens the window.
 
 Users manage notifications in Settings -> `Notifications`. This tab is in the `You` group. Web, Desktop, and mobile show the same page:
 
@@ -528,7 +538,7 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 - **States:** A notice is first if this device is off for the first time or if the browser or OS blocks notifications. The first-time notice does not show with `Nothing`. `Turn on` asks for the permission. If the User closes that question, the device stays off without an error. A failed device update shows on its row with `Try again`. A failed save shows one Toast, and the last choice comes back.
 - **Two states:** The choice belongs to the account. The permission, the registration, and the support belong to this device. If one of them does not load or fails, the User can still change the other.
 - **Saved values:** The server saves `needsYou` and `doneWhileAway`. `Needs you` = on and off. `Everything` = on and on. `Nothing` = off and off. The pair off and on is `Everything` at each read (`NotificationSettings` in `packages/domain`), so no saved data changes. An earlier app has two switches. There, `Needs you` goes on again if the User turns it off while `Done while you were away` is on. The User must turn off `Done while you were away` first.
-- **Planned:** The current code has the tab, the three cards, and one switch for the current device (#219). `Everything` shows results only in an open app. [phase-3-notifications.md](../roadmap/phase-3-notifications.md) covers the push of results, the device list, the test, and quiet hours.
+- **Planned:** The current code has the tab, the three cards, one switch for the current device (#219), and the Desktop alerts (#223). `Everything` shows results only in an open app. [phase-3-notifications.md](../roadmap/phase-3-notifications.md) covers the push of results, the device list, the test, and quiet hours.
 
 **Task** is a work unit with status `todo -> in_progress -> blocked -> done`, one assigned Bot, an origin, and optional dependencies.
 
@@ -587,7 +597,7 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
   - The values come from the server and the Desktop, never from the text of a Coding Agent or a Model. A value that is not known shows `Not known`.
   - The account is one of four fixed texts, for example `Your API key`. It never contains a token, a key, or an account name.
   - A notification and the docked card have no `Approve` button. The User answers on the full card, in chat or on Desk. The same rule applies to a Routine change, a Trigger change, and `send_email`.
-  - A notification also has no `Approve` and no `Deny` for an App tool, an MCP tool, a terminal command, a Skill script, and a Report, which gets a public link. The owner decided this on 29 December 2026. On web and mobile, a click opens the Approval in Desk. On Desktop, a click opens only the app. The cards in chat and in Desk keep their buttons.
+  - A notification also has no `Approve` and no `Deny` for an App tool, an MCP tool, a terminal command, a Skill script, and a Report, which gets a public link. The owner decided this on 29 December 2026. A click opens the Approval in Desk. The cards in chat and in Desk keep their buttons.
   - An earlier notification can still show `Approve` for these actions. The server refuses that answer from the web service worker, which it knows by the `Referer`. The Desktop and mobile apps read the Desk item first, and open Desk.
   - If the computer, the folder, the branch, or the account changes before the answer, the Run does not start.
   - `Run folder` is the folder where the Run started. If the Desktop knows that the command uses another folder, the card shows that folder too.

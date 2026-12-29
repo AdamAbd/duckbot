@@ -43,9 +43,11 @@ async function openUrl(url) {
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   for (const client of windows) {
     if ("focus" in client) {
-      await client.focus();
-      if ("navigate" in client) await client.navigate(url).catch(() => undefined);
-      return;
+      await client.focus().catch(() => undefined);
+      // It refuses a page that this worker does not control. Then a new window shows the item.
+      const opened = "navigate" in client && (await client.navigate(url).then(Boolean, () => false));
+      if (opened) return;
+      break;
     }
   }
   await self.clients.openWindow(url);

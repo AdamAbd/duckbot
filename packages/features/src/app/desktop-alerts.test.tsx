@@ -1,0 +1,158 @@
+// @vitest-environment jsdom
+import { ApiClientProvider, PlatformProvider, createBrowserPlatform, type Platform } from "@duckbot/data";
+import { NOTIFICATION_CHOICES, type NotificationChoice } from "@duckbot/domain";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { BOT, USER, fakeClient, fakeStorage } from "../screens/settings/test-utils";
+import { FeaturesRoot } from "./config";
+import { DesktopAlerts } from "./desktop-alerts";
+
+const item = (id: string, more: Record<string, unknown> = {}) => ({
+  id,
+  type: "approval",
+  botId: BOT.id,
+  refId: `apr_${id}`,
+  title: "Send",
+  body: "",
+  state: "open",
+  meta: { toolName: "echo_send" },
+  createdAt: "2026-12-29T10:00:00.000Z",
+  updatedAt: "2026-12-29T10:00:00.000Z",
+  ...more,
+});
+type Item = ReturnType<typeof item>;
+
+let server: { items: Item[]; choice: NotificationChoice; failures: number };
+let values: Map<string, string>;
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  server = { items: [], choice: "needs-you", failures: 0 };
+  values = new Map();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+const wait = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+/** The next check of Desk. */
+const check = () => wait(31_000);
+
+/** One window of the app on a page without a chat. */
+async function openWindow(kind: Platform["kind"] = "desktop") {
+  const notify = vi.fn(async (_input: Parameters<Platform["notify"]>[0]) => undefined);
+  const listDesk = vi.fn(async () => ({
+    needsYou: server.items.filter((i) => i.state === "open"),
+    doneWhileAway: server.items.filter((i) => i.state !== "open"),
+  }));
+  const client = fakeClient({
+    me: async () => ({ user: USER, bots: [BOT] }),
+    listBots: async () => [BOT],
+    listDesk,
+    getNotificationSettings: async () => {
+      if (server.failures-- > 0) throw new Error("offline");
+      return NOTIFICATION_CHOICES[server.choice];
+    },
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <ApiClientProvider client={client}>
+        <PlatformProvider platform={{ ...createBrowserPlatform(), kind, notify }}>
+          <FeaturesRoot config={{ storage: fakeStorage(values) }}>
+            <DesktopAlerts />
+          </FeaturesRoot>
+        </PlatformProvider>
+      </ApiClientProvider>
+    </QueryClientProvider>,
+  );
+  if (kind === "desktop") await waitFor(() => expect(listDesk).toHaveBeenCalled());
+  await wait(100);
+  return { notify, listDesk, ids: () => notify.mock.calls.map(([n]) => n.deskItemId) };
+}
+
+it("shows one alert for a new item, and none for the items from before the start", async () => {
+  server.items = [item("old")];
+  const app = await openWindow();
+  await check();
+  expect(app.notify).not.toHaveBeenCalled();
+
+  server.items = [item("new"), ...server.items];
+  await check();
+  await check();
+  expect(app.notify).toHaveBeenCalledTimes(1);
+  expect(app.notify).toHaveBeenCalledWith({
+    title: BOT.name,
+    body: "Needs your approval.",
+    deskItemId: "new",
+    approval: { deskItemId: "new", bot: BOT.slug },
+  });
+});
+
+it("shows one alert with two open windows", async () => {
+  const [a, b] = [await openWindow(), await openWindow()];
+  server.items = [item("new")];
+  await check();
+  expect([...a.ids(), ...b.ids()]).toEqual(["new"]);
+});
+
+it("has no buttons for a request that the User must read first", async () => {
+  const app = await openWindow();
+  server.items = [item("command", { meta: { toolName: "terminal" } })];
+  await check();
+  expect(app.ids()).toEqual(["command"]);
+  expect(app.notify.mock.calls[0]![0]).not.toHaveProperty("approval");
+});
+
+it("obeys the card that is saved now, and the switch of this Desktop", async () => {
+  const app = await openWindow();
+  server.choice = "nothing";
+  server.items = [item("a")];
+  await check();
+  server.choice = "everything";
+  server.items = [item("b", { type: "routine", state: "resolved" }), ...server.items];
+  await check();
+  expect(app.ids()).toEqual(["b"]);
+
+  values.set("duckbot.deviceEnabled", "off");
+  server.items = [item("c"), ...server.items];
+  await check();
+  // The alert of that time does not come later.
+  values.set("duckbot.deviceEnabled", "on");
+  await check();
+  expect(app.ids()).toEqual(["b"]);
+  server.items = [item("d"), ...server.items];
+  await check();
+  expect(app.ids()).toEqual(["b", "d"]);
+});
+
+it("tries again when it cannot read the card, also if Desk did not change", async () => {
+  const app = await openWindow();
+  server.failures = 1;
+  server.items = [item("new")];
+  await check();
+  expect(app.notify).not.toHaveBeenCalled();
+  await check();
+  expect(app.ids()).toEqual(["new"]);
+});
+
+it("shows no alert for an old result that comes back into the list", async () => {
+  server.choice = "everything";
+  server.items = [item("newest", { type: "routine", state: "resolved" })];
+  const app = await openWindow();
+  const old = "2026-12-01T10:00:00.000Z";
+  server.items = [item("old", { type: "routine", state: "resolved", createdAt: old, updatedAt: old })];
+  await check();
+  expect(app.notify).not.toHaveBeenCalled();
+});
+
+it("does nothing on web, which has Web Push", async () => {
+  const app = await openWindow("web");
+  await check();
+  expect(app.listDesk).not.toHaveBeenCalled();
+});

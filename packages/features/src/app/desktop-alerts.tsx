@@ -1,0 +1,76 @@
+import { useApiClient, useDesk, useMe, usePlatform } from "@duckbot/data";
+import { desktopAlert, type DeskItem } from "@duckbot/domain";
+import { useEffect, useEffectEvent, useRef } from "react";
+import { isDesktopOn } from "../screens/settings/this-device";
+import { useFeaturesConfig } from "./config";
+import type { UiStorage } from "./user-text";
+
+/** The items that this Desktop showed, newest last. The windows of the app share it. */
+const SHOWN_KEY = "duckbot.desktopAlerts";
+const SHOWN_LIMIT = 100;
+
+/** False: another window showed this item. */
+function claim(storage: UiStorage, id: string): boolean {
+  const shown = (storage.get(SHOWN_KEY) ?? "").split(",").filter(Boolean);
+  if (shown.includes(id)) return false;
+  storage.set(SHOWN_KEY, [...shown, id].slice(-SHOWN_LIMIT).join(","));
+  return true;
+}
+
+/**
+ * The alerts of the Desktop app, on every page (M43). Desk is the only source, so one item gives one alert, with
+ * or without an open chat. `Run started` is not here: the Rust side always shows it.
+ */
+export function DesktopAlerts() {
+  const { kind } = usePlatform();
+  const userId = useMe().data?.user.id;
+  return kind === "desktop" && userId ? <DeskWatcher key={userId} /> : null;
+}
+
+function DeskWatcher() {
+  const api = useApiClient();
+  const platform = usePlatform();
+  const { storage } = useFeaturesConfig();
+  const { data, dataUpdatedAt } = useDesk({}, { background: true });
+  /** `since`: the list has only the newest results, so an old one can come back into it. */
+  const known = useRef<{ ids: Set<string>; since: string }>(null);
+
+  const alert = async (items: DeskItem[]) => {
+    // Another Surface can change the choice, so ask before each alert.
+    const [settings, bots] = await Promise.all([api.getNotificationSettings(), api.listBots().catch(() => [])]);
+    if (!isDesktopOn(storage)) return;
+    for (const item of items) {
+      const { name, slug } = bots.find((b) => b.id === item.botId) ?? { name: "Your Bot", slug: "" };
+      const text = desktopAlert(item, settings, { name, slug });
+      if (!text || !claim(storage, item.id)) continue;
+      void platform
+        .notify({
+          title: text.title,
+          body: text.body,
+          deskItemId: item.id,
+          ...(text.approve && slug ? { approval: { deskItemId: item.id, bot: slug } } : {}),
+        })
+        .catch(() => undefined);
+    }
+  };
+
+  const check = useEffectEvent(() => {
+    if (!data) return;
+    const items = [...data.needsYou, ...data.doneWhileAway];
+    if (!known.current) {
+      // What waited before the start is on Desk and in the badge of the sidebar.
+      const since = items.reduce((last, i) => (i.updatedAt > last ? i.updatedAt : last), "");
+      known.current = { ids: new Set(items.map((i) => i.id)), since };
+      return;
+    }
+    const { ids, since } = known.current;
+    const added = items.filter((i) => !ids.has(i.id) && i.createdAt >= since);
+    if (added.length === 0) return;
+    for (const { id } of added) ids.add(id);
+    // Without the choice of the User, there is no alert. The next check tries again.
+    void alert(added).catch(() => added.forEach(({ id }) => ids.delete(id)));
+  });
+  // `dataUpdatedAt` changes with each answer, also when Desk is the same.
+  useEffect(() => check(), [dataUpdatedAt]);
+  return null;
+}

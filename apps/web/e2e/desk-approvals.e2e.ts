@@ -70,8 +70,8 @@ const sends = async () =>
   (await api.listTurns(COS)).flatMap((t) => t.steps).filter((s) => s.toolName === "echo_send" && s.status === "done")
     .length;
 
-/** Press `Approve` on a notification from before #267, inside the real service worker. */
-async function approveInServiceWorker(approvalId: string) {
+/** A click on a notification inside the real service worker. `action`: its button. Returns the status of the answer. */
+async function clickInServiceWorker(data: object, action = "") {
   const cdp = execFileSync("agent-browser", ["--session", SESSION, "get", "cdp-url"], { encoding: "utf8" }).trim();
   const socket = new WebSocket(cdp);
   await new Promise((done, fail) => {
@@ -100,7 +100,7 @@ async function approveInServiceWorker(approvalId: string) {
       targetId: worker!.targetId,
       flatten: true,
     });
-    // `openUrl` needs a real click, so only the answer of the server counts here.
+    // A new window needs a real click. The change of the address in an open window does not.
     const expression = `(async () => {
       const real = self.fetch;
       let status;
@@ -108,8 +108,8 @@ async function approveInServiceWorker(approvalId: string) {
       const click = new Event("notificationclick");
       const waits = [];
       Object.assign(click, {
-        action: "approve",
-        notification: { close() {}, data: { url: "/desk", approval: ${JSON.stringify({ bot: COS, id: approvalId })} } },
+        action: ${JSON.stringify(action)},
+        notification: { close() {}, data: ${JSON.stringify(data)} },
         waitUntil: (work) => waits.push(work),
       });
       self.dispatchEvent(click);
@@ -127,6 +127,10 @@ async function approveInServiceWorker(approvalId: string) {
     socket.close();
   }
 }
+
+/** Press `Approve` on a notification from before #267. */
+const approveInServiceWorker = (id: string) =>
+  clickInServiceWorker({ url: "/desk", approval: { bot: COS, id } }, "approve");
 
 beforeAll(async () => {
   servers = await startServers({ webPort: 3141, emulatePort: 4141, fakePort: 4241 });
@@ -275,5 +279,33 @@ describe("a chat Approval on Desk", () => {
     const message = await request("/send lina@example.com Fifth", "echo_send");
     expect(await approveInServiceWorker(message.id)).toBe(200);
     expect((await api.listApprovals(COS)).find((p) => p.id === message.id)?.status).toBe("approved");
+  }, 120_000);
+
+  // The service worker of the test before controls the page.
+  it("opens the card of a notification, and its result after the answer (#223)", async () => {
+    const approval = await ask("Sixth");
+    const item = (await api.listDesk()).needsYou.find((d) => d.refId === approval.id)!;
+    const url = `/desk?item=${item.id}`;
+    const target = `document.querySelector('[data-slot="page-content"] .ring-2')`;
+    const inView = `(() => { const r = ${target}.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; })()`;
+    a.open(`${servers.webUrl}/tasks`);
+    a.waitFor(`!!navigator.serviceWorker.controller`, 30_000);
+    // No answer goes to the server.
+    expect(await clickInServiceWorker({ url, approval: { bot: COS, id: approval.id } })).toBeUndefined();
+    a.waitFor(`location.pathname + location.search === ${JSON.stringify(url)}`, 30_000);
+    a.waitFor(`!!${target} && ${target}.innerText.includes("Sixth") && ${inView}`, 30_000);
+    shot("notification-target");
+    a.waitFor(`!${target}`, 10_000);
+    expect((await api.listApprovals(COS)).find((p) => p.id === approval.id)?.status).toBe("pending");
+
+    await api.resolveApproval(COS, approval.id, { approved: false });
+    await until(async () => (await api.listDesk()).doneWhileAway.find((d) => d.id === item.id));
+    await api.dismissDeskItem(item.id);
+    a.open(`${servers.webUrl}${url}`);
+    a.waitFor(`!!${target} && ${target}.innerText.includes("You denied") && ${buttons("Approve")} === 0`, 30_000);
+    shot("notification-answered");
+    a.open(`${servers.webUrl}/desk?item=desk_unknown`);
+    a.waitFor(page("Item no longer available"), 30_000);
+    shot("notification-gone");
   }, 120_000);
 });

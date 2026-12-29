@@ -84,6 +84,7 @@ pub fn run() {
         ])
         .setup(move |app| {
             tray::build(app)?;
+            notify_actions::on_click(app.handle())?;
             // Bridge daemon: lives in the tray, survives window close, reconnects when paired.
             bridge::install(app, api_url_override.as_deref())?;
 

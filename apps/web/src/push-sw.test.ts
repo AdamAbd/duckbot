@@ -1,0 +1,49 @@
+import { readFileSync } from "node:fs";
+import { expect, it, vi } from "vite-plus/test";
+
+const SOURCE = readFileSync(new URL("../public/push-sw.js", import.meta.url), "utf8");
+
+/** One click on a notification in the real service worker file. */
+async function click(windows: object[], action = "") {
+  const handlers = new Map<string, (event: object) => void>();
+  const openWindow = vi.fn(async () => null);
+  const self = {
+    addEventListener: (name: string, handler: (event: object) => void) => handlers.set(name, handler),
+    clients: { matchAll: async () => windows, openWindow },
+  };
+  const fetch = vi.fn(async () => ({ ok: true }));
+  // oxlint-disable-next-line no-new-func -- a service worker is a script, not a module
+  new Function("self", "fetch", SOURCE)(self, fetch);
+  const waits: Promise<unknown>[] = [];
+  handlers.get("notificationclick")!({
+    action,
+    notification: { close() {}, data: { url: "/desk?item=desk_1", approval: { bot: "alex", id: "apr_1" } } },
+    waitUntil: (work: Promise<unknown>) => waits.push(work),
+  });
+  await Promise.all(waits);
+  return { openWindow, fetch };
+}
+
+it("opens the item in the open window, and a click alone never answers", async () => {
+  const page = { focus: vi.fn(async () => page), navigate: vi.fn(async () => page) };
+  const { openWindow, fetch } = await click([page]);
+  expect(page.focus).toHaveBeenCalled();
+  expect(page.navigate).toHaveBeenCalledWith("/desk?item=desk_1");
+  expect(openWindow).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("opens a new window when there is none, or when the open one refuses", async () => {
+  expect((await click([])).openWindow).toHaveBeenCalledWith("/desk?item=desk_1");
+  const page = { focus: async () => page, navigate: () => Promise.reject(new TypeError("not controlled")) };
+  expect((await click([page])).openWindow).toHaveBeenCalledWith("/desk?item=desk_1");
+});
+
+it("answers only after Approve or Deny", async () => {
+  const { fetch, openWindow } = await click([], "deny");
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/bots/alex/approvals/apr_1",
+    expect.objectContaining({ method: "POST", body: JSON.stringify({ approved: false }) }),
+  );
+  expect(openWindow).not.toHaveBeenCalled();
+});

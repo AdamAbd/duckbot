@@ -125,7 +125,7 @@ import { APP_TOOLS_CHECKED_ON, appTools as appToolGroups } from "@duckbot/domain
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/user-hub";
 import { Agent, getAgentByName } from "agents";
-import { and, asc, eq, isNotNull, isNull, lt, lte } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lt, lte, or } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import {
   ComposioClient,
@@ -2023,16 +2023,19 @@ export class UserHub extends Agent<HarnessEnv> {
       .from(schema.deskItems)
       .where(and(eq(schema.deskItems.type, input.type), eq(schema.deskItems.refId, input.refId)))
       .get();
+    // Desktop alerts read it (`desktopAlert`). The first call decides, as for the push.
+    const quiet = existing ? !!(existing.meta as Record<string, string> | null)?.["quiet"] : !notify;
+    const meta = quiet ? { ...input.meta, quiet: "1" } : input.meta;
     if (existing) {
       this.db
         .update(schema.deskItems)
-        .set({ title: input.title, body: input.body, state: input.state, meta: input.meta, updatedAt: nowMs })
+        .set({ title: input.title, body: input.body, state: input.state, meta, updatedAt: nowMs })
         .where(eq(schema.deskItems.id, existing.id))
         .run();
     } else {
       this.db
         .insert(schema.deskItems)
-        .values({ id: `desk_${crypto.randomUUID()}`, ...input, createdAt: nowMs, updatedAt: nowMs })
+        .values({ id: `desk_${crypto.randomUUID()}`, ...input, meta, createdAt: nowMs, updatedAt: nowMs })
         .run();
     }
     const row = this.db
@@ -2092,8 +2095,15 @@ export class UserHub extends Agent<HarnessEnv> {
     return { needsYou, doneWhileAway };
   }
 
+  /** `id` of the item, or of its Approval: a Task links to the Approval. Also an item that the User closed. */
   async getDeskItem(id: string): Promise<DeskItem | null> {
-    const row = this.db.select().from(schema.deskItems).where(eq(schema.deskItems.id, id)).get();
+    const row = this.db
+      .select()
+      .from(schema.deskItems)
+      .where(
+        or(eq(schema.deskItems.id, id), and(eq(schema.deskItems.type, "approval"), eq(schema.deskItems.refId, id))),
+      )
+      .get();
     return row ? this.toDeskItem(row) : null;
   }
 

@@ -1,4 +1,4 @@
-import { createDocumentTheme, type Platform } from "@duckbot/data";
+import { createDocumentTheme, type NotificationAction, type Platform } from "@duckbot/data";
 
 /**
  * In-memory platform for tests and for `vp dev` in a plain browser (no Tauri). Nothing
@@ -18,7 +18,13 @@ export function createMemoryPlatform(overrides: Partial<Platform> = {}): Platfor
         token = null;
       },
     },
-    notify: async () => {},
+    // The E2E tests read the alerts and send the clicks of the system.
+    notify: async (input) => void window.dispatchEvent(new CustomEvent("duckbot:notify", { detail: input })),
+    onNotificationAction: async (handler) => {
+      const onAction = (event: Event) => handler((event as CustomEvent<NotificationAction>).detail);
+      window.addEventListener("duckbot:notification-action", onAction);
+      return () => window.removeEventListener("duckbot:notification-action", onAction);
+    },
     openExternal: async () => {},
     onDeepLink: async (handler) => {
       deepLinkHandlers.add(handler);
