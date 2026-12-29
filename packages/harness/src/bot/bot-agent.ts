@@ -152,6 +152,7 @@ import { makePicturesTool, Pictures, type PaidCall } from "./pictures";
 import { ReactionStore } from "./reaction-store";
 import { QUOTE_PROMPT, quotedTexts } from "../turn/quotes";
 import { oneEmoji, REACTION_PROMPT, reactionReply } from "../turn/reactions";
+import { BOT_TABLES, readExportPage, type BotTable, type ExportPage } from "../data-download/tables";
 import { modelDreamPlanner, recallPrompt, type DreamPlanner } from "../memory/dreaming";
 import { MemoryConflictError, MemoryStore, redactLikelySecrets } from "../memory/memory-store";
 import { memoryTools } from "../memory/tools";
@@ -3504,6 +3505,14 @@ export class BotAgent extends Agent<HarnessEnv> {
       // Before the file, because the file joins lines. And after it, because the file joins texts.
       const file = botExportFile(cleanStrings({ memory, messages }, clean), slug);
       return { ...file, content: clean(file.content) };
+    });
+  }
+
+  /** One page for `Download your data` (M42). `UserHub` removes the Secret values. */
+  async exportPage(table: BotTable, after: number): Promise<ExportPage> {
+    return rpc(() => {
+      if (this.deletion) throw codedError("not_found", "Bot not found");
+      return readExportPage(this.ctx.storage.sql, BOT_TABLES[table], after);
     });
   }
 

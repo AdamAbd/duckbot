@@ -68,6 +68,7 @@ export const deskItems = sqliteTable(
         "routine",
         "channel-reply",
         "dreaming",
+        "data-download",
       ],
     }).notNull(),
     botId: text("bot_id").notNull(),
@@ -312,3 +313,60 @@ export const botDeletions = sqliteTable("bot_deletions", {
   scheduleId: text("schedule_id"),
   startedAt: ms("started_at").notNull(),
 });
+
+// ---------------------------------------------------------------------------------------------
+// `Download your data` (M42). Places and sizes only: the content is in R2 (`dataDownloadFolder`).
+// ---------------------------------------------------------------------------------------------
+
+/** One row for each file, until its R2 objects are gone (packages/harness/src/data-download/). */
+export const dataDownloads = sqliteTable("data_downloads", {
+  id: text("id").primaryKey(),
+  /** `removed`: stopped, too old, or replaced. The row goes away after the objects. */
+  status: text("status", { enum: ["preparing", "ready", "failed", "removed"] }).notNull(),
+  /** JSON `Source[]`: what to collect, in this order. Null: not planned yet. */
+  plan: text("plan", { mode: "json" }),
+  /** JSON `Position`: the next step. */
+  position: text("position", { mode: "json" }).notNull(),
+  /** Upload in parts that is open now. */
+  uploadId: text("upload_id"),
+  /** Bytes of the complete file. */
+  size: integer("size"),
+  /** R2 can still have objects of this download. */
+  hasObjects: integer("has_objects", { mode: "boolean" }).default(true).notNull(),
+  /** Failed attempts of this step. */
+  attempts: integer("attempts").default(0).notNull(),
+  /** `agents` schedule id of the alarm that continues the work. */
+  scheduleId: text("schedule_id"),
+  createdAt: ms("created_at").notNull(),
+  expiresAt: ms("expires_at"),
+});
+
+/** One file inside the ZIP file. */
+export const dataDownloadEntries = sqliteTable(
+  "data_download_entries",
+  {
+    downloadId: text("download_id").notNull(),
+    seq: integer("seq").notNull(),
+    path: text("path").notNull(),
+    crc: integer("crc").notNull(),
+    size: integer("size").notNull(),
+    /** Number of records. Null: not a list. */
+    records: integer("records"),
+    /** The content is in the objects `firstPiece`, `firstPiece + 1`, and so on. */
+    firstPiece: integer("first_piece").notNull(),
+    /** JSON `number[]`: bytes of each object. */
+    pieces: text("pieces", { mode: "json" }).$type<number[]>().notNull(),
+  },
+  (t) => [uniqueIndex("data_download_entries_uq").on(t.downloadId, t.seq)],
+);
+
+/** Parts of the upload that R2 has. */
+export const dataDownloadParts = sqliteTable(
+  "data_download_parts",
+  {
+    downloadId: text("download_id").notNull(),
+    part: integer("part").notNull(),
+    etag: text("etag").notNull(),
+  },
+  (t) => [uniqueIndex("data_download_parts_uq").on(t.downloadId, t.part)],
+);

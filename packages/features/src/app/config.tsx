@@ -36,7 +36,7 @@ export interface FeaturesConfig {
   /** OAuth providers the server enables (web: `VITE_DUCKBOT_AUTH_PROVIDERS`). Default: none. */
   socialProviders?: ReadonlyArray<"google" | "github">;
   /** Web: leave the SPA for an OAuth URL in the same tab. Others use `platform.openExternal`. */
-  openWebAccount?: () => Promise<void>;
+  openWebAccount?: (page?: "download") => Promise<void>;
   openInPlace?: (url: string) => void;
   /**
    * Mobile: run Google/GitHub sign-in to the end (system browser auth session, deep link, code

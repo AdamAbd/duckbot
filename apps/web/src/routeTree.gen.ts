@@ -55,6 +55,7 @@ import { Route as ApiMcpIdRouteImport } from './routes/api/mcp.$id'
 import { Route as ApiMcpCallbackRouteImport } from './routes/api/mcp.callback'
 import { Route as ApiMcpClientMetadataRouteImport } from './routes/api/mcp.client-metadata'
 import { Route as ApiMcpSignInsRouteImport } from './routes/api/mcp.sign-ins'
+import { Route as ApiMeDataDownloadRouteImport } from './routes/api/me.data-download'
 import { Route as ApiMePictureRouteImport } from './routes/api/me.picture'
 import { Route as ApiNotificationsDevicesRouteImport } from './routes/api/notifications.devices'
 import { Route as ApiNotificationsSubscriptionsRouteImport } from './routes/api/notifications.subscriptions'
@@ -121,6 +122,7 @@ import { Route as ApiMcpIdRefreshRouteImport } from './routes/api/mcp.$id.refres
 import { Route as ApiMcpIdSignInRouteImport } from './routes/api/mcp.$id.sign-in'
 import { Route as ApiMcpIdToolsRouteImport } from './routes/api/mcp.$id.tools'
 import { Route as ApiMcpSignInsIdRouteImport } from './routes/api/mcp.sign-ins.$id'
+import { Route as ApiMeDataDownloadFileRouteImport } from './routes/api/me.data-download.file'
 import { Route as ApiNotificationsDevicesIdRouteImport } from './routes/api/notifications.devices.$id'
 import { Route as ApiNotificationsDevicesCurrentRouteImport } from './routes/api/notifications.devices.current'
 import { Route as ApiSettingsConfirmProviderRouteImport } from './routes/api/settings.confirm.provider'
@@ -400,6 +402,11 @@ const ApiMcpSignInsRoute = ApiMcpSignInsRouteImport.update({
   id: '/sign-ins',
   path: '/sign-ins',
   getParentRoute: () => ApiMcpRoute,
+} as any)
+const ApiMeDataDownloadRoute = ApiMeDataDownloadRouteImport.update({
+  id: '/data-download',
+  path: '/data-download',
+  getParentRoute: () => ApiMeRoute,
 } as any)
 const ApiMePictureRoute = ApiMePictureRouteImport.update({
   id: '/picture',
@@ -745,6 +752,11 @@ const ApiMcpSignInsIdRoute = ApiMcpSignInsIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => ApiMcpSignInsRoute,
 } as any)
+const ApiMeDataDownloadFileRoute = ApiMeDataDownloadFileRouteImport.update({
+  id: '/file',
+  path: '/file',
+  getParentRoute: () => ApiMeDataDownloadRoute,
+} as any)
 const ApiNotificationsDevicesIdRoute =
   ApiNotificationsDevicesIdRouteImport.update({
     id: '/$id',
@@ -1070,6 +1082,7 @@ export interface FileRoutesByFullPath {
   '/api/mcp/callback': typeof ApiMcpCallbackRoute
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
+  '/api/me/data-download': typeof ApiMeDataDownloadRouteWithChildren
   '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
@@ -1136,6 +1149,7 @@ export interface FileRoutesByFullPath {
   '/api/mcp/$id/sign-in': typeof ApiMcpIdSignInRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
+  '/api/me/data-download/file': typeof ApiMeDataDownloadFileRoute
   '/api/notifications/devices/$id': typeof ApiNotificationsDevicesIdRoute
   '/api/notifications/devices/current': typeof ApiNotificationsDevicesCurrentRoute
   '/api/settings/confirm/provider': typeof ApiSettingsConfirmProviderRoute
@@ -1233,6 +1247,7 @@ export interface FileRoutesByTo {
   '/api/mcp/callback': typeof ApiMcpCallbackRoute
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
+  '/api/me/data-download': typeof ApiMeDataDownloadRouteWithChildren
   '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
@@ -1299,6 +1314,7 @@ export interface FileRoutesByTo {
   '/api/mcp/$id/sign-in': typeof ApiMcpIdSignInRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
+  '/api/me/data-download/file': typeof ApiMeDataDownloadFileRoute
   '/api/notifications/devices/$id': typeof ApiNotificationsDevicesIdRoute
   '/api/notifications/devices/current': typeof ApiNotificationsDevicesCurrentRoute
   '/api/settings/confirm/provider': typeof ApiSettingsConfirmProviderRoute
@@ -1397,6 +1413,7 @@ export interface FileRoutesById {
   '/api/mcp/callback': typeof ApiMcpCallbackRoute
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
+  '/api/me/data-download': typeof ApiMeDataDownloadRouteWithChildren
   '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
@@ -1463,6 +1480,7 @@ export interface FileRoutesById {
   '/api/mcp/$id/sign-in': typeof ApiMcpIdSignInRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
+  '/api/me/data-download/file': typeof ApiMeDataDownloadFileRoute
   '/api/notifications/devices/$id': typeof ApiNotificationsDevicesIdRoute
   '/api/notifications/devices/current': typeof ApiNotificationsDevicesCurrentRoute
   '/api/settings/confirm/provider': typeof ApiSettingsConfirmProviderRoute
@@ -1562,6 +1580,7 @@ export interface FileRouteTypes {
     | '/api/mcp/callback'
     | '/api/mcp/client-metadata'
     | '/api/mcp/sign-ins'
+    | '/api/me/data-download'
     | '/api/me/picture'
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
@@ -1628,6 +1647,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/sign-in'
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
+    | '/api/me/data-download/file'
     | '/api/notifications/devices/$id'
     | '/api/notifications/devices/current'
     | '/api/settings/confirm/provider'
@@ -1725,6 +1745,7 @@ export interface FileRouteTypes {
     | '/api/mcp/callback'
     | '/api/mcp/client-metadata'
     | '/api/mcp/sign-ins'
+    | '/api/me/data-download'
     | '/api/me/picture'
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
@@ -1791,6 +1812,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/sign-in'
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
+    | '/api/me/data-download/file'
     | '/api/notifications/devices/$id'
     | '/api/notifications/devices/current'
     | '/api/settings/confirm/provider'
@@ -1888,6 +1910,7 @@ export interface FileRouteTypes {
     | '/api/mcp/callback'
     | '/api/mcp/client-metadata'
     | '/api/mcp/sign-ins'
+    | '/api/me/data-download'
     | '/api/me/picture'
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
@@ -1954,6 +1977,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/sign-in'
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
+    | '/api/me/data-download/file'
     | '/api/notifications/devices/$id'
     | '/api/notifications/devices/current'
     | '/api/settings/confirm/provider'
@@ -2386,6 +2410,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/mcp/sign-ins'
       preLoaderRoute: typeof ApiMcpSignInsRouteImport
       parentRoute: typeof ApiMcpRoute
+    }
+    '/api/me/data-download': {
+      id: '/api/me/data-download'
+      path: '/data-download'
+      fullPath: '/api/me/data-download'
+      preLoaderRoute: typeof ApiMeDataDownloadRouteImport
+      parentRoute: typeof ApiMeRoute
     }
     '/api/me/picture': {
       id: '/api/me/picture'
@@ -2848,6 +2879,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/mcp/sign-ins/$id'
       preLoaderRoute: typeof ApiMcpSignInsIdRouteImport
       parentRoute: typeof ApiMcpSignInsRoute
+    }
+    '/api/me/data-download/file': {
+      id: '/api/me/data-download/file'
+      path: '/file'
+      fullPath: '/api/me/data-download/file'
+      preLoaderRoute: typeof ApiMeDataDownloadFileRouteImport
+      parentRoute: typeof ApiMeDataDownloadRoute
     }
     '/api/notifications/devices/$id': {
       id: '/api/notifications/devices/$id'
@@ -3691,11 +3729,24 @@ const ApiMcpRouteChildren: ApiMcpRouteChildren = {
 const ApiMcpRouteWithChildren =
   ApiMcpRoute._addFileChildren(ApiMcpRouteChildren)
 
+interface ApiMeDataDownloadRouteChildren {
+  ApiMeDataDownloadFileRoute: typeof ApiMeDataDownloadFileRoute
+}
+
+const ApiMeDataDownloadRouteChildren: ApiMeDataDownloadRouteChildren = {
+  ApiMeDataDownloadFileRoute: ApiMeDataDownloadFileRoute,
+}
+
+const ApiMeDataDownloadRouteWithChildren =
+  ApiMeDataDownloadRoute._addFileChildren(ApiMeDataDownloadRouteChildren)
+
 interface ApiMeRouteChildren {
+  ApiMeDataDownloadRoute: typeof ApiMeDataDownloadRouteWithChildren
   ApiMePictureRoute: typeof ApiMePictureRoute
 }
 
 const ApiMeRouteChildren: ApiMeRouteChildren = {
+  ApiMeDataDownloadRoute: ApiMeDataDownloadRouteWithChildren,
   ApiMePictureRoute: ApiMePictureRoute,
 }
 

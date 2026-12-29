@@ -2,7 +2,7 @@
 
 [Account settings flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) · Code check 24 December 2026
 
-**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. Six parts of M41 are in the code. #217: the short list, `Ways to sign in`, and `Agents with access`. #221: `Change password` and `Confirm it's you`. #218: the password reset by email. #226: `Where you're logged in`. #266: a password reset ends the access of Coding Agents. #222: `Name and picture`.
+**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. Six parts of M41 and one part of M42 are in the code. #217: the short list, `Ways to sign in`, and `Agents with access`. #221: `Change password` and `Confirm it's you`. #218: the password reset by email. #226: `Where you're logged in`. #266: a password reset ends the access of Coding Agents. #222: `Name and picture`. #227: `Download your data`.
 
 **Goal:** The User sees who can enter the account, and can take the data or remove it.
 
@@ -39,14 +39,14 @@ Settings → Account is one short list. The name, the email, and the picture are
 |---|---|
 | Name | The User can change it. |
 | Picture | The User adds, replaces, or removes a PNG, JPEG, or WebP picture of 5 MB or less in `Name and picture`. Without a picture, the app shows initials. |
-| Account page | A short list. A row shows only when its function exists, so `Download your data` does not show yet. `Delete account` shows, but it is off until M42. |
+| Account page | A short list. A row shows only when its function exists. `Delete account` shows, but it is off until M42. |
 | Sign-in methods | `Ways to sign in` links and unlinks. The server keeps one method that works. Mobile and Desktop open the web app to link (`Link on web`). With one method, a notice offers a second one. |
 | Password | The User can set the first password on the web, with a verified email. `Change password` works on web, Desktop, and mobile. `Forgot password?` sends a reset link, if the server has an email sender. |
-| Confirm it's you | Before a change of the sign-in methods or of the password, and before a log out of other devices, if the sign-in is more than one day old. |
+| Confirm it's you | Before a change of the sign-in methods or of the password, before a log out of other devices, and before a data download, if the sign-in is more than one day old. |
 | Devices | `Where you're logged in` shows this device first, then the other devices with the name, the app, and the last use. Each other device has `Log out`, and `Log out all` ends all of them. |
 | Agents with access | In Settings → Account. A removed agent loses its access at once and gets no new token. |
 | Email for Bots | A section in `Account` with the addresses, the allowed senders, and `Add sender`. It moves to the `Email` tab ([M47](./phase-3-email.md)). |
-| Data download | Not available. |
+| Data download | `Download your data` prepares one ZIP file in the background. The User can close the dialog or select `Stop`. One Toast and one Desk item tell when it is ready. The link works for 7 days. Desktop and mobile open the web app for the download. |
 | Account deletion | The button is off. No API exists. |
 
 ## Decisions
@@ -233,6 +233,25 @@ The code is from #222. The route is `/api/me/picture`: `PUT` saves a picture, `G
 - Each picture has a new ID, and a response is never in a cache. Thus a new picture shows immediately, and a different User of the same browser cannot see the old one.
 - A second window or device gets the new picture when the User opens or selects it. No new sign-in is necessary.
 
+## Data download on the server
+
+The code is from #227. The route is `/api/me/data-download`: `POST` starts the work, `GET` reads its state, and `DELETE` with `?id=` is `Stop`. `/api/me/data-download/file?id=` gives the ZIP file. [Data Download](../architecture/cloudflare.md#data-download) has the mechanism.
+
+| Folder or file | Content |
+|---|---|
+| `README.txt`, `contents.json` | A short explanation, and all files with the number of records |
+| `memory/` | The Profile that all Bots share |
+| `bots/<bot>/` | Messages, reactions, Memory, Tasks, Routines, Triggers, chat files, and reports |
+| `groups/<group>/`, `channels/<channel>/` | Members, messages, Threads, reactions, and chat files. Archived ones too |
+
+- **Permitted data:** Only the tables and columns in `tables.ts` can be in the file. Settings, Approvals, work steps, the output of Coding Agents, thinking text, and cards are not in it.
+- **Secrets:** Each text loses the values of the Vault, the tokens of the MCP sign-ins, and each text that looks like a key. This includes tool results, names, text files, and reports. If one Secret value cannot be read, for example because Infisical does not answer, there is no file.
+- **Pictures and PDF files:** They are in the file as the User or the Bot saved them. Duck Bot does not search inside them.
+- **Access:** `POST` and the file need a sign-in from the last day. The ID of a download of a different User gives `not_found`. No address has a User ID.
+- **One file:** A second request during the work gets the same work. A new file replaces the old one.
+- **Data that changes during the work:** The file can have it or not. If the User deletes a Bot during the work, its other data is not in the file.
+- **Earlier apps:** An app from before #227 cannot read the Desk type `data-download`. The server leaves these items out, unless the app sends `?downloads=1`.
+
 ---
 
 ## M41: Sign-in and devices
@@ -252,7 +271,7 @@ The code is from #222. The route is `/api/me/picture`: `PUT` saves a picture, `G
 - Show the same text for each email, so that nobody can find out who has an account. Limit how often a person can ask for a link. Done in #218.
 - A password reset ends all sessions. Done in #218. It also ends the access of all Coding Agents. Done in #266.
 - Set up an email sender for the reset link. A self-hosted Worker without an email sender does not show `Forgot password?`. Done in #218.
-- `Confirm it's you` appears before a change of sign-in methods, a log out of other devices, a data download, and an account deletion. It appears only if the sign-in is more than one day old. The device list opens without it. Done in #221 for the sign-in methods and the password, and in #226 for the devices.
+- `Confirm it's you` appears before a change of sign-in methods, a log out of other devices, a data download, and an account deletion. It appears only if the sign-in is more than one day old. The device list opens without it. Done in #221 for the sign-in methods and the password, in #226 for the devices, and in #227 for the data download.
 - Connect each push subscription to its session. A log out of a device also removes its subscription. Done in #226.
 - A log out does not end the Pairing of a Desktop. The User removes the Desktop in Settings → Computers.
 
@@ -275,9 +294,9 @@ The code is from #222. The route is `/api/me/picture`: `PUT` saves a picture, `G
 
 **Scope**
 
-- Collect chats, files, Memory, Tasks, and Routines in one ZIP file. Never include Secrets, session tokens, or keys.
-- Run the work in the background. The User can close the dialog or stop the work.
-- Show one Toast and one Desk item when the file is ready. Add the Desk type `data-download` to [routes.md](../architecture/routes.md#desk-type-filters). The link works for 7 days and only for this User. Then delete the file.
+- Collect chats, files, Memory, Tasks, and Routines in one ZIP file. Never include Secrets, session tokens, or keys. Done in #227.
+- Run the work in the background. The User can close the dialog or stop the work. Done in #227.
+- Show one Toast and one Desk item when the file is ready. Add the Desk type `data-download` to [routes.md](../architecture/routes.md#desk-type-filters). The link works for 7 days and only for this User. Then delete the file. Done in #227.
 - Step 1 of deletion shows what goes and what stays, and offers a download.
 - If the download is not ready, step 1 tells the User to wait for it. After deletion, only `Keep account` gives access to the file.
 - Step 2 needs the account email. The server checks the text again.
@@ -285,6 +304,7 @@ The code is from #222. The route is `/api/me/picture`: `PUT` saves a picture, `G
 - The data stays for 7 days. Send an email with the date.
 - If the User signs in during the 7 days, show only `Keep your account?` with `Keep account` and `Log out`.
 - `Keep account` stops the deletion. Bots and Routines work again, and missed Routines do not run late. The User pairs each Desktop and connects each agent again.
+- End the data download and delete its files with `UserHub.deleteDataDownloads()`. Do this before the data of `UserHub` goes away.
 - Delete the R2 folder `pictures/<user>/` with the other files ([Account picture on the server](#account-picture-on-the-server)).
 - After 7 days, remove the D1 records (with the daily activity rows of [M48](./phase-3-admin.md)), the Durable Object data, the files, the Memory index, and the Secrets.
 - Use `UserHub.deleteBot` for each Bot, also for the Chief of Staff ([Bot Deletion](../architecture/cloudflare.md#bot-deletion)).
@@ -294,9 +314,9 @@ The code is from #222. The route is `/api/me/picture`: `PUT` saves a picture, `G
 
 **Acceptance**
 
-- [ ] The ZIP file opens, and its record counts match the account.
-- [ ] A test with known Secret values finds none of them in the ZIP file.
-- [ ] A different User cannot open the link. The link fails after 7 days.
+- [x] The ZIP file opens, and its record counts match the account (#227).
+- [x] A test with known Secret values finds none of them in the ZIP file (#227).
+- [x] A different User cannot open the link. The link fails after 7 days (#227).
 - [ ] During the 7 days, no Run starts and no App gets a request.
 - [ ] `Keep account` returns all chats, files, Memory, Tasks, and Routines.
 - [ ] After the 7 days, no data of the User remains in D1, Durable Objects, R2, or Vectorize.
