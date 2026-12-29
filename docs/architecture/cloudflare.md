@@ -207,7 +207,7 @@ Rules:
 - The User gets the answer after a maximum of 15 seconds. The other steps then continue with the alarm.
 - If `access` fails, the User reads that the deletion started and needs more time. The alarm tries again after 5 seconds. Until then, the sessions still work.
 - A failed email does not hold the stop: each attempt also stops the Groups, Channels, and Bots again. After 40 attempts, the server sends no email.
-- The server saves the time of the email before it sends it. If the `UserHub` stops at this moment, the User can get no email, but never two. The sign-in page still shows the date.
+- The server saves the time of the email before it sends it. If the `UserHub` stops at this moment, the User can get no email, but never two. `Keep your account?` still shows the date.
 - No step deletes User data.
 - The email of step 2 must be the email of the account. Capital letters and spaces at the ends do not count, as at the sign-in.
 
@@ -228,6 +228,8 @@ Rules for `Keep account`:
 - The User gets the answer when the account is open, after a maximum of 15 seconds. A Bot that did not answer gets a new attempt from the alarm, at least each 5 minutes.
 - A Routine that passed during the 7 days does not run late, also with `Catch up`. No Missed Run is made for it.
 - Sessions, Pairings, access of Coding Agents, and push registrations do not come back. Approvals and Runs that the stop closed stay closed.
+- If a computer did not confirm the stop of a Coding Agent Run, the Bot cancels this Run before it works again.
+- Between `keep-access` and `keep-bots`, a Bot drops Trigger events, as during the stop.
 - A data download has its own 7 days. The stop and `Keep account` do not change them.
 - The route does not read `ACCOUNT_DELETION`. Thus a User can keep the account also after the switch is off again.
 

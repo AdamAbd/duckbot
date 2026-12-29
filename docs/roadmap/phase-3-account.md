@@ -264,7 +264,7 @@ The owner made these decisions on 28 December 2026 ([#231](https://github.com/Ad
 | Question | Decision |
 |---|---|
 | Does the deletion work on a server without an email sender? | Yes. The server then sends no email. |
-| Where does the User see the final date? | In step 2, before the User confirms. The sign-in page shows it again during the 7 days. |
+| Where does the User see the final date? | In step 2, before the User confirms. The sign-in page of the same device shows it again. After a new sign-in, `Keep your account?` shows it. |
 | Does the dialog promise an email? | No. |
 
 The sign-in page knows the date on the device that started the deletion. On a different device, `Keep your account?` shows the date after the User signs in.

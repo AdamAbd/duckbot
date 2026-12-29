@@ -91,7 +91,7 @@ export interface AccountDeletionPorts {
   revokeDesktops(): Promise<void>;
   sendEmail(dates: AccountDates): Promise<void>;
   /** See `AccountAccess.open`. */
-  openAccess(before?: number): Promise<boolean>;
+  openAccess(now?: number): Promise<boolean>;
   /** Throws if a Bot did not answer. The others work again. */
   continueBots(startedAt: number): Promise<void>;
   continueTasks(): Promise<void>;
@@ -257,7 +257,7 @@ export class AccountDeletion {
           if (replaced()) continue;
           return;
         }
-        // The sign-in page still shows the date.
+        // `Keep your account?` still shows the date.
         logEvent("error", "account.deletion_email_lost", { userId });
       }
       const next = stepAfter(step);
@@ -319,10 +319,10 @@ export interface AccountAccess {
   /** Sends the final date. Without an email sender on this server, it does nothing. Throws if no email went out. */
   sendDate(userId: string, dates: AccountDates): Promise<void>;
   /**
-   * `Keep account`: removes the dates. With `before`, only if the final date is later than this time. Returns true if
+   * `Keep account`: removes the dates. With `now`, only if the final date is later. Returns true if
    * the account is open after it. Safe to repeat.
    */
-  open(userId: string, before?: number): Promise<boolean>;
+  open(userId: string, now?: number): Promise<boolean>;
 }
 
 let access: AccountAccess | null = null;

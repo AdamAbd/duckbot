@@ -39,11 +39,11 @@ export const accountAccess: AccountAccess = {
     ]);
   },
 
-  async open(userId, before) {
+  async open(userId, now) {
     await db
       .update(user)
       .set({ deletionStartedAt: null, deletionAt: null })
-      .where(and(eq(user.id, userId), before === undefined ? undefined : gt(user.deletionAt, new Date(before))));
+      .where(and(eq(user.id, userId), now === undefined ? undefined : gt(user.deletionAt, new Date(now))));
     return !(await isAccountStopped(userId));
   },
 

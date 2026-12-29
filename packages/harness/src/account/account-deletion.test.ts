@@ -704,6 +704,12 @@ describe("a kept account", () => {
     createTrigger(r: Row): { id: string };
     p: { isAccountOn(app: string, account: string): Promise<boolean> };
   };
+  type Coding = {
+    hasActive(): boolean;
+    stopAll(): Promise<void>;
+    cancelAll(reason: string): Promise<{ stopped: number; unanswered: string[] }>;
+  };
+  const codingOf = (w: World) => (w.bot as unknown as { coding(): Coding }).coding();
   const engineOf = (w: World) => (w.bot as unknown as { proactivity(): Engine }).proactivity();
   const origins = (w: World) =>
     (w.storage("BotAgent", BOT).db.prepare("SELECT origin FROM runs").all() as Array<{ origin: string }>).map(
@@ -831,6 +837,36 @@ describe("a kept account", () => {
     w.crash("BotAgent", BOT);
     await w.bot.expireApproval({ approvalId: "none" });
     expect(w.runs().map((r) => r.status)).toEqual(["stopped"]);
+  });
+
+  it("ends a Coding Agent Run that a computer did not stop, before the Bot works again", async () => {
+    const w = new World();
+    await w.hub.startAccountDeletion();
+    const coding = codingOf(w);
+    vi.spyOn(coding, "hasActive").mockReturnValueOnce(true);
+    const paused: boolean[] = [];
+    const cancel = vi.spyOn(coding, "cancelAll").mockImplementation(async () => {
+      paused.push((await w.bot.getSettings()).paused);
+      return { stopped: 1, unanswered: [] };
+    });
+    await w.hub.keepAccount();
+    expect(cancel).toHaveBeenCalledWith("revoked");
+    expect(paused).toEqual([true]);
+    expect((await w.bot.getSettings()).paused).toBe(false);
+  });
+
+  it("does not stop a new Run when a slow stop from before the click continues", async () => {
+    const w = new World();
+    let answer = () => {};
+    vi.spyOn(codingOf(w), "stopAll").mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const startedAt = Date.now();
+    const late = w.bot.stopForAccount(startedAt);
+    await vi.waitFor(async () => expect((await w.bot.getSettings()).paused).toBe(true));
+    await w.bot.continueForAccount(startedAt);
+    await w.bot.startSurfaceRun(groupRun("run_new", "/slowstep 1"));
+    answer();
+    await late;
+    await vi.waitFor(() => expect(w.runs().map((r) => r.status)).toEqual(["done"]), { timeout: 10_000 });
   });
 
   it("ignores a late call of the stop that ended, and obeys a new one", async () => {

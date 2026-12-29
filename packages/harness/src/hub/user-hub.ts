@@ -626,7 +626,7 @@ export class UserHub extends Agent<HarnessEnv> {
         );
       },
       stopBots: (confirm, startedAt) => eachBot((bot) => bot.stopForAccount(startedAt), confirm),
-      openAccess: (before) => accountAccess().open(userId, before),
+      openAccess: (now) => accountAccess().open(userId, now),
       continueBots: (startedAt) => eachBot((bot) => bot.continueForAccount(startedAt), true),
       continueTasks: () => eachBot((bot) => bot.expireLeases(), true),
       revokeDesktops: () => this.relay().revokeAll(),

@@ -4801,15 +4801,16 @@ export class BotAgent extends Agent<HarnessEnv> {
    * when some work does not end. Safe to repeat.
    */
   async stopForAccount(startedAt: number): Promise<void> {
-    // A late call of a stop that the User ended already.
-    if (this.deletion || startedAt <= (this.accountKept()?.startedAt ?? 0)) return;
+    /** The User ended this stop already, so a late call must not stop newer work. */
+    const kept = () => startedAt <= (this.accountKept()?.startedAt ?? 0);
+    if (this.deletion || kept()) return;
     this.ctx.storage.kv.put(ACCOUNT_STOPPED_KEY, startedAt);
     this.accountStopped = true;
     closeAllSockets(this);
     this.stopRouting();
     // Before the Coding Agents: a computer can be slow.
     this.stopTurns();
-    await this.endAllWork();
+    await this.endAllWork(kept);
   }
 
   /**
@@ -4822,6 +4823,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.deletion || newer() || this.accountKept()?.startedAt === startedAt) return;
     // The stop did not come here yet, so nothing changed. If it comes late, this Bot ignores it.
     if (!this.accountStopped) return kv.put(ACCOUNT_KEPT_KEY, { startedAt, at: 0 });
+    // A computer that did not confirm the stop: its Run must not continue. No newer Run exists before the end of this.
+    if (this.coding().hasActive()) await this.coding().cancelAll("revoked");
     // Before the new times, so that each of them is later.
     const at = this.clock.now().getTime();
     await this.proactivity().scheduleAll();
@@ -4835,8 +4838,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     return this.ctx.storage.kv.get<{ startedAt: number; at: number }>(ACCOUNT_KEPT_KEY);
   }
 
-  private async endAllWork(): Promise<void> {
+  /** `over`: true when the reason for the stop went away during a wait. */
+  private async endAllWork(over: () => boolean = () => false): Promise<void> {
     await this.coding().stopAll();
+    if (over()) return;
     await this.stopOwnWork();
     const end = Date.now() + STOP_WAIT_MS;
     const ended = async (working: () => boolean) => {
@@ -4845,10 +4850,11 @@ export class BotAgent extends Agent<HarnessEnv> {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     };
-    await ended(() => this.active.size > 0 || this.tracked.size > 0);
+    await ended(() => !over() && (this.active.size > 0 || this.tracked.size > 0));
+    if (over()) return;
     // Work that was already in progress can have started one more Coding Agent Run.
     await this.coding().stopAll();
-    await ended(() => this.coding().hasActive());
+    await ended(() => !over() && this.coding().hasActive());
   }
 
   /**
