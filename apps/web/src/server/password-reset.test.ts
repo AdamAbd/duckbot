@@ -34,6 +34,8 @@ const { checkResetLink, requestReset, resetAvailable, saveNewPassword } = await 
 const { accountEmailSender } = await import("./account-email");
 const { addPassword, changePassword, checkPassword } = await import("./password");
 const { desktopExchange } = await import("./desktop-auth");
+const { logOutDevices } = await import("./devices");
+const { consentedClient, newTokenProblem } = await import("./agent-access");
 
 interface Mail {
   from: { email: string; name: string };
@@ -223,6 +225,94 @@ describe("reset link", () => {
     const { token } = await linkFor("u1@example.com");
     expect((await save(token, password)).status).toBe(400);
     expect((await check(token)).status).toBe(200);
+  });
+});
+
+describe("access of Coding Agents (#266)", () => {
+  /** The User approved each agent at this second. */
+  const APPROVED = 1_798_000_000;
+  const TABLES = ["oauth_consent", "oauth_refresh_token", "oauth_access_token", "verification"];
+  /** The rows of one User. A code has its User in the JSON. */
+  const accessOf = (user: string) =>
+    TABLES.map((table) => count(table, table === "verification" ? `id LIKE 'c-${user}-%'` : `user_id = '${user}'`));
+  const token = (kind: "refresh" | "access", user: string, client: string) =>
+    d1
+      .prepare(`INSERT INTO oauth_${kind}_token (id, token, client_id, user_id, scopes) VALUES (?, ?, ?, ?, '[]')`)
+      .run(`${user}-${client}`, `${kind}-${user}-${client}`, client, user);
+  const consent = (user: string, client: string, at = APPROVED) =>
+    d1
+      .prepare("INSERT INTO oauth_consent (id, client_id, user_id, scopes, created_at) VALUES (?, ?, ?, '[]', ?)")
+      .run(`${user}-${client}`, client, user, at * 1000);
+
+  beforeEach(() => {
+    d1.exec("DELETE FROM oauth_client");
+    for (const client of ["claude", "codex"]) {
+      d1.prepare("INSERT INTO oauth_client (id, client_id, name, redirect_uris) VALUES (?, ?, 'A', '[]')").run(
+        client,
+        client,
+      );
+      for (const user of ["user_1", "user_2"]) {
+        consent(user, client);
+        token("refresh", user, client);
+        token("access", user, client);
+        const code = { type: "authorization_code", query: { client_id: client }, userId: user };
+        const id = `c-${user}-${client}`;
+        d1.prepare(
+          "INSERT INTO verification (id, identifier, value, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)",
+        ).run(id, id, JSON.stringify(code), Date.now() + 600_000);
+      }
+    }
+  });
+
+  it("ends each consent, token and unused code of this User only", async () => {
+    const link = await linkFor("u1@example.com");
+    expect((await save(link.token)).status).toBe(200);
+    expect(accessOf("user_1")).toEqual([0, 0, 0, 0]);
+    expect(accessOf("user_2")).toEqual([2, 2, 2, 2]);
+    // `/mcp` answers 401 without this client.
+    expect(await consentedClient("user_1", "claude", APPROVED)).toBeNull();
+    // The User connects the agent again. A used link does not end this access.
+    consent("user_1", "claude", APPROVED + 60);
+    expect((await save(link.token)).status).toBe(410);
+    expect(await consentedClient("user_1", "claude", APPROVED + 60)).not.toBeNull();
+    expect(await consentedClient("user_1", "claude", APPROVED)).toBeNull();
+  });
+
+  it("gives no token to an agent that asked for it during the reset", async () => {
+    await save((await linkFor("u1@example.com")).token);
+    // Better Auth read the old refresh token before the reset, and writes the next one after it.
+    token("refresh", "user_1", "claude");
+    const claims = Buffer.from(JSON.stringify({ sub: "user_1", azp: "claude", iat: APPROVED })).toString("base64url");
+    expect(await newTokenProblem(`e30.${claims}.sig`)).toBe("invalid_grant");
+    expect(accessOf("user_1")).toEqual([0, 0, 0, 0]);
+  });
+
+  it("changes nothing when the access cannot end, and the link still works", async () => {
+    const link = await linkFor("u1@example.com");
+    const before = passwordOf("user_1");
+    d1.exec("CREATE TRIGGER fail BEFORE DELETE ON oauth_consent BEGIN SELECT RAISE(ABORT, 'no'); END");
+    const failed = await save(link.token).finally(() => d1.exec("DROP TRIGGER fail"));
+    expect(failed.status).toBe(500);
+    expect(passwordOf("user_1")).toBe(before);
+    expect(count("session", "user_id = 'user_1'")).toBe(2);
+    expect(accessOf("user_1")).toEqual([2, 2, 2, 2]);
+    expect((await save(link.token)).status).toBe(200);
+    expect(accessOf("user_1")).toEqual([0, 0, 0, 0]);
+  });
+
+  it("keeps the access after `Log out all` and `Change password`", async () => {
+    const me = { userId: "user_1", sessionId: "s_1_web" };
+    await logOutDevices(me);
+    expect(count("session", "user_id = 'user_1'")).toBe(1);
+    const account = await checkPassword(me, "old-password");
+    if (account instanceof Response) throw new Error("refused");
+    expect(await changePassword(me, account, "new-password", true)).toBe(true);
+    expect(accessOf("user_1")).toEqual([2, 2, 2, 2]);
+  });
+
+  it("tells the User in the email", async () => {
+    await linkFor("u1@example.com");
+    expect(mails[0]!.text).toContain("Coding Agents must connect again.");
   });
 });
 
