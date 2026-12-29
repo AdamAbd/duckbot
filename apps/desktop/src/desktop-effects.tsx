@@ -114,7 +114,7 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
       .onNotificationAction((action) => {
         void answerNotificationAction(api, action).then(async (result) => {
           if (result.status === "open") {
-            navRef.current.navigate("/desk");
+            navRef.current.navigate(`/desk?item=${encodeURIComponent(result.deskItemId)}`);
             return;
           }
           const message = notificationActionMessage(result);

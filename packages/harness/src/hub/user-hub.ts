@@ -2272,7 +2272,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const payload: PushPayload = {
       kind,
       ...text,
-      url: "/desk",
+      url: `/desk?item=${item.id}`,
       deskItemId: item.id,
       ...notificationApproval(item, bot.slug),
     };
