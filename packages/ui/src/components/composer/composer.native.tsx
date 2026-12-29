@@ -3,7 +3,7 @@
  * The editor is Tiptap inside an Expo DOM component (`composer-editor.dom.tsx`); if it is not ready
  * within 8 s (old WebView, blocked JS) a native `TextInput` takes its place with the same props.
  */
-import { ArrowUp, Mic, Plus, Square, SquareArrowOutUpRight, X } from "lucide-react-native";
+import { ArrowUp, Check, Mic, Plus, Square, SquareArrowOutUpRight, X } from "lucide-react-native";
 import * as React from "react";
 import { TextInput, View } from "react-native";
 import { tokens } from "@duckbot/tokens";
@@ -77,6 +77,9 @@ export function Composer({
   skillItems = [],
   onEditLast,
   onMic,
+  dictation,
+  addText,
+  onAdded,
   defaultValue,
   docked,
   viewport = "mobile",
@@ -149,13 +152,29 @@ export function Composer({
   const { theme: scheme } = useUniwind();
   const theme = React.useMemo(() => editorTheme(scheme), [scheme]);
   const useFallback = fallback && !ready;
+  const inserted = React.useRef(false);
+  React.useEffect(() => {
+    if (!addText) {
+      inserted.current = false;
+      return;
+    }
+    if (inserted.current || (!useFallback && (!ready || !editor.current))) return;
+    inserted.current = true;
+    if (useFallback) {
+      const next = text ? text + " " + addText : addText;
+      setText(next);
+      live.current.onChange?.(next);
+    } else editor.current?.appendText(addText);
+    onAdded?.();
+  }, [addText, onAdded, ready, useFallback, text]);
   const empty = useFallback ? text.trim() === "" : status.empty;
   const uploadsReady = attachments.every((a) => !a.state || a.state === "idle");
   const failed = attachments.some((a) => a.state === "error");
   const locked = sending !== undefined;
   const removeQuote = React.useRef(onRemoveQuote);
   removeQuote.current = quote && !locked ? onRemoveQuote : undefined;
-  const canSend = !disabled && !failed && !locked && (!empty || attachments.length > 0);
+  const canSend =
+    (!dictation || dictation.state === "line") && !disabled && !failed && !locked && (!empty || attachments.length > 0);
   const running = state === "running";
   const multiline = useFallback ? text.includes("\n") || text.length > 40 : height > 44 || status.multiline;
   const expanded = attachments.length > 0 || quote !== undefined || multiline;
@@ -209,6 +228,7 @@ export function Composer({
       )}
     >
       {docked}
+      {dictation ? <VoiceLine voice={dictation} /> : null}
       {onAttachPress ? <AddFilesDrawer open={adding} onOpenChange={setAdding} onPick={onAttachPress} /> : null}
       {/* In flow above the pill, not `absolute bottom-full`: Android delivers no touches outside a
           parent's bounds, so a floating picker could be seen but not tapped. Docked at the bottom of
@@ -366,6 +386,51 @@ export function Composer({
             )}
           </View>
         </View>
+      </View>
+    </View>
+  );
+}
+
+function VoiceLine({ voice }: { voice: NonNullable<ComposerProps["dictation"]> }) {
+  const [elapsed, setElapsed] = React.useState(0);
+  React.useEffect(() => {
+    if (voice.state !== "recording") return;
+    const tick = () => setElapsed(Math.floor((Date.now() - voice.startedAt) / 1000));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [voice]);
+  const clock = Math.floor(elapsed / 60) + ":" + String(elapsed % 60).padStart(2, "0");
+  const label =
+    voice.state === "line"
+      ? voice.text
+      : voice.state === "recording"
+        ? "Recording · " + clock
+        : voice.state === "writing"
+          ? "Writing…"
+          : voice.state === "saving"
+            ? "Saving…"
+            : "Starting…";
+  return (
+    <View className="gap-1">
+      {voice.note && voice.state !== "line" ? (
+        <Text className="text-xs text-muted-foreground">{voice.note}</Text>
+      ) : null}
+      <View className="flex-row items-center gap-2 rounded-control border border-input bg-background px-2">
+        <Button size="icon" variant="ghost" aria-label="Discard recording" onPress={voice.onCancel}>
+          <Icon as={X} className="size-5" />
+        </Button>
+        <Text className="flex-1 text-sm text-foreground">{label}</Text>
+        {voice.state === "recording" ? (
+          <Button size="icon" aria-label="Write words" onPress={voice.onDone}>
+            <Icon as={Check} className="size-5 text-primary-foreground" />
+          </Button>
+        ) : null}
+        {voice.state === "line" && voice.action ? (
+          <Button variant="ghost" onPress={voice.action.onAction}>
+            <Text className="text-sm text-foreground">{voice.action.label}</Text>
+          </Button>
+        ) : null}
       </View>
     </View>
   );

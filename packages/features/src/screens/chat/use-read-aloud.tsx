@@ -1,6 +1,13 @@
-import { ApiError, useApiClient, useModelSlots, useSettingsOfBots, type ChatFilePlace } from "@duckbot/data";
+import {
+  ApiError,
+  useApiClient,
+  usePlatform,
+  useModelSlots,
+  useSettingsOfBots,
+  type ChatFilePlace,
+} from "@duckbot/data";
 import { resolveAdvancedModel } from "@duckbot/domain";
-import { PLATFORM, SpeechPlayer, type SpeechPlayerProps } from "@duckbot/ui";
+import { SpeechPlayer, type SpeechPlayerProps } from "@duckbot/ui";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { useUserText } from "../../app/config";
 import type { UserText } from "../../app/user-text";
@@ -41,7 +48,8 @@ export function useReadAloud(
   const reader = useReader();
   const slots = useModelSlots().data;
   // Mobile has no audio player yet, so it does not load the settings.
-  const settings = useSettingsOfBots(PLATFORM === "web" ? bots : NO_BOTS);
+  const platform = usePlatform();
+  const settings = useSettingsOfBots(platform.kind !== "mobile" ? bots : NO_BOTS);
   const held = useSyncExternalStore(
     reader.subscribe,
     () => reader.get().held,

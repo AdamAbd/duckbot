@@ -63,6 +63,7 @@ export interface EditorTheme {
 
 /** Native → editor commands. Arguments cross the bridge as JSON. */
 export interface ComposerEditorRef {
+  appendText(text: string): void;
   submit(): void;
   clear(): void;
   pick(id: string, label: string): void;
@@ -327,6 +328,14 @@ export default function ComposerEditor({
   }
 
   const commands: ComposerEditorRef = {
+    appendText: (text) => {
+      if (!editor) return;
+      editor
+        .chain()
+        .focus("end")
+        .insertContent({ type: "text", text: (editor.isEmpty ? "" : " ") + text })
+        .run();
+    },
     submit,
     clear: () => {
       files.current.locked = false;
