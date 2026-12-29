@@ -130,7 +130,8 @@ describe("Tell me about", () => {
     expect(screen.getByText("Also Routine results and Channel replies.")).toBeTruthy();
     fireEvent.click(await card("Nothing"));
     await waitFor(() => expect(chosen()).toEqual(["Nothing"]));
-    expect(screen.getByText("New items wait in Desk.")).toBeTruthy();
+    // The text of the card, and the text of Quiet hours.
+    expect(screen.getAllByText("New items wait in Desk.")).toHaveLength(2);
     await waitFor(() =>
       expect(save.mock.calls.map(([body]) => body)).toEqual([
         { needsYou: true, doneWhileAway: true },
@@ -363,7 +364,7 @@ describe("the other devices (#232)", () => {
     });
     await device("Pixel 9");
     await waitFor(async () => expect(isOn(await device())).toBe(true));
-    expect(names()).toEqual(["This browser", "MacBook Pro", "Pixel 9", "Chrome on Mac"]);
+    expect(names()).toEqual(["This browser", "MacBook Pro", "Pixel 9", "Chrome on Mac", "Quiet hours"]);
     for (const text of ["Chrome on macOS", "Desktop app", "Android app", "Chrome", "On Mac"])
       expect(screen.getByText(text)).toBeTruthy();
   });

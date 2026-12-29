@@ -546,7 +546,7 @@ describe("`Send a test` (#237)", () => {
     for (const { id } of await w.hub.notificationDevices()) await w.hub.switchDevice(id, false);
     await w.check();
     expect(await w.test()).toEqual({ sent: 0, closed: 0, failed: 0 });
-    expect([sent.payloads, sent.web, await w.check()]).toEqual([[], [], undefined]);
+    expect([sent.endpoints, sent.web, await w.check()]).toEqual([[], [], undefined]);
   });
 
   it("sends nothing with `Nothing`", async () => {
