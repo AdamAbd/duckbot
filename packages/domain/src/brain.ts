@@ -269,16 +269,17 @@ export type BrainOverrides = z.infer<typeof BrainOverrides>;
 export const SetBotBrainInput = BrainOverrides.extend({ advanced: AdvancedChanges.optional() });
 export type SetBotBrainInput = z.infer<typeof SetBotBrainInput>;
 
-type AgentChoice = Pick<BrainOverrides, "agent" | "agentComputer">;
+export type AgentChoice = Pick<BrainOverrides, "agent" | "agentComputer">;
 
 /**
  * The slots of a request, with the computer that the User selected before. An older app does not send it, so the
  * saved one stays, also with a different Coding Agent: only the User moves the work to another computer. A slot
- * without a Coding Agent has no computer.
+ * without a Coding Agent has no computer, and Antigravity does not keep a cloud Computer, because it needs a Desktop.
  */
 export function withSavedComputer<T extends AgentChoice>(next: T, saved: AgentChoice): T {
   const { agentComputer, ...rest } = next;
-  const computer = next.agent && (agentComputer ?? (saved.agent && saved.agentComputer));
+  const kept = next.agent === "agy" && !saved.agentComputer?.startsWith("dsk_") ? undefined : saved.agentComputer;
+  const computer = next.agent && (agentComputer ?? (saved.agent && kept));
   return (computer ? { ...rest, agentComputer: computer } : rest) as T;
 }
 

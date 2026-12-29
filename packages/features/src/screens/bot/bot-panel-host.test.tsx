@@ -887,7 +887,8 @@ describe("BotPanelHost · Computers", () => {
         checkedAt: null,
       },
     }));
-    mount(`${PROFILE}&view=computers`, { ...server.api, getComputers });
+    const getModelSlots = async () => ({ main: null, background: null, backup: null });
+    mount(`${PROFILE}&view=computers`, { ...server.api, getComputers, getModelSlots });
     return { ...server, getComputers };
   }
   const folders = async () => within(await screen.findByRole("group", { name: "Folders" }));
@@ -938,6 +939,26 @@ describe("BotPanelHost · Computers", () => {
     expect((await folders()).queryByText("Starts here")).toBeNull();
     fireEvent.click(old);
     expect(api.updateBotSettings).not.toHaveBeenCalled();
+  });
+
+  it("selects the folder of the Coding Agent on its own Desktop, without a change of `Runs on` (#208)", async () => {
+    const { api } = open({
+      execution: "cloud",
+      desktopId: null,
+      brain: { agent: "codex", agentComputer: ID },
+      projectFolders: { [ID]: SITE },
+    });
+    expect(await screen.findByText("Codex chat runs on Test Mac. Change it in Models.")).toBeTruthy();
+    const list = within(screen.getByRole("group", { name: "Folders on Test Mac" }));
+    expect(list.getByText("Starts here").parentElement!.textContent).toBe("~/Code/siteStarts here");
+    const saved = (folder: string | null) =>
+      waitFor(() =>
+        expect(api.updateBotSettings).toHaveBeenLastCalledWith(BOT.slug, { projectFolder: { desktopId: ID, folder } }),
+      );
+    fireEvent.click(screen.getByRole("button", { name: "Start a new coding task" }));
+    await saved(SITE);
+    fireEvent.click(list.getByRole("radio", { name: "Private folder" }));
+    await saved(null);
   });
 
   it("a failed change of the computer returns to the saved one", async () => {

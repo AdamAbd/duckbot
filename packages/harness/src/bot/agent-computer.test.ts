@@ -303,12 +303,23 @@ describe("The computer of a Model Slot", () => {
       payload: { projectDir: expect.stringMatching(/^@bot\//) },
     });
     // `Remember for this Bot` for the computer of the slot does not change `Runs on`.
-    const remember = (desktopId: string, folder: string) =>
+    const remember = (desktopId: string, folder: string | null) =>
       t.bot.updateSettings({ projectFolder: { desktopId, folder } });
     await expect(remember(B, "/b/secret")).rejects.toThrow("This folder is not allowed");
     expect(await remember(B, "/b/app")).toMatchObject({ desktopId: A, workingFolder: "/a/app" });
     await t.ask();
     expect(t.sessions.at(-1)).toMatchObject({ desktopId: B, payload: { projectDir: "/b/app" } });
+    // The next message continues on the branch of the task. The same choice again starts a new task.
+    const branch = () => t.sessions.at(-1)!.payload["branch"];
+    const first = branch();
+    await t.ask();
+    expect(branch()).toBe(first);
+    await remember(B, "/b/app");
+    await t.ask();
+    expect(branch()).not.toBe(first);
+    expect(await remember(B, null)).toMatchObject({ desktopId: A, workingFolder: "/a/app" });
+    await t.ask();
+    expect(t.sessions.at(-1)!.payload["projectDir"]).toMatch(/^@bot\//);
     await t.saveSlots({ ...SLOTS, agent: "codex", agentComputer: A });
     await t.ask();
     expect(t.sessions.at(-1)).toMatchObject({ desktopId: A, payload: { projectDir: "/a/app" } });
@@ -377,6 +388,13 @@ describe("The computer of a Model Slot", () => {
     await t.ask();
     // The newest Run is first.
     expect((await t.bot.listCodingRuns()).map((r) => r.computerId)).toEqual(["cmp_PRIMARY", "cmp_SECOND"]);
+    // The User removes the second account.
+    await t.saveSlots({ ...SLOTS, agent: "codex", agentComputer: "cmp_SECOND" });
+    await expect(t.bot.setBrain({ agent: "agy", agentComputer: "cmp_SECOND" })).rejects.toThrow("needs a Desktop");
+    const key = (await t.hub.listSecrets()).find((s) => s.name === instaboxSecret("SECOND"))!;
+    await t.hub.deleteSecret(key.id);
+    expect((await t.ask()).problem).toEqual({ code: "agent_computer", agent: "codex", reason: "removed" });
+    expect(await t.bot.listCodingRuns()).toHaveLength(2);
     expect(t.sessions).toEqual([]);
   });
 });

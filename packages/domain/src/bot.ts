@@ -86,8 +86,10 @@ export const UpdateBotSettingsInput = z.object({
   sandboxAccount: SandboxAccount.optional(),
   sandboxFolder: SandboxFolder.nullable().optional(),
   workingFolder: z.string().min(1).max(1024).nullable().optional(),
-  /** The folder for a Coding Agent on the Desktop of its Model Slot. It does not change `Runs on`. */
-  projectFolder: z.object({ desktopId: z.string().min(1).max(100), folder: z.string().min(1).max(1024) }).optional(),
+  /** The folder for a Coding Agent on the Desktop of its Model Slot. Null: private. It does not change `Runs on`. */
+  projectFolder: z
+    .object({ desktopId: z.string().min(1).max(100), folder: z.string().min(1).max(1024).nullable() })
+    .optional(),
   disabledApps: z.array(z.string()).max(200).optional(),
   disabledSkills: z.array(z.string()).max(200).optional(),
   disabledMcpServers: z.array(z.string()).max(200).optional(),

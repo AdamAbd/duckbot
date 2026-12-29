@@ -108,7 +108,7 @@ The owner made these decisions on 24 December 2026.
 - When the selected project is on a different computer than the Coding Agent, nothing starts. The User selects the project again.
 - An Approval for one computer never starts work on a different one, also when both have the same name.
 - After a removal, the slot keeps the old ID until the User makes a choice. BYOK Models answer, and the card tells the User.
-- An older app keeps the saved computer, also when it changes the Coding Agent. It cannot show the computer.
+- An older app keeps the saved computer, also when it changes the Coding Agent. It cannot show the computer. Antigravity does not keep a cloud Computer.
 - The picker does not offer Antigravity on a cloud Computer, because it needs a Desktop.
 - A Coding Agent on a computer cannot be a favorite. This part was optional.
 

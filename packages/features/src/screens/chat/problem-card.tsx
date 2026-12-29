@@ -1,4 +1,4 @@
-import { useApps, useMcpServers, useModelSlots, useSettingsOfBots, useVendors } from "@duckbot/data";
+import { useApps, useComputers, useMcpServers, useModelSlots, useSettingsOfBots, useVendors } from "@duckbot/data";
 import {
   CODING_AGENT_LABELS,
   canonicalModelId,
@@ -12,6 +12,7 @@ import {
 } from "@duckbot/domain";
 import { ErrorCard } from "@duckbot/ui";
 import { useEffect } from "react";
+import { slotComputer } from "../computer/agent-computers";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { dayKey, hm, shortDay, useTimezone } from "../desk/shared";
 import { modelLabel, providerLabel, providerProblem } from "../settings/catalog";
@@ -153,17 +154,19 @@ function AgentComputerCard({
 }) {
   const choose = useChooseModel();
   const slots = useModelSlots().data;
+  const computers = useComputers().data;
   const brain = useSettingsOfBots([bot])[0]?.data?.brain;
   if (reason === "changed")
     return <ErrorCard title="The computer changed" description="Nothing started. Choose the project again." />;
   const now = slots && brain && interactiveBrain(slots, brain);
-  // The User selected a different Model after this Turn.
-  if (backup && now && now.agent !== agent) return null;
+  // The User selected a different Model or computer after this Turn.
+  const repaired = now?.agentComputer && computers && !slotComputer(computers, now).problem;
+  if (backup && now && (now.agent !== agent || repaired)) return null;
   const name = agent ? CODING_AGENT_LABELS[agent] : "The coding agent";
   return (
     <ErrorCard
       title={`${name} has no computer`}
-      description={`Its computer was removed.${backup ? " Your provider model answered." : ""}`}
+      description={`Its computer is not in your account.${backup ? " Your provider model answered." : ""}`}
       retryLabel="Choose Model"
       onRetry={() => choose("main", brain?.agent || brain?.main ? bot : undefined)}
     />

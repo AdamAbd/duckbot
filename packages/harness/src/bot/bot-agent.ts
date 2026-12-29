@@ -2151,7 +2151,8 @@ export class BotAgent extends Agent<HarnessEnv> {
               canChatOnDesktop(desktop, agent, settings.workingFolder, localLogin);
           } else if (agent !== "agy") {
             const view = await this.computerService(settings.sandboxAccount).view(false);
-            if (!view.computer) noComputer();
+            // Without its key, a second account and its Computer are not in the list of the User.
+            if (!view.computer || (!view.hasKey && view.account !== "PRIMARY")) noComputer();
             ready =
               view.hasKey &&
               (view.status === "running" || view.status === "paused") &&
@@ -2994,8 +2995,10 @@ export class BotAgent extends Agent<HarnessEnv> {
         throw codedError("conflict", "This folder is not allowed on the Desktop. Choose another folder.");
     };
     if (projectFolder && !own) {
-      await assertFolder(projectFolder.desktopId, projectFolder.folder);
-      projectFolders[projectFolder.desktopId] = projectFolder.folder;
+      const { desktopId: id, folder } = projectFolder;
+      if (folder) await assertFolder(id, folder);
+      if (folder) projectFolders[id] = folder;
+      else delete projectFolders[id];
     }
     if (input.workingFolder) {
       // A Bot without a selected Desktop uses the one that is online.
@@ -3011,7 +3014,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       sandboxFolders,
       workingFolder: workingFolder ?? null,
       projectTask:
-        input.workingFolder !== undefined || desktopId !== current.desktopId
+        projectFolder || input.workingFolder !== undefined || desktopId !== current.desktopId
           ? crypto.randomUUID()
           : current.projectTask,
     });
@@ -3039,12 +3042,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const { advanced: changes, ...brain } = SetBotBrainInput.parse(raw);
     const saved = this.settings().brain;
     if (brain.main || brain.background || brain.backup) await (await this.hub()).assertChatModels(brain, saved);
-    await assertAgentComputer(
-      this.env.DB,
-      this.ids.userId,
-      brain.agent && brain.agentComputer,
-      saved.agent && saved.agentComputer,
-    );
+    await assertAgentComputer(this.env.DB, this.ids.userId, brain, saved);
     if (changes)
       await (await this.hub()).assertAdvancedModels(withAdvancedChanges(saved.advanced, changes), saved.advanced);
     // An older app sends no Advanced Models, so the own ones stay. Read them again: they can change during the checks.

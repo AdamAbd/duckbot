@@ -1,4 +1,4 @@
-import type { AgentPlace, BrainOverrides } from "@duckbot/domain";
+import type { AgentChoice, AgentPlace } from "@duckbot/domain";
 import { codedError } from "../hub/errors";
 
 /**
@@ -26,9 +26,13 @@ export async function agentPlace(db: D1Database, userId: string, id: string): Pr
 export async function assertAgentComputer(
   db: D1Database,
   userId: string,
-  next: BrainOverrides["agentComputer"],
-  saved: BrainOverrides["agentComputer"],
+  next: AgentChoice,
+  saved: AgentChoice,
 ): Promise<void> {
-  if (next && next !== saved && !(await agentPlace(db, userId, next)))
+  const { agent, agentComputer: id } = next;
+  if (!agent || !id || (id === saved.agentComputer && agent === saved.agent)) return;
+  const place = await agentPlace(db, userId, id);
+  if (!place && id !== saved.agentComputer)
     throw codedError("conflict", "This computer is not in your account. Choose another computer.");
+  if (agent === "agy" && place?.kind === "computer") throw codedError("conflict", "Antigravity needs a Desktop.");
 }

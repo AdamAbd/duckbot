@@ -439,7 +439,7 @@ describe("an error in the thread", () => {
       turns: [turn("r1", "done", { problem })],
       slots: { agent: "codex", agentComputer: "dsk_gone" },
     });
-    expect(await screen.findByText("Its computer was removed. Your provider model answered.")).toBeTruthy();
+    expect(await screen.findByText("Its computer is not in your account. Your provider model answered.")).toBeTruthy();
     expect(await card("Codex has no computer")).toEqual(["Choose Model"]);
     fireEvent.click(screen.getByRole("button", { name: "Choose Model" }));
     expect(c.navigate.mock.calls.at(-1)![0]).toMatchObject({ search: { settings: "models", slot: "main" } });

@@ -135,7 +135,6 @@ export function SlotPicker({
     setQ(next);
     setFrozen(null);
   };
-  // The provider of a saved Model goes away with this Model.
   const computers = useComputers().data;
   const onComputers: { agent: CodingAgent; computer?: AgentComputer }[] =
     slot === "main" && computers ? chatAgents(computers) : [];
@@ -148,6 +147,7 @@ export function SlotPicker({
   const usedAgent = agent && agentSource(agent, slots.agentComputer);
   const sourceOf = (a: (typeof agents)[number]) =>
     agentSource(a.agent, a.computer?.id ?? (computers ? undefined : slots.agentComputer));
+  // The provider of a saved Model goes away with this Model, and a Coding Agent with its computer.
   const gone =
     picked !== null &&
     picked !== FAVORITES &&

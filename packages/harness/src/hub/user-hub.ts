@@ -1754,7 +1754,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const saved = await this.getModelSlots();
     await this.assertChatModels(slots, saved);
     await this.assertAdvancedModels(slots.advanced, saved.advanced);
-    await assertAgentComputer(this.env.DB, this.userId, slots.agent && slots.agentComputer, saved.agentComputer);
+    await assertAgentComputer(this.env.DB, this.userId, slots, saved);
     // An older app sends no Advanced Models, so the saved ones stay. Read them again: they can change during the checks.
     const current = await this.getModelSlots();
     const advanced = { ...current.advanced, ...slots.advanced };

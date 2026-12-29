@@ -177,6 +177,9 @@ it("keeps the computer of a Coding Agent when an older app saves the slot, and o
   expect(withSavedComputer({ agent: "claude-code" }, saved)).toEqual({ agent: "claude-code", agentComputer: "dsk_a" });
   expect(withSavedComputer({ agent: "codex", agentComputer: "dsk_b" }, saved).agentComputer).toBe("dsk_b");
   expect(withSavedComputer<BrainOverrides>({ main }, saved)).toEqual({ main });
+  // Antigravity needs a Desktop, so it uses `Runs on` and not the cloud Computer.
+  expect(withSavedComputer({ agent: "agy" }, saved)).toEqual({ agent: "agy", agentComputer: "dsk_a" });
+  expect(withSavedComputer({ agent: "agy" }, { agent: "codex", agentComputer: "cmp_1" })).toEqual({ agent: "agy" });
   // Duck Bot never adds a computer.
   expect(withSavedComputer({ agent: "codex" }, { agent: "codex" })).toEqual({ agent: "codex" });
   expect(withSavedComputer({ agentComputer: "dsk_b" }, {})).toEqual({});

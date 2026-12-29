@@ -3,8 +3,10 @@ import {
   CODING_AGENT_LABELS,
   interactiveBrain,
   SandboxFolder,
+  settingsOnComputer,
   type BotSettings,
   type ComputerView,
+  type DesktopView,
   type ExecutionTarget,
 } from "@duckbot/domain";
 import { Box, Button, ChoiceSection, Icon, ListSection, Text } from "@duckbot/ui";
@@ -54,8 +56,8 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
   const local = useBridge();
   const [draft, setDraft] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  /** The button that started the last request. The choices on this page save in the background. */
-  const [started, setStarted] = useState<"start" | "folder" | null>(null);
+  /** The button that started the last request: `folder`, or a new task on the Desktop with this ID. The choices on this page save in the background. */
+  const [started, setStarted] = useState<string | null>(null);
   const waiting = update.isPending ? started : null;
   const { leave, question } = useUnsaved(draft !== null && draft !== savedFolder(settings.data));
   if (!settings.data || !computers.data) return <NotReady queries={[settings, computers]} />;
@@ -68,25 +70,10 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
   const boxes = (computers.data.sandboxes ?? [computers.data.computer]).filter((v) => v.hasKey && v.computer);
   const hasComputer = boxes.length > 0;
   const execution = chosen.execution;
-  const folders = desktop?.folders ?? [];
   const account = chosen.sandboxAccount ?? "PRIMARY";
   const currentFolder = savedFolder(chosen);
   const sandboxFolder = draft ?? currentFolder;
   const folderValid = !sandboxFolder || SandboxFolder.safeParse(sandboxFolder).success;
-  const here = local && desktop && local.status?.desktopId === desktop.id ? local.bridge : null;
-  async function chooseFolder() {
-    if (!here || !desktop) return;
-    setFailed(false);
-    try {
-      const folder = await here.addFolder();
-      if (!folder) return;
-      await computers.refetch();
-      setStarted(null);
-      await update.mutateAsync({ desktopId: desktop.id, workingFolder: folder.path });
-    } catch {
-      setFailed(true);
-    }
-  }
   const options = [
     ...desktops.map((d) => ({
       value: "desktop:" + d.id,
@@ -111,32 +98,24 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
       icon: <Icon as={Cloud} className="size-4" />,
     },
   ];
-  const start = chosen.workingFolder;
-  /** The saved folder, when the Desktop does not allow it now. */
-  const blocked = start && !folders.some((f) => f.path === start) ? start : null;
-  const folderIcon = <Icon as={Folder} className="size-4" />;
-  const folderOptions = [
-    {
-      value: PRIVATE,
-      title: "Private folder",
-      description: start ? `Only ${botName} uses it` : "Starts here",
-      icon: folderIcon,
-    },
-    ...folders.map((f) => ({
-      value: f.path,
-      title: displayPath(f.path),
-      ...(f.path === start ? { description: "Starts here" } : {}),
-      icon: folderIcon,
-    })),
-    // The saved choice stays on the page, but the User cannot select it again.
-    ...(blocked
+  const slotDesktop = agentOn?.kind === "desktop" ? desktops.find((d) => d.id === agentOn.id) : undefined;
+  /** The Desktops that the Bot uses: the one of `Runs on`, and the one of the Coding Agent. Each has its own folder. */
+  const places = [
+    ...(execution === "desktop" && desktop
       ? [
           {
-            value: blocked,
-            title: displayPath(blocked),
-            description: "Not allowed now",
-            icon: folderIcon,
-            disabled: true,
+            desktop,
+            start: chosen.workingFolder,
+            change: (folder: string | null) => ({ desktopId: desktop.id, workingFolder: folder }),
+          },
+        ]
+      : []),
+    ...(slotDesktop && (execution !== "desktop" || slotDesktop.id !== desktop?.id)
+      ? [
+          {
+            desktop: slotDesktop,
+            start: settingsOnComputer(chosen, { id: slotDesktop.id, kind: "desktop" }).workingFolder,
+            change: (folder: string | null) => ({ projectFolder: { desktopId: slotDesktop.id, folder } }),
           },
         ]
       : []),
@@ -188,61 +167,43 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
           ]}
         />
       ) : null}
-      {desktop && execution === "desktop" ? (
-        <Box className="flex flex-col gap-2">
-          <ChoiceSection
-            legend="Folders"
-            {...(here
-              ? {
-                  action: (
-                    <Button
-                      variant="outline"
-                      size="icon-sm"
-                      className="rounded-full"
-                      aria-label="Add folder"
-                      onClick={() => void chooseFolder()}
-                    >
-                      <Icon as={Plus} />
-                    </Button>
-                  ),
+      {places.map(({ desktop: on, start, change }) => (
+        <DesktopPlace
+          key={on.id}
+          desktop={on}
+          start={start}
+          legend={on === desktop && execution === "desktop" ? "Folders" : `Folders on ${on.name}`}
+          botName={botName}
+          pending={update.isPending}
+          starting={waiting === on.id}
+          onAdd={
+            local?.status?.desktopId === on.id
+              ? async () => {
+                  setFailed(false);
+                  try {
+                    const folder = await local.bridge.addFolder();
+                    if (!folder) return;
+                    await computers.refetch();
+                    setStarted(null);
+                    await update.mutateAsync(change(folder.path));
+                  } catch {
+                    setFailed(true);
+                  }
                 }
-              : {})}
-            options={folderOptions}
-            value={start ?? PRIVATE}
-            onValueChange={(v) => {
-              setStarted(null);
-              update.mutate(
-                { desktopId: desktop.id, workingFolder: v === PRIVATE ? null : v },
-                // The Desktop can refuse a folder that this list still shows.
-                { onError: () => void computers.refetch() },
-              );
-            }}
-          />
-          <Text className="text-sm text-muted-foreground">
-            {blocked
-              ? `${desktop.name} does not allow ${displayPath(blocked)} now. Choose another folder.`
-              : folders.length > 0
-                ? `${botName} can use all of these folders and everything inside them.`
-                : "Allow a project folder in the Desktop app on this computer."}
-          </Text>
-        </Box>
-      ) : null}
-      {failed ? <Text className="text-sm text-destructive">Check folder access and try again.</Text> : null}
-      {execution === "desktop" && desktop && start && !blocked ? (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={update.isPending}
-          loading={waiting === "start"}
-          loadingLabel="Starting…"
-          onClick={() => {
-            setStarted("start");
-            update.mutate({ desktopId: desktop.id, workingFolder: start });
+              : undefined
+          }
+          onFolder={(folder) => {
+            setStarted(null);
+            // The Desktop can refuse a folder that this list still shows.
+            update.mutate(change(folder), { onError: () => void computers.refetch() });
           }}
-        >
-          Start a new coding task
-        </Button>
-      ) : null}
+          onNewTask={(folder) => {
+            setStarted(on.id);
+            update.mutate(change(folder));
+          }}
+        />
+      ))}
+      {failed ? <Text className="text-sm text-destructive">Check folder access and try again.</Text> : null}
       {execution === "computer" ? (
         <Box className="flex flex-col gap-2">
           <TextField
@@ -274,5 +235,107 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
       {update.error ? <Text className="text-sm text-destructive">{errorMessage(update.error)}</Text> : null}
       {question}
     </Box>
+  );
+}
+
+/** The folders of one Desktop, and the one where the Bot starts. */
+function DesktopPlace({
+  desktop,
+  start,
+  legend,
+  botName,
+  pending,
+  starting,
+  onAdd,
+  onFolder,
+  onNewTask,
+}: {
+  desktop: DesktopView;
+  /** Null: the private folder of the Bot. */
+  start: string | null;
+  legend: string;
+  botName: string;
+  pending: boolean;
+  starting: boolean;
+  /** Only in the Desktop app on this computer. */
+  onAdd?: (() => Promise<void>) | undefined;
+  onFolder: (folder: string | null) => void;
+  onNewTask: (folder: string) => void;
+}) {
+  const { folders } = desktop;
+  /** The saved folder, when the Desktop does not allow it now. */
+  const blocked = start && !folders.some((f) => f.path === start) ? start : null;
+  const folderIcon = <Icon as={Folder} className="size-4" />;
+  const options = [
+    {
+      value: PRIVATE,
+      title: "Private folder",
+      description: start ? `Only ${botName} uses it` : "Starts here",
+      icon: folderIcon,
+    },
+    ...folders.map((f) => ({
+      value: f.path,
+      title: displayPath(f.path),
+      ...(f.path === start ? { description: "Starts here" } : {}),
+      icon: folderIcon,
+    })),
+    // The saved choice stays on the page, but the User cannot select it again.
+    ...(blocked
+      ? [
+          {
+            value: blocked,
+            title: displayPath(blocked),
+            description: "Not allowed now",
+            icon: folderIcon,
+            disabled: true,
+          },
+        ]
+      : []),
+  ];
+  return (
+    <>
+      <Box className="flex flex-col gap-2">
+        <ChoiceSection
+          legend={legend}
+          {...(onAdd
+            ? {
+                action: (
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    className="rounded-full"
+                    aria-label="Add folder"
+                    onClick={() => void onAdd()}
+                  >
+                    <Icon as={Plus} />
+                  </Button>
+                ),
+              }
+            : {})}
+          options={options}
+          value={start ?? PRIVATE}
+          onValueChange={(v) => onFolder(v === PRIVATE ? null : v)}
+        />
+        <Text className="text-sm text-muted-foreground">
+          {blocked
+            ? `${desktop.name} does not allow ${displayPath(blocked)} now. Choose another folder.`
+            : folders.length > 0
+              ? `${botName} can use all of these folders and everything inside them.`
+              : "Allow a project folder in the Desktop app on this computer."}
+        </Text>
+      </Box>
+      {start && !blocked ? (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={pending}
+          loading={starting}
+          loadingLabel="Starting…"
+          onClick={() => onNewTask(start)}
+        >
+          Start a new coding task
+        </Button>
+      ) : null}
+    </>
   );
 }
