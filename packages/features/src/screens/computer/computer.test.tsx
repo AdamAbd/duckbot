@@ -136,7 +136,7 @@ describe("ComputersSettings (G6, F1)", () => {
     expect(screen.getByText(/CLI signed in/)).toBeTruthy();
     expect(screen.getByText("Ready")).toBeTruthy();
     expect(screen.getByText("Not signed in")).toBeTruthy();
-    expect(screen.getByText("Not installed")).toBeTruthy(); // Codex
+    expect(screen.getAllByText("Not installed")).toHaveLength(2); // Codex and OpenCode
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(detect).toHaveBeenCalledWith(DESKTOP.id));
     fireEvent.click(screen.getByRole("button", { name: "Open Desk" }));
