@@ -164,6 +164,7 @@ import { ComputerService } from "../computer/computer-service";
 import type { DesktopRelay } from "../relay/desktop-relay";
 import type { RelayRunEvent } from "../relay/relay-core";
 import { readModelCatalog } from "../turn/remote-catalog";
+import { GATEWAY_REFUSED_MESSAGE, gatewayFetch, gatewayRefused } from "../turn/ai-gateway";
 import { isModelGone, stoppedModelText } from "../turn/stopped-model";
 import { createDecisionAdapter } from "../turn/decision-model";
 import { createModelAdapter, resolveAdvancedEndpoint, resolveModelEndpoint } from "../turn/model-router";
@@ -241,8 +242,9 @@ const userText = (content: string, quote: Quote | undefined): MessagePart => ({
   ...(quote ? { quote } : {}),
 });
 
-/** The error of a voice request. `error` can have the text of the vendor, so it stays here. */
+/** The error of a voice request, with the text for its own cause. `error` can have the text of the vendor, so it stays here. */
 function voiceError({ ref, stop }: { ref: ModelRef; stop: ModelStop | null }, error: unknown, otherwise: string) {
+  if (gatewayRefused(error)) return codedError("conflict", GATEWAY_REFUSED_MESSAGE);
   // OpenAI has `model_not_found` in `code`, and not always in the message.
   const failure = error instanceof Error ? [error.message, "code" in error ? error.code : ""].join(" ") : "";
   return isModelGone(failure, stop)
@@ -2207,7 +2209,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           });
         },
         // The User typed this address, so each request checks it again.
-        custom ? providerTurnFetch(this.connectionOptions()) : undefined,
+        custom ? providerTurnFetch(this.connectionOptions()) : gatewayFetch(this.env),
       ),
     };
   }

@@ -31,6 +31,7 @@ import { buildGatedTools, type GateDeps, type GateErrorCode } from "../permissio
 import { SecretLedger, toolOutputText } from "../permissions/redaction";
 import { currentModelTool } from "../tools/builtin";
 import type { HarnessTool, ToolRuntime } from "../tools/types";
+import { gatewayRefused } from "./ai-gateway";
 import { fileContent, type ChatFileStates, type ReadChatFile } from "./chat-files";
 import { PartsBuilder, toModelMessages, toolResultPart, secretRequestIdOf } from "./messages";
 import { isModelGone } from "./stopped-model";
@@ -137,7 +138,7 @@ export interface TurnResult {
   interrupts: TurnInterrupt[];
   usedBackup: boolean;
   parts: MessagePart[];
-  /** The User must update the Model key, or choose a different Model. With `usedBackup`, the turn can still be `done`. */
+  /** The Model key, the Model, or the server is the problem. With `usedBackup`, the turn can still be `done`. */
   problem?: TurnProblem;
 }
 
@@ -513,18 +514,20 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     }
     if (errorMessage === null || deps.abortController.signal.aborted) break;
 
-    const code = /\b401\b|invalid_api_key|API_KEY_INVALID|API key (?:not valid|expired)/i.test(errorMessage)
-      ? "model_key_missing"
-      : /\b(403|404)\b|model_not_found|permission denied/i.test(errorMessage)
-        ? "model_access"
-        : /\b429\b|rate limit/i.test(errorMessage)
-          ? "model_rate_limit"
-          : /\b400\b|unsupported|invalid.request/i.test(errorMessage)
-            ? "model_request"
-            : "model_error";
+    const code = gatewayRefused(errorMessage)
+      ? "model_server"
+      : /\b401\b|invalid_api_key|API_KEY_INVALID|API key (?:not valid|expired)/i.test(errorMessage)
+        ? "model_key_missing"
+        : /\b(403|404)\b|model_not_found|permission denied/i.test(errorMessage)
+          ? "model_access"
+          : /\b429\b|rate limit/i.test(errorMessage)
+            ? "model_rate_limit"
+            : /\b400\b|unsupported|invalid.request/i.test(errorMessage)
+              ? "model_request"
+              : "model_error";
     logEvent("warn", "model.call_failed", { runId: ctx.runId, vendor: turnProvider(model), code, attempt });
     const vendor = ModelVendorSchema.safeParse(model.vendor).data;
-    const gone = vendor !== undefined && isModelGone(errorMessage, model.stop);
+    const gone = code !== "model_server" && vendor !== undefined && isModelGone(errorMessage, model.stop);
     // The first Model without an answer is the one that the User must change.
     if (gone && model.modelId)
       problem ??= {
@@ -535,7 +538,9 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         day: model.stop?.stopped ? model.stop.day : null,
       };
     const canFailover =
-      attempt + 1 < deps.models.length && !builder.hasContent && (gone || isFailoverError(errorMessage));
+      attempt + 1 < deps.models.length &&
+      !builder.hasContent &&
+      (gone || code === "model_server" || isFailoverError(errorMessage));
     if (canFailover) {
       usedBackup = true;
       logEvent("warn", "turn.failover", { botId: ctx.botId, runId: ctx.runId, slot: "backup" });
@@ -550,6 +555,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       continue;
     }
     failed = true;
+    if (code === "model_server") problem ??= { code };
     // A Coding Agent has its own key, so there is no provider to open.
     if (code === "model_key_missing") problem ??= { code: "model_key", vendor: vendor ? turnProvider(model) : null };
     deps.emit({

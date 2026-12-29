@@ -696,6 +696,24 @@ describe("buildThread", () => {
     expect(items[1]).toMatchObject({ kind: "bot", problem: { kind: "model-key", vendor: null } });
   });
 
+  it("does not name the key when the server is the problem, also after a new load", () => {
+    for (const [r1, problem] of [
+      ["model_server", null],
+      ["model_error", { code: "model_server" as const }],
+    ] as const) {
+      const items = buildThread(
+        input({
+          messages: [msg("u1", "user", "hi", "r1", 1)],
+          turns: [turn("r1", "failed", 1, { problem })],
+          runErrors: { r1 },
+        }),
+      );
+      expect(items[1]).toMatchObject({
+        problem: { kind: "model", description: "The server could not reach the model. Your key is not the problem." },
+      });
+    }
+  });
+
   it("keeps the problem of a Turn after a new load, also below a part of the reply", () => {
     const items = buildThread(
       input({

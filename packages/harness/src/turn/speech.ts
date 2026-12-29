@@ -3,6 +3,7 @@ import { generateSpeech, type AnyTTSAdapter, type TokenUsage, type TTSOptions, t
 import { BaseTTSAdapter } from "@tanstack/ai/adapters";
 import { createOpenaiSpeech } from "@tanstack/ai-openai";
 import { z } from "zod";
+import { GATEWAY_REFUSED, GATEWAY_REFUSED_STATUS } from "./ai-gateway";
 import { resolveAdvancedEndpoint, type ModelEndpoint, type RouterConfig } from "./model-router";
 import { isModelGone } from "./stopped-model";
 
@@ -52,6 +53,7 @@ class ElevenLabsAdapter extends BaseTTSAdapter {
         ...(abortSignal ? { signal: abortSignal } : {}),
       },
     );
+    if (res.status === GATEWAY_REFUSED_STATUS) throw new Error(GATEWAY_REFUSED);
     if (!res.ok) {
       const gone = isModelGone(`${res.status} ${await res.text().catch(() => "")}`, null);
       throw new Error(`Speech request failed: ${res.status}${gone ? " model_not_found" : ""}`);

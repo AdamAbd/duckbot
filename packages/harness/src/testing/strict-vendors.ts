@@ -44,7 +44,8 @@ const GATEWAY_PATHS = [
 function gatewayProblem(pathname: string, headers: Headers): string | null {
   const path = GATEWAY.exec(pathname)?.[1];
   const payload = headers.get("cf-aig-collect-log-payload");
-  if (!path) return payload === null ? null : "Only AI Gateway gets its headers.";
+  if (!path)
+    return [...headers.keys()].some((h) => h.startsWith("cf-aig-")) ? "Only AI Gateway gets its headers." : null;
   if (!GATEWAY_PATHS.some((known) => known.test(path))) return `AI Gateway does not document ${path}.`;
   return payload === "false" ? null : "AI Gateway saves the prompt of this request.";
 }
@@ -204,7 +205,16 @@ function anthropicProblem(body: Json): string | null {
   return null;
 }
 
-export function strictVendors(answers: VendorAnswer[] = []) {
+/** The 401 of a gateway that needs authentication, from https://community.cloudflare.com/t/ai-gateway-authentication-failed-401-unauthorized/785119 */
+export const GATEWAY_401 = {
+  success: false,
+  result: [],
+  messages: [],
+  error: [{ code: 2009, message: "Unauthorized" }],
+};
+
+/** `gatewayToken`: AI Gateway needs authentication. */
+export function strictVendors(answers: VendorAnswer[] = [], { gatewayToken }: { gatewayToken?: string } = {}) {
   const calls: VendorCall[] = [];
   /** Signature -> Model and tool. */
   const issued = new Map<string, string>();
@@ -411,6 +421,12 @@ export function strictVendors(answers: VendorAnswer[] = []) {
       refused = chatProblem(openrouter ? "openrouter" : openai ? "openai" : "compatible", body);
     }
     calls.push({ url: request.url, headers: request.headers, body, refused });
+    if (
+      gatewayToken &&
+      GATEWAY.test(url.pathname) &&
+      request.headers.get("cf-aig-authorization") !== `Bearer ${gatewayToken}`
+    )
+      return Response.json(GATEWAY_401, { status: 401 });
     if (refused)
       return Response.json({ error: { code: 400, message: refused, status: "INVALID_ARGUMENT" } }, { status: 400 });
     const answer = answers.shift() ?? { text: "Hello there" };

@@ -1,5 +1,5 @@
 import { MODEL_KEY_NAMES, type ModelRef } from "@duckbot/domain";
-import { sendTestCall } from "@duckbot/harness/testing";
+import { gatewayFetch, gatewayHeaders, sendTestCall } from "@duckbot/harness/testing";
 import { expect, it } from "vite-plus/test";
 
 /**
@@ -20,11 +20,28 @@ const CALLS: { call: "chat" | "speech"; ref: ModelRef; voice?: string }[] = [
 ];
 
 const url = process.env.AI_GATEWAY_URL?.trim() ?? "";
+/** Empty for a gateway without authentication. */
+const token = process.env.AI_GATEWAY_TOKEN?.trim() ?? "";
+const config = { AI_GATEWAY_URL: url, ...(token ? { AI_GATEWAY_TOKEN: token } : {}) };
 const keyOf = ({ vendor }: ModelRef) => process.env[MODEL_KEY_NAMES[vendor]]?.trim() ?? "";
 
 it("has the address of a real gateway and one key or more", () => {
   expect(url).toMatch(/^https:\/\/gateway\.ai\.cloudflare\.com\/v1\/[a-f0-9]{32}\/[\w-]+\/?$/);
   expect(CALLS.some(({ ref }) => keyOf(ref))).toBe(true);
+});
+
+/** Asks OpenAI for its Model list with a wrong key. It costs nothing. */
+const wrongKey = async (used: typeof config) => {
+  const headers = { ...gatewayHeaders(used), authorization: "Bearer wrong-key" };
+  return (await gatewayFetch(used)(`${url.replace(/\/$/, "")}/openai/models`, { headers, redirect: "manual" })).status;
+};
+
+// Cloudflare does not document how these two answers are different (`packages/harness/src/turn/ai-gateway.ts`).
+it.skipIf(!url)("a key that the vendor refuses is a problem of the key", async () => {
+  expect(await wrongKey(config)).toBe(401);
+});
+it.skipIf(!url || !token)("a token that the gateway refuses is a problem of the server", async () => {
+  expect(await wrongKey({ AI_GATEWAY_URL: url, AI_GATEWAY_TOKEN: "wrong-token" })).toBe(424);
 });
 
 for (const { call, ref, voice } of CALLS)
@@ -40,12 +57,9 @@ for (const { call, ref, voice } of CALLS)
       return res;
     };
     let ended = "done";
-    await sendTestCall(
-      call,
-      ref,
-      { config: { AI_GATEWAY_URL: url }, apiKey: keyOf(ref), ...(voice ? { voice } : {}) },
-      once,
-    ).catch(() => (ended = "failed"));
+    await sendTestCall(call, ref, { config, apiKey: keyOf(ref), ...(voice ? { voice } : {}) }, once).catch(
+      () => (ended = "failed"),
+    );
     console.log(`${ref.vendor} ${ref.model}: ${seen.join(" -> ")}, ${ended}`);
     expect({ status: seen[1], ended }).toEqual({ status: "200", ended: "done" });
   });

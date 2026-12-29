@@ -50,7 +50,7 @@ export function ProblemCard({
     case "failover":
       return (
         <ErrorCard
-          title="Main model hit a rate limit"
+          title="Main model didn't answer"
           description="Your backup model is answering instead. Nothing was lost."
         />
       );

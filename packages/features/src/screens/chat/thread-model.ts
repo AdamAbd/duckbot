@@ -580,15 +580,17 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
       item.problem =
         last.problem?.code === "model_key" || code === "model_key_missing"
           ? { kind: "model-key", vendor: last.problem?.code === "model_key" ? last.problem.vendor : null }
-          : code === "model_request" || code === "model_access"
-            ? {
-                kind: "model",
-                description:
-                  code === "model_access"
-                    ? "Check the model ID and your provider access in Settings."
-                    : "The provider rejected this request. Check the model and its tool support.",
-              }
-            : { kind: "failed" };
+          : last.problem?.code === "model_server" || code === "model_server"
+            ? { kind: "model", description: "The server could not reach the model. Your key is not the problem." }
+            : code === "model_request" || code === "model_access"
+              ? {
+                  kind: "model",
+                  description:
+                    code === "model_access"
+                      ? "Check the model ID and your provider access in Settings."
+                      : "The provider rejected this request. Check the model and its tool support.",
+                }
+              : { kind: "failed" };
     }
     const uiSteps: WorkStep[] = steps
       .filter((s) => !agents || s.toolName !== "coding_agent")

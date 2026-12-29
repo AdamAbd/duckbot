@@ -50,6 +50,8 @@ export type WorkStep = z.infer<typeof WorkStep>;
 export const TurnProblem = z.discriminatedUnion("code", [
   /** The key is missing, or the vendor refused it. `vendor`: the provider to open in Settings. */
   z.object({ code: z.literal("model_key"), vendor: z.string().nullable() }),
+  /** The server could not use its own AI Gateway. The key of the User is not the problem. */
+  z.object({ code: z.literal("model_server") }),
   /**
    * The vendor does not have the Model of this Model Slot any more. `day`: when it stopped, if Duck Bot knows it. A Turn that
    * the Backup Model finished has this problem too.

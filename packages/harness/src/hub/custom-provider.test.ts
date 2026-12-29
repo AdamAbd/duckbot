@@ -5,6 +5,7 @@ import type { HarnessEnv } from "../env";
 import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
 import { fakeDoStorage, tableNames } from "../testing/do-sqlite";
 import { createFakeServices } from "../testing/fake-services";
+import { GATEWAY_401 } from "../testing/strict-vendors";
 
 /** The real `UserHub` and `BotAgent` with fake OpenAI-compatible servers. */
 
@@ -55,6 +56,7 @@ interface Sent {
   url: string;
   method: string;
   key: string;
+  headers: Headers;
   body: string;
 }
 type Answer = Response | Promise<Response>;
@@ -95,6 +97,7 @@ beforeEach(() => {
       url: request.url,
       method: request.method,
       key: (request.headers.get("authorization") ?? "").replace("Bearer ", ""),
+      headers: request.headers,
       body: await request.clone().text(),
     };
     net.sent.push(call);
@@ -119,7 +122,7 @@ class Bot extends BotAgent {
   }
 }
 
-function world() {
+function world(more: Partial<HarnessEnv> = {}) {
   const statement = {
     bind: () => statement,
     all: async () => ({ results: [] }),
@@ -133,6 +136,7 @@ function world() {
     DB: { prepare: () => statement },
     ENVIRONMENT: "test",
     VAULT_MASTER_KEY: DEV_VAULT_MASTER_KEY,
+    ...more,
   } as unknown as HarnessEnv;
   const make = <T extends { onStart(): void }>(Class: new (ctx: never, env: never) => T, name: string) => {
     const storage = fakeDoStorage();
@@ -423,6 +427,29 @@ describe("two providers", () => {
     await w.ask();
     expect(chats().length).toBeGreaterThan(0);
     expect(chats().every((c) => c.url.startsWith(FIREWORKS) && c.key === KEY_B)).toBe(true);
+  });
+
+  it.each([
+    ["its own host", TOGETHER],
+    ["the host of the gateway", "https://gateway.ai.cloudflare.com/v1/user/own/compat"],
+    ["the address of the gateway", "https://gateway.ai.cloudflare.com/v1/acc/gw/compat"],
+  ])("never get the token of the AI Gateway of the server at %s (#265)", async (_name, baseUrl) => {
+    const token = "sample-gateway-token-0265";
+    const w = world({ AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acc/gw", AI_GATEWAY_TOKEN: token });
+    net.answer = server({ [new URL(baseUrl).host]: KEY_A });
+    const id = await w.saved(w.add({ baseUrl }));
+    await w.hub.setModelSlots(only(slot(id, "llama")) as never);
+    await w.ask();
+    expect(chats().map((c) => c.url)).toEqual([`${baseUrl}/chat/completions`]);
+
+    // The same answer as a refusal of the gateway, but this key is from the User.
+    net.answer = () => Response.json(GATEWAY_401, { status: 401 });
+    await w.ask();
+    await vi.waitFor(async () => expect((await w.entry(id)).problem).toMatchObject({ code: "key_refused" }));
+    expect(w.everything()).not.toContain("model_server");
+    for (const { headers } of net.sent)
+      expect([...headers.keys()].filter((name) => name.startsWith("cf-aig-"))).toEqual([]);
+    expect(w.everything()).not.toContain(token);
   });
 
   it("do not send the key after a redirect", async () => {

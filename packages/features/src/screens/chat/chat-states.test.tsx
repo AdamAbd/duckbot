@@ -433,6 +433,14 @@ describe("an error in the thread", () => {
     await waitFor(() => expect(screen.queryByText("Model not available")).toBeNull());
   });
 
+  it("tells that the Backup Model answers, and names no cause that it does not know", async () => {
+    const step = { id: "s1", runId: "r1", kind: "failover", label: "Switched to Backup Model", status: "done" };
+    await openChat({ turns: [turn("r1", "done", { steps: [{ ...step, startedAt: NOW, endedAt: NOW }] })] });
+    expect(await screen.findByText("Main model didn't answer")).toBeTruthy();
+    expect(screen.getByText("Your backup model is answering instead. Nothing was lost.")).toBeTruthy();
+    expect(screen.queryByText(/rate limit/)).toBeNull();
+  });
+
   it("names the App whose sign-in expired", async () => {
     const gmail = { toolkit: "gmail", name: "Gmail", connectedAt: NOW, accountLabel: null };
     const c = await openChat({
