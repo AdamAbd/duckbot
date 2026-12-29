@@ -309,7 +309,7 @@ it("opens the drawer and the picker, blocks Send on failure and offers Retry or 
   expect(remove).toHaveBeenCalledWith("a");
 });
 
-it("opens microphone settings and adds dictated text without sending", () => {
+it("opens microphone settings and adds dictated text without sending", async () => {
   const settings = vi.fn(),
     submit = vi.fn(),
     added = vi.fn();
@@ -329,6 +329,29 @@ it("opens microphone settings and adds dictated text without sending", () => {
   expect(settings).toHaveBeenCalledOnce();
   view.rerender(<Composer onSubmit={submit} addText="Move the launch call to Thursday" onAdded={added} />);
   expect(editor.appendText).toHaveBeenCalledWith("Move the launch call to Thursday");
+  expect(added).not.toHaveBeenCalled();
+  await act(() => editor.props!.onAppended!());
   expect(added).toHaveBeenCalledOnce();
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it("confirms a recording without sending the draft", () => {
+  const submit = vi.fn(),
+    done = vi.fn();
+  render(
+    <Composer
+      onSubmit={submit}
+      dictation={{
+        state: "recording",
+        startedAt: Date.now() - 12000,
+        level: () => 0.5,
+        onDone: done,
+        onCancel: vi.fn(),
+      }}
+    />,
+  );
+  expect(screen.getByText("0:12")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Write words"));
+  expect(done).toHaveBeenCalledOnce();
   expect(submit).not.toHaveBeenCalled();
 });

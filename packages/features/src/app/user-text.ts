@@ -2,6 +2,11 @@ import { deleteRecordings, readRecording, writeRecording } from "./recordings";
 
 /** Small synchronous key-value store that each app supplies (`FeaturesConfig.storage`). */
 export interface UiStorage {
+  recordings?: {
+    readRecording: typeof readRecording;
+    writeRecording: typeof writeRecording;
+    deleteRecordings: typeof deleteRecordings;
+  };
   get(key: string): string | null;
   /** An empty value deletes the key. */
   set(key: string, value: string): void;
@@ -50,14 +55,17 @@ export class UserText {
 
   /** The recording of a conversation that did not become text yet (speak to type). */
   async recording(name: string): Promise<Blob | null> {
-    const audio = this.isOpen ? await readRecording(this.userId, name) : null;
+    const audio = this.isOpen
+      ? await (this.storage.recordings?.readRecording ?? readRecording)(this.userId, name)
+      : null;
     return this.isOpen ? audio : null;
   }
 
   /** `null` deletes the recording. */
   async setRecording(name: string, audio: Blob | null): Promise<void> {
-    if (!audio) await deleteRecordings(this.userId, name);
-    else if (this.isOpen) await writeRecording(this.userId, name, audio, () => this.isOpen);
+    if (!audio) await (this.storage.recordings?.deleteRecordings ?? deleteRecordings)(this.userId, name);
+    else if (this.isOpen)
+      await (this.storage.recordings?.writeRecording ?? writeRecording)(this.userId, name, audio, () => this.isOpen);
   }
 
   /** Delete the text of one conversation: its draft and each key below it, for example `bot.code-bot.outbox`. */
@@ -112,7 +120,7 @@ export function deleteUserText(storage: UiStorage, userId: string): void {
   // The mark goes first: from here on, no tab writes the text back.
   storage.set(signOutKey(userId), `${Date.now()}.${Math.random()}`);
   closeUserText(storage, userId);
-  void deleteRecordings(userId);
+  void (storage.recordings?.deleteRecordings ?? deleteRecordings)(userId);
   for (const key of storage.keys()) if (key.startsWith(textPrefix(userId))) storage.set(key, "");
 }
 

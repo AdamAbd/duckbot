@@ -24,6 +24,7 @@ import {
   resolveSocialProviders,
   signInWithProvider,
 } from "./platform";
+import { voiceDrafts } from "./platform/voice-drafts";
 import { PushBridge } from "./platform/push-bridge";
 
 // M8 Theme: follow the phone until the User's stored choice loads (FeaturesRoot ThemeSync).
@@ -60,7 +61,7 @@ function MobileFeaturesRoot({
     () => resolveSocialProviders(SOCIAL_PROVIDERS, discovery.data, FAKE_OAUTH),
     [discovery.data],
   );
-  const [storage] = useState(() => createUiStorage());
+  const [storage] = useState(() => ({ ...createUiStorage(), recordings: voiceDrafts }));
   const config = useMemo<FeaturesConfig>(
     () => ({
       socialProviders,

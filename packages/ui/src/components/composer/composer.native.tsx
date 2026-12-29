@@ -3,7 +3,7 @@
  * The editor is Tiptap inside an Expo DOM component (`composer-editor.dom.tsx`); if it is not ready
  * within 8 s (old WebView, blocked JS) a native `TextInput` takes its place with the same props.
  */
-import { ArrowUp, Check, Mic, Plus, Square, SquareArrowOutUpRight, X } from "lucide-react-native";
+import { ArrowUp, Mic, Plus, Square, SquareArrowOutUpRight, X } from "lucide-react-native";
 import * as React from "react";
 import { TextInput, View } from "react-native";
 import { tokens } from "@duckbot/tokens";
@@ -13,6 +13,7 @@ import { AttachmentTile, AttachmentTiles } from "../chat/attachment-tile.native"
 import { ProgressRing } from "../chat/progress-ring.native";
 import { Quote } from "../chat/quote.native";
 import { Button } from "../ui/button.native";
+import { DictationBar } from "./dictation-bar.native";
 import { AddFilesDrawer } from "./add-files-drawer.native";
 import ComposerEditor, { type ComposerEditorRef, type EditorStatus, type EditorTrigger } from "./composer-editor.dom";
 import type { ComposerMention, ComposerProps, ComposerSubmit } from "./composer.types";
@@ -111,8 +112,8 @@ export function Composer({
   }, [ready]);
 
   const onePress = useOnePress();
-  const live = React.useRef({ onSubmit, onEditLast, onChange });
-  live.current = { onSubmit, onEditLast, onChange };
+  const live = React.useRef({ onSubmit, onEditLast, onChange, onAdded });
+  live.current = { onSubmit, onEditLast, onChange, onAdded };
 
   // Stable action props for the DOM component (they must be async).
   const actions = React.useMemo(
@@ -124,6 +125,7 @@ export function Composer({
         readyOnce.current = true;
         setReady(true);
       },
+      onAppended: async () => live.current.onAdded?.(),
       onHeight: async (h: number) => {
         setPainted(true);
         setHeight(h);
@@ -164,8 +166,8 @@ export function Composer({
       const next = text ? text + " " + addText : addText;
       setText(next);
       live.current.onChange?.(next);
+      onAdded?.();
     } else editor.current?.appendText(addText);
-    onAdded?.();
   }, [addText, onAdded, ready, useFallback, text]);
   const empty = useFallback ? text.trim() === "" : status.empty;
   const uploadsReady = attachments.every((a) => !a.state || a.state === "idle");
@@ -228,7 +230,7 @@ export function Composer({
       )}
     >
       {docked}
-      {dictation ? <VoiceLine voice={dictation} /> : null}
+      {dictation ? <DictationBar dictation={dictation} /> : null}
       {onAttachPress ? <AddFilesDrawer open={adding} onOpenChange={setAdding} onPick={onAttachPress} /> : null}
       {/* In flow above the pill, not `absolute bottom-full`: Android delivers no touches outside a
           parent's bounds, so a floating picker could be seen but not tapped. Docked at the bottom of
@@ -236,7 +238,7 @@ export function Composer({
       {suggest && !useFallback ? (
         <Picker items={items} activeIndex={0} onPick={(item) => editor.current?.pick(item.id, item.label)} />
       ) : null}
-      <View className="relative">
+      <View className={dictation && dictation.state !== "line" ? "hidden" : "relative"}>
         <View
           className={cn(
             "w-full flex-col gap-2 border border-input bg-background shadow-md",
@@ -323,7 +325,7 @@ export function Composer({
                   uploadsReady={uploadsReady}
                   hasFiles={attachments.length > 0}
                   uploadFailed={failed}
-                  locked={locked}
+                  locked={locked || !!(dictation && dictation.state !== "line")}
                   hasSkills={skillItems.length > 0}
                   fileIds={fileIds}
                   theme={theme}
@@ -386,51 +388,6 @@ export function Composer({
             )}
           </View>
         </View>
-      </View>
-    </View>
-  );
-}
-
-function VoiceLine({ voice }: { voice: NonNullable<ComposerProps["dictation"]> }) {
-  const [elapsed, setElapsed] = React.useState(0);
-  React.useEffect(() => {
-    if (voice.state !== "recording") return;
-    const tick = () => setElapsed(Math.floor((Date.now() - voice.startedAt) / 1000));
-    tick();
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, [voice]);
-  const clock = Math.floor(elapsed / 60) + ":" + String(elapsed % 60).padStart(2, "0");
-  const label =
-    voice.state === "line"
-      ? voice.text
-      : voice.state === "recording"
-        ? "Recording · " + clock
-        : voice.state === "writing"
-          ? "Writing…"
-          : voice.state === "saving"
-            ? "Saving…"
-            : "Starting…";
-  return (
-    <View className="gap-1">
-      {voice.note && voice.state !== "line" ? (
-        <Text className="text-xs text-muted-foreground">{voice.note}</Text>
-      ) : null}
-      <View className="flex-row items-center gap-2 rounded-control border border-input bg-background px-2">
-        <Button size="icon" variant="ghost" aria-label="Discard recording" onPress={voice.onCancel}>
-          <Icon as={X} className="size-5" />
-        </Button>
-        <Text className="flex-1 text-sm text-foreground">{label}</Text>
-        {voice.state === "recording" ? (
-          <Button size="icon" aria-label="Write words" onPress={voice.onDone}>
-            <Icon as={Check} className="size-5 text-primary-foreground" />
-          </Button>
-        ) : null}
-        {voice.state === "line" && voice.action ? (
-          <Button variant="ghost" onPress={voice.action.onAction}>
-            <Text className="text-sm text-foreground">{voice.action.label}</Text>
-          </Button>
-        ) : null}
       </View>
     </View>
   );

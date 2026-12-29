@@ -1,7 +1,7 @@
 import { StorageAccessFramework, cacheDirectory, writeAsStringAsync, deleteAsync } from "expo-file-system/legacy";
 import { Platform, Share } from "react-native";
 
-function toBase64(blob: Blob): Promise<string> {
+export function toBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("Cannot read this file."));
