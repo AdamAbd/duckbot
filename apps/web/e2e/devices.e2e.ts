@@ -179,7 +179,8 @@ it("turns a phone off and on from Settings > Notifications, and a log out remove
 
   await phone.signOut();
   mine.open(`${servers.webUrl}/chat/${BOT}?settings=notifications`);
-  mine.waitFor(`document.querySelectorAll('[role="switch"]').length === 1`);
+  // This browser and the quiet hours.
+  mine.waitFor(`!${pixel} && document.querySelectorAll('[role="switch"]').length === 2`);
   expect(
     mine.js<unknown[]>(`(await (await fetch("/api/notifications/devices")).json()).filter((d) => !d.current)`),
   ).toEqual([]);
