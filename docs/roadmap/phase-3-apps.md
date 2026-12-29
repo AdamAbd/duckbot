@@ -248,11 +248,14 @@ These are defaults. The owner can change them.
 | Action Classes | They are for each account, not for each App. Two accounts can have different plans or rights, so the same name can be a different tool. A new account starts with no confirmed tool, and Duck Bot copies none from another account |
 | First account | It stays on for the Bots, as in #230. The count includes both paths, so an account beside an older one is off for every Bot |
 | Same vendor account two times | Duck Bot refuses the second sign-in when the vendor gives an ID token with a stable identity. Without one, the second sign-in becomes a second account. Duck Bot never gets the identity from the result of a tool |
+| Vendor with more than one workspace for one person | The stable identity is the person, so a second workspace of the same person is refused if the vendor gives an ID token |
+| Second account without a name and an identity | It gets the name `<App> 2`. The User can change it |
+| New sign-in while an Approval waits | The Approval becomes invalid, and the User asks the Bot again. The same person can select a different workspace |
 | Request for an identity | Duck Bot does not add the `openid` scope, because a vendor can refuse a scope that it does not know |
 | New sign-in with a different vendor account | It becomes a new account that is off, and the page says so. The old account still needs a sign-in |
 | Same key two times | Duck Bot refuses a key that another account of the App uses |
 | App without a sign-in and without a key | It has one account, because a second one would be the same |
-| Call for a different account | The name of an MCP tool contains its account. When the answer of the User is a different account, the call does not run, and the Bot must use the tool of that account |
+| Call for a different account | The name of an MCP tool contains its account. When the answer of the User is a different account, the call does not run, and the Bot must use the tool of that account. When a request needs both accounts, the Bot asks for each one |
 | Triggers | They come only from Composio. The page offers Composio for them |
 | Connection from before #238 | It becomes the first account, with its sign-in, its switches, and its Action Classes |
 | Rollback | After a User adds a second MCP account, do not go back to a version before #238: that version has one switch and one row for each App |

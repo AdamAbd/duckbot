@@ -1,5 +1,12 @@
 import { useApps, useBotSettings, useMcpServers } from "@duckbot/data";
-import { appsOfUser, isAppOff, type AppConnection, type Bot, type BotSettings } from "@duckbot/domain";
+import {
+  appConnectionType,
+  appsOfUser,
+  isAppOff,
+  type AppConnection,
+  type Bot,
+  type BotSettings,
+} from "@duckbot/domain";
 import { Box, Button, DetailHeader, Icon, InlineEmpty, ListSection, LogoTile, Switch } from "@duckbot/ui";
 import { Link2 } from "lucide-react";
 import { appLogo } from "../../settings/catalog";
@@ -15,6 +22,8 @@ export function BotAppView({ bot, toolkit, onManage }: { bot: Bot; toolkit: stri
   // A late list would add accounts under the pointer.
   if (mcp.isPending && !mcp.isPaused) return <LoadingRows rows={3} />;
   const app = appsOfUser(apps.data.connections, mcp.data ?? []).find((c) => c.toolkit === toolkit);
+  // Without the MCP servers, the switch of the App would leave its other accounts on.
+  if (!mcp.data && appConnectionType(toolkit) === "mcp") return <NotReady queries={[mcp]} rows={3} />;
   const item = apps.data.catalog.find((a) => a.toolkit === toolkit);
   if (!hasAccountSwitches(app))
     return (

@@ -1,4 +1,5 @@
 import {
+  accountChoiceKey,
   accountsOnForBot,
   allAppAccounts,
   appAccountLabel,
@@ -50,7 +51,7 @@ export function useAppSwitches(bot: string, saved: BotSettings) {
     /** Before #238 only a part of an App could be off. An account that goes on takes its part with it, and no other account. */
     setAccount: (app: AppConnection, account: AppAccount, on: boolean) => {
       const { disabledApps, disabledMcpServers } = now();
-      const choice = { [accountKey(account)]: on };
+      const choice = { [accountChoiceKey(account)]: on };
       if (on && account.server && disabledMcpServers.includes(account.server))
         return save({ disabledMcpServers: toggled(disabledMcpServers, account.server, true) }, choice);
       if (!on || account.server || !disabledApps.includes(app.toolkit)) return save({}, choice);
@@ -67,9 +68,6 @@ export function useAppSwitches(bot: string, saved: BotSettings) {
   };
 }
 
-/** The settings of a Bot know an account through MCP by its server. */
-const accountKey = (account: AppAccount) => account.server ?? account.id;
-
 /** Turns on the App. One account needs no question. With more, and none on, the User selects: then it returns false. */
 export function turnOnApp(
   app: AppConnection,
@@ -79,7 +77,7 @@ export function turnOnApp(
   const accounts = appAccounts(app);
   const isChosen = accounts.some((a) => isAccountOn(a, settings.appAccountChoices));
   const only = accounts.length === 1 && accounts[0]!.id ? accounts[0]! : null;
-  switches.setApp(app, true, !isChosen && only ? { [accountKey(only)]: true } : undefined);
+  switches.setApp(app, true, !isChosen && only ? { [accountChoiceKey(only)]: true } : undefined);
   return isChosen || only !== null || !hasAccountSwitches(app);
 }
 

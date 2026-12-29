@@ -181,7 +181,8 @@ it("a slow refresh of one account does not hold the other one, and its failure e
   answer();
   expect(readMcpProblem(await slow)?.problem).toMatchObject({
     server: work,
-    name: `Notion (${WORK.email})`,
+    // The Model reads this name, so it has no address from the vendor.
+    name: "Notion",
     reason: "sign-in",
   });
   expect((await w.servers()).map((s) => s.status)).toEqual(["needs-sign-in", "connected"]);
@@ -305,6 +306,8 @@ it("without an identity from the vendor, each sign-in is an account of its own",
   const w = world();
   const [first, second] = [await w.connect(), await w.connect()];
   expect(first).not.toBe(second);
+  // The User can tell them apart on each card.
+  expect((await w.servers()).map((s) => s.account?.name)).toEqual([null, "Notion 2"]);
   // Nobody knows the account, so a new sign-in repairs the one that the User selected.
   expect(await w.again(first)).toEqual({ id: first, status: "connected", problem: null });
   expect(await w.servers()).toHaveLength(2);
@@ -331,7 +334,7 @@ it("a new sign-in with a different account becomes a new account, and the old on
   // The other account is there now, so nothing changes.
   expect(await w.again(work, PERSONAL)).toMatchObject({
     status: "failed",
-    problem: `This Notion account is already connected as ${PERSONAL.email}.`,
+    problem: "This Notion account is already connected.",
   });
   expect(await w.servers()).toHaveLength(2);
 });
@@ -373,6 +376,48 @@ it("`Disconnect` ends one account in two steps, and the other one continues to w
   expect(w.calledBy()).toEqual([PERSONAL.sub, WORK.sub]);
 });
 
+it("`Disconnect` during a refresh ends the new tokens too, and the account does not come back", async () => {
+  const w = world();
+  await w.connect(WORK);
+  const personal = await w.connect(PERSONAL);
+  const { id } = (await w.server(personal)).account!;
+  const hold = (path: string) => {
+    let go = () => {};
+    let sent = () => {};
+    const isSent = new Promise<void>((done) => (sent = done));
+    const held = new Promise<void>((done) => (go = done));
+    w.network.answer = async (request) => {
+      if (request.method !== "POST" || !request.url.endsWith(path)) return w.fake.handle(request);
+      const res = await w.fake.handle(request);
+      sent();
+      await held;
+      return res;
+    };
+    return { isSent, go };
+  };
+  // The tool list loads.
+  const list = hold("/mcp");
+  const slowList = w.hub.refreshCustomMcpServer(personal);
+  await list.isSent;
+  await w.hub.endAppAccount("notion", id);
+  list.go();
+  expect(await slowList).toMatchObject({ status: "needs-sign-in" });
+  expect(await w.again(personal, PERSONAL)).toMatchObject({ status: "connected" });
+
+  // The vendor makes new tokens.
+  w.storage.db.prepare("UPDATE mcp_servers SET oauth_expires_at = 1 WHERE id = ?").run(personal);
+  const token = hold("/as/token");
+  const slow = w.lookup(personal).catch((e: unknown) => e);
+  await token.isSent;
+  const made = [...w.oauth.tokens, ...w.oauth.refreshTokens].filter((t) => w.oauth.grants.get(t)?.sub === PERSONAL.sub);
+  expect(made.length).toBeGreaterThan(0);
+  await w.hub.endAppAccount("notion", id);
+  token.go();
+  expect(await slow).toBeInstanceOf(Error);
+  await vi.waitFor(() => expect(w.oauth.revoked).toEqual(expect.arrayContaining(made)));
+  expect(w.saved(personal)).toMatchObject({ oauth: null, status: "needs-sign-in" });
+});
+
 it("a connection from before #238 is the first account, with its switches and Action Classes", async () => {
   const w = world();
   const work = await w.connect(WORK);
@@ -390,14 +435,40 @@ it("a connection from before #238 is the first account, with its switches and Ac
   expect(await w.accountsOf("notion", { disabledMcpServers: [work] })).toEqual([]);
   expect(await w.lookup(work)).toContain("record ok");
   expect(w.oauth.tokenRequests).toBe(1);
-  // The saved tokens still say who signed in.
+  // The saved tokens still say who signed in, also after a refresh without a new ID token.
+  w.network.answer = async (request) => {
+    const res = await w.fake.handle(request);
+    if (request.method !== "POST" || !request.url.endsWith("/as/token")) return res;
+    const { id_token: _old, ...tokens } = (await res.json()) as { id_token?: string };
+    return Response.json(tokens, { status: res.status });
+  };
+  w.storage.db.prepare("UPDATE mcp_servers SET oauth_expires_at = 1 WHERE id = ?").run(work);
+  await w.lookup(work);
+  expect(w.oauth.refreshes).toBe(1);
+  w.network.answer = (request) => w.fake.handle(request);
   const page = await w.start(true);
   expect(await w.finish(await w.allow(page, WORK))).toMatchObject({
     status: "failed",
-    problem: `This Notion account is already connected as ${WORK.email}.`,
+    problem: "This Notion account is already connected.",
   });
   await w.connect(PERSONAL);
   expect((await w.servers()).map((s) => s.account?.onForBots)).toEqual([true, false]);
+});
+
+it("refuses a key when another account takes the last place during its check", async () => {
+  const w = world();
+  await w.saveComposioKey();
+  for (let i = 0; i < 4; i += 1) await w.composio("exa", i ? { add: true } : undefined);
+  w.network.answer = async (request) => {
+    w.network.answer = (next) => w.fake.handle(next);
+    await w.composio("exa", { add: true });
+    return w.fake.handle(request);
+  };
+  const key = { value: "sample-app-key-1" };
+  await expect(w.hub.addCustomMcpServer({ app: "exa", signIn: "web", key, add: true }, START)).rejects.toThrow(
+    "You have 5 Exa accounts",
+  );
+  expect(await w.servers()).toEqual([]);
 });
 
 it("connects two keys of one App, and changes the key of the selected account", async () => {

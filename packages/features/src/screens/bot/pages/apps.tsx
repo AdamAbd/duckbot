@@ -1,5 +1,6 @@
 import { useApps, useBotSettings, useMcpServers } from "@duckbot/data";
 import {
+  appConnectionType,
   accountsOnForBot,
   appAccounts,
   appsOfUser,
@@ -98,7 +99,13 @@ function AppList({
         actions: (
           <Box className="flex flex-row items-center gap-1">
             {ready ? (
-              <Switch aria-label={c.name} checked={on} onCheckedChange={(next: boolean) => setApp(c, next)} />
+              <Switch
+                aria-label={c.name}
+                checked={on}
+                // Without the MCP servers, the switch would leave the other accounts of the App on.
+                disabled={!mcp.data && appConnectionType(c.toolkit) === "mcp"}
+                onCheckedChange={(next: boolean) => setApp(c, next)}
+              />
             ) : (
               <Button
                 variant="outline"

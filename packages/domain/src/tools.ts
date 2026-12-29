@@ -96,10 +96,13 @@ const EACH_ACCOUNT = "*";
 /** The start of a Bot with instructions from another person: all Apps and custom MCP servers are off. */
 export const NO_ACCOUNTS: AppAccountChoices = { [EACH_ACCOUNT]: false };
 
+/** The settings of a Bot know an account through MCP by its server. */
+export const accountChoiceKey = (account: Pick<AppAccount, "id" | "server">): string => account.server ?? account.id;
+
 export const isAccountOn = (
   account: Pick<AppAccount, "id" | "onForBots" | "server">,
   choices: AppAccountChoices = {},
-): boolean => choices[account.server ?? account.id] ?? choices[EACH_ACCOUNT] ?? account.onForBots;
+): boolean => choices[accountChoiceKey(account)] ?? choices[EACH_ACCOUNT] ?? account.onForBots;
 
 /** What the settings of a Bot say about Apps. */
 export interface AppsOfBot {

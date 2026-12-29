@@ -2853,11 +2853,21 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** Saves a new server. For an App it is a new account: only the first one of the App is on for the Bots (#238). */
   private insertMcpServer(values: typeof schema.mcpServers.$inferInsert, who?: VendorAccount): void {
-    const onForBots = !values.catalogId || this.accountsOf(values.catalogId).length === 0;
+    const others = values.catalogId ? this.accountsOf(values.catalogId) : [];
+    // Two accounts without a name and an address look the same, so the User could not select one.
+    const isSame = !who?.identity && others.some((a) => a.path === "mcp" && !a.name && !a.identity);
+    const names = new Set(others.map((a) => a.name?.toLowerCase()));
+    let n = 2;
+    while (names.has(`${values.name} ${n}`.toLowerCase())) n += 1;
     this.db.insert(schema.mcpServers).values(values).run();
     this.matchMcpAccounts();
     const { appAccounts } = schema;
-    const account = { onForBots, identity: who?.identity ?? null, vendorSubject: who?.subject ?? null };
+    const account = {
+      onForBots: others.length === 0,
+      name: isSame ? `${values.name} ${n}` : null,
+      identity: who?.identity ?? null,
+      vendorSubject: who?.subject ?? null,
+    };
     this.db.update(appAccounts).set(account).where(eq(appAccounts.mcpServerId, values.id)).run();
   }
 
@@ -2877,10 +2887,13 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.db.select().from(appAccounts).where(eq(appAccounts.mcpServerId, mcpServerId)).get();
   }
 
-  /** The name of a server in a message. An App with more accounts also says which one it is. */
+  /**
+   * The name of a server in a message. An App with more accounts also says which one it is, but only with the name from
+   * the User: the Model reads this text, and the address comes from the vendor.
+   */
   private mcpLabel({ id, name, catalogId }: Pick<McpServerRow, "id" | "name" | "catalogId">): string {
     const account = catalogId ? this.accountOfServer(id) : undefined;
-    return account && this.accountsOf(account.app).length > 1 ? `${name} (${appAccountLabel(account, name)})` : name;
+    return account?.name && this.accountsOf(account.app).length > 1 ? `${name} (${account.name})` : name;
   }
 
   /**
@@ -3494,7 +3507,7 @@ export class UserHub extends Agent<HarnessEnv> {
     }
     // The row changed during the refresh. After `Disconnect` or a new client ID, the new tokens must not stay alive.
     const last = this.findMcpRow(id);
-    if (next && last?.oauthClientId !== row.oauthClientId) this.revokeInBackground(id, next);
+    if (next && (!last?.oauth || last.oauthClientId !== row.oauthClientId)) this.revokeInBackground(id, next);
     return this.readMcpSignIn(id, refused);
   }
 
@@ -3944,9 +3957,9 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.hasRoom(app) ? null : appAccountLimitText(name);
   }
 
+  /** Without the address of the account: the text stays in the record of the sign-in after `Disconnect`. */
   private sameAccountText(account: AppAccountRow | undefined, app: string): string {
-    const label = account?.name ?? account?.identity;
-    return `This ${app} account is already connected${label ? ` as ${label}` : ""}.`;
+    return `This ${app} account is already connected${account?.name ? ` as ${account.name}` : ""}.`;
   }
 
   /**
@@ -4131,7 +4144,7 @@ export class UserHub extends Agent<HarnessEnv> {
       const finished = this.db.delete(mcpSignIns).where(thisSignIn).returning({ id: mcpSignIns.id }).all();
       if (finished.length === 0) {
         // With the same client, the end of these tokens can also end the old sign-in of the server at the vendor.
-        if (!server || server.oauthClientId !== oauthClientId) this.revokeInBackground(id, connection);
+        if (!server?.oauth || server.oauthClientId !== oauthClientId) this.revokeInBackground(id, connection);
         return { id, status: "failed", problem: NOT_FINISHED };
       }
       const values = {
@@ -4213,6 +4226,8 @@ export class UserHub extends Agent<HarnessEnv> {
     // Another call can end the sign-in, or show that the key is refused, while the list loads. This answer is then too old.
     const now = this.mcpRow(id);
     const key = mcpAppKey(now.catalogId);
+    // `Disconnect` ended the sign-in.
+    if (before.oauth && !now.oauth) return this.toMcp(now);
     if ((now.oauth || key) && this.mcpStatus(now) === "needs-sign-in") return this.toMcp(now);
     if (key && now.updatedAt !== before.updatedAt) return this.toMcp(now);
     this.db

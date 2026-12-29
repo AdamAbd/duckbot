@@ -94,7 +94,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `renameAppAccount` | `PATCH /api/apps/:toolkit/accounts/:account` | Name of one account. `null`: the vendor identity is the name again. |
 | `getAppAccountPauses` | `GET /api/apps/:toolkit/accounts/:account/pauses` | The Routines and Triggers that pause when this account goes. |
 | `disconnectAppAccount` | `POST /api/apps/:toolkit/accounts/:account/disconnect` | Disconnect one account. Body: the `pauses` that the User saw. `409`: something else needs the account now. Show the new list. |
-| `disconnectApp` | `DELETE /api/apps/:toolkit` | Disconnect one App with all its accounts. |
+| `disconnectApp` | `DELETE /api/apps/:toolkit` | Disconnect all Composio accounts of one App. Each MCP account needs `disconnectAppAccount`. |
 | `getAppsWebhook` | `GET /api/apps/webhook` | Trigger webhook URL. The signing secret goes in Vault as `COMPOSIO_WEBHOOK_SECRET`. |
 | `composioWebhook` | `POST /api/webhooks/composio/:hookId` | Server to server (Standard Webhooks signature). Not for Surfaces. |
 | `listMcpServers` | `GET /api/mcp` | Custom HTTPS MCP servers and tools. |

@@ -877,7 +877,7 @@ describe("BotPanelHost · Apps", () => {
       ...{ id, name: "Notion", app: "notion", status: "connected", signedIn: true, tools: [] },
       account: { ...account, id: `acc_${id}`, name, onForBots },
     });
-    const both = (view = "", settings: object = {}) => {
+    const both = (view = "", settings: object = {}, api: object = {}) => {
       const composio = { ...account, id: "acc_c", name: "Old", status: "connected", onForBots: true };
       const server = botServer(settings);
       const listApps = async () => ({
@@ -886,7 +886,7 @@ describe("BotPanelHost · Apps", () => {
         connections: [{ ...app("notion", "Notion"), accounts: [composio] }],
       });
       const listMcpServers = async () => [notion("mcp_1", "Work", false), notion("mcp_2", "Home", false)];
-      mount(`${PROFILE}&view=apps${view}`, { ...server.api, listApps, listMcpServers });
+      mount(`${PROFILE}&view=apps${view}`, { ...server.api, listApps, listMcpServers, ...api });
       return server;
     };
 
@@ -902,6 +902,20 @@ describe("BotPanelHost · Apps", () => {
       await waitFor(() => expect(saved()).toMatchObject({ disabledApps: [], disabledMcpServers: [] }));
       // The choices of the User stay.
       expect(saved().appAccountChoices).toEqual({ mcp_1: true });
+    });
+
+    it("changes nothing while the MCP accounts are not known", async () => {
+      const listMcpServers = async () => {
+        throw REFUSED;
+      };
+      const { saved } = both("", {}, { listMcpServers });
+      const app = await screen.findByRole<HTMLButtonElement>("switch", { name: "Notion" });
+      expect(app.disabled || app.getAttribute("aria-disabled") === "true").toBe(true);
+      expect(saved()?.disabledApps ?? []).toEqual([]);
+      cleanup();
+      both("&botApp=notion", {}, { listMcpServers });
+      expect(await screen.findByRole("button", { name: /Try again|Retry/ })).toBeTruthy();
+      expect(screen.queryByRole("switch", { name: "Notion" })).toBeNull();
     });
 
     it("has one switch for each account, by the ID of its server", async () => {

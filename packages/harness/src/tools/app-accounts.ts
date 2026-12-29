@@ -117,8 +117,10 @@ export async function accountOfCall(
   if (chosen.length > 0) {
     const selected = chosen.length === 1 ? byId(chosen[0]) : undefined;
     if (named !== undefined && chosen.includes(named)) return use(byId(named)!);
-    // The Model gave no account, or it took the tool of another account.
-    return selected && call.named === undefined ? use(selected) : ask();
+    // The tool of a second MCP account is a clear choice of this account, as `named` is for Composio.
+    const isOther = found.serverAccount !== undefined && selected?.path === "mcp";
+    // The Model gave no account, or it took the tool of the other connection.
+    return selected && call.named === undefined && !isOther ? use(selected) : ask();
   }
   const inRequest = namedAccounts(port.request(), app, accounts);
   return named !== undefined && inRequest.length === 1 && inRequest[0] === named ? use(byId(named)!) : ask();
@@ -155,7 +157,8 @@ export async function approvedAccount(
       app,
       name,
       identity,
-      ...(identity === null && connectedAt !== null ? { signedInAt: connectedAt } : {}),
+      // The address does not show which workspace an MCP sign-in is for, so a new sign-in is not certain.
+      ...((identity === null || call.path === "mcp") && connectedAt !== null ? { signedInAt: connectedAt } : {}),
     },
   };
 }

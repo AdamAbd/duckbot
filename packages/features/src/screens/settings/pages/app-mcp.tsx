@@ -267,9 +267,11 @@ export function McpAppDetailsPage({
   const connection = ofApp(mine);
   // No Bot can use an account before the User confirmed one of its tools.
   const reviewed = ofApp(mine.filter(hasConfirmedTool));
+  /** The first MCP account beside an account through Composio also gets a name. */
+  const hasOthers = connection !== undefined && appAccounts(connection).some((a) => !a.server);
   /** The account that waits for its name. The tool review comes after it. */
   const [naming, setNaming] = useState<string | null>(null);
-  const connect = useMcpConnect(app, (id, isMore) => (isMore ? setNaming(id) : onReview(id)));
+  const connect = useMcpConnect(app, (id, isMore) => (isMore || hasOthers ? setNaming(id) : onReview(id)));
   const flow = useConnectFlow(apps.data);
   useSyncConnections(apps.data, flow.waiting !== null);
   const refresh = useRefreshMcpServer();
@@ -421,7 +423,7 @@ export function McpAppDetailsPage({
           add={keyFor.add === true}
           several={mine.length > 1}
           onClose={() => setKeyFor(null)}
-          onConnected={(id) => (keyFor.add ? setNaming(id) : onReview(id))}
+          onConnected={(id) => (keyFor.add || (hasOthers && !keyFor.server) ? setNaming(id) : onReview(id))}
         />
       ) : null}
       {connection && named ? (
