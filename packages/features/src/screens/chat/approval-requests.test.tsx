@@ -126,6 +126,7 @@ async function openChat() {
     connected: true,
   };
   const calls: string[] = [];
+  const visited: unknown[] = [];
   const methods = fakeClient({
     me: async () => ({ user: USER, bots: [BOT] }),
     listBots: async () => [BOT],
@@ -175,7 +176,7 @@ async function openChat() {
     pathname: "/chat/chief-of-staff",
     search: parseSearch(""),
     hash: "",
-    navigate: () => {},
+    navigate: (to) => void visited.push(to),
     back: () => {},
   };
   // The same defaults as the applications, but without another try.
@@ -206,6 +207,7 @@ async function openChat() {
   calls.length = 0;
   return {
     server,
+    visited,
     /** The requests since the last call, by name. */
     counted: () => {
       const count: Record<string, number> = {};
@@ -382,4 +384,13 @@ it("without a connection, the answer and the reconnect load the lists, because n
     newest().onopen?.();
   });
   await waitFor(() => expect(deskButton("Desk, 1 item needs you")).toBeTruthy());
+});
+
+it("opens the Desk item from the Toast in the app, and answers nothing", async () => {
+  const chat = await openChat();
+  const value = { kind: "approval-needed", title: BOT.name, body: "Needs your approval.", botId: BOT.id };
+  await push(event("notification", { ...value, deskItemId: "desk_1" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+  expect(chat.visited).toEqual(["/desk?item=desk_1"]);
+  expect(chat.counted()).not.toHaveProperty("resolveApproval");
 });

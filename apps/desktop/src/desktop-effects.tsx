@@ -31,6 +31,7 @@ function loadFailure(error: unknown): RecoveryState {
  *   the SPA refreshes Runs and shows the result.
  * - M8 notification buttons (`Approve` / `Deny`): the answer goes to the server ApprovalStore;
  *   a second answer gets `This was already answered.`
+ * - A click on a notification only opens its item: `/desk?item=<id>`.
  */
 export function DesktopEffects({ children }: { children: ReactNode }) {
   const platform = usePlatform();

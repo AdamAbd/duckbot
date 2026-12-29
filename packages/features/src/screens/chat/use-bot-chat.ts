@@ -22,6 +22,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@duckbot/ui";
 import { useUserText } from "../../app/config";
+import { useNavigation } from "../../navigation";
 import type { ReadyMessage } from "./chat-uploads";
 import { BotSocket, messageProps, newId, type SocketStatus } from "./bot-socket";
 import { surfaceLoad } from "../bots/surface-load";
@@ -41,6 +42,7 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
   const api = useApiClient();
   const platform = usePlatform();
   const qc = useQueryClient();
+  const nav = useNavigation();
   const userText = useUserText();
   const { outbox, items: unsent } = useOutbox(draftKey);
   const socket = useMemo(
@@ -107,19 +109,14 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
     };
   }, [socket, store, qc, bot, threadId]);
 
-  // Desk changes the Bot reports while this thread is open: a toast on web and mobile, a native
-  // notification on Desktop (Phase 1: no action buttons; a click focuses the app).
+  // Desk changes the Bot reports while this thread is open: a toast on web and mobile. The Desktop app has its
+  // own alerts on every page (`DesktopAlerts`).
   useLiveNotifications(store, (n) => {
-    if (platform.kind === "desktop") {
-      void platform.notify({
-        title: n.title,
-        ...(n.body ? { body: n.body } : {}),
-        // M8: native Approve / Deny on "Needs you" Approvals (the server still decides).
-        ...(n.kind === "approval-needed" && n.deskItemId && !n.openOnly
-          ? { approval: { deskItemId: n.deskItemId, bot } }
-          : {}),
-      });
-    } else toast(n.title, n.body ? { description: n.body } : undefined);
+    if (platform.kind === "desktop") return;
+    toast(n.title, {
+      ...(n.body ? { description: n.body } : {}),
+      action: { label: "Open", onClick: () => nav.navigate(`/desk?item=${encodeURIComponent(n.deskItemId)}`) },
+    });
   });
 
   const connection = useMemo(() => socket.connection(), [socket]);

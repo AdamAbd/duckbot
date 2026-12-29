@@ -26,11 +26,14 @@ export interface NotificationInput {
    * button comes back through `onNotificationAction`. The answer still goes to the server.
    */
   approval?: { deskItemId: string; bot: string };
+  /** Desktop: a click opens this Desk item. It comes back through `onNotificationAction` as `open`. */
+  deskItemId?: string;
 }
 
-/** A button the User pressed on a native notification (M8, Desktop). */
+/** A button or a click of the User on a native notification (Desktop). A click is always `open`. */
 export interface NotificationAction {
   deskItemId: string;
+  /** Empty for a click on a notification without buttons. */
   bot: string;
   action: "approve" | "deny" | "open";
 }

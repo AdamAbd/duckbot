@@ -15,7 +15,8 @@
 | Place | The tab `Notifications` in the group `You` on web, Desktop, and mobile (#219). |
 | Events | Three cards: `Needs you` (default), `Everything`, and `Nothing` (#219). The results of `Everything` show only in an open app. They send no Web Push and no Android push. |
 | Devices | One switch for the current device. No list of the other devices. |
-| Desktop switch | Saved only on that Desktop. The server does not know it. |
+| Desktop switch | Saved only on that Desktop. The server does not know it. The Desktop reads it before each alert (#223). |
+| Desktop alerts | On every page, one for each item. A click opens the card in Desk (#223). |
 | Test | Not available. |
 | Quiet hours | Only for the Heartbeat of each Bot. |
 
@@ -54,7 +55,7 @@ The owner made these decisions on 24 December 2026.
 - [ ] A phone that is turned off on the web gets no notification. It gets them again after the User turns it on from the web.
 - [ ] During quiet hours, an Approval appears in Desk and no device gets a notification.
 - [ ] A range that crosses midnight and a change of the clock both work.
-- [ ] A remote-started Run always shows on its Desktop. A server is the exception.
+- [x] A remote-started Run always shows on its Desktop. A server is the exception.
 - [ ] A test arrives on each device that is on, also during quiet hours.
 - [x] A blocked browser shows the notice, and its switch does not change.
 - [x] A failed save returns to the last choice.

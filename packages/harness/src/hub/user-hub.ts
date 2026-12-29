@@ -47,6 +47,7 @@ import {
   NotificationSettings,
   notificationKindForDesk,
   notificationText,
+  RESULT_BODY,
   PushSubscriptionInput,
   RegisterDeviceInput,
   UpdateNotificationSettingsInput,
@@ -136,7 +137,7 @@ import { APP_TOOLS_CHECKED_ON, appTools as appToolGroups } from "@duckbot/domain
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/user-hub";
 import { Agent, getAgentByName } from "agents";
-import { and, asc, eq, isNotNull, isNull, lt, lte } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, lt, lte, or } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import {
   ComposioClient,
@@ -2060,7 +2061,7 @@ export class UserHub extends Agent<HarnessEnv> {
    * Desk write API (upsert by `(type, refId)`). The harness writes Approval and Secret request
    * items; the Proactivity component writes Routine, Missed Run, Dreaming, and usage items.
    * A new `Needs you` item notifies once: Web Push (if the User allows it) and a WS event that
-   * Surfaces turn into a toast or a Desktop native notification.
+   * Surfaces turn into a toast. The Desktop app reads Desk for its alerts.
    */
   async putDeskItem(raw: unknown): Promise<DeskItem> {
     return rpc(() => this.putDeskItemImpl(raw));
@@ -2075,16 +2076,19 @@ export class UserHub extends Agent<HarnessEnv> {
       .from(schema.deskItems)
       .where(and(eq(schema.deskItems.type, input.type), eq(schema.deskItems.refId, input.refId)))
       .get();
+    // Desktop alerts read it (`desktopAlert`). The first call decides, as for the push.
+    const quiet = existing ? !!(existing.meta as Record<string, string> | null)?.["quiet"] : !notify;
+    const meta = quiet ? { ...input.meta, quiet: "1" } : input.meta;
     if (existing) {
       this.db
         .update(schema.deskItems)
-        .set({ title: input.title, body: input.body, state: input.state, meta: input.meta, updatedAt: nowMs })
+        .set({ title: input.title, body: input.body, state: input.state, meta, updatedAt: nowMs })
         .where(eq(schema.deskItems.id, existing.id))
         .run();
     } else {
       this.db
         .insert(schema.deskItems)
-        .values({ id: `desk_${crypto.randomUUID()}`, ...input, createdAt: nowMs, updatedAt: nowMs })
+        .values({ id: `desk_${crypto.randomUUID()}`, ...input, meta, createdAt: nowMs, updatedAt: nowMs })
         .run();
     }
     const row = this.db
@@ -2144,8 +2148,15 @@ export class UserHub extends Agent<HarnessEnv> {
     return { needsYou, doneWhileAway };
   }
 
+  /** `id` of the item, or of its Approval: a Task links to the Approval. Also an item that the User closed. */
   async getDeskItem(id: string): Promise<DeskItem | null> {
-    const row = this.db.select().from(schema.deskItems).where(eq(schema.deskItems.id, id)).get();
+    const row = this.db
+      .select()
+      .from(schema.deskItems)
+      .where(
+        or(eq(schema.deskItems.id, id), and(eq(schema.deskItems.type, "approval"), eq(schema.deskItems.refId, id))),
+      )
+      .get();
     return row ? this.toDeskItem(row) : null;
   }
 
@@ -2258,7 +2269,7 @@ export class UserHub extends Agent<HarnessEnv> {
     return { name: "Your Bot", slug: "chief-of-staff" };
   }
 
-  /** Tell the Bot's open sockets (toast or Desktop native notification). */
+  /** Tell the Bot's open sockets (toast; the Desktop app reads Desk). */
   private async broadcastDesk(
     botId: string,
     value: { deskItemId: string; kind: string | null; title?: string; body?: string; openOnly?: boolean },
@@ -2319,7 +2330,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const kind = notificationKindForDesk(item.type);
     const bot = await this.botRef(item.botId);
     const needsYou = deskItemNotifies(item);
-    const text = kind ? notificationText(kind, bot.name) : { title: bot.name, body: "Finished something." };
+    const text = kind ? notificationText(kind, bot.name) : { title: bot.name, body: RESULT_BODY };
     const wanted = needsYou ? settings.needsYou : settings.doneWhileAway;
     await this.broadcastDesk(item.botId, {
       deskItemId: item.id,

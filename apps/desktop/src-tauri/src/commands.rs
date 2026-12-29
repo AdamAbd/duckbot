@@ -3,7 +3,9 @@
 //! without secret material.
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+#[cfg(target_os = "macos")]
+use tauri::Emitter;
+use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -14,7 +16,7 @@ use crate::bridge::service::{BridgeStatus, PairMethod};
 use crate::bridge::BridgeState;
 use crate::downloads;
 use crate::microphone;
-use crate::notify_actions::{self, NOTIFICATION_ACTION_EVENT};
+use crate::notify_actions;
 use crate::runs::{self, PauseAllResult};
 use crate::state::AppState;
 use crate::urls;
@@ -67,9 +69,15 @@ pub async fn save_file<R: Runtime>(app: AppHandle<R>, name: String, data: String
     downloads::save(&dir, &name, &bytes).map_err(|_| "could not save the file".to_string())
 }
 
-/// Native notification. Phase 1: no action buttons. A click activates the app.
+/// Native notification without buttons. A click opens the app, and the Desk item if there is one
+/// (`notify_actions::on_click`).
 #[tauri::command]
-pub fn notify<R: Runtime>(app: AppHandle<R>, title: String, body: Option<String>) -> CmdResult<()> {
+pub fn notify<R: Runtime>(
+    app: AppHandle<R>,
+    title: String,
+    body: Option<String>,
+    desk_item_id: Option<String>,
+) -> CmdResult<()> {
     let title: String = title.chars().take(MAX_TITLE).collect();
     if title.trim().is_empty() {
         return Err("title is required".into());
@@ -78,12 +86,15 @@ pub fn notify<R: Runtime>(app: AppHandle<R>, title: String, body: Option<String>
     if let Some(body) = body {
         builder = builder.body(body.chars().take(MAX_BODY).collect::<String>());
     }
+    if let Some(id) = desk_item_id {
+        builder = builder.extra(notify_actions::DESK_ITEM_KEY, notify_actions::valid_target(&id)?);
+    }
     builder.show().map_err(|e| format!("notification failed: {e}"))
 }
 
 /// M8 "Needs you" Approval notification. macOS shows `Approve` and `Deny` buttons; the pressed
 /// button comes back as `duckbot://notification-action` and the WebView answers the server
-/// `ApprovalStore`. Other platforms show a plain notification (click opens Desk). Returns
+/// `ApprovalStore`. Other platforms show a notification without buttons (a click opens the item). Returns
 /// whether action buttons were shown.
 #[tauri::command]
 pub fn notify_approval<R: Runtime>(
@@ -103,20 +114,17 @@ pub fn notify_approval<R: Runtime>(
             notice,
             move |action| {
                 if action.action == notify_actions::ActionKind::Open {
-                    if let Some(window) = handle.get_webview_window(crate::tray::MAIN_WINDOW) {
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                    }
+                    crate::tray::show_main_window(&handle);
                 }
-                let _ = handle.emit(NOTIFICATION_ACTION_EVENT, action);
+                let _ = handle.emit(notify_actions::NOTIFICATION_ACTION_EVENT, action);
             },
         );
         Ok(true)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = NOTIFICATION_ACTION_EVENT;
-        let mut builder = app.notification().builder().title(notice.title);
+        let mut builder =
+            app.notification().builder().title(notice.title).extra(notify_actions::DESK_ITEM_KEY, notice.desk_item_id);
         if let Some(body) = notice.body {
             builder = builder.body(body);
         }
