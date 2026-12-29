@@ -695,7 +695,7 @@ describe("the migration to App Accounts", () => {
     const w = world();
     await w.save();
     w.db.exec(`DROP TABLE app_accounts;
-      DELETE FROM __duckbot_migrations WHERE tag IN ('0014_app_accounts', '0015_app_account_switch')`);
+      DELETE FROM __duckbot_migrations WHERE tag IN ('0014_app_accounts', '0015_app_account_switch', '0021_mcp_accounts')`);
     for (const row of rows) w.db.exec(row);
     return w;
   };
@@ -732,7 +732,6 @@ describe("the migration to App Accounts", () => {
   it("keeps each connection, and a second start changes nothing", async () => {
     const w = await old(...all);
     const servers = table(w.db, "mcp_servers");
-    const mcpBefore = await w.hub.listCustomMcpServers();
     w.hub.onStart();
     expect(accounts(w.db)).toEqual([
       { app: "exa", path: "mcp", status: null, ca: null, mcp: "mcp_exa" },
@@ -746,7 +745,12 @@ describe("the migration to App Accounts", () => {
     ]);
     // Confirmed tools, their Action Classes, limits, keys and custom servers.
     expect(table(w.db, "mcp_servers")).toEqual(servers);
-    expect(await w.hub.listCustomMcpServers()).toEqual(mcpBefore);
+    const mcp = await w.hub.listCustomMcpServers();
+    expect(mcp.map((s) => [s.id, s.account?.onForBots, s.tools.map((x) => x.actionClass)])).toEqual([
+      ["mcp_notion", true, ["read", "destructive"]],
+      ["mcp_exa", true, ["read", "destructive"]],
+      ["mcp_custom", undefined, ["read", "destructive"]],
+    ]);
     expect((await w.app("github"))!.connectedAt).toBe(new Date(5).toISOString());
     const first = table(w.db, "app_accounts");
     w.hub.onStart();

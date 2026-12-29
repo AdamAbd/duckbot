@@ -56,6 +56,22 @@ describe("An App with a Composio account and an MCP account", () => {
     });
   });
 
+  it("an MCP call never moves to another MCP account of the App (#238)", async () => {
+    const found = { ...both, accounts: [account("acc_m", "mcp"), account("acc_n", "mcp", { name: "Home" })] };
+    // The tool belongs to `acc_m`.
+    const refusal = { kind: "refuse", text: expect.stringContaining("find_mcp_tools") };
+    // The User selected the other account before. A request can need both, so the Bot asks for this one.
+    const chosen = (...ids: string[]) => port(found, { chosen: () => ids });
+    expect(await accountOfCall(chosen("acc_n"), mcp, "c1")).toMatchObject({
+      kind: "ask",
+      question: { proposed: "acc_m" },
+    });
+    expect(await accountOfCall(chosen("acc_n", "acc_m"), mcp, "c1")).toEqual({ kind: "use", id: "acc_m" });
+    const answered = () => ({ account: "acc_n", question: true });
+    expect(await accountOfCall(port(found, { answered }), mcp, "c1")).toMatchObject(refusal);
+    expect(await accountOfCall(port(found, { request: () => "In Home" }), mcp, "c1")).toMatchObject({ kind: "ask" });
+  });
+
   it("a custom MCP server has no account, and an App without an account does not run", async () => {
     expect(await accountOfCall(port(null), mcp, "c1")).toBeNull();
     expect(await approvedAccount(port(null), mcp)).toBeNull();
@@ -108,5 +124,14 @@ describe("Which account?", () => {
     const known = await approvedAccount(port(gmail(account("acc_1", "composio", same))), call);
     const signedIn = port(gmail(account("acc_1", "composio", { ...same, connectedAt: 2 })));
     expect(await accountProblem(signedIn, call, known)).toBeNull();
+  });
+
+  it("with an address, a new sign-in to an MCP account also changes the account of an Approval (#238)", async () => {
+    const at = (connectedAt: number) =>
+      port({ ...both, accounts: [account("acc_m", "mcp", { identity: "work@example.com", connectedAt })] });
+    const saved = await approvedAccount(at(1), mcp);
+    expect(await accountProblem(at(1), mcp, saved)).toBeNull();
+    // The same person can select another workspace on the page of the vendor.
+    expect(await accountProblem(at(2), mcp, saved)).toContain("changed");
   });
 });

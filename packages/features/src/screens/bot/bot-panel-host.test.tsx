@@ -871,27 +871,70 @@ describe("BotPanelHost · Apps", () => {
     });
   });
 
-  it("names the source of an App with two connections, and each one has its own switch", async () => {
-    const notion = { id: "mcp_2", name: "Notion", app: "notion", status: "connected", signedIn: true, tools: [] };
-    const { api } = open(
-      {},
-      {
-        listApps: async () => ({
-          configured: true,
-          catalog: [],
-          connections: [app("notion", "Notion", { accountLabel: null })],
-        }),
-        listMcpServers: async () => [notion],
-      },
-    );
-    expect(await screen.findByText("Notion MCP server")).toBeTruthy();
-    expect(screen.getByText("Composio · Connected")).toBeTruthy();
-    fireEvent.click(screen.getByRole("switch", { name: "Notion" }));
-    expect(await screen.findByText("Notion MCP server · Off")).toBeTruthy();
-    await waitFor(() =>
-      expect(api.updateBotSettings).toHaveBeenLastCalledWith(BOT.slug, { disabledMcpServers: ["mcp_2"] }),
-    );
-    expect(await checked("switch", "Notion through Composio")).toBe("true");
+  describe("an App with accounts through Composio and MCP (#238)", () => {
+    const account = { identity: null, connectedAt: "2026-12-29T09:00:00.000Z" };
+    const notion = (id: string, name: string, onForBots: boolean) => ({
+      ...{ id, name: "Notion", app: "notion", status: "connected", signedIn: true, tools: [] },
+      account: { ...account, id: `acc_${id}`, name, onForBots },
+    });
+    const both = (view = "", settings: object = {}, api: object = {}) => {
+      const composio = { ...account, id: "acc_c", name: "Old", status: "connected", onForBots: true };
+      const server = botServer(settings);
+      const listApps = async () => ({
+        configured: true,
+        catalog: [],
+        connections: [{ ...app("notion", "Notion"), accounts: [composio] }],
+      });
+      const listMcpServers = async () => [notion("mcp_1", "Work", false), notion("mcp_2", "Home", false)];
+      mount(`${PROFILE}&view=apps${view}`, { ...server.api, listApps, listMcpServers, ...api });
+      return server;
+    };
+
+    it("is one row, and its switch turns off each account", async () => {
+      const { saved } = both("", { appAccountChoices: { mcp_1: true } });
+      expect(await screen.findByText("Old, Work")).toBeTruthy();
+      expect(screen.getAllByRole("switch", { name: "Notion" })).toHaveLength(1);
+      fireEvent.click(screen.getByRole("switch", { name: "Notion" }));
+      await waitFor(() =>
+        expect(saved()).toMatchObject({ disabledApps: ["notion"], disabledMcpServers: ["mcp_1", "mcp_2"] }),
+      );
+      fireEvent.click(screen.getByRole("switch", { name: "Notion" }));
+      await waitFor(() => expect(saved()).toMatchObject({ disabledApps: [], disabledMcpServers: [] }));
+      // The choices of the User stay.
+      expect(saved().appAccountChoices).toEqual({ mcp_1: true });
+    });
+
+    it("changes nothing while the MCP accounts are not known", async () => {
+      const listMcpServers = async () => {
+        throw REFUSED;
+      };
+      const { saved } = both("", {}, { listMcpServers });
+      const app = await screen.findByRole<HTMLButtonElement>("switch", { name: "Notion" });
+      expect(app.disabled || app.getAttribute("aria-disabled") === "true").toBe(true);
+      expect(saved()?.disabledApps ?? []).toEqual([]);
+      cleanup();
+      both("&botApp=notion", {}, { listMcpServers });
+      expect(await screen.findByRole("button", { name: /Try again|Retry/ })).toBeTruthy();
+      expect(screen.queryByRole("switch", { name: "Notion" })).toBeNull();
+    });
+
+    it("has one switch for each account, by the ID of its server", async () => {
+      const { saved } = both("&botApp=notion");
+      expect(await checked("switch", "Old")).toBe("true");
+      expect(await checked("switch", "Work")).toBe("false");
+      fireEvent.click(screen.getByRole("switch", { name: "Work" }));
+      await waitFor(() => expect(saved().appAccountChoices).toEqual({ mcp_1: true }));
+      expect(await checked("switch", "Home")).toBe("false");
+    });
+
+    it("turns on only the selected account when a part of the App was off before", async () => {
+      const { saved } = both("&botApp=notion", { disabledApps: ["notion"], appAccountChoices: { mcp_1: true } });
+      expect(await checked("switch", "Work")).toBe("true");
+      expect(await checked("switch", "Old")).toBe("false");
+      fireEvent.click(screen.getByRole("switch", { name: "Old" }));
+      await waitFor(() => expect(saved().disabledApps).toEqual([]));
+      expect(saved().appAccountChoices).toEqual({ mcp_1: true, acc_c: true });
+    });
   });
 
   it("without a connection, quick changes return to the saved choices, also after the panel closes", async () => {

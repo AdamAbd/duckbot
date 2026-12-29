@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 const steps: string[] = [];
 const step = (name: string) => vi.fn(async (..._args: unknown[]) => void steps.push(name));
 const account = (id: string) => ({ id, status: "connected", connectedAt: "2026-12-29T09:00:00.000Z" });
-const apps = { list: [] as object[] };
+const apps = { list: [] as object[], servers: [] as object[] };
 /** Added by a Bot during `Disconnect`. */
 const late: AccountPause[] = [];
 const needed: Record<string, AccountPause[]> = {};
@@ -15,11 +15,12 @@ const bot = (id: string) => ({
     needed[id] = late.splice(0);
   }),
   pauseAppTriggers: step(`pause Triggers ${id}`),
-  keepComposioAppOff: step(`keep off ${id}`),
+  keepNextAccountOff: step(`keep off ${id}`),
 });
 const bots = [bot("a"), bot("b")];
 const hub = {
   listApps: async () => apps.list,
+  listCustomMcpServers: async () => apps.servers,
   endAppAccount: step("end"),
   removeAppAccount: step("remove"),
   disconnectApp: step("all"),
@@ -28,7 +29,7 @@ vi.mock("#/server/bots", () => ({
   hubStub: async () => hub,
   forEachBot: (_user: string, fn: (stub: unknown) => Promise<unknown>) => Promise.all(bots.map(fn)),
 }));
-const { accountPauses, disconnectAccount, disconnectApp } = await import("./app-account");
+const { accountPauses, disconnectAccount, disconnectApp, keepNextAccountOff } = await import("./app-account");
 
 const pause = (botId: string, title = "Morning mail"): AccountPause => ({ kind: "routine", id: "r1", botId, title });
 const gmail = (...ids: string[]) => (apps.list = [{ toolkit: "gmail", name: "Gmail", accounts: ids.map(account) }]);
@@ -36,6 +37,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   steps.length = 0;
   gmail("work", "personal");
+  apps.servers = [];
   Object.assign(needed, { a: [pause("a")], b: [pause("b")] });
 });
 
@@ -99,4 +101,23 @@ it("keeps the record and shows a Routine that a Bot added during `Disconnect`, t
 it("pauses the Triggers of an App after all its accounts are gone", async () => {
   await disconnectApp("user_1", "gmail");
   expect(steps).toEqual(["keep off a", "keep off b", "all", "pause Triggers a", "pause Triggers b"]);
+});
+
+it("handles an MCP account of the same App with the same steps (#238)", async () => {
+  gmail("work");
+  const at = "2026-12-29T09:00:00.000Z";
+  const { id, onForBots } = { id: "acc_m", onForBots: false };
+  apps.servers = [{ id: "mcp_1", app: "gmail", createdAt: at, account: { id, onForBots, connectedAt: at } }];
+  const shown = (await accountPauses("user_1", "gmail", id))!;
+  expect(shown).toEqual([pause("a"), pause("b")]);
+  expect(await disconnectAccount("user_1", "gmail", id, shown)).toBe(true);
+  expect(steps).toEqual(["end", "pause a", "pause b", "remove"]);
+  steps.length = 0;
+  // The MCP account stays, so the App has no next first account.
+  await disconnectApp("user_1", "gmail");
+  expect(steps).toEqual(["all", "pause Triggers a", "pause Triggers b"]);
+  steps.length = 0;
+  apps.list = [];
+  await keepNextAccountOff("user_1", "gmail", id);
+  expect(steps).toEqual(["keep off a", "keep off b"]);
 });

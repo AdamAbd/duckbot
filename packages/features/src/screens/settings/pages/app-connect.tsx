@@ -241,15 +241,7 @@ export function ConnectButton({
   );
 }
 
-export function DisconnectDialog({
-  app,
-  description,
-  onClose,
-}: {
-  app: AppConnection | null;
-  description?: string;
-  onClose: () => void;
-}) {
+export function DisconnectDialog({ app, onClose }: { app: AppConnection | null; onClose: () => void }) {
   const disconnect = useDisconnectApp();
   const count = app ? appAccounts(app).length : 0;
   const all = count > 1 ? `This disconnects all ${count} accounts and pauses their Triggers. ` : "";
@@ -258,7 +250,7 @@ export function DisconnectDialog({
       open={app !== null}
       onOpenChange={(open) => (open ? undefined : onClose())}
       title={`Disconnect ${app?.name ?? ""}?`}
-      description={all + (description ?? "Bots can't use this App until you connect it again.")}
+      description={`${all}Bots can't use this App until you connect it again.`}
       confirmLabel="Disconnect"
       pendingLabel="Disconnecting…"
       pending={disconnect.isPending}

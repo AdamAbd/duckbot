@@ -1,9 +1,12 @@
 import { useApps, useMcpServers } from "@duckbot/data";
 import {
   START_APPS,
+  allAppAccounts,
   appAccountLabel,
   appAccounts,
   appSource,
+  appsOfUser,
+  type AppAccount,
   type AppCatalogItem,
   type AppConnection,
   type McpServerInfo,
@@ -112,8 +115,8 @@ export function AppsPage({
 
   // An App can have both: Composio, and the MCP server of its vendor.
   const statusOf = (toolkit: string) => {
-    const server = mcp.data?.find((s) => s.app === toolkit);
-    const all = [connections.get(toolkit)?.status, server?.status].filter((s) => s !== undefined);
+    const servers = (mcp.data ?? []).filter((s) => s.app === toolkit).map((s) => s.status);
+    const all = [connections.get(toolkit)?.status, ...servers].filter((s) => s !== undefined);
     return all.includes("connected") ? "connected" : all[0];
   };
   const composioApps = catalog.filter((a) => a.connection !== "mcp").length;
@@ -228,7 +231,7 @@ export function AppsPage({
 }
 const CUSTOM = { id: "custom", label: "Custom" };
 
-/** One row of the connected list: an App through Composio, an App through its MCP server, or a custom MCP server. */
+/** One row of the connected list: an App with all its accounts, or a custom MCP server. */
 interface ConnectedRow {
   id: string;
   name: string;
@@ -240,7 +243,6 @@ interface ConnectedRow {
 }
 
 function serverLine(server: McpServerInfo): { text: string; needsUser: boolean } {
-  // An App can have two rows, so each state of them shows the source.
   const source = server.app ? `${appSource(server.name, "mcp")} · ` : "";
   const problem = mcpServerProblem(server);
   // A limit ends without the User.
@@ -268,16 +270,35 @@ export function ConnectedAppsPage({
 
   const categoryOf = new Map(apps.data?.catalog.map((a) => [a.toolkit, a.category]));
   const isMcpApp = new Set(apps.data?.catalog.filter((a) => a.connection === "mcp").map((a) => a.toolkit));
+  const servers = mcp.data ?? [];
+  const appsNow = appsOfUser(apps.data?.connections ?? [], servers);
+  const serverOf = (account: AppAccount) => servers.find((s) => s.id === account.server);
+  /** The MCP server of an App with no other account. */
+  const onlyServer = (c: AppConnection) => {
+    const [account, ...others] = allAppAccounts(c);
+    return account && others.length === 0 ? serverOf(account) : undefined;
+  };
+  /** Why an account needs the User, or null. */
+  const problemOf = (account: AppAccount) => {
+    const server = serverOf(account);
+    if (!server) return account.status === "connected" ? null : connectionProblem(account);
+    const line = serverLine({ ...server, app: null });
+    return line.needsUser ? line.text : null;
+  };
   const appCard = (c: AppConnection) => {
     const connected = c.status === "connected";
-    const source = isMcpApp.has(c.toolkit) ? "Composio · " : "";
     const accounts = appAccounts(c);
     const several = accounts.length > 1;
-    const expired = several ? accounts.find((a) => a.status !== "connected") : undefined;
+    const source = isMcpApp.has(c.toolkit) && !several ? "Composio · " : "";
+    // A sign-in comes before a review.
+    const waiting = several
+      ? (accounts.find((a) => a.status !== "connected") ?? accounts.find((a) => problemOf(a) !== null))
+      : undefined;
     let line = connected ? (c.accountLabel ?? "1 account") : connectionProblem(c);
     if (several) line = `${accounts.length} accounts`;
-    if (expired) line = `${appAccountLabel(expired, c.name)} · ${connectionProblem(expired)}`;
-    const works = connected && !expired;
+    if (waiting) line = `${appAccountLabel(waiting, c.name)} · ${problemOf(waiting)}`;
+    const works = waiting ? waiting.status === "connected" : connected;
+    const isFine = works && !waiting;
     return (
       <CatalogCard
         key={c.toolkit}
@@ -285,7 +306,7 @@ export function ConnectedAppsPage({
         media={<Logo app={appLogo(c.toolkit)} name={c.name} />}
         title={c.name}
         description={source + line}
-        tone={works ? "muted" : "destructive"}
+        tone={isFine ? "muted" : "destructive"}
         onSelect={() => onOpenApp(c.toolkit)}
         action={
           works ? undefined : several ? (
@@ -312,15 +333,17 @@ export function ConnectedAppsPage({
     );
   };
   const rows: ConnectedRow[] = [
-    ...(apps.data?.connections ?? []).map((c) => ({
-      id: c.toolkit,
-      name: c.name,
-      category: categoryOf.get(c.toolkit) ?? null,
-      needsUser: c.status !== "connected" || appAccounts(c).some((a) => a.status !== "connected"),
-      expired: appAccounts(c).some((a) => a.status === "needs-sign-in"),
-      card: appCard(c),
-    })),
-    ...(mcp.data ?? []).map((server) => {
+    ...appsNow
+      .filter((c) => !onlyServer(c))
+      .map((c) => ({
+        id: c.toolkit,
+        name: c.name,
+        category: categoryOf.get(c.toolkit) ?? null,
+        needsUser: c.status !== "connected" || appAccounts(c).some((a) => problemOf(a) !== null),
+        expired: appAccounts(c).some((a) => a.status === "needs-sign-in"),
+        card: appCard(c),
+      })),
+    ...[...appsNow.flatMap((c) => onlyServer(c) ?? []), ...servers.filter((s) => !s.app)].map((server) => {
       const line = serverLine(server);
       const { app } = server;
       const openServer = () => (app ? onOpenApp(app) : onOpenMcp(server.id));
@@ -333,7 +356,7 @@ export function ConnectedAppsPage({
         card: (
           <CatalogCard
             key={server.id}
-            {...(app ? { "data-testid": `app-${app}-mcp` } : {})}
+            {...(app ? { "data-testid": `app-${app}` } : {})}
             media={app ? <Logo app={appLogo(app)} name={server.name} /> : <Icon as={Globe} />}
             title={server.name}
             description={line.text}

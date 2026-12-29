@@ -68,7 +68,7 @@ export interface FakeState {
   infisicalMode: "ok" | "refuse" | "down";
   infisicalLogins: number;
   agentVaultSessions: unknown[];
-  mcpCalls: Array<{ path: string; name: string; arguments: unknown }>;
+  mcpCalls: Array<{ path: string; name: string; arguments: unknown; account?: string }>;
   mcpAuth: string | null;
   /** The User keys that the Apps `exa`, `context7` and `huggingface` accept. */
   appKeys: Set<string>;
@@ -93,6 +93,10 @@ export interface FakeOAuth {
   redirects: Record<string, string>;
   clients: Map<string, { redirect_uris: string[]; client_secret?: string }>;
   codes: Map<string, URLSearchParams>;
+  /** Who allows the next sign-in. With an account, the answer has an ID token, as at a vendor with OpenID Connect. */
+  account: { sub: string; email?: string } | null;
+  /** The number of the sign-in of each access token and refresh token, and its account. */
+  grants: Map<string, { id: number; sub: string | null }>;
   /** Access tokens that `/signin/mcp` accepts. */
   tokens: Set<string>;
   tokenRequests: number;
@@ -202,6 +206,8 @@ export function createFakeServices(
       redirects: {},
       clients: new Map(),
       codes: new Map(),
+      account: null,
+      grants: new Map(),
       tokens: new Set(),
       tokenRequests: 0,
       refreshTokens: new Set(),
@@ -319,7 +325,9 @@ export function createFakeServices(
       back.searchParams.set("iss", `${url.origin}/as`);
       if (ask.get("answer") === "Deny") back.searchParams.set("error", "access_denied");
       else {
-        const code = `sample-code-${oauth.codes.size + 1}`;
+        const code = `sample-code-${crypto.randomUUID()}`;
+        // The code belongs to the account that is on the page now.
+        if (oauth.account) ask.set("account", JSON.stringify(oauth.account));
         oauth.codes.set(code, ask);
         back.searchParams.set("code", code);
       }
@@ -328,17 +336,23 @@ export function createFakeServices(
     if (path === "/as/token" && data.grant_type === "refresh_token") {
       oauth.refreshes += 1;
       const old = String(data.refresh_token);
+      const grant = oauth.grants.get(old);
+      const endGrant = (tokens: Set<string>) => {
+        // Only the tokens of this sign-in end, as at a vendor. A test can also add a token without one.
+        for (const t of tokens) if (oauth.grants.get(t)?.id === grant?.id) tokens.delete(t);
+      };
       if (oauth.usedRefreshTokens.has(old)) {
-        oauth.tokens.clear();
-        oauth.refreshTokens.clear();
+        endGrant(oauth.tokens);
+        endGrant(oauth.refreshTokens);
       }
       if (!oauth.refreshTokens.delete(old))
         return json({ error: "invalid_grant", error_description: "private text" }, 400);
       oauth.usedRefreshTokens.add(old);
       const next = `refreshed-${oauth.refreshes}`;
-      oauth.tokens.clear();
+      endGrant(oauth.tokens);
       oauth.tokens.add(`sample-mcp-access-token-${next}`);
       oauth.refreshTokens.add(`sample-mcp-refresh-token-${next}`);
+      if (grant) for (const kind of ["access", "refresh"]) oauth.grants.set(`sample-mcp-${kind}-token-${next}`, grant);
       return json({
         access_token: `sample-mcp-access-token-${next}`,
         refresh_token: `sample-mcp-refresh-token-${next}`,
@@ -353,7 +367,8 @@ export function createFakeServices(
       return new Response(null, { status: oauth.revokeStatus });
     }
     if (path === "/as/token" && method === "POST") {
-      oauth.tokenRequests += 1;
+      // Two requests can run at the same time.
+      const n = (oauth.tokenRequests += 1);
       const ask = oauth.codes.get(String(data.code));
       oauth.codes.delete(String(data.code));
       const basic = /^Basic (.+)$/.exec(request.headers.get("authorization") ?? "");
@@ -367,12 +382,18 @@ export function createFakeServices(
         ask?.get("resource") === data.resource &&
         ask?.get("code_challenge") === challenge.replaceAll("+", "-").replaceAll("/", "_").replace("=", "");
       if (!good) return json({ error: "invalid_grant", error_description: "private text" }, 400);
-      const access_token = `sample-mcp-access-token-${oauth.tokenRequests}`;
+      const access_token = `sample-mcp-access-token-${n}`;
+      const refresh_token = `sample-mcp-refresh-token-${n}`;
+      const account = JSON.parse(ask?.get("account") ?? "null") as FakeOAuth["account"];
       oauth.tokens.add(access_token);
-      oauth.refreshTokens.add(`sample-mcp-refresh-token-${oauth.tokenRequests}`);
+      oauth.refreshTokens.add(refresh_token);
+      const grant = { id: n, sub: account?.sub ?? null };
+      for (const t of [access_token, refresh_token]) oauth.grants.set(t, grant);
+      const claims = { iss: `${url.origin}/as`, aud: id, ...account };
       return json({
         access_token,
-        refresh_token: `sample-mcp-refresh-token-${oauth.tokenRequests}`,
+        refresh_token,
+        ...(account ? { id_token: `e30.${btoa(JSON.stringify(claims)).replace(/=+$/, "")}.` } : {}),
         token_type: "Bearer",
         expires_in: oauth.expiresIn,
       });
@@ -676,7 +697,13 @@ export function createFakeServices(
         if (signInPath(path) && callAnswer) return json(callAnswer.body ?? {}, callAnswer.status, callAnswer.headers);
         const refused = appKey && !goodKey && keyServer.refused?.(String(rpc.params?.name));
         if (refused) return reply({ isError: true, content: [{ type: "text", text: refused }] });
-        state.mcpCalls.push({ path, name: String(rpc.params?.name), arguments: rpc.params?.arguments });
+        const account = oauth.grants.get(bearer ?? "")?.sub;
+        state.mcpCalls.push({
+          path,
+          name: String(rpc.params?.name),
+          arguments: rpc.params?.arguments,
+          ...(account ? { account } : {}),
+        });
         const echoed = request.headers.get(keyServer?.header ?? "authorization") ?? "";
         return reply({ content: [{ type: "text", text: `record ok (auth ${echoed})` }] });
       }

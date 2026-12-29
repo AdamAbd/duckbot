@@ -1,5 +1,6 @@
 import {
   useAddMcpServer,
+  useApps,
   useCancelMcpSignIn,
   useConfirmMcpTools,
   useMcpServers,
@@ -13,7 +14,9 @@ import {
   ACTION_CLASSES,
   ACTION_CLASS_LABELS,
   AddMcpServerInput,
+  appAccounts,
   appSource,
+  appsOfUser,
   type ActionClass,
   type McpClientInput,
   type McpToolReview,
@@ -40,6 +43,7 @@ import { z } from "zod";
 import { hostOf, mcpServerProblem } from "../catalog";
 import { useHeaderAction } from "../header";
 import { ConfirmDialog, NotReady, TextField, errorMessage } from "../parts";
+import { useDisconnectAccount } from "./disconnect-account";
 import { ClientIdForm, useClientIdRequest } from "./mcp-client-id";
 import { SignInCard, useSignIn } from "./mcp-sign-in";
 
@@ -237,7 +241,7 @@ export function McpReviewPage({
   const [all, setAll] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const server = servers.data?.find((s) => s.id === id);
-
+  const connections = useApps().data?.connections ?? [];
   const classes = useMemo(() => {
     const out: Record<string, ActionClass> = {};
     for (const t of server?.tools ?? []) out[t.name] = draft[draftKey(t)] ?? t.actionClass ?? t.suggestedActionClass;
@@ -249,6 +253,14 @@ export function McpReviewPage({
   const done = () => {
     release();
     onDone();
+  };
+  const disconnect = useDisconnectAccount({ onDone: done });
+  /** An account of an App shows which Routines pause, as on the page of the App. */
+  const askDisconnect = () => {
+    const app = appsOfUser(connections, servers.data ?? []).find((a) => a.toolkit === server?.app);
+    const account = app && appAccounts(app).find((a) => a.id && a.server === id);
+    if (app && account) disconnect.ask(app, account);
+    else setConfirmRemove(true);
   };
   const save = () => {
     if (!server) return;
@@ -335,7 +347,7 @@ export function McpReviewPage({
                     Try again
                   </Button>
                 ) : null}
-                <Button variant="ghost" size="sm" onClick={() => setConfirmRemove(true)}>
+                <Button variant="ghost" size="sm" loading={disconnect.loading !== null} onClick={askDisconnect}>
                   Disconnect
                 </Button>
               </>
@@ -416,6 +428,7 @@ export function McpReviewPage({
         error={remove.error ? errorMessage(remove.error) : null}
         onConfirm={() => remove.mutate(server.id, { onSuccess: done })}
       />
+      {disconnect.dialog}
       {question}
     </Box>
   );

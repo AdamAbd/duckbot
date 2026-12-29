@@ -1,8 +1,11 @@
 import {
+  accountChoiceKey,
   accountsOnForBot,
   allAppAccounts,
   appAccountLabel,
   appAccounts,
+  isAccountOn,
+  isAppOff,
   isMcpServerOn,
   type AppAccount,
   type AppConnection,
@@ -31,16 +34,51 @@ export function useAppSwitches(bot: string, saved: BotSettings) {
   };
   return {
     error: optimistic.error,
-    setApp: (app: string, on: boolean, choices?: Record<string, boolean>) =>
-      save({ disabledApps: toggled(now().disabledApps, app, on) }, choices),
-    setAccount: (id: string, on: boolean) => save({}, { [id]: on }),
+    /** The switch of the App covers its accounts through Composio and through MCP. Their own choices stay. */
+    setApp: (app: AppConnection, on: boolean, choices?: Record<string, boolean>) => {
+      const accounts = appAccounts(app);
+      const servers = accounts.flatMap((a) => a.server ?? []);
+      const isMcpOnly = accounts.length > 0 && servers.length === accounts.length;
+      const others = () => now().disabledMcpServers.filter((id) => !servers.includes(id));
+      save(
+        {
+          disabledApps: toggled(now().disabledApps, app.toolkit, on || isMcpOnly),
+          ...(servers.length > 0 ? { disabledMcpServers: on ? others() : [...others(), ...servers] } : {}),
+        },
+        choices,
+      );
+    },
+    /** Before #238 only a part of an App could be off. An account that goes on takes its part with it, and no other account. */
+    setAccount: (app: AppConnection, account: AppAccount, on: boolean) => {
+      const { disabledApps, disabledMcpServers } = now();
+      const choice = { [accountChoiceKey(account)]: on };
+      if (on && account.server && disabledMcpServers.includes(account.server))
+        return save({ disabledMcpServers: toggled(disabledMcpServers, account.server, true) }, choice);
+      if (!on || account.server || !disabledApps.includes(app.toolkit)) return save({}, choice);
+      const composio = appAccounts(app).filter((a) => !a.server && a.id !== account.id);
+      const others = Object.fromEntries(composio.map((a) => [a.id, false]));
+      return save({ disabledApps: toggled(disabledApps, app.toolkit, true) }, { ...others, ...choice });
+    },
     setMcpServer: (id: string, on: boolean) => {
       const disabledMcpServers = toggled(now().disabledMcpServers, id, on);
       // A copied Bot needs its own `on`: without a value, a server is off for it.
-      const needsChoice = on && !isMcpServerOn(id, { ...now(), disabledMcpServers });
+      const needsChoice = on && !isMcpServerOn({ id }, { ...now(), disabledMcpServers });
       save({ disabledMcpServers }, needsChoice ? { [id]: true } : undefined);
     },
   };
+}
+
+/** Turns on the App. One account needs no question. With more, and none on, the User selects: then it returns false. */
+export function turnOnApp(
+  app: AppConnection,
+  settings: BotSettings,
+  switches: Pick<ReturnType<typeof useAppSwitches>, "setApp">,
+): boolean {
+  const accounts = appAccounts(app);
+  const isChosen = accounts.some((a) => isAccountOn(a, settings.appAccountChoices));
+  const only = accounts.length === 1 && accounts[0]!.id ? accounts[0]! : null;
+  switches.setApp(app, true, !isChosen && only ? { [accountChoiceKey(only)]: true } : undefined);
+  return isChosen || only !== null || !hasAccountSwitches(app);
 }
 
 const joinNames = (names: string[]) =>
@@ -48,7 +86,7 @@ const joinNames = (names: string[]) =>
 
 /** The names of the accounts that are on for the Bot, for example `Work, Personal`. */
 export const accountNames = (app: AppConnection, settings: BotSettings): string =>
-  accountsOnForBot(app, settings.appAccountChoices)
+  accountsOnForBot(app, settings)
     .flatMap((a) => a.name ?? a.identity ?? [])
     .join(", ") || "Connected";
 
@@ -57,10 +95,9 @@ const addressBelow = (account: AppAccount) => (account.name === null ? undefined
 
 /** What the switches mean now. */
 function switchesText(bot: string, app: AppConnection, settings: BotSettings): string | null {
-  if (settings.disabledApps.includes(app.toolkit))
-    return `${bot} cannot use ${app.name}. Your accounts stay connected.`;
+  if (isAppOff(app, settings)) return `${bot} cannot use ${app.name}. Your accounts stay connected.`;
   const all = appAccounts(app);
-  const on = accountsOnForBot(app, settings.appAccountChoices);
+  const on = accountsOnForBot(app, settings);
   const names = (accounts: typeof all) => joinNames(accounts.map((a) => appAccountLabel(a, app.name)));
   if (on.length === 0) return `${bot} cannot use ${app.name} until you turn on an account.`;
   const working = on.filter((a) => a.status === "connected");
@@ -91,8 +128,8 @@ export function AccountSwitches({
   legend?: string;
   onSignIn: () => void;
 }) {
-  const isAppOff = settings.disabledApps.includes(app.toolkit);
-  const on = new Set(accountsOnForBot(app, settings.appAccountChoices).map((a) => a.id));
+  const isOff = isAppOff(app, settings);
+  const on = new Set(accountsOnForBot(app, settings).map((a) => a.id));
   const text = switchesText(bot.name, app, settings);
   return (
     <Box className="flex flex-col gap-1.5">
@@ -114,9 +151,9 @@ export function AccountSwitches({
             actions: connected ? (
               <Switch
                 aria-label={label}
-                checked={!isAppOff && on.has(account.id)}
-                disabled={isAppOff}
-                onCheckedChange={(next: boolean) => switches.setAccount(account.id, next)}
+                checked={on.has(account.id)}
+                disabled={isOff}
+                onCheckedChange={(next: boolean) => switches.setAccount(app, account, next)}
               />
             ) : (
               <Button variant="outline" size="sm" aria-label={`Sign in to ${app.name} as ${label}`} onClick={onSignIn}>

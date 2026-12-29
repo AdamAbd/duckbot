@@ -4,6 +4,7 @@ import {
   APP_TOOL,
   appName,
   approvalAccount,
+  MCP_RUN_TOOL,
   namedAccounts,
   toolkitOfSlug,
   type AccountPause,
@@ -65,9 +66,15 @@ export function accountPauses(
   ];
 }
 
-/** A call without a saved account counts, because it can be this one. */
+/**
+ * A Composio call without a saved account counts, because it can be this one. The name of an MCP tool always says
+ * which account it is.
+ */
 function usedAccount(run: RunRecord, turns: SavedTurn[], app: string, account: BotAppAccount): boolean {
   const used = new Set<string>();
+  const ofTool = account.path === "mcp" ? account.id : undefined;
+  const isCall = (toolName: string, input: unknown) =>
+    ofTool ? isServerCall(toolName, input, account) : isAppCall(toolName, input, app);
   let isUnknown = false;
   const add = (id: unknown) => {
     if (typeof id === "string") used.add(id);
@@ -78,14 +85,14 @@ function usedAccount(run: RunRecord, turns: SavedTurn[], app: string, account: B
     for (const { toolCallId, toolName, input: json, status, closedBy } of approvals) {
       const input = JSON.parse(json) as unknown;
       const question = accountQuestion({ toolName, input });
-      if (question?.toolkit !== app && !isAppCall(toolName, input, app)) continue;
+      if (question?.toolkit !== app && !isCall(toolName, input)) continue;
       asked.add(toolCallId);
-      if (status === "approved" && !closedBy) add(question ? question.account : approvalAccount(input)?.id);
+      if (status === "approved" && !closedBy) add(question ? question.account : (approvalAccount(input)?.id ?? ofTool));
     }
     for (const part of parts) {
       if (part.type !== "tool-call" || asked.has(part.id)) continue;
       const input = jsonObject(part.arguments);
-      if (isAppCall(part.name, input, app)) add(input["account"]);
+      if (isCall(part.name, input)) add(ofTool ?? input["account"]);
     }
   }
   return used.has(account.id) || (isUnknown && Date.parse(run.startedAt) >= (account.createdAt ?? 0));
@@ -102,6 +109,12 @@ function isAppCall(toolName: string, input: unknown, app: string): boolean {
   if (toolName !== APP_TOOL && toolName !== APP_APPROVAL_TOOL) return false;
   const slug = (input as { slug?: unknown } | null)?.slug;
   return typeof slug === "string" && toolkitOfSlug(slug, [app]) === app;
+}
+
+/** A call of a tool of this MCP account. Before #198, the tool had its own name in place of `use_mcp_tool`. */
+function isServerCall(toolName: string, input: unknown, { toolPrefix }: BotAppAccount): boolean {
+  const tool = toolName === MCP_RUN_TOOL ? (input as { tool?: unknown } | null)?.tool : toolName;
+  return typeof tool === "string" && toolPrefix !== undefined && tool.startsWith(`mcp_${toolPrefix}_`);
 }
 
 /** The arguments of a call can be cut or empty when the Run stopped. */

@@ -1,6 +1,8 @@
 import { queryKeys, useApps, useMcpServers, usePlatform, useVendors } from "@duckbot/data";
 import {
   appAccounts,
+  appAccountLabel,
+  appsOfUser,
   entryProvider,
   isAdvancedSlot,
   type ComputersView,
@@ -45,7 +47,8 @@ const count = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? on
 /** One read of both lists when Settings opens, and no poll. The Apps page uses the same data. */
 function useAppsStatus() {
   const apps = useApps().data?.connections ?? [];
-  const all = [...apps, ...(useMcpServers().data ?? [])];
+  const servers = useMcpServers().data ?? [];
+  const all = [...appsOfUser(apps, servers), ...servers.filter((s) => !s.app)];
   // An App also needs the User when only one of its accounts expired.
   const isExpired = (a: { status: string }) => a.status === "needs-sign-in";
   const expired = all.filter((a) => isExpired(a) || ("accounts" in a && appAccounts(a).some(isExpired))).length;
@@ -103,7 +106,12 @@ function ProviderDescription({ params }: { params: SettingsParams }) {
 }
 
 function McpTitle({ params }: { params: SettingsParams }) {
-  return useMcpServers().data?.find((s) => s.id === params["mcp"])?.name ?? "MCP server";
+  const servers = useMcpServers().data ?? [];
+  const server = servers.find((s) => s.id === params["mcp"]);
+  if (!server) return "MCP server";
+  // Each account of an App has its own review.
+  const isOneOfMore = server.app && server.account && servers.some((s) => s.app === server.app && s.id !== server.id);
+  return isOneOfMore ? `${server.name} · ${appAccountLabel(server.account!, server.name)}` : server.name;
 }
 
 function SkillReviewTitle({ params }: { params: SettingsParams }) {
