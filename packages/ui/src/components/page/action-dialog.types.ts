@@ -21,6 +21,8 @@ export interface ActionDialogProps {
   /** Called with `false` for `Cancel`, ×, Escape, Back and a press outside. */
   onOpenChange: (open: boolean) => void;
   title: string;
+  /** More space for a summary with several rows. */
+  wide?: boolean;
   /** A logo before the title. */
   media?: ReactNode;
   description?: string | undefined;

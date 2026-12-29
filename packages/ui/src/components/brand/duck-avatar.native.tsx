@@ -22,9 +22,15 @@ export function DuckAvatar({
   useEffect(() => {
     if (motion.kind === "none" || motion.kind === "dim") return;
     let anim: Animated.CompositeAnimation | null = null;
-    let cancelled = false;
-    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
-      if (cancelled || reduce) return;
+    let ignoreInitial = false;
+    const update = (reduce: boolean) => {
+      anim?.stop();
+      anim = null;
+      if (reduce) {
+        t.setValue(motion.kind === "tilt" ? 0.25 : 1);
+        return;
+      }
+
       t.setValue(0);
       const step = Animated.timing(t, {
         toValue: 1,
@@ -34,9 +40,17 @@ export function DuckAvatar({
       });
       anim = motion.loop ? Animated.loop(step) : step;
       anim.start();
+    };
+    const listener = AccessibilityInfo.addEventListener("reduceMotionChanged", (reduce) => {
+      ignoreInitial = true;
+      update(reduce);
+    });
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (!ignoreInitial) update(reduce);
     });
     return () => {
-      cancelled = true;
+      ignoreInitial = true;
+      listener.remove();
       anim?.stop();
     };
   }, [motion, t]);

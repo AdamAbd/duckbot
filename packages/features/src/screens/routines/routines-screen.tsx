@@ -169,7 +169,7 @@ export function RoutinesScreen() {
         />
       }
     >
-      <PageContent>
+      <PageContent className={!showStrip && !botSlug && !failed && data.data ? "min-h-full pb-10" : undefined}>
         {botSlug ? (
           <FilterPill slug={botSlug} bot={bots.bySlug.get(botSlug)} onRemove={() => setSearch({ bot: undefined })} />
         ) : null}

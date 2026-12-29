@@ -221,8 +221,9 @@ describe("the sidebar", () => {
     expect(a.js<string>(`document.activeElement.getAttribute("aria-label")`)).toBe("Hide sidebar");
   });
 
-  it.each([390, 768, 900, 1024, 1440])("cuts and covers no control at %i px", (width) => {
-    a.viewport(width, width === 390 ? 844 : 900);
+  // A 1440 × 900 window at 200% zoom has a 720 × 450 CSS viewport.
+  it.each([390, 720, 768, 900, 1024, 1440])("cuts and covers no control at %i px", (width) => {
+    a.viewport(width, width === 390 ? 844 : width === 720 ? 450 : 900);
     const found: Record<string, string[]> = {};
     for (const page of pages) {
       go(page.path, page.ready);

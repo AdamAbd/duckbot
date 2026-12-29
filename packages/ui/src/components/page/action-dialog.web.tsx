@@ -31,6 +31,7 @@ export function ActionDialog({
   primaryAction,
   secondaryAction,
   danger = false,
+  wide = false,
 }: ActionDialogProps) {
   const phone = useIsMobile();
   const locked = primaryAction?.loading ?? false;
@@ -79,7 +80,11 @@ export function ActionDialog({
     </Drawer>
   ) : (
     <Dialog open={open} onOpenChange={change}>
-      <DialogContent {...content} className="flex max-h-[85dvh] flex-col" closeDisabled={locked}>
+      <DialogContent
+        {...content}
+        className={wide ? "flex max-h-[85dvh] flex-col gap-[18px] sm:max-w-[440px]" : "flex max-h-[85dvh] flex-col"}
+        closeDisabled={locked}
+      >
         <DialogHeader className="shrink-0 pr-8">
           <DialogTitle className="flex items-center gap-2">{heading}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : null}

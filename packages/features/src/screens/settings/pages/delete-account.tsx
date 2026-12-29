@@ -141,7 +141,7 @@ export function DeleteAccountDialog({
 
   return (
     <>
-      <ActionDialog open={!confirm.asking} onOpenChange={(open) => (open ? undefined : onClose())} {...dialog} />
+      <ActionDialog wide open={!confirm.asking} onOpenChange={(open) => (open ? undefined : onClose())} {...dialog} />
       {confirm.dialog}
     </>
   );
