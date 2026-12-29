@@ -97,6 +97,7 @@ Figma reference: screens `B47` to `B50` on lane 21.03. Web and Desktop only. Mob
 - One reply plays at a time. The player closes at the end of the reply, when the message goes away, when the User leaves the conversation, and on sign-out.
 - The speed changes on the device. A pause, or a second `Read aloud` of the same reply, makes no new call. The audio stays in the memory of the page until a reload or sign-out.
 - A failure shows one line with `Try again`. No call starts by itself, because the User pays.
+- When the vendor stopped the Model, the line tells this and has `Choose Model` in the place of `Try again`. The button opens the choice in Settings, or in the Bot Panel when the Bot has its own Model.
 - While the microphone records, the voice stops. `Play` works again after the recording.
 - A browser can refuse to play sound after a slow answer. The player then waits with `Play`.
 - The code is `read-aloud.ts` and `use-read-aloud.tsx` in `packages/features/src/screens/chat`, and `speech-player.web.tsx` in `packages/ui`.

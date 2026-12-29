@@ -10,6 +10,7 @@ import {
   ModelSlots,
   resolveAdvancedModel,
   resolveBrain,
+  shownSlots,
   slotEffort,
   standInModel,
   usedModels,
@@ -60,6 +61,14 @@ it("keeps old saved settings valid, and drops an Advanced Model slot that it doe
   expect(parsed).toEqual({ ...old, advanced: { decision } });
   expect(usedModels(parsed)).toEqual([main.model, decision.model]);
   expect(usedModels({ ...parsed, advanced: { decision: null } })).toEqual([main.model]);
+});
+
+it("shows the slot of an unproven Model only when the User saved a Model in it", () => {
+  const decision = { model: { vendor: "openrouter", model: "typesafe/jev-1.16" } } as const;
+  const proven = ["image", "speech", "transcription"];
+  expect(shownSlots(undefined, {})).toEqual(proven);
+  expect(shownSlots({ decision: null })).toEqual(proven);
+  expect(shownSlots({ decision: null }, { decision })).toEqual(["decision", ...proven]);
 });
 
 it("gives a Bot its own Advanced Model, no Model, or the global one", () => {

@@ -576,6 +576,7 @@ describe("BotPanelHost · Models", () => {
   });
 
   describe("Advanced (#211)", () => {
+    afterEach(() => void vi.useRealTimers());
     const jev = (version: string) => ({ model: { vendor: "openrouter" as const, model: `typesafe/jev-${version}` } });
     const openrouter = {
       ...entry("openai", "OpenRouter", ""),
@@ -623,6 +624,24 @@ describe("BotPanelHost · Models", () => {
       }
     });
 
+    it("tells when the Speech Model stops, the own one and the one from Settings (#268)", async () => {
+      vi.setSystemTime("2026-12-29T12:00:00Z");
+      const speech = { model: { vendor: "openai" as const, model: "tts-1" } };
+      const stops = /Stops on 6 January 2027\. Choose ElevenLabs\./;
+      openAdvanced({ advanced: { speech } });
+      expect((await card(/^Speech model/)).textContent).toMatch(stops);
+      cleanup();
+      openAdvanced({}, { ...defaults, advanced: { speech } });
+      expect((await card(/^Speech model/)).textContent).toMatch(stops);
+      const picker = await openPicker("Speech model");
+      expect(picker.getByText("Stops on 6 January 2027")).toBeTruthy();
+      expect(models(picker, "Speech model").map((r) => r.textContent)).toEqual(["Defaulttts-1", "None"]);
+      cleanup();
+      // This Bot does not use the Model of Settings.
+      openAdvanced({ advanced: { speech: null } }, { ...defaults, advanced: { speech } });
+      expect((await card(/^Speech model/)).textContent).toContain("Reads answers aloud.");
+    });
+
     it("opens the same list on a phone", async () => {
       phone(true);
       const { api } = openAdvanced();
@@ -639,9 +658,14 @@ describe("BotPanelHost · Models", () => {
       expect(await screen.findByText("2 own models")).toBeTruthy();
     });
 
-    it("has no `None` when Settings has no Model: `Default` is the same", async () => {
+    it("does not offer the Decision Model when nobody saved one", async () => {
       openAdvanced({}, defaults);
-      expect((await card(/^Decision model/)).textContent).toMatch(/Not set$/);
+      expect((await card(/^Image model/)).textContent).toMatch(/Not set$/);
+      expect(screen.queryByText(NAME)).toBeNull();
+    });
+
+    it("has no `None` when Settings has no Model: `Default` is the same", async () => {
+      openAdvanced({ advanced: { decision: jev("1.13") } }, defaults);
       const picker = await openPicker(NAME);
       expect(models(picker, NAME).map((r) => r.textContent)).toEqual(["DefaultNot set", "Jev 1.16", "Jev 1.13"]);
     });

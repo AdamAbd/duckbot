@@ -94,7 +94,11 @@ export async function withGuest(request: Request, route: string, handler: () => 
     else if (error instanceof Error && RPC_ERROR.test(error.message)) {
       // Coded errors from Durable Object RPC (`packages/harness/src/hub/errors.ts`): fixed sentences.
       const [, code, message] = RPC_ERROR.exec(error.message) ?? [];
-      res = apiError(code as ApiErrorCode, message ?? "Request failed");
+      // An earlier app does not know the code `model_stopped`, so it is a reason.
+      res =
+        code === "model_stopped"
+          ? apiError("conflict", message ?? "Request failed", { reason: code })
+          : apiError(code as ApiErrorCode, message ?? "Request failed");
     } else {
       logEvent("error", "api.error", { route, ...errorFields(error) });
       res = apiError("internal", "Something went wrong");

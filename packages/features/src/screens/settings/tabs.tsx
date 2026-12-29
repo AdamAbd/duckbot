@@ -6,6 +6,7 @@ import {
   type SecretMetadata,
   type Skill,
   type SkillReview,
+  UNPROVEN_SLOTS,
 } from "@duckbot/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { Bell, Blocks, BookOpen, Brain, Gauge, KeyRound, Monitor, SlidersHorizontal, UserRound } from "lucide-react";
@@ -297,7 +298,9 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       { label: "Main model", words: ["Effort", "Speed", "Fast"] },
       { label: "Background model" },
       { label: "Backup model" },
-      { label: "Decision model", words: ["advanced", "Group", "Auto"], params: { show: ADVANCED } },
+      ...(UNPROVEN_SLOTS.includes("decision")
+        ? []
+        : [{ label: "Decision model", words: ["advanced", "Group", "Auto"], params: { show: ADVANCED } }]),
       { label: "Add provider", words: ["key", "vendor"], params: { add: "provider" } },
     ],
   },
