@@ -90,7 +90,16 @@ export class PickPermissionError extends Error {
   }
 }
 
+export type Microphone = (
+  interrupt: (reason: "limit" | "microphone") => void,
+  maxBytes: number,
+) => Promise<{
+  stop: () => Promise<Blob | null>;
+  level: () => number;
+}>;
+
 export interface Platform {
+  microphone?: Microphone;
   /** Throws `PickPermissionError` after a refusal. No files: the User closed the picker. */
   pickChatFiles?: (from: ChatFileSource) => Promise<PickedChatFile[]>;
   kind: PlatformKind;

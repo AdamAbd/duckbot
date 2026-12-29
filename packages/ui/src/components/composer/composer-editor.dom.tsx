@@ -63,6 +63,7 @@ export interface EditorTheme {
 
 /** Native → editor commands. Arguments cross the bridge as JSON. */
 export interface ComposerEditorRef {
+  appendText(text: string): void;
   submit(): void;
   clear(): void;
   pick(id: string, label: string): void;
@@ -91,6 +92,7 @@ export interface ComposerEditorProps {
   locked?: boolean;
   theme: EditorTheme;
   onReady: () => Promise<void>;
+  onAppended?: () => Promise<void>;
   onHeight: (height: number) => Promise<void>;
   onStatus: (status: EditorStatus) => Promise<void>;
   /** `null` closes the picker. */
@@ -159,6 +161,7 @@ export default function ComposerEditor({
   locked = false,
   theme,
   onReady,
+  onAppended,
   onHeight,
   onStatus,
   onSuggest,
@@ -327,6 +330,15 @@ export default function ComposerEditor({
   }
 
   const commands: ComposerEditorRef = {
+    appendText: (text) => {
+      if (!editor) return;
+      const ok = editor
+        .chain()
+        .focus("end")
+        .insertContent({ type: "text", text: (editor.isEmpty ? "" : " ") + text })
+        .run();
+      if (ok) void onAppended?.();
+    },
     submit,
     clear: () => {
       files.current.locked = false;

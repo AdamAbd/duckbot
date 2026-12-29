@@ -137,6 +137,13 @@ export function createMobilePlatform(): Platform {
   const noop = async () => () => {};
   return {
     kind: "mobile",
+    ...(ReactNative.OS === "android"
+      ? {
+          microphone: async (...args: Parameters<NonNullable<Platform["microphone"]>>) =>
+            (await import("./microphone")).recordAndroid(...args),
+          openMicrophoneSettings: async () => (await import("react-native")).Linking.openSettings(),
+        }
+      : {}),
     saveFile,
     pickChatFiles: async (from) =>
       Promise.all((from === "files" ? await pickDocuments() : await pickPictures(from)).map(toChatFile)),

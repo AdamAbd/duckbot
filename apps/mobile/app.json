@@ -40,10 +40,10 @@
         "expo-image-picker",
         {
           "photosPermission": "Duck Bot sends the photos that you select to your Bot.",
-          "cameraPermission": "Duck Bot sends the photo that you take to your Bot.",
-          "microphonePermission": false
+          "cameraPermission": "Duck Bot sends the photo that you take to your Bot."
         }
       ],
+      ["expo-audio", { "microphonePermission": false, "recordAudioAndroid": true, "enableBackgroundPlayback": false }],
       "expo-web-browser",
       [
         "expo-font",

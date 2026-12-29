@@ -17,6 +17,7 @@ const SINGLETONS = new Set([
   "react-native-webview",
   "expo",
   "expo-router",
+  "expo-audio",
   "uniwind",
   "@rn-primitives/portal",
   "@tanstack/react-query",

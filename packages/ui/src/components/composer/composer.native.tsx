@@ -13,6 +13,7 @@ import { AttachmentTile, AttachmentTiles } from "../chat/attachment-tile.native"
 import { ProgressRing } from "../chat/progress-ring.native";
 import { Quote } from "../chat/quote.native";
 import { Button } from "../ui/button.native";
+import { DictationBar } from "./dictation-bar.native";
 import { AddFilesDrawer } from "./add-files-drawer.native";
 import ComposerEditor, { type ComposerEditorRef, type EditorStatus, type EditorTrigger } from "./composer-editor.dom";
 import type { ComposerMention, ComposerProps, ComposerSubmit } from "./composer.types";
@@ -77,6 +78,9 @@ export function Composer({
   skillItems = [],
   onEditLast,
   onMic,
+  dictation,
+  addText,
+  onAdded,
   defaultValue,
   docked,
   viewport = "mobile",
@@ -108,8 +112,8 @@ export function Composer({
   }, [ready]);
 
   const onePress = useOnePress();
-  const live = React.useRef({ onSubmit, onEditLast, onChange });
-  live.current = { onSubmit, onEditLast, onChange };
+  const live = React.useRef({ onSubmit, onEditLast, onChange, onAdded });
+  live.current = { onSubmit, onEditLast, onChange, onAdded };
 
   // Stable action props for the DOM component (they must be async).
   const actions = React.useMemo(
@@ -121,6 +125,7 @@ export function Composer({
         readyOnce.current = true;
         setReady(true);
       },
+      onAppended: async () => live.current.onAdded?.(),
       onHeight: async (h: number) => {
         setPainted(true);
         setHeight(h);
@@ -149,13 +154,29 @@ export function Composer({
   const { theme: scheme } = useUniwind();
   const theme = React.useMemo(() => editorTheme(scheme), [scheme]);
   const useFallback = fallback && !ready;
+  const inserted = React.useRef(false);
+  React.useEffect(() => {
+    if (!addText) {
+      inserted.current = false;
+      return;
+    }
+    if (inserted.current || (!useFallback && (!ready || !editor.current))) return;
+    inserted.current = true;
+    if (useFallback) {
+      const next = text ? text + " " + addText : addText;
+      setText(next);
+      live.current.onChange?.(next);
+      onAdded?.();
+    } else editor.current?.appendText(addText);
+  }, [addText, onAdded, ready, useFallback, text]);
   const empty = useFallback ? text.trim() === "" : status.empty;
   const uploadsReady = attachments.every((a) => !a.state || a.state === "idle");
   const failed = attachments.some((a) => a.state === "error");
   const locked = sending !== undefined;
   const removeQuote = React.useRef(onRemoveQuote);
   removeQuote.current = quote && !locked ? onRemoveQuote : undefined;
-  const canSend = !disabled && !failed && !locked && (!empty || attachments.length > 0);
+  const canSend =
+    (!dictation || dictation.state === "line") && !disabled && !failed && !locked && (!empty || attachments.length > 0);
   const running = state === "running";
   const multiline = useFallback ? text.includes("\n") || text.length > 40 : height > 44 || status.multiline;
   const expanded = attachments.length > 0 || quote !== undefined || multiline;
@@ -209,6 +230,7 @@ export function Composer({
       )}
     >
       {docked}
+      {dictation ? <DictationBar dictation={dictation} /> : null}
       {onAttachPress ? <AddFilesDrawer open={adding} onOpenChange={setAdding} onPick={onAttachPress} /> : null}
       {/* In flow above the pill, not `absolute bottom-full`: Android delivers no touches outside a
           parent's bounds, so a floating picker could be seen but not tapped. Docked at the bottom of
@@ -216,7 +238,7 @@ export function Composer({
       {suggest && !useFallback ? (
         <Picker items={items} activeIndex={0} onPick={(item) => editor.current?.pick(item.id, item.label)} />
       ) : null}
-      <View className="relative">
+      <View className={dictation && dictation.state !== "line" ? "hidden" : "relative"}>
         <View
           className={cn(
             "w-full flex-col gap-2 border border-input bg-background shadow-md",
@@ -303,7 +325,7 @@ export function Composer({
                   uploadsReady={uploadsReady}
                   hasFiles={attachments.length > 0}
                   uploadFailed={failed}
-                  locked={locked}
+                  locked={locked || !!(dictation && dictation.state !== "line")}
                   hasSkills={skillItems.length > 0}
                   fileIds={fileIds}
                   theme={theme}

@@ -16,7 +16,9 @@ export type DictationState =
   /** Nothing to keep: the User can only close the line. */
   | { step: "problem"; problem: "blocked" | "no-microphone" | "cannot-record" | "too-large" | "no-words" };
 
+import type { Microphone } from "@duckbot/data";
 export interface DictationDeps {
+  microphone?: Microphone | undefined;
   write: (audio: Blob, signal: AbortSignal) => Promise<string>;
   load: () => Promise<Blob | null>;
   save: (audio: Blob | null) => Promise<void>;
@@ -65,6 +67,7 @@ export class Dictation {
   /** A late answer of an older press has another number. */
   private turn = 0;
   private take: Take | null = null;
+  private native: Awaited<ReturnType<Microphone>> | null = null;
   private audio: Blob | null = null;
   private request: AbortController | null = null;
   /** The search for a kept recording. A new one must not replace it. */
@@ -80,7 +83,7 @@ export class Dictation {
     return () => void this.listeners.delete(listener);
   };
   /** How loud the microphone is now, from 0 to 1. */
-  readonly level = (): number => this.take?.level() ?? 0;
+  readonly level = (): number => this.native?.level() ?? this.take?.level() ?? 0;
 
   private set(state: DictationState): void {
     this.state = state;
@@ -114,6 +117,16 @@ export class Dictation {
     this.set({ step: "starting" });
     let stream: MediaStream | undefined;
     try {
+      if (this.deps.microphone) {
+        const native = await this.deps.microphone((reason) => void this.endedByItself(turn, reason), MAX_AUDIO_BYTES);
+        if (turn !== this.turn) {
+          await native.stop();
+          return;
+        }
+        this.native = native;
+        this.set({ step: "recording", startedAt: Date.now() });
+        return;
+      }
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (turn !== this.turn) return stopTracks(stream);
       this.take = record(stream, (reason) => this.endedByItself(turn, reason));
@@ -155,6 +168,8 @@ export class Dictation {
     this.turn += 1;
     this.request?.abort();
     this.request = null;
+    void this.native?.stop().catch(() => {});
+    this.native = null;
     this.take?.close();
     this.take = null;
   }
@@ -168,6 +183,19 @@ export class Dictation {
   /** Closes the microphone and keeps the recording. `false`: nothing to send. */
   private async closeTake(turn: number, full = false): Promise<boolean> {
     const { take, discards } = this;
+    if (this.native) {
+      const active = this.native;
+      this.native = null;
+      const audio = await active.stop().catch(() => null);
+      if (discards !== this.discards) return false;
+      if (!audio?.size || audio.size > MAX_AUDIO_BYTES) {
+        if (turn === this.turn) this.set({ step: "problem", problem: audio?.size ? "too-large" : "cannot-record" });
+        return false;
+      }
+      if (turn === this.turn) this.audio = audio;
+      await this.deps.save(audio).catch(() => {});
+      return turn === this.turn;
+    }
     if (!take) return false;
     this.take = null;
     take.close();

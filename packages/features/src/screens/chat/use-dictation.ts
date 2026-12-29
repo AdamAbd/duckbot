@@ -1,6 +1,6 @@
 import { ApiError, useApiClient, useModelSlots, usePlatform, useSettingsOfBots } from "@duckbot/data";
 import { resolveAdvancedModel, modelKey, type ModelVendor } from "@duckbot/domain";
-import { PLATFORM, type ComposerProps } from "@duckbot/ui";
+import { type ComposerProps } from "@duckbot/ui";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useUserText } from "../../app/config";
 import { vendorLabel } from "../settings/catalog";
@@ -34,8 +34,8 @@ export function useDictation(
   const platform = usePlatform();
   const userText = useUserText();
   const slots = useModelSlots().data;
-  // Mobile has no microphone button yet, so it does not load the settings.
-  const settings = useSettingsOfBots(PLATFORM === "web" ? bots : NO_BOTS);
+  const enabled = platform.kind !== "mobile" || !!platform.microphone;
+  const settings = useSettingsOfBots(enabled ? bots : NO_BOTS);
   const writers = bots.flatMap((bot, i) => {
     const own = settings[i]?.data;
     const model = slots && own && resolveAdvancedModel(slots, own.brain, "transcription")?.model;
@@ -55,6 +55,7 @@ export function useDictation(
   const dictation = useMemo(
     () =>
       new Dictation({
+        microphone: platform.microphone,
         write: async (audio, signal) => {
           const { bot, key } = current.current;
           if (!bot) throw new Error("No Bot");
@@ -64,17 +65,17 @@ export function useDictation(
         load: () => userText.recording(draftKey),
         save: (audio) => userText.setRecording(draftKey, audio),
       }),
-    [api, userText, draftKey],
+    [api, userText, draftKey, platform.microphone],
   );
   useEffect(() => {
-    if (PLATFORM !== "web") return;
+    if (!enabled) return;
     dictation.enter();
     const forget = userText.onClose(dictation.leave);
     return () => {
       forget();
       dictation.leave();
     };
-  }, [dictation, userText]);
+  }, [dictation, userText, enabled]);
   const state = useSyncExternalStore(dictation.subscribe, dictation.get, dictation.get);
   const open = platform.openMicrophoneSettings;
   // A second try with the same Model gives the same answer.
@@ -87,7 +88,7 @@ export function useDictation(
   return {
     // A kept recording comes first: `Try again` or `×`.
     onMic:
-      (state.step === "idle" || state.step === "problem") && writer && canRecord()
+      (state.step === "idle" || state.step === "problem") && writer && (platform.microphone || canRecord())
         ? () => void dictation.start()
         : undefined,
     dictation: view(
@@ -95,6 +96,7 @@ export function useDictation(
       dictation,
       used?.vendor,
       open,
+      !!platform.microphone,
       stopped ? () => choose("transcription", used?.ownOf) : undefined,
     ),
     addText: state.step === "written" ? state.text : undefined,
@@ -111,6 +113,7 @@ function view(
   dictation: Dictation,
   vendor: ModelVendor | undefined,
   openSettings: (() => Promise<void>) | undefined,
+  android: boolean,
   onChoose: (() => void) | undefined,
 ): ComposerProps["dictation"] {
   const onCancel = dictation.discard;
@@ -149,7 +152,7 @@ function view(
         state: "line",
         icon: "alert",
         note,
-        text: failedText(state.error),
+        text: android && !(state.error instanceof ApiError) ? "Not written. Audio is kept." : failedText(state.error),
         action: onChoose
           ? { label: "Choose Model", onAction: onChoose }
           : { label: "Try again", onAction: () => void dictation.retry() },
@@ -161,11 +164,13 @@ function view(
       return {
         state: "line",
         icon: "microphone",
-        text: openSettings
-          ? "Duck Bot can’t use the microphone"
-          : "Duck Bot can’t use the microphone. Allow it for this page in the browser settings.",
+        text: android
+          ? "The microphone is off"
+          : openSettings
+            ? "Duck Bot can’t use the microphone"
+            : "Duck Bot can’t use the microphone. Allow it for this page in the browser settings.",
         action: openSettings
-          ? { label: "Open settings", onAction: () => void openSettings().catch(() => {}) }
+          ? { label: android ? "Settings" : "Open settings", onAction: () => void openSettings().catch(() => {}) }
           : { label: "Try again", onAction: () => void dictation.start() },
         onCancel,
       };

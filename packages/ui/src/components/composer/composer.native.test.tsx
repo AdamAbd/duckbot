@@ -15,6 +15,7 @@ vi.mock("expo-clipboard", () => import("../../test/native-mocks").then((m) => m.
 const editor = {
   ready: true,
   props: null as ComposerEditorProps | null,
+  appendText: vi.fn(),
   submit: vi.fn(),
   clear: vi.fn(),
   pick: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("./composer-editor.dom", () => ({
   default: function FakeEditor(props: ComposerEditorProps) {
     editor.props = props;
     React.useImperativeHandle(props.ref, () => ({
+      appendText: editor.appendText,
       submit: editor.submit,
       clear: editor.clear,
       pick: editor.pick,
@@ -305,4 +307,51 @@ it("opens the drawer and the picker, blocks Send on failure and offers Retry or 
   fireEvent.click(screen.getByLabelText("Remove test.txt"));
   expect(retry).toHaveBeenCalledWith("a");
   expect(remove).toHaveBeenCalledWith("a");
+});
+
+it("opens microphone settings and adds dictated text without sending", async () => {
+  const settings = vi.fn(),
+    submit = vi.fn(),
+    added = vi.fn();
+  const view = render(
+    <Composer
+      onSubmit={submit}
+      dictation={{
+        state: "line",
+        icon: "microphone",
+        text: "The microphone is off",
+        action: { label: "Settings", onAction: settings },
+        onCancel: vi.fn(),
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByText("Settings"));
+  expect(settings).toHaveBeenCalledOnce();
+  view.rerender(<Composer onSubmit={submit} addText="Move the launch call to Thursday" onAdded={added} />);
+  expect(editor.appendText).toHaveBeenCalledWith("Move the launch call to Thursday");
+  expect(added).not.toHaveBeenCalled();
+  await act(() => editor.props!.onAppended!());
+  expect(added).toHaveBeenCalledOnce();
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it("confirms a recording without sending the draft", () => {
+  const submit = vi.fn(),
+    done = vi.fn();
+  render(
+    <Composer
+      onSubmit={submit}
+      dictation={{
+        state: "recording",
+        startedAt: Date.now() - 12000,
+        level: () => 0.5,
+        onDone: done,
+        onCancel: vi.fn(),
+      }}
+    />,
+  );
+  expect(screen.getByText("0:12")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Write words"));
+  expect(done).toHaveBeenCalledOnce();
+  expect(submit).not.toHaveBeenCalled();
 });
