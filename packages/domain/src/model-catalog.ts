@@ -7,9 +7,11 @@ import {
   SPEECH_ONLY_VENDORS,
   type ClaudeOptions,
   type CodexOptions,
+  modelKey,
   type ModelRef,
   type ModelVendor,
 } from "./brain";
+import { customModel } from "./custom-provider";
 
 /** The Effort values that vendors accept in a request, from lowest to highest. */
 export const VendorEffortValue = z.enum(["minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -253,6 +255,8 @@ function indexByKey(catalog: ModelCatalog): Map<string, ModelCapabilities> {
  * but not `gpt-5-mini-tts`. OpenRouter and Vercel AI Gateway Model IDs start with the original vendor.
  */
 export function modelCapabilities(ref: ModelRef, catalog: ModelCatalog = MODEL_CATALOG): ModelCapabilities | null {
+  // The User gives the levels of one exact Model: see `withCustomModels`.
+  if (customModel(ref)) return catalog[modelKey(ref)] ?? null;
   const id = canonicalModelId(ref.vendor, ref.model).replace(/^models\//, "");
   const index = indexByKey(catalog);
   let key = catalogKey(ref.vendor === "openrouter" || ref.vendor === "vercel-ai-gateway" ? id : `${ref.vendor}/${id}`);

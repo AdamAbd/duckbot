@@ -17,7 +17,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { publicHttpsAddress } from "@duckbot/domain";
 import { z } from "zod";
-import { isPublicIp, type ResolveHost, resolveWithDns } from "../proactivity/watch-page";
+import { type AddressCheck, isPublicAddress } from "../proactivity/watch-page";
 import { type McpChallenge, McpError } from "./client";
 
 /**
@@ -47,10 +47,8 @@ export const NOT_FINISHED = "The sign-in was not finished. Try again.";
 export class McpSignInError extends McpError {}
 const problem = (message: string) => new McpSignInError(message, 409);
 
-export interface McpOAuthOptions {
+export interface McpOAuthOptions extends AddressCheck {
   fetch?: typeof fetch;
-  resolveHost?: ResolveHost;
-  allowInsecureLocalhost?: boolean;
 }
 
 /** All that the callback needs. It holds the PKCE verifier and can hold a client secret: always seal it. */
@@ -84,17 +82,9 @@ class SafeRequests {
   ) {}
 
   async check(address: string): Promise<void> {
-    if (await this.isSafe(address)) return;
+    if (await isPublicAddress(address, this.options)) return;
     this.refused = problem(UNSAFE);
     throw this.refused;
-  }
-
-  private async isSafe(address: string): Promise<boolean> {
-    if (this.options.allowInsecureLocalhost && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(address)) return true;
-    const url = publicHttpsAddress(address);
-    if (!url) return false;
-    const ips = await (this.options.resolveHost ?? resolveWithDns)(new URL(url).hostname);
-    return ips.length > 0 && ips.every(isPublicIp);
   }
 
   readonly fetch = async (input: string | URL, init?: RequestInit): Promise<Response> => {

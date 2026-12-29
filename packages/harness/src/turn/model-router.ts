@@ -3,6 +3,7 @@ import {
   canonicalModelId,
   effortForModel,
   effortOf,
+  providerModelId,
   supportsFast,
   type AdvancedSlot,
   type ModelCatalog,
@@ -118,7 +119,8 @@ export function resolveModelEndpoint(
   vendorBaseUrl?: string | null,
   call: ModelCall = "chat",
 ): ModelEndpoint {
-  ref = { ...ref, model: canonicalModelId(ref.vendor, ref.model) };
+  // A custom provider does not know the ID that Duck Bot gave it.
+  ref = { ...ref, model: canonicalModelId(ref.vendor, providerModelId(ref)) };
   const chat = { protocol: "chat-completions", headers: {} } as const;
   const protocol = modelProtocol(ref);
   if (config.MODEL_BASE_URL) {

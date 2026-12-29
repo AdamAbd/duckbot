@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AppCategory, AppConnectionType } from "./app-catalog";
-import { ModelVendor } from "./brain";
+import { Effort, ModelVendor } from "./brain";
+import { CustomProviderId } from "./custom-provider";
 import { Id, Slug, Timestamp } from "./ids";
 import { OptionalModelType } from "./model-catalog";
 import { ActionClass } from "./policy";
@@ -411,10 +412,14 @@ export const VendorModel = z.object({
   enabled: z.boolean(),
   /** From the live list of the vendor. Absent when the vendor gives none. Read it with `modelType()`. */
   type: OptionalModelType,
+  /** The levels that the User selected. Only for a Model of a custom provider. */
+  effort: z.array(Effort).optional().catch(undefined),
 });
 
 export const VendorEntry = z.object({
   vendor: ModelVendor,
+  /** A custom provider. Then `label` is its name, and each Model ID starts with this ID. */
+  provider: CustomProviderId.optional(),
   label: z.string(),
   /** For Workers AI and OpenAI-compatible providers: the HTTPS base URL. */
   baseUrl: z.string().nullable(),
@@ -436,10 +441,12 @@ export const AddVendorInput = z.object({
 });
 export type AddVendorInput = z.infer<typeof AddVendorInput>;
 
+export const MAX_VENDOR_MODELS = 1000;
+
 export const UpdateVendorInput = z.object({
   refresh: z.boolean().optional(),
   baseUrl: z.url().optional(),
-  models: z.array(VendorModel).max(1000).optional(),
+  models: z.array(VendorModel).max(MAX_VENDOR_MODELS).optional(),
 });
 export type UpdateVendorInput = z.infer<typeof UpdateVendorInput>;
 

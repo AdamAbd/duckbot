@@ -1,4 +1,4 @@
-import { KNOWS_VENDORS } from "@duckbot/domain";
+import { KNOWS_CUSTOM_PROVIDERS, KNOWS_VENDORS } from "@duckbot/domain";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const h = vi.hoisted(() => ({
@@ -101,4 +101,14 @@ it("shows ElevenLabs only to an app that knows it: an earlier app refuses the fu
     (await vendors.GET!({ request: new Request(`https://duckbot.test/x${query}`), params: {} })).json();
   expect(await list("")).toEqual([{ vendor: "openai" }]);
   expect(await list(`?${KNOWS_VENDORS.name}=${KNOWS_VENDORS.value}`)).toHaveLength(2);
+});
+
+it("shows a custom provider only to an app that knows it: an earlier app reads it as the old provider", async () => {
+  const old = { vendor: "openai-compatible" };
+  const custom = { vendor: "openai-compatible", provider: "custom_aaaaaaaaaaaaaaaa" };
+  h.vendors.mockResolvedValue([old, custom]);
+  const list = async (query: string) =>
+    (await vendors.GET!({ request: new Request(`https://duckbot.test/x${query}`), params: {} })).json();
+  expect(await list(`?${KNOWS_VENDORS.name}=${KNOWS_VENDORS.value}`)).toEqual([old]);
+  expect(await list(`?${KNOWS_CUSTOM_PROVIDERS.name}=${KNOWS_CUSTOM_PROVIDERS.value}`)).toEqual([old, custom]);
 });

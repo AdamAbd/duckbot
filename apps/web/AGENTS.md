@@ -16,7 +16,7 @@ The web Surface and the only Cloudflare Worker. Follow the root [AGENTS.md](../.
 - Resolve the User from the session (`withUser`). Build every DO name with `botAgentName()` or `userHubName()` from session IDs and a D1 lookup scoped to that User. Never use URL params as DO names.
 - Add a route to `packages/data/src/contract.ts` first, then implement it here.
 - Log only through `logEvent()` from `@duckbot/harness`. Never log request bodies, chat text, or Secret values.
-- Dev and E2E send every Model call to `emulate` (`MODEL_BASE_URL`). `native-adapters.e2e.ts` also uses strict local copies of the vendors behind `AI_GATEWAY_URL`, because `emulate` does not check their rules. Never call a paid Model API in tests. The one exception is `web#gateway:live`, which only the owner runs.
+- Dev and E2E send every Model call to `emulate` (`MODEL_BASE_URL`). `native-adapters.e2e.ts` also uses strict local copies of the vendors behind `AI_GATEWAY_URL`, because `emulate` does not check their rules. `custom-provider.e2e.ts` runs with an empty `MODEL_BASE_URL` and has its own local providers. Never call a paid Model API in tests. The one exception is `web#gateway:live`, which only the owner runs.
 
 ## Commands
 
@@ -134,3 +134,7 @@ The service account must have `cloudmessaging.messages.create` on the Firebase p
 7. Remove the Worker principal from the service account to revoke access. Issued tokens can remain valid for one hour.
 
 Never store a private key or a development token in production.
+
+M36 notes (custom providers, #203):
+
+- The `UserHub` migration `0011_custom_providers` adds the table of the custom Model providers. It only adds, and it runs by itself. The provider `openai-compatible` from before stays in its own table.

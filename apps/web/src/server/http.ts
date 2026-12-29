@@ -1,5 +1,5 @@
 import { CONFIRM_SIGN_IN, type ApiErrorBody, type ApiErrorCode } from "@duckbot/data";
-import { KNOWS_VENDORS, LATER_VENDORS, SPEECH_CUT_HEADER } from "@duckbot/domain";
+import { KNOWS_CUSTOM_PROVIDERS, KNOWS_VENDORS, LATER_VENDORS, SPEECH_CUT_HEADER } from "@duckbot/domain";
 import { errorFields, logEvent, ModelKeyMissingError, RPC_ERROR, SkillSourceError } from "@duckbot/harness";
 import type { z } from "zod";
 import { getSession, type SessionInfo } from "./auth";
@@ -24,6 +24,16 @@ export function json(body: unknown, status = 200): Response {
 export function readableBy<T extends { vendor: string | null }>(request: Request, entries: readonly T[]): T[] {
   const all = new URL(request.url).searchParams.get(KNOWS_VENDORS.name) === KNOWS_VENDORS.value;
   return entries.filter((entry) => all || !LATER_VENDORS.includes(entry.vendor ?? ""));
+}
+
+/** The provider list. See `KNOWS_CUSTOM_PROVIDERS`. */
+export function readableProviders<T extends { vendor: string; provider?: string | undefined }>(
+  request: Request,
+  entries: readonly T[],
+): T[] {
+  const { name, value } = KNOWS_CUSTOM_PROVIDERS;
+  const all = new URL(request.url).searchParams.get(name) === value;
+  return readableBy(request, entries).filter((entry) => all || !entry.provider);
 }
 
 export function preflight(): Response {

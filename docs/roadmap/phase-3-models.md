@@ -76,7 +76,7 @@ The owner made these decisions on 24 December 2026.
 | Computer color | Save the name and one color for each computer in the account. Select a free color automatically. [M40](./phase-3-cli.md#m40-coding-agents-for-each-computer) lets the User change it. Always show its name in the list and in the open picker |
 | Hidden agents | Hide a Coding Agent that has no paired computer. If its computer is offline, show the row as `Offline` |
 | OpenCode | Add it after the vendor policy check (OD-15.4). Add its vendor policy to KV ([ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md)) |
-| Custom provider | Accept a name, an address, a BYOK Key, and a typed Model ID. Use the existing `openai-compatible` vendor |
+| Custom provider | Done. Accept a name, an address, a BYOK Key, and a typed Model ID. Use the existing `openai-compatible` vendor. See [Custom providers](#custom-providers) |
 | Favorites | Done for BYOK Models. Let the User mark a Model. Show favorites first in the picker. [#208](https://github.com/AdamAbd/duckbot/issues/208) can add a Coding Agent on a computer as a favorite |
 
 ### Exit criteria
@@ -118,6 +118,16 @@ Decisions:
 - Each vendor has a higher price or a higher use of the plan for Fast. The Figma screens have no text for it, so the picker shows `Fast can cost more.`
 - An empty Background Model uses the Main Model with its Effort, at Standard speed. Fast can cost more, and nobody waits for background work.
 - Claude Code Haiku shows no Effort. The Claude Code documents now give it levels, but that change is not in #207.
+
+### Custom providers
+
+[#203](https://github.com/AdamAbd/duckbot/issues/203) adds them. [harness.md](../architecture/harness.md) describes the behavior. These are defaults that the owner can change:
+
+- The earlier `openai-compatible` provider stays beside the new ones. Duck Bot does not change it, so its Model Slots and its key continue to work.
+- The connection test sends an empty chat request after the list of Models. Some servers show their list without a key, and then only this request finds a wrong key.
+- An account can have 20 custom providers. Two of them cannot have the same name.
+- A Model from the live list has no Effort levels. The User selects them, because the list does not give them.
+- An address that sends a redirect gives an error. The User must enter the final address.
 
 ---
 

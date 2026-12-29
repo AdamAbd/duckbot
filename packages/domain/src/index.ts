@@ -18,6 +18,7 @@ export * from "./coding";
 export * from "./control-plane";
 export * from "./collaboration";
 export * from "./conversation";
+export * from "./custom-provider";
 export * from "./desk";
 export * from "./email";
 export * from "./ids";

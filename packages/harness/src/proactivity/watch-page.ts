@@ -61,6 +61,21 @@ export const resolveWithDns: ResolveHost = async (host) => {
   return (await Promise.all([records(dns.resolve4(host)), records(dns.resolve6(host))])).flat();
 };
 
+export interface AddressCheck {
+  resolveHost?: ResolveHost;
+  /** For local development and tests: also permit `http://localhost`. */
+  allowInsecureLocalhost?: boolean;
+}
+
+/** True for a public HTTPS address: its text, and each address in its DNS answer. Follow no redirect without it. */
+export async function isPublicAddress(address: string, options: AddressCheck = {}): Promise<boolean> {
+  if (options.allowInsecureLocalhost && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(address)) return true;
+  const url = publicHttpsAddress(address);
+  if (!url) return false;
+  const ips = await (options.resolveHost ?? resolveWithDns)(new URL(url).hostname);
+  return ips.length > 0 && ips.every(isPublicIp);
+}
+
 /** Read the page, or throw. The caller then wakes the Model, because it cannot tell if the page changed. */
 export async function readWatchPage(
   address: string,

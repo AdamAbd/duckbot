@@ -107,6 +107,11 @@ import {
   VaultBackend,
   VaultStatus,
   VendorEntry,
+  AddCustomProviderInput,
+  CancelCustomProviderInput,
+  ChangeCustomProviderInput,
+  CustomProviderFailure,
+  CustomProviderId,
   ChannelState,
   ChannelView,
   ContinueRoundsInput,
@@ -308,6 +313,14 @@ function route<
 >(def: RouteDef<M, P, B, R>): RouteDef<M, P, B, R> {
   return def;
 }
+
+/** `failed` and `cancelled`: the server saved nothing. The three results are an answer, not an error of the request. */
+export const CustomProviderResult = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("saved"), id: CustomProviderId, vendors: z.array(VendorEntry) }),
+  CustomProviderFailure,
+  z.object({ status: z.literal("cancelled") }),
+]);
+export type CustomProviderResult = z.infer<typeof CustomProviderResult>;
 
 /** Every HTTP route the Worker implements in this wave. */
 export const API = {
@@ -1045,6 +1058,27 @@ export const API = {
     body: undefined,
     response: z.array(VendorEntry),
     summary: "Remove a vendor and its BYOK Key (409 while a Model Slot uses it).",
+  }),
+  addCustomProvider: route({
+    method: "POST",
+    path: "/api/settings/custom-providers",
+    body: AddCustomProviderInput,
+    response: CustomProviderResult,
+    summary: "Test an OpenAI-compatible server, then save it with its key. A failed test saves nothing.",
+  }),
+  changeCustomProvider: route({
+    method: "PATCH",
+    path: "/api/settings/custom-providers/:id",
+    body: ChangeCustomProviderInput,
+    response: CustomProviderResult,
+    summary: "Change the name, the address, or the key. A different host needs a key.",
+  }),
+  cancelCustomProvider: route({
+    method: "POST",
+    path: "/api/settings/custom-providers/cancel",
+    body: CancelCustomProviderInput,
+    response: z.object({ cancelled: z.boolean() }),
+    summary: "Stop a test. `cancelled: true`: it saved nothing.",
   }),
   listApps: route({
     method: "GET",
