@@ -220,8 +220,11 @@ mod tests {
     }
 
     #[test]
-    fn deny_close_button_reports_deny() {
-        assert_eq!(run(Ok(NativeResponse::CloseButton(DENY_LABEL.into())))[0].action, ActionKind::Deny);
+    fn closing_an_alert_never_answers_an_approval() {
+        for label in ["Deny", "Close", "", "Approve"] {
+            assert!(run(Ok(NativeResponse::CloseButton(label.into()))).is_empty());
+        }
+        assert!(run(Ok(NativeResponse::ActionButton("Deny".into()))).is_empty());
     }
 
     #[test]
