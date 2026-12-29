@@ -1823,6 +1823,17 @@ describe("A stopped Model in a Group (#278)", () => {
     expect(await ended([main(VENDOR_TEXT), backup])).toMatchObject({ status: "done", text: "Hi", problem });
   });
 
+  it("gives the reason also when the answer waits for an Approval", async () => {
+    const t = setup();
+    const call = { name: "echo_send", input: { to: "bob@example.com", text: "Hi" } };
+    const backup = scripted({ toolCalls: [call] }, { vendor: "anthropic", modelId: "claude-opus-5-5", slot: "backup" });
+    t.chat.models = [main(VENDOR_TEXT), backup];
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    await bot.startSurfaceRun(groupRun("run_1", "Hello"));
+    await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "waiting", problem }));
+  });
+
   it("gives no reason for a different failure", async () => {
     const event = await ended([main("401 invalid_api_key sample-vendor-text")]);
     expect(event).toMatchObject({ status: "failed" });
