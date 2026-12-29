@@ -122,6 +122,11 @@ Account email notes (`Forgot password?`, #218):
 - This sender is for email about the account. Never use it in `packages/harness`: Bots must not reach it.
 - Tests: `ACCOUNT_EMAIL_FROM` and `ACCOUNT_EMAIL_FAKE_URL` send each email to a local server. E2E: `vp run web#e2e e2e/reset-password.e2e.ts` (ports 3184, 4184, 4284, 4384).
 
+Account picture notes (#222):
+
+- No D1 migration, no secret, and no new binding. Deploy the Worker before the Desktop and mobile versions that use the picture.
+- E2E: `vp run web#e2e e2e/account-picture.e2e.ts` (ports 3187, 4187, 4287).
+
 Account email go-live (owner steps, not from an agent):
 
 1. Use a domain on Cloudflare DNS. A subdomain, for example `mail.example.com`, keeps the inbox of the main domain as it is.

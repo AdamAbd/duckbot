@@ -160,7 +160,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 
 - `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
-- `?settings=account&edit=name` — Name and picture. The picture is planned for [M41](../roadmap/phase-3-account.md)
+- `?settings=account&edit=name` — Name and picture ([M41](../roadmap/phase-3-account.md))
 - `?settings=account&show=sign-in` — Ways to sign in: link, unlink, and `Change password`. `&edit=password` sets the first password. The dialog `Change password` has no address. The name is `show`, because `view` belongs to Tasks and to the Bot Panel. After a link that failed, the provider sends the browser here with `&linkFailed=<provider>&error=<code>`. The page shows the reason one time and removes these parameters. After `Confirm it's you` with a linked method, it opens with `&confirmed=1` or `&confirmFailed=<provider>&error=<code>`. The action continues only if this browser started it in the last 10 minutes. The mobile app and the Desktop open this address in the browser, without a session token
 - `?settings=account&show=devices` — Where the User is logged in: this device, then the other devices with `Log out` and `Log out all`. After `Confirm it's you` with a linked method, it opens with `&confirmed=1` or `&confirmFailed=<provider>`, as for `show=sign-in`
 - `?settings=account&show=agents` — Coding Agents with access through the MCP Control Plane. Before #217, this list was in `?settings=apps`, and that address opens the App catalog
