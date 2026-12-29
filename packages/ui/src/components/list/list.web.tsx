@@ -21,11 +21,13 @@ export function ListRow({
   onSelect,
   className,
 }: ListRowProps) {
+  // With nothing but the arrow at the right, a long name is cut and the arrow stays on its line.
+  const cut = !value && !actions;
   const inner = (
     <>
       {media ? <ItemMedia>{media}</ItemMedia> : null}
-      <ItemContent className="gap-0">
-        <ItemTitle>{title}</ItemTitle>
+      <ItemContent className={cn("gap-0", cut && "min-w-0")}>
+        <ItemTitle className={cut ? "max-w-full" : undefined}>{title}</ItemTitle>
         {description ? <ItemDescription>{description}</ItemDescription> : null}
       </ItemContent>
       {value || actions || chevron ? (

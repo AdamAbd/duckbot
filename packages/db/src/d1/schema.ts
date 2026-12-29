@@ -55,6 +55,10 @@ export const bots = sqliteTable(
   (t) => [uniqueIndex("bots_user_slug_uq").on(t.userId, t.slug), index("bots_user_idx").on(t.userId)],
 );
 
+/** Null: an earlier server version made the row. The next list of the computers gives it a color (`computer-color.ts`). */
+const computerColor = () =>
+  text("color", { enum: ["violet", "cyan", "orange", "green", "pink", "yellow", "blue", "gray"] });
+
 export const desktops = sqliteTable(
   "desktops",
   {
@@ -64,6 +68,7 @@ export const desktops = sqliteTable(
     platform: text("platform", { enum: ["macos", "windows", "linux"] }).notNull(),
     /** SHA-256 of the Ed25519 public key (hashes only in D1). */
     publicKeyHash: text("public_key_hash").notNull(),
+    color: computerColor(),
     pairedAt: integer("paired_at", { mode: "timestamp_ms" }).default(now).notNull(),
     revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
     lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" }),
@@ -95,6 +100,7 @@ export const computers = sqliteTable(
     folder: text("folder").default("work").notNull(),
     externalId: text("external_id").notNull(),
     name: text("name").notNull(),
+    color: computerColor(),
     status: text("status", { enum: ["running", "paused", "creating", "error"] }).notNull(),
     autoPauseMinutes: integer("auto_pause_minutes").default(30).notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).default(now).notNull(),

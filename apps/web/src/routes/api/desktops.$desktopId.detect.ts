@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { DesktopView } from "@duckbot/domain";
-import { ownDesktop, relayStub } from "#/server/desktops";
+import { desktopView, ownDesktop, relayStub } from "#/server/desktops";
 import { apiError, json, preflight, withUser } from "#/server/http";
 
 /** `agents.detect` now: install and sign-in state only. Login tokens are never read. */
@@ -18,8 +17,8 @@ export const Route = createFileRoute("/api/desktops/$desktopId/detect")({
               "conflict",
               result.error.code === "offline" ? "This Desktop is offline" : "Could not check this Desktop",
             );
-          const desktop = await relay.getDesktop(params.desktopId);
-          return desktop ? json(DesktopView.parse(desktop)) : apiError("not_found", "Not found");
+          const desktop = await desktopView(s.userId, params.desktopId);
+          return desktop ? json(desktop) : apiError("not_found", "Not found");
         }),
     },
   },

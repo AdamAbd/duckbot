@@ -14,7 +14,11 @@ export function testD1() {
     const rows = () => d1.prepare(query).all(...(values as string[]));
     return {
       bind: (...next: unknown[]) => statement(query, next),
-      run: async () => d1.prepare(query).run(...(values as string[])),
+      run: async () => {
+        const result = d1.prepare(query).run(...(values as string[]));
+        return { ...result, meta: { changes: Number(result.changes) } };
+      },
+      first: async () => rows()[0] ?? null,
       all: async () => ({ results: rows() }),
       raw: async () => {
         const prepared = d1.prepare(query);
