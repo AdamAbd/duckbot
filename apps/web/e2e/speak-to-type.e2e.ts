@@ -49,10 +49,19 @@ const answerWith = async (result: object) => {
   });
   expect(res.ok, await res.text()).toBe(true);
 };
-const voiceCalls = async () =>
-  ((await (await fetch(`${servers.emulateUrl}/_ai/calls`)).json()) as unknown[]).filter((call) =>
+const voiceCalls = async () => {
+  const url = `${servers.emulateUrl}/_ai/calls`;
+  // A cached socket can close during the browser steps. Only repeat the read of the emulator log.
+  const response = await fetch(url).catch((error: unknown) => {
+    if (!(error instanceof TypeError) || (error.cause as { code?: string } | undefined)?.code !== "UND_ERR_SOCKET")
+      throw error;
+    return fetch(url, { headers: { connection: "close" } });
+  });
+  expect(response.ok).toBe(true);
+  return ((await response.json()) as unknown[]).filter((call) =>
     /whisper-1|gpt-4o-transcribe/.test(JSON.stringify(call)),
   ).length;
+};
 
 const openChat = () => {
   b.open(`${servers.webUrl}/chat/${COS}`);
