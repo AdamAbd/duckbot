@@ -4,9 +4,8 @@ import { PLATFORM, SpeechPlayer, type SpeechPlayerProps } from "@duckbot/ui";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { useUserText } from "../../app/config";
 import type { UserText } from "../../app/user-text";
-import { useNavigation } from "../../navigation";
 import { vendorLabel } from "../settings/catalog";
-import { useOpenSettings } from "./problem-card";
+import { useChooseModel } from "./problem-card";
 import { ReadAloud, type ReplyToRead } from "./read-aloud";
 
 const NO_BOTS: readonly string[] = [];
@@ -101,16 +100,6 @@ export function useSpeechPlayer(where: string, recording = false): ReactNode {
 
 /** The vendor stopped the Model, so it got no text, and a second try gives the same answer. */
 function StoppedPlayer({ ownOf, ...player }: SpeechPlayerProps & Pick<ReplyToRead, "ownOf">) {
-  const openSettings = useOpenSettings();
-  const nav = useNavigation();
-  return (
-    <SpeechPlayer
-      {...player}
-      onChoose={() =>
-        ownOf
-          ? nav.navigate({ pathname: `/chat/${ownOf}`, search: { panel: "profile", view: "models" } })
-          : openSettings("models", { slot: "speech" })
-      }
-    />
-  );
+  const choose = useChooseModel();
+  return <SpeechPlayer {...player} onChoose={() => choose("speech", ownOf)} />;
 }

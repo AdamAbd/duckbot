@@ -27,7 +27,7 @@ import {
 import type { ReactNode } from "react";
 import { ChevronDown, MessageSquare, Moon, ShieldCheck, Zap, type LucideIcon } from "lucide-react";
 import { AGENT_LOGOS } from "../computer/bridge";
-import { MODEL_LOGOS, modelLabel, vendorLabel } from "./catalog";
+import { MODEL_LOGOS, modelLabel, modelStopText, vendorLabel } from "./catalog";
 import { Logo } from "./parts";
 import { SlotPicker, type SlotPickerProps } from "./slot-picker";
 
@@ -256,10 +256,13 @@ export function SlotCards({ slots, used, vendors, open, onOpen, ...picker }: Slo
     <Box className={stacked ? "flex flex-col gap-3" : "flex flex-row items-stretch gap-3"}>
       {CARDS.map((card) => {
         const own = slots[card.slot] ?? (card.slot === "main" ? slots.agent : undefined);
-        const choice = slotChoice(card.slot, used ?? slots, catalog, card.empty);
+        const inUse = used ?? slots;
+        const choice = slotChoice(card.slot, inUse, catalog, card.empty);
+        const model = card.slot === "main" && inUse.agent ? null : inUse[card.slot]?.model;
+        const stop = model && modelStopText(model, catalog);
         const body = (
           <CardBody
-            card={card}
+            card={stop ? { ...card, description: stop.line } : card}
             choice={used && !own ? { ...choice, options: "Default", fast: false } : choice}
             stacked={stacked}
           />

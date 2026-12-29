@@ -88,6 +88,16 @@ The owner made these decisions on 24 December 2026.
 - When the User removes the last computer of a Coding Agent, its row disappears. The Bot shows a clear message.
 - Existing Model Slots work without a change from the User.
 
+### Stopped Models
+
+Decisions for [#271](https://github.com/AdamAbd/duckbot/issues/271) (29 December 2026). The owner can change them.
+
+- Lists of suggested and starter Models have no Model that stops in the next 90 days. The code has the vendor page for each date and each starter Model.
+- A saved choice stays, and Settings shows the date and the replacement. Duck Bot never changes the choice by itself, because a different Model can cost more.
+- A stop date does not stop a request. The date can be wrong or move, and a refused request costs nothing. Google and Workers AI continue to answer for some stopped Models with a newer one. The Speech Models of OpenAI are the exception ([#268](https://github.com/AdamAbd/duckbot/issues/268)).
+- A Model that the User turned on stays in the pickers after its date, with the note `Stopped`.
+- A Group or a Channel shows only that the Bot could not finish, as for each other failure.
+
 ### Extra Effort and Fast speed
 
 [#207](https://github.com/AdamAbd/duckbot/issues/207) adds the two options. [harness.md](../architecture/harness.md) describes the behavior. These are defaults that the owner can change.

@@ -29,11 +29,11 @@ import { Box, Button, Icon, InlineEmpty, Text, ToggleGroup, ToggleGroupItem } fr
 import { Check, Plus, Star } from "lucide-react";
 import { useState } from "react";
 import { AGENT_LOGOS } from "../computer/bridge";
-import { MODEL_LOGOS, modelLabel, vendorLabel, visibleModels } from "./catalog";
+import { MODEL_LOGOS, modelLabel, modelStopText, vendorLabel, visibleModels } from "./catalog";
 import { ClaudeControls, CodexControls, decodeModel, encodeModel, NONE_VALUE, SpeedControl } from "./model-picker";
 import { PictureOptionsPicker } from "./picture-options";
 import { errorMessage, Logo, NotReady, SearchField, showError } from "./parts";
-import { speechStopText, VoiceList } from "./voices";
+import { VoiceList } from "./voices";
 
 const FAVORITES = "favorites";
 const DEFAULT_VALUE = "__default";
@@ -183,10 +183,13 @@ export function SlotPicker({
   const rows = [...found.filter(isOnTop), ...(favoritesPane ? [] : found.filter((row) => !isOnTop(row)))];
   const ownNone = advanced !== null && slots.advanced?.[advanced] === null;
   // The Model in use can also be the choice in Settings.
-  const speaker = slot === "speech" ? (current ?? (ownNone ? null : defaultModel)) : null;
-  const stop = speaker ? speechStopText(speaker.vendor) : null;
-  const openAIStopped =
-    slot === "speech" && allVendors.some((v) => v.vendor === "openai") ? speechStopText("openai")?.why : undefined;
+  const inUse = agent ? null : (current ?? (ownNone ? null : defaultModel));
+  const stop = inUse ? modelStopText(inUse, catalog) : null;
+  // The User has a key, and still no provider for this slot.
+  const openAIStop =
+    slot === "speech" && allVendors.some((v) => v.vendor === "openai")
+      ? modelStopText({ vendor: "openai", model: "gpt-4o-mini-tts" }, catalog)
+      : null;
   // `None` is for one Bot only when it differs from `Default`, or when it is the saved choice.
   const choices: { value: string; label: string; note?: string }[] =
     defaultModel === undefined
@@ -284,6 +287,7 @@ export function SlotPicker({
             const key = encodeModel(ref);
             const favorite = starred.has(modelKey(ref));
             const name = `${v.label} ${modelLabel(ref.model)}`;
+            const note = modelStopText(ref, catalog)?.note;
             return (
               <Box key={key} className="relative">
                 <ToggleGroupItem value={key} disabled={!v.hasKey} className={`${line} ${phone ? "pr-12" : "pr-10"}`}>
@@ -291,6 +295,11 @@ export function SlotPicker({
                   <Text as="span" className="min-w-0 flex-1 truncate text-left text-sm">
                     {modelLabel(ref.model)}
                   </Text>
+                  {note ? (
+                    <Text as="span" className="shrink-0 text-sm text-muted-foreground">
+                      {note}
+                    </Text>
+                  ) : null}
                   {/* The title of a provider list says it already. */}
                   {v.hasKey || !(searching || favoritesPane) ? null : (
                     <Text as="span" className="shrink-0 text-sm text-muted-foreground">
@@ -342,7 +351,8 @@ export function SlotPicker({
           description={
             advanced
               ? [
-                  openAIStopped,
+                  openAIStop &&
+                    `OpenAI ${openAIStop.stopped ? "stopped" : "stops"} its speech models on ${openAIStop.day}.`,
                   `Add ${OFFERED_SLOT_VENDORS[advanced].map(vendorLabel).join(" or ")} with your own key.`,
                 ]
                   .filter(Boolean)
@@ -415,14 +425,17 @@ export function SlotPicker({
       const old = advanced && saved.advanced?.[advanced];
       return old ? { ...saved, advanced: { ...saved.advanced, [advanced]: { ...old, ...option } } } : saved;
     });
+  const stopNote = stop ? (
+    <Box className="flex flex-col gap-1">
+      <Text className="text-sm font-medium">{stop.title}</Text>
+      <Text className="text-sm text-muted-foreground">
+        {slot === "speech" ? "Choose an ElevenLabs model to keep Read aloud." : stop.advice}
+      </Text>
+    </Box>
+  ) : null;
   const options = about ? (
     <Box className="flex flex-col gap-3">
-      {stop ? (
-        <Box className="flex flex-col gap-1">
-          <Text className="text-sm font-medium">{stop.title}</Text>
-          <Text className="text-sm text-muted-foreground">Choose an ElevenLabs model to keep Read aloud.</Text>
-        </Box>
-      ) : null}
+      {stopNote}
       {own && slot === "speech" && !stop?.stopped ? (
         <VoiceList choice={own} itemClass={line} onChange={(voice) => setOption({ voice })} />
       ) : null}
@@ -436,6 +449,7 @@ export function SlotPicker({
     </Box>
   ) : assignment && !agent && !shownAgent ? (
     <Box className="flex flex-col gap-2">
+      {stopNote}
       <Text className="text-sm font-medium">Effort</Text>
       {level ? (
         <ToggleGroup

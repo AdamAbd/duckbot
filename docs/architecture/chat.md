@@ -348,6 +348,7 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
   - After a failed App tool, the server asks Composio one time if the sign-in still works.
   - After the User repairs the key or the sign-in, the card shows `Try again`. An older reply has no `Try again`, because a new try repeats only the newest message.
   - A switch to the Backup Model is a notice without a button. The Bot answered.
+  - A Model that its vendor stopped shows `Model not available`, for example `OpenAI stopped GPT-5 mini on 11 December 2026.` Without a known date, the card says that the vendor does not offer the Model now. `Choose Model` opens the picker in Settings, or the Bot Panel when the Bot has its own Model. If the Backup Model answered, the card says so. After another choice, a failed Turn shows `Try again`, and the card of an answered Turn goes away.
 - **History does not load:** An error with `Try again`, and not an empty chat. If the chat already shows messages, they stay below the error.
 - **Connection lost:** A notice shows after 1.5 seconds, not on the first dropped frame. The Composer continues to work.
   - After the reconnection, each Surface reads the messages and the state again. An event that came while the socket was down is not sent again.

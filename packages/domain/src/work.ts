@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ModelSlot, ModelVendor } from "./brain";
 import { Id, Timestamp } from "./ids";
 import { PictureViews } from "./pictures";
 import { ActionClass } from "./policy";
@@ -49,6 +50,17 @@ export type WorkStep = z.infer<typeof WorkStep>;
 export const TurnProblem = z.discriminatedUnion("code", [
   /** The key is missing, or the vendor refused it. `vendor`: the provider to open in Settings. */
   z.object({ code: z.literal("model_key"), vendor: z.string().nullable() }),
+  /**
+   * The vendor does not have the Model of this Model Slot any more. `day`: when it stopped, if Duck Bot knows it. A Turn that
+   * the Backup Model finished has this problem too.
+   */
+  z.object({
+    code: z.literal("model_stopped"),
+    vendor: ModelVendor,
+    model: z.string(),
+    slot: ModelSlot,
+    day: z.string().nullable(),
+  }),
   /** The sign-in of the App expired. `app`: its toolkit slug. */
   z.object({ code: z.literal("app_sign_in"), app: z.string(), name: z.string() }),
   /** A custom MCP server gave no result. `server`: its id. `resetsAt`: only for a limit, when the vendor gave a time. */

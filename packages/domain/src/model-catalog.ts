@@ -10,6 +10,7 @@ import {
   type ModelRef,
   type ModelVendor,
 } from "./brain";
+import { DAY_MS } from "./clock";
 
 /** The Effort values that vendors accept in a request, from lowest to highest. */
 export const VendorEffortValue = z.enum(["minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -39,6 +40,12 @@ export const isVisibleModelType = (type: ModelType): type is VisibleModelType =>
 /** An optional type in saved data and in the remote file. A type from a newer version hides its Model. */
 export const OptionalModelType = ModelType.optional().catch("other");
 
+/** The last day of a Model at its own vendor, and the Model ID that the vendor names in its place. */
+export const ModelStopDate = z.object({
+  on: z.iso.date(),
+  use: z.string().min(1).max(200).optional().catch(undefined),
+});
+
 /**
  * What one Model can do. `effort: null`: the Model takes no Effort. An older parser refuses an unknown level in `effort`,
  * and ignores an unknown field. So `Extra` has a field of its own, here and in the remote file.
@@ -53,6 +60,8 @@ export const ModelCapabilities = z.object({
   suggested: z.boolean().optional(),
   /** Absent: `modelType()` uses the live list of the vendor, then the Model ID. */
   type: OptionalModelType,
+  /** The vendor stops this Model. Read it with `modelStop()`: it is only for this vendor and this Model ID. */
+  stops: ModelStopDate.optional().catch(undefined),
 });
 export type ModelCapabilities = z.infer<typeof ModelCapabilities>;
 
@@ -196,7 +205,7 @@ const NOT_FOR_CHAT: [vendor: "openai" | "google", type: ModelType, ids: string][
     "google",
     "image",
     `gemini-nano-banana-3 gemini-nano-banana-2.1 gemini-3.1-flash-image gemini-3.1-flash-lite-image
-     gemini-3-pro-image`,
+     gemini-3-pro-image gemini-2.5-flash-image`,
   ],
   [
     "google",
@@ -206,8 +215,76 @@ const NOT_FOR_CHAT: [vendor: "openai" | "google", type: ModelType, ids: string][
   ],
 ];
 
+/**
+ * The Models above that their vendor stopped or stops. Checked on 29 December 2026 against:
+ * - https://developers.openai.com/api/docs/deprecations
+ * - https://platform.claude.com/docs/en/about-claude/model-deprecations
+ * - https://ai.google.dev/gemini-api/docs/deprecations. Google calls its dates the earliest possible ones. It continues to
+ *   answer for `gemini-2.5-pro`, `gemini-2.5-flash`, and `gemini-4-argon`, with the Model in `use`.
+ *
+ * A stopped Model stays in the snapshot: a saved Model Slot needs its Effort levels. The Speech Models of OpenAI have no
+ * replacement, because `gpt-realtime-2.1-mini` needs the Realtime API.
+ */
+const STOPS: [vendor: "anthropic" | "openai" | "google", on: string, use: string | undefined, ids: string][] = [
+  ["anthropic", "2026-11-30", "claude-sonnet-5-6", "claude-sonnet-4-5"],
+  ["anthropic", "2027-01-22", "claude-opus-5-6", "claude-opus-4-5"],
+  ["openai", "2026-07-23", "gpt-5.6-sol", "gpt-5-codex gpt-5.1-codex gpt-5.1-codex-max gpt-5.2-codex"],
+  ["openai", "2026-07-23", "gpt-5.6-terra", "gpt-5.1-codex-mini"],
+  ["openai", "2026-10-23", "gpt-5.6-sol", "o1 o1-pro o3-mini"],
+  ["openai", "2026-10-23", "gpt-5.6-terra", "o4-mini"],
+  ["openai", "2026-12-11", "gpt-6.2-sol", "o3 o3-pro gpt-5 gpt-5-pro"],
+  ["openai", "2026-12-11", "gpt-6.1-terra", "gpt-5-mini"],
+  ["openai", "2026-12-11", "gpt-6-luna", "gpt-5-nano"],
+  ["openai", "2027-01-06", undefined, "tts-1 tts-1-hd gpt-4o-mini-tts"],
+  ["openai", "2027-01-14", "gpt-6-luna", "gpt-4o gpt-4o-mini gpt-4.1 gpt-4.1-mini"],
+  ["openai", "2027-02-10", "gpt-image-2.6-sunburst", "gpt-image-2"],
+  [
+    "openai",
+    "2027-02-26",
+    "gpt-transcribe",
+    "whisper-1 gpt-4o-transcribe gpt-4o-mini-transcribe gpt-4o-transcribe-diarize",
+  ],
+  ["openai", "2027-04-01", "gpt-6.2-sol", "gpt-5.1 gpt-5.3-codex"],
+  ["openai", "2027-04-01", "gpt-6-luna", "gpt-5.4-nano"],
+  ["google", "2026-03-09", "gemini-3.1-pro-preview", "gemini-3-pro-preview"],
+  ["google", "2026-12-01", "gemini-3.8-flash", "gemini-2.5-pro"],
+  ["google", "2026-12-01", "gemini-3.5-flash-lite", "gemini-2.5-flash"],
+  ["google", "2026-12-15", "gemini-4-carbon", "gemini-4-argon"],
+  [
+    "google",
+    "2027-01-30",
+    "gemini-3.8-flash-tts",
+    "gemini-3.1-flash-tts-preview gemini-2.5-flash-preview-tts gemini-2.5-pro-preview-tts",
+  ],
+  ["google", "2027-03-15", "gemini-3.1-flash-lite-image", "gemini-2.5-flash-image"],
+  ["google", "2027-05-07", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+];
+const STOP_DATES = new Map(
+  STOPS.flatMap(([vendor, on, use, ids]) => keys(vendor, ids).map((key) => [key, { on, use }])),
+);
+
+/**
+ * Models above that only OpenRouter or Vercel AI Gateway has with this ID, or that the vendor does not list. They keep their
+ * Effort levels, but they are not in a list of suggestions. Checked on 29 December 2026 against the Model list of each vendor.
+ */
+const NOT_AT_VENDOR = new Set([
+  ...keys("anthropic", "claude-fable-5-2-fast claude-opus-5-fast claude-opus-5-5-fast"),
+  ...keys(
+    "openai",
+    `gpt-5.1-thinking gpt-5.1-thinking-fast gpt-5.2-fast gpt-5.3-codex-fast gpt-5.4-fast gpt-5.4-mini-fast
+     gpt-5.5-fast gpt-5.5-mini gpt-5.6-luna-fast gpt-5.6-luna-pro gpt-5.6-sol-fast gpt-5.6-sol-pro gpt-5.6-terra-fast
+     gpt-5.6-terra-pro gpt-6-astra-fast gpt-6-astra-pro gpt-6-luna-fast gpt-6-luna-pro gpt-6-sol-fast gpt-6-sol-pro
+     gpt-6.1-sol-fast gpt-6.1-sol-pro gpt-6.1-terra-fast gpt-6.1-terra-pro gpt-6.2-astra-fast gpt-6.2-astra-pro
+     gpt-6.2-sol-fast gpt-6.2-sol-pro gpt-6.3-astra-fast`,
+  ),
+  ...keys("google", "gemini-3-pro gemini-3-flash gemini-3.1-pro gemini-4-neon-fast"),
+]);
+
 const entries = (vendor: ModelVendor, ids: string, model: ModelCapabilities) =>
-  keys(vendor, ids).map((key) => [key, FAST.has(key) ? { ...model, fast: true } : model] as const);
+  keys(vendor, ids).map((key) => {
+    const stops = STOP_DATES.get(key);
+    return [key, { ...model, ...(FAST.has(key) ? { fast: true } : {}), ...(stops ? { stops } : {}) }] as const;
+  });
 
 export const MODEL_CATALOG: ModelCatalog = Object.fromEntries([
   ...SNAPSHOT.flatMap(([vendor, effort, ids, extra]) =>
@@ -221,17 +298,22 @@ export const MODEL_CATALOG: ModelCatalog = Object.fromEntries([
 export const withRemoteModels = (file: ModelCatalogFile): ModelCatalog => ({ ...MODEL_CATALOG, ...file.models });
 
 /**
- * The Model IDs of one vendor in the catalog. OpenRouter and Vercel AI Gateway have only their live
- * list. A Model that is not for chat starts off, so it is never a suggestion.
+ * The Model IDs of one vendor that a list can offer. OpenRouter and Vercel AI Gateway have only their live
+ * list. A Model that is not for chat starts off, so it is never a suggestion. A Model that stops soon is not here.
  */
-export function catalogModelIds(vendor: ModelVendor, catalog: ModelCatalog, only?: "suggested"): string[] {
+export function catalogModelIds(
+  vendor: ModelVendor,
+  catalog: ModelCatalog,
+  only?: "suggested",
+  now = new Date(),
+): string[] {
   if (vendor === "openrouter" || vendor === "vercel-ai-gateway") return [];
-  return Object.entries(catalog).flatMap(([key, model]) =>
-    key.startsWith(`${vendor}/`) &&
-    (!only || (model.suggested && isChatModel({ vendor, model: key.slice(vendor.length + 1) }, catalog)))
-      ? [key.slice(vendor.length + 1)]
-      : [],
-  );
+  return Object.entries(catalog).flatMap(([key, { suggested }]) => {
+    if (!key.startsWith(`${vendor}/`) || NOT_AT_VENDOR.has(key)) return [];
+    const model = key.slice(vendor.length + 1);
+    if (only && !(suggested && isChatModel({ vendor, model }, catalog))) return [];
+    return modelStop({ vendor, model }, now, catalog)?.soon ? [] : [model];
+  });
 }
 
 /** One form for `claude-sonnet-4.5`, `claude-sonnet-4-5`, and `Claude-Sonnet-4.5:free`. */
@@ -263,6 +345,40 @@ export function modelCapabilities(ref: ModelRef, catalog: ModelCatalog = MODEL_C
     if (shorter === key) return null;
     key = shorter;
   }
+}
+
+/** No list offers a Model that stops in this time. */
+const SOON_MS = 90 * DAY_MS;
+
+export interface ModelStop {
+  /** For example `6 January 2027`. */
+  day: string;
+  /** The day is over in UTC. The vendors give no time zone. The date can be wrong, so the vendor can still answer. */
+  stopped: boolean;
+  /** Stopped, or it stops in the next 90 days. */
+  soon: boolean;
+  /** The Model ID that the vendor names in its place. */
+  use?: string | undefined;
+}
+
+/**
+ * When the vendor stops a Model, for each type of Model. `null`: no date. An entry also covers its dated snapshots, but not
+ * a later version: `gpt-5` stopped, and `gpt-5.9` did not. A date of OpenAI is not for the same Model at OpenRouter or
+ * Vercel AI Gateway: they can use a different host.
+ */
+export function modelStop(ref: ModelRef, now: Date, catalog: ModelCatalog = MODEL_CATALOG): ModelStop | null {
+  const index = indexByKey(catalog);
+  const key = catalogKey(`${ref.vendor}/${canonicalModelId(ref.vendor, ref.model).replace(/^models\//, "")}`);
+  const stops = (index.get(key) ?? index.get(key.replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, "")))?.stops;
+  if (!stops) return null;
+  const on = new Date(`${stops.on}T00:00:00Z`);
+  const left = on.getTime() + DAY_MS - now.getTime();
+  return {
+    day: on.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }),
+    stopped: left <= 0,
+    soon: left <= SOON_MS,
+    use: stops.use,
+  };
 }
 
 /** The type in a Model ID, for a vendor that gives no type. The first match counts. */

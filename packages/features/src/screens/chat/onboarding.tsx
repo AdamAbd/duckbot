@@ -24,7 +24,7 @@ import { SavedRow, SecretRequestBlock } from "./secret-card";
 const VENDORS: ReadonlyArray<{ id: ModelVendor; label: string; description: string; model: string }> = [
   { id: "anthropic", label: "Anthropic", description: "Opus, Sonnet and Haiku", model: "claude-sonnet-5-5" },
   { id: "openai", label: "OpenAI", description: "GPT models", model: "gpt-5.5" },
-  { id: "google", label: "Google", description: "Gemini models", model: "gemini-3-pro" },
+  { id: "google", label: "Google", description: "Gemini models", model: "gemini-4-carbon" },
   ...(["workers-ai", "vercel-ai-gateway"] as const).map((id) => ({
     id,
     label: providerName(id),

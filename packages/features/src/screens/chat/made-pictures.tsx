@@ -1,10 +1,12 @@
-import { usePictureAction, type ChatFilePlace } from "@duckbot/data";
+import { usePictureAction, useSettingsOfBots, type ChatFilePlace } from "@duckbot/data";
 import { VENDOR_LABELS, type PictureView } from "@duckbot/domain";
 import { ChatPicture, ChatPictures, ErrorCard, ThreadCard, canCopyPicture, toast } from "@duckbot/ui";
 import { useState } from "react";
 import { isGone, useBlobUrl, useChatFileBlob } from "./file-content";
 import { ChatFilePreview, useFileActions } from "./file-tiles";
-import { useOpenSettings } from "./problem-card";
+import { useChooseModel, useOpenSettings } from "./problem-card";
+
+const NO_BOTS: readonly string[] = [];
 
 /** The first call comes from the Bot, and `Stop` of the Composer ends it. The next ones come from a button here. */
 const isPressed = (picture: PictureView) => picture.attempt > 1;
@@ -34,6 +36,7 @@ export function MadePictures({
 }) {
   const action = usePictureAction(bot ?? "");
   const openSettings = useOpenSettings();
+  const choose = useChooseModel();
   const press = (picture: PictureView, again: boolean) => {
     if (action.isPending) return;
     action.mutate(again ? { id: picture.id, attempt: picture.attempt } : { id: picture.id }, {
@@ -47,6 +50,10 @@ export function MadePictures({
   ];
   const failed = pictures.filter((p) => p.state === "failed");
   const noModel = bot ? pictures.find((p) => p.state === "no_model") : undefined;
+  // With a message, the Bot has an Image Model that does not work: its own, or the one in Settings.
+  const settings = useSettingsOfBots(bot && noModel?.message ? [bot] : NO_BOTS)[0]?.data;
+  const chooseModel = () =>
+    noModel?.message ? choose("image", settings?.brain.advanced?.image ? bot : undefined) : openSettings("models");
   return (
     <>
       {frames.length > 0 ? (
@@ -88,8 +95,8 @@ export function MadePictures({
       {noModel ? (
         <ThreadCard
           title="Choose an image Model first"
-          description="Your Bots can’t make images yet."
-          primaryAction={{ label: "Choose Model", onAction: () => openSettings("models") }}
+          description={noModel.message ?? "Your Bots can’t make images yet."}
+          primaryAction={{ label: "Choose Model", onAction: chooseModel }}
           secondaryAction={{ label: "Not now", onAction: () => press(noModel, false) }}
         />
       ) : null}

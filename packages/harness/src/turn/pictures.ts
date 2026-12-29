@@ -6,6 +6,7 @@ import {
   pictureOptionsInUse,
   VENDOR_LABELS,
   type ModelRef,
+  type ModelStop,
   type ModelVendor,
   type PictureChoice,
   type PictureInfo,
@@ -26,6 +27,7 @@ import { z } from "zod";
 import { resolveAdvancedEndpoint, type RouterConfig } from "./model-router";
 import { classifyProviderFailure } from "./provider-problem";
 import type { Access, Endpoint } from "./speech";
+import { isModelGone, stoppedModelText } from "./stopped-model";
 
 /** The best quality can need some minutes. */
 const PICTURE_TIMEOUT_MS = 300_000;
@@ -279,7 +281,7 @@ function requestFor(ref: ModelRef, endpoint: Endpoint, access: Access, { quality
 export class PictureProblem extends Error {
   override readonly name = "PictureProblem";
   constructor(
-    readonly state: "failed" | "refused",
+    readonly state: "failed" | "refused" | "no_model",
     message: string,
   ) {
     super(message);
@@ -348,7 +350,15 @@ function refusalOf(vendor: ModelVendor, text: string): PictureProblem | null {
   );
 }
 
-function failureOf(vendor: ModelVendor, status: number, text: string): PictureProblem {
+function failureOf(
+  { vendor, model }: ModelRef,
+  stop: PictureJob["stop"],
+  status: number,
+  text: string,
+): PictureProblem {
+  // The card offers the choice of an Image Model.
+  if (isModelGone(`${status} ${text}`, stop))
+    return new PictureProblem("no_model", stoppedModelText(vendor, model, stop));
   const name = VENDOR_LABELS[vendor];
   const messages = {
     key_refused: `${name} refused the key. Look at it in Settings.`,
@@ -415,6 +425,8 @@ export interface PictureJob extends PictureChoice {
   /** An edit: reads the picture that the vendor gets. It is in memory only during the request. */
   source?: () => Promise<{ bytes: ArrayBuffer; mime: string }>;
   signal: AbortSignal;
+  /** When the vendor stops the Model, if Duck Bot knows it. */
+  stop?: ModelStop | null;
   /** The vendor counted these tokens, also for a picture that failed. */
   onUsage: (usage: TokenUsage | undefined) => void;
 }
@@ -444,7 +456,7 @@ export async function makePicture<T>(
       const text = await limited(res, 256 * 1024, () => {})
         .text()
         .catch(() => "");
-      problem = refusalOf(ref.vendor, text) ?? failureOf(ref.vendor, res.status, text);
+      problem = refusalOf(ref.vendor, text) ?? failureOf(ref, job.stop, res.status, text);
       return new Response(text, { status: res.status, headers: { "content-type": "application/json" } });
     }
     answered = true;
@@ -515,7 +527,7 @@ export async function choiceForCall(
   }
   // Before the request, so the User pays nothing.
   if (!model)
-    throw new PictureProblem("failed", "Duck Bot cannot show the pictures of this Image Model. Choose another one.");
+    throw new PictureProblem("no_model", "Duck Bot cannot show the pictures of this Image Model. Choose another one.");
   if (edit && !model.edits)
     throw new PictureProblem("failed", "This Image Model cannot edit a picture. Choose another one in Settings.");
   if (!edit && !model.makes)
