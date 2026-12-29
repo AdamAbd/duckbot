@@ -8,6 +8,9 @@ import { startServers, type Servers } from "./servers";
 /**
  * Two accounts of one App (M35-3, #233): `Which account?` in chat and on Desk, and the account on the Approval card.
  * Screenshots: set ACCOUNT_SHOTS=<dir>.
+ *
+ * The fake Composio runs in this process, and a wait of the browser blocks it. So a step that calls Composio needs a
+ * wait with `await` before the next step in the browser.
  */
 
 const COS = "chief-of-staff";
@@ -41,6 +44,12 @@ const rows = (text: string) =>
   `[...document.querySelectorAll('[data-slot="thread-card"] button')].filter((b) => b.textContent.includes(${JSON.stringify(text)})).length`;
 const waiting = (toolName: string) =>
   until(async () => (await api.listApprovals(COS, "pending")).find((a) => a.toolName === toolName));
+/** The Bot ended this number of Turns, and works on none. */
+const idle = (turns: number) =>
+  until(async () => {
+    const all = await api.listTurns(COS);
+    return all.length >= turns && all.every((t) => t.status !== "working" && t.status !== "waiting") ? true : undefined;
+  });
 const used = () => servers.fake.state.composioUsed;
 
 async function connect(identity: string, name: string, input?: { add: true }): Promise<string> {
@@ -113,9 +122,9 @@ describe("An App with two accounts", () => {
   it("asks in chat which account to use, and reads only from the selected one", async () => {
     // Its search gives the tool the class `read`.
     say("/app read email");
-    page.waitText("GMAIL_FETCH_EMAILS", 60_000);
-    page.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
+    await idle(1);
     say("/useapp GMAIL_FETCH_EMAILS {}");
+    await waiting("choose_app_account");
     page.waitFor(`${rows("Work")} === 1 && ${rows("alex.adams@example.com")} === 1`, 60_000);
     page.waitText("Which Gmail should I use?");
     shot("chat-question");
@@ -133,8 +142,8 @@ describe("An App with two accounts", () => {
   }, 180_000);
 
   it("shows the account on the Approval card, and sends only from it", async () => {
+    await idle(2);
     page.open(`${servers.webUrl}/chat/${COS}`);
-    page.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
     const input = { slug: "GMAIL_SEND_EMAIL", account: work, arguments: { subject: "Work notes" } };
     say(`/tool use_app_tool_with_approval ${JSON.stringify(input)}`);
     await waiting("use_app_tool_with_approval");
@@ -147,7 +156,7 @@ describe("An App with two accounts", () => {
   }, 120_000);
 
   it("a changed account makes the open Approval invalid, and Desk says why", async () => {
-    page.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
+    await idle(3);
     const input = { slug: "GMAIL_SEND_EMAIL", account: work, arguments: { subject: "More Work notes" } };
     say(`/tool use_app_tool_with_approval ${JSON.stringify(input)}`);
     const approval = await waiting("use_app_tool_with_approval");
@@ -166,9 +175,8 @@ describe("An App with two accounts", () => {
   }, 120_000);
 
   it("a Routine asks on Desk, and continues with the selected account", async () => {
+    await idle(4);
     page.open(`${servers.webUrl}/chat/${COS}`);
-    page.waitFor(`!!document.querySelector('[contenteditable="true"]')`, 60_000);
-    page.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
     const routine = { title: "Morning mail", prompt: "/useapp GMAIL_FETCH_EMAILS {}", schedule: "0 9 * * *" };
     say(`/tool create_routine ${JSON.stringify(routine)}`);
     const card = await waiting("create_routine");
