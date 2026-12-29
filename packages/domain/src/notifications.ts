@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { PUBLISH_REPORT_TOOL } from "./collaboration";
 import {
+  DEFAULT_QUIET_HOURS,
+  QuietHours,
   APP_APPROVAL_TOOL,
   APP_TOOL,
   MCP_RUN_TOOL,
@@ -33,6 +35,10 @@ export const NotificationSettings = NotificationPreferences.omit({ deviceEnabled
     weeklyWarning: WarningLevel.optional(),
     /** The one switch of an earlier app: `true` when a limit has a level. */
     usageWarning: z.boolean().optional(),
+    /** One range for all Bots, in the Time zone of the User. The Heartbeat of each Bot has its own. */
+    quietHours: QuietHours.default({ ...DEFAULT_QUIET_HOURS, enabled: false }),
+    /** Only in an answer of the server: its clock is in the range now. It is never saved. */
+    quietNow: z.boolean().optional(),
   })
   .transform(({ fiveHourWarning, weeklyWarning, usageWarning, ...rest }) => {
     // Saved by an earlier version, there is only the switch. A new account has nothing saved.
@@ -73,21 +79,39 @@ export const UpdateNotificationSettingsInput = z.object({
   usageWarning: z.boolean().optional(),
   needsYou: z.boolean().optional(),
   doneWhileAway: z.boolean().optional(),
+  /** Only the values that change. */
+  quietHours: QuietHours.partial().optional(),
 });
 export type UpdateNotificationSettingsInput = z.infer<typeof UpdateNotificationSettingsInput>;
 
 /** The switch of an earlier app changes the levels only when it changes: `on` again keeps `10% left`. */
 export function changeNotificationSettings(
   saved: NotificationSettings,
-  { usageWarning, ...input }: UpdateNotificationSettingsInput,
+  { usageWarning, quietHours, ...input }: UpdateNotificationSettingsInput,
 ): NotificationSettings {
   const level = usageWarning ? DEFAULT_WARNING_LEVEL : null;
   const levels =
     usageWarning === undefined || usageWarning === saved.usageWarning
       ? {}
       : { fiveHourWarning: level, weeklyWarning: level };
-  return NotificationSettings.parse({ ...saved, ...levels, ...input });
+  return NotificationSettings.parse({
+    ...saved,
+    ...levels,
+    ...input,
+    quietHours: { ...saved.quietHours, ...quietHours },
+  });
 }
+
+/**
+ * What happened to `Send a test`, for each device that is on. A Desktop app that is not open cannot show it, so it is
+ * in `closed`. `failed`: the push service did not take it.
+ */
+export const TestNotificationResult = z.object({
+  sent: z.number().int().min(0),
+  closed: z.number().int().min(0),
+  failed: z.number().int().min(0),
+});
+export type TestNotificationResult = z.infer<typeof TestNotificationResult>;
 
 export const PushSurface = z.enum(["web", "desktop", "mobile"]);
 
@@ -194,6 +218,9 @@ export function notificationApproval(
 
 const RESULT_BODY = "Finished something.";
 
+/** `Send a test`. It is from no Bot. */
+export const TEST_NOTIFICATION = { title: "Duck Bot", body: "This is a test. Notifications work here." } as const;
+
 /** Fixed sentences per kind. The Bot name is the only variable part. */
 export function notificationText(kind: NotificationKind, botName: string): { title: string; body: string } {
   switch (kind) {
@@ -208,6 +235,8 @@ export function notificationText(kind: NotificationKind, botName: string): { tit
     case "routine-result":
     case "channel-reply":
       return { title: botName, body: RESULT_BODY };
+    case "test":
+      return TEST_NOTIFICATION;
   }
 }
 

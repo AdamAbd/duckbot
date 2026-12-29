@@ -2,6 +2,7 @@ import { expect, it } from "vite-plus/test";
 import {
   NOTIFICATION_CHOICES,
   NotificationSettings,
+  UpdateNotificationSettingsInput,
   changeNotificationSettings,
   deskNotification,
   deskToast,
@@ -97,4 +98,17 @@ it("notifies of a result only with `Everything`, and gives a usage warning its o
   });
   expect(deskToast(warning, NOTIFICATION_CHOICES.nothing, "Alex")).toBeNull();
   expect(deskNotification(warning, NOTIFICATION_CHOICES.everything, "Alex")).toBeNull();
+});
+
+it("saves only the quiet hours that change, off for a new account, and never `quietNow` (#237)", () => {
+  const start = NotificationSettings.parse({});
+  expect(start.quietHours).toEqual({ start: "22:00", end: "07:00", enabled: false });
+  const on = changeNotificationSettings(start, { quietHours: { enabled: true } });
+  expect(on.quietHours).toEqual({ start: "22:00", end: "07:00", enabled: true });
+  const later = changeNotificationSettings(on, { quietHours: { start: "23:30" } });
+  expect(later.quietHours).toEqual({ start: "23:30", end: "07:00", enabled: true });
+  // A card and an earlier app do not send them.
+  expect(changeNotificationSettings(later, NOTIFICATION_CHOICES.everything).quietHours).toEqual(later.quietHours);
+  expect(UpdateNotificationSettingsInput.safeParse({ quietHours: { start: "25:00" } }).success).toBe(false);
+  expect(UpdateNotificationSettingsInput.parse({ quietNow: true })).toEqual({});
 });

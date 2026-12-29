@@ -314,7 +314,7 @@ describe("Linux Desktop SPA E2E", () => {
     await keepsPlaceAfterStop(t);
   });
 
-  it("alerts one time on the Desk page, and a click opens that card", { timeout: 300_000 }, async () => {
+  it("alerts one time on the Desk page, and a click opens that card", { timeout: 420_000 }, async () => {
     const api = await createAuthedApiClient(servers.webUrl);
     const bot = "chief-of-staff";
     browser.js(`(location.hash = "#/chat/${bot}", true)`);
@@ -377,5 +377,19 @@ describe("Linux Desktop SPA E2E", () => {
     await turnDesktop(true);
     browser.waitFor(`${await next()} === 1`, 45_000);
     expect(browser.js<number>(whileOff)).toBe(0);
+
+    // Another device sends a test in the quiet hours (#237). This Desktop has no push address.
+    const clock = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString().slice(11, 16);
+    await api.updateMe({ timezone: "UTC" });
+    await api.updateNotificationSettings({ quietHours: { start: clock(-2), end: clock(2), enabled: true } });
+    const inQuiet = await next();
+    expect((await api.sendTestNotification()).sent).toBeGreaterThan(0);
+    const tests = `window.alerts.filter((a) => a.body.startsWith("This is a test.")).length`;
+    browser.waitFor(`${tests} === 1`, 45_000);
+    // One more check of Desk.
+    await new Promise((done) => setTimeout(done, 32_000));
+    expect(browser.js<number>(tests)).toBe(1);
+    expect(browser.js<number>(inQuiet)).toBe(0);
+    await api.updateNotificationSettings({ quietHours: { enabled: false } });
   });
 });

@@ -1,7 +1,10 @@
 import {
+  ApiError,
   useDevices,
+  useMe,
   useNotificationSettings,
   usePlatform,
+  useSendTestNotification,
   useSwitchNotificationDevice,
   useUpdateNotificationSettings,
   type PlatformKind,
@@ -12,6 +15,7 @@ import {
   type LoggedInDevice,
   type NotificationChoice,
   type NotificationDevice,
+  type TestNotificationResult,
 } from "@duckbot/domain";
 import {
   Alert,
@@ -31,10 +35,12 @@ import {
   toast,
 } from "@duckbot/ui";
 import { Bell, Globe, Laptop, Smartphone, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { APPS, SOME_APP } from "../device-apps";
-import { RetryButton, failedToLoad, saveOrToast } from "../parts";
+import { RetryButton, errorMessage, failedToLoad, saveOrToast } from "../parts";
+import type { SettingsPageProps } from "../settings-tab";
 import { useThisDevice } from "../this-device";
+import { QuietHoursSection } from "./quiet-hours";
 
 const DESCRIPTION: Record<NotificationChoice, string> = {
   "needs-you": "Approvals, Secret requests and missed Runs.",
@@ -53,13 +59,23 @@ const FAILED = { check: "Couldn’t check", on: "Couldn’t turn on", off: "Coul
 type ThisDevice = ReturnType<typeof useThisDevice>;
 
 /** Settings > Notifications (Figma 13.02 to 13.06). */
-export function NotificationsPage() {
+export function NotificationsPage({ params, open }: Pick<SettingsPageProps, "params" | "open">) {
   const settings = useNotificationSettings();
   const save = useUpdateNotificationSettings();
   const device = useThisDevice();
-  const current = useDevices().data?.find((d) => d.current);
+  const names = useDevices();
+  const current = names.data?.find((d) => d.current);
+  const me = useMe();
   // The choice shows at once. After a failed save, the last choice comes back.
   const choice = settings.data && notificationChoice({ ...settings.data, ...(save.isPending ? save.variables : {}) });
+  const waits = (query: { isPending: boolean; isPaused: boolean }) => query.isPending && !query.isPaused;
+  // A part above that loads later moves the parts below it. So they get their controls last.
+  const settled =
+    !waits(settings) &&
+    !waits(names) &&
+    !waits(me) &&
+    !waits(device.devices) &&
+    (device.state !== "loading" || device.failure !== null);
   const choose = (next: NotificationChoice) =>
     saveOrToast({
       key: "notifications",
@@ -118,10 +134,72 @@ export function NotificationsPage() {
           </Box>
         )}
       </Box>
-      <DeviceSection device={device} current={current} />
+      <DeviceSection
+        device={device}
+        current={current}
+        // The box keeps the height of the header, so the switches stay in their place.
+        action={settled && choice && choice !== "nothing" ? <SendTest device={device} /> : <Box className="h-7" />}
+      />
+      {failedToLoad(settings) ? null : (
+        <QuietHoursSection
+          hours={settled && settings.data ? settings.data.quietHours : null}
+          timezone={me.data?.user.timezone ?? "UTC"}
+          editing={params["edit"] === "quiet-hours"}
+          onEdit={(on) => (on ? open({ edit: "quiet-hours" }) : open({}, { replace: true }))}
+        />
+      )}
       <Text className="text-sm text-muted-foreground">A Desktop always shows when a Run starts on it.</Text>
     </Box>
   );
+}
+
+/** One notification to each device that is on. The server uses its send path for real notifications. */
+function SendTest({ device }: { device: ThisDevice }) {
+  const send = useSendTestNotification();
+  const otherDesktop = device.devices.data?.some((d) => !d.current && d.app === "desktop" && d.state === "on");
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      loading={send.isPending}
+      loadingLabel="Sending…"
+      onClick={() =>
+        // `mutateAsync`: the Toast comes also after Settings closes.
+        void send.mutateAsync().then(
+          (result) => showTestResult(result, !!otherDesktop),
+          (error: unknown) =>
+            toast.error("Couldn’t send a test", {
+              id: TEST_TOAST,
+              description: error instanceof ApiError ? errorMessage(error) : "Check your connection.",
+            }),
+        )
+      }
+    >
+      Send a test
+    </Button>
+  );
+}
+
+const TEST_TOAST = "test-notification";
+const devicesText = (n: number) => `${n} ${n === 1 ? "device" : "devices"}`;
+
+function showTestResult({ sent, closed, failed }: TestNotificationResult, otherDesktop: boolean) {
+  if (sent + closed + failed === 0)
+    return toast("No device is on", { id: TEST_TOAST, description: "Turn on a device first." });
+  const description = [
+    closed > 0 ? `${closed === 1 ? "A Desktop is" : `${closed} Desktops are`} not open.` : "",
+    failed > 0 ? `${devicesText(failed)} did not get it.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (sent === 0) return toast.error("No device got the test", { id: TEST_TOAST, description });
+  toast.success(`Test sent to ${devicesText(sent)}`, {
+    id: TEST_TOAST,
+    description:
+      description ||
+      // It has no push address, so it asks the server each 30 seconds.
+      (otherDesktop ? "A Desktop can take 30 seconds." : "Nothing there? Check the device settings."),
+  });
 }
 
 function BlockedNotice({ device, current }: { device: ThisDevice; current: LoggedInDevice | undefined }) {
@@ -161,7 +239,15 @@ function otherDevice({ name, app }: NotificationDevice) {
 }
 
 /** This device first, then the other ones. */
-function DeviceSection({ device, current }: { device: ThisDevice; current: LoggedInDevice | undefined }) {
+function DeviceSection({
+  device,
+  current,
+  action,
+}: {
+  device: ThisDevice;
+  current: LoggedInDevice | undefined;
+  action: ReactNode;
+}) {
   const { title, noun, icon } = DEVICE[device.kind];
   const { state, failure } = device;
   const others = device.devices.data?.filter((d) => !d.current) ?? [];
@@ -180,7 +266,7 @@ function DeviceSection({ device, current }: { device: ThisDevice; current: Logge
   if (state === "loading" && !failure)
     return (
       <Box className="flex flex-col gap-2">
-        <SectionHeader title="Devices" />
+        <SectionHeader title="Devices" action={action} />
         <Skeleton className="h-16 w-full rounded-surface" />
       </Box>
     );
@@ -239,7 +325,7 @@ function DeviceSection({ device, current }: { device: ThisDevice; current: Logge
   };
   return (
     <Box className="flex flex-col gap-2">
-      <ListSection legend="Devices" items={[thisDevice, ...others.map(row)]} />
+      <ListSection legend="Devices" action={action} items={[thisDevice, ...others.map(row)]} />
       {failedToLoad(device.devices) ? (
         <Box className="flex flex-row items-center justify-between gap-3">
           <Text className="text-sm text-muted-foreground">Couldn’t load your other devices</Text>

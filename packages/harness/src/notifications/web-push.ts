@@ -156,6 +156,7 @@ export async function sendWebPush(
       urgency: "high",
     },
     body,
+    signal: AbortSignal.timeout(8000),
   });
   if (res.status === 404 || res.status === 410) return "gone";
   return res.ok ? "sent" : "failed";

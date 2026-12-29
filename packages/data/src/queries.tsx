@@ -958,9 +958,11 @@ export function useDesk(
   { live = false, background = false }: { live?: boolean; background?: boolean } = {},
 ) {
   const api = useApiClient();
+  // This answer can have a test for this Desktop. Each reader of this key asks for it, because they share the answer.
+  const desktop = usePlatform().kind === "desktop" && !filter.bot && !filter.type;
   return useAuthQuery({
     queryKey: queryKeys.desk(filter.bot, filter.type),
-    queryFn: () => api.listDesk(filter),
+    queryFn: () => api.listDesk(desktop ? { desktop: "1" } : filter),
     ...(live
       ? {
           refetchInterval: DESK_REFRESH_MS,
@@ -1946,6 +1948,20 @@ export function useUpdateNotificationSettings() {
     mutationFn: (body: RouteBody<"updateNotificationSettings">) => api.updateNotificationSettings(body),
     networkMode: "always",
     onSuccess: (data) => qc.setQueryData(queryKeys.notificationSettings, data),
+  });
+}
+
+/** `Send a test`. This Desktop looks for the test at once, and does not wait for its next check of Desk. */
+export function useSendTestNotification() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const { kind } = usePlatform();
+  return useMutation({
+    mutationFn: () => api.sendTestNotification(),
+    networkMode: "always",
+    onSuccess: () => {
+      if (kind === "desktop") void qc.invalidateQueries({ queryKey: queryKeys.desk() });
+    },
   });
 }
 

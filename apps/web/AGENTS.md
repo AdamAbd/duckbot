@@ -126,6 +126,11 @@ Notification device notes (Settings > Notifications > `Devices`, #232):
 - Deploy the Worker before the Desktop and mobile versions that use it. This Desktop version shows no alert until the server knows its switch, except `Run started`.
 - Installed apps continue to work with their own switch. A Desktop is in the list only after its update.
 
+Quiet hours notes (Settings > Notifications > `Quiet hours` and `Send a test`, #237):
+
+- There is no migration and no new Secret. Quiet hours are off for each account until the User turns them on.
+- Deploy the Worker before the Desktop and mobile versions that use it. An installed Desktop app also shows no alert for an item from quiet hours. It cannot show a test, so the Toast says that it is not open.
+
 Computer color notes (Settings > Models > Coding agents, #197):
 
 - D1 migration `0013_computer_color` adds `color` to `desktops` and `computers`. Each list of computers reads it, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. It only adds, so the earlier version continues to work. D1 records it, so a second start does nothing.

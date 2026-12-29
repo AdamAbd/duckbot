@@ -171,7 +171,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 - `?settings=account&data=download` — Download the User data. `&data=delete` deletes the account in two steps ([M42](../roadmap/phase-3-account.md))
 - `?settings=account&view=server` — The User's own server: version, backups, and commands. Hidden on the Duck Bot server ([M11](../roadmap/phase-3.md))
 - `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login)
-- `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). The old address `?settings=account#notifications` opens this tab too. The current code has the three cards and the devices, without `edit`
+- `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). The old address `?settings=account#notifications` opens this tab too. The dialog closes with Back
 - `?settings=notifications&view=telegram` — Telegram: account, Bot, and what it sends ([M27](../roadmap/phase-3-expansion.md))
 - `?settings=bots` — Bots: the catalog of ready-made Bots. `&q=<query>` searches it. The button at the top opens `Your Bots`. Planned for [M46](../roadmap/phase-3-ready-made-bots.md)
 - `?settings=bots&ready=<bot>` — One ready-made Bot. `&add=1` opens the dialog that adds it (M46)

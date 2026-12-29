@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 import { ApiError, createBrowserPlatform, PlatformProvider, type Platform, type PushPermission } from "@duckbot/data";
-import type { UpdateNotificationSettingsInput } from "@duckbot/domain";
+import {
+  NotificationSettings,
+  changeNotificationSettings,
+  type UpdateNotificationSettingsInput,
+} from "@duckbot/domain";
 import { toast } from "@duckbot/ui";
 import { focusManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot } from "../../../app/config";
 import { MemoryNavigation, NOW, Providers, USER, fakeClient, fakeStorage, stubDom } from "../test-utils";
+import { useOverlayNavigation } from "../navigation";
 import { NotificationsPage } from "./notifications";
 
 beforeAll(stubDom);
@@ -27,9 +32,12 @@ function open(
   methods: Parameters<typeof fakeClient>[0] = {},
   values = new Map(),
   own: Own = { state: "unregistered" },
+  address = "",
 ) {
-  let saved = { needsYou: true, doneWhileAway: false, runStartedOnDesktop: true };
-  const save = vi.fn(async (body: UpdateNotificationSettingsInput) => (saved = { ...saved, ...body }));
+  let saved = NotificationSettings.parse({});
+  const save = vi.fn(
+    async (body: UpdateNotificationSettingsInput) => (saved = changeNotificationSettings(saved, body)),
+  );
   const load = vi.fn(async () => saved);
   const app = platform.kind === "mobile" ? "android" : (platform.kind ?? "web");
   const name = platform.kind === "mobile" ? "Pixel 9" : "Chrome on macOS";
@@ -57,15 +65,25 @@ function open(
       })}
     >
       <PlatformProvider platform={{ ...createBrowserPlatform(), push: undefined, ...platform } as Platform}>
-        <MemoryNavigation initial="/?settings=notifications">
+        <MemoryNavigation initial={`/?settings=notifications${address}`}>
           <FeaturesRoot config={{ storage: fakeStorage(values) }}>
-            <NotificationsPage />
+            <Page />
           </FeaturesRoot>
         </MemoryNavigation>
       </PlatformProvider>
     </Providers>,
   );
   return { save, load };
+}
+
+function Page() {
+  const { search, setParams } = useOverlayNavigation();
+  return (
+    <NotificationsPage
+      params={Object.fromEntries(search)}
+      open={(params) => setParams({ edit: params["edit"] ?? null })}
+    />
+  );
 }
 
 /** The notifications of a browser. `answer` is what the User selects in its question. */
@@ -94,6 +112,11 @@ const device = (name = "This browser") => screen.findByRole("switch", { name });
 const isOn = (el: HTMLElement) => el.getAttribute("aria-checked") === "true";
 const isDisabled = (el: HTMLElement) => el.hasAttribute("disabled");
 const press = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
+/** Without those of the page itself. */
+const buttons = () =>
+  screen
+    .queryAllByRole("button")
+    .flatMap((b) => (["Send a test", "Edit"].includes(b.textContent!) ? [] : b.textContent));
 const focusApp = () => act(async () => focusManager.onFocus());
 
 describe("Tell me about", () => {
@@ -141,7 +164,7 @@ describe("Tell me about", () => {
     const titles = () => screen.getAllByRole("heading").map((h) => h.textContent);
     open({}, { getNotificationSettings: load });
     expect(screen.getByRole("progressbar", { name: "Loading" })).toBeTruthy();
-    expect(titles()).toEqual(["Tell me about", "Devices"]);
+    expect(titles()).toEqual(["Tell me about", "Devices", "Quiet hours"]);
     cleanup();
 
     answer = offline;
@@ -215,7 +238,7 @@ describe("a browser", () => {
     expect(screen.queryByText("Couldn’t turn on")).toBeNull();
     fireEvent.click(await device());
     expect([isOn(await device()), isDisabled(await device())]).toEqual([false, true]);
-    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(buttons()).toEqual(["Check again"]);
     await press("Check again");
     expect(await screen.findByText("Chrome still blocks notifications")).toBeTruthy();
     expect(screen.getByText("Chrome blocks notifications")).toBeTruthy();
@@ -232,7 +255,7 @@ describe("a browser", () => {
     open();
     expect(await screen.findByText("This browser can’t show notifications")).toBeTruthy();
     expect(isDisabled(await device())).toBe(true);
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    expect(buttons()).toEqual([]);
   });
 
   it("offers a retry on its row when the registration fails", async () => {
@@ -269,10 +292,10 @@ describe("a phone", () => {
   it.each([
     ["denied", "Android blocks notifications", ["Check again"]],
     ["unsupported", "This phone can’t show notifications", []],
-  ] as const)("keeps the cards for %s push", async (state, message, buttons) => {
+  ] as const)("keeps the cards for %s push", async (state, message, actions) => {
     phone(async () => state);
     expect(await screen.findByText(message)).toBeTruthy();
-    expect(screen.queryAllByRole("button").map((b) => b.textContent)).toEqual(buttons);
+    expect(buttons()).toEqual(actions);
     expect(isDisabled(await device("This phone"))).toBe(true);
     fireEvent.click(await card("Everything"));
     await waitFor(() => expect(chosen()).toEqual(["Everything"]));
@@ -435,5 +458,115 @@ describe("the other devices (#232)", () => {
     await waitFor(() => expect(own.state).toBe("off"));
     // The browser keeps its registration, so another device can turn it on again.
     expect(b.state.on).toBe(true);
+  });
+});
+
+describe("quiet hours (#237)", () => {
+  /** 23:30 in Jakarta. */
+  const NIGHT = new Date("2026-12-11T16:30:00Z");
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: NIGHT }));
+  afterEach(() => void vi.useRealTimers());
+  const JAKARTA = { me: async () => ({ user: { ...USER, timezone: "Asia/Jakarta" }, bots: [], hasModelKey: true }) };
+
+  it("shows `On now` and the end only in the range, at once after the switch", async () => {
+    const { save } = open({}, JAKARTA);
+    fireEvent.click(await device("Quiet hours"));
+    expect(await screen.findByText("On now, until 07:00. New items wait in Desk.")).toBeTruthy();
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ quietHours: { enabled: true } }));
+    cleanup();
+
+    vi.setSystemTime(new Date("2026-12-12T00:00:00Z"));
+    open(
+      {},
+      {
+        ...JAKARTA,
+        getNotificationSettings: async () =>
+          NotificationSettings.parse({ quietHours: { start: "22:00", end: "07:00" } }),
+      },
+    );
+    expect(isOn(await device("Quiet hours"))).toBe(true);
+    expect(screen.getByText("New items wait in Desk.")).toBeTruthy();
+  });
+
+  it("opens the times from the address, and saves only them", async () => {
+    const { save } = open({}, JAKARTA, new Map(), undefined, "&edit=quiet-hours");
+    expect(await screen.findByText("Time zone: Jakarta. Change it in General.")).toBeTruthy();
+    const select = async (name: string, time: string) => {
+      const field = screen.getByRole("combobox", { name });
+      fireEvent.pointerDown(field, { button: 0, pointerType: "mouse" });
+      fireEvent.mouseDown(field, { button: 0 });
+      fireEvent.click(field);
+      const option = await screen.findByRole("option", { name: time });
+      fireEvent.pointerDown(option);
+      fireEvent.pointerUp(option);
+      fireEvent.click(option);
+      await waitFor(() => expect(screen.getByRole("combobox", { name }).textContent).toContain(time));
+    };
+    await select("From", "07:00");
+    expect(await screen.findByText("Select two different times.")).toBeTruthy();
+    expect(isDisabled(screen.getByRole("button", { name: "Save" }))).toBe(true);
+    await select("From", "23:30");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ quietHours: { start: "23:30", end: "07:00" } }));
+    expect(await screen.findByText("23:30 to 07:00")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Time zone: Jakarta. Change it in General.")).toBeNull());
+    expect(isOn(await device("Quiet hours"))).toBe(false);
+  });
+
+  it("shows its controls only after the parts above have their size", async () => {
+    let answer: (devices: unknown[]) => void = () => {};
+    open({}, { listNotificationDevices: () => new Promise((resolve) => (answer = resolve)) });
+    await card("Needs you");
+    await device();
+    expect(screen.queryByRole("switch", { name: "Quiet hours" })).toBeNull();
+    expect(buttons()).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Send a test" })).toBeNull();
+    await act(async () => answer([PIXEL]));
+    expect(await device("Pixel 9")).toBeTruthy();
+    expect(await device("Quiet hours")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send a test" })).toBeTruthy();
+  });
+});
+
+describe("`Send a test` (#237)", () => {
+  const send = (answer: () => Promise<unknown>, devices: unknown[] = []) =>
+    open({}, { sendTestNotification: answer, listNotificationDevices: async () => devices });
+
+  it.each([
+    [{ sent: 3, closed: 0, failed: 0 }, "Test sent to 3 devices", "Nothing there? Check the device settings."],
+    [{ sent: 1, closed: 1, failed: 0 }, "Test sent to 1 device", "A Desktop is not open."],
+    [{ sent: 0, closed: 2, failed: 1 }, "No device got the test", "2 Desktops are not open. 1 device did not get it."],
+    [{ sent: 0, closed: 0, failed: 0 }, "No device is on", "Turn on a device first."],
+  ])("says how many devices got it: %j", async (result, title, description) => {
+    send(async () => result);
+    await press("Send a test");
+    expect(await screen.findByText(title)).toBeTruthy();
+    expect(screen.getByText(description)).toBeTruthy();
+  });
+
+  it("says that another Desktop can take some time", async () => {
+    send(async () => ({ sent: 2, closed: 0, failed: 0 }), [DESKTOP]);
+    await press("Send a test");
+    expect(await screen.findByText("A Desktop can take 30 seconds.")).toBeTruthy();
+  });
+
+  it("shows the limit of the server, and one test at a time", async () => {
+    let refuse: (error: Error) => void = () => {};
+    const answer = vi.fn(() => new Promise((_, reject) => (refuse = reject)));
+    send(answer);
+    await press("Send a test");
+    fireEvent.click(await screen.findByRole("button", { name: /Sending…/ }));
+    expect(answer).toHaveBeenCalledTimes(1);
+    await act(async () => refuse(new ApiError(429, "rate_limited", "Too many tries. Wait 9 minutes.")));
+    expect(await screen.findByText("Couldn’t send a test")).toBeTruthy();
+    expect(screen.getByText("Too many tries. Wait 9 minutes.")).toBeTruthy();
+  });
+
+  it("is not there with `Nothing`", async () => {
+    open();
+    expect(await screen.findByRole("button", { name: "Send a test" })).toBeTruthy();
+    fireEvent.click(await card("Nothing"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Send a test" })).toBeNull());
+    expect(await device("Quiet hours")).toBeTruthy();
   });
 });

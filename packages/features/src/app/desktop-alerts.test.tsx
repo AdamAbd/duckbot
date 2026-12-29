@@ -31,12 +31,22 @@ let server: {
   /** The switch of this Desktop. Null: the server does not know it. */
   on: boolean | null;
   switchFails: boolean;
+  quietNow: boolean;
+  test?: string;
 };
 let values: Map<string, string>;
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-29T10:30:00.000Z") });
-  server = { items: [], choice: "needs-you", failures: 0, offline: false, on: null, switchFails: false };
+  server = {
+    items: [],
+    choice: "needs-you",
+    failures: 0,
+    offline: false,
+    on: null,
+    switchFails: false,
+    quietNow: false,
+  };
   values = new Map();
 });
 afterEach(() => {
@@ -59,6 +69,7 @@ async function openWindow(kind: Platform["kind"] = "desktop") {
     return {
       needsYou: server.items.filter((i) => i.state === "open"),
       doneWhileAway: server.items.filter((i) => i.state !== "open"),
+      ...(server.test ? { test: server.test } : {}),
     };
   });
   const client = fakeClient({
@@ -67,7 +78,7 @@ async function openWindow(kind: Platform["kind"] = "desktop") {
     listDesk,
     getNotificationSettings: async () => {
       if (server.failures-- > 0) throw new Error("offline");
-      return NOTIFICATION_CHOICES[server.choice];
+      return { ...NOTIFICATION_CHOICES[server.choice], quietNow: server.quietNow };
     },
     reportNotificationDevice: async ({ state }: { state: string }) => {
       if (server.switchFails) throw new Error("offline");
@@ -227,4 +238,31 @@ it("shows no alert until the server says that this Desktop is on (#232)", async 
   server.on = null;
   await openWindow();
   await waitFor(() => expect(server.on).toBe(false));
+});
+
+it("shows no alert in the quiet hours, and not after them (#237)", async () => {
+  const app = await openWindow();
+  server.quietNow = true;
+  // From just before the range, and from the range.
+  server.items = [item("a"), item("b", { meta: { quiet: "1" } })];
+  await check();
+  server.quietNow = false;
+  await check();
+  expect(app.notify).not.toHaveBeenCalled();
+  server.items = [item("c"), ...server.items];
+  await check();
+  expect(app.ids()).toEqual(["c"]);
+});
+
+it("shows a test one time, also in the quiet hours and with two windows (#237)", async () => {
+  const [a, b] = [await openWindow(), await openWindow()];
+  expect(a.listDesk).toHaveBeenCalledWith({ desktop: "1" });
+  Object.assign(server, { quietNow: true, test: "test_1" });
+  await check();
+  await check();
+  const shown = [...a.notify.mock.calls, ...b.notify.mock.calls];
+  expect(shown).toEqual([[{ title: "Duck Bot", body: "This is a test. Notifications work here." }]]);
+  server.test = "test_2";
+  await check();
+  expect(a.notify.mock.calls.length + b.notify.mock.calls.length).toBe(2);
 });

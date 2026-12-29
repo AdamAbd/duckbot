@@ -9,6 +9,7 @@ const sent = vi.hoisted(() => ({
   payloads: [] as unknown[],
   web: [] as unknown[],
   gone: false,
+  fail: false,
   /** Runs while the push service answers. */
   during: null as null | (() => Promise<unknown>),
   toasts: [] as unknown[],
@@ -28,7 +29,7 @@ vi.mock("../notifications/android-push", () => ({
     sent.payloads.push(payload);
     sent.endpoints.push(...devices.map((d) => d.endpoint));
     await sent.during?.();
-    return devices.map(({ id }) => ({ id, outcome: sent.gone ? "gone" : "sent" }));
+    return devices.map(({ id }) => ({ id, outcome: sent.gone ? "gone" : sent.fail ? "failed" : "sent" }));
   },
 }));
 vi.mock("../notifications/web-push", async (original) => ({
@@ -97,10 +98,13 @@ function world() {
 }
 
 beforeEach(() => {
-  Object.assign(sent, { gone: false, during: null });
+  Object.assign(sent, { gone: false, fail: false, during: null });
   for (const level of ["log", "info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
 });
-afterEach(() => void vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 it("stops the notifications of a phone when its session is gone, and the other phone keeps them", async () => {
   const w = world();
@@ -225,14 +229,14 @@ async function devices(choice: keyof typeof NOTIFICATION_CHOICES) {
       botId: "bot_1",
       title: "Private title",
       body: "Private text",
-      state: type === "usage-warning" ? "open" : "resolved",
+      state: ["routine", "channel-reply", "dreaming"].includes(type) ? "resolved" : "open",
       meta: { source: "Private source" },
       notify,
     });
     for (let i = 0; i < w.state.work.length; i++) await w.state.work[i];
     return { item, android: sent.payloads, web: sent.web, toasts: sent.toasts };
   };
-  return put;
+  return Object.assign(put, { hub: w.hub, state: w.state });
 }
 
 it.each([
@@ -398,5 +402,137 @@ describe("the switch of each device (#232)", () => {
     w.state.sessions = [];
     expect(await w.states()).toEqual([]);
     await expect(w.hub.switchDevice(w.id, true)).rejects.toThrow("[not_found]");
+  });
+});
+
+/** 22:00 to 07:00 in Jakarta (UTC+7) with a fake clock. */
+async function quietHours() {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-11T14:59:00Z") });
+  const put = await devices("everything");
+  await put.hub.setTimezone("Asia/Jakarta");
+  await put.hub.updateNotificationSettings({ quietHours: { start: "22:00", end: "07:00", enabled: true } });
+  return put;
+}
+
+describe("quiet hours (#237)", () => {
+  it("puts an Approval in Desk without a notification, and sends nothing after the range", async () => {
+    const put = await quietHours();
+    expect(await put("secret-request", "before")).toMatchObject({ android: [{}], web: [{}] });
+    expect((await put.hub.getNotificationSettings()).quietNow).toBe(false);
+
+    vi.setSystemTime(new Date("2026-12-11T17:30:00Z"));
+    expect((await put.hub.getNotificationSettings()).quietNow).toBe(true);
+    const night = await put("approval", "apr_1");
+    expect(night).toMatchObject({ android: [], web: [], toasts: [{ kind: null }] });
+    // The Desktop shows no alert for it later, also after its computer slept.
+    expect(night.item.meta).toHaveProperty("quiet");
+    expect((await put.hub.listDesk()).needsYou.map((i) => i.refId)).toContain("apr_1");
+
+    vi.setSystemTime(new Date("2026-12-12T00:00:00Z"));
+    // The Bot writes the same item again.
+    expect(await put("approval", "apr_1")).toMatchObject({ android: [], web: [] });
+    const day = await put("secret-request", "after");
+    expect([day.android.length, day.web.length]).toEqual([1, 1]);
+  });
+
+  it("checks again just before the send", async () => {
+    const put = await quietHours();
+    // 22:00 comes while D1 answers.
+    const hub = put.hub as unknown as { devicesOn: () => Promise<unknown[]> };
+    const devicesOn = hub.devicesOn.bind(put.hub);
+    vi.spyOn(hub, "devicesOn").mockImplementation(async () => {
+      vi.setSystemTime(new Date("2026-12-11T15:00:00Z"));
+      return devicesOn();
+    });
+    expect(await put("secret-request", "late")).toMatchObject({ android: [], web: [] });
+  });
+
+  it("uses the Time zone of the User after a change", async () => {
+    const put = await quietHours();
+    vi.setSystemTime(new Date("2026-12-11T17:30:00Z"));
+    // 18:30 in Berlin.
+    await put.hub.setTimezone("Europe/Berlin");
+    expect((await put("secret-request", "berlin")).android).toHaveLength(1);
+    vi.setSystemTime(new Date("2026-12-11T21:00:00Z"));
+    expect((await put("secret-request", "berlin_night")).android).toHaveLength(0);
+    await put.hub.setTimezone("Asia/Jakarta");
+    vi.setSystemTime(new Date("2026-12-12T00:30:00Z"));
+    expect((await put("secret-request", "jakarta")).android).toHaveLength(1);
+  });
+
+  it("is no range when it is off or when the start is the end", async () => {
+    const put = await quietHours();
+    vi.setSystemTime(new Date("2026-12-11T17:30:00Z"));
+    await put.hub.updateNotificationSettings({ quietHours: { enabled: false } });
+    expect((await put("secret-request", "off")).android).toHaveLength(1);
+    await put.hub.updateNotificationSettings({ quietHours: { enabled: true, end: "22:00" } });
+    expect((await put("secret-request", "same")).android).toHaveLength(1);
+  });
+
+  it("notifies of the first reply after the range in a Thread from the night", async () => {
+    const put = await quietHours();
+    vi.setSystemTime(new Date("2026-12-11T17:30:00Z"));
+    expect((await put("channel-reply", "thr_1")).android).toHaveLength(0);
+    vi.setSystemTime(new Date("2026-12-12T01:00:00Z"));
+    expect((await put("channel-reply", "thr_1")).android).toHaveLength(1);
+  });
+});
+
+describe("`Send a test` (#237)", () => {
+  const TEST = { kind: "test", title: "Duck Bot", body: "This is a test. Notifications work here.", url: "/desk" };
+  /** Also a Desktop that is on. It is open after `check`. */
+  async function withDesktop() {
+    const put = await quietHours();
+    put.state.sessions.push({ id: "s_d", app: "desktop", user_agent: null });
+    await put.hub.reportDevice({ surface: "desktop", state: "on" }, "s_d");
+    vi.setSystemTime(new Date("2026-12-11T17:30:00Z"));
+    const test = async () => {
+      Object.assign(sent, { payloads: [], web: [], endpoints: [] });
+      return put.hub.sendTestNotification();
+    };
+    return {
+      hub: put.hub,
+      state: put.state,
+      test,
+      check: async () => (await put.hub.listDesk({}, "s_d")).test,
+    };
+  }
+
+  it("arrives on each device that is on, also in the quiet hours", async () => {
+    const w = await withDesktop();
+    expect(await w.check()).toBeUndefined();
+    expect(await w.test()).toEqual({ sent: 3, closed: 0, failed: 0 });
+    expect([sent.payloads, sent.web]).toEqual([[TEST], [TEST]]);
+    const id = await w.check();
+    expect(id).toMatch(/^test_/);
+    // The Desktop knows the ID, so a lost answer or a second window gives no second alert.
+    expect(await w.check()).toBe(id);
+    // Another Surface reads Desk without it.
+    expect(await w.hub.listDesk()).not.toHaveProperty("test");
+    vi.setSystemTime(new Date("2026-12-11T17:33:00Z"));
+    expect(await w.check()).toBeUndefined();
+  });
+
+  it("does not count a closed Desktop, an off device, or a failed push as sent", async () => {
+    const w = await withDesktop();
+    expect(await w.test()).toEqual({ sent: 2, closed: 1, failed: 0 });
+    await w.check();
+    // It does not get a test from before its start.
+    expect(await w.check()).toBeUndefined();
+    vi.setSystemTime(new Date("2026-12-11T17:31:00Z"));
+    expect(await w.test()).toMatchObject({ closed: 1 });
+    sent.fail = true;
+    expect(await w.test()).toEqual({ sent: 1, closed: 1, failed: 1 });
+    for (const { id } of await w.hub.notificationDevices()) await w.hub.switchDevice(id, false);
+    await w.check();
+    expect(await w.test()).toEqual({ sent: 0, closed: 0, failed: 0 });
+    expect([sent.payloads, sent.web, await w.check()]).toEqual([[], [], undefined]);
+  });
+
+  it("sends nothing with `Nothing`", async () => {
+    const w = await withDesktop();
+    await w.hub.updateNotificationSettings(NOTIFICATION_CHOICES.nothing);
+    await expect(w.test()).rejects.toThrow("[conflict]");
+    expect(sent.payloads).toEqual([]);
   });
 });

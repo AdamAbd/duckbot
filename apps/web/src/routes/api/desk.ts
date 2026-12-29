@@ -12,7 +12,11 @@ export const Route = createFileRoute("/api/desk")({
           const query = parseQuery(request, DeskQuery);
           if (query instanceof Response) return query;
           const botId = query.bot ? (await findBot(s.userId, query.bot)).id : undefined;
-          return json(await (await hubStub(s.userId)).listDesk({ bot: botId, type: query.type }));
+          return json(
+            await (
+              await hubStub(s.userId)
+            ).listDesk({ bot: botId, type: query.type }, query.desktop ? s.sessionId : undefined),
+          );
         }),
     },
   },
