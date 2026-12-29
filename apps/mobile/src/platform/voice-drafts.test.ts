@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, it, vi } from "vite-plus/test";
 import { voiceDrafts } from "./voice-drafts";
 
 const files = vi.hoisted(() => new Map<string, string>());
