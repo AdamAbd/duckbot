@@ -118,6 +118,12 @@ Device notes (`Where you're logged in`, #226):
 - The limits and the sessions read the IP address only from `CF-Connecting-IP`.
 - E2E: `vp run web#e2e e2e/devices.e2e.ts` (ports 3186, 4186, 4286).
 
+Notification device notes (Settings > Notifications > `Devices`, #232):
+
+- The `UserHub` migration `0016_device_switch` adds the switch and `blocked` to each push record. It only adds, and it runs by itself. Each saved device stays on.
+- Deploy the Worker before the Desktop and mobile versions that use it. This Desktop version shows no alert until the server knows its switch, except `Run started`.
+- Installed apps continue to work with their own switch. A Desktop is in the list only after its update.
+
 Computer color notes (Settings > Models > Coding agents, #197):
 
 - D1 migration `0013_computer_color` adds `color` to `desktops` and `computers`. Each list of computers reads it, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. It only adds, so the earlier version continues to work. D1 records it, so a second start does nothing.

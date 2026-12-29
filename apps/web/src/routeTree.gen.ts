@@ -121,6 +121,8 @@ import { Route as ApiMcpIdRefreshRouteImport } from './routes/api/mcp.$id.refres
 import { Route as ApiMcpIdSignInRouteImport } from './routes/api/mcp.$id.sign-in'
 import { Route as ApiMcpIdToolsRouteImport } from './routes/api/mcp.$id.tools'
 import { Route as ApiMcpSignInsIdRouteImport } from './routes/api/mcp.sign-ins.$id'
+import { Route as ApiNotificationsDevicesIdRouteImport } from './routes/api/notifications.devices.$id'
+import { Route as ApiNotificationsDevicesCurrentRouteImport } from './routes/api/notifications.devices.current'
 import { Route as ApiSettingsConfirmProviderRouteImport } from './routes/api/settings.confirm.provider'
 import { Route as ApiSettingsCustomProvidersIdRouteImport } from './routes/api/settings.custom-providers.$id'
 import { Route as ApiSettingsCustomProvidersCancelRouteImport } from './routes/api/settings.custom-providers.cancel'
@@ -743,6 +745,18 @@ const ApiMcpSignInsIdRoute = ApiMcpSignInsIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => ApiMcpSignInsRoute,
 } as any)
+const ApiNotificationsDevicesIdRoute =
+  ApiNotificationsDevicesIdRouteImport.update({
+    id: '/$id',
+    path: '/$id',
+    getParentRoute: () => ApiNotificationsDevicesRoute,
+  } as any)
+const ApiNotificationsDevicesCurrentRoute =
+  ApiNotificationsDevicesCurrentRouteImport.update({
+    id: '/current',
+    path: '/current',
+    getParentRoute: () => ApiNotificationsDevicesRoute,
+  } as any)
 const ApiSettingsConfirmProviderRoute =
   ApiSettingsConfirmProviderRouteImport.update({
     id: '/provider',
@@ -1057,7 +1071,7 @@ export interface FileRoutesByFullPath {
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
   '/api/me/picture': typeof ApiMePictureRoute
-  '/api/notifications/devices': typeof ApiNotificationsDevicesRoute
+  '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
   '/api/password-reset/check': typeof ApiPasswordResetCheckRoute
@@ -1122,6 +1136,8 @@ export interface FileRoutesByFullPath {
   '/api/mcp/$id/sign-in': typeof ApiMcpIdSignInRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
+  '/api/notifications/devices/$id': typeof ApiNotificationsDevicesIdRoute
+  '/api/notifications/devices/current': typeof ApiNotificationsDevicesCurrentRoute
   '/api/settings/confirm/provider': typeof ApiSettingsConfirmProviderRoute
   '/api/settings/custom-providers/$id': typeof ApiSettingsCustomProvidersIdRoute
   '/api/settings/custom-providers/cancel': typeof ApiSettingsCustomProvidersCancelRoute
@@ -1218,7 +1234,7 @@ export interface FileRoutesByTo {
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
   '/api/me/picture': typeof ApiMePictureRoute
-  '/api/notifications/devices': typeof ApiNotificationsDevicesRoute
+  '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
   '/api/password-reset/check': typeof ApiPasswordResetCheckRoute
@@ -1283,6 +1299,8 @@ export interface FileRoutesByTo {
   '/api/mcp/$id/sign-in': typeof ApiMcpIdSignInRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
+  '/api/notifications/devices/$id': typeof ApiNotificationsDevicesIdRoute
+  '/api/notifications/devices/current': typeof ApiNotificationsDevicesCurrentRoute
   '/api/settings/confirm/provider': typeof ApiSettingsConfirmProviderRoute
   '/api/settings/custom-providers/$id': typeof ApiSettingsCustomProvidersIdRoute
   '/api/settings/custom-providers/cancel': typeof ApiSettingsCustomProvidersCancelRoute
@@ -1380,7 +1398,7 @@ export interface FileRoutesById {
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
   '/api/me/picture': typeof ApiMePictureRoute
-  '/api/notifications/devices': typeof ApiNotificationsDevicesRoute
+  '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
   '/api/notifications/vapid-key': typeof ApiNotificationsVapidKeyRoute
   '/api/password-reset/check': typeof ApiPasswordResetCheckRoute
@@ -1445,6 +1463,8 @@ export interface FileRoutesById {
   '/api/mcp/$id/sign-in': typeof ApiMcpIdSignInRoute
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
+  '/api/notifications/devices/$id': typeof ApiNotificationsDevicesIdRoute
+  '/api/notifications/devices/current': typeof ApiNotificationsDevicesCurrentRoute
   '/api/settings/confirm/provider': typeof ApiSettingsConfirmProviderRoute
   '/api/settings/custom-providers/$id': typeof ApiSettingsCustomProvidersIdRoute
   '/api/settings/custom-providers/cancel': typeof ApiSettingsCustomProvidersCancelRoute
@@ -1608,6 +1628,8 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/sign-in'
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
+    | '/api/notifications/devices/$id'
+    | '/api/notifications/devices/current'
     | '/api/settings/confirm/provider'
     | '/api/settings/custom-providers/$id'
     | '/api/settings/custom-providers/cancel'
@@ -1769,6 +1791,8 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/sign-in'
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
+    | '/api/notifications/devices/$id'
+    | '/api/notifications/devices/current'
     | '/api/settings/confirm/provider'
     | '/api/settings/custom-providers/$id'
     | '/api/settings/custom-providers/cancel'
@@ -1930,6 +1954,8 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/sign-in'
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
+    | '/api/notifications/devices/$id'
+    | '/api/notifications/devices/current'
     | '/api/settings/confirm/provider'
     | '/api/settings/custom-providers/$id'
     | '/api/settings/custom-providers/cancel'
@@ -2011,7 +2037,7 @@ export interface RootRouteChildren {
   ApiControlPlaneConsentRoute: typeof ApiControlPlaneConsentRoute
   ApiDevEmailRoute: typeof ApiDevEmailRoute
   ApiGenuiFormsRoute: typeof ApiGenuiFormsRoute
-  ApiNotificationsDevicesRoute: typeof ApiNotificationsDevicesRoute
+  ApiNotificationsDevicesRoute: typeof ApiNotificationsDevicesRouteWithChildren
   ApiNotificationsSubscriptionsRoute: typeof ApiNotificationsSubscriptionsRoute
   ApiNotificationsVapidKeyRoute: typeof ApiNotificationsVapidKeyRoute
   ApiRTokenRoute: typeof ApiRTokenRoute
@@ -2822,6 +2848,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/mcp/sign-ins/$id'
       preLoaderRoute: typeof ApiMcpSignInsIdRouteImport
       parentRoute: typeof ApiMcpSignInsRoute
+    }
+    '/api/notifications/devices/$id': {
+      id: '/api/notifications/devices/$id'
+      path: '/$id'
+      fullPath: '/api/notifications/devices/$id'
+      preLoaderRoute: typeof ApiNotificationsDevicesIdRouteImport
+      parentRoute: typeof ApiNotificationsDevicesRoute
+    }
+    '/api/notifications/devices/current': {
+      id: '/api/notifications/devices/current'
+      path: '/current'
+      fullPath: '/api/notifications/devices/current'
+      preLoaderRoute: typeof ApiNotificationsDevicesCurrentRouteImport
+      parentRoute: typeof ApiNotificationsDevicesRoute
     }
     '/api/settings/confirm/provider': {
       id: '/api/settings/confirm/provider'
@@ -3753,6 +3793,22 @@ const ApiControlPlaneAgentsRouteWithChildren =
     ApiControlPlaneAgentsRouteChildren,
   )
 
+interface ApiNotificationsDevicesRouteChildren {
+  ApiNotificationsDevicesIdRoute: typeof ApiNotificationsDevicesIdRoute
+  ApiNotificationsDevicesCurrentRoute: typeof ApiNotificationsDevicesCurrentRoute
+}
+
+const ApiNotificationsDevicesRouteChildren: ApiNotificationsDevicesRouteChildren =
+  {
+    ApiNotificationsDevicesIdRoute: ApiNotificationsDevicesIdRoute,
+    ApiNotificationsDevicesCurrentRoute: ApiNotificationsDevicesCurrentRoute,
+  }
+
+const ApiNotificationsDevicesRouteWithChildren =
+  ApiNotificationsDevicesRoute._addFileChildren(
+    ApiNotificationsDevicesRouteChildren,
+  )
+
 interface ApiSettingsConfirmRouteChildren {
   ApiSettingsConfirmProviderRoute: typeof ApiSettingsConfirmProviderRoute
 }
@@ -3871,7 +3927,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiControlPlaneConsentRoute: ApiControlPlaneConsentRoute,
   ApiDevEmailRoute: ApiDevEmailRoute,
   ApiGenuiFormsRoute: ApiGenuiFormsRoute,
-  ApiNotificationsDevicesRoute: ApiNotificationsDevicesRoute,
+  ApiNotificationsDevicesRoute: ApiNotificationsDevicesRouteWithChildren,
   ApiNotificationsSubscriptionsRoute: ApiNotificationsSubscriptionsRoute,
   ApiNotificationsVapidKeyRoute: ApiNotificationsVapidKeyRoute,
   ApiRTokenRoute: ApiRTokenRoute,

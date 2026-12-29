@@ -57,7 +57,7 @@ export {
 export { InfisicalClient, InfisicalError } from "./vault/infisical";
 export { McpClient, McpError } from "./mcp/client";
 export { mcpClientMetadata } from "./mcp/oauth";
-export type { McpSignInStart } from "./hub/user-hub";
+export type { McpSignInStart, SavedDevice } from "./hub/user-hub";
 export {
   buildSkillReview,
   readNewerSkill,

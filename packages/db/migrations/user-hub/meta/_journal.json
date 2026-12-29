@@ -106,6 +106,13 @@
       "when": 1798519076676,
       "tag": "0014_app_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1798533786520,
+      "tag": "0016_device_switch",
+      "breakpoints": true
     }
   ]
 }

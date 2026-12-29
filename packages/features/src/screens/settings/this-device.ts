@@ -1,8 +1,8 @@
-import { useApiClient, useMe, usePlatform, usePushDevice, type Platform } from "@duckbot/data";
+import { useApiClient, useMe, useNotificationDevices, usePlatform, usePushDevice, type Platform } from "@duckbot/data";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFeaturesConfig } from "../../app/config";
+import { keepSwitch, syncBrowser, syncDesktop } from "../../app/device-switch";
 import { useOnAppFocus } from "../../app/focus";
-import type { UiStorage } from "../../app/user-text";
 
 /**
  * - `blocked`: the browser or the phone refuses notifications. Only the User can change it there.
@@ -13,10 +13,6 @@ export type DeviceState = "loading" | "on" | "off" | "blocked" | "unsupported";
 /** The last action that failed: the check of the state, or the change to this state. */
 type Failure = "check" | "on" | "off";
 
-/** The switch of the Desktop app. M43 moves it to the server. */
-const DESKTOP_KEY = "duckbot.deviceEnabled";
-/** `This Desktop` is on, as it is before the first choice. */
-export const isDesktopOn = (storage: UiStorage) => storage.get(DESKTOP_KEY) !== "off";
 /** The User who turned notifications on or off on this device, so it is not their first time. */
 const CHOSEN_KEY = "duckbot.notificationsChosen";
 
@@ -24,9 +20,9 @@ const fromPhone = (status: Awaited<ReturnType<NonNullable<Platform["phonePush"]>
   status === "denied" ? "blocked" : status;
 
 /**
- * Notifications on this device only: the permission, the registration, and the support. The choice of the
- * account (`useNotificationSettings`) is separate, so one can fail without the other. It asks for the
- * permission only in `change(true)`.
+ * Notifications on this device only: the permission, the registration, and the support are here, and its switch is on
+ * the server. The choice of the account (`useNotificationSettings`) is separate, so one can fail without the other. It
+ * asks for the permission only in `change(true)`.
  */
 export function useThisDevice() {
   const platform = usePlatform();
@@ -40,15 +36,14 @@ export function useThisDevice() {
   /** The newest action. An older answer does not replace its result. */
   const action = useRef(0);
   const known = useRef(false);
+  const devices = useNotificationDevices();
+  const mine = devices.data?.find((d) => d.current);
 
   const read = useCallback(async (): Promise<DeviceState> => {
-    if (platform.kind === "desktop") return isDesktopOn(storage) ? "on" : "off";
+    if (platform.kind === "desktop") return (await syncDesktop(api, storage)) ? "on" : "off";
     if (platform.kind === "mobile")
       return platform.phonePush ? fromPhone(await platform.phonePush(api, "sync")) : "unsupported";
-    const permission = platform.push?.permission() ?? "unsupported";
-    if (permission === "unsupported") return "unsupported";
-    if (permission === "denied") return "blocked";
-    return (await platform.push?.isSubscribed?.()) ? "on" : "off";
+    return syncBrowser(api, storage, platform.push);
   }, [api, platform, storage]);
 
   /** The new state, or `null` when the check failed or a newer action replaced it. */
@@ -72,32 +67,46 @@ export function useThisDevice() {
     }
   }, [read]);
 
+  // Also when the list has a new state of this device: another device changed it, or the app registered it now.
+  const changing = useRef(false);
   useEffect(() => {
-    void check();
-    return () => {
+    if (!changing.current) void check();
+  }, [check, mine?.state]);
+  useEffect(
+    () => () => {
       action.current++;
-    };
-  }, [check]);
+    },
+    [],
+  );
   // The User can change the permission in the browser or in the phone settings and come back.
   useOnAppFocus(() => {
+    void devices.refetch();
     if (!pending) void check();
   });
 
   const set = async (on: boolean): Promise<DeviceState> => {
     if (platform.kind === "desktop") {
-      storage.set(DESKTOP_KEY, on ? "on" : "off");
+      await api.reportNotificationDevice({ surface: "desktop", state: on ? "on" : "off", changed: true });
+      keepSwitch(storage, on);
       return on ? "on" : "off";
     }
     if (platform.kind === "mobile") return fromPhone(await platform.phonePush!(api, on ? "enable" : "disable"));
     if (!on) {
-      await disable();
+      const { state: saved } = await api.reportNotificationDevice({ surface: "web", state: "off", changed: true });
+      // The server does not know this subscription, so the next start must not register it.
+      if (saved === "unregistered") await disable();
+      keepSwitch(storage, false);
       return "off";
     }
+    const registered = await platform.push?.isSubscribed?.();
     try {
-      if (await enable()) return "on";
+      if (await enable()) {
+        keepSwitch(storage, true);
+        return "on";
+      }
     } catch (error) {
-      // The browser has a subscription that the server does not know. Without this, the next check shows `on`.
-      await platform.push?.unsubscribe().catch(() => undefined);
+      // The server does not know a new subscription, and the next start must not turn it on.
+      if (!registered) await platform.push?.unsubscribe().catch(() => undefined);
       throw error;
     }
     const permission = platform.push?.permission();
@@ -108,6 +117,7 @@ export function useThisDevice() {
 
   async function change(on: boolean) {
     const id = ++action.current;
+    changing.current = true;
     setPending(true);
     try {
       const now = await set(on);
@@ -119,6 +129,7 @@ export function useThisDevice() {
     } catch {
       if (id === action.current) setFailure(on ? "on" : "off");
     } finally {
+      changing.current = false;
       setPending(false);
     }
   }
@@ -137,10 +148,15 @@ export function useThisDevice() {
     state,
     failure: shown,
     pending,
+    /** All devices of the User, also this one after its registration. */
+    devices,
     firstTime:
       platform.kind !== "desktop" &&
       state === "off" &&
       !shown &&
+      // The server has this device, so it was on before.
+      !devices.isPending &&
+      !mine &&
       userId !== undefined &&
       storage.get(CHOSEN_KEY) !== userId,
     change,

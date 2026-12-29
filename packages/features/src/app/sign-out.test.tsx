@@ -78,7 +78,7 @@ function fakeBrowser() {
     post: async () => {},
     signOut: async () => {},
     push: undefined as Platform["push"],
-    savePush: vi.fn(async () => ({ ok: true as const })),
+    savePush: vi.fn(async () => ({ ok: true as const, enabled: true })),
     /** `false`: the tab gets no event, as for a tab that the browser froze. */
     events: true,
     openTab,
