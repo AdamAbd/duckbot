@@ -945,8 +945,14 @@ export function useSuggestions(bot: string, trigger: "@" | "/" | null, q = "") {
 /** Desk has no socket: while the page is visible, it looks for answers from other Surfaces. */
 const DESK_REFRESH_MS = 10_000;
 
-/** `live`: for the Desk page. */
-export function useDesk(filter: { bot?: string; type?: string } = {}, { live = false }: { live?: boolean } = {}) {
+/** For the alerts of the Desktop app: slower, because it runs all day. */
+const DESK_ALERT_REFRESH_MS = 30_000;
+
+/** `live`: for the Desk page. `background`: for the Desktop alerts, also while the window is hidden. */
+export function useDesk(
+  filter: { bot?: string; type?: string } = {},
+  { live = false, background = false }: { live?: boolean; background?: boolean } = {},
+) {
   const api = useApiClient();
   return useAuthQuery({
     queryKey: queryKeys.desk(filter.bot, filter.type),
@@ -957,6 +963,7 @@ export function useDesk(filter: { bot?: string; type?: string } = {}, { live = f
           refetchOnWindowFocus: true,
         }
       : {}),
+    ...(background ? { refetchInterval: DESK_ALERT_REFRESH_MS, refetchIntervalInBackground: true } : {}),
   });
 }
 
@@ -1430,7 +1437,7 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
 
 /**
  * Notification events (`duckbot.notification`) as a callback: the shell shows a toast on web and
- * a native notification on Desktop (`usePlatform().notify`). Text is fixed sentences only.
+ * mobile. The Desktop app reads Desk for its alerts (`DesktopAlerts`). Text is fixed sentences only.
  */
 export function useLiveNotifications(
   store: LiveStore,

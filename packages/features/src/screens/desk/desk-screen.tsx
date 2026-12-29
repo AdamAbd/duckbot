@@ -3,6 +3,7 @@ import {
   useApprovals,
   useBots,
   useDesk,
+  useDeskItem,
   useDismissDeskItem,
   useMemoryChangelog,
   useNotificationPrompt,
@@ -38,7 +39,7 @@ import {
   type DreamingChange,
 } from "@duckbot/ui";
 import { Inbox, ListFilter } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AppPage } from "../../app/app-page";
 import { useDocumentTitle } from "../../app/route-frame";
 import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
@@ -47,7 +48,7 @@ import { SecretRequestBlock } from "../chat/secret-card";
 import { deskFilterOf, useRememberDeskFilter } from "./desk-filter";
 import { FilterPill } from "./filter-pill";
 import { LoadFailure, Loaded } from "./load-failure";
-import { PageFailure } from "./page-recovery";
+import { ItemRemoved, PageFailure } from "./page-recovery";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { answerError, characterOf, dayKey, hm, shortDay, useBotIndex, useNowAt, useTimezone } from "./shared";
 
@@ -91,12 +92,26 @@ export function DeskScreen() {
   const failed = !noBot && (desk.isError || desk.isPaused);
   useAskNotificationsOnce(needsYou.length);
 
+  // A Task links to its Approval by the id of the Approval.
+  const linked = nav.search.item;
+  const closeLink = () => setSearch({ item: undefined }, { replace: true });
+  const isTarget = (item: DeskItem) => item.id === linked || item.refId === linked;
   const renderItem = (item: DeskItem) => {
-    const card = <DeskItemCard key={item.id} item={item} bot={bots.byId.get(item.botId)} />;
-    // A Task links to its Approval by the id of the Approval.
-    const target = item.id === nav.search.item || item.refId === nav.search.item;
-    return target ? <PageTarget key={item.id}>{card}</PageTarget> : card;
+    const card = (
+      <DeskItemCard
+        key={item.id}
+        item={item}
+        bot={bots.byId.get(item.botId)}
+        {...(isTarget(item) ? { onClose: closeLink } : {})}
+      />
+    );
+    return isTarget(item) ? <PageTarget key={item.id}>{card}</PageTarget> : card;
   };
+  // The item of the link is not on Desk: the User closed it, or it is gone. After `Got it` here, it stays closed.
+  const [listed, setListed] = useState<string>();
+  const inList = [...needsYou, ...done].some(isTarget);
+  if (listed !== linked && (inList || !linked)) setListed(linked);
+  const away = linked && desk.data && !inList && listed !== linked ? linked : null;
 
   const setFilter = (key: "bot" | "type") => (value: string) =>
     setSearch({ item: undefined, [key]: value === "all" ? undefined : value });
@@ -142,12 +157,13 @@ export function DeskScreen() {
           </Box>
         ) : null}
         {failed ? failure : null}
+        {away ? <LinkedItem key={away} id={away} bots={bots.byId} refresh={desk.refetch} close={closeLink} /> : null}
         {desk.isLoading ? (
           <Empty>
             <Spinner />
           </Empty>
         ) : empty || noBot ? (
-          failed ? null : botSlug || type ? (
+          failed || away ? null : botSlug || type ? (
             <InlineEmpty
               tile
               icon={<Icon as={ListFilter} />}
@@ -187,6 +203,41 @@ export function DeskScreen() {
       </PageContent>
     </AppPage>
   );
+}
+
+/** The item of a link (`?item=`) that is not in the lists of Desk: its result, or that it no longer exists. */
+function LinkedItem({
+  id,
+  bots,
+  refresh,
+  close,
+}: {
+  id: string;
+  bots: Map<string, Bot>;
+  refresh: () => unknown;
+  close: () => void;
+}) {
+  const item = useDeskItem(id);
+  // The lists can be older than the notification. Then the card shows there.
+  const load = useEffectEvent(refresh);
+  useEffect(() => void load(), []);
+  if (item.data)
+    return (
+      <PageTarget>
+        <DeskItemCard item={item.data} bot={bots.get(item.data.botId)} onClose={close} />
+      </PageTarget>
+    );
+  if (item.error instanceof ApiError && item.error.status === 404)
+    return (
+      <ItemRemoved
+        item="Item"
+        description="It is not on Desk, or it belongs to a different account."
+        backLabel="Show all of Desk"
+        onBack={close}
+      />
+    );
+  if (item.isError || item.isPaused) return <LoadFailure subject="this item" onRetry={() => item.refetch()} />;
+  return <Spinner />;
 }
 
 /**
@@ -236,12 +287,20 @@ function DeskApproval({
   const common = { bot: bot.name, character: characterOf(bot), title: approval?.summary || item.title };
   if (item.state !== "open" || (status && status !== "pending")) {
     const expired = status === "expired" || item.state === "expired";
+    const result =
+      approval && status && status !== "pending"
+        ? approvalResult({ ...approval, status })
+        : !approval && !list.isPending
+          ? expired
+            ? "No answer in 24 hours."
+            : ANSWERED
+          : undefined;
     return (
       <DeskCard
         {...common}
         kind={expired ? "expired" : "done"}
         source={`${source} · ${expired ? "Expired " : ""}${hm(item.updatedAt, tz)}`}
-        {...(approval && status && status !== "pending" ? { body: approvalResult({ ...approval, status }) } : {})}
+        {...(result ? { body: result } : {})}
         {...gotItError}
         secondaryAction={gotIt}
         primaryAction={{ label: "Open chat", onAction: () => nav.navigate(`/chat/${bot.slug}`) }}
@@ -296,7 +355,12 @@ function DeskApproval({
   );
 }
 
-function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
+const ANSWERED = "This was already answered.";
+/** Their text asks for an answer, so it is wrong after the answer. */
+const ASKS: readonly DeskItemType[] = ["missed-run", "profile-proposal"];
+
+/** `onClose`: after `Got it`, for the card of the link (`?item=`). */
+function DeskItemCard({ item, bot, onClose }: { item: DeskItem; bot: Bot | undefined; onClose?: () => void }) {
   const nav = useNavigation();
   const setSearch = useSearchUpdater();
   const tz = useTimezone();
@@ -325,12 +389,13 @@ function DeskItemCard({ item, bot }: { item: DeskItem; bot: Bot | undefined }) {
     bot: bot?.name ?? "Your Bot",
     character: characterOf(bot),
     title: item.title,
-    ...(item.body ? { body: item.body } : {}),
+    ...(!open && ASKS.includes(item.type) ? { body: ANSWERED } : item.body ? { body: item.body } : {}),
   };
   const openChat = { label: "Open chat", onAction: () => nav.navigate(`/chat/${slug}`), disabled: !slug };
   const gotIt = {
     label: "Got it",
-    onAction: () => dismiss.mutate(item.id),
+    // The card can be gone before the answer, so the callback of `mutate` would not run.
+    onAction: () => void dismiss.mutateAsync(item.id).then(onClose, () => undefined),
     disabled: busy,
     loading: dismiss.isPending,
     loadingLabel: "Closing…",

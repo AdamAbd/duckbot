@@ -79,7 +79,11 @@ Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service ca
 | `channel-reply` | Done while you were away | Channel replies | 2 (M6) |
 | `dreaming` | Done while you were away | Dreaming summaries | 1 (M2) |
 
-`/desk?item=<id>` opens Desk at one item. The id is a Desk item id, or the id of an Approval from the Task detail. Notifications use this route from M43. Until then they open `/desk`.
+`/desk?item=<id>` opens Desk at one item. The id is a Desk item id, or the id of an Approval from the Task detail. Notifications use this route.
+
+- Desk scrolls to the card and shows an outline for four seconds. The address alone never answers the request.
+- An answered item shows its result, also after `Got it`. If the result is not saved, the card shows `This was already answered.`
+- An item that does not exist, or that is from a different account, shows `Item no longer available` and `Show all of Desk`. The other items stay below.
 
 `?bot=` and `?type=` can be active together. A value that is not in the table shows all types. The `Desk` button of the sidebar and of the mobile Tab Bar adds the last filters that the User selected since the application started.
 

@@ -2,7 +2,7 @@
 import { ApiError, CONFIRM_SIGN_IN, PlatformProvider, createBrowserPlatform } from "@duckbot/data";
 import type { LoggedInDevice } from "@duckbot/domain";
 import { toast } from "@duckbot/ui";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot } from "../../../app/config";
 import { SettingsHost } from "../settings-host";
@@ -10,8 +10,10 @@ import { BOT, MemoryNavigation, Providers, USER, fakeClient, fakeStorage, stubDo
 import { deviceNames, lastUsed } from "./devices";
 
 beforeAll(stubDom);
-afterEach(() => {
-  toast.dismiss();
+afterEach(async () => {
+  // Toasts are global. Close them while the Toaster is there, and wait for its timer.
+  act(() => void toast.dismiss());
+  await act(() => new Promise((done) => setTimeout(done, 300)));
   cleanup();
 });
 

@@ -40,15 +40,15 @@ self.addEventListener("push", (event) => {
 });
 
 async function openUrl(url) {
-  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  for (const client of windows) {
-    if ("focus" in client) {
-      await client.focus();
-      if ("navigate" in client) await client.navigate(url).catch(() => undefined);
-      return;
-    }
+  // Only a page that this worker controls can go to the item. One click permits one `focus` or one `openWindow`,
+  // so there is no second try with a new window.
+  const [client] = await self.clients.matchAll({ type: "window" });
+  if (!client || !("navigate" in client)) {
+    await self.clients.openWindow(url);
+    return;
   }
-  await self.clients.openWindow(url);
+  await client.focus().catch(() => undefined);
+  await client.navigate(url);
 }
 
 self.addEventListener("notificationclick", (event) => {

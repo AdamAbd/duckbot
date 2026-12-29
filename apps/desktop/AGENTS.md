@@ -8,7 +8,7 @@ Tauri 2 Desktop for macOS, Windows, and Linux (M8). It bundles the static SPA of
 | --- | --- |
 | `index.html`, `vite.config.ts`, `src/main.tsx`, `src/styles.css` | Static SPA entry (Vite, hash history, Tailwind v4 + `@duckbot/ui/styles.css`). Output: `dist/` |
 | `src/app.tsx` | Same providers as web: Query, API client (bearer, Keychain), `PlatformProvider` from `@duckbot/data` |
-| `src/router.tsx` | Router root: navigation, `FeaturesRoot`, `DesktopEffects`. Mounts every `appRoutes` path from `@duckbot/features` |
+| `src/router.tsx` | Router root: navigation, `FeaturesRoot`, `DesktopAlerts`, `DesktopEffects`. Mounts every `appRoutes` path from `@duckbot/features` |
 | `src/desktop-effects.tsx` | OAuth deep links (`duckbot://auth/callback`, `duckbot://mcp/callback`) and tray `Pause all Runs` result toast |
 | `src/platform/` | Tauri implementation of `Platform` (types from `@duckbot/data`): Keychain token store, notifications, deep links, open external, app info, launch at login, `bridge` |
 | `src/auth/desktop-oauth.ts` | OAuth callback parser and `OAuthStates` (accept a callback only for a state this app opened, once, 10 minutes) |
@@ -17,7 +17,7 @@ Tauri 2 Desktop for macOS, Windows, and Linux (M8). It bundles the static SPA of
 | `src-tauri/src/autostart.rs` | `Open at login`: the real state in the system (`on`, `off`, or `blocked`) and its settings page |
 | `src-tauri/src/microphone.rs` | Speak to type: permits only the microphone in the WebView, and its settings page |
 | `src-tauri/src/downloads.rs` | `save_file`: a file from the chat or an export goes to Downloads. A name is never a path, and no file is replaced |
-| `src-tauri/src/notify_actions.rs` | M8 native approval notifications: `NativeNotifier` trait, `MacNotifier` (macOS, `mac-notification-sys`), `dispatch` (validates ids, maps the click to `approve`/`deny`/`open`, emits `duckbot://notification-action`) |
+| `src-tauri/src/notify_actions.rs` | M8 native approval notifications: `NativeNotifier` trait, `MacNotifier` (macOS, `mac-notification-sys`), `dispatch` (validates ids, maps the click to `approve`/`deny`/`open`, emits `duckbot://notification-action`), and `on_click` for a click on each other notification |
 | `src-tauri/src/bridge/platform.rs` | M8 platform seams: `PATHEXT` lookup (`.exe` then `.cmd`), home and install folders, Windows env keys, own process group, `kill_tree` (`killpg` on Unix, `taskkill /T` on Windows) |
 | `src-tauri/tauri.windows.conf.json`, `src-tauri/tauri.linux.conf.json` | Per-platform bundle config (merged by Tauri): NSIS and MSI; deb, rpm, and AppImage |
 | `src-tauri/src/token_store.rs` | `TokenStore` trait, Keychain store (`keyring`), memory store for tests |
@@ -35,7 +35,8 @@ Desktop screens come from `@duckbot/features`: Settings > Computers (`ComputersS
 - Never import `@duckbot/harness`, `@duckbot/db`, or `cloudflare:*`. `scripts/dependency-rules.test.ts` enforces this.
 - Allow only an explicit list of commands. A new command must go in four places: `src-tauri/build.rs`, `src-tauri/capabilities/main.json`, `generate_handler!` in `src-tauri/src/lib.rs`, and `src/platform/commands.ts`. `src/platform/commands.test.ts` checks this.
 - Never put a token in a deep link, a log, or an error message.
-- Notification Approve/Deny (M8) never decides in Rust or in the WebView. The click becomes a `NotificationAction` event; the app sends it to the server `ApprovalStore` (`answerNotificationAction` in `@duckbot/data`). A second answer gets `409` and shows "Already answered". Windows and Linux show a plain notification without buttons (`notify_approval` returns `false`).
+- Notification Approve/Deny (M8) never decides in Rust or in the WebView. The click becomes a `NotificationAction` event; the app sends it to the server `ApprovalStore` (`answerNotificationAction` in `@duckbot/data`). A second answer gets `409` and shows "Already answered". Windows and Linux show a notification without buttons (`notify_approval` returns `false`).
+- A click on a notification without buttons comes from the plugin (`on_action`, `notify_actions::on_click`). It shows the window and sends `open` with the Desk item. `DesktopAlerts` in `@duckbot/features` decides when to show an alert. `Run started` comes from Rust (`bridge/mod.rs`) and reads no setting.
 - Theme (M8): `app_set_theme` sets the native window theme (`light`, `dark`, or `system`); the WebView follows `createDocumentTheme`.
 - Read [bridge.md](../../docs/architecture/bridge.md) and [bridge-protocol.md](../../docs/architecture/bridge-protocol.md) before Bridge work. Never edit the protocol from here.
 - Bridge: the relay can only send the 5 protocol commands. Folders are added only through the native picker in Rust (`bridge_folders_add`); the WebView never sends a path. Every `projectDir` (and its repository root) must canonicalize inside an allowed folder.

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PUBLISH_REPORT_TOOL } from "./collaboration";
 import { APP_APPROVAL_TOOL, MCP_RUN_TOOL, mustReadApproval, SKILL_SCRIPT_TOOL, TERMINAL_TOOL } from "./proactivity";
+import { deskItemNotifies, type DeskItem } from "./desk";
 import { Id } from "./ids";
 import { DEFAULT_WARNING_LEVEL, WarningLevel } from "./usage";
 import { NotificationKind, NotificationPreferences } from "./user";
@@ -161,6 +162,26 @@ export function notificationKindForDesk(type: string): NotificationKind | null {
     default:
       return null;
   }
+}
+
+/** The alert of a routine result or a Channel reply, for `Everything`. */
+export const RESULT_BODY = "Finished something.";
+
+/**
+ * The alert of the Desktop app for one new Desk item, or `null`. `approve`: the alert can have `Approve` and
+ * `Deny`, with the same rule as a push. A click on the alert only opens the item.
+ */
+export function desktopAlert(
+  item: Pick<DeskItem, "type" | "state" | "refId" | "meta">,
+  settings: Pick<NotificationSettings, "needsYou" | "doneWhileAway">,
+  bot: { name: string; slug: string },
+): { title: string; body: string; approve: boolean } | null {
+  if (item.meta["quiet"]) return null;
+  if (item.type === "routine" || item.type === "channel-reply")
+    return settings.doneWhileAway ? { title: bot.name, body: RESULT_BODY, approve: false } : null;
+  const kind = notificationKindForDesk(item.type);
+  if (!kind || !deskItemNotifies(item) || !settings.needsYou) return null;
+  return { ...notificationText(kind, bot.name), approve: !!notificationApproval(item, bot.slug).approval };
 }
 
 /**

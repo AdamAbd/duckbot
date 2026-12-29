@@ -258,7 +258,7 @@ M23: `useDeleteBot({ onDone, onFailed })` (`onDone` gets `deleted` or `deleting`
 
 M8: `useEmailSettings({ enabled? })`, `useUpdateEmailSettings`. Theme: `useUpdateMe` with `{ theme }`. `FeaturesRoot` applies the stored Theme through `Platform.applyTheme?(choice)` (web and Desktop: `createDocumentTheme()` toggles `.dark`, `color-scheme`, and `data-theme`, and follows `prefers-color-scheme` under `system`; Desktop also sets the native window theme; mobile: `Uniwind.setTheme`). The last choice is cached in storage key `duckbot.theme` so the first paint is right.
 
-Platform (M8 Desktop): `NotificationInput.approval?: { deskItemId, bot }` asks for a native notification with Approve and Deny (macOS). `Platform.onNotificationAction?(handler)` delivers `{ deskItemId, bot, action: "approve" | "deny" | "open" }`. The app calls `answerNotificationAction`, which resolves through `POST /api/bots/:bot/approvals/:id`; a second answer is `already-answered`.
+Platform (M8 Desktop): `NotificationInput.approval?: { deskItemId, bot }` asks for a native notification with Approve and Deny (macOS). `NotificationInput.deskItemId` is the item that a click opens. `Platform.onNotificationAction?(handler)` delivers `{ deskItemId, bot, action: "approve" | "deny" | "open" }`. The app calls `answerNotificationAction`, which resolves through `POST /api/bots/:bot/approvals/:id`; a second answer is `already-answered`.
 
 Live state: `useLiveState(store)`, `useActiveTurn(store, threadId)`, and `useLiveInvalidation` (refetches messages, turns, approvals, conversations, and Desk on `duckbot.*` events, and uses the values that an event has). Feed the store from `useChat({ onCustomEvent })`.
 
@@ -298,7 +298,7 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 | `duckbot.steer-read` | `{ threadId, runId, messageIds }`. Drop `Waiting…`. |
 | `duckbot.error` | `{ runId, code, message }`. A refused frame. |
 | `duckbot.desk-updated` | `{ deskItemId }`. A Desk item was added or changed; refetch Desk. |
-| `duckbot.notification` | `{ kind, title, body, deskItemId, botId }`. Show a toast (web) or a native notification (Desktop). Fixed sentences only: never chat text, Memory, or Secret values. |
+| `duckbot.notification` | `{ kind, title, body, deskItemId, botId }`. Show a toast (web and mobile). The Desktop app reads Desk for its alerts (`useDesk({}, { background: true })`). Fixed sentences only: never chat text, Memory, or Secret values. |
 | `duckbot.coding-output` | `{ runId, threadId, seq, type, text, tool, at }`. Live Coding Agent Run output, redacted of Secret values (M3). |
 | `duckbot.coding-run` | `{ run: CodingRun }`. A Coding Agent, terminal, or Skill script Run was created or changed (M3). |
 

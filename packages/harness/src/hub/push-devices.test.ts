@@ -162,3 +162,28 @@ it("notifies also when D1 fails one time", async () => {
   w.state.failures = 1;
   expect(await w.notified()).toEqual(["phone-a-token-0123"]);
 });
+
+it("keeps that the User saw a request in the open chat, and finds an item by its Approval (#223)", async () => {
+  const w = world();
+  const put = (refId: string, notify?: boolean) =>
+    w.hub.putDeskItem({
+      type: "approval",
+      refId,
+      botId: "bot_1",
+      title: "Send",
+      meta: { toolName: "echo_send" },
+      notify,
+    });
+  expect((await put("apr_seen", false)).meta).toMatchObject({ quiet: "1", toolName: "echo_send" });
+  // The Bot can repeat the call after the User left the chat.
+  expect((await put("apr_seen", true)).meta).toHaveProperty("quiet");
+  const alerted = await put("apr_new");
+  expect(alerted.meta).not.toHaveProperty("quiet");
+  expect((await put("apr_new", false)).meta).not.toHaveProperty("quiet");
+
+  await w.hub.setDeskItemState("approval", "apr_new", "resolved");
+  await w.hub.dismissDeskItem(alerted.id);
+  expect(await w.hub.getDeskItem(alerted.id)).toMatchObject({ refId: "apr_new", state: "resolved" });
+  expect((await w.hub.getDeskItem("apr_new"))?.id).toBe(alerted.id);
+  expect(await w.hub.getDeskItem("apr_unknown")).toBeNull();
+});

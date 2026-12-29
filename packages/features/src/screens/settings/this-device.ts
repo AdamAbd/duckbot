@@ -2,6 +2,7 @@ import { useApiClient, useMe, usePlatform, usePushDevice, type Platform } from "
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFeaturesConfig } from "../../app/config";
 import { useOnAppFocus } from "../../app/focus";
+import type { UiStorage } from "../../app/user-text";
 
 /**
  * - `blocked`: the browser or the phone refuses notifications. Only the User can change it there.
@@ -14,6 +15,8 @@ type Failure = "check" | "on" | "off";
 
 /** The switch of the Desktop app. M43 moves it to the server. */
 const DESKTOP_KEY = "duckbot.deviceEnabled";
+/** `This Desktop` is on, as it is before the first choice. */
+export const isDesktopOn = (storage: UiStorage) => storage.get(DESKTOP_KEY) !== "off";
 /** The User who turned notifications on or off on this device, so it is not their first time. */
 const CHOSEN_KEY = "duckbot.notificationsChosen";
 
@@ -39,7 +42,7 @@ export function useThisDevice() {
   const known = useRef(false);
 
   const read = useCallback(async (): Promise<DeviceState> => {
-    if (platform.kind === "desktop") return storage.get(DESKTOP_KEY) === "off" ? "off" : "on";
+    if (platform.kind === "desktop") return isDesktopOn(storage) ? "on" : "off";
     if (platform.kind === "mobile")
       return platform.phonePush ? fromPhone(await platform.phonePush(api, "sync")) : "unsupported";
     const permission = platform.push?.permission() ?? "unsupported";
