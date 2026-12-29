@@ -57,7 +57,10 @@ function DesktopRoot() {
       desktopSidebar: navigator.userAgent.includes("Macintosh") ? "macos" : "standard",
       socialProviders,
       storage: browserStorage,
-      openWebAccount: () => platform.openExternal(apiBaseUrl + "/?settings=account&show=sign-in"),
+      openWebAccount: (page) =>
+        platform.openExternal(
+          `${apiBaseUrl}/?settings=account&${page === "download" ? "data=download" : "show=sign-in"}`,
+        ),
       setTitle: (title) => void (document.title = title),
     }),
     [socialProviders, platform, apiBaseUrl],

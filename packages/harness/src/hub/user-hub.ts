@@ -101,6 +101,7 @@ import {
   localDayKey,
   suggestMcpActionClass,
   type AppCatalogItem,
+  type DataDownload,
   type AppConnection,
   type AppConnectLink,
   type AppDetails,
@@ -209,6 +210,8 @@ import { resolveVapidKeys, sendWebPush, type PushOutcome } from "../notification
 import type { BotAgent } from "../bot/bot-agent";
 import { deleteUnusedPictures, PICTURE_CLEANUP_SECONDS } from "./account-pictures";
 import { BotDeletions } from "../bot/bot-deletion";
+import { DataDownloads } from "../data-download/data-downloads";
+import { HUB_TABLES, readExportPage } from "../data-download/tables";
 import type { ChannelDO } from "../channels/channel-do";
 import type { GroupDO } from "../groups/group-do";
 import type { DesktopRelay } from "../relay/desktop-relay";
@@ -402,6 +405,7 @@ const NO_ONBOARDING: StoredOnboarding = {
 export class UserHub extends Agent<HarnessEnv> {
   private db!: DrizzleSqliteDODatabase<typeof schema>;
   private deletions!: BotDeletions;
+  private downloads!: DataDownloads;
   /** Answers in progress, by Secret request id. */
   private readonly working = new Map<string, Promise<unknown>>();
 
@@ -418,6 +422,10 @@ export class UserHub extends Agent<HarnessEnv> {
     void this.deletions
       .recover()
       .catch((error: unknown) => logEvent("warn", "bot.delete_recover_failed", errorFields(error)));
+    this.downloads = this.createDownloads();
+    void this.downloads
+      .recover()
+      .catch((error: unknown) => logEvent("warn", "data_download.recover_failed", errorFields(error)));
     // A restart can come after an answer is saved, and before the Bot gets it.
     for (const id of this.untoldAnswers()) void this.tellBot(id);
   }
@@ -474,6 +482,100 @@ export class UserHub extends Agent<HarnessEnv> {
   /** Scheduled by `BotDeletions`. Never rename: stored alarms use this name. */
   async continueBotDeletion(payload: { botId: string }): Promise<void> {
     await this.deletions.resume(payload.botId);
+  }
+
+  // --------------------------------------------------- Download your data (M42)
+
+  private createDownloads(): DataDownloads {
+    const { env } = this;
+    const stub = <T>(ns: DurableObjectNamespace, name: string) =>
+      getAgentByName(ns as unknown as DurableObjectNamespace<Agent<HarnessEnv>>, name) as unknown as Promise<T>;
+    return new DataDownloads({
+      db: this.db,
+      userId: this.userId,
+      env,
+      botPage: async (id, table, after) =>
+        (await stub<BotAgent>(env.BotAgent, botAgentName(this.userId, id))).exportPage(table, after),
+      groupPage: async (id, table, after) =>
+        (await stub<GroupDO>(env.GroupDO, groupObjectName(this.userId, id))).exportPage(table, after),
+      channelPage: async (id, table, after) =>
+        (await stub<ChannelDO>(env.ChannelDO, channelObjectName(this.userId, id))).exportPage(table, after),
+      hubPage: (table, after) => readExportPage(this.ctx.storage.sql, HUB_TABLES[table], after),
+      secrets: () => this.allSecretValues(),
+      tell: (id, result) => this.tellDownload(id, result),
+      closeDesk: (id, why) => {
+        const { deskItems: t } = schema;
+        const item = and(eq(t.type, "data-download"), eq(t.refId, id));
+        if (why === "gone") this.db.delete(t).where(item).run();
+        else this.resolveDeskItemByRef("data-download", id, "expired");
+      },
+      schedule: async (delayMs, id) =>
+        (await this.schedule(new Date(Date.now() + delayMs), "continueDataDownload", { id })).id,
+      cancel: (id) => this.cancelSchedule(id),
+      now: () => Date.now(),
+    });
+  }
+
+  /** The values of the Vault, and the tokens of the MCP sign-ins. */
+  private async allSecretValues(): Promise<string[]> {
+    // Without the master key nothing opens, and then nothing can be removed.
+    await resolveMasterKey(this.env);
+    const values = await this.secretValuesForRedaction({ complete: true });
+    for (const { id, oauth } of this.db
+      .select()
+      .from(schema.mcpServers)
+      .where(isNotNull(schema.mcpServers.oauth))
+      .all()) {
+      // Nobody can read the tokens of a sign-in that does not open. The check for texts that look like a key stays.
+      const connection = await this.unseal<McpOAuthConnection>(oauth, id, MCP_OAUTH).catch(() => null);
+      if (connection) values.push(...secretsOf(connection));
+    }
+    return values;
+  }
+
+  /** Each Desk item has a Bot. The Chief of Staff is always there. */
+  private async tellDownload(id: string, result: "ready" | "failed"): Promise<void> {
+    const chief = await this.env.DB.prepare(
+      "SELECT id FROM bots WHERE user_id = ?1 AND role = 'chief-of-staff' LIMIT 1",
+    )
+      .bind(this.userId)
+      .first<{ id: string }>();
+    if (!chief) return;
+    await this.putDeskItemImpl({
+      type: "data-download",
+      botId: chief.id,
+      refId: id,
+      title: result === "ready" ? "Your file is ready" : "Could not prepare your file",
+      body: result === "ready" ? "You can download it for 7 days." : "Nothing changed in your account.",
+      meta: { result },
+    });
+  }
+
+  async getDataDownload(): Promise<DataDownload> {
+    return this.downloads.view();
+  }
+
+  async startDataDownload(): Promise<DataDownload> {
+    return this.downloads.start();
+  }
+
+  async stopDataDownload(id: string): Promise<DataDownload> {
+    return this.keepAliveWhile(() => this.downloads.stop(id));
+  }
+
+  /** The R2 object of a file that this User can download now. */
+  async dataDownloadFile(id: string): Promise<{ key: string; name: string } | null> {
+    return this.downloads.file(id);
+  }
+
+  /** For the account deletion: ends the work and deletes each file and each part. Safe to repeat. */
+  async deleteDataDownloads(): Promise<void> {
+    await this.keepAliveWhile(() => this.downloads.deleteAll());
+  }
+
+  /** Scheduled by `DataDownloads`. Never rename: stored alarms use this name. */
+  async continueDataDownload(payload: { id: string }): Promise<void> {
+    await this.keepAliveWhile(() => this.downloads.resume(payload.id));
   }
 
   /** A late write must not bring data of a deleted Bot back. */

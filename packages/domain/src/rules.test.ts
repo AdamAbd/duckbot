@@ -102,6 +102,7 @@ describe("Desk", () => {
     expect(deskSectionFor({ type: "approval", state: "expired" })).toBe("done-while-away");
     expect(deskSectionFor({ type: "dreaming", state: "open" })).toBe("done-while-away");
     expect(deskSectionFor({ type: "usage-warning", state: "open" })).toBe("needs-you");
+    expect(deskSectionFor({ type: "data-download", state: "open" })).toBe("done-while-away");
     expect(PHASE_1_DESK_TYPES).toHaveLength(7);
   });
 });

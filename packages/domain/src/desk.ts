@@ -11,12 +11,13 @@ export const DeskItemType = z.enum([
   "routine",
   "channel-reply",
   "dreaming",
+  "data-download",
 ]);
 export type DeskItemType = z.infer<typeof DeskItemType>;
 
-/** Phase 1 supports seven types; `channel-reply` arrives in Phase 2 (M6). */
+/** Phase 1 supports seven types; `channel-reply` arrives in Phase 2 (M6) and `data-download` in Phase 3 (M42). */
 export const PHASE_1_DESK_TYPES: ReadonlyArray<DeskItemType> = DeskItemType.options.filter(
-  (t) => t !== "channel-reply",
+  (t) => t !== "channel-reply" && t !== "data-download",
 );
 
 export const DeskSection = z.enum(["needs-you", "done-while-away"]);
@@ -63,6 +64,7 @@ export function deskSectionFor(item: Pick<DeskItem, "type" | "state">): DeskSect
     case "routine":
     case "channel-reply":
     case "dreaming":
+    case "data-download":
       return "done-while-away";
   }
 }

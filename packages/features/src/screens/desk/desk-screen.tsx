@@ -42,10 +42,12 @@ import {
 import { Inbox, ListFilter } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AppPage } from "../../app/app-page";
+import { useFeaturesConfig } from "../../app/config";
 import { useDocumentTitle } from "../../app/route-frame";
 import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
 import { approvalDescription, approvalResult, approvalRows, emailPreview } from "../chat/thread-model";
 import { SecretRequestBlock } from "../chat/secret-card";
+import { useDataDownloadActions } from "../settings/data-download";
 import { deskFilterOf, useRememberDeskFilter } from "./desk-filter";
 import { FilterPill } from "./filter-pill";
 import { LoadFailure, Loaded } from "./load-failure";
@@ -69,6 +71,7 @@ const TYPE_LABELS: Record<DeskItemType, string> = {
   routine: "Routines",
   "channel-reply": "Channel replies",
   dreaming: "Dreaming",
+  "data-download": "Downloads",
 };
 const TYPE_OPTIONS = [
   { value: "all", label: "All types" },
@@ -368,6 +371,8 @@ function DeskItemCard({ item, bot, onClose }: { item: DeskItem; bot: Bot | undef
   const dismiss = useDismissDeskItem();
   const missed = useResolveMissedRun();
   const proposal = useResolveProposal(bot?.slug ?? "");
+  const file = useDataDownloadActions();
+  const { openWebAccount } = useFeaturesConfig();
   const slug = bot?.slug ?? "";
   const open = item.state === "open";
   const at = hm(item.updatedAt, tz);
@@ -541,6 +546,27 @@ function DeskItemCard({ item, bot, onClose }: { item: DeskItem; bot: Bot | undef
         },
       };
       break;
+    case "data-download": {
+      // M42: about the account, so the card does not have the name of the Bot that keeps it.
+      const ready = item.meta.result === "ready";
+      props = {
+        ...common,
+        bot: "Duck Bot",
+        kind: item.state === "expired" ? "expired" : "done",
+        source: `Account · ${at}`,
+        ...(item.state === "expired" ? { body: "The 7 days are over. The file is deleted." } : {}),
+        secondaryAction: gotIt,
+        ...(!ready || item.state === "expired"
+          ? { primaryAction: { label: ready ? "Prepare a new file" : "Try again", onAction: file.openDialog } }
+          : {
+              primaryAction: {
+                label: openWebAccount ? "Download on web" : "Download",
+                onAction: () => void file.download(item.refId),
+              },
+            }),
+      };
+      break;
+    }
     default:
       props = {
         ...common,

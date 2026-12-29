@@ -78,6 +78,7 @@ Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service ca
 | `routine` | Done while you were away | Routine results | 1 (M2) |
 | `channel-reply` | Done while you were away | Channel replies | 2 (M6) |
 | `dreaming` | Done while you were away | Dreaming summaries | 1 (M2) |
+| `data-download` | Done while you were away | The file of `Download your data` is ready, or it failed | 3 (M42) |
 
 `/desk?item=<id>` opens Desk at one item. The id is a Desk item id, or the id of an Approval from the Task detail. Notifications use this route.
 
@@ -168,7 +169,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 - `?settings=account&show=sign-in` — Ways to sign in: link, unlink, and `Change password`. `&edit=password` sets the first password. The dialog `Change password` has no address. The name is `show`, because `view` belongs to Tasks and to the Bot Panel. After a link that failed, the provider sends the browser here with `&linkFailed=<provider>&error=<code>`. The page shows the reason one time and removes these parameters. After `Confirm it's you` with a linked method, it opens with `&confirmed=1` or `&confirmFailed=<provider>&error=<code>`. The action continues only if this browser started it in the last 10 minutes. The mobile app and the Desktop open this address in the browser, without a session token
 - `?settings=account&show=devices` — Where the User is logged in: this device, then the other devices with `Log out` and `Log out all`. After `Confirm it's you` with a linked method, it opens with `&confirmed=1` or `&confirmFailed=<provider>`, as for `show=sign-in`
 - `?settings=account&show=agents` — Coding Agents with access through the MCP Control Plane. Before #217, this list was in `?settings=apps`, and that address opens the App catalog
-- `?settings=account&data=download` — Download the User data. `&data=delete` deletes the account in two steps ([M42](../roadmap/phase-3-account.md))
+- `?settings=account&data=download` — Download the User data (#227). It opens the state of now: the form, the progress, or the ready file. After `Confirm it's you` with a linked method, it opens with `&confirmed=1` or `&confirmFailed=<provider>`. Desktop and mobile open this address in the browser for the download. `&data=delete` deletes the account in two steps ([M42](../roadmap/phase-3-account.md))
 - `?settings=account&view=server` — The User's own server: version, backups, and commands. Hidden on the Duck Bot server ([M11](../roadmap/phase-3.md))
 - `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login)
 - `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). The old address `?settings=account#notifications` opens this tab too. The dialog closes with Back

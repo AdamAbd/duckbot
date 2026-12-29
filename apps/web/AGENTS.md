@@ -88,6 +88,12 @@ M23 notes (Delete Bot):
 
 - D1 migration `0006_same_moonstone` adds `bots.deleting_at`. Each Bot lookup reads it, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it.
 
+M42 notes (Download your data):
+
+- The `UserHub` migration `0018_data_download` adds three tables. It only adds, and it runs by itself. No new binding and no new secret.
+- Deploy the Worker before the Desktop and mobile apps, because they open `?settings=account&data=download` on the web.
+- E2E: `vp run web#e2e e2e/data-download.e2e.ts` (ports 3188, 4188, 4288).
+
 M20 notes (conversation list):
 
 - D1 migration `0007_narrow_riptide` adds the conversation summary to `bots`, `groups`, and `channels`, and the table `open_approvals`. Each Bot lookup reads the new columns, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. It only adds, so the earlier version continues to work.

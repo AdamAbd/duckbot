@@ -162,7 +162,8 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     description: "Your sign-in and email on all devices.",
     icon: UserRound,
     pages: [
-      { reads: ["edit"], Page: AccountPage },
+      // `confirmed` and the others: the return from `Confirm it's you` for `Download your data`.
+      { reads: ["edit", "data", "confirmed", "confirmFailed", "error", "error_description"], Page: AccountPage },
       {
         when: SIGN_IN,
         // `linkFailed` is the provider, and Better Auth adds `error` and `error_description`.
@@ -193,6 +194,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       },
       { label: "Agents with access", words: ["Coding Agent", "MCP"], params: AGENTS },
       { label: "Allowed senders", words: ["email", "Bot address"] },
+      { label: "Download your data", words: ["export", "ZIP", "copy"], params: { data: "download" } },
       { label: "Log out", words: ["sign out"] },
       { label: "Delete account" },
     ],

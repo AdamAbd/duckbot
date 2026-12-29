@@ -64,6 +64,9 @@ it("keeps each Desk action, with the main action first", async () => {
         item("approval", "expired", "Old approval"),
         item("routine", "done", "Routine"),
         item("dreaming", "done", "Dream"),
+        item("data-download", "open", "Your file is ready", { result: "ready" }),
+        item("data-download", "expired", "Old file", { result: "ready" }),
+        item("data-download", "open", "Could not prepare your file", { result: "failed" }),
       ],
     }),
   });
@@ -85,6 +88,9 @@ it("keeps each Desk action, with the main action first", async () => {
     ["Old approval", ["Open chat", "Got it"]],
     ["Routine", ["Open chat", "Got it"]],
     ["Dream", ["See changes", "Got it"]],
+    ["Your file is ready", ["Download", "Got it"]],
+    ["Old file", ["Prepare a new file", "Got it"]],
+    ["Could not prepare your file", ["Try again", "Got it"]],
   ] as const)
     expect((await card(title)).getAllByRole("button").map((b) => b.textContent)).toEqual(labels);
   expect(screen.getByRole("heading", { name: "Needs you" }).parentElement?.textContent).toBe("Needs you5");

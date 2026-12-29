@@ -15,6 +15,7 @@ import {
   ComputerView,
   ConfirmPairingInput,
   ConversationSummary,
+  DataDownload,
   DesktopView,
   PairingPollResponse,
   PairingStartRequest,
@@ -224,6 +225,8 @@ export const DeskQuery = z.object({
   type: DeskItemType.optional(),
   /** A Desktop app asks: it is open, and it shows the test in the answer. */
   desktop: z.literal("1").optional(),
+  /** See `KNOWS_DATA_DOWNLOAD`. */
+  downloads: z.string().optional(),
 });
 /** M2 query shapes. */
 export const ChangelogQuery = z.object({
@@ -430,6 +433,36 @@ export const API = {
     response: AccountPictureResponse,
     summary:
       "Save or replace the account picture. The body is the picture, not JSON. Use `ApiClient.setAccountPicture`.",
+  }),
+  dataDownload: route({
+    method: "GET",
+    path: "/api/me/data-download",
+    body: undefined,
+    response: DataDownload,
+    summary: "State of `Download your data`: no file, in preparation with its progress, ready, or failed.",
+  }),
+  startDataDownload: route({
+    method: "POST",
+    path: "/api/me/data-download",
+    body: undefined,
+    response: DataDownload,
+    summary:
+      "Prepare one ZIP file with all data of the account, in the background. During the work it gives the same state. A new file replaces the old one. Needs a sign-in from the last day.",
+  }),
+  stopDataDownload: route({
+    method: "DELETE",
+    path: "/api/me/data-download",
+    body: undefined,
+    response: DataDownload,
+    summary: "`Stop` (`?id=`): end the work and delete each part of the file. A ready file stays.",
+  }),
+  dataDownloadFile: route({
+    method: "GET",
+    path: "/api/me/data-download/file",
+    body: undefined,
+    response: z.instanceof(Blob),
+    summary:
+      "The ZIP file (`?id=`), not JSON. 404 after 7 days and for a different User. Needs a sign-in from the last day. Use `ApiClient.dataDownloadUrl`.",
   }),
   removeAccountPicture: route({
     method: "DELETE",

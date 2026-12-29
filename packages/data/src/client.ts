@@ -2,6 +2,7 @@ import { webSocket } from "@tanstack/ai-client";
 import {
   deviceTimeZone,
   KNOWS_CUSTOM_PROVIDERS,
+  KNOWS_DATA_DOWNLOAD,
   KNOWS_VENDORS,
   SPEECH_CUT_HEADER,
   type ConversationKind,
@@ -427,6 +428,11 @@ export function createApiClient(options: ApiClientOptions) {
       return response.parse(await res.json());
     },
     removeAccountPicture: () => call("removeAccountPicture"),
+    getDataDownload: () => call("dataDownload"),
+    startDataDownload: () => call("startDataDownload"),
+    stopDataDownload: (id: string) => call("stopDataDownload", { query: { id } }),
+    /** Address of the ZIP file, for the browser. It can be much larger than the memory, so nothing here reads it. */
+    dataDownloadUrl: (id: string) => `${base}${API.dataDownloadFile.path}?id=${encodeURIComponent(id)}`,
     listBots: () => call("listBots"),
     getBot: (bot: string) => call("getBot", { params: { bot } }),
     setReaction: (bot: string, id: string, emoji: string | null) =>
@@ -465,7 +471,8 @@ export function createApiClient(options: ApiClientOptions) {
       call("suggestions", { params: { bot }, query: { trigger, q } }),
 
     // ---- Desk, Usage, onboarding ----
-    listDesk: (filter: { bot?: string; type?: string; desktop?: "1" } = {}) => call("listDesk", { query: filter }),
+    listDesk: (filter: { bot?: string; type?: string; desktop?: "1" } = {}) =>
+      call("listDesk", { query: { ...filter, [KNOWS_DATA_DOWNLOAD.name]: KNOWS_DATA_DOWNLOAD.value } }),
     getUsage: (days?: number) => call("getUsage", { query: { days: days === undefined ? undefined : String(days) } }),
     dismissDeskItem: (id: string) => call("dismissDeskItem", { params: { id } }),
     getDeskItem: (id: string) => call("getDeskItem", { params: { id } }),
