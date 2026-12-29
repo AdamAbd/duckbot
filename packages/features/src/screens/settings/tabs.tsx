@@ -18,6 +18,7 @@ import { AgentsPage } from "./pages/agents";
 import { AppDetailsPage } from "./pages/app";
 import { AppsPage, ConnectedAppsPage } from "./pages/apps";
 import { ComputersPage } from "./pages/computers";
+import { DevicesPage } from "./pages/devices";
 import { GeneralPage } from "./pages/general";
 import { AddMcpPage, McpReviewPage } from "./pages/mcp";
 import { ModelsBar, ModelsPage } from "./pages/models";
@@ -114,6 +115,7 @@ const CONNECTED_APPS = { show: "connected" };
 
 /** Detail pages of Account. */
 const SIGN_IN = { show: "sign-in" };
+const DEVICES = { show: "devices" };
 const AGENTS = { show: "agents" };
 
 /** Settings → Models with the `Advanced` part open. */
@@ -163,6 +165,12 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         title: "Ways to sign in",
         Page: SignInMethodsPage,
       },
+      {
+        when: DEVICES,
+        reads: ["confirmed", "confirmFailed", "error", "error_description"],
+        title: "Where you're logged in",
+        Page: DevicesPage,
+      },
       { when: AGENTS, title: "Agents with access", Page: AgentsPage },
     ],
     settings: [
@@ -171,6 +179,11 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         label: "Ways to sign in",
         words: ["sign-in methods", "Google", "GitHub", "password", "change password"],
         params: SIGN_IN,
+      },
+      {
+        label: "Where you're logged in",
+        words: ["devices", "sessions", "sign out", "phone", "Log out all"],
+        params: DEVICES,
       },
       { label: "Agents with access", words: ["Coding Agent", "MCP"], params: AGENTS },
       { label: "Allowed senders", words: ["email", "Bot address"] },

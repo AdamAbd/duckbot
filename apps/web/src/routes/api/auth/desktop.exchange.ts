@@ -10,7 +10,7 @@ export const Route = createFileRoute("/api/auth/desktop/exchange")({
       POST: async ({ request }) => {
         const input = await parseBody(request, DesktopExchangeInput);
         if (input instanceof Response) return input;
-        return desktopExchange(input.code);
+        return desktopExchange(input.code, request.headers);
       },
     },
   },

@@ -273,6 +273,29 @@ describe("BotSocket", () => {
     });
   });
 
+  it("tells why the server closed the socket", () => {
+    const onClosed = vi.fn();
+    const s = new BotSocket({
+      api,
+      bot: "chief-of-staff",
+      bearer: false,
+      WebSocketImpl: FakeWebSocket as unknown as typeof WebSocket,
+      onClosed,
+    });
+    s.start();
+    const close = () => {
+      const { onclose } = FakeWebSocket.instances.at(-1)!;
+      (onclose as unknown as (event: { code: number }) => void)({ code: 4401 });
+    };
+    return vi
+      .waitFor(() => expect(FakeWebSocket.instances.length).toBeGreaterThan(0))
+      .then(() => {
+        close();
+        s.stop();
+        expect(onClosed).toHaveBeenCalledExactlyOnceWith({ code: 4401 });
+      });
+  });
+
   it("reconnects after a drop", async () => {
     const s = socket();
     const statuses: string[] = [];

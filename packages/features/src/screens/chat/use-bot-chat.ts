@@ -4,6 +4,7 @@ import {
   activeTurn,
   createLiveStore,
   queryKeys,
+  readSessionAgain,
   useApiClient,
   useApprovals,
   useCodingRuns,
@@ -43,8 +44,15 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
   const userText = useUserText();
   const { outbox, items: unsent } = useOutbox(draftKey);
   const socket = useMemo(
-    () => new BotSocket({ api, bot, bearer: platform.tokens !== null, maySend: () => userText.isOpen }),
-    [api, bot, platform.tokens, userText],
+    () =>
+      new BotSocket({
+        api,
+        bot,
+        bearer: platform.tokens !== null,
+        maySend: () => userText.isOpen,
+        onClosed: (event) => readSessionAgain(qc, event),
+      }),
+    [api, bot, platform.tokens, qc, userText],
   );
   const store = useMemo(() => createLiveStore(), [socket]);
   const [status, setStatus] = useState<SocketStatus>(socket.status);

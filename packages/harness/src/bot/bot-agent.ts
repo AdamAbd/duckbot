@@ -76,7 +76,7 @@ import {
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/bot-agent";
 import { chat, EventType, fromSpecTokenUsage, type StreamChunk } from "@tanstack/ai";
-import { Agent, getAgentByName, type Connection, type WSMessage } from "agents";
+import { Agent, getAgentByName, type Connection, type ConnectionContext, type WSMessage } from "agents";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import {
@@ -111,7 +111,15 @@ import { SecretLedger } from "../permissions/redaction";
 import { proactivityHooks, type BackgroundRunRequest, type BackgroundRunResult, type BotHandle } from "../seams";
 import { skillInvocation } from "../skills/github";
 import { APPROVAL_LINE, Conversation, CONVERSATION_RETRY_SECONDS, SECRET_LINE } from "../surfaces/conversation";
-import { encodeChunk, encodeSyncEvent, parseClientFrame, SYNC_EVENTS, type ResumeFrameItem } from "../surfaces/ws-hub";
+import {
+  closeSessionSockets,
+  encodeChunk,
+  encodeSyncEvent,
+  parseClientFrame,
+  sessionTags,
+  SYNC_EVENTS,
+  type ResumeFrameItem,
+} from "../surfaces/ws-hub";
 import { collectTools } from "../tools";
 import {
   appTools,
@@ -692,6 +700,22 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   // ----------------------------------------------------------- chat socket
 
+  override getConnectionTags(_connection: Connection, { request }: ConnectionContext): string[] {
+    return sessionTags(request);
+  }
+
+  /** The User logged out these sessions (#226). */
+  async closeSessions(sessionIds: string[]): Promise<void> {
+    closeSessionSockets(this, sessionIds);
+  }
+
+  /** A closing connection stays in the list until its client answers, and `send` on it throws. */
+  private openConnection(id: string | null | undefined): Connection | undefined {
+    const connection = id ? this.getConnection(id) : undefined;
+    // 2 = closing, 3 = closed.
+    return connection && connection.readyState >= 2 ? undefined : connection;
+  }
+
   override onConnect(connection: Connection): void {
     if (this.deletion) {
       connection.close(1000, "Bot deleted");
@@ -708,6 +732,8 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   override async onMessage(connection: Connection, message: WSMessage): Promise<void> {
+    // 2 = closing: the session ended, and the client did not answer yet.
+    if (connection.readyState >= 2) return;
     const frame = await parseClientFrame(message as string | ArrayBuffer);
     if (frame.kind === "invalid") {
       logEvent("warn", "ws.invalid_frame", { botId: this.ids.botId, reason: frame.reason });
@@ -778,8 +804,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   ): void {
     const id = userMessageId(runId);
     if (this.db.select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.id, id)).get()) {
-      const again = connectionId ? this.getConnection(connectionId) : undefined;
-      again?.send(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: id }));
+      this.openConnection(connectionId)?.send(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: id }));
       return;
     }
     // An email Run never reads the chat, because its sender can be a different person.
@@ -907,7 +932,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     active.seq += 1;
     const redacted = active.ledger.redact(JSON.stringify(chunk));
     this.db.insert(schema.turnChunks).values({ runId: active.runId, seq: active.seq, chunk: redacted }).run();
-    const origin = active.originConnectionId ? this.getConnection(active.originConnectionId) : undefined;
+    const origin = this.openConnection(active.originConnectionId);
     if (origin) origin.send(redacted);
     const mirror = encodeSyncEvent(SYNC_EVENTS.runChunk, {
       runId: active.runId,

@@ -20,6 +20,7 @@ export * from "./collaboration";
 export * from "./conversation";
 export * from "./custom-provider";
 export * from "./desk";
+export * from "./device";
 export * from "./email";
 export * from "./ids";
 export * from "./markdown";

@@ -23,6 +23,7 @@ import type {
   ConversationSummary,
   Delegation,
   GroupView,
+  LoggedInDevice,
   ModelCatalog,
   ModelFavorites,
   ModelRef,
@@ -32,7 +33,15 @@ import type {
   TaskStatus,
   TaskView,
 } from "@duckbot/domain";
-import { isFavorite, isOpenDelegation, MODEL_CATALOG, modelKey, withCustomModels, withFavorite } from "@duckbot/domain";
+import {
+  isFavorite,
+  isOpenDelegation,
+  MODEL_CATALOG,
+  modelKey,
+  SESSION_ENDED_CLOSE_CODE,
+  withCustomModels,
+  withFavorite,
+} from "@duckbot/domain";
 import { DUCKBOT_EVENTS, parseDuckbotEvent, type ConversationUpdatedValue } from "./ws";
 import {
   createContext,
@@ -112,6 +121,7 @@ export const queryKeys = {
       : (["tasks", bot ?? "all", status ?? "all"] as const),
   task: (task: string) => ["tasks", "one", task] as const,
   agents: ["control-plane", "agents"] as const,
+  devices: ["devices"] as const,
   notificationSettings: ["settings", "notifications"] as const,
   emailSettings: ["settings", "email"] as const,
   vapidKey: ["notifications", "vapid-key"] as const,
@@ -633,6 +643,37 @@ export function clearSessionCache(qc: QueryClient) {
     qc.removeQueries({ predicate: (q) => q.queryHash !== ME_QUERY_HASH });
     qc.getMutationCache().clear();
   });
+}
+
+/** The server closed a socket because its session ended. `me` then answers 401. */
+export function readSessionAgain(qc: QueryClient, closed: { code?: number } | undefined): void {
+  if (closed?.code !== SESSION_ENDED_CLOSE_CODE) return;
+  void qc.refetchQueries({ queryKey: queryKeys.me, exact: true }, { cancelRefetch: false });
+}
+
+/**
+ * Runs when the session of a signed-in User ended on another device. A failed refresh keeps the old data of `me`, so
+ * without this the app stays open with errors. `me` decides: a 401 of another request only loads it again.
+ */
+export function useSessionEnded(listener: () => void) {
+  const qc = useQueryClient();
+  useEffect(() => {
+    const onError = (error: unknown, isMe: boolean) => {
+      if (!isUnauthorizedError(error) || !qc.getQueryData(queryKeys.me)) return;
+      if (isMe) listener();
+      else void qc.refetchQueries({ queryKey: queryKeys.me, exact: true }, { cancelRefetch: false });
+    };
+    const stops = [
+      qc.getQueryCache().subscribe((event) => {
+        if (event.type === "updated" && event.action.type === "error")
+          onError(event.action.error, event.query.queryHash === ME_QUERY_HASH);
+      }),
+      qc.getMutationCache().subscribe((event) => {
+        if (event.type === "updated" && event.action.type === "error") onError(event.action.error, false);
+      }),
+    ];
+    return () => stops.forEach((stop) => stop());
+  }, [qc, listener]);
 }
 
 export function useSignOut() {
@@ -1751,6 +1792,29 @@ export function useRevokeAgent() {
   });
 }
 
+/** `Where you're logged in`. Without a network, the page shows the error and does not load forever. */
+export function useDevices() {
+  const api = useApiClient();
+  return useAuthQuery({ queryKey: queryKeys.devices, queryFn: () => api.listDevices(), networkMode: "always" });
+}
+
+/** Without an ID: all other devices. */
+export function useLogOutDevice() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useCallback(
+    async (id?: string) => {
+      await (id === undefined ? api.logOutOtherDevices() : api.logOutDevice(id));
+      // The server confirmed it, also if the next load fails.
+      qc.setQueryData<LoggedInDevice[]>(queryKeys.devices, (all) =>
+        all?.filter((d) => d.current || (id !== undefined && d.id !== id)),
+      );
+      void qc.invalidateQueries({ queryKey: queryKeys.devices });
+    },
+    [api, qc],
+  );
+}
+
 /** Consent screen data for the signed query's `client_id` and `scope`. */
 export function useConsentInfo(query: { client_id: string; scope?: string } | null) {
   const api = useApiClient();
@@ -2444,8 +2508,9 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
           else void qc.invalidateQueries({ queryKey: queryKeys.conversations });
         }
       };
-      socket.onclose = () => {
+      socket.onclose = (event: CloseEvent | undefined) => {
         setConnected(false);
+        readSessionAgain(qc, event);
         if (!closed) retry = setTimeout(() => void open(), 2000);
       };
     };

@@ -3,6 +3,7 @@ import { logEvent } from "@duckbot/harness";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getOAuthState } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { eq } from "drizzle-orm";
 import { mcp } from "@better-auth/mcp";
 import { CONTROL_PLANE_OAUTH_SCOPES, CONTROL_PLANE_SCOPES, OFFLINE_ACCESS_SCOPE } from "@duckbot/domain";
 import { bearer, jwt } from "better-auth/plugins";
@@ -13,11 +14,20 @@ import { botStub, hubStub, leastUsedTint } from "./bots";
 import { db, schema } from "./db";
 import { controlPlaneIssuer, controlPlaneResource } from "./control-plane-config";
 import { env, isDevelopment } from "./env";
+import { appOfRequest } from "./device-names";
 import { CLOSED_AUTH_PATHS, isRecentSignIn, RECENT_SIGN_IN_SECONDS, SENSITIVE_AUTH_PATHS } from "./recent-sign-in";
 import { removeSignInMethod } from "./sign-in-methods";
+import { closeSockets } from "./session-sockets";
 import { finishSignIn, passwordHashOf, startSignInTry } from "./sign-in-tries";
 import { signUpTimezone } from "./sign-up-timezone";
 import { tooManyTriesText } from "./tries";
+
+/** The provider returns here after a sign-in for an app (`desktop-auth.ts`). */
+export const DESKTOP_FINISH_PATH = "/api/auth/desktop/finish";
+/** `session.appSessionId` of the browser until the app has its own session. */
+const FOR_AN_APP = "pending";
+/** `session.updatedAt` is the last use, correct to this time: one write for many requests. */
+const LAST_USE_MS = 5 * 60_000;
 
 /** DEV ONLY. Production must set BETTER_AUTH_SECRET (Secrets Store). */
 const DEV_AUTH_SECRET = "dev-only-duckbot-better-auth-secret-0000";
@@ -101,12 +111,24 @@ async function createChiefOfStaff(userId: string): Promise<void> {
 export const auth = betterAuth({
   secret: authSecret(),
   ...(env.BETTER_AUTH_URL ? { baseURL: env.BETTER_AUTH_URL } : {}),
-  // Dev is plain http on localhost.
-  ...(isDevelopment() ? { advanced: { useSecureCookies: false } } : {}),
+  advanced: {
+    // For the rate limiter and `session.ipAddress`. The default is `X-Forwarded-For`, and a client can write that one.
+    ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
+    // Dev is plain http on localhost.
+    ...(isDevelopment() ? { useSecureCookies: false } : {}),
+  },
   database: drizzleAdapter(db, { provider: "sqlite", schema }),
   emailAndPassword: { enabled: true, minPasswordLength: 8 },
   socialProviders,
-  session: { freshAge: RECENT_SIGN_IN_SECONDS },
+  session: {
+    freshAge: RECENT_SIGN_IN_SECONDS,
+    // `Where you're logged in`. See `packages/db/src/d1/auth-schema.ts`.
+    additionalFields: {
+      app: { type: "string", required: false, input: false },
+      deviceName: { type: "string", required: false, input: false },
+      appSessionId: { type: "string", required: false, input: false },
+    },
+  },
   disabledPaths: CLOSED_AUTH_PATHS,
   user: {
     additionalFields: {
@@ -153,6 +175,23 @@ export const auth = betterAuth({
     }),
   },
   databaseHooks: {
+    session: {
+      create: {
+        before: async (session, ctx) => {
+          // The code exchange of an app sets its own values.
+          if ((session as { app?: string | null }).app !== undefined) return;
+          const callbackURL = ctx ? (await getOAuthState())?.callbackURL : undefined;
+          return {
+            data: {
+              ...session,
+              app: appOfRequest(ctx?.headers) ?? "web",
+              ...(callbackURL?.startsWith(DESKTOP_FINISH_PATH) ? { appSessionId: FOR_AN_APP } : {}),
+            },
+          };
+        },
+      },
+      delete: { after: (session) => closeSockets(session.userId, [session.id]) },
+    },
     account: {
       create: { before: async () => ((await isConfirmation()) ? false : undefined) },
       update: { after: finishConfirmation },
@@ -247,13 +286,20 @@ export interface SessionInfo {
   };
 }
 
-export async function getSession(headers: Headers): Promise<SessionInfo | null> {
-  const session = await auth.api.getSession({ headers });
-  if (!session) return null;
+/** `isUse`: this request shows that the User uses the device. */
+export async function getSession(headers: Headers, isUse = true): Promise<SessionInfo | null> {
+  const found = await auth.api.getSession({ headers });
+  if (!found) return null;
+  const { session, user } = found;
+  if (isUse && (session.appSessionId || Date.now() - new Date(session.updatedAt).getTime() > LAST_USE_MS))
+    await db
+      .update(schema.session)
+      .set({ updatedAt: new Date(), appSessionId: null })
+      .where(eq(schema.session.id, session.id));
   return {
-    userId: session.user.id,
-    sessionId: session.session.id,
-    signedInAt: new Date(session.session.createdAt),
-    user: session.user as SessionInfo["user"],
+    userId: user.id,
+    sessionId: session.id,
+    signedInAt: new Date(session.createdAt),
+    user: user as SessionInfo["user"],
   };
 }

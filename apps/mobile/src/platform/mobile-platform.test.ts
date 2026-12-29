@@ -29,7 +29,7 @@ vi.mock("expo-file-system/legacy", () => ({
 }));
 
 vi.mock("expo-constants", () => ({
-  default: { expoConfig: { version: "0.1.0" } },
+  default: { expoConfig: { version: "0.1.0" }, deviceName: "Pixel 9" },
 }));
 
 vi.mock("expo-linking", () => ({
@@ -179,5 +179,9 @@ describe("createMobilePlatform.pickChatFiles", () => {
     mocks.requestCameraPermissionsAsync.mockResolvedValue({ granted: true });
     mocks.launchCameraAsync.mockResolvedValue({ canceled: true });
     expect(await createMobilePlatform().pickChatFiles!("camera")).toEqual([]);
+  });
+
+  it("has the app and the name of the phone for `Where you're logged in`", async () => {
+    expect(await createMobilePlatform().thisDevice!()).toEqual({ app: "android", name: "Pixel 9" });
   });
 });
