@@ -7,7 +7,7 @@ import { DEFAULT_WARNING_LEVEL, WarningLevel } from "./usage";
 import { NotificationKind, NotificationPreferences } from "./user";
 
 /**
- * Notifications (harness.md "Notifications"). Four kinds, four Surfaces. Payloads carry fixed
+ * Notifications (harness.md "Notifications"). Four Surfaces. Payloads carry fixed
  * plain sentences and ids only: never chat text, Memory, or Secret values.
  */
 
@@ -136,6 +136,8 @@ export function notificationApproval(
   return { approval: { bot, id: item.refId } };
 }
 
+const RESULT_BODY = "Finished something.";
+
 /** Fixed sentences per kind. The Bot name is the only variable part. */
 export function notificationText(kind: NotificationKind, botName: string): { title: string; body: string } {
   switch (kind) {
@@ -147,6 +149,9 @@ export function notificationText(kind: NotificationKind, botName: string): { tit
       return { title: botName, body: "A routine didn't run." };
     case "run-started":
       return { title: botName, body: "Started a Run on this Desktop." };
+    case "routine-result":
+    case "channel-reply":
+      return { title: botName, body: RESULT_BODY };
   }
 }
 
@@ -159,13 +164,47 @@ export function notificationKindForDesk(type: string): NotificationKind | null {
       return "secret-needed";
     case "missed-run":
       return "missed-run";
+    case "routine":
+      return "routine-result";
+    case "channel-reply":
+      return "channel-reply";
     default:
       return null;
   }
 }
 
-/** The alert of a routine result or a Channel reply, for `Everything`. */
-export const RESULT_BODY = "Finished something.";
+type SelectedCard = Pick<NotificationSettings, "needsYou" | "doneWhileAway">;
+
+/**
+ * The notification of one Desk item with the selected card, or `null`. Web Push, Android push, and the Desktop
+ * alerts all use this rule.
+ */
+export function deskNotification(
+  item: Pick<DeskItem, "type" | "state" | "meta">,
+  settings: SelectedCard,
+  botName: string,
+): { kind: NotificationKind; title: string; body: string } | null {
+  const kind = notificationKindForDesk(item.type);
+  if (!kind || item.meta["quiet"]) return null;
+  const isResult = kind === "routine-result" || kind === "channel-reply";
+  const wanted = isResult ? settings.doneWhileAway : deskItemNotifies(item) && settings.needsYou;
+  return wanted ? { kind, ...notificationText(kind, botName) } : null;
+}
+
+/** The Toast of one Desk item, or `null`. A usage warning and a Dreaming summary have a Toast and no notification. */
+export function deskToast(
+  item: Pick<DeskItem, "type" | "state" | "meta">,
+  settings: SelectedCard,
+  botName: string,
+): { kind: string; title: string; body: string } | null {
+  if (item.type === "usage-warning")
+    return deskItemNotifies(item) && settings.needsYou
+      ? { kind: "usage-warning", title: botName, body: "A usage limit is close." }
+      : null;
+  if (item.type === "dreaming")
+    return settings.doneWhileAway ? { kind: "done", title: botName, body: RESULT_BODY } : null;
+  return deskNotification(item, settings, botName);
+}
 
 /**
  * The alert of the Desktop app for one new Desk item, or `null`. `approve`: the alert can have `Approve` and
@@ -173,15 +212,12 @@ export const RESULT_BODY = "Finished something.";
  */
 export function desktopAlert(
   item: Pick<DeskItem, "type" | "state" | "refId" | "meta">,
-  settings: Pick<NotificationSettings, "needsYou" | "doneWhileAway">,
+  settings: SelectedCard,
   bot: { name: string; slug: string },
 ): { title: string; body: string; approve: boolean } | null {
-  if (item.meta["quiet"]) return null;
-  if (item.type === "routine" || item.type === "channel-reply")
-    return settings.doneWhileAway ? { title: bot.name, body: RESULT_BODY, approve: false } : null;
-  const kind = notificationKindForDesk(item.type);
-  if (!kind || !deskItemNotifies(item) || !settings.needsYou) return null;
-  return { ...notificationText(kind, bot.name), approve: !!notificationApproval(item, bot.slug).approval };
+  const text = deskNotification(item, settings, bot.name);
+  if (!text) return null;
+  return { title: text.title, body: text.body, approve: !!notificationApproval(item, bot.slug).approval };
 }
 
 /**

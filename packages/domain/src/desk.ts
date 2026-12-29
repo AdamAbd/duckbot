@@ -37,7 +37,7 @@ export const DeskItem = z.object({
   /**
    * Plain display data for the card (no money, no Secret values): `source` (Routine or App
    * name), `field`/`from`/`to` (Profile Proposal), `used`/`limit` (usage warning), `approvalId`,
-   * `routineId`, `threadId`, `quiet` (the User saw the request in the open chat: no alert).
+   * `routineId`, `threadId`, `quiet` (the User saw it in the open chat or Channel: no notification).
    */
   meta: z.record(z.string(), z.string()).default({}),
   createdAt: Timestamp,
@@ -81,7 +81,7 @@ export const PutDeskItemInput = z.object({
   body: z.string().max(1000).default(""),
   state: DeskItemState.default("open"),
   meta: z.record(z.string(), z.string().max(500)).default({}),
-  /** False: the User sees the request now, for example in the open chat. No push and no toast. */
+  /** False: the User sees it now, in the open chat or Channel. No push and no toast. */
   notify: z.boolean().optional(),
 });
 export type PutDeskItemInput = z.infer<typeof PutDeskItemInput>;

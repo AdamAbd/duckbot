@@ -1,11 +1,17 @@
+import { NOTIFICATION_CHOICES } from "@duckbot/domain";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { fakeDoStorage } from "../testing/do-sqlite";
 
 /** Who gets a notification after a log out (#226), in the real `UserHub`. */
 
-const sent = vi.hoisted(() => ({ endpoints: [] as string[], payloads: [] as unknown[] }));
+const sent = vi.hoisted(() => ({
+  endpoints: [] as string[],
+  payloads: [] as unknown[],
+  web: [] as unknown[],
+  toasts: [] as unknown[],
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async () => ({ broadcastDeskEvent: async () => undefined }),
+  getAgentByName: async () => ({ broadcastDeskEvent: async (value: unknown) => void sent.toasts.push(value) }),
   Agent: class {
     constructor(
       readonly ctx: unknown,
@@ -19,6 +25,13 @@ vi.mock("../notifications/android-push", () => ({
     sent.payloads.push(payload);
     sent.endpoints.push(...devices.map((d) => d.endpoint));
     return devices.map(({ id }) => ({ id, outcome: "sent" }));
+  },
+}));
+vi.mock("../notifications/web-push", async (original) => ({
+  ...(await original<object>()),
+  sendWebPush: async (_device: unknown, payload: unknown) => {
+    sent.web.push(payload);
+    return "sent";
   },
 }));
 const { UserHub } = await import("./user-hub");
@@ -186,4 +199,77 @@ it("keeps that the User saw a request in the open chat, and finds an item by its
   expect(await w.hub.getDeskItem(alerted.id)).toMatchObject({ refId: "apr_new", state: "resolved" });
   expect((await w.hub.getDeskItem("apr_new"))?.id).toBe(alerted.id);
   expect(await w.hub.getDeskItem("apr_unknown")).toBeNull();
+});
+
+/** One phone and one browser. `put` gives what each of them gets for one call. */
+async function devices(choice: keyof typeof NOTIFICATION_CHOICES) {
+  const w = world();
+  w.state.sessions = [
+    { id: "s_a", ...PHONE },
+    { id: "s_b", ...BROWSER },
+  ];
+  await w.register("phone-a-token-0123", "s_a");
+  const keys = { p256dh: "p".repeat(40), auth: "a".repeat(16) };
+  await w.hub.savePushSubscription({ surface: "web", endpoint: "https://push.example.com/b", keys }, "s_b");
+  await w.hub.updateNotificationSettings(NOTIFICATION_CHOICES[choice]);
+  const put = async (type: string, refId: string, notify?: boolean) => {
+    Object.assign(sent, { payloads: [], web: [], toasts: [] });
+    const item = await w.hub.putDeskItem({
+      type,
+      refId,
+      botId: "bot_1",
+      title: "Private title",
+      body: "Private text",
+      state: type === "usage-warning" ? "open" : "resolved",
+      meta: { source: "Private source" },
+      notify,
+    });
+    for (let i = 0; i < w.state.work.length; i++) await w.state.work[i];
+    return { item, android: sent.payloads, web: sent.web, toasts: sent.toasts };
+  };
+  return put;
+}
+
+it.each([
+  ["routine", "routine-result"],
+  ["channel-reply", "channel-reply"],
+])("sends one push for a %s to each device with `Everything`, without its text (#228)", async (type, kind) => {
+  const put = await devices("everything");
+  const first = await put(type, "ref_1");
+  const payload = {
+    kind,
+    title: "Alex",
+    body: "Finished something.",
+    url: `/desk?item=${first.item.id}`,
+    deskItemId: first.item.id,
+  };
+  expect(first.android).toEqual([payload]);
+  expect(first.web).toEqual([payload]);
+  expect(first.toasts).toMatchObject([{ kind, body: "Finished something." }]);
+  // An update of the same item.
+  expect(await put(type, "ref_1")).toMatchObject({ android: [], web: [], toasts: [] });
+  for (const choice of ["needs-you", "nothing"] as const)
+    expect(await (await devices(choice))(type, "ref_1")).toMatchObject({ android: [], web: [] });
+});
+
+it("sends no push for a result that the User sees now, but one for the first later reply in the Thread (#228)", async () => {
+  const put = await devices("everything");
+  expect(await put("channel-reply", "thr_1", false)).toMatchObject({ android: [], web: [] });
+  expect(await put("channel-reply", "thr_1", false)).toMatchObject({ android: [], web: [] });
+  const later = await put("channel-reply", "thr_1", true);
+  expect(later.item.meta).not.toHaveProperty("quiet");
+  expect([later.android.length, later.web.length]).toEqual([1, 1]);
+  expect(await put("channel-reply", "thr_1", true)).toMatchObject({ android: [], web: [] });
+  expect(await put("channel-reply", "thr_1", false)).toMatchObject({ android: [], web: [] });
+
+  // A Run has one result: a repeated call is no news.
+  expect(await put("routine", "run_1", false)).toMatchObject({ android: [], web: [] });
+  expect(await put("routine", "run_1", true)).toMatchObject({ android: [], web: [] });
+});
+
+it("sends no push for a usage warning or a Dreaming summary, and the Toast of a warning says what it is (#228)", async () => {
+  const put = await devices("everything");
+  const warning = await put("usage-warning", "u_1");
+  expect(warning).toMatchObject({ android: [], web: [], toasts: [{ body: "A usage limit is close." }] });
+  expect(await put("dreaming", "d_1")).toMatchObject({ android: [], web: [] });
 });

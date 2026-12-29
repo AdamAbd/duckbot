@@ -356,12 +356,15 @@ export class Proactivity {
     });
     if (silent || run.origin === "dreaming") return;
     const done = input.status === "done";
+    let posted = false;
     if (done && routine?.targetChannelId && this.p.postToChannel && input.reply.trim()) {
-      await this.p
-        .postToChannel(routine.targetChannelId, input.reply)
-        .catch((error: unknown) =>
-          logEvent("warn", "routine.channel_post_failed", { botId: this.p.botId, ...errorFields(error) }),
-        );
+      posted = await this.p.postToChannel(routine.targetChannelId, input.reply).then(
+        () => true,
+        (error: unknown) => {
+          logEvent("warn", "routine.channel_post_failed", { botId: this.p.botId, ...errorFields(error) });
+          return false;
+        },
+      );
     }
     const deskContent = done ? extractDeskTitleAndBody(input.reply) : { title: "", body: "" };
     await this.p.putDesk({
@@ -372,6 +375,8 @@ export class Proactivity {
       body: done ? deskContent.body.slice(0, 600) : "The Run stopped before it finished.",
       state: "resolved",
       meta: { source, threadId: input.threadId },
+      // The new Thread in the Channel notifies already: one result, one notification.
+      ...(posted ? { notify: false } : {}),
     });
   }
 

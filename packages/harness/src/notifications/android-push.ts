@@ -8,9 +8,12 @@ import type { PushOutcome } from "./web-push";
 /** Expo reads the action category and the JSON body from an Android data message. */
 export function androidData(payload: PushPayload) {
   const { approval, kind, url, deskItemId } = payload;
+  // Google can read an Android message. Only a result has the Bot name (#228).
+  const isResult = kind === "routine-result" || kind === "channel-reply";
   return {
-    title: "Duck Bot",
+    title: isResult ? payload.title : "Duck Bot",
     message: payload.body,
+    // An earlier app has only this channel.
     channelId: "needs_you",
     ...(approval ? { categoryId: "approval" } : {}),
     body: JSON.stringify({

@@ -157,3 +157,14 @@ it.each(["oidc", "sts", "iam", "expired"])("keeps subscriptions when %s fails", 
   ).toEqual([{ id: "phone", outcome: "failed" }]);
   expect(request).toHaveBeenCalledTimes(stage === "oidc" ? 0 : stage === "sts" ? 1 : 2);
 });
+
+it("sends a result with the Bot name, in the channel that each app version has, and without buttons (#228)", () => {
+  const url = "/desk?item=d1";
+  for (const kind of ["routine-result", "channel-reply"] as const)
+    expect(androidData({ kind, title: "Alex", body: "Finished something.", url, deskItemId: "d1" })).toEqual({
+      title: "Alex",
+      message: "Finished something.",
+      channelId: "needs_you",
+      body: JSON.stringify({ kind, url, deskItemId: "d1" }),
+    });
+});
