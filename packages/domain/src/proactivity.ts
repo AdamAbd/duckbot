@@ -324,6 +324,8 @@ export const APP_APPROVAL_TOOL = "use_app_tool_with_approval";
 /** Tool that runs a tool of a custom MCP server. The real tool and its values are inside the input. */
 export const MCP_RUN_TOOL = "use_mcp_tool";
 export const SEND_EMAIL_TOOL = "send_email";
+export const TERMINAL_TOOL = "terminal";
+export const SKILL_SCRIPT_TOOL = "run_skill_script";
 
 /** The User must read the values on the card first: no `Approve` in a notification, the dock, or a short card. */
 export function mustReadApproval(toolName: string | undefined): boolean {

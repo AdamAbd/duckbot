@@ -3,7 +3,8 @@
  * Shows `Needs you` notifications. The payload carries fixed sentences and ids only (never chat
  * text, Memory, or Secret values). Approval notifications get Deny and Approve actions (D8): the
  * action calls the same approval route as the app, with the session cookie. The server
- * ApprovalStore decides; this file never trusts the payload beyond the ids.
+ * ApprovalStore decides; this file never trusts the payload beyond the ids. It knows an answer from
+ * here by its `Referer` (the address of this file), and can refuse it: the User then answers on Desk.
  */
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -62,8 +63,8 @@ self.addEventListener("notificationclick", (event) => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ approved: event.action === "approve" }),
       }).then(
-        (res) => (res.ok ? undefined : openUrl("/desk")),
-        () => openUrl("/desk"),
+        (res) => (res.ok ? undefined : openUrl(url)),
+        () => openUrl(url),
       ),
     );
     return;

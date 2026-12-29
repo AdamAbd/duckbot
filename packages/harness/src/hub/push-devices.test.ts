@@ -3,7 +3,7 @@ import { fakeDoStorage } from "../testing/do-sqlite";
 
 /** Who gets a notification after a log out (#226), in the real `UserHub`. */
 
-const sent = vi.hoisted(() => ({ endpoints: [] as string[] }));
+const sent = vi.hoisted(() => ({ endpoints: [] as string[], payloads: [] as unknown[] }));
 vi.mock("agents", () => ({
   getAgentByName: async () => ({ broadcastDeskEvent: async () => undefined }),
   Agent: class {
@@ -15,7 +15,8 @@ vi.mock("agents", () => ({
 }));
 vi.mock("../notifications/android-push", () => ({
   androidCredentials: () => ({}),
-  sendAndroidPush: async (_auth: unknown, devices: Array<{ id: string; endpoint: string }>) => {
+  sendAndroidPush: async (_auth: unknown, devices: Array<{ id: string; endpoint: string }>, payload: unknown) => {
+    sent.payloads.push(payload);
     sent.endpoints.push(...devices.map((d) => d.endpoint));
     return devices.map(({ id }) => ({ id, outcome: "sent" }));
   },
@@ -75,7 +76,7 @@ function world() {
       .run(token, `fcm:android:${token}`);
   const records = () => storage.db.prepare("SELECT endpoint FROM push_subscriptions").all().length;
   const register = (token: string, sessionId: string) => hub.registerDevice({ platform: "android", token }, sessionId);
-  return { state, notified, oldRecord, records, register };
+  return { hub, state, notified, oldRecord, records, register };
 }
 
 beforeEach(() => {
@@ -100,6 +101,23 @@ it("stops the notifications of a phone when its session is gone, and the other p
   w.state.sessions.push({ id: "s_c", ...PHONE });
   await w.register("phone-a-token-0123", "s_c");
   expect(await w.notified()).toEqual(["phone-a-token-0123", "phone-b-token-0123"]);
+});
+
+it("sends no buttons for a command or a Skill script, and a click opens the Approval (#267)", async () => {
+  const w = world();
+  w.state.sessions = [{ id: "s_a", ...PHONE }];
+  await w.register("phone-a-token-0123", "s_a");
+  const push = async (toolName: string) => {
+    sent.payloads = [];
+    const input = { type: "approval", refId: `apr_${toolName}`, botId: "bot_1", title: "Run", meta: { toolName } };
+    const item = await w.hub.putDeskItem(input);
+    for (let i = 0; i < w.state.work.length; i++) await w.state.work[i];
+    expect(sent.payloads).toMatchObject([{ kind: "approval-needed", url: `/desk?item=${item.id}` }]);
+    return sent.payloads[0];
+  };
+  expect(await push("terminal")).not.toHaveProperty("approval");
+  expect(await push("run_skill_script")).not.toHaveProperty("approval");
+  expect(await push("echo_send")).toHaveProperty("approval.id", "apr_echo_send");
 });
 
 it("keeps a record from before #226 until no sign-in from that time is left", async () => {

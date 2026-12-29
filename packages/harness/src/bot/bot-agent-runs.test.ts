@@ -11,6 +11,7 @@ import {
   isRoutineChange,
   messageText,
   isTriggerChange,
+  notificationApproval,
   MAX_AUDIO_BYTES,
   parseDreamPlan,
   routineCard,
@@ -383,6 +384,101 @@ const send = (bot: InstanceType<typeof BotAgent>, runId: string, threadId: strin
   (
     bot as unknown as { handleUserMessage(c: null, threadId: string, runId: string, text: string): void }
   ).handleUserMessage(null, threadId, runId, text);
+
+/**
+ * Each tool of a Bot can ask for an Approval: the Policy of a User can ask for each Action Class. `true`: the
+ * notification has `Approve` and `Deny`. `false`: it shows no values that the User must read, so a click opens it.
+ */
+const NOTIFICATION_BUTTONS: Record<string, boolean> = {
+  coding_agent: false,
+  terminal: false,
+  run_skill_script: false,
+  send_email: false,
+  use_app_tool_with_approval: false,
+  use_mcp_tool: false,
+  create_routine: false,
+  update_routine: false,
+  pause_routine: false,
+  resume_routine: false,
+  delete_routine: false,
+  create_trigger: false,
+  pause_trigger: false,
+  resume_trigger: false,
+  check_reported: true,
+  claim_task: true,
+  create_task: true,
+  delegate_task: true,
+  echo_delete: true,
+  echo_fail: true,
+  echo_read: true,
+  echo_secret: true,
+  echo_send: true,
+  find_app_tools: true,
+  find_mcp_tools: true,
+  get_current_model: true,
+  list_bots: true,
+  list_routines: true,
+  list_tasks: true,
+  make_pictures: true,
+  mark_reported: true,
+  message_bot: true,
+  post_to_channel: true,
+  publish_report: true,
+  release_task: true,
+  remember: true,
+  request_secret: true,
+  slow_step: true,
+  update_task: true,
+  use_app_tool: true,
+};
+
+describe("Approvals from a notification (#267)", () => {
+  it("has an entry for each type of Approval that says if its notification has buttons", async () => {
+    const t = setup();
+    const bot = t.boot();
+    // Turn on each optional group of tools.
+    t.apps.set("gmail", "connected");
+    t.mcp.push({ toolName: "mcp_a_b", serverId: "a", serverName: "A", name: "b", actionClass: "read" } as McpTurnTool);
+    (bot as unknown as { env: HarnessEnv }).env.EMAIL_DOMAIN = "example.com";
+    // The tools come from the requests to the Model, in a chat and in a background Run. This Policy hides no tool.
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    t.obey.call = { name: "get_current_model", input: {} };
+    send(bot, "run_1", "main", "Hello");
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    await bot.startSurfaceRun(groupRun("run_2", "Hello"));
+    await vi.waitFor(() => expect(t.run("run_2")?.status).toBe("done"));
+    const tools = new Set(t.offered.flat());
+    const buttons = (toolName: string) =>
+      !!notificationApproval({ type: "approval", refId: "apr_1", meta: { toolName } }, "cos").approval;
+    expect(Object.fromEntries([...tools].map((name) => [name, buttons(name)]))).toEqual(NOTIFICATION_BUTTONS);
+  });
+
+  it("refuses Approve from an earlier notification of a command, and the User can answer in the app", async () => {
+    const t = setup();
+    const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    t.obey.call = { name: "terminal", input: { command: "ls" } };
+    send(bot, "run_1", "main", "List the files");
+    const { id } = await waitingApproval(bot);
+    await expect(bot.resolveApproval(id, true, { fromNotification: true })).rejects.toThrow("[conflict]");
+    expect((await bot.listApprovals("pending")).map((a) => a.id)).toEqual([id]);
+    expect((await bot.resolveApproval(id, true)).status).toBe("approved");
+  });
+
+  it("accepts Deny for a command, and Approve for a type with buttons", async () => {
+    const answer = async (name: string, input: unknown, approved: boolean) => {
+      const t = setup();
+      const bot = t.boot();
+      await bot.updatePolicy({ preset: "ask-for-changes" });
+      t.obey.call = { name, input };
+      send(bot, "run_1", "main", "Do it");
+      const { id } = await waitingApproval(bot);
+      return (await bot.resolveApproval(id, approved, { fromNotification: true })).status;
+    };
+    expect(await answer("terminal", { command: "ls" }, false)).toBe("denied");
+    expect(await answer("echo_send", { to: "bob@example.com", text: "hi" }, true)).toBe("approved");
+  });
+});
 
 describe("Usage of a Bot", () => {
   it("answers with valid rows after a direct chat with a Coding Agent", async () => {

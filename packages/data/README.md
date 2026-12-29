@@ -12,7 +12,7 @@ Typed API contract and platform-neutral client for every Surface (web, Desktop, 
 | `ws.ts` | WebSocket frames: `RunFrame`, `AbortFrame`, `SyncFrame`, `syncFrame`, `retryForwardedProps`, `editForwardedProps`, `DUCKBOT_EVENTS`, value schemas, `DuckbotEvent`, `parseDuckbotEvent`, `customFrame`, `classifyClientFrame` |
 | `live.ts` | Live turn state from WS events: `LiveState`, `reduceLive`, `activeTurn`, `createLiveStore` |
 | `platform.tsx` | Platform seam: `Platform`, `PlatformProvider`, `usePlatform`, `createBearerAuth`, `createBrowserPlatform` (`kind: "web"`, `tokens: null`, Web Notifications, `window.open`), `createDocumentTheme`, `NotificationAction` |
-| `notification-actions.ts` | M8: `answerNotificationAction(api, action)`, `notificationActionMessage` (Desktop native Approve/Deny through the server `ApprovalStore`) |
+| `notification-actions.ts` | M8: `answerNotificationAction(api, action)`, `mustOpenFromNotification(api, deskItemId)`, `notificationActionMessage` (Desktop native Approve/Deny through the server `ApprovalStore`) |
 
 ## Authentication
 

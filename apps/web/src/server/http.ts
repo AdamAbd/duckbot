@@ -1,4 +1,4 @@
-import { CONFIRM_SIGN_IN, type ApiErrorBody, type ApiErrorCode } from "@duckbot/data";
+import { CONFIRM_SIGN_IN, PUSH_SERVICE_WORKER_PATH, type ApiErrorBody, type ApiErrorCode } from "@duckbot/data";
 import { KNOWS_VENDORS, LATER_VENDORS, SPEECH_CUT_HEADER } from "@duckbot/domain";
 import { errorFields, logEvent, ModelKeyMissingError, RPC_ERROR, SkillSourceError } from "@duckbot/harness";
 import type { z } from "zod";
@@ -24,6 +24,12 @@ export function json(body: unknown, status = 200): Response {
 export function readableBy<T extends { vendor: string | null }>(request: Request, entries: readonly T[]): T[] {
   const all = new URL(request.url).searchParams.get(KNOWS_VENDORS.name) === KNOWS_VENDORS.value;
   return entries.filter((entry) => all || !LATER_VENDORS.includes(entry.vendor ?? ""));
+}
+
+/** The service worker sent this request, so the User pressed a button of a notification. An earlier worker does it too. */
+export function isNotificationAnswer(request: Request): boolean {
+  const from = request.headers.get("referer");
+  return !!from && URL.canParse(from) && new URL(from).pathname === PUSH_SERVICE_WORKER_PATH;
 }
 
 export function preflight(): Response {

@@ -5,6 +5,8 @@ import {
   CodingAgent,
   CodingExecutor,
   MAX_CODING_TASK_CHARS,
+  SKILL_SCRIPT_TOOL,
+  TERMINAL_TOOL,
   type ClaudeOptions,
   type CodexOptions,
   type CodingRun,
@@ -172,7 +174,7 @@ export function codingTools(ctx: CodingToolContext): HarnessTool[] {
       },
     },
     {
-      name: "terminal",
+      name: TERMINAL_TOOL,
       description: "Run one shell command on the User's Computer (cloud machine) and get its output.",
       source: "builtin",
       inputSchema: TerminalInput,
@@ -200,7 +202,7 @@ export function codingTools(ctx: CodingToolContext): HarnessTool[] {
       },
     },
     {
-      name: "run_skill_script",
+      name: SKILL_SCRIPT_TOOL,
       description: "Run a script from an installed Skill on the User's Computer.",
       source: "skill",
       inputSchema: SkillScriptInput,

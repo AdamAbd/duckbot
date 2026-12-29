@@ -1,6 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { createApiClient, type ApiClient } from "@duckbot/data";
+import { createApiClient, PUSH_SERVICE_WORKER_PATH, type ApiClient } from "@duckbot/data";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { openBrowser, type Browser } from "./f1-browser";
 import { startServers, type Servers } from "./servers";
@@ -12,6 +13,7 @@ import { startServers, type Servers } from "./servers";
  */
 
 const COS = "chief-of-staff";
+const SESSION = `desk-${process.pid}`;
 const SHOTS = process.env["DESK_SHOTS"];
 const email = `desk-${Date.now()}@example.com`;
 const password = "password-e2e-1234";
@@ -68,9 +70,67 @@ const sends = async () =>
   (await api.listTurns(COS)).flatMap((t) => t.steps).filter((s) => s.toolName === "echo_send" && s.status === "done")
     .length;
 
+/** Press `Approve` on a notification from before #267, inside the real service worker. */
+async function approveInServiceWorker(approvalId: string) {
+  const cdp = execFileSync("agent-browser", ["--session", SESSION, "get", "cdp-url"], { encoding: "utf8" }).trim();
+  const socket = new WebSocket(cdp);
+  await new Promise((done, fail) => {
+    socket.addEventListener("open", done);
+    socket.addEventListener("error", fail);
+  });
+  let last = 0;
+  const call = <T>(method: string, params: object, sessionId?: string) =>
+    new Promise<T>((done, fail) => {
+      const id = ++last;
+      socket.addEventListener("message", ({ data }) => {
+        const reply = JSON.parse(String(data)) as { id?: number; result: T; error?: { message: string } };
+        if (reply.id !== id) return;
+        if (reply.error) fail(new Error(reply.error.message));
+        else done(reply.result);
+      });
+      socket.send(JSON.stringify({ id, method, params, sessionId }));
+    });
+  try {
+    const { targetInfos } = await call<{ targetInfos: Array<{ targetId: string; type: string; url: string }> }>(
+      "Target.getTargets",
+      {},
+    );
+    const worker = targetInfos.find((t) => t.type === "service_worker" && t.url.endsWith(PUSH_SERVICE_WORKER_PATH));
+    const { sessionId } = await call<{ sessionId: string }>("Target.attachToTarget", {
+      targetId: worker!.targetId,
+      flatten: true,
+    });
+    // `openUrl` needs a real click, so only the answer of the server counts here.
+    const expression = `(async () => {
+      const real = self.fetch;
+      let status;
+      self.fetch = async (...args) => { const res = await real(...args); status = res.status; return res; };
+      const click = new Event("notificationclick");
+      const waits = [];
+      Object.assign(click, {
+        action: "approve",
+        notification: { close() {}, data: { url: "/desk", approval: ${JSON.stringify({ bot: COS, id: approvalId })} } },
+        waitUntil: (work) => waits.push(work),
+      });
+      self.dispatchEvent(click);
+      await Promise.allSettled(waits);
+      self.fetch = real;
+      return status;
+    })()`;
+    const evaluated = await call<{ result: { value?: number } }>(
+      "Runtime.evaluate",
+      { expression, awaitPromise: true, returnByValue: true },
+      sessionId,
+    );
+    return evaluated.result.value;
+  } finally {
+    socket.close();
+  }
+}
+
 beforeAll(async () => {
   servers = await startServers({ webPort: 3141, emulatePort: 4141, fakePort: 4241 });
-  a = openBrowser(`desk-${process.pid}`);
+  a = openBrowser(SESSION);
   api = client();
   await api.signUpEmail({ name: "Alex", email, password });
   const model = { vendor: "openai", model: "duckbot-echo" } as const;
@@ -195,4 +255,25 @@ describe("a chat Approval on Desk", () => {
     a.open(`${servers.webUrl}/desk?type=approval`);
     a.waitFor(`${search("?type=approval")} && ${buttons("Approve")} === 1`, 30_000);
   });
+
+  it("refuses Approve from an earlier notification of a command, and permits it for a message (#267)", async () => {
+    a.open(`${servers.webUrl}/chat/${COS}`);
+    a.js(
+      `navigator.serviceWorker.register(${JSON.stringify(PUSH_SERVICE_WORKER_PATH)}).then(() => navigator.serviceWorker.ready).then(() => true)`,
+    );
+    const request = async (text: string, toolName: string) => {
+      a.typeInComposer(text);
+      a.press("Enter");
+      return until(async () => (await api.listApprovals(COS, "pending")).find((p) => p.toolName === toolName));
+    };
+    const command = await request('/tool terminal {"command":"ls"}', "terminal");
+    expect(await approveInServiceWorker(command.id)).toBe(409);
+    expect((await api.listApprovals(COS, "pending")).map((p) => p.id)).toContain(command.id);
+    await api.resolveApproval(COS, command.id, { approved: false });
+
+    a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
+    const message = await request("/send lina@example.com Fifth", "echo_send");
+    expect(await approveInServiceWorker(message.id)).toBe(200);
+    expect((await api.listApprovals(COS)).find((p) => p.id === message.id)?.status).toBe("approved");
+  }, 120_000);
 });
