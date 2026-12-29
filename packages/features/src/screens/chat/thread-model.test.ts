@@ -771,6 +771,19 @@ describe("buildThread", () => {
     expect(items("working")).toMatchObject({ problem: null });
   });
 
+  it.each(["done", "failed"] as const)("tells that the Coding Agent has no computer after a %s Turn", (status) => {
+    const problem = { code: "agent_computer", agent: "codex", reason: "removed" } as const;
+    const items = buildThread(
+      input({
+        messages: [msg("u1", "user", "hi", "r1", 1)],
+        turns: [turn("r1", status, 1, { problem })],
+      }),
+    );
+    expect(items[1]).toMatchObject({
+      problem: { kind: "agent-computer", agent: "codex", reason: "removed", backup: status === "done" },
+    });
+  });
+
   it.each([
     ["not-connected", null],
     ["sign-in", { kind: "mcp", reason: "sign-in" }],

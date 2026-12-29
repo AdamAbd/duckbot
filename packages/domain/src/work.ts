@@ -4,6 +4,7 @@ import { Id, Timestamp } from "./ids";
 import { PictureViews } from "./pictures";
 import { ActionClass } from "./policy";
 import { RunOrigin } from "./proactivity";
+import { CodingAgent } from "./vendor-policy";
 
 /**
  * Work turn state and the Worked Trace (chat.md "Worked Trace"). One Bot work turn has exactly
@@ -62,6 +63,15 @@ export const TurnProblem = z.discriminatedUnion("code", [
     model: z.string(),
     slot: ModelSlot,
     day: z.string().nullable(),
+  }),
+  /**
+   * `removed`: the computer of the selected Coding Agent is not in the account now. A Turn that a BYOK Model finished
+   * has this problem too. `changed`: the project of the message is on a different computer, so nothing started.
+   */
+  z.object({
+    code: z.literal("agent_computer"),
+    agent: CodingAgent.nullable(),
+    reason: z.enum(["removed", "changed"]),
   }),
   /** The sign-in of the App expired. `app`: its toolkit slug. */
   z.object({ code: z.literal("app_sign_in"), app: z.string(), name: z.string() }),
