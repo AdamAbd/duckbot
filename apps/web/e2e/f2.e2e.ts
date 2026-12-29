@@ -477,7 +477,7 @@ describe("Settings (lanes G, H)", () => {
       });
     await fake("connect", "first@example.com");
     // The account is new, so the page asks for its name. `Skip` keeps the address.
-    await until(() => snapshot().includes('dialog "Name this account"'), 30_000);
+    await until(() => ab("get", "text", "body").includes("Name this account"), 30_000);
     waitText("first@example.com is connected.");
     click("button", "Skip");
     await until(() => snapshot().includes('button "Try in chat"'), 30_000);
@@ -530,7 +530,7 @@ describe("Settings (lanes G, H)", () => {
     ab("tab", "close", signInPage()!);
     if (home) ab("tab", home);
     await fake("connect", "second@example.com");
-    await until(() => snapshot().includes('dialog "Name this account"'), 30_000);
+    await until(() => ab("get", "text", "body").includes("Name this account"), 30_000);
     fill("Name", "Work");
     click("button", "Save");
     waitText("2 of 5");
