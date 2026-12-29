@@ -14,6 +14,7 @@ type State = "on" | "off" | "denied" | "unsupported";
 async function update(api: DeviceApi, action: "sync" | "enable" | "disable" | "sign-out"): Promise<State> {
   const stored = await SecureStore.getItemAsync(key);
   const token = stored === "off" ? null : stored;
+  const wasOff = async () => stored === "off" || (await SecureStore.getItemAsync(switchKey)) === "off";
   const keep = async (on: boolean): Promise<State> => {
     const state = on ? "on" : "off";
     await SecureStore.setItemAsync(switchKey, state);
@@ -21,7 +22,9 @@ async function update(api: DeviceApi, action: "sync" | "enable" | "disable" | "s
   };
   if (action === "sign-out") {
     if (token) {
-      await api.removeDevice(token);
+      // Another device can change the switch after the last start.
+      const { enabled } = await api.removeDevice(token);
+      if (enabled !== undefined) await keep(enabled);
       await SecureStore.deleteItemAsync(key);
     }
     return "off";
@@ -39,8 +42,13 @@ async function update(api: DeviceApi, action: "sync" | "enable" | "disable" | "s
   if (permission !== "granted") {
     const denied = permission === "denied";
     // The other devices show it. This phone knows it already, also without the server.
+    // Android can ask again after the User stopped the notifications in its settings: no other device can turn it on.
     await api
-      .reportNotificationDevice({ surface: "mobile", state: denied ? "blocked" : "unregistered" })
+      .reportNotificationDevice({
+        surface: "mobile",
+        state: denied || token ? "blocked" : "unregistered",
+        enabled: !(await wasOff()),
+      })
       .catch(() => {});
     return denied ? "denied" : "off";
   }
@@ -49,9 +57,7 @@ async function update(api: DeviceApi, action: "sync" | "enable" | "disable" | "s
   const { enabled } = await api.registerDevice({
     ...registration,
     appVersion: Constants.expoConfig?.version ?? "0.0.0",
-    ...(action === "enable"
-      ? { enabled: true, changed: true }
-      : { enabled: stored !== "off" && (await SecureStore.getItemAsync(switchKey)) !== "off" }),
+    ...(action === "enable" ? { enabled: true, changed: true } : { enabled: !(await wasOff()) }),
   });
   if (stored !== registration.token) await SecureStore.setItemAsync(key, registration.token);
   return keep(enabled);

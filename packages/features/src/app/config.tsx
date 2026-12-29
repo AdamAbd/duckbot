@@ -14,7 +14,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { useSettingsOpen } from "../navigation";
 import { forgetKeptTimeZone, useDeviceTimeZone } from "./device-zone";
-import { keepSwitch, lastSwitch, syncDesktop } from "./device-switch";
+import { keepSwitch, lastSwitch, syncBrowser, syncDesktop } from "./device-switch";
 import { useOnAppFocus } from "./focus";
 import {
   NO_USER_TEXT,
@@ -136,24 +136,22 @@ function DeviceSync({ storage }: { storage: UiStorage }) {
     const otherUser = lastUser !== null && lastUser !== userId;
     const saveDevice = async () => {
       if (kind === "desktop") return void (await syncDesktop(api, storage));
-      const permission = push?.permission() ?? "unsupported";
-      if (permission === "unsupported") return;
-      const subscribed = permission === "granted" && (await push?.isSubscribed?.());
-      if (subscribed && !otherUser) {
-        const on = await register(lastSwitch(storage));
-        if (on !== null) keepSwitch(storage, on);
-        return;
+      if (await push?.isSubscribed?.()) {
+        if (!otherUser) {
+          const on = await register(lastSwitch(storage));
+          if (on !== null) return keepSwitch(storage, on);
+        } else await disable();
       }
-      if (subscribed) await disable();
-      await api.reportNotificationDevice({
-        surface: "web",
-        state: permission === "denied" ? "blocked" : "unregistered",
-      });
+      await syncBrowser(api, storage, push);
     };
     void saveDevice()
       .then(() => qc.invalidateQueries({ queryKey: queryKeys.notificationDevices }))
       .catch(() => undefined);
   }, [api, disable, kind, push, qc, register, storage, thisDevice, userId]);
+  // Another device can change the switch. This device remembers it for the next sign-in.
+  useOnAppFocus(() => {
+    if (userId) void (kind === "desktop" ? syncDesktop(api, storage) : syncBrowser(api, storage, push)).catch(() => {});
+  });
   return null;
 }
 

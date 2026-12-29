@@ -39,7 +39,11 @@ beforeEach(() => {
     server = changed ? enabled : (server ?? enabled);
     return { ok: true, enabled: server };
   });
-  api.removeDevice.mockImplementation(async () => void (server = null));
+  api.removeDevice.mockImplementation(async () => {
+    const enabled = server ?? undefined;
+    server = null;
+    return { ok: true, enabled };
+  });
   api.reportNotificationDevice.mockImplementation(async ({ state: now, changed }) => {
     if (changed) server = now === "on";
     return { state: now };
@@ -62,9 +66,8 @@ it("asks only on enable and keeps an opt-out across sign-ins", async () => {
   expect(await createPhonePush()(api, "sync")).toBe("off");
   server = true;
   expect(await createPhonePush()(api, "sync")).toBe("on");
-  // Another device turns it off, then the User signs out and in.
+  // Another device turns it off, then the User signs out and in. The phone did not ask between them.
   server = false;
-  expect(await push(api, "sync")).toBe("off");
   await push(api, "sign-out");
   expect(server).toBeNull();
   expect(await createPhonePush()(api, "sync")).toBe("off");
@@ -74,7 +77,7 @@ it("keeps unconfigured and blocked devices off", async () => {
   const push = createPhonePush();
   state.permission = "denied";
   expect(await push(api, "enable")).toBe("denied");
-  expect(api.reportNotificationDevice).toHaveBeenLastCalledWith({ surface: "mobile", state: "blocked" });
+  expect(api.reportNotificationDevice).toHaveBeenLastCalledWith({ surface: "mobile", state: "blocked", enabled: true });
   api.reportNotificationDevice.mockRejectedValueOnce(new Error("offline"));
   expect(await push(api, "sync")).toBe("denied");
   state.permission = "granted";
@@ -94,6 +97,7 @@ it("can retry after a registration failure", async () => {
 it("unregisters before sign-out and preserves the device preference", async () => {
   const push = createPhonePush();
   state.stored = "test-device-token";
+  server = true;
   await push(api, "sign-out");
   expect(api.removeDevice).toHaveBeenCalledWith("test-device-token");
   expect(state.stored).toBeNull();
@@ -110,4 +114,9 @@ it("moves the opt-out of an earlier version to the server", async () => {
   expect(server).toBe(false);
   server = true;
   expect(await createPhonePush()(api, "sync")).toBe("on");
+});
+it("says that a phone with a token is blocked when Android can ask again", async () => {
+  state.stored = "test-device-token";
+  expect(await createPhonePush()(api, "sync")).toBe("off");
+  expect(api.reportNotificationDevice).toHaveBeenCalledWith({ surface: "mobile", state: "blocked", enabled: true });
 });

@@ -308,7 +308,8 @@ describe("the switch of each device (#232)", () => {
     await w.hub.switchDevice(w.id, false);
     expect(await w.register(A, "s_a")).toEqual({ ok: true, enabled: false });
     // An earlier app removes its old token first. This one does not.
-    await w.hub.removeDevice(A);
+    expect(await w.hub.removeDevice(A)).toEqual({ ok: true, enabled: false });
+    expect(await w.states()).toEqual([]);
     expect(await w.register("phone-a-token-4567", "s_a")).toMatchObject({ enabled: false });
     expect(await w.register("phone-a-token-89ab", "s_a")).toMatchObject({ enabled: false });
     expect([await w.notified(), w.records()]).toEqual([[], 1]);
@@ -358,6 +359,13 @@ describe("the switch of each device (#232)", () => {
     // The User allows it on the phone.
     expect(await w.register(A, "s_a")).toMatchObject({ enabled: false });
     expect(await w.states()).toEqual(["off"]);
+  });
+
+  it("keeps the switch of a device that the server first knows as blocked", async () => {
+    const w = world();
+    w.state.sessions = [{ id: "s_a", ...PHONE }];
+    await w.hub.reportDevice({ surface: "mobile", state: "blocked", enabled: false }, "s_a");
+    expect(await w.register(A, "s_a")).toMatchObject({ enabled: false });
   });
 
   it("shows a blocked browser without an address, and removes it when it does not block any more", async () => {

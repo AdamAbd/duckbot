@@ -1,7 +1,7 @@
 import { useApiClient, useMe, useNotificationDevices, usePlatform, usePushDevice, type Platform } from "@duckbot/data";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFeaturesConfig } from "../../app/config";
-import { keepSwitch, syncDesktop } from "../../app/device-switch";
+import { keepSwitch, syncBrowser, syncDesktop } from "../../app/device-switch";
 import { useOnAppFocus } from "../../app/focus";
 
 /**
@@ -43,22 +43,7 @@ export function useThisDevice() {
     if (platform.kind === "desktop") return (await syncDesktop(api, storage)) ? "on" : "off";
     if (platform.kind === "mobile")
       return platform.phonePush ? fromPhone(await platform.phonePush(api, "sync")) : "unsupported";
-    const permission = platform.push?.permission() ?? "unsupported";
-    if (permission === "unsupported") return "unsupported";
-    const subscribed = permission === "granted" && (await platform.push?.isSubscribed?.());
-    if (!subscribed) {
-      // The other devices show it. This page knows it already, also without the server.
-      const blocked = permission === "denied";
-      await api
-        .reportNotificationDevice({ surface: "web", state: blocked ? "blocked" : "unregistered" })
-        .catch(() => undefined);
-      return blocked ? "blocked" : "off";
-    }
-    // Another device can turn this browser off and on. `on` here only says that it has a registration.
-    const { state: saved } = await api.reportNotificationDevice({ surface: "web", state: "on" });
-    if (saved === "unregistered") return "off";
-    keepSwitch(storage, saved === "on");
-    return saved;
+    return syncBrowser(api, storage, platform.push);
   }, [api, platform, storage]);
 
   /** The new state, or `null` when the check failed or a newer action replaced it. */
@@ -163,8 +148,8 @@ export function useThisDevice() {
     state,
     failure: shown,
     pending,
-    /** The other devices of the User. */
-    others: devices,
+    /** All devices of the User, also this one after its registration. */
+    devices,
     firstTime:
       platform.kind !== "desktop" &&
       state === "off" &&

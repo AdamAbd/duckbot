@@ -41,6 +41,7 @@ import {
   NotificationSettings,
   deskNotification,
   deskToast,
+  type DeviceRemoved,
   type DeviceSaved,
   type NotificationDevice,
   PushSubscriptionInput,
@@ -238,6 +239,11 @@ export class AppsNotConfiguredError extends Error {
 
 /** Starts the address of a device without a push address: a Desktop, or a blocked browser or phone. */
 const NO_ADDRESS = "device:";
+/**
+ * Before the token of an off phone that an app removed. An earlier app then saves its new token, and the phone stays off.
+ * This record is not in the list, and it goes away with the session.
+ */
+const REMOVED = "removed:";
 
 /** One device of `notificationDevices`. The session ID is only for the Worker, which finds the name with it. */
 export interface SavedDevice extends Pick<NotificationDevice, "id" | "app" | "state"> {
@@ -2201,9 +2207,6 @@ export class UserHub extends Agent<HarnessEnv> {
     return rpc(async () => this.saveDevice(PushSubscriptionInput.parse(raw), sessionId));
   }
 
-  /** The off phones whose token an earlier app removed, by session: that app then saves a new token at its start. */
-  private readonly removedOff = new Map<string, string>();
-
   /**
    * One session is one device with one record. A new address, a new session, or a start of the app does not change the
    * switch: an off device stays off (#232).
@@ -2216,11 +2219,9 @@ export class UserHub extends Agent<HarnessEnv> {
     const same = or(eq(devices.endpoint, input.endpoint), eq(devices.sessionId, sessionId));
     const saved = this.db.select().from(devices).where(same).all();
     const known = saved.find((d) => d.sessionId === sessionId) ?? saved[0];
-    const removed = this.removedOff.get(sessionId);
-    this.removedOff.delete(sessionId);
-    // The same token again is the switch of the earlier app: off, then on.
-    const last = known?.enabled ?? (removed && removed !== input.endpoint ? false : undefined);
-    const enabled = (input.changed ? undefined : last) ?? input.enabled ?? true;
+    // The same token again after its removal is the switch of an earlier app: off, then on.
+    const changed = input.changed || known?.endpoint === REMOVED + input.endpoint;
+    const enabled = (changed ? undefined : known?.enabled) ?? input.enabled ?? true;
     this.db.delete(devices).where(same).run();
     this.db
       .insert(devices)
@@ -2240,20 +2241,21 @@ export class UserHub extends Agent<HarnessEnv> {
   /** What a device says about itself: a Desktop, which has no push address, and a browser or a phone without one. */
   async reportDevice(raw: unknown, sessionId: string): Promise<ReportDeviceResult> {
     return rpc(async () => {
-      const { surface, state, changed } = ReportDeviceInput.parse(raw);
+      const { surface, state, changed, enabled: last } = ReportDeviceInput.parse(raw);
       const { pushSubscriptions: devices } = schema;
       const mine = eq(devices.sessionId, sessionId);
       const known = this.db.select().from(devices).where(mine).get();
       const blocked = state === "blocked";
       // Without an address, another device could turn it on and it gets nothing. A Desktop needs none.
-      const noAddress = surface !== "desktop" && (known?.endpoint ?? NO_ADDRESS).startsWith(NO_ADDRESS);
+      const endpoint = known && !known.endpoint.startsWith(REMOVED) ? known.endpoint : NO_ADDRESS + sessionId;
+      const noAddress = surface !== "desktop" && endpoint.startsWith(NO_ADDRESS);
       if (state === "unregistered" || (noAddress && !blocked)) {
         this.db.delete(devices).where(mine).run();
         return { state: "unregistered" };
       }
       if (known) {
         const enabled = changed && !blocked ? state === "on" : known.enabled;
-        this.db.update(devices).set({ enabled, blocked }).where(mine).run();
+        this.db.update(devices).set({ enabled, blocked, endpoint }).where(mine).run();
         return { state: blocked ? state : enabled ? "on" : "off" };
       }
       this.db
@@ -2261,10 +2263,10 @@ export class UserHub extends Agent<HarnessEnv> {
         .values({
           id: `push_${crypto.randomUUID()}`,
           surface,
-          endpoint: `${NO_ADDRESS}${sessionId}`,
+          endpoint,
           keys: null,
           sessionId,
-          enabled: state !== "off",
+          enabled: blocked ? (last ?? true) : state === "on",
           blocked,
           createdAt: Date.now(),
         })
@@ -2308,13 +2310,25 @@ export class UserHub extends Agent<HarnessEnv> {
     });
   }
 
-  async removeDevice(token: string): Promise<{ ok: true }> {
+  async removeDevice(token: string): Promise<DeviceRemoved> {
+    const { pushSubscriptions: devices } = schema;
+    let enabled: boolean | undefined;
     for (const platform of ["android", "ios"]) {
-      const same = eq(schema.pushSubscriptions.endpoint, `fcm:${platform}:${token}`);
-      const removed = this.db.delete(schema.pushSubscriptions).where(same).returning().get();
-      if (removed?.sessionId && !removed.enabled) this.removedOff.set(removed.sessionId, removed.endpoint);
+      const endpoint = `fcm:${platform}:${token}`;
+      const known = this.db.select().from(devices).where(eq(devices.endpoint, endpoint)).get();
+      if (!known) continue;
+      enabled = known.enabled;
+      this.db
+        .delete(devices)
+        .where(or(eq(devices.endpoint, endpoint), eq(devices.endpoint, REMOVED + endpoint)))
+        .run();
+      if (!enabled && known.sessionId)
+        this.db
+          .insert(devices)
+          .values({ ...known, endpoint: REMOVED + endpoint })
+          .run();
     }
-    return { ok: true };
+    return { ok: true, enabled };
   }
 
   private async botRef(botId: string): Promise<{ name: string; slug: string }> {
@@ -2371,8 +2385,8 @@ export class UserHub extends Agent<HarnessEnv> {
           : s.app === null && (isBrowser(s.user_agent) || !s.user_agent),
       );
     const stays = (d: (typeof saved)[number]) => (d.sessionId ? sessions.has(d.sessionId) : canOwn(d));
-    const live = saved.filter(stays);
-    const ended = saved.filter((d) => !live.includes(d));
+    const live = saved.filter((d) => stays(d) && !d.endpoint.startsWith(REMOVED));
+    const ended = saved.filter((d) => !stays(d));
     for (const { id, sessionId } of ended)
       this.db
         .delete(schema.pushSubscriptions)

@@ -53,6 +53,7 @@ import {
   MessageReactions,
   MissedRun,
   MissedRunAction,
+  DeviceRemoved,
   DeviceSaved,
   NotificationDevice,
   NotificationSettings,
@@ -889,7 +890,7 @@ export const API = {
     method: "DELETE",
     path: "/api/notifications/devices",
     body: RemoveDeviceInput,
-    response: Ok,
+    response: DeviceRemoved,
     summary: "Mobile: forget the FCM device token (sign-out).",
   }),
   getUsage: route({

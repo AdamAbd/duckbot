@@ -21,6 +21,8 @@ let mine: Browser;
 let other: Browser;
 let phone: ApiClient;
 let phoneToken: string | null = null;
+/** Also after its log out. */
+let lastToken = "";
 
 const DEVICES = `/chat/${BOT}?settings=account&show=devices`;
 const signIn = (b: Browser) => {
@@ -47,7 +49,14 @@ beforeAll(async () => {
   servers = await startServers({ webPort: 3186, emulatePort: 4186, fakePort: 4286 });
   phone = createApiClient({
     baseUrl: servers.webUrl,
-    auth: { kind: "bearer", getToken: () => phoneToken, onToken: (t) => void (phoneToken = t) },
+    auth: {
+      kind: "bearer",
+      getToken: () => phoneToken,
+      onToken: (t) => {
+        phoneToken = t;
+        if (t) lastToken = t;
+      },
+    },
     // The headers of the Android app.
     fetch: (input, init) => {
       const headers = new Headers(init?.headers);
@@ -180,6 +189,7 @@ it("turns a phone off and on from Settings > Notifications, and a log out remove
 it("logs no token and no session ID", () => {
   const logs = servers.logs();
   expect(logs).toContain("auth.devices_logged_out");
-  if (phoneToken) expect(logs).not.toContain(phoneToken.split(".")[0]);
+  expect(lastToken).not.toBe("");
+  expect(logs).not.toContain(lastToken.split(".")[0]);
   expect(logs).not.toContain("sessionId");
 });

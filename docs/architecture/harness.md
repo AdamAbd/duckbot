@@ -566,7 +566,7 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
   - **`Nothing`:** No notifications. New items still wait in Desk.
 - **Devices:** One switch for each browser, Desktop, and phone of the User. The current device is first (`This browser`, `This Desktop`, or `This phone`). The User can turn off a phone from the web (#232).
   - **One record:** The `UserHub` keeps one record for each session: the push address, the switch, and if the device is blocked. The list has the name, the type, and the state. It never has a push address, a token, or a session ID.
-  - **Off:** The record stays, so another device can turn it on again. A new start of the app, a new push address, or an earlier app does not turn it on. After a log out and a new sign-in, the device uses its last known state.
+  - **Off:** The record stays, so another device can turn it on again. A new start of the app or a new push address does not turn it on, also in an earlier app. The switch of an earlier app can turn it on. After a log out and a new sign-in, the device uses its last known state. An earlier app starts on.
   - **In the list:** A browser or a phone is in the list after it was on one time, or if it blocks notifications. A Desktop is there after its first start with this version. The current device always shows.
   - **Out of the list:** A log out, a session that ended, or an answer of the push service that the address does not exist removes the device.
   - **Blocked:** The device itself reports it. Another device shows `Blocked` and cannot change it.

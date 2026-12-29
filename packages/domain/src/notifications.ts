@@ -97,11 +97,17 @@ export const DeviceSaved = z.object({ ok: z.literal(true), enabled: z.boolean().
 
 export type DeviceSaved = z.infer<typeof DeviceSaved>;
 
+/** The answer after a token is removed. `enabled` is the last switch of the phone, if the server had the token. */
+export const DeviceRemoved = z.object({ ok: z.literal(true), enabled: z.boolean().optional() });
+export type DeviceRemoved = z.infer<typeof DeviceRemoved>;
+
 /** What a device says about itself. */
 export const ReportDeviceInput = z.object({
   surface: PushSurface,
   /** `blocked`: the browser or the phone refuses notifications. `unregistered`: it has no push registration. */
   state: z.enum(["on", "off", "blocked", "unregistered"]),
+  /** With `blocked`: the last switch that the device knows, for a device that the server does not know. */
+  enabled: z.boolean().optional(),
   /** The User uses the switch of this device now. Without it, the saved state of the server stays. */
   changed: z.boolean().optional(),
 });

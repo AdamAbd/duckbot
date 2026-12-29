@@ -1,4 +1,4 @@
-import type { ApiClient } from "@duckbot/data";
+import type { ApiClient, PushCapability } from "@duckbot/data";
 import type { UiStorage } from "./user-text";
 
 /**
@@ -22,4 +22,31 @@ export async function syncDesktop(
   const on = state === "on";
   keepSwitch(storage, on);
   return on;
+}
+
+/** The state of this browser: its permission and its registration are here, and its switch is on the server. */
+export async function syncBrowser(
+  api: Pick<ApiClient, "reportNotificationDevice">,
+  storage: UiStorage,
+  push: PushCapability | undefined,
+): Promise<"on" | "off" | "blocked" | "unsupported"> {
+  const permission = push?.permission() ?? "unsupported";
+  if (permission === "unsupported") return "unsupported";
+  if (permission !== "granted" || !(await push?.isSubscribed?.())) {
+    // The other devices show it. This browser knows it already, also without the server.
+    const blocked = permission === "denied";
+    await api
+      .reportNotificationDevice({
+        surface: "web",
+        state: blocked ? "blocked" : "unregistered",
+        enabled: lastSwitch(storage),
+      })
+      .catch(() => undefined);
+    return blocked ? "blocked" : "off";
+  }
+  // Another device can turn this browser off and on. `on` here only says that it has a registration.
+  const { state } = await api.reportNotificationDevice({ surface: "web", state: "on" });
+  if (state === "unregistered") return "off";
+  keepSwitch(storage, state === "on");
+  return state;
 }

@@ -164,7 +164,7 @@ function otherDevice({ name, app }: NotificationDevice) {
 function DeviceSection({ device, current }: { device: ThisDevice; current: LoggedInDevice | undefined }) {
   const { title, noun, icon } = DEVICE[device.kind];
   const { state, failure } = device;
-  const others = device.others.data?.filter((d) => !d.current) ?? [];
+  const others = device.devices.data?.filter((d) => !d.current) ?? [];
   const switchDevice = useSwitchNotificationDevice();
   /** The changes of the other devices that did not finish, by ID. */
   const [changes, setChanges] = useState<Record<string, { on: boolean; failed: boolean }>>({});
@@ -240,10 +240,10 @@ function DeviceSection({ device, current }: { device: ThisDevice; current: Logge
   return (
     <Box className="flex flex-col gap-2">
       <ListSection legend="Devices" items={[thisDevice, ...others.map(row)]} />
-      {failedToLoad(device.others) ? (
+      {failedToLoad(device.devices) ? (
         <Box className="flex flex-row items-center justify-between gap-3">
           <Text className="text-sm text-muted-foreground">Couldn’t load your other devices</Text>
-          <RetryButton onRetry={() => device.others.refetch()} />
+          <RetryButton onRetry={() => device.devices.refetch()} />
         </Box>
       ) : null}
     </Box>
