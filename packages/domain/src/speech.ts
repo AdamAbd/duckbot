@@ -1,7 +1,6 @@
 import { z } from "zod";
 
-import { VoiceId, type ModelRef, type ModelVendor } from "./brain";
-import { DAY_MS } from "./clock";
+import { VoiceId, type ModelRef } from "./brain";
 import { plainMarkdown } from "./markdown";
 
 /** One voice of a Speech Model. */
@@ -20,29 +19,6 @@ export function fixedVoices(ref: ModelRef): SpeechVoice[] | null {
   if (ref.vendor !== "openai") return null;
   // Each Speech Model of OpenAI has the voices of `tts-1`.
   return (ref.model.startsWith("gpt-4o-mini-tts") ? ALL_OPENAI : TTS_1).map(voice);
-}
-
-/**
- * The day that OpenAI stops all its Speech Models: `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`, and its snapshots. Checked on
- * 29 December 2026 against https://developers.openai.com/api/docs/deprecations. The replacement needs the Realtime API.
- */
-const OPENAI_SPEECH_STOP = new Date("2027-01-06T00:00:00Z");
-
-/**
- * When a vendor stops its Speech Models. `null`: no date. OpenAI gives no time zone, so `stopped` is true after the end
- * of the day in UTC.
- */
-export function speechStop(vendor: ModelVendor, now: Date): { day: string; stopped: boolean } | null {
-  if (vendor !== "openai") return null;
-  return {
-    day: OPENAI_SPEECH_STOP.toLocaleDateString("en-GB", {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-      timeZone: "UTC",
-    }),
-    stopped: now.getTime() >= OPENAI_SPEECH_STOP.getTime() + DAY_MS,
-  };
 }
 
 /** The saved voice, or the first one when the Model does not have it. */

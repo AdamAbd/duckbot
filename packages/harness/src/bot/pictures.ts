@@ -22,7 +22,14 @@ import { codedError } from "../hub/errors";
 import { errorFields, logEvent } from "../observability/log";
 import type { HarnessTool } from "../tools/types";
 import type { RouterConfig } from "../turn/model-router";
-import { choiceForCall, makePicture, PictureMemory, PictureProblem, STOPPED_MESSAGE } from "../turn/pictures";
+import {
+  choiceForCall,
+  makePicture,
+  PictureMemory,
+  PictureProblem,
+  STOPPED_MESSAGE,
+  type PictureJob,
+} from "../turn/pictures";
 import type { Access, Endpoint } from "../turn/speech";
 
 type Row = typeof schema.pictures.$inferSelect;
@@ -33,6 +40,7 @@ interface ImageModel extends PictureChoice {
   endpoint: Endpoint;
   access: Access;
   resolveKey: (url: string) => Promise<string>;
+  stop?: PictureJob["stop"];
 }
 
 /** A call that a pause and `Pause all Runs` stop. `check` throws after a stop. */
@@ -92,7 +100,7 @@ const NOTES = {
   problem:
     "The User sees a card with the problem and what to do. Do not try again, and do not promise a picture. Say it in one short sentence.",
   no_model:
-    "You have no Image Model, so nothing was made. The User sees a card to choose one. Do not try again, and say it in one short sentence.",
+    "You have no Image Model that works, so nothing was made. The User sees a card to choose one. Do not try again, and say it in one short sentence.",
 };
 
 /**
@@ -184,7 +192,7 @@ export class Pictures {
     const rows = Array.from({ length: problem ? 1 : Math.min(input.count, room) }, () =>
       this.insert(input, {
         ...frame,
-        state: problem ? "failed" : "making",
+        state: problem ? problem.state : "making",
         attempt: 1,
         vendor: model.ref.vendor,
         sourceFileId: source?.fileId ?? null,
@@ -282,6 +290,7 @@ export class Pictures {
           ...choice,
           prompt: row.prompt,
           signal,
+          stop: model.stop,
           onUsage: (usage) => (counted = this.p.recordUsage(ref.vendor, usage)),
           ...(row.sourceFileId
             ? {
@@ -315,7 +324,7 @@ export class Pictures {
   }
 
   /** The earlier picture stays when a new one failed. The User sees the reason below it. */
-  private end(row: Row, state: "failed" | "refused", message: string): void {
+  private end(row: Row, state: PictureProblem["state"], message: string): void {
     this.set(row.id, row.file ? { state: "ready", message } : { state, message });
   }
 

@@ -5,6 +5,7 @@ import {
   type CodingRun,
   type TurnState,
 } from "@duckbot/domain";
+import type { WorkStep } from "@duckbot/domain";
 import { describe, expect, it } from "vite-plus/test";
 import {
   answersEmail,
@@ -726,6 +727,30 @@ describe("buildThread", () => {
       }),
     );
     expect(items[1]).toMatchObject({ problem: { kind: "mcp", ...more } });
+  });
+
+  it.each(["done", "failed"] as const)("names the stopped Model of a %s Turn, and no rate limit", (status) => {
+    const problem = { code: "model_stopped", vendor: "openai", model: "gpt-5", slot: "main", day: null } as const;
+    const failover = { ...step("s1", "r1", "Switched to Backup Model"), kind: "failover", errorCode: "model_stopped" };
+    const items = (now: typeof status | "working") =>
+      buildThread(
+        input({
+          messages: [msg("u1", "user", "hi", "r1", 1)],
+          turns: [turn("r1", now, 1, { steps: [failover as WorkStep], ...(now === "working" ? {} : { problem }) })],
+          runErrors: { r1: "model_access" },
+        }),
+      )[1];
+    expect(items(status)).toMatchObject({
+      problem: {
+        kind: "model-stopped",
+        vendor: "openai",
+        model: "gpt-5",
+        slot: "main",
+        day: null,
+        backup: status === "done",
+      },
+    });
+    expect(items("working")).toMatchObject({ problem: null });
   });
 
   it.each([

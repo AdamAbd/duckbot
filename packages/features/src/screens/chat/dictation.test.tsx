@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot } from "../../app/config";
 import { deleteUserText } from "../../app/user-text";
+import { NavigationProvider } from "../../navigation";
 import { SurfaceComposer } from "../bots/surface-composer";
 import { fakeClient, fakeStorage, Signed, stubDom, USER } from "../settings/test-utils";
 import { fakeMicrophone } from "./fake-microphone";
@@ -79,29 +80,39 @@ function open({ global = WHISPER, bots = { cos: {} }, platform = {} }: Options =
     transcribe,
   } as never);
   const deliver = vi.fn(async () => {});
+  const navigate = vi.fn();
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const page = (place: string) => (
     <QueryClientProvider client={qc}>
       <ApiClientProvider client={client}>
         <PlatformProvider platform={{ ...createBrowserPlatform(), ...platform }}>
-          <FeaturesRoot config={{ storage }}>
-            <Signed>
-              <SurfaceComposer
-                key={place}
-                place={`group:${place}`}
-                draftKey={`group.${place}`}
-                placeholder="Message"
-                voiceBots={Object.keys(bots)}
-                deliver={deliver}
-              />
-            </Signed>
-          </FeaturesRoot>
+          <NavigationProvider value={{ pathname: "/groups/one", search: {}, hash: "", navigate, back: () => {} }}>
+            <FeaturesRoot config={{ storage }}>
+              <Signed>
+                <SurfaceComposer
+                  key={place}
+                  place={`group:${place}`}
+                  draftKey={`group.${place}`}
+                  placeholder="Message"
+                  voiceBots={Object.keys(bots)}
+                  deliver={deliver}
+                />
+              </Signed>
+            </FeaturesRoot>
+          </NavigationProvider>
         </PlatformProvider>
       </ApiClientProvider>
     </QueryClientProvider>
   );
   const view = render(page("one"));
-  return { answers, transcribe, deliver, goTo: (place: string) => view.rerender(page(place)), leave: view.unmount };
+  return {
+    answers,
+    transcribe,
+    deliver,
+    navigate,
+    goTo: (place: string) => view.rerender(page(place)),
+    leave: view.unmount,
+  };
 }
 
 const button = (name: string) => screen.findByRole("button", { name });
@@ -179,6 +190,18 @@ it("tells why the Bot cannot write", async () => {
   await dictate();
   await answers[0]!.fail(new ApiError(409, "conflict", "This Bot is paused. Resume it in the Bot Panel."));
   expect(await screen.findByText(/^This Bot is paused\..*kept on this device\.$/)).toBeTruthy();
+});
+
+it("offers another Model when the vendor stopped this one, and keeps the recording (#271)", async () => {
+  const { answers, navigate } = open();
+  await dictate();
+  const message = "OpenAI stopped whisper-1 on 26 February 2027. Choose a different model.";
+  await answers[0]!.fail(new ApiError(409, "conflict", message, { reason: "model_stopped" }));
+  expect(await screen.findByText(`${message} The recording is kept on this device.`)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  await press("Choose Model");
+  expect(navigate.mock.lastCall![0]).toMatchObject({ search: { settings: "models", slot: "transcription" } });
+  expect(saved.size).toBe(1);
 });
 
 it("shows a kept recording after a reload, and `×` removes it", async () => {

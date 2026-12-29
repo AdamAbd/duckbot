@@ -164,7 +164,7 @@ import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import type { SkillReviewPayload } from "../skills/github";
 import { openSecret, resolveMasterKey, type SealedSecret, sealSecret, secretAad } from "../permissions/vault-crypto";
 import { readModelCatalog } from "../turn/remote-catalog";
-import { pictureModel } from "../turn/pictures";
+import { pictureModel, PictureProblem } from "../turn/pictures";
 import { listVoices } from "../turn/speech";
 import { catalogNeedsKey, CatalogError, discoverModels, withSlotModels, withSuggestedModels } from "./vendor-models";
 import { gatewayHosts, workersBase } from "../turn/model-router";
@@ -1802,6 +1802,8 @@ export class UserHub extends Agent<HarnessEnv> {
       if (!ADVANCED_SLOT_VENDORS.image.includes(ref.vendor)) return { quality: [], shape: [] };
       const model = await pictureModel(this.env, ref, (url) => this.resolveModelKey(ref.vendor, url)).catch(
         (error: unknown) => {
+          // The vendor does not have the Model, so it has no options.
+          if (error instanceof PictureProblem) return null;
           logEvent("warn", "models.picture_options_failed", { vendor: ref.vendor, ...errorFields(error) });
           throw new HubConflictError("The options are not available. Try again later.");
         },

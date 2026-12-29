@@ -14,10 +14,13 @@ import { EmailStore } from "./store";
 
 /** Deliveries of one email on the real `EmailStore`, `BotAgent`, and D1 migrations (#191). */
 
-const objects = vi.hoisted(() => ({ get: (_namespace: unknown, _name: string): unknown => undefined }));
+/** A Durable Object namespace of one `World`: a turn that outlives its test never reaches the next `World`. */
+interface Namespace {
+  get(name: string): unknown;
+}
 
 vi.mock("agents", () => ({
-  getAgentByName: async (namespace: unknown, name: string) => objects.get(namespace, name),
+  getAgentByName: async (namespace: Namespace, name: string) => namespace.get(name),
   Agent: class {
     constructor(
       readonly ctx: { storage: ReturnType<typeof fakeDoStorage> },
@@ -98,9 +101,11 @@ class World {
         },
       };
     };
+    const botAgents: Namespace = { get: (name) => this.instances.get(name) };
+    const userHubs: Namespace = { get: () => hub };
     this.env = {
-      BotAgent: "BotAgent",
-      UserHub: "UserHub",
+      BotAgent: botAgents,
+      UserHub: userHubs,
       DB: {
         prepare: (query: string) => statement(query),
         batch: async (list: Array<{ run(): Promise<unknown> }>) => {
@@ -126,7 +131,6 @@ class World {
       },
       { get: (target, key) => (key === "then" ? undefined : (Reflect.get(target, key) ?? (async () => undefined))) },
     );
-    objects.get = (kind, name) => (kind === "UserHub" ? hub : this.instances.get(name));
     this.port = new EmailStore(this.env.DB).inboundPort({
       domain: "duckbot.test",
       requireAuth: false,
