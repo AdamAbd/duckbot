@@ -310,7 +310,11 @@ describe("several accounts", () => {
   const first = account("a", { name: "Work", onForBots: true });
   const gmail = (...accounts: object[]) => ({ ...connection(), accountLabel: "Work", accounts });
   const list = (...accounts: object[]) => ({ configured: true, catalog: [GMAIL], connections: [gmail(...accounts)] });
-  const row = async (name: string) => (await screen.findByText(name)).closest<HTMLElement>('[data-slot="item"]')!;
+  /** A row of `Accounts`. The rows of the Bots also show the names. */
+  const row = async (name: string) => {
+    const accounts = within(await screen.findByRole("group", { name: "Accounts" }));
+    return (await accounts.findByText(name)).closest<HTMLElement>('[data-slot="item"]')!;
+  };
   const openMenu = async (name: string) => {
     const menu = await screen.findByRole("button", { name });
     fireEvent.pointerDown(menu, { button: 0, pointerType: "mouse" });
@@ -323,7 +327,7 @@ describe("several accounts", () => {
     expect((await row("Work")).textContent).toMatch(/^Work.*a@example\.com/);
     expect(await row("b@example.com")).toBeTruthy();
     expect(screen.getByText("2 of 5")).toBeTruthy();
-    expect(screen.getByText("Bots use only Work. They can't use the other accounts yet.")).toBeTruthy();
+    expect(screen.getByText("A new account is off until you turn it on for a Bot.")).toBeTruthy();
     expect(screen.getByText("Add account")).toBeTruthy();
   });
 
@@ -429,10 +433,62 @@ describe("several accounts", () => {
     expect(screen.getByRole("button", { name: "Try in chat" })).toBeTruthy();
   });
 
-  it("says that the Bots cannot use the App when their account expired and another one works", async () => {
+  describe("the Bots and their accounts (#234)", () => {
+    const world = (over: Record<string, object> = {}) => {
+      const settings: Record<string, { disabledApps: string[]; appAccountChoices: Record<string, boolean> }> = {
+        "chief-of-staff": { disabledApps: [], appAccountChoices: {}, ...over["chief-of-staff"] },
+        research: { disabledApps: ["gmail"], appAccountChoices: { b: true }, ...over["research"] },
+      };
+      const updateBotSettings = vi.fn(async (bot: string, body: Partial<(typeof settings)[string]>) => {
+        const now = settings[bot]!;
+        const appAccountChoices = { ...now.appAccountChoices, ...body.appAccountChoices };
+        return (settings[bot] = { ...now, ...body, appAccountChoices });
+      });
+      const second = account("b", { name: "Personal" });
+      open(
+        { connections: [gmail(first, second)] },
+        { getBotSettings: async (bot: string) => settings[bot], updateBotSettings },
+      );
+      return { settings, updateBotSettings };
+    };
+    const openBot = async (name: string) => {
+      fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${name}`) }));
+      return within(await screen.findByRole("dialog", { name: `${name} and Gmail` }));
+    };
+
+    it("changes the accounts of one Bot, and the list shows them", async () => {
+      const { updateBotSettings } = world();
+      expect((await screen.findByRole("button", { name: /^Chief of Staff/ })).textContent).toContain("Work");
+      const dialog = await openBot("Chief of Staff");
+      expect(dialog.getByText("Choose the accounts this Bot can use.")).toBeTruthy();
+      fireEvent.click(dialog.getByRole("switch", { name: "Personal" }));
+      await waitFor(() =>
+        expect(updateBotSettings).toHaveBeenCalledExactlyOnceWith("chief-of-staff", { appAccountChoices: { b: true } }),
+      );
+      expect(dialog.getByRole("switch", { name: "Personal" }).getAttribute("aria-checked")).toBe("true");
+      fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+      const row = await screen.findByRole("button", { name: /^Chief of Staff/ });
+      expect(row.textContent).toContain("Work, Personal");
+    });
+
+    it("shows a Bot that has the App off, and turns the App on with the saved accounts", async () => {
+      const { settings } = world();
+      expect((await screen.findByRole("button", { name: /^Research Bot/ })).textContent).toContain("Off");
+      const dialog = await openBot("Research Bot");
+      expect(dialog.getByRole<HTMLButtonElement>("switch", { name: "Personal" }).disabled).toBe(true);
+      fireEvent.click(dialog.getByRole("button", { name: "Turn on Gmail" }));
+      await waitFor(() => expect(settings["research"]).toEqual({ disabledApps: [], appAccountChoices: { b: true } }));
+      for (const name of ["Work", "Personal"])
+        expect(dialog.getByRole("switch", { name }).getAttribute("aria-checked")).toBe("true");
+      expect(dialog.queryByRole("button", { name: "Turn on Gmail" })).toBeNull();
+    });
+  });
+
+  it("offers no chat when the account of the Bots expired and another one works", async () => {
     open({ connections: [{ ...gmail({ ...first, status: "needs-sign-in" }, account("b")), status: "needs-sign-in" }] });
-    expect(await screen.findByText("Bots can't use Gmail until you sign in to Work again.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Try in chat" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Sign in to Gmail as Work" })).toBeTruthy();
+    expect((await screen.findByRole("button", { name: /^Chief of Staff/ })).textContent).toContain("Work");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Try in chat" }).disabled).toBe(true);
   });
 
   it("does not show a sign-in that did not finish beside an account", async () => {

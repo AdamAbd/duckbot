@@ -14,7 +14,7 @@ const tool = (name: string, description = "", inputSchema: unknown = {}): McpTur
 });
 const find = async (tools: McpTurnTool[], query: string) => {
   const hub = { customMcpToolsForTurn: async () => tools } as unknown as HubPort;
-  const [search] = await mcpTools(hub, presetPolicy("ask-for-changes"), { disabledServers: () => [] });
+  const [search] = await mcpTools(hub, presetPolicy("ask-for-changes"), { isServerOn: () => true });
   return (await search!.execute({ query }, {} as never)) as Array<{
     tool: string;
     inputSchema: unknown;
@@ -65,7 +65,7 @@ it("gives the Model the same answer for a server with a problem, and calls it on
     },
   } as unknown as HubPort;
   const [, use] = await mcpTools(hub, presetPolicy("ask-for-changes"), {
-    disabledServers: () => [],
+    isServerOn: () => true,
     onMcpProblem: (p) => void seen.push(p),
   });
   const run = async (name: string) =>

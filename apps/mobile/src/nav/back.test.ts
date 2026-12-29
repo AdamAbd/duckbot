@@ -21,6 +21,7 @@ it("closes the search of Chats, and goes from Approvals to all of Desk", () => {
 it("returns one level at a time in a Bot Panel", () => {
   expect(backPatch({ panel: "memory", view: "profile", export: "memory" })).toStrictEqual({ export: undefined });
   expect(backPatch({ panel: "memory", view: "profile" })).toStrictEqual({ view: undefined });
+  expect(backPatch({ panel: "profile", view: "apps", botApp: "gmail" })).toStrictEqual({ botApp: undefined });
   expect(backPatch({ panel: "policy", mode: "advanced" })).toStrictEqual({ panel: undefined, mode: undefined });
   expect(backPatch({ routine: "id", rbot: "bot" })).toStrictEqual({ routine: undefined, rbot: undefined });
 });

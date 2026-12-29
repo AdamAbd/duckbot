@@ -1755,7 +1755,6 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
       return JSON.stringify(t.seen.at(-1)!.at(-1));
     };
     const accounts = async () => (await hub.listApps())[0]!.accounts;
-    /** The choice of the User for this Bot. The page for it comes with #234. */
     const choose = (appAccountChoices: Record<string, boolean>) => bot.updateSettings({ appAccountChoices });
     return { t, services, hub, bot, signIn, ask, accounts, choose };
   }
@@ -2140,6 +2139,78 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
     await w.choose({ [w.work]: false, [w.personal]: true });
     expect(await w.ask("run_1")).toContain("Lunch on Friday?");
     expect(w.state.composioUsed).toEqual(["ca_gmail_2"]);
+  });
+
+  it("the App switch wins over the account switches, which keep their values", async () => {
+    const w = await world();
+    await w.signIn("second@example.com", { add: true });
+    const [first, second] = await w.accounts();
+    const choices = { [first!.id]: false, [second!.id]: true };
+    await w.choose(choices);
+    await w.bot.updateSettings({ disabledApps: ["gmail"] });
+    await w.ask("run_1");
+    expect(w.services.state.composioExecutions).toEqual([]);
+    expect((await w.bot.getSettings()).appAccountChoices).toEqual(choices);
+    await w.bot.updateSettings({ disabledApps: [] });
+    expect(await w.ask("run_2")).toContain("Lunch on Friday?");
+    expect(w.services.state.composioUsed).toEqual(["ca_gmail_2"]);
+    // Off for this Bot only: the account stays connected.
+    expect((await w.accounts()).map((a) => a.status)).toEqual(["connected", "connected"]);
+  });
+
+  it("an account that the User turns off during a Run is off for the next call of this Run", async () => {
+    const w = await world();
+    const [first] = await w.accounts();
+    const { call } = w.t.obey;
+    // The Model answers after the Run got its tools.
+    Object.defineProperty(w.t.obey, "call", {
+      get: () => {
+        void w.choose({ [first!.id]: false });
+        return call;
+      },
+    });
+    expect(await w.ask("run_1")).toContain("not connected for this Bot");
+    expect(w.services.state.composioExecutions).toEqual([]);
+  });
+
+  it("changes one account and keeps the other choices", async () => {
+    const w = await world();
+    await w.choose({ acc_1: true });
+    await w.choose({ acc_2: false });
+    expect((await w.bot.getSettings()).appAccountChoices).toEqual({ acc_1: true, acc_2: false });
+    // The value for all accounts comes only from the server.
+    await expect(w.bot.updateSettings({ appAccountChoices: { "*": true } })).rejects.toThrow();
+  });
+
+  it("keeps the App off after Disconnect and a new sign-in, only for a Bot that has each account off", async () => {
+    const w = await world();
+    const [first] = await w.accounts();
+    const app = async () => (await w.hub.listApps())[0]!;
+    await w.bot.keepComposioAppOff(await app());
+    expect((await w.bot.getSettings()).disabledApps).toEqual([]);
+    await w.choose({ [first!.id]: false });
+    await w.bot.keepComposioAppOff(await app());
+    await w.hub.disconnectApp("gmail");
+    await w.signIn("first@example.com");
+    expect(await w.ask("run_1")).not.toContain("Lunch on Friday?");
+    expect(w.services.state.composioExecutions).toEqual([]);
+  });
+
+  it("a copy starts with each account off, and the permission turns on only the selected one", async () => {
+    const w = await world();
+    await w.signIn("second@example.com", { add: true });
+    await w.bot.configure({ name: "Copy", role: "specialist", isCopy: true });
+    await w.bot.elevateFromReadOnly();
+    expect(await w.ask("run_1")).not.toContain("Lunch on Friday?");
+    expect(w.services.state.composioSessions.filter((s) => JSON.stringify(s).includes("ca_gmail"))).toEqual([]);
+    expect(w.services.state.composioExecutions).toEqual([]);
+    const [, second] = await w.accounts();
+    await expect(w.bot.allowAppAccount("slack", second!.id)).rejects.toThrow("not there any more");
+    await expect(w.bot.allowAppAccount("gmail", "acc_unknown")).rejects.toThrow("not there any more");
+    await w.bot.allowAppAccount("gmail", second!.id);
+    expect((await w.bot.getSettings()).appAccountChoices).toEqual({ "*": false, [second!.id]: true });
+    expect(await w.ask("run_2")).toContain("Lunch on Friday?");
+    expect(w.services.state.composioUsed).toEqual(["ca_gmail_2"]);
   });
 });
 
@@ -4518,6 +4589,48 @@ describe("Apps, Skills and folders of one Bot", () => {
     await bot.updateSettings({ disabledMcpServers: ["mcp_1"] });
     await runOf(t, bot, "Hi", call);
     expect(t.offered.at(-1)).toEqual(before);
+  });
+
+  it("a copy gets no custom MCP server until the User turns it on", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.mcp.push(notesTool);
+    await bot.configure({ name: "Copy", role: "specialist", isCopy: true });
+    const call = { name: "get_current_model", input: {} };
+    await runOf(t, bot, "Hi", call);
+    expect(t.offered.at(-1)).not.toContain("use_mcp_tool");
+    await bot.updateSettings({ appAccountChoices: { mcp_1: true } });
+    await runOf(t, bot, "Hi", call);
+    expect(t.offered.at(-1)).toContain("use_mcp_tool");
+  });
+
+  it("keeps `Off` after Disconnect and a new connection of an MCP App, only for the Bot that had it", async () => {
+    const off = setup().boot();
+    const on = setup().boot();
+    await off.updateSettings({ disabledMcpServers: ["mcp_1", "mcp_9"] });
+    for (const bot of [off, on]) await bot.keepNextServerOff("notion", "mcp_1");
+    // A page with an old list saves another switch.
+    await off.updateSettings({ disabledMcpServers: ["mcp_9"], appAccountChoices: { acc_1: true } });
+    await off.keepAppOff("linear", "mcp_3");
+    for (const bot of [off, on]) await bot.keepAppOff("notion", "mcp_4");
+    expect(await off.getSettings()).toMatchObject({
+      disabledMcpServers: ["mcp_9", "mcp_4"],
+      appAccountChoices: { acc_1: true },
+    });
+    expect(await on.getSettings()).toMatchObject({ disabledMcpServers: [], appAccountChoices: {} });
+    // The User turns it on. The next connection is then on too.
+    await off.updateSettings({ disabledMcpServers: [] });
+    await off.keepNextServerOff("notion", "mcp_4");
+    await off.keepAppOff("notion", "mcp_5");
+    expect((await off.getSettings()).disabledMcpServers).toEqual([]);
+  });
+
+  it("a catalog App that is off stays off when it connects through MCP", async () => {
+    const bot = setup().boot();
+    await bot.updateSettings({ disabledApps: ["notion"], disabledMcpServers: ["mcp_0"] });
+    await bot.keepAppOff("notion", "mcp_1");
+    await bot.keepAppOff("notion", "mcp_1");
+    expect((await bot.getSettings()).disabledMcpServers).toEqual(["mcp_0", "mcp_1"]);
   });
 
   it("finds and runs no MCP tool that is off, not confirmed, or unknown, and gives one answer for all", async () => {
