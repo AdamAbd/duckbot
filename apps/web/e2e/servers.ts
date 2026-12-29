@@ -136,12 +136,16 @@ function killGroup(pid: number, signal: NodeJS.Signals): void {
   }
 }
 const testStates = new Set<string>();
+/** The last output of each server that this E2E file started, for the error of a failed request. */
+const serverLogs = new Set<() => string>();
+export const lastServerLogs = () => [...serverLogs].map((logs) => logs().slice(-2_000)).join("\n---\n");
 export function stopAllProcessGroups(): void {
   for (const pid of liveGroups) {
     killGroup(pid, "SIGTERM");
     setTimeout(() => killGroup(pid, "SIGKILL"), 3_000).unref();
   }
   liveGroups.clear();
+  serverLogs.clear();
   for (const state of testStates) rmSync(state, { recursive: true, force: true, maxRetries: 3 });
   testStates.clear();
 }
@@ -169,6 +173,7 @@ function trackGroup(pid: number): void {
 export function processGroup(cwd: string) {
   let output = "";
   const children: ChildProcess[] = [];
+  serverLogs.add(() => output);
   return {
     run(cmd: string, args: string[], env: Record<string, string> = {}) {
       const child = spawn(cmd, args, {
@@ -179,6 +184,7 @@ export function processGroup(cwd: string) {
       });
       child.stdout?.on("data", (d: Buffer) => (output += d.toString()));
       child.stderr?.on("data", (d: Buffer) => (output += d.toString()));
+      child.on("exit", (code, signal) => (output += `\n[${cmd} ${args.join(" ")}: exit ${signal ?? code}]\n`));
       if (child.pid !== undefined) trackGroup(child.pid);
       children.push(child);
     },

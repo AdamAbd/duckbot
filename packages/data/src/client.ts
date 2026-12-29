@@ -524,6 +524,11 @@ export function createApiClient(options: ApiClientOptions) {
     savePushSubscription: (body: RouteBody<"savePushSubscription">) => call("savePushSubscription", { body }),
     removePushSubscription: (endpoint: string) => call("removePushSubscription", { body: { endpoint } }),
     registerDevice: (body: RouteBody<"registerDevice">) => call("registerDevice", { body }),
+    listNotificationDevices: () => call("listNotificationDevices"),
+    reportNotificationDevice: (body: RouteBody<"reportNotificationDevice">) =>
+      call("reportNotificationDevice", { body }),
+    switchNotificationDevice: (id: string, enabled: boolean) =>
+      call("switchNotificationDevice", { params: { id }, body: { enabled } }),
     removeDevice: (token: string) => call("removeDevice", { body: { token } }),
     applyOnboarding: (body: RouteBody<"applyOnboarding">) => call("applyOnboarding", { body }),
 

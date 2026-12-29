@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   /** Per Durable Object: the open sockets, as the ID of their session. */
   sockets: {} as Record<string, string[]>,
   fail: 0,
+  saved: [] as unknown[],
 }));
 vi.mock("./env", () => ({ env: h.env, isDevelopment: () => true }));
 vi.mock("./bots", () => {
@@ -30,7 +31,10 @@ vi.mock("./bots", () => {
     NotFoundError: class extends Error {},
     findBot: async () => ({ id: "bot_1" }),
     listBots: async () => [],
-    hubStub: async () => ({ onboardingState: async () => ({ hasModelKey: false }) }),
+    hubStub: async () => ({
+      notificationDevices: async () => h.saved,
+      onboardingState: async () => ({ hasModelKey: false }),
+    }),
     botStub: stub("bot"),
     groupStub: stub("group"),
     channelStub: stub("channel"),
@@ -304,6 +308,36 @@ describe("the browser that signs in an app", () => {
     await exchange();
     expect(await list("s_mine")).toHaveLength(4);
   });
+});
+
+it("lists the devices with notifications by name, this one first, without the session of another device (#232)", async () => {
+  session("s_expired", "user_1", { expires_at: Date.now() - 1, app: "desktop", device_name: "MacBook Pro" });
+  h.saved = [
+    { id: "push_old", app: "android", state: "on", sessionId: null },
+    { id: "push_1", app: "android", state: "off", sessionId: "s_phone" },
+    { id: "push_2", app: "desktop", state: "blocked", sessionId: "s_expired" },
+    { id: "push_3", app: "web", state: "on", sessionId: "s_mine" },
+  ];
+  const { Route } = await import("../routes/api/notifications.devices");
+  const text = await (await send(Route as unknown as AnyRoute, "GET", "s_mine")).text();
+  expect(text).not.toContain("s_");
+  const devices = API.listNotificationDevices.response.parse(JSON.parse(text));
+  expect(devices[0]).toEqual({ id: "push_3", name: "Chrome on Windows", app: "web", state: "on", current: true });
+  expect(
+    devices
+      .slice(1)
+      .map((d) => [d.name, d.app, d.state, d.current])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+  ).toEqual([
+    ["Android phone", "android", "on", false],
+    ["MacBook Pro", "desktop", "blocked", false],
+    ["Pixel 9", "android", "off", false],
+  ]);
+
+  session("s_webview", "user_1", { app: null });
+  h.saved = [{ id: "push_4", app: "desktop", state: "on", sessionId: "s_webview" }];
+  const webview = await send(Route as unknown as AnyRoute, "GET", "s_mine");
+  expect(await webview.json()).toMatchObject([{ name: "Windows PC", app: "desktop" }]);
 });
 
 describe("a new sign-in", () => {

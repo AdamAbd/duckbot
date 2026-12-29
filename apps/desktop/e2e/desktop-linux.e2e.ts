@@ -314,7 +314,7 @@ describe("Linux Desktop SPA E2E", () => {
     await keepsPlaceAfterStop(t);
   });
 
-  it("alerts one time on the Desk page, and a click opens that card", { timeout: 180_000 }, async () => {
+  it("alerts one time on the Desk page, and a click opens that card", { timeout: 300_000 }, async () => {
     const api = await createAuthedApiClient(servers.webUrl);
     const bot = "chief-of-staff";
     browser.js(`(location.hash = "#/chat/${bot}", true)`);
@@ -355,5 +355,27 @@ describe("Linux Desktop SPA E2E", () => {
     await new Promise((done) => setTimeout(done, 12_000));
     expect(browser.js<number>(alerts)).toBe(1);
     expect((await api.listApprovals(bot)).find((a) => a.id === item.refId)?.status).toBe("pending");
+
+    // Another device turns this Desktop off (#232). The alert of that time does not come later.
+    const turnDesktop = async (on: boolean) => {
+      const desktops = (await api.listNotificationDevices()).filter((d) => d.app === "desktop");
+      expect(desktops.length).toBeGreaterThan(0);
+      for (const { id } of desktops) await api.switchNotificationDevice(id, on);
+    };
+    const known = new Set((await api.listDesk()).needsYou.map((d) => d.id));
+    const next = async () => {
+      await api.runRoutineNow(bot, routine.id);
+      const added = await until(async () => (await api.listDesk()).needsYou.find((d) => !known.has(d.id)));
+      known.add(added.id);
+      return `window.alerts.filter((a) => a.deskItemId === ${JSON.stringify(added.id)}).length`;
+    };
+    await turnDesktop(false);
+    const whileOff = await next();
+    // Two checks of Desk.
+    await new Promise((done) => setTimeout(done, 65_000));
+    expect(browser.js<number>(whileOff)).toBe(0);
+    await turnDesktop(true);
+    browser.waitFor(`${await next()} === 1`, 45_000);
+    expect(browser.js<number>(whileOff)).toBe(0);
   });
 });

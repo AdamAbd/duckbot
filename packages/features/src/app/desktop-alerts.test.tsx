@@ -23,12 +23,20 @@ const item = (id: string, more: Record<string, unknown> = {}) => ({
 });
 type Item = ReturnType<typeof item>;
 
-let server: { items: Item[]; choice: NotificationChoice; failures: number; offline: boolean };
+let server: {
+  items: Item[];
+  choice: NotificationChoice;
+  failures: number;
+  offline: boolean;
+  /** The switch of this Desktop. Null: the server does not know it. */
+  on: boolean | null;
+  switchFails: boolean;
+};
 let values: Map<string, string>;
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-12-29T10:30:00.000Z") });
-  server = { items: [], choice: "needs-you", failures: 0, offline: false };
+  server = { items: [], choice: "needs-you", failures: 0, offline: false, on: null, switchFails: false };
   values = new Map();
 });
 afterEach(() => {
@@ -60,6 +68,11 @@ async function openWindow(kind: Platform["kind"] = "desktop") {
     getNotificationSettings: async () => {
       if (server.failures-- > 0) throw new Error("offline");
       return NOTIFICATION_CHOICES[server.choice];
+    },
+    reportNotificationDevice: async ({ state }: { state: string }) => {
+      if (server.switchFails) throw new Error("offline");
+      server.on ??= state === "on";
+      return { state: server.on ? "on" : "off" };
     },
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -122,11 +135,12 @@ it("obeys the card that is saved now, and the switch of this Desktop", async () 
   await check();
   expect(app.ids()).toEqual(["b"]);
 
-  values.set("duckbot.deviceEnabled", "off");
+  // Another device turns this Desktop off.
+  server.on = false;
   server.items = [item("c"), ...server.items];
   await check();
   // The alert of that time does not come later.
-  values.set("duckbot.deviceEnabled", "on");
+  server.on = true;
   await check();
   expect(app.ids()).toEqual(["b"]);
   server.items = [item("d"), ...server.items];
@@ -184,4 +198,33 @@ it("does nothing on web, which has Web Push", async () => {
   const app = await openWindow("web");
   await check();
   expect(app.listDesk).not.toHaveBeenCalled();
+});
+
+it.each(["on", "off"])(
+  "moves the choice `%s` of an earlier version to the server and does not change it (#232)",
+  async (choice) => {
+    values.set("duckbot.deviceEnabled", choice);
+    const app = await openWindow();
+    await waitFor(() => expect(server.on).toBe(choice === "on"));
+    server.items = [item("new")];
+    await check();
+    expect(app.ids()).toEqual(choice === "on" ? ["new"] : []);
+  },
+);
+
+it("shows no alert until the server says that this Desktop is on (#232)", async () => {
+  server.on = false;
+  server.switchFails = true;
+  const app = await openWindow();
+  server.items = [item("new")];
+  await check();
+  expect(app.notify).not.toHaveBeenCalled();
+  server.switchFails = false;
+  await check();
+  expect(app.notify).not.toHaveBeenCalled();
+  expect(values.get("duckbot.deviceEnabled")).toBe("off");
+  // A new sign-in starts with this state.
+  server.on = null;
+  await openWindow();
+  await waitFor(() => expect(server.on).toBe(false));
 });
