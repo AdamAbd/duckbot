@@ -204,8 +204,8 @@ describe("Bot settings and Notifications", () => {
       keepClock: true,
     });
     await s.shoot("13-notifications", "notifications", {
-      path: settings("account#notifications"),
-      ready: hasText("Done while you were away"),
+      path: settings("notifications"),
+      ready: hasText("Approvals, Secret requests and missed Runs."),
     });
   });
 });

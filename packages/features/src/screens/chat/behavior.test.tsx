@@ -7,14 +7,13 @@ import {
   type PickedChatFile,
 } from "@duckbot/data";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, it, expect, vi } from "vite-plus/test";
 import { splitChatFiles } from "@duckbot/domain";
 import { toast } from "@duckbot/ui";
 import { FeaturesRoot } from "../../app/config";
 import { deleteUserText } from "../../app/user-text";
 import { Providers, Signed, USER, fakeClient, fakeStorage } from "../settings/test-utils";
-import { NotificationsSection } from "../settings/pages/account";
 import { routineClosePatch } from "../routines/routines-screen";
 import { isNothingToReportMessage } from "./thread-model";
 import { useChatFiles } from "./use-chat-files";
@@ -156,20 +155,6 @@ it("clears the previous week and day only when a Routine disappears", () => {
   });
   expect({ ...selected, ...routineClosePatch(false) }.week).toBe(selected.week);
 });
-it("keeps event choices available without device permission and locks Desktop Run notices", async () => {
-  const prefs = { needsYou: true, doneWhileAway: true, runStartedOnDesktop: true };
-  const update = vi.fn().mockResolvedValue({ ...prefs, needsYou: false });
-  render(<NotificationsSection focus={false} />, {
-    wrapper: wrapperFor({ getNotificationSettings: async () => prefs, updateNotificationSettings: update }),
-  });
-  const toggle = await screen.findByRole("switch", { name: "Needs you" });
-  expect(screen.getByRole("switch", { name: "This browser" }).getAttribute("aria-checked")).toBe("false");
-  fireEvent.click(toggle);
-  await waitFor(() => expect(update).toHaveBeenCalledWith({ needsYou: false }));
-  const locked = screen.getByRole("switch", { name: "Run started on a Desktop" });
-  expect(locked.getAttribute("aria-checked")).toBe("true");
-  expect(locked.hasAttribute("disabled")).toBe(true);
-});
 it("accepts a text file without a MIME type and rejects empty or oversized files before reading them", async () => {
   const call = vi.fn().mockResolvedValue(file);
   const onSend = vi.fn();
@@ -194,22 +179,6 @@ it("accepts a text file without a MIME type and rejects empty or oversized files
     description: "empty.txt is empty. large.txt is over 5 MB.",
   });
   error.mockRestore();
-});
-
-it("retries the same account event after a failed save without requesting device access", async () => {
-  const prefs = { needsYou: true, doneWhileAway: true, runStartedOnDesktop: true };
-  const update = vi
-    .fn()
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValue({ ...prefs, needsYou: false });
-  render(<NotificationsSection focus={false} />, {
-    wrapper: wrapperFor({ getNotificationSettings: async () => prefs, updateNotificationSettings: update }),
-  });
-  fireEvent.click(await screen.findByRole("switch", { name: "Needs you" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Retry saving preferences" }));
-  await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
-  expect(update.mock.calls[1]).toEqual([{ needsYou: false }]);
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Retry saving preferences" })).toBeNull());
 });
 
 it("creates blob preview URLs for draft images and revokes them on remove, send, and unmount", async () => {

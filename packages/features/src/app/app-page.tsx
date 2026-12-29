@@ -67,7 +67,7 @@ function UserSlot() {
         initials={initials(user.name)}
         picture={picture}
         onAccount={() => setSearch({ settings: "account" })}
-        onNotifications={() => setSearch({ settings: "account" }, { hash: "notifications" })}
+        onNotifications={() => setSearch({ settings: "notifications" })}
         onLogOut={logOut}
       />
       {question}

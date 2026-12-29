@@ -22,14 +22,14 @@ import { backPatch } from "./back";
  * - A new path pushes a screen (`replace` replaces it).
  * - Same path, other query (overlays `?settings=`, `?panel=`, `?thread=`): `setParams` on this
  *   screen, so the chat under the overlay keeps its socket and scroll.
- * - Expo Router has no hash: it lives in screen state (`?settings=account#notifications`).
+ * - Expo Router keeps the hash in the parameter `#` (`?settings=account#notifications`).
  * - Android Back closes the open overlay before it leaves the screen.
  * - A page with text that is not saved asks before each of these changes (`guard`).
  */
 export function ExpoNavigation({ pathname, children }: { pathname: string; children: ReactNode }) {
   const focused = useIsFocused();
   const local = useLocalSearchParams<Record<string, string | string[]>>();
-  const [hash, setHash] = useState("");
+  const hash = first(local[HASH]) ?? "";
   const search = useMemo(() => toSearch(local), [local]);
   const searchKey = JSON.stringify(search);
   const stateRef = useRef({ focused, search });
@@ -47,16 +47,13 @@ export function ExpoNavigation({ pathname, children }: { pathname: string; child
         const target = splitHref(href);
         if (target.pathname === state.pathname) {
           // Same screen: change the query in place. Keys not in the target are removed.
-          const patch: Record<string, string | undefined> = {};
+          const patch: Record<string, string | undefined> = { [HASH]: target.hash || undefined };
           for (const key of Object.keys(state.search)) patch[key] = undefined;
           Object.assign(patch, target.search);
-          guards.run(target, () => {
-            setHash(target.hash);
-            router.setParams(patch);
-          });
+          guards.run(target, () => router.setParams(patch));
           return;
         }
-        const next = buildHref({ pathname: target.pathname, search: target.search });
+        const next = buildHref({ pathname: target.pathname, search: target.search, hash: target.hash });
         guards.run(target, () => {
           if (options?.replace) router.replace(next as never);
           else router.push(next as never);
@@ -81,10 +78,7 @@ export function ExpoNavigation({ pathname, children }: { pathname: string; child
         if (!patch) return false;
         const { search: now } = stateRef.current;
         const next = Object.fromEntries(Object.entries(now).filter(([key]) => !(key in patch)));
-        guards.run({ pathname, search: next }, () => {
-          setHash("");
-          router.setParams(patch);
-        });
+        guards.run({ pathname, search: next }, () => router.setParams({ ...patch, [HASH]: undefined }));
         return true;
       });
       return () => sub.remove();
@@ -94,12 +88,15 @@ export function ExpoNavigation({ pathname, children }: { pathname: string; child
   return <NavigationProvider value={value}>{children}</NavigationProvider>;
 }
 
-/** Local params minus the catch-all segment; arrays keep their first value. */
+const HASH = "#";
+const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+
+/** Local params minus the catch-all segment and the hash; arrays keep their first value. */
 export function toSearch(params: Record<string, string | string[] | undefined>): SearchParams {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(params)) {
-    if (key === "path" || value === undefined) continue;
-    const v = Array.isArray(value) ? value[0] : value;
+    if (key === "path" || key === HASH) continue;
+    const v = first(value);
     if (v !== undefined) out[key] = v;
   }
   return out;

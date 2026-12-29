@@ -518,18 +518,24 @@ describe("Settings (lanes G, H)", () => {
     expect(messages().filter(isPrompt)).toHaveLength(1);
   });
 
-  it("saves notification categories for the User without changing browser permission", async () => {
+  it("saves what to hear about for the User without a question for the browser permission", async () => {
+    const chosen = `document.querySelector('[role="radio"][aria-checked="true"]')?.ariaLabel`;
     open(`/chat/${BOT}?settings=notifications`);
-    waitText("Needs you");
-    const read = () => api("GET", "/api/settings/notifications").json as { doneWhileAway: boolean };
-    expect(read().doneWhileAway).toBe(false);
-    click("switch", "Done while you were away");
-    await until(() => read().doneWhileAway);
+    await until(() => evalJs(chosen) === "Needs you");
+    const permission = evalJs("Notification.permission");
+    const read = () => {
+      const saved = api("GET", "/api/settings/notifications").json as { needsYou: boolean; doneWhileAway: boolean };
+      return [saved.needsYou, saved.doneWhileAway];
+    };
+    expect(read()).toEqual([true, false]);
+    evalJs(`(document.querySelector('[role="radio"][aria-label="Everything"]').click(), true)`);
+    await until(() => read().every(Boolean));
     open(`/chat/${BOT}?settings=notifications`);
-    waitText("Needs you");
-    expect(
-      evalJs(`document.querySelector('[aria-label="Done while you were away"]')?.getAttribute("aria-checked")`),
-    ).toBe("true");
+    await until(() => evalJs(chosen) === "Everything");
+    expect(evalJs("Notification.permission")).toBe(permission);
+    // An earlier app can save results without `Needs you`. It is not a choice now.
+    api("PUT", "/api/settings/notifications", { needsYou: false, doneWhileAway: true });
+    expect(read()).toEqual([true, true]);
   });
 
   it("adds a custom MCP server and confirms its Action Classes", async () => {
@@ -767,7 +773,7 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
       ["G5-vault", "?settings=vault", "Secret manager"],
       ["G6-computers", "?settings=computers", "No Desktop yet"],
       ["G7-usage", "?settings=usage", "No limits yet"],
-      ["G9-settings-notifications", "?settings=notifications", "Needs you"],
+      ["G9-settings-notifications", "?settings=notifications", "Tell me about"],
       ["H1-models-anthropic", "?settings=models&provider=anthropic", "Key"],
       ["H4-add-provider", "?settings=models&add=provider", "OpenRouter"],
       ["G26-app", "?settings=apps&app=github", "Used by"],
