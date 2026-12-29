@@ -1176,7 +1176,7 @@ export const API = {
     body: DisconnectAppAccountInput,
     response: AppsResponse,
     summary:
-      "Disconnect one App Account and pause what the User saw. `409`: something else needs the account now, and nothing changed.",
+      "Disconnect one App Account and pause what the User saw. `409`: something else needs the account now. Show the new list.",
   }),
   getApp: route({
     method: "GET",

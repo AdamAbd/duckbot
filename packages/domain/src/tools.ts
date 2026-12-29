@@ -243,7 +243,7 @@ export const AccountPause = z.object({
 });
 export type AccountPause = z.infer<typeof AccountPause>;
 
-/** `pauses`: what the User saw. Duck Bot pauses nothing else, and disconnects nothing when there is more. */
+/** `pauses`: what the User saw. Duck Bot pauses nothing else. When there is more, the User must see it first. */
 export const DisconnectAppAccountInput = z.strictObject({ pauses: z.array(AccountPause).max(2000) });
 export type DisconnectAppAccountInput = z.infer<typeof DisconnectAppAccountInput>;
 

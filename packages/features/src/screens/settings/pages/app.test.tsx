@@ -507,7 +507,8 @@ describe("several accounts", () => {
     });
 
     it("opens the same dialog for the App when it has one account", async () => {
-      open(list(first), { getAppAccountPauses: async () => ({ pauses: [pause("Morning mail")] }) });
+      const unfinished = account("b", { identity: null, status: "needs-sign-in", connectedAt: null });
+      open(list(first, unfinished), { getAppAccountPauses: async () => ({ pauses: [pause("Morning mail")] }) });
       await openMenu("Gmail options");
       fireEvent.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
       const dialog = within(await screen.findByRole("alertdialog", { name: "Disconnect Work?" }));
@@ -597,7 +598,7 @@ describe("several accounts", () => {
     await openMenu("Gmail options");
     fireEvent.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Disconnect Gmail?" });
-    expect(within(dialog).getByText(/This disconnects all 2 accounts\./)).toBeTruthy();
+    expect(within(dialog).getByText(/This disconnects all 2 accounts and pauses their Triggers\./)).toBeTruthy();
   });
 
   it("puts the App first in the list when one of its accounts expired", async () => {

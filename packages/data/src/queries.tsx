@@ -1235,7 +1235,10 @@ export function useDisconnectApp() {
     mutationFn: (toolkit: string) => api.disconnectApp(toolkit),
     networkMode: "always",
     onSuccess: (data) => qc.setQueryData(queryKeys.apps, data),
-    onSettled: () => refreshBotSettings(qc),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["routines"] });
+      return refreshBotSettings(qc);
+    },
   });
 }
 
@@ -1255,6 +1258,8 @@ export function useDisconnectAppAccount() {
     gcTime: 0,
     networkMode: "always",
     onSuccess: (data) => qc.setQueryData(queryKeys.apps, data),
+    // A `Disconnect` that stops in the middle can already change the status of the account.
+    onError: () => qc.invalidateQueries({ queryKey: queryKeys.apps }),
     onSettled: () => {
       void refreshBotSettings(qc);
       void qc.invalidateQueries({ queryKey: ["routines"] });

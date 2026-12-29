@@ -225,16 +225,16 @@ These are defaults. The owner can change them.
 | Order of `Disconnect` | Composio deletes the account, then its Routines and Triggers pause, then Duck Bot deletes the record. The User can repeat each step after a stop |
 | Routine that names an account | It pauses when its instructions name this account. When they name only a different one, it does not pause |
 | Routine that names no account | It pauses when one of its last 20 Runs used this account. It also pauses when its instructions name the App and the Bot can use no other account of the App |
-| Old Run without a saved account | It counts as a Run of this account if the account was there at that time |
+| Run without a saved account | It counts as a Run of this account if the account was there at that time. So the list can have a Routine that used a different account |
 | Bot that cannot use the account | None of its Routines pause |
 | Trigger | It pauses with its account. The dialog shows it below the Routines |
-| List in the dialog | The dialog and `Disconnect` use the same rule on the server. If something else needs the account at the click, nothing changes and the dialog shows the new list |
+| List in the dialog | The dialog and `Disconnect` use the same rule on the server. If something else needs the account at the click, nothing changes and the dialog shows the new list. If a Bot adds a Routine during `Disconnect`, the record stays and the dialog shows that Routine |
 | Time of the list | It loads before the dialog opens, so no button moves under the pointer |
 | Bots after `Disconnect` | No switch changes, and no other account takes the place. A Bot without an account cannot use the App until the User turns one on |
-| `Disconnect` of the App | With one account, it opens the same dialog. With more accounts, it disconnects all of them and pauses nothing, as before |
-| Account of a new or resumed Trigger | The Bot asks `Which account?` when it is not clear. The Approval shows the account |
+| `Disconnect` of the App | With one account, it opens the same dialog. With more accounts, it disconnects all of them and pauses their Triggers, because a new connection has a new account. The dialog says this. It pauses no Routine, as before |
+| Account of a new or resumed Trigger | The Bot asks `Which account?` when it is not clear. The Approval shows the account. If the App has no account when the Bot asks, the User connects it and then approves: the Trigger gets that account if it is the only one |
 | Event | It wakes a Trigger only when its account is known, is the account of the Trigger, and is on for the Bot. After a new sign-in, an event of the older account at Composio wakes nothing |
-| Trigger from before #235 | It gets the account of the migrated connection when no other account was there at its start. Else Duck Bot does not know the account, and the Trigger pauses |
+| Trigger from before #235 | It gets the account of the migrated connection when no other account was there at its start. Else Duck Bot does not know the account, and the Trigger pauses at the first event or `Disconnect` |
 | Open Trigger Approvals at the release | They have no account, so they do not run. The User asks the Bot again |
 
 ### Scope

@@ -12,11 +12,7 @@ import {
   SetBotBrainInput,
   appAccounts,
   isAppOnForBot,
-  isSamePause,
-  namedAccounts,
   type AccountPause,
-  appName,
-  type RunRecord,
   appStateOfBot,
   isMcpServerOn,
   canonicalJson,
@@ -152,8 +148,7 @@ import {
   type AccountCall,
   type AppAccountPort,
 } from "../tools/app-accounts";
-import type { BotAppAccount } from "../apps/composio";
-import { isAppCall, jsonObject, namesApp } from "./account-use";
+import { accountPauses } from "./account-use";
 import {
   appTools,
   devEchoTools,
@@ -1832,76 +1827,41 @@ export class BotAgent extends Agent<HarnessEnv> {
     return {};
   }
 
-  /**
-   * The active Routines and Triggers of this Bot that need one App Account (#235). The dialog and `Disconnect` both use
-   * it, so they always have the same rule:
-   *
-   * - A Trigger of the account.
-   * - A Routine whose instructions name the account. When they name only another one, it does not need this one.
-   * - A Routine that used the account in one of its last Runs.
-   * - A Routine whose instructions name the App, when this Bot can use no other account of it.
-   *
-   * A Bot that cannot use the account has no such Routine.
-   */
+  /** What pauses in this Bot when an App Account goes (#235). It changes nothing that the User can see. */
   async pausesWithoutAccount(app: string, accountId: string): Promise<AccountPause[]> {
     const engine = this.proactivity();
-    await engine.matchTriggerAccounts();
-    const found = await this.findAppAccounts({ app });
-    const account = found?.accounts.find((a) => a.id === accountId);
-    const { botId } = this.ids;
-    const routines = engine.listRoutines().filter((r) => {
-      if (r.status !== "active" || !found || !account) return false;
-      const named = namedAccounts(r.prompt, found.app, found.accounts);
-      if (named.length > 0) return named.includes(accountId);
-      if (found.accounts.length === 1 && namesApp(r.prompt, found.app)) return true;
-      return engine.runs({ routineId: r.id, limit: 20 }).some((run) => this.runUsedAccount(run, app, account));
-    });
-    const triggers = engine.listTriggers().filter((t) => t.status === "active" && t.accountId === accountId);
-    return [
-      ...routines.map(({ id, title }) => ({ kind: "routine" as const, id, botId, title })),
-      ...triggers.map(({ id, title, app }) => ({ kind: "trigger" as const, id, botId, title: title || appName(app) })),
-    ];
+    await engine.matchTriggerAccounts({ pauseUnknown: false });
+    return accountPauses(
+      {
+        botId: this.ids.botId,
+        engine,
+        turnsOf: (runId) =>
+          this.turnRowsOf(runId).map((turn) => ({
+            approvals: this.approvals().rowsForRun(turn.runId),
+            parts: this.messageParts(turn.assistantMessageId),
+          })),
+      },
+      { app, accountId, found: await this.findAppAccounts({ app }) },
+    );
   }
 
   /** Pauses only what the User saw in the dialog (`shown`) and what still needs the account. */
-  async pauseWithoutAccount(app: string, accountId: string, shown: ReadonlyArray<AccountPause>): Promise<void> {
+  async pauseShown(app: string, accountId: string, shown: ReadonlyArray<AccountPause>): Promise<void> {
     const engine = this.proactivity();
-    for (const item of await this.pausesWithoutAccount(app, accountId)) {
-      if (!shown.some((s) => isSamePause(s, item))) continue;
-      if (item.kind === "trigger") engine.setTriggerStatus(item.id, "paused");
-      else await engine.updateRoutine(item.id, { status: "paused" });
+    // The accounts of old Triggers are known only while each record is there.
+    await engine.matchTriggerAccounts();
+    for (const { kind, id } of await this.pausesWithoutAccount(app, accountId)) {
+      if (!shown.some((s) => s.kind === kind && s.id === id)) continue;
+      if (kind === "trigger") engine.setTriggerStatus(id, "paused");
+      else await engine.updateRoutine(id, { status: "paused" });
     }
   }
 
-  /** Did this Run of a Routine use the account? A call without a saved account counts, because it can be this one. */
-  private runUsedAccount(run: RunRecord, app: string, account: BotAppAccount): boolean {
-    const used = new Set<string>();
-    let isUnknown = false;
-    for (const { runId, assistantMessageId } of this.turnRowsOf(run.id)) {
-      const rows = this.approvals().rowsForRun(runId);
-      const asked = new Set<string | null>();
-      for (const row of rows) {
-        const input = JSON.parse(row.input) as unknown;
-        const question = accountQuestion({ toolName: row.toolName, input });
-        const isCall = isAppCall(row.toolName, input, app);
-        if (question?.toolkit !== app && !isCall) continue;
-        asked.add(row.toolCallId);
-        if (row.status !== "approved" || row.closedBy) continue;
-        const id = question ? question.account : approvalAccount(input)?.id;
-        if (id) used.add(id);
-        else isUnknown = true;
-      }
-      for (const part of this.messageParts(assistantMessageId)) {
-        if (part.type !== "tool-call" || asked.has(part.id)) continue;
-        const input = jsonObject(part.arguments);
-        if (!isAppCall(part.name, input, app)) continue;
-        const { account: named } = input;
-        if (typeof named === "string") used.add(named);
-        else isUnknown = true;
-      }
-    }
-    if (used.size > 0) return used.has(account.id);
-    return isUnknown && Date.parse(run.startedAt) >= (account.createdAt ?? 0);
+  /** After `Disconnect` of the whole App: a new connection has a new account, so no event wakes these again. */
+  async pauseAppTriggers(app: string): Promise<void> {
+    const engine = this.proactivity();
+    for (const t of engine.listTriggers())
+      if (t.app === app && t.status === "active") engine.setTriggerStatus(t.id, "paused");
   }
 
   /** The App call that an Approval asks about, or null when it has no App Account. */
@@ -3308,9 +3268,9 @@ export class BotAgent extends Agent<HarnessEnv> {
    * goes off for a Bot that had each account off.
    */
   async keepComposioAppOff(app: AppConnection): Promise<void> {
-    const now = this.settings();
-    // The account of an old Trigger is known only while its record is there.
+    // The account of an old Trigger is known only while its record is there. No `await` comes after `now`.
     await this.proactivity().matchTriggerAccounts();
+    const now = this.settings();
     if (now.disabledApps.includes(app.toolkit) || isAppOnForBot(app, now)) return;
     this.saveSettings({ ...now, disabledApps: [...now.disabledApps, app.toolkit] });
   }

@@ -1,12 +1,5 @@
 import { ApiError, useDisconnectAppAccount } from "@duckbot/data";
-import {
-  appAccountLabel,
-  appAccounts,
-  isAppAccount,
-  type AccountPause,
-  type AppAccount,
-  type AppConnection,
-} from "@duckbot/domain";
+import { appAccountLabel, appAccounts, type AccountPause, type AppAccount, type AppConnection } from "@duckbot/domain";
 import { ActionDialog, Icon, ListSection } from "@duckbot/ui";
 import { Clock } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -20,7 +13,7 @@ interface Asked {
 }
 
 /** What the Bots lose, and which account stays. An account that expired is not connected. */
-function lossText({ app, account }: Asked, kept?: string) {
+function lossText({ app, account }: Asked, lastAccountText?: string) {
   const others = appAccounts(app).filter((a) => a.id !== account.id);
   const names = (list: AppAccount[]) => listNames(list.map((a) => appAccountLabel(a, app.name)));
   const works = others.filter((a) => a.status === "connected");
@@ -30,15 +23,15 @@ function lossText({ app, account }: Asked, kept?: string) {
     `Your Bots lose ${account.identity ?? appAccountLabel(account, app.name)}.`,
     ...(works.length > 0 ? [`${names(works)} ${verb(works, "stays", "stay")} connected.`] : []),
     ...(expired.length > 0 ? [`${names(expired)} still ${verb(expired, "needs", "need")} a sign-in.`] : []),
-    ...(others.length === 0 ? [kept ?? `They can't use ${app.name} until you connect it again.`] : []),
+    ...(others.length === 0 ? [lastAccountText ?? `They can't use ${app.name} until you connect it again.`] : []),
   ].join(" ");
 }
 
 /**
  * `Disconnect` of one account (Figma G84). The list of what pauses loads before the dialog opens, so no button moves
- * under the pointer. `kept`: the text when no other account is there.
+ * under the pointer. `lastAccountText`: the text when no other account is there.
  */
-export function useDisconnectAccount(kept?: string) {
+export function useDisconnectAccount(lastAccountText?: string) {
   const { pauses, disconnect } = useDisconnectAppAccount();
   const [loading, setLoading] = useState<string | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
@@ -104,7 +97,7 @@ export function useDisconnectAccount(kept?: string) {
         danger
         onOpenChange={(open) => (open ? undefined : setAsked(null))}
         title={`Disconnect ${appAccountLabel(asked.account, asked.app.name)}?`}
-        description={lossText(asked, kept)}
+        description={lossText(asked, lastAccountText)}
         error={error}
         primaryAction={{
           label: "Disconnect",
@@ -131,6 +124,6 @@ export type DisconnectAccount = ReturnType<typeof useDisconnectAccount>;
 
 /** The one account of an App, or null. A server from before #230 gives it no ID, so only the App can go. */
 export function onlyAccount(app: AppConnection): AppAccount | null {
-  const [account, ...others] = app.accounts ?? [];
-  return account?.id && others.length === 0 && isAppAccount(account) ? account : null;
+  const [account, ...others] = appAccounts(app);
+  return account?.id && others.length === 0 ? account : null;
 }

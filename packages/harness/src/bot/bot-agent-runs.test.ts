@@ -2168,7 +2168,7 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
     it("needs the only account of the Bot when the instructions name the App", async () => {
       const w = await two();
       await routine(w, "Mail", "Sum up my gmail inbox");
-      await routine(w, "Other", "Sum up my notgmails");
+      await routine(w, "Other", "Sum up my notgmails from sam@gmail.com");
       expect(await titles(w, w.work)).toEqual([]);
       await w.choose({ [w.personal]: false });
       expect(await titles(w, w.work)).toEqual(["Mail"]);
@@ -2184,7 +2184,7 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
       const shown = await w.bot.pausesWithoutAccount("gmail", w.personal);
       const late = await routine(w, "Late", "Read my Personal email too");
       await w.hub.endAppAccount("gmail", w.personal);
-      await w.bot.pauseWithoutAccount("gmail", w.personal, shown);
+      await w.bot.pauseShown("gmail", w.personal, shown);
       await w.hub.removeAppAccount("gmail", w.personal);
       const status = Object.fromEntries((await w.bot.listRoutines()).map((r) => [r.id, r.status]));
       expect(status).toEqual({ [seen.id]: "paused", [other.id]: "active", [late.id]: "active" });
@@ -2193,6 +2193,20 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
       w.say("run_1", "Read my email", { slug: "GMAIL_FETCH_EMAILS", arguments: {} }, "use_app_tool");
       await w.quiet();
       expect(w.state.composioUsed).toEqual(["ca_gmail_1"]);
+    });
+
+    it("changes no old Trigger when it only makes the list, and pauses one with an unknown account at Disconnect", async () => {
+      const w = await two();
+      const old = trigger(w, null, "Old mail");
+      w.t.db
+        .update(schema.triggers)
+        .set({ createdAt: Date.now() + 1000 })
+        .run();
+      const status = async () => (await w.bot.listTriggers()).find((t) => t.id === old.id)?.status;
+      expect(await titles(w, w.personal)).toEqual([]);
+      expect(await status()).toBe("active");
+      await w.bot.pauseShown("gmail", w.personal, []);
+      expect(await status()).toBe("paused");
     });
 
     it("still finds the same Routines after a stop between the two steps", async () => {

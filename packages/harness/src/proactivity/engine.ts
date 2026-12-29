@@ -1020,9 +1020,10 @@ export class Proactivity {
 
   /**
    * One time: a Trigger from before #235 gets the account of its connection. When nobody knows the account, the Trigger
-   * pauses, because no event can wake it. The User can resume it with an account.
+   * pauses, because no event can wake it. The User can resume it with an account. `pauseUnknown: false` leaves that to
+   * the next call, for a step that must change nothing.
    */
-  async matchTriggerAccounts(): Promise<void> {
+  async matchTriggerAccounts({ pauseUnknown = true } = {}): Promise<void> {
     if (!this.p.accountsOfOldTriggers || this.getState(STATE.triggerAccounts)) return;
     const { triggers } = schema;
     const old = and(eq(triggers.source, "composio"), isNull(triggers.accountId));
@@ -1034,13 +1035,15 @@ export class Proactivity {
     let unknown = 0;
     for (const { id } of rows) {
       const accountId = found[id] ?? null;
+      if (!accountId) unknown += 1;
+      if (!accountId && !pauseUnknown) continue;
       this.db
         .update(triggers)
         .set(accountId ? { accountId } : { status: "paused" })
         .where(and(eq(triggers.id, id), isNull(triggers.accountId)))
         .run();
-      if (!accountId) unknown += 1;
     }
+    if (unknown > 0 && !pauseUnknown) return;
     if (unknown > 0) logEvent("warn", "trigger.account_unknown", { botId: this.p.botId, count: unknown });
     this.setState(STATE.triggerAccounts, true);
   }

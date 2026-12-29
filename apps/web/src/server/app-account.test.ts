@@ -5,19 +5,30 @@ const steps: string[] = [];
 const step = (name: string) => vi.fn(async (..._args: unknown[]) => void steps.push(name));
 const account = (id: string) => ({ id, status: "connected", connectedAt: "2026-12-29T09:00:00.000Z" });
 const apps = { list: [] as object[] };
+/** Added by a Bot during `Disconnect`. */
+const late: AccountPause[] = [];
 const needed: Record<string, AccountPause[]> = {};
 const bot = (id: string) => ({
   pausesWithoutAccount: async () => needed[id] ?? [],
-  pauseWithoutAccount: step(`pause ${id}`),
+  pauseShown: vi.fn(async (..._args: unknown[]) => {
+    steps.push(`pause ${id}`);
+    needed[id] = late.splice(0);
+  }),
+  pauseAppTriggers: step(`pause Triggers ${id}`),
   keepComposioAppOff: step(`keep off ${id}`),
 });
 const bots = [bot("a"), bot("b")];
-const hub = { listApps: async () => apps.list, endAppAccount: step("end"), removeAppAccount: step("remove") };
+const hub = {
+  listApps: async () => apps.list,
+  endAppAccount: step("end"),
+  removeAppAccount: step("remove"),
+  disconnectApp: step("all"),
+};
 vi.mock("#/server/bots", () => ({
   hubStub: async () => hub,
   forEachBot: (_user: string, fn: (stub: unknown) => Promise<unknown>) => Promise.all(bots.map(fn)),
 }));
-const { accountPauses, disconnectAccount } = await import("./app-account");
+const { accountPauses, disconnectAccount, disconnectApp } = await import("./app-account");
 
 const pause = (botId: string, title = "Morning mail"): AccountPause => ({ kind: "routine", id: "r1", botId, title });
 const gmail = (...ids: string[]) => (apps.list = [{ toolkit: "gmail", name: "Gmail", accounts: ids.map(account) }]);
@@ -38,7 +49,7 @@ it("deletes at Composio, then pauses, then removes the record", async () => {
   const shown = [pause("a"), pause("b")];
   expect(await disconnectAccount("user_1", "gmail", "work", shown)).toBe(true);
   expect(steps).toEqual(["end", "pause a", "pause b", "remove"]);
-  expect(bots[0]!.pauseWithoutAccount).toHaveBeenCalledExactlyOnceWith("gmail", "work", shown);
+  expect(bots[0]!.pauseShown).toHaveBeenCalledExactlyOnceWith("gmail", "work", shown);
 });
 
 it.each([
@@ -65,7 +76,7 @@ it("keeps the record when Composio does not delete the account, or a pause fails
   hub.endAppAccount.mockRejectedValueOnce(new Error("Composio"));
   await expect(disconnectAccount("user_1", "gmail", "work", shown)).rejects.toThrow("Composio");
   expect(steps).toEqual([]);
-  bots[1]!.pauseWithoutAccount.mockRejectedValueOnce(new Error("stopped"));
+  bots[1]!.pauseShown.mockRejectedValueOnce(new Error("stopped"));
   await expect(disconnectAccount("user_1", "gmail", "work", shown)).rejects.toThrow("stopped");
   expect(steps).not.toContain("remove");
 });
@@ -73,4 +84,19 @@ it("keeps the record when Composio does not delete the account, or a pause fails
 it("has nothing to do for an account that is gone", async () => {
   expect(await disconnectAccount("user_1", "gmail", "other", [])).toBe(true);
   expect(steps).toEqual([]);
+});
+
+it("keeps the record and shows a Routine that a Bot added during `Disconnect`, then ends with it", async () => {
+  late.push(pause("a", "Late mail"));
+  expect(await disconnectAccount("user_1", "gmail", "work", [pause("a"), pause("b")])).toBe(false);
+  expect(steps).toEqual(["end", "pause a", "pause b"]);
+  const now = await accountPauses("user_1", "gmail", "work");
+  expect(now).toEqual([pause("a", "Late mail")]);
+  expect(await disconnectAccount("user_1", "gmail", "work", now!)).toBe(true);
+  expect(steps.at(-1)).toBe("remove");
+});
+
+it("pauses the Triggers of an App after all its accounts are gone", async () => {
+  await disconnectApp("user_1", "gmail");
+  expect(steps).toEqual(["keep off a", "keep off b", "all", "pause Triggers a", "pause Triggers b"]);
 });
