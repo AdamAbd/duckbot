@@ -677,8 +677,11 @@ describe("Triggers and mark_reported", () => {
     ({ eventId, app: "gmail", account, event: "new_email", data: {} }) as never;
 
   it("stops when the account goes off between two Triggers of one event (#235)", async () => {
-    let checks = 0;
-    const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z", isAccountOn: async () => ++checks === 1 });
+    const t = setup({
+      tz: "UTC",
+      start: "2026-12-10T08:00:00Z",
+      isAccountOn: async (): Promise<boolean> => t.turns.length === 0,
+    });
     t.engine.createTrigger({ ...values, account: "acc_1" });
     t.engine.createTrigger({ ...values, account: "acc_1" });
     expect(await t.engine.onTriggerEvent(mail("acc_1", "e1"))).toHaveLength(1);

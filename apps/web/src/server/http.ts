@@ -87,8 +87,9 @@ export function apiError(
   code: ApiErrorCode,
   message: string,
   details: Pick<ApiErrorBody["error"], "retryAfterSeconds" | "reason" | "finalDate"> = {},
+  status = STATUS[code],
 ): Response {
-  return json({ error: { code, message, ...details } }, STATUS[code]);
+  return json({ error: { code, message, ...details } }, status);
 }
 
 export async function parseBody<T>(request: Request, schema: z.ZodType<T>): Promise<T | Response> {

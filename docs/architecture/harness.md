@@ -518,6 +518,14 @@ If the week does not load, or the User is offline, the page says that the Routin
 
 **Chat-only Triggers:** Users create, edit, and pause Triggers in chat only. `/routines` lists the active and paused Triggers of all Bots in a `Triggers` section. Polled Composio Triggers (such as Gmail) can arrive minutes late (Composio docs).
 
+**Events of Triggers (#303):**
+
+- Duck Bot checks the App, event type, and App Account with each Bot. Only a Bot with a matching active Trigger and access to the App Account gets the data.
+- An event starts a maximum of one Run for each Trigger. The ID of the Run comes from the ID of the Trigger and the ID of the event. The shortest time between two starts is a separate rule.
+- Composio waits 3 seconds for the answer. After an answer that is not `2xx`, it sends the event again, a maximum of 3 times.
+- If one Bot fails, the webhook answers `500`. The next delivery starts only the Triggers that did not start.
+- A wrong signature gets `401`. An event that Duck Bot cannot read gets `400`, and an event that it cannot accept gets `409`. The log has the reason and no data of the event.
+
 **Approval of Trigger changes** (owner decision, 27 December 2026): the rule for Routines applies.
 
 - `create_trigger` and `resume_trigger` always ask the User, with each Policy. Auto-Review cannot replace the answer. `pause_trigger` asks only in a background Run, or when the Policy asks for `read`.
