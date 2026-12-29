@@ -116,6 +116,7 @@ describe("the tab list", () => {
       "computer",
       "confirmFailed",
       "confirmed",
+      "data",
       "edit",
       "error",
       "error_description",

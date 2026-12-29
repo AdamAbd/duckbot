@@ -42,7 +42,7 @@ flowchart LR
 | **Durable Objects (SQLite)** | `BotAgent`, `UserHub`, `DesktopRelay`; Phase 2 adds `GroupDO` and `ChannelDO` | 1, 2 |
 | **Agents SDK (`agents` 0.35.x)** | Base `Agent` class as DO host: `schedule()`, `queue()`, SQLite, and WebSocket Hibernation (not experimental `@cloudflare/think`) | 1 |
 | **D1** + Drizzle ORM | Cross-entity directory and auth tables (see Data Placement) | 1 |
-| **R2** | Skill files (commit-SHA pinned), attachments, account pictures, and Activity Log archives | 1 |
+| **R2** | Skill files (commit-SHA pinned), attachments, account pictures, data downloads, and Activity Log archives | 1 |
 | **KV** | Coding Agent vendor policy and feature flags for zero-deploy kill switches ([ADR 0005](../adr/0005-scheduled-coding-agents-cloud-scheduler.md)). The last valid remote [Model catalog](./harness.md) | 1 |
 | **Vectorize** | Vector recall for Long-term Memory (up to 1,536 dimensions, 20M vectors per index) | 1 |
 | **AI Gateway** | Route per-request BYOK Keys to vendors ([paths](./harness.md)). For a gateway with authentication, the operator sets the Secret `AI_GATEWAY_TOKEN`. Duck Bot sends it as `cf-aig-authorization`, and only to `AI_GATEWAY_URL`. The gateway does caching, rate limiting, and logging of metadata only (each request sends `cf-aig-collect-log-payload: false`, so the gateway does not store prompts or replies; logs are stored in Workers Logs when the account creates its first gateway on or after September 24, 2026; older accounts use Legacy Logs) | 1 |
@@ -71,7 +71,7 @@ flowchart LR
 Mandatory DO rules:
 
 - **Derive every DO name from the authenticated session**, never from URL parameters (`twibbot/app` security rule).
-- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`, `continueBotDeletion`, `syncConversation`, `expireApproval`, `syncApprovalOnDesk`, `cleanAccountPictures`) because stored alarms depend on exact method names.
+- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`, `continueBotDeletion`, `syncConversation`, `expireApproval`, `syncApprovalOnDesk`, `cleanAccountPictures`, `continueDataDownload`) because stored alarms depend on exact method names.
 - **WebSocket Hibernation is always active (~10s idle) and DOs evict after ~70–140s idle.** Never keep durable state in JavaScript memory. Persist state to SQLite or `connection.state`, and wrap long operations in `keepAliveWhile()`.
 - **Accept only HTTPS and WSS.** Reject plain HTTP and WS connections.
 - **DO alarms have a 15-minute wall-time limit.** Dispatch long tasks asynchronously to Computer or Desktop and receive results as messages.
@@ -84,7 +84,7 @@ Mandatory DO rules:
 | **D1** (copy) | Summary of each conversation (`last_message_text`, `last_message_at`, `unread_count`, `read_at`) and `open_approvals` | The Sidebar reads all conversations without a call to each DO. See [Conversation Summary](#conversation-summary) |
 | **DO SQLite** | All per-Bot, per-User, and per-Group or Channel state (up to 10 GB per DO) | Transactional consistency with active turns and zero D1 latency |
 | **KV** | Coding Agent vendor policy, feature flags, and the remote Model catalog | Fast global reads and instant updates without deploys |
-| **R2** | Skill file contents, attachments, account pictures, Activity Log archives | Large objects read infrequently |
+| **R2** | Skill file contents, attachments, account pictures, data downloads (7 days), Activity Log archives | Large objects read infrequently |
 | **Vectorize** | Long-term Memory embeddings | Vector similarity search |
 
 ## Conversation Summary
@@ -168,6 +168,24 @@ These items stay:
 - Work in Apps and on computers.
 - One `deleted` mark in the empty `BotAgent`. It has no private data and stops late calls.
 
+## Data Download
+
+`Download your data` ([M42](../roadmap/phase-3-account.md#data-download-on-the-server)) makes one ZIP file in R2. `DataDownloads` (`packages/harness/src/data-download/`) runs in the `UserHub` with its alarm. It uses no Workflow and no Queue, so it needs no new binding.
+
+| Phase | One step |
+|---|---|
+| Plan | Reads D1: the Bots, reports, Groups, and Channels of the User. A Bot that is made later is not in the file |
+| Collect | Reads one page of one table (approximately 512 KB), or one file. Removes the Secret values. Saves the result as one object in R2, with its size and checksum in SQLite |
+| Write | Reads the objects for one part of 8 MiB, and sends this part to an R2 multipart upload |
+
+- The ZIP file has no compression. After `Collect`, the size and the checksum of each entry are known, so each byte has a fixed place (`zip.ts`). A step can thus make its part again with the same result. ZIP64 permits a file of more than 4 GiB.
+- The next step is in SQLite, and an alarm is set before the work. After a crash or a failed step, the work continues from that step. One alarm does steps for 10 seconds, and then sets the next alarm.
+- A step gets 8 attempts in approximately 10 minutes. Then the User gets the failure. A step that stops the Durable Object each time also counts.
+- The parts of an upload have the same size, because R2 needs this. A file of more than 80 GB gets larger parts, because R2 permits 10,000 parts.
+- The folder is `exports/<user>/`. All its objects of a download go away 7 days after the file is ready, after `Stop`, and after the last failure. If R2 does not answer, the alarm tries again. If the `UserHub` stops at the moment when an upload starts, R2 ends this empty upload after 7 days.
+- `UserHub.deleteDataDownloads()` ends the work and deletes the folder. The account deletion must call it. It is safe to repeat.
+- `tables.ts` has the list of the tables and columns of the Durable Objects that can be in the file. `plan()` in `data-downloads.ts` has the columns of D1. A new table is never in it by itself. `account-data.test.ts` writes a text in each column of each table, and permits only the columns of its own list.
+
 ## Routines and Timezones in `BotAgent` DO
 
 1. Schedule expressions in base `Agent.schedule()` run in UTC only (timezone DSL exists only in `@cloudflare/think`). Duck Bot stores every Routine as `{schedule, timezone, catchUp}` with an IANA timezone.
@@ -180,6 +198,7 @@ These items stay:
 | Limit | Value | Impact |
 |---|---|---|
 | DO alarm and handler | 15-minute wall time; 30s CPU default (5 minutes max); 70–140s idle eviction | Run heavy work asynchronously; use `keepAliveWhile()` during active operations |
+| R2 multipart upload | 10,000 parts of 5 MiB to 5 GiB. All parts except the last one have the same size. R2 ends an incomplete upload after 7 days | Write a large file in parts, one part in each step ([Data Download](#data-download)) |
 | D1 | 10 GB per DB, 2 MB per row, 30s per query (single-threaded per DB) | Keep per-Bot state in DO SQLite (10 GB per DO), not D1 |
 | Secrets Store | Open beta; 100 production secrets per account (1 store, 64 KiB each) | Store only the **master encryption key**; keep encrypted User BYOK Keys in `UserHub` DO and pass per request through AI Gateway |
 | Workers Logs | December 1, 2026 pricing: Free caps at 0.5 GB/day (ingestion stops at cap); Paid includes 50 GB per billing cycle | Keep log volume tight, keep backend logs in Cloudflare, and scrub chat data |

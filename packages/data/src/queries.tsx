@@ -18,6 +18,7 @@ import type {
   BotDeletion,
   BotSettings,
   BrainOverrides,
+  DataDownload,
   ChannelView,
   ConversationKind,
   ConversationSummary,
@@ -81,6 +82,7 @@ export function useApiClient(): ApiClient {
 
 export const queryKeys = {
   me: ["me"] as const,
+  dataDownload: ["data-download"] as const,
   accountPicture: (id: string) => ["account-picture", id] as const,
   bots: ["bots"] as const,
   conversations: ["conversations"] as const,
@@ -579,6 +581,39 @@ export function useUpdateMe() {
     onSettled: () =>
       qc.isMutating({ mutationKey: UPDATE_ME }) > 1 ? undefined : qc.invalidateQueries({ queryKey: queryKeys.me }),
   });
+}
+
+/** While the server prepares the file: some seconds for a small account, and minutes for a large one. */
+const DATA_DOWNLOAD_POLL_MS = 3_000;
+
+/** State of `Download your data` (M42). It reads again only while the server prepares the file. */
+export function useDataDownload({ enabled = true }: { enabled?: boolean } = {}) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: queryKeys.dataDownload,
+    queryFn: () => api.getDataDownload(),
+    enabled,
+    refetchInterval: (query) =>
+      query.state.data?.status === "preparing" && !isUnauthorizedError(query.state.error)
+        ? DATA_DOWNLOAD_POLL_MS
+        : false,
+    refetchOnWindowFocus: true,
+  });
+}
+
+/** `Prepare file` and `Stop`. */
+export function useChangeDataDownload() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const run = (change: () => Promise<DataDownload>) => async () => {
+    const state = await change();
+    // An answer from before this change is old.
+    await qc.cancelQueries({ queryKey: queryKeys.dataDownload });
+    qc.setQueryData(queryKeys.dataDownload, state);
+    void qc.invalidateQueries({ queryKey: ["desk"] });
+    return state;
+  };
+  return { start: run(() => api.startDataDownload()), stop: (id: string) => run(() => api.stopDataDownload(id))() };
 }
 
 /** The bytes of the account picture. A new picture has a new ID, so an old one never shows in its place. */

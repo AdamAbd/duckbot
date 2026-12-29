@@ -12,8 +12,9 @@ import { Agent, getAgentByName, type Connection, type ConnectionContext } from "
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { BotAgent } from "../bot/bot-agent";
+import { CHANNEL_TABLES, readExportPage, type ChannelTable, type ExportPage } from "../data-download/tables";
 import type { HarnessEnv } from "../env";
-import { rpc } from "../hub/errors";
+import { codedError, rpc } from "../hub/errors";
 import type { UserHub } from "../hub/user-hub";
 import { errorFields, logEvent } from "../observability/log";
 import { cardLine, Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
@@ -274,6 +275,14 @@ export class ChannelDO extends Agent<HarnessEnv> {
 
   async surfaceEvent(event: SurfaceRunEvent): Promise<void> {
     await this.engine().botEvent(event);
+  }
+
+  /** One page for `Download your data` (M42). */
+  async exportPage(table: ChannelTable, after: number): Promise<ExportPage> {
+    return rpc(() => {
+      if (this.destroyed) throw codedError("not_found", "Channel not found");
+      return readExportPage(this.ctx.storage.sql, CHANNEL_TABLES[table], after);
+    });
   }
 
   /** Delete, first step: stop all work for this Channel. Safe to repeat. */

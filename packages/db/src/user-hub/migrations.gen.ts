@@ -69,5 +69,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0016_device_switch",
     "sql": "ALTER TABLE `push_subscriptions` ADD `enabled` integer DEFAULT true NOT NULL;--> statement-breakpoint\nALTER TABLE `push_subscriptions` ADD `blocked` integer DEFAULT false NOT NULL;"
+  },
+  {
+    "tag": "0018_data_download",
+    "sql": "CREATE TABLE `data_download_entries` (\n\t`download_id` text NOT NULL,\n\t`seq` integer NOT NULL,\n\t`path` text NOT NULL,\n\t`crc` integer NOT NULL,\n\t`size` integer NOT NULL,\n\t`records` integer,\n\t`first_piece` integer NOT NULL,\n\t`pieces` text NOT NULL\n);\n--> statement-breakpoint\nCREATE UNIQUE INDEX `data_download_entries_uq` ON `data_download_entries` (`download_id`,`seq`);--> statement-breakpoint\nCREATE TABLE `data_download_parts` (\n\t`download_id` text NOT NULL,\n\t`part` integer NOT NULL,\n\t`etag` text NOT NULL\n);\n--> statement-breakpoint\nCREATE UNIQUE INDEX `data_download_parts_uq` ON `data_download_parts` (`download_id`,`part`);--> statement-breakpoint\nCREATE TABLE `data_downloads` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`status` text NOT NULL,\n\t`plan` text,\n\t`position` text NOT NULL,\n\t`upload_id` text,\n\t`size` integer,\n\t`has_objects` integer DEFAULT true NOT NULL,\n\t`attempts` integer DEFAULT 0 NOT NULL,\n\t`schedule_id` text,\n\t`created_at` integer NOT NULL,\n\t`expires_at` integer\n);\n"
   }
 ];

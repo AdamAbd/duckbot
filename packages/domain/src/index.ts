@@ -19,6 +19,7 @@ export * from "./control-plane";
 export * from "./collaboration";
 export * from "./conversation";
 export * from "./custom-provider";
+export * from "./data-download";
 export * from "./desk";
 export * from "./device";
 export * from "./email";

@@ -74,7 +74,7 @@ describe("Account", () => {
     expect(await screen.findByText("Release helper")).toBeTruthy();
     expect(screen.getByText(USER.email)).toBeTruthy();
     expect(await screen.findByText("This device and 1 more")).toBeTruthy();
-    expect(screen.queryByText("Download your data")).toBeNull();
+    expect(screen.getByText("Chats, Memory, Tasks and files")).toBeTruthy();
     expect((await button("Delete")).disabled).toBe(true);
     expect(screen.queryByText("Add a second way to sign in")).toBeNull();
     await press(/^Ways to sign in/);
