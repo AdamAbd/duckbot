@@ -2,6 +2,7 @@ import { useApiClient, useChangeDataDownload, useDataDownload } from "@duckbot/d
 import { ActionDialog, Box, Icon, Progress, Spinner, Text, type DialogAction } from "@duckbot/ui";
 import { Brain, ListChecks, MessageSquare } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { dayOf } from "../../../app/account-deletion";
 import { useFeaturesConfig } from "../../../app/config";
 import { useConfirmIdentity } from "../confirm-identity";
 import { errorMessage, failedToLoad, showError } from "../parts";
@@ -113,7 +114,7 @@ export function DataDownloadDialog({
     if (data.status === "ready")
       return {
         title: "Your file is ready",
-        description: `You can download it until ${day(data.expiresAt)}.`,
+        description: `You can download it until ${dayOf(data.expiresAt)}.`,
         primaryAction: {
           label: openWebAccount ? "Download on web" : "Download",
           disabled: busy,
@@ -154,5 +155,3 @@ export function DataDownloadDialog({
     </>
   );
 }
-
-const day = (iso: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long" }).format(new Date(iso));

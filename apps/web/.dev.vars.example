@@ -29,6 +29,8 @@ DESKTOP_FAKE_OAUTH_URL=
 # `Forgot password?`: any address, and a local server that gets each email as a JSON POST. Empty = it does not show.
 ACCOUNT_EMAIL_FROM=
 ACCOUNT_EMAIL_FAKE_URL=
+# `Delete account`: `on` shows it. It is off until the server also deletes the data after 7 days (#239).
+ACCOUNT_DELETION=
 # Token of an AI Gateway that needs authentication. It goes only to the address in AI_GATEWAY_URL (a shell variable).
 AI_GATEWAY_TOKEN=
 # Remote Model catalog file. Empty = only the snapshot in the build.

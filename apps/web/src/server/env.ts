@@ -18,6 +18,8 @@ export interface WebEnv extends HarnessEnv {
   ACCOUNT_EMAIL_FROM?: string;
   /** Dev/E2E only: a local server that gets the email in place of the email service. */
   ACCOUNT_EMAIL_FAKE_URL?: string;
+  /** `on`: the User can delete the account (`account-deletion.ts`). */
+  ACCOUNT_DELETION?: string;
   /** Dev/E2E only: base URL of a fake OAuth server (provider id `fake`). */
   DESKTOP_FAKE_OAUTH_URL?: string;
 }

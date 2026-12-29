@@ -136,6 +136,12 @@ export class ChannelEngine {
     this.ports.changed(null);
   }
 
+  /** `Delete account`: stop all work. The Channel is not archived, because the User can keep the account. */
+  halt(): void {
+    const config = this.config();
+    if (config) this.stopMembers(config);
+  }
+
   /** Delete: first as Archive, so that nothing new starts. If a later step fails, the Channel stays archived here. */
   close(): void {
     const config = this.config();

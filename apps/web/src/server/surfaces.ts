@@ -25,6 +25,7 @@ import {
   RPC_ERROR,
 } from "@duckbot/harness";
 import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { AccountStoppedError } from "./account-state";
 import { getSession, type SessionInfo } from "./auth";
 import { channelStub, groupStub, listBots, NotFoundError } from "./bots";
 import { db, schema } from "./db";
@@ -486,8 +487,10 @@ export async function serveReport(token: string): Promise<Response> {
   const notFound = () => new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return notFound();
   const row = await db
-    .select()
+    .select({ r2Key: schema.reports.r2Key, revokedAt: schema.reports.revokedAt })
     .from(schema.reports)
+    // Not in a stopped account (`Delete account`).
+    .innerJoin(schema.user, and(eq(schema.user.id, schema.reports.userId), isNull(schema.user.deletionStartedAt)))
     .where(eq(schema.reports.tokenHash, await hashReportToken(token)))
     .get();
   if (!row || row.revokedAt) return notFound();
@@ -532,6 +535,7 @@ export async function handleSurfaceSocket(request: Request, kind: "group" | "cha
     if (ticket && issuedFor !== `${kind}:${id}`) return new Response("Unauthorized", { status: 401 });
   } catch (error) {
     if (error instanceof NotFoundError) return new Response("Not found", { status: 404 });
+    if (error instanceof AccountStoppedError) return new Response("Unauthorized", { status: 401 });
     throw error;
   }
   const { userId } = session;

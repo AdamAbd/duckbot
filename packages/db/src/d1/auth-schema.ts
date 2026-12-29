@@ -24,6 +24,13 @@ export const user = sqliteTable("user", {
     .notNull(),
   /** Null: a User from before this column. The old value is still in the Bots (`advancedMode()` in apps/web). */
   advancedMode: integer("advanced_mode", { mode: "boolean" }).default(false),
+  /**
+   * `Delete account` (M42). With a value, the account is stopped: nobody and nothing gets access, and no work starts.
+   * Each entry point reads it (docs/architecture/cloudflare.md, "Account Deletion").
+   */
+  deletionStartedAt: integer("deletion_started_at", { mode: "timestamp_ms" }),
+  /** The final date: the server deletes the data after it. */
+  deletionAt: integer("deletion_at", { mode: "timestamp_ms" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).default(now).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .default(now)

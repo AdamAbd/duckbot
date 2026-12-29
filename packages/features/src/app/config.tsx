@@ -10,6 +10,7 @@ import {
 } from "@duckbot/data";
 import { effectiveThemeChoice } from "@duckbot/domain";
 import { Toaster } from "@duckbot/ui";
+import { AccountDeletionSync } from "./account-deletion";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { useSettingsOpen } from "../navigation";
@@ -82,6 +83,7 @@ export function FeaturesRoot({ config = {}, children }: { config?: FeaturesConfi
       {/* Before `UserTextSync`, which saves the new User of this browser. */}
       <DeviceSync storage={value.storage} />
       <UserTextSync storage={value.storage} />
+      <AccountDeletionSync storage={value.storage} />
       {children}
       <Toasts />
     </ConfigContext.Provider>

@@ -56,6 +56,7 @@ import { Route as ApiMcpCallbackRouteImport } from './routes/api/mcp.callback'
 import { Route as ApiMcpClientMetadataRouteImport } from './routes/api/mcp.client-metadata'
 import { Route as ApiMcpSignInsRouteImport } from './routes/api/mcp.sign-ins'
 import { Route as ApiMeDataDownloadRouteImport } from './routes/api/me.data-download'
+import { Route as ApiMeDeletionRouteImport } from './routes/api/me.deletion'
 import { Route as ApiMePictureRouteImport } from './routes/api/me.picture'
 import { Route as ApiNotificationsDevicesRouteImport } from './routes/api/notifications.devices'
 import { Route as ApiNotificationsSubscriptionsRouteImport } from './routes/api/notifications.subscriptions'
@@ -407,6 +408,11 @@ const ApiMcpSignInsRoute = ApiMcpSignInsRouteImport.update({
 const ApiMeDataDownloadRoute = ApiMeDataDownloadRouteImport.update({
   id: '/data-download',
   path: '/data-download',
+  getParentRoute: () => ApiMeRoute,
+} as any)
+const ApiMeDeletionRoute = ApiMeDeletionRouteImport.update({
+  id: '/deletion',
+  path: '/deletion',
   getParentRoute: () => ApiMeRoute,
 } as any)
 const ApiMePictureRoute = ApiMePictureRouteImport.update({
@@ -1090,6 +1096,7 @@ export interface FileRoutesByFullPath {
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
   '/api/me/data-download': typeof ApiMeDataDownloadRouteWithChildren
+  '/api/me/deletion': typeof ApiMeDeletionRoute
   '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
@@ -1256,6 +1263,7 @@ export interface FileRoutesByTo {
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
   '/api/me/data-download': typeof ApiMeDataDownloadRouteWithChildren
+  '/api/me/deletion': typeof ApiMeDeletionRoute
   '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
@@ -1423,6 +1431,7 @@ export interface FileRoutesById {
   '/api/mcp/client-metadata': typeof ApiMcpClientMetadataRoute
   '/api/mcp/sign-ins': typeof ApiMcpSignInsRouteWithChildren
   '/api/me/data-download': typeof ApiMeDataDownloadRouteWithChildren
+  '/api/me/deletion': typeof ApiMeDeletionRoute
   '/api/me/picture': typeof ApiMePictureRoute
   '/api/notifications/devices': typeof ApiNotificationsDevicesRouteWithChildren
   '/api/notifications/subscriptions': typeof ApiNotificationsSubscriptionsRoute
@@ -1591,6 +1600,7 @@ export interface FileRouteTypes {
     | '/api/mcp/client-metadata'
     | '/api/mcp/sign-ins'
     | '/api/me/data-download'
+    | '/api/me/deletion'
     | '/api/me/picture'
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
@@ -1757,6 +1767,7 @@ export interface FileRouteTypes {
     | '/api/mcp/client-metadata'
     | '/api/mcp/sign-ins'
     | '/api/me/data-download'
+    | '/api/me/deletion'
     | '/api/me/picture'
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
@@ -1923,6 +1934,7 @@ export interface FileRouteTypes {
     | '/api/mcp/client-metadata'
     | '/api/mcp/sign-ins'
     | '/api/me/data-download'
+    | '/api/me/deletion'
     | '/api/me/picture'
     | '/api/notifications/devices'
     | '/api/notifications/subscriptions'
@@ -2429,6 +2441,13 @@ declare module '@tanstack/react-router' {
       path: '/data-download'
       fullPath: '/api/me/data-download'
       preLoaderRoute: typeof ApiMeDataDownloadRouteImport
+      parentRoute: typeof ApiMeRoute
+    }
+    '/api/me/deletion': {
+      id: '/api/me/deletion'
+      path: '/deletion'
+      fullPath: '/api/me/deletion'
+      preLoaderRoute: typeof ApiMeDeletionRouteImport
       parentRoute: typeof ApiMeRoute
     }
     '/api/me/picture': {
@@ -3764,11 +3783,13 @@ const ApiMeDataDownloadRouteWithChildren =
 
 interface ApiMeRouteChildren {
   ApiMeDataDownloadRoute: typeof ApiMeDataDownloadRouteWithChildren
+  ApiMeDeletionRoute: typeof ApiMeDeletionRoute
   ApiMePictureRoute: typeof ApiMePictureRoute
 }
 
 const ApiMeRouteChildren: ApiMeRouteChildren = {
   ApiMeDataDownloadRoute: ApiMeDataDownloadRouteWithChildren,
+  ApiMeDeletionRoute: ApiMeDeletionRoute,
   ApiMePictureRoute: ApiMePictureRoute,
 }
 

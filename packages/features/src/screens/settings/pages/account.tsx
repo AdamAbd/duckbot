@@ -13,7 +13,7 @@ import {
   Skeleton,
   Text,
 } from "@duckbot/ui";
-import { Download, KeyRound, MonitorSmartphone, Pencil, Terminal, TriangleAlert } from "lucide-react";
+import { Download, KeyRound, MonitorSmartphone, Pencil, Terminal, Trash2, TriangleAlert } from "lucide-react";
 import { useAccountPictureUrl } from "../../../app/account-picture";
 import { useFeaturesConfig } from "../../../app/config";
 import { initials } from "../../../app/initials";
@@ -22,6 +22,7 @@ import { RetryButton, failedToLoad, showError } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { useLogOut } from "../unsaved";
 import { DataDownloadDialog } from "./data-download";
+import { DeleteAccountDialog } from "./delete-account";
 import { EmailSection } from "./email";
 import { NameAndPictureDialog } from "./name-and-picture";
 import { useLinkMethod } from "./sign-in-methods";
@@ -211,17 +212,26 @@ export function AccountPage({ params, open, onSignedOut }: Pick<SettingsPageProp
             chevron: true,
             onSelect: () => open({ data: "download" }),
           },
-          {
-            id: "delete",
-            title: "Delete account",
-            // M42 adds it.
-            description: "Removes all your Bots and data. Not available yet.",
-            actions: (
-              <Button variant="outline" size="sm" disabled>
-                Delete
-              </Button>
-            ),
-          },
+          me.data?.canDeleteAccount
+            ? {
+                id: "delete",
+                media: <Icon as={Trash2} className="size-4" />,
+                title: "Delete account",
+                description: "Removes all your Bots and data",
+                chevron: true,
+                onSelect: () => open({ data: "delete" }),
+              }
+            : {
+                id: "delete",
+                title: "Delete account",
+                // This server does not have it yet (`ACCOUNT_DELETION`).
+                description: "Removes all your Bots and data. Not available yet.",
+                actions: (
+                  <Button variant="outline" size="sm" disabled>
+                    Delete
+                  </Button>
+                ),
+              },
         ]}
       />
       {logOutCard}
@@ -238,6 +248,15 @@ export function AccountPage({ params, open, onSignedOut }: Pick<SettingsPageProp
           params={params}
           clear={() => open({ data: "download" }, { replace: true })}
           onClose={() => open({}, { replace: true })}
+        />
+      ) : null}
+      {params["data"] === "delete" && me.data?.canDeleteAccount ? (
+        <DeleteAccountDialog
+          params={params}
+          clear={() => open({ data: "delete" }, { replace: true })}
+          onDownload={() => open({ data: "download" }, { replace: true })}
+          onClose={() => open({}, { replace: true })}
+          onDeleted={onSignedOut}
         />
       ) : null}
       {question}

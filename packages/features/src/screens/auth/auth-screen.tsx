@@ -2,6 +2,7 @@ import { ApiError, useApiClient, usePasswordResetAvailable, usePlatform, useSign
 import { AuthCard, AuthLayout, PLATFORM, type AuthFieldErrors, type AuthFormValues } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { useDeletionNotice } from "../../app/account-deletion";
 import { useFeaturesConfig } from "../../app/config";
 import { safeRedirect } from "../../app/session";
 import { useNavigation } from "../../navigation";
@@ -156,6 +157,7 @@ export function useAuthController(mode: Mode) {
 }
 
 function AuthScreen({ mode }: { mode: Mode }) {
+  useDeletionNotice(useFeaturesConfig().storage);
   const auth = useAuthController(mode);
   // Mobile draws a different composition (K2–K4): Welcome actions with the email form in a drawer.
   if ((PLATFORM as string) === "native") return <WelcomeScreen auth={auth} />;

@@ -19,7 +19,7 @@ import type { UserHub } from "../hub/user-hub";
 import { errorFields, logEvent } from "../observability/log";
 import { cardLine, Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
 import { SurfaceWork } from "../surfaces/surface-work";
-import { closeSessionSockets, encodeSyncEvent, sessionTags, SYNC_EVENTS } from "../surfaces/ws-hub";
+import { closeAllSockets, closeSessionSockets, encodeSyncEvent, sessionTags, SYNC_EVENTS } from "../surfaces/ws-hub";
 import { savedPictures, type SurfaceRunEvent } from "../team/surface";
 import { ChannelEngine, type LinkTaskInput, type ReplyInput } from "./channel-engine";
 
@@ -288,6 +288,13 @@ export class ChannelDO extends Agent<HarnessEnv> {
   /** Delete, first step: stop all work for this Channel. Safe to repeat. */
   async stopWork(): Promise<void> {
     await this.work.stopForDeletion(() => this.engine().close());
+  }
+
+  /** `Delete account`: the queue is empty and all work stops. The Channel stays as it is. Safe to repeat. */
+  async stopForAccount(): Promise<void> {
+    closeAllSockets(this);
+    await this.work.stopForDeletion(() => this.engine().halt());
+    this.work.open();
   }
 
   /** Delete: drop every Thread (the Worker deletes the D1 rows). */

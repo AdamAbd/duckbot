@@ -61,17 +61,30 @@ export interface UploadOptions {
 /** `ApiError.details.reason` of a sensitive request with a sign-in that is more than one day old. */
 export const CONFIRM_SIGN_IN = "confirm_sign_in";
 
+/** `ApiError.details.reason` of each request in an account that the User deleted. `finalDate` has the date. */
+export const ACCOUNT_STOPPED = "account_stopped";
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: ApiErrorCode,
     message: string,
-    readonly details: Pick<ApiErrorBody["error"], "retryAfterSeconds" | "reason"> = {},
+    readonly details: Pick<ApiErrorBody["error"], "retryAfterSeconds" | "reason" | "finalDate"> = {},
   ) {
     super(message);
     this.name = "ApiError";
   }
 }
+
+/** The final date, when an account that the User deleted refuses the request. */
+export function stoppedUntil(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.details.reason !== ACCOUNT_STOPPED) return null;
+  return error.details.finalDate ?? null;
+}
+
+/** The server gives no access with this session: it ended, or the User deleted the account. */
+export const isSignedOut = (error: unknown): boolean =>
+  error instanceof ApiError && (error.status === 401 || error.details.reason === ACCOUNT_STOPPED);
 
 type CallArgs<N extends RouteName> = {
   params?: Record<string, string>;
@@ -433,6 +446,13 @@ export function createApiClient(options: ApiClientOptions) {
     stopDataDownload: (id: string) => call("stopDataDownload", { query: { id } }),
     /** Address of the ZIP file, for the browser. It can be much larger than the memory, so nothing here reads it. */
     dataDownloadUrl: (id: string) => `${base}${API.dataDownloadFile.path}?id=${encodeURIComponent(id)}`,
+    getAccountDeletion: () => call("accountDeletion"),
+    /** Stops the account at once, and ends this session. */
+    async deleteAccount(email: string) {
+      const answer = await call("deleteAccount", { body: { email } });
+      if (options.auth.kind === "bearer") await options.auth.onToken?.(null);
+      return answer;
+    },
     listBots: () => call("listBots"),
     getBot: (bot: string) => call("getBot", { params: { bot } }),
     setReaction: (bot: string, id: string, emoji: string | null) =>

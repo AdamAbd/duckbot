@@ -272,7 +272,7 @@ export function TextField({
   error?: string | null;
   hint?: string;
   autoFocus?: boolean;
-  inputMode?: "url";
+  inputMode?: "url" | "email";
   /** A button beside the field. */
   action?: ReactNode;
   onChange: (value: string) => void;

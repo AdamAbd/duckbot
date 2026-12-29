@@ -1,17 +1,11 @@
-import { ApiError, useMe } from "@duckbot/data";
+import { isSignedOut, useMe } from "@duckbot/data";
 
 export type SessionStatus = "loading" | "guest" | "user" | "error";
 
-/** Session from `GET /api/me`: 401 means signed out. */
+/** Session from `GET /api/me`. An account in deletion gives no access, so its User is a guest too. */
 export function useSession() {
   const me = useMe();
-  const status: SessionStatus = me.data
-    ? "user"
-    : me.isPending
-      ? "loading"
-      : me.error instanceof ApiError && me.error.status === 401
-        ? "guest"
-        : "error";
+  const status: SessionStatus = me.data ? "user" : me.isPending ? "loading" : isSignedOut(me.error) ? "guest" : "error";
   return { status, me: me.data ?? null, error: me.error, refetch: me.refetch };
 }
 

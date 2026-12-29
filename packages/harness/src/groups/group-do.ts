@@ -22,7 +22,7 @@ import type { UserHub } from "../hub/user-hub";
 import { errorFields, logEvent } from "../observability/log";
 import { cardLine, Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
 import { SurfaceWork } from "../surfaces/surface-work";
-import { closeSessionSockets, encodeSyncEvent, sessionTags, SYNC_EVENTS } from "../surfaces/ws-hub";
+import { closeAllSockets, closeSessionSockets, encodeSyncEvent, sessionTags, SYNC_EVENTS } from "../surfaces/ws-hub";
 import { savedPictures, type SurfaceRunEvent } from "../team/surface";
 import { GroupEngine, type GroupConfig } from "./group-engine";
 
@@ -232,6 +232,13 @@ export class GroupDO extends Agent<HarnessEnv> {
   /** Delete, first step: stop all work for this Group. Safe to repeat. */
   async stopWork(): Promise<void> {
     await this.work.stopForDeletion(() => this.engine().close());
+  }
+
+  /** `Delete account`: the queue is empty and all work stops. The Group stays as it is. Safe to repeat. */
+  async stopForAccount(): Promise<void> {
+    closeAllSockets(this);
+    await this.work.stopForDeletion(() => this.engine().halt());
+    this.work.open();
   }
 
   /** Delete: drop every message (the Worker deletes the D1 rows). */

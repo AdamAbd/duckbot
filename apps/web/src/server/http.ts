@@ -1,4 +1,10 @@
-import { CONFIRM_SIGN_IN, PUSH_SERVICE_WORKER_PATH, type ApiErrorBody, type ApiErrorCode } from "@duckbot/data";
+import {
+  ACCOUNT_STOPPED,
+  CONFIRM_SIGN_IN,
+  PUSH_SERVICE_WORKER_PATH,
+  type ApiErrorBody,
+  type ApiErrorCode,
+} from "@duckbot/data";
 import {
   type CustomProviderResult,
   KNOWS_CUSTOM_PROVIDERS,
@@ -8,6 +14,7 @@ import {
 } from "@duckbot/domain";
 import { errorFields, logEvent, ModelKeyMissingError, RPC_ERROR, SkillSourceError } from "@duckbot/harness";
 import type { z } from "zod";
+import { AccountStoppedError } from "./account-state";
 import { getSession, type SessionInfo } from "./auth";
 import { NotFoundError } from "./bots";
 import { isRecentSignIn } from "./recent-sign-in";
@@ -79,7 +86,7 @@ const STATUS: Record<ApiErrorCode, number> = {
 export function apiError(
   code: ApiErrorCode,
   message: string,
-  details: Pick<ApiErrorBody["error"], "retryAfterSeconds" | "reason"> = {},
+  details: Pick<ApiErrorBody["error"], "retryAfterSeconds" | "reason" | "finalDate"> = {},
 ): Response {
   return json({ error: { code, message, ...details } }, STATUS[code]);
 }
@@ -126,6 +133,11 @@ export async function withGuest(request: Request, route: string, handler: () => 
     res = await handler();
   } catch (error) {
     if (error instanceof NotFoundError) res = apiError("not_found", "Not found");
+    else if (error instanceof AccountStoppedError)
+      res = apiError("forbidden", "This account will be deleted.", {
+        reason: ACCOUNT_STOPPED,
+        finalDate: error.finalDate.toISOString(),
+      });
     else if (error instanceof ModelKeyMissingError || (error as Error)?.name === "ModelKeyMissingError")
       res = apiError("model_key_missing", "Add a Model key first");
     else if ((error as Error)?.name === "ZodError") res = apiError("bad_request", "Invalid request");

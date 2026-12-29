@@ -1,4 +1,5 @@
 // Server-only. Import from apps/web Worker code, never from Surfaces (see the dependency rule).
+export { registerAccountAccess, type AccountAccess, type AccountDates } from "./account/account-deletion";
 export { BotAgent, type SpokenReply } from "./bot/bot-agent";
 export { AppsNotConfiguredError, HubConflictError, ModelKeyMissingError, UserHub } from "./hub/user-hub";
 export { ChannelDO } from "./channels/channel-do";
