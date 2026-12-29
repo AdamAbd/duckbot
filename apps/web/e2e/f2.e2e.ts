@@ -847,6 +847,7 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
       ["J4-memory", "?panel=memory", "Long-term memory"],
       ["J5-models", "?panel=profile&view=models", "Main model"],
       ["J6-apps", "?panel=profile&view=apps", "GitHub"],
+      ["J25-app-accounts", "?panel=profile&view=apps&botApp=github", "Manage accounts"],
       ["J7-skills", "?panel=profile&view=skills", "Weekly Review"],
       ["J8-computers", "?panel=profile&view=computers", "Duck Bot cloud"],
       ["J9-policy-runs", "?panel=policy&view=runs", "Runs per day"],
@@ -855,6 +856,14 @@ describe.skipIf(!process.env["F2_SCREENS"])("Proof screenshots (F2_SCREENS)", ()
       await visit(path, ready);
       shot(id);
     }
+
+    // G83: the accounts of one Bot.
+    await visit("?settings=apps&app=github", "Accounts");
+    evalJs(
+      `([...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent.startsWith("Chief of Staff")).click(), true)`,
+    );
+    waitText("Choose the accounts this Bot can use.");
+    shot("G83-bot-accounts");
 
     // H2: provider search. H3: the model picker open.
     await visit("?settings=models&provider=anthropic", "Key");
