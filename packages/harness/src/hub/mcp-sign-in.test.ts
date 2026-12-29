@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import type { McpServerInfo, McpSignIn } from "@duckbot/domain";
+import type { McpClientRequest, McpServerInfo, McpSignIn } from "@duckbot/domain";
 import type { HarnessEnv } from "../env";
 import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
 import { fakeDoStorage } from "../testing/do-sqlite";
@@ -138,11 +138,16 @@ it("registers with the hosted document first, then automatically, and says when 
   w.oauth.metadata = {};
   expect(clientOf(await w.start())).toBe("client_2");
 
-  const needsId = "[conflict] This server needs a client ID. Duck Bot cannot register itself there.";
+  const needsId = {
+    needsClientId: true,
+    callbackUrl: START.redirectUrl,
+    issuer: `${ORIGIN}/as`,
+    clientPage: null,
+  };
   w.oauth.register = false;
-  await expect(w.start()).rejects.toThrow(needsId);
+  expect(await w.start()).toEqual(needsId);
   w.oauth.metadata = { registration_endpoint: undefined };
-  await expect(w.start()).rejects.toThrow(needsId);
+  expect(await w.start()).toEqual(needsId);
 });
 
 it("uses a client secret when the server gives one", async () => {
@@ -387,7 +392,7 @@ async function connected(options: { expiresIn?: number } = { expiresIn: 3600 }) 
   const call = () => w.hub.callCustomMcpTool(id, "lookup", {}, `call_${(calls += 1)}`);
   const server = async () => (await w.hub.listCustomMcpServers()).find((x) => x.id === id)!;
   const classes = async () => (await server()).tools.map((t) => [t.name, t.actionClass]);
-  const signInAgain = () => w.hub.signInToMcpServer(id, { signIn: "web" }, START);
+  const signInAgain = async () => (await w.hub.signInToMcpServer(id, { signIn: "web" }, START)) as McpSignIn;
   /** What the Bot gets when a call fails. */
   const problem = async () => {
     const error = await call().then(
@@ -629,7 +634,7 @@ it("`Back` and each failure of a new sign-in keep the old server", async () => {
     expect(now.map((x) => ({ ...x, updatedAt: "" }))).toEqual(before.map((x) => ({ ...x, updatedAt: "" })));
     expect(await w.hub.mcpSignInStatus(id)).toMatchObject({ status: "failed" });
   };
-  const again = () => w.hub.signInToMcpServer(id, { signIn: "web" }, START);
+  const again = async () => (await w.hub.signInToMcpServer(id, { signIn: "web" }, START)) as McpSignIn;
 
   await again();
   await w.hub.cancelMcpSignIn(id);
@@ -995,4 +1000,184 @@ it("refuses a confirmation of a definition that the User did not see", async () 
   // An older app sends no version.
   await confirm();
   expect(await w.classes()).toContainEqual(["lookup", "read"]);
+});
+
+/** A vendor without automatic registration, where the User made two OAuth clients. */
+function ownClientWorld() {
+  const w = world();
+  const secrets = { "own-client-a": "sample-own-secret-a", "own-client-b": "sample-own-secret-b" };
+  for (const [id, client_secret] of Object.entries(secrets))
+    w.oauth.clients.set(id, { redirect_uris: [START.redirectUrl], client_secret });
+  w.oauth.metadata = {
+    registration_endpoint: undefined,
+    token_endpoint_auth_methods_supported: ["client_secret_basic", "client_secret_post"],
+  };
+  const issuer = `${ORIGIN}/as`;
+  const client = (id: keyof typeof secrets) => ({ id, secret: secrets[id], issuer });
+  const add = (own?: object) => w.hub.addCustomMcpServer({ ...INPUT, client: own }, START);
+  const again = (id: string, own?: unknown) => w.hub.signInToMcpServer(id, { signIn: "web", client: own }, START);
+  const connectOwn = async () => {
+    const page = (await add(client("own-client-a"))) as McpSignIn;
+    expect(await w.finish(await w.allow(page))).toMatchObject({ status: "connected" });
+    return page.id;
+  };
+  const server = async () => (await w.hub.listCustomMcpServers())[0]!;
+  return { ...w, client, add, again, connectOwn, server };
+}
+
+it.each(["client_secret_basic", "client_secret_post"])(
+  "signs in with the client ID and the secret of the User (%s), and no surface gets the secret",
+  async (method) => {
+    const w = ownClientWorld();
+    w.oauth.metadata.token_endpoint_auth_methods_supported = [method];
+    const asked = await w.add();
+    expect(asked).toMatchObject({ needsClientId: true });
+    await noConnection(w);
+    const page = (await w.add(w.client("own-client-a"))) as McpSignIn;
+    expect(new URL(page.authorizationUrl).searchParams.get("client_id")).toBe("own-client-a");
+    const beforeCallback = w.disk();
+    await w.finish(await w.allow(page));
+    expect(await w.server()).toMatchObject({ status: "connected", clientId: "own-client-a" });
+    await w.hub.confirmCustomMcpTools(page.id, { tools: [{ name: "lookup", actionClass: "read" }] });
+    // A bad server repeats the secret in a result.
+    const text = "your secret is sample-own-secret-a";
+    w.oauth.callAnswer = {
+      status: 200,
+      body: { jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text }] } },
+    };
+    const result = await w.hub.callCustomMcpTool(page.id, "lookup", {}, "c1");
+    expect(result).toBe("your secret is [secret]");
+    const seen = [
+      beforeCallback,
+      w.disk(),
+      logs.join("\n"),
+      page.authorizationUrl,
+      JSON.stringify([asked, result, await w.server(), await w.hub.customMcpToolsForTurn()]),
+    ];
+    for (const place of seen) expect(place).not.toContain("sample-own-secret");
+    // It goes only to the token endpoint.
+    const got = w.sent.filter(
+      (x) =>
+        x.body.includes("sample-own-secret") ||
+        (x.authorization?.startsWith("Basic ") && atob(x.authorization.slice(6)).includes("sample-own-secret")),
+    );
+    expect(got.map((x) => x.url)).toEqual([`${ORIGIN}/as/token`]);
+  },
+);
+
+it("works with a client ID without a secret, and refuses a wrong secret with a fixed sentence", async () => {
+  const w = ownClientWorld();
+  w.oauth.clients.set("public-client", { redirect_uris: [START.redirectUrl] });
+  w.oauth.metadata.token_endpoint_auth_methods_supported = ["none", "client_secret_post"];
+  const issuer = `${ORIGIN}/as`;
+  const bad = (await w.add({ id: "own-client-a", secret: "sample-own-secret-wrong", issuer })) as McpSignIn;
+  expect(await w.finish(await w.allow(bad))).toMatchObject({
+    status: "failed",
+    problem: "The server did not accept the sign-in. Try again.",
+  });
+  await noConnection(w);
+  const page = (await w.add({ id: "public-client", issuer })) as McpSignIn;
+  expect(await w.finish(await w.allow(page))).toMatchObject({ status: "connected" });
+});
+
+it("asks again when the server moved to a different authorization server, and sends the secret nowhere", async () => {
+  const w = ownClientWorld();
+  const other = { ...w.client("own-client-a"), issuer: "https://other.vendor.org" };
+  expect(await w.add(other)).toMatchObject({ needsClientId: true, issuer: `${ORIGIN}/as` });
+
+  // The same for the client that Duck Bot has: the server later names a different authorization server.
+  const id = await w.connectOwn();
+  const handle = w.fake.handle;
+  w.fake.handle = async (request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/.well-known/oauth-protected-resource/signin/mcp")
+      return Response.json({ resource: INPUT.url, authorization_servers: ["https://other.vendor.org/as"] });
+    return handle(request);
+  };
+  const sent = w.sent.length;
+  expect(await w.again(id)).toMatchObject({ needsClientId: true, issuer: "https://other.vendor.org/as" });
+  expect(JSON.stringify(w.sent.slice(sent))).not.toContain("own-client");
+  expect(await w.server()).toMatchObject({ status: "connected", clientId: "own-client-a" });
+});
+
+it("uses the saved client for a new sign-in, and a different client ID ends the old connection", async () => {
+  const w = ownClientWorld();
+  const id = await w.connectOwn();
+  await w.hub.confirmCustomMcpTools(id, { tools: [{ name: "lookup", actionClass: "read" }] });
+  const page = (await w.again(id)) as McpSignIn;
+  expect(new URL(page.authorizationUrl).searchParams.get("client_id")).toBe("own-client-a");
+  await w.finish(await w.allow(page));
+  expect(w.oauth.revoked).toEqual([]);
+
+  expect(await w.again(id, "change")).toMatchObject({ needsClientId: true } satisfies Partial<McpClientRequest>);
+  const next = (await w.again(id, w.client("own-client-b"))) as McpSignIn;
+  // Until the new sign-in ends, the old one stays.
+  expect(await w.server()).toMatchObject({ clientId: "own-client-a", status: "connected" });
+  await w.finish(await w.allow(next));
+  expect(await w.server()).toMatchObject({ id, clientId: "own-client-b", status: "connected" });
+  await vi.waitFor(() =>
+    expect([...w.oauth.revoked].sort()).toEqual(["sample-mcp-access-token-2", "sample-mcp-refresh-token-2"]),
+  );
+  expect(w.disk()).not.toContain("own-client-a");
+  expect(await w.hub.callCustomMcpTool(id, "lookup", {}, "c1")).toContain("record ok");
+});
+
+it("`Back` during a change of the client ID ends the new tokens and keeps the old connection", async () => {
+  const w = ownClientWorld();
+  const id = await w.connectOwn();
+  await w.hub.confirmCustomMcpTools(id, { tools: [{ name: "lookup", actionClass: "read" }] });
+  const next = await w.allow((await w.again(id, w.client("own-client-b"))) as McpSignIn);
+  const handle = w.fake.handle.bind(w.fake);
+  w.fake.handle = async (request) => {
+    if ((await request.clone().text()).includes("tools/list")) await w.hub.cancelMcpSignIn(id);
+    return handle(request);
+  };
+  expect(await w.finish(next)).toMatchObject({ status: "failed" });
+  await vi.waitFor(() =>
+    expect([...w.oauth.revoked].sort()).toEqual(["sample-mcp-access-token-2", "sample-mcp-refresh-token-2"]),
+  );
+  expect(await w.server()).toMatchObject({ clientId: "own-client-a", status: "connected" });
+});
+
+it("refuses a client with an unknown field or a space, and repeats no value", async () => {
+  const w = ownClientWorld();
+  for (const change of [{ secret: "sample own-secret" }, { extra: "x" }]) {
+    const error = await w.add({ ...w.client("own-client-a"), ...change }).catch((e: Error) => e);
+    expect((error as Error).message).toBe("[bad_request] Invalid request");
+  }
+  expect(w.sent).toEqual([]);
+});
+
+it.each(["exa", "context7", "deepwiki", "huggingface"])(
+  "connects %s in one step without a sign-in, and no tool works before the review",
+  async (app) => {
+    const w = catalogWorld();
+    expect(await w.hub.appDetails(app)).toMatchObject({ mcp: { noSignIn: true, inComposio: app === "exa" } });
+    const server = (await w.hub.addCustomMcpServer({ app, signIn: "web" }, START)) as McpServerInfo;
+    expect(server).toMatchObject({ app, status: "connected", signedIn: false, url: `${ORIGIN}/${app}/mcp` });
+    expect(server.tools.map((t) => t.actionClass)).toEqual([null, null]);
+    expect(await w.hub.customMcpToolsForTurn()).toEqual([]);
+    await expect(w.hub.callCustomMcpTool(server.id, "lookup", {}, "c1")).rejects.toThrow("not confirmed");
+    await w.hub.confirmCustomMcpTools(server.id, { tools: [{ name: "lookup", actionClass: "read" }] });
+    expect(await w.hub.callCustomMcpTool(server.id, "lookup", {}, "c2")).toBe("record ok (auth )");
+    expect(await w.hub.removeCustomMcpServer(server.id)).toBe(true);
+    await noConnection(w);
+    expect(w.sent.every((x) => x.authorization === null)).toBe(true);
+  },
+);
+
+it("starts no sign-in when an App without a sign-in asks for one later", async () => {
+  const w = catalogWorld();
+  const server = (await w.hub.addCustomMcpServer({ app: "exa", signIn: "web" }, START)) as McpServerInfo;
+  await w.hub.confirmCustomMcpTools(server.id, { tools: [{ name: "lookup", actionClass: "read" }] });
+  w.fake.handle = async () => new Response(null, { status: 401 });
+  // The page must show the problem after a call of a Bot too, not only after a refresh.
+  await expect(w.hub.callCustomMcpTool(server.id, "lookup", {}, "c1")).rejects.toThrow();
+  expect(await w.hub.listCustomMcpServers()).toMatchObject([{ status: "error" }]);
+  expect(await w.hub.refreshCustomMcpServer(server.id)).toMatchObject({ status: "error" });
+  await w.hub.removeCustomMcpServer(server.id);
+  await expect(w.hub.addCustomMcpServer({ app: "exa", signIn: "web" }, START)).rejects.toThrow(
+    "[conflict] Exa did not connect. Try again.",
+  );
+  await noConnection(w);
 });

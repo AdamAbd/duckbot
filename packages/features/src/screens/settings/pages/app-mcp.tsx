@@ -15,6 +15,7 @@ import {
   appSource,
   type AppCatalogItem,
   type AppConnection,
+  type McpClientInput,
   type McpServerInfo,
 } from "@duckbot/domain";
 import {
@@ -40,6 +41,7 @@ import { ConfirmDialog, LoadingRows, RetryButton, errorMessage, failedToLoad } f
 import { ConnectButton, DisconnectDialog, useConnectFlow, useSyncConnections } from "./app-connect";
 import { Example, TriggerWebhook, accountRow, toolCount, toolRow } from "./app-parts";
 import { Prompts, UsedBy, useBotsWith, usePromptChat } from "./detail-parts";
+import { ClientIdForm, useClientIdRequest } from "./mcp-client-id";
 import { SignInCard, useSignIn } from "./mcp-sign-in";
 
 /** The tools of the server by the Action Class that the User confirmed. */
@@ -110,7 +112,8 @@ function WhatItCanDo({
         }))}
       />
       <Text className="text-sm text-muted-foreground">
-        You see each tool after you sign in. Bots use only the tools that you confirm.
+        {details.data.mcp?.noSignIn ? "You see each tool after you connect." : "You see each tool after you sign in."}{" "}
+        Bots use only the tools that you confirm.
       </Text>
     </Box>
   );
@@ -191,6 +194,7 @@ function useMcpConnect(app: AppCatalogItem, server: McpServerInfo | undefined, o
   const cancel = useCancelMcpSignIn();
   const remove = useRemoveMcpServer();
   const isNew = useRef(false);
+  const clientId = useClientIdRequest();
   const flow = useSignIn((id) => {
     // A new sign-in keeps the confirmed tools, so the page shows the result.
     if (isNew.current) onReview(id);
@@ -205,17 +209,20 @@ function useMcpConnect(app: AppCatalogItem, server: McpServerInfo | undefined, o
   }, []);
   const busy = useRef(false);
   const signIn = platform.kind === "web" ? "web" : "app";
-  const start = async () => {
+  const start = async (client?: McpClientInput | "change") => {
     if (busy.current) return;
     busy.current = true;
     isNew.current = !server;
     add.reset();
     again.reset();
     flow.stop();
+    if (typeof client !== "object") clientId.close();
     try {
       const answer = server
-        ? await again.mutateAsync({ id: server.id, signIn })
-        : await add.mutateAsync({ app: app.toolkit, signIn });
+        ? await again.mutateAsync({ id: server.id, signIn, ...(client ? { client } : {}) })
+        : await add.mutateAsync({ app: app.toolkit, signIn, ...(typeof client === "object" ? { client } : {}) });
+      if ("needsClientId" in answer) return clientId.ask(answer);
+      clientId.close();
       if ("authorizationUrl" in answer) {
         if (onPage.current) flow.start(answer);
         else cancel.mutate(answer.id);
@@ -230,7 +237,8 @@ function useMcpConnect(app: AppCatalogItem, server: McpServerInfo | undefined, o
   const failure = add.error ?? again.error;
   return {
     flow,
-    start: () => void start(),
+    clientId,
+    start: (client?: McpClientInput | "change") => void start(client),
     connecting: add.isPending || again.isPending || flow.opened,
     error: flow.error ?? (failure ? errorMessage(failure) : null),
   };
@@ -304,11 +312,11 @@ export function McpAppDetailsPage({
     action = (
       <Button
         size="sm"
-        disabled={(!server && !details.data) || connect.flow.signIn !== null}
+        disabled={(!server && !details.data) || connect.flow.signIn !== null || connect.clientId.state !== null}
         loading={connect.connecting}
         loadingLabel="Connecting…"
         aria-label={server ? `Sign in to ${app.name}` : `Connect ${app.name}`}
-        onClick={connect.start}
+        onClick={() => connect.start()}
       >
         {server ? "Sign in" : "Connect"}
       </Button>
@@ -333,6 +341,9 @@ export function McpAppDetailsPage({
                   }
                 />
                 <DropdownMenuContent align="end">
+                  {server.clientId ? (
+                    <DropdownMenuItem onSelect={() => connect.start("change")}>Change client ID</DropdownMenuItem>
+                  ) : null}
                   <DropdownMenuItem variant="destructive" onSelect={() => setDisconnecting(true)}>
                     Disconnect
                   </DropdownMenuItem>
@@ -347,12 +358,15 @@ export function McpAppDetailsPage({
           <Text className="text-sm text-destructive">{error}</Text>
         </Box>
       ) : null}
+      <ClientIdForm name={app.name} asked={connect.clientId} pending={connect.connecting} onSubmit={connect.start} />
       <SignInCard name={app.name} flow={connect.flow} />
       {!canChat ? <Example prompt={prompts[0]} /> : bot ? <Prompts prompts={prompts} onStart={openChat} /> : null}
       {server ? <ListSection legend="Account" items={[serverRow(server)]} /> : null}
       <WhatItCanDo server={server} details={details} onReview={onReview} />
       <UsedBy legend={server ? "Used by" : "Bots that can use it"} used={used} view="apps" />
-      <ThroughComposio app={app} connection={connection} server={server} />
+      {connection || info?.inComposio !== false ? (
+        <ThroughComposio app={app} connection={connection} server={server} />
+      ) : null}
       <TriggerWebhook toolkit={app.toolkit} onOpenVault={onOpenVault} />
       <ListSection
         legend="Information"

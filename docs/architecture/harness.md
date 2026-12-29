@@ -42,7 +42,7 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 | Priority | Path | Example | Execution Location |
 |---|---|---|---|
-| 1 | **HTTPS MCP** | Notion, Linear, or an MCP server that the User adds | Worker |
+| 1 | **HTTPS MCP** | An App with an MCP server in the catalog, or an MCP server that the User adds | Worker |
 | 2 | **App through Composio** (BYOK) | Gmail, Calendar, GitHub | Worker to Composio API |
 | 3 | **Skill** | `/weekly-review`, `/deploy` | Instructions in DO; scripts on Computer or Desktop only |
 | 4 | **Terminal** | `git`, `pnpm test` | Computer (Instabox) |
@@ -51,16 +51,22 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 **Apps:** Composio Tool Router v3.1 creates one session per User using a *search then execute* pattern (`COMPOSIO_SEARCH_TOOLS` and `COMPOSIO_MULTI_EXECUTE_TOOL`). The Hobby plan ($0) includes 100,000 tool calls and 50,000 trigger events per month (20,000 tool calls and 10,000 trigger events for Composio-managed apps). The harness exposes these as `find_app_tools` and `use_app_tool` so hundreds of tool schemas never fill the context window. `find_app_tools` gives the Bot Policy level of each tool. The Model calls `use_app_tool` for `allow` and `use_app_tool_with_approval` for `ask`. The Policy Gate checks each call again. Deterministic blocking of destructive tools uses server-side per-session `tools` and `tags` policies combined with Duck Bot's Policy allowlist. Do not rely on Composio Firewall, Approvals, or Hooks as primary controls. Hobby does not include Firewall. Firewall needs a paid Pro add-on or an Enterprise plan. Composio holds narrow-scope OAuth tokens; Vault holds the User's Composio BYOK Key. After saving the Composio BYOK Key, an App sign-in link expires in 10 minutes (Composio docs).
 
-**Connection order:** [ADR 0015](../adr/0015-direct-mcp-first.md) puts the official MCP server of a vendor before Composio, except for Google. Notion and Linear use their MCP servers (#224). All other Apps of the catalog use Composio.
+**Connection order:** [ADR 0015](../adr/0015-direct-mcp-first.md) puts the official MCP server of a vendor before Composio, except for Google. Notion and Linear (#224), and Exa, Context7, DeepWiki, and Hugging Face (#229) use their MCP servers. All other Apps of the catalog use Composio.
 
 **Catalog Apps with MCP (#224):** `packages/domain/src/app-mcp.ts` contains the servers. The User selects an App, and Duck Bot takes the address from this file. The connection is the same as a custom MCP server, with a catalog ID. All rules below apply to it. An App can also have a Composio connection from before, or for Triggers. Each connection then has its own row and its own switch for each Bot.
+
+**Apps without a sign-in (#229):** `noSignIn` in the catalog marks an App whose server needs no sign-in. `Connect` opens no vendor page and goes directly to the tool review. No tool works before the User confirms its Action Class. If the server later asks for a sign-in, the App shows `Not working` and Duck Bot starts no sign-in.
 
 **Custom HTTPS MCP:** The User adds a custom MCP server with `+` in Settings `Apps`. It accepts a server without sign-in, with OAuth sign-in, or with one Vault Secret in the `Authorization` header. MCP tool annotations are untrusted hints (MCP spec 2026-07-28; `destructiveHint` defaults to `true`). The User confirms each tool's Action Class before Bots use it.
 
 - **Client:** `UserHub` uses the official client (`@modelcontextprotocol/client`) through `packages/harness/src/mcp/client.ts`. It opens one connection for each call. It sends a call a second time only when the server refused it with a 401, before the tool ran. A call with an unknown result never runs again.
 - **URL checks:** Each request must use HTTPS, also after a redirect. A Vault Secret never goes to a different origin: the call fails.
 - **OAuth sign-in (#199):** `packages/harness/src/mcp/oauth.ts` uses the OAuth functions of the official client.
-  - **Start:** A 401 answer starts the discovery. Duck Bot registers with its hosted client metadata document (`/api/mcp/client-metadata`). If the server does not accept this type, Duck Bot tries automatic registration. If both are not possible, the page says that the server needs a client ID.
+  - **Start:** A 401 answer starts the discovery. Duck Bot registers with its hosted client metadata document (`/api/mcp/client-metadata`). If the server does not accept this type, Duck Bot tries automatic registration. If both are not possible, the page asks for a client ID.
+  - **Client ID of the User (#229):** The page shows the callback address and, for a known server, a link to the vendor page. The link comes from `app-mcp.ts`, never from the server. The User enters the client ID and an optional secret.
+    - `UserHub` encrypts the secret with the tokens. No answer, log, or error contains it. The page shows only the client ID.
+    - The client belongs to one server and one authorization server (`issuer`). If the server names a different one, Duck Bot sends no secret and asks again.
+    - A new sign-in uses the saved client. `Change` asks for a different client ID. When its sign-in finishes, Duck Bot replaces the old connection and revokes its tokens. The confirmed tools stay.
   - **Checks:** Each address in the sign-in data must be public HTTPS, and its DNS answer must be a public IP. No request follows a redirect to a different origin. The `issuer` and the `resource` must match. The server must list PKCE `S256`.
   - **Callback:** `/api/mcp/callback` accepts one `state` for 10 minutes, one time. It must come from the User and the session that started the sign-in.
   - **Desktop and mobile:** The vendor page opens in the system browser, which has a different session. The callback gives the answer to the app in `duckbot://mcp/callback`. The app finishes the sign-in with its own session.

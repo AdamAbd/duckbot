@@ -53,5 +53,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0012_custom_providers",
     "sql": "CREATE TABLE `custom_providers` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`name` text NOT NULL,\n\t`base_url` text NOT NULL,\n\t`key_name` text NOT NULL,\n\t`models` text NOT NULL,\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL\n);\n"
+  },
+  {
+    "tag": "0013_mcp_own_client",
+    "sql": "ALTER TABLE `mcp_servers` ADD `oauth_client_id` text;"
   }
 ];

@@ -74,6 +74,7 @@ import {
   VapidKeyResponse,
   InfisicalConfigInput,
   InstallSkillInput,
+  McpClientRequest,
   McpServerInfo,
   McpSignIn,
   McpSignInAgainInput,
@@ -1159,9 +1160,9 @@ export const API = {
     method: "POST",
     path: "/api/mcp",
     body: z.union([ConnectMcpAppInput, AddMcpServerInput]),
-    response: z.union([McpServerInfo, McpSignIn]),
+    response: z.union([McpServerInfo, McpSignIn, McpClientRequest]),
     summary:
-      "Add a server, or connect an App of the catalog (`app`), and discover tools. Tools stay unusable until their class is confirmed. With `signIn`, a server that needs OAuth answers with its sign-in page and saves nothing.",
+      "Add a server, or connect an App of the catalog (`app`), and discover tools. Tools stay unusable until their class is confirmed. With `signIn`, a server that needs OAuth answers with its sign-in page and saves nothing. When the vendor needs a client ID from the User, the answer asks for it.",
   }),
   getMcpSignIn: route({
     method: "GET",
@@ -1218,8 +1219,9 @@ export const API = {
     method: "POST",
     path: "/api/mcp/:id/sign-in",
     body: McpSignInAgainInput,
-    response: McpSignIn,
-    summary: "Sign in again to a server that uses OAuth. Until the sign-in ends, the server stays as it is.",
+    response: z.union([McpSignIn, McpClientRequest]),
+    summary:
+      "Sign in again to a server that uses OAuth, or change its client ID. Until the sign-in ends, the server stays as it is.",
   }),
   removeMcpServer: route({
     method: "DELETE",

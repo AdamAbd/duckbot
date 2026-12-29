@@ -25,12 +25,17 @@ export interface CatalogApp {
  */
 export type AppOrder = "usage" | "composio";
 
+export { mcpClientPage } from "./app-mcp";
+
 const mcpApps = new Map(MCP_APPS.map((app) => [app.toolkit, app]));
 
 /** The entry of an App that connects through the MCP server of its vendor. */
 export function mcpApp(toolkit: string): McpCatalogApp | undefined {
   return mcpApps.get(toolkit);
 }
+
+/** Composio has this App. An App with an MCP server can be in both. */
+export const inComposio = (toolkit: string): boolean => APPS.some((app) => app.toolkit === toolkit);
 
 export const appConnectionType = (toolkit: string): AppConnectionType => (mcpApps.has(toolkit) ? "mcp" : "composio");
 
@@ -41,7 +46,7 @@ export const appSource = (name: string, type: AppConnectionType): string =>
 /** The catalog of Duck Bot. The owner updates the Composio part with `vp run web#apps:update`. */
 export const APP_CATALOG: readonly CatalogApp[] = [
   ...APPS.map((app) => mcpApp(app.toolkit) ?? app),
-  ...MCP_APPS.filter((app) => !APPS.some((a) => a.toolkit === app.toolkit)),
+  ...MCP_APPS.filter((app) => !inComposio(app.toolkit)),
 ].map(({ toolkit, name, category, description }) => ({ toolkit, name, category, description }));
 
 /** `Start here` in the catalog, in this order. */
