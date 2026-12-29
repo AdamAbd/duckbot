@@ -58,6 +58,8 @@ export function useSignIn(onDone: (id: string) => void) {
     setSignIn(null);
     setOpened(false);
     setError(data.problem);
+    // A sign-in with a different account of the vendor adds this account.
+    void qc.invalidateQueries({ queryKey: queryKeys.mcp, exact: true });
   }, [data, qc]);
 
   const open = () => {

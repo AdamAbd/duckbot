@@ -1,5 +1,5 @@
 import { StatusPage } from "./status-page";
-import { ApiError, queryKeys } from "@duckbot/data";
+import { ApiError, queryKeys, stoppedUntil } from "@duckbot/data";
 import { Box, Empty, Spinner } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -15,6 +15,7 @@ import {
 } from "react";
 import { buildHref, matchPattern, useNavigation } from "../navigation";
 import { useStartPath } from "../screens/bots/contacts";
+import { KeepAccountScreen } from "../screens/auth/keep-account-screen";
 import { PageFailure } from "../screens/desk/page-recovery";
 import { useFeaturesConfig } from "./config";
 import { homePath, safeRedirect, useSession } from "./session";
@@ -129,11 +130,22 @@ function useSessionFailure(session: ReturnType<typeof useSession>): ReactNode {
   );
 }
 
+/** The final date of an account in deletion, or null. While the session loads again, the page stays as it is. */
+function useStoppedAccount(session: ReturnType<typeof useSession>): string | null {
+  const [saved, setSaved] = useState<string | null>(null);
+  const date = session.status === "loading" ? saved : stoppedUntil(session.error);
+  if (date !== saved) setSaved(date);
+  return date;
+}
+
 function Guard({ route, children }: { route: FeatureRoute; children: ReactNode }) {
   const nav = useNavigation();
   const session = useSession();
   const access = route.access ?? "user";
   const failure = useSessionFailure(session);
+  const finalDate = useStoppedAccount(session);
+  // Also a public page: this account has only one page.
+  if (finalDate) return <KeepAccountScreen finalDate={finalDate} />;
   if (access === "public") return children;
   if (failure) return failure;
   if (session.status === "loading") return <CenterSpinner />;

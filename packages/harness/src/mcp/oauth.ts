@@ -296,7 +296,8 @@ export async function refreshMcpSignIn(
       resource,
       fetchFn: requests.fetch,
     });
-    return { ...connection, tokens: next };
+    // The ID token says who signed in. Most refreshes give no new one.
+    return { ...connection, tokens: tokens.id_token ? { id_token: tokens.id_token, ...next } : next };
   } catch (error) {
     if (!sent) throw new McpRefreshError(false);
     // Only a clear "not now" keeps the refresh token. A refusal, no answer, and an answer that nobody

@@ -334,9 +334,9 @@ it.each([
   await api.resolveApproval(BOT, approval!.id, { approved: true });
   await until(async () => called("create_record") === 1, "approved write");
 
-  await press(`${name} options`);
+  await press(`${name} account options`);
   await press("Disconnect");
-  await shows(`Disconnect ${name}?`);
+  await shows(`Disconnect ${name} account?`);
   await press("Disconnect");
   await until(async () => (await api.listMcpServers()).length === 0, "Disconnect");
   await until(async () => oauth.tokens.size + oauth.refreshTokens.size === 0, "revoked");
@@ -354,6 +354,91 @@ it.each([
     status: "connected",
   });
   expect(await api.listMcpServers()).toMatchObject([{ app, status: "connected" }]);
+});
+
+it("connects two accounts of one App: names, separate sign-ins and tools, and a call to the selected one (#238)", async () => {
+  for (const old of await api.listMcpServers()) await api.removeMcpServer(old.id);
+  const { oauth, mcpCalls } = servers.fake.state;
+  mcpCalls.length = 0;
+  const waiting = (toolName: string) => async () =>
+    (await api.listApprovals(BOT, "pending")).find((a) => a.toolName === toolName);
+  const allow = async (account: { sub: string; email: string }) => {
+    oauth.account = account;
+    await shows("Sign in to Notion");
+    await press("Sign in");
+    await toTab("/as/authorize");
+    await shows("Vendor sign-in");
+    await press("Allow");
+    // The tab of the vendor returns to Duck Bot.
+    await until(async () => !(await address()).includes("/as/authorize"), "return");
+    await agent("tab", "t1");
+  };
+  const page = `${servers.webUrl}/chat/${BOT}?settings=apps&app=notion`;
+  await agent("tab", "t1");
+  await agent("open", page);
+  await press("Connect Notion");
+  await allow({ sub: "sub-work", email: "work@example.com" });
+  await until(async () => (await address()).includes("mcp=mcp_"), "review of the first account");
+  const first = (await api.listMcpServers())[0]!;
+  await api.renameAppAccount("notion", first.account!.id, { name: "Work" });
+  await api.confirmMcpTools(first.id, { tools: [{ name: "lookup", actionClass: "read" }] });
+
+  await agent("open", page);
+  await shows("1 of 5");
+  await press("Add account");
+  await allow({ sub: "sub-home", email: "home@example.com" });
+  await shows("Name this account");
+  await shows("home@example.com is connected.");
+  await agent("fill", "#account-name", "Personal");
+  await press("Save");
+  await until(async () => (await address()).includes("mcp=mcp_"), "review of the second account");
+  const second = (await api.listMcpServers()).find((s) => s.id !== first.id)!;
+  expect(await address()).toContain(`mcp=${second.id}`);
+  expect(second.account).toMatchObject({ name: "Personal", identity: "home@example.com", onForBots: false });
+  // A confirmation of the first account does not count for the second one.
+  expect(second.tools.find((t) => t.name === "lookup")?.actionClass).toBeNull();
+  await api.confirmMcpTools(second.id, { tools: [{ name: "lookup", actionClass: "read" }] });
+  await api.updateBotSettings(BOT, { appAccountChoices: { [second.id]: true } });
+  await agent("open", page);
+  await shows("2 of 5");
+
+  // Both accounts have a tool with this name. The request names no account, so the Bot asks.
+  const lookup = (id: string) =>
+    `/tool use_mcp_tool ${JSON.stringify({ tool: `mcp_notion_${id.slice(4, 12)}_lookup`, arguments: {} })}`;
+  const choose = async (id: string, account: string) => {
+    const before = mcpCalls.length;
+    await run(lookup(id), "waiting");
+    await until(waiting("choose_app_account"), "Which account?");
+    expect(mcpCalls).toHaveLength(before);
+    await api.resolveApproval(BOT, (await waiting("choose_app_account")())!.id, { approved: true, account });
+    await until(async () => mcpCalls.length > before, "call");
+    await until(async () => (await api.listTurns(BOT)).every((t) => t.status !== "working"), "end of the Run");
+    return mcpCalls.slice(before).map((c) => c.account);
+  };
+  expect(await choose(second.id, second.account!.id)).toEqual(["sub-home"]);
+  expect(await choose(first.id, first.account!.id)).toEqual(["sub-work"]);
+
+  // The vendor ends the sign-in of one account. The other one continues to work.
+  const ofHome = [...oauth.grants].filter(([, grant]) => grant.sub === "sub-home").map(([token]) => token);
+  for (const token of ofHome) for (const list of [oauth.tokens, oauth.refreshTokens]) list.delete(token);
+  expect(await api.refreshMcpServer(second.id)).toMatchObject({ status: "needs-sign-in" });
+  expect(await api.refreshMcpServer(first.id)).toMatchObject({ status: "connected" });
+  await agent("open", page);
+  await shows("Sign in again");
+  expect(await js<number>(`document.querySelectorAll('[aria-label^="Sign in to Notion as"]').length`)).toBe(1);
+
+  await press("Personal options");
+  await press("Disconnect");
+  await shows("Disconnect Personal?");
+  await shows("Work stays connected.");
+  await press("Disconnect");
+  await until(async () => (await api.listMcpServers()).length === 1, "Disconnect");
+  expect(await api.listMcpServers()).toMatchObject([{ id: first.id, status: "connected", account: { name: "Work" } }]);
+  expect(disk()).not.toMatch(TOKENS);
+  // An address of an account is never in a log.
+  expect(servers.logs()).not.toMatch(/sample-mcp-(access|refresh)-token|(work|home)@example\.com/);
+  oauth.account = null;
+  await api.removeMcpServer(first.id);
 });
 
 it("asks for the key of the User, refuses a wrong one at the field, and shows the tools before a Bot can use one", async () => {

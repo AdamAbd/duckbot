@@ -1,5 +1,5 @@
 import { useApps, useMcpServers, useSkills } from "@duckbot/data";
-import { isAppOnForBot, isMcpServerOn, type Bot, type BotSettings } from "@duckbot/domain";
+import { appsOfUser, isAppOnForBot, isMcpServerOn, type Bot, type BotSettings } from "@duckbot/domain";
 import {
   Box,
   Button,
@@ -129,14 +129,12 @@ export function ProfileTab({
   const onApps =
     settings && apps && servers
       ? [
-          ...apps.connections
+          ...appsOfUser(apps.connections, servers)
             .filter((c) => isAppOnForBot(c, settings))
             .map((c) => ({ id: c.toolkit, app: c.toolkit, name: c.name })),
-          // An App with two connections shows one logo.
           ...servers
-            .filter((m) => isMcpServerOn(m.id, settings))
-            .filter((m) => !apps.connections.some((c) => c.toolkit === m.app && isAppOnForBot(c, settings)))
-            .map((m) => ({ id: m.id, app: m.app ?? "", name: m.name })),
+            .filter((m) => !m.app && isMcpServerOn({ id: m.id }, settings))
+            .map((m) => ({ id: m.id, app: "", name: m.name })),
         ]
       : undefined;
   const onSkills =

@@ -50,7 +50,7 @@ const labelOf = (found: BotApp, account: BotAppAccount) => appAccountLabel(accou
 const goneText = (app: string) =>
   `The ${app} account of this call is not available for this Bot any more. Nothing ran. Do not use another account without a new request of the User.`;
 
-const wrongPathText = (found: BotApp, account: BotAppAccount) =>
+const wrongToolText = (found: BotApp, account: BotAppAccount) =>
   `This tool cannot use the ${found.app} account that the User wants (${JSON.stringify(labelOf(found, account))}). Nothing ran. Find a tool for that account with ${account.path === "mcp" ? "find_mcp_tools" : "find_app_tools"}.`;
 
 const askUser = (found: BotApp, proposed: string | undefined): CallAccount => ({
@@ -83,7 +83,9 @@ export async function accountOfCall(
   const { accounts, app, toolkit } = found;
   const byId = (id: string | undefined) => accounts.find((a) => a.id === id);
   const use = (account: BotAppAccount, chosenNow = false): CallAccount => {
-    if (account.path !== call.path) return { kind: "refuse", text: wrongPathText(found, account) };
+    // An MCP tool runs on its own server, so an answer for another account cannot move its call there.
+    if (account.path !== call.path || (found.serverAccount && account.id !== found.serverAccount))
+      return { kind: "refuse", text: wrongToolText(found, account) };
     // An MCP call says itself that its sign-in ended.
     if (account.status === "needs-sign-in" && call.path === "composio")
       return {
@@ -115,8 +117,10 @@ export async function accountOfCall(
   if (chosen.length > 0) {
     const selected = chosen.length === 1 ? byId(chosen[0]) : undefined;
     if (named !== undefined && chosen.includes(named)) return use(byId(named)!);
-    // The Model gave no account, or it took the tool of the other connection path.
-    return selected && call.named === undefined ? use(selected) : ask();
+    // The tool of a second MCP account is a clear choice of this account, as `named` is for Composio.
+    const isOther = found.serverAccount !== undefined && selected?.path === "mcp";
+    // The Model gave no account, or it took the tool of the other connection.
+    return selected && call.named === undefined && !isOther ? use(selected) : ask();
   }
   const inRequest = namedAccounts(port.request(), app, accounts);
   return named !== undefined && inRequest.length === 1 && inRequest[0] === named ? use(byId(named)!) : ask();
@@ -153,7 +157,8 @@ export async function approvedAccount(
       app,
       name,
       identity,
-      ...(identity === null && connectedAt !== null ? { signedInAt: connectedAt } : {}),
+      // The address does not show which workspace an MCP sign-in is for, so a new sign-in is not certain.
+      ...((identity === null || call.path === "mcp") && connectedAt !== null ? { signedInAt: connectedAt } : {}),
     },
   };
 }

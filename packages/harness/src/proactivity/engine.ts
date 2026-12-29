@@ -591,6 +591,11 @@ export class Proactivity {
     if (previous !== next) {
       this.db.update(schema.routines).set({ timezone: next }).where(eq(schema.routines.timezone, previous)).run();
     }
+    await this.scheduleAll();
+  }
+
+  /** Each alarm again, from now. */
+  async scheduleAll(): Promise<void> {
     for (const r of this.db.select().from(schema.routines).all()) await this.scheduleRoutine(r.id);
     await this.scheduleHeartbeat();
     await this.scheduleDream();

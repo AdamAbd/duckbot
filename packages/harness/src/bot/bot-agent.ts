@@ -307,7 +307,10 @@ function cleanStrings<T>(value: T, clean: (text: string) => string): T {
 }
 
 const DELETION_KEY = "deletion";
+/** The start time of the deletion that stopped this Bot. */
 const ACCOUNT_STOPPED_KEY = "account-stopped";
+/** The last deletion that the User ended with `Keep account`, and when this Bot continued. */
+const ACCOUNT_KEPT_KEY = "account-kept";
 /** Wait before Desk gets the state of an Approval again. */
 const APPROVAL_DESK_RETRY_SECONDS = 30;
 /** Set after the one-time repair of Approvals that expired without their side effects (#111). */
@@ -325,7 +328,7 @@ const LEASE_WAIT_SECONDS = 86_400;
 /** Ids per Vectorize delete call. */
 const INDEX_BATCH = 100;
 
-/** In `appAccountChoices`: the next MCP server of this App stays off. A client cannot send this key. */
+/** In `appAccountChoices`, only from before #238: the next MCP server of this App stays off. A client cannot send this key. */
 const nextServerOf = (app: string) => `app:${app}`;
 
 /** The audio of one reply, as MP3. `cut`: only its first part, because the reply is too long. */
@@ -378,7 +381,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   override onStart(): void {
     this.deletion = this.ctx.storage.kv.get<"deleting" | "deleted">(DELETION_KEY) ?? null;
     if (this.deletion === "deleted") return;
-    this.accountStopped = this.ctx.storage.kv.get<boolean>(ACCOUNT_STOPPED_KEY) ?? false;
+    this.accountStopped = this.ctx.storage.kv.get(ACCOUNT_STOPPED_KEY) !== undefined;
     migrateDurableObject(this.ctx.storage, schema.migrations);
     this.db = drizzle(this.ctx.storage, { schema });
     this.conversation().start();
@@ -2574,7 +2577,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
     tools.push(
       ...(await mcpTools(port, settings.policy, {
-        isServerOn: (id) => isMcpServerOn(id, this.settings()),
+        isServerOn: (server) => isMcpServerOn(server, this.settings()),
         resumedTools: options.resumedTools ?? [],
         onMcpProblem: options.onMcpProblem,
         accounts: options.accounts,
@@ -3251,7 +3254,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       const now = this.settings();
       return this.saveSettings({
         ...now,
-        // The switch of the App is for Composio only. An MCP server has its own switch.
+        // Off for the App is `disabledApps` for its Composio accounts, and `disabledMcpServers` for each MCP account.
         disabledApps: isComposio ? now.disabledApps.filter((a) => a !== app) : now.disabledApps,
         disabledMcpServers: now.disabledMcpServers.filter((id) => id !== accountId),
         appAccountChoices: { ...now.appAccountChoices, [accountId]: true },
@@ -3271,19 +3274,11 @@ export class BotAgent extends Agent<HarnessEnv> {
     this.saveSettings({ ...now, disabledMcpServers, appAccountChoices });
   }
 
-  /** Before `Disconnect` of the MCP server of an App: the next server has a new ID. */
-  async keepNextServerOff(app: string, serverId: string): Promise<void> {
-    const now = this.settings();
-    const { [nextServerOf(app)]: _last, ...others } = now.appAccountChoices;
-    const isOff = !isMcpServerOn(serverId, now);
-    this.saveSettings({ ...now, appAccountChoices: isOff ? { ...others, [nextServerOf(app)]: false } : others });
-  }
-
   /**
-   * Before `Disconnect` of the Composio accounts of an App: the first new account is on for the Bots, so the App itself
-   * goes off for a Bot that had each account off.
+   * Before `Disconnect` of the last account of an App, through Composio or MCP: the next first account is on for the
+   * Bots, so the App itself goes off for a Bot that had each account off.
    */
-  async keepComposioAppOff(app: AppConnection): Promise<void> {
+  async keepNextAccountOff(app: AppConnection): Promise<void> {
     // The account of an old Trigger is known only while its record is there. No `await` comes after `now`.
     await this.proactivity().matchTriggerAccounts();
     const now = this.settings();
@@ -3589,6 +3584,9 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   async fireRoutine(payload: { routineId: string; scheduledFor?: string }): Promise<void> {
     if (this.deletion) return;
+    // An alarm from before `Keep account` that comes late. The Routine has its next alarm already.
+    const { scheduledFor } = payload;
+    if (scheduledFor && Date.parse(scheduledFor) <= (this.accountKept()?.at ?? 0)) return;
     const outcome = await this.proactivity().fireRoutine(payload);
     logEvent("info", "routine.fired", { botId: this.ids.botId, routineId: payload.routineId, outcome });
   }
@@ -4796,19 +4794,48 @@ export class BotAgent extends Agent<HarnessEnv> {
    * `Delete account` (M42): stop everything, and delete nothing. Returns when all running work has ended, and throws
    * when some work does not end. Safe to repeat.
    */
-  async stopForAccount(): Promise<void> {
-    if (this.deletion) return;
-    this.ctx.storage.kv.put(ACCOUNT_STOPPED_KEY, true);
+  async stopForAccount(startedAt: number): Promise<void> {
+    /** The User ended this stop already, so a late call must not stop newer work. */
+    const kept = () => startedAt <= (this.accountKept()?.startedAt ?? 0);
+    if (this.deletion || kept()) return;
+    this.ctx.storage.kv.put(ACCOUNT_STOPPED_KEY, startedAt);
     this.accountStopped = true;
     closeAllSockets(this);
     this.stopRouting();
     // Before the Coding Agents: a computer can be slow.
     this.stopTurns();
-    await this.endAllWork();
+    await this.endAllWork(kept);
   }
 
-  private async endAllWork(): Promise<void> {
+  /**
+   * `Keep account` (M42): this Bot works again. Its Routines, Heartbeat, and Dreaming get their next time from now, and
+   * nothing that passed runs late. What the stop closed stays closed. Safe to repeat.
+   */
+  async continueForAccount(startedAt: number): Promise<void> {
+    const { kv } = this.ctx.storage;
+    const newer = () => (kv.get<number>(ACCOUNT_STOPPED_KEY) ?? 0) > startedAt;
+    if (this.deletion || newer() || this.accountKept()?.startedAt === startedAt) return;
+    // The stop did not come here yet, so nothing changed. If it comes late, this Bot ignores it.
+    if (!this.accountStopped) return kv.put(ACCOUNT_KEPT_KEY, { startedAt, at: 0 });
+    // A computer that did not confirm the stop: its Run must not continue. No newer Run exists before the end of this.
+    if (this.coding().hasActive()) await this.coding().cancelAll("revoked");
+    // Before the new times, so that each of them is later.
+    const at = this.clock.now().getTime();
+    await this.proactivity().scheduleAll();
+    if (newer()) return;
+    kv.put(ACCOUNT_KEPT_KEY, { startedAt, at });
+    kv.delete(ACCOUNT_STOPPED_KEY);
+    this.accountStopped = false;
+  }
+
+  private accountKept() {
+    return this.ctx.storage.kv.get<{ startedAt: number; at: number }>(ACCOUNT_KEPT_KEY);
+  }
+
+  /** `over`: true when the reason for the stop went away during a wait. */
+  private async endAllWork(over: () => boolean = () => false): Promise<void> {
     await this.coding().stopAll();
+    if (over()) return;
     await this.stopOwnWork();
     const end = Date.now() + STOP_WAIT_MS;
     const ended = async (working: () => boolean) => {
@@ -4817,10 +4844,11 @@ export class BotAgent extends Agent<HarnessEnv> {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     };
-    await ended(() => this.active.size > 0 || this.tracked.size > 0);
+    await ended(() => !over() && (this.active.size > 0 || this.tracked.size > 0));
+    if (over()) return;
     // Work that was already in progress can have started one more Coding Agent Run.
     await this.coding().stopAll();
-    await ended(() => this.coding().hasActive());
+    await ended(() => !over() && this.coding().hasActive());
   }
 
   /**

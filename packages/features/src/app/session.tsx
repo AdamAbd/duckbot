@@ -1,11 +1,19 @@
-import { isSignedOut, useMe } from "@duckbot/data";
+import { isSignedOut, stoppedUntil, useMe } from "@duckbot/data";
 
-export type SessionStatus = "loading" | "guest" | "user" | "error";
+export type SessionStatus = "loading" | "guest" | "stopped" | "user" | "error";
 
-/** Session from `GET /api/me`. An account in deletion gives no access, so its User is a guest too. */
+/** Session from `GET /api/me`. `stopped`: the User deleted the account and can still keep it. */
 export function useSession() {
   const me = useMe();
-  const status: SessionStatus = me.data ? "user" : me.isPending ? "loading" : isSignedOut(me.error) ? "guest" : "error";
+  const status: SessionStatus = me.data
+    ? "user"
+    : me.isPending
+      ? "loading"
+      : stoppedUntil(me.error)
+        ? "stopped"
+        : isSignedOut(me.error)
+          ? "guest"
+          : "error";
   return { status, me: me.data ?? null, error: me.error, refetch: me.refetch };
 }
 

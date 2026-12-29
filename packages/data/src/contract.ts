@@ -490,6 +490,14 @@ export const API = {
     summary:
       "Stop the account at once and log out all devices. The data stays until the final date. The body has the email of the account. Needs a sign-in from the last day.",
   }),
+  keepAccount: route({
+    method: "POST",
+    path: "/api/me/deletion/keep",
+    body: undefined,
+    response: z.object({ ok: z.literal(true) }),
+    summary:
+      "`Keep account`: opens a stopped account again. Works in a stopped account, and also without `canDeleteAccount`. 409 with the reason `account_removed_soon` at and after the final date.",
+  }),
   removeAccountPicture: route({
     method: "DELETE",
     path: "/api/me/picture",
@@ -1290,7 +1298,7 @@ export const API = {
     body: z.union([ConnectMcpAppInput, AddMcpServerInput]),
     response: z.union([McpServerInfo, McpSignIn, McpClientRequest]),
     summary:
-      "Add a server, or connect an App of the catalog (`app`), and discover tools. Tools stay unusable until their class is confirmed. An App that uses a key needs `key`: it is tested first, and it replaces the key of a connected App. With `signIn`, a server that needs OAuth answers with its sign-in page and saves nothing. When the vendor needs a client ID from the User, the answer asks for it.",
+      "Add a server, or connect an App of the catalog (`app`), and discover tools. Tools stay unusable until their class is confirmed. An App that uses a key needs `key`: it is tested first, and it replaces the key of a connected App. `add`: another account of the App, at most five. `server`: the account that gets the key. With `signIn`, a server that needs OAuth answers with its sign-in page and saves nothing. When the vendor needs a client ID from the User, the answer asks for it.",
   }),
   getMcpSignIn: route({
     method: "GET",

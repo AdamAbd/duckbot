@@ -1,4 +1,4 @@
-import { isAppOnForBot, type AppConnection, type Bot, type BotSettings } from "@duckbot/domain";
+import { isAppOff, isAppOnForBot, type AppConnection, type Bot, type BotSettings } from "@duckbot/domain";
 import { ActionDialog, Box, Button, DuckAvatar, InlineEmpty, ListSection } from "@duckbot/ui";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
@@ -28,9 +28,9 @@ function BotAccountsDialog({
     >
       {/* The sign-in is on the page below this dialog. */}
       <AccountSwitches bot={bot} app={app} settings={settings} switches={switches} onSignIn={onClose} />
-      {settings.disabledApps.includes(app.toolkit) ? (
+      {isAppOff(app, settings) ? (
         <Box className="flex flex-row">
-          <Button variant="outline" size="sm" onClick={() => switches.setApp(app.toolkit, true)}>
+          <Button variant="outline" size="sm" onClick={() => switches.setApp(app, true)}>
             {`Turn on ${app.name}`}
           </Button>
         </Box>

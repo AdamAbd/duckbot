@@ -64,6 +64,9 @@ export const CONFIRM_SIGN_IN = "confirm_sign_in";
 /** `ApiError.details.reason` of each request in an account that the User deleted. `finalDate` has the date. */
 export const ACCOUNT_STOPPED = "account_stopped";
 
+/** `ApiError.details.reason` of `Keep account` at and after the final date. */
+export const ACCOUNT_REMOVED_SOON = "account_removed_soon";
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -453,6 +456,7 @@ export function createApiClient(options: ApiClientOptions) {
       if (options.auth.kind === "bearer") await options.auth.onToken?.(null);
       return answer;
     },
+    keepAccount: () => call("keepAccount"),
     listBots: () => call("listBots"),
     getBot: (bot: string) => call("getBot", { params: { bot } }),
     setReaction: (bot: string, id: string, emoji: string | null) =>

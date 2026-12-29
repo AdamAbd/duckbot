@@ -25,6 +25,7 @@ import {
   type RunOrigin,
   type UpdatePolicyInput,
   type AdvancedModels,
+  type McpServerInfo,
 } from "@duckbot/domain";
 import type { ModelMessage } from "@tanstack/ai";
 import { fakeText } from "@tanstack/ai/testing";
@@ -1725,6 +1726,7 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
         ENVIRONMENT: "test",
         VAULT_MASTER_KEY: DEV_VAULT_MASTER_KEY,
         COMPOSIO_API_URL: "https://composio.fake",
+        APP_MCP_BASE_URL: "https://mcp.fake",
       } as unknown as HarnessEnv as never,
     );
     Object.assign(hub, { name: "user_1" });
@@ -2122,6 +2124,93 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
     expect(await w.bot.listApprovals()).toEqual([]);
   });
 
+  describe("Two MCP accounts of one App (#238)", () => {
+    /** Exa with the keys of `Work` and `Personal`. Both servers have the same tools. */
+    async function exa() {
+      const w = await two();
+      const add = async (value: string, name: string, more: object) => {
+        const input = { app: "exa", signIn: "web", key: { value }, ...more };
+        const { id: server, account } = (await w.hub.addCustomMcpServer(input)) as McpServerInfo;
+        await w.hub.renameAppAccount("exa", account!.id, { name });
+        await w.hub.confirmCustomMcpTools(server, { tools: [{ name: "lookup", actionClass: "read" }] });
+        const tool = (await w.hub.customMcpToolsForTurn()).find((x) => x.serverId === server)!.toolName;
+        return { server, id: account!.id, tool };
+      };
+      const work = await add("sample-app-key-1", "Work", {});
+      const personal = await add("sample-app-key-2", "Personal", { add: true });
+      const keys: Array<string | null> = [];
+      vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if ((await request.clone().text()).includes("tools/call")) keys.push(request.headers.get("x-api-key"));
+        return w.services.handle(request);
+      });
+      const input = (tool: string) => ({ tool, arguments: { id: "1" } });
+      return { ...w, exaWork: work, exaPersonal: personal, keys, input };
+    }
+
+    it("uses the tool of the first account until the User turns on the other one for the Bot", async () => {
+      const w = await exa();
+      w.say("run_1", "Look it up", w.input(w.exaPersonal.tool), "use_mcp_tool");
+      await w.quiet();
+      expect(w.keys).toEqual([]);
+      w.say("run_2", "Look it up", w.input(w.exaWork.tool), "use_mcp_tool");
+      await w.quiet();
+      expect(w.keys).toEqual(["sample-app-key-1"]);
+    });
+
+    it("never runs the tool of one account after the User selected the other one", async () => {
+      const w = await exa();
+      await w.choose({ [w.exaPersonal.server]: true });
+      w.say("run_1", "Look it up", w.input(w.exaWork.tool), "use_mcp_tool");
+      w.t.obey.next = (result) =>
+        result.includes("find_mcp_tools") ? { name: "use_mcp_tool", input: w.input(w.exaPersonal.tool) } : null;
+      const question = await w.asked(QUESTION);
+      expect(question.input).toMatchObject({ accounts: [{ name: "Work" }, { name: "Personal" }] });
+      await w.bot.resolveApproval(question.id, true, { account: w.exaPersonal.id });
+      await w.quiet();
+      expect(w.keys).toEqual(["sample-app-key-2"]);
+    });
+
+    it("does not run an Approval that waits when its account goes", async () => {
+      const w = await exa();
+      await w.choose({ [w.exaPersonal.server]: true });
+      const tools = [{ name: "lookup", actionClass: "write" }];
+      for (const { server } of [w.exaWork, w.exaPersonal]) await w.hub.confirmCustomMcpTools(server, { tools });
+      w.say("run_1", "Change it in Personal", w.input(w.exaPersonal.tool), "use_mcp_tool");
+      const card = await w.asked("use_mcp_tool");
+      expect(card.input).toMatchObject({ account: w.exaPersonal.id, accountOf: { app: "Exa", name: "Personal" } });
+      await w.hub.endAppAccount("exa", w.exaPersonal.id);
+      // Its key and its tool are gone, and the tool of the other account does not replace it.
+      await w.bot.resolveApproval(card.id, true);
+      await w.quiet();
+      expect(w.keys).toEqual([]);
+    });
+
+    it("`Disconnect` pauses the Routine that used the account, and no other one", async () => {
+      const w = await exa();
+      const engine = (w.bot as unknown as { proactivity(): Proactivity }).proactivity();
+      const add = (title: string, prompt: string) => engine.createRoutine({ title, prompt, schedule: "0 9 * * *" });
+      const used = await add("Used Work", "Look it up");
+      await add("Named", "Look it up in Exa with Personal");
+      w.t.obey.call = { name: "use_mcp_tool", input: w.input(w.exaWork.tool) };
+      w.t.obey.next = () => null;
+      await w.bot.runRoutineNow(used.id);
+      await vi.waitFor(() => expect(w.keys).toEqual(["sample-app-key-1"]), FAST);
+      await w.quiet();
+      await w.choose({ [w.exaPersonal.server]: true });
+      const titles = async (id: string) => (await w.bot.pausesWithoutAccount("exa", id)).map((p) => p.title);
+      expect(await titles(w.exaWork.id)).toEqual(["Used Work"]);
+      expect(await titles(w.exaPersonal.id)).toEqual(["Named"]);
+      const shown = await w.bot.pausesWithoutAccount("exa", w.exaWork.id);
+      await w.hub.endAppAccount("exa", w.exaWork.id);
+      // The same list after a stop between the two steps.
+      expect(await w.bot.pausesWithoutAccount("exa", w.exaWork.id)).toEqual(shown);
+      await w.bot.pauseShown("exa", w.exaWork.id, shown);
+      const status = Object.fromEntries((await w.bot.listRoutines()).map((r) => [r.title, r.status]));
+      expect(status).toEqual({ "Used Work": "paused", Named: "active" });
+    });
+  });
+
   describe("Disconnect of one account (#235)", () => {
     type Two = Awaited<ReturnType<typeof two>>;
     const engineOf = ({ bot }: Two) => (bot as unknown as { proactivity(): Proactivity }).proactivity();
@@ -2354,10 +2443,10 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
     const w = await world();
     const [first] = await w.accounts();
     const app = async () => (await w.hub.listApps())[0]!;
-    await w.bot.keepComposioAppOff(await app());
+    await w.bot.keepNextAccountOff(await app());
     expect((await w.bot.getSettings()).disabledApps).toEqual([]);
     await w.choose({ [first!.id]: false });
-    await w.bot.keepComposioAppOff(await app());
+    await w.bot.keepNextAccountOff(await app());
     await w.hub.disconnectApp("gmail");
     await w.signIn("first@example.com");
     expect(await w.ask("run_1")).not.toContain("Lunch on Friday?");
@@ -4786,22 +4875,19 @@ describe("Apps, Skills and folders of one Bot", () => {
   it("keeps `Off` after Disconnect and a new connection of an MCP App, only for the Bot that had it", async () => {
     const off = setup().boot();
     const on = setup().boot();
+    const at = "2026-12-29T09:00:00.000Z";
+    const account = { id: "acc_1", server: "mcp_1", name: null, identity: null, onForBots: true, connectedAt: at };
+    const status = "connected" as const;
+    const accounts = [{ ...account, status, updatedAt: at }];
+    const notion = { toolkit: "notion", name: "Notion", status, accountLabel: null, connectedAt: at, updatedAt: at };
     await off.updateSettings({ disabledMcpServers: ["mcp_1", "mcp_9"] });
-    for (const bot of [off, on]) await bot.keepNextServerOff("notion", "mcp_1");
+    for (const bot of [off, on]) await bot.keepNextAccountOff({ ...notion, accounts });
     // A page with an old list saves another switch.
     await off.updateSettings({ disabledMcpServers: ["mcp_9"], appAccountChoices: { acc_1: true } });
     await off.keepAppOff("linear", "mcp_3");
     for (const bot of [off, on]) await bot.keepAppOff("notion", "mcp_4");
-    expect(await off.getSettings()).toMatchObject({
-      disabledMcpServers: ["mcp_9", "mcp_4"],
-      appAccountChoices: { acc_1: true },
-    });
-    expect(await on.getSettings()).toMatchObject({ disabledMcpServers: [], appAccountChoices: {} });
-    // The User turns it on. The next connection is then on too.
-    await off.updateSettings({ disabledMcpServers: [] });
-    await off.keepNextServerOff("notion", "mcp_4");
-    await off.keepAppOff("notion", "mcp_5");
-    expect((await off.getSettings()).disabledMcpServers).toEqual([]);
+    expect(await off.getSettings()).toMatchObject({ disabledMcpServers: ["mcp_9", "mcp_4"] });
+    expect(await on.getSettings()).toMatchObject({ disabledApps: [], disabledMcpServers: [] });
   });
 
   it("a catalog App that is off stays off when it connects through MCP", async () => {

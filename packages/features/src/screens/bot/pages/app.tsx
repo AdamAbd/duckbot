@@ -1,17 +1,29 @@
-import { useApps, useBotSettings } from "@duckbot/data";
-import { appConnectionType, type AppConnection, type Bot, type BotSettings } from "@duckbot/domain";
+import { useApps, useBotSettings, useMcpServers } from "@duckbot/data";
+import {
+  appConnectionType,
+  appsOfUser,
+  isAppOff,
+  type AppConnection,
+  type Bot,
+  type BotSettings,
+} from "@duckbot/domain";
 import { Box, Button, DetailHeader, Icon, InlineEmpty, ListSection, LogoTile, Switch } from "@duckbot/ui";
 import { Link2 } from "lucide-react";
 import { appLogo } from "../../settings/catalog";
-import { NotReady } from "../../settings/parts";
+import { LoadingRows, NotReady } from "../../settings/parts";
 import { AccountSwitches, hasAccountSwitches, useAppSwitches } from "./app-switches";
 
 /** One App of one Bot: the switch of the App, and one for each account (Figma 12.11 J25, 12.14 N22 to N25). */
 export function BotAppView({ bot, toolkit, onManage }: { bot: Bot; toolkit: string; onManage: () => void }) {
   const settings = useBotSettings(bot.slug);
   const apps = useApps();
+  const mcp = useMcpServers();
   if (!settings.data || !apps.data) return <NotReady queries={[settings, apps]} rows={3} />;
-  const app = apps.data.connections.find((c) => c.toolkit === toolkit);
+  // A late list would add accounts under the pointer.
+  if (mcp.isPending && !mcp.isPaused) return <LoadingRows rows={3} />;
+  const app = appsOfUser(apps.data.connections, mcp.data ?? []).find((c) => c.toolkit === toolkit);
+  // Without the MCP servers, the switch of the App would leave its other accounts on.
+  if (!mcp.data && appConnectionType(toolkit) === "mcp") return <NotReady queries={[mcp]} rows={3} />;
   const item = apps.data.catalog.find((a) => a.toolkit === toolkit);
   if (!hasAccountSwitches(app))
     return (
@@ -21,16 +33,7 @@ export function BotAppView({ bot, toolkit, onManage }: { bot: Bot; toolkit: stri
         </Button>
       </InlineEmpty>
     );
-  return (
-    <Accounts
-      bot={bot}
-      app={app}
-      settings={settings.data}
-      // An App with two connections has another switch for its MCP server.
-      description={appConnectionType(toolkit) === "mcp" ? "Through Composio" : item?.description}
-      onManage={onManage}
-    />
-  );
+  return <Accounts bot={bot} app={app} settings={settings.data} description={item?.description} onManage={onManage} />;
 }
 
 function Accounts({
@@ -56,8 +59,8 @@ function Accounts({
         action={
           <Switch
             aria-label={app.name}
-            checked={!settings.disabledApps.includes(app.toolkit)}
-            onCheckedChange={(on: boolean) => switches.setApp(app.toolkit, on)}
+            checked={!isAppOff(app, settings)}
+            onCheckedChange={(on: boolean) => switches.setApp(app, on)}
           />
         }
       />

@@ -89,6 +89,30 @@ export interface AuthLayoutProps {
   className?: string;
 }
 
+/** `Keep your account?` (Figma K14, mobile K15): the only page of an account that the User deleted. */
+export interface KeepAccountFormProps {
+  /** The final date, for example `31 December`. */
+  date: string;
+  /** The final date is here, so `Keep account` is off. It stays in its place. */
+  ended?: boolean;
+  /** The work after a click. Both actions are locked. */
+  pending?: "keep" | "log-out" | null;
+  onKeep: () => void;
+  onLogOut: () => void;
+  className?: string;
+}
+
+export const KEEP_ACCOUNT_TEXT = {
+  title: "Keep your account?",
+  description: (date: string, ended: boolean) =>
+    ended
+      ? `The time to keep it ended on ${date}. Duck Bot deletes it now, and your Bots stay stopped.`
+      : `Duck Bot deletes it on ${date}. Your Bots are stopped until you decide.`,
+  keep: "Keep account",
+  keeping: "Opening…",
+  logOut: "Log out",
+};
+
 /** The steps of `/reset-password` (K5–K8): ask, sent, choose a password, and a used or old link. */
 export type ResetPasswordView = "request" | "sent" | "new-password" | "expired";
 

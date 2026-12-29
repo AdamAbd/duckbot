@@ -33,10 +33,12 @@ export const AppStatus = z.enum(["connected", "needs-sign-in", "error"]);
 /** One App has at most this number of accounts, through Composio and MCP together (OD-14.4). */
 export const MAX_APP_ACCOUNTS = 5;
 
-/** One account of an App through Composio. */
+/** One account of an App, through Composio or through the MCP server of the vendor. */
 export const AppAccount = z.object({
   /** Empty only for an account from a server of before #230. */
   id: z.string().max(64),
+  /** Only for an account through MCP: its server. The settings of a Bot use this ID (#234). `appsOfUser` fills it. */
+  server: z.string().optional(),
   /** The name from the User. */
   name: z.string().nullable(),
   /** Who signed in, for example an email address. Personal data and untrusted text. */
@@ -94,38 +96,64 @@ const EACH_ACCOUNT = "*";
 /** The start of a Bot with instructions from another person: all Apps and custom MCP servers are off. */
 export const NO_ACCOUNTS: AppAccountChoices = { [EACH_ACCOUNT]: false };
 
-export const isAccountOn = (account: Pick<AppAccount, "id" | "onForBots">, choices: AppAccountChoices = {}): boolean =>
-  choices[account.id] ?? choices[EACH_ACCOUNT] ?? account.onForBots;
+/** The settings of a Bot know an account through MCP by its server. */
+export const accountChoiceKey = (account: Pick<AppAccount, "id" | "server">): string => account.server ?? account.id;
 
-/** An MCP server is on for a Bot until the User turns it off. For a copy, it is off until the User turns it on. */
+export const isAccountOn = (
+  account: Pick<AppAccount, "id" | "onForBots" | "server">,
+  choices: AppAccountChoices = {},
+): boolean => choices[accountChoiceKey(account)] ?? choices[EACH_ACCOUNT] ?? account.onForBots;
+
+/** What the settings of a Bot say about Apps. */
+export interface AppsOfBot {
+  disabledApps: ReadonlyArray<string>;
+  disabledMcpServers?: ReadonlyArray<string>;
+  appAccountChoices?: AppAccountChoices | undefined;
+}
+
+/**
+ * An MCP server is on for a Bot until the User turns it off. `onForBots`: false for each account of an App after the first
+ * one. For a copy, each server is off until the User turns it on.
+ */
 export const isMcpServerOn = (
-  id: string,
-  bot: { disabledMcpServers: ReadonlyArray<string>; appAccountChoices?: AppAccountChoices | undefined },
-): boolean =>
-  !bot.disabledMcpServers.includes(id) &&
-  (bot.appAccountChoices?.[id] ?? bot.appAccountChoices?.[EACH_ACCOUNT] ?? true);
+  { id, onForBots = true }: { id: string; onForBots?: boolean | undefined },
+  bot: Pick<AppsOfBot, "appAccountChoices"> & { disabledMcpServers: ReadonlyArray<string> },
+): boolean => !bot.disabledMcpServers.includes(id) && isAccountOn({ id, onForBots }, bot.appAccountChoices);
 
-/** The accounts that are on for the Bot, also one that needs a sign-in. The switch of the App does not change this list. */
-export const accountsOnForBot = (app: AppConnection, choices?: AppAccountChoices): AppAccount[] =>
-  appAccounts(app).filter((a) => isAccountOn(a, choices));
+/**
+ * The switch of an App turns off all its accounts, and their own choices stay for later. It is `disabledApps` for the
+ * accounts through Composio, and `disabledMcpServers` for each account through MCP. Before #238 these were two switches,
+ * so a Bot can still have only one of them off.
+ */
+const isSwitchedOff = (app: AppConnection, account: AppAccount, bot: AppsOfBot): boolean =>
+  account.server === undefined
+    ? bot.disabledApps.includes(app.toolkit)
+    : (bot.disabledMcpServers?.includes(account.server) ?? false);
+
+/** The accounts that this Bot can use, also one that needs a sign-in. */
+export const accountsOnForBot = (app: AppConnection, bot: AppsOfBot): AppAccount[] =>
+  appAccounts(app).filter((a) => isAccountOn(a, bot.appAccountChoices) && !isSwitchedOff(app, a, bot));
+
+/** Did the User turn off the App for this Bot? Else it is on, but each account can be off. */
+export function isAppOff(app: AppConnection, bot: AppsOfBot): boolean {
+  const accounts = appAccounts(app);
+  if (accounts.length === 0) return bot.disabledApps.includes(app.toolkit);
+  return accountsOnForBot(app, bot).length === 0 && accounts.some((a) => isSwitchedOff(app, a, bot));
+}
 
 /** Can this Bot use this App now? `off`: the App, or each account that works, is off for the Bot. */
-export function appStateOfBot(
-  app: AppConnection,
-  bot: { disabledApps: ReadonlyArray<string>; appAccountChoices?: AppAccountChoices },
-): "connected" | "off" | "not-connected" {
+export function appStateOfBot(app: AppConnection, bot: AppsOfBot): "connected" | "off" | "not-connected" {
   const working = allAppAccounts(app).filter((a) => a.status === "connected");
   if (working.length === 0) return "not-connected";
-  if (bot.disabledApps.includes(app.toolkit)) return "off";
-  if (working.some((a) => isAccountOn(a, bot.appAccountChoices))) return "connected";
+  const on = accountsOnForBot(app, bot);
+  if (on.some((a) => a.status === "connected")) return "connected";
   // An account that is on, but needs a sign-in: the other accounts do not replace it.
-  return accountsOnForBot(app, bot.appAccountChoices).length > 0 ? "not-connected" : "off";
+  return on.length > 0 ? "not-connected" : "off";
 }
 
 /** Did the User leave this App, and one of its accounts, on for the Bot? An account that needs a sign-in stays on. */
-export const isAppOnForBot = (app: AppConnection, bot: Parameters<typeof appStateOfBot>[1]): boolean =>
-  !bot.disabledApps.includes(app.toolkit) &&
-  (appAccounts(app).length === 0 || accountsOnForBot(app, bot.appAccountChoices).length > 0);
+export const isAppOnForBot = (app: AppConnection, bot: AppsOfBot): boolean =>
+  appAccounts(app).length === 0 ? !isAppOff(app, bot) : accountsOnForBot(app, bot).length > 0;
 
 /** The one account that a call uses. The Approval stores it, so each change makes the Approval invalid. */
 export const CallAppAccount = z.object({
@@ -376,6 +404,8 @@ export const McpServerInfo = z.object({
   /** The vendor reported a limit. Duck Bot sends no call until it ends. `resetsAt`: null when the vendor gave no time. */
   limit: z.object({ resetsAt: Timestamp.nullable() }).nullish(),
   tools: z.array(McpToolReview),
+  /** The App Account of a server with `app`. An App can have more than one (#238). */
+  account: AppAccount.pick({ id: true, name: true, identity: true, onForBots: true, connectedAt: true }).nullish(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -437,8 +467,12 @@ export const ConnectMcpAppInput = z.strictObject({
   app: z.string().regex(/^[a-z0-9_-]{1,64}$/),
   signIn: z.enum(["web", "app"]),
   client: McpClientInput.optional(),
-  /** For an App that connects with a key. When the App is connected, it replaces the key. */
+  /** For an App that connects with a key. When the App has one account, it replaces the key of this account. */
   key: McpAppKeyInput.optional(),
+  /** Another account of the App. */
+  add: z.literal(true).optional(),
+  /** The server of the account that gets the new key. */
+  server: Id.optional(),
 });
 export type ConnectMcpAppInput = z.infer<typeof ConnectMcpAppInput>;
 

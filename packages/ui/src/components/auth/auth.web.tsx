@@ -9,6 +9,7 @@ import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
 import {
   BRAND_PROMISE,
+  KEEP_ACCOUNT_TEXT,
   RESET_PASSWORD_TEXT,
   checkAuthForm,
   checkResetPassword,
@@ -19,6 +20,7 @@ import {
   type AuthFormValues,
   type AuthLayoutProps,
   type BrandPanelProps,
+  type KeepAccountFormProps,
   type ResetPasswordFormProps,
   type WelcomeActionsProps,
 } from "./auth.types";
@@ -319,6 +321,39 @@ export function ResetPasswordForm({
         ) : null}
       </div>
     </form>
+  );
+}
+
+export function KeepAccountForm({
+  date,
+  ended = false,
+  pending = null,
+  onKeep,
+  onLogOut,
+  className,
+}: KeepAccountFormProps) {
+  const text = KEEP_ACCOUNT_TEXT;
+  return (
+    <div data-slot="keep-account" className={cn("flex w-panel max-w-full flex-col gap-6 p-6 text-sm", className)}>
+      <div className="flex flex-col gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight">{text.title}</h1>
+        <p className="text-muted-foreground">{text.description(date, ended)}</p>
+      </div>
+      <div className="flex flex-col gap-3">
+        <Button
+          onClick={onKeep}
+          disabled={ended || pending === "log-out"}
+          loading={pending === "keep"}
+          loadingLabel={text.keeping}
+          className="h-10 w-full"
+        >
+          {text.keep}
+        </Button>
+        <TextButton onClick={onLogOut} disabled={pending !== null} className="self-center">
+          {text.logOut}
+        </TextButton>
+      </div>
+    </div>
   );
 }
 

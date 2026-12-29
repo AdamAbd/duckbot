@@ -12,8 +12,11 @@ interface Asked {
   pauses: AccountPause[];
 }
 
+/** One more sentence about this account. */
+type MoreText = (app: AppConnection, account: AppAccount) => string | null;
+
 /** What the Bots lose, and which account stays. An account that expired is not connected. */
-function lossText({ app, account }: Asked, lastAccountText?: string) {
+function lossText({ app, account }: Asked, more?: MoreText) {
   const others = appAccounts(app).filter((a) => a.id !== account.id);
   const names = (list: AppAccount[]) => listNames(list.map((a) => appAccountLabel(a, app.name)));
   const works = others.filter((a) => a.status === "connected");
@@ -23,15 +26,18 @@ function lossText({ app, account }: Asked, lastAccountText?: string) {
     `Your Bots lose ${account.identity ?? appAccountLabel(account, app.name)}.`,
     ...(works.length > 0 ? [`${names(works)} ${verb(works, "stays", "stay")} connected.`] : []),
     ...(expired.length > 0 ? [`${names(expired)} still ${verb(expired, "needs", "need")} a sign-in.`] : []),
-    ...(others.length === 0 ? [lastAccountText ?? `They can't use ${app.name} until you connect it again.`] : []),
-  ].join(" ");
+    ...(others.length === 0 ? [`They can't use ${app.name} until you connect it again.`] : []),
+    more?.(app, account) ?? [],
+  ]
+    .flat()
+    .join(" ");
 }
 
 /**
  * `Disconnect` of one account (Figma G84). The list of what pauses loads before the dialog opens, so no button moves
- * under the pointer. `lastAccountText`: the text when no other account is there.
+ * under the pointer.
  */
-export function useDisconnectAccount(lastAccountText?: string) {
+export function useDisconnectAccount({ more, onDone }: { more?: MoreText; onDone?: () => void } = {}) {
   const { pauses, disconnect } = useDisconnectAppAccount();
   const [loading, setLoading] = useState<string | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null);
@@ -72,6 +78,7 @@ export function useDisconnectAccount(lastAccountText?: string) {
     try {
       await disconnect.mutateAsync({ toolkit: app.toolkit, account: account.id, pauses: asked.pauses });
       setAsked(null);
+      onDone?.();
     } catch (e) {
       let shown: unknown = e;
       // Another Routine needs the account now. The new list and the error show at the same time.
@@ -97,7 +104,7 @@ export function useDisconnectAccount(lastAccountText?: string) {
         danger
         onOpenChange={(open) => (open ? undefined : setAsked(null))}
         title={`Disconnect ${appAccountLabel(asked.account, asked.app.name)}?`}
-        description={lossText(asked, lastAccountText)}
+        description={lossText(asked, more)}
         error={error}
         primaryAction={{
           label: "Disconnect",
