@@ -1,4 +1,4 @@
-import { ChatAction, MAX_USER_MESSAGE_CHARS, Quote } from "@duckbot/domain";
+import { ChatAction, MAX_USER_MESSAGE_CHARS, Quote, SESSION_ENDED_CLOSE_CODE } from "@duckbot/domain";
 import { chatParamsFromRequestBody, decodeWsFrame, encodeWsFrame, EventType, type StreamChunk } from "@tanstack/ai";
 
 /**
@@ -160,4 +160,24 @@ export function encodeChunk(chunk: StreamChunk): string {
 /** A Duck Bot sync event as an AG-UI CUSTOM chunk (ignored by stock TanStack clients). */
 export function encodeSyncEvent(name: string, value: Record<string, unknown>): string {
   return encodeChunk({ type: EventType.CUSTOM, name, value, timestamp: Date.now() } as StreamChunk);
+}
+
+/** The Worker sets it on the request that opens a socket. A client cannot: the Worker makes that request itself. */
+export const SESSION_HEADER = "x-duckbot-session";
+const sessionTag = (sessionId: string) => `session:${sessionId}`;
+
+/** Tags of a new socket (`getConnectionTags`). A tag stays while the Durable Object hibernates. */
+export function sessionTags(request: Request): string[] {
+  const sessionId = request.headers.get(SESSION_HEADER);
+  return sessionId ? [sessionTag(sessionId)] : [];
+}
+
+/** The User logged out these sessions. Only their sockets close: a Run continues. */
+export function closeSessionSockets(
+  host: { getConnections(tag: string): Iterable<{ close(code: number, reason: string): void }> },
+  sessionIds: readonly string[],
+): void {
+  for (const id of sessionIds)
+    for (const connection of host.getConnections(sessionTag(id)))
+      connection.close(SESSION_ENDED_CLOSE_CODE, "Logged out");
 }

@@ -1,8 +1,6 @@
 import {
   CHIEF_OF_STAFF_SLUG,
-  channelObjectName,
   chatFileKey,
-  groupObjectName,
   slugify,
   type ChannelMember,
   type ChannelState,
@@ -25,15 +23,13 @@ import {
   logEvent,
   REPORT_PATH,
   RPC_ERROR,
-  type ChannelDO,
-  type GroupDO,
 } from "@duckbot/harness";
-import { getAgentByName } from "agents";
 import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
-import { getSession } from "./auth";
-import { listBots, NotFoundError } from "./bots";
+import { getSession, type SessionInfo } from "./auth";
+import { channelStub, groupStub, listBots, NotFoundError } from "./bots";
 import { db, schema } from "./db";
 import { env } from "./env";
+import { openSocket } from "./session-sockets";
 import { redeemTicket } from "./ws";
 
 /**
@@ -97,11 +93,9 @@ async function stateOrNull<T>(load: () => Promise<T>): Promise<T | null> {
   }
 }
 
-// ---------------------------------------------------------------- Groups
+export { channelStub, groupStub };
 
-export function groupStub(userId: string, groupId: string) {
-  return getAgentByName(env.GroupDO as unknown as DurableObjectNamespace<GroupDO>, groupObjectName(userId, groupId));
-}
+// ---------------------------------------------------------------- Groups
 
 async function groupRow(userId: string, groupId: string) {
   const row = await db
@@ -261,13 +255,6 @@ export async function deleteGroup(userId: string, groupId: string): Promise<void
 }
 
 // -------------------------------------------------------------- Channels
-
-export function channelStub(userId: string, channelId: string) {
-  return getAgentByName(
-    env.ChannelDO as unknown as DurableObjectNamespace<ChannelDO>,
-    channelObjectName(userId, channelId),
-  );
-}
 
 async function channelRow(userId: string, slug: string) {
   const row = await db
@@ -529,20 +516,17 @@ export async function handleSurfaceSocket(request: Request, kind: "group" | "cha
     return new Response("Expected a WebSocket upgrade", { status: 426 });
   }
   const ticket = new URL(request.url).searchParams.get("ticket");
-  let userId: string;
+  let session: Pick<SessionInfo, "userId" | "sessionId"> | null;
   let id: string;
   try {
     let issuedFor: string | null = null;
     if (ticket) {
       const redeemed = await redeemTicket(ticket);
-      if (!redeemed) return new Response("Unauthorized", { status: 401 });
-      userId = redeemed.userId;
-      issuedFor = redeemed.target;
-    } else {
-      const session = await getSession(request.headers);
-      if (!session) return new Response("Unauthorized", { status: 401 });
-      userId = session.userId;
-    }
+      session = redeemed;
+      issuedFor = redeemed?.target ?? null;
+    } else session = await getSession(request.headers);
+    if (!session) return new Response("Unauthorized", { status: 401 });
+    const { userId } = session;
     id = kind === "group" ? (await groupRow(userId, key)).id : (await channelRow(userId, key)).id;
     // A ticket opens only the Group or Channel it was issued for.
     if (ticket && issuedFor !== `${kind}:${id}`) return new Response("Unauthorized", { status: 401 });
@@ -550,19 +534,9 @@ export async function handleSurfaceSocket(request: Request, kind: "group" | "cha
     if (error instanceof NotFoundError) return new Response("Not found", { status: 404 });
     throw error;
   }
+  const { userId } = session;
   logEvent("info", "ws.connect", { userId, kind, ...(kind === "group" ? { groupId: id } : { channelId: id }) });
-  const forwarded = new Request(`https://surface.internal/ws`, { headers: { upgrade: "websocket" } });
-  for (const h of [
-    "sec-websocket-key",
-    "sec-websocket-version",
-    "sec-websocket-protocol",
-    "sec-websocket-extensions",
-  ]) {
-    const v = request.headers.get(h);
-    if (v) forwarded.headers.set(h, v);
-  }
-  const stub = kind === "group" ? await groupStub(userId, id) : await channelStub(userId, id);
-  return stub.fetch(forwarded);
+  return openSocket(request, session, kind === "group" ? await groupStub(userId, id) : await channelStub(userId, id));
 }
 
 /** Every Bot slug of the User (for membership pickers and validation). */

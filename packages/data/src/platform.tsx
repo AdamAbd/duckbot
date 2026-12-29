@@ -1,4 +1,4 @@
-import { resolveTheme, type ResolvedTheme, type ThemeChoice } from "@duckbot/domain";
+import { resolveTheme, type NameDeviceInput, type ResolvedTheme, type ThemeChoice } from "@duckbot/domain";
 import { createContext, useContext, type ReactNode } from "react";
 import type { ApiClient, AuthStrategy } from "./client";
 
@@ -96,6 +96,8 @@ export interface Platform {
    * Desktop puts it in Downloads, because its WebView does not save a file from a link on each system.
    */
   saveFile?: (file: { filename: string; mimeType: string; content: string | Blob }) => Promise<boolean>;
+  /** Desktop and mobile: the app and the name of this device, for `Where you're logged in`. A browser has no name. */
+  thisDevice?: () => Promise<NameDeviceInput>;
   /** `null` on web: web uses the same-origin session cookie. */
   tokens: TokenStore | null;
   /** Native notification. M8 Desktop (macOS): Approve and Deny buttons for `approval`. */

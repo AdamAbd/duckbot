@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-import { ApiClientProvider, ApiError, PlatformProvider, createBrowserPlatform, type SignInInput } from "@duckbot/data";
+import {
+  ApiClientProvider,
+  ApiError,
+  PlatformProvider,
+  createBrowserPlatform,
+  type Platform,
+  type SignInInput,
+} from "@duckbot/data";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import type { SettingsModalProps } from "@duckbot/ui";
@@ -70,6 +77,8 @@ function fakeBrowser() {
     posts: [] as Array<{ user: Email | null; text: string }>,
     post: async () => {},
     signOut: async () => {},
+    push: undefined as Platform["push"],
+    savePush: vi.fn(async () => ({ ok: true as const })),
     /** `false`: the tab gets no event, as for a tab that the browser froze. */
     events: true,
     openTab,
@@ -96,6 +105,9 @@ function fakeBrowser() {
         browser.session = email as Email;
         return {};
       },
+      vapidKey: async () => ({ publicKey: "key" }),
+      savePushSubscription: browser.savePush,
+      removePushSubscription: async () => ({ ok: true as const }),
       signOut: async () => {
         await browser.signOut();
         browser.session = null;
@@ -120,7 +132,7 @@ function fakeBrowser() {
     };
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     const api = client();
-    const platform = createBrowserPlatform();
+    const platform = { ...createBrowserPlatform(), push: browser.push };
     const config = { storage };
     const nav = { current: null as unknown as Navigation };
     function Tab() {
@@ -306,6 +318,43 @@ it("a session that ends without sign-out shows the text only to the same User", 
   await tab.signOutFromMenu();
   await tab.signIn("alex@example.com");
   expect(await tab.composer()).toBe("Alex unsent");
+});
+
+it("a log out on another device opens the sign-in page at the next request, and keeps the text", async () => {
+  browser.post = () => Promise.reject(new ApiError(401, "unauthorized", "Signed out"));
+  const tab = browser.openTab();
+  await tab.type("Alex draft");
+  await debounce();
+  browser.session = null;
+  // The server refuses the message. The page itself did not load again.
+  await tab.send();
+  await tab.page.findByRole("button", { name: "Sign in" });
+  await tab.signIn("alex@example.com");
+  expect(await tab.composer()).toBe("Alex draft");
+});
+
+it("keeps the notifications of the browser for the same User only", async () => {
+  let on = true;
+  const unsubscribe = vi.fn(async () => {
+    on = false;
+    return "https://push.test/1";
+  });
+  browser.push = {
+    permission: () => "granted",
+    isSubscribed: async () => on,
+    subscribe: async () => ({ endpoint: "https://push.test/1", keys: { p256dh: "p", auth: "a" } }),
+    unsubscribe,
+  };
+  const tab = browser.openTab();
+  await waitFor(() => expect(browser.savePush).toHaveBeenCalledTimes(1));
+  await tab.signOutFromMenu();
+  await tab.signIn("alex@example.com");
+  await waitFor(() => expect(browser.savePush).toHaveBeenCalledTimes(2));
+  expect(unsubscribe).not.toHaveBeenCalled();
+  await tab.signOutFromMenu();
+  await tab.signIn("sam@example.com");
+  await waitFor(() => expect(unsubscribe).toHaveBeenCalledOnce());
+  expect(browser.savePush).toHaveBeenCalledTimes(2);
 });
 
 describe("the page after sign-in", () => {

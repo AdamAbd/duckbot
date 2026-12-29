@@ -10,6 +10,7 @@ import {
 } from "expo-image-picker";
 import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
+import { Platform as ReactNative } from "react-native";
 import { createPhonePush } from "./phone-push";
 import { saveFile } from "./save-file";
 import { createSecureTokenStore } from "./token-store";
@@ -165,6 +166,7 @@ export function createMobilePlatform(): Platform {
       });
       return () => sub.remove();
     },
+    thisDevice: async () => ({ app: ReactNative.OS === "ios" ? "ios" : "android", name: Constants.deviceName ?? "" }),
     async appInfo(): Promise<AppInfo> {
       return { version: Constants.expoConfig?.version ?? "0.0.0", apiBaseUrl: API_URL };
     },

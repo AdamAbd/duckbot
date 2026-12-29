@@ -5,9 +5,18 @@ import { emailSenderFor } from "../../../../packages/harness/src/surfaces/email/
 import { testD1 } from "./test-d1";
 
 /** The real statements on `node:sqlite`. `reset-password.e2e.ts` runs the same flow in the Worker and a browser. */
-const h = vi.hoisted(() => ({ env: {} as Record<string, unknown>, logs: [] as string[] }));
+const h = vi.hoisted(() => ({
+  env: {} as Record<string, unknown>,
+  logs: [] as string[],
+  closed: [] as string[],
+}));
 vi.mock("./env", () => ({ env: h.env, isDevelopment: () => h.env["ENVIRONMENT"] === "development" }));
-vi.mock("./bots", () => ({ NotFoundError: class extends Error {} }));
+vi.mock("./bots", () => ({
+  NotFoundError: class extends Error {},
+  botStub: async (_user: string, id: string) => ({
+    closeSessions: async (ids: string[]) => void h.closed.push(...ids.map((s) => `${id} ${s}`)),
+  }),
+}));
 // The index of the harness needs the Workers runtime. The log is the real one.
 vi.mock("@duckbot/harness", async () => ({
   ...(await import("../../../../packages/harness/src/observability/log")),
@@ -79,6 +88,7 @@ beforeEach(async () => {
   mails = [];
   background = [];
   h.logs = [];
+  h.closed = [];
   for (const level of ["info", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation((...line: unknown[]) => void h.logs.push(line.map(String).join(" ")));
   Object.assign(h.env, {
@@ -91,7 +101,9 @@ beforeEach(async () => {
   const { password } = await auth.$context;
   for (const n of [1, 2]) {
     d1.exec(`INSERT INTO user (id, name, email, email_verified, created_at, updated_at)
-      VALUES ('user_${n}', 'A', 'u${n}@example.com', 1, 1, 1)`);
+      VALUES ('user_${n}', 'A', 'u${n}@example.com', 1, 1, 1);
+      INSERT INTO bots (id, user_id, slug, name, role, created_at)
+      VALUES ('bot_${n}', 'user_${n}', 'chief', 'Chief', 'chief-of-staff', 1)`);
     d1.prepare(
       "INSERT INTO account (id, account_id, provider_id, user_id, password, created_at, updated_at) VALUES (?, ?, 'credential', ?, ?, 1, 1)",
     ).run(`p_${n}`, `user_${n}`, `user_${n}`, await password.hash("old-password"));
@@ -109,6 +121,8 @@ describe("reset link", () => {
     expect((await save(token)).status).toBe(200);
     expect(count("session", "user_id = 'user_1'")).toBe(0);
     expect(count("session", "user_id = 'user_2'")).toBe(2);
+    // The open chats of these devices close too (#226).
+    expect(h.closed.sort()).toEqual(["bot_1 s_1_phone", "bot_1 s_1_web"]);
     expect(passwordOf("user_2")).toBe(theirs);
     expect((await signIn("u1@example.com", "old-password")).status).toBe(401);
     expect((await signIn("u1@example.com", "new-password")).status).toBe(200);

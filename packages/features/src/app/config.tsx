@@ -1,4 +1,13 @@
-import { clearSessionCache, queryKeys, useMe, useOnSignOut, usePlatform } from "@duckbot/data";
+import {
+  clearSessionCache,
+  queryKeys,
+  useApiClient,
+  useMe,
+  useOnSignOut,
+  usePlatform,
+  usePushDevice,
+  useSessionEnded,
+} from "@duckbot/data";
 import { effectiveThemeChoice } from "@duckbot/domain";
 import { Toaster } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -69,6 +78,8 @@ export function FeaturesRoot({ config = {}, children }: { config?: FeaturesConfi
     <ConfigContext.Provider value={value}>
       <ThemeSync storage={value.storage} />
       <TimeZoneSync storage={value.storage} />
+      {/* Before `UserTextSync`, which saves the new User of this browser. */}
+      <DeviceSync storage={value.storage} />
       <UserTextSync storage={value.storage} />
       {children}
       <Toasts />
@@ -106,6 +117,31 @@ function ThemeSync({ storage }: { storage: UiStorage }) {
   return null;
 }
 
+/** After each start: the name of this device, and the session of its notifications (`Where you're logged in`). */
+function DeviceSync({ storage }: { storage: UiStorage }) {
+  const api = useApiClient();
+  const { push, thisDevice } = usePlatform();
+  const { enable, disable } = usePushDevice();
+  const userId = useMe().data?.user.id;
+  useEffect(() => {
+    if (!userId) return;
+    // The next start tries again. An older server does not have the route. The mobile app has its own `PushBridge`.
+    void thisDevice?.()
+      .then((device) => api.nameDevice(device))
+      .catch(() => undefined);
+    // A different User turned on these notifications in this browser. This User did not.
+    const lastUser = storage.get(SESSION_USER_KEY);
+    const otherUser = lastUser !== null && lastUser !== userId;
+    void push
+      ?.isSubscribed?.()
+      .then(async (on) => {
+        if (on) await (otherUser ? disable() : enable());
+      })
+      .catch(() => undefined);
+  }, [api, disable, enable, push, storage, thisDevice, userId]);
+  return null;
+}
+
 /** `Keep` in General ends when the time zone of the device changes, also while Settings is closed. */
 function TimeZoneSync({ storage }: { storage: UiStorage }) {
   const zone = useDeviceTimeZone();
@@ -131,6 +167,13 @@ function UserTextSync({ storage }: { storage: UiStorage }) {
   const qc = useQueryClient();
   const userId = useMe().data?.user.id;
   useOnSignOut(useCallback((id: string) => deleteUserText(storage, id), [storage]));
+  // The User logged out this device on another one. As after an expired session, the text stays for this User.
+  useSessionEnded(
+    useCallback(() => {
+      if (userId) closeUserText(storage, userId);
+      clearSessionCache(qc);
+    }, [qc, storage, userId]),
+  );
   useEffect(() => deleteOldText(storage), [storage]);
   useEffect(() => {
     if (!userId) return;
