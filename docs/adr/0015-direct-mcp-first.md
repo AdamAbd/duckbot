@@ -114,7 +114,7 @@ The owner needs a test account at the vendor. No code change is necessary.
 ## Current State
 
 - Notion and Linear connect through the MCP servers of their vendors ([#224](https://github.com/AdamAbd/duckbot/issues/224)). Exa, Context7, DeepWiki, and Hugging Face connect without a sign-in ([#229](https://github.com/AdamAbd/duckbot/issues/229)). They need no Composio Key. All other Apps of the catalog use Composio.
-- `packages/domain/src/app-mcp.ts` contains these servers. Each entry has its address, source, and check date. A new server needs only a new entry. A test refuses a Google App.
+- `packages/domain/src/app-mcp.ts` contains these servers. Each entry has its address, source, and check date. A new server needs only a new entry and its name in the test. A test refuses a Google App.
 - The User can enter a client ID and an optional client secret when a vendor has no automatic registration.
 - A custom MCP server accepts no sign-in, OAuth sign-in, or one static Vault Secret.
 - Duck Bot stores one Composio connection and one MCP connection for each App.

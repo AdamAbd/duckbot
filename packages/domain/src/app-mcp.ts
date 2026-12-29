@@ -5,8 +5,8 @@ import type { ActionClass } from "./policy";
  * Apps that connect through the official MCP server of their vendor, without a Composio Key (ADR 0015).
  *
  * This file is written by hand. An entry replaces the entry of the same App in the Composio list, and
- * an App that is not in that list comes after it. A new server needs only a new entry here, after its
- * test with a real account. ADR 0015 has the result of each test and the steps (#229). No Google App.
+ * an App that is not in that list comes after it. A new server needs only a new entry here and its name in
+ * the test, after it passed the test. ADR 0015 has the result of each test and the steps (#229). No Google App.
  */
 export interface McpCatalogApp extends CatalogApp {
   mcp: {

@@ -1122,6 +1122,23 @@ it("uses the saved client for a new sign-in, and a different client ID ends the 
   expect(await w.hub.callCustomMcpTool(id, "lookup", {}, "c1")).toContain("record ok");
 });
 
+it("`Back` during a change of the client ID ends the new tokens and keeps the old connection", async () => {
+  const w = ownClientWorld();
+  const id = await w.connectOwn();
+  await w.hub.confirmCustomMcpTools(id, { tools: [{ name: "lookup", actionClass: "read" }] });
+  const next = await w.allow((await w.again(id, w.client("own-client-b"))) as McpSignIn);
+  const handle = w.fake.handle.bind(w.fake);
+  w.fake.handle = async (request) => {
+    if ((await request.clone().text()).includes("tools/list")) await w.hub.cancelMcpSignIn(id);
+    return handle(request);
+  };
+  expect(await w.finish(next)).toMatchObject({ status: "failed" });
+  await vi.waitFor(() =>
+    expect([...w.oauth.revoked].sort()).toEqual(["sample-mcp-access-token-2", "sample-mcp-refresh-token-2"]),
+  );
+  expect(await w.server()).toMatchObject({ clientId: "own-client-a", status: "connected" });
+});
+
 it("refuses a client with an unknown field or a space, and repeats no value", async () => {
   const w = ownClientWorld();
   for (const change of [{ secret: "sample own-secret" }, { extra: "x" }]) {
@@ -1152,7 +1169,11 @@ it.each(["exa", "context7", "deepwiki", "huggingface"])(
 it("starts no sign-in when an App without a sign-in asks for one later", async () => {
   const w = catalogWorld();
   const server = (await w.hub.addCustomMcpServer({ app: "exa", signIn: "web" }, START)) as McpServerInfo;
+  await w.hub.confirmCustomMcpTools(server.id, { tools: [{ name: "lookup", actionClass: "read" }] });
   w.fake.handle = async () => new Response(null, { status: 401 });
+  // The page must show the problem after a call of a Bot too, not only after a refresh.
+  await expect(w.hub.callCustomMcpTool(server.id, "lookup", {}, "c1")).rejects.toThrow();
+  expect(await w.hub.listCustomMcpServers()).toMatchObject([{ status: "error" }]);
   expect(await w.hub.refreshCustomMcpServer(server.id)).toMatchObject({ status: "error" });
   await w.hub.removeCustomMcpServer(server.id);
   await expect(w.hub.addCustomMcpServer({ app: "exa", signIn: "web" }, START)).rejects.toThrow(

@@ -390,7 +390,8 @@ it("asks for the client ID of the User, and keeps the secret out of the page, th
   await shows(callback);
   await agent("fill", "#mcp-client-id", "own-client-e2e");
   await agent("fill", "#mcp-client-secret", client_secret);
-  await press("Continue");
+  // The chat behind the dialog can also have a `Continue`.
+  await agent("press", "Enter");
   await shows("Sign in to Archive");
   await press("Sign in");
   await toTab("/as/authorize");

@@ -2884,6 +2884,9 @@ export class UserHub extends Agent<HarnessEnv> {
         if (error instanceof McpLimitError) throw this.mcpProblem(this.saveMcpLimit(id, error), "limit", error.message);
         if (!(error instanceof McpError) || error.status === 499) throw error;
         const detail = redactSecrets(error.message, access.secrets);
+        // An App without a sign-in now asks for one. Settings must not show it as connected.
+        if (error.status === 401 && row.catalogId && !row.oauth)
+          this.db.update(schema.mcpServers).set({ status: "error" }).where(eq(schema.mcpServers.id, id)).run();
         if (client.callSent) {
           // The server answered, also with a refusal. All other errors give no result.
           if (error instanceof McpAnswerError || error.status < 500) throw new McpError(detail, error.status);
@@ -3214,18 +3217,19 @@ export class UserHub extends Agent<HarnessEnv> {
       const secrets = secretsOf(connection);
       const found = await this.mcpClientWith(row.url, token).listTools();
       const oauth = await this.seal(connection, id, MCP_OAUTH);
+      const oauthClientId = ownClient ? connection.client.client_id : null;
       const server = this.findMcpRow(id);
       // `Back` deletes the row, and a newer sign-in replaces it. Then nothing is saved.
       const finished = this.db.delete(mcpSignIns).where(thisSignIn).returning({ id: mcpSignIns.id }).all();
       if (finished.length === 0) {
-        // With a server, the end of these tokens can also end its old sign-in at the vendor.
-        if (!server) this.revokeInBackground(id, connection);
+        // With the same client, the end of these tokens can also end the old sign-in of the server at the vendor.
+        if (!server || server.oauthClientId !== oauthClientId) this.revokeInBackground(id, connection);
         return { id, status: "failed", problem: NOT_FINISHED };
       }
       const values = {
         status: "connected" as const,
         oauth,
-        oauthClientId: ownClient ? connection.client.client_id : null,
+        oauthClientId,
         ...this.mcpTokenTimes(connection, now),
         oauthRefreshSentAt: null,
         tools: this.reviewTools(found, secrets, server?.tools as StoredMcpTool[] | undefined),
@@ -3244,7 +3248,7 @@ export class UserHub extends Agent<HarnessEnv> {
       if (server) {
         this.db.update(schema.mcpServers).set(values).where(eq(schema.mcpServers.id, id)).run();
         // A different client ID ends the old connection, also at the vendor.
-        if (server.oauthClientId !== values.oauthClientId)
+        if (server.oauthClientId !== oauthClientId)
           this.ctx.waitUntil(
             this.unseal<McpOAuthConnection>(server.oauth, id, MCP_OAUTH).then(
               (old) => this.revokeInBackground(id, old),

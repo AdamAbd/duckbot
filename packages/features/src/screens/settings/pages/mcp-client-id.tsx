@@ -36,6 +36,8 @@ export function ClientIdForm({
   const masked = useMaskedValue();
   const [id, setId] = useState("");
   const [error, setError] = useState<{ id?: string; secret?: string }>({});
+  /** The last request took a secret from the field. After an error the field is empty. */
+  const [took, setTook] = useState(false);
   if (!asked.state) return null;
   const { request, again } = asked.state;
   const { callbackUrl, clientPage, issuer } = request;
@@ -47,7 +49,12 @@ export function ClientIdForm({
     const secret = typed ? shape.secret.safeParse(typed) : undefined;
     if (!clientId.success) return setError({ id: "Enter the client ID, without spaces." });
     if (secret && !secret.success) return setError({ secret: "Enter the client secret, without spaces." });
+    if (took && !secret) {
+      setTook(false);
+      return setError({ secret: "Paste the secret again, or continue without it." });
+    }
     setError({});
+    setTook(secret !== undefined);
     masked.take();
     onSubmit({ id: clientId.data, ...(secret?.data ? { secret: secret.data } : {}), issuer });
   };
@@ -104,7 +111,7 @@ export function ClientIdForm({
         onEnter={submit}
       />
       <Text className="text-sm text-muted-foreground">
-        {`Duck Bot encrypts the secret, sends it only to ${hostOf(issuer)}, and never shows it again.`}
+        {`Duck Bot encrypts the secret, uses it only for the sign-in at ${hostOf(issuer)}, and never shows it again.`}
       </Text>
       {again ? (
         <Text className="text-sm text-destructive">

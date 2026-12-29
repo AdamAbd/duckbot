@@ -244,7 +244,7 @@ it("asks for the client ID, shows the callback address, and sends the secret one
   open({ addMcpServer });
   await connect();
   expect(await screen.findByText(ASK.callbackUrl)).toBeTruthy();
-  expect(screen.getByText(/sends it only to auth\.vendor\.org, and never shows it again/)).toBeTruthy();
+  expect(screen.getByText(/uses it only for the sign-in at auth\.vendor\.org, and never shows it again/)).toBeTruthy();
   expect(screen.getByText(/developer settings of Records/)).toBeTruthy();
   expect(screen.getByLabelText("Client secret (optional)").getAttribute("type")).toBe("password");
   type("Client ID", "has a space");
@@ -277,6 +277,27 @@ it("links only to the page that Duck Bot knows, and says when the sign-in moved"
   await screen.findByText(/The sign-in is now at other\.vendor\.org/);
   // The secret does not stay in the field.
   expect(screen.getByLabelText<HTMLInputElement>("Client secret (optional)").value).toBe("");
+});
+
+it("says that the secret is gone after an error, and does not leave it out silently", async () => {
+  const sent: unknown[] = [];
+  const addMcpServer = async (body: { client?: unknown }) => {
+    if (!body.client) return ASK;
+    sent.push(body.client);
+    throw new Error("No connection");
+  };
+  open({ addMcpServer });
+  await connect();
+  await screen.findByText("Records needs a client ID");
+  type("Client ID", "own-client");
+  type("Client secret (optional)", "sample-own-secret");
+  await press("Continue");
+  await screen.findByText("No connection");
+  await press("Continue");
+  await screen.findByText("Paste the secret again, or continue without it.");
+  expect(sent).toHaveLength(1);
+  await press("Continue");
+  await vi.waitFor(() => expect(sent[1]).toEqual({ id: "own-client", issuer: ASK.issuer }));
 });
 
 it("changes the client ID of a server", async () => {
