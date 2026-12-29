@@ -355,3 +355,57 @@ it.each([
   });
   expect(await api.listMcpServers()).toMatchObject([{ app, status: "connected" }]);
 });
+
+it("connects an App without a sign-in, and shows its tools before a Bot can use one", async () => {
+  for (const old of await api.listMcpServers()) await api.removeMcpServer(old.id);
+  await agent("tab", "t1");
+  await agent("open", `${servers.webUrl}/chat/${BOT}?settings=apps&app=deepwiki`);
+  await shows("You see each tool after you connect.");
+  expect(await text()).not.toContain("Through Composio");
+  await press("Connect DeepWiki");
+  await shows("delete_record");
+  expect(await address()).toContain("mcp=mcp_");
+  const [server] = await api.listMcpServers();
+  expect(server).toMatchObject({ app: "deepwiki", status: "connected", signedIn: false });
+  expect(server!.tools.map((t) => t.actionClass)).toEqual([null, null]);
+  await api.removeMcpServer(server!.id);
+});
+
+it("asks for the client ID of the User, and keeps the secret out of the page, the logs and the disk", async () => {
+  const { oauth } = servers.fake.state;
+  const callback = `${servers.webUrl}/api/mcp/callback`;
+  const client_secret = "sample-own-secret-e2e";
+  oauth.clients.set("own-client-e2e", { redirect_uris: [callback], client_secret });
+  oauth.metadata = {
+    registration_endpoint: undefined,
+    token_endpoint_auth_methods_supported: ["client_secret_basic"],
+  };
+  await agent("tab", "t1");
+  await agent("open", `${servers.webUrl}/chat/${BOT}?settings=apps&add=mcp`);
+  await until(() => js<boolean>(`!!document.querySelector("#mcp-name")`), "form");
+  await agent("fill", "#mcp-name", "Archive");
+  await agent("fill", "#mcp-url", url());
+  await press("Connect");
+  await shows("Archive needs a client ID");
+  await shows(callback);
+  await agent("fill", "#mcp-client-id", "own-client-e2e");
+  await agent("fill", "#mcp-client-secret", client_secret);
+  // The chat behind the dialog can also have a `Continue`.
+  await agent("press", "Enter");
+  await shows("Sign in to Archive");
+  await press("Sign in");
+  await toTab("/as/authorize");
+  await shows("Vendor sign-in");
+  await press("Allow");
+  await shows("delete_record");
+  await agent("tab", "t1");
+  await shows("own-client-e2e");
+  const [server] = await api.listMcpServers();
+  expect(server).toMatchObject({ name: "Archive", status: "connected", clientId: "own-client-e2e" });
+  oauth.metadata = {};
+  expect(await js<string>("document.documentElement.outerHTML")).not.toContain(client_secret);
+  expect(JSON.stringify(await api.listMcpServers())).not.toContain(client_secret);
+  expect(disk()).toContain("own-client-e2e");
+  expect(disk()).not.toContain(client_secret);
+  expect(servers.logs()).not.toContain(client_secret);
+});

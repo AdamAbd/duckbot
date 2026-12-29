@@ -41,8 +41,14 @@ it("finds only what the Surface has", () => {
   }
   expect(find("send with")).toEqual(["general/Send with"]);
   expect(find("send with", "mobile")).toEqual([]);
-  expect(find("this phone", "mobile")).toEqual(["notifications/This phone"]);
-  expect(find("this phone")).toEqual([]);
+});
+
+it("finds the tab Notifications by its name and by its choices", () => {
+  for (const surface of ["web", "desktop", "mobile"] as const) {
+    expect(find("notifications", surface)).toEqual(["notifications/Tell me about", "notifications/Devices"]);
+    expect(find("needs you", surface)).toEqual(["notifications/Tell me about"]);
+  }
+  expect(find("this phone", "mobile")).toEqual(["notifications/Devices"]);
 });
 
 it("finds the settings of a new tab from its own list", () => {

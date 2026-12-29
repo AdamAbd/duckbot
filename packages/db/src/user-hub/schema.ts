@@ -167,6 +167,8 @@ export const mcpServers = sqliteTable(
     authSecretName: text("auth_secret_name"),
     /** OAuth tokens and client of this server, sealed (`SealedSecret`). Null: it has no sign-in (#199). */
     oauth: text("oauth", { mode: "json" }),
+    /** The client ID that the User made at the vendor. Its secret is in `oauth`. Null: Duck Bot registered itself (#229). */
+    oauthClientId: text("oauth_client_id"),
     /** The access token stops at this time. Null: the server gave no time. */
     oauthExpiresAt: ms("oauth_expires_at"),
     /** `false`: the server gave no refresh token, so the sign-in ends with the access token. Null: not known (#205). */

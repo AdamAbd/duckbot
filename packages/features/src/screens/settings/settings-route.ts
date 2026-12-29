@@ -11,7 +11,6 @@ export interface SettingsView {
   tab: SettingsTab;
   page: SettingsPage;
   params: SettingsParams;
-  section?: string;
 }
 
 /**
@@ -44,13 +43,8 @@ export function resolveSettings(search: URLSearchParams, hash: string, tabs: rea
   const account = tabs[0]!;
   const raw = search.get("settings");
   let tab = tabs.find((t) => t.id === raw) ?? account;
-  let section: string | undefined;
-  // Both links open Notifications. Without this tab, they open its section in Account.
-  if (raw === "notifications" || (tab === account && hash === "notifications")) {
-    const notifications = tabs.find((t) => t.id === "notifications");
-    if (notifications) tab = notifications;
-    else section = "notifications";
-  }
+  // The address of an earlier version: Notifications was a section of Account.
+  if (tab === account && hash === "notifications") tab = tabs.find((t) => t.id === "notifications") ?? tab;
   const [first, ...details] = tab.pages;
   const page = details.find((p) => opens(p, search)) ?? first;
   const params: Record<string, string> = {};
@@ -58,7 +52,7 @@ export function resolveSettings(search: URLSearchParams, hash: string, tabs: rea
     const value = search.get(name);
     if (value) params[name] = value;
   }
-  return { tab, page, params, ...(section ? { section } : {}) };
+  return { tab, page, params };
 }
 
 /** Params that open one page. The params of all other pages are cleared. */

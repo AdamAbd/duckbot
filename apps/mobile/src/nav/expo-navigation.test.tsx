@@ -148,3 +148,18 @@ it("Android Back from an item of a notification goes to the previous page", () =
   open(async () => true, { item: "d1" });
   expect(phone.back()).toBe(false);
 });
+
+it("keeps the hash of an old link to Notifications, and forgets it when Settings closes", async () => {
+  open(async () => true, { settings: "account", "#": "notifications" });
+  expect(phone.nav.hash).toBe("notifications");
+  expect(search()).toBe('{"settings":"account"}');
+  await press("Close");
+  expect([phone.nav.hash, search()]).toEqual(["", "{}"]);
+  // After sign-in, the address of the link opens on another screen.
+  act(() => phone.nav.navigate("/desk?settings=account#notifications"));
+  expect(phone.push).toHaveBeenCalledWith("/desk?settings=account#notifications");
+  act(() => phone.nav.navigate("/chat/chief-of-staff?settings=account#notifications"));
+  expect(phone.nav.hash).toBe("notifications");
+  act(() => void phone.back());
+  expect([phone.nav.hash, search()]).toEqual(["", "{}"]);
+});

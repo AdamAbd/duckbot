@@ -8,6 +8,8 @@
  * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one user). Test controls: `POST /__fake/sign-in {email, sub, deny}`, `POST /__fake/composio/connect {toolkit}`, `POST /__fake/composio/expire {toolkit}`, `POST /__fake/infisical {mode}`, `POST /__fake/skills/release`, `GET /__fake/state`.
  */
 
+import { mcpApp } from "@duckbot/domain";
+
 export const FAKE_SKILL_SHA = "0123456789abcdef0123456789abcdef01234567";
 
 /** The version after `POST /__fake/skills/release`. */
@@ -208,7 +210,9 @@ export function createFakeServices(
     const moved = oauth.redirects[path];
     if (moved) return new Response(null, { status: 307, headers: { location: moved } });
     // The Apps of the catalog are at these paths with `APP_MCP_BASE_URL`.
-    const signInPath = (p: string) => ["/signin/mcp", "/notion/mcp", "/linear/mcp"].includes(p);
+    const appAt = (p: string) => mcpApp(/^\/([^/]+)\/mcp$/.exec(p)?.[1] ?? "")?.mcp;
+    const signInPath = (p: string) => p === "/signin/mcp" || (appAt(p) !== undefined && !appAt(p)?.noSignIn);
+    const openPath = appAt(path)?.noSignIn === true;
     const described = path.replace("/.well-known/oauth-protected-resource", "");
     if (described !== path && signInPath(described)) {
       return json({
@@ -487,7 +491,10 @@ export function createFakeServices(
 
     // ----------------------------------------------------------------------- MCP
     if (path === "/mcp/moved") return new Response(null, { status: 307, headers: { location: "/mcp" } });
-    if ((["/mcp", "/mcp/review", "/mcp/stream", "/mcp/form"].includes(path) || signInPath(path)) && method === "POST") {
+    if (
+      (["/mcp", "/mcp/review", "/mcp/stream", "/mcp/form"].includes(path) || signInPath(path) || openPath) &&
+      method === "POST"
+    ) {
       const bearer = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
       if (signInPath(path)) {
         if (!bearer || !oauth.tokens.has(bearer)) {
@@ -495,7 +502,7 @@ export function createFakeServices(
           const challenge = `Bearer resource_metadata="${metadata}", scope="records"`;
           return new Response("unauthorized", { status: 401, headers: { "www-authenticate": challenge } });
         }
-      } else if (state.mcpAuth && request.headers.get("authorization") !== `Bearer ${state.mcpAuth}`) {
+      } else if (!openPath && state.mcpAuth && request.headers.get("authorization") !== `Bearer ${state.mcpAuth}`) {
         return new Response("unauthorized", { status: 401 });
       }
       const rpc = data as { id?: number; method: string; params?: { name?: string; arguments?: unknown } };

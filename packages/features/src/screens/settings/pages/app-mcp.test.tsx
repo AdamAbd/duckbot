@@ -188,3 +188,50 @@ it("asks for the Composio key only for Triggers", async () => {
   expect(await screen.findByLabelText("Composio key")).toBeTruthy();
   expect(addMcpServer).not.toHaveBeenCalled();
 });
+
+const noSignIn = (inComposio: boolean) => ({
+  listApps: async () => ({ configured: false, catalog: [NOTION], connections: [] }),
+  getApp: async () => ({ ...DETAILS, mcp: { ...DETAILS.mcp, noSignIn: true, inComposio } }),
+});
+
+it("connects an App without a sign-in in one step, and opens the tool review", async () => {
+  let added = false;
+  const server = { ...SERVER, signedIn: false, tools: [tool("search", null)] };
+  const href = open({
+    ...noSignIn(false),
+    addMcpServer: async () => {
+      added = true;
+      return server;
+    },
+    listMcpServers: async () => (added ? [server] : []),
+  });
+  await screen.findByText(/You see each tool after you connect/);
+  expect(screen.queryByText("Through Composio")).toBeNull();
+  await press("Connect Notion");
+  await waitFor(() => expect(href.current).toContain("mcp=mcp_1"));
+  expect(await screen.findByLabelText("search action class")).toBeTruthy();
+  expect(screen.queryByText(/asks you to sign in/)).toBeNull();
+  expect(windowOpen).not.toHaveBeenCalled();
+});
+
+it("asks for a client ID on the page of the App", async () => {
+  const ask = {
+    needsClientId: true,
+    callbackUrl: "https://duck.example.org/api/mcp/callback",
+    issuer: "https://auth.vendor.org",
+    clientPage: "https://api.slack.com/apps",
+  };
+  const addMcpServer = vi.fn(async (body: object) => ("client" in body ? SIGN_IN : ask));
+  open({ addMcpServer });
+  await screen.findByText("Find and open pages");
+  await press("Connect Notion");
+  expect(await screen.findByText("Notion needs a client ID")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Client ID"), { target: { value: "own-client" } });
+  await press("Continue");
+  await screen.findByText(/^mcp\.notion\.com asks you to sign in/);
+  expect(addMcpServer).toHaveBeenLastCalledWith({
+    app: "notion",
+    signIn: "web",
+    client: { id: "own-client", issuer: ask.issuer },
+  });
+});

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { McpServerInfo } from "@duckbot/domain";
 import { afterAll, beforeAll, describe, it } from "vite-plus/test";
 import { startServers } from "../servers";
 import { COS, Studio, hasText, until } from "./studio";
@@ -153,11 +154,11 @@ describe("Apps and Vault", () => {
       binding: { host: new URL(s.servers.fakeUrl).host, header: "authorization", scheme: "Bearer " },
       value: mcpToken,
     });
-    const mcp = await s.api.addMcpServer({
+    const mcp = (await s.api.addMcpServer({
       name: "Records",
       url: `${s.servers.fakeUrl}/mcp/review`,
       authSecretName: "RECORDS_TOKEN",
-    });
+    })) as McpServerInfo;
     await s.shoot("11-apps-and-vault", "apps", { path: settings("apps"), ready: hasText("2 connected") });
     await s.shoot("11-apps-and-vault", "connected-apps", {
       path: settings("apps&show=connected"),
@@ -204,8 +205,8 @@ describe("Bot settings and Notifications", () => {
       keepClock: true,
     });
     await s.shoot("13-notifications", "notifications", {
-      path: settings("account#notifications"),
-      ready: hasText("Done while you were away"),
+      path: settings("notifications"),
+      ready: hasText("Approvals, Secret requests and missed Runs."),
     });
   });
 });

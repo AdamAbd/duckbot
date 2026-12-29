@@ -128,7 +128,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `resolveMissedRun` | `POST /api/bots/:bot/missed-runs/:id` | Missed Run card: `{ action: "run" | "skip" }`. |
 | `listRuns` | `GET /api/bots/:bot/runs` | Run records (`?routine=&limit=`). |
 | `listTasks` | `GET /api/tasks` | Tasks of all Bots (`?bot=&status=&label=`). M7: the Kanban board reads this list. |
-| `getNotificationSettings` / `updateNotificationSettings` | `GET` / `PUT /api/settings/notifications` | Settings Account → Notifications. |
+| `getNotificationSettings` / `updateNotificationSettings` | `GET` / `PUT /api/settings/notifications` | Settings > Notifications. |
 | `vapidKey` | `GET /api/notifications/vapid-key` | Web Push public key (`null` when push is off). |
 | `listDevices` | `GET /api/devices` | `Where you're logged in`: this device first, then the last used one. No token. |
 | `logOutDevice` / `logOutOtherDevices` | `DELETE /api/devices/:id`, `DELETE /api/devices` | End one other session, or all others. `403` (`confirm_sign_in`) if the sign-in is more than one day old. |

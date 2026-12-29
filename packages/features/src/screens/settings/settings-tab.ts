@@ -20,8 +20,6 @@ export interface OpenSettingsOptions {
 export interface SettingsPageProps {
   /** Only the parameters that this page declares in `when` and `reads`. */
   params: SettingsParams;
-  /** Part of the page to bring into view (`#notifications`). */
-  section?: string;
   /** Open a page by its parameters. `open({})` opens the first page of the tab. */
   open: (params: SettingsParams, options?: OpenSettingsOptions) => void;
   onSignedOut: () => void;

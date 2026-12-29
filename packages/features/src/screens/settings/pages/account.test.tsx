@@ -43,7 +43,6 @@ function open(path: string, methods: Parameters<typeof fakeClient>[0] = {}, conf
         listVendors: async () => [],
         getEmailSettings: async () => ({ configured: false }),
         accountLabel: async () => null,
-        getNotificationSettings: async () => ({ needsYou: true, doneWhileAway: true }),
         ...methods,
       })}
     >

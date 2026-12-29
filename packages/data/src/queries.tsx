@@ -1223,6 +1223,8 @@ function useMcpMutation<B, R>(fn: (api: ApiClient, body: B) => Promise<R>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: B) => fn(api, body),
+    // The body can have a client secret, so it does not stay in the cache.
+    gcTime: 0,
     networkMode: "always",
     // Also after an error: a tool that changed must show its new definition.
     onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.mcp }),
@@ -1268,7 +1270,7 @@ export function useRefreshMcpServer() {
 /** Starts a new sign-in. The server does not change until the User finishes it. */
 export function useSignInMcpServer() {
   return useMcpMutation((api, args: { id: string } & RouteBody<"signInMcpServer">) =>
-    api.signInMcpServer(args.id, { signIn: args.signIn }),
+    api.signInMcpServer(args.id, { signIn: args.signIn, ...(args.client ? { client: args.client } : {}) }),
   );
 }
 
@@ -1928,7 +1930,8 @@ export function usePushDevice() {
   const enable = useCallback(async () => {
     if (!platform.push) return false;
     const { publicKey } = await api.vapidKey();
-    if (!publicKey) return false;
+    // The User did not refuse: this server has no Web Push.
+    if (!publicKey) throw new Error("No Web Push on this server");
     const sub = await platform.push.subscribe(publicKey);
     setPermission(platform.push.permission());
     if (!sub) return false;
