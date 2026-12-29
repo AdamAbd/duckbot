@@ -30,7 +30,8 @@ export function appSuggestions(
     if (state !== "not-connected") add(c.toolkit, state === "connected");
   }
   for (const m of servers)
-    if (m.app && m.status === "connected" && hasConfirmedTool(m)) add(m.app, isMcpServerOn(m.id, settings));
+    if (m.app && m.status === "connected" && hasConfirmedTool(m))
+      add(m.app, isMcpServerOn({ id: m.id, onForBots: m.account?.onForBots }, settings));
   return (
     catalog
       .filter((a) => on.get(a.toolkit) ?? !disabledApps.includes(a.toolkit))

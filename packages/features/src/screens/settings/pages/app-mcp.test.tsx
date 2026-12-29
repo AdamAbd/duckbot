@@ -50,6 +50,7 @@ const SERVER = {
   authSecretName: null,
   signedIn: true,
   tools: [tool("search", "read"), tool("fetch", "read"), tool("create_page", "write"), tool("new_tool", null)],
+  account: { id: "acc_1", name: null, identity: null, onForBots: true, connectedAt: NOW },
   createdAt: NOW,
   updatedAt: NOW,
 };
@@ -60,7 +61,18 @@ const COMPOSIO = {
   accountLabel: null,
   connectedAt: NOW,
   updatedAt: NOW,
+  accounts: [
+    {
+      ...{ id: "acc_c", name: null, identity: "old@example.com", status: "connected", onForBots: true },
+      ...{ connectedAt: NOW, updatedAt: NOW },
+    },
+  ],
 };
+const serverOf = (id: string, name: string, over: object = {}) => ({
+  ...SERVER,
+  ...{ id, account: { ...SERVER.account, id: `acc_${id}`, name, onForBots: id === "mcp_1" } },
+  ...over,
+});
 
 function open(methods: Parameters<typeof fakeClient>[0] = {}, connections: object[] = []) {
   const href = { current: "" };
@@ -89,13 +101,15 @@ function open(methods: Parameters<typeof fakeClient>[0] = {}, connections: objec
   return href;
 }
 const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole("button", { name }));
-const disconnect = async () => {
-  const menu = await screen.findByRole("button", { name: "Notion options" });
+const openMenu = async (label: string) => {
+  const menu = await screen.findByRole("button", { name: `${label} options` });
   fireEvent.pointerDown(menu, { button: 0, pointerType: "mouse" });
   fireEvent.mouseDown(menu, { button: 0 });
   fireEvent.click(menu);
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
-  return screen.findByRole("alertdialog", { name: "Disconnect Notion?" });
+};
+const pick = async (label: string, item: string) => {
+  await openMenu(label);
+  fireEvent.click(await screen.findByRole("menuitem", { name: item }));
 };
 
 it("connects without a Composio Key, and then shows the tool review", async () => {
@@ -153,31 +167,87 @@ it("signs in again on the page of the App, and keeps the server", async () => {
   expect(signInMcpServer).toHaveBeenCalledWith("mcp_1", { signIn: "web" });
 });
 
-it("keeps the Composio connection apart: `Disconnect` of one keeps the other", async () => {
-  const removeMcpServer = vi.fn(async () => ({ ok: true }));
-  const disconnectApp = vi.fn();
-  open({ listMcpServers: async () => [SERVER], removeMcpServer, disconnectApp }, [COMPOSIO]);
-  expect(await screen.findByText("Through Composio")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Disconnect Notion from Composio" })).toBeTruthy();
-  const dialog = await disconnect();
-  expect(within(dialog).getByText(/The connection through Composio stays/)).toBeTruthy();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
-  await waitFor(() => expect(removeMcpServer).toHaveBeenCalledExactlyOnceWith("mcp_1"));
-  expect(disconnectApp).not.toHaveBeenCalled();
-});
+it("disconnects one account of either path with the same dialog, and says what stays", async () => {
+  const disconnectAppAccount = vi.fn(async () => ({ configured: false, catalog: [NOTION], connections: [COMPOSIO] }));
+  const pause = { kind: "routine", id: "r1", botId: BOT.id, title: "Weekly notes" };
+  const getAppAccountPauses = vi.fn(async (_app: string, id: string) => ({ pauses: id === "acc_1" ? [pause] : [] }));
+  open({ listMcpServers: async () => [SERVER], disconnectAppAccount, getAppAccountPauses }, [COMPOSIO]);
+  await pick("old@example.com", "Disconnect");
+  const composio = await screen.findByRole("alertdialog", { name: "Disconnect old@example.com?" });
+  expect(
+    within(composio).getByText(/Notion account stays connected\. They also lose the Triggers of Notion\./),
+  ).toBeTruthy();
+  fireEvent.click(within(composio).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 
-it("says that the MCP server stays when the User disconnects Composio", async () => {
-  open({ listMcpServers: async () => [SERVER] }, [COMPOSIO]);
-  await press("Disconnect Notion from Composio");
-  const dialog = await screen.findByRole("alertdialog", { name: "Disconnect Notion?" });
-  expect(within(dialog).getByText(/The Notion MCP server stays connected/)).toBeTruthy();
+  await pick("Notion account", "Disconnect");
+  const dialog = await screen.findByRole("alertdialog", { name: "Disconnect Notion account?" });
+  expect(within(dialog).getByText("Weekly notes")).toBeTruthy();
+  expect(within(dialog).getByText(/old@example\.com stays connected/)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+  await waitFor(() =>
+    expect(disconnectAppAccount).toHaveBeenCalledExactlyOnceWith("notion", "acc_1", { pauses: [pause] }),
+  );
 });
 
 it("keeps an old Composio connection without a change, and offers the MCP server beside it", async () => {
   open({}, [COMPOSIO]);
-  expect(await screen.findByRole("button", { name: "Disconnect Notion from Composio" })).toBeTruthy();
+  expect(await screen.findByText(/^Composio · Connected/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Connect Notion" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Notion options" })).toBeNull();
+});
+
+it("adds a second account: sign-in, its name, then its own tool review (#238)", async () => {
+  let finished = false;
+  const second = serverOf("mcp_2", "", { tools: [tool("search", null)] });
+  const added = { ...second, account: { ...second.account, name: null, identity: "me@example.com" } };
+  const signIn = { ...SIGN_IN, id: "mcp_2" };
+  const addMcpServer = vi.fn(async () => signIn);
+  const renameAppAccount = vi.fn(async () => ({ configured: false, catalog: [NOTION], connections: [] }));
+  const href = open({
+    addMcpServer,
+    renameAppAccount,
+    getMcpSignIn: async () => ({ id: "mcp_2", status: finished ? "connected" : "waiting", problem: null }),
+    listMcpServers: async () => (finished ? [serverOf("mcp_1", "Work"), added] : [serverOf("mcp_1", "Work")]),
+  });
+  expect(await screen.findByText("1 of 5")).toBeTruthy();
+  await screen.findByText("notion.com");
+  fireEvent.click(screen.getByText("Add account"));
+  await screen.findByText(/^mcp\.notion\.com asks you to sign in/);
+  expect(addMcpServer).toHaveBeenCalledExactlyOnceWith({ app: "notion", signIn: "web", add: true });
+  expect(screen.getByText("Waiting…")).toBeTruthy();
+  await press("Sign in");
+  finished = true;
+  const dialog = await screen.findByRole("dialog", { name: "Name this account" }, { timeout: 5_000 });
+  expect(within(dialog).getByText("me@example.com is connected.")).toBeTruthy();
+  expect(href.current).not.toContain("mcp=");
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Personal" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(renameAppAccount).toHaveBeenCalledWith("notion", "acc_mcp_2", { name: "Personal" }));
+  await waitFor(() => expect(href.current).toContain("mcp=mcp_2"));
+});
+
+it("shows the state of each account in its row, and signs in only to the selected one (#238)", async () => {
+  const signInMcpServer = vi.fn(async () => ({ ...SIGN_IN, id: "mcp_2" }));
+  const problem = "You signed in to a different Notion account, so Duck Bot added it as a new one.";
+  const list = [serverOf("mcp_1", "Work"), serverOf("mcp_2", "Home", { status: "needs-sign-in" })];
+  const listMcpServers = vi.fn(async () => list);
+  open({
+    signInMcpServer,
+    listMcpServers,
+    getMcpSignIn: async () => ({ id: "mcp_2", status: "failed", problem }),
+  });
+  expect(await screen.findByText("2 of 5")).toBeTruthy();
+  // The other account still works.
+  expect(screen.getByRole("button", { name: "Try in chat" })).toBeTruthy();
+  expect(screen.getByText("Sign in again")).toBeTruthy();
+  await press("Sign in to Notion as Home");
+  await screen.findByText(/^mcp\.notion\.com asks you to sign in/);
+  expect(signInMcpServer).toHaveBeenCalledExactlyOnceWith("mcp_2", { signIn: "web" });
+  const reads = listMcpServers.mock.calls.length;
+  await press("Sign in");
+  expect(await screen.findByText(problem)).toBeTruthy();
+  // The list then has the new account.
+  await waitFor(() => expect(listMcpServers.mock.calls.length).toBeGreaterThan(reads));
 });
 
 it("asks for the Composio key only for Triggers", async () => {
@@ -301,12 +371,27 @@ it("asks for a key when the connection has none, and stays on the page after it"
 it("offers to replace the key of a connected App", async () => {
   open({ ...withKey, listMcpServers: async () => [KEY_SERVER] });
   await screen.findByText("To review");
-  const menu = await screen.findByRole("button", { name: "Notion options" });
-  fireEvent.pointerDown(menu, { button: 0, pointerType: "mouse" });
-  fireEvent.mouseDown(menu, { button: 0 });
-  fireEvent.click(menu);
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Replace key" }));
+  await screen.findByText("notion.com");
+  await pick("Notion account", "Replace key");
   expect(await screen.findByRole("dialog", { name: "Replace the Notion key" })).toBeTruthy();
+});
+
+it("changes the key of the selected account when the App has more (#238)", async () => {
+  const addMcpServer = vi.fn(async () => KEY_SERVER);
+  const list = ["Work", "Home"].map((name, i) => ({
+    ...KEY_SERVER,
+    ...serverOf(`mcp_${i + 1}`, name),
+    signedIn: false,
+  }));
+  open({ ...withKey, addMcpServer, listMcpServers: async () => list });
+  await screen.findByText("notion.com");
+  await pick("Home", "Replace key");
+  await typeKey("sample-app-key");
+  await press("Replace");
+  const key = { value: "sample-app-key" };
+  await waitFor(() =>
+    expect(addMcpServer).toHaveBeenCalledExactlyOnceWith({ app: "notion", signIn: "web", key, server: "mcp_2" }),
+  );
 });
 
 it("asks for a client ID on the page of the App", async () => {

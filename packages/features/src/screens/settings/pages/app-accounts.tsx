@@ -33,7 +33,7 @@ import { ConnectButton, LINK_TTL_MS, connectionProblem, type ConnectFlow } from 
 import type { DisconnectAccount } from "./disconnect-account";
 
 /** `Name this account` after a sign-in (Figma G82), and `Rename`. */
-function NameDialog({
+export function NameDialog({
   app,
   account,
   isNew,
@@ -85,7 +85,10 @@ function NameDialog({
   );
 }
 
-/** The account that connected while this page is open. An old one from another device does not ask for a name. */
+/**
+ * The Composio account that connected while this page is open. An old one from another device does not ask for a name.
+ * The page of an MCP App knows itself when its sign-in ends.
+ */
 function useNewAccount(app: AppConnection | undefined, loaded: boolean) {
   const [asked, setAsked] = useState<string | null>(null);
   const known = useRef<Set<string> | null>(null);
@@ -96,67 +99,81 @@ function useNewAccount(app: AppConnection | undefined, loaded: boolean) {
     known.current = new Set(accounts.map((a) => a.id));
     const added = accounts.find(
       (a) =>
-        a.id && !before?.has(a.id) && a.name === null && Date.now() - Date.parse(a.connectedAt ?? "") < LINK_TTL_MS,
+        a.id &&
+        !a.server &&
+        !before?.has(a.id) &&
+        a.name === null &&
+        Date.now() - Date.parse(a.connectedAt ?? "") < LINK_TTL_MS,
     );
     if (before && added) setAsked(added.id);
   }, [app, loaded]);
   return { account: app && allAppAccounts(app).find((a) => a.id === asked), close: () => setAsked(null) };
 }
 
-/** The accounts of one App through Composio (Figma G81, G85). */
+/** What the list needs for the accounts through the MCP server of the App (#238). */
+export interface McpAccounts {
+  /** What is wrong with this server, or null. */
+  problem: (server: string) => string | null;
+  /** The button of a row, for example `Sign in`. `label`: the account, when the App has more than one. */
+  action: (server: string, label: string | null) => ReactNode;
+  /** More items for the menu of a row. */
+  menu: (server: string) => ReactNode;
+  /** Null: this App cannot have another account. */
+  add: { busy: boolean; start: () => void } | null;
+}
+
+/** The accounts of one App, through Composio and MCP together (Figma G81, G85). */
 export function AppAccounts({
   legend,
   toolkit,
   name,
   app,
-  others = 0,
   flow,
   disconnect,
-  signInName = name,
-  action,
-  empty,
+  mcp,
 }: {
   legend: string;
   toolkit: string;
   name: string;
   app: AppConnection | undefined;
-  /** Accounts on the other connection path. The limit counts them too. */
-  others?: number;
   flow: ConnectFlow;
   disconnect: DisconnectAccount;
-  /** The name of the App in the label of `Sign in`. */
-  signInName?: string;
-  action?: ReactNode;
-  /** The row before the first sign-in starts. */
-  empty?: ListSectionItem;
+  /** For an App that connects through its MCP server. `Add account` then uses this path. */
+  mcp?: McpAccounts;
 }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const added = useNewAccount(app, flow.loaded);
-  if (!app) return empty ? <ListSection legend={legend} items={[empty]} /> : null;
+  if (!app) return null;
   const accounts = appAccounts(app);
   // Only the first sign-in shows before its end. `Add account` starts the other ones again.
   const shown = accounts.length > 0 ? accounts : allAppAccounts(app).slice(0, 1);
-  const count = accounts.length + others;
+  const count = accounts.length;
+  const signInName = mcp ? `${name} through Composio` : name;
   const isFull = count >= MAX_APP_ACCOUNTS;
   const several = accounts.length > 1;
   const row = (account: AppAccount): ListSectionItem => {
     const label = appAccountLabel(account, name);
-    const connected = account.status === "connected";
-    const problem = connectionProblem(account);
+    const { server } = account;
+    const problem = mcp && server ? mcp.problem(server) : connectionProblem(account);
+    const connected = mcp && server ? problem === null : account.status === "connected";
     const address = account.name === null ? null : account.identity;
+    // On the page of an MCP App, only the other path says its source.
+    const source = mcp && !server ? "Composio · " : "";
     return {
       id: account.id || "account",
       title: label,
       description: connected ? (
-        (address ?? (account.connectedAt ? `Connected ${relativeDay(account.connectedAt)}` : "Connected"))
+        source + (address ?? (account.connectedAt ? `Connected ${relativeDay(account.connectedAt)}` : "Connected"))
       ) : (
         <Text as="span" className="text-destructive">
-          {address ? `${address} · ${problem}` : problem}
+          {source + (address ? `${address} · ${problem}` : problem)}
         </Text>
       ),
       actions: (
         <Box className="flex flex-row items-center gap-1">
-          {connected ? null : (
+          {mcp && server ? (
+            mcp.action(server, several ? label : null)
+          ) : connected ? null : (
             <ConnectButton
               label="Sign in"
               name={several ? `${signInName} as ${label}` : signInName}
@@ -181,6 +198,7 @@ export function AppAccounts({
               />
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => setRenaming(account.id)}>Rename</DropdownMenuItem>
+                {mcp && server ? mcp.menu(server) : null}
                 <DropdownMenuItem variant="destructive" onSelect={() => disconnect.ask(app, account)}>
                   Disconnect
                 </DropdownMenuItem>
@@ -191,7 +209,11 @@ export function AppAccounts({
       ),
     };
   };
-  const adding = flow.isBusy(toolkit, { add: true });
+  const composio = {
+    busy: flow.isBusy(toolkit, { add: true }),
+    start: () => (flow.connecting ? undefined : flow.connect(toolkit, { add: true })),
+  };
+  const add = mcp ? mcp.add : composio;
   // An account without an ID is from a server that has no second account.
   const canAdd = !isFull && accounts.length > 0 && accounts.every((a) => a.id);
   const renamed = accounts.find((a) => a.id === renaming);
@@ -200,24 +222,17 @@ export function AppAccounts({
       <ListSection
         legend={legend}
         action={
-          <Box className="flex flex-row items-center gap-2">
-            {count > 0 ? (
-              <Text className="text-sm text-muted-foreground">{`${count} of ${MAX_APP_ACCOUNTS}`}</Text>
-            ) : null}
-            {action}
-          </Box>
+          count > 0 ? <Text className="text-sm text-muted-foreground">{`${count} of ${MAX_APP_ACCOUNTS}`}</Text> : null
         }
         items={[
           ...shown.map(row),
-          ...(canAdd
+          ...(canAdd && add
             ? [
                 {
                   id: "add",
                   media: <Icon as={Plus} className="size-4" />,
                   title: "Add account",
-                  ...(adding
-                    ? { value: "Waiting…" }
-                    : { onSelect: () => (flow.connecting ? undefined : flow.connect(toolkit, { add: true })) }),
+                  ...(add.busy ? { value: "Waiting…" } : { onSelect: add.start }),
                 },
               ]
             : []),

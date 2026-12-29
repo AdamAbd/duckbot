@@ -75,7 +75,7 @@ export type SessionAccounts = Readonly<Record<string, ReadonlyArray<string>>>;
 const MAX_LINK_ACCOUNTS = 10;
 
 /** One line of plain text, or null. A vendor can put control and direction characters in a name. */
-function identityOf(value: unknown): string | null {
+export function oneLine(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const text = value
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ")
@@ -113,6 +113,8 @@ export interface BotAppAccount {
   connectedAt: number | null;
   /** When Duck Bot got the account. A new sign-in does not change it. */
   createdAt?: number;
+  /** Only for `mcp`: each tool name of this account starts with it (`mcpToolName`). */
+  toolPrefix?: string;
 }
 
 /** All accounts of one App that a Bot can use, through both connection paths. */
@@ -272,7 +274,7 @@ export class ComposioClient {
           id: item.id,
           toolkit: item.toolkit.slug.toLowerCase(),
           active: item.status?.toUpperCase() === "ACTIVE" && item.is_disabled !== true,
-          identity: identityOf(item.state?.val?.displayName),
+          identity: oneLine(item.state?.val?.displayName),
         });
       }
       cursor = res.next_cursor || null;

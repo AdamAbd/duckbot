@@ -163,6 +163,8 @@ export const appAccounts = sqliteTable(
     name: text("name"),
     /** Who signed in, as the vendor says it, for example an email address. Personal data and untrusted text: never log it. */
     identity: text("identity"),
+    /** Only for `mcp`: SHA-256 of the account at the vendor, from its ID token. Null: the vendor gave no stable identity (#238). */
+    vendorSubject: text("vendor_subject"),
     /** Null for `mcp`: the row in `mcp_servers` has the status. */
     status: text("status", { enum: ["connected", "needs-sign-in", "error"] }),
     /** The one Composio account that calls can use. Null: no sign-in finished. */

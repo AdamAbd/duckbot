@@ -1223,6 +1223,9 @@ export function useApps() {
   return useAuthQuery({ queryKey: queryKeys.apps, queryFn: () => api.listApps() });
 }
 
+/** An account can be through the MCP server of its App. That list has its name and its status. */
+const refreshMcpAccounts = (qc: QueryClient) => qc.invalidateQueries({ queryKey: queryKeys.mcp, exact: true });
+
 /** What one App can do, by Action Class. It needs no Composio Key. */
 export function useApp(toolkit: string) {
   const api = useApiClient();
@@ -1246,7 +1249,10 @@ export function useRenameAppAccount(toolkit: string) {
     // The name is private.
     gcTime: 0,
     networkMode: "always",
-    onSuccess: (data) => qc.setQueryData(queryKeys.apps, data),
+    onSuccess: async (data) => {
+      qc.setQueryData(queryKeys.apps, data);
+      await refreshMcpAccounts(qc);
+    },
   });
 }
 
@@ -1295,7 +1301,8 @@ export function useDisconnectAppAccount() {
     onSuccess: (data) => qc.setQueryData(queryKeys.apps, data),
     // A `Disconnect` that stops in the middle can already change the status of the account.
     onError: () => qc.invalidateQueries({ queryKey: queryKeys.apps }),
-    onSettled: () => {
+    onSettled: async () => {
+      await refreshMcpAccounts(qc);
       void refreshBotSettings(qc);
       void qc.invalidateQueries({ queryKey: ["routines"] });
       void qc.invalidateQueries({ predicate: ({ queryKey: [a, , b] }) => a === "bots" && b === "routines" });

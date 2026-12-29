@@ -13,6 +13,8 @@ export function AppKeyDialog({
   app,
   appKey,
   server,
+  add: isMore = false,
+  several = false,
   onClose,
   onConnected,
 }: {
@@ -20,6 +22,10 @@ export function AppKeyDialog({
   appKey: { page: string; host: string };
   /** The connection that gets a new key. */
   server: McpServerInfo | undefined;
+  /** Another account of the App. */
+  add?: boolean;
+  /** The App has more than one account, so the request says which one gets the key. */
+  several?: boolean;
   onClose: () => void;
   onConnected: (server: string) => void;
 }) {
@@ -36,7 +42,13 @@ export function AppKeyDialog({
     busy.current = true;
     setInvalid(false);
     try {
-      const answer = await add.mutateAsync({ app: app.toolkit, signIn: platform.kind === "web" ? "web" : "app", key });
+      const answer = await add.mutateAsync({
+        app: app.toolkit,
+        signIn: platform.kind === "web" ? "web" : "app",
+        key,
+        ...(isMore ? { add: true as const } : {}),
+        ...(server && several ? { server: server.id } : {}),
+      });
       onClose();
       if ("status" in answer && !server) onConnected(answer.id);
     } catch {

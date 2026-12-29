@@ -56,6 +56,16 @@ describe("An App with a Composio account and an MCP account", () => {
     });
   });
 
+  it("an MCP call never moves to another MCP account of the App (#238)", async () => {
+    const found = { ...both, accounts: [account("acc_m", "mcp"), account("acc_n", "mcp", { name: "Home" })] };
+    // The tool belongs to `acc_m`.
+    const refusal = { kind: "refuse", text: expect.stringContaining("find_mcp_tools") };
+    expect(await accountOfCall(port(found, { chosen: () => ["acc_n"] }), mcp, "c1")).toMatchObject(refusal);
+    const answered = () => ({ account: "acc_n", question: true });
+    expect(await accountOfCall(port(found, { answered }), mcp, "c1")).toMatchObject(refusal);
+    expect(await accountOfCall(port(found, { request: () => "In Home" }), mcp, "c1")).toMatchObject({ kind: "ask" });
+  });
+
   it("a custom MCP server has no account, and an App without an account does not run", async () => {
     expect(await accountOfCall(port(null), mcp, "c1")).toBeNull();
     expect(await approvedAccount(port(null), mcp)).toBeNull();

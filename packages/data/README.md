@@ -98,7 +98,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `getAppsWebhook` | `GET /api/apps/webhook` | Trigger webhook URL. The signing secret goes in Vault as `COMPOSIO_WEBHOOK_SECRET`. |
 | `composioWebhook` | `POST /api/webhooks/composio/:hookId` | Server to server (Standard Webhooks signature). Not for Surfaces. |
 | `listMcpServers` | `GET /api/mcp` | Custom HTTPS MCP servers and tools. |
-| `addMcpServer` | `POST /api/mcp` | Add a server and discover tools. Tools stay off until their class is confirmed. |
+| `addMcpServer` | `POST /api/mcp` | Add a server and discover tools. Tools stay off until their class is confirmed. For an App of the catalog, `add: true` connects one more account, and `server` gives a new key to one account. `409` at five accounts. |
 | `confirmMcpTools` | `PUT /api/mcp/:id/tools` | Confirm or clear the Action Class of each tool. |
 | `refreshMcpServer` | `POST /api/mcp/:id/refresh` | Discover tools again. |
 | `removeMcpServer` | `DELETE /api/mcp/:id` | Remove a server. |

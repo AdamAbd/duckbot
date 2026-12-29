@@ -25,6 +25,7 @@ import {
   ConfirmMcpToolsInput,
   CreateSecretRequestInput,
   APP_CATALOG,
+  appAccountLabel,
   appAccountLimitText,
   appConnectionType,
   ConnectAppInput,
@@ -191,6 +192,7 @@ import {
 import { type McpProblem, McpProblemError } from "../mcp/problem";
 import type { McpToolRef, McpTurnTool } from "../tools/builtin";
 import { mcpToolName, mcpToolPrefix, prefixesOfOldServers } from "../mcp/tool-names";
+import { type VendorAccount, vendorAccount } from "../mcp/vendor-account";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import type { SkillReviewPayload } from "../skills/github";
 import { openSecret, resolveMasterKey, type SealedSecret, sealSecret, secretAad } from "../permissions/vault-crypto";
@@ -286,6 +288,8 @@ interface StoredMcpSignIn extends McpSignInPlan {
   sessionId: string;
   /** The client is from the User. */
   ownClient?: boolean;
+  /** Another account of an App that has one. */
+  add?: boolean;
 }
 
 /** Names in the encryption of the two sealed values, so that one cannot stand in for the other. */
@@ -2741,6 +2745,13 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.db.select().from(appAccounts).where(mine).orderBy(appAccounts.createdAt).all();
   }
 
+  /** The finished accounts of an App, through Composio and MCP together. The oldest is first. */
+  private accountsOf(app: string): AppAccountRow[] {
+    const { appAccounts } = schema;
+    const rows = this.db.select().from(appAccounts).where(eq(appAccounts.app, app)).orderBy(appAccounts.createdAt);
+    return rows.all().filter(isAppAccount);
+  }
+
   /** The account that Bots use without a choice of the User, else the oldest one. */
   private firstAccount(rows: AppAccountRow[]): AppAccountRow | undefined {
     const accounts = rows.filter(isAppAccount);
@@ -2749,9 +2760,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** Composio and MCP accounts together. A sign-in that did not finish does not count, so nothing holds a place. */
   private hasRoom(app: string): boolean {
-    const { appAccounts } = schema;
-    const rows = this.db.select().from(appAccounts).where(eq(appAccounts.app, app)).all();
-    return rows.filter(isAppAccount).length < MAX_APP_ACCOUNTS;
+    return this.accountsOf(app).length < MAX_APP_ACCOUNTS;
   }
 
   private requireRoom(app: string): void {
@@ -2782,8 +2791,9 @@ export class UserHub extends Agent<HarnessEnv> {
         return [{ ...account, status: row.status ?? "error" }];
       }
       const server = serverId && this.db.select().from(mcpServers).where(eq(mcpServers.id, serverId)).get();
-      if (!server || !isMcpServerOn(server.id, bot)) return [];
-      return [{ ...account, status: this.mcpStatus(server) }];
+      if (!server || !isMcpServerOn({ id: server.id, onForBots: row.onForBots }, bot)) return [];
+      const toolPrefix = server.toolPrefix ?? mcpToolPrefix(server);
+      return [{ ...account, status: this.mcpStatus(server), toolPrefix }];
     });
     const server = "serverId" in target ? usable.find((a) => a.serverId === target.serverId) : undefined;
     const toolkit =
@@ -2841,14 +2851,54 @@ export class UserHub extends Agent<HarnessEnv> {
     }
   }
 
-  /** An MCP server gives no identity, so only this time says that the account can be a different one (#233). */
-  private signedInAgain(mcpServerId: string, now: number): void {
+  /** Saves a new server. For an App it is a new account: only the first one of the App is on for the Bots (#238). */
+  private insertMcpServer(values: typeof schema.mcpServers.$inferInsert, who?: VendorAccount): void {
+    const onForBots = !values.catalogId || this.accountsOf(values.catalogId).length === 0;
+    this.db.insert(schema.mcpServers).values(values).run();
+    this.matchMcpAccounts();
     const { appAccounts } = schema;
+    const account = { onForBots, identity: who?.identity ?? null, vendorSubject: who?.subject ?? null };
+    this.db.update(appAccounts).set(account).where(eq(appAccounts.mcpServerId, values.id)).run();
+  }
+
+  /** Most vendors give no identity. Then only this time says that the account can be a different one (#233). */
+  private signedInAgain(mcpServerId: string, now: number, who?: VendorAccount): void {
+    const { appAccounts } = schema;
+    const account = { identity: who?.identity ?? null, vendorSubject: who?.subject ?? null };
     this.db
       .update(appAccounts)
-      .set({ connectedAt: now, updatedAt: now })
+      .set({ connectedAt: now, updatedAt: now, ...account })
       .where(eq(appAccounts.mcpServerId, mcpServerId))
       .run();
+  }
+
+  private accountOfServer(mcpServerId: string): AppAccountRow | undefined {
+    const { appAccounts } = schema;
+    return this.db.select().from(appAccounts).where(eq(appAccounts.mcpServerId, mcpServerId)).get();
+  }
+
+  /** The name of a server in a message. An App with more accounts also says which one it is. */
+  private mcpLabel({ id, name, catalogId }: Pick<McpServerRow, "id" | "name" | "catalogId">): string {
+    const account = catalogId ? this.accountOfServer(id) : undefined;
+    return account && this.accountsOf(account.app).length > 1 ? `${name} (${appAccountLabel(account, name)})` : name;
+  }
+
+  /**
+   * Accounts from before #238 have no `vendorSubject`. When the saved tokens still have the ID token, it says who
+   * signed in. No tokens go to the vendor.
+   */
+  private async findOldVendorAccounts(app: string): Promise<void> {
+    const { appAccounts } = schema;
+    for (const { id, mcpServerId, vendorSubject } of this.accountsOf(app)) {
+      const row = mcpServerId && vendorSubject === null ? this.findMcpRow(mcpServerId) : undefined;
+      if (!row?.oauth) continue;
+      const saved = await this.unseal<McpOAuthConnection>(row.oauth, row.id, MCP_OAUTH).catch(() => null);
+      const who = saved && (await vendorAccount(saved, this.userId));
+      // A new sign-in can finish during the decryption.
+      if (!who?.subject || oauthVersion(this.findMcpRow(row.id)) !== oauthVersion(row)) continue;
+      const values = { vendorSubject: who.subject, identity: who.identity };
+      this.db.update(appAccounts).set(values).where(eq(appAccounts.id, id)).run();
+    }
   }
 
   private toApp(app: string, rows: AppAccountRow[]): AppConnection {
@@ -3044,7 +3094,7 @@ export class UserHub extends Agent<HarnessEnv> {
           notAdded.add(row.app);
           continue;
         }
-        onForBots = !this.composioAccounts(row.app).some(isAppAccount);
+        onForBots = this.accountsOf(row.app).length === 0;
       }
       save({
         status: "connected",
@@ -3094,7 +3144,7 @@ export class UserHub extends Agent<HarnessEnv> {
   async renameAppAccount(toolkit: string, id: string, raw: unknown): Promise<AppConnection[]> {
     return rpc(() => {
       const { name } = RenameAppAccountInput.parse(raw);
-      const accounts = this.composioAccounts(toolkit).filter(isAppAccount);
+      const accounts = this.accountsOf(toolkit);
       if (!accounts.some((a) => a.id === id)) throw codedError("not_found", "This account is not there any more.");
       const taken = accounts.some((a) => a.id !== id && name !== null && a.name?.toLowerCase() === name.toLowerCase());
       if (taken) throw new HubConflictError(`Another ${appName(toolkit)} account has this name.`);
@@ -3118,11 +3168,13 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   /**
-   * The first step of `Disconnect` for one account: Composio deletes it, and no call can use it. The record stays until
-   * its Routines and Triggers pause, so a stop in the middle is safe to repeat.
+   * The first step of `Disconnect` for one account: Composio deletes it, or the tokens of its MCP server go, and no call
+   * can use it. The record stays until its Routines and Triggers pause, so a stop in the middle is safe to repeat.
    */
   async endAppAccount(toolkit: string, id: string): Promise<void> {
     return rpc(async () => {
+      const server = this.accountsOf(toolkit).find((a) => a.id === id)?.mcpServerId;
+      if (server) await this.endMcpSignIn(server, false);
       if (this.composioAccounts(toolkit).some((a) => a.id === id)) await this.deleteAtComposio(id);
     });
   }
@@ -3133,6 +3185,8 @@ export class UserHub extends Agent<HarnessEnv> {
    */
   async removeAppAccount(toolkit: string, id: string): Promise<void> {
     return rpc(async () => {
+      const server = this.accountsOf(toolkit).find((a) => a.id === id)?.mcpServerId;
+      if (server) await this.removeCustomMcpServer(server);
       if (this.composioAccounts(toolkit).some((a) => a.id === id)) await this.removeAccount(id);
     });
   }
@@ -3356,7 +3410,7 @@ export class UserHub extends Agent<HarnessEnv> {
       {
         code: "mcp",
         server: row.id,
-        name: row.name,
+        name: this.mcpLabel(row),
         reason,
         resetsAt: resetsAt === null ? null : new Date(resetsAt).toISOString(),
       },
@@ -3592,7 +3646,13 @@ export class UserHub extends Agent<HarnessEnv> {
     return ended && row.oauthRenews === false ? "needs-sign-in" : row.status;
   }
 
+  /** Does the User sign in to this server on the page of the vendor? `Disconnect` can stop after it deleted the tokens. */
+  private hasSignIn({ oauth, catalogId, status }: McpServerRow): boolean {
+    return oauth !== null || (catalogId !== null && !mcpAppKey(catalogId) && status === "needs-sign-in");
+  }
+
   private toMcp(row: McpServerRow): McpServerInfo {
+    const account = row.catalogId ? this.accountOfServer(row.id) : undefined;
     const tools = (row.tools as StoredMcpTool[]).map((tool) => {
       const { inputSchema: _schema, annotations: _hints, ...t } = tool;
       return { ...t, version: toolVersion(tool) };
@@ -3605,10 +3665,17 @@ export class UserHub extends Agent<HarnessEnv> {
       app: row.catalogId,
       status: this.mcpStatus(row),
       authSecretName: row.authSecretName,
-      signedIn: row.oauth !== null,
+      signedIn: this.hasSignIn(row),
       clientId: row.oauthClientId,
       limit: limit && { resetsAt: limit.resetsAt === null ? null : new Date(limit.resetsAt).toISOString() },
       tools,
+      account: account && {
+        id: account.id,
+        name: account.name,
+        identity: account.identity,
+        onForBots: account.onForBots,
+        connectedAt: account.connectedAt === null ? null : new Date(account.connectedAt).toISOString(),
+      },
       createdAt: new Date(row.createdAt).toISOString(),
       updatedAt: new Date(row.updatedAt).toISOString(),
     };
@@ -3669,11 +3736,15 @@ export class UserHub extends Agent<HarnessEnv> {
     raw: unknown,
     start: McpSignInStart | null,
   ): Promise<McpServerInfo | McpSignIn | McpClientRequest> {
-    const { app: catalogId = null, key, ...input } = this.mcpServerInput(raw);
-    if (catalogId && mcpAppKey(catalogId)) return this.connectAppWithKey(catalogId, input, key);
+    const { app: catalogId = null, key, add, server, ...input } = this.mcpServerInput(raw);
+    if (catalogId && mcpAppKey(catalogId))
+      // The check for a key that another account has needs the final keys of the App.
+      return this.oneAtATime(`mcp-key:${catalogId}`, () =>
+        this.connectAppWithKey(catalogId, input, key, { add, server }),
+      );
     if (key) throw codedError("bad_request", "This App does not connect with a key");
     const requireNew = () => {
-      const problem = catalogId && this.mcpAppProblem(catalogId, input.name);
+      const problem = catalogId && this.mcpAppProblem(catalogId, input.name, add);
       if (problem) throw new HubConflictError(problem);
     };
     requireNew();
@@ -3703,7 +3774,7 @@ export class UserHub extends Agent<HarnessEnv> {
       row.tools = this.reviewTools(await client.listTools(), secrets);
     } catch (error) {
       if (start && input.signIn && !row.authSecretName && (error as { status?: number }).status === 401) {
-        const signIn = await this.startMcpSignIn(row, input.signIn, client.challenge, start, input.client);
+        const signIn = await this.startMcpSignIn(row, input.signIn, client.challenge, start, input.client, add);
         if (signIn) return signIn;
       }
       if (catalogId) {
@@ -3717,22 +3788,19 @@ export class UserHub extends Agent<HarnessEnv> {
       logEvent("warn", "mcp.discover_failed", { userId: this.userId, ...errorFields(error) });
     }
     requireNew();
-    this.db
-      .insert(schema.mcpServers)
-      .values({ ...row, status })
-      .run();
-    this.matchMcpAccounts();
+    if (add) throw new HubConflictError(`${input.name} needs no sign-in, so it has only one account.`);
+    this.insertMcpServer({ ...row, status });
     return this.toMcp({ ...row, status });
   }
 
   /** The User sends an address, or an App of the catalog. The address of an App comes only from the catalog. */
-  private mcpServerInput(raw: unknown): AddMcpServerInput & { app?: string; key?: McpAppKeyInput } {
+  private mcpServerInput(raw: unknown): AddMcpServerInput & Partial<Omit<ConnectMcpAppInput, "signIn" | "client">> {
     const chosen = ConnectMcpAppInput.safeParse(raw);
     if (!chosen.success) return AddMcpServerInput.parse(raw);
-    const { app, signIn, client, key } = chosen.data;
+    const { app, ...others } = chosen.data;
     const entry = mcpApp(app);
     if (!entry) throw codedError("bad_request", "This App does not connect through an MCP server");
-    return { app, name: entry.name, url: this.mcpAppUrl(app, entry.mcp.url), signIn, client, key };
+    return { app, name: entry.name, url: this.mcpAppUrl(app, entry.mcp.url), ...others };
   }
 
   private mcpAppUrl(app: string, url: string): string {
@@ -3743,17 +3811,23 @@ export class UserHub extends Agent<HarnessEnv> {
   /**
    * Connects an App with a key of the User, or replaces its key. The key must work first: a refused key saves
    * nothing, and an old connection stays as it was. The server keeps its id, so its tools and its Bots stay.
+   * `add`: another account. `server`: the account that gets the new key, which an App with more accounts needs.
    */
   private async connectAppWithKey(
     app: string,
     { name, url }: Pick<AddMcpServerInput, "name" | "url">,
     given: McpAppKeyInput | undefined,
+    { add, server: wanted }: Pick<ConnectMcpAppInput, "add" | "server">,
   ): Promise<McpServerInfo> {
     const { mcpServers } = schema;
     const key = mcpAppKey(app)!;
     if (!given) throw new HubConflictError(`${name} needs a key. Add it on the page of the App.`);
-    const find = () => this.db.select().from(mcpServers).where(eq(mcpServers.catalogId, app)).get();
+    const servers = () => this.db.select().from(mcpServers).where(eq(mcpServers.catalogId, app)).all();
+    const find = () => (add ? undefined : servers().find((s) => wanted === undefined || s.id === wanted));
     const before = find();
+    if (wanted !== undefined && !before) throw codedError("not_found", "This account is not there any more.");
+    if (!add && wanted === undefined && servers().length > 1)
+      throw new HubConflictError(`${name} has more than one account. Select the account that gets the key.`);
     if (!before) this.requireRoom(app);
     let value: string;
     if ("value" in given) value = given.value;
@@ -3761,6 +3835,12 @@ export class UserHub extends Agent<HarnessEnv> {
       if (!this.hasMcpKey({ authSecretName: given.secret, url }))
         throw new HubConflictError(`This Secret is not in Vault for ${new URL(url).host}.`);
       value = await this.resolveSecretValue(given.secret, url);
+    }
+    // The key is the only sign of the account that each vendor gives.
+    for (const other of servers()) {
+      if (other.id === before?.id || !other.authSecretName) continue;
+      const saved = await this.resolveSecretValue(other.authSecretName, url).catch(() => null);
+      if (saved === value) throw new HubConflictError(this.sameAccountText(this.accountOfServer(other.id), name));
     }
     // The pause after a limit is for one key. A different key has its own limit.
     if (before && this.mcpLimit(before) && this.hasMcpKey(before)) {
@@ -3784,6 +3864,7 @@ export class UserHub extends Agent<HarnessEnv> {
       else if (error instanceof McpAnswerError) what = "could not test this key. Check your account there.";
       throw new HubConflictError(`${name} ${what}`);
     }
+    let id = before?.id;
     const save = (authSecretName: string) => {
       const server = find();
       if (before && !server) throw new HubConflictError(`${name} was disconnected.`);
@@ -3801,14 +3882,10 @@ export class UserHub extends Agent<HarnessEnv> {
         this.db.update(mcpServers).set(values).where(eq(mcpServers.id, server.id)).run();
         this.signedInAgain(server.id, now);
       } else {
-        const id = `mcp_${crypto.randomUUID()}`;
+        id = `mcp_${crypto.randomUUID()}`;
         const toolPrefix = mcpToolPrefix({ id, name });
-        this.db
-          .insert(mcpServers)
-          .values({ id, name, url, catalogId: app, toolPrefix, createdAt: now, ...values })
-          .run();
+        this.insertMcpServer({ id, name, url, catalogId: app, toolPrefix, createdAt: now, ...values });
       }
-      this.matchMcpAccounts();
     };
     if ("secret" in given) save(given.secret);
     else {
@@ -3828,7 +3905,7 @@ export class UserHub extends Agent<HarnessEnv> {
         }
       }
     }
-    return this.toMcp(find()!);
+    return this.toMcp(this.mcpRow(id!));
   }
 
   /**
@@ -3858,12 +3935,36 @@ export class UserHub extends Agent<HarnessEnv> {
     return name;
   }
 
-  /** Why this App cannot get an MCP account. One App has one of them. More come with #238. */
-  private mcpAppProblem(app: string, name: string): string | null {
-    const { appAccounts } = schema;
-    const mine = and(eq(appAccounts.app, app), eq(appAccounts.path, "mcp"));
-    if (this.db.select().from(appAccounts).where(mine).get()) return `${name} is already connected.`;
+  /**
+   * Why this App cannot get a new MCP account. Without `add`, the User wants the first one: another sign-in can finish
+   * before this one, and an older client knows only one account.
+   */
+  private mcpAppProblem(app: string, name: string, add = false): string | null {
+    if (!add && this.accountsOf(app).some((a) => a.path === "mcp")) return `${name} is already connected.`;
     return this.hasRoom(app) ? null : appAccountLimitText(name);
+  }
+
+  private sameAccountText(account: AppAccountRow | undefined, app: string): string {
+    const label = account?.name ?? account?.identity;
+    return `This ${app} account is already connected${label ? ` as ${label}` : ""}.`;
+  }
+
+  /**
+   * Where a finished sign-in to an App goes (#238). `server`: the account that the User wanted to sign in to again.
+   * With another account of the vendor, it must not get the place, the tools and the Bots of that one.
+   */
+  private placeOfMcpSignIn(
+    { id, name, catalogId }: { id: string; name: string; catalogId: string },
+    { subject }: VendorAccount,
+    add: boolean | undefined,
+  ): { problem: string } | { isOther: boolean } {
+    const accounts = this.accountsOf(catalogId);
+    const mine = accounts.find((a) => a.mcpServerId === id);
+    const same = subject === null ? undefined : accounts.find((a) => a !== mine && a.vendorSubject === subject);
+    if (same) return { problem: this.sameAccountText(same, name) };
+    const isOther = !!mine?.vendorSubject && subject !== null && mine.vendorSubject !== subject;
+    const problem = !mine || isOther ? this.mcpAppProblem(catalogId, name, add || isOther) : null;
+    return problem ? { problem } : { isOther };
   }
 
   private async startMcpSignIn(
@@ -3872,6 +3973,7 @@ export class UserHub extends Agent<HarnessEnv> {
     challenge: McpChallenge,
     { sessionId, redirectUrl, clientMetadataUrl }: McpSignInStart,
     client?: McpClientInput | "ask",
+    add?: boolean,
   ): Promise<McpSignIn | McpClientRequest | null> {
     const { id, name, url, catalogId } = server;
     // The callback finds the sign-in with the id. The random part proves that it comes from this sign-in.
@@ -3887,7 +3989,7 @@ export class UserHub extends Agent<HarnessEnv> {
       return { needsClientId: true, callbackUrl: redirectUrl, issuer, clientPage: mcpClientPage(url) };
     });
     if (!page || "needsClientId" in page) return page;
-    const stored: StoredMcpSignIn = { ...page.plan, state, sessionId, ownClient: client !== undefined };
+    const stored: StoredMcpSignIn = { ...page.plan, state, sessionId, ownClient: client !== undefined, add };
     const sealed = await this.seal(stored, id, MCP_SIGN_IN);
     this.removeOldMcpSignIns();
     // Two sign-ins to one server have the same id. This time is different for each of them.
@@ -3915,7 +4017,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** The client that the User gave for this server, with the authorization server that it is for. */
   private async ownMcpClient({ id, oauth, oauthClientId }: McpServerRow): Promise<McpClientInput | undefined> {
-    if (oauthClientId === null) return undefined;
+    if (oauth === null || oauthClientId === null) return undefined;
     const { client, metadata } = await this.unseal<McpOAuthConnection>(oauth, id, MCP_OAUTH);
     return { id: client.client_id, secret: client.client_secret, issuer: metadata.issuer };
   }
@@ -3927,7 +4029,7 @@ export class UserHub extends Agent<HarnessEnv> {
   ): Promise<McpSignIn | McpClientRequest> {
     const { signIn: surface, client: given } = McpSignInAgainInput.parse(raw);
     const row = this.mcpRow(id);
-    if (!row.oauth) throw new HubConflictError("This server has no sign-in page");
+    if (!this.hasSignIn(row)) throw new HubConflictError("This server has no sign-in page");
     if (this.mcpLimit(row)) throw new HubConflictError(`${row.name} reached its limit. Try again later.`);
     // Only a request without a token gives the data of the sign-in.
     const client = this.mcpClientWith(row, null);
@@ -3996,6 +4098,7 @@ export class UserHub extends Agent<HarnessEnv> {
       state,
       sessionId: startedBy,
       ownClient,
+      add,
       ...plan
     } = await this.unseal<StoredMcpSignIn>(row.sealed, id, MCP_SIGN_IN);
     const same = timingSafeEqual(state, answer.state);
@@ -4017,6 +4120,12 @@ export class UserHub extends Agent<HarnessEnv> {
       const found = await this.mcpClientWith(row, token).listTools();
       const oauth = await this.seal(connection, id, MCP_OAUTH);
       const oauthClientId = ownClient ? connection.client.client_id : null;
+      const { catalogId } = row;
+      const who = catalogId ? await vendorAccount(connection, this.userId) : undefined;
+      if (catalogId && who?.subject) await this.findOldVendorAccounts(catalogId);
+      // The sealed value belongs to one ID. No `await` comes after this, so prepare the one of another account too.
+      const otherId = `mcp_${crypto.randomUUID()}`;
+      const otherOauth = who?.subject ? await this.seal(connection, otherId, MCP_OAUTH) : null;
       const server = this.findMcpRow(id);
       // `Back` deletes the row, and a newer sign-in replaces it. Then nothing is saved.
       const finished = this.db.delete(mcpSignIns).where(thisSignIn).returning({ id: mcpSignIns.id }).all();
@@ -4034,21 +4143,31 @@ export class UserHub extends Agent<HarnessEnv> {
         tools: this.reviewTools(found, secrets, server?.tools as StoredMcpTool[] | undefined),
         updatedAt: now,
       };
-      // Two sign-ins to one App can run at the same time. The first one counts. Duck Bot does not revoke the
-      // tokens of the second one: at some vendors this also ends the first one, for the same account.
-      const problem = !server && row.catalogId ? this.mcpAppProblem(row.catalogId, row.name) : null;
-      if (problem) {
+      const fail = (problem: string): McpSignInStatus => {
         this.db
           .insert(mcpSignIns)
           .values({ ...row, status: "failed", sealed: null, problem })
           .run();
         return { id, status: "failed", problem };
+      };
+      const place = catalogId && who ? this.placeOfMcpSignIn({ ...row, catalogId }, who, add) : { isOther: false };
+      // Two sign-ins to one App can run at the same time. Without `add`, the first one counts. Duck Bot does not revoke
+      // the tokens of a refused one: at some vendors this also ends the other sign-in of the same account.
+      if ("problem" in place) return fail(place.problem);
+      const { name, url } = row;
+      if (place.isOther) {
+        const tools = this.reviewTools(found, secrets);
+        const toolPrefix = mcpToolPrefix({ id: otherId, name });
+        const other = { ...values, id: otherId, name, url, catalogId, toolPrefix, oauth: otherOauth, tools };
+        this.insertMcpServer({ ...other, createdAt: now }, who);
+        logEvent("info", "mcp.other_account_added", { userId: this.userId, serverId: otherId });
+        return fail(`You signed in to a different ${name} account, so Duck Bot added it as a new one.`);
       }
       if (server) {
         this.db.update(schema.mcpServers).set(values).where(eq(schema.mcpServers.id, id)).run();
-        this.signedInAgain(id, now);
+        this.signedInAgain(id, now, who);
         // A different client ID ends the old connection, also at the vendor.
-        if (server.oauthClientId !== oauthClientId)
+        if (server.oauth && server.oauthClientId !== oauthClientId)
           this.ctx.waitUntil(
             this.unseal<McpOAuthConnection>(server.oauth, id, MCP_OAUTH).then(
               (old) => this.revokeInBackground(id, old),
@@ -4056,19 +4175,10 @@ export class UserHub extends Agent<HarnessEnv> {
             ),
           );
       } else
-        this.db
-          .insert(schema.mcpServers)
-          .values({
-            id,
-            name: row.name,
-            url: row.url,
-            catalogId: row.catalogId,
-            toolPrefix: mcpToolPrefix(row),
-            createdAt: now,
-            ...values,
-          })
-          .run();
-      this.matchMcpAccounts();
+        this.insertMcpServer(
+          { id, name, url, catalogId, toolPrefix: mcpToolPrefix(row), createdAt: now, ...values },
+          who,
+        );
       logEvent("info", "mcp.sign_in_finished", { userId: this.userId, serverId: id });
       return { id, status: "connected", problem: null };
     } catch (error) {
@@ -4142,6 +4252,11 @@ export class UserHub extends Agent<HarnessEnv> {
    * vendor one time to end the sign-in, and the User does not wait for the answer.
    */
   async removeCustomMcpServer(id: string): Promise<boolean> {
+    return this.endMcpSignIn(id, true);
+  }
+
+  /** `remove`: also the server and its tools. Else they stay, and no call can use them. */
+  private async endMcpSignIn(id: string, remove: boolean): Promise<boolean> {
     const row = this.findMcpRow(id);
     if (!row) return false;
     let connection = row.oauth
@@ -4151,8 +4266,15 @@ export class UserHub extends Agent<HarnessEnv> {
     // A refresh can finish during the decryption.
     if (last?.oauth && oauthVersion(last) !== oauthVersion(row))
       connection = await this.unseal<McpOAuthConnection>(last.oauth, id, MCP_OAUTH).catch(() => null);
-    this.db.delete(schema.mcpServers).where(eq(schema.mcpServers.id, id)).run();
-    this.matchMcpAccounts();
+    const { mcpServers } = schema;
+    if (remove) {
+      this.db.delete(mcpServers).where(eq(mcpServers.id, id)).run();
+      this.matchMcpAccounts();
+    } else {
+      const ended = { oauth: null, oauthClientId: null, oauthExpiresAt: null, oauthRenews: null, authSecretName: null };
+      const values = { ...ended, oauthRefreshSentAt: null, status: "needs-sign-in" as const };
+      this.db.update(mcpServers).set(values).where(eq(mcpServers.id, id)).run();
+    }
     this.db.delete(schema.mcpSignIns).where(eq(schema.mcpSignIns.id, id)).run();
     if (connection) this.revokeInBackground(id, connection);
     return true;
@@ -4171,11 +4293,15 @@ export class UserHub extends Agent<HarnessEnv> {
       if (status !== "connected" && !(ended && row.oauth && status === "needs-sign-in")) continue;
       const tools = row.tools as StoredMcpTool[];
       const prefix = row.toolPrefix ?? mcpToolPrefix(row);
+      const account = row.catalogId ? this.accountOfServer(row.id) : undefined;
+      const label = account && this.accountsOf(account.app).length > 1 ? appAccountLabel(account, row.name) : null;
       for (const t of tools) {
         if (!t.actionClass) continue;
         out.push({
           serverId: row.id,
           serverName: row.name,
+          account: label,
+          onForBots: account?.onForBots ?? true,
           toolName: mcpToolName(prefix, t.name),
           name: t.name,
           description: t.description,

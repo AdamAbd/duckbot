@@ -12,10 +12,13 @@ import {
 import {
   ACTION_CLASSES,
   ACTION_CLASS_LABELS,
+  MAX_APP_ACCOUNTS,
+  allAppAccounts,
+  appAccountLabel,
+  appAccounts,
   appSource,
   appStateOfBot,
-  isAppOnForBot,
-  isMcpServerOn,
+  appsOfUser,
   type AppCatalogItem,
   type AppConnection,
   type McpClientInput,
@@ -25,25 +28,20 @@ import {
   Box,
   Button,
   DetailHeader,
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuTrigger,
-  Icon,
   InlineEmpty,
   ListSection,
   LogoTile,
   Text,
   type ListSectionItem,
 } from "@duckbot/ui";
-import { Ellipsis } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { appPrompts } from "../app-prompts";
-import { appLogo, mcpServerProblem, relativeDay } from "../catalog";
-import { ConfirmDialog, LoadingRows, RetryButton, errorMessage, failedToLoad } from "../parts";
-import { ConnectButton, DisconnectDialog, useConnectFlow, useSyncConnections } from "./app-connect";
-import { AppAccounts } from "./app-accounts";
-import { onlyAccount, useDisconnectAccount } from "./disconnect-account";
+import { appLogo, mcpServerProblem } from "../catalog";
+import { LoadingRows, RetryButton, errorMessage, failedToLoad } from "../parts";
+import { ConnectButton, useConnectFlow, useSyncConnections, type ConnectFlow } from "./app-connect";
+import { AppAccounts, NameDialog, type McpAccounts } from "./app-accounts";
+import { useDisconnectAccount } from "./disconnect-account";
 import { AppKeyDialog } from "./app-key";
 import { Example, TriggerWebhook, toolCount, toolRow } from "./app-parts";
 import { BotsOfApp } from "./bots-of-app";
@@ -51,6 +49,8 @@ import { hasAccountSwitches } from "../../bot/pages/app-switches";
 import { Prompts, UsedBy, useBotsWith, usePromptChat } from "./detail-parts";
 import { ClientIdForm, useClientIdRequest } from "./mcp-client-id";
 import { SignInCard, useSignIn } from "./mcp-sign-in";
+
+const hasConfirmedTool = (server: McpServerInfo) => server.tools.some((t) => t.actionClass !== null);
 
 /** The tools of the server by the Action Class that the User confirmed. */
 function confirmedTools(server: McpServerInfo): ListSectionItem[] {
@@ -75,10 +75,13 @@ function confirmedTools(server: McpServerInfo): ListSectionItem[] {
 
 function WhatItCanDo({
   server,
+  several,
   details,
   onReview,
 }: {
   server: McpServerInfo | undefined;
+  /** The App has more than one MCP account, and each one has its own tools. */
+  several: boolean;
   details: ReturnType<typeof useApp>;
   onReview: (server: string) => void;
 }) {
@@ -94,7 +97,11 @@ function WhatItCanDo({
           }
           items={confirmedTools(server)}
         />
-        <Text className="text-sm text-muted-foreground">The Policy of each Bot decides what it can do on its own.</Text>
+        <Text className="text-sm text-muted-foreground">
+          {several
+            ? `These are the tools of ${appAccountLabel(server.account ?? { name: null, identity: null }, server.name)}. You review the tools of each account.`
+            : "The Policy of each Bot decides what it can do on its own."}
+        </Text>
       </Box>
     );
   if (failedToLoad(details))
@@ -128,90 +135,60 @@ function WhatItCanDo({
 }
 
 /**
- * The connection of this App through Composio. It stays until the User changes it. Without one, the User can
- * add it for Triggers, because the MCP server sends no events.
+ * Another account through Composio. The User needs it only for Triggers, because the MCP server sends no events. The
+ * account is then in the list of the App.
  */
-function ThroughComposio({
+function TriggersThroughComposio({
   app,
   connection,
-  server,
+  flow,
 }: {
   app: AppCatalogItem;
   connection: AppConnection | undefined;
-  server: McpServerInfo | undefined;
+  flow: ConnectFlow;
 }) {
-  const apps = useApps();
-  const flow = useConnectFlow(apps.data);
-  const used = useBotsWith((settings) =>
-    connection ? isAppOnForBot(connection, settings) : !settings.disabledApps.includes(app.toolkit),
-  );
-  const [disconnecting, setDisconnecting] = useState<AppConnection | null>(null);
-  useSyncConnections(apps.data, flow.waiting !== null);
-  const name = `${app.name} through Composio`;
-  const stays = server ? `The ${appSource(app.name, "mcp")} stays connected.` : undefined;
-  const disconnect = useDisconnectAccount(stays && `They also lose the Triggers of ${app.name}. ${stays}`);
-  const only = connection ? onlyAccount(connection) : null;
+  const isMore = connection !== undefined && appAccounts(connection).length > 0;
   return (
-    <>
-      <AppAccounts
-        legend="Through Composio"
-        toolkit={app.toolkit}
-        name={app.name}
-        signInName={name}
-        app={connection}
-        others={server ? 1 : 0}
-        flow={flow}
-        disconnect={disconnect}
-        action={
-          connection ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={`Disconnect ${app.name} from Composio`}
-              loading={only !== null && disconnect.loading === only.id}
-              onClick={() => (only ? disconnect.ask(connection, only) : setDisconnecting(connection))}
-            >
-              Disconnect
-            </Button>
-          ) : null
-        }
-        empty={{
+    <ListSection
+      legend="Through Composio"
+      items={[
+        {
           id: "composio",
           title: "Triggers",
           description: `Only needed to wake a Bot when ${app.name} changes. Uses your Composio key.`,
-          actions: <ConnectButton label="Connect" name={name} toolkit={app.toolkit} flow={flow} />,
-        }}
-      />
-      {flow.error ? <Text className="text-sm text-destructive">{flow.error}</Text> : null}
-      {hasAccountSwitches(connection) ? (
-        <BotsOfApp legend="Bots through Composio" app={connection} />
-      ) : connection ? (
-        <UsedBy legend="Used through Composio by" used={used} view="apps" />
-      ) : null}
-      {flow.dialog}
-      {disconnect.dialog}
-      <DisconnectDialog
-        app={disconnecting}
-        {...(stays ? { description: `Bots lose the Composio tools and Triggers of ${app.name}. ${stays}` } : {})}
-        onClose={() => setDisconnecting(null)}
-      />
-    </>
+          actions: (
+            <ConnectButton
+              label="Connect"
+              name={`${app.name} through Composio`}
+              toolkit={app.toolkit}
+              flow={flow}
+              {...(isMore ? { input: { add: true } } : {})}
+            />
+          ),
+        },
+      ]}
+    />
   );
 }
 
+/** What a sign-in or a key is for: the first account, another one, or one that the User has. */
+type Target = { server?: McpServerInfo; add?: true };
+
 /** Connects the App, or signs in again. The User opens the page of the vendor with a click. */
-function useMcpConnect(app: AppCatalogItem, server: McpServerInfo | undefined, onReview: (server: string) => void) {
+function useMcpConnect(app: AppCatalogItem, onConnected: (server: string, isMore: boolean) => void) {
   const platform = usePlatform();
   const add = useAddMcpServer();
   const again = useSignInMcpServer();
   const cancel = useCancelMcpSignIn();
   const remove = useRemoveMcpServer();
-  const isNew = useRef(false);
+  const target = useRef<Target>({});
+  const [isAdding, setIsAdding] = useState(false);
   const clientId = useClientIdRequest();
   const flow = useSignIn((id) => {
     // A new sign-in keeps the confirmed tools, so the page shows the result.
-    if (isNew.current) onReview(id);
-    else flow.stop();
+    const { server, add: isMore } = target.current;
+    flow.stop();
+    if (!server) onConnected(id, isMore === true);
   });
   const onPage = useRef(true);
   useEffect(() => {
@@ -222,10 +199,12 @@ function useMcpConnect(app: AppCatalogItem, server: McpServerInfo | undefined, o
   }, []);
   const busy = useRef(false);
   const signIn = platform.kind === "web" ? "web" : "app";
-  const start = async (client?: McpClientInput | "change") => {
+  const start = async (to: Target, client?: McpClientInput | "change") => {
     if (busy.current) return;
     busy.current = true;
-    isNew.current = !server;
+    target.current = to;
+    const { server } = to;
+    setIsAdding(to.add === true);
     add.reset();
     again.reset();
     flow.stop();
@@ -233,13 +212,18 @@ function useMcpConnect(app: AppCatalogItem, server: McpServerInfo | undefined, o
     try {
       const answer = server
         ? await again.mutateAsync({ id: server.id, signIn, ...(client ? { client } : {}) })
-        : await add.mutateAsync({ app: app.toolkit, signIn, ...(typeof client === "object" ? { client } : {}) });
+        : await add.mutateAsync({
+            app: app.toolkit,
+            signIn,
+            ...(typeof client === "object" ? { client } : {}),
+            ...(to.add ? { add: true as const } : {}),
+          });
       if ("needsClientId" in answer) return clientId.ask(answer);
       clientId.close();
       if ("authorizationUrl" in answer) {
         if (onPage.current) flow.start(answer);
         else cancel.mutate(answer.id);
-      } else if (onPage.current) onReview(answer.id);
+      } else if (onPage.current) onConnected(answer.id, to.add === true);
       else remove.mutate(answer.id);
     } catch {
       // The page shows the error of the mutation.
@@ -248,22 +232,19 @@ function useMcpConnect(app: AppCatalogItem, server: McpServerInfo | undefined, o
     }
   };
   const failure = add.error ?? again.error;
+  const connecting = add.isPending || again.isPending || flow.opened;
+  const isBusy = connecting || flow.signIn !== null || clientId.state !== null;
   return {
     flow,
     clientId,
-    start: (client?: McpClientInput | "change") => void start(client),
-    connecting: add.isPending || again.isPending || flow.opened,
+    start: (to: Target, client?: "change") => void start(to, client),
+    /** The client ID is for the sign-in that asked for it. */
+    sendClient: (client: McpClientInput) => void start(target.current, client),
+    connecting,
+    /** One sign-in at a time. */
+    isBusy,
+    isAdding: isBusy && isAdding,
     error: flow.error ?? (failure ? errorMessage(failure) : null),
-  };
-}
-
-function serverRow(server: McpServerInfo): ListSectionItem {
-  const problem = mcpServerProblem(server);
-  return {
-    id: "account",
-    title: appSource(server.name, "mcp"),
-    description: `Connected ${relativeDay(server.createdAt)}`,
-    ...(problem ? { value: problem, valueTone: "destructive" as const } : {}),
   };
 }
 
@@ -280,17 +261,31 @@ export function McpAppDetailsPage({
   const apps = useApps();
   const servers = useMcpServers();
   const details = useApp(app.toolkit);
-  const server = servers.data?.find((s) => s.app === app.toolkit);
-  const connection = apps.data?.connections.find((c) => c.toolkit === app.toolkit);
-  const connect = useMcpConnect(app, server, onReview);
+  const mine = (servers.data ?? []).filter((s) => s.app === app.toolkit);
+  const ofApp = (list: McpServerInfo[]) =>
+    appsOfUser(apps.data?.connections ?? [], list).find((c) => c.toolkit === app.toolkit);
+  const connection = ofApp(mine);
+  // No Bot can use an account before the User confirmed one of its tools.
+  const reviewed = ofApp(mine.filter(hasConfirmedTool));
+  /** The account that waits for its name. The tool review comes after it. */
+  const [naming, setNaming] = useState<string | null>(null);
+  const connect = useMcpConnect(app, (id, isMore) => (isMore ? setNaming(id) : onReview(id)));
+  const flow = useConnectFlow(apps.data);
+  useSyncConnections(apps.data, flow.waiting !== null);
   const refresh = useRefreshMcpServer();
-  const remove = useRemoveMcpServer();
-  const [disconnecting, setDisconnecting] = useState(false);
-  const [askingKey, setAskingKey] = useState(false);
-  const used = useBotsWith((settings) => !server || isMcpServerOn(server.id, settings));
-  const usable = server?.status === "connected" && server.tools.some((t) => t.actionClass !== null);
-  const usedComposio = useBotsWith((settings) => !!connection && appStateOfBot(connection, settings) === "connected");
-  const chat = usePromptChat(usable ? used : usedComposio);
+  const [keyFor, setKeyFor] = useState<Target | null>(null);
+  const appKey = details.data?.mcp?.key;
+  const disconnect = useDisconnectAccount({
+    more: (all, account) => {
+      if (account.server) return appKey ? "The key stays in your Vault." : null;
+      const isLast = appAccounts(all).every((a) => a.server || a.id === account.id);
+      return isLast ? `They also lose the Triggers of ${app.name}.` : null;
+    },
+  });
+  const used = useBotsWith((settings) => !settings.disabledApps.includes(app.toolkit));
+  const chat = usePromptChat(
+    useBotsWith((settings) => !!reviewed && appStateOfBot(reviewed, settings) === "connected"),
+  );
   const { bot, openChat } = chat;
 
   if (failedToLoad(servers))
@@ -302,15 +297,13 @@ export function McpAppDetailsPage({
   if (!servers.data) return <LoadingRows rows={4} />;
 
   const prompts = appPrompts(app);
-  const canChat = usable || connection?.status === "connected";
+  const canChat = !!reviewed && allAppAccounts(reviewed).some((a) => a.status === "connected");
   const info = details.data?.mcp;
-  const appKey = info?.key;
-  // Without a sign-in, only a new key can repair the connection.
-  const needsKey = server?.status === "needs-sign-in" && !server.signedIn;
-  let signInLabel = server ? "Sign in" : "Connect";
-  if (needsKey) signInLabel = "Add key";
+  const server = mine.find((s) => s.status === "connected" && hasConfirmedTool(s)) ?? mine[0];
+  const sign = (to: Target) => (appKey ? setKeyFor(to) : connect.start(to));
+  const ofServer = (id: string) => mine.find((s) => s.id === id)!;
   let action;
-  if (usable)
+  if (server?.status === "connected" && hasConfirmedTool(server))
     action = (
       <Button size="sm" disabled={!bot} onClick={() => openChat()}>
         Try in chat
@@ -322,27 +315,83 @@ export function McpAppDetailsPage({
         Review tools
       </Button>
     );
-  else if (server?.status === "error")
-    action = (
-      <Button size="sm" disabled={refresh.isPending} onClick={() => refresh.mutate(server.id)}>
-        Try again
-      </Button>
-    );
-  else
+  else if (!server)
     action = (
       <Button
         size="sm"
-        disabled={
-          ((!server || needsKey) && !details.data) || connect.flow.signIn !== null || connect.clientId.state !== null
-        }
+        disabled={!details.data || (connect.isBusy && !connect.connecting)}
         loading={connect.connecting}
         loadingLabel="Connecting…"
-        aria-label={server && !needsKey ? `Sign in to ${app.name}` : `${signInLabel} ${app.name}`}
-        onClick={() => (appKey ? setAskingKey(true) : connect.start())}
+        aria-label={`Connect ${app.name}`}
+        // Beside an account through Composio, it is another account of the App.
+        onClick={() => sign({})}
       >
-        {signInLabel}
+        Connect
       </Button>
     );
+  const accounts: McpAccounts = {
+    problem: (id) => mcpServerProblem(ofServer(id)),
+    action: (id, label) => {
+      const row = ofServer(id);
+      const name = label === null ? app.name : `${app.name} as ${label}`;
+      if (row.status === "connected")
+        return label !== null && !hasConfirmedTool(row) ? (
+          <Button variant="outline" size="sm" aria-label={`Review tools of ${label}`} onClick={() => onReview(id)}>
+            Review tools
+          </Button>
+        ) : null;
+      if (row.status === "error")
+        return (
+          <Button
+            variant="outline"
+            size="sm"
+            {...(label === null ? {} : { "aria-label": `Try ${label} again` })}
+            disabled={refresh.isPending}
+            onClick={() => refresh.mutate(id)}
+          >
+            Try again
+          </Button>
+        );
+      // Without a sign-in, only a new key can repair the connection.
+      const needsKey = !row.signedIn;
+      return (
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={needsKey ? `Add key ${name}` : `Sign in to ${name}`}
+          disabled={needsKey ? !appKey : connect.isBusy}
+          onClick={() => (needsKey ? setKeyFor({ server: row }) : connect.start({ server: row }))}
+        >
+          {needsKey ? "Add key" : "Sign in"}
+        </Button>
+      );
+    },
+    menu: (id) => {
+      const row = ofServer(id);
+      return (
+        <>
+          <DropdownMenuItem onSelect={() => onReview(id)}>Review tools</DropdownMenuItem>
+          {row.clientId ? (
+            <DropdownMenuItem onSelect={() => connect.start({ server: row }, "change")}>
+              Change client ID
+            </DropdownMenuItem>
+          ) : null}
+          {appKey ? <DropdownMenuItem onSelect={() => setKeyFor({ server: row })}>Replace key</DropdownMenuItem> : null}
+        </>
+      );
+    },
+    // An App without a sign-in and without a key has only one account.
+    add:
+      mine.length > 0 && !mine.some((s) => s.signedIn || s.authSecretName !== null)
+        ? null
+        : {
+            busy: connect.isAdding,
+            start: () =>
+              connect.isBusy || !details.data ? undefined : sign(mine.length > 0 ? { add: true as const } : {}),
+          },
+  };
+  const named = connection && naming ? appAccounts(connection).find((a) => a.server === naming) : undefined;
+  const isFull = connection !== undefined && appAccounts(connection).length >= MAX_APP_ACCOUNTS;
   const error = connect.error ?? (refresh.error ? errorMessage(refresh.error) : null);
   return (
     <Box className="flex flex-col gap-6">
@@ -350,55 +399,54 @@ export function McpAppDetailsPage({
         media={<LogoTile app={appLogo(app.toolkit)} name={app.name} size={56} />}
         title={app.name}
         description={app.description}
-        action={
-          <Box className="flex flex-row items-center gap-2">
-            {action}
-            {server ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button variant="ghost" size="icon-sm" aria-label={`${app.name} options`}>
-                      <Icon as={Ellipsis} />
-                    </Button>
-                  }
-                />
-                <DropdownMenuContent align="end">
-                  {server.clientId ? (
-                    <DropdownMenuItem onSelect={() => connect.start("change")}>Change client ID</DropdownMenuItem>
-                  ) : null}
-                  {appKey ? <DropdownMenuItem onSelect={() => setAskingKey(true)}>Replace key</DropdownMenuItem> : null}
-                  <DropdownMenuItem variant="destructive" onSelect={() => setDisconnecting(true)}>
-                    Disconnect
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : null}
-          </Box>
-        }
+        action={action}
       />
       {error ? (
         <Box role="alert">
           <Text className="text-sm text-destructive">{error}</Text>
         </Box>
       ) : null}
-      <ClientIdForm name={app.name} asked={connect.clientId} pending={connect.connecting} onSubmit={connect.start} />
+      <ClientIdForm
+        name={app.name}
+        asked={connect.clientId}
+        pending={connect.connecting}
+        onSubmit={connect.sendClient}
+      />
       <SignInCard name={app.name} flow={connect.flow} />
-      {askingKey && appKey ? (
+      {keyFor && appKey ? (
         <AppKeyDialog
           app={app}
           appKey={appKey}
-          server={server}
-          onClose={() => setAskingKey(false)}
-          onConnected={onReview}
+          server={keyFor.server}
+          add={keyFor.add === true}
+          several={mine.length > 1}
+          onClose={() => setKeyFor(null)}
+          onConnected={(id) => (keyFor.add ? setNaming(id) : onReview(id))}
         />
       ) : null}
-      {canChat ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} />}
-      {server ? <ListSection legend="Account" items={[serverRow(server)]} /> : null}
-      <WhatItCanDo server={server} details={details} onReview={onReview} />
-      <UsedBy legend={server ? "Used by" : "Bots that can use it"} used={used} view="apps" />
-      {connection || info?.inComposio !== false ? (
-        <ThroughComposio app={app} connection={connection} server={server} />
+      {connection && named ? (
+        <NameDialog app={connection} account={named} isNew onClose={() => onReview(naming!)} />
       ) : null}
+      {canChat ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} />}
+      <AppAccounts
+        legend="Accounts"
+        toolkit={app.toolkit}
+        name={app.name}
+        app={connection}
+        flow={flow}
+        disconnect={disconnect}
+        mcp={accounts}
+      />
+      <WhatItCanDo server={server} several={mine.length > 1} details={details} onReview={onReview} />
+      {hasAccountSwitches(connection) ? (
+        <BotsOfApp legend="Bots" app={connection} />
+      ) : (
+        <UsedBy legend="Bots that can use it" used={used} view="apps" />
+      )}
+      {info?.inComposio !== false && !isFull ? (
+        <TriggersThroughComposio app={app} connection={connection} flow={flow} />
+      ) : null}
+      {flow.error ? <Text className="text-sm text-destructive">{flow.error}</Text> : null}
       <TriggerWebhook toolkit={app.toolkit} onOpenVault={onOpenVault} />
       <ListSection
         legend="Information"
@@ -408,21 +456,8 @@ export function McpAppDetailsPage({
           ...(info ? [{ id: "website", title: "Website", value: info.website }] : []),
         ]}
       />
-      <ConfirmDialog
-        open={disconnecting}
-        onOpenChange={setDisconnecting}
-        title={`Disconnect ${app.name}?`}
-        description={
-          connection
-            ? `Bots lose the tools of the ${appSource(app.name, "mcp")}. The connection through Composio stays.`
-            : `Bots can't use this App until you connect it again.${appKey ? " The key stays in your Vault." : ""}`
-        }
-        confirmLabel="Disconnect"
-        pendingLabel="Disconnecting…"
-        pending={remove.isPending}
-        error={remove.error ? errorMessage(remove.error) : null}
-        onConfirm={() => server && remove.mutate(server.id, { onSuccess: () => setDisconnecting(false) })}
-      />
+      {flow.dialog}
+      {disconnect.dialog}
     </Box>
   );
 }

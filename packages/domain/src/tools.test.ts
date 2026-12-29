@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vite-plus/test";
 import { classifyAppTool, knownAppToolClass, toolkitOfSlug } from "./app-tool-class";
+import { appsOfUser } from "./app-connection";
 import {
   NO_ACCOUNTS,
   VendorEntry,
+  accountsOnForBot,
   allAppAccounts,
   appStateOfBot,
+  isAppOff,
   isAppOnForBot,
   isMcpServerOn,
   namedAccounts,
   skillVersion,
   type AppAccount,
   type AppConnection,
+  type McpServerInfo,
 } from "./tools";
 
 describe("classifyAppTool (EG-02)", () => {
@@ -151,12 +155,12 @@ describe("appStateOfBot", () => {
     const copy = { disabledApps: [], disabledMcpServers: [], appAccountChoices: NO_ACCOUNTS };
     expect(appStateOfBot(app(first, account("b")), copy)).toBe("off");
     expect(isAppOnForBot(app(first), copy)).toBe(false);
-    expect(isMcpServerOn("mcp_1", copy)).toBe(false);
+    expect(isMcpServerOn({ id: "mcp_1" }, copy)).toBe(false);
     const allowed = { ...copy, appAccountChoices: { ...NO_ACCOUNTS, a: true, mcp_1: true } };
     expect(appStateOfBot(app(first), allowed)).toBe("connected");
     expect(appStateOfBot(app(account("b", { onForBots: true })), allowed)).toBe("off");
-    expect([isMcpServerOn("mcp_1", allowed), isMcpServerOn("mcp_2", allowed)]).toEqual([true, false]);
-    expect(isMcpServerOn("mcp_1", { ...allowed, disabledMcpServers: ["mcp_1"] })).toBe(false);
+    expect([isMcpServerOn({ id: "mcp_1" }, allowed), isMcpServerOn({ id: "mcp_2" }, allowed)]).toEqual([true, false]);
+    expect(isMcpServerOn({ id: "mcp_1" }, { ...allowed, disabledMcpServers: ["mcp_1"] })).toBe(false);
   });
 
   it("follows the accounts of the Bot, not the first account of the App", () => {
@@ -170,6 +174,62 @@ describe("appStateOfBot", () => {
 
   it("reads the account of a server that sends no list", () =>
     expect(allAppAccounts(app())).toMatchObject([{ id: "", identity: "a@example.com", onForBots: true }]));
+});
+
+describe("An App with accounts through Composio and MCP (#238)", () => {
+  const at = "2026-12-29T00:00:00.000Z";
+  const server = (id: string, onForBots: boolean, values: Partial<McpServerInfo> = {}): McpServerInfo => ({
+    ...{ id, name: "Notion", url: "https://mcp.example.com", app: "notion", status: "connected", authSecretName: null },
+    account: { id: `acc_${id}`, name: null, identity: null, onForBots, connectedAt: at },
+    ...{ tools: [], createdAt: at, updatedAt: at },
+    ...values,
+  });
+  const composio: AppConnection = {
+    ...{ toolkit: "notion", name: "Notion", status: "connected", accountLabel: null, connectedAt: at, updatedAt: at },
+    accounts: [
+      {
+        id: "acc_c",
+        name: "Work",
+        identity: null,
+        status: "connected",
+        onForBots: true,
+        connectedAt: at,
+        updatedAt: at,
+      },
+    ],
+  };
+  const settings = { disabledApps: [], disabledMcpServers: [], appAccountChoices: {} };
+  const on = (app: AppConnection, bot: object) => accountsOnForBot(app, { ...settings, ...bot }).map((a) => a.id);
+
+  it("is one App with all accounts, and a custom MCP server is no App", () => {
+    const custom = server("mcp_3", true, { app: null });
+    const linear = server("mcp_2", true, { app: "linear", name: "Linear", status: "needs-sign-in" });
+    const apps = appsOfUser([composio], [server("mcp_1", false), linear, custom]);
+    expect(apps.map((a) => [a.toolkit, a.status, a.accounts.map((x) => x.id)])).toEqual([
+      ["notion", "connected", ["acc_c", "acc_mcp_1"]],
+      ["linear", "needs-sign-in", ["acc_mcp_2"]],
+    ]);
+    // A server from before #238.
+    expect(appsOfUser([], [server("mcp_1", true, { account: undefined })])[0]!.accounts).toMatchObject([
+      { server: "mcp_1", onForBots: true, connectedAt: at },
+    ]);
+  });
+
+  it("has one switch for the App and one for each account, by the ID of the server", () => {
+    const [app] = appsOfUser([composio], [server("mcp_1", false)]) as [AppConnection];
+    expect(on(app, {})).toEqual(["acc_c"]);
+    expect(on(app, { appAccountChoices: { mcp_1: true } })).toEqual(["acc_c", "acc_mcp_1"]);
+    // The switch of the App keeps the choices.
+    const off = { disabledApps: ["notion"], disabledMcpServers: ["mcp_1"], appAccountChoices: { mcp_1: true } };
+    expect(on(app, off)).toEqual([]);
+    expect(isAppOff(app, { ...settings, ...off })).toBe(true);
+    expect(appStateOfBot(app, { ...settings, ...off })).toBe("off");
+    // Each account is off, and the App is on.
+    expect(isAppOff(app, { ...settings, appAccountChoices: { acc_c: false } })).toBe(false);
+    // From before #238, only one of the two switches can be off.
+    expect(on(app, { ...off, disabledMcpServers: [] })).toEqual(["acc_mcp_1"]);
+    expect(isMcpServerOn({ id: "mcp_1", onForBots: false }, settings)).toBe(false);
+  });
 });
 
 describe("namedAccounts (#233)", () => {

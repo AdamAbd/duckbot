@@ -2,8 +2,7 @@ import { useApps, useBotSettings, useMcpServers } from "@duckbot/data";
 import {
   accountsOnForBot,
   appAccounts,
-  appConnectionType,
-  appSource,
+  appsOfUser,
   appStateOfBot,
   isAppOnForBot,
   isMcpServerOn,
@@ -14,13 +13,11 @@ import {
 import { Box, Button, Icon, ListSection, Switch, Text, type ListSectionItem } from "@duckbot/ui";
 import { Blocks, ChevronRight, Plus } from "lucide-react";
 import { LoadFailure } from "../../desk/load-failure";
-import { appLogo } from "../../settings/catalog";
+import { appLogo, mcpServerProblem } from "../../settings/catalog";
 import { connectionProblem } from "../../settings/pages/app-connect";
 import { LoadingRows, Logo, NotReady, errorMessage, failedToLoad } from "../../settings/parts";
-import { accountNames, hasAccountSwitches, useAppSwitches } from "./app-switches";
+import { accountNames, hasAccountSwitches, turnOnApp, useAppSwitches } from "./app-switches";
 import { Lead } from "./parts";
-
-const withSource = (source: string | null, text: string) => (source ? `${source} · ${text}` : text);
 
 /** `Apps` of one Bot (Figma 12.02 J6). An App that is off stays connected for the other Bots. */
 export function BotAppsView({
@@ -74,52 +71,49 @@ function AppList({
 }) {
   const switches = useAppSwitches(bot.slug, s);
   const setApp = (c: AppConnection, on: boolean) => {
-    if (!on || accountsOnForBot(c, s.appAccountChoices).length > 0 || !hasAccountSwitches(c))
-      return switches.setApp(c.toolkit, on);
-    // No account is on. One account needs no question. With more, the User selects.
-    const [only, ...others] = appAccounts(c);
-    if (only && others.length === 0) return switches.setApp(c.toolkit, true, { [only.id]: true });
-    switches.setApp(c.toolkit, true);
-    onAccounts(c.toolkit);
+    if (!on) switches.setApp(c, false);
+    else if (!turnOnApp(c, s, switches)) onAccounts(c.toolkit);
   };
-  // An App can have two connections. Then each row and its switch say which one they are.
-  const both = new Set((mcp.data ?? []).flatMap((m) => (m.app ? [m.app] : [])));
+  const servers = mcp.data ?? [];
   const items: ListSectionItem[] = [
-    ...connections.map((c) => {
+    ...appsOfUser(connections, servers).map((c) => {
       const on = isAppOnForBot(c, s);
       const ready = appStateOfBot(c, s) !== "not-connected";
-      const expired = accountsOnForBot(c, s.appAccountChoices).find((a) => a.status !== "connected");
-      const mcpApp = appConnectionType(c.toolkit) === "mcp";
-      // Two rows with the same name need their source in each state.
-      const source = mcpApp ? "Composio" : null;
-      const label = both.has(c.toolkit) ? `${c.name} through Composio` : c.name;
+      const expired = accountsOnForBot(c, s).find((a) => a.status !== "connected");
+      const server = servers.find((m) => m.id === (expired ?? appAccounts(c)[0])?.server);
+      const needsKey = server?.status === "needs-sign-in" && !server.signedIn;
       return {
         id: c.toolkit,
         media: <Logo app={appLogo(c.toolkit)} name={c.name} />,
         title: c.name,
         description: !ready ? (
           <Text as="span" className="text-destructive">
-            {withSource(source, connectionProblem(expired ?? c))}
+            {(server && mcpServerProblem(server)) ?? connectionProblem(expired ?? c)}
           </Text>
-        ) : !on ? (
-          withSource(source, "Off")
+        ) : on ? (
+          accountNames(c, s)
         ) : (
-          withSource(source, accountNames(c, s))
+          "Off"
         ),
         actions: (
           <Box className="flex flex-row items-center gap-1">
             {ready ? (
-              <Switch aria-label={label} checked={on} onCheckedChange={(next: boolean) => setApp(c, next)} />
+              <Switch aria-label={c.name} checked={on} onCheckedChange={(next: boolean) => setApp(c, next)} />
             ) : (
-              <Button variant="outline" size="sm" aria-label={`Sign in to ${label}`} onClick={() => onApp(c.toolkit)}>
-                Sign in
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={needsKey ? `Add key ${c.name}` : `Sign in to ${c.name}`}
+                onClick={() => onApp(c.toolkit)}
+              >
+                {needsKey ? "Add key" : "Sign in"}
               </Button>
             )}
             {hasAccountSwitches(c) ? (
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={`Accounts of ${label}`}
+                aria-label={`Accounts of ${c.name}`}
                 onClick={() => onAccounts(c.toolkit)}
               >
                 <Icon as={ChevronRight} />
@@ -129,41 +123,37 @@ function AppList({
         ),
       };
     }),
-    ...(mcp.data ?? []).map((m) => {
-      const on = isMcpServerOn(m.id, s);
-      const expired = m.signedIn && m.status === "needs-sign-in";
-      const source = m.app ? appSource(m.name, "mcp") : null;
-      return {
-        id: `mcp-${m.id}`,
-        media: m.app ? <Logo app={appLogo(m.app)} name={m.name} /> : <Icon as={Blocks} className="size-4" />,
-        title: m.name,
-        description: expired ? (
-          <Text as="span" className="text-destructive">
-            {withSource(source, "Sign in again")}
-          </Text>
-        ) : on ? (
-          (source ?? "Custom MCP")
-        ) : (
-          withSource(source, "Off")
-        ),
-        actions: expired ? (
-          <Button
-            variant="outline"
-            size="sm"
-            aria-label={`Sign in to ${m.name}`}
-            onClick={() => (m.app ? onApp(m.app) : onMcp(m.id))}
-          >
-            Sign in
-          </Button>
-        ) : (
-          <Switch
-            aria-label={m.name}
-            checked={on}
-            onCheckedChange={(next: boolean) => switches.setMcpServer(m.id, next)}
-          />
-        ),
-      };
-    }),
+    ...servers
+      .filter((m) => !m.app)
+      .map((m) => {
+        const on = isMcpServerOn({ id: m.id }, s);
+        const expired = m.signedIn && m.status === "needs-sign-in";
+        return {
+          id: `mcp-${m.id}`,
+          media: <Icon as={Blocks} className="size-4" />,
+          title: m.name,
+          description: expired ? (
+            <Text as="span" className="text-destructive">
+              Sign in again
+            </Text>
+          ) : on ? (
+            "Custom MCP"
+          ) : (
+            "Off"
+          ),
+          actions: expired ? (
+            <Button variant="outline" size="sm" aria-label={`Sign in to ${m.name}`} onClick={() => onMcp(m.id)}>
+              Sign in
+            </Button>
+          ) : (
+            <Switch
+              aria-label={m.name}
+              checked={on}
+              onCheckedChange={(next: boolean) => switches.setMcpServer(m.id, next)}
+            />
+          ),
+        };
+      }),
   ];
   return (
     <Box className="flex flex-col gap-5">
