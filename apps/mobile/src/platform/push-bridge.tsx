@@ -34,7 +34,8 @@ export function PushBridge() {
         }
         void answerFromPush(api, action)
           .then((result) => {
-            if (result === "stale") toast("That request was already answered.");
+            if (result === "open") router.push(pushTarget(action.data) as never);
+            else if (result === "stale") toast("That request was already answered.");
             else if (result === "done") toast(action.action === "approve" ? "Approved" : "Denied");
             void qc.invalidateQueries();
           })

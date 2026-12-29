@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { APP_APPROVAL_TOOL, MCP_RUN_TOOL, mustReadApproval } from "./proactivity";
+import { PUBLISH_REPORT_TOOL } from "./collaboration";
+import { APP_APPROVAL_TOOL, MCP_RUN_TOOL, mustReadApproval, SKILL_SCRIPT_TOOL, TERMINAL_TOOL } from "./proactivity";
 import { Id } from "./ids";
 import { DEFAULT_WARNING_LEVEL, WarningLevel } from "./usage";
 import { NotificationKind, NotificationPreferences } from "./user";
@@ -81,14 +82,26 @@ export const PushPayload = z.object({
 });
 export type PushPayload = z.infer<typeof PushPayload>;
 
-/** An App tool or an MCP tool can send an email too. The docked card opens its values, but a notification has no place for them. */
+/**
+ * An App tool or an MCP tool can send an email too, and a command or a Skill script can do anything on the Computer.
+ * A Report gets a public link.
+ * The docked card opens their values, but a notification has no place for them.
+ */
 export function mustOpenApproval(toolName: string | undefined): boolean {
-  return mustReadApproval(toolName) || toolName === APP_APPROVAL_TOOL || toolName === MCP_RUN_TOOL;
+  return (
+    mustReadApproval(toolName) ||
+    toolName === APP_APPROVAL_TOOL ||
+    toolName === MCP_RUN_TOOL ||
+    toolName === TERMINAL_TOOL ||
+    toolName === SKILL_SCRIPT_TOOL ||
+    toolName === PUBLISH_REPORT_TOOL
+  );
 }
 
 /**
  * The `Approve` and `Deny` buttons of a push notification. A Routine or Trigger change, a Coding
- * Agent, an email, an App tool, and an MCP tool have none: the notification does not show the values, so the User answers in Desk.
+ * Agent, an email, an App tool, an MCP tool, a command, a Skill script, and a Report have none: the notification does not
+ * show the values, so the User answers in Desk.
  */
 export function notificationApproval(
   item: { type: string; refId: string; meta: Record<string, string> },

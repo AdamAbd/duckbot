@@ -28,6 +28,7 @@ import {
   quotedEmail,
   emailOf,
   isTriggerChange,
+  mustOpenApproval,
   routineCard,
   routineIdOfApproval,
   selectedRoutineTime,
@@ -190,7 +191,10 @@ import { teamTools, type TeamPort } from "../team/tools";
 import { emailConfig, emailSenderFor, EmailStore, emailTools, sendBotEmail } from "../surfaces/email";
 
 /** What the User sends with `approved`: changed arguments, or the selected time of a Routine card. */
-type ApprovalAnswer = Pick<ResolveApprovalInput, "editedArgs" | "choice">;
+type ApprovalAnswer = Pick<ResolveApprovalInput, "editedArgs" | "choice"> & {
+  /** The User pressed a button of a notification, so the values were not on the screen. */
+  fromNotification?: boolean;
+};
 
 /**
  * `BotAgent` DO: one per Bot, name `${userId}:${botId}` (derived by the Worker from the session,
@@ -2992,6 +2996,9 @@ export class BotAgent extends Agent<HarnessEnv> {
       const mirrored = this.delegations().mirroredApproval(id);
       if (mirrored) return (await this.peerStub(mirrored.peerBotId)).resolveApproval(id, approved, answer);
     }
+    // A notification from before this rule can still show `Approve`.
+    if (approved && answer?.fromNotification && mustOpenApproval(this.approvals().get(id)?.toolName))
+      throw codedError("conflict", "Open Duck Bot to read this request first.");
     const { approval, desk } = await this.resolveAndSync(id, approved, answer);
     if (approval.runId) await this.maybeContinue(approval.runId, null);
     // The Surface that answered reads Desk next.

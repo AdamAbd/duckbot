@@ -22,11 +22,12 @@ describe("pushTarget", () => {
 });
 
 describe("answerFromPush", () => {
-  const api = (resolveApproval: ApiClient["resolveApproval"]) => ({ resolveApproval }) as unknown as ApiClient;
+  const api = (resolveApproval: ApiClient["resolveApproval"], toolName = "echo_send") =>
+    ({ resolveApproval, getDeskItem: async () => ({ meta: { toolName } }) }) as unknown as ApiClient;
 
   it("calls the approval route; the server decides", async () => {
     const resolve = vi.fn(async () => ({}) as never);
-    const data = { bot: "chief-of-staff", approvalId: "apr_1" };
+    const data = { bot: "chief-of-staff", approvalId: "apr_1", deskItemId: "desk_1" };
     expect(await answerFromPush(api(resolve), { action: "approve", data })).toBe("done");
     expect(await answerFromPush(api(resolve), { action: "deny", data })).toBe("done");
     expect(resolve.mock.calls).toEqual([
@@ -41,8 +42,17 @@ describe("answerFromPush", () => {
     });
     expect(await answerFromPush(api(resolve), { action: "open", data: { bot: "b", approvalId: "a" } })).toBe("skipped");
     expect(await answerFromPush(api(resolve), { action: "approve", data: { bot: "b" } })).toBe("skipped");
-    expect(await answerFromPush(api(resolve), { action: "approve", data: { bot: "b", approvalId: "a" } })).toBe(
-      "stale",
-    );
+    const data = { bot: "b", approvalId: "a", deskItemId: "d" };
+    expect(await answerFromPush(api(resolve), { action: "approve", data })).toBe("stale");
+  });
+
+  it("opens the request after Approve on an earlier notification of a command or a Skill script (#267)", async () => {
+    const resolve = vi.fn(async () => ({}) as never);
+    const data = { bot: "b", approvalId: "a", deskItemId: "d" };
+    for (const tool of ["terminal", "run_skill_script"])
+      expect(await answerFromPush(api(resolve, tool), { action: "approve", data })).toBe("open");
+    expect(await answerFromPush(api(resolve), { action: "approve", data: { bot: "b", approvalId: "a" } })).toBe("open");
+    expect(resolve).not.toHaveBeenCalled();
+    expect(await answerFromPush(api(resolve, "terminal"), { action: "deny", data })).toBe("done");
   });
 });
