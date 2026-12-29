@@ -338,6 +338,7 @@ The bar, the More menu, the mobile menu, all copy actions, reactions, and Reply 
 These states have Figma screens. Each one uses the components in [ADR 0011](../adr/0011-chat-components-shadcn-ai-elements.md).
 
 - **Approval during a Turn**. Show one inline card. Dock it above the Composer only when the card leaves the visible area. The docked card shows `Approve`, `Deny`, and `Show all values`, which opens the inline card. If the User must read the values first, it shows `Show` and `Deny`.
+- **Which account?** One inline card shows the accounts of the App, with the name first and the address below it. A tap selects one account and approves nothing. The card then shows `You selected Work · alex@example.com`. A new message closes the question. The docked card shows `Show` and `Deny` ([rules](harness.md#which-account)).
 - **Question from the Bot:** The question attaches to the Composer, and the User answers there.
 - **Scroll position:** Chat opens at the latest message. A short chat starts directly above the Composer, with the empty space at the top. New text stays above the Composer until the User scrolls up. After that, no new text and no `Stop` moves the messages.
 - **Stop:** The draft, the scroll position, and the part of the reply that the Bot wrote stay.

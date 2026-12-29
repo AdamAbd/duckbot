@@ -1,6 +1,7 @@
 import type { ActionClass, ToolSource } from "@duckbot/domain";
 import type { z } from "zod";
 import type { SecretLedger } from "../permissions/redaction";
+import type { CallAccount } from "./app-accounts";
 
 /**
  * A harness tool. Every tool declares an Action Class (harness.md §5). The Policy Gate reads the
@@ -33,6 +34,11 @@ export interface HarnessTool<I = any> {
    * runs. `execute` then gets this value. For the same server data, it must return the same value.
    */
   approvalInput?: (input: I) => Promise<unknown>;
+  /**
+   * App tools: the App Account of this call, from server data. `ask`: the call becomes the question
+   * `Which account?`. `refuse`: nothing runs, and no card shows. Null: the call has no App Account.
+   */
+  account?: (input: I, toolCallId: string) => Promise<CallAccount | null>;
   /** The call is the chat message of the User itself (Coding Agent as Main Model): no Auto-Review. */
   userMessage?: boolean;
   execute: (input: I, ctx: ToolRuntime) => Promise<unknown>;
@@ -47,6 +53,8 @@ export interface ToolRuntime {
   toolCallId: string;
   /** The Action Class that the Policy Gate used for this call. */
   actionClass?: ActionClass;
+  /** The App Account that the Policy Gate checked for this call. The call uses only this one. */
+  accountId?: string;
   /** Background Run (Routine, Trigger, Heartbeat, Dreaming): Approvals go to Desk. */
   background: boolean;
   signal: AbortSignal;

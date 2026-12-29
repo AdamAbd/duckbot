@@ -1,0 +1,103 @@
+import { describe, expect, it } from "vite-plus/test";
+import type { BotApp, BotAppAccount } from "../apps/composio";
+import { accountOfCall, accountProblem, approvedAccount, type AppAccountPort } from "./app-accounts";
+
+const account = (id: string, path: BotAppAccount["path"], values: Partial<BotAppAccount> = {}): BotAppAccount => ({
+  id,
+  path,
+  name: null,
+  identity: null,
+  status: "connected",
+  connectedAt: 1,
+  ...values,
+});
+/** Notion with an account through Composio and one through its MCP server. */
+const both: BotApp = {
+  toolkit: "notion",
+  app: "Notion",
+  accounts: [account("acc_c", "composio", { name: "Work" }), account("acc_m", "mcp")],
+};
+const port = (found: BotApp | null, values: Partial<AppAccountPort> = {}): AppAccountPort => ({
+  find: async (target) => found && { ...found, ...("serverId" in target ? { serverAccount: "acc_m" } : {}) },
+  answered: () => null,
+  chosen: () => [],
+  request: () => "",
+  ...values,
+});
+const composio = { target: { slug: "NOTION_FETCH_PAGE" }, path: "composio" } as const;
+const mcp = { target: { serverId: "mcp_1" }, path: "mcp" } as const;
+
+describe("An App with a Composio account and an MCP account", () => {
+  it("asks for a call through each path", async () => {
+    for (const call of [composio, mcp])
+      expect(await accountOfCall(port(both), call, "c1")).toMatchObject({
+        kind: "ask",
+        question: {
+          app: "Notion",
+          accounts: [
+            { id: "acc_c", name: "Work" },
+            { id: "acc_m", name: null },
+          ],
+        },
+      });
+  });
+
+  it("runs only through the path of the selected account", async () => {
+    const chosen = (id: string) => port(both, { chosen: () => [id] });
+    expect(await accountOfCall(chosen("acc_c"), composio, "c1")).toEqual({ kind: "use", id: "acc_c" });
+    expect(await accountOfCall(chosen("acc_m"), mcp, "c1")).toEqual({ kind: "use", id: "acc_m" });
+    expect(await accountOfCall(chosen("acc_m"), composio, "c1")).toMatchObject({
+      kind: "refuse",
+      text: expect.stringContaining("find_mcp_tools"),
+    });
+    expect(await accountOfCall(chosen("acc_c"), mcp, "c1")).toMatchObject({
+      kind: "refuse",
+      text: expect.stringContaining("find_app_tools"),
+    });
+  });
+
+  it("a custom MCP server has no account, and an App without an account does not run", async () => {
+    expect(await accountOfCall(port(null), mcp, "c1")).toBeNull();
+    expect(await approvedAccount(port(null), mcp)).toBeNull();
+    expect(await accountOfCall(port(null), composio, "c1")).toMatchObject({ kind: "refuse" });
+  });
+});
+
+describe("Which account?", () => {
+  const same = { identity: "team@example.com" };
+  const gmail = (...accounts: BotAppAccount[]): BotApp => ({ toolkit: "gmail", app: "Gmail", accounts });
+  const call = { target: { slug: "GMAIL_SEND_EMAIL" }, path: "composio", named: "acc_1" } as const;
+
+  it("an address of two accounts names none of them", async () => {
+    const request = () => "Send it from team@example.com";
+    const twins = gmail(account("acc_1", "composio", same), account("acc_2", "composio", same));
+    expect(await accountOfCall(port(twins, { request }), call, "c1")).toMatchObject({ kind: "ask" });
+    const others = gmail(account("acc_1", "composio", same), account("acc_2", "composio"));
+    expect(await accountOfCall(port(others, { request }), call, "c1")).toEqual({ kind: "use", id: "acc_1" });
+  });
+
+  it("nothing runs when the check fails or the sign-in expired", async () => {
+    const failed = port(null, {
+      find: async () => {
+        throw new Error("No answer");
+      },
+    });
+    expect(await accountOfCall(failed, call, "c1")).toMatchObject({ kind: "refuse" });
+    const expired = gmail(account("acc_1", "composio", { status: "needs-sign-in" }));
+    expect(await accountOfCall(port(expired), call, "c1")).toMatchObject({
+      kind: "refuse",
+      signIn: { toolkit: "gmail" },
+    });
+  });
+
+  it("without an address, a new sign-in changes the account of an Approval", async () => {
+    const saved = await approvedAccount(port(gmail(account("acc_1", "composio"))), call);
+    expect(await accountProblem(port(gmail(account("acc_1", "composio"))), call, saved)).toBeNull();
+    const again = port(gmail(account("acc_1", "composio", { connectedAt: 2 })));
+    expect(await accountProblem(again, call, saved)).toContain("changed");
+    // With the same address, it is the same account.
+    const known = await approvedAccount(port(gmail(account("acc_1", "composio", same))), call);
+    const signedIn = port(gmail(account("acc_1", "composio", { ...same, connectedAt: 2 })));
+    expect(await accountProblem(signedIn, call, known)).toBeNull();
+  });
+});

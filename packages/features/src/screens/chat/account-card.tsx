@@ -1,0 +1,83 @@
+import { appAccountLabel, type AccountQuestion, type ActionClass } from "@duckbot/domain";
+import { AppLogo, Badge, Box, ListCard, ListRow, Spinner, Text, ThreadCard } from "@duckbot/ui";
+import type { ReactNode } from "react";
+import { appLogo } from "../settings/catalog";
+import { approvalResult, visibleText } from "./thread-model";
+
+/** What the Bot does with the account. */
+const TITLES: Record<ActionClass, string> = {
+  read: "Read from",
+  write: "Change in",
+  send: "Send from",
+  execute: "Run in",
+  spend: "Spend from",
+  destructive: "Delete in",
+};
+
+/**
+ * `Which account?` (Figma G86, M96). The accounts come from the server, never from Model text. A tap sends the ID of
+ * the account. It approves nothing: a send still shows its own Approval card.
+ */
+export function AccountCard({
+  approval,
+  question,
+  meta,
+  expired,
+  busy,
+  error,
+  onChoose,
+}: {
+  approval: Parameters<typeof approvalResult>[0];
+  question: AccountQuestion;
+  /** Desk: the header of a Desk card. */
+  meta?: ReactNode;
+  expired: boolean;
+  busy: boolean;
+  error: string | null;
+  onChoose: (account: string) => void;
+}) {
+  const logo = appLogo(question.toolkit);
+  const title = (
+    <Box className="flex flex-row items-center gap-2">
+      {logo ? <AppLogo app={logo} /> : null}
+      <Text className="font-medium">{TITLES[approval.actionClass]}</Text>
+    </Box>
+  );
+  if (expired)
+    return (
+      <ThreadCard
+        title={title}
+        description={approvalResult({ ...approval, status: "expired" })}
+        headerAside={<Badge variant="secondary">Expired</Badge>}
+      />
+    );
+  return (
+    <ThreadCard meta={meta} title={title} description={approval.summary}>
+      <ListCard>
+        {question.accounts.map((account) => {
+          const label = visibleText(appAccountLabel(account, question.app));
+          const address = account.name && account.identity ? visibleText(account.identity) : undefined;
+          return (
+            <ListRow
+              key={account.id}
+              title={label}
+              {...(address ? { description: address } : {})}
+              {...(busy ? {} : { chevron: true, onSelect: () => onChoose(account.id) })}
+            />
+          );
+        })}
+      </ListCard>
+      {busy ? (
+        <Box role="status" className="flex flex-row items-center gap-2">
+          <Spinner className="size-4" />
+          <Text className="text-muted-foreground">Sending your answer…</Text>
+        </Box>
+      ) : null}
+      {error && !busy ? (
+        <Box role="alert">
+          <Text className="text-destructive">{error}</Text>
+        </Box>
+      ) : null}
+    </ThreadCard>
+  );
+}

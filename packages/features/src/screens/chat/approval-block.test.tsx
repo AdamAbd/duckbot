@@ -139,3 +139,51 @@ it("shows why the server refused a Trigger, and keeps the buttons", async () => 
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));
   expect(await screen.findByText(`You approved · ${summary}`)).toBeTruthy();
 });
+
+const QUESTION = {
+  toolkit: "gmail",
+  app: "Gmail",
+  accounts: [
+    { id: "acc_1", name: "Work", identity: "alex@example.com" },
+    { id: "acc_2", name: null, identity: "alex.adams@example.com" },
+  ],
+};
+const question: Partial<Approval> = {
+  toolName: "choose_app_account",
+  actionClass: "send",
+  summary: "Which Gmail should I use?",
+  input: QUESTION,
+};
+
+it("asks which account, sends the ID of the selected one, and shows the saved answer (#233)", async () => {
+  const { server, resolveApproval } = show(question);
+  expect(await screen.findByText("Send from")).toBeTruthy();
+  expect(screen.getByText("Which Gmail should I use?")).toBeTruthy();
+  expect(labels()).toEqual(["Workalex@example.com", "alex.adams@example.com"]);
+  resolveApproval.mockRejectedValueOnce(new ApiError(400, "bad_request", "This account is not available."));
+  fireEvent.click(screen.getByRole("button", { name: /Work/ }));
+  expect((await screen.findByRole("alert")).textContent).toBe("This account is not available.");
+  resolveApproval.mockImplementation(async () => {
+    server.row = { ...server.row, status: "approved", input: { ...QUESTION, account: "acc_1" } };
+    return server.row;
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Work/ }));
+  expect(await screen.findByText("You selected Work · alex@example.com")).toBeTruthy();
+  expect(resolveApproval.mock.lastCall?.[2]).toMatchObject({ approved: true, account: "acc_1" });
+  expect(labels()).toEqual([]);
+});
+
+it("an old question has no accounts to select", async () => {
+  show({ ...question, expiresAt: new Date(Date.now() - 1000).toISOString() });
+  expect(await screen.findByText("No answer in 24 hours, so nothing was sent.")).toBeTruthy();
+  expect(labels()).toEqual([]);
+});
+
+it("the Approval card shows the one account that the call uses, and hidden characters as codes (#233)", async () => {
+  const accountOf = { app: "Gmail", name: "Work", identity: "alex@example.com\u202E" };
+  const input = { slug: "GMAIL_SEND_EMAIL", arguments: { subject: "Hi" }, account: "acc_1", accountOf };
+  show({ toolName: "use_app_tool_with_approval", actionClass: "send", input });
+  expect(await screen.findByText("From Work · alex@example.com\\u{202e}")).toBeTruthy();
+  expect(screen.queryByText(/acc_1/)).toBeNull();
+  expect(labels()).toEqual(["Approve", "Deny"]);
+});

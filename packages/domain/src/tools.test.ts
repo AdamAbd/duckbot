@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 import { classifyAppTool, knownAppToolClass, toolkitOfSlug } from "./app-tool-class";
-import { VendorEntry, allAppAccounts, appStateOfBot, skillVersion, type AppAccount, type AppConnection } from "./tools";
+import {
+  VendorEntry,
+  allAppAccounts,
+  appStateOfBot,
+  namesAccount,
+  skillVersion,
+  type AppAccount,
+  type AppConnection,
+} from "./tools";
 
 describe("classifyAppTool (EG-02)", () => {
   it.each([
@@ -138,4 +146,25 @@ describe("appStateOfBot", () => {
 
   it("reads the account of a server that sends no list", () =>
     expect(allAppAccounts(app())).toMatchObject([{ id: "", identity: "a@example.com", onForBots: true }]));
+});
+
+describe("namesAccount (#233)", () => {
+  const work = { name: "Work", identity: "alex@example.com" };
+  it.each([
+    ["Send it from Work.", true],
+    ["work", true],
+    ["Use alex@example.com, please.", true],
+    ["Send the workbook", false],
+    ["Send it to alex@example.com.au", false],
+    ["Send it to my-alex@example.com", false],
+    ["Ask team@work.com", false],
+    ["Send it", false],
+    ["", false],
+  ])("%s: %s", (text, named) => {
+    expect(namesAccount(text, work)).toBe(named);
+  });
+  it("reads a name with symbols and spaces, and no name at all", () => {
+    expect(namesAccount("read R&D  (EU) mail", { name: "R&D (EU)", identity: null })).toBe(true);
+    expect(namesAccount("anything", { name: null, identity: null })).toBe(false);
+  });
 });

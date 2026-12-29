@@ -362,6 +362,7 @@ export function useResolveApproval(bot: string, { heard }: { heard?: (id: string
         approved: args.approved,
         editedArgs: args.editedArgs,
         ...(args.choice === undefined ? {} : { choice: args.choice }),
+        ...(args.account === undefined ? {} : { account: args.account }),
       }),
     // Offline, fail now. An answer that waits would run the action later without a click.
     networkMode: "always",

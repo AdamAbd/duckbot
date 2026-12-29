@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { PUBLISH_REPORT_TOOL } from "./collaboration";
-import { APP_APPROVAL_TOOL, MCP_RUN_TOOL, mustReadApproval, SKILL_SCRIPT_TOOL, TERMINAL_TOOL } from "./proactivity";
+import {
+  APP_APPROVAL_TOOL,
+  APP_TOOL,
+  MCP_RUN_TOOL,
+  mustReadApproval,
+  SKILL_SCRIPT_TOOL,
+  TERMINAL_TOOL,
+} from "./proactivity";
 import { deskItemNotifies, type DeskItem } from "./desk";
 import { Id } from "./ids";
 import { DEFAULT_WARNING_LEVEL, WarningLevel } from "./usage";
@@ -116,6 +123,7 @@ export function mustOpenApproval(toolName: string | undefined): boolean {
   return (
     mustReadApproval(toolName) ||
     toolName === APP_APPROVAL_TOOL ||
+    toolName === APP_TOOL ||
     toolName === MCP_RUN_TOOL ||
     toolName === TERMINAL_TOOL ||
     toolName === SKILL_SCRIPT_TOOL ||

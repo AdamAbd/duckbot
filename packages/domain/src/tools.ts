@@ -5,6 +5,7 @@ import { CustomProviderFailure, CustomProviderId } from "./custom-provider";
 import { Id, Slug, Timestamp } from "./ids";
 import { OptionalModelType } from "./model-catalog";
 import { ActionClass } from "./policy";
+import { CHOOSE_ACCOUNT_TOOL } from "./proactivity";
 import { SecretName } from "./vault";
 
 /**
@@ -103,6 +104,62 @@ export function appStateOfBot(
 /** Did the User leave this App on for the Bot? An App that needs a sign-in stays on. */
 export const isAppOnForBot = (app: AppConnection, bot: Parameters<typeof appStateOfBot>[1]): boolean =>
   !bot.disabledApps.includes(app.toolkit) && (app.status !== "connected" || appStateOfBot(app, bot) === "connected");
+
+/** The one account that a call uses. The Approval stores it, so each change makes the Approval invalid. */
+export const CallAppAccount = z.object({
+  /** Name of the App, for example `Gmail`. */
+  app: z.string(),
+  /** From the User or the vendor: untrusted text and personal data. */
+  name: z.string().nullable(),
+  identity: z.string().nullable(),
+  /** Only without an identity: the sign-in. A new one can be a different account, and nobody can compare the two. */
+  signedInAt: z.number().optional(),
+});
+export type CallAppAccount = z.infer<typeof CallAppAccount>;
+
+/** The input of `CHOOSE_ACCOUNT_TOOL`. The server makes it, never the Model. The User answers with the ID of one account. */
+export const AccountQuestion = z.object({
+  toolkit: z.string(),
+  app: z.string(),
+  accounts: z
+    .array(z.object({ id: z.string(), name: z.string().nullable(), identity: z.string().nullable() }))
+    .min(1)
+    .max(MAX_APP_ACCOUNTS),
+  /** The ID that the User selected. */
+  account: z.string().optional(),
+});
+export type AccountQuestion = z.infer<typeof AccountQuestion>;
+
+export function accountQuestion(approval: { toolName: string; input: unknown }): AccountQuestion | null {
+  if (approval.toolName !== CHOOSE_ACCOUNT_TOOL) return null;
+  return AccountQuestion.safeParse(approval.input).data ?? null;
+}
+
+/** The account of the call of an Approval, or null: the call has none, or the Approval is from before #233. */
+export function approvalAccount(input: unknown): (CallAppAccount & { id: string }) | null {
+  const found = z.object({ account: z.string(), accountOf: CallAppAccount }).safeParse(input).data;
+  return found ? { id: found.account, ...found.accountOf } : null;
+}
+
+/**
+ * Does the text of the User name this account, by its name or its address? Whole words only. The address must be
+ * complete, because two accounts can have the same first part.
+ */
+export function namesAccount(text: string, account: Pick<AppAccount, "name" | "identity">): boolean {
+  const plain = (value: string) => value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+  const words = plain(text);
+  return [account.name, account.identity].some((value) => {
+    const label = value ? plain(value) : "";
+    if (!label) return false;
+    for (let at = words.indexOf(label); at >= 0; at = words.indexOf(label, at + 1)) {
+      const before = words.slice(0, at);
+      const after = words.slice(at + label.length);
+      if (!/[\p{L}\p{N}_@+-]$|[\p{L}\p{N}]\.$/u.test(before) && !/^[\p{L}\p{N}_@+-]|^\.[\p{L}\p{N}]/u.test(after))
+        return true;
+    }
+    return false;
+  });
+}
 
 export const appAccountLimitText = (app: string) =>
   `You have ${MAX_APP_ACCOUNTS} ${app} accounts. One App can have ${MAX_APP_ACCOUNTS}.`;

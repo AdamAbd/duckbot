@@ -21,6 +21,9 @@ import { toolOutputText } from "./redaction";
  *    would run with no Approval. `ALLOW` runs it. Otherwise the tool gets `needsApproval` for this
  *    Model answer, so the call becomes a normal Approval. The guard runs only what was checked.
  *    A tool with `asksPerCall` uses the same path for each call that the Policy asks about.
+ *    A tool with `account` (App tools) first needs one clear App Account. When it is not clear, the call
+ *    becomes the question `Which account?`, also for a read. An answer selects the account and approves nothing:
+ *    a call that the Policy asks about needs its own Approval after it.
  * 4. `onAfterToolCall` redacts Secret values (turn ledger) from results and error text and caps
  *    the size, before the result reaches the Model, the stream, storage, or logs.
  */
@@ -31,7 +34,9 @@ export type GateErrorCode =
   | "loop_guard"
   | "time_limit"
   | "needs_approval"
-  | "not_available";
+  | "not_available"
+  | "account_refused"
+  | "account_chosen";
 
 export interface GateDeps {
   policy: Policy;
@@ -69,8 +74,10 @@ export function toolLevel(policy: Policy, tool: HarnessTool): PolicyLevel {
   return level;
 }
 
-function blockedResult(code: GateErrorCode): { error: string; code: GateErrorCode } {
-  const messages: Record<GateErrorCode, string> = {
+type FixedCode = Exclude<GateErrorCode, "account_refused" | "account_chosen">;
+
+function blockedResult(code: FixedCode): { error: string; code: GateErrorCode } {
+  const messages: Record<FixedCode, string> = {
     policy_denied: "This action is not allowed by the Bot Policy.",
     not_approved: "This action needs an Approval that was not given.",
     loop_guard: "Stopped: the same call repeated too many times.",
@@ -97,7 +104,10 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
 
   const classOf = async (tool: HarnessTool, args: unknown): Promise<ActionClass | null> =>
     tool.classify ? tool.classify(args) : tool.actionClass;
-  const reviewKey = (actionClass: ActionClass, args: unknown) => `${actionClass}:${canonicalJson(args)}`;
+  /** App Account that the guard checked, by call. */
+  const accounts = new Map<string, string>();
+  const reviewKey = (actionClass: ActionClass, args: unknown, account?: string) =>
+    `${actionClass}:${account ?? ""}:${canonicalJson(args)}`;
 
   /** True when the User approved this call. A tool with `approvalInput` then runs the values on the card. */
   const consume = async (tool: HarnessTool, toolCallId: string, args: unknown, actionClass?: ActionClass) => {
@@ -114,9 +124,12 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
     toolCallId: string,
     args: unknown,
     actionClass: ActionClass,
+    account?: string,
   ): Promise<boolean> => {
     const ledger = deps.runtime.ledger;
-    const input = ledger.redactValue(args ?? {});
+    // With an account, the reviewer sees which one it is.
+    const shown = account && tool.approvalInput ? await tool.approvalInput(args).catch(() => args) : args;
+    const input = ledger.redactValue(shown ?? {});
     let allow = false;
     try {
       const summary = ledger.redact(tool.summary?.(input) ?? tool.label(input)).slice(0, 500);
@@ -125,7 +138,7 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       logEvent("warn", "auto_review.error", { toolName: tool.name, ...errorFields(error) });
     }
     logEvent("info", "auto_review.decision", { toolName: tool.name, decision: allow ? "allow" : "ask" });
-    if (allow) reviewed.set(toolCallId, reviewKey(actionClass, args));
+    if (allow) reviewed.set(toolCallId, reviewKey(actionClass, args, account));
     return allow;
   };
 
@@ -140,13 +153,15 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       name: tool.name,
       description: tool.description,
       inputSchema: tool.inputSchema as never,
-      needsApproval: level === "ask" && !tool.classify ? true : tool.alwaysAsk === true,
+      // With `account`, `onChunk` decides it for each call: a call that must not run gets no card.
+      needsApproval: level === "ask" && !tool.classify ? true : tool.alwaysAsk === true && !tool.account,
     });
     const serverTool = def.server(async (args: unknown, context?: { toolCallId?: string }) =>
       tool.execute(approved.get(context?.toolCallId ?? "") ?? args, {
         ...deps.runtime,
         toolCallId: context?.toolCallId ?? "",
         actionClass: classes.get(context?.toolCallId ?? "") ?? tool.actionClass,
+        accountId: accounts.get(context?.toolCallId ?? ""),
       }),
     ) as Tool;
     // The Approval of a resumed call only counts for a tool that asks.
@@ -193,22 +208,31 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       if ("safeParseAsync" in tool.inputSchema) {
         const checked = await (tool.inputSchema as z.ZodType).safeParseAsync(args);
         if (checked.success) args = checked.data;
+        else if (tool.account) return;
       }
       const actionClass = await classOf(tool, args);
       if (!actionClass) return;
-      if (!(tool.asksPerCall && decide(deps.policy, actionClass) === "ask")) {
+      const level = decide(deps.policy, actionClass);
+      const account = tool.account && level !== "deny" ? await tool.account(args, chunk.toolCallId) : null;
+      if (account?.kind === "refuse" || (tool.account && level === "deny")) return;
+      const asks = account?.kind === "ask" || tool.alwaysAsk || (tool.asksPerCall && level === "ask");
+      if (!asks) {
         if (!needsAutoReview(deps.policy, actionClass, tool)) return;
-        if (await review(tool, chunk.toolCallId, args, actionClass)) return;
+        if (await review(tool, chunk.toolCallId, args, actionClass, account?.id)) return;
       }
       serverTool.needsApproval = true;
       askOnce.add(serverTool);
     },
     onGuardToolCall: async (_ctx, { toolName, toolCallId, args }) => {
       const tool = byName.get(toolName);
-      const block = (code: GateErrorCode) => {
+      const block = (code: Exclude<GateErrorCode, "account_chosen">, text = "") => {
         logEvent("warn", "gate.blocked", { toolName, reason: code });
         deps.onBlocked?.({ toolCallId, toolName, code });
-        return { type: "skip" as const, result: blockedResult(code), metadata: { duckbotGate: code } };
+        return {
+          type: "skip" as const,
+          result: code === "account_refused" ? { error: text, code } : blockedResult(code),
+          metadata: { duckbotGate: code },
+        };
       };
       if (!tool) return block("policy_denied");
 
@@ -225,6 +249,26 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       let level = decide(deps.policy, actionClass);
       if (tool.alwaysAsk && level === "allow") level = "ask";
       if (level === "deny") return block("policy_denied");
+      const account = tool.account ? await tool.account(args, toolCallId) : null;
+      if (account && account.kind !== "use")
+        return block(
+          "account_refused",
+          account.kind === "refuse"
+            ? account.text
+            : "It is not clear which account this call uses. Nothing ran. Ask the User. Never choose one yourself.",
+        );
+      if (account?.chosenNow && (level === "ask" || needsAutoReview(deps.policy, actionClass, tool))) {
+        logEvent("info", "gate.account_chosen", { toolName });
+        deps.onBlocked?.({ toolCallId, toolName, code: "account_chosen" });
+        const { app, label } = account.chosenNow;
+        const result = {
+          account: account.id,
+          name: label,
+          note: `The User selected this ${app} account. Nothing ran yet. Call the tool again now with the same arguments and this account. When its policy is \`ask\`, the User approves that call.`,
+        };
+        return { type: "skip" as const, result, metadata: { duckbotGate: "account_chosen" } };
+      }
+      if (account) accounts.set(toolCallId, account.id);
       if (level === "ask") {
         // A per-call `ask` on a tool without `needsApproval` cannot have an Approval yet.
         const hasApprovalPath =
@@ -236,10 +280,10 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       } else if (needsAutoReview(deps.policy, actionClass, tool)) {
         const ok = resumed.has(toolCallId)
           ? await consume(tool, toolCallId, args, actionClass)
-          : reviewed.get(toolCallId) === reviewKey(actionClass, args) ||
-            (await review(tool, toolCallId, args, actionClass));
+          : reviewed.get(toolCallId) === reviewKey(actionClass, args, account?.id) ||
+            (await review(tool, toolCallId, args, actionClass, account?.id));
         if (!ok) return block("not_approved");
-      } else if (resumed.has(toolCallId)) {
+      } else if (resumed.has(toolCallId) && !account?.chosenNow) {
         // The Policy allows it now, so the answer does not decide. The store must still know that it runs.
         await consume(tool, toolCallId, args);
       }
