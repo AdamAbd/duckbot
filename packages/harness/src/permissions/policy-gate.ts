@@ -285,7 +285,8 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
         if (!ok) return block("not_approved");
       } else if (resumed.has(toolCallId) && !account?.chosenNow) {
         // The Policy allows it now, so the answer does not decide. The store must still know that it runs.
-        await consume(tool, toolCallId, args);
+        // The User saw one account on the card: with a change of it, nothing runs.
+        if (!(await consume(tool, toolCallId, args)) && account) return block("not_approved");
       }
       return undefined;
     },

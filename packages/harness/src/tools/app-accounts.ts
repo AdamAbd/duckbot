@@ -2,19 +2,19 @@ import {
   approvalAccount,
   appAccountLabel,
   canonicalJson,
-  namesAccount,
+  namedAccounts,
   type AccountQuestion,
   type CallAppAccount,
 } from "@duckbot/domain";
-import type { BotApp, BotAppAccount } from "../apps/composio";
+import type { AppTarget, BotApp, BotAppAccount } from "../apps/composio";
 import { errorFields, logEvent } from "../observability/log";
 
 /**
  * Which App Account does a call use? (M35, #233). The server decides it for each call, from the saved accounts:
  *
  * - One account for this Bot: this one.
- * - More accounts: only the one that the User approved for this call, selected on the card in this Run, or named in
- *   the request. The Model can only repeat that decision. Else the call becomes the question `Which account?`.
+ * - More accounts: only the one that the User approved for this call, selected on the card in this Run, or the only one
+ *   that the request names. The Model can only repeat that decision. Else the call becomes the question `Which account?`.
  * - An account that is gone, or off for this Bot: nothing runs. Another account never takes its place.
  *
  * Every decision uses the ID of the account. Names and addresses are untrusted text, only to show and to compare
@@ -23,7 +23,7 @@ import { errorFields, logEvent } from "../observability/log";
 
 /** Which accounts there are, and what the User said about them in this Run. */
 export interface AppAccountPort {
-  find(target: { slug: string } | { serverId: string } | { app: string }): Promise<BotApp | null>;
+  find(target: AppTarget): Promise<BotApp | null>;
   /** The saved answer of the User to this call: an account from the question, or an Approval with its account. */
   answered(toolCallId: string): { account: string; question: boolean } | null;
   /** The accounts of this App that the User selected in this Run. */
@@ -39,7 +39,7 @@ export type CallAccount =
   | { kind: "refuse"; text: string; signIn?: { toolkit: string; name: string } };
 
 export interface AccountCall {
-  target: { slug: string } | { serverId: string };
+  target: Exclude<AppTarget, { app: string }>;
   path: BotAppAccount["path"];
   /** The account ID from the Model. */
   named?: string | undefined;
@@ -53,22 +53,15 @@ const goneText = (app: string) =>
 const wrongPathText = (found: BotApp, account: BotAppAccount) =>
   `This tool cannot use the ${found.app} account that the User wants (${JSON.stringify(labelOf(found, account))}). Nothing ran. Find a tool for that account with ${account.path === "mcp" ? "find_mcp_tools" : "find_app_tools"}.`;
 
-const askUser = (found: BotApp): CallAccount => ({
+const askUser = (found: BotApp, proposed: string | undefined): CallAccount => ({
   kind: "ask",
   question: {
     toolkit: found.toolkit,
     app: found.app,
-    accounts: found.accounts.map(({ id, name, identity }) => ({ id, name, identity })),
+    accounts: found.accounts.map(({ id, name, identity, path }) => ({ id, name, identity, path })),
+    ...(proposed === undefined ? {} : { proposed }),
   },
 });
-
-/** Two accounts can have the same address. Such a text names none of them. */
-function isNamed(request: string, account: BotAppAccount, accounts: ReadonlyArray<BotAppAccount>): boolean {
-  const others = accounts.filter((a) => a.id !== account.id).flatMap((a) => [a.name, a.identity]);
-  const own = (text: string | null) =>
-    text !== null && others.some((o) => o?.toLowerCase() === text.toLowerCase()) ? null : text;
-  return namesAccount(request, { name: own(account.name), identity: own(account.identity) });
-}
 
 /** Null: the call has no App Account, for example a custom MCP server. */
 export async function accountOfCall(
@@ -115,18 +108,18 @@ export async function accountOfCall(
   if (named !== undefined && !byId(named)) return { kind: "refuse", text: goneText(app) };
   const chosen = port.chosen(toolkit);
   const only = accounts.length === 1 ? accounts[0]! : null;
+  const ask = () => askUser(found, named);
   // The User selected an account that is gone now: the last one does not replace it.
-  if (only) return chosen.some((id) => id !== only.id) ? askUser(found) : use(only);
-
-  if (named !== undefined) {
-    const account = byId(named)!;
-    if (chosen.includes(named) || isNamed(port.request(), account, accounts)) return use(account);
-    // The Model took the tool of one path, and the User selected the account of the other one.
-    const other = chosen.length === 1 ? byId(chosen[0]) : undefined;
-    return other && call.named === undefined ? use(other) : askUser(found);
+  if (only) return chosen.length > 0 && !chosen.includes(only.id) ? ask() : use(only);
+  // The answer on the card is stronger than each word in the request.
+  if (chosen.length > 0) {
+    const selected = chosen.length === 1 ? byId(chosen[0]) : undefined;
+    if (named !== undefined && chosen.includes(named)) return use(byId(named)!);
+    // The Model gave no account, or it took the tool of the other connection path.
+    return selected && call.named === undefined ? use(selected) : ask();
   }
-  const selected = chosen.length === 1 ? byId(chosen[0]) : undefined;
-  return selected ? use(selected) : askUser(found);
+  const inRequest = namedAccounts(port.request(), app, accounts);
+  return named !== undefined && inRequest.length === 1 && inRequest[0] === named ? use(byId(named)!) : ask();
 }
 
 /** What the Approval stores about its account. `accountOf` is null when the account is not there. */

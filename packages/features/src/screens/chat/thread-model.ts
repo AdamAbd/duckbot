@@ -1,5 +1,6 @@
 import {
   accountQuestion,
+  appAccountText,
   APP_APPROVAL_TOOL,
   APP_TOOL,
   approvalAccount,
@@ -736,10 +737,10 @@ export function firstNewIndex(items: readonly ThreadItem[], lastSeen: number | n
 /** `From Work · alex@example.com` (Figma G87): the one account that the call uses, from the server. */
 function accountLine(a: Pick<ApprovalView, "actionClass" | "input">): string | null {
   const account = approvalAccount(a.input);
-  if (!account || (!account.name && !account.identity)) return null;
+  const text = account && appAccountText(account);
+  if (!text) return null;
   const from = a.actionClass === "send" || a.actionClass === "read" || a.actionClass === "spend";
-  const label = [account.name, account.identity].flatMap((text) => (text ? [visibleText(text)] : [])).join(" · ");
-  return `${from ? "From" : "In"} ${label}`;
+  return `${from ? "From" : "In"} ${visibleText(text)}`;
 }
 
 /** Approval card copy (Figma C1): `<Bot> wants to send this from your Gmail.` */
@@ -998,12 +999,7 @@ export function approvalResult(
   if (question && a.status !== "expired") {
     const account = question.accounts.find((x) => x.id === question.account);
     if (a.status === "approved" && account)
-      return `You selected ${[
-        account.name ?? account.identity ?? `your ${question.app} account`,
-        account.name && account.identity,
-      ]
-        .flatMap((text) => (text ? [visibleText(text)] : []))
-        .join(" · ")}`;
+      return `You selected ${visibleText(appAccountText(account) ?? `your ${question.app} account`)}`;
     const why = a.closedBy && a.closedBy !== "late" && a.closedBy !== "loading" ? NOT_RUN[a.closedBy] : null;
     return why ? `No account selected · ${why.charAt(0).toUpperCase()}${why.slice(1)}` : "No account selected";
   }

@@ -188,8 +188,8 @@ These are defaults. The owner can change them.
 
 | Subject | Decision |
 |---|---|
-| Clear request | The Model names the account, and the text of the User has the full name or the full address. Else the Bot asks |
-| How long an answer applies | For this Run. The next request asks again |
+| Clear request | The Model names the account, and it is the only account name in the text of the User. A vendor identity does not count. Else the Bot asks |
+| How long an answer applies | For the same answer of the Bot. The next request asks again |
 | Routine | Its saved instructions can name the account. Else each Run asks in Desk |
 | Trigger, Heartbeat, email, Group, Channel, Handoff | The Bot always asks, because the text is not only from the User |
 | Question | It is an Approval of its own type. The write then needs its own Approval |
@@ -197,6 +197,7 @@ These are defaults. The owner can change them.
 | Open App Approvals at the release | They have no account, so they do not run. The User asks the Bot again |
 | Permanent `Allow` | There is no rule for one tool. `Allow` for an Action Class applies only to accounts that are on for the Bot |
 | Text on the card | The question of the Bot is on the card, because the Model does not always write it |
+| An App with a Composio account and an MCP account | Both count, so each request asks. The User can turn off one connection for the Bot. #238 gives the MCP account a name |
 
 ### Scope
 

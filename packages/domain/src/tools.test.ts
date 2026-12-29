@@ -4,7 +4,7 @@ import {
   VendorEntry,
   allAppAccounts,
   appStateOfBot,
-  namesAccount,
+  namedAccounts,
   skillVersion,
   type AppAccount,
   type AppConnection,
@@ -148,23 +148,28 @@ describe("appStateOfBot", () => {
     expect(allAppAccounts(app())).toMatchObject([{ id: "", identity: "a@example.com", onForBots: true }]));
 });
 
-describe("namesAccount (#233)", () => {
-  const work = { name: "Work", identity: "alex@example.com" };
+describe("namedAccounts (#233)", () => {
+  const accounts = [
+    { id: "w", name: "Work" },
+    { id: "eu", name: "Work EU" },
+    { id: "p", name: "R&D (EU)" },
+    { id: "at", name: "alex@example.com" },
+    { id: "none", name: null },
+  ];
   it.each([
-    ["Send it from Work.", true],
-    ["work", true],
-    ["Use alex@example.com, please.", true],
-    ["Send the workbook", false],
-    ["Send it to alex@example.com.au", false],
-    ["Send it to my-alex@example.com", false],
-    ["Ask team@work.com", false],
-    ["Send it", false],
-    ["", false],
-  ])("%s: %s", (text, named) => {
-    expect(namesAccount(text, work)).toBe(named);
-  });
-  it("reads a name with symbols and spaces, and no name at all", () => {
-    expect(namesAccount("read R&D  (EU) mail", { name: "R&D (EU)", identity: null })).toBe(true);
-    expect(namesAccount("anything", { name: null, identity: null })).toBe(false);
+    ["Send it from Work.", ["w"]],
+    ["use my work Gmail", ["w"]],
+    ["Gmail Work", ["w"]],
+    ["Send it from Work EU", ["eu"]],
+    ["Compare Work EU and Work", ["eu", "w"]],
+    ["read R&D  (EU) mail", ["p"]],
+    ["Email Sam about my work", []],
+    ["Send the Workbook", []],
+    ["Ask team@Work.com", []],
+    ["Send it to alex@example.com", []],
+    ["Send it", []],
+    ["", []],
+  ])("%s: %j", (text, ids) => {
+    expect(namedAccounts(text, "Gmail", accounts)).toEqual(ids);
   });
 });

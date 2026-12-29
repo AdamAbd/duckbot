@@ -122,9 +122,18 @@ export const AccountQuestion = z.object({
   toolkit: z.string(),
   app: z.string(),
   accounts: z
-    .array(z.object({ id: z.string(), name: z.string().nullable(), identity: z.string().nullable() }))
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string().nullable(),
+        identity: z.string().nullable(),
+        path: z.enum(["composio", "mcp"]),
+      }),
+    )
     .min(1)
     .max(MAX_APP_ACCOUNTS),
+  /** The ID from the Model. It decides nothing: it only says if two calls ask the same. */
+  proposed: z.string().optional(),
   /** The ID that the User selected. */
   account: z.string().optional(),
 });
@@ -142,24 +151,42 @@ export function approvalAccount(input: unknown): (CallAppAccount & { id: string 
 }
 
 /**
- * Does the text of the User name this account, by its name or its address? Whole words only. The address must be
- * complete, because two accounts can have the same first part.
+ * The accounts that the text of the User names. It is strict, because a wrong `yes` uses a wrong account without a
+ * question, and a wrong `no` only asks:
+ *
+ * - Only the full name counts, as the User wrote it in Settings. In other letters it counts only beside the name of
+ *   the App: "my work Gmail", and not "my work".
+ * - An address does not count. It can also be the person who gets the email.
+ * - The longest name wins: "Work EU" does not name `Work`.
  */
-export function namesAccount(text: string, account: Pick<AppAccount, "name" | "identity">): boolean {
-  const plain = (value: string) => value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
-  const words = plain(text);
-  return [account.name, account.identity].some((value) => {
-    const label = value ? plain(value) : "";
-    if (!label) return false;
-    for (let at = words.indexOf(label); at >= 0; at = words.indexOf(label, at + 1)) {
-      const before = words.slice(0, at);
-      const after = words.slice(at + label.length);
-      if (!/[\p{L}\p{N}_@+-]$|[\p{L}\p{N}]\.$/u.test(before) && !/^[\p{L}\p{N}_@+-]|^\.[\p{L}\p{N}]/u.test(after))
-        return true;
-    }
-    return false;
-  });
+export function namedAccounts(
+  text: string,
+  app: string,
+  accounts: ReadonlyArray<Pick<AppAccount, "id" | "name">>,
+): string[] {
+  const plain = (value: string) => value.normalize("NFKC").replace(/\s+/g, " ").trim();
+  const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  let rest = plain(text);
+  const found: string[] = [];
+  const named = accounts.flatMap(({ id, name }) => (name && !name.includes("@") ? [{ id, name: plain(name) }] : []));
+  for (const { id, name } of named.sort((a, b) => b.name.length - a.name.length)) {
+    const whole = (pattern: string, flags: string) =>
+      new RegExp(
+        `(?<![\\p{L}\\p{N}_@+-]|[\\p{L}\\p{N}]\\.)(?:${pattern})(?![\\p{L}\\p{N}_@+-]|\\.[\\p{L}\\p{N}])`,
+        flags,
+      );
+    const [n, a] = [escape(name), escape(app)];
+    const matches = [whole(n, "gu"), whole(`${n} ${a}|${a} ${n}`, "giu")];
+    if (!matches.some((m) => rest.search(m) >= 0)) continue;
+    found.push(id);
+    for (const m of matches) rest = rest.replace(m, "\n");
+  }
+  return found;
 }
+
+/** `Work · alex@example.com`, or null when nobody named the account. */
+export const appAccountText = ({ name, identity }: Pick<AppAccount, "name" | "identity">): string | null =>
+  [name, identity].filter(Boolean).join(" · ") || null;
 
 export const appAccountLimitText = (app: string) =>
   `You have ${MAX_APP_ACCOUNTS} ${app} accounts. One App can have ${MAX_APP_ACCOUNTS}.`;

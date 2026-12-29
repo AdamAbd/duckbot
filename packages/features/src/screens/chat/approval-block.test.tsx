@@ -144,8 +144,9 @@ const QUESTION = {
   toolkit: "gmail",
   app: "Gmail",
   accounts: [
-    { id: "acc_1", name: "Work", identity: "alex@example.com" },
-    { id: "acc_2", name: null, identity: "alex.adams@example.com" },
+    { id: "acc_1", name: "Work", identity: "alex@example.com", path: "composio" },
+    { id: "acc_2", name: null, identity: "alex.adams@example.com", path: "composio" },
+    { id: "acc_3", name: null, identity: null, path: "mcp" },
   ],
 };
 const question: Partial<Approval> = {
@@ -159,7 +160,7 @@ it("asks which account, sends the ID of the selected one, and shows the saved an
   const { server, resolveApproval } = show(question);
   expect(await screen.findByText("Send from")).toBeTruthy();
   expect(screen.getByText("Which Gmail should I use?")).toBeTruthy();
-  expect(labels()).toEqual(["Workalex@example.com", "alex.adams@example.com"]);
+  expect(labels()).toEqual(["Workalex@example.com", "alex.adams@example.com", "Gmail accountThrough its MCP server"]);
   resolveApproval.mockRejectedValueOnce(new ApiError(400, "bad_request", "This account is not available."));
   fireEvent.click(screen.getByRole("button", { name: /Work/ }));
   expect((await screen.findByRole("alert")).textContent).toBe("This account is not available.");

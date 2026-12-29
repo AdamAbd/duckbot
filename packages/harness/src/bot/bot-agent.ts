@@ -2432,9 +2432,9 @@ export class BotAgent extends Agent<HarnessEnv> {
   protected async buildTools(
     settings: BotSettings,
     background: boolean,
-    ledger?: SecretLedger,
-    options: Pick<AppToolsOptions, "onSignInExpired" | "accounts"> &
-      Pick<McpToolsOptions, "resumedTools" | "onMcpProblem"> = {},
+    ledger: SecretLedger | undefined,
+    options: { accounts: AppAccountPort } & Pick<AppToolsOptions, "onSignInExpired"> &
+      Pick<McpToolsOptions, "resumedTools" | "onMcpProblem">,
   ): Promise<HarnessTool[]> {
     const hub = await this.hub();
     const port = hub as unknown as HubPort;
@@ -3203,13 +3203,13 @@ export class BotAgent extends Agent<HarnessEnv> {
     return approval;
   }
 
-  /** Two calls of one answer can ask the same question. One answer is for both. */
+  /** Two calls of one answer can ask the same question. One answer is for both, but not for two different accounts. */
   private async answerSameQuestions(approval: Approval): Promise<void> {
     const question = approval.status === "approved" && accountQuestion(approval);
     if (!question || !approval.runId) return;
     for (const row of this.approvals().rowsForRun(approval.runId)) {
       const other = row.status === "pending" && accountQuestion({ ...row, input: JSON.parse(row.input) as unknown });
-      if (!other || other.toolkit !== question.toolkit) continue;
+      if (!other || other.toolkit !== question.toolkit || other.proposed !== question.proposed) continue;
       // Another Surface can answer it at the same time: that answer counts.
       await this.resolveAndSync(row.id, true, { account: question.account }).catch((error: unknown) =>
         logEvent("warn", "approval.resolve_failed", { botId: this.ids.botId, ...errorFields(error) }),

@@ -117,6 +117,8 @@ function setup() {
   const obey: {
     call: ModelCall | null;
     times: number;
+    /** Other inputs for these calls, in this order. */
+    inputs?: unknown[];
     /** The next call after a tool result. Without it, the Model ends its answer. */
     next?: (result: string) => ModelCall | null;
   } = { call: null, times: 1 };
@@ -315,9 +317,10 @@ function setup() {
               : answered
                 ? { text: "Done" }
                 : {
-                    toolCalls: Array.from({ length: obey.times }, () => ({
+                    toolCalls: Array.from({ length: obey.times }, (_, i) => ({
                       id: `call_${crypto.randomUUID()}`,
                       ...call,
+                      ...(obey.inputs ? { input: obey.inputs[i] } : {}),
                     })),
                   },
           ]);
@@ -1856,15 +1859,16 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
   it("does not ask when the User names the account, and asks when only the Model names one", async () => {
     const w = await two();
     const read = { slug: "GMAIL_FETCH_EMAILS", arguments: {}, account: w.personal };
-    w.say("run_1", "Read my personal email", read, "use_app_tool");
+    w.say("run_1", "Read my personal Gmail", read, "use_app_tool");
     await w.quiet();
     expect(w.state.composioUsed).toEqual(["ca_gmail_2"]);
-    w.say("run_2", "Read my email", read, "use_app_tool");
+    // A usual word of the request, and the person who gets the email, name no account.
+    w.say("run_2", "Read mail about personal things for second@example.com", read, "use_app_tool");
     await w.bot.resolveApproval((await w.asked(QUESTION)).id, true, { account: w.work });
     await w.quiet();
     expect(w.state.composioUsed).toEqual(["ca_gmail_2", "ca_gmail_1"]);
     // An account that does not exist is no question and no guess.
-    w.say("run_3", "Read my personal email", { ...read, account: "acc_other" }, "use_app_tool");
+    w.say("run_3", "Read my Personal email", { ...read, account: "acc_other" }, "use_app_tool");
     await w.quiet();
     expect(w.state.composioUsed).toHaveLength(2);
     expect(await w.bot.listApprovals("pending")).toEqual([]);
@@ -1941,6 +1945,36 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
     },
   );
 
+  it("an approved read does not run after a change of its account, also when the Policy allows reads", async () => {
+    const w = await two();
+    const read = { slug: "GMAIL_FETCH_EMAILS", arguments: {}, account: w.work };
+    // The second call asks which account, so the first call of the same answer waits too.
+    w.t.obey.times = 2;
+    w.t.obey.inputs = [read, { ...read, account: undefined }];
+    w.say("run_1", "Read my Work email", read, "use_app_tool");
+    await vi.waitFor(async () => expect(await w.bot.listApprovals("pending")).toHaveLength(2));
+    const pending = await w.bot.listApprovals("pending");
+    const first = pending.find((a) => a.toolName === "use_app_tool")!;
+    const question = pending.find((a) => a.toolName === QUESTION)!;
+    await w.bot.resolveApproval(first.id, true);
+    await w.hub.renameAppAccount("gmail", w.work, { name: "Old" });
+    await w.bot.resolveApproval(question.id, true, { account: w.personal });
+    await w.quiet();
+    expect(w.state.composioUsed).toEqual(["ca_gmail_2"]);
+  });
+
+  it("one answer is not for two calls that name different accounts", async () => {
+    const w = await two();
+    w.t.obey.times = 2;
+    w.t.obey.inputs = [w.work, w.personal].map((account) => ({ slug: "GMAIL_FETCH_EMAILS", arguments: {}, account }));
+    w.say("run_1", "Compare my inboxes", {}, "use_app_tool");
+    await vi.waitFor(async () => expect(await w.bot.listApprovals("pending")).toHaveLength(2));
+    for (const account of [w.work, w.personal])
+      await w.bot.resolveApproval((await w.asked(QUESTION)).id, true, { account });
+    await w.quiet();
+    expect([...w.state.composioUsed].sort()).toEqual(["ca_gmail_1", "ca_gmail_2"]);
+  });
+
   it("never takes edited values that change the account, and never runs an old Approval without one", async () => {
     const w = await waitingForWork();
     const edited = { ...(w.card.input as object), account: w.personal };
@@ -1980,8 +2014,13 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
     w.t.obey.next = (result) =>
       result.includes("not available for this Bot any more") ? { name: "use_app_tool", input: read } : null;
     await w.bot.resolveApproval(question.id, true, { account: w.work });
-    expect((await w.asked(QUESTION)).input).toMatchObject({ accounts: [{ id: w.personal }] });
+    const again = await w.asked(QUESTION);
+    expect(again.input).toMatchObject({ accounts: [{ id: w.personal }] });
     expect(w.state.composioUsed).toEqual([]);
+    w.t.obey.next = () => null;
+    await w.bot.resolveApproval(again.id, true, { account: w.personal });
+    await w.quiet();
+    expect(w.state.composioUsed).toEqual(["ca_gmail_2"]);
   });
 
   it("`Allow` for an Action Class covers no account without a decision of the User for it", async () => {

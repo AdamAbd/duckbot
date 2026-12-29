@@ -56,7 +56,11 @@ export function AccountCard({
       <ListCard>
         {question.accounts.map((account) => {
           const label = visibleText(appAccountLabel(account, question.app));
-          const address = account.name && account.identity ? visibleText(account.identity) : undefined;
+          // Without a name and an address, the connection is the only difference between two accounts.
+          const noName = account.path === "mcp" ? "Through its MCP server" : "Through Composio";
+          const address = account.name
+            ? account.identity && visibleText(account.identity)
+            : !account.identity && noName;
           return (
             <ListRow
               key={account.id}

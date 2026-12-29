@@ -100,6 +100,9 @@ export interface AppAccess extends ComposioSessionConfig {
 /** What the settings of one Bot say about Apps now. */
 export type BotAppSettings = Pick<BotSettings, "disabledApps" | "disabledMcpServers" | "appAccountChoices">;
 
+/** An App: by the slug of a Composio tool, by its MCP server, or by its ID. */
+export type AppTarget = { slug: string } | { serverId: string } | { app: string };
+
 /** One App Account that a Bot can use for a call. */
 export interface BotAppAccount {
   id: string;

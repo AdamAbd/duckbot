@@ -139,18 +139,19 @@ This applies to each App tool call, also to a read action (#233).
 | Case | Result |
 |---|---|
 | The Bot can use one account of the App | The call uses this account |
-| The User selected an account in this Run | The call uses this account |
-| The Model names an account by its ID, and the User named the same account in the request | The call uses this account |
+| The User selected an account for this answer | The call uses this account |
+| The Model names an account by its ID, and it is the only account that the request names | The call uses this account |
 | All other calls with more than one account | The call becomes the question `Which account?` |
 | The account of the call is gone, or off for the Bot | Nothing runs. A different account never takes its place |
 
-- **Words of the User:** Only the message in the 1:1 chat, or the saved instructions of a Routine. The text must have the full name or the full address. An event, an email, a Group, a Channel, and a Handoff also contain text from other sources. A Run from these always asks.
-- **Question:** It is an Approval with the tool name `choose_app_account`, so it waits, expires, and shows in Desk as each Approval does. The server makes the card from the saved accounts. The answer is the ID of one account (`account`). `Approve` without an account gets an error.
-- **After the answer:** A read action that the Policy allows continues at once. A call with the level `Ask` does not run: the Bot asks again with a normal Approval that shows the account. The answer applies to this Run only. When one Model answer has two calls that ask about the same App, one answer is for both.
-- **Approval:** It saves the account ID with its name and its vendor identity, and they are part of the input hash. The Policy Gate reads the account again before the call. A new name, a different vendor identity, `Disconnect`, or a switch that is off makes the Approval invalid. `Approve` then shows an error, and the card stays open for `Deny`. Without a vendor identity, a new sign-in also makes it invalid.
+- **Words of the User:** Only the message in the 1:1 chat, or the saved instructions of a Routine. An event, an email, a Group, a Channel, and a Handoff also contain text from other sources. Work from these always asks.
+- **Names in the request:** The text must have the full name with the same capital letters. Other letters count only beside the name of the App, for example `my work Gmail`. A vendor identity does not count, because an address can also be the recipient. When the text names two accounts, the Bot asks.
+- **Question:** It uses the record of an Approval, with the tool name `choose_app_account`, so it waits, expires, and shows in Desk as each Approval does. The server makes the card from the saved accounts. The answer is the ID of one account (`account`). `Approve` without an account gets an error.
+- **After the answer:** A read action that the Policy allows continues at once. A call with the level `Ask` does not run: the Bot asks again with a normal Approval that shows the account. The answer applies only to the Turns of the same answer. The next request asks again. When two calls ask about one App and name no different accounts, one answer is for both.
+- **Approval:** It saves the account ID with its name and its vendor identity, and they are part of the input hash. The Policy Gate reads the account again before the call. A new name, a different vendor identity, `Disconnect`, or a switch that is off makes the Approval invalid. `Approve` then shows an error, and the card stays open for `Deny`. Without a vendor identity, a new sign-in or a new key also makes it invalid. Changed values from a Surface (`editedArgs`) do not count.
 - **Approval from before #233:** It has no account, so it never runs. The User must ask the Bot again.
 - **`Allow` in a Policy:** It applies to an Action Class, and only to accounts that are on for the Bot. A new account is off. With more than one account, the server still asks which one. Auto-Review sees the account and its answer is for this account only.
-- **Composio and MCP together:** Both accounts of an App count. The User selects one of them. The tool of the other connection then refuses the call and tells the Bot which search to use.
+- **Composio and MCP together:** Both accounts of an App count. The User selects one of them. The tool of the other connection then refuses the call and tells the Bot which search to use. An MCP account has no name until #238, so each request asks. To stop the question, turn off one of the two connections for the Bot.
 - **Notification:** The question and an App tool have no buttons in a notification.
 
 ## 2. Surface

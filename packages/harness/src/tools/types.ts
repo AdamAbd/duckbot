@@ -36,7 +36,7 @@ export interface HarnessTool<I = any> {
   approvalInput?: (input: I) => Promise<unknown>;
   /**
    * App tools: the App Account of this call, from server data. `ask`: the call becomes the question
-   * `Which account?`. `refuse`: nothing runs, and no card shows. Null: the call has no App Account.
+   * `Which account?`. `refuse`: nothing runs. A card shows only when another call of the same answer asks. Null: the call has no App Account.
    */
   account?: (input: I, toolCallId: string) => Promise<CallAccount | null>;
   /** The call is the chat message of the User itself (Coding Agent as Main Model): no Auto-Review. */

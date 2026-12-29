@@ -68,12 +68,21 @@ describe("Which account?", () => {
   const gmail = (...accounts: BotAppAccount[]): BotApp => ({ toolkit: "gmail", app: "Gmail", accounts });
   const call = { target: { slug: "GMAIL_SEND_EMAIL" }, path: "composio", named: "acc_1" } as const;
 
-  it("an address of two accounts names none of them", async () => {
-    const request = () => "Send it from team@example.com";
-    const twins = gmail(account("acc_1", "composio", same), account("acc_2", "composio", same));
-    expect(await accountOfCall(port(twins, { request }), call, "c1")).toMatchObject({ kind: "ask" });
-    const others = gmail(account("acc_1", "composio", same), account("acc_2", "composio"));
-    expect(await accountOfCall(port(others, { request }), call, "c1")).toEqual({ kind: "use", id: "acc_1" });
+  it("the request must name one account only, and an answer on the card is stronger", async () => {
+    const found = gmail(account("acc_1", "composio", { name: "Work" }), account("acc_2", "composio", { name: "Home" }));
+    const decide = (request: string, chosen: string[] = []) =>
+      accountOfCall(port(found, { request: () => request, chosen: () => chosen }), call, "c1");
+    expect(await decide("From Work")).toEqual({ kind: "use", id: "acc_1" });
+    expect(await decide("From Work or Home")).toMatchObject({ kind: "ask", question: { proposed: "acc_1" } });
+    expect(await decide("From Home")).toMatchObject({ kind: "ask" });
+    expect(await decide("From Work", ["acc_2"])).toMatchObject({ kind: "ask" });
+  });
+
+  it("the last account needs one answer after the selected one went away, and not two", async () => {
+    const last = gmail(account("acc_1", "composio"));
+    const chosen = (...ids: string[]) => accountOfCall(port(last, { chosen: () => ids }), call, "c1");
+    expect(await chosen("acc_gone")).toMatchObject({ kind: "ask" });
+    expect(await chosen("acc_gone", "acc_1")).toEqual({ kind: "use", id: "acc_1" });
   });
 
   it("nothing runs when the check fails or the sign-in expired", async () => {

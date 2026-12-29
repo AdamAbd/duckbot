@@ -15,7 +15,7 @@ import {
   type SecretRequest,
 } from "@duckbot/domain";
 import { z } from "zod";
-import type { AppAccess, AppToolMatch, BotApp, BotAppSettings } from "../apps/composio";
+import type { AppAccess, AppToolMatch, AppTarget, BotApp, BotAppSettings } from "../apps/composio";
 import { accountOfCall, accountsForModel, approvedAccount, type AppAccountPort } from "./app-accounts";
 import type { HarnessTool, ToolRuntime } from "./types";
 import { type McpProblem, mcpProblemText, readMcpProblem } from "../mcp/problem";
@@ -49,10 +49,7 @@ export interface HubPort {
   /** `accountId`: the App Account of this call. Without it, `UserHub` refuses a Bot with more than one. */
   executeAppTool(slug: string, args: Record<string, unknown>, config: AppAccess, accountId?: string): Promise<unknown>;
   /** The accounts of one App that a Bot with these settings can use. */
-  appAccountsOfBot(
-    target: { slug: string } | { serverId: string } | { app: string },
-    bot: BotAppSettings,
-  ): Promise<BotApp | null>;
+  appAccountsOfBot(target: AppTarget, bot: BotAppSettings): Promise<BotApp | null>;
   /** After a failed App tool: the sign-in of the account of the call expired. */
   appSignInExpired(toolkit: string, config: AppAccess, accountId?: string): Promise<boolean>;
   /** All confirmed MCP tools of the connected servers. */
@@ -144,7 +141,7 @@ const UseAppToolInput = z.object({
 });
 
 export interface AppToolsOptions {
-  /** Which account a call uses. `BotAgent` always gives it. */
+  /** Which account a call uses. Only a unit test leaves it out: `BotAgent` must give it. */
   accounts?: AppAccountPort | undefined;
   /** Connected and enabled App names (or toolkits) shown in `find_app_tools` description. */
   connectedApps?: ReadonlyArray<string>;
@@ -372,7 +369,7 @@ export interface McpToolsOptions {
    * by its own name, so a tool with such a name is there for this one Run.
    */
   resumedTools?: ReadonlyArray<string>;
-  /** Which account a call uses, for a server of the App catalog. `BotAgent` always gives it. */
+  /** Which account a call uses, for a server of the App catalog. `BotAgent` must give it. */
   accounts?: AppAccountPort | undefined;
 }
 
@@ -422,7 +419,7 @@ export async function mcpTools(hub: HubPort, policy: Policy, options: McpToolsOp
 
   const { accounts } = options;
   const callOf = (tool: McpToolRef) => ({ target: { serverId: tool.serverId }, path: "mcp" as const });
-  const accountHook = (toolOf: (input: any) => unknown): Pick<HarnessTool, "account"> =>
+  const accountHook = (toolOf: (input: any) => string | undefined): Pick<HarnessTool, "account"> =>
     accounts
       ? {
           account: async (input, toolCallId) => {

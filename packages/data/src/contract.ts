@@ -531,7 +531,8 @@ export const API = {
     path: "/api/bots/:bot/settings",
     body: UpdateBotSettingsInput,
     response: BotSettings,
-    summary: "Change Heartbeat, Run budget, execution, or App/Skill/MCP toggles.",
+    summary:
+      "Change Heartbeat, Run budget, execution, or App/Skill/MCP toggles. `appAccountChoices` changes only the App Accounts in it.",
   }),
   updatePolicy: route({
     method: "PATCH",

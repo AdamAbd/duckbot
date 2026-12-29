@@ -147,6 +147,7 @@ import {
   verifyComposioWebhook,
   type AppToolMatch,
   type AppAccess,
+  type AppTarget,
   type BotApp,
   type BotAppAccount,
   type BotAppSettings,
@@ -2565,10 +2566,7 @@ export class UserHub extends Agent<HarnessEnv> {
    * Composio tool, an MCP server, or the App. Null: not an App of the catalog, or no account of it is on for the Bot.
    * An account that needs a sign-in counts, so that no call goes to a different one.
    */
-  async appAccountsOfBot(
-    target: { slug: string } | { serverId: string } | { app: string },
-    bot: BotAppSettings,
-  ): Promise<BotApp | null> {
+  async appAccountsOfBot(target: AppTarget, bot: BotAppSettings): Promise<BotApp | null> {
     const { appAccounts, mcpServers } = schema;
     const rows = this.db.select().from(appAccounts).orderBy(appAccounts.createdAt).all().filter(isAppAccount);
     const usable = rows.flatMap((row): Array<BotAppAccount & { app: string; serverId: string | null }> => {
@@ -2636,6 +2634,16 @@ export class UserHub extends Agent<HarnessEnv> {
         })
         .run();
     }
+  }
+
+  /** An MCP server gives no identity, so only this time says that the account can be a different one (#233). */
+  private signedInAgain(mcpServerId: string, now: number): void {
+    const { appAccounts } = schema;
+    this.db
+      .update(appAccounts)
+      .set({ connectedAt: now, updatedAt: now })
+      .where(eq(appAccounts.mcpServerId, mcpServerId))
+      .run();
   }
 
   private toApp(app: string, rows: AppAccountRow[]): AppConnection {
@@ -3514,8 +3522,10 @@ export class UserHub extends Agent<HarnessEnv> {
         tools: this.reviewTools(found, [value], server?.tools as StoredMcpTool[] | undefined),
         updatedAt: now,
       };
-      if (server) this.db.update(mcpServers).set(values).where(eq(mcpServers.id, server.id)).run();
-      else {
+      if (server) {
+        this.db.update(mcpServers).set(values).where(eq(mcpServers.id, server.id)).run();
+        this.signedInAgain(server.id, now);
+      } else {
         const id = `mcp_${crypto.randomUUID()}`;
         const toolPrefix = mcpToolPrefix({ id, name });
         this.db
@@ -3761,6 +3771,7 @@ export class UserHub extends Agent<HarnessEnv> {
       }
       if (server) {
         this.db.update(schema.mcpServers).set(values).where(eq(schema.mcpServers.id, id)).run();
+        this.signedInAgain(id, now);
         // A different client ID ends the old connection, also at the vendor.
         if (server.oauthClientId !== oauthClientId)
           this.ctx.waitUntil(
