@@ -9,6 +9,7 @@ import {
   TERMINAL_TOOL,
 } from "./proactivity";
 import { deskItemNotifies, type DeskItem } from "./desk";
+import { DeviceApp } from "./device";
 import { Id } from "./ids";
 import { DEFAULT_WARNING_LEVEL, WarningLevel } from "./usage";
 import { NotificationKind, NotificationPreferences } from "./user";
@@ -19,8 +20,8 @@ import { NotificationKind, NotificationPreferences } from "./user";
  */
 
 /**
- * Settings -> `Notifications`, stored per User. The device switch (`deviceEnabled`)
- * lives on each device (browser permission plus its push subscription), not here.
+ * Settings -> `Notifications`, stored per User. The switch of each device (`deviceEnabled`) is not here:
+ * the server keeps it with the registration of the device (`NotificationDevice`).
  *
  * `Needs you` off with results on is not a choice since M43. Each read changes this pair to `Everything`,
  * also when an earlier app sends it.
@@ -90,11 +91,58 @@ export function changeNotificationSettings(
 
 export const PushSurface = z.enum(["web", "desktop", "mobile"]);
 
+/** The switch in a registration. An earlier app sends neither, and a device that is off stays off. */
+const deviceSwitch = {
+  /** The last state that the device knows. The server uses it only for a new device, or with `changed`. */
+  enabled: z.boolean().optional(),
+  /** The User uses the switch of this device now. */
+  changed: z.boolean().optional(),
+};
+
+/** The answer to a registration. An earlier server does not send `enabled`. */
+export const DeviceSaved = z.object({ ok: z.literal(true), enabled: z.boolean().default(true) });
+
+export type DeviceSaved = z.infer<typeof DeviceSaved>;
+
+/** The answer after a token is removed. `enabled` is the last switch of the phone, if the server had the token. */
+export const DeviceRemoved = z.object({ ok: z.literal(true), enabled: z.boolean().optional() });
+export type DeviceRemoved = z.infer<typeof DeviceRemoved>;
+
+/** What a device says about itself. */
+export const ReportDeviceInput = z.object({
+  surface: PushSurface,
+  /** `blocked`: the browser or the phone refuses notifications. `unregistered`: it has no push registration. */
+  state: z.enum(["on", "off", "blocked", "unregistered"]),
+  /** With `blocked`: the last switch that the device knows, for a device that the server does not know. */
+  enabled: z.boolean().optional(),
+  /** The User uses the switch of this device now. Without it, the saved state of the server stays. */
+  changed: z.boolean().optional(),
+});
+export type ReportDeviceInput = z.infer<typeof ReportDeviceInput>;
+/** The state on the server after the report. */
+export const ReportDeviceResult = ReportDeviceInput.pick({ state: true });
+export type ReportDeviceResult = z.infer<typeof ReportDeviceResult>;
+
+/** One row of `Devices` in Settings -> `Notifications`. It never has a push address or a token. */
+export const NotificationDevice = z.object({
+  id: Id,
+  name: z.string(),
+  /** Null: an app from before the server saved it. */
+  app: DeviceApp.nullable(),
+  /** `blocked` can change only on that device. */
+  state: z.enum(["on", "off", "blocked"]),
+  current: z.boolean(),
+});
+export type NotificationDevice = z.infer<typeof NotificationDevice>;
+
+export const SwitchDeviceInput = z.object({ enabled: z.boolean() });
+
 /** A browser Push API subscription (`PushSubscription.toJSON()`). Phase 2 adds FCM tokens. */
 export const PushSubscriptionInput = z.object({
   surface: PushSurface.default("web"),
   endpoint: z.url().max(2048),
   keys: z.object({ p256dh: z.string().min(16).max(256), auth: z.string().min(8).max(64) }),
+  ...deviceSwitch,
 });
 export type PushSubscriptionInput = z.infer<typeof PushSubscriptionInput>;
 
@@ -240,6 +288,7 @@ export const RegisterDeviceInput = z.object({
   platform: z.enum(["android", "ios"]),
   token: z.string().min(16).max(4096),
   appVersion: z.string().max(40).optional(),
+  ...deviceSwitch,
 });
 export type RegisterDeviceInput = z.infer<typeof RegisterDeviceInput>;
 

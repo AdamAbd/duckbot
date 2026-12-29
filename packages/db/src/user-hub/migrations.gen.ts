@@ -65,5 +65,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0015_app_account_switch",
     "sql": "ALTER TABLE `app_accounts` ADD `on_for_bots` integer DEFAULT true NOT NULL;"
+  },
+  {
+    "tag": "0016_device_switch",
+    "sql": "ALTER TABLE `push_subscriptions` ADD `enabled` integer DEFAULT true NOT NULL;--> statement-breakpoint\nALTER TABLE `push_subscriptions` ADD `blocked` integer DEFAULT false NOT NULL;"
   }
 ];

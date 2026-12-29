@@ -99,6 +99,10 @@ export const pushSubscriptions = sqliteTable(
     keys: text("keys", { mode: "json" }),
     /** The sign-in that saved it last. Null: saved before this column (#226). */
     sessionId: text("session_id"),
+    /** The switch of the device (#232). An off device keeps its registration, so another device can turn it on. */
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    /** The browser or the phone refuses notifications. Only the device itself can tell. */
+    blocked: integer("blocked", { mode: "boolean" }).notNull().default(false),
     createdAt: ms("created_at").notNull(),
   },
   (t) => [uniqueIndex("push_endpoint_uq").on(t.endpoint)],

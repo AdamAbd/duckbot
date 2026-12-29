@@ -21,6 +21,8 @@ let mine: Browser;
 let other: Browser;
 let phone: ApiClient;
 let phoneToken: string | null = null;
+/** Also after its log out. */
+let lastToken = "";
 
 const DEVICES = `/chat/${BOT}?settings=account&show=devices`;
 const signIn = (b: Browser) => {
@@ -47,7 +49,14 @@ beforeAll(async () => {
   servers = await startServers({ webPort: 3186, emulatePort: 4186, fakePort: 4286 });
   phone = createApiClient({
     baseUrl: servers.webUrl,
-    auth: { kind: "bearer", getToken: () => phoneToken, onToken: (t) => void (phoneToken = t) },
+    auth: {
+      kind: "bearer",
+      getToken: () => phoneToken,
+      onToken: (t) => {
+        phoneToken = t;
+        if (t) lastToken = t;
+      },
+    },
     // The headers of the Android app.
     fetch: (input, init) => {
       const headers = new Headers(init?.headers);
@@ -142,9 +151,45 @@ it("shows the sign-in page on the other browser after `Log out all`, without a c
   mine.waitFor(`!!document.querySelector('[contenteditable="true"]')`);
 });
 
+it("turns a phone off and on from Settings > Notifications, and a log out removes it there (#232)", async () => {
+  await phone.signInEmail({ email: EMAIL, password: PASSWORD });
+  await phone.nameDevice({ app: "android", name: "Pixel 9" });
+  const token = "fcm-token-0123456789abcdef";
+  const save = () => phone.registerDevice({ platform: "android", token });
+  expect(await save()).toEqual({ ok: true, enabled: true });
+  const state = async () => (await phone.listNotificationDevices()).find((d) => d.name === "Pixel 9")?.state;
+  const pixel = `document.querySelector('[role="switch"][aria-label="Pixel 9"]')`;
+  mine.open(`${servers.webUrl}/chat/${BOT}?settings=notifications`);
+  mine.waitFor(`${pixel}?.getAttribute("aria-checked") === "true"`);
+  mine.waitText("Android app");
+  expect(mine.js<string>("document.documentElement.outerHTML")).not.toContain(token);
+  mine.screenshot(join(SHOTS, "notification-devices.png"));
+
+  mine.js(`(${pixel}.click(), true)`);
+  await expect.poll(state, { timeout: 15_000 }).toBe("off");
+  // The app starts again.
+  expect(await save()).toEqual({ ok: true, enabled: false });
+  mine.waitFor(`${pixel}?.getAttribute("aria-checked") === "false" && !${pixel}.disabled`);
+  mine.resize(390, 844);
+  mine.screenshot(join(SHOTS, "notification-devices-mobile.png"));
+  mine.resize(1440, 900);
+  mine.waitFor(`!!${pixel}`);
+  mine.js(`(${pixel}.click(), true)`);
+  await expect.poll(state, { timeout: 15_000 }).toBe("on");
+
+  await phone.signOut();
+  mine.open(`${servers.webUrl}/chat/${BOT}?settings=notifications`);
+  mine.waitFor(`document.querySelectorAll('[role="switch"]').length === 1`);
+  expect(
+    mine.js<unknown[]>(`(await (await fetch("/api/notifications/devices")).json()).filter((d) => !d.current)`),
+  ).toEqual([]);
+  expect(servers.logs()).not.toContain(token);
+});
+
 it("logs no token and no session ID", () => {
   const logs = servers.logs();
   expect(logs).toContain("auth.devices_logged_out");
-  expect(logs).not.toContain(phoneToken!.split(".")[0]);
+  expect(lastToken).not.toBe("");
+  expect(logs).not.toContain(lastToken.split(".")[0]);
   expect(logs).not.toContain("sessionId");
 });

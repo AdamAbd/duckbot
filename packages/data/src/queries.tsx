@@ -24,6 +24,7 @@ import type {
   Delegation,
   GroupView,
   LoggedInDevice,
+  NotificationDevice,
   ModelCatalog,
   ModelFavorites,
   ModelRef,
@@ -126,6 +127,7 @@ export const queryKeys = {
   agents: ["control-plane", "agents"] as const,
   devices: ["devices"] as const,
   notificationSettings: ["settings", "notifications"] as const,
+  notificationDevices: ["settings", "notification-devices"] as const,
   emailSettings: ["settings", "email"] as const,
   vapidKey: ["notifications", "vapid-key"] as const,
   computers: ["computers"] as const,
@@ -1947,31 +1949,75 @@ export function useUpdateNotificationSettings() {
   });
 }
 
+/** `Devices` in Settings > Notifications. Without a network, the page shows the error and does not load forever. */
+export function useNotificationDevices() {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: queryKeys.notificationDevices,
+    queryFn: () => api.listNotificationDevices(),
+    networkMode: "always",
+  });
+}
+
+/** Turns one other device on or off. A device that left the list goes away without an error. */
+export function useSwitchNotificationDevice() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useCallback(
+    async (id: string, enabled: boolean) => {
+      const change = (next: (all: NotificationDevice[]) => NotificationDevice[]) =>
+        qc.setQueryData<NotificationDevice[]>(queryKeys.notificationDevices, (all) => all && next(all));
+      try {
+        await api.switchNotificationDevice(id, enabled);
+        await qc.cancelQueries({ queryKey: queryKeys.notificationDevices });
+        change((all) => all.map((d) => (d.id === id ? { ...d, state: enabled ? "on" : "off" } : d)));
+      } catch (error) {
+        const code = error instanceof ApiError ? error.code : null;
+        if (code !== "not_found" && code !== "conflict") throw error;
+        // It is gone, or it blocks notifications now.
+        change((all) =>
+          code === "not_found"
+            ? all.filter((d) => d.id !== id)
+            : all.map((d) => (d.id === id ? { ...d, state: "blocked" } : d)),
+        );
+      }
+      void qc.invalidateQueries({ queryKey: queryKeys.notificationDevices });
+    },
+    [api, qc],
+  );
+}
+
 /**
- * This device's push state for Settings (`On this device`) and the Desk prompt (D7).
+ * The Web Push of this browser. `register` saves it after each start and does not change the switch. `enable` is the
+ * User who turns it on. `disable` removes it from the browser too, so no other device can turn it on again.
  * `permission` is `unsupported` on Desktop and mobile (they use native notifications).
  */
 export function usePushDevice() {
   const api = useApiClient();
   const platform = usePlatform();
   const [permission, setPermission] = useState<PushPermission>(() => platform.push?.permission() ?? "unsupported");
-  const enable = useCallback(async () => {
-    if (!platform.push) return false;
-    const { publicKey } = await api.vapidKey();
-    // The User did not refuse: this server has no Web Push.
-    if (!publicKey) throw new Error("No Web Push on this server");
-    const sub = await platform.push.subscribe(publicKey);
-    setPermission(platform.push.permission());
-    if (!sub) return false;
-    await api.savePushSubscription({ surface: "web", ...sub });
-    return true;
-  }, [api, platform]);
+  const save = useCallback(
+    async (changes: { enabled: boolean; changed?: true }) => {
+      if (!platform.push) return null;
+      const { publicKey } = await api.vapidKey();
+      // The User did not refuse: this server has no Web Push.
+      if (!publicKey) throw new Error("No Web Push on this server");
+      const sub = await platform.push.subscribe(publicKey);
+      setPermission(platform.push.permission());
+      if (!sub) return null;
+      return (await api.savePushSubscription({ surface: "web", ...sub, ...changes })).enabled;
+    },
+    [api, platform],
+  );
+  /** `enabled`: the last state that this browser knows. Null: no registration. */
+  const register = useCallback((enabled: boolean) => save({ enabled }), [save]);
+  const enable = useCallback(async () => (await save({ enabled: true, changed: true })) !== null, [save]);
   const disable = useCallback(async () => {
     const endpoint = await platform.push?.unsubscribe();
     if (endpoint) await api.removePushSubscription(endpoint);
     setPermission(platform.push?.permission() ?? "unsupported");
   }, [api, platform]);
-  return { permission, enable, disable };
+  return { permission, register, enable, disable };
 }
 
 /**
