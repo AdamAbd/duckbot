@@ -76,7 +76,7 @@ An official vendor coding tool: Claude Code, Codex, or Antigravity (`agy`). A Bo
 *Do not use*: Engine, agent (standalone)
 
 **BYOK Key**
-An API key owned by the User for a third-party service (Model vendor, Composio, Instabox, or Infisical).
+An API key owned by the User for a third-party service (Model vendor, vendor of an App, Composio, Instabox, or Infisical).
 *Do not use*: API token, credential
 
 ## Interaction and Shell

@@ -7,8 +7,10 @@ import { VENDOR_LOGOS, vendorLabel } from "./catalog";
 import { MaskedField, useMaskedValue } from "./parts";
 import { FormDialog } from "./unsaved";
 
-type Service = ModelVendor | "composio" | "instabox" | "infisical";
-const guides: Record<Service, [string, string, string, string]> = {
+type KnownService = ModelVendor | "composio" | "instabox" | "infisical";
+/** An App of the catalog has its page there. */
+type Service = KnownService | { name: string; page: string };
+const guides: Record<KnownService, [string, string, string, string]> = {
   openai: [
     "https://platform.openai.com/api-keys",
     "Select your OpenAI project.",
@@ -77,13 +79,17 @@ const guides: Record<Service, [string, string, string, string]> = {
   ],
 };
 function serviceName(service: Service) {
+  if (typeof service === "object") return service.name;
   if (service === "composio" || service === "instabox" || service === "infisical")
     return service[0]!.toUpperCase() + service.slice(1);
   return vendorLabel(service);
 }
 export function KeyGuide({ service }: { service: Service }) {
   const platform = usePlatform();
-  const [url, ...steps] = guides[service];
+  const [url, ...steps] =
+    typeof service === "object"
+      ? [service.page, `Sign in to ${service.name}.`, "Create a key for Duck Bot.", "Copy the key and paste it below."]
+      : guides[service];
   return (
     <Box className="flex flex-col gap-2">
       {steps.map((step, i) => (
@@ -142,7 +148,9 @@ export function KeyDialog({
 }) {
   const masked = useMaskedValue();
   const logo =
-    service === "composio" || service === "instabox" || service === "infisical" ? null : VENDOR_LOGOS[service];
+    typeof service === "object" || service === "composio" || service === "instabox" || service === "infisical"
+      ? null
+      : VENDOR_LOGOS[service];
   const submit = () => {
     if (pending || blocked) return;
     const value = masked.take();

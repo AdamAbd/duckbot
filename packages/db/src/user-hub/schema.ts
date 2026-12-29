@@ -145,7 +145,7 @@ export const customProviders = sqliteTable("custom_providers", {
 
 /**
  * One account of an App (#225). Composio has the tokens of its accounts. For `mcp`, the row in `mcp_servers` says how
- * the account connects: `oauth` (a sign-in), `authSecretName` (a key of the User in Vault), or neither.
+ * the account connects: `oauth` (a sign-in) or `authSecretName` (a key of the User in Vault).
  */
 export const appAccounts = sqliteTable(
   "app_accounts",

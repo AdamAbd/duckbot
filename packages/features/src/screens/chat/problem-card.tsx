@@ -198,14 +198,7 @@ function McpCard({
 }) {
   const zone = useTimezone();
   if (reason === "sign-in") return <McpSignInCard server={server} name={name} onRetry={onRetry} />;
-  if (reason === "not-connected")
-    return (
-      <ErrorCard
-        title={`${name} did not connect`}
-        description="The server did not answer correctly."
-        {...(onRetry ? { onRetry } : {})}
-      />
-    );
+  if (reason === "not-connected") return <McpNotConnectedCard server={server} name={name} onRetry={onRetry} />;
   const key = resetsAt && dayKey(resetsAt, zone);
   const day = key && key !== dayKey(new Date(), zone) ? `${shortDay(key)}, ` : "at ";
   return (
@@ -214,6 +207,38 @@ function McpCard({
       description={
         resetsAt ? `It works again ${day}${hm(resetsAt, zone)}.` : `${name} did not say when it works again.`
       }
+    />
+  );
+}
+
+/** An App without its key, or a server that does not work. */
+function McpNotConnectedCard({
+  server,
+  name,
+  onRetry,
+}: {
+  server: string;
+  name: string;
+  onRetry?: (() => void) | undefined;
+}) {
+  const openSettings = useOpenSettings();
+  const servers = useMcpServers();
+  useFresh(servers);
+  const row = servers.data?.find((s) => s.id === server);
+  if (row?.app && row.status === "needs-sign-in" && !row.signedIn)
+    return (
+      <ErrorCard
+        title={`${name} did not connect`}
+        description={`${name} needs a new key.`}
+        retryLabel="Add key"
+        onRetry={() => openSettings("apps", { app: row.app! })}
+      />
+    );
+  return (
+    <ErrorCard
+      title={`${name} did not connect`}
+      description="The server did not answer correctly."
+      {...(onRetry ? { onRetry } : {})}
     />
   );
 }

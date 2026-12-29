@@ -489,6 +489,17 @@ describe("an error in the thread", () => {
     expect(await card("Couldn't finish")).toEqual(["Try again"]);
   });
 
+  it("says that an App needs a new key, and opens the page of the App", async () => {
+    const c = await openChat({
+      ...failed({ code: "mcp", server: "mcp_1", name: "Exa", reason: "not-connected", resetsAt: null }),
+      mcp: [{ id: "mcp_1", app: "exa", status: "needs-sign-in", signedIn: false }],
+    });
+    await screen.findByText("Exa needs a new key.");
+    expect(await card("Exa did not connect")).toEqual(["Add key"]);
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    expect(c.navigate.mock.calls.at(-1)![0]).toMatchObject({ search: { settings: "apps", app: "exa" } });
+  });
+
   it("offers Try again for an MCP server that did not connect", async () => {
     await openChat(failed({ code: "mcp", server: "mcp_1", name: "Records", reason: "not-connected", resetsAt: null }));
     expect(await card("Records did not connect")).toEqual(["Try again"]);

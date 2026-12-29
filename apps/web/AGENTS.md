@@ -65,7 +65,7 @@ M8 notes (Email Surface and Theme):
 - With `DUCKBOT_EMAIL_DOMAIN` set, a production build adds the `email` trigger (`*@<domain>`) and, when the provider is `cloudflare`, the `EMAIL` send binding (`bindings.sendEmail()`). Without it, Email stays off and Settings hides the Email section.
 - E2E: `vp run web#e2e -- e2e/p2c.e2e.ts` (ports 3160, 4160, 4161). Inbound mail goes to `POST /cdn-cgi/local/email?from=…&to=…` with a raw RFC 5322 body. Screenshots go to `~/.cache/duckbot/proof/p2c/`.
 
-M34 notes (MCP servers, #195, #199, #205, #224, and #229):
+M34 notes (MCP servers, #195, #199, #205, #224, #229, and #283):
 
 - The `UserHub` migration `0007_mcp_tool_prefix` adds the tool prefix of each custom MCP server. It runs by itself in each Durable Object. The next start then gives a prefix to each server that has none. No User action is necessary.
 - The `UserHub` migration `0008_mcp_sign_in` adds the OAuth sign-in. It also runs by itself.
@@ -73,6 +73,7 @@ M34 notes (MCP servers, #195, #199, #205, #224, and #229):
 - The `UserHub` migration `0010_mcp_catalog` adds the catalog ID of a server. It only adds, and it runs by itself. Servers from before stay custom servers.
 - The `UserHub` migration `0013_mcp_own_client` adds the client ID that the User entered. It only adds, and it runs by itself.
 - The `UserHub` migration `0014_app_accounts` copies each Composio connection to an App Account. It runs by itself. A connection without a known Composio account then asks for a new sign-in. The table `apps` stays for a rollback, and the current code does not read it.
+- #283 has no migration. A connection of Exa, Context7, or Hugging Face without a key then shows `Needs a key` and makes no call. It keeps its Bot switches.
 - `APP_MCP_BASE_URL` replaces the addresses of the catalog Apps in tests (`<base>/<app>/mcp`). It is empty in production.
 - `DUCKBOT_PUBLIC_URL` sets the callback (`<origin>/api/mcp/callback`) and the client ID (`<origin>/api/mcp/client-metadata`). Use a public HTTPS origin, because vendors read the client document. If the origin changes, each User must sign in to these servers again.
 - No new secret. E2E: `vp run web#e2e e2e/mcp-sign-in.e2e.ts` (ports 3183, 4183, 4283).
