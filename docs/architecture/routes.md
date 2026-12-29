@@ -186,7 +186,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 - `?settings=models&add=custom` — Add a custom provider: name, address, and key. Not `type=custom`, because `type` belongs to the Desk
 - `?settings=apps` — App catalog. The button at the top opens connected Apps
 - `?settings=apps&show=connected` — Connected Apps and custom MCP servers. An App that needs the User is first. The name is `show`, because `view` belongs to Tasks and to the Bot Panel
-- `?settings=apps&app=<id>` — One App: its account, tools by Action Class, Bots, and source. With `&show=connected`, Back returns to the connected list
+- `?settings=apps&app=<id>` — One App: its accounts, tools by Action Class, Bots, and source. With `&show=connected`, Back returns to the connected list
 - `?settings=apps&add=key` — Add the Composio BYOK Key (dialog on desktop, bottom sheet on mobile). Planned. In the current code, the dialog has no URL
 - `?settings=apps&q=<query>` — Filtered App catalog search results
 - `?settings=apps&add=mcp` — Add a custom HTTPS MCP server, with a Vault Secret or an OAuth sign-in if it needs one

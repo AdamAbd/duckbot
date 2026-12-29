@@ -168,6 +168,17 @@ describe("Apps and Vault", () => {
       path: settings("apps&app=github"),
       ready: hasText("Used by"),
     });
+    await s.api.connectApp("github", { add: true });
+    await fetch(`${s.servers.fakeUrl}/__fake/composio/connect`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ toolkit: "github", identity: "sam@example.com" }),
+    });
+    await s.api.refreshApps();
+    await s.shoot("11-apps-and-vault", "app-accounts", {
+      path: settings("apps&app=github"),
+      ready: hasText("2 of 5"),
+    });
     await s.shoot("11-apps-and-vault", "app-not-connected", {
       path: settings("apps&app=notion"),
       ready: hasText("Public Composio list"),

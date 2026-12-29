@@ -1,5 +1,5 @@
 import { useApp, useApps, usePlatform } from "@duckbot/data";
-import { appStateOfBot, type AppConnection, type AppDetails } from "@duckbot/domain";
+import { isAppOnForBot, type AppConnection, type AppDetails } from "@duckbot/domain";
 import {
   Box,
   Button,
@@ -93,9 +93,8 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
   const details = useApp(toolkit);
   const connection = apps.data?.connections.find((c) => c.toolkit === toolkit);
   const connected = connection?.status === "connected";
-  // Before the connection, the switch of the App says it.
   const used = useBotsWith((settings) =>
-    connected ? appStateOfBot(connection, settings) === "connected" : !settings.disabledApps.includes(toolkit),
+    connection ? isAppOnForBot(connection, settings) : !settings.disabledApps.includes(toolkit),
   );
   const chat = usePromptChat(used);
   const platform = usePlatform();

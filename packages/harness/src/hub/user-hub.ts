@@ -29,6 +29,7 @@ import {
   appConnectionType,
   ConnectAppInput,
   isAccountOn,
+  isAppAccount,
   MAX_APP_ACCOUNTS,
   RenameAppAccountInput,
   inComposio,
@@ -265,8 +266,14 @@ const MCP_SIGN_IN = "mcp-sign-in";
 const MCP_OAUTH = "mcp-oauth";
 
 type AppAccountRow = typeof schema.appAccounts.$inferSelect;
-/** An account counts after its first sign-in, also when that sign-in expired. */
-const isAccount = (row: AppAccountRow) => row.connectedAt !== null || row.status === "connected";
+/**
+ * A finished sign-in that no account uses. Its end at the vendor could also end another sign-in to the same
+ * account, so only `Disconnect` deletes it.
+ */
+const setAside = (row: AppAccountRow, id: string) => ({
+  signIns: row.signIns.filter((s) => s !== id),
+  unused: [...row.unused, id],
+});
 type McpServerRow = typeof schema.mcpServers.$inferSelect;
 /** `annotations`: a tool from before #205 has none until its server gives a new list. */
 type StoredMcpTool = McpToolReview & { inputSchema?: unknown; annotations?: McpTool["annotations"] };
@@ -2507,7 +2514,7 @@ export class UserHub extends Agent<HarnessEnv> {
     }
   }
 
-  /** The oldest is first. One of them can be a sign-in that did not finish (`isAccount`). */
+  /** The oldest is first. One of them can be a sign-in that did not finish (`isAppAccount`). */
   private composioAccounts(app?: string): AppAccountRow[] {
     const { appAccounts } = schema;
     const mine = and(eq(appAccounts.path, "composio"), app === undefined ? undefined : eq(appAccounts.app, app));
@@ -2516,7 +2523,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** The account that Bots use without a choice of the User, else the oldest one. */
   private firstAccount(rows: AppAccountRow[]): AppAccountRow | undefined {
-    const accounts = rows.filter(isAccount);
+    const accounts = rows.filter(isAppAccount);
     return accounts.find((a) => a.onForBots) ?? accounts[0] ?? rows[0];
   }
 
@@ -2524,7 +2531,7 @@ export class UserHub extends Agent<HarnessEnv> {
   private hasRoom(app: string): boolean {
     const { appAccounts } = schema;
     const rows = this.db.select().from(appAccounts).where(eq(appAccounts.app, app)).all();
-    return rows.filter(isAccount).length < MAX_APP_ACCOUNTS;
+    return rows.filter(isAppAccount).length < MAX_APP_ACCOUNTS;
   }
 
   private requireRoom(app: string): void {
@@ -2532,10 +2539,10 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   /** The accounts that a Bot can use, also one that needs a sign-in. They come from the App Accounts of this User only. */
-  private accountsOfBot({ toolkits, accounts }: AppAccess): AppAccountRow[] {
+  private accountsOfBot({ toolkits, accountChoices }: AppAccess): AppAccountRow[] {
     const allowed = toolkits && new Set(toolkits.map((t) => t.toLowerCase()));
     return this.composioAccounts().filter(
-      (a) => isAccount(a) && isAccountOn(a, accounts) && (!allowed || allowed.has(a.app)),
+      (a) => isAppAccount(a) && isAccountOn(a, accountChoices) && (!allowed || allowed.has(a.app)),
     );
   }
 
@@ -2671,10 +2678,10 @@ export class UserHub extends Agent<HarnessEnv> {
     if (input && "account" in input) {
       row = rows.find((a) => a.id === input.account);
       if (!row) throw codedError("not_found", "This account is not there any more.");
-    } else if (input) row = rows.find((a) => !isAccount(a));
+    } else if (input) row = rows.find((a) => !isAppAccount(a));
     if (row?.status === "connected") throw new HubConflictError(`${appName(toolkit)} is already connected.`);
     // A new sign-in to an account that is there needs no place.
-    if (!row || !isAccount(row)) this.requireRoom(toolkit);
+    if (!row || !isAppAccount(row)) this.requireRoom(toolkit);
     return row;
   }
 
@@ -2755,18 +2762,25 @@ export class UserHub extends Agent<HarnessEnv> {
         .flatMap((id) => active(id) ?? []);
       const account = found.find((a) => !this.isOtherIdentity(row, a));
       if (!account) {
-        if (found.length > 0 && !this.addAccount(row, found[0]!, nowMs)) notAdded.add(row.app);
+        if (!found[0]) continue;
+        const { id } = found[0];
+        if (this.hasRoom(row.app)) {
+          save({ signIns: row.signIns.filter((s) => s !== id) });
+          this.addAccount(row.app, found[0], nowMs);
+        } else {
+          save(setAside(row, id));
+          notAdded.add(row.app);
+        }
         continue;
       }
       let { onForBots } = row;
-      if (!isAccount(row)) {
+      if (!isAppAccount(row)) {
         if (!this.hasRoom(row.app)) {
-          // Its end at the vendor could also end another sign-in to the same account, so `Disconnect` deletes it.
-          save({ signIns: row.signIns.filter((id) => id !== account.id), unused: [...row.unused, account.id] });
+          save(setAside(row, account.id));
           notAdded.add(row.app);
           continue;
         }
-        onForBots = !this.composioAccounts(row.app).some(isAccount);
+        onForBots = !this.composioAccounts(row.app).some(isAppAccount);
       }
       save({
         status: "connected",
@@ -2789,23 +2803,17 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** The User selected another account on the page of the vendor. Without both addresses, nobody knows. */
   private isOtherIdentity(row: AppAccountRow, account: ComposioAccount): boolean {
-    if (!isAccount(row) || account.id === row.composioAccountId || !row.identity || !account.identity) return false;
+    if (!isAppAccount(row) || account.id === row.composioAccountId || !row.identity || !account.identity) return false;
     return row.identity.toLowerCase() !== account.identity.toLowerCase();
   }
 
-  /** Moves a finished sign-in from the record of a different account to its own one. `false`: there is no room. */
-  private addAccount(from: AppAccountRow, { id, identity }: ComposioAccount, nowMs: number): boolean {
-    const { appAccounts } = schema;
-    const room = this.hasRoom(from.app);
-    const signIns = from.signIns.filter((s) => s !== id);
-    const unused = room ? from.unused : [...from.unused, id];
-    this.db.update(appAccounts).set({ signIns, unused }).where(eq(appAccounts.id, from.id)).run();
-    if (!room) return false;
+  /** A new account, off for every Bot. */
+  private addAccount(app: string, { id, identity }: ComposioAccount, nowMs: number): void {
     this.db
-      .insert(appAccounts)
+      .insert(schema.appAccounts)
       .values({
         id: `acc_${crypto.randomUUID()}`,
-        app: from.app,
+        app,
         path: "composio",
         identity,
         status: "connected",
@@ -2816,14 +2824,13 @@ export class UserHub extends Agent<HarnessEnv> {
         updatedAt: nowMs,
       })
       .run();
-    return true;
   }
 
   /** The name is only for the User and never goes to Composio. */
   async renameAppAccount(toolkit: string, id: string, raw: unknown): Promise<AppConnection[]> {
     return rpc(() => {
       const { name } = RenameAppAccountInput.parse(raw);
-      const accounts = this.composioAccounts(toolkit).filter(isAccount);
+      const accounts = this.composioAccounts(toolkit).filter(isAppAccount);
       if (!accounts.some((a) => a.id === id)) throw codedError("not_found", "This account is not there any more.");
       const taken = accounts.some((a) => a.id !== id && name !== null && a.name?.toLowerCase() === name.toLowerCase());
       if (taken) throw new HubConflictError(`Another ${appName(toolkit)} account has this name.`);
@@ -2847,7 +2854,7 @@ export class UserHub extends Agent<HarnessEnv> {
       const id = [row.composioAccountId, ...row.signIns, ...row.unused].find((a) => a !== null && !deleted.has(a));
       if (!id) {
         this.db.delete(schema.appAccounts).where(eq(schema.appAccounts.id, row.id)).run();
-        return this.listApps();
+        continue;
       }
       await (await this.composio()).deleteConnectedAccount(id).catch((error: unknown) => {
         if ((error as { status?: number }).status !== 404) throw error;

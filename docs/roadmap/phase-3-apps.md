@@ -146,7 +146,7 @@ Direct MCP does not replace Composio Triggers. A User who needs an App Trigger s
 - Done in #230: The User connects up to five accounts of one App, gives each one a name, and signs in again to one of them.
 - Done in #230: Each account after the first one is off for every Bot. A Bot with more than one account gets no result for a call that names no account.
 - `use_app_tool` has no account field (#233). The Approval card shows only the App and the tool.
-- `disabledApps` stores App names for each Bot. The server also reads `appAccounts`, one choice for each account, but no page writes it (#234). Thus no Bot can use an account after the first one yet.
+- `disabledApps` stores App names for each Bot. The server also reads `appAccountChoices`, one choice for each account, but no page writes it (#234). Thus no Bot can use an account after the first one yet.
 - `Disconnect` disconnects all Composio accounts of an App. #235 adds it for one account.
 - A Trigger event contains `connected_account_id`. `onTriggerEvent` does not check it (#235).
 
@@ -172,10 +172,12 @@ These are defaults. The owner can change them.
 |---|---|
 | First account | It stays on for the Bots, as before. Each account after it is off for every Bot, also for a new Bot |
 | Limit | An expired account counts. A sign-in that did not finish does not count. A sign-in that ends after the limit does not enter Duck Bot, and the page says so |
-| New sign-in with a different address | It becomes a new account that is off. It never gets the Bots of the old account |
+| New sign-in with a different vendor identity | It becomes a new account that is off. It never gets the Bots of the old account |
+| New sign-in when a vendor identity is unknown | It repairs the old account, because Duck Bot cannot compare the two |
+| Two accounts with the same vendor identity | Duck Bot permits this. One address can have more than one workspace at a vendor, so the identity does not show that the accounts are the same |
 | Expired account of a Bot with more accounts | It counts as a possible account. Duck Bot refuses the call and does not use the other account |
-| Text for the Model | The number of accounts and the App. No name and no address |
-| Name | At most 40 characters in one line, and different for each account of an App. `Skip`, or an empty name in `Rename`, shows the address |
+| Text for the Model | The number of accounts and the App. No name and no vendor identity |
+| Name | At most 40 characters in one line, and different for each account of an App. `Skip`, or an empty name in `Rename`, shows the vendor identity |
 | Name of an MCP account | It comes with #238 |
 | Line at five accounts | `You have 5 accounts, the most for one App.` The design also says `Disconnect one to add another`. That comes back with #235 |
 | Rollback | After a User adds a second account, do not go back to a version before #230: that version can use a different account |

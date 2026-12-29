@@ -13,10 +13,7 @@ export const Route = createFileRoute("/api/apps/$toolkit/connect")({
         withUser(request, "/api/apps/:toolkit/connect", async (s) => {
           if (!TOOLKIT.test(params.toolkit)) return apiError("bad_request", "Unknown App");
           // An app from before #230 sends no body.
-          const body = await request.text();
-          const input = body
-            ? await parseBody(new Request(request.url, { method: "POST", body }), ConnectAppInput)
-            : undefined;
+          const input = await parseBody(request, ConnectAppInput.optional());
           if (input instanceof Response) return input;
           return json(await (await hubStub(s.userId)).connectApp(params.toolkit, input));
         }),

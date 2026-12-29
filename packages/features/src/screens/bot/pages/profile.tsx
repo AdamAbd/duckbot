@@ -1,5 +1,5 @@
 import { useApps, useMcpServers, useSkills } from "@duckbot/data";
-import { appStateOfBot, type AppConnection, type Bot, type BotSettings } from "@duckbot/domain";
+import { isAppOnForBot, type Bot, type BotSettings } from "@duckbot/domain";
 import {
   Box,
   Button,
@@ -126,19 +126,14 @@ export function ProfileTab({
   const { agent, main, background, backup, advanced = {} } = settings?.brain ?? {};
   // `None` for an Advanced Model is an own choice too.
   const overrides = [agent ?? main, background, backup].filter(Boolean).length + Object.keys(advanced).length;
-  const isOn = (c: AppConnection) =>
-    settings !== undefined &&
-    !settings.disabledApps.includes(c.toolkit) &&
-    // An App that needs a sign-in stays on.
-    (c.status !== "connected" || appStateOfBot(c, settings) === "connected");
   const onApps =
     settings && apps && servers
       ? [
-          ...apps.connections.filter((c) => isOn(c)).map((c) => ({ id: c.toolkit, app: c.toolkit, name: c.name })),
+          ...apps.connections.filter((c) => isAppOnForBot(c, settings)).map((c) => ({ id: c.toolkit, app: c.toolkit, name: c.name })),
           // An App with two connections shows one logo.
           ...servers
             .filter((m) => !settings.disabledMcpServers.includes(m.id))
-            .filter((m) => !apps.connections.some((c) => c.toolkit === m.app && isOn(c)))
+            .filter((m) => !apps.connections.some((c) => c.toolkit === m.app && isAppOnForBot(c, settings)))
             .map((m) => ({ id: m.id, app: m.app ?? "", name: m.name })),
         ]
       : undefined;

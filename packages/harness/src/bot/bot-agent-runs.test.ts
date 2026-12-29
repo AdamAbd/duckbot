@@ -1725,13 +1725,13 @@ describe("Accounts of one App, with the real UserHub (#230)", () => {
     };
     const accounts = async () => (await hub.listApps())[0]!.accounts;
     /** The choice of the User for this Bot. The page for it comes with #234. */
-    const choose = async (appAccounts: Record<string, boolean>) =>
+    const choose = async (appAccountChoices: Record<string, boolean>) =>
       t.db
         .insert(schema.settings)
-        .values({ key: "botSettings", value: { ...(await bot.getSettings()), appAccounts }, updatedAt: 1 })
+        .values({ key: "botSettings", value: { ...(await bot.getSettings()), appAccountChoices }, updatedAt: 1 })
         .onConflictDoUpdate({
           target: schema.settings.key,
-          set: { value: { ...(await bot.getSettings()), appAccounts } },
+          set: { value: { ...(await bot.getSettings()), appAccountChoices } },
         })
         .run();
     return { t, services, bot, signIn, ask, accounts, choose };

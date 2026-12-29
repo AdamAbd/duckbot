@@ -19,7 +19,7 @@ export function appSuggestions(
     connections,
     servers,
   }: { catalog: AppCatalogItem[]; connections: AppConnection[]; servers: McpServerInfo[] },
-  settings: Pick<BotSettings, "disabledApps" | "disabledMcpServers"> & Partial<Pick<BotSettings, "appAccounts">>,
+  settings: Pick<BotSettings, "disabledApps" | "disabledMcpServers"> & Partial<Pick<BotSettings, "appAccountChoices">>,
 ): ComposerSuggestion[] {
   const { disabledApps, disabledMcpServers } = settings;
   const on = new Map<string, boolean>();

@@ -412,7 +412,7 @@ describe("up to five accounts for one App (#230)", () => {
     const accounts = async () => (await w.app())!.accounts;
     const atVendor = (id: string) => w.fake.state.composioAccounts.find((a) => a.id === id)!;
     const run = (accountChoices: Record<string, boolean> = {}, accountId?: string) =>
-      w.hub.executeAppTool("GMAIL_FETCH_EMAILS", {}, { toolkits: ["gmail"], accounts: accountChoices }, accountId);
+      w.hub.executeAppTool("GMAIL_FETCH_EMAILS", {}, { toolkits: ["gmail"], accountChoices }, accountId);
     return { ...w, add, accounts, atVendor, run };
   };
   const addMcp = (w: { db: DatabaseSync }, app: string) =>
@@ -546,7 +546,7 @@ describe("up to five accounts for one App (#230)", () => {
     expect(error).toContain("Ask the User which account to use");
     expect(error).not.toContain("example.com");
     // Nobody knows which account failed, so nobody blames one of them.
-    expect(await w.hub.appSignInExpired("gmail", { accounts: both })).toBe(false);
+    expect(await w.hub.appSignInExpired("gmail", { accountChoices: both })).toBe(false);
     expect(w.fake.state.composioKeys).toHaveLength(requests);
     await w.run(both, second!.id);
     expect(w.fake.state.composioUsed).toEqual(["ca_gmail_2"]);

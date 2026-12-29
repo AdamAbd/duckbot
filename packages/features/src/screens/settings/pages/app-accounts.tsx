@@ -107,6 +107,8 @@ function botsText(accounts: AppAccount[], app: string): string | null {
   const off = accounts.filter((a) => !a.onForBots);
   if (off.length === 0) return null;
   const on = accounts.find((a) => a.onForBots);
+  if (on && on.status !== "connected")
+    return `Bots can't use ${app} until you sign in to ${appAccountLabel(on, app)} again.`;
   if (on) return `Bots use only ${appAccountLabel(on, app)}. They can't use the other accounts yet.`;
   return `Bots can't use ${off.length === 1 ? "this account" : "these accounts"} yet.`;
 }

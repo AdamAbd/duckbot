@@ -14,6 +14,7 @@ import {
   ACTION_CLASS_LABELS,
   appSource,
   appStateOfBot,
+  isAppOnForBot,
   type AppCatalogItem,
   type AppConnection,
   type McpClientInput,
@@ -138,9 +139,7 @@ function ThroughComposio({
   const apps = useApps();
   const flow = useConnectFlow(apps.data);
   const used = useBotsWith((settings) =>
-    connection?.status === "connected"
-      ? appStateOfBot(connection, settings) === "connected"
-      : !settings.disabledApps.includes(app.toolkit),
+    connection ? isAppOnForBot(connection, settings) : !settings.disabledApps.includes(app.toolkit),
   );
   const [disconnecting, setDisconnecting] = useState<AppConnection | null>(null);
   useSyncConnections(apps.data, flow.waiting !== null);

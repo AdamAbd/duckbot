@@ -2364,7 +2364,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             this.appClassStore(),
             {
               toolkits: connected,
-              accounts: settings.appAccounts,
+              accountChoices: settings.appAccountChoices,
               disableDestructive: settings.policy.levels.destructive === "deny",
             },
             settings.policy,

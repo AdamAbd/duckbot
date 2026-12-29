@@ -52,7 +52,7 @@ export const BotSettings = z.object({
   disabledSkills: z.array(z.string()).default([]),
   disabledMcpServers: z.array(z.string()).default([]),
   /** App Accounts by ID. Without a value, the first account of an App is on and each other one is off (`isAccountOn`). */
-  appAccounts: z.record(z.string(), z.boolean()).default({}),
+  appAccountChoices: z.record(z.string(), z.boolean()).default({}),
   /** M5: Bot Panel `Profile` → `Instructions`, added to the system prompt of every turn. */
   instructions: z.string().max(4000).default(""),
   /** M5: `Pause this Bot`. A paused Bot starts no turn and no Run until the User turns it on. */

@@ -129,12 +129,12 @@ describe("appStateOfBot", () => {
     ["the account of the Bot expired, and the other one is off", app(expired, account("b")), {}, "not-connected"],
     ["each account expired", app(expired), {}, "not-connected"],
     ["a server sends no list of accounts", app(), {}, "connected"],
-  ] as const)("%s", (_name, connection, appAccounts, state) =>
-    expect(appStateOfBot(connection, { disabledApps: [], appAccounts })).toBe(state),
+  ] as const)("%s", (_name, connection, appAccountChoices, state) =>
+    expect(appStateOfBot(connection, { disabledApps: [], appAccountChoices })).toBe(state),
   );
 
   it("is off for a Bot that has the App off", () =>
-    expect(appStateOfBot(app(first), { disabledApps: ["gmail"], appAccounts: { a: true } })).toBe("off"));
+    expect(appStateOfBot(app(first), { disabledApps: ["gmail"], appAccountChoices: { a: true } })).toBe("off"));
 
   it("reads the account of a server that sends no list", () =>
     expect(allAppAccounts(app())).toMatchObject([{ id: "", identity: "a@example.com", onForBots: true }]));

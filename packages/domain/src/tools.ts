@@ -71,7 +71,7 @@ export function allAppAccounts(app: AppConnection): AppAccount[] {
 }
 
 /** An account counts after its first sign-in, also when that sign-in expired. */
-export const isAppAccount = (a: Pick<AppAccount, "status" | "connectedAt">) =>
+export const isAppAccount = (a: { status: AppStatus | null; connectedAt: unknown }) =>
   a.status === "connected" || a.connectedAt !== null;
 
 /** The accounts that the User has. */
@@ -90,15 +90,19 @@ export const isAccountOn = (account: Pick<AppAccount, "id" | "onForBots">, choic
 /** Can this Bot use this App now? `off`: the App, or each account that works, is off for the Bot. */
 export function appStateOfBot(
   app: AppConnection,
-  bot: { disabledApps: ReadonlyArray<string>; appAccounts?: AppAccountChoices },
+  bot: { disabledApps: ReadonlyArray<string>; appAccountChoices?: AppAccountChoices },
 ): "connected" | "off" | "not-connected" {
   const working = allAppAccounts(app).filter((a) => a.status === "connected");
   if (working.length === 0) return "not-connected";
   if (bot.disabledApps.includes(app.toolkit)) return "off";
-  if (working.some((a) => isAccountOn(a, bot.appAccounts))) return "connected";
+  if (working.some((a) => isAccountOn(a, bot.appAccountChoices))) return "connected";
   // An account that is on, but needs a sign-in: the other accounts do not replace it.
-  return appAccounts(app).some((a) => isAccountOn(a, bot.appAccounts)) ? "not-connected" : "off";
+  return appAccounts(app).some((a) => isAccountOn(a, bot.appAccountChoices)) ? "not-connected" : "off";
 }
+
+/** Did the User leave this App on for the Bot? An App that needs a sign-in stays on. */
+export const isAppOnForBot = (app: AppConnection, bot: Parameters<typeof appStateOfBot>[1]): boolean =>
+  !bot.disabledApps.includes(app.toolkit) && (app.status !== "connected" || appStateOfBot(app, bot) === "connected");
 
 export const appAccountLimitText = (app: string) =>
   `You have ${MAX_APP_ACCOUNTS} ${app} accounts. One App can have ${MAX_APP_ACCOUNTS}.`;

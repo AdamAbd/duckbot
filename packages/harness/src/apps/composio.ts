@@ -93,7 +93,7 @@ export interface ComposioSessionConfig {
 /** What one Bot can use. It never comes from a Model or a tool argument. */
 export interface AppAccess extends ComposioSessionConfig {
   /** The App Accounts that the User turned on or off for this Bot. */
-  accounts?: AppAccountChoices;
+  accountChoices?: AppAccountChoices;
 }
 
 export interface AppToolMatch {

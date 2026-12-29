@@ -416,6 +416,12 @@ describe("several accounts", () => {
     expect(screen.getByRole("button", { name: "Try in chat" })).toBeTruthy();
   });
 
+  it("says that the Bots cannot use the App when their account expired and another one works", async () => {
+    open({ connections: [{ ...gmail({ ...first, status: "needs-sign-in" }, account("b")), status: "needs-sign-in" }] });
+    expect(await screen.findByText("Bots can't use Gmail until you sign in to Work again.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try in chat" })).toBeNull();
+  });
+
   it("does not show a sign-in that did not finish beside an account", async () => {
     open({ connections: [gmail(first, account("b", { identity: null, status: "needs-sign-in", connectedAt: null }))] });
     expect(await screen.findByText("1 of 5")).toBeTruthy();

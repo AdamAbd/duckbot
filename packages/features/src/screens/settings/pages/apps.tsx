@@ -304,6 +304,7 @@ export function ConnectedAppsPage({
               name={isMcpApp.has(c.toolkit) ? `${c.name} through Composio` : c.name}
               toolkit={c.toolkit}
               flow={flow}
+              {...(accounts[0]?.id ? { input: { account: accounts[0].id } } : {})}
             />
           )
         }
