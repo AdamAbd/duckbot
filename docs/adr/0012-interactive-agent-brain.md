@@ -6,7 +6,7 @@ The User can select a Coding Agent as the global Main model. A Bot can override 
 The User must keep a BYOK Main Model for unattended work and failover.
 A Coding Agent uses its official CLI. Duck Bot never reads vendor login tokens.
 
-- Select a Computer in the Bot Panel. Duck Bot cloud cannot run a CLI.
+- Select the Coding Agent and its computer together in the Model picker ([Computer of a Coding Agent](#computer-of-a-coding-agent)). Duck Bot cloud cannot run a CLI.
 - Desktop requires an online Pairing, an installed CLI and a valid sign-in or API key.
 - Instabox uses its own credentials. Antigravity requires Desktop.
 - The Bot checks Policy, vendor eligibility and Computer availability before dispatch.
@@ -17,6 +17,22 @@ A Coding Agent uses its official CLI. Duck Bot never reads vendor login tokens.
 - Unattended work uses BYOK Models. This decision replaces the scheduled Coding Agent rules in ADR 0005.
 
 This decision does not enable a raw Model proxy or change sign-up requirements.
+
+## Computer of a Coding Agent
+
+Changed on 29 December 2026 for [M36](../roadmap/phase-3-models.md#computer-of-a-coding-agent).
+
+- The Model Slot saves the Coding Agent and its computer, for all Bots or for one Bot.
+- A Run starts only on that computer. Duck Bot never selects a different one.
+- The server checks that the computer belongs to the User, when it saves the slot and when a Run starts.
+- If that computer is offline or not in the account, the order of the BYOK Models above applies.
+- A slot without a computer uses `Runs on` in the Bot Panel, as before. Duck Bot does not add a computer to it.
+- A project folder belongs to one computer. On a different computer, the Coding Agent uses the folder that the User saved for that computer, or the private Bot folder.
+
+The Model picker changes the Model and its options, never access:
+
+- `Read only` is an access choice, not a Model option. It stays in the project picker of the chat, and it is not in the Model picker.
+- The Policy of each Bot controls actions. The allowed folders of each Desktop control files.
 
 ## Execution and authentication
 
@@ -44,7 +60,7 @@ Model mode uses the Duck Bot BYOK loop.
 
 - Use the private Bot folder for chat. Desktop creates it on demand without Git.
 - Select a Working folder in the Bot Panel or use `/project` with a message.
-- Use Read only with Codex for documents or source files.
+- Use `Read only` with Codex for documents or source files. It is a choice in the project picker of the chat.
 - Select Remember for this Bot to save a project on this Computer.
 - Start a new coding task to get a new branch for the same project.
 - Desktop removes clean worktrees. The next Run uses the same task branch.
