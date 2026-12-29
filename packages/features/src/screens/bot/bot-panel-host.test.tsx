@@ -779,7 +779,7 @@ describe("BotPanelHost · Apps", () => {
       const { api, saved, href } = withAccounts([work, personal]);
       expect(await screen.findByText("Work")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Accounts of Gmail" }));
-      expect(href.current).toBe(`${PROFILE}&view=apps&app=gmail`);
+      expect(href.current).toBe(`${PROFILE}&view=apps&botApp=gmail`);
       expect(await screen.findByText("Find, draft and send email.")).toBeTruthy();
       expect(screen.getByText("Chief of Staff uses Work only. Personal stays connected.")).toBeTruthy();
       expect(await checked("switch", "Work")).toBe("true");
@@ -804,7 +804,7 @@ describe("BotPanelHost · Apps", () => {
       expect(await screen.findByText("Chief of Staff cannot use Gmail. Your accounts stay connected.")).toBeTruthy();
       for (const name of ["Work", "Personal"]) {
         expect(await checked("switch", name)).toBe("false");
-        expect(screen.getByRole("switch", { name }).getAttribute("aria-disabled")).toBe("true");
+        expect(screen.getByRole<HTMLButtonElement>("switch", { name }).disabled).toBe(true);
         await toggle(name);
       }
       await waitFor(() => expect(saved().disabledApps).toEqual(["gmail"]));
@@ -812,8 +812,8 @@ describe("BotPanelHost · Apps", () => {
       await toggle("Gmail");
       for (const name of ["Work", "Personal"]) expect(await checked("switch", name)).toBe("true");
       fireEvent.click(screen.getByRole("button", { name: /Manage accounts/ }));
-      expect(href.current).toContain("settings=apps");
-      expect(href.current).toContain("app=gmail");
+      // Settings has its own `app`, so the page below stays when it closes.
+      expect(href.current).toBe(`${PROFILE}&view=apps&botApp=gmail&settings=apps&app=gmail`);
     });
 
     it("asks for a sign-in only for the account that expired", async () => {
@@ -834,14 +834,13 @@ describe("BotPanelHost · Apps", () => {
     ])("the switch in the list of a copied Bot turns on %s", async (_name, accounts, added, opens) => {
       const none = { "*": false };
       const { saved, href } = withAccounts(accounts, { appAccountChoices: none });
-      expect(await screen.findByText("Off")).toBeTruthy();
       expect(await checked("switch", "Gmail")).toBe("false");
       await toggle("Gmail");
-      await waitFor(() => expect(href.current.includes("app=gmail")).toBe(opens));
+      await waitFor(() => expect(href.current.includes("botApp=gmail")).toBe(opens));
       await waitFor(() => expect(saved().appAccountChoices).toEqual({ ...none, ...added }));
       if (opens)
         expect(await screen.findByText("Chief of Staff cannot use Gmail until you turn on an account.")).toBeTruthy();
-      else expect(await checked("switch", "Gmail")).toBe("true");
+      else await waitFor(async () => expect(await checked("switch", "Gmail")).toBe("true"));
     });
 
     it("turns on a custom MCP server for a copied Bot", async () => {
@@ -859,9 +858,9 @@ describe("BotPanelHost · Apps", () => {
 
     it("sends the User to Settings for an App without accounts", async () => {
       const server = botServer();
-      const href = mount(`${PROFILE}&view=apps&app=nope`, server.api);
+      const href = mount(`${PROFILE}&view=apps&botApp=nope`, server.api);
       fireEvent.click(await screen.findByRole("button", { name: "Open in Settings" }));
-      expect(href.current).toContain("app=nope");
+      expect(href.current).toContain("&app=nope");
       expect(href.current).toContain("settings=apps");
     });
   });

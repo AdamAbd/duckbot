@@ -2182,6 +2182,20 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
     await expect(w.bot.updateSettings({ appAccountChoices: { "*": true } })).rejects.toThrow();
   });
 
+  it("keeps the App off after Disconnect and a new sign-in, only for a Bot that has each account off", async () => {
+    const w = await world();
+    const [first] = await w.accounts();
+    const app = async () => (await w.hub.listApps())[0]!;
+    await w.bot.keepComposioAppOff(await app());
+    expect((await w.bot.getSettings()).disabledApps).toEqual([]);
+    await w.choose({ [first!.id]: false });
+    await w.bot.keepComposioAppOff(await app());
+    await w.hub.disconnectApp("gmail");
+    await w.signIn("first@example.com");
+    expect(await w.ask("run_1")).not.toContain("Lunch on Friday?");
+    expect(w.services.state.composioExecutions).toEqual([]);
+  });
+
   it("a copy starts with each account off, and the permission turns on only the selected one", async () => {
     const w = await world();
     await w.signIn("second@example.com", { add: true });
@@ -4588,6 +4602,35 @@ describe("Apps, Skills and folders of one Bot", () => {
     await bot.updateSettings({ appAccountChoices: { mcp_1: true } });
     await runOf(t, bot, "Hi", call);
     expect(t.offered.at(-1)).toContain("use_mcp_tool");
+  });
+
+  it("keeps `Off` after Disconnect and a new connection of an MCP App, only for the Bot that had it", async () => {
+    const off = setup().boot();
+    const on = setup().boot();
+    await off.updateSettings({ disabledMcpServers: ["mcp_1", "mcp_9"] });
+    for (const bot of [off, on]) await bot.keepNextServerOff("notion", "mcp_1");
+    // A page with an old list saves another switch.
+    await off.updateSettings({ disabledMcpServers: ["mcp_9"], appAccountChoices: { acc_1: true } });
+    await off.keepAppOff("linear", "mcp_3");
+    for (const bot of [off, on]) await bot.keepAppOff("notion", "mcp_4");
+    expect(await off.getSettings()).toMatchObject({
+      disabledMcpServers: ["mcp_9", "mcp_4"],
+      appAccountChoices: { acc_1: true },
+    });
+    expect(await on.getSettings()).toMatchObject({ disabledMcpServers: [], appAccountChoices: {} });
+    // The User turns it on. The next connection is then on too.
+    await off.updateSettings({ disabledMcpServers: [] });
+    await off.keepNextServerOff("notion", "mcp_4");
+    await off.keepAppOff("notion", "mcp_5");
+    expect((await off.getSettings()).disabledMcpServers).toEqual([]);
+  });
+
+  it("a catalog App that is off stays off when it connects through MCP", async () => {
+    const bot = setup().boot();
+    await bot.updateSettings({ disabledApps: ["notion"], disabledMcpServers: ["mcp_0"] });
+    await bot.keepAppOff("notion", "mcp_1");
+    await bot.keepAppOff("notion", "mcp_1");
+    expect((await bot.getSettings()).disabledMcpServers).toEqual(["mcp_0", "mcp_1"]);
   });
 
   it("finds and runs no MCP tool that is off, not confirmed, or unknown, and gives one answer for all", async () => {

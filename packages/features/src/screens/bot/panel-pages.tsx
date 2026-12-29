@@ -16,7 +16,7 @@ export interface BotPageProps {
   bot: Bot;
   /** The tab `Custom` of Policy, from `&mode=`. */
   custom: boolean;
-  /** One App in `Apps`, from `&app=`. */
+  /** One App in `Apps`, from `&botApp=`. */
   app: string | undefined;
   /** Open a tab of this panel, or one of its pages with `{ view }`. */
   open: (tab: BotPanelView, extra?: Parameters<typeof botPanelParams>[1]) => void;
@@ -71,7 +71,7 @@ export const BOT_PAGES: Record<ProfileView | "runs", BotPage> = {
       ) : (
         <BotAppsView
           bot={bot}
-          onAccounts={(toolkit) => open("profile", { view: "apps", app: toolkit })}
+          onAccounts={(toolkit) => open("profile", { view: "apps", botApp: toolkit })}
           onMore={() => openSettings("apps")}
           onApp={(app) => openSettings("apps", { app })}
           onMcp={(mcp) => openSettings("apps", { mcp })}

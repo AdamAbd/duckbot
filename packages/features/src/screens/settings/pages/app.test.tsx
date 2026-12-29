@@ -310,7 +310,11 @@ describe("several accounts", () => {
   const first = account("a", { name: "Work", onForBots: true });
   const gmail = (...accounts: object[]) => ({ ...connection(), accountLabel: "Work", accounts });
   const list = (...accounts: object[]) => ({ configured: true, catalog: [GMAIL], connections: [gmail(...accounts)] });
-  const row = async (name: string) => (await screen.findByText(name)).closest<HTMLElement>('[data-slot="item"]')!;
+  /** A row of `Accounts`. The rows of the Bots also show the names. */
+  const row = async (name: string) => {
+    const accounts = within(await screen.findByRole("group", { name: "Accounts" }));
+    return (await accounts.findByText(name)).closest<HTMLElement>('[data-slot="item"]')!;
+  };
   const openMenu = async (name: string) => {
     const menu = await screen.findByRole("button", { name });
     fireEvent.pointerDown(menu, { button: 0, pointerType: "mouse" });
@@ -471,7 +475,7 @@ describe("several accounts", () => {
       const { settings } = world();
       expect((await screen.findByRole("button", { name: /^Research Bot/ })).textContent).toContain("Off");
       const dialog = await openBot("Research Bot");
-      expect(dialog.getByRole("switch", { name: "Personal" }).getAttribute("aria-disabled")).toBe("true");
+      expect(dialog.getByRole<HTMLButtonElement>("switch", { name: "Personal" }).disabled).toBe(true);
       fireEvent.click(dialog.getByRole("button", { name: "Turn on Gmail" }));
       await waitFor(() => expect(settings["research"]).toEqual({ disabledApps: [], appAccountChoices: { b: true } }));
       for (const name of ["Work", "Personal"])

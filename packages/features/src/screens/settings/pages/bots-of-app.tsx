@@ -42,6 +42,7 @@ function BotAccountsDialog({
 /** Each Bot with the accounts of this App that it can use. A Bot without one is here too, so the User can turn one on. */
 export function BotsOfApp({ legend, app }: { legend: string; app: AppConnection }) {
   const { all, isPending, isError, retry } = useBotsAndSettings();
+  const isMissing = all.length === 0 || all.some((b) => !b.settings);
   const [openBot, setOpenBot] = useState<string | null>(null);
   // The rows keep their place while the settings load, so nothing moves under a click.
   if (isPending && all.length === 0)
@@ -50,7 +51,8 @@ export function BotsOfApp({ legend, app }: { legend: string; app: AppConnection 
         <LoadingRows rows={1} />
       </ListSection>
     );
-  if (isError)
+  // A failed new read keeps the values, and the dialog that is open.
+  if (isError && isMissing)
     return (
       <InlineEmpty title="Bots did not load">
         <RetryButton onRetry={retry} />

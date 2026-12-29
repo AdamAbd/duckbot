@@ -11,6 +11,7 @@ export function backPatch(
   if (search.thread) return { thread: undefined };
   if (search.panel) {
     if (search.export) return { export: undefined };
+    if (search.botApp) return { botApp: undefined };
     if (search.view) return { view: undefined };
     return { panel: undefined, mode: undefined };
   }

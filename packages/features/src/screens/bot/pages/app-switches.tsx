@@ -4,6 +4,7 @@ import {
   appAccountLabel,
   appAccounts,
   isMcpServerOn,
+  type AppAccount,
   type AppConnection,
   type Bot,
   type BotSettings,
@@ -42,7 +43,7 @@ export function useAppSwitches(bot: string, saved: BotSettings) {
   };
 }
 
-const list = (names: string[]) =>
+const joinNames = (names: string[]) =>
   names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 /** The names of the accounts that are on for the Bot, for example `Work, Personal`. */
@@ -51,13 +52,16 @@ export const accountNames = (app: AppConnection, settings: BotSettings): string 
     .flatMap((a) => a.name ?? a.identity ?? [])
     .join(", ") || "Connected";
 
+/** Without a name, the address is the title. */
+const addressBelow = (account: AppAccount) => (account.name === null ? undefined : (account.identity ?? undefined));
+
 /** What the switches mean now. */
-function meaning(bot: string, app: AppConnection, settings: BotSettings): string | null {
+function switchesText(bot: string, app: AppConnection, settings: BotSettings): string | null {
   if (settings.disabledApps.includes(app.toolkit))
     return `${bot} cannot use ${app.name}. Your accounts stay connected.`;
   const all = appAccounts(app);
   const on = accountsOnForBot(app, settings.appAccountChoices);
-  const names = (accounts: typeof all) => list(accounts.map((a) => appAccountLabel(a, app.name)));
+  const names = (accounts: typeof all) => joinNames(accounts.map((a) => appAccountLabel(a, app.name)));
   if (on.length === 0) return `${bot} cannot use ${app.name} until you turn on an account.`;
   const working = on.filter((a) => a.status === "connected");
   if (working.length === 0) return `${bot} cannot use ${app.name} until you sign in again.`;
@@ -86,7 +90,7 @@ export function AccountSwitches({
 }) {
   const isAppOff = settings.disabledApps.includes(app.toolkit);
   const on = new Set(accountsOnForBot(app, settings.appAccountChoices).map((a) => a.id));
-  const text = meaning(bot.name, app, settings);
+  const text = switchesText(bot.name, app, settings);
   return (
     <Box className="flex flex-col gap-1.5">
       <ListSection
@@ -98,9 +102,7 @@ export function AccountSwitches({
             id: account.id,
             title: label,
             description: connected ? (
-              account.name === null ? undefined : (
-                (account.identity ?? undefined)
-              )
+              addressBelow(account)
             ) : (
               <Text as="span" className="text-destructive">
                 {connectionProblem(account)}

@@ -541,7 +541,7 @@ describe("Settings (lanes G, H)", () => {
     // One Bot gets the new account in its panel. Settings shows the same values (#234).
     type Choices = { appAccountChoices: Record<string, boolean> };
     const choices = () => (api("GET", `/api/bots/${BOT}/settings`).json as Choices).appAccountChoices;
-    open(`/chat/${BOT}?panel=profile&view=apps&app=github`);
+    open(`/chat/${BOT}?panel=profile&view=apps&botApp=github`);
     waitText("uses first@example.com only. Work stays connected.");
     click("switch", "Work");
     await until(() => Object.values(choices()).join() === "true", 30_000);

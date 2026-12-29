@@ -180,7 +180,7 @@ describe("Apps and Vault", () => {
       ready: hasText("2 of 5"),
     });
     await s.shoot("12-bot-settings", "bot-app-accounts", {
-      path: panel("profile&view=apps&app=github"),
+      path: panel("profile&view=apps&botApp=github"),
       ready: hasText("Manage accounts"),
     });
     await s.shoot("11-apps-and-vault", "app-not-connected", {

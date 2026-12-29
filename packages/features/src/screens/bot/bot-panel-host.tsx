@@ -37,9 +37,6 @@ const MEMORY_TITLES: Record<MemoryDrill, string> = {
   export: "Export memory",
 };
 
-/** Settings also uses `app`, and the page of one App has no text to lose. */
-const UNSAVED_PLACE = BOT_PANEL_PARAMS.filter((name) => name !== "app");
-
 export interface BotPanelHostProps {
   /** Bot slug. Default: from `/chat/<bot>`. */
   bot?: string;
@@ -143,7 +140,7 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
     ...(drillTitle ? { drillIn: { title: drillTitle, onBack: back } } : {}),
     children: (
       <>
-        <UnsavedPlace value={UNSAVED_PLACE}>{body}</UnsavedPlace>
+        <UnsavedPlace value={BOT_PANEL_PARAMS}>{body}</UnsavedPlace>
         {/* It stays when the list loses the Bot, so that a failure stays visible. */}
         {state.tab === "profile" && !state.drill ? (
           <DeleteBotDialog
