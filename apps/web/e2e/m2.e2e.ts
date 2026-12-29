@@ -205,10 +205,14 @@ describe("tools", () => {
     expect(link.redirectUrl).toContain("gmail");
     await fetch(`${servers.fakeUrl}/__fake/composio/connect`, {
       method: "POST",
-      body: JSON.stringify({ toolkit: "gmail" }),
+      body: JSON.stringify({ toolkit: "gmail", identity: "sam@example.com" }),
     });
     const apps = await api.refreshApps();
-    expect(apps.connections.find((c) => c.toolkit === "gmail")?.status).toBe("connected");
+    expect(apps.connections.find((c) => c.toolkit === "gmail")).toMatchObject({
+      status: "connected",
+      accountLabel: "sam@example.com",
+    });
+    await expect(api.connectApp("gmail")).rejects.toThrow("Gmail is already connected.");
     const suggestions = await api.suggestions(BOT, "@", "gm");
     expect(suggestions.find((s) => s.id === "gmail")?.available).toBe(true);
 

@@ -4,13 +4,15 @@ import { classifyAppTool, toolkitOfSlug, type ActionClass } from "@duckbot/domai
  * Composio BYOK client (Tool Router v3.1, REST). The User's Composio API key goes in
  * `x-api-key` and never leaves this module; App OAuth tokens stay at Composio.
  *
- * - Session: `POST /api/v3.1/tool_router/session` (one per User and config hash).
+ * - Session: `POST /api/v3.1/tool_router/session` (one per User and config hash). Multi-account mode is
+ *   always on. `connected_accounts` pins the accounts, because a search has no account field.
  *   Destructive tools are switched off with `tags.disable: ["destructiveHint"]` when Policy
  *   denies `destructive`.
  * - Meta tools (`COMPOSIO_SEARCH_TOOLS`): `POST .../session/{id}/execute_meta` `{slug, arguments}`.
- * - App tools: `POST .../session/{id}/execute` `{tool_slug, arguments}`.
+ * - App tools: `POST .../session/{id}/execute` `{tool_slug, arguments, account}`.
  * - Sign-in link: `POST .../session/{id}/link` `{toolkit}` -> `{redirect_url, connected_account_id}`.
- * - Connections: `GET .../session/{id}/toolkits?is_connected=true` (pages of 50).
+ * - Connections: `GET /api/v3.1/connected_accounts?user_ids={id}` (pages of 50). The session list gives only one
+ *   account for each App.
  * - Key test: `GET /api/v3.1/connected_accounts?limit=1`.
  * - Disconnect: `DELETE /api/v3/connected_accounts/{id}`.
  */
@@ -32,17 +34,44 @@ const READ_TIMEOUT_MS = 15_000;
 /** More pages than any User can have. It stops a cursor that never ends. */
 const MAX_PAGES = 40;
 
-interface ToolkitItem {
-  slug?: string;
-  connected_account?: { id?: string; status?: string } | null;
-  /** The form before v3.1. */
-  connection?: { connected_account?: { id?: string; status?: string } | null } | null;
+/** The fields of `GET /api/v3.1/connected_accounts` that Duck Bot reads. The answer can also have tokens. */
+interface AccountItem {
+  id?: string;
+  status?: string;
+  is_disabled?: boolean;
+  toolkit?: { slug?: string };
+  state?: { val?: { displayName?: unknown } };
 }
 
-export interface ConnectedToolkits {
-  connected: Array<{ toolkit: string; connectedAccountId: string | null }>;
-  /** Every page came. Only then, an App that is not in `connected` has no active sign-in. */
+export interface ComposioAccount {
+  id: string;
+  toolkit: string;
+  /** Calls can use it. */
+  active: boolean;
+  /** The name at the vendor, for example an email address. It is personal data and untrusted text. */
+  identity: string | null;
+}
+
+export interface ComposioAccounts {
+  accounts: ComposioAccount[];
+  /** Every page came. Only then, an account that is not in `accounts` does not exist. */
   complete: boolean;
+}
+
+/** The one account of each App that a session can use, by toolkit. Only `UserHub` fills it, from its App Accounts. */
+export type SessionAccounts = Readonly<Record<string, string>>;
+
+/** One App has at most this number of accounts (OD-14.4). */
+const MAX_ACCOUNTS = 5;
+
+/** One line of plain text, or null. A vendor can put control and direction characters in a name. */
+function identityOf(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = value
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return [...text].slice(0, 200).join("") || null;
 }
 
 export interface ComposioSessionConfig {
@@ -98,12 +127,21 @@ export class ComposioClient {
     return (text ? JSON.parse(text) : {}) as T;
   }
 
-  async createSession(userId: string, config: ComposioSessionConfig = {}): Promise<string> {
+  /** `accounts`: null only for a sign-in link, because Composio refuses a link to an App with a pinned account. */
+  async createSession(
+    userId: string,
+    config: ComposioSessionConfig,
+    accounts: SessionAccounts | null,
+  ): Promise<string> {
     const body: Record<string, unknown> = {
       user_id: userId,
       manage_connections: { enable: false },
       workbench: { enable: false },
+      multi_account: { enable: true, max_accounts_per_toolkit: MAX_ACCOUNTS, require_explicit_selection: true },
     };
+    if (accounts) {
+      body.connected_accounts = Object.fromEntries(Object.entries(accounts).map(([toolkit, id]) => [toolkit, [id]]));
+    }
     if (config.toolkits && config.toolkits.length > 0) body.toolkits = { enable: config.toolkits };
     if (config.disableDestructive) body.tags = { disable: ["destructiveHint"] };
     const res = await this.call<{ session_id?: string; id?: string }>("POST", "/api/v3.1/tool_router/session", body);
@@ -124,25 +162,29 @@ export class ComposioClient {
     return parseSearch(res.data, toolkits);
   }
 
-  async executeTool(sessionId: string, slug: string, args: Record<string, unknown>): Promise<unknown> {
+  /** `account`: without it, Composio can choose the account that connected last. */
+  async executeTool(sessionId: string, slug: string, args: Record<string, unknown>, account: string): Promise<unknown> {
+    if (!account) throw new ComposioError("An App tool needs an account", 400);
     const res = await this.call<{ result_type?: string; data?: unknown; error?: string | null; message?: string }>(
       "POST",
       `/api/v3.1/tool_router/session/${encodeURIComponent(sessionId)}/execute`,
-      { tool_slug: slug, arguments: args },
+      { tool_slug: slug, arguments: args, account },
     );
     if (res.result_type === "blocked") throw new ComposioError(res.message ?? "Blocked by Composio", 403);
     if (res.result_type === "failed") throw new ComposioError(res.error || "The App tool failed", 502);
     return res.data ?? null;
   }
 
-  async link(sessionId: string, toolkit: string): Promise<{ redirectUrl: string; connectedAccountId: string | null }> {
+  async link(sessionId: string, toolkit: string): Promise<{ redirectUrl: string; connectedAccountId: string }> {
     const res = await this.call<{ redirect_url?: string; connected_account_id?: string }>(
       "POST",
       `/api/v3.1/tool_router/session/${encodeURIComponent(sessionId)}/link`,
       { toolkit },
     );
     if (!res.redirect_url) throw new ComposioError("Composio did not return a sign-in link", 502);
-    return { redirectUrl: res.redirect_url, connectedAccountId: res.connected_account_id ?? null };
+    // Without it, nobody knows which account this sign-in connects.
+    if (!res.connected_account_id) throw new ComposioError("Composio did not name the account of the sign-in", 502);
+    return { redirectUrl: res.redirect_url, connectedAccountId: res.connected_account_id };
   }
 
   /**
@@ -162,31 +204,36 @@ export class ComposioClient {
     }
   }
 
-  async connectedToolkits(sessionId: string): Promise<ConnectedToolkits> {
-    const connected: ConnectedToolkits["connected"] = [];
+  /** All accounts of the User, also the ones that expired. */
+  async connectedAccounts(userId: string): Promise<ComposioAccounts> {
+    const accounts: ComposioAccount[] = [];
     let cursor: string | null = null;
     let total: number | undefined;
     let seen = 0;
     for (let page = 0; page < MAX_PAGES; page += 1) {
-      const query = new URLSearchParams({ is_connected: "true", limit: "50", ...(cursor ? { cursor } : {}) });
-      const res: { items?: ToolkitItem[]; next_cursor?: string | null; total_items?: number } = await this.call(
+      const query = new URLSearchParams({ user_ids: userId, limit: "50", ...(cursor ? { cursor } : {}) });
+      const res: { items?: AccountItem[]; next_cursor?: string | null; total_items?: number } = await this.call(
         "GET",
-        `/api/v3.1/tool_router/session/${encodeURIComponent(sessionId)}/toolkits?${query}`,
+        `/api/v3.1/connected_accounts?${query}`,
         undefined,
         READ_TIMEOUT_MS,
       );
-      if (!Array.isArray(res.items)) return { connected, complete: false };
+      if (!Array.isArray(res.items)) return { accounts, complete: false };
       seen += res.items.length;
       total = res.total_items ?? total;
       for (const item of res.items) {
-        const account = item.connected_account ?? item.connection?.connected_account;
-        if (!item.slug || (account?.status && account.status.toUpperCase() !== "ACTIVE")) continue;
-        connected.push({ toolkit: item.slug.toLowerCase(), connectedAccountId: account?.id ?? null });
+        if (!item.id || !item.toolkit?.slug) continue;
+        accounts.push({
+          id: item.id,
+          toolkit: item.toolkit.slug.toLowerCase(),
+          active: item.status?.toUpperCase() === "ACTIVE" && item.is_disabled !== true,
+          identity: identityOf(item.state?.val?.displayName),
+        });
       }
       cursor = res.next_cursor || null;
-      if (!cursor) return { connected, complete: total === undefined || seen >= total };
+      if (!cursor) return { accounts, complete: total === undefined || seen >= total };
     }
-    return { connected, complete: false };
+    return { accounts, complete: false };
   }
 
   async deleteConnectedAccount(id: string): Promise<void> {
@@ -234,9 +281,22 @@ export function isAppToolAllowed(slug: string, toolkits?: ReadonlyArray<string>)
   });
 }
 
-/** Stable hash of a session config, so one Composio session is reused per config. */
-export async function sessionConfigHash(userId: string, config: ComposioSessionConfig): Promise<string> {
-  const text = JSON.stringify([userId, [...(config.toolkits ?? [])].sort(), config.disableDestructive === true]);
+/**
+ * Stable hash of a session config, so one Composio session is reused per config. `multi-account` separates it from
+ * a session of before #225, which uses the account that connected last.
+ */
+export async function sessionConfigHash(
+  userId: string,
+  config: ComposioSessionConfig,
+  accounts: SessionAccounts | null,
+): Promise<string> {
+  const text = JSON.stringify([
+    userId,
+    [...(config.toolkits ?? [])].sort(),
+    config.disableDestructive === true,
+    "multi-account",
+    accounts && Object.entries(accounts).sort(([a], [b]) => (a < b ? -1 : 1)),
+  ]);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)]
     .slice(0, 12)

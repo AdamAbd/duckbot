@@ -117,7 +117,7 @@ The owner needs a test account at the vendor. No code change is necessary.
 - `packages/domain/src/app-mcp.ts` contains these servers. Each entry has its address, source, and check date. A new server needs only a new entry and its name in the test. A test refuses a Google App.
 - The User can enter a client ID and an optional client secret when a vendor has no automatic registration.
 - A custom MCP server accepts no sign-in, OAuth sign-in, or one static Vault Secret.
-- Duck Bot stores one Composio connection and one MCP connection for each App.
+- Duck Bot stores one App Account for each connection: at most one through Composio and one through MCP for each App ([#225](https://github.com/AdamAbd/duckbot/issues/225)).
 
 [M34 and M35](../roadmap/phase-3-apps.md) contain the work.
 
