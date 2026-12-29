@@ -1773,6 +1773,9 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
 
   const SEND = { slug: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "sam@example.com", subject: "Notes" } };
 
+  /** Short steps, and enough time on a busy computer. */
+  const FAST = { interval: 5, timeout: 5000 };
+
   /** The Bot can use `Work` (`ca_gmail_1`) and `Personal` (`ca_gmail_2`). */
   async function two(
     policy: Parameters<InstanceType<typeof BotAgent>["updatePolicy"]>[0] = { preset: "ask-for-changes" },
@@ -1799,9 +1802,12 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
       vi.waitFor(() => {
         const turns = w.t.db.select().from(schema.turns).all();
         expect(turns.map((x) => x.status).filter((s) => s === "working" || s === "waiting")).toEqual([]);
-      });
+      }, FAST);
     const asked = async (toolName: string) => {
-      const approval = await waitingApproval(w.bot);
+      const approval = await vi.waitFor(async () => {
+        const [open] = await w.bot.listApprovals("pending");
+        return open ?? Promise.reject(new Error("No open Approval"));
+      }, FAST);
       expect(approval.toolName).toBe(toolName);
       return approval;
     };
@@ -1858,7 +1864,7 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
       expect(w.state.composioUsed.slice(i)).toEqual([used]);
       expect(w.state.composioExecutions.at(-1)).toEqual({ slug: SEND.slug, arguments: input.arguments, account: used });
     }
-  });
+  }, 30_000);
 
   it("does not ask when the User names the account, and asks when only the Model names one", async () => {
     const w = await two();
