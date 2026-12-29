@@ -19,7 +19,10 @@ export function PushBridge() {
     if (!userId) return;
     void phonePush?.(api, "sync").catch(() => {});
     const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active") void qc.invalidateQueries({ queryKey: ["sign-in-methods", userId] });
+      if (state !== "active") return;
+      void qc.invalidateQueries({ queryKey: ["sign-in-methods", userId] });
+      // The User can allow notifications in the phone settings and come back.
+      void phonePush?.(api, "sync").catch(() => {});
     });
     return () => listener.remove();
   }, [api, phonePush, qc, userId]);

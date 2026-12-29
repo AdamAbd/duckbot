@@ -4,37 +4,63 @@ import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import { ensurePushSetup, pushPermission, registerPush } from "./push";
 
+/** The token that the server has. An earlier version saved `off` here, and removed the token from the server. */
 const key = "duckbot.phonePush";
-type DeviceApi = Pick<ApiClient, "registerDevice" | "removeDevice">;
+/** `off`: the last state that the server had for this phone. It stays after a sign-out. */
+const switchKey = "duckbot.phonePushSwitch";
+type DeviceApi = Pick<ApiClient, "registerDevice" | "removeDevice" | "reportNotificationDevice">;
 type State = "on" | "off" | "denied" | "unsupported";
 
 async function update(api: DeviceApi, action: "sync" | "enable" | "disable" | "sign-out"): Promise<State> {
   const stored = await SecureStore.getItemAsync(key);
+  const token = stored === "off" ? null : stored;
+  const wasOff = async () => stored === "off" || (await SecureStore.getItemAsync(switchKey)) === "off";
+  const keep = async (on: boolean): Promise<State> => {
+    const state = on ? "on" : "off";
+    await SecureStore.setItemAsync(switchKey, state);
+    return state;
+  };
   if (action === "sign-out") {
-    if (stored && stored !== "off") {
-      await api.removeDevice(stored);
+    if (token) {
+      // Another device can change the switch after the last start.
+      const { enabled } = await api.removeDevice(token);
+      if (enabled !== undefined) await keep(enabled);
       await SecureStore.deleteItemAsync(key);
     }
     return "off";
   }
   if (action === "disable") {
-    if (stored && stored !== "off") await api.removeDevice(stored);
-    await SecureStore.setItemAsync(key, "off");
-    return "off";
+    // The server keeps the token, so another device can turn this phone on again.
+    await api.reportNotificationDevice({ surface: "mobile", state: "off", changed: true });
+    return keep(false);
   }
-  if (action === "sync" && stored === "off") return "off";
   await ensurePushSetup();
   if (action === "enable" && (await pushPermission()) === "undetermined") {
     await Notifications.requestPermissionsAsync();
   }
   const permission = await pushPermission();
-  if (permission !== "granted") return permission === "denied" ? "denied" : "off";
+  if (permission !== "granted") {
+    const denied = permission === "denied";
+    // The other devices show it. This phone knows it already, also without the server.
+    // Android can ask again after the User stopped the notifications in its settings: no other device can turn it on.
+    await api
+      .reportNotificationDevice({
+        surface: "mobile",
+        state: denied || token ? "blocked" : "unregistered",
+        enabled: !(await wasOff()),
+      })
+      .catch(() => {});
+    return denied ? "denied" : "off";
+  }
   const registration = await registerPush();
   if (!registration) return "unsupported";
-  if (stored && stored !== "off" && stored !== registration.token) await api.removeDevice(stored);
-  await api.registerDevice({ ...registration, appVersion: Constants.expoConfig?.version ?? "0.0.0" });
+  const { enabled } = await api.registerDevice({
+    ...registration,
+    appVersion: Constants.expoConfig?.version ?? "0.0.0",
+    ...(action === "enable" ? { enabled: true, changed: true } : { enabled: !(await wasOff()) }),
+  });
   if (stored !== registration.token) await SecureStore.setItemAsync(key, registration.token);
-  return "on";
+  return keep(enabled);
 }
 
 /** Complete a sign-in registration before a later opt-out. */

@@ -479,6 +479,18 @@ describe("M6 Channels", () => {
     await pause();
     expect(pushes).toHaveLength(1);
     channel.close();
+
+    // The switch of this device (#232). The list has no address.
+    const [device] = await api.listNotificationDevices();
+    expect(device).toMatchObject({ state: "on" });
+    expect(JSON.stringify(device)).not.toContain("/push/");
+    await api.switchNotificationDevice(device!.id, false);
+    await answered("The device is off");
+    await pause();
+    expect(pushes).toHaveLength(1);
+    await api.switchNotificationDevice(device!.id, true);
+    await answered("The device is on again");
+    await until(async () => pushes.length === 2, 20_000, "push after the device is on again");
     await api.removePushSubscription(endpoint);
     await api.updateNotificationSettings({ doneWhileAway: false });
   });

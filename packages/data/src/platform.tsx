@@ -122,7 +122,7 @@ export interface Platform {
   /** Web Push (web only). Absent on Desktop and mobile. */
   push?: PushCapability;
   phonePush?: (
-    api: Pick<ApiClient, "registerDevice" | "removeDevice">,
+    api: Pick<ApiClient, "registerDevice" | "removeDevice" | "reportNotificationDevice">,
     action: "sync" | "enable" | "disable" | "sign-out",
   ) => Promise<"on" | "off" | "denied" | "unsupported">;
   /** Open the notification settings of the system. Mobile only: a web page cannot open them. */

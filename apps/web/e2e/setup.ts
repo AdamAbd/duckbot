@@ -1,5 +1,25 @@
 import { afterAll } from "vite-plus/test";
-import { stopAllProcessGroups } from "./servers";
+import { lastServerLogs, stopAllProcessGroups } from "./servers";
+
+// `fetch failed` does not say which server closed the connection, or if that server is still there.
+// The message has no query, header, or body of the request.
+const send = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  try {
+    return await send(input, init);
+  } catch (error) {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (!(error instanceof TypeError) || !["localhost", "127.0.0.1"].includes(url.hostname)) throw error;
+    const again = await send(url.origin, { method: "HEAD" }).then(
+      (res) => `answers ${res.status}`,
+      ({ cause, message }: Error) => `gives no answer (${cause instanceof Error ? cause.message : message})`,
+    );
+    const what = `${init?.method ?? "GET"} ${url.origin}${url.pathname}`;
+    throw new TypeError(`${error.message}: ${what}. The server now ${again}.\n${lastServerLogs()}`, {
+      cause: error.cause,
+    });
+  }
+};
 
 // After each E2E file: stop every server process group it started, even when its `beforeAll`
 // timed out before `startServers` returned (D15: a leaked `emulate` outlived the run).

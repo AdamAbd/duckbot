@@ -1,22 +1,14 @@
 import { useDevices, useLogOutDevice } from "@duckbot/data";
-import type { DeviceApp, LoggedInDevice } from "@duckbot/domain";
+import type { LoggedInDevice } from "@duckbot/domain";
 import { ActionDialog, Box, Button, Icon, ListSection, Text, toast } from "@duckbot/ui";
-import { Globe, Laptop, MonitorSmartphone, Smartphone } from "lucide-react";
 import { useState } from "react";
 import { relativeDay } from "../catalog";
 import { useConfirmIdentity } from "../confirm-identity";
+import { APPS, SOME_APP } from "../device-apps";
 import { NotReady, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { useLogOut } from "../unsaved";
 
-const APPS: Record<DeviceApp, { label: string; icon: typeof Globe }> = {
-  web: { label: "Web", icon: Globe },
-  desktop: { label: "Desktop app", icon: Laptop },
-  android: { label: "Android app", icon: Smartphone },
-  ios: { label: "iPhone app", icon: Smartphone },
-};
-/** An app from before the server saved it. It says its name after its next update. */
-const SOME_APP = { label: "App", icon: MonitorSmartphone };
 const appOf = (device: LoggedInDevice) => (device.app ? APPS[device.app] : SOME_APP);
 
 /** `5 minutes ago`, `2 hours ago`, `Yesterday`. The server knows the time to some minutes only. */

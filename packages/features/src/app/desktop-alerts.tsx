@@ -1,8 +1,8 @@
 import { useApiClient, useDesk, useMe, usePlatform } from "@duckbot/data";
 import { desktopAlert, type DeskItem } from "@duckbot/domain";
 import { useEffect, useEffectEvent, useRef } from "react";
-import { isDesktopOn } from "../screens/settings/this-device";
 import { useFeaturesConfig } from "./config";
+import { syncDesktop } from "./device-switch";
 import type { UiStorage } from "./user-text";
 
 /** The items that this Desktop showed, newest last. The windows of the app share it. */
@@ -37,9 +37,13 @@ function DeskWatcher() {
   const known = useRef<{ ids: Set<string>; quiet: Set<string>; since: string }>(null);
 
   const alert = async (items: DeskItem[]) => {
-    // Another Surface can change the choice, so ask before each alert.
-    const [settings, bots] = await Promise.all([api.getNotificationSettings(), api.listBots().catch(() => [])]);
-    if (!isDesktopOn(storage)) return;
+    // Another Surface can change the choice or turn this Desktop off, so ask before each alert.
+    const [settings, on, bots] = await Promise.all([
+      api.getNotificationSettings(),
+      syncDesktop(api, storage),
+      api.listBots().catch(() => []),
+    ]);
+    if (!on) return;
     for (const item of items) {
       const { name, slug } = bots.find((b) => b.id === item.botId) ?? { name: "Your Bot", slug: "" };
       const text = desktopAlert(item, settings, { name, slug });
@@ -72,7 +76,7 @@ function DeskWatcher() {
     const added = items.filter((i) => !ids.has(i.id) && (i.createdAt >= since || quiet.has(i.id)));
     if (added.length === 0) return;
     for (const { id } of added) ids.add(id);
-    // Without the choice of the User, there is no alert. The next check tries again.
+    // Without the choice of the User and the switch, there is no alert. The next check tries again.
     void alert(added).catch(() => added.forEach(({ id }) => ids.delete(id)));
   });
   // `dataUpdatedAt` changes with each answer, also when Desk is the same.
