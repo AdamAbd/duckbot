@@ -385,6 +385,14 @@ it("connects two accounts of one App: names, separate sign-ins and tools, and a 
 
   await agent("open", page);
   await shows("1 of 5");
+  // The account count can arrive first. Add account needs the App details to start sign-in.
+  await until(
+    () =>
+      js<boolean>(
+        'performance.getEntriesByType("resource").some((entry) => new URL(entry.name).pathname === "/api/apps/notion")',
+      ),
+    "Notion App details",
+  );
   await press("Add account");
   await allow({ sub: "sub-home", email: "home@example.com" });
   await shows("Name this account");
