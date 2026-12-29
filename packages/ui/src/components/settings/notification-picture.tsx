@@ -1,4 +1,4 @@
-import { tokens } from "@duckbot/tokens";
+import { NOTIFICATION_TINT, tokens } from "@duckbot/tokens";
 import type { ElementType, ReactNode } from "react";
 import type { DuckCharacter } from "../../lib/types";
 import { DuckAvatar } from "../brand/duck-avatar";
@@ -8,12 +8,8 @@ const c = tokens.color.light;
 /** Like `ThemePreview`, a picture keeps its colors in a dark app. */
 export const PICTURE_INK = c.foreground;
 
-/** The background, then the three circles from large to small. */
-const TINT: Record<NotificationPickerValue, readonly [string, string, string, string]> = {
-  "needs-you": ["#dce7f1", "#cdddeb", "#bcd1e4", "#a8c3db"],
-  everything: ["#f8efd3", "#f4e7bd", "#efdda2", "#e9d084"],
-  nothing: ["#f1f1ef", "#e9e9e8", "#e2e2e0", "#d9d9d7"],
-};
+/** On web, a box without a position is behind the circles. */
+const IN_FRONT = { position: "relative" } as const;
 const CIRCLES = [
   { width: 222, height: 222, right: -84, bottom: -138 },
   { width: 150, height: 150, right: -57, bottom: -87 },
@@ -31,6 +27,7 @@ function Card({ character, Part }: { character: DuckCharacter; Part: ElementType
   return (
     <Part
       style={{
+        ...IN_FRONT,
         display: "flex",
         flexDirection: "row",
         alignItems: "center",
@@ -62,7 +59,7 @@ export function NotificationPicture({
   Part: ElementType;
   moon: ReactNode;
 }) {
-  const [background, ...circles] = TINT[value];
+  const [background, ...circles] = NOTIFICATION_TINT[value];
   return (
     <Part
       style={{
@@ -91,6 +88,7 @@ export function NotificationPicture({
       {value === "nothing" ? (
         <Part
           style={{
+            ...IN_FRONT,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",

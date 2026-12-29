@@ -36,6 +36,7 @@ export function useThisDevice() {
   const [pending, setPending] = useState(false);
   /** The newest action. An older answer does not replace its result. */
   const action = useRef(0);
+  const known = useRef(false);
 
   const read = useCallback(async (): Promise<DeviceState> => {
     if (platform.kind === "desktop") return storage.get(DESKTOP_KEY) === "off" ? "off" : "on";
@@ -47,18 +48,24 @@ export function useThisDevice() {
     return (await platform.push?.isSubscribed?.()) ? "on" : "off";
   }, [api, platform, storage]);
 
+  /** The new state, or `null` when the check failed or a newer action replaced it. */
   const check = useCallback(async () => {
     const id = ++action.current;
     try {
       const now = await read();
-      if (id !== action.current) return;
+      if (id !== action.current) return null;
+      known.current = true;
       setState(now);
       // A change that failed stays, until the device has the state that the User asked for.
       setFailure((failed) =>
         (failed === "on" && now === "off") || (failed === "off" && now === "on") ? failed : null,
       );
+      return now;
     } catch {
-      if (id === action.current) setFailure((failed) => failed ?? "check");
+      if (id !== action.current) return null;
+      // A device that is known keeps its state: a phone that opens again without a network keeps its switch.
+      setFailure((failed) => failed ?? (known.current ? null : "check"));
+      return null;
     }
   }, [read]);
 
@@ -83,7 +90,13 @@ export function useThisDevice() {
       await disable();
       return "off";
     }
-    if (await enable()) return "on";
+    try {
+      if (await enable()) return "on";
+    } catch (error) {
+      // The browser has a subscription that the server does not know. Without this, the next check shows `on`.
+      await platform.push?.unsubscribe().catch(() => undefined);
+      throw error;
+    }
     const permission = platform.push?.permission();
     // With the permission, the registration failed. Without it, the User refused or closed the question.
     if (permission === "granted") throw new Error("No registration");
@@ -97,6 +110,7 @@ export function useThisDevice() {
       const now = await set(on);
       if (userId && now === (on ? "on" : "off")) storage.set(CHOSEN_KEY, userId);
       if (id !== action.current) return;
+      known.current = true;
       setState(now);
       setFailure(null);
     } catch {
@@ -107,7 +121,8 @@ export function useThisDevice() {
   }
 
   async function retry() {
-    if (failure !== "check") return change(failure !== "off");
+    if (!failure) return;
+    if (failure !== "check") return change(failure === "on");
     setPending(true);
     await check();
     setPending(false);

@@ -2,7 +2,7 @@
 
 [Notifications flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) · Code check 24 December 2026
 
-**Status:** The owner approved the layout and the new functions on 24 December 2026. The layout is in the Figma library and in lanes 13.02 to 13.06. The milestone is still a proposal. No Development Plan board exists yet. One part is in the code. #219: the tab, the three cards, and the notices of the current device.
+**Status:** The owner approved the layout and the new functions on 24 December 2026. The layout is in the Figma library and in lanes 13.02 to 13.06. The milestone is still a proposal. No Development Plan board exists yet. One part is in the code: #219 added the tab, the three cards, and the notices of the current device.
 
 **Goal:** The User selects what to hear about, on which device, and when.
 

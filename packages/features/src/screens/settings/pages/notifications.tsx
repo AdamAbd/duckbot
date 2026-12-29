@@ -20,6 +20,7 @@ import {
   Icon,
   InlineEmpty,
   ListSection,
+  NOTIFICATION_OPTIONS,
   NotificationPicker,
   SectionHeader,
   Skeleton,
@@ -107,8 +108,8 @@ export function NotificationsPage() {
           </InlineEmpty>
         ) : (
           <Box className="flex flex-row gap-3 md:gap-4" role="progressbar" aria-label="Loading">
-            {["needs-you", "everything", "nothing"].map((id) => (
-              <Skeleton key={id} className="h-26 flex-1 rounded-surface md:h-31" />
+            {NOTIFICATION_OPTIONS.map(({ value }) => (
+              <Skeleton key={value} className="h-26 flex-1 rounded-surface md:h-31" />
             ))}
           </Box>
         )}
@@ -127,7 +128,7 @@ function BlockedNotice({ device, current }: { device: ThisDevice; current: Logge
   const who = phone ? (current?.app === "android" ? "Android" : "Your phone") : (browser ?? "This browser");
   const allow = async () => {
     if (openSettings) await openSettings().catch(() => toast.error("Could not open the phone settings. Try again."));
-    else await device.check();
+    else if ((await device.check()) === "blocked") toast(`${who} still blocks notifications`, { id: "still-blocked" });
   };
   return (
     <Alert>

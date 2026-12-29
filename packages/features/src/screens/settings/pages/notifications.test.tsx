@@ -189,6 +189,7 @@ describe("a browser", () => {
     expect([isOn(await device()), isDisabled(await device())]).toEqual([false, true]);
     expect(screen.getAllByRole("button")).toHaveLength(1);
     await press("Check again");
+    expect(await screen.findByText("Chrome still blocks notifications")).toBeTruthy();
     expect(screen.getByText("Chrome blocks notifications")).toBeTruthy();
     // The User can still choose for the account.
     fireEvent.click(await card("Everything"));
@@ -218,9 +219,21 @@ describe("a browser", () => {
     fireEvent.click(await card("Nothing"));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ needsYou: false, doneWhileAway: false }));
     expect(chosen()).toEqual(["Nothing"]);
+    // The server does not know this browser, so a later check does not show `on`.
+    expect(b.state.on).toBe(false);
+    await focusApp();
+    expect(screen.getByText("Couldn’t turn on")).toBeTruthy();
     await press("Try again on this browser");
     await waitFor(async () => expect(isOn(await device())).toBe(true));
     expect(screen.queryByText("Couldn’t turn on")).toBeNull();
+  });
+
+  it("says that it failed when the server has no Web Push", async () => {
+    const b = browser("default");
+    open({ push: b.push }, { vapidKey: async () => ({ publicKey: null }) });
+    await press("Turn on");
+    expect(await screen.findByText("Couldn’t turn on")).toBeTruthy();
+    expect(b.subscribe).not.toHaveBeenCalled();
   });
 });
 
@@ -255,6 +268,16 @@ describe("a phone", () => {
     await press("Try again on this phone");
     await waitFor(async () => expect(isOn(await device("This phone"))).toBe(true));
     expect(push.mock.calls.map((call) => call[1])).toEqual(["sync", "enable", "enable"]);
+  });
+
+  it("keeps its switch when it comes back without a network", async () => {
+    const push = vi.fn().mockResolvedValueOnce("on").mockImplementation(offline);
+    phone(push);
+    await waitFor(async () => expect(isOn(await device("This phone"))).toBe(true));
+    await focusApp();
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(2));
+    expect(isOn(await device("This phone"))).toBe(true);
+    expect(screen.queryByText("Couldn’t check")).toBeNull();
   });
 
   it("only checks again after a check that failed", async () => {
