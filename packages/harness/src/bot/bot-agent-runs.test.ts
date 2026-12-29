@@ -447,7 +447,8 @@ describe("Approvals from a notification (#267)", () => {
     await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
     await bot.startSurfaceRun(groupRun("run_2", "Hello"));
     await vi.waitFor(() => expect(t.run("run_2")?.status).toBe("done"));
-    const tools = new Set(t.offered.flat());
+    // No Model gets `coding_agent`: the chat with a Coding Agent and its own requests use that type.
+    const tools = new Set(["coding_agent", ...t.offered.flat()]);
     const buttons = (toolName: string) =>
       !!notificationApproval({ type: "approval", refId: "apr_1", meta: { toolName } }, "cos").approval;
     expect(Object.fromEntries([...tools].map((name) => [name, buttons(name)]))).toEqual(NOTIFICATION_BUTTONS);
