@@ -1,6 +1,8 @@
 import {
   LOOP_GUARDS,
   modelKey,
+  providerModelId,
+  providerOf,
   type ActionClass,
   type ChatMessage,
   type MessagePart,
@@ -152,6 +154,9 @@ export const MAX_MODEL_CALLS = 25;
 const signerOf = (model: TurnModel) =>
   model.modelId ? modelKey({ vendor: model.vendor as ModelVendor, model: model.modelId }) : undefined;
 
+/** What has the key of this Model: see `providerOf`. */
+export const turnProvider = (model: TurnModel) => providerOf({ vendor: model.vendor, model: model.modelId ?? "" });
+
 const WRAP_UP_PROMPT = "Time is almost up for this turn. Stop calling tools soon and give the User a short summary.";
 
 export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnResult> {
@@ -164,7 +169,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
   let current = deps.models[0];
   const identity = currentModelTool(() => ({
     provider: current.vendor,
-    model: current.modelId ?? null,
+    model: current.modelId ? providerModelId({ vendor: current.vendor, model: current.modelId }) : null,
     slot: current.slot ?? null,
   }));
   const tools = [identity, ...(deps.tools ?? []).filter((t) => t.name !== identity.name)];
@@ -317,7 +322,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     const usage = Array.isArray(raw) ? fromSpecTokenUsage(raw) : (raw as TokenUsage | undefined);
     if (usage)
       await deps.recordUsage?.({
-        vendor: model.vendor,
+        vendor: turnProvider(model),
         inputTokens: usage.promptTokens,
         outputTokens: usage.completionTokens,
       });
@@ -513,7 +518,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
           : /\b400\b|unsupported|invalid.request/i.test(errorMessage)
             ? "model_request"
             : "model_error";
-    logEvent("warn", "model.call_failed", { runId: ctx.runId, vendor: model.vendor, code, attempt });
+    logEvent("warn", "model.call_failed", { runId: ctx.runId, vendor: turnProvider(model), code, attempt });
     const canFailover = attempt + 1 < deps.models.length && !builder.hasContent && isFailoverError(errorMessage);
     if (canFailover) {
       usedBackup = true;
@@ -530,7 +535,10 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     failed = true;
     // A Coding Agent has its own key, so there is no provider to open.
     if (code === "model_key_missing")
-      problem = { code: "model_key", vendor: ModelVendorSchema.safeParse(model.vendor).data ?? null };
+      problem = {
+        code: "model_key",
+        vendor: ModelVendorSchema.safeParse(model.vendor).success ? turnProvider(model) : null,
+      };
     deps.emit({
       type: EventType.RUN_ERROR,
       runId: ctx.runId,

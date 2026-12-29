@@ -1,3 +1,4 @@
+import { entryProvider } from "@duckbot/domain";
 import { useApps, useMcpServers, useVendors } from "@duckbot/data";
 import { ErrorCard } from "@duckbot/ui";
 import { useEffect } from "react";
@@ -57,7 +58,7 @@ function ModelKeyCard({ vendor, onRetry }: { vendor: string | null; onRetry?: ((
   const openSettings = useOpenSettings();
   const vendors = useVendors();
   const fresh = useFresh(vendors);
-  const entry = vendors.data?.find((v) => v.vendor === vendor);
+  const entry = vendors.data?.find((v) => entryProvider(v) === vendor);
   if (fresh && entry && !providerProblem(entry))
     return <Failed description={onRetry ? "The key works now." : "The model key did not work."} onRetry={onRetry} />;
   return (
@@ -65,7 +66,7 @@ function ModelKeyCard({ vendor, onRetry }: { vendor: string | null; onRetry?: ((
       title="Model key unavailable"
       description="Check the key for this provider."
       retryLabel="Update key"
-      onRetry={() => openSettings("models", entry && { provider: entry.vendor })}
+      onRetry={() => openSettings("models", entry && { provider: entryProvider(entry) })}
     />
   );
 }

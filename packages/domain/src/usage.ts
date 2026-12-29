@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ModelVendor } from "./brain";
+import { CustomProviderId } from "./custom-provider";
 import { Id, Timestamp } from "./ids";
 import { addDays, toLocal } from "./time";
 import { CodingAgent } from "./vendor-policy";
@@ -18,6 +19,8 @@ export const BotUsage = z.object({
   botId: Id,
   /** A Coding Agent row counts Runs of a direct chat only. It never holds the limits of the vendor. */
   vendor: UsageVendor,
+  /** The custom provider. An older app counts it as `openai-compatible`. */
+  provider: CustomProviderId.optional().catch(undefined),
   /** Local calendar day `YYYY-MM-DD`. */
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   inputTokens: z.number().int().min(0),
