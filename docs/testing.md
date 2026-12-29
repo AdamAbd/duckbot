@@ -81,19 +81,19 @@ The command sets fixed times, durations, and random IDs in the pictures. Dates i
 Only the owner runs this test. It calls paid vendors with real keys, so it is not part of `vp test`, `web#e2e`, or CI. It sends one very small request for each vendor and protocol through AI Gateway, with the code of Duck Bot. It sends no speech request to OpenAI, because OpenAI stops these Models on 6 January 2027. All requests together must cost less than US$1.
 
 1. Set a small spending limit for each key at its vendor.
-2. Use a gateway without authentication. Duck Bot does not send `cf-aig-authorization`, so a gateway with authentication answers 401. [New gateways need authentication](https://developers.cloudflare.com/ai-gateway/configuration/authentication/).
-3. Enter the address and the keys. The terminal does not show them. Press Enter to skip a vendor.
+2. [New gateways need authentication](https://developers.cloudflare.com/ai-gateway/configuration/authentication/). In the settings of the gateway, select `Create token for this gateway`. The token needs only the permission `Individual AI Gateway Run`.
+3. Enter the address, the token, and the keys. The terminal does not show the token and the keys. Press Enter to skip a vendor, or the token of a gateway without authentication.
 
    ```sh
    export AI_GATEWAY_URL=https://gateway.ai.cloudflare.com/v1/<account ID>/<gateway>
-   for name in OPENAI_API_KEY ANTHROPIC_API_KEY GOOGLE_API_KEY OPENROUTER_API_KEY ELEVENLABS_API_KEY; do
+   for name in AI_GATEWAY_TOKEN OPENAI_API_KEY ANTHROPIC_API_KEY GOOGLE_API_KEY OPENROUTER_API_KEY ELEVENLABS_API_KEY; do
      printf '%s: ' "$name"; read -rs value; echo; export "$name=$value"
    done
    ```
 
-4. Run `vp run web#gateway:live`. Each vendor with a key must show `200, done`. The output has no key and no answer.
+4. Run `vp run web#gateway:live`. Each vendor with a key must show `200, done`. The output has no key, no token, and no answer. Two more tests send a wrong key and a wrong token, and cost nothing. They must pass: they prove that Duck Bot knows a 401 of the gateway from a 401 of the vendor. If one fails, correct `isVendorAnswer` in `packages/harness/src/turn/ai-gateway.ts`.
 5. In the logs of the gateway, open the new requests. They must have token counts, and no prompt and no reply.
-6. Close the terminal, and delete the test keys at the vendors.
+6. Close the terminal. Delete the test keys at the vendors, and the token in Cloudflare if no server uses it.
 
 ## Decision Model comparison
 

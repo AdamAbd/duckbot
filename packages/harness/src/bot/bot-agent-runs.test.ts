@@ -31,6 +31,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { HarnessEnv } from "../env";
+import { GATEWAY_401 } from "../testing/strict-vendors";
 import { McpClient } from "../mcp/client";
 import type { DreamPlanner } from "../memory/dreaming";
 import type { AutoReviewer } from "../permissions/auto-review";
@@ -572,6 +573,11 @@ describe("Selection of the Bots in a Group (#209)", () => {
   });
 });
 
+const GATEWAY_ENV = {
+  AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acc/gw",
+  AI_GATEWAY_TOKEN: "sample-gateway-token-0265",
+};
+
 describe("Speak to type (#213)", () => {
   const KEY = "sample-openai-key-0001";
   const WORDS = "Move the meeting to Friday";
@@ -635,6 +641,15 @@ describe("Speak to type (#213)", () => {
     expect(logs()).toContain("transcription.failed");
     expect(logs()).not.toContain(WORDS);
     expect(logs()).not.toContain(KEY);
+  });
+
+  it("does not name the key when AI Gateway refuses the server (#265)", async () => {
+    const { bot, write, requests, report } = start(() => Response.json(GATEWAY_401, { status: 401 }));
+    Object.assign((bot as unknown as { env: object }).env, GATEWAY_ENV);
+    await expect(write()).rejects.toThrow("[conflict] The server could not reach the model.");
+    expect(requests).toHaveLength(1);
+    expect(report).not.toHaveBeenCalled();
+    expect(logs()).not.toContain(GATEWAY_ENV.AI_GATEWAY_TOKEN);
   });
 
   it("does not follow a redirect with the key and the recording", async () => {
@@ -1313,6 +1328,16 @@ describe("Read aloud (#216)", () => {
     await noList.read();
     expect(noList.requests.at(-1)!.url).toContain("/text-to-speech/voice_1?");
     expect(noList.report).not.toHaveBeenCalledWith("elevenlabs", "key_refused", expect.any(Number));
+  });
+
+  it("does not name the key when AI Gateway refuses the server (#265)", async () => {
+    const { bot, read, requests, report } = start(openai, () => Response.json(GATEWAY_401, { status: 401 }));
+    Object.assign((bot as unknown as { env: object }).env, GATEWAY_ENV);
+    await expect(read()).rejects.toThrow("[conflict] The server could not reach the model.");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.headers.get("cf-aig-authorization")).toBe(`Bearer ${GATEWAY_ENV.AI_GATEWAY_TOKEN}`);
+    expect(report).not.toHaveBeenCalled();
+    expect(logs()).not.toContain(GATEWAY_ENV.AI_GATEWAY_TOKEN);
   });
 
   it.each([

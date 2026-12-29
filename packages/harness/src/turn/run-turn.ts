@@ -28,6 +28,7 @@ import { buildGatedTools, type GateDeps, type GateErrorCode } from "../permissio
 import { SecretLedger, toolOutputText } from "../permissions/redaction";
 import { currentModelTool } from "../tools/builtin";
 import type { HarnessTool, ToolRuntime } from "../tools/types";
+import { gatewayRefused } from "./ai-gateway";
 import { fileContent, type ChatFileStates, type ReadChatFile } from "./chat-files";
 import { PartsBuilder, toModelMessages, toolResultPart, secretRequestIdOf } from "./messages";
 
@@ -137,7 +138,7 @@ export interface TurnResult {
 
 /** Errors that move the turn to the Backup Model: rate limits, overload, 5xx, network. */
 export function isFailoverError(message: string): boolean {
-  return /\b(429|500|502|503|504|529)\b|rate.?limit|overloaded|capacity|temporarily|timeout|timed out|ECONN|network|fetch failed|unavailable/i.test(
+  return /\b(424|429|500|502|503|504|529)\b|rate.?limit|overloaded|capacity|temporarily|timeout|timed out|ECONN|network|fetch failed|unavailable/i.test(
     message,
   );
 }
@@ -501,15 +502,17 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     }
     if (errorMessage === null || deps.abortController.signal.aborted) break;
 
-    const code = /\b401\b|invalid_api_key|API_KEY_INVALID|API key (?:not valid|expired)/i.test(errorMessage)
-      ? "model_key_missing"
-      : /\b(403|404)\b|model_not_found|permission denied/i.test(errorMessage)
-        ? "model_access"
-        : /\b429\b|rate limit/i.test(errorMessage)
-          ? "model_rate_limit"
-          : /\b400\b|unsupported|invalid.request/i.test(errorMessage)
-            ? "model_request"
-            : "model_error";
+    const code = gatewayRefused(errorMessage)
+      ? "model_server"
+      : /\b401\b|invalid_api_key|API_KEY_INVALID|API key (?:not valid|expired)/i.test(errorMessage)
+        ? "model_key_missing"
+        : /\b(403|404)\b|model_not_found|permission denied/i.test(errorMessage)
+          ? "model_access"
+          : /\b429\b|rate limit/i.test(errorMessage)
+            ? "model_rate_limit"
+            : /\b400\b|unsupported|invalid.request/i.test(errorMessage)
+              ? "model_request"
+              : "model_error";
     logEvent("warn", "model.call_failed", { runId: ctx.runId, vendor: model.vendor, code, attempt });
     const canFailover = attempt + 1 < deps.models.length && !builder.hasContent && isFailoverError(errorMessage);
     if (canFailover) {
@@ -525,6 +528,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       continue;
     }
     failed = true;
+    if (code === "model_server") problem = { code };
     // A Coding Agent has its own key, so there is no provider to open.
     if (code === "model_key_missing")
       problem = { code: "model_key", vendor: ModelVendorSchema.safeParse(model.vendor).data ?? null };

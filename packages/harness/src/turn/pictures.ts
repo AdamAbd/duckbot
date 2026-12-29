@@ -23,6 +23,7 @@ import {
 import { BaseImageAdapter } from "@tanstack/ai/adapters";
 import { createOpenaiImage } from "@tanstack/ai-openai";
 import { z } from "zod";
+import { GATEWAY_REFUSED_MESSAGE, GATEWAY_REFUSED_STATUS } from "./ai-gateway";
 import { resolveAdvancedEndpoint, type RouterConfig } from "./model-router";
 import { classifyProviderFailure } from "./provider-problem";
 import type { Access, Endpoint } from "./speech";
@@ -349,6 +350,7 @@ function refusalOf(vendor: ModelVendor, text: string): PictureProblem | null {
 }
 
 function failureOf(vendor: ModelVendor, status: number, text: string): PictureProblem {
+  if (status === GATEWAY_REFUSED_STATUS) return new PictureProblem("failed", GATEWAY_REFUSED_MESSAGE);
   const name = VENDOR_LABELS[vendor];
   const messages = {
     key_refused: `${name} refused the key. Look at it in Settings.`,

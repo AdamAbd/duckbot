@@ -159,6 +159,7 @@ import { ComputerService } from "../computer/computer-service";
 import type { DesktopRelay } from "../relay/desktop-relay";
 import type { RelayRunEvent } from "../relay/relay-core";
 import { readModelCatalog } from "../turn/remote-catalog";
+import { GATEWAY_REFUSED_MESSAGE, gatewayFetch, gatewayRefused } from "../turn/ai-gateway";
 import { createDecisionAdapter } from "../turn/decision-model";
 import { createModelAdapter, resolveAdvancedEndpoint, resolveModelEndpoint } from "../turn/model-router";
 import { watchProvider } from "../turn/provider-problem";
@@ -2164,7 +2165,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         void hub.reportModelRequest(vendor, code, keyReadAt).catch((error: unknown) => {
           logEvent("warn", "models.report_failed", { botId: this.ids.botId, vendor, ...errorFields(error) });
         });
-      }),
+      }, gatewayFetch(this.env)),
     };
   }
 
@@ -4128,7 +4129,10 @@ export class BotAgent extends Agent<HarnessEnv> {
         check();
         // The error can have the text of the vendor, so only its name goes out of here.
         logEvent("warn", "transcription.failed", { botId: this.ids.botId, ...errorFields(error) });
-        throw codedError("conflict", "The Transcription Model did not answer.");
+        throw codedError(
+          "conflict",
+          gatewayRefused(error) ? GATEWAY_REFUSED_MESSAGE : "The Transcription Model did not answer.",
+        );
       });
       // A Model that counts seconds has no tokens. The Bot still gets its row for the day.
       this.recordUsage(timezone, model.vendor, result.usage?.promptTokens ?? 0, result.usage?.completionTokens ?? 0);
@@ -4280,7 +4284,10 @@ export class BotAgent extends Agent<HarnessEnv> {
             check();
             // The error can have the text of the vendor, so only its name goes out of here.
             logEvent("warn", "speech.failed", { botId: this.ids.botId, ...errorFields(error) });
-            throw codedError("conflict", "The Speech Model did not answer.");
+            throw codedError(
+              "conflict",
+              gatewayRefused(error) ? GATEWAY_REFUSED_MESSAGE : "The Speech Model did not answer.",
+            );
           },
         );
         // Most Speech Models count no tokens. The Bot still gets its row for the day.

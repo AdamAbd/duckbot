@@ -179,6 +179,10 @@ export default defineConfig(({ mode }) => {
               VAPID_SUBJECT: bindings.secret(),
             }
           : {}),
+        // Optional: the token of an AI Gateway that needs authentication. A declared Secret must exist at the deploy.
+        ...((isProduction ? process.env.DUCKBOT_AI_GATEWAY_AUTH === "on" : local("AI_GATEWAY_TOKEN"))
+          ? { AI_GATEWAY_TOKEN: bindings.secret() }
+          : {}),
         // Optional: social sign-in, declare only the enabled providers.
         ...(providers.includes("google")
           ? { GOOGLE_CLIENT_ID: bindings.secret(), GOOGLE_CLIENT_SECRET: bindings.secret() }

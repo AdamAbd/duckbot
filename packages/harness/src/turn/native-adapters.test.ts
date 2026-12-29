@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { strictVendors, type VendorAnswer } from "../testing/strict-vendors";
 import { devEchoTools } from "../tools/builtin";
 import type { HarnessTool } from "../tools/types";
+import { gatewayFetch } from "./ai-gateway";
 import { createModelAdapter, resolveModelEndpoint, type RouterConfig } from "./model-router";
 import { runTurn, type TurnDeps } from "./run-turn";
 
@@ -66,7 +67,7 @@ function turn(
   const [first, ...rest] = models.map((model) => ({
     ...createModelAdapter({ model, ...slotEffort(effort), speed, ...slot }, resolveModelEndpoint(config, model), {
       apiKey: "sample-key",
-      fetch: send,
+      fetch: gatewayFetch(config, send),
     }),
     vendor: model.vendor,
     modelId: model.model,
@@ -534,8 +535,8 @@ describe("A failed request", () => {
       GEMINI,
       { status: 400, body: { error: { code: 400, message: "API key not valid. Please pass a valid API key." } } },
     ],
-    // AI Gateway has no status in its answer.
-    [GEMINI, { status: 401, body: { success: false, error: [{ code: 2009, message: "Unauthorized" }] } }],
+    // No status in the text of the answer.
+    [GEMINI, { status: 401, body: { error: { message: "Unauthorized" } } }],
     [ROUTER, { status: 401, body: { error: { code: 401, message: "User not found." } } }],
   ] as const)("asks for a new key when $vendor refuses it", async (model, answer) => {
     const vendors = strictVendors([answer]);
@@ -637,4 +638,28 @@ describe("AI Gateway gives the same result as the vendor", () => {
       if (name.includes("Backup")) expect(gateway.same).toMatchObject({ status: "done", usedBackup: true });
     },
   );
+});
+
+describe("AI Gateway refuses the server", () => {
+  const TOKEN = "sample-gateway-token-0265";
+  const config = { ...GATEWAY, AI_GATEWAY_TOKEN: TOKEN };
+
+  it.each(PROTOCOLS)("shows a problem of the server for $vendor $model", async (model) => {
+    const vendors = strictVendors([], { gatewayToken: "a-newer-token" });
+    const { result, chunks } = await turn([model], vendors.fetch, { config });
+    expect(result).toMatchObject({ status: "failed", problem: { code: "model_server" } });
+    expect(chunks).toContainEqual(expect.objectContaining({ type: "RUN_ERROR", code: "model_server" }));
+    // The SDKs do not send the request again.
+    expect(vendors.calls).toHaveLength(1);
+    expect(logs.join("\n")).toContain("models.gateway_refused");
+    expect(logs.join("\n") + JSON.stringify([result, chunks])).not.toContain(TOKEN);
+  });
+
+  it("uses a Backup Model that has a direct address", async () => {
+    const vendors = strictVendors([], { gatewayToken: "a-newer-token" });
+    const backup = { vendor: "vercel-ai-gateway", model: "openai/gpt-5-mini" } as const;
+    const { result } = await turn([LUNA, backup], vendors.fetch, { config });
+    expect(result).toMatchObject({ status: "done", usedBackup: true });
+    expect(vendors.calls.map((c) => c.headers.get("cf-aig-authorization"))).toEqual([`Bearer ${TOKEN}`, null]);
+  });
 });

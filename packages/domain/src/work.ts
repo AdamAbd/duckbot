@@ -49,6 +49,8 @@ export type WorkStep = z.infer<typeof WorkStep>;
 export const TurnProblem = z.discriminatedUnion("code", [
   /** The key is missing, or the vendor refused it. `vendor`: the provider to open in Settings. */
   z.object({ code: z.literal("model_key"), vendor: z.string().nullable() }),
+  /** The server could not use its own AI Gateway. The key of the User is not the problem. */
+  z.object({ code: z.literal("model_server") }),
   /** The sign-in of the App expired. `app`: its toolkit slug. */
   z.object({ code: z.literal("app_sign_in"), app: z.string(), name: z.string() }),
   /** A custom MCP server gave no result. `server`: its id. `resetsAt`: only for a limit, when the vendor gave a time. */
