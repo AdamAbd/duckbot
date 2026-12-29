@@ -9,6 +9,7 @@ import {
   Effort,
   EFFORT_LABELS,
   type VendorEntry,
+  withOwnModel,
 } from "@duckbot/domain";
 import { Field, FieldDescription, FieldLabel, Text, ToggleGroup, ToggleGroupItem } from "@duckbot/ui";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -172,7 +173,7 @@ export function AddModelDialog({
     const model = { ...listed, id, enabled: true, effort };
     update.mutate({
       vendor: entry.provider,
-      models: listed ? entry.models.map((m) => (m.id === id ? model : m)) : [model, ...entry.models],
+      models: withOwnModel(entry.models, model),
     });
   };
   const invalid = text.trim() !== "" && !parsed.success;

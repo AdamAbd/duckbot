@@ -10,6 +10,7 @@ import {
   withCustomModels,
 } from "./custom-provider";
 import { MODEL_CATALOG, modelType, supportedEfforts, supportsFast } from "./model-catalog";
+import { UpdateVendorInput, withOwnModel } from "./tools";
 
 const A = "custom_aaaaaaaaaaaaaaaa";
 const B = "custom_bbbbbbbbbbbbbbbb";
@@ -63,5 +64,23 @@ describe("the Model of a custom provider", () => {
     for (const id of ["", "a b", "a\u202Eb", "x".repeat(177)]) expect(CustomModelId.safeParse(id).success).toBe(false);
     // The longest ID still fits a saved Model.
     expect(ModelRef.safeParse(customModelRef(A, "x".repeat(176))).success).toBe(true);
+  });
+});
+
+describe("a Model that the User adds by its ID", () => {
+  const own = { id: `${A}/own`, enabled: true };
+
+  it("is first, and has room in a full list", () => {
+    const full = Array.from({ length: 1000 }, (_, i) => ({ id: `${A}/m${i}`, enabled: i === 999 }));
+    const { models } = UpdateVendorInput.parse({ models: withOwnModel(full, own) });
+    expect(models).toHaveLength(1000);
+    expect(models![0]).toEqual(own);
+    expect(models!.slice(-2).map((m) => m.id)).toEqual([`${A}/m997`, `${A}/m999`]);
+  });
+
+  it("gets its new levels in its place", () => {
+    const other = { id: `${A}/other`, enabled: false };
+    const changed = { ...own, effort: ["high" as const] };
+    expect(withOwnModel([other, own], changed)).toEqual([other, changed]);
   });
 });

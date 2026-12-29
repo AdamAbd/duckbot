@@ -72,7 +72,11 @@ export async function isPublicAddress(address: string, options: AddressCheck = {
   if (options.allowInsecureLocalhost && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(address)) return true;
   const url = publicHttpsAddress(address);
   if (!url) return false;
-  const ips = await (options.resolveHost ?? resolveWithDns)(new URL(url).hostname);
+  return resolvesPublic(url, options.resolveHost);
+}
+
+async function resolvesPublic(url: string, resolveHost: ResolveHost = resolveWithDns): Promise<boolean> {
+  const ips = await resolveHost(new URL(url).hostname);
   return ips.length > 0 && ips.every(isPublicIp);
 }
 
@@ -82,7 +86,6 @@ export async function readWatchPage(
   deps: { fetch?: typeof fetch; resolveHost?: ResolveHost; timeoutMs?: number; maxBytes?: number } = {},
 ): Promise<Uint8Array> {
   const send = deps.fetch ?? fetch;
-  const resolveHost = deps.resolveHost ?? resolveWithDns;
   const maxBytes = deps.maxBytes ?? WATCH_LIMITS.maxBytes;
   const abort = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -99,8 +102,7 @@ export async function readWatchPage(
     for (let hop = 0; hop <= WATCH_LIMITS.maxRedirects; hop += 1) {
       const url = publicHttpsAddress(next);
       if (!url) throw new Error("Watch address: not a public HTTPS address");
-      const ips = await resolveHost(new URL(url).hostname);
-      if (ips.length === 0 || !ips.every(isPublicIp)) throw new Error("Watch address: not a public host");
+      if (!(await resolvesPublic(url, deps.resolveHost))) throw new Error("Watch address: not a public host");
       abort.signal.throwIfAborted();
       const res = await send(url, { redirect: "manual", signal: abort.signal });
       const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;

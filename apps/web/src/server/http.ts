@@ -1,5 +1,11 @@
 import { CONFIRM_SIGN_IN, type ApiErrorBody, type ApiErrorCode } from "@duckbot/data";
-import { KNOWS_CUSTOM_PROVIDERS, KNOWS_VENDORS, LATER_VENDORS, SPEECH_CUT_HEADER } from "@duckbot/domain";
+import {
+  type CustomProviderResult,
+  KNOWS_CUSTOM_PROVIDERS,
+  KNOWS_VENDORS,
+  LATER_VENDORS,
+  SPEECH_CUT_HEADER,
+} from "@duckbot/domain";
 import { errorFields, logEvent, ModelKeyMissingError, RPC_ERROR, SkillSourceError } from "@duckbot/harness";
 import type { z } from "zod";
 import { getSession, type SessionInfo } from "./auth";
@@ -34,6 +40,11 @@ export function readableProviders<T extends { vendor: string; provider?: string 
   const { name, value } = KNOWS_CUSTOM_PROVIDERS;
   const all = new URL(request.url).searchParams.get(name) === value;
   return readableBy(request, entries).filter((entry) => all || !entry.provider);
+}
+
+/** The answer after a connection test of a custom provider. Only a saved provider has the provider list. */
+export function connectionAnswer(request: Request, result: CustomProviderResult): Response {
+  return json(result.status === "saved" ? { ...result, vendors: readableProviders(request, result.vendors) } : result);
 }
 
 export function preflight(): Response {

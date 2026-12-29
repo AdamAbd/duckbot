@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AppCategory, AppConnectionType } from "./app-catalog";
 import { Effort, ModelVendor } from "./brain";
-import { CustomProviderId } from "./custom-provider";
+import { CustomProviderFailure, CustomProviderId } from "./custom-provider";
 import { Id, Slug, Timestamp } from "./ids";
 import { OptionalModelType } from "./model-catalog";
 import { ActionClass } from "./policy";
@@ -415,6 +415,7 @@ export const VendorModel = z.object({
   /** The levels that the User selected. Only for a Model of a custom provider. */
   effort: z.array(Effort).optional().catch(undefined),
 });
+export type VendorModel = z.infer<typeof VendorModel>;
 
 export const VendorEntry = z.object({
   vendor: ModelVendor,
@@ -441,7 +442,25 @@ export const AddVendorInput = z.object({
 });
 export type AddVendorInput = z.infer<typeof AddVendorInput>;
 
+/** `failed` and `cancelled`: the server saved nothing. The three results are an answer, not an error of the request. */
+export const CustomProviderResult = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("saved"), id: CustomProviderId, vendors: z.array(VendorEntry) }),
+  CustomProviderFailure,
+  z.object({ status: z.literal("cancelled") }),
+]);
+export type CustomProviderResult = z.infer<typeof CustomProviderResult>;
+
 export const MAX_VENDOR_MODELS = 1000;
+
+/**
+ * The list with a Model that the User adds by its ID, or with its new levels. When the list is full, the last Model
+ * that is off makes room: it comes from the list of the provider.
+ */
+export function withOwnModel(models: readonly VendorModel[], own: VendorModel): VendorModel[] {
+  if (models.some((m) => m.id === own.id)) return models.map((m) => (m.id === own.id ? own : m));
+  const off = models.length < MAX_VENDOR_MODELS ? -1 : models.map((m) => m.enabled).lastIndexOf(false);
+  return [own, ...models.filter((_, i) => i !== off)];
+}
 
 export const UpdateVendorInput = z.object({
   refresh: z.boolean().optional(),

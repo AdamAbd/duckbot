@@ -40,6 +40,10 @@ A language model from an AI vendor that Duck Bot accesses with a BYOK Key owned 
 Three named Model assignments with global defaults and per-Bot overrides. **Main Model** handles primary turns, **Background Model** handles titles, summaries, Heartbeats, and Dreaming, and **Backup Model** handles failover.
 *Do not use*: Primary model, Background tasks
 
+**Custom provider**
+An OpenAI-compatible server that the User adds with a name, an address, and a BYOK Key. Each one has its own ID and is separate from each Model vendor. In the UI, `Providers` lists the Model vendors and the custom providers.
+*Do not use*: Custom vendor, custom endpoint
+
 **Favorite**
 A Model that the User marked with a star in the Model picker. The account saves the Favorites, and each Surface shows them first.
 *Do not use*: Pinned model, bookmark

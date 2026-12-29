@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-import type { CustomProviderResult } from "@duckbot/data";
-import { customModelRef, type ModelSlots, type VendorEntry } from "@duckbot/domain";
+import { customModelRef, type CustomProviderResult, type ModelSlots, type VendorEntry } from "@duckbot/domain";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { SettingsHost } from "./settings-host";

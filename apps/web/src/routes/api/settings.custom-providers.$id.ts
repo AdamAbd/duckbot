@@ -1,7 +1,7 @@
 import { ChangeCustomProviderInput, CustomProviderId } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { hubStub } from "#/server/bots";
-import { apiError, json, parseBody, preflight, readableProviders, withUser } from "#/server/http";
+import { apiError, connectionAnswer, parseBody, preflight, withUser } from "#/server/http";
 
 export const Route = createFileRoute("/api/settings/custom-providers/$id")({
   server: {
@@ -13,11 +13,7 @@ export const Route = createFileRoute("/api/settings/custom-providers/$id")({
           if (!id.success) return apiError("not_found", "Not found");
           const input = await parseBody(request, ChangeCustomProviderInput);
           if (input instanceof Response) return input;
-          const { vendors, ...result } = {
-            vendors: undefined,
-            ...(await (await hubStub(s.userId)).changeCustomProvider(id.data, input)),
-          };
-          return json(vendors ? { ...result, vendors: readableProviders(request, vendors) } : result);
+          return connectionAnswer(request, await (await hubStub(s.userId)).changeCustomProvider(id.data, input));
         }),
     },
   },

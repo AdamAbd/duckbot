@@ -2173,20 +2173,24 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** The BYOK Key for one endpoint, and a `fetch` that reports the problems of the provider. */
-  private async vendorAccess(vendor: string, baseURL: string, ledger: SecretLedger, custom = false) {
+  private async vendorAccess(provider: string, baseURL: string, ledger: SecretLedger, custom = false) {
     const hub = await this.hub();
     const keyReadAt = Date.now();
-    const apiKey = await hub.resolveModelKey(vendor, baseURL);
+    const apiKey = await hub.resolveModelKey(provider, baseURL);
     ledger.add(apiKey);
     return {
       apiKey,
       fetch: watchProvider(
         (code) => {
-          void hub.reportModelRequest(vendor, code, keyReadAt).catch((error: unknown) => {
-            logEvent("warn", "models.report_failed", { botId: this.ids.botId, vendor, ...errorFields(error) });
+          void hub.reportModelRequest(provider, code, keyReadAt).catch((error: unknown) => {
+            logEvent("warn", "models.report_failed", {
+              botId: this.ids.botId,
+              vendor: provider,
+              ...errorFields(error),
+            });
           });
-          // The User typed this address, so each request checks it again.
         },
+        // The User typed this address, so each request checks it again.
         custom ? providerTurnFetch(this.connectionOptions()) : undefined,
       ),
     };
@@ -4334,7 +4338,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) answer += chunk.delta;
         if (chunk.type === EventType.RUN_FINISHED && chunk.usage) {
           const usage = Array.isArray(chunk.usage) ? fromSpecTokenUsage(chunk.usage) : chunk.usage;
-          if (usage) this.recordUsage(timezone, model.vendor, usage.promptTokens, usage.completionTokens);
+          if (usage) this.recordUsage(timezone, turnProvider(model), usage.promptTokens, usage.completionTokens);
         }
       }
       return parseGroupRouting(

@@ -307,6 +307,22 @@ describe("adding a provider", () => {
     expect(await w.hub.cancelCustomProvider("slow")).toBe(false);
   });
 
+  it("saves nothing when the cancel comes before the test starts", async () => {
+    const w = world();
+    expect(await w.hub.cancelCustomProvider("early")).toBe(false);
+    expect(await w.add({ attempt: "early" })).toEqual({ status: "cancelled" });
+    expect(net.sent).toEqual([]);
+
+    // The second change waits for the first one.
+    const id = await w.saved(w.add());
+    const first = w.change(id, { name: "First" });
+    const second = w.hub.changeCustomProvider(id, { attempt: "waits", name: "Second" });
+    await w.hub.cancelCustomProvider("waits");
+    expect((await first).status).toBe("saved");
+    expect(await second).toEqual({ status: "cancelled" });
+    expect((await w.entry(id)).label).toBe("First");
+  });
+
   it("refuses a name that is in use, also when two tests run at the same time", async () => {
     const w = world();
     const results = await Promise.all([w.add(), w.add({ name: "together ai" })]);
@@ -352,6 +368,24 @@ describe("two providers", () => {
       expect(of(id)[0]!.inputTokens).toBeGreaterThan(0);
     }
     for (const key of [KEY_A, KEY_B]) expect(w.everything()).not.toContain(key);
+  });
+
+  it("count apart when they select the Bots of a Group", async () => {
+    const w = world();
+    const [a, b] = await w.both();
+    const members = ["one", "two"].map((slug, i) => ({
+      id: `bot_${i + 1}`,
+      slug,
+      name: slug,
+      character: "code-bot" as const,
+      description: "",
+    }));
+    for (const id of [a!, b!]) {
+      await w.hub.setModelSlots({ ...only(slot(b!, "llama")), background: slot(id, "llama") });
+      await w.bot.routeGroup("Hello", members, "grp_1");
+    }
+    const { rows } = await w.bot.usage([new Date().toISOString().slice(0, 10)], "UTC");
+    expect(new Set(rows.map((r) => `${r.provider} ${r.inputTokens}`))).toEqual(new Set([`${a} 11`, `${b} 11`]));
   });
 
   it("have their own problem", async () => {
@@ -482,12 +516,17 @@ describe("changing a provider", () => {
     });
     const id = await w.saved(w.add());
     expect((await w.hub.listSecrets()).find((s) => s.provider)).toMatchObject({ backend: "infisical" });
+    // Of two providers with one name, only one key goes to Infisical.
+    const keys = fake.state.infisicalSecrets.size;
+    const same = await Promise.all([w.add({ name: "Same" }), w.add({ name: "same" })]);
+    expect(same.map((r) => r.status).sort()).toEqual(["failed", "saved"]);
+    expect(fake.state.infisicalSecrets.size).toBe(keys + 1);
     fake.state.infisicalMode = "down";
     await expect(w.change(id, { baseUrl: FIREWORKS, key: KEY_B })).rejects.toThrow();
     expect((await w.entry(id)).baseUrl).toBe(TOGETHER);
     fake.state.infisicalMode = "ok";
     expect(await w.hub.resolveModelKey(id, TOGETHER)).toBe(KEY_A);
-    await w.hub.removeVendor(id);
+    for (const { provider } of await w.hub.listVendors()) await w.hub.removeVendor(provider!);
     expect([...fake.state.infisicalSecrets.values()]).not.toContain(KEY_A);
   });
 });

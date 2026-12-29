@@ -9,13 +9,14 @@ import {
   customModel,
   customModelRef,
   CustomProviderId,
-  type CustomProviderFailure,
+  type CustomProviderResult,
   Effort,
   MAX_CUSTOM_PROVIDERS,
   MAX_VENDOR_MODELS,
   providerOf,
   publicHttpsAddress,
   AddCustomProviderInput,
+  addressHost,
   AddVendorInput,
   APP_LINK_TTL_MS,
   COMPOSIO_KEY_NAME,
@@ -301,10 +302,8 @@ interface CustomModelRow {
 }
 /** The User cancelled the test of a connection. */
 const CANCELLED = { status: "cancelled" } as const;
-export type CustomProviderResult =
-  | { status: "saved"; id: string; vendors: VendorEntry[] }
-  | CustomProviderFailure
-  | typeof CANCELLED;
+/** One at a time, so that two providers never get the same name. */
+const SAVE_CUSTOM_PROVIDER = "save-custom-provider";
 const customProviderWork = (id: string) => `custom-provider:${id}`;
 /** The limits that the User got a warning about, until they reset. */
 const LIMIT_WARNINGS_KEY = "limitWarnings";
@@ -923,18 +922,18 @@ export class UserHub extends Agent<HarnessEnv> {
    * The result of a Model request: a problem code, or `null` after a success. `keyReadAt` is the time when
    * the Bot asked for the key. A result of a key that the User replaced or deleted changes nothing.
    */
-  async reportModelRequest(vendor: string, raw: ProviderProblemCode | null, keyReadAt: number): Promise<void> {
+  async reportModelRequest(provider: string, raw: ProviderProblemCode | null, keyReadAt: number): Promise<void> {
     const code = ProviderProblemCode.nullable().parse(raw);
-    const key = this.modelKeyRow(vendor);
+    const key = this.modelKeyRow(provider);
     if (!key || key.updatedAt > keyReadAt) return;
-    if (!code) return this.clearProviderProblem(vendor);
+    if (!code) return this.clearProviderProblem(provider);
     const problems = this.providerProblems();
-    const known = problems[vendor]?.code === code;
+    const known = problems[provider]?.code === code;
     this.putSetting(PROVIDER_PROBLEMS_KEY, {
       ...problems,
-      [vendor]: { code, at: new Date().toISOString() },
+      [provider]: { code, at: new Date().toISOString() },
     });
-    if (!known) logEvent("warn", "models.provider_problem", { userId: this.userId, vendor, code });
+    if (!known) logEvent("warn", "models.provider_problem", { userId: this.userId, vendor: provider, code });
   }
 
   // ------------------------------------------------- Infisical (Vault v2)
@@ -1457,6 +1456,9 @@ export class UserHub extends Agent<HarnessEnv> {
     { controller: AbortController; result: Promise<CustomProviderResult> }
   >();
 
+  /** The last cancelled attempts that did not run at that time: the cancel can come first, or the attempt can wait. */
+  private readonly cancelled = new Set<string>();
+
   /** For the requests of a connection test. Tests replace it. */
   protected connectionOptions(): ConnectionOptions {
     return { allowInsecureLocalhost: this.allowInsecureLocalhost };
@@ -1473,6 +1475,7 @@ export class UserHub extends Agent<HarnessEnv> {
   ): Promise<CustomProviderResult> {
     const running = this.connecting.get(attempt);
     if (running) return running.result;
+    if (this.cancelled.delete(attempt)) return CANCELLED;
     const controller = new AbortController();
     const run = async (): Promise<CustomProviderResult> => {
       try {
@@ -1480,7 +1483,7 @@ export class UserHub extends Agent<HarnessEnv> {
         controller.signal.throwIfAborted();
         // From here the values go to Vault, so a cancel is too late.
         this.connecting.delete(attempt);
-        const id = await save(models);
+        const id = await this.oneAtATime(SAVE_CUSTOM_PROVIDER, () => save(models));
         return { status: "saved", id, vendors: await this.listVendors() };
       } catch (error) {
         if (controller.signal.aborted) return CANCELLED;
@@ -1496,11 +1499,16 @@ export class UserHub extends Agent<HarnessEnv> {
     return result;
   }
 
-  /** `true`: the test stopped, and it saved nothing. `false`: it was already complete. */
+  /** `true`: the test stopped, and it saved nothing. `false`: it is complete, or it did not start and now never will. */
   async cancelCustomProvider(attempt: string): Promise<boolean> {
     const running = this.connecting.get(attempt);
-    running?.controller.abort();
-    return running !== undefined;
+    if (running) {
+      running.controller.abort();
+      return true;
+    }
+    this.cancelled.add(attempt);
+    if (this.cancelled.size > 50) this.cancelled.delete([...this.cancelled][0]!);
+    return false;
   }
 
   private refuseUsedName(name: string, id?: string): void {
@@ -1537,9 +1545,10 @@ export class UserHub extends Agent<HarnessEnv> {
           return testConnection(baseUrl, input.key, options);
         },
         async (models) => {
+          // Before the key goes to Infisical.
+          check();
           const keyName = this.newKeyName();
           await this.saveSecretImpl(this.customKey(keyName, baseUrl, input.key), () => {
-            check();
             const nowMs = Date.now();
             this.db
               .insert(schema.customProviders)
@@ -1580,7 +1589,7 @@ export class UserHub extends Agent<HarnessEnv> {
         if (input.name) this.refuseUsedName(input.name, id);
         if (input.baseUrl) baseUrl = normalAddress(input.baseUrl);
         if (baseUrl === row.baseUrl && !input.key) return null;
-        const sameHost = providerBinding(baseUrl)!.host === providerBinding(row.baseUrl)!.host;
+        const sameHost = addressHost(baseUrl) === addressHost(row.baseUrl);
         const key = input.key ?? (sameHost ? await this.useSecret(row.keyName, baseUrl) : null);
         if (!key)
           throw new ConnectionProblem(
@@ -1590,10 +1599,9 @@ export class UserHub extends Agent<HarnessEnv> {
         return testConnection(baseUrl, key, options);
       },
       async (listed) => {
-        const sameHost = providerBinding(baseUrl)!.host === providerBinding(row.baseUrl)!.host;
-        const keyName = sameHost ? row.keyName : this.newKeyName();
+        if (input.name) this.refuseUsedName(input.name, id);
+        const keyName = addressHost(baseUrl) === addressHost(row.baseUrl) ? row.keyName : this.newKeyName();
         const saveRow = () => {
-          if (input.name) this.refuseUsedName(input.name, id);
           const saved = this.customProvider(id)!.models as CustomModelRow[];
           const known = new Set(saved.map((m) => m.id));
           const added = (listed ?? []).filter((m) => !known.has(m)).map((m) => ({ id: m, enabled: false }));

@@ -29,6 +29,7 @@ import type {
   ModelRef,
   AddCustomProviderInput,
   ChangeCustomProviderInput,
+  CustomProviderResult,
   ModelSlots,
   TaskStatus,
   TaskView,
@@ -55,7 +56,7 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError, type ApiClient, type SignInInput, type SignUpInput } from "./client";
-import type { CustomProviderResult, MeResponse, PauseAllResponse, RouteBody } from "./contract";
+import type { MeResponse, PauseAllResponse, RouteBody } from "./contract";
 import { activeTurn, type LiveState, type LiveStore, type LiveTurn } from "./live";
 import { usePlatform, type PushPermission } from "./platform";
 

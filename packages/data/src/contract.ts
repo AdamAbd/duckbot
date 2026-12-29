@@ -111,7 +111,7 @@ import {
   AddCustomProviderInput,
   CancelCustomProviderInput,
   ChangeCustomProviderInput,
-  CustomProviderFailure,
+  CustomProviderResult,
   CustomProviderId,
   ChannelState,
   ChannelView,
@@ -315,14 +315,6 @@ function route<
 >(def: RouteDef<M, P, B, R>): RouteDef<M, P, B, R> {
   return def;
 }
-
-/** `failed` and `cancelled`: the server saved nothing. The three results are an answer, not an error of the request. */
-export const CustomProviderResult = z.discriminatedUnion("status", [
-  z.object({ status: z.literal("saved"), id: CustomProviderId, vendors: z.array(VendorEntry) }),
-  CustomProviderFailure,
-  z.object({ status: z.literal("cancelled") }),
-]);
-export type CustomProviderResult = z.infer<typeof CustomProviderResult>;
 
 /** Every HTTP route the Worker implements in this wave. */
 export const API = {
