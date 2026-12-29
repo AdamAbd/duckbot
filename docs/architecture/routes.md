@@ -239,7 +239,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 - **`useStatus`:** the short value and the text of the amber dot. Read data that the app has already, with `useCached`. `Apps` and `Models` read their list one time when Settings opens, because their dot must show before the User opens the tab. Do not add a poll. The text says what the User must do, because a color alone is not sufficient.
 - **`settings`:** the names that `Search settings` finds. Use the same name as on the page. `words` has related words, and `params` opens a detail page. `desktopOnly` and `notOnMobile` hide a setting on a Surface that does not have it. This search is separate from `q`, the search in one page.
 - **Errors:** follow [Changes that are not saved](#changes-that-are-not-saved).
-- **Parameter names:** Settings clears each parameter of its pages when it opens or closes. Planned names such as `view`, `bot`, and `app` also belong to the Bot Panel and to Tasks. The first ticket that adds one of them must keep the value of the page below.
+- **Parameter names:** Settings clears each parameter of its pages when it opens or closes. Names such as `view` and `bot` also belong to the Bot Panel and to Tasks. The first ticket that adds one of them must keep the value of the page below.
 
 ### Changes that are not saved
 
@@ -305,7 +305,7 @@ Use `?panel=<tab>` on `/chat/<bot>` to open the panel. Escape goes back from a p
 The User changes the name and the instructions in `Profile`. `Save` and `Cancel` show when there is a change. Text that is not saved stays until the User closes the app, reloads, or signs out. `Log out` asks first. The other pages follow [Changes that are not saved](#changes-that-are-not-saved).
 To add a page, add its name to `bot-route.ts` and an entry to `panel-pages.tsx` in `packages/features/src/screens/bot`.
 
-The earlier names `view=brain` and `view=computer` open `Models` and `Computers`. The earlier name `mode=advanced` opens `Custom`. M35 adds `app=<id>`.
+The earlier names `view=brain` and `view=computer` open `Models` and `Computers`. The earlier name `mode=advanced` opens `Custom`. `botApp` is not `app`, because Settings clears `app` when it closes. The page of the App then stays.
 
 - `/chat/<bot>?panel=profile` — Name, instructions, the links `Models`, `Apps`, `Skills`, `Computers`, and `Routines`, and `Delete Bot`
 - `/chat/<bot>?panel=policy` — Policy (`Simple` presets, `Runs` link for Heartbeat and limits, Pause this Bot)
@@ -316,7 +316,7 @@ Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a ph
 
 - `/chat/<bot>?panel=profile&view=models` — Per-Bot Model Slots (`Main Model`, `Background Model`, `Backup Model`), Effort overrides, and the Advanced Models. These are `Decision Model`, `Image Model`, `Speech Model`, and `Transcription Model`. `Decision Model` shows only when a Model is saved for it, until its [comparison](../testing.md#decision-model-comparison) passes
 - `/chat/<bot>?panel=profile&view=apps` — Per-Bot App toggles
-- `/chat/<bot>?panel=profile&view=apps&app=<id>` — One App: one switch for each account ([M35](../roadmap/phase-3-apps.md))
+- `/chat/<bot>?panel=profile&view=apps&botApp=<id>` — One App: its switch, and one switch for each account ([M35](../roadmap/phase-3-apps.md)). Back returns to the list of Apps
 - `/chat/<bot>?panel=profile&view=skills` — Per-Bot Skill toggles
 - `/chat/<bot>?panel=profile&view=computers` — Execution target (`Desktop` or `Computer`) and `Folders`: each allowed folder, and the one where the Bot starts
 - `/chat/<bot>?panel=profile&delete=1` — Delete Bot dialog. The Chief of Staff does not have it

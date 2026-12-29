@@ -75,9 +75,11 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
       set({
         ...Object.fromEntries(BOT_PANEL_PARAMS.map((k) => [k, null])),
         panel: state.tab,
+        // Back from one App goes to the list of Apps.
+        view: state.tab === "profile" && state.app ? "apps" : null,
         mode: nav.search.get("mode"),
       }),
-    [set, state.tab, nav.search],
+    [set, state, nav.search],
   );
 
   const memory = state.tab === "memory" ? state.drill : null;
@@ -105,6 +107,7 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
     const props: BotPageProps = {
       bot,
       custom: state.tab === "policy" && state.custom,
+      app: state.tab === "profile" ? state.app : undefined,
       open: (tab, extra) => set(botPanelParams(tab, extra)),
       openSettings: (tab, params) => set(settingsParams(tab, params)),
       navigate: nav.navigate,

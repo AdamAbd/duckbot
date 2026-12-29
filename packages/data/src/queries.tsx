@@ -892,6 +892,10 @@ export function useSettingsOfBots(bots: readonly string[]) {
   });
 }
 
+/** The server also changes the App switches of the Bots, so that `Off` stays after a new connection. */
+const refreshBotSettings = (qc: QueryClient) =>
+  qc.invalidateQueries({ predicate: ({ queryKey: [a, , b, more] }) => a === "bots" && b === "settings" && !more });
+
 /** All saves of one Bot use this key and its scope. */
 const botSettingsSave = (bot: string) => [...queryKeys.botSettings(bot), "save"];
 
@@ -1265,6 +1269,7 @@ export function useDisconnectApp() {
     mutationFn: (toolkit: string) => api.disconnectApp(toolkit),
     networkMode: "always",
     onSuccess: (data) => qc.setQueryData(queryKeys.apps, data),
+    onSettled: () => refreshBotSettings(qc),
   });
 }
 
@@ -1283,6 +1288,7 @@ export function useMcpServers() {
 function useMcpMutation<B, R>(
   fn: (api: ApiClient, body: B) => Promise<R>,
   also: ReadonlyArray<readonly string[]> = [],
+  onDone?: (qc: QueryClient) => Promise<void>,
 ) {
   const api = useApiClient();
   const qc = useQueryClient();
@@ -1292,7 +1298,8 @@ function useMcpMutation<B, R>(
     gcTime: 0,
     networkMode: "always",
     // Also after an error: a tool that changed must show its new definition.
-    onSettled: () => Promise.all([queryKeys.mcp, ...also].map((queryKey) => qc.invalidateQueries({ queryKey }))),
+    onSettled: () =>
+      Promise.all([...[queryKeys.mcp, ...also].map((queryKey) => qc.invalidateQueries({ queryKey })), onDone?.(qc)]),
   });
 }
 
@@ -1323,8 +1330,10 @@ export function useCancelMcpSignIn() {
 }
 
 export function useConfirmMcpTools() {
-  return useMcpMutation((api, args: { id: string } & RouteBody<"confirmMcpTools">) =>
-    api.confirmMcpTools(args.id, { tools: args.tools }),
+  return useMcpMutation(
+    (api, args: { id: string } & RouteBody<"confirmMcpTools">) => api.confirmMcpTools(args.id, { tools: args.tools }),
+    [],
+    refreshBotSettings,
   );
 }
 
@@ -1340,7 +1349,7 @@ export function useSignInMcpServer() {
 }
 
 export function useRemoveMcpServer() {
-  return useMcpMutation((api, id: string) => api.removeMcpServer(id));
+  return useMcpMutation((api, id: string) => api.removeMcpServer(id), [], refreshBotSettings);
 }
 
 // ------------------------------------------------------------------------- Skills

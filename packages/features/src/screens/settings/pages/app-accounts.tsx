@@ -102,17 +102,6 @@ function useNewAccount(app: AppConnection | undefined, loaded: boolean) {
   return { account: app && allAppAccounts(app).find((a) => a.id === asked), close: () => setAsked(null) };
 }
 
-/** What the Bots can use now. A switch for each account and Bot comes with #234. */
-function botsText(accounts: AppAccount[], app: string): string | null {
-  const off = accounts.filter((a) => !a.onForBots);
-  if (off.length === 0) return null;
-  const on = accounts.find((a) => a.onForBots);
-  if (on && on.status !== "connected")
-    return `Bots can't use ${app} until you sign in to ${appAccountLabel(on, app)} again.`;
-  if (on) return `Bots use only ${appAccountLabel(on, app)}. They can't use the other accounts yet.`;
-  return `Bots can't use ${off.length === 1 ? "this account" : "these accounts"} yet.`;
-}
-
 /** The accounts of one App through Composio (Figma G81, G85). */
 export function AppAccounts({
   legend,
@@ -192,7 +181,6 @@ export function AppAccounts({
   // An account without an ID is from a server that has no second account.
   const canAdd = !isFull && accounts.length > 0 && accounts.every((a) => a.id);
   const renamed = accounts.find((a) => a.id === renaming);
-  const text = botsText(accounts, name);
   return (
     <Box className="flex flex-col gap-1.5">
       <ListSection
@@ -224,7 +212,9 @@ export function AppAccounts({
       {isFull ? (
         <Text className="text-sm text-muted-foreground">{`You have ${MAX_APP_ACCOUNTS} accounts, the most for one App.`}</Text>
       ) : null}
-      {text ? <Text className="text-sm text-muted-foreground">{text}</Text> : null}
+      {several ? (
+        <Text className="text-sm text-muted-foreground">A new account is off until you turn it on for a Bot.</Text>
+      ) : null}
       {renamed ? <NameDialog app={app} account={renamed} isNew={false} onClose={() => setRenaming(null)} /> : null}
       {added.account ? <NameDialog app={app} account={added.account} isNew onClose={added.close} /> : null}
     </Box>

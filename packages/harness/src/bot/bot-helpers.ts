@@ -3,6 +3,7 @@ import {
   CODING_AGENT_LABELS,
   isNothingToReport,
   NEW_BOT_POLICY,
+  NO_ACCOUNTS,
   plainMarkdown,
   type BotRole,
   type CodingRun,
@@ -14,10 +15,14 @@ import type { StoredSurface } from "../team/surface";
 
 export const DEFAULT_SETTINGS_INPUT = { policy: NEW_BOT_POLICY, heartbeat: {}, runLimit: {} };
 
-/** Default settings for a newly configured Bot. Heartbeat is enabled only for Chief of Staff. */
-export function defaultBotSettings(role?: BotRole): BotSettings {
+/**
+ * Default settings for a newly configured Bot. Heartbeat is enabled only for Chief of Staff. `isCopy`: a copied or
+ * ready-made Bot. Its instructions come from another person, so it can use no App until the User permits it.
+ */
+export function defaultBotSettings(role?: BotRole, isCopy = false): BotSettings {
   return BotSettings.parse({
     ...DEFAULT_SETTINGS_INPUT,
+    ...(isCopy ? { appAccountChoices: NO_ACCOUNTS } : {}),
     heartbeat: { enabled: role === "chief-of-staff" },
   });
 }

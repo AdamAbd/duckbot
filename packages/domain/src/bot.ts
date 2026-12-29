@@ -51,7 +51,11 @@ export const BotSettings = z.object({
   disabledApps: z.array(z.string()).default([]),
   disabledSkills: z.array(z.string()).default([]),
   disabledMcpServers: z.array(z.string()).default([]),
-  /** App Accounts by ID. Without a value, the first account of an App is on and each other one is off (`isAccountOn`). */
+  /**
+   * App Accounts by ID, and an MCP server by ID when a copied Bot can use it. `app:<app>`: the next MCP server of this App
+   * stays off, and only the server writes it. Without a value, the first account of an App is on and each other one is
+   * off (`isAccountOn`).
+   */
   appAccountChoices: z.record(z.string(), z.boolean()).default({}),
   /** M5: Bot Panel `Profile` → `Instructions`, added to the system prompt of every turn. */
   instructions: z.string().max(4000).default(""),
@@ -95,8 +99,8 @@ export const UpdateBotSettingsInput = z.object({
   disabledApps: z.array(z.string()).max(200).optional(),
   disabledSkills: z.array(z.string()).max(200).optional(),
   disabledMcpServers: z.array(z.string()).max(200).optional(),
-  /** By account ID. Only the accounts in it change. No page sends it yet (#234). */
-  appAccountChoices: z.record(z.string().min(1).max(64), z.boolean()).optional(),
+  /** Only the accounts in it change. The pattern refuses the keys that only the server writes, for example `NO_ACCOUNTS`. */
+  appAccountChoices: z.record(z.string().regex(/^[a-z][\w-]{0,63}$/i), z.boolean()).optional(),
   /** M5: Bot Panel `Profile` → `Instructions`. */
   instructions: z.string().trim().max(4000).optional(),
 });

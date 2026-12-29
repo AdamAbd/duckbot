@@ -29,6 +29,7 @@ import {
   appConnectionType,
   ConnectAppInput,
   isAccountOn,
+  isMcpServerOn,
   isAppAccount,
   MAX_APP_ACCOUNTS,
   RenameAppAccountInput,
@@ -2781,7 +2782,7 @@ export class UserHub extends Agent<HarnessEnv> {
         return [{ ...account, status: row.status ?? "error" }];
       }
       const server = serverId && this.db.select().from(mcpServers).where(eq(mcpServers.id, serverId)).get();
-      if (!server || bot.disabledMcpServers.includes(server.id)) return [];
+      if (!server || !isMcpServerOn(server.id, bot)) return [];
       return [{ ...account, status: this.mcpStatus(server) }];
     });
     const server = "serverId" in target ? usable.find((a) => a.serverId === target.serverId) : undefined;

@@ -85,8 +85,29 @@ export const appAccountLabel = (account: Pick<AppAccount, "name" | "identity">, 
 /** What the User selected for one Bot, by account ID. Without a value, the first account is on and each other one is off. */
 export type AppAccountChoices = Readonly<Record<string, boolean>>;
 
+/**
+ * The key for each account and MCP server without its own value, also one that the User connects later. Only a copied or
+ * ready-made Bot has it, with `false` (`NO_ACCOUNTS`). A client cannot send it (`UpdateBotSettingsInput`).
+ */
+const EACH_ACCOUNT = "*";
+
+/** The start of a Bot with instructions from another person: all Apps and custom MCP servers are off. */
+export const NO_ACCOUNTS: AppAccountChoices = { [EACH_ACCOUNT]: false };
+
 export const isAccountOn = (account: Pick<AppAccount, "id" | "onForBots">, choices: AppAccountChoices = {}): boolean =>
-  choices[account.id] ?? account.onForBots;
+  choices[account.id] ?? choices[EACH_ACCOUNT] ?? account.onForBots;
+
+/** An MCP server is on for a Bot until the User turns it off. For a copy, it is off until the User turns it on. */
+export const isMcpServerOn = (
+  id: string,
+  bot: { disabledMcpServers: ReadonlyArray<string>; appAccountChoices?: AppAccountChoices | undefined },
+): boolean =>
+  !bot.disabledMcpServers.includes(id) &&
+  (bot.appAccountChoices?.[id] ?? bot.appAccountChoices?.[EACH_ACCOUNT] ?? true);
+
+/** The accounts that are on for the Bot, also one that needs a sign-in. The switch of the App does not change this list. */
+export const accountsOnForBot = (app: AppConnection, choices?: AppAccountChoices): AppAccount[] =>
+  appAccounts(app).filter((a) => isAccountOn(a, choices));
 
 /** Can this Bot use this App now? `off`: the App, or each account that works, is off for the Bot. */
 export function appStateOfBot(
@@ -98,12 +119,13 @@ export function appStateOfBot(
   if (bot.disabledApps.includes(app.toolkit)) return "off";
   if (working.some((a) => isAccountOn(a, bot.appAccountChoices))) return "connected";
   // An account that is on, but needs a sign-in: the other accounts do not replace it.
-  return appAccounts(app).some((a) => isAccountOn(a, bot.appAccountChoices)) ? "not-connected" : "off";
+  return accountsOnForBot(app, bot.appAccountChoices).length > 0 ? "not-connected" : "off";
 }
 
-/** Did the User leave this App on for the Bot? An App that needs a sign-in stays on. */
+/** Did the User leave this App, and one of its accounts, on for the Bot? An account that needs a sign-in stays on. */
 export const isAppOnForBot = (app: AppConnection, bot: Parameters<typeof appStateOfBot>[1]): boolean =>
-  !bot.disabledApps.includes(app.toolkit) && (app.status !== "connected" || appStateOfBot(app, bot) === "connected");
+  !bot.disabledApps.includes(app.toolkit) &&
+  (appAccounts(app).length === 0 || accountsOnForBot(app, bot.appAccountChoices).length > 0);
 
 /** The one account that a call uses. The Approval stores it, so each change makes the Approval invalid. */
 export const CallAppAccount = z.object({

@@ -4,6 +4,7 @@ import type { ComponentType } from "react";
 import { BotComputer } from "../computer/bot-computer";
 import type { SettingsParams } from "../settings/settings-tab";
 import type { botPanelParams, ProfileView } from "./bot-route";
+import { BotAppView } from "./pages/app";
 import { BotAppsView } from "./pages/apps";
 import { BotModelsView } from "./pages/models";
 import { PolicyTab } from "./pages/policy";
@@ -15,6 +16,8 @@ export interface BotPageProps {
   bot: Bot;
   /** The tab `Custom` of Policy, from `&mode=`. */
   custom: boolean;
+  /** One App in `Apps`, from `&botApp=`. */
+  app: string | undefined;
   /** Open a tab of this panel, or one of its pages with `{ view }`. */
   open: (tab: BotPanelView, extra?: Parameters<typeof botPanelParams>[1]) => void;
   /** Open Settings above the panel. */
@@ -62,14 +65,18 @@ export const BOT_PAGES: Record<ProfileView | "runs", BotPage> = {
   },
   apps: {
     title: "Apps",
-    Page: ({ bot, openSettings }) => (
-      <BotAppsView
-        bot={bot}
-        onMore={() => openSettings("apps")}
-        onApp={(app) => openSettings("apps", { app })}
-        onMcp={(mcp) => openSettings("apps", { mcp })}
-      />
-    ),
+    Page: ({ bot, app: openApp, open, openSettings }) =>
+      openApp ? (
+        <BotAppView key={openApp} bot={bot} toolkit={openApp} onManage={() => openSettings("apps", { app: openApp })} />
+      ) : (
+        <BotAppsView
+          bot={bot}
+          onAccounts={(toolkit) => open("profile", { view: "apps", botApp: toolkit })}
+          onMore={() => openSettings("apps")}
+          onApp={(app) => openSettings("apps", { app })}
+          onMcp={(mcp) => openSettings("apps", { mcp })}
+        />
+      ),
   },
   skills: {
     title: "Skills",

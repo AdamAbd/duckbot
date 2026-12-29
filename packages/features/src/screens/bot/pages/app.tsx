@@ -1,0 +1,86 @@
+import { useApps, useBotSettings } from "@duckbot/data";
+import { appConnectionType, type AppConnection, type Bot, type BotSettings } from "@duckbot/domain";
+import { Box, Button, DetailHeader, Icon, InlineEmpty, ListSection, LogoTile, Switch } from "@duckbot/ui";
+import { Link2 } from "lucide-react";
+import { appLogo } from "../../settings/catalog";
+import { NotReady } from "../../settings/parts";
+import { AccountSwitches, hasAccountSwitches, useAppSwitches } from "./app-switches";
+
+/** One App of one Bot: the switch of the App, and one for each account (Figma 12.11 J25, 12.14 N22 to N25). */
+export function BotAppView({ bot, toolkit, onManage }: { bot: Bot; toolkit: string; onManage: () => void }) {
+  const settings = useBotSettings(bot.slug);
+  const apps = useApps();
+  if (!settings.data || !apps.data) return <NotReady queries={[settings, apps]} rows={3} />;
+  const app = apps.data.connections.find((c) => c.toolkit === toolkit);
+  const item = apps.data.catalog.find((a) => a.toolkit === toolkit);
+  if (!hasAccountSwitches(app))
+    return (
+      <InlineEmpty title="No accounts to choose here" description="Settings shows how this App connects.">
+        <Button variant="outline" onClick={onManage}>
+          Open in Settings
+        </Button>
+      </InlineEmpty>
+    );
+  return (
+    <Accounts
+      bot={bot}
+      app={app}
+      settings={settings.data}
+      // An App with two connections has another switch for its MCP server.
+      description={appConnectionType(toolkit) === "mcp" ? "Through Composio" : item?.description}
+      onManage={onManage}
+    />
+  );
+}
+
+function Accounts({
+  bot,
+  app,
+  settings,
+  description,
+  onManage,
+}: {
+  bot: Bot;
+  app: AppConnection;
+  settings: BotSettings;
+  description: string | undefined;
+  onManage: () => void;
+}) {
+  const switches = useAppSwitches(bot.slug, settings);
+  return (
+    <Box className="flex flex-col gap-6">
+      <DetailHeader
+        media={<LogoTile app={appLogo(app.toolkit)} name={app.name} size={48} />}
+        title={app.name}
+        description={description}
+        action={
+          <Switch
+            aria-label={app.name}
+            checked={!settings.disabledApps.includes(app.toolkit)}
+            onCheckedChange={(on: boolean) => switches.setApp(app.toolkit, on)}
+          />
+        }
+      />
+      <AccountSwitches
+        legend="Accounts"
+        bot={bot}
+        app={app}
+        settings={settings}
+        switches={switches}
+        onSignIn={onManage}
+      />
+      <ListSection
+        items={[
+          {
+            id: "manage",
+            media: <Icon as={Link2} className="size-4" />,
+            title: "Manage accounts",
+            description: "Add, rename or disconnect in Settings",
+            chevron: true,
+            onSelect: onManage,
+          },
+        ]}
+      />
+    </Box>
+  );
+}

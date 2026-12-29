@@ -15,6 +15,7 @@ import {
   appSource,
   appStateOfBot,
   isAppOnForBot,
+  isMcpServerOn,
   type AppCatalogItem,
   type AppConnection,
   type McpClientInput,
@@ -44,6 +45,8 @@ import { ConnectButton, DisconnectDialog, useConnectFlow, useSyncConnections } f
 import { AppAccounts } from "./app-accounts";
 import { AppKeyDialog } from "./app-key";
 import { Example, TriggerWebhook, toolCount, toolRow } from "./app-parts";
+import { BotsOfApp } from "./bots-of-app";
+import { hasAccountSwitches } from "../../bot/pages/app-switches";
 import { Prompts, UsedBy, useBotsWith, usePromptChat } from "./detail-parts";
 import { ClientIdForm, useClientIdRequest } from "./mcp-client-id";
 import { SignInCard, useSignIn } from "./mcp-sign-in";
@@ -174,7 +177,11 @@ function ThroughComposio({
         }}
       />
       {flow.error ? <Text className="text-sm text-destructive">{flow.error}</Text> : null}
-      {connection ? <UsedBy legend="Used through Composio by" used={used} view="apps" /> : null}
+      {hasAccountSwitches(connection) ? (
+        <BotsOfApp legend="Bots through Composio" app={connection} />
+      ) : connection ? (
+        <UsedBy legend="Used through Composio by" used={used} view="apps" />
+      ) : null}
       {flow.dialog}
       <DisconnectDialog
         app={disconnecting}
@@ -277,7 +284,7 @@ export function McpAppDetailsPage({
   const remove = useRemoveMcpServer();
   const [disconnecting, setDisconnecting] = useState(false);
   const [askingKey, setAskingKey] = useState(false);
-  const used = useBotsWith((settings) => !server || !settings.disabledMcpServers.includes(server.id));
+  const used = useBotsWith((settings) => !server || isMcpServerOn(server.id, settings));
   const usable = server?.status === "connected" && server.tools.some((t) => t.actionClass !== null);
   const usedComposio = useBotsWith((settings) => !!connection && appStateOfBot(connection, settings) === "connected");
   const chat = usePromptChat(usable ? used : usedComposio);

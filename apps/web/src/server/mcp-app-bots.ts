@@ -8,10 +8,11 @@ export const hasConfirmedTool = (server: McpServerInfo) => server.tools.some((t)
  * this runs before the confirmation.
  */
 export async function keepAppOff(userId: string, { id, app }: McpServerInfo): Promise<void> {
-  if (!app) return;
-  await forEachBot(userId, async (stub) => {
-    const { disabledApps, disabledMcpServers } = await stub.getSettings();
-    if (disabledApps.includes(app) && !disabledMcpServers.includes(id))
-      await stub.updateSettings({ disabledMcpServers: [...disabledMcpServers, id] });
-  });
+  if (app) await forEachBot(userId, (stub) => stub.keepAppOff(app, id));
+}
+
+/** Before `Disconnect`. Without a confirmed tool, no Bot had this server, so the choice for the last one still counts. */
+export async function keepNextServerOff(userId: string, server: McpServerInfo): Promise<void> {
+  const { id, app } = server;
+  if (app && hasConfirmedTool(server)) await forEachBot(userId, (stub) => stub.keepNextServerOff(app, id));
 }
