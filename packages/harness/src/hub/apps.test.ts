@@ -611,7 +611,6 @@ describe("the migration to App Accounts", () => {
   const old = async (...rows: string[]) => {
     const w = world();
     await w.save();
-    // Only the migrations of this table: a later one must not run two times.
     w.db.exec(`DROP TABLE app_accounts;
       DELETE FROM __duckbot_migrations WHERE tag IN ('0014_app_accounts', '0015_app_account_switch')`);
     for (const row of rows) w.db.exec(row);
