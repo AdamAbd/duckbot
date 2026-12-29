@@ -17,6 +17,9 @@ const KEYS = ["sample-custom-key-first-0001", "sample-custom-key-second-0002"] a
 const PORTS = [4491, 4492] as const;
 const ADDRESSES = PORTS.map((port) => `http://localhost:${port}/v1`);
 
+/** The answer for a Model that starts with `gone-`. No User sees it. */
+const VENDOR_TEXT = "The model does not exist. sample-vendor-text";
+
 /** Refuses a wrong key, gives a list of Models, and answers a chat request with the rules of `strictVendors`. */
 function localProvider(key: string) {
   const chat = strictVendors();
@@ -26,8 +29,10 @@ function localProvider(key: string) {
     keys.push(sent);
     if (sent !== key) return Response.json({ error: { message: `Wrong key ${sent}` } }, { status: 401 });
     if (request.method === "GET") return Response.json({ data: [{ id: "llama" }, { id: "other" }] });
-    if ((await request.clone().text()) === "{}")
-      return Response.json({ error: { message: "model is required" } }, { status: 400 });
+    const body = await request.clone().text();
+    if (body === "{}") return Response.json({ error: { message: "model is required" } }, { status: 400 });
+    if (/"model":"gone-/.test(body))
+      return Response.json({ error: { code: "model_not_found", message: VENDOR_TEXT } }, { status: 404 });
     return chat.handle(request);
   };
   return { chat, keys, handle };
@@ -177,6 +182,45 @@ it("sends each Model to its own provider with its own key", async () => {
   expect(new Set(rows.map((r) => r.provider))).toEqual(new Set([first!.provider, second!.provider]));
   b.open(`${servers.webUrl}/chat/${BOT}?settings=usage&show=bots`);
   b.waitFor(`["First", "Second"].every((name) => document.body.innerText.includes(name))`, 60_000);
+});
+
+it("tells in a Group and a Channel which Model of each Bot stopped (#278)", async () => {
+  const [, second] = await custom();
+  const slot = (model: string) => ({ model: customModelRef(second!.provider, model), effort: "high" as const });
+  const ids = ["llama", "gone-a", "gone-b"].map((id) => `${second!.provider}/${id}`);
+  await api.updateVendor(second!.provider, { models: ids.map((id) => ({ id, enabled: true })) });
+  await api.setModelSlots({ main: slot("gone-a"), background: null, backup: null });
+  await api.createBot({ name: "Research Bot", character: "research-bot" });
+  await api.setBotBrain("research-bot", { main: slot("gone-b") });
+  const bots = [BOT, "research-bot"];
+
+  const group = await api.createGroup({ name: "Stopped models", bots, responderMode: "all" });
+  await api.postGroupMessage(group.id, "Hello");
+  const reasons = async () =>
+    (await api.groupState(group.id)).messages.flatMap(({ author, problem }) =>
+      problem?.reason.code === "model_stopped" ? [[author.kind, problem.reason.model]] : [],
+    );
+  await expect.poll(reasons, { timeout: 60_000 }).toEqual([
+    ["system", ids[1]],
+    ["system", ids[2]],
+  ]);
+  b.open(`${servers.webUrl}/groups/${group.id}`);
+  b.waitText("Second does not offer gone-a now.", 60_000);
+  b.waitText("Second does not offer gone-b now.");
+  b.clickButton("Choose Model", { last: true });
+  b.waitFor(`location.pathname === "/chat/research-bot" && location.search.includes("view=models")`);
+
+  await api.setModelSlots({ main: slot("gone-a"), background: null, backup: slot("llama") });
+  const channel = await api.createChannel({ name: "stopped-models", bots: ["research-bot"] });
+  const { threadId: thread } = await api.postThread(channel.slug, { markdown: "Hello" });
+  await expect
+    .poll(async () => (await api.getThread(channel.slug, thread)).replies.map((r) => [r.author.kind, !!r.problem]), {
+      timeout: 60_000,
+    })
+    .toEqual([["bot", true]]);
+  b.open(`${servers.webUrl}/channels/${channel.slug}?thread=${thread}`);
+  b.waitText("Second does not offer gone-b now. Your backup model answered.", 60_000);
+  expect(answers.join() + b.js<string>("document.documentElement.outerHTML")).not.toContain("sample-vendor-text");
 });
 
 it("refuses to remove a provider in use, and shows no key to the client or in the log", async () => {

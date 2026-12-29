@@ -14,6 +14,7 @@ import {
   type Quote,
   type SentChatFile,
   type SurfaceMessageReactions,
+  type SurfaceProblem,
   type SurfaceQuote,
   type SurfaceCard,
 } from "@duckbot/domain";
@@ -30,7 +31,9 @@ import {
   firstLine,
   mergeFileStates,
   messageNotes,
+  problemToSave,
   savedPictures,
+  savedProblem,
   quoteToSave,
   resultCards,
   sameQuote,
@@ -226,6 +229,7 @@ export class GroupEngine {
     idempotencyKey?: string;
     quote?: SurfaceQuote | null;
     pictures?: PictureView[] | undefined;
+    problem?: SurfaceProblem | null;
   }): string {
     const id = `gmsg_${crypto.randomUUID()}`;
     const seq =
@@ -249,6 +253,7 @@ export class GroupEngine {
         idempotencyKey: input.idempotencyKey ?? null,
         quote: input.quote ?? null,
         pictures: input.pictures?.length ? input.pictures : null,
+        problem: input.problem ?? null,
       })
       .run();
     return id;
@@ -294,6 +299,7 @@ export class GroupEngine {
         ...quoteOf(r.quote),
         ...(reactions.has(r.id) ? { reactions: reactionViews(reactions.get(r.id)!, formerName) } : {}),
         ...savedPictures(r.pictures),
+        ...savedProblem(r.problem),
         ...(r.hasSteps && r.runId ? { stepsOf: r.runId } : {}),
         createdAt: new Date(r.createdAt).toISOString(),
       }));
@@ -709,11 +715,17 @@ export class GroupEngine {
             cards,
             runId: event.runId,
             pictures: event.pictures,
+            problem: event.status === "done" ? problemToSave(event) : null,
           });
         }
         if (event.hasSteps) this.placeShowSteps(event.runId);
         if (event.status === "failed") {
-          this.append({ author: { kind: "system" }, text: `${bot?.name ?? "A Bot"} couldn't finish.`, kind: "notice" });
+          this.append({
+            author: { kind: "system" },
+            text: `${bot?.name ?? "A Bot"} couldn't finish.`,
+            kind: "notice",
+            problem: problemToSave(event),
+          });
         }
         // A reaction is not a reply, so it is not a round.
         if (work.purpose === "reply" && !reacted) {

@@ -161,6 +161,28 @@ describe("Idempotency key migration", () => {
   });
 });
 
+describe("Problem migration (#278)", () => {
+  it.each([
+    [
+      "group_messages",
+      groupMigrations,
+      "INSERT INTO group_messages (id, seq, author_kind, text, kind, cards, chips, created_at) VALUES ('old_1', 1, 'system', 'Hi', 'notice', '[]', '[]', 1)",
+    ],
+    [
+      "channel_posts",
+      channelMigrations,
+      "INSERT INTO channel_posts (id, thread_id, seq, author_kind, markdown, attachments, cards, created_at) VALUES ('old_1', 't', 1, 'system', 'Hi', '[]', '[]', 1)",
+    ],
+  ] as const)("keeps the saved rows of %s without a problem", (table, migrations, insert) => {
+    const db = new DatabaseSync(":memory:");
+    const storage = fakeStorage(db);
+    migrateDurableObject(storage, migrations.slice(0, 4));
+    db.exec(insert);
+    expect(migrateDurableObject(storage, migrations)).toHaveLength(migrations.length - 4);
+    expect(db.prepare(`SELECT id, problem FROM ${table}`).all()).toEqual([{ id: "old_1", problem: null }]);
+  });
+});
+
 describe("D1 migrations", () => {
   it("0008 gives each Bot that exists a tint, and a second run changes nothing (#49)", () => {
     const dir = new URL("../migrations/d1/", import.meta.url);

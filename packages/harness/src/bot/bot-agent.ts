@@ -1277,7 +1277,9 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private finishTurn(
     active: ActiveTurn,
-    result: Pick<TurnResult, "failedSteps" | "assistantMessageId"> & { status: "done" | "stopped" | "failed" },
+    result: Pick<TurnResult, "failedSteps" | "assistantMessageId" | "problem"> & {
+      status: "done" | "stopped" | "failed";
+    },
   ): void {
     this.db
       .update(schema.turns)
@@ -1329,6 +1331,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         secretRequestIds: [...active.secretRequests],
         reports: this.reportsOf(active.runId),
         pictures: this.pictures().views(active.runId),
+        ...(result.problem?.code === "model_stopped" ? { problem: result.problem } : {}),
       });
     }
   }

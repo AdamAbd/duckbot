@@ -40,6 +40,7 @@ import { WhoRepliesDialog } from "./who-replies-dialog";
 import {
   SurfaceCards,
   SurfaceMessage,
+  SurfaceProblem,
   isEmptyBotMessage,
   WorkingLines,
   memberIndex,
@@ -224,12 +225,19 @@ function GroupThread({
       visibleMessages.some((m) => m.id === messageId) ? () => list.current?.scrollToItem(messageId) : undefined,
   };
   const renderMessage = (m: GroupMessage) => {
+    const problem = m.problem ? <SurfaceProblem author={m.author} problem={m.problem} members={members} /> : null;
     if (m.author.kind === "system" || m.kind === "notice")
-      return <Text className="text-center text-xs text-muted-foreground">{m.text}</Text>;
+      return (
+        <>
+          <Text className="text-center text-xs text-muted-foreground">{m.text}</Text>
+          {problem}
+        </>
+      );
     return (
       <>
         <SurfaceMessage place={placeOf(id)} message={m} members={members} timeZone={time.timeZone} surface={surface} />
         <SurfaceCards cards={m.cards} members={members} />
+        {problem}
         {!group.archived && !userSent && m.id === lastIntro?.id && m.chips.length > 0 ? (
           <SuggestionChips suggestions={m.chips} onPick={send} />
         ) : null}

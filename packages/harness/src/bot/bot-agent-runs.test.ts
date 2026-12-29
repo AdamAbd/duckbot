@@ -262,7 +262,10 @@ function setup() {
   const reviews: string[] = [];
   const dreams: string[] = [];
   const reviewer = { allow: false };
-  const chat: { vendor: TurnModel["vendor"]; agent: boolean } = { vendor: "openai", agent: false };
+  const chat: { vendor: TurnModel["vendor"]; agent: boolean; models?: TurnModel[] } = {
+    vendor: "openai",
+    agent: false,
+  };
   class TestBot extends BotAgent {
     protected override async createAutoReviewer(): Promise<AutoReviewer> {
       return async (_action, { userRequest }) => {
@@ -278,6 +281,7 @@ function setup() {
     }
     protected override async createModels(): Promise<TurnModel[]> {
       const { call } = obey;
+      if (chat.models) return chat.models;
       if (chat.agent)
         return [
           { adapter: new AgentChat("codex", "desktop", "", new SecretLedger()), vendor: "codex", modelId: "codex" },
@@ -1792,6 +1796,38 @@ it("tells a Surface about its steps, and gives the steps of that Run only (#52)"
   expect(t.groupEvents.at(-1)).not.toHaveProperty("hasSteps", true);
   expect((await bot.listRunTurns("run_steps")).map((turn) => turn.runId)).toEqual(["run_steps"]);
   expect(await bot.listRunTurns("run_other")).toEqual([]);
+});
+
+describe("A stopped Model in a Group (#278)", () => {
+  const VENDOR_TEXT = "404 The model `gpt-5-mini` does not exist. sample-vendor-text";
+  const scripted = (response: object, more: Pick<TurnModel, "vendor" | "modelId" | "slot">): TurnModel => {
+    const adapter = fakeText();
+    adapter.setResponses([response]);
+    return { adapter, ...more };
+  };
+  const main = (error: string) => scripted({ error }, { vendor: "openai", modelId: "gpt-5-mini", slot: "main" });
+  const ended = async (models: TurnModel[]) => {
+    const t = setup();
+    t.chat.models = models;
+    const bot = t.boot();
+    await bot.startSurfaceRun(groupRun("run_1", "Hello"));
+    await vi.waitFor(() => expect(t.groupEvents.at(-1)).toMatchObject({ type: "ended" }));
+    expect(JSON.stringify(t.groupEvents)).not.toContain("sample-vendor-text");
+    return t.groupEvents.at(-1);
+  };
+  const problem = { code: "model_stopped", vendor: "openai", model: "gpt-5-mini", slot: "main", day: null };
+
+  it("gives the Group the reason when the Bot fails, and when its Backup Model answers", async () => {
+    expect(await ended([main(VENDOR_TEXT)])).toMatchObject({ status: "failed", text: "", problem });
+    const backup = scripted({ text: "Hi" }, { vendor: "anthropic", modelId: "claude-opus-5-5", slot: "backup" });
+    expect(await ended([main(VENDOR_TEXT), backup])).toMatchObject({ status: "done", text: "Hi", problem });
+  });
+
+  it("gives no reason for a different failure", async () => {
+    const event = await ended([main("401 invalid_api_key sample-vendor-text")]);
+    expect(event).toMatchObject({ status: "failed" });
+    expect(event).not.toHaveProperty("problem");
+  });
 });
 
 describe("Incoming email in the chat (#67)", () => {

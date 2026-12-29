@@ -17,6 +17,7 @@ import {
   type Quote,
   type SurfaceCard,
   type SurfaceMessageReactions,
+  type SurfaceProblem,
   type SurfaceQuote,
   type ThreadDetail,
   type ThreadLabels,
@@ -35,7 +36,9 @@ import {
   firstLine,
   mergeFileStates,
   messageNotes,
+  problemToSave,
   savedPictures,
+  savedProblem,
   quoteToSave,
   resultCards,
   sameQuote,
@@ -227,6 +230,7 @@ export class ChannelEngine {
       idempotencyKey?: string;
       quote?: SurfaceQuote | null;
       pictures?: PictureView[] | undefined;
+      problem?: SurfaceProblem | null;
     } = {},
   ): string {
     const id = `cpost_${crypto.randomUUID()}`;
@@ -247,6 +251,7 @@ export class ChannelEngine {
         idempotencyKey: extra.idempotencyKey ?? null,
         quote: extra.quote ?? null,
         pictures: extra.pictures?.length ? extra.pictures : null,
+        problem: extra.problem ?? null,
       })
       .run();
     this.db.update(schema.threads).set({ updatedAt: now }).where(eq(schema.threads.id, threadId)).run();
@@ -298,6 +303,7 @@ export class ChannelEngine {
       ...(quote ? { quote: { ...quote, ...(quoteName ? { name: quoteName } : {}) } } : {}),
       ...(reactions.length > 0 ? { reactions: reactionViews(reactions, (id) => this.formerName(id)) } : {}),
       ...savedPictures(r.pictures),
+      ...savedProblem(r.problem),
       ...(r.hasSteps && r.runId ? { stepsOf: r.runId } : {}),
       createdAt: new Date(r.createdAt).toISOString(),
     };
@@ -320,6 +326,9 @@ export class ChannelEngine {
     const posts = this.threadPosts(t.id).map((p) => this.toPost(channelId, p, reactions.get(p.id) ?? []));
     const opening = posts.find((p) => p.id === t.openingPostId) ?? posts[0]!;
     const replies = posts.filter((p) => p.id !== opening.id && p.author.kind !== "system");
+    const failures = posts
+      .slice(posts.map((p) => p.author.kind).lastIndexOf("user") + 1)
+      .filter((p) => p.author.kind === "system" && p.problem);
     return {
       id: t.id,
       labels: (t.labels as ThreadLabels) ?? {},
@@ -330,6 +339,7 @@ export class ChannelEngine {
           createdAt: r.createdAt,
         })),
       ),
+      ...(failures.length > 0 ? { failures } : {}),
       createdAt: new Date(t.createdAt).toISOString(),
     };
   }
@@ -878,6 +888,9 @@ export class ChannelEngine {
         const silent = !event.text.trim() || isNothingToReport(event.text);
         const cards = resultCards(event);
         const { pictures = [] } = event;
+        const problem = problemToSave(event);
+        /** The Backup Model answered. */
+        const answerProblem = event.status === "done" ? problem : null;
         const reacted =
           event.reaction !== undefined &&
           event.status === "done" &&
@@ -886,11 +899,16 @@ export class ChannelEngine {
           this.reactAsBot(threadId, event.botId, event.reaction, work.startedAt);
         if (event.status !== "done" || silent || reacted) {
           if (cards.length > 0 || pictures.length > 0)
-            this.addPost(threadId, { kind: "bot", botId: event.botId }, "", { cards, pictures, runId: event.runId });
+            this.addPost(threadId, { kind: "bot", botId: event.botId }, "", {
+              cards,
+              pictures,
+              runId: event.runId,
+              problem: answerProblem,
+            });
           if (event.hasSteps) this.placeShowSteps(event.runId);
           if (event.status === "failed") {
             const bot = config.channel.members.find((m) => m.id === event.botId);
-            this.addPost(threadId, { kind: "system" }, `${bot?.name ?? "A Bot"} couldn't finish.`);
+            this.addPost(threadId, { kind: "system" }, `${bot?.name ?? "A Bot"} couldn't finish.`, { problem });
           }
           this.ports.changed(threadId);
           return;
@@ -899,6 +917,7 @@ export class ChannelEngine {
           cards,
           pictures,
           runId: event.runId,
+          problem: answerProblem,
         });
         if (event.hasSteps) this.placeShowSteps(event.runId);
         const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get()!;

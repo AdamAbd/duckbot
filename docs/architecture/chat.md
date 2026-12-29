@@ -351,6 +351,8 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
   - After the User repairs the key or the sign-in, the card shows `Try again`. An older reply has no `Try again`, because a new try repeats only the newest message.
   - A switch to the Backup Model is a notice without a button: `Main model didn't answer`. It names no cause. The Bot answered.
   - A Model that its vendor stopped shows `Model not available`, for example `OpenAI stopped GPT-5 mini on 11 December 2026.` Without a known date, the card says that the vendor does not offer the Model now. `Choose Model` opens the picker in Settings, or the Bot Panel when the Bot has its own Model. If the Backup Model answered, the card says so. After another choice, a failed Turn shows `Try again`, and the card of an answered Turn goes away.
+  - Groups, Channels, and Threads show the same card for a stopped Model, one for each Bot that has this problem. It is below the line `<Bot> couldn't finish.`, or below the answer of the Backup Model. It has no `Try again`. After another choice, the card of a failed Bot stays without its button.
+  - The Channel view has no replies, so it shows a failure below the opening message until the User replies in the Thread. All other failures of a Bot show only the line, without a reason.
 - **History does not load:** An error with `Try again`, and not an empty chat. If the chat already shows messages, they stay below the error.
 - **Connection lost:** A notice shows after 1.5 seconds, not on the first dropped frame. The Composer continues to work.
   - After the reconnection, each Surface reads the messages and the state again. An event that came while the socket was down is not sent again.

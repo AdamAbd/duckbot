@@ -8,6 +8,7 @@ import {
   type SentChatFile,
   type SurfaceAuthor,
   type SurfaceCard,
+  type SurfaceProblem as SurfaceProblemData,
   type SurfaceQuote,
   type SurfaceReaction,
   type SurfaceWork,
@@ -29,6 +30,7 @@ import { ApprovalBlock, useApprovalActions } from "../chat/approval-block";
 import { ChatFilePreview, SentFiles, type PreviewFile } from "../chat/file-tiles";
 import { MadePictures } from "../chat/made-pictures";
 import { messageActions, userMessageText } from "../chat/message-actions";
+import { ProblemCard } from "../chat/problem-card";
 import type { useSurfaceReactions } from "../chat/reaction-outbox";
 import { ReportCard } from "../chat/report-card";
 import type { ReadAloudAction } from "../chat/use-read-aloud";
@@ -84,6 +86,12 @@ export interface SurfaceMessageData {
   createdAt: string;
 }
 
+/** The Bot can be out of the conversation. `undefined`: it is deleted. */
+function useBotSlug(botId: string | undefined, members: MemberIndex): string | undefined {
+  const bots = useBots().data;
+  return botId && (members.byId.get(botId) ?? bots?.find((b) => b.id === botId))?.slug;
+}
+
 /** The Bot had nothing to say, or the User closed the only card of its message. */
 export const isEmptyBotMessage = (
   m: Pick<SurfaceMessageData, "author" | "text" | "attachments" | "pictures">,
@@ -123,9 +131,7 @@ export function SurfaceMessage({
   const tintOf = useBotTints();
   const [stepsShown, setStepsShown] = useState(false);
   const botId = author.kind === "bot" ? author.botId : undefined;
-  // The Bot can be out of the conversation, or deleted. Then its steps are gone too.
-  const bots = useBots().data;
-  const bot = botId && (members.byId.get(botId) ?? bots?.find((b) => b.id === botId))?.slug;
+  const bot = useBotSlug(botId, members);
   const steps = stepsOf && bot ? { bot, run: stepsOf } : undefined;
   const { reactions, picker } = surface.reactionsOf(id, message.reactions);
   const actions = messageActions({
@@ -332,6 +338,23 @@ export function SurfaceCards({ cards, members }: { cards: readonly SurfaceCard[]
       return <TaskThreadCard key={card.taskId} taskId={card.taskId} title={card.title} bot={card.bot} />;
     return null;
   });
+}
+
+/** Why a Bot failed, or why its Backup Model answered. The line or the message above it names the Bot. */
+export function SurfaceProblem({
+  author,
+  problem: { botId, reason },
+  members,
+}: {
+  author: SurfaceAuthor;
+  problem: SurfaceProblemData;
+  members: MemberIndex;
+}) {
+  const bot = useBotSlug(botId, members);
+  if (!bot || reason.code !== "model_stopped") return null;
+  const { vendor, model, slot, day } = reason;
+  const backup = author.kind === "bot";
+  return <ProblemCard bot={bot} problem={{ kind: "model-stopped", vendor, model, slot, day, backup }} />;
 }
 
 /** One progress row for each working Bot: the Bot, its work, and the time. */

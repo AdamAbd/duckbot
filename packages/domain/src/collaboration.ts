@@ -4,6 +4,7 @@ import { Id, Slug, Timestamp } from "./ids";
 import { PictureViews } from "./pictures";
 import { Quote, SurfaceQuote } from "./quote";
 import { SurfaceReaction } from "./reaction";
+import { TurnProblem } from "./work";
 
 /** Phase 2 (M6). Every Group and Channel holds one User and multiple Bots (ADR 0006). */
 
@@ -183,6 +184,10 @@ const Attachments = z.array(SentChatFile).default([]);
 /** What the last Bot could not read, by file id. */
 const FileStates = z.record(z.string(), ChatFileState).optional();
 
+/** Why a Bot could not finish, or why its Backup Model answered. An app shows only the reasons that it knows. */
+export const SurfaceProblem = z.object({ botId: Id, reason: TurnProblem });
+export type SurfaceProblem = z.infer<typeof SurfaceProblem>;
+
 /** For the Message Actions. A value from a newer server must not break the list of messages. */
 const ActionFields = {
   /** What this message of the User replies to. */
@@ -193,6 +198,8 @@ const ActionFields = {
   pictures: PictureViews,
   /** The Run whose steps `Show steps` opens. Only on its last bubble, and only when it has steps. */
   stepsOf: Id.optional(),
+  /** In a system line: the Bot failed. In a message of the Bot: the Backup Model answered. */
+  problem: SurfaceProblem.optional().catch(undefined),
 };
 
 export const GroupMessage = z.object({
@@ -342,6 +349,8 @@ export const ThreadSummary = z.object({
   labels: ThreadLabels,
   opening: ChannelPost,
   replies: ReplySummary,
+  /** The system lines with a `problem` since the last post of the User. The Reply Summary does not count them. */
+  failures: z.array(ChannelPost).optional().catch(undefined),
   createdAt: Timestamp,
 });
 export type ThreadSummary = z.infer<typeof ThreadSummary>;

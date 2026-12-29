@@ -1,5 +1,6 @@
 import * as schema from "@duckbot/db/channel";
 import {
+  ChannelState,
   splitChatFiles,
   THREAD_SUMMARY_REQUEST,
   type ChannelMember,
@@ -503,5 +504,40 @@ describe("ChannelEngine Message Actions (#52)", () => {
     await engine.answerReply(threadId, "@research-bot");
     await engine.botEvent({ ...ended, runId: bots.take()!.runId });
     expect(engine.thread(threadId).replies.map((r) => r.markdown)).toEqual(["👍"]);
+  });
+});
+
+describe("a Model that the vendor stopped (#278)", () => {
+  const stopped = (model: string) =>
+    ({ code: "model_stopped", vendor: "openai", model, slot: "main", day: null }) as const;
+
+  it("keeps the reason of each Bot in the Thread, and shows a failure in the Channel until the User replies", async () => {
+    const { engine, bots } = setup(undefined, [RESEARCH, { ...CODE, subscriptions: ["new-thread"] }]);
+    const threadId = await engine.postThread({ markdown: "Compare plans." });
+    const end = async (status: "done" | "failed", text: string, model: string) => {
+      const { runId, botId } = bots.take()!;
+      await engine.botEvent({ type: "ended", runId, botId, status, text, failedSteps: 0, problem: stopped(model) });
+    };
+    const failures = () =>
+      ChannelState.parse(engine.state())
+        .threads.find((t) => t.id === threadId)!
+        .failures?.map((p) => p.markdown);
+    await end("failed", "", "gpt-5-mini");
+    await end("done", "Two plans.", "gpt-5.1");
+    expect(engine.thread(threadId).replies).toMatchObject([
+      {
+        author: { kind: "system" },
+        markdown: "Research Bot couldn't finish.",
+        problem: { botId: RESEARCH.id, reason: stopped("gpt-5-mini") },
+      },
+      {
+        author: { kind: "bot", botId: CODE.id },
+        markdown: "Two plans.",
+        problem: { botId: CODE.id, reason: stopped("gpt-5.1") },
+      },
+    ]);
+    expect(failures()).toEqual(["Research Bot couldn't finish."]);
+    await engine.postReply(threadId, { markdown: "Try again" });
+    expect(failures()).toBeUndefined();
   });
 });
