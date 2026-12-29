@@ -20,6 +20,7 @@ import {
   type ChatFileState,
   type ChatMessage,
   type CodingPlace,
+  type CodingAgent,
   type CodingRun,
   type IncomingEmail,
   type PictureView,
@@ -135,6 +136,8 @@ export type BotSegment =
 export type TurnProblem =
   /** `vendor`: the provider that refused the key. Null for a Coding Agent, which has its own key. */
   | { kind: "model-key"; vendor: string | null }
+  /** The computer of the Coding Agent. `backup`: a BYOK Model finished the Turn. */
+  | { kind: "agent-computer"; agent: CodingAgent | null; reason: "removed" | "changed"; backup: boolean }
   /** The sign-in of an App expired. The Bot can have finished the rest of the work. */
   | { kind: "app"; app: string; name: string }
   /** A custom MCP server gave no result. `server`: its id. */
@@ -574,6 +577,9 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     } else if (stopped?.code === "model_stopped" && (last.status === "done" || last.problem === stopped)) {
       const { vendor, model, slot, day } = stopped;
       item.problem = { kind: "model-stopped", vendor, model, slot, day, backup: last.status === "done" };
+    } else if (ended && last.problem?.code === "agent_computer") {
+      const { agent, reason } = last.problem;
+      item.problem = { kind: "agent-computer", agent, reason, backup: last.status === "done" };
     } else if (last.status === "failed" && !agents?.some((r) => r.status === "failed" || r.status === "timed_out")) {
       // The card of a failed Coding Agent Run already shows its error.
       const code = input.runErrors[last.runId];

@@ -52,6 +52,34 @@ const ANTHROPIC = vendor({
   label: "Anthropic",
   models: [{ id: "claude-opus-5-5", enabled: true }],
 });
+const CODEX = { agent: "codex", installed: true, login: "signed_in", authMethods: ["local_login"] };
+const desktop = (id: string, name: string, more: object = {}) => ({
+  id,
+  name,
+  platform: "macos",
+  appVersion: null,
+  presence: "online",
+  pairedAt: NOW,
+  lastSeenAt: NOW,
+  folders: [],
+  foldersUpdatedAt: null,
+  agents: [CODEX],
+  agentsCheckedAt: NOW,
+  activeRuns: 0,
+  ...more,
+});
+const MAC = desktop("dsk_mac", "MacBook Pro", { color: "violet" });
+const BOX = {
+  account: "PRIMARY",
+  hasKey: true,
+  status: "running",
+  computer: { id: "cmp_box", name: "duckbot-box", autoPauseMinutes: 30, createdAt: NOW },
+  agents: [CODEX, { ...CODEX, agent: "agy" }],
+  checkedAt: NOW,
+};
+const computers =
+  (...desktops: object[]) =>
+  async () => ({ desktops, computer: BOX, sandboxes: [BOX] });
 const SLOTS: ModelSlots = {
   main: { model: { vendor: "openai", model: "gpt-5.5" }, effort: "high" },
   background: { model: { vendor: "openai", model: "gpt-4.5" }, effort: "high" },
@@ -203,7 +231,10 @@ describe("Model picker", () => {
 
   it("shows the options of a Coding Agent, and changes only what the User selects", async () => {
     const codex = { model: "gpt-6-sol", effort: "high", exactEffort: "extra" } as const;
-    const { setModelSlots } = open("&slot=main", { slots: { ...SLOTS, agent: "codex", codex } });
+    const { setModelSlots } = open("&slot=main", {
+      slots: { ...SLOTS, agent: "codex", codex },
+      getComputers: computers(MAC),
+    });
     const dialog = within(await picker("Main model"));
     expect((await card(/^Main model/)).textContent).toMatch(/Codex.*Gpt-6-sol · Extra/);
     const speed = within(dialog.getByRole("radiogroup", { name: "Codex speed" }));
@@ -334,17 +365,82 @@ describe("Model picker", () => {
     expect(setModelSlots).not.toHaveBeenCalled();
   });
 
-  it("offers Coding Agents for the Main Model only", async () => {
-    const { setModelSlots } = open("&slot=main");
-    const dialog = await picker("Main model");
-    fireEvent.click(within(dialog).getByRole("radio", { name: "Codex" }));
+  it("offers each Coding Agent on each computer for the Main Model only, and saves both", async () => {
+    const { setModelSlots } = open("&slot=main", {
+      getComputers: computers(MAC, desktop("dsk_mini", "Mac mini", { presence: "offline" })),
+    });
+    const dialog = within(await picker("Main model"));
+    const agent = (name: string) => dialog.findByRole("radio", { name });
+    const use = () =>
+      fireEvent.click(within(dialog.getByRole("radiogroup", { name: "Main model" })).getByRole("radio"));
+    await agent("Codex on MacBook Pro");
+    // Antigravity needs a Desktop.
+    expect(dialog.queryByRole("radio", { name: /Antigravity/ })).toBeNull();
+    fireEvent.click(await agent("Codex on duckbot-box"));
     expect(setModelSlots).not.toHaveBeenCalled();
-    fireEvent.click(within(within(dialog).getByRole("radiogroup", { name: "Main model" })).getByRole("radio"));
-    await waitFor(() => expect(setModelSlots).toHaveBeenCalledWith({ ...SLOTS, agent: "codex" }));
-    expect(await within(dialog).findByLabelText("Codex model ID")).toBeTruthy();
+    expect(dialog.getByText("Used in chat only. Routines and background work use a provider model.")).toBeTruthy();
+    use();
+    const saved = { ...SLOTS, agent: "codex", agentComputer: "cmp_box" };
+    await waitFor(() => expect(setModelSlots).toHaveBeenLastCalledWith(saved));
+    expect(await dialog.findByLabelText("Codex model ID")).toBeTruthy();
+    await waitFor(async () => expect((await card(/^Main model/)).textContent).toMatch(/Codex.*duckbot-box/));
+    // The same Coding Agent on a different computer is not the choice in use.
+    fireEvent.click(await agent("Codex on Mac mini, Offline"));
+    expect(dialog.queryByLabelText("Codex model ID")).toBeNull();
+    use();
+    await waitFor(() => expect(setModelSlots).toHaveBeenLastCalledWith({ ...saved, agentComputer: "dsk_mini" }));
+    await waitFor(async () => expect((await card(/^Main model/)).textContent).toMatch(/Mac mini.*Offline/));
+    // A provider Model removes both.
+    fireEvent.click(dialog.getByRole("radio", { name: "Anthropic" }));
+    fireEvent.click(dialog.getByRole("radio", { name: /Opus 5\.5/ }));
+    await waitFor(() => expect(setModelSlots.mock.lastCall![0].main?.model.vendor).toBe("anthropic"));
+    expect(setModelSlots.mock.lastCall![0].agent).toBeUndefined();
+    expect(setModelSlots.mock.lastCall![0].agentComputer).toBeUndefined();
     cleanup();
-    open("&slot=backup");
-    expect(within(await picker("Backup model")).queryByRole("radio", { name: "Codex" })).toBeNull();
+    open("&slot=backup", { getComputers: computers(MAC) });
+    expect(within(await picker("Backup model")).queryByRole("radio", { name: /Codex/ })).toBeNull();
+  });
+
+  it.each([false, true])("says that the computer of the slot was removed (phone: %s)", async (phone) => {
+    width.phone = phone;
+    const { setModelSlots } = open("&slot=main", {
+      slots: { ...SLOTS, agent: "codex", agentComputer: "dsk_gone" },
+      getComputers: computers(MAC),
+    });
+    const dialog = within(await picker("Main model"));
+    expect(await dialog.findByText("The computer of Codex was removed.")).toBeTruthy();
+    // The drawer of a phone hides the page behind it.
+    if (!phone) expect((await card(/^Main model/)).textContent).toMatch(/The computer of Codex was removed\./);
+    // Only the User selects another computer.
+    expect(setModelSlots).not.toHaveBeenCalled();
+    expect(dialog.getAllByRole("radio", { name: /Codex/ }).map((r) => r.getAttribute("aria-label"))).toEqual([
+      "Codex on MacBook Pro",
+      "Codex on duckbot-box",
+    ]);
+  });
+
+  it("has no row for a Coding Agent without a computer", async () => {
+    open("&slot=main", {
+      slots: { ...SLOTS, agent: "codex" },
+      getComputers: async () => ({ desktops: [], computer: { ...BOX, computer: null, agents: [] } }),
+    });
+    const dialog = within(await picker("Main model"));
+    expect(await dialog.findByText("No computer has Codex.")).toBeTruthy();
+    expect(dialog.queryByRole("radio", { name: /Codex/ })).toBeNull();
+  });
+
+  it("keeps a slot from before the computers as it is, until the User selects one", async () => {
+    const { setModelSlots } = open("&slot=main", {
+      slots: { ...SLOTS, agent: "codex" },
+      getComputers: computers(MAC),
+    });
+    const dialog = within(await picker("Main model"));
+    await dialog.findByRole("radio", { name: "Codex on MacBook Pro" });
+    expect(dialog.getByRole("radiogroup", { name: "Providers" }).querySelector('[aria-checked="true"]')).toBe(
+      within(dialog.getByRole("radiogroup", { name: "Providers" })).getByRole("radio", { name: "Codex" }),
+    );
+    expect(dialog.getByText(/Each Bot uses the computer in its Computers page\./)).toBeTruthy();
+    expect(setModelSlots).not.toHaveBeenCalled();
   });
 });
 

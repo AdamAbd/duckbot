@@ -122,6 +122,43 @@ function open(href: string, methods: Partial<Record<keyof ApiClient, (...args: n
   render(<App />);
   return { search: () => nav.current.search };
 }
+it("names the computer of the Coding Agent for chat, and the one of the Bot for other work (#208)", async () => {
+  const work = (origin: string) => ({
+    runId: "r1",
+    origin,
+    title: "Working",
+    status: "working",
+    startedAt: new Date().toISOString(),
+    computerName: null,
+  });
+  const show = (origin: string, presence = "online") =>
+    open(`${CHAT}?panel=work`, {
+      getModelSlots: async () => ({
+        main: null,
+        background: null,
+        backup: null,
+        agent: "codex",
+        agentComputer: "dsk_1",
+      }),
+      getComputers: async () => ({
+        desktops: [
+          { id: "dsk_1", name: "Test Mac", presence, agents: [{ agent: "codex", installed: true }], folders: [] },
+        ],
+        computer: { hasKey: true, status: "running", computer: { id: "c", name: "Cloud box" }, agents: [] },
+      }),
+      activeWork: async () => [work(origin)],
+    });
+  show("user");
+  expect(await screen.findByText(/Test Mac/)).toBeTruthy();
+  cleanup();
+  show("routine");
+  expect(await screen.findByText(/Cloud box/)).toBeTruthy();
+  cleanup();
+  // A BYOK Model answers.
+  show("user", "offline");
+  expect(await screen.findByText(/Cloud box/)).toBeTruthy();
+});
+
 const CHAT = "/chat/chief-of-staff";
 const panel = () => screen.findByTestId("work-panel");
 

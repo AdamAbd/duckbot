@@ -1,4 +1,4 @@
-import { useModelCatalog } from "@duckbot/data";
+import { useComputers, useModelCatalog } from "@duckbot/data";
 import {
   claudeCapabilities,
   CODING_AGENT_LABELS,
@@ -17,6 +17,7 @@ import {
   ActionDialog,
   Box,
   CardButton,
+  ComputerLabel,
   Icon,
   Popover,
   PopoverContent,
@@ -27,6 +28,7 @@ import {
 } from "@duckbot/ui";
 import type { ReactNode } from "react";
 import { ChevronDown, MessageSquare, Moon, ShieldCheck, Zap, type LucideIcon } from "lucide-react";
+import { slotComputer, type AgentComputer } from "../computer/agent-computers";
 import { AGENT_LOGOS } from "../computer/bridge";
 import { MODEL_LOGOS, modelLabel, modelStopText, providerLabel } from "./catalog";
 import { Logo } from "./parts";
@@ -67,6 +69,8 @@ const effortLabel = (value: SlotAssignment, catalog: ModelCatalog) => {
 export interface Choice {
   logo?: { app: AppLogoName | null; name: string };
   name: string;
+  /** The computer of a Coding Agent. */
+  computer?: AgentComputer | undefined;
   options?: string;
   fast?: boolean;
 }
@@ -143,6 +147,11 @@ export function CardBody({
       {choice.name}
     </Text>
   );
+  const computer = choice.computer ? (
+    <Box className="flex min-w-0 flex-row text-sm font-normal text-muted-foreground">
+      <ComputerLabel name={choice.computer.name} color={choice.computer.color} state={choice.computer.state} />
+    </Box>
+  ) : null;
   const options = choice.options ? (
     <Box className="flex min-w-0 flex-row items-center gap-2">
       <Text as="span" className="min-w-0 truncate text-left text-sm font-normal text-muted-foreground">
@@ -166,7 +175,10 @@ export function CardBody({
           {head}
           <Box className="mt-2 flex flex-row items-center gap-2">
             {logo}
-            <Box className="flex min-w-0 flex-1 flex-col">{name}</Box>
+            <Box className="flex min-w-0 flex-1 flex-col">
+              {name}
+              {computer}
+            </Box>
             {options}
           </Box>
         </Box>
@@ -185,6 +197,7 @@ export function CardBody({
         {logo}
         <Box className="flex min-w-0 flex-1 flex-col">
           {name}
+          {computer}
           {options}
         </Box>
       </Box>
@@ -256,6 +269,7 @@ export function PickerButton({
 export function SlotCards({ slots, used, vendors, open, onOpen, ...picker }: SlotCardsProps) {
   const phone = useIsMobile();
   const catalog = useModelCatalog();
+  const computers = useComputers().data;
   // The Bot Panel is narrow, so its cards are always below each other.
   const stacked = phone || used !== undefined;
   const main = slots.main?.model.model;
@@ -264,12 +278,16 @@ export function SlotCards({ slots, used, vendors, open, onOpen, ...picker }: Slo
       {CARDS.map((card) => {
         const own = slots[card.slot] ?? (card.slot === "main" ? slots.agent : undefined);
         const inUse = used ?? slots;
-        const choice = slotChoice(card.slot, inUse, catalog, vendors, card.empty);
+        const place = card.slot === "main" ? slotComputer(computers, inUse) : {};
+        const choice = {
+          ...slotChoice(card.slot, inUse, catalog, vendors, card.empty),
+          computer: place.computer,
+        };
         const model = card.slot === "main" && inUse.agent ? null : inUse[card.slot]?.model;
         const stop = model && modelStopText(model, catalog);
         const body = (
           <CardBody
-            card={stop ? { ...card, description: stop.line } : card}
+            card={{ ...card, description: stop?.line ?? place.problem ?? card.description }}
             choice={used && !own ? { ...choice, options: "Default", fast: false } : choice}
             stacked={stacked}
           />
