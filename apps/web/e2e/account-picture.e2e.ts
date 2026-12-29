@@ -117,9 +117,8 @@ it("saves a JPEG without its place, and shows it upright after a reload and on t
   mine.waitFor(HAS_PICTURE);
   expect(inSidebar(mine)).toEqual({ width: 40, height: 60, color: "red" });
 
-  // The other window reads the account when the User comes back to it.
-  other.js(`window.dispatchEvent(new Event("focus"))`);
-  other.waitFor(HAS_PICTURE);
+  // The other window reads the account when the User comes back to it, but not if its last read is less than 5 s old.
+  other.waitFor(`(window.dispatchEvent(new Event("focus")), ${HAS_PICTURE})`);
 
   const id = (await desktop.me()).user.picture!;
   const saved = await desktop.accountPicture(id);
