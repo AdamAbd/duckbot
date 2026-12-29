@@ -1,7 +1,9 @@
 import { useApps, useMcpServers, useModelSlots, useSettingsOfBots, useVendors } from "@duckbot/data";
 import {
   canonicalModelId,
+  entryProvider,
   interactiveBrain,
+  providerOf,
   type AdvancedSlot,
   type BrainOverrides,
   type ModelSlot,
@@ -11,7 +13,7 @@ import { ErrorCard } from "@duckbot/ui";
 import { useEffect } from "react";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { dayKey, hm, shortDay, useTimezone } from "../desk/shared";
-import { modelLabel, providerProblem, vendorLabel } from "../settings/catalog";
+import { modelLabel, providerLabel, providerProblem } from "../settings/catalog";
 import { settingsParams } from "../settings/settings-route";
 import type { SettingsParams } from "../settings/settings-tab";
 import type { TurnProblem } from "./thread-model";
@@ -86,7 +88,7 @@ function ModelKeyCard({ vendor, onRetry }: { vendor: string | null; onRetry?: ((
   const openSettings = useOpenSettings();
   const vendors = useVendors();
   const fresh = useFresh(vendors);
-  const entry = vendors.data?.find((v) => v.vendor === vendor);
+  const entry = vendors.data?.find((v) => entryProvider(v) === vendor);
   if (fresh && entry && !providerProblem(entry))
     return <Failed description={onRetry ? "The key works now." : "The model key did not work."} onRetry={onRetry} />;
   return (
@@ -94,7 +96,7 @@ function ModelKeyCard({ vendor, onRetry }: { vendor: string | null; onRetry?: ((
       title="Model key unavailable"
       description="Check the key for this provider."
       retryLabel="Update key"
-      onRetry={() => openSettings("models", entry && { provider: entry.vendor })}
+      onRetry={() => openSettings("models", entry && { provider: entryProvider(entry) })}
     />
   );
 }
@@ -118,6 +120,7 @@ function ModelStoppedCard({
 }) {
   const choose = useChooseModel();
   const slots = useModelSlots().data;
+  const vendors = useVendors().data;
   const brain = useSettingsOfBots([bot])[0]?.data?.brain;
   const now = slots && brain ? slotNow(slots, brain, slot) : undefined;
   const same = now?.model.vendor === vendor && canonicalModelId(vendor, now.model.model) === model;
@@ -126,9 +129,8 @@ function ModelStoppedCard({
     if (onRetry) return <Failed description="You chose a different model." onRetry={onRetry} />;
   }
   const name = modelLabel(model);
-  const reason = day
-    ? `${vendorLabel(vendor)} stopped ${name} on ${day}.`
-    : `${vendorLabel(vendor)} does not offer ${name} now.`;
+  const provider = providerLabel(providerOf({ vendor, model }), vendors);
+  const reason = day ? `${provider} stopped ${name} on ${day}.` : `${provider} does not offer ${name} now.`;
   return (
     <ErrorCard
       title="Model not available"

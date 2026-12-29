@@ -40,6 +40,10 @@ import {
   UpdateBotSettingsInput,
   UpdatePolicyInput,
   UsageVendor,
+  customModel,
+  CustomProviderId,
+  providerOf,
+  withCustomModels,
   VENDOR_LABELS,
   type ActionClass,
   type ActiveWork,
@@ -70,7 +74,6 @@ import {
   type MemberBot,
   type ModelRef,
   type ModelStop,
-  type ModelVendor,
 } from "@duckbot/domain";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/bot-agent";
@@ -164,8 +167,16 @@ import { readModelCatalog } from "../turn/remote-catalog";
 import { isModelGone, stoppedModelText } from "../turn/stopped-model";
 import { createDecisionAdapter } from "../turn/decision-model";
 import { createModelAdapter, resolveAdvancedEndpoint, resolveModelEndpoint } from "../turn/model-router";
+import { type ConnectionOptions, providerTurnFetch } from "../hub/custom-provider";
 import { watchProvider } from "../turn/provider-problem";
-import { chiefOfStaffSystemPrompt, runTurn, type ResumeItem, type TurnModel, type TurnResult } from "../turn/run-turn";
+import {
+  chiefOfStaffSystemPrompt,
+  runTurn,
+  turnProvider,
+  type ResumeItem,
+  type TurnModel,
+  type TurnResult,
+} from "../turn/run-turn";
 import type { ChannelDO } from "../channels/channel-do";
 import { speak, voiceForCall } from "../turn/speech";
 import { transcribe } from "../turn/transcription";
@@ -1174,7 +1185,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     // The Backup Model finished the Turn, so an App or a server that needs the User comes first.
     if (!(result.problem?.code === "model_stopped" && result.status !== "failed" && active.problem))
       active.problem = result.problem ?? active.problem;
-    this.recordRunCount(timezone, models[0]!.vendor);
+    this.recordRunCount(timezone, turnProvider(models[0]!));
 
     if (isHeartbeat) {
       const replyText = extractTextParts(result.parts);
@@ -2143,7 +2154,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private async mainVendor(settings: BotSettings): Promise<string> {
     const slots = await (await this.hub()).getModelSlots();
-    return resolveBrain(slots, settings.brain).main.model.vendor;
+    return providerOf(resolveBrain(slots, settings.brain).main.model);
   }
 
   protected async modelFor(assignment: SlotAssignment, ledger: SecretLedger): Promise<TurnModel> {
@@ -2151,12 +2162,14 @@ export class BotAgent extends Agent<HarnessEnv> {
       return { adapter: echoModel(), vendor: "echo", modelId: ECHO_MODEL_ID };
     }
     const [hub, catalog] = await Promise.all([this.hub(), this.modelCatalog()]);
-    const vendor = assignment.model.vendor;
-    const endpoint = resolveModelEndpoint(this.env, assignment.model, await hub.vendorBaseUrl(vendor));
+    const { vendor } = assignment.model;
+    const { baseUrl, effort } = await hub.modelProvider(assignment.model);
+    const endpoint = resolveModelEndpoint(this.env, assignment.model, baseUrl);
+    const custom = customModel(assignment.model) !== null && !endpoint.local;
     return {
       ...createModelAdapter(assignment, endpoint, {
-        catalog,
-        ...(await this.vendorAccess(vendor, endpoint.baseURL, ledger)),
+        catalog: withCustomModels(catalog, [{ id: assignment.model.model, effort }]),
+        ...(await this.vendorAccess(providerOf(assignment.model), endpoint.baseURL, ledger, custom)),
       }),
       vendor,
       modelId: canonicalModelId(vendor, assignment.model.model),
@@ -2168,19 +2181,34 @@ export class BotAgent extends Agent<HarnessEnv> {
     return readModelCatalog(this.env, (refresh) => this.ctx.waitUntil(refresh));
   }
 
+  /** For the requests to a custom provider. Tests replace it. */
+  protected connectionOptions(): ConnectionOptions {
+    return {
+      allowInsecureLocalhost: this.env.ALLOW_INSECURE_LOCALHOST === "on" && this.env.ENVIRONMENT !== "production",
+    };
+  }
+
   /** The BYOK Key for one endpoint, and a `fetch` that reports the problems of the provider. */
-  private async vendorAccess(vendor: ModelVendor, baseURL: string, ledger: SecretLedger) {
+  private async vendorAccess(provider: string, baseURL: string, ledger: SecretLedger, custom = false) {
     const hub = await this.hub();
     const keyReadAt = Date.now();
-    const apiKey = await hub.resolveModelKey(vendor, baseURL);
+    const apiKey = await hub.resolveModelKey(provider, baseURL);
     ledger.add(apiKey);
     return {
       apiKey,
-      fetch: watchProvider((code) => {
-        void hub.reportModelRequest(vendor, code, keyReadAt).catch((error: unknown) => {
-          logEvent("warn", "models.report_failed", { botId: this.ids.botId, vendor, ...errorFields(error) });
-        });
-      }),
+      fetch: watchProvider(
+        (code) => {
+          void hub.reportModelRequest(provider, code, keyReadAt).catch((error: unknown) => {
+            logEvent("warn", "models.report_failed", {
+              botId: this.ids.botId,
+              vendor: provider,
+              ...errorFields(error),
+            });
+          });
+        },
+        // The User typed this address, so each request checks it again.
+        custom ? providerTurnFetch(this.connectionOptions()) : undefined,
+      ),
     };
   }
 
@@ -3143,11 +3171,13 @@ export class BotAgent extends Agent<HarnessEnv> {
       .all()
       .flatMap((r) => {
         // One stored row with an unknown vendor (such as the test Model) must not break the page.
-        const vendor = UsageVendor.safeParse(r.vendor);
+        const provider = CustomProviderId.safeParse(r.vendor).data;
+        const vendor = UsageVendor.safeParse(provider ? "openai-compatible" : r.vendor);
         if (!vendor.success) return [];
         return {
           botId: this.ids.botId,
           vendor: vendor.data,
+          ...(provider ? { provider } : {}),
           day: r.day,
           inputTokens: r.inputTokens,
           outputTokens: r.outputTokens,
@@ -4320,7 +4350,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       if (abortController.signal.aborted) return null;
       return await selectInBackground(model.adapter, text, members, {
         abortController,
-        onUsage: (u) => this.recordUsage(timezone, model.vendor, u.promptTokens, u.completionTokens),
+        onUsage: (u) => this.recordUsage(timezone, turnProvider(model), u.promptTokens, u.completionTokens),
       });
     } catch (error) {
       logEvent("warn", "group.route_failed", { botId: this.ids.botId, ...errorFields(error) });

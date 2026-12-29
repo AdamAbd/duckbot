@@ -8,6 +8,7 @@ import type {
 } from "@duckbot/domain";
 import {
   AppCategory,
+  entryProvider,
   isVisibleModelType,
   modelStop,
   modelType,
@@ -130,6 +131,16 @@ export function vendorLabel(vendor: ModelVendor): string {
   return VENDOR_LABELS[vendor];
 }
 
+/** The name of a provider: the name that the User gave, or the name of the vendor. */
+export function providerLabel(
+  provider: string,
+  vendors: readonly Pick<VendorEntry, "vendor" | "provider" | "label">[] = [],
+): string {
+  const entry = vendors.find((v) => entryProvider(v) === provider);
+  // A custom provider can be gone, for example in Usage.
+  return entry?.label ?? VENDOR_LABELS[provider as ModelVendor] ?? "Custom provider";
+}
+
 export const VENDOR_LOGOS: Partial<Record<ModelVendor, AppLogoName>> = {
   anthropic: "anthropic",
   openai: "openai",
@@ -242,7 +253,8 @@ export function secretKindLabel(kind: SecretKind): string {
 }
 
 /** `Anthropic key`, `Composio key`, or the Secret name for tool Secrets. */
-export function secretLabel(secret: Pick<SecretMetadata, "name" | "kind" | "vendor">): string {
+export function secretLabel(secret: Pick<SecretMetadata, "name" | "kind" | "vendor" | "provider">): string {
+  if (secret.provider) return `${secret.provider.name} key`;
   if (secret.kind === "model-key" && secret.vendor) return `${vendorLabel(secret.vendor)} key`;
   if (secret.kind === "composio-key") return "Composio key";
   if (secret.kind === "infisical") return "Infisical key";

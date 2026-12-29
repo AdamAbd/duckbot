@@ -403,6 +403,19 @@ describe("an error in the thread", () => {
     expect(await card("Couldn't finish")).toEqual(["Try again"]);
   });
 
+  it("names the custom provider that does not have the Model (#203)", async () => {
+    const provider = "custom_aaaaaaaaaaaaaaaa";
+    const model = `${provider}/lab/tiny-1`;
+    const c = await openChat({
+      ...failed({ ...stopped, vendor: "openai-compatible", model, day: null }),
+      vendors: [{ ...openai, vendor: "openai-compatible", provider, label: "My lab" }],
+      slots: { main: { model: { vendor: "openai-compatible", model }, effort: "medium" } },
+    });
+    expect(await screen.findByText("My lab does not offer tiny-1 now.")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Choose Model" }));
+    expect(c.navigate.mock.calls.at(-1)![0]).toMatchObject({ search: { settings: "models", slot: "main" } });
+  });
+
   it("opens the Bot Panel for the own Model of the Bot, and tells that the Backup Model answered (#271)", async () => {
     const c = await openChat({
       turns: [turn("r1", "done", { problem: { ...stopped, day: null } })],

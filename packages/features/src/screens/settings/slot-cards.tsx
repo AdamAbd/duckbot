@@ -7,6 +7,7 @@ import {
   effortOf,
   nearestEffort,
   supportsFast,
+  providerOf,
   type ModelCatalog,
   type ModelSlot,
   type ModelSlots,
@@ -27,7 +28,7 @@ import {
 import type { ReactNode } from "react";
 import { ChevronDown, MessageSquare, Moon, ShieldCheck, Zap, type LucideIcon } from "lucide-react";
 import { AGENT_LOGOS } from "../computer/bridge";
-import { MODEL_LOGOS, modelLabel, modelStopText, vendorLabel } from "./catalog";
+import { MODEL_LOGOS, modelLabel, modelStopText, providerLabel } from "./catalog";
 import { Logo } from "./parts";
 import { SlotPicker, type SlotPickerProps } from "./slot-picker";
 
@@ -71,7 +72,13 @@ export interface Choice {
 }
 
 /** The Model of a card and its options. */
-function slotChoice(slot: ModelSlot, slots: ModelSlots, catalog: ModelCatalog, empty?: string): Choice {
+function slotChoice(
+  slot: ModelSlot,
+  slots: ModelSlots,
+  catalog: ModelCatalog,
+  vendors: SlotPickerProps["vendors"],
+  empty?: string,
+): Choice {
   const { agent, claude, codex } = slots;
   if (slot === "main" && agent) {
     const can =
@@ -98,7 +105,7 @@ function slotChoice(slot: ModelSlot, slots: ModelSlots, catalog: ModelCatalog, e
   const value = slots[slot];
   if (value)
     return {
-      logo: { app: MODEL_LOGOS[value.model.vendor] ?? null, name: vendorLabel(value.model.vendor) },
+      logo: { app: MODEL_LOGOS[value.model.vendor] ?? null, name: providerLabel(providerOf(value.model), vendors) },
       name: modelLabel(value.model.model),
       options: effortLabel(value, catalog),
       fast: value.speed === "fast" && supportsFast(value.model, catalog),
@@ -106,7 +113,7 @@ function slotChoice(slot: ModelSlot, slots: ModelSlots, catalog: ModelCatalog, e
   // The Coding Agent never does background work: the Main Model below it does.
   if (slot === "background" && slots.main)
     return agent
-      ? slotChoice("main", { ...slots, agent: undefined }, catalog)
+      ? slotChoice("main", { ...slots, agent: undefined }, catalog, vendors)
       : { name: empty!, options: modelLabel(slots.main.model.model) };
   return { name: slot === "backup" ? empty! : "Choose a model" };
 }
@@ -257,7 +264,7 @@ export function SlotCards({ slots, used, vendors, open, onOpen, ...picker }: Slo
       {CARDS.map((card) => {
         const own = slots[card.slot] ?? (card.slot === "main" ? slots.agent : undefined);
         const inUse = used ?? slots;
-        const choice = slotChoice(card.slot, inUse, catalog, card.empty);
+        const choice = slotChoice(card.slot, inUse, catalog, vendors, card.empty);
         const model = card.slot === "main" && inUse.agent ? null : inUse[card.slot]?.model;
         const stop = model && modelStopText(model, catalog);
         const body = (

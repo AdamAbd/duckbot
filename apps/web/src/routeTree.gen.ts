@@ -63,6 +63,7 @@ import { Route as ApiRTokenRouteImport } from './routes/api/r.$token'
 import { Route as ApiReportsIdRouteImport } from './routes/api/reports.$id'
 import { Route as ApiRunsPauseAllRouteImport } from './routes/api/runs.pause-all'
 import { Route as ApiSettingsConfirmRouteImport } from './routes/api/settings.confirm'
+import { Route as ApiSettingsCustomProvidersRouteImport } from './routes/api/settings.custom-providers'
 import { Route as ApiSettingsModelsRouteImport } from './routes/api/settings.models'
 import { Route as ApiSettingsNotificationsRouteImport } from './routes/api/settings.notifications'
 import { Route as ApiSettingsPasswordRouteImport } from './routes/api/settings.password'
@@ -120,6 +121,8 @@ import { Route as ApiMcpIdSignInRouteImport } from './routes/api/mcp.$id.sign-in
 import { Route as ApiMcpIdToolsRouteImport } from './routes/api/mcp.$id.tools'
 import { Route as ApiMcpSignInsIdRouteImport } from './routes/api/mcp.sign-ins.$id'
 import { Route as ApiSettingsConfirmProviderRouteImport } from './routes/api/settings.confirm.provider'
+import { Route as ApiSettingsCustomProvidersIdRouteImport } from './routes/api/settings.custom-providers.$id'
+import { Route as ApiSettingsCustomProvidersCancelRouteImport } from './routes/api/settings.custom-providers.cancel'
 import { Route as ApiSettingsModelsCatalogRouteImport } from './routes/api/settings.models.catalog'
 import { Route as ApiSettingsModelsFavoritesRouteImport } from './routes/api/settings.models.favorites'
 import { Route as ApiSettingsVendorsVendorRouteImport } from './routes/api/settings.vendors.$vendor'
@@ -437,6 +440,12 @@ const ApiSettingsConfirmRoute = ApiSettingsConfirmRouteImport.update({
   path: '/api/settings/confirm',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSettingsCustomProvidersRoute =
+  ApiSettingsCustomProvidersRouteImport.update({
+    id: '/api/settings/custom-providers',
+    path: '/api/settings/custom-providers',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiSettingsModelsRoute = ApiSettingsModelsRouteImport.update({
   id: '/api/settings/models',
   path: '/api/settings/models',
@@ -733,6 +742,18 @@ const ApiSettingsConfirmProviderRoute =
     id: '/provider',
     path: '/provider',
     getParentRoute: () => ApiSettingsConfirmRoute,
+  } as any)
+const ApiSettingsCustomProvidersIdRoute =
+  ApiSettingsCustomProvidersIdRouteImport.update({
+    id: '/$id',
+    path: '/$id',
+    getParentRoute: () => ApiSettingsCustomProvidersRoute,
+  } as any)
+const ApiSettingsCustomProvidersCancelRoute =
+  ApiSettingsCustomProvidersCancelRouteImport.update({
+    id: '/cancel',
+    path: '/cancel',
+    getParentRoute: () => ApiSettingsCustomProvidersRoute,
   } as any)
 const ApiSettingsModelsCatalogRoute =
   ApiSettingsModelsCatalogRouteImport.update({
@@ -1037,6 +1058,7 @@ export interface FileRoutesByFullPath {
   '/api/reports/$id': typeof ApiReportsIdRoute
   '/api/runs/pause-all': typeof ApiRunsPauseAllRoute
   '/api/settings/confirm': typeof ApiSettingsConfirmRouteWithChildren
+  '/api/settings/custom-providers': typeof ApiSettingsCustomProvidersRouteWithChildren
   '/api/settings/models': typeof ApiSettingsModelsRouteWithChildren
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
   '/api/settings/password': typeof ApiSettingsPasswordRoute
@@ -1094,6 +1116,8 @@ export interface FileRoutesByFullPath {
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
   '/api/settings/confirm/provider': typeof ApiSettingsConfirmProviderRoute
+  '/api/settings/custom-providers/$id': typeof ApiSettingsCustomProvidersIdRoute
+  '/api/settings/custom-providers/cancel': typeof ApiSettingsCustomProvidersCancelRoute
   '/api/settings/models/catalog': typeof ApiSettingsModelsCatalogRoute
   '/api/settings/models/favorites': typeof ApiSettingsModelsFavoritesRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
@@ -1194,6 +1218,7 @@ export interface FileRoutesByTo {
   '/api/reports/$id': typeof ApiReportsIdRoute
   '/api/runs/pause-all': typeof ApiRunsPauseAllRoute
   '/api/settings/confirm': typeof ApiSettingsConfirmRouteWithChildren
+  '/api/settings/custom-providers': typeof ApiSettingsCustomProvidersRouteWithChildren
   '/api/settings/models': typeof ApiSettingsModelsRouteWithChildren
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
   '/api/settings/password': typeof ApiSettingsPasswordRoute
@@ -1251,6 +1276,8 @@ export interface FileRoutesByTo {
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
   '/api/settings/confirm/provider': typeof ApiSettingsConfirmProviderRoute
+  '/api/settings/custom-providers/$id': typeof ApiSettingsCustomProvidersIdRoute
+  '/api/settings/custom-providers/cancel': typeof ApiSettingsCustomProvidersCancelRoute
   '/api/settings/models/catalog': typeof ApiSettingsModelsCatalogRoute
   '/api/settings/models/favorites': typeof ApiSettingsModelsFavoritesRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
@@ -1352,6 +1379,7 @@ export interface FileRoutesById {
   '/api/reports/$id': typeof ApiReportsIdRoute
   '/api/runs/pause-all': typeof ApiRunsPauseAllRoute
   '/api/settings/confirm': typeof ApiSettingsConfirmRouteWithChildren
+  '/api/settings/custom-providers': typeof ApiSettingsCustomProvidersRouteWithChildren
   '/api/settings/models': typeof ApiSettingsModelsRouteWithChildren
   '/api/settings/notifications': typeof ApiSettingsNotificationsRoute
   '/api/settings/password': typeof ApiSettingsPasswordRoute
@@ -1409,6 +1437,8 @@ export interface FileRoutesById {
   '/api/mcp/$id/tools': typeof ApiMcpIdToolsRoute
   '/api/mcp/sign-ins/$id': typeof ApiMcpSignInsIdRoute
   '/api/settings/confirm/provider': typeof ApiSettingsConfirmProviderRoute
+  '/api/settings/custom-providers/$id': typeof ApiSettingsCustomProvidersIdRoute
+  '/api/settings/custom-providers/cancel': typeof ApiSettingsCustomProvidersCancelRoute
   '/api/settings/models/catalog': typeof ApiSettingsModelsCatalogRoute
   '/api/settings/models/favorites': typeof ApiSettingsModelsFavoritesRoute
   '/api/settings/vendors/$vendor': typeof ApiSettingsVendorsVendorRoute
@@ -1511,6 +1541,7 @@ export interface FileRouteTypes {
     | '/api/reports/$id'
     | '/api/runs/pause-all'
     | '/api/settings/confirm'
+    | '/api/settings/custom-providers'
     | '/api/settings/models'
     | '/api/settings/notifications'
     | '/api/settings/password'
@@ -1568,6 +1599,8 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
     | '/api/settings/confirm/provider'
+    | '/api/settings/custom-providers/$id'
+    | '/api/settings/custom-providers/cancel'
     | '/api/settings/models/catalog'
     | '/api/settings/models/favorites'
     | '/api/settings/vendors/$vendor'
@@ -1668,6 +1701,7 @@ export interface FileRouteTypes {
     | '/api/reports/$id'
     | '/api/runs/pause-all'
     | '/api/settings/confirm'
+    | '/api/settings/custom-providers'
     | '/api/settings/models'
     | '/api/settings/notifications'
     | '/api/settings/password'
@@ -1725,6 +1759,8 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
     | '/api/settings/confirm/provider'
+    | '/api/settings/custom-providers/$id'
+    | '/api/settings/custom-providers/cancel'
     | '/api/settings/models/catalog'
     | '/api/settings/models/favorites'
     | '/api/settings/vendors/$vendor'
@@ -1825,6 +1861,7 @@ export interface FileRouteTypes {
     | '/api/reports/$id'
     | '/api/runs/pause-all'
     | '/api/settings/confirm'
+    | '/api/settings/custom-providers'
     | '/api/settings/models'
     | '/api/settings/notifications'
     | '/api/settings/password'
@@ -1882,6 +1919,8 @@ export interface FileRouteTypes {
     | '/api/mcp/$id/tools'
     | '/api/mcp/sign-ins/$id'
     | '/api/settings/confirm/provider'
+    | '/api/settings/custom-providers/$id'
+    | '/api/settings/custom-providers/cancel'
     | '/api/settings/models/catalog'
     | '/api/settings/models/favorites'
     | '/api/settings/vendors/$vendor'
@@ -1966,6 +2005,7 @@ export interface RootRouteChildren {
   ApiRTokenRoute: typeof ApiRTokenRoute
   ApiRunsPauseAllRoute: typeof ApiRunsPauseAllRoute
   ApiSettingsConfirmRoute: typeof ApiSettingsConfirmRouteWithChildren
+  ApiSettingsCustomProvidersRoute: typeof ApiSettingsCustomProvidersRouteWithChildren
   ApiSettingsModelsRoute: typeof ApiSettingsModelsRouteWithChildren
   ApiSettingsNotificationsRoute: typeof ApiSettingsNotificationsRoute
   ApiSettingsPasswordRoute: typeof ApiSettingsPasswordRoute
@@ -2363,6 +2403,13 @@ declare module '@tanstack/react-router' {
       path: '/api/settings/confirm'
       fullPath: '/api/settings/confirm'
       preLoaderRoute: typeof ApiSettingsConfirmRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/settings/custom-providers': {
+      id: '/api/settings/custom-providers'
+      path: '/api/settings/custom-providers'
+      fullPath: '/api/settings/custom-providers'
+      preLoaderRoute: typeof ApiSettingsCustomProvidersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/settings/models': {
@@ -2763,6 +2810,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/settings/confirm/provider'
       preLoaderRoute: typeof ApiSettingsConfirmProviderRouteImport
       parentRoute: typeof ApiSettingsConfirmRoute
+    }
+    '/api/settings/custom-providers/$id': {
+      id: '/api/settings/custom-providers/$id'
+      path: '/$id'
+      fullPath: '/api/settings/custom-providers/$id'
+      preLoaderRoute: typeof ApiSettingsCustomProvidersIdRouteImport
+      parentRoute: typeof ApiSettingsCustomProvidersRoute
+    }
+    '/api/settings/custom-providers/cancel': {
+      id: '/api/settings/custom-providers/cancel'
+      path: '/cancel'
+      fullPath: '/api/settings/custom-providers/cancel'
+      preLoaderRoute: typeof ApiSettingsCustomProvidersCancelRouteImport
+      parentRoute: typeof ApiSettingsCustomProvidersRoute
     }
     '/api/settings/models/catalog': {
       id: '/api/settings/models/catalog'
@@ -3674,6 +3735,23 @@ const ApiSettingsConfirmRouteChildren: ApiSettingsConfirmRouteChildren = {
 const ApiSettingsConfirmRouteWithChildren =
   ApiSettingsConfirmRoute._addFileChildren(ApiSettingsConfirmRouteChildren)
 
+interface ApiSettingsCustomProvidersRouteChildren {
+  ApiSettingsCustomProvidersIdRoute: typeof ApiSettingsCustomProvidersIdRoute
+  ApiSettingsCustomProvidersCancelRoute: typeof ApiSettingsCustomProvidersCancelRoute
+}
+
+const ApiSettingsCustomProvidersRouteChildren: ApiSettingsCustomProvidersRouteChildren =
+  {
+    ApiSettingsCustomProvidersIdRoute: ApiSettingsCustomProvidersIdRoute,
+    ApiSettingsCustomProvidersCancelRoute:
+      ApiSettingsCustomProvidersCancelRoute,
+  }
+
+const ApiSettingsCustomProvidersRouteWithChildren =
+  ApiSettingsCustomProvidersRoute._addFileChildren(
+    ApiSettingsCustomProvidersRouteChildren,
+  )
+
 interface ApiSettingsModelsRouteChildren {
   ApiSettingsModelsCatalogRoute: typeof ApiSettingsModelsCatalogRoute
   ApiSettingsModelsFavoritesRoute: typeof ApiSettingsModelsFavoritesRoute
@@ -3770,6 +3848,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiRTokenRoute: ApiRTokenRoute,
   ApiRunsPauseAllRoute: ApiRunsPauseAllRoute,
   ApiSettingsConfirmRoute: ApiSettingsConfirmRouteWithChildren,
+  ApiSettingsCustomProvidersRoute: ApiSettingsCustomProvidersRouteWithChildren,
   ApiSettingsModelsRoute: ApiSettingsModelsRouteWithChildren,
   ApiSettingsNotificationsRoute: ApiSettingsNotificationsRoute,
   ApiSettingsPasswordRoute: ApiSettingsPasswordRoute,

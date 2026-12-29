@@ -6,11 +6,13 @@ import {
   EFFORT_LABELS,
   effortForNewModel,
   effortOf,
+  entryProvider,
   isAdvancedSlot,
   modelKey,
   modelType,
   nearestEffort,
   OFFERED_SLOT_VENDORS,
+  providerOf,
   sameEffortAs,
   slotEffort,
   SPEECH_ONLY_VENDORS,
@@ -50,7 +52,7 @@ function pickerModels(
   const on = visibleModels(v, catalog)
     .filter((m) => m.type === type && m.enabled)
     .map((m) => m.id);
-  const used = current?.vendor === v.vendor && !on.includes(current.model) ? current : null;
+  const used = current && providerOf(current) === entryProvider(v) && !on.includes(current.model) ? current : null;
   const listed = v.models.find((m) => m.id === used?.model)?.type;
   return used && modelType(used, catalog, listed) === type ? [used.model, ...on] : on;
 }
@@ -121,12 +123,15 @@ export function SlotPicker({
     setFrozen(null);
   };
   // The provider of a saved Model goes away with this Model.
-  const gone = picked !== null && picked !== FAVORITES && !isAgent(picked) && !vendors.some((v) => v.vendor === picked);
-  const source = (gone ? null : picked) ?? (agent ? AGENT + agent : (current?.vendor ?? vendors[0]?.vendor ?? ""));
+  const gone =
+    picked !== null && picked !== FAVORITES && !isAgent(picked) && !vendors.some((v) => entryProvider(v) === picked);
+  const source =
+    (gone ? null : picked) ??
+    (agent ? AGENT + agent : current ? providerOf(current) : vendors[0] ? entryProvider(vendors[0]) : "");
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searching = words.length > 0;
   const favoritesPane = !searching && source === FAVORITES;
-  const vendor = vendors.find((v) => v.vendor === source);
+  const vendor = vendors.find((v) => entryProvider(v) === source);
 
   const setModel = (model: ModelRef | null | undefined) =>
     onChange((saved) => {
@@ -224,7 +229,7 @@ export function SlotPicker({
         </ToggleGroupItem>
       ) : null}
       {vendors.map((v) => (
-        <ToggleGroupItem key={v.vendor} value={v.vendor} aria-label={v.label} className={round}>
+        <ToggleGroupItem key={entryProvider(v)} value={entryProvider(v)} aria-label={v.label} className={round}>
           <Logo app={MODEL_LOGOS[v.vendor] ?? null} name={v.label} />
         </ToggleGroupItem>
       ))}
@@ -340,7 +345,7 @@ export function SlotPicker({
       ) : null}
       {rows.length === 0 && !searching && vendor ? (
         <InlineEmpty title="No models on">
-          <Button variant="outline" onClick={() => onOpenProvider(vendor.vendor)}>
+          <Button variant="outline" onClick={() => onOpenProvider(entryProvider(vendor))}>
             Open {vendor.label}
           </Button>
         </InlineEmpty>
