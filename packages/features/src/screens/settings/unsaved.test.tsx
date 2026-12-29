@@ -431,6 +431,7 @@ describe("without a connection", () => {
     ["Skills", "settings=skills", ["listSkills"]],
     ["Vault", "settings=vault", ["listSecrets", "getVaultStatus"]],
     ["Usage", "settings=usage", ["getUsage"]],
+    ["Notifications", "settings=notifications", ["getNotificationSettings"]],
     ["Computers", "settings=computers", ["getComputers"]],
     ["Policy of a Bot", "panel=policy", ["getBotSettings"]],
     ["Models of a Bot", "panel=profile&view=models", ["getBotSettings", "getModelSlots", "listVendors"]],
@@ -458,7 +459,7 @@ describe("the place to allow notifications", () => {
   it("is the site settings of the browser on web", async () => {
     const push = { permission: () => "denied", isSubscribed: async () => false } as unknown as Platform["push"];
     await open(PAGE, settings, { push });
-    expect(await screen.findByText("Allow notifications for this site in the browser site settings.")).toBeTruthy();
+    expect(await screen.findByText("Allow them in the site settings of this browser.")).toBeTruthy();
   });
 
   it("is the notification settings of the system on Desktop", async () => {
@@ -468,7 +469,7 @@ describe("the place to allow notifications", () => {
 
   it("is the phone settings on mobile", async () => {
     await open(PAGE, settings, { kind: "mobile", phonePush: async () => "denied" });
-    expect(await screen.findByText("Allow notifications in your phone settings.")).toBeTruthy();
+    expect(await screen.findByText("Allow them for Duck Bot in your phone settings.")).toBeTruthy();
   });
 });
 

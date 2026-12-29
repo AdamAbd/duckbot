@@ -23,3 +23,13 @@ export const LAYOUT = {
   sidebar: tokens.size.sidebar,
   header: tokens.size.header,
 } as const;
+
+/**
+ * The pictures of Settings > Notifications (Figma `Feature / Notifications / Choice`): the background, then the
+ * three circles from large to small. They are the same in the dark Theme.
+ */
+export const NOTIFICATION_TINT = {
+  "needs-you": ["#dce7f1", "#cdddeb", "#bcd1e4", "#a8c3db"],
+  everything: ["#f8efd3", "#f4e7bd", "#efdda2", "#e9d084"],
+  nothing: ["#f1f1ef", "#e9e9e8", "#e2e2e0", "#d9d9d7"],
+} as const;

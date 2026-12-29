@@ -66,7 +66,7 @@ export function SettingsHost({ onSignedOut }: SettingsHostProps) {
 
 function OpenSettings({
   tabs,
-  view: { tab, page, params, section },
+  view: { tab, page, params },
   onSignedOut,
 }: SettingsHostProps & { tabs: readonly SettingsTab[]; view: SettingsView }) {
   const nav = useOverlayNavigation();
@@ -134,7 +134,7 @@ function OpenSettings({
         onLogOut={logOut}
       >
         <UnsavedPlace value={place}>
-          <page.Page params={params} section={section} open={open} onSignedOut={signedOut} />
+          <page.Page params={params} open={open} onSignedOut={signedOut} />
         </UnsavedPlace>
         {question}
       </SettingsModal>

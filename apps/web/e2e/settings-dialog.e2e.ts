@@ -258,62 +258,26 @@ it("fills a narrow window with the list or one page, and moves the focus with th
 it.each([
   [1440, 900, "Close"],
   [390, 844, "Back"],
-])("keeps the header in view for a link to a section at %i px", (width, height, control) => {
+])("opens the tab Notifications for the old link to its section in Account at %i px", (width, height, control) => {
   b.viewport(width, height);
   b.open(`${servers.webUrl}${CHAT}?settings=account#notifications`);
-  // The page scrolls to the section. The window itself must not scroll.
-  b.waitFor(`(() => {
-    const section = document.getElementById("notifications")?.getBoundingClientRect();
-    return !!section && section.top >= 0 && section.bottom <= innerHeight;
-  })()`);
+  b.waitFor(`${SETTINGS}?.querySelector("h2")?.textContent === "Notifications"`);
+  b.waitFor(`${SETTINGS}.querySelectorAll('[role="radio"]').length === 3`);
   settle();
   expect(
     b.js(`(() => {
       const top = ${SETTINGS}.getBoundingClientRect().top;
       const button = ${SETTINGS}.querySelector('[aria-label="${control}"]').getBoundingClientRect();
-      return [${SETTINGS}.scrollTop, button.top >= top];
+      const cards = [...${SETTINGS}.querySelectorAll('[role="radiogroup"] label')].map((e) => e.getBoundingClientRect());
+      return [
+        ${SETTINGS}.scrollTop,
+        button.top >= top,
+        cards.every((card) => card.top === cards[0].top && card.left >= 0 && card.right <= innerWidth),
+        ${SETTINGS}.innerText.includes("Ways to sign in"),
+      ];
     })()`),
-  ).toEqual([0, true]);
-  b.viewport(1440, 900);
-});
-
-it("keeps the section of a link in view when the sections above it load later", () => {
-  b.viewport(390, 844);
-  b.open(`${servers.webUrl}${CHAT}`);
-  b.waitFor(`!!document.querySelector('[contenteditable="true"]')`);
-  // Chrome keeps the place by itself (scroll anchoring). Not each WebView does.
-  b.js(`(() => {
-    const style = document.createElement("style");
-    style.textContent = "* { overflow-anchor: none !important }";
-    document.head.append(style);
-    const load = window.fetch;
-    window.fetch = async (...args) => {
-      const path = new URL(String(args[0]?.url ?? args[0]), location.href).pathname;
-      if (path.endsWith("/list-accounts") || path === "/api/email") await new Promise((done) => setTimeout(done, 1500));
-      return load(...args);
-    };
-    history.pushState({}, "", "?settings=account#notifications");
-    return true;
-  })()`);
-  const inView = `(() => {
-    const section = document.getElementById("notifications")?.getBoundingClientRect();
-    return !!section && section.top >= 0 && section.bottom <= innerHeight;
-  })()`;
-  b.waitFor(inView);
-  expect(b.js<boolean>(`${SETTINGS}.innerText.includes("Allowed senders")`)).toBe(false);
-  b.waitFor(`["Email and password only", "Allowed senders"].every((text) => ${SETTINGS}.innerText.includes(text))`);
-  settle();
-  expect(b.js<boolean>(inView)).toBe(true);
-  // After the User scrolls, a change of the page does not take the User back.
-  b.js(`(() => {
-    const page = document.getElementById("notifications").parentElement;
-    page.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
-    page.parentElement.scrollTop = 0;
-    page.style.paddingBottom = "80px";
-    return true;
-  })()`);
-  settle();
-  expect(b.js<boolean>(inView)).toBe(false);
+  ).toEqual([0, true, true, false]);
+  b.screenshot(join(SHOTS, `notifications-${width}.png`));
   b.viewport(1440, 900);
 });
 

@@ -1,4 +1,4 @@
-import { useAgents, useDevices, useMe, usePlatform } from "@duckbot/data";
+import { useAgents, useDevices, useMe } from "@duckbot/data";
 import {
   Alert,
   AlertDescription,
@@ -10,164 +10,21 @@ import {
   Button,
   Icon,
   ListSection,
-  PLATFORM,
   Skeleton,
-  Switch,
   Text,
-  toast,
 } from "@duckbot/ui";
-import { BellOff, KeyRound, MonitorSmartphone, Pencil, Terminal, TriangleAlert } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { KeyRound, MonitorSmartphone, Pencil, Terminal, TriangleAlert } from "lucide-react";
 import { useAccountPictureUrl } from "../../../app/account-picture";
 import { useFeaturesConfig } from "../../../app/config";
 import { initials } from "../../../app/initials";
 import { useConfirmIdentity } from "../confirm-identity";
-import { useNotificationSettings } from "../notifications";
-import { ErrorState, LoadingRows, RetryButton, SaveError, failedToLoad, showError } from "../parts";
+import { RetryButton, failedToLoad, showError } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { useLogOut } from "../unsaved";
 import { EmailSection } from "./email";
 import { NameAndPictureDialog } from "./name-and-picture";
 import { useLinkMethod } from "./sign-in-methods";
 import { inSentence, useSignInMethods } from "./use-sign-in-methods";
-
-export function NotificationsSection({ focus, standalone = false }: { focus: boolean; standalone?: boolean }) {
-  const n = useNotificationSettings();
-  const openSettings = usePlatform().openNotificationSettings;
-  const ref = useRef<HTMLDivElement>(null);
-  const unblock = async () => {
-    if (openSettings) await openSettings().catch(() => toast.error("Could not open the phone settings. Try again."));
-    else if (!n.checkPermission()) toast.error("Notifications are still blocked in this browser.");
-  };
-  useEffect(() => {
-    // Web: bring the section into view (native lists start at the top).
-    const section = ref.current;
-    if (!focus || (PLATFORM as string) !== "web" || !section?.scrollIntoView) return;
-    const show = () => section.scrollIntoView({ block: "start" });
-    show();
-    // The sections above can load later and move this one away. Follow it until the User does something.
-    if (typeof ResizeObserver === "undefined" || !section.parentElement) return;
-    const page = new ResizeObserver(show);
-    page.observe(section.parentElement);
-    const inputs = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
-    const stop = () => {
-      page.disconnect();
-      for (const type of inputs) window.removeEventListener(type, stop, true);
-    };
-    for (const type of inputs) window.addEventListener(type, stop, true);
-    return stop;
-  }, [focus, n.preferences.isLoading]);
-  if (n.preferences.isLoading) return <LoadingRows />;
-  if (!n.preferences.data) return <ErrorState error={n.preferences.error} onRetry={() => n.preferences.refetch()} />;
-  return (
-    <Box ref={ref} id="notifications" className="flex scroll-mt-4 flex-col gap-3">
-      {n.blocked ? (
-        <Alert variant="warning">
-          <Icon as={BellOff} />
-          <AlertTitle>Notifications are blocked</AlertTitle>
-          <AlertDescription>
-            {n.mobile
-              ? "Allow notifications in your phone settings."
-              : "Allow notifications for this site in the browser site settings."}
-          </AlertDescription>
-          <Box className="col-start-2 mt-2 flex flex-row">
-            <Button variant="outline" size="sm" onClick={() => void unblock()}>
-              {openSettings ? "Open settings" : "Check again"}
-            </Button>
-          </Box>
-        </Alert>
-      ) : null}
-      <ListSection
-        legend={standalone ? undefined : "Notifications"}
-        items={[
-          {
-            id: "device",
-            title: n.device.title,
-            description: n.unsupported
-              ? n.mobile
-                ? "Push notifications are unavailable on this phone."
-                : "This browser does not support notifications."
-              : n.device.description,
-            actions: (
-              <Switch
-                aria-label={n.device.title}
-                checked={n.deviceOn}
-                disabled={n.blocked || n.unsupported || n.pending}
-                onCheckedChange={(on: boolean) => void n.setDeviceEnabled(on)}
-              />
-            ),
-          },
-        ]}
-      />
-      {n.failed && !n.blocked && !n.unsupported ? (
-        <SaveError
-          retryLabel="Retry"
-          retryName="Retry device update"
-          pending={n.pending}
-          onRetry={() => void n.retryDevice()}
-        >
-          Could not update this device.
-        </SaveError>
-      ) : null}
-      {n.save.error ? (
-        <SaveError
-          retryLabel="Retry"
-          retryName="Retry saving preferences"
-          pending={n.save.isPending}
-          onRetry={() => {
-            if (n.save.variables) n.save.mutate(n.save.variables);
-          }}
-        >
-          Could not save your notification settings.
-        </SaveError>
-      ) : null}
-      <Text className="text-sm text-muted-foreground">
-        These events apply to your account. You can change them even when notifications are off on this device.
-      </Text>
-      <ListSection
-        legend="Account events"
-        items={[
-          {
-            id: "needs-you",
-            title: <Text as="span">Needs you</Text>,
-            description: "Approvals, Secret requests, and Missed Runs.",
-            actions: (
-              <Switch
-                aria-label="Needs you"
-                checked={n.preferences.data.needsYou}
-                disabled={n.save.isPending}
-                onCheckedChange={(on: boolean) => n.save.mutate({ needsYou: on })}
-              />
-            ),
-          },
-          {
-            id: "done",
-            title: <Text as="span">Done while you were away</Text>,
-            description: "Results from Routines and Channels.",
-            actions: (
-              <Switch
-                aria-label="Done while you were away"
-                checked={n.preferences.data.doneWhileAway}
-                disabled={n.save.isPending}
-                onCheckedChange={(on: boolean) => n.save.mutate({ doneWhileAway: on })}
-              />
-            ),
-          },
-          {
-            id: "run-started",
-            title: (
-              <Text as="span" className="text-muted-foreground">
-                Run started on a Desktop
-              </Text>
-            ),
-            description: "Always on. Every remote-started Run is announced on that Desktop.",
-            actions: <Switch aria-label="Run started on a Desktop" checked disabled />,
-          },
-        ]}
-      />
-    </Box>
-  );
-}
 
 /** Account does not load: nothing here is certain, but the User can still log out. */
 function LoadFailed({ onRetry }: { onRetry: () => unknown }) {
@@ -239,12 +96,7 @@ function methodNames(titles: string[]): string {
   return titles.map((t, i) => (i > 0 && t === "Email and password" ? "email and password" : t)).join(", ");
 }
 
-export function AccountPage({
-  params,
-  section,
-  open,
-  onSignedOut,
-}: Pick<SettingsPageProps, "params" | "section" | "open" | "onSignedOut">) {
+export function AccountPage({ params, open, onSignedOut }: Pick<SettingsPageProps, "params" | "open" | "onSignedOut">) {
   const me = useMe();
   const { accounts, methods } = useSignInMethods();
   const agents = useAgents();
@@ -364,7 +216,6 @@ export function AccountPage({
         ]}
       />
       {logOutCard}
-      <NotificationsSection focus={section === "notifications"} />
       {params["edit"] === "name" && user ? (
         <NameAndPictureDialog
           name={user.name}

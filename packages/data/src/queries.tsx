@@ -1930,7 +1930,8 @@ export function usePushDevice() {
   const enable = useCallback(async () => {
     if (!platform.push) return false;
     const { publicKey } = await api.vapidKey();
-    if (!publicKey) return false;
+    // The User did not refuse: this server has no Web Push.
+    if (!publicKey) throw new Error("No Web Push on this server");
     const sub = await platform.push.subscribe(publicKey);
     setPermission(platform.push.permission());
     if (!sub) return false;

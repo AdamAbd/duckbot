@@ -252,16 +252,16 @@ These rules apply to all groups today:
 
 [Gap brief](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2255-421929)
 
-- **Routes:** `?settings=notifications`. On web and Desktop it opens the section in Account, also with `?settings=account#notifications`. Mobile has its own page.
+- **Routes:** `?settings=notifications` on each Surface. The old address `?settings=account#notifications` opens it too.
 - **Planned routes:** `?settings=notifications` with `&edit=quiet-hours` (M43), `?settings=notifications&view=telegram` (M27).
-- **Actions:** Turn on this device. Select `Needs you` and `Done while you were away`. Approve or Deny from an alert on web, Desktop, and Android. Open Desk from an alert. PR #97 makes `Approve` open Desk for a Routine change.
+- **Actions:** Turn on this device. Select `Needs you`, `Everything`, or `Nothing`. Approve or Deny from an alert on web, Desktop, and Android. Open Desk from an alert. PR #97 makes `Approve` open Desk for a Routine change.
 - **Recovery today:**
-  - `Retry`: the preferences, a failed save, and a device that does not register.
+  - `Retry`: the preferences, a failed save (one Toast, and the last choice comes back), and a device that does not register.
   - `Denied`: a blocked permission shows one action: `Open settings` in the mobile app, or `Check again` on web. An unsupported device shows a text.
   - A failed answer opens Desk on web. Mobile says `Couldn't answer. Open Desk to try again.` or `That request was already answered.`
 - **Missing states:**
   - Desktop alerts on each page, alerts for results, device list, quiet hours, and a test alert: M43.
-  - New design for loading, load error, and failed save. An offline answer: M43.
+  - An offline answer: M43.
   - Bot name on Android, and an alert that waits for an offline phone: M25. iPhone alerts: M26. Telegram: M27.
 
 ### 14 · Page recovery

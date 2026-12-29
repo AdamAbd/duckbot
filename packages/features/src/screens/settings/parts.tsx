@@ -61,6 +61,34 @@ export function errorMessage(error: unknown, fallback = "Something went wrong. T
 /** A failed action that has no field: the error shows in a Toast. */
 export const showError = (error: unknown) => toast.error(errorMessage(error));
 
+/** The last save of each setting, and the Toast of its failure. */
+const lastSaves = new Map<string, { toast?: string | number }>();
+
+/**
+ * Saves a choice that shows at once. A failure shows one Toast with `Try again`. A newer save of the same `key`
+ * closes that Toast, and an older failure does not show after it.
+ */
+export function saveOrToast(options: {
+  key: string;
+  title: string;
+  description: (error: unknown) => string;
+  /** `mutateAsync`: the callbacks of `mutate` do not run after Settings closes. */
+  save: () => Promise<unknown>;
+}): void {
+  const { key, title, description, save } = options;
+  const before = lastSaves.get(key);
+  if (before?.toast !== undefined) toast.dismiss(before.toast);
+  const now: { toast?: string | number } = {};
+  lastSaves.set(key, now);
+  save().catch((error: unknown) => {
+    if (lastSaves.get(key) !== now) return;
+    now.toast = toast.error(title, {
+      description: description(error),
+      action: { label: "Try again", onClick: () => saveOrToast(options) },
+    });
+  });
+}
+
 export function isConflict(error: unknown): boolean {
   return error instanceof ApiError && error.status === 409;
 }

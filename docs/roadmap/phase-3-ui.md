@@ -144,7 +144,7 @@ The `In the code today` column comes from the code. It names the phase that adde
 | Email | Phase 2: Bot addresses and allowed senders in `Account` | A tab `Email`. The User connects Cloudflare or Resend. Duck Bot gives no addresses ([phase-3-email.md](phase-3-email.md), [ADR 0016](../adr/0016-email-for-bots-byok.md)) | M47 |
 | Admin | Not available | A page `/admin` for the owner only, with analytics and the catalogs of Skills and Bots ([phase-3-admin.md](phase-3-admin.md), [ADR 0017](../adr/0017-admin-owner-only.md)) | M48 |
 | Stopped Skill | Not available | A Skill that the owner stopped is first in the installed list, with the reason and `Remove` ([phase-3-admin.md](phase-3-admin.md#stop-for-everyone)) | M48 |
-| Notifications | Phase 1: a section in `Account`. Phase 2: a separate row on mobile | [phase-3-notifications.md](phase-3-notifications.md) | M43 |
+| Notifications | Phase 1: a section in `Account`. Phase 2: a separate row on mobile | [phase-3-notifications.md](phase-3-notifications.md). The tab with the three cards and the current device (#219) is in the code | M43 |
 
 ### Button states
 
