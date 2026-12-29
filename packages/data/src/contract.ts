@@ -1162,7 +1162,7 @@ export const API = {
     body: z.union([ConnectMcpAppInput, AddMcpServerInput]),
     response: z.union([McpServerInfo, McpSignIn, McpClientRequest]),
     summary:
-      "Add a server, or connect an App of the catalog (`app`), and discover tools. Tools stay unusable until their class is confirmed. With `signIn`, a server that needs OAuth answers with its sign-in page and saves nothing. When the vendor needs a client ID from the User, the answer asks for it.",
+      "Add a server, or connect an App of the catalog (`app`), and discover tools. Tools stay unusable until their class is confirmed. An App that uses a key needs `key`: it is tested first, and it replaces the key of a connected App. With `signIn`, a server that needs OAuth answers with its sign-in page and saves nothing. When the vendor needs a client ID from the User, the answer asks for it.",
   }),
   getMcpSignIn: route({
     method: "GET",

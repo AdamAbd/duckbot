@@ -189,29 +189,124 @@ it("asks for the Composio key only for Triggers", async () => {
   expect(addMcpServer).not.toHaveBeenCalled();
 });
 
-const noSignIn = (inComposio: boolean) => ({
+const PAGE = "https://keys.vendor.org/api-keys";
+const withKey = {
   listApps: async () => ({ configured: false, catalog: [NOTION], connections: [] }),
-  getApp: async () => ({ ...DETAILS, mcp: { ...DETAILS.mcp, noSignIn: true, inComposio } }),
+  getApp: async () => ({
+    ...DETAILS,
+    mcp: { ...DETAILS.mcp, key: { page: PAGE, host: "mcp.notion.com" }, inComposio: false },
+  }),
+};
+const KEY_SERVER = { ...SERVER, signedIn: false, authSecretName: "NOTION_KEY" };
+const typeKey = async (value: string) =>
+  fireEvent.change(await screen.findByLabelText("Notion key"), { target: { value } });
+const pressConnect = async () => {
+  await screen.findByText(/You see each tool after you connect/);
+  await press("Connect Notion");
+};
+
+it("asks for the key before it connects, links to the page of the vendor, and opens the tool review", async () => {
+  let added = false;
+  const server = { ...KEY_SERVER, tools: [tool("search", null)] };
+  const addMcpServer = vi.fn(async () => {
+    added = true;
+    return server;
+  });
+  const href = open({ ...withKey, addMcpServer, listMcpServers: async () => (added ? [server] : []) });
+  await pressConnect();
+  const dialog = await screen.findByRole("dialog", { name: "Connect Notion" });
+  expect(addMcpServer).not.toHaveBeenCalled();
+  expect(screen.queryByText("In your Vault")).toBeNull();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Open Notion" }));
+  expect(windowOpen).toHaveBeenCalledWith(PAGE, "_blank", "noopener,noreferrer");
+  await typeKey(" sample-app-key ");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Connect" }));
+  await waitFor(() => expect(href.current).toContain("mcp=mcp_1"));
+  expect(addMcpServer).toHaveBeenCalledExactlyOnceWith({
+    app: "notion",
+    signIn: "web",
+    key: { value: "sample-app-key" },
+  });
+  expect(await screen.findByLabelText("search action class")).toBeTruthy();
 });
 
-it("connects an App without a sign-in in one step, and opens the tool review", async () => {
-  let added = false;
-  const server = { ...SERVER, signedIn: false, tools: [tool("search", null)] };
-  const href = open({
-    ...noSignIn(false),
-    addMcpServer: async () => {
-      added = true;
-      return server;
-    },
-    listMcpServers: async () => (added ? [server] : []),
+it("shows at the field that the key is refused, and connects nothing", async () => {
+  const message = "Notion refused this key. Check the key, or create a new one.";
+  const addMcpServer = vi.fn(async () => Promise.reject(new Error(message)));
+  const href = open({ ...withKey, addMcpServer });
+  await pressConnect();
+  const dialog = await screen.findByRole("dialog", { name: "Connect Notion" });
+  await typeKey("sample wrong key");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Connect" }));
+  expect(await within(dialog).findByText("Enter the key, without spaces.")).toBeTruthy();
+  expect(addMcpServer).not.toHaveBeenCalled();
+  await typeKey("sample-wrong-key");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Connect" }));
+  const error = await within(dialog).findByText(message);
+  const field = screen.getByLabelText<HTMLInputElement>("Notion key");
+  expect(field.getAttribute("aria-describedby")).toBe(error.id);
+  expect(field.value).toBe("");
+  expect(href.current).not.toContain("mcp=");
+});
+
+it("uses a Secret from Vault for the same host only after a click", async () => {
+  const secret = (name: string, host: string) => ({
+    id: `sec_${name}`,
+    name,
+    kind: "tool",
+    backend: "built-in",
+    vendor: null,
+    binding: { host, header: "authorization", scheme: "Bearer " },
+    hint: "••••ey-1",
+    lastUsedOn: null,
+    available: true,
+    createdAt: NOW,
+    updatedAt: NOW,
   });
-  await screen.findByText(/You see each tool after you connect/);
-  expect(screen.queryByText("Through Composio")).toBeNull();
-  await press("Connect Notion");
-  await waitFor(() => expect(href.current).toContain("mcp=mcp_1"));
-  expect(await screen.findByLabelText("search action class")).toBeTruthy();
-  expect(screen.queryByText(/asks you to sign in/)).toBeNull();
-  expect(windowOpen).not.toHaveBeenCalled();
+  const addMcpServer = vi.fn(async () => KEY_SERVER);
+  open({
+    ...withKey,
+    addMcpServer,
+    listSecrets: async () => [secret("OLD_KEY", "mcp.notion.com"), secret("OTHER", "mcp.other.org")],
+  });
+  await pressConnect();
+  await screen.findByText("In your Vault");
+  expect(screen.queryByRole("button", { name: "Use OTHER" })).toBeNull();
+  expect(addMcpServer).not.toHaveBeenCalled();
+  await press("Use OLD_KEY");
+  await waitFor(() =>
+    expect(addMcpServer).toHaveBeenCalledExactlyOnceWith({ app: "notion", signIn: "web", key: { secret: "OLD_KEY" } }),
+  );
+});
+
+it("asks for a key when the connection has none, and stays on the page after it", async () => {
+  const addMcpServer = vi.fn(async () => KEY_SERVER);
+  const href = open({
+    ...withKey,
+    addMcpServer,
+    listMcpServers: async () => [{ ...KEY_SERVER, authSecretName: null, status: "needs-sign-in" }],
+  });
+  expect(await screen.findByText("Needs a key")).toBeTruthy();
+  await waitFor(() =>
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add key Notion" }).disabled).toBe(false),
+  );
+  await press("Add key Notion");
+  await typeKey("sample-app-key");
+  await press("Replace");
+  await waitFor(() => expect(addMcpServer).toHaveBeenCalledOnce());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Replace the Notion key" })).toBeNull());
+  expect(href.current).not.toContain("mcp=mcp_1");
+});
+
+it("offers to replace the key of a connected App", async () => {
+  open({ ...withKey, listMcpServers: async () => [KEY_SERVER] });
+  await screen.findByText("To review");
+  const menu = await screen.findByRole("button", { name: "Notion options" });
+  fireEvent.pointerDown(menu, { button: 0, pointerType: "mouse" });
+  fireEvent.mouseDown(menu, { button: 0 });
+  fireEvent.click(menu);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Replace key" }));
+  expect(await screen.findByRole("dialog", { name: "Replace the Notion key" })).toBeTruthy();
 });
 
 it("asks for a client ID on the page of the App", async () => {

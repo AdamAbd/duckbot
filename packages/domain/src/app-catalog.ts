@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { APPS, APP_ORDER } from "./app-catalog.gen";
-import { MCP_APPS, type McpCatalogApp } from "./app-mcp";
+import { MCP_APPS, type McpAppKey, type McpCatalogApp } from "./app-mcp";
 
 /** Categories of the App catalog. An App without one shows only in the full list and in search. */
 export const AppCategory = z.enum(["email", "calendar", "messages", "files", "tasks", "developer", "design", "data"]);
@@ -25,7 +25,7 @@ export interface CatalogApp {
  */
 export type AppOrder = "usage" | "composio";
 
-export { mcpClientPage } from "./app-mcp";
+export { mcpClientPage, type McpAppKey } from "./app-mcp";
 
 const mcpApps = new Map(MCP_APPS.map((app) => [app.toolkit, app]));
 
@@ -33,6 +33,10 @@ const mcpApps = new Map(MCP_APPS.map((app) => [app.toolkit, app]));
 export function mcpApp(toolkit: string): McpCatalogApp | undefined {
   return mcpApps.get(toolkit);
 }
+
+/** How an App takes the key of the User. Undefined: the App uses a sign-in, or it is a custom server. */
+export const mcpAppKey = (toolkit: string | null): McpAppKey | undefined =>
+  toolkit === null ? undefined : mcpApps.get(toolkit)?.mcp.key;
 
 /** Composio has this App. An App with an MCP server can be in both. */
 export const inComposio = (toolkit: string): boolean => APPS.some((app) => app.toolkit === toolkit);

@@ -356,18 +356,27 @@ it.each([
   expect(await api.listMcpServers()).toMatchObject([{ app, status: "connected" }]);
 });
 
-it("connects an App without a sign-in, and shows its tools before a Bot can use one", async () => {
+it("asks for the key of the User, refuses a wrong one at the field, and shows the tools before a Bot can use one", async () => {
   for (const old of await api.listMcpServers()) await api.removeMcpServer(old.id);
   await agent("tab", "t1");
-  await agent("open", `${servers.webUrl}/chat/${BOT}?settings=apps&app=deepwiki`);
+  await agent("open", `${servers.webUrl}/chat/${BOT}?settings=apps&app=context7`);
   await shows("You see each tool after you connect.");
   expect(await text()).not.toContain("Through Composio");
-  await press("Connect DeepWiki");
-  await shows("delete_record");
+  await press("Connect Context7");
+  await until(() => js<boolean>(`!!document.querySelector("#service-key")`), "key field");
+  await agent("fill", "#service-key", "sample-wrong-key-e2e");
+  await agent("press", "Enter");
+  await shows("Context7 refused this key.");
+  expect(await api.listMcpServers()).toEqual([]);
+  await agent("fill", "#service-key", "sample-app-key-1");
+  await agent("press", "Enter");
+  await shows("create_report");
   expect(await address()).toContain("mcp=mcp_");
   const [server] = await api.listMcpServers();
-  expect(server).toMatchObject({ app: "deepwiki", status: "connected", signedIn: false });
-  expect(server!.tools.map((t) => t.actionClass)).toEqual([null, null]);
+  expect(server).toMatchObject({ app: "context7", status: "connected", signedIn: false });
+  expect(server!.tools.map((t) => t.actionClass)).toEqual([null, null, null]);
+  expect(await text()).not.toContain("sample-app-key-1");
+  expect(servers.logs() + disk()).not.toMatch(/sample-(app|wrong)-key/);
   await api.removeMcpServer(server!.id);
 });
 

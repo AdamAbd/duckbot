@@ -35,11 +35,12 @@ const HOSTS: Record<string, string[]> = { "mcp.vendor.org": ["93.184.216.34"], "
 let logs: string[] = [];
 
 function world(user = "user_1", fake = createFakeServices(), storage = fakeDoStorage(), env: Partial<HarnessEnv> = {}) {
-  const sent: Array<{ url: string; authorization: string | null; body: string }> = [];
+  const sent: Array<{ url: string; authorization: string | null; headers: Record<string, string>; body: string }> = [];
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const request = new Request(input, init);
     const body = await request.clone().text();
-    sent.push({ url: request.url, authorization: request.headers.get("authorization"), body });
+    const headers = Object.fromEntries(request.headers);
+    sent.push({ url: request.url, authorization: headers.authorization ?? null, headers, body });
     return fake.handle(request);
   });
   class Hub extends UserHub {
@@ -1148,36 +1149,294 @@ it("refuses a client with an unknown field or a space, and repeats no value", as
   expect(w.sent).toEqual([]);
 });
 
-it.each(["exa", "context7", "deepwiki", "huggingface"])(
-  "connects %s in one step without a sign-in, and no tool works before the review",
-  async (app) => {
-    const w = catalogWorld();
-    expect(await w.hub.appDetails(app)).toMatchObject({ mcp: { noSignIn: true, inComposio: app === "exa" } });
-    const server = (await w.hub.addCustomMcpServer({ app, signIn: "web" }, START)) as McpServerInfo;
-    expect(server).toMatchObject({ app, status: "connected", signedIn: false, url: `${ORIGIN}/${app}/mcp` });
-    expect(server.tools.map((t) => t.actionClass)).toEqual([null, null]);
-    expect(await w.hub.customMcpToolsForTurn()).toEqual([]);
-    await expect(w.hub.callCustomMcpTool(server.id, "lookup", {}, "c1")).rejects.toThrow("not confirmed");
-    await w.hub.confirmCustomMcpTools(server.id, { tools: [{ name: "lookup", actionClass: "read" }] });
-    expect(await w.hub.callCustomMcpTool(server.id, "lookup", {}, "c2")).toBe("record ok (auth )");
-    expect(await w.hub.removeCustomMcpServer(server.id)).toBe(true);
-    await noConnection(w);
-    expect(w.sent.every((x) => x.authorization === null)).toBe(true);
-  },
-);
+const KEY = "sample-app-key-1";
+const KEY_2 = "sample-app-key-2";
+const WRONG = "sample-wrong-key";
 
-it("starts no sign-in when an App without a sign-in asks for one later", async () => {
-  const w = catalogWorld();
-  const server = (await w.hub.addCustomMcpServer({ app: "exa", signIn: "web" }, START)) as McpServerInfo;
+/** The Apps that connect with a key of the User (#283), with a server that acts as the vendor does. */
+function keyWorld(
+  user?: string,
+  fake?: ReturnType<typeof createFakeServices>,
+  storage?: ReturnType<typeof fakeDoStorage>,
+) {
+  const w = world(user, fake, storage, { APP_MCP_BASE_URL: ORIGIN });
+  const add = (app: string, key?: object) =>
+    w.hub.addCustomMcpServer({ app, signIn: "web", key }, START) as Promise<McpServerInfo>;
+  const server = async () => (await w.hub.listCustomMcpServers())[0]!;
+  const names = async () => (await w.hub.listSecrets()).map((s) => s.name);
+  const lookup = (id: string) => w.hub.callCustomMcpTool(id, "lookup", {}, crypto.randomUUID());
+  const connected = async (app = "exa", value = KEY) => {
+    const { id } = await add(app, { value });
+    await w.hub.confirmCustomMcpTools(id, { tools: [{ name: "lookup", actionClass: "read" }] });
+    return id;
+  };
+  const classes = async () => (await server()).tools.map((t) => [t.name, t.actionClass]);
+  const save = (name: string, value: string, host = "mcp.vendor.org") =>
+    w.hub.saveSecret({ name, kind: "tool", vendor: null, binding: { host, header: "authorization" }, value });
+  return { ...w, add, server, names, lookup, connected, classes, save };
+}
+const refusedKey = (name: string) => `[conflict] ${name} refused this key. Check the key, or create a new one.`;
+
+it.each([
+  ["exa", "Exa", "x-api-key", KEY],
+  ["context7", "Context7", "authorization", `Bearer ${KEY}`],
+  ["huggingface", "Hugging Face", "authorization", `Bearer ${KEY}`],
+])("connects %s only with the key of the User, and sends it only to its host", async (app, name, header, sent) => {
+  const w = keyWorld();
+  const details = await w.hub.appDetails(app);
+  expect(details).toMatchObject({ mcp: { key: { host: "mcp.vendor.org" }, inComposio: app === "exa" } });
+  await expect(w.add(app)).rejects.toThrow(`[conflict] ${name} needs a key.`);
+  expect(w.sent).toEqual([]);
+
+  const server = await w.add(app, { value: KEY });
+  expect(server).toMatchObject({ app, status: "connected", signedIn: false, url: `${ORIGIN}/${app}/mcp` });
+  // A key gives more tools here. No Bot has one before the review.
+  expect(server.tools.map((t) => [t.name, t.actionClass])).toEqual([
+    ["lookup", null],
+    ["delete_record", null],
+    ["create_report", null],
+  ]);
+  expect(await w.hub.customMcpToolsForTurn()).toEqual([]);
+  await expect(w.lookup(server.id)).rejects.toThrow("not confirmed");
   await w.hub.confirmCustomMcpTools(server.id, { tools: [{ name: "lookup", actionClass: "read" }] });
-  w.fake.handle = async () => new Response(null, { status: 401 });
-  // The page must show the problem after a call of a Bot too, not only after a refresh.
-  await expect(w.hub.callCustomMcpTool(server.id, "lookup", {}, "c1")).rejects.toThrow();
-  expect(await w.hub.listCustomMcpServers()).toMatchObject([{ status: "error" }]);
-  expect(await w.hub.refreshCustomMcpServer(server.id)).toMatchObject({ status: "error" });
-  await w.hub.removeCustomMcpServer(server.id);
-  await expect(w.hub.addCustomMcpServer({ app: "exa", signIn: "web" }, START)).rejects.toThrow(
-    "[conflict] Exa did not connect. Try again.",
-  );
+  const result = await w.lookup(server.id);
+  expect(result).toMatch(/^record ok \(auth (Bearer )?\[secret\]\)$/);
+  await w.hub.refreshCustomMcpServer(server.id);
+
+  expect(await w.hub.listSecrets()).toMatchObject([
+    { kind: "app", binding: { host: "mcp.vendor.org", header }, hint: "••••ey-1" },
+  ]);
+  for (const x of w.sent) expect([x.url, x.headers[header]]).toEqual([`${ORIGIN}/${app}/mcp`, sent]);
+  for (const x of w.sent) expect(x.body + JSON.stringify({ ...x.headers, [header]: "" })).not.toContain(KEY);
+  const seen = [w.disk(), logs.join("\n"), result, server, await w.server(), await w.hub.customMcpToolsForTurn()];
+  expect(JSON.stringify(seen)).not.toContain(KEY);
+  expect(await w.hub.removeCustomMcpServer(server.id)).toBe(true);
   await noConnection(w);
+});
+
+it.each([
+  ["exa", "Exa"],
+  ["context7", "Context7"],
+  ["huggingface", "Hugging Face"],
+])("refuses a wrong key of %s, says that the key is the problem, and saves nothing", async (app, name) => {
+  const w = keyWorld();
+  await expect(w.add(app, { value: WRONG })).rejects.toThrow(refusedKey(name));
+  await noConnection(w);
+  expect(await w.names()).toEqual([]);
+  expect(w.disk() + logs.join("\n")).not.toContain(WRONG);
+
+  // The same for a new key of a connected App: the old one stays and works.
+  const id = await w.connected(app);
+  await expect(w.add(app, { value: WRONG })).rejects.toThrow(refusedKey(name));
+  expect(await w.server()).toMatchObject({ id, status: "connected" });
+  expect(await w.lookup(id)).toContain("record ok");
+});
+
+it.each([
+  [503, "Exa did not connect. Try again."],
+  [429, "Exa reached its limit for this key. Try again later."],
+])("saves nothing when the server answers a new key with %i", async (status, message) => {
+  const w = keyWorld();
+  w.fake.handle = async () => new Response(null, { status });
+  await expect(w.add("exa", { value: KEY })).rejects.toThrow(`[conflict] ${message}`);
+  await noConnection(w);
+  expect(await w.names()).toEqual([]);
+});
+
+it("does not connect with a key that the vendor accepts, but that cannot read", async () => {
+  const w = keyWorld();
+  const handle = w.fake.handle;
+  w.fake.handle = async (request) => {
+    const body = await request.clone().text();
+    if (!body.includes("tools/call")) return handle(request);
+    const { id } = JSON.parse(body) as { id: number };
+    const text = "web_fetch_exa error (402): No credits left";
+    return Response.json({ jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text }] } });
+  };
+  await expect(w.add("exa", { value: KEY })).rejects.toThrow("Exa could not test this key. Check your account there.");
+  await noConnection(w);
+});
+
+it("refuses a key with a space or for an App with a sign-in, and repeats no value", async () => {
+  const w = keyWorld();
+  for (const [app, key] of [
+    ["exa", { value: "sample key" }],
+    ["exa", { value: KEY, header: "cookie" }],
+    ["notion", { value: KEY }],
+  ] as const) {
+    const error = (await w.add(app, key).catch((e: Error) => e)) as Error;
+    expect(error.message).toMatch(/^\[bad_request\]/);
+    expect(error.message).not.toContain("sample");
+  }
+  expect(w.sent).toEqual([]);
+});
+
+it("never sends the key after a redirect to a different origin", async () => {
+  const w = keyWorld();
+  const id = await w.connected();
+  w.oauth.redirects["/exa/mcp"] = "https://other.vendor.org/exa/mcp";
+  await expect(w.lookup(id)).rejects.toThrow("moved to a different address");
+  await expect(w.add("exa", { value: KEY_2 })).rejects.toThrow("Exa did not connect. Try again.");
+  expect(w.sent.map((x) => new URL(x.url).host)).not.toContain("other.vendor.org");
+});
+
+it("replaces the key: the server, its confirmed tools and its id stay, and only new tools need a review", async () => {
+  const w = keyWorld();
+  const id = await w.connected();
+  const handle = w.fake.handle;
+  // The new key gives one more tool.
+  w.fake.handle = async (request) => {
+    const more = request.headers.get("x-api-key") === KEY_2;
+    const res = await handle(request);
+    if (!more || !(await res.clone().text()).includes('"lookup"')) return res;
+    const body = (await res.json()) as { result: { tools: object[] } };
+    body.result.tools.push({ name: "run_agent", inputSchema: { type: "object" } });
+    return Response.json(body);
+  };
+  expect(await w.add("exa", { value: KEY_2 })).toMatchObject({ id, status: "connected" });
+  expect(await w.classes()).toEqual([
+    ["lookup", "read"],
+    ["delete_record", null],
+    ["create_report", null],
+    ["run_agent", null],
+  ]);
+  expect((await w.hub.customMcpToolsForTurn()).map((t) => t.name)).toEqual(["lookup"]);
+  const from = w.sent.length;
+  await w.lookup(id);
+  expect(new Set(w.sent.slice(from).map((x) => x.headers["x-api-key"]))).toEqual(new Set([KEY_2]));
+  // One Secret: the old value is gone.
+  expect(await w.names()).toEqual(["EXA_API_KEY"]);
+});
+
+it("asks for a new key when the vendor refuses the old one later, and sends it no more", async () => {
+  for (const app of ["exa", "huggingface"]) {
+    const w = keyWorld();
+    const id = await w.connected(app);
+    w.fake.state.appKeys.delete(KEY);
+    const problem = readMcpProblem(await w.lookup(id).catch((e: Error) => e));
+    expect(problem).toMatchObject({ problem: { reason: "not-connected" }, detail: expect.stringContaining("new key") });
+    expect(await w.server()).toMatchObject({ status: "needs-sign-in", signedIn: false });
+    const count = w.sent.length;
+    expect(await w.hub.refreshCustomMcpServer(id)).toMatchObject({ status: "needs-sign-in" });
+    await expect(w.lookup(id)).rejects.toThrow("new key");
+    expect(w.sent).toHaveLength(count);
+    expect(await w.add(app, { value: KEY_2 })).toMatchObject({ id, status: "connected" });
+    expect(await w.lookup(id)).toContain("record ok");
+  }
+});
+
+it("a refusal of the old key does not stop the new one", async () => {
+  const w = keyWorld();
+  const id = await w.connected();
+  const handle = w.fake.handle;
+  w.fake.handle = async (request) => {
+    if (!(await request.clone().text()).includes('"lookup"')) return handle(request);
+    w.fake.handle = handle;
+    w.fake.state.appKeys.delete(KEY);
+    await w.add("exa", { value: KEY_2 });
+    return handle(request);
+  };
+  await expect(w.lookup(id)).rejects.toThrow("new key");
+  expect(await w.server()).toMatchObject({ status: "connected" });
+  expect(await w.lookup(id)).toContain("record ok");
+});
+
+it("a connection without a key from #229 asks for a key, makes no call, and keeps its tools", async () => {
+  const w = keyWorld();
+  const id = await w.connected();
+  w.storage.db.exec("UPDATE mcp_servers SET auth_secret_name = NULL; DELETE FROM secrets");
+  const next = keyWorld("user_1", w.fake, w.storage);
+  expect(await next.server()).toMatchObject({ id, status: "needs-sign-in", signedIn: false });
+  expect((await next.hub.appCatalog()).find((a) => a.toolkit === "exa")).toMatchObject({ connected: false });
+  expect(await next.hub.customMcpToolsForTurn()).toEqual([]);
+  await expect(next.lookup(id)).rejects.toThrow("new key");
+  expect(await next.hub.refreshCustomMcpServer(id)).toMatchObject({ status: "needs-sign-in" });
+  expect(next.sent).toEqual([]);
+  // The Bot switches belong to the id of the server.
+  expect(await next.add("exa", { value: KEY })).toMatchObject({ id, status: "connected" });
+  expect(await next.classes()).toContainEqual(["lookup", "read"]);
+});
+
+it("makes no call after the User deletes the Secret in Vault", async () => {
+  const w = keyWorld();
+  const id = await w.connected();
+  await w.hub.deleteSecret((await w.hub.listSecrets())[0]!.id);
+  const count = w.sent.length;
+  expect(await w.server()).toMatchObject({ status: "needs-sign-in" });
+  await expect(w.lookup(id)).rejects.toThrow("new key");
+  expect(w.sent).toHaveLength(count);
+});
+
+it("uses an old Secret of the User only when they select it, and never changes it", async () => {
+  const w = keyWorld();
+  await w.save("EXA_API_KEY", KEY);
+  await w.save("OTHER_HOST", KEY, "mcp.other.org");
+  await expect(w.add("exa")).rejects.toThrow("needs a key");
+  await expect(w.add("exa", { secret: "OTHER_HOST" })).rejects.toThrow(
+    "This Secret is not in Vault for mcp.vendor.org.",
+  );
+  await expect(w.add("exa", { secret: "NOT_THERE" })).rejects.toThrow("This Secret is not in Vault");
+  expect(w.sent).toEqual([]);
+  // A new key does not replace the Secret with the same name.
+  await w.add("exa", { value: KEY_2 });
+  expect(await w.server()).toMatchObject({ authSecretName: "EXA_API_KEY_2" });
+  const { id } = await w.add("exa", { secret: "EXA_API_KEY" });
+  expect(await w.server()).toMatchObject({ id, authSecretName: "EXA_API_KEY" });
+  // Also not when the App uses it.
+  await w.add("exa", { value: KEY_2 });
+  expect((await w.hub.listSecrets()).find((s) => s.name === "EXA_API_KEY")).toMatchObject({
+    kind: "tool",
+    hint: "••••ey-1",
+  });
+});
+
+it("a limit stops the App only for the User with this key, and two Users share nothing", async () => {
+  const fake = createFakeServices();
+  const a = keyWorld("user_a", fake);
+  const idA = await a.connected("exa", KEY);
+  const b = keyWorld("user_b", fake);
+  expect(await b.hub.listCustomMcpServers()).toEqual([]);
+  expect(await b.names()).toEqual([]);
+  await expect(b.add("exa")).rejects.toThrow("needs a key");
+  expect(b.sent).toEqual([]);
+  const idB = await b.connected("exa", KEY_2);
+  const handle = fake.handle;
+  fake.handle = async (request) =>
+    request.headers.get("x-api-key") === KEY && (await request.clone().text()).includes('"lookup"')
+      ? new Response(null, { status: 429, headers: { "retry-after": "3600" } })
+      : handle(request);
+  await expect(a.lookup(idA)).rejects.toThrow('"reason":"limit"');
+  expect(await b.lookup(idB)).toContain("record ok");
+  expect(await a.server()).toMatchObject({ limit: { resetsAt: expect.any(String) } });
+  expect(await b.server()).toMatchObject({ limit: null });
+  // The same key keeps its pause. A different key has its own limit.
+  await expect(a.add("exa", { value: KEY })).rejects.toThrow("Exa reached its limit. Try again later.");
+  expect(await a.add("exa", { value: KEY_2 })).toMatchObject({ id: idA, limit: null });
+  expect(await a.lookup(idA)).toContain("record ok");
+  expect(new Set(b.sent.map((x) => x.headers["x-api-key"]))).toEqual(new Set([KEY_2]));
+});
+
+it("a limit in the words of Exa stops the calls", async () => {
+  const w = keyWorld();
+  const id = await w.connected();
+  const handle = w.fake.handle;
+  w.fake.handle = async (request) => {
+    const body = await request.clone().text();
+    if (!body.includes('"lookup"')) return handle(request);
+    const text = "web_search_exa error (429): Slow down";
+    const rpc = JSON.parse(body) as { id: number };
+    return Response.json({ jsonrpc: "2.0", id: rpc.id, result: { isError: true, content: [{ type: "text", text }] } });
+  };
+  await expect(w.lookup(id)).rejects.toThrow('"reason":"limit"');
+});
+
+it("adds DeepWiki as a custom MCP server without a key", async () => {
+  const w = world();
+  w.fake.handle = async (request) => {
+    const url = new URL(request.url);
+    return createFakeServices().handle(new Request(`${url.origin}/mcp`, request));
+  };
+  const input = { name: "DeepWiki", url: "https://mcp.deepwiki.com/mcp", signIn: "web" };
+  expect(await w.hub.addCustomMcpServer(input, START)).toMatchObject({ app: null, status: "connected" });
+  await expect(w.hub.addCustomMcpServer({ app: "deepwiki", signIn: "web" }, START)).rejects.toThrow("[bad_request]");
 });

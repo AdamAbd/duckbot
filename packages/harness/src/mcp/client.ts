@@ -52,7 +52,7 @@ export class McpLimitError extends McpError {
 
 /** Words of vendors for a limit, in the error of a call. Only such a tight text counts: it stops all calls. */
 const LIMIT_TEXT =
-  /\b(rate[ -]?limited|too many requests|(daily|monthly|hourly|request|usage|rate|api)[ -]?(limit|quota) (was |is |has been )?(reached|exceeded|hit)|quota exceeded)\b/i;
+  /\b(rate[ -]?limited|too many requests|(daily|monthly|hourly|request|usage|rate|api)[ -]?(limit|quota) (was |is |has been )?(reached|exceeded|hit)|quota exceeded)\b|\berror \(429\)/i;
 
 /** `Retry-After`: seconds, or a date. */
 function retryTime(value: unknown): number | null {

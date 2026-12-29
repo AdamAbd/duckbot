@@ -20,8 +20,8 @@ describe("the App catalog file", () => {
 
   // Each server has a passed test in ADR 0015. Notion and Linear are from #224: their live sign-in is an owner step.
   it("connects only the tested servers through MCP, with a source and a date for each address", () => {
-    expect(MCP_APPS.map((a) => a.toolkit)).toEqual(["notion", "linear", "exa", "context7", "deepwiki", "huggingface"]);
-    const docs = ["developers.notion.com", "linear.app", "exa.ai", "context7.com", "docs.devin.ai", "huggingface.co"];
+    expect(MCP_APPS.map((a) => a.toolkit)).toEqual(["notion", "linear", "exa", "context7", "huggingface"]);
+    const docs = ["developers.notion.com", "linear.app", "exa.ai", "context7.com", "huggingface.co"];
     expect(MCP_APPS.map((a) => new URL(a.mcp.docs).hostname)).toEqual(docs);
     for (const { toolkit, name, mcp } of MCP_APPS) {
       expect(new URL(mcp.url).protocol).toBe("https:");
@@ -29,6 +29,15 @@ describe("the App catalog file", () => {
       expect(mcp.scope.length).toBeGreaterThan(0);
       expect(appSource(name, appConnectionType(toolkit))).toBe(`${name} MCP server`);
     }
+  });
+
+  it("has the key of each App that uses one: its header, and a page of the same vendor", () => {
+    const keys = MCP_APPS.flatMap(({ toolkit, mcp }) => (mcp.key ? [[toolkit, mcp.key.header, mcp.key.page]] : []));
+    expect(keys).toEqual([
+      ["exa", "x-api-key", "https://dashboard.exa.ai/api-keys"],
+      ["context7", "authorization", "https://context7.com/dashboard"],
+      ["huggingface", "authorization", "https://huggingface.co/settings/tokens"],
+    ]);
   });
 
   it("has no Google App with direct MCP (ADR 0015)", () => {
