@@ -132,13 +132,13 @@ export interface TurnResult {
   interrupts: TurnInterrupt[];
   usedBackup: boolean;
   parts: MessagePart[];
-  /** Set when the User must update the Model key first. */
+  /** Set when the Model key or the server is the problem. */
   problem?: TurnProblem;
 }
 
 /** Errors that move the turn to the Backup Model: rate limits, overload, 5xx, network. */
 export function isFailoverError(message: string): boolean {
-  return /\b(424|429|500|502|503|504|529)\b|rate.?limit|overloaded|capacity|temporarily|timeout|timed out|ECONN|network|fetch failed|unavailable/i.test(
+  return /\b(429|500|502|503|504|529)\b|rate.?limit|overloaded|capacity|temporarily|timeout|timed out|ECONN|network|fetch failed|unavailable/i.test(
     message,
   );
 }
@@ -514,7 +514,10 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
               ? "model_request"
               : "model_error";
     logEvent("warn", "model.call_failed", { runId: ctx.runId, vendor: model.vendor, code, attempt });
-    const canFailover = attempt + 1 < deps.models.length && !builder.hasContent && isFailoverError(errorMessage);
+    const canFailover =
+      attempt + 1 < deps.models.length &&
+      !builder.hasContent &&
+      (code === "model_server" || isFailoverError(errorMessage));
     if (canFailover) {
       usedBackup = true;
       logEvent("warn", "turn.failover", { botId: ctx.botId, runId: ctx.runId, slot: "backup" });

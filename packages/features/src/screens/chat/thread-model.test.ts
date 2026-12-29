@@ -696,13 +696,15 @@ describe("buildThread", () => {
   });
 
   it("does not name the key when the server is the problem, also after a new load", () => {
-    for (const more of [{ runErrors: { r1: "model_server" } }, { problem: { code: "model_server" as const } }]) {
-      const { runErrors = {}, problem = null } = more as { runErrors?: Record<string, string>; problem?: null };
+    for (const [r1, problem] of [
+      ["model_server", null],
+      ["model_error", { code: "model_server" as const }],
+    ] as const) {
       const items = buildThread(
         input({
           messages: [msg("u1", "user", "hi", "r1", 1)],
           turns: [turn("r1", "failed", 1, { problem })],
-          runErrors,
+          runErrors: { r1 },
         }),
       );
       expect(items[1]).toMatchObject({

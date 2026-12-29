@@ -282,7 +282,7 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 | `duckbot.hello` | `{ activeTurns }`, once on connect. Send a `SyncFrame` for each. |
 | `duckbot.thread-updated` | `{ threadId, messageId, removed? }`. Refetch `listMessages`. After Retry or Edit, `removed` has the ids of the deleted replies and their Turns: hide them at once. |
 | `duckbot.reaction-updated` | `{ threadId, messageId, reactions }`. The Reactions of one message changed. Refetch `listMessages`. |
-| `duckbot.turn-status` | `{ runId, threadId, status, step, failedSteps, origin, problem?, ... }`. `status`: `working`, `waiting`, `done`, `stopped`, `failed`. `problem`: what the User must repair (a Model key, or the sign-in of an App). |
+| `duckbot.turn-status` | `{ runId, threadId, status, step, failedSteps, origin, problem?, ... }`. `status`: `working`, `waiting`, `done`, `stopped`, `failed`. `problem`: what the User must repair (a Model key, or the sign-in of an App), or `model_server` for a problem of the server. |
 | `duckbot.work-step` | `{ threadId, step }`. One Worked Trace step (labels only, never thinking text). |
 | `duckbot.approval-updated` | `{ approvalId, status, runId }`. Show "Approved" only after this event. |
 | `duckbot.secret-requested` | `{ requestId, runId }`. Show the masked card. |

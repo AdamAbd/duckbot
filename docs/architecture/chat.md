@@ -345,6 +345,7 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
   - A custom MCP server shows `<App> did not connect`, with `Reconnect <App>` when its sign-in expired, or `Try again`.
   - A vendor limit shows `<App> reached its limit`. The card shows when the App works again, if the vendor supplies the time.
   - The server saves the reason with the Turn (`problem` of `TurnState` in [work.ts](../../packages/domain/src/work.ts)), so the card stays after a reload.
+  - When AI Gateway refuses the server, the card shows `The server could not reach the model. Your key is not the problem.` The operator must correct the token.
   - After a failed App tool, the server asks Composio one time if the sign-in still works.
   - After the User repairs the key or the sign-in, the card shows `Try again`. An older reply has no `Try again`, because a new try repeats only the newest message.
   - A switch to the Backup Model is a notice without a button. The Bot answered.

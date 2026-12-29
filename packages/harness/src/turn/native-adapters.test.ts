@@ -655,6 +655,12 @@ describe("AI Gateway refuses the server", () => {
     expect(logs.join("\n") + JSON.stringify([result, chunks])).not.toContain(TOKEN);
   });
 
+  it("does not read a number of the vendor as a refusal of the gateway", async () => {
+    const body = { error: { message: "Incorrect API key provided: 424", code: "invalid_api_key" } };
+    const { result } = await turn([LUNA], strictVendors([{ status: 401, body }]).fetch, { config: GATEWAY });
+    expect(result.problem).toEqual({ code: "model_key", vendor: "openai" });
+  });
+
   it("uses a Backup Model that has a direct address", async () => {
     const vendors = strictVendors([], { gatewayToken: "a-newer-token" });
     const backup = { vendor: "vercel-ai-gateway", model: "openai/gpt-5-mini" } as const;

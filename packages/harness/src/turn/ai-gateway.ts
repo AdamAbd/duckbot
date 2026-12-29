@@ -23,12 +23,15 @@ export function gatewayHeaders({ AI_GATEWAY_TOKEN }: GatewayConfig): Record<stri
 /** What the User reads when the gateway refuses the server. */
 export const GATEWAY_REFUSED_MESSAGE = "The server could not reach the model. Your key is not the problem.";
 
-/** Replaces the 401 of the gateway. The adapters put the status in their errors, and no SDK sends it again. */
+/** Replaces the 401 of the gateway. No SDK sends the request again. */
 export const GATEWAY_REFUSED_STATUS = 424;
+
+/** The text of that answer. The adapters put it in their errors. No vendor sends it. */
+export const GATEWAY_REFUSED = "AI Gateway refused this server";
 
 /** `error`: the error of an adapter, or its message. */
 export const gatewayRefused = (error: unknown): boolean =>
-  /\b424\b/.test(error instanceof Error ? error.message : String(error));
+  (error instanceof Error ? error.message : String(error)).includes(GATEWAY_REFUSED);
 
 /**
  * Did the vendor write this 401 or 403? Cloudflare does not document how the 401 of the gateway is different. The
@@ -77,7 +80,7 @@ export function gatewayFetch(
     if (text === null || isVendorAnswer(text)) return res;
     logEvent("error", "models.gateway_refused", { httpStatus: res.status });
     return Response.json(
-      { error: { code: GATEWAY_REFUSED_STATUS, message: "AI Gateway refused this server" } },
+      { error: { code: GATEWAY_REFUSED_STATUS, message: GATEWAY_REFUSED } },
       { status: GATEWAY_REFUSED_STATUS, headers: { "x-should-retry": "false" } },
     );
   };
