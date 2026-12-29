@@ -22,7 +22,7 @@ Expo SDK 58 + Expo Router, Android first (`app.duckbot.mobile`). Follow the root
 - Platform APIs only through `src/platform/` (`createMobilePlatform`: SecureStore tokens, notifications, `openExternal`, `duckbot://` deep links).
 - Data only through `@duckbot/data` with bearer auth. Google/GitHub sign-in: `signInWithProvider` (system browser → `duckbot://auth/callback?code` → `desktopExchange`). Sign-in to an MCP server returns to `duckbot://mcp/callback`. Do not import `better-auth` (dependency test).
 - Push uses the `needs_you` channel and the `approval` category. See `src/platform/push.ts` and `push-bridge.tsx`.
-  - The User can select Approve or Deny in the notification. A command, a Skill script, and each other type in `mustOpenApproval` have no buttons.
+  - The User can select Approve or Deny in the notification. A command, a Skill script, a Report, and each other type in `mustOpenApproval` have no buttons.
   - The server checks the Approval. A second answer returns HTTP 409.
   - A tap can open only a route in this app.
   - The phone registers after sign-in if the User permits notifications.

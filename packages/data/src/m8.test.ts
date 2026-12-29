@@ -79,7 +79,7 @@ describe("M8 notification actions -> server ApprovalStore", () => {
       status: "not-an-approval",
     });
     // A notification does not show the values of these actions, so `Approve` only opens Desk.
-    for (const toolName of ["create_routine", "create_trigger", "terminal", "run_skill_script"]) {
+    for (const toolName of ["create_routine", "create_trigger", "terminal", "run_skill_script", "publish_report"]) {
       const change = {
         ...s.api,
         getDeskItem: async (id: string) =>
