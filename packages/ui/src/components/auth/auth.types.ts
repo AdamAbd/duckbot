@@ -125,7 +125,7 @@ export const RESET_PASSWORD_TEXT: Record<
   },
   "new-password": {
     title: "Choose a new password",
-    description: () => "Your other devices are logged out.",
+    description: () => "Your other devices are logged out, and Coding Agents must connect again.",
     action: "Save password",
     pending: "Saving…",
   },

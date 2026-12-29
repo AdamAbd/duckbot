@@ -2,6 +2,7 @@ import { API } from "@duckbot/data";
 import { errorFields, logEvent } from "@duckbot/harness";
 import { and, eq, exists, gt, inArray } from "drizzle-orm";
 import { AccountEmailError, accountEmailSender, type SendAccountEmail } from "./account-email";
+import { endAgentAccess } from "./agent-access";
 import { auth } from "./auth";
 import { publicOrigin } from "./control-plane-config";
 import { db, schema } from "./db";
@@ -106,7 +107,7 @@ If you did not ask for this, you can ignore this email. Nothing changed.
 Open this link to choose a new password:
 ${publicOrigin()}/reset-password#token=${token}
 
-The link works one time and for 1 hour. After the reset, all your devices are logged out.
+The link works one time and for 1 hour. After the reset, all your devices are logged out, and Coding Agents must connect again.
 
 If you did not ask for this, you can ignore this email. Your password stays the same.
 `,
@@ -133,8 +134,9 @@ export function checkResetLink(request: Request): Promise<Response> {
 }
 
 /**
- * One transaction: it writes the password only if the link still works, then it ends all sessions and all links of the
- * User. The second of two requests at the same time finds no link and changes nothing.
+ * One transaction: it writes the password only if the link still works, then it ends all sessions, all links, and the
+ * access of all Coding Agents of the User. If one part fails, nothing changes and the link still works. The second of two
+ * requests at the same time finds no link and changes nothing.
  */
 export function saveNewPassword(request: Request): Promise<Response> {
   return withGuest(request, API.resetPassword.path, async () => {
@@ -170,6 +172,7 @@ export function saveNewPassword(request: Request): Promise<Response> {
         .returning({ id: session.id }),
       db.delete(verification).where(and(eq(verification.identifier, resetLinksId(owner.userId)), changed)),
       db.delete(verification).where(and(inArray(verification.id, counts), changed)),
+      ...endAgentAccess(owner.userId, changed),
     ]);
     if (updated.length === 0) return expired();
     await closeSockets(

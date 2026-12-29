@@ -20,7 +20,7 @@ import { isAPIError } from "better-auth/api";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { consentedClient, rememberConsent, removeAgentAccess } from "./agent-access";
-import { auth } from "./auth";
+import { auth, getSession } from "./auth";
 import { botStub, findBot, listBots } from "./bots";
 import { controlPlaneIssuer, controlPlaneResource } from "./control-plane-config";
 import { db, schema } from "./db";
@@ -356,10 +356,12 @@ export async function decideConsent(
     }
   }
   const answersAgent = !!url && sameAddress(url, query.get("redirect_uri"));
-  if (undo && !(answersAgent && new URL(url!).searchParams.has("code"))) await undo();
+  // A password reset can end the session after Better Auth examined it, and before Better Auth saved the consent.
+  const ended = undo !== null && !(await getSession(headers, false));
+  if (undo && (ended || !(answersAgent && new URL(url!).searchParams.has("code")))) await undo();
   if (url && !input.accept) return { url: answersAgent ? url : null };
   // An error page of the server, for example because the agent changed its address.
-  const failed = !url || (!answersAgent && new URL(url, "http://localhost").searchParams.has("error"));
+  const failed = ended || !url || (!answersAgent && new URL(url, "http://localhost").searchParams.has("error"));
   if (failed) throw new Error("[bad_request] This link has expired. Start again from the agent.");
   return { url: url! };
 }

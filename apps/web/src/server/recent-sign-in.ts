@@ -18,7 +18,7 @@ export const SENSITIVE_AUTH_PATHS: ReadonlySet<string> = new Set(["/link-social"
 /**
  * Routes of Better Auth that Duck Bot does not use, and that skip its rules: no check of the sign-in, no limit on
  * wrong passwords, or session and provider tokens in the answer. They answer 404. Functions on `auth.api` still work.
- * `password-reset.ts` replaces the two routes of the reset.
+ * `password-reset.ts` replaces the two routes of the reset, and `decideConsent` replaces `/oauth2/consent`.
  */
 export const CLOSED_AUTH_PATHS = [
   "/change-password",
@@ -31,4 +31,5 @@ export const CLOSED_AUTH_PATHS = [
   "/refresh-token",
   "/request-password-reset",
   "/reset-password",
+  "/oauth2/consent",
 ];

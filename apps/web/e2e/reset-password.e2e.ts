@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createApiClient, type ApiClient } from "@duckbot/data";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 import { openBrowser, type Browser } from "./f1-browser";
+import { approveAgent, connectAgent, mcpStatusOf, refreshAgent } from "./p2b-mcp-client";
 import { startServers, type Servers } from "./servers";
 
 /**
@@ -21,6 +22,7 @@ let servers: Servers;
 let b: Browser;
 /** Another device with its own session. */
 let phone: ApiClient;
+let phoneToken: string | null = null;
 
 const HEADING = `document.querySelector("h1")?.textContent`;
 const waitHeading = (text: string) => b.waitFor(`${HEADING} === ${JSON.stringify(text)}`);
@@ -57,10 +59,9 @@ beforeAll(async () => {
       },
     ],
   });
-  let token: string | null = null;
   phone = createApiClient({
     baseUrl: servers.webUrl,
-    auth: { kind: "bearer", getToken: () => token, onToken: (t) => void (token = t) },
+    auth: { kind: "bearer", getToken: () => phoneToken, onToken: (t) => void (phoneToken = t) },
     fetch: (input, init) => {
       const headers = new Headers(init?.headers);
       headers.set("origin", servers.webUrl);
@@ -100,6 +101,7 @@ it("sends a link, saves the new password, and ends all sessions", async () => {
   b.open("about:blank");
   b.open(url.href);
   waitHeading("Choose a new password");
+  b.waitText("Coding Agents must connect again.");
   b.waitFor(`location.href === ${JSON.stringify(`${servers.webUrl}/reset-password`)}`);
   shot("k7-new-password");
   // No request goes to a different site, and no address has the token.
@@ -156,6 +158,39 @@ it("shows the same page for an email without an account, also on a phone", async
   await phone.requestPasswordReset(EMAIL);
   await linkFrom(3);
   expect(mails.map((m) => m.to)).toEqual([EMAIL, EMAIL, EMAIL]);
+});
+
+it("ends the access of a Coding Agent, and `Log out all` does not (#266)", async () => {
+  const connect = () =>
+    connectAgent({
+      mcpUrl: `${servers.webUrl}/mcp`,
+      name: "Release Agent",
+      scope: "tasks:read offline_access",
+      authorize: (url) => approveAgent({ webUrl: servers.webUrl, api: phone, token: phoneToken! }, url),
+    });
+  const agent = await connect();
+  await phone.logOutOtherDevices();
+  const next = await refreshAgent(servers.webUrl, agent, agent.provider.saved!.refresh_token!);
+  expect(next.status).toBe(200);
+  const accessToken = next.body["access_token"]!;
+  expect(await mcpStatusOf(servers.webUrl, accessToken)).toBe(200);
+
+  await phone.requestPasswordReset(EMAIL);
+  const { token } = await linkFrom(4);
+  expect((await put(token, "password-three-3")).status).toBe(200);
+  expect(await mcpStatusOf(servers.webUrl, accessToken)).toBe(401);
+  expect(await refreshAgent(servers.webUrl, agent, next.body["refresh_token"]!)).toMatchObject({
+    status: 400,
+    body: { error: "invalid_grant" },
+  });
+  await agent.close().catch(() => undefined);
+
+  await phone.signInEmail({ email: EMAIL, password: "password-three-3" });
+  expect(await phone.listAgents()).toEqual([]);
+  const again = await connect();
+  expect((await again.call("list_tasks")).isError).toBe(false);
+  expect((await phone.listAgents()).map((a) => a.name)).toEqual(["Release Agent"]);
+  await again.close().catch(() => undefined);
 });
 
 it("logs no token and no email", () => {
