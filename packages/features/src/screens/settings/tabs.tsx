@@ -13,7 +13,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Bell, Blocks, BookOpen, Brain, Gauge, KeyRound, Monitor, SlidersHorizontal, UserRound } from "lucide-react";
 import { PairDesktop } from "../computer";
 import { providerProblem, vendorLabel } from "./catalog";
-import { AccountPage, NotificationsSection } from "./pages/account";
+import { AccountPage } from "./pages/account";
 import { AddProviderPage } from "./pages/add-provider";
 import { AgentsPage } from "./pages/agents";
 import { AppDetailsPage } from "./pages/app";
@@ -23,6 +23,7 @@ import { DevicesPage } from "./pages/devices";
 import { GeneralPage } from "./pages/general";
 import { AddMcpPage, McpReviewPage } from "./pages/mcp";
 import { ModelsBar, ModelsPage } from "./pages/models";
+import { NotificationsPage } from "./pages/notifications";
 import { ProviderBar, ProviderPage } from "./pages/provider";
 import { AddSkillPage, SkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
 import { SignInMethodsPage } from "./pages/sign-in-methods";
@@ -154,7 +155,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     id: "account",
     group: "You",
     label: "Account",
-    description: "Your sign-in, email, and notifications on all devices.",
+    description: "Your sign-in and email on all devices.",
     icon: UserRound,
     pages: [
       { reads: ["edit"], Page: AccountPage },
@@ -188,7 +189,6 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       },
       { label: "Agents with access", words: ["Coding Agent", "MCP"], params: AGENTS },
       { label: "Allowed senders", words: ["email", "Bot address"] },
-      { label: "Notifications", words: ["alerts", "Needs you"] },
       { label: "Log out", words: ["sign out"] },
       { label: "Delete account" },
     ],
@@ -212,15 +212,15 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     id: "notifications",
     group: "You",
     label: "Notifications",
-    description: "What Duck Bot tells you about.",
+    description: "What Duck Bot tells you about, and on which device.",
     icon: Bell,
-    // Web and Desktop show this part in Account.
-    mobileOnly: true,
-    pages: [{ Page: () => <NotificationsSection standalone focus={false} /> }],
+    pages: [{ Page: NotificationsPage }],
     settings: [
-      { label: "This phone", words: ["push"] },
-      { label: "Needs you", words: ["Approvals"] },
-      { label: "Done while you were away", words: ["Routines"] },
+      {
+        label: "Tell me about",
+        words: ["Notifications", "alerts", "Needs you", "Approvals", "Everything", "Routines", "Nothing", "mute"],
+      },
+      { label: "Devices", words: ["Notifications", "push", "This browser", "This Desktop", "This phone"] },
     ],
   },
   {

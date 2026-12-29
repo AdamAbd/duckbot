@@ -12,10 +12,10 @@ import { parseSkillLink } from "./skill-link";
 
 /** Which page opens: the tab, the title of a detail page, and its parameters. */
 function view(q: string, hash = "", mobile = false) {
-  const { tab, page, params, section } = resolveSettings(new URLSearchParams(q), hash, settingsTabs(mobile));
-  return { tab: tab.id, page: tab.pages.indexOf(page), params, section };
+  const { tab, page, params } = resolveSettings(new URLSearchParams(q), hash, settingsTabs(mobile));
+  return { tab: tab.id, page: tab.pages.indexOf(page), params };
 }
-const first = (tab: string, params = {}, section?: string) => ({ tab, page: 0, params, section });
+const first = (tab: string, params = {}) => ({ tab, page: 0, params });
 
 describe("Settings Modal address (routes.md)", () => {
   it("opens on `?settings` and closes without it", () => {
@@ -26,7 +26,7 @@ describe("Settings Modal address (routes.md)", () => {
 
   it("opens the same page as before for each link", () => {
     expect(view("settings=account")).toEqual(first("account"));
-    for (const tab of ["general", "models", "apps", "skills", "vault", "computers", "usage"])
+    for (const tab of ["general", "notifications", "models", "apps", "skills", "vault", "computers", "usage"])
       expect(view(`settings=${tab}`)).toEqual(first(tab));
     expect(view("settings=apps&q=google")).toEqual(first("apps", { q: "google" }));
     expect(view("settings=computers&add=cloud")).toEqual(first("computers", { add: "cloud" }));
@@ -67,13 +67,11 @@ describe("Settings Modal address (routes.md)", () => {
     expect(detail("settings=computers&pair=desktop")).toEqual(["computers", { pair: "desktop" }, { pair: "desktop" }]);
   });
 
-  it("opens Notifications in Account on web and Desktop, and its own page in the mobile app", () => {
-    for (const [q, hash] of [
-      ["settings=notifications", ""],
-      ["settings=account", "notifications"],
-    ] as const) {
-      expect(view(q, hash)).toEqual(first("account", {}, "notifications"));
-      expect(view(q, hash, true)).toEqual(first("notifications"));
+  it("opens Notifications for each old link, on each Surface", () => {
+    for (const mobile of [false, true]) {
+      expect(view("settings=notifications", "", mobile)).toEqual(first("notifications"));
+      expect(view("settings=account", "notifications", mobile)).toEqual(first("notifications"));
+      expect(view("settings=vault", "notifications", mobile)).toEqual(first("vault"));
     }
   });
 
@@ -106,8 +104,8 @@ describe("the tab list", () => {
           .map((t) => t.label),
       ]);
     const bots = ["Bots", ["Models", "Apps", "Skills", "Vault", "Computers"]];
-    expect(groups(false)).toEqual([["You", ["Account", "General", "Usage"]], bots]);
-    expect(groups(true)).toEqual([["You", ["Account", "General", "Notifications", "Usage"]], bots]);
+    for (const mobile of [false, true])
+      expect(groups(mobile)).toEqual([["You", ["Account", "General", "Notifications", "Usage"]], bots]);
   });
 
   it("owns each parameter, and each search entry opens a page that exists", () => {

@@ -81,6 +81,8 @@ export * from "./components/routines/routines";
 export * from "./components/routines/routines.types";
 export * from "./components/run/run";
 export * from "./components/run/run.types";
+export * from "./components/settings/notification-picker";
+export * from "./components/settings/notification-picker.types";
 export * from "./components/settings/settings-modal";
 export * from "./components/settings/settings-modal.types";
 export * from "./components/settings/theme-picker";

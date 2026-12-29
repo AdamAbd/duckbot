@@ -2,7 +2,7 @@
 
 [Notifications flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180835) · Code check 24 December 2026
 
-**Status:** The owner approved the layout and the new functions on 24 December 2026. The layout is in the Figma library and in lanes 13.02 to 13.06. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
+**Status:** The owner approved the layout and the new functions on 24 December 2026. The layout is in the Figma library and in lanes 13.02 to 13.06. The milestone is still a proposal. No Development Plan board exists yet. One part is in the code. #219: the tab, the three cards, and the notices of the current device.
 
 **Goal:** The User selects what to hear about, on which device, and when.
 
@@ -12,8 +12,8 @@
 
 | Area | Today |
 |---|---|
-| Place | A section in Settings → Account. Mobile has its own row. |
-| Events | Two switches: `Needs you` (on) and `Done while you were away` (off). `Done while you were away` shows only in an open app. It sends no Web Push and no Android push. |
+| Place | The tab `Notifications` in the group `You` on web, Desktop, and mobile (#219). |
+| Events | Three cards: `Needs you` (default), `Everything`, and `Nothing` (#219). The results of `Everything` show only in an open app. They send no Web Push and no Android push. |
 | Devices | One switch for the current device. No list of the other devices. |
 | Desktop switch | Saved only on that Desktop. The server does not know it. |
 | Test | Not available. |
@@ -35,9 +35,9 @@ The owner made these decisions on 24 December 2026.
 
 **Scope**
 
-- Add the tab to the Settings Modal and to the mobile list. Open old `?settings=account#notifications` links in the new tab.
+- Add the tab to the Settings Modal and to the mobile list. Open old `?settings=account#notifications` links in the new tab. Done in #219.
 - Map the cards to the two saved values. `Needs you` = on and off. `Everything` = on and on. `Nothing` = off and off. No data change is necessary for these three.
-- A User can have `Needs you` off and `Done while you were away` on. Change this pair to `Everything`, because the User wants at least the results.
+- A User can have `Needs you` off and `Done while you were away` on. Change this pair to `Everything`, because the User wants at least the results. Done in #219 at each read, without a migration.
 - Save a name and an on or off state for each device on the server. Move the Desktop switch from local storage to the server.
 - When the User turns a device off, keep its subscription, so that another device can turn it on again. A blocked device can change only on that device.
 - Send Web Push and Android push for Routine results and Channel replies when `Everything` is on. This needs two new notification kinds.
@@ -56,5 +56,5 @@ The owner made these decisions on 24 December 2026.
 - [ ] A range that crosses midnight and a change of the clock both work.
 - [ ] A remote-started Run always shows on its Desktop. A server is the exception.
 - [ ] A test arrives on each device that is on, also during quiet hours.
-- [ ] A blocked browser shows the notice, and its switch does not change.
-- [ ] A failed save returns to the last choice.
+- [x] A blocked browser shows the notice, and its switch does not change.
+- [x] A failed save returns to the last choice.

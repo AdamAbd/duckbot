@@ -76,7 +76,7 @@ Only direct chat can use a Coding Agent as the Main model. Routines use BYOK Mod
 - **Output rules:** Output is always a branch or pull request. The daemon blocks pushes to the default branch.
 - **Kill switch:** Available on web (`session.cancel`) and locally in the tray menu (`Pause all Runs`). Target stop time: 5 seconds or less.
 - **`Pause all Runs`:** It is also on Settings → `Computers` of each Surface. The answer names each computer and Bot that did not answer. If a Desktop does not answer, the server ends its Run, and the Desktop stops the process when it connects again. If the Desktop app is signed out or the server does not answer, only the local Runs stop. The message then says that cloud Runs were not paused. Stopped work does not start again.
-- **User awareness:** The tray icon shows active sessions. Native Desktop notifications announce every remote-started Run. The User cannot turn off this notification in Settings (`Account` today, `Notifications` after M43).
+- **User awareness:** The tray icon shows active sessions. Native Desktop notifications announce every remote-started Run. The User cannot turn off this notification in Settings → `Notifications`.
 - **Tauri capabilities:** Restricted in `src-tauri/capabilities/*.json` to explicit commands only. Shell permissions allow only approved Coding Agent binaries and `git` with strict argument validation.
 
 ## What Is Protected

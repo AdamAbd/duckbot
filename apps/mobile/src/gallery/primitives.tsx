@@ -119,6 +119,8 @@ import {
   TooltipContent,
   TooltipTrigger,
   ThemePicker,
+  NotificationPicker,
+  type NotificationPickerValue,
   type ThemeValue,
 } from "@duckbot/ui";
 import { toast } from "../../../../packages/ui/src/lib/rn-toast";
@@ -221,6 +223,7 @@ function Controls() {
   const [checked, setChecked] = useState(true);
   const [radio, setRadio] = useState("a");
   const [theme, setTheme] = useState<ThemeValue>("system");
+  const [hear, setHear] = useState<NotificationPickerValue>("needs-you");
   return (
     <>
       <Block label="Switch, Checkbox, Radio">
@@ -235,6 +238,9 @@ function Controls() {
       </Block>
       <Block label="Theme Picker">
         <ThemePicker label="Theme" value={theme} onValueChange={setTheme} />
+      </Block>
+      <Block label="Notification Picker">
+        <NotificationPicker label="Tell me about" value={hear} onValueChange={setHear} />
       </Block>
       <Block label="Progress">
         <Progress value={40} />

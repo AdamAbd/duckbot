@@ -30,7 +30,7 @@ import { useFeaturesConfig } from "../../../app/config";
 import { isTimeZoneKept, keepTimeZone, useDeviceTimeZone } from "../../../app/device-zone";
 import { useOnAppFocus } from "../../../app/focus";
 import { modEnterLabel } from "../../../app/send-with";
-import { ErrorState, LoadingRows } from "../parts";
+import { ErrorState, LoadingRows, saveOrToast } from "../parts";
 import { cityOf, matchesCity, sameClock, timeZoneChoices, timeZoneLabel, zoneOffset } from "../time-zones";
 
 /** Settings > General (Figma 09.05). Each setting is one component. */
@@ -52,30 +52,16 @@ export function GeneralPage() {
   );
 }
 
-/** The Toast of the last failed save of each setting. */
-const failed = new Map<string, string | number>();
-
 /** The choice shows at once. If the save fails, the old choice comes back and one Toast offers `Try again`. */
 function useSave() {
   const { mutateAsync } = useUpdateMe();
-  return function save(what: "the theme" | "the time zone" | "Send with" | "Advanced Mode", body: UpdateAccountInput) {
-    const closeToast = () => {
-      if (failed.has(what)) toast.dismiss(failed.get(what));
-      failed.delete(what);
-    };
-    closeToast();
-    // Not the callbacks of `mutate`: they do not run after Settings closes.
-    mutateAsync(body).catch((error: unknown) => {
-      closeToast();
-      failed.set(
-        what,
-        toast.error(`Couldn’t save ${what}`, {
-          description: error instanceof ApiError && error.message ? error.message : "Check your connection.",
-          action: { label: "Try again", onClick: () => save(what, body) },
-        }),
-      );
+  return (what: "the theme" | "the time zone" | "Send with" | "Advanced Mode", body: UpdateAccountInput) =>
+    saveOrToast({
+      key: what,
+      title: `Couldn’t save ${what}`,
+      description: (error) => (error instanceof ApiError && error.message ? error.message : "Check your connection."),
+      save: () => mutateAsync(body),
     });
-  };
 }
 
 function ThemeSetting({ value }: { value: ThemeChoice }) {

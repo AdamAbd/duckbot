@@ -10,8 +10,11 @@ import { NotificationKind, NotificationPreferences } from "./user";
  */
 
 /**
- * Settings `Account` -> `Notifications`, stored per User. The device switch (`deviceEnabled`)
+ * Settings -> `Notifications`, stored per User. The device switch (`deviceEnabled`)
  * lives on each device (browser permission plus its push subscription), not here.
+ *
+ * `Needs you` off with results on is not a choice since M43. Each read changes this pair to `Everything`,
+ * also when an earlier app sends it.
  */
 export const NotificationSettings = NotificationPreferences.omit({ deviceEnabled: true })
   .extend({
@@ -28,9 +31,30 @@ export const NotificationSettings = NotificationPreferences.omit({ deviceEnabled
       fiveHourWarning: fiveHourWarning === undefined ? start : fiveHourWarning,
       weeklyWarning: weeklyWarning === undefined ? start : weeklyWarning,
     };
-    return { ...rest, ...levels, usageWarning: levels.fiveHourWarning !== null || levels.weeklyWarning !== null };
+    return {
+      ...rest,
+      needsYou: rest.needsYou || rest.doneWhileAway,
+      ...levels,
+      usageWarning: levels.fiveHourWarning !== null || levels.weeklyWarning !== null,
+    };
   });
 export type NotificationSettings = z.infer<typeof NotificationSettings>;
+
+/** The three cards of `Tell me about`, and the two saved values of each. */
+export const NOTIFICATION_CHOICES = {
+  "needs-you": { needsYou: true, doneWhileAway: false },
+  everything: { needsYou: true, doneWhileAway: true },
+  nothing: { needsYou: false, doneWhileAway: false },
+} as const;
+export type NotificationChoice = keyof typeof NOTIFICATION_CHOICES;
+
+export function notificationChoice({
+  needsYou,
+  doneWhileAway,
+}: Pick<NotificationSettings, "needsYou" | "doneWhileAway">): NotificationChoice {
+  if (doneWhileAway) return "everything";
+  return needsYou ? "needs-you" : "nothing";
+}
 
 export const UpdateNotificationSettingsInput = z.object({
   fiveHourWarning: WarningLevel.optional(),
