@@ -59,6 +59,8 @@ import {
   NotificationDevice,
   NotificationSettings,
   ProfileEntry,
+  AccountPause,
+  DisconnectAppAccountInput,
   RenameAppAccountInput,
   ProfileProposal,
   PushSubscriptionInput,
@@ -1160,6 +1162,21 @@ export const API = {
     body: RenameAppAccountInput,
     response: AppsResponse,
     summary: "The name of one App Account. `null`: its address is the name again.",
+  }),
+  getAppAccountPauses: route({
+    method: "GET",
+    path: "/api/apps/:toolkit/accounts/:account/pauses",
+    body: undefined,
+    response: z.object({ pauses: z.array(AccountPause) }),
+    summary: "The Routines and Triggers that pause when this account goes.",
+  }),
+  disconnectAppAccount: route({
+    method: "POST",
+    path: "/api/apps/:toolkit/accounts/:account/disconnect",
+    body: DisconnectAppAccountInput,
+    response: AppsResponse,
+    summary:
+      "Disconnect one App Account and pause what the User saw. `409`: something else needs the account now, and nothing changed.",
   }),
   getApp: route({
     method: "GET",

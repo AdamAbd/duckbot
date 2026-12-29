@@ -12,6 +12,11 @@ import {
   SetBotBrainInput,
   appAccounts,
   isAppOnForBot,
+  isSamePause,
+  namedAccounts,
+  type AccountPause,
+  appName,
+  type RunRecord,
   appStateOfBot,
   isMcpServerOn,
   canonicalJson,
@@ -140,7 +145,15 @@ import {
   type ResumeFrameItem,
 } from "../surfaces/ws-hub";
 import { collectTools } from "../tools";
-import { accountProblem, type AccountCall, type AppAccountPort } from "../tools/app-accounts";
+import {
+  accountProblem,
+  approvedAccount,
+  triggerAccounts,
+  type AccountCall,
+  type AppAccountPort,
+} from "../tools/app-accounts";
+import type { BotAppAccount } from "../apps/composio";
+import { isAppCall, jsonObject, namesApp } from "./account-use";
 import {
   appTools,
   devEchoTools,
@@ -534,6 +547,9 @@ export class BotAgent extends Agent<HarnessEnv> {
         const found = (await hub.appsConfigured()) && (await hub.listApps()).find((a) => a.toolkit === app);
         return found ? appStateOfBot(found, this.settings()) : "not-connected";
       },
+      isAccountOn: async (app, accountId) =>
+        triggerAccounts(await this.findAppAccounts({ app }))?.accounts.some((a) => a.id === accountId) ?? false,
+      accountsOfOldTriggers: async (triggers) => (await this.hub()).accountsOfOldTriggers(triggers),
       putDesk: async (input) => {
         // A result is also a message in the chat. The User reads it there when the chat is open.
         const seen = input.type === "routine" && this.chatOpen();
@@ -1743,8 +1759,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     const card = approved && asked ? routineCard(asked) : null;
     if (approved && asked?.status === "pending" && isTriggerChange(asked.toolName)) {
       // An error leaves the card open. The User approves only the values on the card, never edited ones.
-      await this.proactivity().checkTriggerApproval(asked.toolName, asked.input);
-      answer = {};
+      const app = await this.proactivity().checkTriggerApproval(asked.toolName, asked.input);
+      answer = asked.toolName === "pause_trigger" ? {} : await this.triggerAnswer(app, asked);
     }
     const question = asked ? accountQuestion(asked) : null;
     if (question && approved && asked?.status === "pending")
@@ -1800,6 +1816,92 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (!now?.accounts.some((a) => a.id === id))
       throw codedError("bad_request", "This account is not available for this Bot any more. Select another one.");
     return { ...question, account: id };
+  }
+
+  /** The answer to a new or resumed Trigger: its account must be the one on the card. */
+  private async triggerAnswer(app: string, { toolName, input }: Approval): Promise<ApprovalAnswer> {
+    const port = { find: async () => triggerAccounts(await this.findAppAccounts({ app })), chosen: () => [] };
+    const call = { target: { app }, path: "composio" as const };
+    if (toolName === "create_trigger" && !approvalAccount(input)) {
+      // The User connected the App after the Bot asked. The answer saves the account when there is only one.
+      const account = await approvedAccount(port, call);
+      if (account?.accountOf) return { editedArgs: { ...(input as object), ...account } };
+    }
+    const problem = await accountProblem(port, call, input);
+    if (problem) throw codedError("bad_request", problem);
+    return {};
+  }
+
+  /**
+   * The active Routines and Triggers of this Bot that need one App Account (#235). The dialog and `Disconnect` both use
+   * it, so they always have the same rule:
+   *
+   * - A Trigger of the account.
+   * - A Routine whose instructions name the account. When they name only another one, it does not need this one.
+   * - A Routine that used the account in one of its last Runs.
+   * - A Routine whose instructions name the App, when this Bot can use no other account of it.
+   *
+   * A Bot that cannot use the account has no such Routine.
+   */
+  async pausesWithoutAccount(app: string, accountId: string): Promise<AccountPause[]> {
+    const engine = this.proactivity();
+    await engine.matchTriggerAccounts();
+    const found = await this.findAppAccounts({ app });
+    const account = found?.accounts.find((a) => a.id === accountId);
+    const { botId } = this.ids;
+    const routines = engine.listRoutines().filter((r) => {
+      if (r.status !== "active" || !found || !account) return false;
+      const named = namedAccounts(r.prompt, found.app, found.accounts);
+      if (named.length > 0) return named.includes(accountId);
+      if (found.accounts.length === 1 && namesApp(r.prompt, found.app)) return true;
+      return engine.runs({ routineId: r.id, limit: 20 }).some((run) => this.runUsedAccount(run, app, account));
+    });
+    const triggers = engine.listTriggers().filter((t) => t.status === "active" && t.accountId === accountId);
+    return [
+      ...routines.map(({ id, title }) => ({ kind: "routine" as const, id, botId, title })),
+      ...triggers.map(({ id, title, app }) => ({ kind: "trigger" as const, id, botId, title: title || appName(app) })),
+    ];
+  }
+
+  /** Pauses only what the User saw in the dialog (`shown`) and what still needs the account. */
+  async pauseWithoutAccount(app: string, accountId: string, shown: ReadonlyArray<AccountPause>): Promise<void> {
+    const engine = this.proactivity();
+    for (const item of await this.pausesWithoutAccount(app, accountId)) {
+      if (!shown.some((s) => isSamePause(s, item))) continue;
+      if (item.kind === "trigger") engine.setTriggerStatus(item.id, "paused");
+      else await engine.updateRoutine(item.id, { status: "paused" });
+    }
+  }
+
+  /** Did this Run of a Routine use the account? A call without a saved account counts, because it can be this one. */
+  private runUsedAccount(run: RunRecord, app: string, account: BotAppAccount): boolean {
+    const used = new Set<string>();
+    let isUnknown = false;
+    for (const { runId, assistantMessageId } of this.turnRowsOf(run.id)) {
+      const rows = this.approvals().rowsForRun(runId);
+      const asked = new Set<string | null>();
+      for (const row of rows) {
+        const input = JSON.parse(row.input) as unknown;
+        const question = accountQuestion({ toolName: row.toolName, input });
+        const isCall = isAppCall(row.toolName, input, app);
+        if (question?.toolkit !== app && !isCall) continue;
+        asked.add(row.toolCallId);
+        if (row.status !== "approved" || row.closedBy) continue;
+        const id = question ? question.account : approvalAccount(input)?.id;
+        if (id) used.add(id);
+        else isUnknown = true;
+      }
+      for (const part of this.messageParts(assistantMessageId)) {
+        if (part.type !== "tool-call" || asked.has(part.id)) continue;
+        const input = jsonObject(part.arguments);
+        if (!isAppCall(part.name, input, app)) continue;
+        const { account: named } = input;
+        if (typeof named === "string") used.add(named);
+        else isUnknown = true;
+      }
+    }
+    if (used.size > 0) return used.has(account.id);
+    return isUnknown && Date.parse(run.startedAt) >= (account.createdAt ?? 0);
   }
 
   /** The App call that an Approval asks about, or null when it has no App Account. */
@@ -2455,6 +2557,10 @@ export class BotAgent extends Agent<HarnessEnv> {
       ...memoryTools(this.memory(ledger ? ledger.redact.bind(ledger) : undefined)),
       ...proactivityTools(engine, {
         background,
+        accounts: options.accounts && {
+          ...options.accounts,
+          find: async (target) => triggerAccounts(await options.accounts!.find(target)),
+        },
         createdRoutine: (toolCallId) => {
           const approval = this.approvals().byToolCall(toolCallId);
           return approval ? engine.getRoutine(routineIdOfApproval(approval.id)) : null;
@@ -3019,10 +3125,14 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private runTurns(runId: string): TurnState[] {
-    const found: TurnState[] = [];
+    return this.turnRowsOf(runId).map((t) => this.toTurnState(t));
+  }
+
+  private turnRowsOf(runId: string): Array<typeof schema.turns.$inferSelect> {
+    const found: Array<typeof schema.turns.$inferSelect> = [];
     let next = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).all();
     while (next.length > 0 && found.length < 50) {
-      found.push(...next.map((t) => this.toTurnState(t)));
+      found.push(...next);
       const parents = next.map((t) => t.runId);
       next = this.db
         .select()
@@ -3199,6 +3309,8 @@ export class BotAgent extends Agent<HarnessEnv> {
    */
   async keepComposioAppOff(app: AppConnection): Promise<void> {
     const now = this.settings();
+    // The account of an old Trigger is known only while its record is there.
+    await this.proactivity().matchTriggerAccounts();
     if (now.disabledApps.includes(app.toolkit) || isAppOnForBot(app, now)) return;
     this.saveSettings({ ...now, disabledApps: [...now.disabledApps, app.toolkit] });
   }

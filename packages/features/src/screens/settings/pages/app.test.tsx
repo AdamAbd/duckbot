@@ -348,7 +348,7 @@ describe("several accounts", () => {
   it("hides `Add account` at five accounts, and says why", async () => {
     open({ connections: [gmail(first, ...["b", "c", "d", "e"].map((id) => account(id)))] });
     expect(await screen.findByText("5 of 5")).toBeTruthy();
-    expect(screen.getByText("You have 5 accounts, the most for one App.")).toBeTruthy();
+    expect(screen.getByText("You have 5 accounts, the most for one App. Disconnect one to add another.")).toBeTruthy();
     expect(screen.queryByText("Add account")).toBeNull();
   });
 
@@ -421,6 +421,101 @@ describe("several accounts", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(renameAppAccount).toHaveBeenLastCalledWith("gmail", "a", { name: null }));
     expect(await row("a@example.com")).toBeTruthy();
+  });
+
+  describe("Disconnect of one account (#235)", () => {
+    const second = account("b", { name: "Personal" });
+    const pause = (title: string, kind = "routine") => ({ kind, id: title, botId: "bot_1", title });
+    const ask = async (name = "Personal") => {
+      await openMenu(`${name} options`);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
+      return within(await screen.findByRole("alertdialog", { name: `Disconnect ${name}?` }));
+    };
+
+    it("names the account, the one that stays and each Routine, and `Cancel` changes nothing", async () => {
+      const disconnectAppAccount = vi.fn();
+      const getAppAccountPauses = vi.fn(async () => ({
+        pauses: [pause("Morning mail"), pause("New mail", "trigger")],
+      }));
+      open(list(first, second), { getAppAccountPauses, disconnectAppAccount });
+      const dialog = await ask();
+      expect(getAppAccountPauses).toHaveBeenCalledExactlyOnceWith("gmail", "b");
+      expect(dialog.getByText("Your Bots lose b@example.com. Work stays connected.")).toBeTruthy();
+      expect(dialog.getByText("Morning mail")).toBeTruthy();
+      expect(dialog.getByText("This Routine pauses")).toBeTruthy();
+      expect(dialog.getByText("This Trigger pauses")).toBeTruthy();
+      fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(disconnectAppAccount).not.toHaveBeenCalled();
+      expect(await row("Personal")).toBeTruthy();
+    });
+
+    it("shows the dialog only with its list, so no button moves under the pointer", async () => {
+      let answer: (value: object) => void = () => {};
+      open(list(first, second), { getAppAccountPauses: () => new Promise((resolve) => (answer = resolve)) });
+      await openMenu("Personal options");
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      answer({ pauses: [pause("Morning mail")] });
+      expect(within(await screen.findByRole("alertdialog")).getByText("Morning mail")).toBeTruthy();
+    });
+
+    it("sends one request with the list that the User saw, and shows `Disconnecting…`", async () => {
+      let answer: (value: object) => void = () => {};
+      const disconnectAppAccount = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+      const pauses = [pause("Morning mail")];
+      open(list(first, second), { getAppAccountPauses: async () => ({ pauses }), disconnectAppAccount });
+      const dialog = await ask();
+      const button = dialog.getByRole("button", { name: "Disconnect" });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      fireEvent.click(await dialog.findByRole("button", { name: "Disconnecting…" }));
+      expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
+      expect(disconnectAppAccount).toHaveBeenCalledExactlyOnceWith("gmail", "b", { pauses });
+      answer(list(first));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(screen.queryByText("Personal")).toBeNull();
+      expect(await row("Work")).toBeTruthy();
+    });
+
+    it("shows the new list when another Routine needs the account now", async () => {
+      let pauses = [pause("Morning mail")];
+      const disconnectAppAccount = vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          pauses = [...pauses, pause("Late mail")];
+          throw new ApiError(409, "conflict", "The Routines of this account changed.");
+        })
+        .mockResolvedValueOnce(list(first));
+      open(list(first, second), { getAppAccountPauses: async () => ({ pauses }), disconnectAppAccount });
+      const dialog = await ask();
+      fireEvent.click(dialog.getByRole("button", { name: "Disconnect" }));
+      expect(await dialog.findByText("The Routines of this account changed.")).toBeTruthy();
+      expect(dialog.getByText("Late mail")).toBeTruthy();
+      fireEvent.click(await dialog.findByRole("button", { name: "Disconnect" }));
+      await waitFor(() => expect(disconnectAppAccount).toHaveBeenLastCalledWith("gmail", "b", { pauses }));
+      expect(pauses).toHaveLength(2);
+    });
+
+    it("does not say that an expired account stays connected", async () => {
+      open(list(first, second, account("c", { status: "needs-sign-in" })), {
+        getAppAccountPauses: async () => ({ pauses: [] }),
+      });
+      const text = "Your Bots lose b@example.com. Work stays connected. c@example.com still needs a sign-in.";
+      expect((await ask()).getByText(text)).toBeTruthy();
+    });
+
+    it("opens the same dialog for the App when it has one account", async () => {
+      open(list(first), { getAppAccountPauses: async () => ({ pauses: [pause("Morning mail")] }) });
+      await openMenu("Gmail options");
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Disconnect" }));
+      const dialog = within(await screen.findByRole("alertdialog", { name: "Disconnect Work?" }));
+      expect(
+        dialog.getByText("Your Bots lose a@example.com. They can't use Gmail until you connect it again."),
+      ).toBeTruthy();
+      expect(dialog.getByText("Morning mail")).toBeTruthy();
+    });
   });
 
   it("asks for a sign-in only for the account that expired", async () => {

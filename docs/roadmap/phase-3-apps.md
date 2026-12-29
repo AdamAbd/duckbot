@@ -147,8 +147,8 @@ Direct MCP does not replace Composio Triggers. A User who needs an App Trigger s
 - Done in #230: Each account after the first one is off for every Bot. A Bot with more than one account gets no result for a call that names no account.
 - Done in #233: The Bot asks which account to use when the request is not clear. The Approval stores and shows the account.
 - Done in #234: The User selects the accounts of each Bot in Bot Panel, and on the App page in Settings. The first chat of a copy does not ask yet: it needs M28 or M46.
-- `Disconnect` disconnects all Composio accounts of an App. #235 adds it for one account.
-- A Trigger event contains `connected_account_id`. `onTriggerEvent` does not check it (#235).
+- Done in #235: `Disconnect` is available for one account. It pauses the Routines and Triggers of that account.
+- Done in #235: Each Trigger stores its account. An event of a different account does not wake it.
 
 **Defect before #225:** Composio uses the most recent account when multi-account mode is off. A second sign-in to a connected App could thus change the account without a notice. This result comes from the code and the Composio documentation. The test with two real accounts is an open owner step.
 
@@ -179,7 +179,7 @@ These are defaults. The owner can change them.
 | Text for the Model | The number of accounts and the App. #233 adds the names |
 | Name | At most 40 characters in one line, and different for each account of an App. `Skip`, or an empty name in `Rename`, shows the vendor identity |
 | Name of an MCP account | It comes with #238 |
-| Line at five accounts | `You have 5 accounts, the most for one App.` The design also says `Disconnect one to add another`. That comes back with #235 |
+| Line at five accounts | `You have 5 accounts, the most for one App. Disconnect one to add another.` |
 | Rollback | After a User adds a second account, do not go back to a version before #230: that version can use a different account |
 
 ### Decisions of #233 (29 December 2026)
@@ -215,6 +215,27 @@ The owner decided the start of a copy. The other rows are defaults. The owner ca
 | `Disconnect` | A Bot that had the App, or each of its accounts, off keeps `Off` after a new connection |
 | Address of the page in Bot Panel | `botApp=<id>` and not `app=<id>` as in the design, because Settings clears `app` when it closes |
 | MCP account | One switch for each Bot, as before. More MCP accounts come with #238 |
+
+### Decisions of #235 (29 December 2026)
+
+These are defaults. The owner can change them.
+
+| Subject | Decision |
+|---|---|
+| Order of `Disconnect` | Composio deletes the account, then its Routines and Triggers pause, then Duck Bot deletes the record. The User can repeat each step after a stop |
+| Routine that names an account | It pauses when its instructions name this account. When they name only a different one, it does not pause |
+| Routine that names no account | It pauses when one of its last 20 Runs used this account. It also pauses when its instructions name the App and the Bot can use no other account of the App |
+| Old Run without a saved account | It counts as a Run of this account if the account was there at that time |
+| Bot that cannot use the account | None of its Routines pause |
+| Trigger | It pauses with its account. The dialog shows it below the Routines |
+| List in the dialog | The dialog and `Disconnect` use the same rule on the server. If something else needs the account at the click, nothing changes and the dialog shows the new list |
+| Time of the list | It loads before the dialog opens, so no button moves under the pointer |
+| Bots after `Disconnect` | No switch changes, and no other account takes the place. A Bot without an account cannot use the App until the User turns one on |
+| `Disconnect` of the App | With one account, it opens the same dialog. With more accounts, it disconnects all of them and pauses nothing, as before |
+| Account of a new or resumed Trigger | The Bot asks `Which account?` when it is not clear. The Approval shows the account |
+| Event | It wakes a Trigger only when its account is known, is the account of the Trigger, and is on for the Bot. After a new sign-in, an event of the older account at Composio wakes nothing |
+| Trigger from before #235 | It gets the account of the migrated connection when no other account was there at its start. Else Duck Bot does not know the account, and the Trigger pauses |
+| Open Trigger Approvals at the release | They have no account, so they do not run. The User asks the Bot again |
 
 ### Scope
 

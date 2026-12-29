@@ -2673,8 +2673,8 @@ export class UserHub extends Agent<HarnessEnv> {
     const { appAccounts, mcpServers } = schema;
     const rows = this.db.select().from(appAccounts).orderBy(appAccounts.createdAt).all().filter(isAppAccount);
     const usable = rows.flatMap((row): Array<BotAppAccount & { app: string; serverId: string | null }> => {
-      const { id, app, path, name, identity, connectedAt, mcpServerId: serverId } = row;
-      const account = { id, app, path, name, identity, connectedAt, serverId };
+      const { id, app, path, name, identity, connectedAt, createdAt, mcpServerId: serverId } = row;
+      const account = { id, app, path, name, identity, connectedAt, createdAt, serverId };
       if (path === "composio") {
         if (bot.disabledApps.includes(app) || !isAccountOn(row, bot.appAccountChoices)) return [];
         return [{ ...account, status: row.status ?? "error" }];
@@ -3006,23 +3006,83 @@ export class UserHub extends Agent<HarnessEnv> {
     return rpc(() => this.disconnectAppImpl(toolkit));
   }
 
-  /** All accounts of the App (#235: one of them). A record, with the vendor identity, goes only after Composio deleted its accounts. */
+  /**
+   * All accounts of the App. A record, with the vendor identity, goes only after Composio deleted its accounts. A
+   * sign-in can start while Composio deletes an account, so each step reads the records again.
+   */
   private async disconnectAppImpl(toolkit: string): Promise<AppConnection[]> {
-    const deleted = new Set<string>();
-    for (;;) {
-      // A sign-in can start while Composio deletes an account, so each step reads the record again.
-      const row = this.composioAccounts(toolkit)[0];
-      if (!row) return this.listApps();
-      const id = [row.composioAccountId, ...row.signIns, ...row.unused].find((a) => a !== null && !deleted.has(a));
-      if (!id) {
-        this.db.delete(schema.appAccounts).where(eq(schema.appAccounts.id, row.id)).run();
-        continue;
-      }
-      await (await this.composio()).deleteConnectedAccount(id).catch((error: unknown) => {
+    for (let row; (row = this.composioAccounts(toolkit)[0]);) await this.removeAccount(row.id);
+    return this.listApps();
+  }
+
+  /**
+   * The first step of `Disconnect` for one account: Composio deletes it, and no call can use it. The record stays until
+   * its Routines and Triggers pause, so a stop in the middle is safe to repeat.
+   */
+  async endAppAccount(toolkit: string, id: string): Promise<void> {
+    return rpc(async () => {
+      if (this.composioAccounts(toolkit).some((a) => a.id === id)) await this.deleteAtComposio(id);
+    });
+  }
+
+  /**
+   * The last step. Each other account keeps its switches: a Bot that used only this one, without a choice of the User,
+   * has no account of the App after it. No other account takes its place.
+   */
+  async removeAppAccount(toolkit: string, id: string): Promise<void> {
+    return rpc(async () => {
+      if (this.composioAccounts(toolkit).some((a) => a.id === id)) await this.removeAccount(id);
+    });
+  }
+
+  private async removeAccount(id: string): Promise<void> {
+    await this.deleteAtComposio(id);
+    this.db.delete(schema.appAccounts).where(eq(schema.appAccounts.id, id)).run();
+  }
+
+  /** Each step is saved, so the next try continues here. No `await` comes after the last check. */
+  private async deleteAtComposio(id: string): Promise<void> {
+    const { appAccounts } = schema;
+    const read = () => this.db.select().from(appAccounts).where(eq(appAccounts.id, id)).get();
+    for (let row; (row = read());) {
+      const account = row.composioAccountId ?? row.signIns[0] ?? row.unused[0];
+      if (!account) return;
+      await (await this.composio()).deleteConnectedAccount(account).catch((error: unknown) => {
         if ((error as { status?: number }).status !== 404) throw error;
       });
-      deleted.add(id);
+      const now = read();
+      if (!now) return;
+      const others = (ids: string[]) => ids.filter((x) => x !== account);
+      this.db
+        .update(appAccounts)
+        .set({
+          signIns: others(now.signIns),
+          unused: others(now.unused),
+          ...(now.composioAccountId === account ? { composioAccountId: null, status: "needs-sign-in" as const } : {}),
+        })
+        .where(eq(appAccounts.id, id))
+        .run();
     }
+  }
+
+  /**
+   * The account of each Trigger from before #235, by the ID of the Trigger. Null: nobody knows it, and Duck Bot does not
+   * guess. The migrated connection had no other account beside it until #230. Without it, only an account that was
+   * alone when the User approved the Trigger is certain.
+   */
+  async accountsOfOldTriggers(
+    triggers: ReadonlyArray<{ id: string; app: string; createdAt: number }>,
+  ): Promise<Record<string, string | null>> {
+    const { apps } = schema;
+    const accountOf = (app: string, createdAt: number) => {
+      const rows = this.composioAccounts(app).filter(isAppAccount);
+      const old = this.db.select().from(apps).where(eq(apps.toolkit, app)).get()?.connectedAccountId;
+      const migrated = old ? rows.find((a) => a.composioAccountId === old || a.unused.includes(old)) : undefined;
+      const before = rows.filter((a) => a !== migrated && a.createdAt <= createdAt);
+      if (migrated) return before.length === 0 ? migrated.id : null;
+      return before.length === 1 ? before[0]!.id : null;
+    };
+    return Object.fromEntries(triggers.map((t) => [t.id, accountOf(t.app, t.createdAt)]));
   }
 
   /** `find_app_tools` backend. Classes come from server rules (`classifyAppTool`). */
@@ -3131,10 +3191,20 @@ export class UserHub extends Agent<HarnessEnv> {
     const event = ComposioTriggerEvent.parse(JSON.parse(rawBody));
     const owner = event.metadata.user_id;
     if (owner && owner !== this.userId) throw new HubConflictError("Webhook user does not match");
+    // Only the account that calls use now. An earlier one, or one that Duck Bot does not know, wakes no Bot.
+    const connected = event.metadata.connected_account_id;
+    const account = this.composioAccounts().find(
+      (a) => connected !== undefined && a.composioAccountId === connected && isAppAccount(a),
+    );
     return {
       eventId: event.id,
       source: "composio",
-      app: event.metadata.toolkit_slug ?? event.metadata.trigger_slug.split("_")[0]?.toLowerCase() ?? "app",
+      account: account?.id ?? null,
+      app:
+        account?.app ??
+        event.metadata.toolkit_slug ??
+        event.metadata.trigger_slug.split("_")[0]?.toLowerCase() ??
+        "app",
       event: event.metadata.trigger_slug,
       receivedAt: new Date().toISOString(),
       data: event.data,

@@ -40,6 +40,8 @@ function setup(options: {
   connectedApps?: () => Promise<string[]>;
   fetch?: typeof fetch;
   resolveExecution?: () => Promise<"desktop" | "computer" | null>;
+  isAccountOn?: (app: string, accountId: string) => Promise<boolean>;
+  accountsOfOldTriggers?: () => Promise<Record<string, string | null>>;
   postToChannel?: (channelId: string, markdown: string) => Promise<void>;
 }) {
   const clock = fakeClock(options.start);
@@ -84,6 +86,8 @@ function setup(options: {
       ? { postToChannel: options.postToChannel, resolveChannel: async (slug: string) => slug }
       : {}),
     dreamPlanner: async () => async (input) => parseDreamPlan(echoDreamPlan(dreamPrompt(input))),
+    isAccountOn: options.isAccountOn ?? (async () => true),
+    ...(options.accountsOfOldTriggers ? { accountsOfOldTriggers: options.accountsOfOldTriggers } : {}),
     ...(options.connectedApps ? { connectedApps: options.connectedApps } : {}),
     ...(options.resolveExecution ? { resolveExecution: options.resolveExecution } : {}),
   });
@@ -657,14 +661,43 @@ describe("Triggers and mark_reported", () => {
       title: "New email from Dana Lee",
       prompt: "Triage it",
       debounceMs: 60_000,
+      account: "acc_1",
     });
-    const event = { eventId: "e1", app: "gmail", event: "new_email", data: { subject: "Hi" } };
+    const event = { eventId: "e1", app: "gmail", account: "acc_1", event: "new_email", data: { subject: "Hi" } };
     expect(await t.engine.onTriggerEvent(event as never)).toHaveLength(1);
     expect(await t.engine.onTriggerEvent({ ...event, eventId: "e2" } as never)).toHaveLength(0);
     t.clock.advance(61_000);
     expect(await t.engine.onTriggerEvent({ ...event, eventId: "e3" } as never)).toHaveLength(1);
     expect(t.engine.markReported(["email:42"])).toBe(1);
     expect(t.engine.reported(["email:42", "email:43"])).toEqual(["email:42"]);
+  });
+
+  const values = { app: "gmail", event: "new_email", title: "Mail", prompt: "Triage it" };
+  const mail = (account: string | null, eventId: string) =>
+    ({ eventId, app: "gmail", account, event: "new_email", data: {} }) as never;
+
+  it("stops when the account goes off between two Triggers of one event (#235)", async () => {
+    let checks = 0;
+    const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z", isAccountOn: async () => ++checks === 1 });
+    t.engine.createTrigger({ ...values, account: "acc_1" });
+    t.engine.createTrigger({ ...values, account: "acc_1" });
+    expect(await t.engine.onTriggerEvent(mail("acc_1", "e1"))).toHaveLength(1);
+  });
+
+  it("gives an old Trigger its account one time, and pauses one that nobody knows (#235)", async () => {
+    const found: Record<string, string | null> = {};
+    const accountsOfOldTriggers = vi.fn(async () => found);
+    const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z", accountsOfOldTriggers });
+    const known = t.engine.createTrigger(values);
+    const unknown = t.engine.createTrigger({ ...values, title: "Unknown" });
+    Object.assign(found, { [known.id]: "acc_1", [unknown.id]: null });
+    expect(await t.engine.onTriggerEvent(mail("acc_2", "e1"))).toEqual([]);
+    expect(await t.engine.onTriggerEvent(mail("acc_1", "e2"))).toHaveLength(1);
+    expect(t.engine.listTriggers()).toMatchObject([
+      { id: known.id, accountId: "acc_1", status: "active" },
+      { id: unknown.id, accountId: null, status: "paused" },
+    ]);
+    expect(accountsOfOldTriggers).toHaveBeenCalledOnce();
   });
 });
 
@@ -700,7 +733,7 @@ describe("Canary Secret with Memory", () => {
 });
 
 describe("Pause this Bot (#82)", () => {
-  const event = { app: "gmail", event: "NEW", data: {}, eventId: "e1" } as never;
+  const event = { app: "gmail", account: "acc_1", event: "NEW", data: {}, eventId: "e1" } as never;
 
   it("starts no Routine, Heartbeat, Trigger or Dreaming until the User turns the Bot on", async () => {
     const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z", settings: { paused: true } });

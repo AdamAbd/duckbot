@@ -15,6 +15,7 @@ import {
 import { z } from "zod";
 import type { TaskBoard } from "../tasks/task-board";
 import type { TaskStore } from "../tasks/task-store";
+import { accountOfCall, approvedAccount, type AppAccountPort } from "../tools/app-accounts";
 import type { HarnessTool } from "../tools/types";
 import type { Proactivity } from "./engine";
 
@@ -26,6 +27,9 @@ import type { Proactivity } from "./engine";
  * A Routine or a Trigger works later with no User present. Each create, change, resume, and delete thus has
  * `alwaysAsk`: no Policy level and no Auto-Review can replace the answer of the User. In a
  * background Run, a pause asks too. `approvalInput` gives the Approval all saved values.
+ *
+ * A Trigger belongs to one App Account. A new or resumed one gets its account like an App tool: when it is not clear,
+ * the User selects it on the card `Which account?`. The Approval of the Trigger shows it.
  *
  * In chat, `create_routine` never saves a Routine. It makes the card, and the answer of the User
  * saves the Routine (`BotAgent.createRoutineFromCard`). The tool then only reports that Routine.
@@ -55,11 +59,21 @@ const CreateRoutine = z.object({
     .describe("In chat: up to 3 times that the User can select on the card. Put the time of `schedule` first."),
 });
 
+const TriggerAccount = z
+  .string()
+  .min(1)
+  .max(64)
+  .optional()
+  .describe(
+    "Account ID from `accounts` of find_app_tools, only when the User said which account. Else leave it out: Duck Bot then asks the User.",
+  );
+
 const CreateTrigger = z.object({
   app: z.string().trim().min(1).max(64).describe("Connected App, for example 'gmail' or 'github'"),
   event: z.string().trim().min(1).max(128).describe("Composio trigger slug, for example 'GMAIL_NEW_GMAIL_MESSAGE'"),
   title: z.string().trim().min(1).max(120).describe("Plain words, for example 'New email from Dana Lee'"),
   prompt: z.string().trim().min(1).max(4000).describe("What to do when it happens"),
+  account: TriggerAccount,
 });
 
 const CreateTask = z.object({
@@ -97,7 +111,7 @@ const routineOut = (r: ReturnType<Proactivity["listRoutines"]>[number]) => ({
 });
 
 /** `trigger`: the values that the User saw. */
-type TriggerCall = { triggerId: string; trigger?: TriggerSnapshot | null };
+type TriggerCall = { triggerId: string; trigger?: TriggerSnapshot | null; account?: string | null | undefined };
 
 /** A call on one saved Routine, with the values that the User saw. */
 type SeenRoutine = { routineId: string; routine?: RoutineSnapshot };
@@ -107,8 +121,11 @@ export function proactivityTools(
   {
     background,
     createdRoutine,
+    accounts,
   }: {
     background: boolean;
+    /** The accounts that a Trigger can belong to. Only a unit test leaves it out: `BotAgent` must give it. */
+    accounts?: AppAccountPort | undefined;
     /** Chat: the Routine that the User created on the card of this tool call. */
     createdRoutine: (toolCallId: string) => RoutineView | null;
   },
@@ -154,10 +171,27 @@ export function proactivityTools(
       throw new Error("[conflict] The Trigger changed after the User saw it. Nothing changed. Ask again.");
     }
   };
-  const setTrigger = (triggerId: string, status: "active" | "paused") => {
-    const t = engine.setTriggerStatus(triggerId, status);
+  const setTrigger = (triggerId: string, status: "active" | "paused", account?: string | null) => {
+    const t = engine.setTriggerStatus(triggerId, status, account ?? undefined);
     return { id: t.id, title: t.title, status: t.status };
   };
+  /** The App and the account of a new or resumed Trigger. */
+  const triggerCall = (app: string, named: string | null | undefined) => ({
+    target: { app: app.toLowerCase() },
+    path: "composio" as const,
+    named: named ?? undefined,
+  });
+  /** What the card shows. Without an account, the App is not connected: the User connects it, then approves. */
+  const shownAccount = async (app: string, named: string | null | undefined) =>
+    (accounts && (await approvedAccount(accounts, triggerCall(app, named)))) ?? { account: null, accountOf: null };
+  /** Its own account, while this Bot can use it. Another one needs the User. */
+  const ownAccount = async ({ triggerId, account }: TriggerCall) => {
+    const own = engine.triggerSnapshot(triggerId);
+    if (!own?.account || (account && account !== own.account)) return account;
+    const found = await accounts?.find({ app: own.app });
+    return found?.accounts.some((a) => a.id === own.account) ? own.account : account;
+  };
+  const appOf = ({ triggerId }: TriggerCall) => engine.triggerSnapshot(triggerId)?.app ?? "";
   const tools: Array<HarnessTool<any>> = [
     {
       name: "create_routine",
@@ -250,7 +284,13 @@ export function proactivityTools(
       label: () => "Checking routines",
       execute: async () => ({
         routines: engine.listRoutines().map(routineOut),
-        triggers: engine.listTriggers().map((t) => ({ id: t.id, title: t.title, app: t.app, status: t.status })),
+        triggers: engine.listTriggers().map((t) => ({
+          id: t.id,
+          title: t.title,
+          app: t.app,
+          account: t.accountId,
+          status: t.status,
+        })),
       }),
     },
     {
@@ -261,7 +301,18 @@ export function proactivityTools(
       inputSchema: CreateTrigger,
       actionClass: "read",
       alwaysAsk: true,
-      approvalInput: async (input: z.infer<typeof CreateTrigger>) => engine.resolveNewTrigger(input),
+      ...(accounts
+        ? {
+            // With `classify`, the Policy Gate first decides the account of the call, also when it always asks.
+            classify: () => "read" as const,
+            account: (input: z.infer<typeof CreateTrigger>, toolCallId: string) =>
+              accountOfCall(accounts, triggerCall(input.app, input.account), toolCallId),
+          }
+        : {}),
+      approvalInput: async (input: z.infer<typeof CreateTrigger>) => ({
+        ...engine.resolveNewTrigger(input),
+        ...(await shownAccount(input.app, input.account)),
+      }),
       label: () => "Adding a trigger",
       summary: (input: z.infer<typeof CreateTrigger>) => `Add a Trigger: ${input.title}`,
       execute: async (input: z.infer<typeof CreateTrigger>) => {
@@ -290,15 +341,29 @@ export function proactivityTools(
       name: "resume_trigger",
       description: "Resume a paused Trigger. Duck Bot asks the User to confirm.",
       source: "builtin",
-      inputSchema: TriggerId,
+      inputSchema: TriggerId.extend({ account: TriggerAccount }),
       actionClass: "read",
       alwaysAsk: true,
-      approvalInput: withSavedTrigger,
+      ...(accounts
+        ? {
+            classify: () => "read" as const,
+            account: async (input: TriggerCall, toolCallId: string) => {
+              const id = await ownAccount(input);
+              // The User sees the account of this Trigger on the card, so there is no question about it.
+              if (id && id === engine.triggerSnapshot(input.triggerId)?.account) return { kind: "use" as const, id };
+              return accountOfCall(accounts, triggerCall(appOf(input), id), toolCallId);
+            },
+          }
+        : {}),
+      approvalInput: async (input: TriggerCall) => ({
+        ...(await withSavedTrigger(input)),
+        ...(await shownAccount(appOf(input), await ownAccount(input))),
+      }),
       label: () => "Resuming a trigger",
       summary: (input: TriggerCall) => `Resume a Trigger: ${triggerTitle(input)}`,
       execute: async (input: TriggerCall) => {
         assertSeenTrigger(input);
-        return setTrigger(input.triggerId, "active");
+        return setTrigger(input.triggerId, "active", input.account);
       },
     },
     {

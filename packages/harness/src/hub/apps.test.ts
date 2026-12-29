@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { HarnessEnv } from "../env";
 import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
+import { signWebhook } from "../apps/composio";
 import { fakeDoStorage, tableNames } from "../testing/do-sqlite";
 import { FAKE_COMPOSIO_TOKEN, createFakeServices } from "../testing/fake-services";
 
@@ -622,6 +623,67 @@ describe("up to five accounts for one App (#230)", () => {
     expect(w.fake.state.composioAccounts).toEqual([]);
     expect(dump(w.db)).not.toContain("example.com");
   });
+
+  it("disconnects one account, and the other one continues to work (#235)", async () => {
+    const w = await many(2);
+    const [first, second] = await w.accounts();
+    await w.hub.endAppAccount("gmail", second!.id);
+    // Composio has no account now, and the record waits for the Routines.
+    expect(w.fake.state.composioAccounts.map((a) => a.id)).toEqual(["ca_gmail_1"]);
+    expect(await w.accounts()).toMatchObject([{ id: first!.id }, { id: second!.id, status: "needs-sign-in" }]);
+    await expect(w.run({ [second!.id]: true }, second!.id)).rejects.toThrow("not connected");
+    // A second try after a stop in the middle, and one after the end.
+    await w.hub.endAppAccount("gmail", second!.id);
+    for (let i = 0; i < 2; i++) await w.hub.removeAppAccount("gmail", second!.id);
+    expect(await w.accounts()).toMatchObject([{ id: first!.id, status: "connected" }]);
+    expect(dump(w.db)).not.toContain("2@example.com");
+    await w.run();
+    expect(w.fake.state.composioUsed).toEqual(["ca_gmail_1"]);
+  });
+
+  it("keeps the account when Composio does not delete it, and accepts one that Composio does not have", async () => {
+    const w = await many(2);
+    const [, second] = await w.accounts();
+    Object.assign(w.override, { path: LIST, answer: () => Response.json({ error: "x" }, { status: 500 }) });
+    await expect(w.hub.endAppAccount("gmail", second!.id)).rejects.toThrow();
+    expect(await w.accounts()).toMatchObject([{ status: "connected" }, { id: second!.id, status: "connected" }]);
+    w.override.answer = () => Response.json({ error: "x" }, { status: 404 });
+    await w.hub.removeAppAccount("gmail", second!.id);
+    expect(await w.accounts()).toHaveLength(1);
+  });
+
+  it("puts the first account in the place of no other one when it goes (#235)", async () => {
+    const w = await many(2);
+    const [first] = await w.accounts();
+    await w.hub.removeAppAccount("gmail", first!.id);
+    expect(await w.accounts()).toMatchObject([{ identity: "2@example.com", onForBots: false }]);
+    await expect(w.run()).rejects.toThrow("not connected for this Bot");
+  });
+
+  it("names the account of a Trigger event, and none for an account that it does not know (#235)", async () => {
+    const w = await many(2);
+    const secret = `whsec_${btoa("0123456789abcdef0123456789abcdef")}`;
+    await w.hub.saveSecret({ name: "COMPOSIO_WEBHOOK_SECRET", kind: "api-key", binding: null, value: secret });
+    const accountOf = async (connected: string | undefined) => {
+      const metadata = { trigger_slug: "GMAIL_NEW_MAIL", user_id: "user_1", connected_account_id: connected };
+      const body = JSON.stringify({
+        id: "evt_1",
+        type: "composio.trigger.message",
+        timestamp: "x",
+        metadata,
+        data: {},
+      });
+      const time = String(Math.floor(Date.now() / 1000));
+      const signature = await signWebhook(secret, "msg_1", time, body);
+      const headers = { "webhook-id": "msg_1", "webhook-timestamp": time, "webhook-signature": signature };
+      return (await w.hub.verifyTriggerWebhook(headers, body)).account;
+    };
+    const [first, second] = await w.accounts();
+    expect(await accountOf("ca_gmail_1")).toBe(first!.id);
+    expect(await accountOf("ca_gmail_2")).toBe(second!.id);
+    expect(await accountOf("ca_gmail_9")).toBeNull();
+    expect(await accountOf(undefined)).toBeNull();
+  });
 });
 
 describe("the migration to App Accounts", () => {
@@ -722,6 +784,28 @@ describe("the migration to App Accounts", () => {
     expect(await w.hub.appSignInExpired("github")).toBe(true);
     expect((await w.signIn("github", "mine@example.com")).newlyConnected).toEqual(["github"]);
     expect(await w.app("github")).toMatchObject({ status: "connected", accountLabel: "mine@example.com" });
+  });
+
+  it("gives an old Trigger the account of the migrated connection, and guesses nothing (#235)", async () => {
+    const w = await old(oldApp("gmail", "connected", "ca_gmail_1"), oldApp("github", "connected", null));
+    await w.atComposio("gmail", "first@example.com");
+    w.hub.onStart();
+    await w.hub.refreshApps();
+    const triggers = (createdAt: number) =>
+      w.hub.accountsOfOldTriggers([
+        { id: "t1", app: "gmail", createdAt },
+        { id: "t2", app: "slack", createdAt },
+      ]);
+    const [migrated] = (await w.app())!.accounts;
+    expect(await triggers(1)).toEqual({ t1: migrated!.id, t2: null });
+    later();
+    await w.hub.connectApp("gmail", { add: true });
+    await w.atComposio("gmail", "second@example.com");
+    await w.hub.refreshApps();
+    expect(await triggers(1)).toEqual({ t1: migrated!.id, t2: null });
+    // Two accounts were there when the User approved this one.
+    later();
+    expect(await triggers(Date.now())).toEqual({ t1: null, t2: null });
   });
 
   it("adds the switch of an account by itself, and each account from before stays on for the Bots", async () => {

@@ -207,7 +207,7 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
     - **Update:** The owner runs `vp run web#apps:tools` after `web#apps:update`. It needs no key.
     - **Prompts:** A prompt goes to the Chief of Staff if the App is on for it, or else to the first Bot that has the App on. The prompt is never in the URL.
     - **Webhook:** An App with a Trigger shows the webhook address with `Copy`, and says that the signing Secret goes in the Vault. The page never shows the value.
-    - **Accounts:** Each Composio account has a row with its name, its vendor identity, and its status. The page shows the count, for example `2 of 5`. At five accounts, `Add account` goes away and one line says why. The page also says which account the Bots use. `Disconnect` disconnects all accounts of the App until [#235](https://github.com/AdamAbd/duckbot/issues/235).
+    - **Accounts:** Each Composio account has a row with its name, its vendor identity, and its status. The page shows the count, for example `2 of 5`. At five accounts, `Add account` goes away and one line says why. The page also says which account the Bots use. `Disconnect` of one account shows each Routine and Trigger that pauses, and which account stays. The rule is in [M35](../roadmap/phase-3-apps.md#decisions-of-235-29-december-2026). `Disconnect` of an App with more accounts disconnects all of them.
     - **Not in the current code:** The picture for each App, and a switch for each account and Bot ([M35](../roadmap/phase-3-apps.md)).
   - **Expired sign-in:** Duck Bot reads the connections one time when the page of an App or the connected list opens. The catalog shows the saved state. A connected App becomes `Sign in again` only when Composio gives its complete list and the App is not active in it. An error, a timeout, or an incomplete list changes nothing. A Trigger of that App stays on. Its event still starts a Run, but the Run cannot use that App.
 - **Skills tab:** A Skill has no logo. It shows its publisher.
@@ -516,7 +516,8 @@ If the week does not load, or the User is offline, the page says that the Routin
 **Approval of Trigger changes** (owner decision, 27 December 2026): the rule for Routines applies.
 
 - `create_trigger` and `resume_trigger` always ask the User, with each Policy. Auto-Review cannot replace the answer. `pause_trigger` asks only in a background Run, or when the Policy asks for `read`.
-- The card shows all saved values: the name, the App, the event, the Bot, what the Bot does, and the shortest time between two starts. It is a normal Approval card, in chat and in Desk.
+- Each Trigger belongs to one App Account. If the account is not clear, the Bot first asks `Which account?`. An event wakes a Trigger only when it is from its account and that account is on for the Bot.
+- The card shows all saved values: the name, the App, the account, the event, the Bot, what the Bot does, and the shortest time between two starts. It is a normal Approval card, in chat and in Desk.
 - A notification and the docked card have no `Approve`. The User opens the full card.
 - The server checks each `Approve` before it saves the answer. The App must be connected and on for this Bot, and the Trigger must have the status that the card shows. An error shows on the card, and the card stays open.
 - The server uses only the values in the `ApprovalStore`. It ignores changed values from a Surface. One Approval changes the Trigger one time, and a second answer gets `409`.
