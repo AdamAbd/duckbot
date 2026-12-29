@@ -998,6 +998,19 @@ describe("account picture", () => {
     expect(t.accountPicture.mock.calls).toEqual([[OLD], [NEW]]);
   });
 
+  it("the save ends when the network stops directly after the upload", async () => {
+    const t = await start(async () => {
+      onlineManager.setOnline(false);
+      return { picture: NEW };
+    });
+    t.accountPicture.mockRejectedValue(new TypeError("Failed to fetch"));
+    try {
+      await expect(t.save()).resolves.toEqual({ picture: NEW });
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
   it("a change on another Surface shows after the next read of the account", async () => {
     const t = await start(async () => ({ picture: NEW }));
     t.user.picture = null;

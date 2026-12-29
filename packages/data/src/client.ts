@@ -176,6 +176,13 @@ export function createApiClient(options: ApiClientOptions) {
     return new ApiError(res.status, code, `Request failed with ${res.status}`);
   }
 
+  /** The bytes of a private file. Never from a cache: the next User of this browser must not get it. */
+  async function blob(path: string): Promise<Blob> {
+    const res = await raw(path, { method: "GET", cache: "no-store" });
+    if (!res.ok) throw await parseError(res);
+    return res.blob();
+  }
+
   async function call<N extends RouteName>(name: N, args: CallArgs<N> = {} as CallArgs<N>): Promise<RouteResponse<N>> {
     const def = API[name];
     let path = buildPath(def.path, args.params);
@@ -367,12 +374,7 @@ export function createApiClient(options: ApiClientOptions) {
     },
     /** The bytes of a file. Never open them as a page: they come from a User. */
     async chatFile(place: ChatFilePlace, id: string): Promise<Blob> {
-      const res = await raw(`${chatFilesPath(place)}?id=${encodeURIComponent(id)}`, {
-        method: "GET",
-        cache: "no-store",
-      });
-      if (!res.ok) throw await parseError(res);
-      return res.blob();
+      return blob(`${chatFilesPath(place)}?id=${encodeURIComponent(id)}`);
     },
 
     /** The words of a recording. The Transcription Model of this Bot writes them, and no server stores the audio. */
@@ -411,12 +413,7 @@ export function createApiClient(options: ApiClientOptions) {
     updateMe: (body: RouteBody<"updateMe">) => call("updateMe", { body }),
     /** The picture of the User. `id` is `User.picture`. */
     async accountPicture(id: string): Promise<Blob> {
-      const res = await raw(`${API.accountPicture.path}?id=${encodeURIComponent(id)}`, {
-        method: "GET",
-        cache: "no-store",
-      });
-      if (!res.ok) throw await parseError(res);
-      return res.blob();
+      return blob(`${API.accountPicture.path}?id=${encodeURIComponent(id)}`);
     },
     /** The server examines the bytes. It ignores the name and the type. */
     async setAccountPicture(picture: Blob): Promise<RouteResponse<"setAccountPicture">> {

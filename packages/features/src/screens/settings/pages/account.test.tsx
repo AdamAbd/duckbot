@@ -607,6 +607,30 @@ describe("Name and picture", () => {
     expect(t.href.current).toBe(EDIT);
   });
 
+  it.each([
+    ["ends well", () => ({ picture: NEW }), null],
+    [
+      "fails",
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      "Could not save your name and picture. Try again.",
+    ],
+  ])("the User left the dialog, and the upload %s: the open page stays", async (_name, result, text) => {
+    let end!: () => void;
+    const setAccountPicture = () => new Promise<void>((resolve) => (end = resolve)).then(result);
+    const t = openEdit(OLD, { setAccountPicture });
+    await select(png());
+    await press("Save");
+    await button("Saving…");
+    fireEvent.click(await screen.findByRole("button", { name: "General", hidden: true }));
+    await waitFor(() => expect(t.href.current).toBe("/desk?view=board&settings=general"));
+    const problem = vi.spyOn(toast, "error");
+    await act(async () => end());
+    if (text) await waitFor(() => expect(problem).toHaveBeenCalledWith(text));
+    else expect(problem).not.toHaveBeenCalled();
+    expect(t.href.current).toBe("/desk?view=board&settings=general");
+    problem.mockRestore();
+  });
+
   it("a picture that is not saved asks before it goes away", async () => {
     const t = openEdit(OLD);
     await select(png());

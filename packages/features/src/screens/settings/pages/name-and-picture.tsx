@@ -13,9 +13,9 @@ import {
   MAX_ACCOUNT_PICTURE_BYTES,
   UpdateAccountInput,
 } from "@duckbot/domain";
-import { PictureField } from "@duckbot/ui";
+import { PictureField, toast } from "@duckbot/ui";
 import { useForm } from "@tanstack/react-form";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { initials } from "../../../app/initials";
 import { useBlobUrl } from "../../chat/file-content";
@@ -55,6 +55,14 @@ export function NameAndPictureDialog({
   const [draft, setDraft] = useState<Draft>();
   const [problem, setProblem] = useState<string | null>(null);
   const draftUrl = useBlobUrl(draft ?? undefined);
+  // Back can close the dialog during a save.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   const form = useForm({
     defaultValues: { name },
     validators: { onChange: NameSchema },
@@ -74,13 +82,16 @@ export function NameAndPictureDialog({
       }
       const next = value.name.trim();
       if (next !== name) await update.mutateAsync({ name: next });
-      onClose();
+      // The User can be on a different page now.
+      if (open.current) onClose();
     },
   });
   const submit = () => {
     if (form.state.isSubmitting) return;
-    // The dialog shows the error of the mutation.
-    form.handleSubmit().catch(() => undefined);
+    form.handleSubmit().catch(() => {
+      // The dialog shows the error of the mutation. Without the dialog, the User must know it too.
+      if (!open.current) toast.error("Could not save your name and picture. Try again.");
+    });
   };
   const change = (next: Draft, reason: string | null = null) => {
     save.reset();
@@ -101,6 +112,7 @@ export function NameAndPictureDialog({
       );
     }
   };
+  const canRemove = draft === undefined ? hasPicture : draft !== null;
   const error = save.error ?? update.error;
   return (
     <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting, s.values.name !== name] as const}>
@@ -124,9 +136,7 @@ export function NameAndPictureDialog({
             disabled={submitting}
             onFile={(file) => change(file, refusal(file))}
             onChoose={() => void choose()}
-            onRemove={
-              draft || (hasPicture && draft === undefined) ? () => change(hasPicture ? null : undefined) : undefined
-            }
+            onRemove={canRemove ? () => change(hasPicture ? null : undefined) : undefined}
           />
           <form.Field name="name">
             {(field) => (

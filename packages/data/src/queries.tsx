@@ -600,12 +600,15 @@ export function useSetAccountPicture() {
     mutationFn: async (picture: Blob | null) => {
       const saved = await (picture ? api.setAccountPicture(picture) : api.removeAccountPicture());
       const id = saved.picture;
-      // Load it first, so that the initials do not show between the two pictures.
+      // Load it first, so that the initials do not show between the two pictures. The picture is saved, so a failure
+      // here must not hold the dialog.
       if (id)
         await qc.prefetchQuery({
           queryKey: queryKeys.accountPicture(id),
           queryFn: () => api.accountPicture(id),
           staleTime: Infinity,
+          networkMode: "always",
+          retry: false,
         });
       return saved;
     },

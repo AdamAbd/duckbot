@@ -102,6 +102,7 @@ export const GROUPS = [
     screens: [
       "settings-list",
       "account",
+      "name-and-picture",
       "sign-in-methods",
       "devices",
       "agents-with-access",
