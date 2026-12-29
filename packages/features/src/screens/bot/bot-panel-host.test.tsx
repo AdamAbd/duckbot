@@ -431,7 +431,11 @@ function botServer(over: Partial<BotSettings> = {}) {
   let saved = settings(over);
   const api = {
     getBotSettings: vi.fn(async () => saved),
-    updateBotSettings: vi.fn(async (_bot: string, body: Partial<BotSettings>) => (saved = { ...saved, ...body })),
+    updateBotSettings: vi.fn(async (_bot: string, body: Partial<BotSettings>) => {
+      // As the server: the other account choices stay.
+      const appAccountChoices = { ...saved.appAccountChoices, ...body.appAccountChoices };
+      return (saved = { ...saved, ...body, appAccountChoices });
+    }),
     setBotBrain: vi.fn(async (_bot: string, { advanced: changes, ...brain }: SetBotBrainInput) => {
       const advanced = withAdvancedChanges(saved.brain.advanced, changes);
       return (saved = { ...saved, brain: Object.keys(advanced).length ? { ...brain, advanced } : brain });
@@ -748,12 +752,123 @@ describe("BotPanelHost · Apps", () => {
     expect(await checked("switch", "Slack")).toBe("true");
   });
 
-  it("says that a Bot cannot use an App when each account is off for it", async () => {
-    const at = BOT.createdAt;
-    const account = { id: "b", name: null, identity: "b@example.com", status: "connected", onForBots: false };
-    const only = app("gmail", "Gmail", { accounts: [{ ...account, connectedAt: at, updatedAt: at }] });
-    open({}, { listApps: async () => ({ configured: true, catalog: [], connections: [only] }) });
-    expect(await screen.findByText(`${BOT.name} can't use the accounts yet`)).toBeTruthy();
+  describe("accounts of one App (#234)", () => {
+    const account = (id: string, over: object = {}) => ({
+      id,
+      name: null,
+      identity: `${id}@example.com`,
+      status: "connected",
+      onForBots: false,
+      connectedAt: BOT.createdAt,
+      updatedAt: BOT.createdAt,
+      ...over,
+    });
+    const work = account("a", { name: "Work", onForBots: true });
+    const personal = account("b", { name: "Personal" });
+    const withAccounts = (accounts: object[], over: Partial<BotSettings> = {}) =>
+      open(over, {
+        listApps: async () => ({
+          configured: true,
+          catalog: [{ toolkit: "gmail", name: "Gmail", description: "Find, draft and send email." }],
+          connections: [app("gmail", "Gmail", { accounts })],
+        }),
+      });
+    const toggle = async (name: string) => fireEvent.click(await screen.findByRole("switch", { name }));
+
+    it("opens from the list, changes one account, and goes back to the list", async () => {
+      const { api, saved, href } = withAccounts([work, personal]);
+      expect(await screen.findByText("Work")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Accounts of Gmail" }));
+      expect(href.current).toBe(`${PROFILE}&view=apps&botApp=gmail`);
+      expect(await screen.findByText("Find, draft and send email.")).toBeTruthy();
+      expect(screen.getByText("Chief of Staff uses Work only. Personal stays connected.")).toBeTruthy();
+      expect(await checked("switch", "Work")).toBe("true");
+      expect(await checked("switch", "Personal")).toBe("false");
+      await toggle("Personal");
+      await waitFor(() =>
+        expect(api.updateBotSettings).toHaveBeenCalledExactlyOnceWith(BOT.slug, { appAccountChoices: { b: true } }),
+      );
+      expect(await screen.findByText("When it is not clear, the Bot asks which account to use.")).toBeTruthy();
+      await toggle("Work");
+      await waitFor(() => expect(saved().appAccountChoices).toEqual({ a: false, b: true }));
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      expect(href.current).toBe(`${PROFILE}&view=apps`);
+      expect(await screen.findByText("Personal")).toBeTruthy();
+      expect(screen.queryByText("Work")).toBeNull();
+    });
+
+    it("the App switch turns off the account switches, and their values come back", async () => {
+      const { saved, href } = withAccounts([work, personal], { appAccountChoices: { b: true } });
+      fireEvent.click(await screen.findByRole("button", { name: "Accounts of Gmail" }));
+      await toggle("Gmail");
+      expect(await screen.findByText("Chief of Staff cannot use Gmail. Your accounts stay connected.")).toBeTruthy();
+      for (const name of ["Work", "Personal"]) {
+        expect(await checked("switch", name)).toBe("false");
+        expect(screen.getByRole<HTMLButtonElement>("switch", { name }).disabled).toBe(true);
+        await toggle(name);
+      }
+      await waitFor(() => expect(saved().disabledApps).toEqual(["gmail"]));
+      expect(saved().appAccountChoices).toEqual({ b: true });
+      await toggle("Gmail");
+      for (const name of ["Work", "Personal"]) expect(await checked("switch", name)).toBe("true");
+      fireEvent.click(screen.getByRole("button", { name: /Manage accounts/ }));
+      // Settings has its own `app`, so the page below stays when it closes.
+      expect(href.current).toBe(`${PROFILE}&view=apps&botApp=gmail&settings=apps&app=gmail`);
+    });
+
+    it("asks for a sign-in only for the account that expired", async () => {
+      const expired = { ...personal, status: "needs-sign-in" };
+      const { href } = withAccounts([work, expired], { appAccountChoices: { b: true } });
+      // The other account works, so the list has the switch.
+      expect(await checked("switch", "Gmail")).toBe("true");
+      fireEvent.click(screen.getByRole("button", { name: "Accounts of Gmail" }));
+      expect(await screen.findByText("Chief of Staff uses Work until you sign in again.")).toBeTruthy();
+      expect(screen.queryByRole("switch", { name: "Personal" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Sign in to Gmail as Personal" }));
+      expect(href.current).toContain("settings=apps");
+    });
+
+    it("does not say that an expired account stays connected", async () => {
+      withAccounts([work, { ...personal, status: "needs-sign-in" }]);
+      fireEvent.click(await screen.findByRole("button", { name: "Accounts of Gmail" }));
+      expect(await screen.findByText("Chief of Staff uses Work only.")).toBeTruthy();
+    });
+
+    it.each([
+      ["the one account", [work], { a: true }, false],
+      ["no account when there are two, and opens the page", [work, personal], {}, true],
+    ])("the switch in the list of a copied Bot turns on %s", async (_name, accounts, added, opens) => {
+      const none = { "*": false };
+      const { saved, href } = withAccounts(accounts, { appAccountChoices: none });
+      expect(await checked("switch", "Gmail")).toBe("false");
+      await toggle("Gmail");
+      await waitFor(() => expect(href.current.includes("botApp=gmail")).toBe(opens));
+      await waitFor(() => expect(saved().appAccountChoices).toEqual({ ...none, ...added }));
+      if (opens)
+        expect(await screen.findByText("Chief of Staff cannot use Gmail until you turn on an account.")).toBeTruthy();
+      else await waitFor(async () => expect(await checked("switch", "Gmail")).toBe("true"));
+    });
+
+    it("turns on a custom MCP server for a copied Bot", async () => {
+      const { api } = withAccounts([work], { appAccountChoices: { "*": false } });
+      expect(await checked("switch", "Notes")).toBe("false");
+      await toggle("Notes");
+      await waitFor(() =>
+        expect(api.updateBotSettings).toHaveBeenCalledExactlyOnceWith(BOT.slug, {
+          disabledMcpServers: [],
+          appAccountChoices: { mcp_1: true },
+        }),
+      );
+      expect(await checked("switch", "Notes")).toBe("true");
+    });
+
+    it("sends the User to Settings for an App without accounts", async () => {
+      const server = botServer();
+      const href = mount(`${PROFILE}&view=apps&botApp=nope`, server.api);
+      fireEvent.click(await screen.findByRole("button", { name: "Open in Settings" }));
+      expect(href.current).toContain("&app=nope");
+      expect(href.current).toContain("settings=apps");
+    });
   });
 
   it("names the source of an App with two connections, and each one has its own switch", async () => {

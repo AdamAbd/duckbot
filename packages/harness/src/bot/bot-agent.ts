@@ -10,7 +10,10 @@ import {
   followsPreset,
   BotSettings,
   SetBotBrainInput,
+  appAccounts,
+  isAppOnForBot,
   appStateOfBot,
+  isMcpServerOn,
   canonicalJson,
   channelObjectName,
   DEFAULT_THREAD_ID,
@@ -87,6 +90,7 @@ import {
   type MemberBot,
   type ModelRef,
   type ModelStop,
+  type AppConnection,
 } from "@duckbot/domain";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/bot-agent";
@@ -306,6 +310,9 @@ const ANSWER_ALARM_KEY = "approval-answer-alarm";
 const STOP_WAIT_MS = 10_000;
 /** Ids per Vectorize delete call. */
 const INDEX_BATCH = 100;
+
+/** In `appAccountChoices`: the next MCP server of this App stays off. A client cannot send this key. */
+const nextServerOf = (app: string) => `app:${app}`;
 
 /** The audio of one reply, as MP3. `cut`: only its first part, because the reply is too long. */
 export interface SpokenReply {
@@ -2487,7 +2494,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
     tools.push(
       ...(await mcpTools(port, settings.policy, {
-        disabledServers: () => this.settings().disabledMcpServers,
+        isServerOn: (id) => isMcpServerOn(id, this.settings()),
         resumedTools: options.resumedTools ?? [],
         onMcpProblem: options.onMcpProblem,
         accounts: options.accounts,
@@ -2882,15 +2889,18 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   // ------------------------------------------------------ RPC (from Worker)
 
-  /** Called by the Worker when the Bot is created; idempotent. New Bots start read-only. */
-  async configure(input: { name: string; role?: BotRole }): Promise<void> {
+  /**
+   * Called by the Worker when the Bot is created; idempotent. New Bots start read-only. `isCopy`: a copied (M28) or
+   * ready-made (M46) Bot, which starts with all Apps and custom MCP servers off.
+   */
+  async configure(input: { name: string; role?: BotRole; isCopy?: boolean }): Promise<void> {
     this.db
       .insert(schema.settings)
       .values({ key: "name", value: input.name, updatedAt: Date.now() })
       .onConflictDoUpdate({ target: schema.settings.key, set: { value: input.name, updatedAt: Date.now() } })
       .run();
     const existing = this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get();
-    if (!existing) this.saveSettings(defaultBotSettings(input.role));
+    if (!existing) this.saveSettings(defaultBotSettings(input.role, input.isCopy));
   }
 
   // ---------------------------------------------------------- conversation
@@ -3138,6 +3148,59 @@ export class BotAgent extends Agent<HarnessEnv> {
     });
     if (input.heartbeat !== undefined || input.dreaming !== undefined) await this.proactivity().onSettingsChanged();
     return saved;
+  }
+
+  /**
+   * The permission of the User for one App in the first chat of a copy (M28, M46). It turns on the App and only the
+   * account that the User selected. The Worker calls it for the User. No tool of the Model can.
+   */
+  async allowAppAccount(app: string, accountId: string): Promise<BotSettings> {
+    return rpc(async () => {
+      const hub = await this.hub();
+      const found = (await hub.listApps()).find((a) => a.toolkit === app);
+      const isComposio = !!found && appAccounts(found).some((a) => a.id === accountId);
+      const isServer =
+        !isComposio && (await hub.listCustomMcpServers()).some((m) => m.app === app && m.id === accountId);
+      if (!isComposio && !isServer) throw codedError("not_found", "This account is not there any more.");
+      const now = this.settings();
+      return this.saveSettings({
+        ...now,
+        // The switch of the App is for Composio only. An MCP server has its own switch.
+        disabledApps: isComposio ? now.disabledApps.filter((a) => a !== app) : now.disabledApps,
+        disabledMcpServers: now.disabledMcpServers.filter((id) => id !== accountId),
+        appAccountChoices: { ...now.appAccountChoices, [accountId]: true },
+      });
+    });
+  }
+
+  // `Off` for an App stays after a new connection. Each change is one step here, so a choice of the User at the same
+  // time is not lost.
+
+  /** Before the first tools of a catalog App are confirmed, which gives its MCP server to the Bots. */
+  async keepAppOff(app: string, serverId: string): Promise<void> {
+    const now = this.settings();
+    const { [nextServerOf(app)]: next, ...appAccountChoices } = now.appAccountChoices;
+    if (next === undefined && !now.disabledApps.includes(app)) return;
+    const disabledMcpServers = [...new Set([...now.disabledMcpServers, serverId])];
+    this.saveSettings({ ...now, disabledMcpServers, appAccountChoices });
+  }
+
+  /** Before `Disconnect` of the MCP server of an App: the next server has a new ID. */
+  async keepNextServerOff(app: string, serverId: string): Promise<void> {
+    const now = this.settings();
+    const { [nextServerOf(app)]: _last, ...others } = now.appAccountChoices;
+    const isOff = !isMcpServerOn(serverId, now);
+    this.saveSettings({ ...now, appAccountChoices: isOff ? { ...others, [nextServerOf(app)]: false } : others });
+  }
+
+  /**
+   * Before `Disconnect` of the Composio accounts of an App: the first new account is on for the Bots, so the App itself
+   * goes off for a Bot that had each account off.
+   */
+  async keepComposioAppOff(app: AppConnection): Promise<void> {
+    const now = this.settings();
+    if (now.disabledApps.includes(app.toolkit) || isAppOnForBot(app, now)) return;
+    this.saveSettings({ ...now, disabledApps: [...now.disabledApps, app.toolkit] });
   }
 
   /** Bot Panel Policy. `spend`/`destructive` can never become permanent Allow (throws `PolicyRuleError`). */

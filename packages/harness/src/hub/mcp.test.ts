@@ -190,7 +190,7 @@ it("shows a tool that is not confirmed as unknown, and decides from the class th
   const w = world();
   const id = await w.add("Notes", "/mcp", "read");
   const tools = await mcpTools(w.hub as unknown as HubPort, presetPolicy("ask-for-changes"), {
-    disabledServers: () => [],
+    isServerOn: () => true,
   });
   const [find, use] = tools;
   expect(tools.map((t) => t.name)).toEqual(["find_mcp_tools", "use_mcp_tool"]);

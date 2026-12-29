@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import { classifyAppTool, knownAppToolClass, toolkitOfSlug } from "./app-tool-class";
 import {
+  NO_ACCOUNTS,
   VendorEntry,
   allAppAccounts,
   appStateOfBot,
+  isAppOnForBot,
+  isMcpServerOn,
   namedAccounts,
   skillVersion,
   type AppAccount,
@@ -143,6 +146,27 @@ describe("appStateOfBot", () => {
 
   it("is off for a Bot that has the App off", () =>
     expect(appStateOfBot(app(first), { disabledApps: ["gmail"], appAccountChoices: { a: true } })).toBe("off"));
+
+  it("keeps each account and server off for a copy, also a new one, until the User turns it on", () => {
+    const copy = { disabledApps: [], disabledMcpServers: [], appAccountChoices: NO_ACCOUNTS };
+    expect(appStateOfBot(app(first, account("b")), copy)).toBe("off");
+    expect(isAppOnForBot(app(first), copy)).toBe(false);
+    expect(isMcpServerOn("mcp_1", copy)).toBe(false);
+    const allowed = { ...copy, appAccountChoices: { ...NO_ACCOUNTS, a: true, mcp_1: true } };
+    expect(appStateOfBot(app(first), allowed)).toBe("connected");
+    expect(appStateOfBot(app(account("b", { onForBots: true })), allowed)).toBe("off");
+    expect([isMcpServerOn("mcp_1", allowed), isMcpServerOn("mcp_2", allowed)]).toEqual([true, false]);
+    expect(isMcpServerOn("mcp_1", { ...allowed, disabledMcpServers: ["mcp_1"] })).toBe(false);
+  });
+
+  it("follows the accounts of the Bot, not the first account of the App", () => {
+    const connection = { ...app(expired, account("b")), status: "needs-sign-in" as const };
+    expect(isAppOnForBot(connection, { disabledApps: [] })).toBe(true);
+    expect(isAppOnForBot(connection, { disabledApps: [], appAccountChoices: { a: false } })).toBe(false);
+    const second = { disabledApps: [], appAccountChoices: { a: false, b: true } };
+    expect(isAppOnForBot(connection, second)).toBe(true);
+    expect(appStateOfBot(connection, second)).toBe("connected");
+  });
 
   it("reads the account of a server that sends no list", () =>
     expect(allAppAccounts(app())).toMatchObject([{ id: "", identity: "a@example.com", onForBots: true }]));

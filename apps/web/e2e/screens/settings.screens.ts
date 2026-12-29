@@ -166,7 +166,7 @@ describe("Apps and Vault", () => {
     });
     await s.shoot("11-apps-and-vault", "app-details", {
       path: settings("apps&app=github"),
-      ready: hasText("Used by"),
+      ready: hasText("Accounts"),
     });
     await s.api.connectApp("github", { add: true });
     await fetch(`${s.servers.fakeUrl}/__fake/composio/connect`, {
@@ -178,6 +178,10 @@ describe("Apps and Vault", () => {
     await s.shoot("11-apps-and-vault", "app-accounts", {
       path: settings("apps&app=github"),
       ready: hasText("2 of 5"),
+    });
+    await s.shoot("12-bot-settings", "bot-app-accounts", {
+      path: panel("profile&view=apps&botApp=github"),
+      ready: hasText("Manage accounts"),
     });
     await s.shoot("11-apps-and-vault", "app-not-connected", {
       path: settings("apps&app=notion"),

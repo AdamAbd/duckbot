@@ -1,25 +1,26 @@
 import type { McpServerInfo } from "@duckbot/domain";
-import { expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 
-const bot = (disabledApps: string[], disabledMcpServers: string[] = []) => ({
-  getSettings: async () => ({ disabledApps, disabledMcpServers }),
-  updateSettings: vi.fn(async (_change: object) => {}),
-});
-const bots = [bot(["notion"], ["mcp_0"]), bot([]), bot(["notion"], ["mcp_1"])];
+const bot = { keepAppOff: vi.fn(async () => {}), keepNextServerOff: vi.fn(async () => {}) };
 vi.mock("#/server/bots", () => ({
-  forEachBot: (_user: string, fn: (stub: unknown) => Promise<void>) => Promise.all(bots.map(fn)),
+  forEachBot: (_user: string, fn: (stub: unknown) => Promise<void>) => fn(bot),
 }));
-const { keepAppOff } = await import("./mcp-app-bots");
+const { keepAppOff, keepNextServerOff } = await import("./mcp-app-bots");
+const server = (app: string | null, actionClass: string | null = "read") =>
+  ({ id: "mcp_1", app, tools: [{ name: "search", actionClass }] }) as McpServerInfo;
+beforeEach(() => vi.clearAllMocks());
 
-it("keeps an App off for each Bot where the User turned it off", async () => {
-  await keepAppOff("user_1", { id: "mcp_1", app: "notion" } as McpServerInfo);
-  expect(bots[0]!.updateSettings).toHaveBeenCalledExactlyOnceWith({ disabledMcpServers: ["mcp_0", "mcp_1"] });
-  expect(bots[1]!.updateSettings).not.toHaveBeenCalled();
-  expect(bots[2]!.updateSettings).not.toHaveBeenCalled();
+it("tells each Bot about a new connection and a Disconnect of an App", async () => {
+  await keepAppOff("user_1", server("notion", null));
+  expect(bot.keepAppOff).toHaveBeenCalledExactlyOnceWith("notion", "mcp_1");
+  await keepNextServerOff("user_1", server("notion"));
+  expect(bot.keepNextServerOff).toHaveBeenCalledExactlyOnceWith("notion", "mcp_1");
 });
 
-it("changes nothing for a custom MCP server", async () => {
-  bots[0]!.updateSettings.mockClear();
-  await keepAppOff("user_1", { id: "mcp_2", app: null } as McpServerInfo);
-  expect(bots[0]!.updateSettings).not.toHaveBeenCalled();
+it("changes nothing for a custom MCP server, or for a connection that no Bot had", async () => {
+  await keepAppOff("user_1", server(null));
+  await keepNextServerOff("user_1", server(null));
+  await keepNextServerOff("user_1", server("notion", null));
+  expect(bot.keepAppOff).not.toHaveBeenCalled();
+  expect(bot.keepNextServerOff).not.toHaveBeenCalled();
 });

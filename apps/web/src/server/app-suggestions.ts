@@ -1,5 +1,6 @@
 import {
   appStateOfBot,
+  isMcpServerOn,
   type AppCatalogItem,
   type AppConnection,
   type BotSettings,
@@ -21,7 +22,7 @@ export function appSuggestions(
   }: { catalog: AppCatalogItem[]; connections: AppConnection[]; servers: McpServerInfo[] },
   settings: Pick<BotSettings, "disabledApps" | "disabledMcpServers"> & Partial<Pick<BotSettings, "appAccountChoices">>,
 ): ComposerSuggestion[] {
-  const { disabledApps, disabledMcpServers } = settings;
+  const { disabledApps } = settings;
   const on = new Map<string, boolean>();
   const add = (app: string, isOn: boolean) => on.set(app, on.get(app) === true || isOn);
   for (const c of connections) {
@@ -29,7 +30,7 @@ export function appSuggestions(
     if (state !== "not-connected") add(c.toolkit, state === "connected");
   }
   for (const m of servers)
-    if (m.app && m.status === "connected" && hasConfirmedTool(m)) add(m.app, !disabledMcpServers.includes(m.id));
+    if (m.app && m.status === "connected" && hasConfirmedTool(m)) add(m.app, isMcpServerOn(m.id, settings));
   return (
     catalog
       .filter((a) => on.get(a.toolkit) ?? !disabledApps.includes(a.toolkit))

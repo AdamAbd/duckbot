@@ -27,6 +27,14 @@ it("offers an App that connects through MCP, first in the list", () => {
   expect(list([], [mcp("notion", "connected", null)])).toEqual(catalog.map((a) => [a.toolkit, false]));
 });
 
+it("follows the choices of a copied Bot", () => {
+  const all = { catalog, connections: [], servers: [mcp("notion")] };
+  const available = (appAccountChoices: Record<string, boolean>) =>
+    appSuggestions(all, { disabledApps: [], disabledMcpServers: [], appAccountChoices }).find((s) => s.id === "notion");
+  expect(available({ "*": false })).toBeUndefined();
+  expect(available({ "*": false, mcp_notion: true })?.available).toBe(true);
+});
+
 it("hides an App only when each of its connections is off for the Bot", () => {
   const both = [[composio("notion")], [mcp("notion")]] as const;
   const notion = (off: string[]) => list([...both[0]], [...both[1]], off).find(([id]) => id === "notion");
