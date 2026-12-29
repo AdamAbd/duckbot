@@ -2,6 +2,7 @@ import {
   useDevices,
   useNotificationSettings,
   usePlatform,
+  useSwitchNotificationDevice,
   useUpdateNotificationSettings,
   type PlatformKind,
 } from "@duckbot/data";
@@ -10,6 +11,7 @@ import {
   notificationChoice,
   type LoggedInDevice,
   type NotificationChoice,
+  type NotificationDevice,
 } from "@duckbot/domain";
 import {
   Alert,
@@ -29,6 +31,8 @@ import {
   toast,
 } from "@duckbot/ui";
 import { Bell, Globe, Laptop, Smartphone, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { APPS, SOME_APP } from "../device-apps";
 import { RetryButton, failedToLoad, saveOrToast } from "../parts";
 import { useThisDevice } from "../this-device";
 
@@ -148,10 +152,30 @@ function BlockedNotice({ device, current }: { device: ThisDevice; current: Logge
   );
 }
 
-/** M43 adds the other devices to this list. */
+/** `Chrome on Mac` is `Chrome` and `On Mac`. */
+function otherDevice({ name, app }: NotificationDevice) {
+  const browser = app === "web" ? name.match(/^(.+) on (.+)$/) : null;
+  return browser
+    ? { title: browser[1]!, about: `On ${browser[2]!}` }
+    : { title: name, about: (app ? APPS[app] : SOME_APP).label };
+}
+
+/** This device first, then the other ones. */
 function DeviceSection({ device, current }: { device: ThisDevice; current: LoggedInDevice | undefined }) {
   const { title, noun, icon } = DEVICE[device.kind];
   const { state, failure } = device;
+  const others = device.others.data?.filter((d) => !d.current) ?? [];
+  const switchDevice = useSwitchNotificationDevice();
+  /** The changes of the other devices that did not finish, by ID. */
+  const [changes, setChanges] = useState<Record<string, { on: boolean; failed: boolean }>>({});
+  const change = async (id: string, on: boolean) => {
+    setChanges((all) => ({ ...all, [id]: { on, failed: false } }));
+    const failed = await switchDevice(id, on).then(
+      () => false,
+      () => true,
+    );
+    setChanges(({ [id]: _, ...rest }) => (failed ? { ...rest, [id]: { on, failed } } : rest));
+  };
   // A failed first check has no state to wait for.
   if (state === "loading" && !failure)
     return (
@@ -168,42 +192,83 @@ function DeviceSection({ device, current }: { device: ThisDevice; current: Logge
         ? // The Desktop app cannot read a refusal of the system.
           "If nothing shows, allow Duck Bot in the notification settings of your system."
         : current?.name;
+  const thisDevice = {
+    id: "this-device",
+    media: <Icon as={icon} className="size-4" />,
+    title,
+    description: problem ? <Problem>{problem}</Problem> : about,
+    actions: failure ? (
+      <TryAgain noun={noun} pending={device.pending} onClick={() => void device.retry()} />
+    ) : (
+      <Switch
+        aria-label={title}
+        checked={state === "on"}
+        disabled={state === "blocked" || state === "unsupported" || device.pending}
+        onCheckedChange={(on: boolean) => void device.change(on)}
+      />
+    ),
+  };
+  const row = (other: NotificationDevice) => {
+    const blocked = other.state === "blocked";
+    const { title, about } = otherDevice(other);
+    const changing = changes[other.id];
+    // The list can show the new state after a lost answer. Then nothing failed.
+    const failed = changing?.failed && !blocked && other.state !== (changing.on ? "on" : "off");
+    return {
+      id: other.id,
+      media: <Icon as={(other.app ? APPS[other.app] : SOME_APP).icon} className="size-4" />,
+      title,
+      description: failed ? (
+        <Problem>{FAILED[changing.on ? "on" : "off"]}</Problem>
+      ) : blocked ? (
+        <Problem>Blocked</Problem>
+      ) : (
+        about
+      ),
+      actions: failed ? (
+        <TryAgain noun={other.name} pending={false} onClick={() => void change(other.id, changing.on)} />
+      ) : (
+        <Switch
+          aria-label={other.name}
+          checked={changing && !changing.failed ? changing.on : other.state === "on"}
+          disabled={blocked || (changing && !changing.failed)}
+          onCheckedChange={(on: boolean) => void change(other.id, on)}
+        />
+      ),
+    };
+  };
   return (
-    <ListSection
-      legend="Devices"
-      items={[
-        {
-          id: "this-device",
-          media: <Icon as={icon} className="size-4" />,
-          title,
-          description: problem ? (
-            <Text as="span" className="text-destructive">
-              {problem}
-            </Text>
-          ) : (
-            about
-          ),
-          actions: failure ? (
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label={`Try again on ${noun}`}
-              loading={device.pending}
-              loadingLabel="Trying…"
-              onClick={() => void device.retry()}
-            >
-              Try again
-            </Button>
-          ) : (
-            <Switch
-              aria-label={title}
-              checked={state === "on"}
-              disabled={state === "blocked" || state === "unsupported" || device.pending}
-              onCheckedChange={(on: boolean) => void device.change(on)}
-            />
-          ),
-        },
-      ]}
-    />
+    <Box className="flex flex-col gap-2">
+      <ListSection legend="Devices" items={[thisDevice, ...others.map(row)]} />
+      {failedToLoad(device.others) ? (
+        <Box className="flex flex-row items-center justify-between gap-3">
+          <Text className="text-sm text-muted-foreground">Couldn’t load your other devices</Text>
+          <RetryButton onRetry={() => device.others.refetch()} />
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
+function Problem({ children }: { children: string }) {
+  return (
+    <Text as="span" className="text-destructive">
+      {children}
+    </Text>
+  );
+}
+
+function TryAgain({ noun, pending, onClick }: { noun: string; pending: boolean; onClick: () => void }) {
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label={`Try again on ${noun}`}
+      loading={pending}
+      loadingLabel="Trying…"
+      onClick={onClick}
+    >
+      Try again
+    </Button>
   );
 }

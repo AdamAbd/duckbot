@@ -41,8 +41,12 @@ import {
   NotificationSettings,
   deskNotification,
   deskToast,
+  type DeviceSaved,
+  type NotificationDevice,
   PushSubscriptionInput,
   RegisterDeviceInput,
+  ReportDeviceInput,
+  type ReportDeviceResult,
   UpdateNotificationSettingsInput,
   type PushPayload,
   EMPTY_MODEL_SLOTS,
@@ -230,6 +234,15 @@ export class AppsNotConfiguredError extends Error {
     super("[conflict] Add a Composio key to use Apps");
     this.name = "AppsNotConfiguredError";
   }
+}
+
+/** Starts the address of a device without a push address: a Desktop, or a blocked browser or phone. */
+const NO_ADDRESS = "device:";
+
+/** One device of `notificationDevices`. The session ID is only for the Worker, which finds the name with it. */
+export interface SavedDevice extends Pick<NotificationDevice, "id" | "app" | "state"> {
+  /** Null: saved before #226. */
+  sessionId: string | null;
 }
 
 const INFISICAL_SECRET_NAME = "INFISICAL_CLIENT_SECRET";
@@ -2184,24 +2197,99 @@ export class UserHub extends Agent<HarnessEnv> {
     return resolveVapidKeys(this.env)?.publicKey ?? null;
   }
 
-  async savePushSubscription(raw: unknown, sessionId: string): Promise<{ ok: true }> {
+  async savePushSubscription(raw: unknown, sessionId: string): Promise<DeviceSaved> {
+    return rpc(async () => this.saveDevice(PushSubscriptionInput.parse(raw), sessionId));
+  }
+
+  /** The off phones whose token an earlier app removed, by session: that app then saves a new token at its start. */
+  private readonly removedOff = new Map<string, string>();
+
+  /**
+   * One session is one device with one record. A new address, a new session, or a start of the app does not change the
+   * switch: an off device stays off (#232).
+   */
+  private saveDevice(
+    input: Pick<PushSubscriptionInput, "surface" | "endpoint" | "enabled" | "changed"> & { keys: unknown },
+    sessionId: string,
+  ): DeviceSaved {
+    const { pushSubscriptions: devices } = schema;
+    const same = or(eq(devices.endpoint, input.endpoint), eq(devices.sessionId, sessionId));
+    const saved = this.db.select().from(devices).where(same).all();
+    const known = saved.find((d) => d.sessionId === sessionId) ?? saved[0];
+    const removed = this.removedOff.get(sessionId);
+    this.removedOff.delete(sessionId);
+    // The same token again is the switch of the earlier app: off, then on.
+    const last = known?.enabled ?? (removed && removed !== input.endpoint ? false : undefined);
+    const enabled = (input.changed ? undefined : last) ?? input.enabled ?? true;
+    this.db.delete(devices).where(same).run();
+    this.db
+      .insert(devices)
+      .values({
+        id: known?.id ?? `push_${crypto.randomUUID()}`,
+        surface: input.surface,
+        endpoint: input.endpoint,
+        keys: input.keys,
+        sessionId,
+        enabled,
+        createdAt: known?.createdAt ?? Date.now(),
+      })
+      .run();
+    return { ok: true, enabled };
+  }
+
+  /** What a device says about itself: a Desktop, which has no push address, and a browser or a phone without one. */
+  async reportDevice(raw: unknown, sessionId: string): Promise<ReportDeviceResult> {
     return rpc(async () => {
-      const input = PushSubscriptionInput.parse(raw);
+      const { surface, state, changed } = ReportDeviceInput.parse(raw);
+      const { pushSubscriptions: devices } = schema;
+      const mine = eq(devices.sessionId, sessionId);
+      const known = this.db.select().from(devices).where(mine).get();
+      const blocked = state === "blocked";
+      // Without an address, another device could turn it on and it gets nothing. A Desktop needs none.
+      const noAddress = surface !== "desktop" && (known?.endpoint ?? NO_ADDRESS).startsWith(NO_ADDRESS);
+      if (state === "unregistered" || (noAddress && !blocked)) {
+        this.db.delete(devices).where(mine).run();
+        return { state: "unregistered" };
+      }
+      if (known) {
+        const enabled = changed && !blocked ? state === "on" : known.enabled;
+        this.db.update(devices).set({ enabled, blocked }).where(mine).run();
+        return { state: blocked ? state : enabled ? "on" : "off" };
+      }
       this.db
-        .insert(schema.pushSubscriptions)
+        .insert(devices)
         .values({
           id: `push_${crypto.randomUUID()}`,
-          surface: input.surface,
-          endpoint: input.endpoint,
-          keys: input.keys,
+          surface,
+          endpoint: `${NO_ADDRESS}${sessionId}`,
+          keys: null,
           sessionId,
+          enabled: state !== "off",
+          blocked,
           createdAt: Date.now(),
         })
-        .onConflictDoUpdate({
-          target: schema.pushSubscriptions.endpoint,
-          set: { keys: input.keys, surface: input.surface, sessionId },
-        })
         .run();
+      return { state };
+    });
+  }
+
+  /** The list in Settings, without a push address. The Worker adds the names and removes the session IDs. */
+  async notificationDevices(): Promise<SavedDevice[]> {
+    return (await this.pushDevices()).map(({ id, surface, endpoint, sessionId, enabled, blocked }) => ({
+      id,
+      app: surface === "mobile" ? (endpoint.startsWith("fcm:ios:") ? "ios" : "android") : surface,
+      sessionId,
+      state: blocked ? "blocked" : enabled ? "on" : "off",
+    }));
+  }
+
+  /** Turn one device on or off from any device of the User. */
+  async switchDevice(id: string, enabled: boolean): Promise<{ ok: true }> {
+    return rpc(async () => {
+      const device = (await this.pushDevices()).find((d) => d.id === id);
+      if (!device) throw new Error("[not_found] This device is not in the list any more");
+      if (device.blocked) throw new Error("[conflict] This device blocks notifications. Allow them on that device.");
+      this.db.update(schema.pushSubscriptions).set({ enabled }).where(eq(schema.pushSubscriptions.id, id)).run();
       return { ok: true as const };
     });
   }
@@ -2212,32 +2300,19 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   /** Store a mobile device token. Only Android devices receive FCM messages. */
-  async registerDevice(raw: unknown, sessionId: string): Promise<{ ok: true }> {
+  async registerDevice(raw: unknown, sessionId: string): Promise<DeviceSaved> {
     return rpc(async () => {
-      const input = RegisterDeviceInput.parse(raw);
-      const endpoint = `fcm:${input.platform}:${input.token}`;
-      this.db
-        .insert(schema.pushSubscriptions)
-        .values({
-          id: `push_${crypto.randomUUID()}`,
-          surface: "mobile",
-          endpoint,
-          keys: null,
-          sessionId,
-          createdAt: Date.now(),
-        })
-        .onConflictDoUpdate({ target: schema.pushSubscriptions.endpoint, set: { sessionId } })
-        .run();
-      return { ok: true as const };
+      const { platform, token, enabled, changed } = RegisterDeviceInput.parse(raw);
+      const endpoint = `fcm:${platform}:${token}`;
+      return this.saveDevice({ surface: "mobile", endpoint, keys: null, enabled, changed }, sessionId);
     });
   }
 
   async removeDevice(token: string): Promise<{ ok: true }> {
     for (const platform of ["android", "ios"]) {
-      this.db
-        .delete(schema.pushSubscriptions)
-        .where(eq(schema.pushSubscriptions.endpoint, `fcm:${platform}:${token}`))
-        .run();
+      const same = eq(schema.pushSubscriptions.endpoint, `fcm:${platform}:${token}`);
+      const removed = this.db.delete(schema.pushSubscriptions).where(same).returning().get();
+      if (removed?.sessionId && !removed.enabled) this.removedOff.set(removed.sessionId, removed.endpoint);
     }
     return { ok: true };
   }
@@ -2312,6 +2387,20 @@ export class UserHub extends Agent<HarnessEnv> {
     return live;
   }
 
+  /** The devices that are on: each send to devices asks here. A Desktop is in the list, but it shows its own alerts. */
+  private async devicesOn() {
+    return (await this.pushDevices()).filter((d) => d.enabled && !d.blocked);
+  }
+
+  /** The push service does not know this address any more. The device can have a new one already. */
+  private forgetDevice({ id, endpoint }: { id: string; endpoint: string }) {
+    const { pushSubscriptions: devices } = schema;
+    this.db
+      .delete(devices)
+      .where(and(eq(devices.id, id), eq(devices.endpoint, endpoint)))
+      .run();
+  }
+
   private async notify(item: DeskItem): Promise<void> {
     const settings = await this.getNotificationSettings();
     const bot = await this.botRef(item.botId);
@@ -2331,18 +2420,18 @@ export class UserHub extends Agent<HarnessEnv> {
       ...notificationApproval(item, bot.slug),
     };
     // This item notifies only one time, so a short failure of D1 must not lose the push.
-    const loggedIn = await this.pushDevices().catch(async () => {
+    const on = await this.devicesOn().catch(async () => {
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      return this.pushDevices();
+      return this.devicesOn();
     });
     const androidAuth = androidCredentials(this.env);
     if (androidAuth) {
-      const devices = loggedIn.filter((d) => d.surface === "mobile");
+      const devices = on.filter((d) => d.surface === "mobile");
       this.ctx.waitUntil(
         sendAndroidPush(androidAuth, devices, payload).then((results) => {
           for (const { id, outcome } of results) {
-            if (outcome === "gone")
-              this.db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.id, id)).run();
+            const device = outcome === "gone" && devices.find((d) => d.id === id);
+            if (device) this.forgetDevice(device);
             logEvent("info", "push.sent", { kind, outcome });
           }
         }),
@@ -2350,14 +2439,13 @@ export class UserHub extends Agent<HarnessEnv> {
     }
     const keys = resolveVapidKeys(this.env);
     if (!keys) return;
-    for (const sub of loggedIn.filter((d) => d.surface === "web")) {
+    for (const sub of on.filter((d) => d.surface === "web")) {
       const keysOf = sub.keys as { p256dh: string; auth: string } | null;
       if (!keysOf) continue;
       const outcome = await sendWebPush({ endpoint: sub.endpoint, keys: keysOf }, payload, keys).catch(
         () => "failed" as const,
       );
-      if (outcome === "gone")
-        this.db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.id, sub.id)).run();
+      if (outcome === "gone") this.forgetDevice(sub);
       logEvent("info", "push.sent", { kind, outcome });
     }
   }

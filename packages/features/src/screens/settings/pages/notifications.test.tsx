@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createBrowserPlatform, PlatformProvider, type Platform, type PushPermission } from "@duckbot/data";
+import { ApiError, createBrowserPlatform, PlatformProvider, type Platform, type PushPermission } from "@duckbot/data";
 import type { UpdateNotificationSettingsInput } from "@duckbot/domain";
 import { toast } from "@duckbot/ui";
 import { focusManager } from "@tanstack/react-query";
@@ -15,7 +15,19 @@ afterEach(cleanup);
 
 const offline = () => Promise.reject(new TypeError("Failed to fetch"));
 
-function open(platform: Partial<Platform> = {}, methods: Parameters<typeof fakeClient>[0] = {}, values = new Map()) {
+const DESKTOP = { id: "push_d", name: "MacBook Pro", app: "desktop", state: "on", current: false };
+const PIXEL = { id: "push_p", name: "Pixel 9", app: "android", state: "on", current: false };
+const CHROME = { id: "push_c", name: "Chrome on Mac", app: "web", state: "on", current: false };
+
+/** `own`: the switch of this device on the server. */
+type Own = { state: "on" | "off" | "blocked" | "unregistered" };
+
+function open(
+  platform: Partial<Platform> = {},
+  methods: Parameters<typeof fakeClient>[0] = {},
+  values = new Map(),
+  own: Own = { state: "unregistered" },
+) {
   let saved = { needsYou: true, doneWhileAway: false, runStartedOnDesktop: true };
   const save = vi.fn(async (body: UpdateNotificationSettingsInput) => (saved = { ...saved, ...body }));
   const load = vi.fn(async () => saved);
@@ -29,7 +41,17 @@ function open(platform: Partial<Platform> = {}, methods: Parameters<typeof fakeC
         updateNotificationSettings: save,
         listDevices: async () => [{ id: "d_1", name, app, lastUsedAt: NOW, current: true }],
         vapidKey: async () => ({ publicKey: "key" }),
-        savePushSubscription: async () => ({ ok: true }),
+        savePushSubscription: async ({ changed }: { changed?: boolean }) => {
+          if (changed || own.state === "unregistered") own.state = "on";
+          return { ok: true, enabled: own.state === "on" };
+        },
+        listNotificationDevices: async () => [],
+        reportNotificationDevice: async (input: { surface: string } & Own & { changed?: boolean }) => {
+          const { surface, state, changed } = input;
+          if (state === "blocked" || state === "unregistered") own.state = state;
+          else if (own.state !== "unregistered" ? changed : surface === "desktop") own.state = state;
+          return { state: own.state };
+        },
         removePushSubscription: async () => ({ ok: true }),
         ...methods,
       })}
@@ -123,7 +145,9 @@ describe("Tell me about", () => {
     cleanup();
 
     answer = offline;
-    open({ push: browser("granted", "granted", true).push }, { getNotificationSettings: load });
+    open({ push: browser("granted", "granted", true).push }, { getNotificationSettings: load }, new Map(), {
+      state: "on",
+    });
     expect(await screen.findByText("Couldn’t load your notification settings")).toBeTruthy();
     expect(titles()).toEqual(["Tell me about", "Devices"]);
     // The device does not need the choice of the account.
@@ -212,7 +236,7 @@ describe("a browser", () => {
     const answers = [offline];
     const { save } = open(
       { push: b.push },
-      { savePushSubscription: async () => (await answers.shift()?.(), { ok: true }) },
+      { savePushSubscription: async () => (await answers.shift()?.(), { ok: true, enabled: true }) },
     );
     fireEvent.click(await device());
     expect(await screen.findByText("Couldn’t turn on")).toBeTruthy();
@@ -299,4 +323,113 @@ it("keeps the switch of a Desktop that an earlier version saved", async () => {
   fireEvent.click(await device("This Desktop"));
   await waitFor(async () => expect(isOn(await device("This Desktop"))).toBe(true));
   expect(values.get("duckbot.deviceEnabled")).toBe("on");
+});
+
+describe("the other devices (#232)", () => {
+  const list = (...devices: object[]) => ({ listNotificationDevices: async () => devices });
+  const names = () => screen.getAllByRole("switch").map((s) => s.ariaLabel);
+
+  it("shows each device with its type, this one first", async () => {
+    const mine = { id: "push_me", name: "Chrome on macOS", app: "web", state: "on", current: true };
+    open({ push: browser("granted", "granted", true).push }, list(mine, DESKTOP, PIXEL, CHROME), new Map(), {
+      state: "on",
+    });
+    await device("Pixel 9");
+    await waitFor(async () => expect(isOn(await device())).toBe(true));
+    expect(names()).toEqual(["This browser", "MacBook Pro", "Pixel 9", "Chrome on Mac"]);
+    for (const text of ["Chrome on macOS", "Desktop app", "Android app", "Chrome", "On Mac"])
+      expect(screen.getByText(text)).toBeTruthy();
+  });
+
+  it("turns a phone off and on", async () => {
+    let state = "on";
+    const change = vi.fn(async (_id: string, on: boolean) => void (state = on ? "on" : "off"));
+    open({}, { listNotificationDevices: async () => [{ ...PIXEL, state }], switchNotificationDevice: change });
+    for (const on of [false, true]) {
+      fireEvent.click(await device("Pixel 9"));
+      await waitFor(async () =>
+        expect([isOn(await device("Pixel 9")), isDisabled(await device("Pixel 9"))]).toEqual([on, false]),
+      );
+    }
+    expect(change.mock.calls).toEqual([
+      ["push_p", false],
+      ["push_p", true],
+    ]);
+  });
+
+  it("shows a failed change on its row, and tries the same change again", async () => {
+    let state = "on";
+    const answers = [offline];
+    const switchNotificationDevice = vi.fn(async (_id: string, on: boolean) => {
+      await answers.shift()?.();
+      state = on ? "on" : "off";
+    });
+    open({}, { listNotificationDevices: async () => [DESKTOP, { ...PIXEL, state }], switchNotificationDevice });
+    fireEvent.click(await device("Pixel 9"));
+    expect(await screen.findByText("Couldn’t turn off")).toBeTruthy();
+    expect(isOn(await device("MacBook Pro"))).toBe(true);
+    await press("Try again on Pixel 9");
+    await waitFor(async () => expect(isOn(await device("Pixel 9"))).toBe(false));
+    expect(screen.queryByText("Couldn’t turn off")).toBeNull();
+    expect(switchNotificationDevice.mock.calls).toEqual([
+      ["push_p", false],
+      ["push_p", false],
+    ]);
+  });
+
+  it("shows `Blocked`, and does not change it here", async () => {
+    open({}, list({ ...PIXEL, state: "blocked" }));
+    expect(isDisabled(await device("Pixel 9"))).toBe(true);
+    expect(screen.getByText("Blocked")).toBeTruthy();
+  });
+
+  it.each([
+    [404, "not_found"],
+    [409, "conflict"],
+  ] as const)("shows the state of the server without an error after a %i", async (status, code) => {
+    let devices: object[] = [PIXEL];
+    open(
+      {},
+      {
+        listNotificationDevices: async () => devices,
+        switchNotificationDevice: async () => {
+          devices = code === "conflict" ? [{ ...PIXEL, state: "blocked" }] : [];
+          throw new ApiError(status, code, "No");
+        },
+      },
+    );
+    fireEvent.click(await device("Pixel 9"));
+    if (code === "conflict") expect(await screen.findByText("Blocked")).toBeTruthy();
+    else await waitFor(() => expect(screen.queryByText("Pixel 9")).toBeNull());
+    expect(screen.queryByText("Couldn’t turn off")).toBeNull();
+  });
+
+  it("says when the other devices do not load, and this device continues to work", async () => {
+    let answer: () => Promise<unknown> = offline;
+    open({ push: browser("default").push }, { listNotificationDevices: () => answer() });
+    expect(await screen.findByText("Couldn’t load your other devices")).toBeTruthy();
+    fireEvent.click(await device());
+    await waitFor(async () => expect(isOn(await device())).toBe(true));
+    answer = async () => [PIXEL];
+    await press("Try again");
+    expect(isOn(await device("Pixel 9"))).toBe(true);
+  });
+
+  it("shows this browser off after another device turned it off, without the first-time notice", async () => {
+    const mine = { id: "push_me", name: "Chrome on macOS", app: "web", state: "on", current: true };
+    const own: Own = { state: "on" };
+    const b = browser("granted", "granted", true);
+    open({ push: b.push }, { listNotificationDevices: async () => [{ ...mine, state: own.state }] }, new Map(), own);
+    await waitFor(async () => expect(isOn(await device())).toBe(true));
+    own.state = "off";
+    await focusApp();
+    await waitFor(async () => expect(isOn(await device())).toBe(false));
+    expect(screen.queryByText("Turn on this browser")).toBeNull();
+    fireEvent.click(await device());
+    await waitFor(() => expect(own.state).toBe("on"));
+    fireEvent.click(await device());
+    await waitFor(() => expect(own.state).toBe("off"));
+    // The browser keeps its registration, so another device can turn it on again.
+    expect(b.state.on).toBe(true);
+  });
 });

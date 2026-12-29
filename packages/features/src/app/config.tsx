@@ -14,6 +14,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { useSettingsOpen } from "../navigation";
 import { forgetKeptTimeZone, useDeviceTimeZone } from "./device-zone";
+import { keepSwitch, lastSwitch, syncDesktop } from "./device-switch";
 import { useOnAppFocus } from "./focus";
 import {
   NO_USER_TEXT,
@@ -117,11 +118,12 @@ function ThemeSync({ storage }: { storage: UiStorage }) {
   return null;
 }
 
-/** After each start: the name of this device, and the session of its notifications (`Where you're logged in`). */
+/** After each start: the name of this device, and its place in the devices with notifications. */
 function DeviceSync({ storage }: { storage: UiStorage }) {
   const api = useApiClient();
-  const { push, thisDevice } = usePlatform();
-  const { enable, disable } = usePushDevice();
+  const qc = useQueryClient();
+  const { kind, push, thisDevice } = usePlatform();
+  const { register, disable } = usePushDevice();
   const userId = useMe().data?.user.id;
   useEffect(() => {
     if (!userId) return;
@@ -132,13 +134,26 @@ function DeviceSync({ storage }: { storage: UiStorage }) {
     // A different User turned on these notifications in this browser. This User did not.
     const lastUser = storage.get(SESSION_USER_KEY);
     const otherUser = lastUser !== null && lastUser !== userId;
-    void push
-      ?.isSubscribed?.()
-      .then(async (on) => {
-        if (on) await (otherUser ? disable() : enable());
-      })
+    const saveDevice = async () => {
+      if (kind === "desktop") return void (await syncDesktop(api, storage));
+      const permission = push?.permission() ?? "unsupported";
+      if (permission === "unsupported") return;
+      const subscribed = permission === "granted" && (await push?.isSubscribed?.());
+      if (subscribed && !otherUser) {
+        const on = await register(lastSwitch(storage));
+        if (on !== null) keepSwitch(storage, on);
+        return;
+      }
+      if (subscribed) await disable();
+      await api.reportNotificationDevice({
+        surface: "web",
+        state: permission === "denied" ? "blocked" : "unregistered",
+      });
+    };
+    void saveDevice()
+      .then(() => qc.invalidateQueries({ queryKey: queryKeys.notificationDevices }))
       .catch(() => undefined);
-  }, [api, disable, enable, push, storage, thisDevice, userId]);
+  }, [api, disable, kind, push, qc, register, storage, thisDevice, userId]);
   return null;
 }
 

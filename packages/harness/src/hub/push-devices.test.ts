@@ -1,5 +1,5 @@
 import { NOTIFICATION_CHOICES } from "@duckbot/domain";
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { fakeDoStorage } from "../testing/do-sqlite";
 
 /** Who gets a notification after a log out (#226), in the real `UserHub`. */
@@ -8,6 +8,9 @@ const sent = vi.hoisted(() => ({
   endpoints: [] as string[],
   payloads: [] as unknown[],
   web: [] as unknown[],
+  gone: false,
+  /** Runs while the push service answers. */
+  during: null as null | (() => Promise<unknown>),
   toasts: [] as unknown[],
 }));
 vi.mock("agents", () => ({
@@ -24,7 +27,8 @@ vi.mock("../notifications/android-push", () => ({
   sendAndroidPush: async (_auth: unknown, devices: Array<{ id: string; endpoint: string }>, payload: unknown) => {
     sent.payloads.push(payload);
     sent.endpoints.push(...devices.map((d) => d.endpoint));
-    return devices.map(({ id }) => ({ id, outcome: "sent" }));
+    await sent.during?.();
+    return devices.map(({ id }) => ({ id, outcome: sent.gone ? "gone" : "sent" }));
   },
 }));
 vi.mock("../notifications/web-push", async (original) => ({
@@ -93,6 +97,7 @@ function world() {
 }
 
 beforeEach(() => {
+  Object.assign(sent, { gone: false, during: null });
   for (const level of ["log", "info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
 });
 afterEach(() => void vi.restoreAllMocks());
@@ -272,4 +277,118 @@ it("sends no push for a usage warning or a Dreaming summary, and the Toast of a 
   const warning = await put("usage-warning", "u_1");
   expect(warning).toMatchObject({ android: [], web: [], toasts: [{ body: "A usage limit is close." }] });
   expect(await put("dreaming", "d_1")).toMatchObject({ android: [], web: [] });
+});
+
+describe("the switch of each device (#232)", () => {
+  const A = "phone-a-token-0123";
+  async function onePhone() {
+    const w = world();
+    w.state.sessions = [{ id: "s_a", ...PHONE }];
+    await w.register(A, "s_a");
+    const states = async () => (await w.hub.notificationDevices()).map((d) => d.state);
+    const [device] = await w.hub.notificationDevices();
+    return { ...w, states, id: device!.id };
+  }
+
+  it("turns a phone off from another device, and on again", async () => {
+    const w = await onePhone();
+    await w.hub.switchDevice(w.id, false);
+    expect([await w.notified(), await w.states()]).toEqual([[], ["off"]]);
+    await w.hub.switchDevice(w.id, true);
+    expect([await w.notified(), await w.states()]).toEqual([[A], ["on"]]);
+  });
+
+  it("gives no push address and no token", async () => {
+    const w = await onePhone();
+    expect(JSON.stringify(await w.hub.notificationDevices())).not.toContain(A);
+  });
+
+  it("keeps an off phone off when its app starts again, also with a new token", async () => {
+    const w = await onePhone();
+    await w.hub.switchDevice(w.id, false);
+    expect(await w.register(A, "s_a")).toEqual({ ok: true, enabled: false });
+    // An earlier app removes its old token first. This one does not.
+    await w.hub.removeDevice(A);
+    expect(await w.register("phone-a-token-4567", "s_a")).toMatchObject({ enabled: false });
+    expect(await w.register("phone-a-token-89ab", "s_a")).toMatchObject({ enabled: false });
+    expect([await w.notified(), w.records()]).toEqual([[], 1]);
+  });
+
+  it("lets the switch of an earlier app turn it off and on", async () => {
+    const w = await onePhone();
+    await w.hub.switchDevice(w.id, false);
+    await w.hub.removeDevice(A);
+    expect(await w.states()).toEqual([]);
+    expect(await w.register(A, "s_a")).toMatchObject({ enabled: true });
+    expect(await w.notified()).toEqual([A]);
+  });
+
+  it("uses the state on the device only for a new record, or when the User changes it there", async () => {
+    const w = await onePhone();
+    const save = (more: object) => w.hub.registerDevice({ platform: "android", token: A, ...more }, "s_a");
+    expect(await save({ enabled: false })).toMatchObject({ enabled: true });
+    expect(await save({ enabled: false, changed: true })).toMatchObject({ enabled: false });
+    expect(await save({ enabled: true })).toMatchObject({ enabled: false });
+    w.state.sessions.push({ id: "s_b", ...PHONE });
+    const other = { platform: "android", token: "phone-b-token-0123", enabled: false };
+    expect(await w.hub.registerDevice(other, "s_b")).toMatchObject({ enabled: false });
+  });
+
+  it("moves the choice of a Desktop one time, and other devices can then change it", async () => {
+    const w = world();
+    w.state.sessions = [{ id: "s_d", app: "desktop", user_agent: null }];
+    const start = (state: string, more = {}) => w.hub.reportDevice({ surface: "desktop", state, ...more }, "s_d");
+    expect(await start("off")).toEqual({ state: "off" });
+    const [desktop] = await w.hub.notificationDevices();
+    expect(desktop).toMatchObject({ app: "desktop", state: "off", sessionId: "s_d" });
+    await w.hub.switchDevice(desktop!.id, true);
+    expect(await start("off")).toEqual({ state: "on" });
+    expect(await start("off", { changed: true })).toEqual({ state: "off" });
+    expect(await start("on")).toEqual({ state: "off" });
+    expect(w.records()).toBe(1);
+  });
+
+  it("lets only a blocked device change itself, and keeps its switch", async () => {
+    const w = await onePhone();
+    await w.hub.switchDevice(w.id, false);
+    const report = (state: string) => w.hub.reportDevice({ surface: "mobile", state }, "s_a");
+    expect(await report("blocked")).toEqual({ state: "blocked" });
+    await expect(w.hub.switchDevice(w.id, true)).rejects.toThrow("[conflict]");
+    expect([await w.notified(), await w.states()]).toEqual([[], ["blocked"]]);
+    // The User allows it on the phone.
+    expect(await w.register(A, "s_a")).toMatchObject({ enabled: false });
+    expect(await w.states()).toEqual(["off"]);
+  });
+
+  it("shows a blocked browser without an address, and removes it when it does not block any more", async () => {
+    const w = world();
+    w.state.sessions = [{ id: "s_w", ...BROWSER }];
+    const report = (state: string) => w.hub.reportDevice({ surface: "web", state }, "s_w");
+    expect(await report("on")).toEqual({ state: "unregistered" });
+    expect(w.records()).toBe(0);
+    await report("blocked");
+    expect(await w.hub.notificationDevices()).toMatchObject([{ app: "web", state: "blocked" }]);
+    // Nothing can reach it, so no other device can turn it on.
+    expect(await report("on")).toEqual({ state: "unregistered" });
+    expect(await w.hub.notificationDevices()).toEqual([]);
+  });
+
+  it("removes a device that is gone at the push service, but not its new token", async () => {
+    const w = await onePhone();
+    sent.gone = true;
+    sent.during = () => w.register("phone-a-token-4567", "s_a");
+    await w.notified();
+    expect(w.records()).toBe(1);
+    sent.during = null;
+    await w.notified();
+    expect(await w.states()).toEqual([]);
+    await expect(w.hub.switchDevice(w.id, true)).rejects.toThrow("[not_found]");
+  });
+
+  it("removes a device after its log out", async () => {
+    const w = await onePhone();
+    w.state.sessions = [];
+    expect(await w.states()).toEqual([]);
+    await expect(w.hub.switchDevice(w.id, true)).rejects.toThrow("[not_found]");
+  });
 });

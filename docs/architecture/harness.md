@@ -552,7 +552,7 @@ The daily Run warning for each Bot stays separate.
 
 - The Desktop app looks for new Desk items each 30 seconds, on every page and with a hidden window. An open chat makes it faster.
 - One item gives one alert on each Desktop, also with more than one chat or window open. An item from before the start of the app gives no alert. It waits in Desk.
-- Before each alert, the app reads the selected card from the server and the switch `This Desktop` on the device. If the card does not load, the app tries again and shows no alert until then. An alert that the choice stopped does not come later.
+- Before each alert, the app reads the selected card and the switch of this Desktop from the server. If one of them does not load, the app tries again and shows no alert until then. An alert that the choice stopped does not come later.
 - A chat Approval gives no alert if a Surface had the chat open when the Bot asked, as for a push. A result uses the rule in **Results**. Usage warnings and Dreaming summaries give no alert.
 - On macOS, an Approval that a notification can show has `Approve` and `Deny`. All other alerts have no buttons.
 - The notification plugin reports the click on macOS, Windows, and Linux, so the click opens the card. Windows reports it only while the notification is on the screen, not from the Action Center. On Linux, the notification service of the system must report clicks. If a system reports no click, the User opens the app and finds the item in Desk.
@@ -564,14 +564,21 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
   - **`Needs you` (default):** Approvals, Secret requests, and Missed Runs.
   - **`Everything`:** Also Routine results and Channel replies.
   - **`Nothing`:** No notifications. New items still wait in Desk.
-- **Devices:** One switch for each browser, Desktop, and phone of the User. The current device is first (`This browser`, `This Desktop`, or `This phone`). The User can turn off a phone from the web.
+- **Devices:** One switch for each browser, Desktop, and phone of the User. The current device is first (`This browser`, `This Desktop`, or `This phone`). The User can turn off a phone from the web (#232).
+  - **One record:** The `UserHub` keeps one record for each session: the push address, the switch, and if the device is blocked. The list has the name, the type, and the state. It never has a push address, a token, or a session ID.
+  - **Off:** The record stays, so another device can turn it on again. A new start of the app, a new push address, or an earlier app does not turn it on. After a log out and a new sign-in, the device uses its last known state.
+  - **In the list:** A browser or a phone is in the list after it was on one time, or if it blocks notifications. A Desktop is there after its first start with this version. The current device always shows.
+  - **Out of the list:** A log out, a session that ended, or an answer of the push service that the address does not exist removes the device.
+  - **Blocked:** The device itself reports it. Another device shows `Blocked` and cannot change it.
+  - **Desktop:** The first start of this version sends the choice that was saved on the Desktop, one time. After that, the server has the choice.
+  - **Which devices are on:** `devicesOn()` in the `UserHub` is the one place for each send.
 - **Send a test:** Sends one notification to each device that is on. A test also arrives during quiet hours. The button is hidden with `Nothing`.
 - **Quiet hours:** One time range for all Bots, in the Time zone from General. New items wait in Desk, and Duck Bot sends no notification. Approvals wait too, and so does the Bot that asked. Heartbeat has its own quiet hours in Bot Panel `Policy` -> `Runs`.
 - **Run started on a Desktop:** That Desktop always shows it, also with `Nothing`, with its switch off, and during quiet hours. Every remote-started Run must announce itself on that Desktop.
-- **States:** A notice is first if this device is off for the first time or if the browser or OS blocks notifications. The first-time notice does not show with `Nothing`. `Turn on` asks for the permission. If the User closes that question, the device stays off without an error. A failed device update shows on its row with `Try again`. A failed save shows one Toast, and the last choice comes back.
+- **States:** A notice is first if this device is off for the first time or if the browser or OS blocks notifications. The first-time notice does not show with `Nothing`. `Turn on` asks for the permission. If the User closes that question, the device stays off without an error. A failed device update shows on its row with `Try again`, also for another device. A failed save shows one Toast, and the last choice comes back.
 - **Two states:** The choice belongs to the account. The permission, the registration, and the support belong to this device. If one of them does not load or fails, the User can still change the other.
 - **Saved values:** The server saves `needsYou` and `doneWhileAway`. `Needs you` = on and off. `Everything` = on and on. `Nothing` = off and off. The pair off and on is `Everything` at each read (`NotificationSettings` in `packages/domain`), so no saved data changes. An earlier app has two switches. There, `Needs you` goes on again if the User turns it off while `Done while you were away` is on. The User must turn off `Done while you were away` first.
-- **Planned:** The current code has the tab, the three cards, one switch for the current device (#219), the Desktop alerts (#223), and the push of results (#228). [phase-3-notifications.md](../roadmap/phase-3-notifications.md) covers the device list, the test, and quiet hours.
+- **Planned:** The current code has the tab, the three cards, the device list (#232), the Desktop alerts (#223), and the push of results (#228). [phase-3-notifications.md](../roadmap/phase-3-notifications.md) covers the test and quiet hours.
 
 **Task** is a work unit with status `todo -> in_progress -> blocked -> done`, one assigned Bot, an origin, and optional dependencies.
 
