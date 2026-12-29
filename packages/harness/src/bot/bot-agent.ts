@@ -325,7 +325,7 @@ const LEASE_WAIT_SECONDS = 86_400;
 /** Ids per Vectorize delete call. */
 const INDEX_BATCH = 100;
 
-/** In `appAccountChoices`: the next MCP server of this App stays off. A client cannot send this key. */
+/** In `appAccountChoices`, only from before #238: the next MCP server of this App stays off. A client cannot send this key. */
 const nextServerOf = (app: string) => `app:${app}`;
 
 /** The audio of one reply, as MP3. `cut`: only its first part, because the reply is too long. */
@@ -2573,7 +2573,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
     tools.push(
       ...(await mcpTools(port, settings.policy, {
-        isServerOn: (id) => isMcpServerOn(id, this.settings()),
+        isServerOn: (server) => isMcpServerOn(server, this.settings()),
         resumedTools: options.resumedTools ?? [],
         onMcpProblem: options.onMcpProblem,
         accounts: options.accounts,
@@ -3250,7 +3250,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       const now = this.settings();
       return this.saveSettings({
         ...now,
-        // The switch of the App is for Composio only. An MCP server has its own switch.
+        // Off for the App is `disabledApps` for its Composio accounts, and `disabledMcpServers` for each MCP account.
         disabledApps: isComposio ? now.disabledApps.filter((a) => a !== app) : now.disabledApps,
         disabledMcpServers: now.disabledMcpServers.filter((id) => id !== accountId),
         appAccountChoices: { ...now.appAccountChoices, [accountId]: true },
@@ -3270,19 +3270,11 @@ export class BotAgent extends Agent<HarnessEnv> {
     this.saveSettings({ ...now, disabledMcpServers, appAccountChoices });
   }
 
-  /** Before `Disconnect` of the MCP server of an App: the next server has a new ID. */
-  async keepNextServerOff(app: string, serverId: string): Promise<void> {
-    const now = this.settings();
-    const { [nextServerOf(app)]: _last, ...others } = now.appAccountChoices;
-    const isOff = !isMcpServerOn(serverId, now);
-    this.saveSettings({ ...now, appAccountChoices: isOff ? { ...others, [nextServerOf(app)]: false } : others });
-  }
-
   /**
-   * Before `Disconnect` of the Composio accounts of an App: the first new account is on for the Bots, so the App itself
-   * goes off for a Bot that had each account off.
+   * Before `Disconnect` of the last account of an App, through Composio or MCP: the next first account is on for the
+   * Bots, so the App itself goes off for a Bot that had each account off.
    */
-  async keepComposioAppOff(app: AppConnection): Promise<void> {
+  async keepNextAccountOff(app: AppConnection): Promise<void> {
     // The account of an old Trigger is known only while its record is there. No `await` comes after `now`.
     await this.proactivity().matchTriggerAccounts();
     const now = this.settings();

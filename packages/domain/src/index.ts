@@ -3,6 +3,7 @@
  * Workers, no React Native). Every layer may import it.
  */
 export * from "./app-catalog";
+export * from "./app-connection";
 export * from "./app-tool-class";
 export * from "./approval";
 export * from "./bot";

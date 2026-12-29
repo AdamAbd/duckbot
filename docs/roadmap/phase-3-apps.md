@@ -69,7 +69,7 @@ The owner decided on 28 December 2026 that Duck Bot has its own catalog file, an
 | Two sign-ins at the same time | The first one counts. Duck Bot does not revoke the second one, because this can also end the first one |
 | Triggers | The page offers Composio only for Triggers, because the MCP server sends no events |
 | Page before the sign-in | It shows what the vendor documentation says. The server gives its tool list only after the sign-in |
-| Number of accounts | One MCP account for each App until #238 |
+| Number of accounts | One MCP account for each App. #238 replaces this: up to five |
 | Old tool list | A confirmation contains the version of each tool that the User saw. Duck Bot refuses it when a tool changed |
 
 ### Decisions of #229 (29 December 2026)
@@ -149,6 +149,7 @@ Direct MCP does not replace Composio Triggers. A User who needs an App Trigger s
 - Done in #234: The User selects the accounts of each Bot in Bot Panel, and on the App page in Settings. The first chat of a copy does not ask yet: it needs M28 or M46.
 - Done in #235: `Disconnect` is available for one account. It pauses the Routines and Triggers of that account.
 - Done in #235: Each Trigger stores its account. An event of a different account does not wake it.
+- Done in #238: An App can have more than one account through its MCP server. Both paths use one list, one limit, and the same names, switches, question, Approval card, and `Disconnect`. The live check with two real accounts of one MCP App is an open owner step.
 
 **Defect before #225:** Composio uses the most recent account when multi-account mode is off. A second sign-in to a connected App could thus change the account without a notice. This result comes from the code and the Composio documentation. The test with two real accounts is an open owner step.
 
@@ -178,7 +179,7 @@ These are defaults. The owner can change them.
 | Expired account of a Bot with more accounts | It counts as a possible account. Duck Bot refuses the call and does not use the other account |
 | Text for the Model | The number of accounts and the App. #233 adds the names |
 | Name | At most 40 characters in one line, and different for each account of an App. `Skip`, or an empty name in `Rename`, shows the vendor identity |
-| Name of an MCP account | It comes with #238 |
+| Name of an MCP account | The same as for a Composio account, since #238 |
 | Line at five accounts | `You have 5 accounts, the most for one App. Disconnect one to add another.` |
 | Rollback | After a User adds a second account, do not go back to a version before #230: that version can use a different account |
 
@@ -197,7 +198,7 @@ These are defaults. The owner can change them.
 | Open App Approvals at the release | They have no account, so they do not run. The User asks the Bot again |
 | Permanent `Allow` | There is no rule for one tool. `Allow` for an Action Class applies only to accounts that are on for the Bot |
 | Text on the card | The question of the Bot is on the card, because the Model does not always write it |
-| An App with a Composio account and an MCP account | Both count, so each request asks. The User can turn off one connection for the Bot. #238 gives the MCP account a name |
+| An App with a Composio account and an MCP account | Both count, so each request asks. The User can turn off one of them for the Bot. An MCP account has a name since #238 |
 
 ### Decisions of #234 (29 December 2026)
 
@@ -214,7 +215,7 @@ The owner decided the start of a copy. The other rows are defaults. The owner ca
 | Change during a Run | It applies to the next call of this Run |
 | `Disconnect` | A Bot that had the App, or each of its accounts, off keeps `Off` after a new connection |
 | Address of the page in Bot Panel | `botApp=<id>` and not `app=<id>` as in the design, because Settings clears `app` when it closes |
-| MCP account | One switch for each Bot, as before. More MCP accounts come with #238 |
+| MCP account | One switch for each Bot. Since #238, each MCP account has its own switch below the App switch |
 
 ### Decisions of #235 (29 December 2026)
 
@@ -236,6 +237,28 @@ These are defaults. The owner can change them.
 | Event | It wakes a Trigger only when its account is known, is the account of the Trigger, and is on for the Bot. After a new sign-in, an event of the older account at Composio wakes nothing |
 | Trigger from before #235 | It gets the account of the migrated connection when no other account was there at its start. Else Duck Bot does not know the account, and the Trigger pauses at the first event or `Disconnect` |
 | Open Trigger Approvals at the release | They have no account, so they do not run. The User asks the Bot again |
+
+### Decisions of #238 (29 December 2026)
+
+These are defaults. The owner can change them.
+
+| Subject | Decision |
+|---|---|
+| Data of an MCP account | Each account has its own row in `mcp_servers`: sealed tokens, refresh lock, error, pause after a limit, and tool list |
+| Action Classes | They are for each account, not for each App. Two accounts can have different plans or rights, so the same name can be a different tool. A new account starts with no confirmed tool, and Duck Bot copies none from another account |
+| First account | It stays on for the Bots, as in #230. The count includes both paths, so an account beside an older one is off for every Bot |
+| Same vendor account two times | Duck Bot refuses the second sign-in when the vendor gives an ID token with a stable identity. Without one, the second sign-in becomes a second account. Duck Bot never gets the identity from the result of a tool |
+| Vendor with more than one workspace for one person | The stable identity is the person, so a second workspace of the same person is refused if the vendor gives an ID token |
+| Second account without a name and an identity | It gets the name `<App> 2`. The User can change it |
+| New sign-in while an Approval waits | The Approval becomes invalid, and the User asks the Bot again. The same person can select a different workspace |
+| Request for an identity | Duck Bot does not add the `openid` scope, because a vendor can refuse a scope that it does not know |
+| New sign-in with a different vendor account | It becomes a new account that is off, and the page says so. The old account still needs a sign-in |
+| Same key two times | Duck Bot refuses a key that another account of the App uses |
+| App without a sign-in and without a key | It has one account, because a second one would be the same |
+| Call for a different account | The name of an MCP tool contains its account. When the answer of the User is a different account, the call does not run, and the Bot must use the tool of that account. When a request needs both accounts, the Bot asks for each one |
+| Triggers | They come only from Composio. The page offers Composio for them |
+| Connection from before #238 | It becomes the first account, with its sign-in, its switches, and its Action Classes |
+| Rollback | After a User adds a second MCP account, do not go back to a version before #238: that version has one switch and one row for each App |
 
 ### Scope
 

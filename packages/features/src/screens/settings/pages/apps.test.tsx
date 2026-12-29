@@ -132,7 +132,7 @@ it("puts a custom MCP server with new tools first", async () => {
   expect((await section("Needs you")).textContent).toContain("1 tool to review");
 });
 
-it("lists both connections of one App with their source, and opens the page of the App", async () => {
+it("lists an App with accounts through Composio and MCP one time, and opens its page (#238)", async () => {
   const notion = { ...server("connected", "read"), id: "m2", name: "Notion", app: "notion" };
   const href = open(
     "&show=connected",
@@ -144,11 +144,34 @@ it("lists both connections of one App with their source, and opens the page of t
     { listMcpServers: async () => [notion] },
   );
   const rows = cards(await section("Connected")).map((c) => c.textContent);
-  expect(rows).toHaveLength(2);
-  expect(rows.filter((r) => r?.includes("Notion MCP server"))).toHaveLength(1);
-  expect(rows.filter((r) => r?.includes("Composio"))).toHaveLength(1);
-  fireEvent.click(screen.getByTestId("app-notion-mcp"));
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toContain("2 accounts");
+  fireEvent.click(screen.getByTestId("app-notion"));
   expect(href.current).toBe("/tasks?view=board&settings=apps&show=connected&app=notion");
+});
+
+it("says which account of an App needs the User (#238)", async () => {
+  const account = (name: string) => ({ id: `acc_${name}`, name, identity: null, onForBots: true, connectedAt: NOW });
+  const notion = (id: string, name: string, over: object = {}) => ({
+    ...{ ...server("connected", "read"), id, name: "Notion", app: "notion", account: account(name) },
+    ...over,
+  });
+  const list = { catalog: [{ ...app("notion", "files"), connection: "mcp" }], connections: [] };
+  open("&show=connected", list, {
+    listMcpServers: async () => [
+      notion("m1", "Work"),
+      notion("m2", "Home", { signedIn: true, status: "needs-sign-in" }),
+    ],
+  });
+  expect((await section("Needs you")).textContent).toContain("Home · Sign in again");
+  cleanup();
+  open("&show=connected", list, {
+    listMcpServers: async () => [
+      notion("m1", "Work"),
+      { ...server("connected", null), ...notion("m2", "Home"), tools: server("connected", null).tools },
+    ],
+  });
+  expect((await section("Needs you")).textContent).toContain("Home · 1 tool to review");
 });
 
 it("keeps the connected Apps when the MCP servers do not load", async () => {

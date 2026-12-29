@@ -77,5 +77,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0020_account_deletion",
     "sql": "CREATE TABLE `account_deletion` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`step` text NOT NULL,\n\t`attempts` integer DEFAULT 0 NOT NULL,\n\t`schedule_id` text,\n\t`started_at` integer NOT NULL,\n\t`delete_at` integer NOT NULL,\n\t`emailed_at` integer\n);\n"
+  },
+  {
+    "tag": "0021_mcp_accounts",
+    "sql": "ALTER TABLE `app_accounts` ADD `vendor_subject` text;"
   }
 ];
