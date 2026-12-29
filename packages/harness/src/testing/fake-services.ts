@@ -5,7 +5,7 @@
  *
  * Paths: Composio `/api/v3.1/...`, `/api/v3/...`; Infisical `/api/v1/auth/...`, `/api/v4/...`,
  * `/api/v1/agent-vault/...`; GitHub API `/repos/...`; GitHub raw `/raw/<owner>/<repo>/<sha>/...`;
- * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one user). Test controls: `POST /__fake/sign-in {email, sub, deny}`, `POST /__fake/composio/connect {toolkit, identity}`, `POST /__fake/composio/expire {toolkit}`, `POST /__fake/infisical {mode}`, `POST /__fake/skills/release`, `GET /__fake/state`.
+ * MCP `/mcp`; OAuth `/oauth/authorize|token|userinfo` (one user). Test controls: `POST /__fake/sign-in {email, sub, deny}`, `POST /__fake/composio/connect {toolkit, identity}`, `POST /__fake/composio/expire {toolkit, identity}`, `POST /__fake/infisical {mode}`, `POST /__fake/skills/release`, `GET /__fake/state`.
  */
 
 import { mcpApp } from "@duckbot/domain";
@@ -393,7 +393,9 @@ export function createFakeServices(
       return json({ ok: true });
     }
     if (path === "/__fake/composio/expire" && method === "POST") {
-      for (const a of state.composioAccounts) if (a.toolkit === String(data.toolkit)) a.status = "EXPIRED";
+      for (const a of state.composioAccounts)
+        if (a.toolkit === String(data.toolkit) && (!data.identity || a.identity === data.identity))
+          a.status = "EXPIRED";
       return json({ ok: true });
     }
     if (path === "/__fake/skills/release" && method === "POST") {

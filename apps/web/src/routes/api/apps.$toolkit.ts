@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { appsResponse } from "#/server/apps";
 import { hubStub } from "#/server/bots";
 import { apiError, json, preflight, withUser } from "#/server/http";
 
@@ -19,12 +20,7 @@ export const Route = createFileRoute("/api/apps/$toolkit")({
           if (!TOOLKIT.test(params.toolkit)) return apiError("bad_request", "Unknown App");
           const hub = await hubStub(s.userId);
           await hub.disconnectApp(params.toolkit);
-          const [configured, catalog, connections] = await Promise.all([
-            hub.appsConfigured(),
-            hub.appCatalog(),
-            hub.listApps(),
-          ]);
-          return json({ configured, catalog, connections });
+          return json(await appsResponse(s.userId));
         }),
     },
   },

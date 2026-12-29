@@ -122,6 +122,7 @@ export const GROUPS = [
       "apps",
       "connected-apps",
       "app-details",
+      "app-accounts",
       "app-not-connected",
       "app-search",
       "add-mcp",

@@ -137,6 +137,7 @@ import { Route as ApiTasksTaskThreadRouteImport } from './routes/api/tasks.$task
 import { Route as ApiVaultRequestsIdRouteImport } from './routes/api/vault.requests.$id'
 import { Route as ApiVaultSecretsIdRouteImport } from './routes/api/vault.secrets.$id'
 import { Route as ApiWebhooksComposioHookIdRouteImport } from './routes/api/webhooks.composio.$hookId'
+import { Route as ApiAppsToolkitAccountsAccountRouteImport } from './routes/api/apps.$toolkit.accounts.$account'
 import { Route as ApiBotsBotApprovalsIdRouteImport } from './routes/api/bots.$bot.approvals.$id'
 import { Route as ApiBotsBotCodingRunsIdRouteImport } from './routes/api/bots.$bot.coding-runs.$id'
 import { Route as ApiBotsBotDelegationsIdRouteImport } from './routes/api/bots.$bot.delegations.$id'
@@ -835,6 +836,12 @@ const ApiWebhooksComposioHookIdRoute =
     path: '/api/webhooks/composio/$hookId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiAppsToolkitAccountsAccountRoute =
+  ApiAppsToolkitAccountsAccountRouteImport.update({
+    id: '/accounts/$account',
+    path: '/accounts/$account',
+    getParentRoute: () => ApiAppsToolkitRoute,
+  } as any)
 const ApiBotsBotApprovalsIdRoute = ApiBotsBotApprovalsIdRouteImport.update({
   id: '/$id',
   path: '/$id',
@@ -1152,6 +1159,7 @@ export interface FileRoutesByFullPath {
   '/api/vault/requests/$id': typeof ApiVaultRequestsIdRouteWithChildren
   '/api/vault/secrets/$id': typeof ApiVaultSecretsIdRoute
   '/api/webhooks/composio/$hookId': typeof ApiWebhooksComposioHookIdRoute
+  '/api/apps/$toolkit/accounts/$account': typeof ApiAppsToolkitAccountsAccountRoute
   '/api/bots/$bot/approvals/$id': typeof ApiBotsBotApprovalsIdRoute
   '/api/bots/$bot/coding-runs/$id': typeof ApiBotsBotCodingRunsIdRouteWithChildren
   '/api/bots/$bot/delegations/$id': typeof ApiBotsBotDelegationsIdRoute
@@ -1315,6 +1323,7 @@ export interface FileRoutesByTo {
   '/api/vault/requests/$id': typeof ApiVaultRequestsIdRouteWithChildren
   '/api/vault/secrets/$id': typeof ApiVaultSecretsIdRoute
   '/api/webhooks/composio/$hookId': typeof ApiWebhooksComposioHookIdRoute
+  '/api/apps/$toolkit/accounts/$account': typeof ApiAppsToolkitAccountsAccountRoute
   '/api/bots/$bot/approvals/$id': typeof ApiBotsBotApprovalsIdRoute
   '/api/bots/$bot/coding-runs/$id': typeof ApiBotsBotCodingRunsIdRouteWithChildren
   '/api/bots/$bot/delegations/$id': typeof ApiBotsBotDelegationsIdRoute
@@ -1479,6 +1488,7 @@ export interface FileRoutesById {
   '/api/vault/requests/$id': typeof ApiVaultRequestsIdRouteWithChildren
   '/api/vault/secrets/$id': typeof ApiVaultSecretsIdRoute
   '/api/webhooks/composio/$hookId': typeof ApiWebhooksComposioHookIdRoute
+  '/api/apps/$toolkit/accounts/$account': typeof ApiAppsToolkitAccountsAccountRoute
   '/api/bots/$bot/approvals/$id': typeof ApiBotsBotApprovalsIdRoute
   '/api/bots/$bot/coding-runs/$id': typeof ApiBotsBotCodingRunsIdRouteWithChildren
   '/api/bots/$bot/delegations/$id': typeof ApiBotsBotDelegationsIdRoute
@@ -1644,6 +1654,7 @@ export interface FileRouteTypes {
     | '/api/vault/requests/$id'
     | '/api/vault/secrets/$id'
     | '/api/webhooks/composio/$hookId'
+    | '/api/apps/$toolkit/accounts/$account'
     | '/api/bots/$bot/approvals/$id'
     | '/api/bots/$bot/coding-runs/$id'
     | '/api/bots/$bot/delegations/$id'
@@ -1807,6 +1818,7 @@ export interface FileRouteTypes {
     | '/api/vault/requests/$id'
     | '/api/vault/secrets/$id'
     | '/api/webhooks/composio/$hookId'
+    | '/api/apps/$toolkit/accounts/$account'
     | '/api/bots/$bot/approvals/$id'
     | '/api/bots/$bot/coding-runs/$id'
     | '/api/bots/$bot/delegations/$id'
@@ -1970,6 +1982,7 @@ export interface FileRouteTypes {
     | '/api/vault/requests/$id'
     | '/api/vault/secrets/$id'
     | '/api/webhooks/composio/$hookId'
+    | '/api/apps/$toolkit/accounts/$account'
     | '/api/bots/$bot/approvals/$id'
     | '/api/bots/$bot/coding-runs/$id'
     | '/api/bots/$bot/delegations/$id'
@@ -2961,6 +2974,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiWebhooksComposioHookIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/apps/$toolkit/accounts/$account': {
+      id: '/api/apps/$toolkit/accounts/$account'
+      path: '/accounts/$account'
+      fullPath: '/api/apps/$toolkit/accounts/$account'
+      preLoaderRoute: typeof ApiAppsToolkitAccountsAccountRouteImport
+      parentRoute: typeof ApiAppsToolkitRoute
+    }
     '/api/bots/$bot/approvals/$id': {
       id: '/api/bots/$bot/approvals/$id'
       path: '/$id'
@@ -3197,10 +3217,12 @@ declare module '@tanstack/react-router' {
 
 interface ApiAppsToolkitRouteChildren {
   ApiAppsToolkitConnectRoute: typeof ApiAppsToolkitConnectRoute
+  ApiAppsToolkitAccountsAccountRoute: typeof ApiAppsToolkitAccountsAccountRoute
 }
 
 const ApiAppsToolkitRouteChildren: ApiAppsToolkitRouteChildren = {
   ApiAppsToolkitConnectRoute: ApiAppsToolkitConnectRoute,
+  ApiAppsToolkitAccountsAccountRoute: ApiAppsToolkitAccountsAccountRoute,
 }
 
 const ApiAppsToolkitRouteWithChildren = ApiAppsToolkitRoute._addFileChildren(

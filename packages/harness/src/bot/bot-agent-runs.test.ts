@@ -41,6 +41,7 @@ import { proactivityTools } from "../proactivity/tools";
 import type { TaskBoard } from "../tasks/task-board";
 import type { SurfaceRunEvent } from "../team/surface";
 import { fakeDoStorage } from "../testing/do-sqlite";
+import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
 import { createFakeServices } from "../testing/fake-services";
 import { SecretLedger } from "../permissions/redaction";
 import type { McpTurnTool } from "../tools/builtin";
@@ -86,6 +87,7 @@ vi.mock("agents", () => ({
 }));
 
 const { BotAgent } = await import("./bot-agent");
+const { UserHub } = await import("../hub/user-hub");
 
 /** The Bot found this App tool in an earlier search, so it knows that the tool only reads. */
 function foundBefore(t: ReturnType<typeof setup>, slug = "GMAIL_FETCH_EMAILS") {
@@ -1681,6 +1683,93 @@ describe("An App with an expired sign-in (#53)", () => {
     send(bot, "run_1", "main", "Read my email");
     await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
     expect((await bot.listTurns("main"))[0]?.problem ?? null).toBeNull();
+  });
+});
+
+describe("Accounts of one App, with the real UserHub (#230)", () => {
+  /** An existing Bot with Gmail, then a second Gmail account. */
+  async function world() {
+    const t = setup();
+    const services = createFakeServices();
+    vi.stubGlobal("fetch", services.fetch);
+    const hub = new UserHub(
+      { storage: fakeDoStorage(), waitUntil: () => undefined } as never,
+      {
+        ENVIRONMENT: "test",
+        VAULT_MASTER_KEY: DEV_VAULT_MASTER_KEY,
+        COMPOSIO_API_URL: "https://composio.fake",
+      } as unknown as HarnessEnv as never,
+    );
+    Object.assign(hub, { name: "user_1" });
+    hub.onStart();
+    const other = stubs.get;
+    stubs.get = (namespace, name) => (namespace === "hub" ? hub : other(namespace, name));
+    await hub.saveSecret({
+      name: "COMPOSIO_API_KEY",
+      kind: "composio-key",
+      binding: { host: "composio.fake", header: "x-api-key", scheme: "" },
+      value: "ck-fake-good-0001",
+    });
+    const signIn = async (identity: string, input?: object) => {
+      await hub.connectApp("gmail", input);
+      await services.fetch("https://composio.fake/__fake/composio/connect", {
+        method: "POST",
+        body: JSON.stringify({ toolkit: "gmail", identity }),
+      });
+      await hub.refreshApps();
+    };
+    await signIn("first@example.com");
+    const bot = t.boot();
+    foundBefore(t);
+    t.obey.call = { name: "use_app_tool", input: { slug: "GMAIL_FETCH_EMAILS", arguments: {} } };
+    const ask = async (runId: string) => {
+      send(bot, runId, "main", "Read my email");
+      await vi.waitFor(() => expect(t.turn(runId)?.status).toBe("done"));
+      return JSON.stringify(t.seen.at(-1)!.at(-1));
+    };
+    const accounts = async () => (await hub.listApps())[0]!.accounts;
+    /** The choice of the User for this Bot. The page for it comes with #234. */
+    const choose = async (appAccountChoices: Record<string, boolean>) =>
+      t.db
+        .insert(schema.settings)
+        .values({ key: "botSettings", value: { ...(await bot.getSettings()), appAccountChoices }, updatedAt: 1 })
+        .onConflictDoUpdate({
+          target: schema.settings.key,
+          set: { value: { ...(await bot.getSettings()), appAccountChoices } },
+        })
+        .run();
+    return { t, services, bot, signIn, ask, accounts, choose };
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps a new account off for an existing Bot, which uses its one account as before", async () => {
+    const w = await world();
+    expect(await w.ask("run_1")).toContain("Lunch on Friday?");
+    await w.signIn("second@example.com", { add: true });
+    expect(await w.accounts()).toHaveLength(2);
+    expect(await w.ask("run_2")).toContain("Lunch on Friday?");
+    expect(w.services.state.composioUsed).toEqual(["ca_gmail_1", "ca_gmail_1"]);
+    expect(JSON.stringify(w.services.state.composioSessions)).not.toContain("ca_gmail_2");
+  });
+
+  it("refuses a call that names no account when the Bot can use two, before a request to the vendor", async () => {
+    const w = await world();
+    await w.signIn("second@example.com", { add: true });
+    const [first, second] = await w.accounts();
+    await w.choose({ [second!.id]: true });
+    const requests = w.services.state.composioKeys.length;
+    const result = await w.ask("run_1");
+    expect(result).toContain("This Bot can use 2 Gmail accounts");
+    expect(result).toContain("Ask the User which account to use");
+    expect(JSON.stringify(w.t.seen)).not.toContain("example.com");
+    // No call, no session and no list of accounts.
+    expect(w.services.state.composioKeys).toHaveLength(requests);
+    expect(w.services.state.composioExecutions).toEqual([]);
+    expect((await w.bot.listTurns("main"))[0]?.problem ?? null).toBeNull();
+    // With one account on, the same call works again, and only with that account.
+    await w.choose({ [first!.id]: false, [second!.id]: true });
+    expect(await w.ask("run_2")).toContain("Lunch on Friday?");
+    expect(w.services.state.composioUsed).toEqual(["ca_gmail_2"]);
   });
 });
 

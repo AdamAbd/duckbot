@@ -171,6 +171,8 @@ export const appAccounts = sqliteTable(
     /** JSON `string[]`: earlier Composio accounts and sign-ins. No call uses them. `Disconnect` deletes them at Composio. */
     unused: text("unused", { mode: "json" }).$type<string[]>().default([]).notNull(),
     mcpServerId: text("mcp_server_id"),
+    /** False for each account after the first one: a Bot uses it only after a choice of the User for that Bot. */
+    onForBots: integer("on_for_bots", { mode: "boolean" }).default(true).notNull(),
     connectedAt: ms("connected_at"),
     createdAt: ms("created_at").notNull(),
     updatedAt: ms("updated_at").notNull(),

@@ -3,6 +3,7 @@ import {
   followsPreset,
   BotSettings,
   SetBotBrainInput,
+  appStateOfBot,
   canonicalJson,
   channelObjectName,
   DEFAULT_THREAD_ID,
@@ -508,16 +509,15 @@ export class BotAgent extends Agent<HarnessEnv> {
       connectedApps: async () => {
         const hub = await this.hub();
         if (!(await hub.appsConfigured().catch(() => false))) return [];
-        const disabled = this.settings().disabledApps;
+        const settings = this.settings();
         return (await hub.listApps())
-          .filter((a) => a.status === "connected" && !disabled.includes(a.toolkit))
+          .filter((a) => appStateOfBot(a, settings) === "connected")
           .map((a) => a.name || a.toolkit);
       },
       appState: async (app) => {
         const hub = await this.hub();
-        const usable = (await hub.appsConfigured()) && (await hub.listApps()).find((a) => a.toolkit === app);
-        if (!usable || usable.status !== "connected") return "not-connected";
-        return this.settings().disabledApps.includes(app) ? "off" : "connected";
+        const found = (await hub.appsConfigured()) && (await hub.listApps()).find((a) => a.toolkit === app);
+        return found ? appStateOfBot(found, this.settings()) : "not-connected";
       },
       putDesk: async (input) => {
         // A result is also a message in the chat. The User reads it there when the chat is open.
@@ -2361,9 +2361,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       }),
     ];
     if (await hub.appsConfigured().catch(() => false)) {
-      const connectedApps = (await hub.listApps()).filter(
-        (a) => a.status === "connected" && !settings.disabledApps.includes(a.toolkit),
-      );
+      const connectedApps = (await hub.listApps()).filter((a) => appStateOfBot(a, settings) === "connected");
       if (connectedApps.length > 0) {
         const connected = connectedApps.map((a) => a.toolkit);
         tools.push(
@@ -2372,6 +2370,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             this.appClassStore(),
             {
               toolkits: connected,
+              accountChoices: settings.appAccountChoices,
               disableDestructive: settings.policy.levels.destructive === "deny",
             },
             settings.policy,

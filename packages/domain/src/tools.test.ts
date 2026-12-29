@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { classifyAppTool, knownAppToolClass, toolkitOfSlug } from "./app-tool-class";
-import { VendorEntry, skillVersion } from "./tools";
+import { VendorEntry, allAppAccounts, appStateOfBot, skillVersion, type AppAccount, type AppConnection } from "./tools";
 
 describe("classifyAppTool (EG-02)", () => {
   it.each([
@@ -96,4 +96,46 @@ it("reads a vendor without a problem, and one with a code that this version does
   const problem = { code: "limit_reached", at: "2026-12-28T00:00:00.000Z" };
   expect(VendorEntry.parse({ ...vendor, problem }).problem).toEqual(problem);
   expect(VendorEntry.parse({ ...vendor, problem: { ...problem, code: "new_code" } }).problem).toBeNull();
+});
+
+describe("appStateOfBot", () => {
+  const at = "2026-12-29T00:00:00.000Z";
+  const account = (id: string, over: Partial<AppAccount> = {}): AppAccount => ({
+    id,
+    name: null,
+    identity: null,
+    status: "connected",
+    onForBots: false,
+    connectedAt: at,
+    updatedAt: at,
+    ...over,
+  });
+  const app = (...accounts: AppAccount[]): AppConnection => ({
+    toolkit: "gmail",
+    name: "Gmail",
+    status: "connected",
+    accountLabel: "a@example.com",
+    connectedAt: at,
+    updatedAt: at,
+    accounts,
+  });
+  const first = account("a", { onForBots: true });
+  const expired = account("a", { onForBots: true, status: "needs-sign-in" });
+  it.each([
+    ["the first account is on", app(first, account("b")), {}, "connected"],
+    ["only a new account is there", app(account("b")), {}, "off"],
+    ["the User turned the new account on", app(account("b")), { b: true }, "connected"],
+    ["the User turned the first account off", app(first), { a: false }, "off"],
+    ["the account of the Bot expired, and the other one is off", app(expired, account("b")), {}, "not-connected"],
+    ["each account expired", app(expired), {}, "not-connected"],
+    ["a server sends no list of accounts", app(), {}, "connected"],
+  ] as const)("%s", (_name, connection, appAccountChoices, state) =>
+    expect(appStateOfBot(connection, { disabledApps: [], appAccountChoices })).toBe(state),
+  );
+
+  it("is off for a Bot that has the App off", () =>
+    expect(appStateOfBot(app(first), { disabledApps: ["gmail"], appAccountChoices: { a: true } })).toBe("off"));
+
+  it("reads the account of a server that sends no list", () =>
+    expect(allAppAccounts(app())).toMatchObject([{ id: "", identity: "a@example.com", onForBots: true }]));
 });

@@ -1,0 +1,1 @@
+ALTER TABLE `app_accounts` ADD `on_for_bots` integer DEFAULT true NOT NULL;

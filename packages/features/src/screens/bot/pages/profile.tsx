@@ -1,5 +1,5 @@
 import { useApps, useMcpServers, useSkills } from "@duckbot/data";
-import type { Bot, BotSettings } from "@duckbot/domain";
+import { isAppOnForBot, type Bot, type BotSettings } from "@duckbot/domain";
 import {
   Box,
   Button,
@@ -130,14 +130,12 @@ export function ProfileTab({
     settings && apps && servers
       ? [
           ...apps.connections
-            .filter((c) => !settings.disabledApps.includes(c.toolkit))
+            .filter((c) => isAppOnForBot(c, settings))
             .map((c) => ({ id: c.toolkit, app: c.toolkit, name: c.name })),
           // An App with two connections shows one logo.
           ...servers
             .filter((m) => !settings.disabledMcpServers.includes(m.id))
-            .filter(
-              (m) => !apps.connections.some((c) => c.toolkit === m.app && !settings.disabledApps.includes(c.toolkit)),
-            )
+            .filter((m) => !apps.connections.some((c) => c.toolkit === m.app && isAppOnForBot(c, settings)))
             .map((m) => ({ id: m.id, app: m.app ?? "", name: m.name })),
         ]
       : undefined;

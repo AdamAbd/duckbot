@@ -55,13 +55,17 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 **Catalog Apps with MCP (#224):** `packages/domain/src/app-mcp.ts` contains the servers. The User selects an App, and Duck Bot takes the address from this file. The connection is the same as a custom MCP server, with a catalog ID. All rules below apply to it. An App can also have a Composio connection from before, or for Triggers. Each connection then has its own row and its own switch for each Bot.
 
-**App Accounts (#225):** `UserHub` has one record in `app_accounts` for each connection of an App.
+**App Accounts (#225, #230):** `UserHub` has one record in `app_accounts` for each account of an App.
 
 - **Fields:** The App, the connection path (`composio` or `mcp`), the name from the User, the vendor identity, and the status. For `mcp`, the row in `mcp_servers` has the status. It also says if the account uses a sign-in or a key of the User in Vault. A custom MCP server has no App, so it has no record.
 - **Calls:** Each Composio session has multi-account mode on. A session for a search or a tool call names the accounts that it can use. Each tool call also names one account. Only the session for a sign-in link has no account, because the account does not exist yet. Both come from the record of this User, never from a Model, a tool argument, or a client. Without a connected record, no call goes out.
-- **Source of an account:** Only a sign-in from Duck Bot adds an account. A second sign-in at Composio never replaces it, also when the first one ends. The App then shows `Sign in again`.
+- **Source of an account:** Only a sign-in from Duck Bot adds an account. A sign-in at Composio itself never replaces it, also when the first one ends. The account then shows `Sign in again`.
+- **New sign-in:** It repairs the same account. If the vendor gives a different vendor identity, the sign-in becomes a new account, which is off for each Bot. The old account still needs a sign-in.
 - **Vendor identity:** For example an email address. Composio supplies it. Duck Bot treats it as untrusted text and personal data. It is only in `UserHub` and on the pages of the User. It is never in a log or in a prompt. `Disconnect` deletes it, and each account of this App that a sign-in from Duck Bot made at Composio. An MCP server gives no identity.
-- **Number:** One Composio account and one MCP account for each App. The server refuses a second one. More accounts come with [M35-2](https://github.com/AdamAbd/duckbot/issues/230).
+- **Number:** At most five accounts for each App, through Composio and MCP together. One of them can be through MCP until [#238](https://github.com/AdamAbd/duckbot/issues/238). An account with an expired sign-in counts. A sign-in that did not finish does not count. The server checks the limit before the sign-in and again at its end. `Disconnect` deletes a sign-in that ended too late.
+- **Bots:** The first Composio account of an App is on for the Bots. Each account after it is off for every Bot (`on_for_bots`). `appAccountChoices` in the settings of a Bot can change this for one account. No page writes it until [#234](https://github.com/AdamAbd/duckbot/issues/234).
+- **More than one account for one Bot:** A call that names no account is refused before a request goes out. An account that needs a sign-in counts here too, so a call never moves to a different account. The error tells the Model to ask the User. It contains the number of accounts, and no name or vendor identity.
+- **Name:** The User gives it after the sign-in, or later with `Rename`. It is only for the User. It does not go to Composio, to a Model, or to a log. Without a name, the page shows the vendor identity.
 
 **Apps with a BYOK Key of the vendor (#283):** `key` in `app-mcp.ts` marks an App that connects with a key, and never without one. It has the header, the page of the vendor for the key, and the test of the key. Nothing of this comes from a client.
 
@@ -176,7 +180,8 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
     - **Update:** The owner runs `vp run web#apps:tools` after `web#apps:update`. It needs no key.
     - **Prompts:** A prompt goes to the Chief of Staff if the App is on for it, or else to the first Bot that has the App on. The prompt is never in the URL.
     - **Webhook:** An App with a Trigger shows the webhook address with `Copy`, and says that the signing Secret goes in the Vault. The page never shows the value.
-    - **Not in the current code:** Rename, a second account, and the picture for each App. Accounts are in [M35](../roadmap/phase-3-apps.md).
+    - **Accounts:** Each Composio account has a row with its name, its vendor identity, and its status. The page shows the count, for example `2 of 5`. At five accounts, `Add account` goes away and one line says why. The page also says which account the Bots use. `Disconnect` disconnects all accounts of the App until [#235](https://github.com/AdamAbd/duckbot/issues/235).
+    - **Not in the current code:** The picture for each App, and a switch for each account and Bot ([M35](../roadmap/phase-3-apps.md)).
   - **Expired sign-in:** Duck Bot reads the connections one time when the page of an App or the connected list opens. The catalog shows the saved state. A connected App becomes `Sign in again` only when Composio gives its complete list and the App is not active in it. An error, a timeout, or an incomplete list changes nothing. A Trigger of that App stays on. Its event still starts a Run, but the Run cannot use that App.
 - **Skills tab:** A Skill has no logo. It shows its publisher.
   - **Catalog:** Topic cards are first, each with an icon. `Official` is the first card and `All topics` is the last card. Desktop shows six cards and mobile shows four. The most installed Skills follow in a ranked list. `Add` opens the details page.

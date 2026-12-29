@@ -1,5 +1,5 @@
 import { useApp, useApps, usePlatform } from "@duckbot/data";
-import { type AppConnection, type AppDetails } from "@duckbot/domain";
+import { isAppOnForBot, type AppConnection, type AppDetails } from "@duckbot/domain";
 import {
   Box,
   Button,
@@ -21,8 +21,9 @@ import { appPrompts } from "../app-prompts";
 import { appLogo } from "../catalog";
 import { LoadingRows, RetryButton, failedToLoad } from "../parts";
 import { ConnectButton, DisconnectDialog, NotLoaded, useConnectFlow, useSyncConnections } from "./app-connect";
+import { AppAccounts } from "./app-accounts";
 import { McpAppDetailsPage } from "./app-mcp";
-import { Example, TriggerWebhook, accountRow, toolRow } from "./app-parts";
+import { Example, TriggerWebhook, toolRow } from "./app-parts";
 import { Prompts, UsedBy, useBotsWith, usePromptChat } from "./detail-parts";
 
 function WhatItCanDo({ details }: { details: ReturnType<typeof useApp> }) {
@@ -90,7 +91,11 @@ export function AppDetailsPage(props: AppDetailsProps) {
 function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsProps) {
   const apps = useApps();
   const details = useApp(toolkit);
-  const used = useBotsWith((settings) => !settings.disabledApps.includes(toolkit));
+  const connection = apps.data?.connections.find((c) => c.toolkit === toolkit);
+  const connected = connection?.status === "connected";
+  const used = useBotsWith((settings) =>
+    connection ? isAppOnForBot(connection, settings) : !settings.disabledApps.includes(toolkit),
+  );
   const chat = usePromptChat(used);
   const platform = usePlatform();
   const flow = useConnectFlow(apps.data);
@@ -109,8 +114,6 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
       </InlineEmpty>
     );
 
-  const connection = apps.data.connections.find((c) => c.toolkit === toolkit);
-  const connected = connection?.status === "connected";
   const prompts = appPrompts(app);
   const { bot, openChat } = chat;
   const waiting = flow.waiting;
@@ -126,10 +129,10 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
               <Button size="sm" disabled={!bot} onClick={() => openChat()}>
                 Try in chat
               </Button>
-            ) : (
+            ) : connection ? null : (
               <ConnectButton
                 primary
-                label={connection ? "Sign in" : "Connect"}
+                label="Connect"
                 name={app.name}
                 toolkit={toolkit}
                 flow={flow}
@@ -170,8 +173,8 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
           </Button>
         </Box>
       ) : null}
-      {!connected ? <Example prompt={prompts[0]} /> : bot ? <Prompts prompts={prompts} onStart={openChat} /> : null}
-      {connection ? <ListSection legend="Account" items={[accountRow(connection)]} /> : null}
+      {connected ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} />}
+      <AppAccounts legend="Accounts" toolkit={toolkit} name={app.name} app={connection} flow={flow} />
       <WhatItCanDo details={details} />
       <UsedBy legend={connection ? "Used by" : "Bots that can use it"} used={used} view="apps" />
       <TriggerWebhook toolkit={toolkit} onOpenVault={onOpenVault} />

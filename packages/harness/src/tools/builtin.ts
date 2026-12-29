@@ -14,7 +14,7 @@ import {
   type SecretRequest,
 } from "@duckbot/domain";
 import { z } from "zod";
-import type { AppToolMatch, ComposioSessionConfig } from "../apps/composio";
+import type { AppAccess, AppToolMatch } from "../apps/composio";
 import type { HarnessTool, ToolRuntime } from "./types";
 import { type McpProblem, mcpProblemText, readMcpProblem } from "../mcp/problem";
 
@@ -43,10 +43,10 @@ export function currentModelTool(
 /** The `UserHub` RPC methods the tools use (a fake in unit tests). */
 export interface HubPort {
   createSecretRequest(raw: unknown, botId: string): Promise<SecretRequest>;
-  findAppTools(query: string, config: ComposioSessionConfig): Promise<AppToolMatch[]>;
-  executeAppTool(slug: string, args: Record<string, unknown>, config: ComposioSessionConfig): Promise<unknown>;
-  /** After a failed App tool: the sign-in of this App expired. */
-  appSignInExpired(toolkit: string): Promise<boolean>;
+  findAppTools(query: string, config: AppAccess): Promise<AppToolMatch[]>;
+  executeAppTool(slug: string, args: Record<string, unknown>, config: AppAccess): Promise<unknown>;
+  /** After a failed App tool: the sign-in of the one account that the Bot can use expired. */
+  appSignInExpired(toolkit: string, config: AppAccess): Promise<boolean>;
   /** All confirmed MCP tools of the connected servers. */
   customMcpToolsForTurn(): Promise<McpTurnTool[]>;
   /** One confirmed MCP tool by its name for the Model, from the saved data now. */
@@ -137,7 +137,7 @@ export interface AppToolsOptions {
 export function appTools(
   hub: HubPort,
   classes: AppClassStore,
-  config: ComposioSessionConfig,
+  config: AppAccess,
   policy: Policy,
   options?: AppToolsOptions,
 ): HarnessTool[] {
@@ -150,7 +150,7 @@ export function appTools(
       return await hub.executeAppTool(input.slug, input.arguments, config);
     } catch (error) {
       const toolkit = toolkitOf(input.slug);
-      if (!options?.onSignInExpired || !(await hub.appSignInExpired(toolkit).catch(() => false))) throw error;
+      if (!options?.onSignInExpired || !(await hub.appSignInExpired(toolkit, config).catch(() => false))) throw error;
       const name = appName(toolkit);
       options.onSignInExpired({ toolkit, name });
       throw new Error(`The sign-in of ${name} expired. The User must reconnect ${name}.`, { cause: error });
