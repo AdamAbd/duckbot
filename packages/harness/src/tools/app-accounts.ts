@@ -39,7 +39,7 @@ export type CallAccount =
   | { kind: "refuse"; text: string; signIn?: { toolkit: string; name: string } };
 
 export interface AccountCall {
-  target: Exclude<AppTarget, { app: string }>;
+  target: AppTarget;
   path: BotAppAccount["path"];
   /** The account ID from the Model. */
   named?: string | undefined;
@@ -121,6 +121,12 @@ export async function accountOfCall(
   const inRequest = namedAccounts(port.request(), app, accounts);
   return named !== undefined && inRequest.length === 1 && inRequest[0] === named ? use(byId(named)!) : ask();
 }
+
+/** A Trigger comes from Composio, so an account of an MCP server never counts for it. */
+export const triggerAccounts = (found: BotApp | null): BotApp | null => {
+  const accounts = found?.accounts.filter((a) => a.path === "composio") ?? [];
+  return found && accounts.length > 0 ? { ...found, accounts } : null;
+};
 
 /** What the Approval stores about its account. `accountOf` is null when the account is not there. */
 export async function approvedAccount(

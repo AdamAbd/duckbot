@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { disconnectApp } from "#/server/app-account";
 import { appsResponse } from "#/server/apps";
-import { forEachBot, hubStub } from "#/server/bots";
+import { hubStub } from "#/server/bots";
 import { apiError, json, preflight, withUser } from "#/server/http";
 
 const TOOLKIT = /^[a-z0-9_-]{1,64}$/;
@@ -18,10 +19,7 @@ export const Route = createFileRoute("/api/apps/$toolkit")({
       DELETE: ({ request, params }) =>
         withUser(request, "/api/apps/:toolkit", async (s) => {
           if (!TOOLKIT.test(params.toolkit)) return apiError("bad_request", "Unknown App");
-          const hub = await hubStub(s.userId);
-          const app = (await hub.listApps()).find((a) => a.toolkit === params.toolkit);
-          if (app) await forEachBot(s.userId, (stub) => stub.keepComposioAppOff(app));
-          await hub.disconnectApp(params.toolkit);
+          await disconnectApp(s.userId, params.toolkit);
           return json(await appsResponse(s.userId));
         }),
     },

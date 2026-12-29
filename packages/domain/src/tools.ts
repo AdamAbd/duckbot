@@ -234,6 +234,22 @@ export const RenameAppAccountInput = z.object({
 });
 export type RenameAppAccountInput = z.infer<typeof RenameAppAccountInput>;
 
+/** A Routine or a Trigger that pauses when its App Account goes. */
+export const AccountPause = z.object({
+  kind: z.enum(["routine", "trigger"]),
+  id: Id,
+  botId: Id,
+  title: z.string().max(120),
+});
+export type AccountPause = z.infer<typeof AccountPause>;
+
+/** `pauses`: what the User saw. Duck Bot pauses nothing else. When there is more, the User must see it first. */
+export const DisconnectAppAccountInput = z.strictObject({ pauses: z.array(AccountPause).max(2000) });
+export type DisconnectAppAccountInput = z.infer<typeof DisconnectAppAccountInput>;
+
+export const isSamePause = (a: AccountPause, b: AccountPause): boolean =>
+  a.kind === b.kind && a.id === b.id && a.botId === b.botId && a.title === b.title;
+
 export const AppCatalogItem = z.object({
   toolkit: z.string().min(1).max(64),
   name: z.string().min(1).max(80),
@@ -321,6 +337,8 @@ export const TriggerEventInput = z.object({
   source: z.literal("composio"),
   app: z.string(),
   event: z.string(),
+  /** The App Account of the event. Null: Duck Bot does not know it, so the event wakes no Bot. */
+  account: z.string().nullable(),
   receivedAt: Timestamp,
   data: z.record(z.string(), z.unknown()),
 });

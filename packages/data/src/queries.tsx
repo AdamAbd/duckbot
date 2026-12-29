@@ -32,6 +32,7 @@ import type {
   AddCustomProviderInput,
   ChangeCustomProviderInput,
   ConnectAppInput,
+  DisconnectAppAccountInput,
   CustomProviderResult,
   ModelSlots,
   TaskStatus,
@@ -1269,8 +1270,38 @@ export function useDisconnectApp() {
     mutationFn: (toolkit: string) => api.disconnectApp(toolkit),
     networkMode: "always",
     onSuccess: (data) => qc.setQueryData(queryKeys.apps, data),
-    onSettled: () => refreshBotSettings(qc),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["routines"] });
+      return refreshBotSettings(qc);
+    },
   });
+}
+
+/** Both steps of `Disconnect` for one account: what pauses, then the Disconnect with exactly that list. */
+export function useDisconnectAppAccount() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const pauses = useMutation({
+    mutationFn: ({ toolkit, account }: { toolkit: string; account: string }) =>
+      api.getAppAccountPauses(toolkit, account),
+    gcTime: 0,
+    networkMode: "always",
+  });
+  const disconnect = useMutation({
+    mutationFn: ({ toolkit, account, ...body }: { toolkit: string; account: string } & DisconnectAppAccountInput) =>
+      api.disconnectAppAccount(toolkit, account, body),
+    gcTime: 0,
+    networkMode: "always",
+    onSuccess: (data) => qc.setQueryData(queryKeys.apps, data),
+    // A `Disconnect` that stops in the middle can already change the status of the account.
+    onError: () => qc.invalidateQueries({ queryKey: queryKeys.apps }),
+    onSettled: () => {
+      void refreshBotSettings(qc);
+      void qc.invalidateQueries({ queryKey: ["routines"] });
+      void qc.invalidateQueries({ predicate: ({ queryKey: [a, , b] }) => a === "bots" && b === "routines" });
+    },
+  });
+  return { pauses, disconnect };
 }
 
 export function useAppsWebhook() {
