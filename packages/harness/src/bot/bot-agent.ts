@@ -2988,9 +2988,8 @@ export class BotAgent extends Agent<HarnessEnv> {
           : desktopId && Object.hasOwn(projectFolders, desktopId)
             ? projectFolders[desktopId]
             : null;
-    const relay = this.relayStub() as unknown as DesktopRelay;
     const assertFolder = async (id: string | undefined, folder: string) => {
-      const device = id ? await relay.getDesktop(id) : null;
+      const device = id ? await this.relayStub().getDesktop(id) : null;
       if (!device?.folders.some((f) => f.path === folder))
         throw codedError("conflict", "This folder is not allowed on the Desktop. Choose another folder.");
     };
@@ -3002,6 +3001,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
     if (input.workingFolder) {
       // A Bot without a selected Desktop uses the one that is online.
+      const relay = this.relayStub();
       const id = desktopId ?? (await relay.pickDesktop()) ?? (await relay.listDesktops())[0]?.id;
       await assertFolder(id, input.workingFolder);
       if (desktopId) projectFolders[desktopId] = input.workingFolder;
