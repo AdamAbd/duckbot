@@ -66,6 +66,10 @@ M34 notes (MCP servers, #195, #199, #205, and #224):
 - `DUCKBOT_PUBLIC_URL` sets the callback (`<origin>/api/mcp/callback`) and the client ID (`<origin>/api/mcp/client-metadata`). Use a public HTTPS origin, because vendors read the client document. If the origin changes, each User must sign in to these servers again.
 - No new secret. E2E: `vp run web#e2e e2e/mcp-sign-in.e2e.ts` (ports 3183, 4183, 4283).
 
+M36 notes (custom providers, #203):
+
+- The `UserHub` migration `0011_custom_providers` adds the table of the custom Model providers. It only adds, and it runs by itself. The provider `openai-compatible` from before stays in its own table.
+
 M23 notes (Delete Bot):
 
 - D1 migration `0006_same_moonstone` adds `bots.deleting_at`. Each Bot lookup reads it, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it.
@@ -134,7 +138,3 @@ The service account must have `cloudmessaging.messages.create` on the Firebase p
 7. Remove the Worker principal from the service account to revoke access. Issued tokens can remain valid for one hour.
 
 Never store a private key or a development token in production.
-
-M36 notes (custom providers, #203):
-
-- The `UserHub` migration `0011_custom_providers` adds the table of the custom Model providers. It only adds, and it runs by itself. The provider `openai-compatible` from before stays in its own table.
