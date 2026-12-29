@@ -66,7 +66,15 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { SUGGESTED_MODELS, modelLabel, modelNote, providerProblem, visibleModels } from "../catalog";
+import {
+  SUGGESTED_MODELS,
+  lastingModels,
+  modelLabel,
+  modelNote,
+  modelStopText,
+  providerProblem,
+  visibleModels,
+} from "../catalog";
 import { AddModelDialog, ConnectDialog } from "../custom-provider";
 import { ConfirmDialog, NotReady, SearchField, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
@@ -230,7 +238,12 @@ export function ProviderPage({
   const known = new Set(entry.models.map((m) => canonicalModelId(entry.vendor, m.id).toLowerCase()));
   const suggestions =
     fallback && !custom
-      ? [...new Set([...(SUGGESTED_MODELS[entry.vendor] ?? []), ...catalogModelIds(entry.vendor, modelCatalog)])]
+      ? [
+          ...new Set([
+            ...lastingModels(entry.vendor, SUGGESTED_MODELS[entry.vendor] ?? [], modelCatalog),
+            ...catalogModelIds(entry.vendor, modelCatalog),
+          ]),
+        ]
           .filter((id) => !known.has(id.toLowerCase()))
           .map((id) => ({ id, enabled: false }))
       : [];
@@ -426,6 +439,7 @@ export function ProviderPage({
           >
             {models.map((m) => {
               const levels = supportedEfforts({ vendor: entry.vendor, model: m.id }, modelCatalog).length;
+              const stop = modelStopText({ vendor: entry.vendor, model: m.id }, modelCatalog)?.title;
               const effort = levels ? `${levels} effort ${levels === 1 ? "level" : "levels"}` : "";
               const raw = providerModelId({ vendor: entry.vendor, model: m.id });
               const longId = custom && raw !== modelLabel(m.id) ? raw : undefined;
@@ -436,7 +450,7 @@ export function ProviderPage({
                     className="px-0"
                     title={modelLabel(m.id)}
                     description={
-                      [m.use, note, effort || (custom && "No effort")].filter(Boolean).join(" · ") || undefined
+                      [m.use, stop, note, effort || (custom && "No effort")].filter(Boolean).join(" · ") || undefined
                     }
                     {...(m.use
                       ? { value: "In use" }
@@ -477,7 +491,7 @@ export function ProviderPage({
           {entry.vendor === "workers-ai"
             ? canonicalModelId("openai", q) === "gpt-6-luna"
               ? "Choose OpenAI for GPT-6 Luna. Workers AI requires a Cloudflare catalog ID."
-              : "Enter a Cloudflare model ID such as @cf/deepseek-ai/deepseek-v4.1-flash-1017."
+              : "Enter a Cloudflare model ID such as @cf/deepseek-ai/deepseek-v4.1-flash-1214."
             : "Enter a model ID without spaces."}
         </Text>
       ) : null}

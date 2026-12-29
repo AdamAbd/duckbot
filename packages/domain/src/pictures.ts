@@ -51,10 +51,9 @@ const FIXED: Partial<Record<ModelVendor, [model: RegExp, options: PictureOptions
 /**
  * The options of an Image Model whose vendor has no list of them. `null`: the vendor has a list (OpenRouter).
  * Checked on 29 December 2026 against:
- * - https://developers.openai.com/api/docs/guides/image-generation and `/docs/deprecations`. `gpt-image-2` stops on
- *   10 February 2027. The earlier Image Models of OpenAI stopped in 2026.
- * - https://ai.google.dev/gemini-api/docs/image-generation and `/docs/deprecations`. `gemini-2.5-flash-image` stops on
- *   15 March 2027.
+ * - https://developers.openai.com/api/docs/guides/image-generation. The stop dates are in `model-catalog.ts`. The
+ *   earlier Image Models of OpenAI stopped in 2026.
+ * - https://ai.google.dev/gemini-api/docs/image-generation
  */
 export function fixedPictureOptions(ref: ModelRef): PictureOptions | null {
   if (ref.vendor === "openrouter") return null;
@@ -107,11 +106,14 @@ export const MadePictureFile = z.object({
 });
 export type MadePictureFile = z.infer<typeof MadePictureFile>;
 
+/** The end of a `message` when the vendor does not have the Model. Then the chat offers the choice of a Model. */
+export const CHOOSE_ANOTHER = "Choose a different model.";
+
 /**
  * - `making`: the vendor works. With a `file`: `Make again`, and the earlier picture stays until the new one is saved.
  * - `failed`: `Try again` starts one new call.
  * - `refused`: the vendor declined the request, so the same request does not start again.
- * - `no_model`: the Bot has no Image Model, and made no request.
+ * - `no_model`: the Bot has no Image Model. With a `message`, it has one, but the vendor does not have this Model.
  */
 export const PictureState = z.enum(["making", "ready", "failed", "refused", "no_model"]);
 export type PictureState = z.infer<typeof PictureState>;

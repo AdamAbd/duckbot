@@ -576,6 +576,7 @@ export function createFakeServices(
 }
 export * from "./m3";
 
+export { gatewayFetch, gatewayHeaders } from "../turn/ai-gateway";
 export * from "./strict-vendors";
 export * from "./send-test-call";
 export * from "./decision-set";

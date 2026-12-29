@@ -1,9 +1,10 @@
 import { ApiError, useApiClient, useModelSlots, usePlatform, useSettingsOfBots } from "@duckbot/data";
-import { resolveAdvancedModel, type ModelVendor } from "@duckbot/domain";
+import { resolveAdvancedModel, modelKey, type ModelVendor } from "@duckbot/domain";
 import { PLATFORM, type ComposerProps } from "@duckbot/ui";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useUserText } from "../../app/config";
 import { vendorLabel } from "../settings/catalog";
+import { useChooseModel } from "./problem-card";
 import { canRecord, Dictation, type DictationState } from "./dictation";
 
 const NO_BOTS: readonly string[] = [];
@@ -37,20 +38,28 @@ export function useDictation(
   const settings = useSettingsOfBots(PLATFORM === "web" ? bots : NO_BOTS);
   const writers = bots.flatMap((bot, i) => {
     const own = settings[i]?.data;
-    const vendor = slots && own && resolveAdvancedModel(slots, own.brain, "transcription")?.model.vendor;
-    return vendor ? [{ bot, vendor, paused: own.paused }] : [];
+    const model = slots && own && resolveAdvancedModel(slots, own.brain, "transcription")?.model;
+    if (!model) return [];
+    const ownOf = own.brain.advanced?.transcription ? bot : undefined;
+    return [{ bot, vendor: model.vendor, key: modelKey(model), ownOf, paused: own.paused }];
   });
   const writer = writers.find((w) => !w.paused);
   // For a kept recording, a paused Bot is better than no Bot: the server tells the User about the pause.
-  const writerSlug = useRef<string | undefined>(undefined);
-  writerSlug.current = (writer ?? writers[0])?.bot ?? bots[0];
+  const used = writer ?? writers[0];
+  const current = useRef<{ bot: string | undefined; key: string | undefined }>({ bot: undefined, key: undefined });
+  current.current = { bot: used?.bot ?? bots[0], key: used?.key };
+  /** The Model of the last request. */
+  const asked = useRef<string | undefined>(undefined);
+  const choose = useChooseModel();
 
   const dictation = useMemo(
     () =>
       new Dictation({
         write: async (audio, signal) => {
-          if (!writerSlug.current) throw new Error("No Bot");
-          return (await api.transcribe(writerSlug.current, audio, signal)).text;
+          const { bot, key } = current.current;
+          if (!bot) throw new Error("No Bot");
+          asked.current = key;
+          return (await api.transcribe(bot, audio, signal)).text;
         },
         load: () => userText.recording(draftKey),
         save: (audio) => userText.setRecording(draftKey, audio),
@@ -68,6 +77,12 @@ export function useDictation(
   }, [dictation, userText]);
   const state = useSyncExternalStore(dictation.subscribe, dictation.get, dictation.get);
   const open = platform.openMicrophoneSettings;
+  // A second try with the same Model gives the same answer.
+  const stopped =
+    state.step === "failed" &&
+    state.error instanceof ApiError &&
+    state.error.details.reason === "model_stopped" &&
+    used?.key === asked.current;
 
   return {
     // A kept recording comes first: `Try again` or `×`.
@@ -75,7 +90,13 @@ export function useDictation(
       (state.step === "idle" || state.step === "problem") && writer && canRecord()
         ? () => void dictation.start()
         : undefined,
-    dictation: view(state, dictation, (writer ?? writers[0])?.vendor, open),
+    dictation: view(
+      state,
+      dictation,
+      used?.vendor,
+      open,
+      stopped ? () => choose("transcription", used?.ownOf) : undefined,
+    ),
     addText: state.step === "written" ? state.text : undefined,
     onAdded: dictation.taken,
   };
@@ -90,6 +111,7 @@ function view(
   dictation: Dictation,
   vendor: ModelVendor | undefined,
   openSettings: (() => Promise<void>) | undefined,
+  onChoose: (() => void) | undefined,
 ): ComposerProps["dictation"] {
   const onCancel = dictation.discard;
   const note = vendor ? `${vendorLabel(vendor)} gets your recording. Duck Bot does not store it.` : undefined;
@@ -128,7 +150,9 @@ function view(
         icon: "alert",
         note,
         text: failedText(state.error),
-        action: { label: "Try again", onAction: () => void dictation.retry() },
+        action: onChoose
+          ? { label: "Choose Model", onAction: onChoose }
+          : { label: "Try again", onAction: () => void dictation.retry() },
         onCancel,
       };
     case "problem":

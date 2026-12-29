@@ -6,6 +6,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot } from "../../app/config";
 import { Providers, Signed, USER, fakeClient, fakeStorage } from "../settings/test-utils";
+import { NavigationProvider } from "../../navigation";
 import type { Deliver } from "../chat/outbox";
 import { SurfaceComposer, type SurfaceComposerHandle } from "./surface-composer";
 
@@ -36,11 +37,13 @@ async function setup(user: object = USER) {
     .mockResolvedValue({ ok: true });
   render(
     <Providers client={fakeClient({ me: async () => ({ user, bots: [] }) })}>
-      <FeaturesRoot config={{ storage: fakeStorage() }}>
-        <Signed>
-          <SurfaceComposer place="group:grp_1" draftKey="draft" placeholder="Message" deliver={deliver} />
-        </Signed>
-      </FeaturesRoot>
+      <NavigationProvider value={{ pathname: "/groups/one", search: {}, hash: "", navigate: () => {}, back: () => {} }}>
+        <FeaturesRoot config={{ storage: fakeStorage() }}>
+          <Signed>
+            <SurfaceComposer place="group:grp_1" draftKey="draft" placeholder="Message" deliver={deliver} />
+          </Signed>
+        </FeaturesRoot>
+      </NavigationProvider>
     </Providers>,
   );
   await waitFor(() => expect(mounts).toHaveLength(1));
@@ -88,18 +91,22 @@ describe("Quote (#52)", () => {
     const handle: { current: SurfaceComposerHandle | null } = { current: null };
     render(
       <Providers client={fakeClient({ me: async () => ({ user: USER, bots: [] }) })}>
-        <FeaturesRoot config={{ storage: fakeStorage(store) }}>
-          <Signed>
-            <SurfaceComposer
-              place="group:grp_1"
-              draftKey="draft"
-              placeholder="Message"
-              deliver={deliver}
-              authorOf={() => "Research Bot"}
-              handleRef={handle}
-            />
-          </Signed>
-        </FeaturesRoot>
+        <NavigationProvider
+          value={{ pathname: "/groups/one", search: {}, hash: "", navigate: () => {}, back: () => {} }}
+        >
+          <FeaturesRoot config={{ storage: fakeStorage(store) }}>
+            <Signed>
+              <SurfaceComposer
+                place="group:grp_1"
+                draftKey="draft"
+                placeholder="Message"
+                deliver={deliver}
+                authorOf={() => "Research Bot"}
+                handleRef={handle}
+              />
+            </Signed>
+          </FeaturesRoot>
+        </NavigationProvider>
       </Providers>,
     );
     await waitFor(() => expect(handle.current).toBeTruthy());
@@ -227,11 +234,15 @@ describe("files (#51)", () => {
     });
     const view = render(
       <Providers client={client}>
-        <FeaturesRoot config={{ storage: fakeStorage() }}>
-          <Signed>
-            <SurfaceComposer place="group:grp_1" draftKey="draft" placeholder="Message" deliver={deliver} />
-          </Signed>
-        </FeaturesRoot>
+        <NavigationProvider
+          value={{ pathname: "/groups/one", search: {}, hash: "", navigate: () => {}, back: () => {} }}
+        >
+          <FeaturesRoot config={{ storage: fakeStorage() }}>
+            <Signed>
+              <SurfaceComposer place="group:grp_1" draftKey="draft" placeholder="Message" deliver={deliver} />
+            </Signed>
+          </FeaturesRoot>
+        </NavigationProvider>
       </Providers>,
     );
     await waitFor(() => expect(mounts).toHaveLength(1));

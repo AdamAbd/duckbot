@@ -1,5 +1,6 @@
 import type { ModelRef } from "@duckbot/domain";
 import { decideGroupBots } from "../groups/decide-bots";
+import { gatewayFetch } from "../turn/ai-gateway";
 import { createDecisionAdapter } from "../turn/decision-model";
 import {
   createModelAdapter,
@@ -30,7 +31,7 @@ export async function sendTestCall(
   request: typeof fetch,
 ): Promise<void> {
   const { config, apiKey, base, voice = "voice1", source } = options;
-  const access = { apiKey, fetch: request };
+  const access = { apiKey, fetch: gatewayFetch(config, request) };
   const { signal } = new AbortController();
   const onUsage = () => {};
   if (call === "chat") {

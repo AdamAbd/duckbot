@@ -168,7 +168,7 @@ export const ADVANCED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]>
 };
 
 /**
- * The vendors that a picker offers for a new choice. OpenAI stops its Speech Models (`speechStop()`), so only a saved
+ * The vendors that a picker offers for a new choice. OpenAI stops its Speech Models (`modelStop()`), so only a saved
  * choice still uses them.
  */
 export const OFFERED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]> = {

@@ -165,7 +165,8 @@ describe("with MODEL_BASE_URL", () => {
 
 describe("with AI Gateway", () => {
   const PORT = 4442;
-  const vendors = strictVendors();
+  const TOKEN = "sample-gateway-token-0265";
+  const vendors = strictVendors([], { gatewayToken: TOKEN });
   const model = (body: Record<string, any>, url: string) => (body.model as string) ?? /models\/([^:]+):/.exec(url)?.[1];
   const sent = () => vendors.calls.map((c) => model(c.body, c.url));
   const ask = { calls: [{ name: "echo_send", input: { to: "sam@example.org", text: "lunch?" } }] };
@@ -176,7 +177,7 @@ describe("with AI Gateway", () => {
       webPort: 3242,
       emulatePort: 4242,
       fakePort: 4342,
-      env: { MODEL_BASE_URL: "", AI_GATEWAY_URL: `http://localhost:${PORT}/v1/acc/gw` },
+      env: { MODEL_BASE_URL: "", AI_GATEWAY_URL: `http://localhost:${PORT}/v1/acc/gw`, AI_GATEWAY_TOKEN: TOKEN },
       extraServers: [{ port: PORT, handle: vendors.handle }],
     });
   }, 240_000);
@@ -233,6 +234,7 @@ describe("with AI Gateway", () => {
       expect(new URL(url).pathname).toBe(`/v1/acc/gw${path}`);
       expect(headers.get(header)).toBe((header === "authorization" ? "Bearer " : "") + sampleKey(main.vendor));
       expect(headers.get("cf-aig-collect-log-payload")).toBe("false");
+      expect(headers.get("cf-aig-authorization")).toBe(`Bearer ${TOKEN}`);
       expect(body).toMatchObject(fields);
     }
   });

@@ -10,9 +10,11 @@ import {
   AppCategory,
   entryProvider,
   isVisibleModelType,
+  modelStop,
   modelType,
   VENDOR_LABELS,
   type ModelCatalog,
+  type ModelRef,
 } from "@duckbot/domain";
 import type { AppLogoName } from "@duckbot/ui";
 
@@ -21,33 +23,59 @@ import type { AppLogoName } from "@duckbot/ui";
  * Model ids stay internal: a model without a known label shows its last path part.
  */
 
-/** Starter models per vendor, used when a vendor is added (the API needs the list). */
+/**
+ * Starter models per vendor, used when a vendor is added (the API needs the list). A test refuses a Model that stops in
+ * the next 90 days. Each Model was in the list of its vendor on 29 December 2026:
+ * - https://platform.claude.com/docs/en/about-claude/model-deprecations
+ * - https://developers.openai.com/api/docs/models
+ * - https://ai.google.dev/gemini-api/docs/models
+ * - https://openrouter.ai/api/v1/models
+ * - https://developers.cloudflare.com/workers-ai/models/
+ * - https://ai-gateway.vercel.sh/v1/models
+ * - https://elevenlabs.io/docs/overview/models
+ */
 export const VENDOR_STARTER_MODELS: Record<ModelVendor, string[]> = {
   anthropic: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
-  openai: ["gpt-5.5", "gpt-5.5-mini"],
-  google: ["gemini-3-pro", "gemini-3-flash"],
+  openai: ["gpt-5.5", "gpt-6-luna"],
+  google: ["gemini-4-carbon", "gemini-3.8-flash"],
   openrouter: ["meta-llama/llama-4-maverick", "meta-llama/llama-4-scout", "meta-llama/llama-3.3-70b-instruct"],
   "workers-ai": ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/openai/gpt-oss-120b"],
-  "vercel-ai-gateway": ["openai/gpt-5-mini", "anthropic/claude-sonnet-4.5"],
+  "vercel-ai-gateway": ["openai/gpt-6-luna", "anthropic/claude-sonnet-5.5"],
   "openai-compatible": [],
-  // The page of each Model in https://elevenlabs.io/docs/overview/models, 29 December 2026.
   elevenlabs: ["eleven_v4", "eleven_v4_turbo", "eleven_multilingual_v2", "eleven_flash_v2_5"],
 };
 
 export const SUGGESTED_MODELS: Partial<Record<ModelVendor, string[]>> = {
-  openai: ["gpt-6-luna", "gpt-5.5", "gpt-5.4", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-4.1-mini"],
-  "workers-ai": ["@cf/deepseek-ai/deepseek-v4.1-flash-1017", ...VENDOR_STARTER_MODELS["workers-ai"]],
+  openai: ["gpt-6-luna", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-5.5", "gpt-5.4"],
+  "workers-ai": ["@cf/deepseek-ai/deepseek-v4.1-flash-1214", ...VENDOR_STARTER_MODELS["workers-ai"]],
 };
+/** The Models of a list that do not stop in the next 90 days. The remote catalog can have a newer date than this app. */
+export const lastingModels = (vendor: ModelVendor, ids: readonly string[], catalog: ModelCatalog, now = new Date()) =>
+  ids.filter((model) => !modelStop({ vendor, model }, now, catalog)?.soon);
+
+/** A Model that a vendor stopped keeps its name here: a saved Model Slot can have it. */
 const MODEL_LABELS: Record<string, { label: string; note?: string }> = {
   "claude-opus-5-5": { label: "Opus 5.5", note: "Best for hard work" },
   "claude-sonnet-5-5": { label: "Sonnet 5.5", note: "Good for most tasks" },
+  "claude-opus-5-6": { label: "Opus 5.6" },
+  "claude-sonnet-5-6": { label: "Sonnet 5.6" },
   "claude-haiku-5-5": { label: "Haiku 5.5", note: "Fastest. Used for background work" },
   "claude-fable-5-2": { label: "Fable 5.2", note: "Long writing tasks" },
   "gpt-6-luna": { label: "GPT-6 Luna" },
+  "gpt-6.2-sol": { label: "GPT-6.2 Sol" },
+  "gpt-6.1-terra": { label: "GPT-6.1 Terra" },
+  "gpt-5.6-sol": { label: "GPT-5.6 Sol" },
+  "gpt-5.6-terra": { label: "GPT-5.6 Terra" },
+  "gpt-image-2.6-sunburst": { label: "GPT Image 2.6 Sunburst" },
+  "gpt-transcribe": { label: "GPT Transcribe" },
   "gpt-5-mini": { label: "GPT-5 mini" },
   "@cf/deepseek-ai/deepseek-v4.1-flash-1017": { label: "DeepSeek V4.1 Flash 1017" },
+  "@cf/deepseek-ai/deepseek-v4.1-flash-1214": { label: "DeepSeek V4.1 Flash 1214" },
   "gpt-5.5": { label: "GPT-5.5" },
   "gpt-5.5-mini": { label: "GPT-5.5 mini" },
+  "gemini-4-carbon": { label: "Gemini 4 Carbon" },
+  "gemini-3.8-flash": { label: "Gemini 3.8 Flash" },
+  "gemini-3.5-flash-lite": { label: "Gemini 3.5 Flash-Lite" },
   "gemini-3-pro": { label: "Gemini 3 Pro" },
   "gemini-3-flash": { label: "Gemini 3 Flash" },
   "meta-llama/llama-4-maverick": { label: "Llama 4 Maverick", note: "Meta" },
@@ -69,6 +97,27 @@ export function modelLabel(id: string): string {
 
 export function modelNote(id: string): string | undefined {
   return MODEL_LABELS[id]?.note;
+}
+
+/** The stop date of a Model and what to do, for Settings. `null`: no date. */
+export function modelStopText(ref: ModelRef, catalog: ModelCatalog, now = new Date()) {
+  const stop = modelStop(ref, now, catalog);
+  if (!stop) return null;
+  const { day, stopped, soon, use } = stop;
+  // OpenAI has no other Speech Model for Read aloud.
+  const voice = ref.vendor === "openai" && modelType(ref, catalog) === "speech";
+  /** For example `Stops on 6 January 2027`. */
+  const title = `${stopped ? "Stopped" : "Stops"} on ${day}`;
+  const advice = use ? `Use ${modelLabel(use)}.` : voice ? "Choose ElevenLabs." : "Choose a different model.";
+  return {
+    day,
+    stopped,
+    title,
+    advice,
+    line: `${title}. ${advice}`,
+    /** Beside the name in a list. */
+    note: stopped ? "Stopped" : soon ? "Stops soon" : null,
+  };
 }
 
 /** The Models of a provider that the User can see, with their type. */

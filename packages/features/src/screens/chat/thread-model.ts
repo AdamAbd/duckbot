@@ -27,6 +27,8 @@ import {
   type Reaction,
   type TurnState,
   type WorkStep as DomainStep,
+  type ModelSlot,
+  type ModelVendor,
 } from "@duckbot/domain";
 import {
   mapAssistantMessage,
@@ -142,6 +144,15 @@ export type TurnProblem =
       name: string;
       reason: "sign-in" | "not-connected" | "limit";
       resetsAt: string | null;
+    }
+  /** The vendor does not have the Model any more. `backup`: the Backup Model finished the Turn. */
+  | {
+      kind: "model-stopped";
+      vendor: ModelVendor;
+      model: string;
+      slot: ModelSlot;
+      day: string | null;
+      backup: boolean;
     }
   | { kind: "model"; description: string }
   | { kind: "failed" }
@@ -542,7 +553,8 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
     }
     const steps = lineageSteps(lineage, last.status);
     const failover = steps.find((s) => s.kind === "failover");
-    if (failover) item.problem = { kind: "failover", label: failover.label };
+    // For a stopped Model, the card waits for `problem`, which has its name.
+    if (failover && failover.errorCode !== "model_stopped") item.problem = { kind: "failover", label: failover.label };
     const agents = agentsByItem.get(item);
     // The next Run of the same work can find the server well again. Only an ended sign-in stays.
     const connection = [...lineage]
@@ -553,26 +565,32 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
           (problem?.code === "mcp" && (problem.reason === "sign-in" || problem === last.problem)),
       )?.problem;
     const ended = last.status === "done" || last.status === "failed";
+    const stopped = [...lineage].reverse().find(({ problem }) => problem?.code === "model_stopped")?.problem;
     if (ended && connection?.code === "app_sign_in") {
       item.problem = { kind: "app", app: connection.app, name: connection.name };
     } else if (ended && connection?.code === "mcp") {
       const { server, name, reason, resetsAt } = connection;
       item.problem = { kind: "mcp", server, name, reason, resetsAt };
+    } else if (stopped?.code === "model_stopped" && (last.status === "done" || last.problem === stopped)) {
+      const { vendor, model, slot, day } = stopped;
+      item.problem = { kind: "model-stopped", vendor, model, slot, day, backup: last.status === "done" };
     } else if (last.status === "failed" && !agents?.some((r) => r.status === "failed" || r.status === "timed_out")) {
       // The card of a failed Coding Agent Run already shows its error.
       const code = input.runErrors[last.runId];
       item.problem =
         last.problem?.code === "model_key" || code === "model_key_missing"
           ? { kind: "model-key", vendor: last.problem?.code === "model_key" ? last.problem.vendor : null }
-          : code === "model_request" || code === "model_access"
-            ? {
-                kind: "model",
-                description:
-                  code === "model_access"
-                    ? "Check the model ID and your provider access in Settings."
-                    : "The provider rejected this request. Check the model and its tool support.",
-              }
-            : { kind: "failed" };
+          : last.problem?.code === "model_server" || code === "model_server"
+            ? { kind: "model", description: "The server could not reach the model. Your key is not the problem." }
+            : code === "model_request" || code === "model_access"
+              ? {
+                  kind: "model",
+                  description:
+                    code === "model_access"
+                      ? "Check the model ID and your provider access in Settings."
+                      : "The provider rejected this request. Check the model and its tool support.",
+                }
+              : { kind: "failed" };
     }
     const uiSteps: WorkStep[] = steps
       .filter((s) => !agents || s.toolName !== "coding_agent")

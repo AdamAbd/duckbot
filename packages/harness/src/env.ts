@@ -34,6 +34,8 @@ export interface HarnessEnv {
    */
   MODEL_BASE_URL?: string;
   AI_GATEWAY_URL?: string;
+  /** Secret: the token of an AI Gateway that needs authentication. It goes only to `AI_GATEWAY_URL`. */
+  AI_GATEWAY_TOKEN?: string;
   /** Address of the remote Model catalog file. Empty = only the snapshot in `@duckbot/domain`. */
   MODEL_CATALOG_URL?: string;
 
