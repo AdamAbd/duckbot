@@ -196,7 +196,7 @@ function setup(
   const review = vi.fn<CodingDeps["review"]>(async () => options.allow ?? false);
   const policy = options.policy ?? presetPolicy("ask-for-changes");
 
-  manager = new CodingRunManager({
+  const deps: CodingDeps = {
     db,
     botId: "bot_1",
     botName: "user_1:bot_1",
@@ -243,7 +243,8 @@ function setup(
     workingFolder: () => relay.listDesktops()[0]?.folders[0]?.path ?? null,
     broadcast: (event, value) => events.push({ event, value: value as Record<string, unknown> }),
     onApproval: async (a) => void approvalsSeen.push(a.id),
-  });
+  };
+  manager = new CodingRunManager(deps);
 
   return {
     relay,
@@ -271,6 +272,7 @@ function setup(
     /** Runs one time, after a correct signature and before the relay continues. */
     duringVerify: (fn: () => Promise<unknown>) => (beforeVerified = fn),
     setComputer: (on: boolean) => (computerOn = on),
+    restartManager: () => (manager = new CodingRunManager(deps)),
     instabox: () => instabox,
     computerChecks: () => computerChecks,
   };
@@ -1077,11 +1079,36 @@ describe("M22-12: the computer of a Run and its Approval", () => {
     box.setState(machineId, "suspended");
     expect(await t.manager.cancelAll("pause_all")).toEqual({ stopped: 0, unanswered: ["Cloud box"] });
     expect(t.manager.get(run.id)?.status).toBe("cancelled");
-    expect(t.manager.blocksControl("cmp_1")).toBe(true);
-    expect(t.manager.blocksControl("cmp_2")).toBe(false);
+    expect(await t.manager.blocksControl("cmp_1")).toBe(true);
+    expect(await t.manager.blocksControl("cmp_2")).toBe(false);
     box.setState(machineId, "running");
-    await until(() => !t.manager.blocksControl("cmp_1"));
+    await until(() => t.manager.get(run.id)?.exitCode === 0);
+    expect(await t.manager.blocksControl("cmp_1")).toBe(false);
     expect(t.manager.get(run.id)?.status).toBe("cancelled");
+  });
+
+  it("checks the Computer for a confirmed exit after polling fails and the Bot restarts", async () => {
+    const t = setup({ computer: true });
+    const run = await t.manager.start({
+      kind: "terminal",
+      agent: null,
+      prompt: "sleep 1",
+      mode: "interactive",
+      executor: "computer",
+    });
+    const box = t.instabox()!;
+    const machineId = [...box.state.machines.keys()][0]!;
+    box.setState(machineId, "suspended");
+    expect((await t.manager.waitFor(run.id)).status).toBe("failed");
+    const restarted = t.restartManager();
+    expect(await restarted.blocksControl("cmp_2")).toBe(false);
+    expect(await restarted.blocksControl("cmp_1")).toBe(true);
+    box.setState(machineId, "running");
+    expect(await restarted.blocksControl("cmp_1")).toBe(true);
+    await vi.waitFor(async () => expect(await restarted.blocksControl("cmp_1")).toBe(false), { timeout: 5000 });
+    expect(restarted.get(run.id)).toMatchObject({ status: "failed", exitCode: 0 });
+    box.setState(machineId, "suspended");
+    expect(await t.restartManager().blocksControl("cmp_1")).toBe(false);
   });
 
   it("identifies and stops a starting Run before the Computer wakes", async () => {
