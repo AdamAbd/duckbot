@@ -1,5 +1,6 @@
 import {
   accountQuestion,
+  allowsSkillVersion,
   APP_APPROVAL_TOOL,
   APP_TOOL,
   applyPolicyUpdate,
@@ -2696,6 +2697,24 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
   }
 
+  /** Check the same row that supplies the installation prefix for the file read. */
+  private async installedSkill(slug: string, settings: BotSettings) {
+    const row = await this.env.DB.prepare(
+      "SELECT r2_prefix, name, files, source, repo, path, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
+    )
+      .bind(this.ids.userId, slug)
+      .first<{
+        r2_prefix: string;
+        name: string;
+        files: string;
+        source: "github" | "skills.sh" | "upload";
+        repo: string;
+        path: string;
+        commit_sha: string;
+      }>();
+    return row && allowsSkillVersion(settings, { ...row, slug, commitSha: row.commit_sha }) ? row : null;
+  }
+
   /** A Skill script from R2, only when the Skill is on and the reviewed install marked the file `isScript`. */
   private async skillScript(
     slug: string,
@@ -2703,12 +2722,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     ledger: SecretLedger | undefined,
     approvedVersion?: string,
   ): Promise<string | null> {
-    if (this.settings().disabledSkills.includes(slug)) return null;
-    const row = await this.env.DB.prepare(
-      "SELECT r2_prefix, name, files, source, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
-    )
-      .bind(this.ids.userId, slug)
-      .first<{ r2_prefix: string; name: string; files: string; source: string; commit_sha: string }>();
+    const row = await this.installedSkill(slug, this.settings());
     // A replacement between the guard and the R2 read cannot reuse the Approval.
     if ((row?.source === "upload" ? row.commit_sha : undefined) !== approvedVersion) return null;
     if (!row) return null;
@@ -2730,11 +2744,9 @@ export class BotAgent extends Agent<HarnessEnv> {
     const last = [...history].reverse().find((m) => m.role === "user");
     const text = last?.parts.find((p) => p.type === "text") as { content: string } | undefined;
     const call = text ? skillInvocation(text.content) : null;
-    if (!call || settings.disabledSkills.includes(call.slug)) return null;
+    if (!call) return null;
     try {
-      const row = await this.env.DB.prepare("SELECT r2_prefix, name FROM skills WHERE user_id = ?1 AND slug = ?2")
-        .bind(this.ids.userId, call.slug)
-        .first<{ r2_prefix: string; name: string }>();
+      const row = await this.installedSkill(call.slug, settings);
       if (!row) return null;
       const manifest = await this.safeSkillFile(`${row.r2_prefix}SKILL.md`, [row.name, call.slug], ledger);
       if (manifest === null) return null;
@@ -3091,7 +3103,11 @@ export class BotAgent extends Agent<HarnessEnv> {
       throw codedError("conflict", "Review this Skill again.");
     this.saveSettings({
       ...current,
-      copy: { ...current.copy, skills: current.copy.skills.filter((s) => s.slug !== skill.slug) },
+      copy: {
+        ...current.copy,
+        skills: current.copy.skills.filter((s) => s.slug !== skill.slug),
+        approvedSkills: [...(current.copy.approvedSkills ?? []), pending],
+      },
       disabledSkills: current.disabledSkills.filter((slug) => slug !== skill.slug),
     });
   }

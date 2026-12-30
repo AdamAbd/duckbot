@@ -41,7 +41,13 @@ export type SharedSkill = z.infer<typeof SharedSkill>;
 /** Per-Bot settings (Bot Panel). Stored in the `BotAgent` DO. */
 export const BotSettings = z.object({
   brain: BrainOverrides.default({}),
-  copy: z.object({ apps: z.array(z.string()), skills: z.array(SharedSkill) }).optional(),
+  copy: z
+    .object({
+      apps: z.array(z.string()),
+      skills: z.array(SharedSkill),
+      approvedSkills: z.array(SharedSkill).optional(),
+    })
+    .optional(),
   policy: Policy,
   heartbeat: HeartbeatSettings,
   runLimit: RunLimit,
@@ -72,6 +78,22 @@ export const BotSettings = z.object({
   paused: z.boolean().default(false),
 });
 export type BotSettings = z.infer<typeof BotSettings>;
+
+/** An approved Skill stays at its reviewed source and commit, even after a new installation. */
+export function allowsSkillVersion(
+  settings: BotSettings,
+  skill: Pick<Skill, "slug" | "source" | "repo" | "path" | "commitSha">,
+): boolean {
+  if (settings.disabledSkills.includes(skill.slug)) return false;
+  const approved = settings.copy?.approvedSkills?.find((item) => item.slug === skill.slug);
+  return (
+    !approved ||
+    (approved.source === skill.source &&
+      approved.repo === skill.repo &&
+      approved.path === skill.path &&
+      approved.commitSha === skill.commitSha)
+  );
+}
 
 export function defaultDesktopId(desktops: Pick<DesktopView, "id" | "presence">[]) {
   return (desktops.find((d) => d.presence === "online") ?? desktops[0])?.id;

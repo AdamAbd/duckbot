@@ -88,6 +88,25 @@ async function findSkill(userId: string, slug: string): Promise<SkillRow | undef
     .get();
 }
 
+/** Read the complete installation for the private check. The file preview can omit text. */
+export async function readSkillForShare(row: Pick<SkillRow, "r2Prefix" | "files">) {
+  let manifest: string | null = null;
+  const additionalText: string[] = [];
+  try {
+    for (const { path, size } of row.files as Skill["files"]) {
+      const file = await env.R2.get(row.r2Prefix + path);
+      const bytes = await file?.arrayBuffer();
+      if (!bytes || bytes.byteLength !== size) return { manifest, additionalText: null };
+      const text = new TextDecoder().decode(bytes);
+      if (path === "SKILL.md") manifest = text;
+      else additionalText.push(path, text);
+    }
+    return { manifest, additionalText };
+  } catch {
+    return { manifest, additionalText: null };
+  }
+}
+
 /** Base64 bytes of the installed files, to compare them with another version. */
 async function installedFiles(row: SkillRow): Promise<Record<string, string>> {
   const files = await Promise.all(
