@@ -34,6 +34,8 @@ const source = {
       prompt: "key sk-test12345678901234567890",
       schedule: "0 1 * * *",
       timezone: "UTC",
+      watched: false,
+      catchUp: "run-once" as const,
       targetChannelId: "private",
       status: "active",
     },
@@ -138,4 +140,27 @@ it("omits a Skill if another file contains a Vault value or cannot be read", () 
     });
     expect(JSON.stringify(result)).not.toContain("private-value");
   }
+});
+
+it("requires removal of watched Routines and Routines that skip missed Runs", () => {
+  const routine = source.routines[0]!;
+  const bot = {
+    ...source,
+    routines: [
+      { ...routine, watched: true, catchUp: "run-once" as const },
+      { ...routine, watched: false, catchUp: "skip" as const },
+    ],
+  };
+  const review = reviewShare(bot, [], []);
+  expect(review.snapshot.routines).toEqual([]);
+  expect(review.issues).toContainEqual({
+    section: "Routine 1",
+    kind: "Cannot share a watched Routine",
+    required: true,
+  });
+  expect(review.issues).toContainEqual({
+    section: "Routine 2",
+    kind: "Cannot share a Routine that skips missed Runs",
+    required: true,
+  });
 });

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { PlatformProvider, createBrowserPlatform } from "@duckbot/data";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import { SettingsHost } from "../settings-host";
@@ -184,4 +185,38 @@ it("keeps the reviewed version in the dialog until the User accepts it", async (
     expect(copyUpdate).toHaveBeenCalledWith("writer", { action: "accept", version: update.version, edited: true }),
   );
   await waitFor(() => expect(screen.queryByRole("button", { name: "Update" })).toBeNull());
+});
+
+it("opens only Shared Bot links from the selected Desktop server", async () => {
+  const href = { current: "" };
+  const apiOrigin = "https://duck.example:8443";
+  const path = "/share/" + "b".repeat(64);
+  render(
+    <Providers client={fakeClient({ listBots: async () => [BOT] })}>
+      <PlatformProvider platform={{ ...createBrowserPlatform(), kind: "desktop", apiOrigin }}>
+        <MemoryNavigation initial="/desk?settings=bots" hrefRef={href}>
+          <SettingsHost />
+        </MemoryNavigation>
+      </PlatformProvider>
+    </Providers>,
+  );
+  const input = await screen.findByLabelText("Shared Bot link");
+  const submit = (value: string) => {
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Open link" }));
+  };
+  for (const value of [
+    "https://duck.example" + path,
+    "https://duck.example:8443@evil.example" + path,
+    "https://user@duck.example:8443" + path,
+    apiOrigin + path + "?next=1",
+    apiOrigin + path + "a",
+    path,
+  ]) {
+    submit(value);
+    expect(href.current).toBe("/desk?settings=bots");
+    expect(screen.getByText("Paste a Shared Bot link from this server.")).toBeTruthy();
+  }
+  submit(" " + apiOrigin + path + " ");
+  expect(href.current).toBe(path);
 });

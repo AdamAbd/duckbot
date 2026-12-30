@@ -62,7 +62,14 @@ export async function changeShare(userId: string, slug: string, input: RouteBody
             return { source, name, slug, repo, path, commitSha, ...scan };
           }),
       ),
-      routines: routines.map(({ title, prompt, schedule, timezone }) => ({ title, prompt, schedule, timezone })),
+      routines: routines.map(({ title, prompt, schedule, timezone, catchUp, watch }) => ({
+        title,
+        prompt,
+        schedule,
+        timezone,
+        catchUp,
+        watched: watch !== null,
+      })),
     },
     input.action === "publish" ? input.remove : undefined,
   );

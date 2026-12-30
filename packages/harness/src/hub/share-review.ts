@@ -8,7 +8,7 @@ export type ShareSource = Pick<Bot, "name" | "character"> & {
     manifest: string | null;
     additionalText: string[] | null;
   })[];
-  routines: Pick<Routine, "title" | "prompt" | "schedule" | "timezone">[];
+  routines: (Pick<Routine, "title" | "prompt" | "schedule" | "timezone" | "catchUp"> & { watched: boolean })[];
 };
 
 const patterns = [
@@ -72,8 +72,17 @@ export function reviewShare(source: ShareSource, values: string[], remove?: stri
       for (const text of [...Object.values(skill), manifest, ...additionalText]) check(section, text);
       return removals.has(section) ? [] : [skill];
     }),
-    routines: source.routines.flatMap(({ title, prompt, schedule, timezone }, index) => {
+    routines: source.routines.flatMap(({ title, prompt, schedule, timezone, watched, catchUp }, index) => {
       const section = "Routine " + (index + 1);
+      // The copy supports only unconditional schedules with one catch-up Run.
+      if (watched || catchUp !== "run-once") {
+        flag(
+          section,
+          watched ? "Cannot share a watched Routine" : "Cannot share a Routine that skips missed Runs",
+          true,
+        );
+        return [];
+      }
       const row = {
         title: check(section, title).slice(0, 120),
         prompt: check(section, prompt).slice(0, 4000),

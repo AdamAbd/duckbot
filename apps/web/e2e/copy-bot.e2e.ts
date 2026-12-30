@@ -73,6 +73,21 @@ it("copies only the reviewed version and asks before using the recipient's App A
       writeFileSync(join(out, name + "-" + width + ".png"), Buffer.from(await page.screenshot(), "base64"));
       expect(await page.js("document.documentElement.scrollWidth-innerWidth")).toBe(0);
     }
+    async function openLink(url: string, width: number) {
+      if (!desktop) return page.go(new URL(url).pathname);
+      await page.go("/chat/chief-of-staff?settings=bots");
+      const field = 'input[aria-label="Shared Bot link"]';
+      await until(page, `!!document.querySelector('${field}')`);
+      // Use the WebKitGTK clipboard. Cut the generated URL, then paste it with Control+V.
+      await page.type(field, url);
+      await page.js(`document.querySelector('${field}').select()`);
+      await page.type(field, "\uE009x\uE000");
+      await until(page, `document.querySelector('${field}').value === ""`);
+      await page.type(field, "\uE009v\uE000");
+      await until(page, `document.querySelector('${field}').value === ${JSON.stringify(url)}`);
+      await shot("paste", width);
+      await click("Open link");
+    }
     await page.signOut();
     await until(page, '!!document.querySelector("input[type=password]")');
     await page.type("input[type=email]", SAMPLE.email);
@@ -81,7 +96,7 @@ it("copies only the reviewed version and asks before using the recipient's App A
     await until(page, '!!document.querySelector("[contenteditable=true]")');
     for (const width of out ? (desktop ? [1440, 900] : [1440, 900, 390]) : [1440]) {
       if (page.resize) await page.resize({ width, height: 900 });
-      await page.go("/share/" + id);
+      await openLink(saved.link.url, width);
       await wait("Gmail");
       await shot("details", width);
       await click("Add Bot");
@@ -176,7 +191,7 @@ it("copies only the reviewed version and asks before using the recipient's App A
       api.copyUpdate(copy.slug, { action: "accept", version: refreshed.link.version, edited: true }),
     ).rejects.toMatchObject({ status: 404 });
     await expect(api.addCopy(id, { version })).rejects.toMatchObject({ status: 404 });
-    await page.go("/share/" + id);
+    await openLink(saved.link.url, await page.js<number>("innerWidth"));
     await wait("This Bot is no longer shared");
     await recipient.ask(copy.slug, "Still working?");
     expect(JSON.stringify(await api.listMessages(copy.slug))).toContain("Echo: Still working?");
@@ -198,7 +213,7 @@ it("copies only the reviewed version and asks before using the recipient's App A
     const literalName = "![picture](/copy-fixture.png)";
     await api.updateBot(first.slug, { name: literalName });
     // Desktop keeps the list from before the two API requests. Reopen the copy through its link.
-    await page.go("/share/" + again.link.id);
+    await openLink(again.link.url, await page.js<number>("innerWidth"));
     await click("Add Bot");
     await wait("Add Invoice Helper?");
     await click("Add Bot");

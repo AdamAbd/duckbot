@@ -103,6 +103,8 @@ export interface Platform {
   /** Throws `PickPermissionError` after a refusal. No files: the User closed the picker. */
   pickChatFiles?: (from: ChatFileSource) => Promise<PickedChatFile[]>;
   kind: PlatformKind;
+  /** Desktop uses this selected server for the authenticated API client and Shared Bot links. */
+  apiOrigin?: string;
   /**
    * Save a file for the User. `false`: the User closed the picker. Absent on web, where a link with `download` does it.
    * Desktop puts it in Downloads, because its WebView does not save a file from a link on each system.
