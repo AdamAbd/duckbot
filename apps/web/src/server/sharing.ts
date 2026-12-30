@@ -6,7 +6,7 @@ import { slugify } from "@duckbot/domain";
 import { publicOrigin } from "./control-plane-config";
 import { db, schema } from "./db";
 import { json, apiError } from "./http";
-import { listSkills } from "./skills";
+import { env } from "./env";
 
 const { bots, botShares } = schema;
 function link(row: { id: string; copies: number }) {
@@ -36,7 +36,7 @@ export async function changeShare(userId: string, slug: string, input: RouteBody
   }
   const [settings, skills, routines, hub] = await Promise.all([
     stub.getSettings(),
-    listSkills(userId),
+    db.select().from(schema.skills).where(eq(schema.skills.userId, userId)).all(),
     stub.listRoutines(),
     hubStub(userId),
   ]);
@@ -46,9 +46,15 @@ export async function changeShare(userId: string, slug: string, input: RouteBody
       name: bot.name,
       character: bot.character,
       instructions: settings.instructions,
-      skills: skills
-        .filter((skill) => !settings.disabledSkills.includes(skill.slug))
-        .map(({ source, name, slug, repo, path, commitSha }) => ({ source, name, slug, repo, path, commitSha })),
+      skills: await Promise.all(
+        skills
+          .filter((skill) => !settings.disabledSkills.includes(skill.slug))
+          .map(async ({ source, name, slug, repo, path, commitSha, r2Prefix }) => {
+            // Read the full manifest from the same installation as the pinned reference.
+            const file = source === "upload" ? null : await env.R2.get(`${r2Prefix}SKILL.md`);
+            return { source, name, slug, repo, path, commitSha, manifest: file ? await file.text() : null };
+          }),
+      ),
       routines: routines.map(({ title, prompt, schedule, timezone }) => ({ title, prompt, schedule, timezone })),
     },
     input.action === "publish" ? input.remove : undefined,

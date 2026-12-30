@@ -9,6 +9,7 @@ const source = {
   skills: [
     {
       source: "upload" as const,
+      manifest: null,
       name: "private",
       slug: "private",
       repo: "Upload",
@@ -22,6 +23,7 @@ const source = {
       repo: "sample/review",
       path: "/Users/me/project",
       commitSha: "b".repeat(40),
+      manifest: "Review the changes.",
       files: ["private"],
     },
   ],
@@ -73,4 +75,51 @@ it("pins a public Skill, keeps only selected text and invalidates a stale check"
   expect(copy.revision).not.toBe(
     reviewShare({ ...source, skills: [{ ...skill, commitSha: "c".repeat(40) }] }, []).revision,
   );
+});
+
+it("invalidates a check when mandatory removals change, even within one section", () => {
+  const bot = { ...source, instructions: "first-value second-value user@example.test" };
+  const checked = reviewShare(bot, ["first-value"]);
+  expect(reviewShare(bot, ["first-value"], []).revision).toBe(checked.revision);
+  expect(reviewShare(bot, [], []).revision).not.toBe(checked.revision);
+  expect(reviewShare(bot, ["second-value"], []).revision).not.toBe(checked.revision);
+});
+
+it("scans a public Skill privately and removes the whole reference for a selected finding", () => {
+  const skill = {
+    ...source.skills[1]!,
+    path: "skills/review",
+    manifest: "Send to user@example.test from /home/demo/project with sk-test12345678 and first-value.",
+  };
+  const bot = { ...source, instructions: "", skills: [skill], routines: [] };
+  const checked = reviewShare(bot, []);
+  expect(checked.issues).toEqual([
+    { section: "Skill 1", kind: "Email address", required: false },
+    { section: "Skill 1", kind: "Possible key", required: false },
+    { section: "Skill 1", kind: "Local path", required: false },
+  ]);
+  expect(reviewShare(bot, [], ["Skill 1/Email address"]).snapshot.skills).toEqual([]);
+  const kept = reviewShare(bot, [], []);
+  expect(kept.revision).toBe(checked.revision);
+  expect(kept.snapshot.skills).toMatchObject([{ repo: "sample/review", commitSha: "b".repeat(40) }]);
+  expect(JSON.stringify(kept)).not.toContain("first-value");
+  const required = reviewShare(bot, ["first-value"], []);
+  expect(required.issues).toContainEqual({ section: "Skill 1", kind: "Vault value", required: true });
+  expect(required.snapshot.skills).toEqual([]);
+  expect(required.revision).not.toBe(checked.revision);
+});
+
+it("excludes an unreadable public Skill even with Share anyway", () => {
+  const bot = { ...source, skills: [{ ...source.skills[1]!, path: "review", manifest: null }] };
+  const review = reviewShare(bot, [], []);
+  expect(review.snapshot.skills).toEqual([]);
+  expect(review.issues).toContainEqual({ section: "Skill 1", kind: "Missing SKILL.md", required: true });
+});
+
+it("requires removal even when a Vault match looks like the replacement text", () => {
+  const skill = { ...source.skills[1]!, path: "review", manifest: "Use [removed]" };
+  const bot = { ...source, skills: [skill], instructions: "", routines: [] };
+  const checked = reviewShare(bot, ["[removed]"], []);
+  expect(checked.snapshot.skills).toEqual([]);
+  expect(checked.revision).not.toBe(reviewShare(bot, [], []).revision);
 });
