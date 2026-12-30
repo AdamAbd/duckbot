@@ -1,33 +1,75 @@
-import { useBots, useBotSettings, useSkills, useRoutines } from "@duckbot/data";
-import { Box, DuckAvatar, InlineEmpty, DetailHeader, ListCard, ListRow, SectionHeader, Text } from "@duckbot/ui";
+import { useModelSlots, useBots, useBotSettings, useSkills, useRoutines } from "@duckbot/data";
+import {
+  AppLogo,
+  useIsMobile,
+  Button,
+  Icon,
+  Box,
+  DuckAvatar,
+  InlineEmpty,
+  DetailHeader,
+  ListCard,
+  ListRow,
+  SectionHeader,
+  Text,
+} from "@duckbot/ui";
 import { DeleteBotDialog } from "../../bot/delete-bot-dialog";
 import { DeleteBotRow } from "../../bot/pages/profile";
 import { botCharacter } from "../../bots/contacts";
-import type { Bot } from "@duckbot/domain";
-import { useHeaderAction } from "../header";
+import { interactiveBrain, type Bot } from "@duckbot/domain";
+import { Plus, Brain, BookOpen, Clock } from "lucide-react";
+import { MODEL_LOGOS } from "../catalog";
+import { AGENT_LOGOS } from "../../computer/bridge";
 import { useOverlayNavigation } from "../navigation";
 import { SearchField, NotReady } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 
+export function BotsBar({ params, open }: Pick<SettingsPageProps, "params" | "open">) {
+  const nav = useOverlayNavigation();
+  const narrow = useIsMobile();
+  return (
+    <>
+      <SearchField
+        className="h-11 rounded-control! border-transparent bg-sidebar-accent md:h-10"
+        placeholder={narrow ? "Search Bots" : "Search your Bots"}
+        value={params["q"] ?? ""}
+        onChange={(value) => open({ q: value }, { replace: true })}
+      />
+      <Button
+        className="size-11 rounded-full md:size-8"
+        size="icon"
+        variant="outline"
+        aria-label="New Bot"
+        onClick={() => nav.navigate("/chat?new=bot")}
+      >
+        <Icon as={Plus} />
+      </Button>
+    </>
+  );
+}
+
 export function YourBotsPage({ params, open }: SettingsPageProps) {
+  const narrow = useIsMobile();
   const bots = useBots();
   const q = params["q"] ?? "";
   if (!bots.data) return <NotReady queries={[bots]} />;
   const query = q.trim().toLowerCase();
   const matches = bots.data.filter((bot) => bot.name.toLowerCase().includes(query));
   return (
-    <Box className="flex flex-col gap-6">
-      <Box className="flex flex-row">
-        <SearchField placeholder="Search Bots" value={q} onChange={(value) => open({ q: value }, { replace: true })} />
-      </Box>
+    <Box className="flex flex-col gap-6 md:pt-1">
+      {narrow ? null : (
+        <Box className="flex flex-row items-center gap-2">
+          <BotsBar params={params} open={open} />
+        </Box>
+      )}
       {matches.length ? (
         <Box className="flex flex-col gap-2">
-          <SectionHeader title="Made by you" count={matches.length} />
+          <SectionHeader title="Made by you" />
           <ListCard>
             {matches.map((bot) => (
               <ListRow
                 key={bot.id}
-                media={<DuckAvatar character={botCharacter(bot)} size={32} />}
+                media={<DuckAvatar character={botCharacter(bot)} size={40} />}
                 title={bot.name}
                 description={bot.description}
                 chevron
@@ -41,7 +83,7 @@ export function YourBotsPage({ params, open }: SettingsPageProps) {
       )}
       {!q.trim() ? (
         <Box className="flex flex-col gap-2">
-          <SectionHeader title="From others" />
+          <SectionHeader title="Added from others" />
           <Text className="text-sm text-muted-foreground">Copies of Bots from other people appear here.</Text>
         </Box>
       ) : null}
@@ -53,9 +95,6 @@ export function YourBotPage({ params, open }: SettingsPageProps) {
   const bots = useBots();
   const bot = bots.data?.find((b) => b.slug === params["bot"]);
   const nav = useOverlayNavigation();
-  useHeaderAction(
-    bot ? { label: "Open chat", variant: "default", onAction: () => nav.navigate(`/chat/${bot.slug}`) } : null,
-  );
   if (!bots.data) return <NotReady queries={[bots]} />;
   const q = params["q"] ?? "";
   const slug = params["bot"]!;
@@ -64,15 +103,19 @@ export function YourBotPage({ params, open }: SettingsPageProps) {
       {!bot ? (
         <InlineEmpty title="This Bot is gone" description="Choose another Bot in Your Bots." />
       ) : (
-        <Box className="flex flex-col gap-6">
+        <Box className="flex flex-col gap-6 md:pt-1">
           <DetailHeader
             title={bot.name}
-            description="Made by you"
-            media={<DuckAvatar character={botCharacter(bot)} size={52} />}
+            description={bot.description}
+            className="[overflow-wrap:anywhere]"
+            media={<DuckAvatar character={botCharacter(bot)} size={60} />}
+            action={
+              <Button size="sm" variant="outline" onClick={() => nav.navigate(`/chat/${bot.slug}`)}>
+                Open chat
+              </Button>
+            }
           />
-          {bot.description ? <Text className="text-sm [overflow-wrap:anywhere]">{bot.description}</Text> : null}
-          <BotSkills bot={bot} />
-          <BotRoutines bot={bot} />
+          <BotSetup bot={bot} />
           <DeleteBotRow bot={bot} onDelete={() => open({ ...params, delete: "1" })} />
         </Box>
       )}
@@ -87,44 +130,61 @@ export function YourBotPage({ params, open }: SettingsPageProps) {
   );
 }
 
-function BotSkills({ bot }: { bot: Bot }) {
+function BotSetup({ bot }: { bot: Bot }) {
+  const nav = useOverlayNavigation();
   const settings = useBotSettings(bot.slug);
+  const slots = useModelSlots();
   const skills = useSkills();
-  if (!settings.data || !skills.data) return <NotReady queries={[settings, skills]} rows={2} />;
-  const { disabledSkills } = settings.data;
-  const enabled = skills.data.filter((skill) => !disabledSkills.includes(skill.slug));
-  return (
-    <Box className="flex flex-col gap-2">
-      <SectionHeader title="Skills" count={enabled.length} />
-      {enabled.length ? (
-        <ListCard>
-          {enabled.map((skill) => (
-            <ListRow key={skill.slug} title={skill.name} description={skill.description} />
-          ))}
-        </ListCard>
-      ) : (
-        <Text className="text-sm text-muted-foreground">No Skills yet</Text>
-      )}
-    </Box>
+  const routines = useRoutines({ bot: bot.slug });
+  const disabled = settings.data?.disabledSkills;
+  const enabled = disabled && skills.data?.filter((skill) => !disabled.includes(skill.slug));
+  const brain = settings.data?.brain;
+  const defaults = slots.data;
+  const agent = defaults && brain && interactiveBrain(defaults, brain).agent;
+  const vendors = new Set(
+    defaults && brain
+      ? [brain.main ?? defaults.main, brain.background ?? defaults.background, brain.backup ?? defaults.backup].flatMap(
+          (slot) => (slot ? [slot.model.vendor] : []),
+        )
+      : [],
   );
-}
-
-function BotRoutines({ bot }: { bot: Bot }) {
-  const result = useRoutines({ bot: bot.slug });
-  if (!result.data) return <NotReady queries={[result]} rows={2} />;
-  const { routines } = result.data;
   return (
     <Box className="flex flex-col gap-2">
-      <SectionHeader title="Routines" count={routines.length} />
-      {routines.length ? (
-        <ListCard>
-          {routines.map((r) => (
-            <ListRow key={r.id} title={r.title} description={r.status === "paused" ? "Paused" : "Active"} />
-          ))}
-        </ListCard>
-      ) : (
-        <Text className="text-sm text-muted-foreground">No Routines yet</Text>
-      )}
+      <SectionHeader title="Set up" />
+      <ListCard>
+        <ListRow
+          className="min-h-[50px]"
+          media={<Icon as={Brain} className="size-4" />}
+          title="Models"
+          value={
+            <>
+              {agent ? <AppLogo app={AGENT_LOGOS[agent]} size={16} label={agent} /> : null}
+              {Array.from(vendors, (vendor) => {
+                const logo = MODEL_LOGOS[vendor];
+                return logo ? <AppLogo key={vendor} app={logo} size={16} label={vendor} /> : null;
+              })}
+            </>
+          }
+          chevron
+          onSelect={() => nav.navigate(`/chat/${bot.slug}?panel=profile&view=models`)}
+        />
+        <ListRow
+          className="min-h-[50px]"
+          media={<Icon as={BookOpen} className="size-4" />}
+          title="Skills"
+          value={enabled?.length.toString()}
+          chevron
+          onSelect={() => nav.navigate(`/chat/${bot.slug}?panel=profile&view=skills`)}
+        />
+        <ListRow
+          className="min-h-[50px]"
+          media={<Icon as={Clock} className="size-4" />}
+          title="Routines"
+          value={routines.data?.routines.length.toString()}
+          chevron
+          onSelect={() => nav.navigate(`/routines?bot=${encodeURIComponent(bot.slug)}`)}
+        />
+      </ListCard>
     </Box>
   );
 }
