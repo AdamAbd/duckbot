@@ -59,6 +59,14 @@ function folderList(row: ComputerRow) {
 
 const TEMPLATES = ["universal", "agent-browser"];
 
+export async function unlinkComputer(db: D1Database, userId: string, account: string, id: string): Promise<boolean> {
+  const result = await db
+    .prepare("DELETE FROM computers WHERE user_id=?1 AND account=?2 AND id=?3")
+    .bind(userId, account, id)
+    .run();
+  return result.meta.changes > 0;
+}
+
 export class ComputerService {
   constructor(private readonly d: ComputerServiceDeps) {}
 
@@ -77,11 +85,7 @@ export class ComputerService {
 
   /** Unlink the exact Computer. Its machine, files and key stay with the User. */
   async remove(id: string): Promise<boolean> {
-    const result = await this.d.db
-      .prepare("DELETE FROM computers WHERE user_id=?1 AND account=?2 AND id=?3")
-      .bind(this.d.userId, this.d.account ?? "PRIMARY", id)
-      .run();
-    return result.meta.changes > 0;
+    return unlinkComputer(this.d.db, this.d.userId, this.d.account ?? "PRIMARY", id);
   }
 
   private async setStatus(id: string, status: string): Promise<void> {

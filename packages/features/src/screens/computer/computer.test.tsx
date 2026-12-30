@@ -679,11 +679,53 @@ describe("BotComputer (J8)", () => {
     fireEvent.click(await screen.findByText("projects/shop"));
     await waitFor(() =>
       expect(update).toHaveBeenCalledWith("chief-of-staff", {
-        sandboxAccount: "PRIMARY",
-        sandboxFolder: "projects/shop",
+        computerFolder: { account: "PRIMARY", folderId: "b", folder: "projects/shop" },
       }),
     );
   });
+  it("selects a folder for the Coding Agent without changing Runs on", async () => {
+    const settings = { execution: "desktop", desktopId: DESKTOP.id, brain: {} };
+    const update = vi.fn(async () => ({ ...settings, sandboxFolderIds: { SECOND: "b" } }));
+    const box = {
+      ...NO_COMPUTER,
+      hasKey: true,
+      account: "SECOND",
+      status: "running" as const,
+      computer: { id: "cmp_2", name: "Studio", autoPauseMinutes: 30, createdAt: NOW },
+      folders: [
+        { id: "a", path: "work" },
+        { id: "b", path: "projects/shop" },
+      ],
+    };
+    render(
+      <Providers
+        client={fakeClient({
+          getComputers: async () => view([DESKTOP], box),
+          getBotSettings: async () => settings,
+          getModelSlots: async () => ({
+            main: null,
+            backup: null,
+            background: null,
+            agent: "codex",
+            agentComputer: "cmp_2",
+          }),
+          updateBotSettings: update,
+        })}
+      >
+        <BotComputer bot="chief-of-staff" botName="Chief of Staff" />
+      </Providers>,
+    );
+    expect(await screen.findByText("Folders on Studio")).toBeTruthy();
+    expect(screen.getByText("~/Code/duckbot")).toBeTruthy();
+    fireEvent.click(screen.getByText("projects/shop"));
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith("chief-of-staff", {
+        computerFolder: { account: "SECOND", folderId: "b", folder: "projects/shop" },
+      }),
+    );
+    expect(await screen.findByRole("radio", { name: "projects/shop", checked: true })).toBeTruthy();
+  });
+
   it("shows Runs on and the folders from the Desktop allowlist", async () => {
     const update = vi.fn(async () => ({}));
     render(

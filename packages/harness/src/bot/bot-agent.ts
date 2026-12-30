@@ -7,6 +7,7 @@ import {
   CHOOSE_ACCOUNT_TOOL,
   MCP_RUN_TOOL,
   type AccountQuestion,
+  type ComputerView,
   followsPreset,
   BotSettings,
   SetBotBrainInput,
@@ -2327,6 +2328,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       settings.workingFolder = project.folder || null;
     }
     if (place === "removed") noComputer();
+    let unpinnedComputer: ComputerView | undefined;
     // Turning off a Coding Agent is an explicit choice. Never use a BYOK Model for this message.
     if (agent && origin === "user" && !lost) {
       if (place && typeof place === "object") {
@@ -2339,8 +2341,8 @@ export class BotAgent extends Agent<HarnessEnv> {
             throw new ComputerChoiceError(agent, "off");
         }
       } else if (settings.execution === "computer") {
-        const view = await this.computerService(settings.sandboxAccount).view(false);
-        if (view.disabledAgents?.includes(agent)) throw new ComputerChoiceError(agent, "off");
+        unpinnedComputer = await this.computerService(settings.sandboxAccount).view(false);
+        if (unpinnedComputer.disabledAgents?.includes(agent)) throw new ComputerChoiceError(agent, "off");
       }
     }
     if (
@@ -2369,7 +2371,7 @@ export class BotAgent extends Agent<HarnessEnv> {
                 (await hub.listSecrets()).some((k) => k.name === "ANTHROPIC_API_KEY" && k.available)) &&
               canChatOnDesktop(desktop, agent, settings.workingFolder, localLogin);
           } else if (agent !== "agy" && agent !== "opencode") {
-            const view = await this.computerService(settings.sandboxAccount).view(false);
+            const view = unpinnedComputer ?? (await this.computerService(settings.sandboxAccount).view(false));
             // Without its key, a second account and its Computer are not in the list of the User.
             if (!view.computer || (!view.hasKey && view.account !== "PRIMARY")) noComputer();
             ready =
@@ -3213,22 +3215,24 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private async updateSettingsImpl(raw: unknown): Promise<BotSettings> {
-    const { projectFolder, ...input } = UpdateBotSettingsInput.parse(raw);
+    const { projectFolder, computerFolder, sandboxFolder, ...input } = UpdateBotSettingsInput.parse(raw);
+    const path = computerFolder?.folder ?? sandboxFolder;
+    const account = computerFolder?.account ?? input.sandboxAccount ?? this.settings().sandboxAccount ?? "PRIMARY";
+    const folderId = path ? await this.computerService(account).folderId(path) : null;
+    if (path && (!folderId || (computerFolder && computerFolder.folderId !== folderId)))
+      throw codedError("conflict", "Choose a folder from this Computer.");
     const current = this.settings();
     // The Desktop of `Runs on` has its folder in `workingFolder`.
     const own = projectFolder && projectFolder.desktopId === (input.desktopId ?? current.desktopId);
     if (own) input.workingFolder = projectFolder.folder;
     const sandboxFolders = { ...current.sandboxFolders };
-    const account = input.sandboxAccount ?? current.sandboxAccount ?? "PRIMARY";
     const sandboxFolderIds = { ...current.sandboxFolderIds };
-    if (input.sandboxFolder === null) {
+    if (path === null) {
       delete sandboxFolders[account];
       delete sandboxFolderIds[account];
-    } else if (input.sandboxFolder) {
-      const id = await this.computerService(account).folderId(input.sandboxFolder);
-      if (!id) throw codedError("conflict", "Choose a folder from this Computer.");
-      sandboxFolders[account] = input.sandboxFolder;
-      sandboxFolderIds[account] = id;
+    } else if (path && folderId) {
+      sandboxFolders[account] = path;
+      sandboxFolderIds[account] = folderId;
     }
     const projectFolders = { ...current.projectFolders };
     if (current.desktopId && current.workingFolder) projectFolders[current.desktopId] = current.workingFolder;
@@ -3265,7 +3269,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
       appAccountChoices: { ...this.settings().appAccountChoices, ...input.appAccountChoices },
       projectFolders,
-      ...(input.sandboxFolder !== undefined ? { sandboxFolders, sandboxFolderIds } : {}),
+      ...(path !== undefined ? { sandboxFolders, sandboxFolderIds } : {}),
       workingFolder: workingFolder ?? null,
       projectTask:
         projectFolder || input.workingFolder !== undefined || desktopId !== current.desktopId

@@ -167,6 +167,7 @@ import {
   type ComposioSessionConfig,
   type SessionAccounts,
 } from "../apps/composio";
+import { unlinkComputer } from "../computer/computer-service";
 import { assertAgentComputer } from "../computer/agent-place";
 import type { HarnessEnv } from "../env";
 import {
@@ -470,6 +471,37 @@ export class UserHub extends Agent<HarnessEnv> {
       return false;
     });
     if (!done) await this.planPictureCleanup();
+  }
+
+  async removeComputer(account: string, computerId: string): Promise<boolean> {
+    const owned = await this.env.DB.prepare("SELECT id FROM computers WHERE user_id=?1 AND account=?2 AND id=?3")
+      .bind(this.userId, account, computerId)
+      .first();
+    if (!owned) return false;
+    await this.continueComputerRemoval({ account, computerId });
+    return true;
+  }
+
+  /** Never rename. Save the next attempt before unlinking, even if the Worker stops before the first Bot call. */
+  async continueComputerRemoval(job: { account: string; computerId: string }): Promise<void> {
+    const { env, userId, stub } = this;
+    const retry = await this.schedule(15, "continueComputerRemoval", job);
+    // A retry can find a new link. Only the original ID can lose access or have its Runs stopped.
+    await unlinkComputer(env.DB, userId, job.account, job.computerId);
+    try {
+      const bots = await env.DB.prepare("SELECT id FROM bots WHERE user_id=?1 AND deleting_at IS NULL")
+        .bind(userId)
+        .all<{ id: string }>();
+      await Promise.all(
+        bots.results.map(async ({ id }) => {
+          const bot = await stub<BotAgent>(env.BotAgent, botAgentName(userId, id));
+          await bot.removeComputer(job.computerId);
+        }),
+      );
+      await this.cancelSchedule(retry.id);
+    } catch (error) {
+      logEvent("warn", "computer.removal_pending", { userId, ...errorFields(error) });
+    }
   }
 
   // ---------------------------------------------------------- Delete Bot (M23)

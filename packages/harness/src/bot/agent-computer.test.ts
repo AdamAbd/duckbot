@@ -480,7 +480,20 @@ describe("The computer of a Model Slot", () => {
     };
     await t.bot.updateSettings({ execution: "computer", sandboxAccount: "PRIMARY" });
     await t.saveSlots({ ...SLOTS, agent: "codex", agentComputer: "cmp_SECOND" });
+    t.d1.exec(
+      `UPDATE computers SET folders = '[{"id":"a","path":"work"},{"id":"b","path":"shop"}]' WHERE id = 'cmp_SECOND'`,
+    );
+    const computerFolder = { account: "SECOND", folderId: "b", folder: "shop" };
+    await expect(t.bot.updateSettings({ computerFolder: { ...computerFolder, folderId: "missing" } })).rejects.toThrow(
+      "Choose a folder",
+    );
+    expect(await t.bot.updateSettings({ computerFolder })).toMatchObject({
+      execution: "computer",
+      sandboxAccount: "PRIMARY",
+      sandboxFolderIds: { SECOND: "b" },
+    });
     await t.ask();
+    expect((await t.bot.listCodingRuns())[0]?.folder).toContain("/shop");
     await t.saveSlots({ ...SLOTS, agent: "codex", agentComputer: "cmp_PRIMARY" });
     await t.ask();
     // The newest Run is first.
@@ -692,4 +705,39 @@ it("keeps the original Working folders and follows a change by ID until removal"
     legacy,
   );
   await expect(service.describe()).rejects.toMatchObject({ code: "folder_not_allowed" });
+});
+
+it("retries a failed Bot stop after unlinking, even after the User links another Computer", async () => {
+  const t = await world();
+  t.d1.exec(`INSERT INTO bots (id,user_id,slug,name,role) VALUES
+    ('bot_1','user_1','one','One','chief-of-staff'), ('bot_2','user_2','two','Two','chief-of-staff');
+    INSERT INTO computers (id,user_id,provider,external_id,name,status,created_at)
+    VALUES ('cmp_old','user_1','instabox','m_1','box','running',1),
+           ('cmp_other','user_2','instabox','m_2','box','running',1)`);
+  const alarms = new Map<string, { account: string; computerId: string }>();
+  Object.assign(t.hub, {
+    schedule: async (_delay: number, callback: string, payload: { account: string; computerId: string }) => {
+      expect(callback).toBe("continueComputerRemoval");
+      const id = crypto.randomUUID();
+      alarms.set(id, payload);
+      return { id };
+    },
+    cancelSchedule: async (id: string) => alarms.delete(id),
+  });
+  const stop = vi.spyOn(t.bot, "removeComputer").mockRejectedValueOnce(new Error("Bot unavailable"));
+  expect(await t.hub.removeComputer("PRIMARY", "cmp_other")).toBe(false);
+  expect(await t.hub.removeComputer("SECOND", "cmp_old")).toBe(false);
+  expect(stop).not.toHaveBeenCalled();
+  expect(alarms.size).toBe(0);
+  expect(await t.hub.removeComputer("PRIMARY", "cmp_old")).toBe(true);
+  expect(stop).toHaveBeenCalledExactlyOnceWith("cmp_old");
+  expect(alarms.size).toBe(1);
+  t.d1.exec(`INSERT INTO computers (id,user_id,provider,external_id,name,status,created_at)
+    VALUES ('cmp_new','user_1','instabox','m_1','box','running',2)`);
+  const [id, payload] = [...alarms.entries()][0]!;
+  alarms.delete(id);
+  await t.hub.continueComputerRemoval(payload);
+  expect(stop.mock.calls).toEqual([["cmp_old"], ["cmp_old"]]);
+  expect(alarms.size).toBe(0);
+  expect(t.d1.prepare("SELECT id FROM computers ORDER BY id").all()).toEqual([{ id: "cmp_new" }, { id: "cmp_other" }]);
 });
