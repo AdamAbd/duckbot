@@ -151,9 +151,11 @@ function RepositorySkills({ start }: { start: ReturnType<typeof useStartReview> 
       items={source.paths.map((path) => ({
         id: path || "/",
         title: (
-          <Text className="text-sm font-medium [overflow-wrap:anywhere]">
+          <Text as="span" className="text-sm font-medium [overflow-wrap:anywhere]">
             {(path || source.repo).split("/").at(-1)!}{" "}
-            <Text className="text-sm font-normal text-muted-foreground">{publisher(source)}</Text>
+            <Text as="span" className="text-sm font-normal text-muted-foreground">
+              {publisher(source)}
+            </Text>
           </Text>
         ),
         description: path || "Repository root",
