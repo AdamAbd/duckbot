@@ -149,3 +149,39 @@ it("Cancel while checking does not create a link", async () => {
   expect(changeShare).toHaveBeenCalledTimes(1);
   expect(changeShare).toHaveBeenCalledWith("writer", { action: "check" });
 });
+
+it("keeps the reviewed version in the dialog until the User accepts it", async () => {
+  const update = {
+    version: "a".repeat(64),
+    edited: true,
+    instructions: "Read the invoice.",
+    apps: ["gmail"],
+    routines: [{ title: "Check the inbox" }],
+    skills: [{ name: "Invoice review", slug: "invoices" }],
+    removed: [],
+  };
+  let accepted = false;
+  const copyUpdate = vi.fn(async (_bot: string, input: { action: string }) => {
+    if (input.action === "accept") accepted = true;
+    return accepted ? null : update;
+  });
+  open("/desk?settings=bots", { listBots: async () => [{ ...writer, isCopy: true }], copyUpdate });
+  fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+  const dialog = await screen.findByRole("dialog", { name: "Update Writer?" });
+  expect(within(dialog).getByText("Your own edits will be replaced.")).toBeTruthy();
+  fireEvent.click(within(dialog).getByText("New instructions"));
+  expect(within(dialog).getByText("Read the invoice.")).toBeTruthy();
+  expect(within(dialog).getByText("New App: Gmail")).toBeTruthy();
+  expect(within(dialog).getByText("New Routine: Check the inbox")).toBeTruthy();
+  expect(within(dialog).getByText("Skill: Invoice review")).toBeTruthy();
+  fireEvent.click(within(dialog).getByText("Not now"));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Update Writer?" })).toBeNull());
+  expect(accepted).toBe(false);
+  fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+  const again = await screen.findByRole("dialog", { name: "Update Writer?" });
+  fireEvent.click(within(again).getByRole("button", { name: "Update" }));
+  await waitFor(() =>
+    expect(copyUpdate).toHaveBeenCalledWith("writer", { action: "accept", version: update.version, edited: true }),
+  );
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Update" })).toBeNull());
+});

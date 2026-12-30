@@ -2527,6 +2527,48 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
     await bot.allowCopiedSkill(input.skills[0]!);
     expect((await bot.getSettings()).disabledSkills).toEqual([]);
     expect(await bot.listRoutines()).toMatchObject([{ title: "Check", status: "paused", nextRunAt: null }]);
+    await bot.updateSettings({ instructions: "My edits" });
+    const next = {
+      ...input,
+      instructions: "Check the inbox",
+      skills: [{ ...input.skills[0]!, commitSha: "b".repeat(40) }],
+      routines: [...input.routines, { ...input.routines[0]!, title: "New" }],
+      apps: ["gmail", "slack"],
+    };
+    const before = await bot.getSettings();
+    expect(await bot.copyUpdate(next)).toMatchObject({ edited: true, apps: ["slack"], skills: next.skills });
+    expect(await bot.getSettings()).toEqual(before);
+    await bot.copyUpdate(next, { edited: true });
+    expect(await bot.getSettings()).toMatchObject({
+      instructions: next.instructions,
+      policy: before.policy,
+      disabledSkills: ["mail"],
+      copy: { apps: next.apps, skills: next.skills, approvedSkills: [] },
+    });
+    await expect(bot.allowCopiedSkill(input.skills[0]!)).rejects.toThrow();
+    expect(await bot.copyUpdate(next)).toBeNull();
+    await bot.allowCopiedSkill(next.skills[0]!);
+    await bot.copyUpdate({ ...next, instructions: "Revised" }, { edited: false });
+    expect((await bot.getSettings()).copy?.approvedSkills).toEqual(next.skills);
+    expect(await bot.listRoutines()).toHaveLength(2);
+    expect(await bot.listRoutines()).toContainEqual(expect.objectContaining({ title: "New", status: "paused" }));
+  });
+
+  it("asks again for Gmail when an update adds it and keeps local instructions", async () => {
+    const { bot, accounts } = await world();
+    const original = { name: "Review", instructions: "Original", apps: [], skills: [], routines: [] };
+    await bot.configureCopy(original);
+    await bot.updateSettings({ instructions: "My edits" });
+    const account = (await accounts())[0]!;
+    await bot.allowAppAccount("gmail", account.id);
+    const next = { ...original, apps: ["gmail"] };
+    expect(await bot.copyUpdate(next)).toMatchObject({ instructions: null, apps: ["gmail"] });
+    expect((await bot.getSettings()).appAccountChoices[account.id]).toBe(true);
+    await bot.copyUpdate(next, { edited: false });
+    expect((await bot.getSettings()).instructions).toBe("My edits");
+    expect((await bot.getSettings()).appAccountChoices).toEqual({ "*": false });
+    await bot.allowAppAccount("gmail", account.id);
+    expect((await bot.getSettings()).appAccountChoices[account.id]).toBe(true);
   });
 
   it("a copy starts with each account off, and the permission turns on only the selected one", async () => {

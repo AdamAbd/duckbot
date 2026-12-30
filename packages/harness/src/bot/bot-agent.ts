@@ -1,3 +1,4 @@
+import { changesForCopy, type CopySource } from "./copy-update";
 import {
   accountQuestion,
   allowsSkillVersion,
@@ -14,6 +15,9 @@ import {
   BotSettings,
   SetBotBrainInput,
   appAccounts,
+  accountChoiceKey,
+  allAppAccounts,
+  appsOfUser,
   isAppOnForBot,
   type AccountPause,
   appStateOfBot,
@@ -91,7 +95,6 @@ import {
   type WorkStep,
   type BotCharacter,
   type BotRole,
-  type Routine,
   type SharedSkill,
   type GroupRoute,
   type MemberBot,
@@ -3068,13 +3071,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** Only the Worker can stage the published fields on a new, private Bot. */
-  async configureCopy(input: {
-    name: string;
-    instructions: string;
-    apps: string[];
-    skills: SharedSkill[];
-    routines: Pick<Routine, "title" | "prompt" | "schedule" | "timezone">[];
-  }): Promise<number> {
+  async configureCopy(input: CopySource & { name: string }): Promise<number> {
     if (this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get()) return 0;
     const expiresAt = this.clock.now().getTime() + 10 * 60_000;
     // Install the cleanup alarm before storing any of the maker's text.
@@ -3089,7 +3086,50 @@ export class BotAgent extends Agent<HarnessEnv> {
       disabledSkills: skills.map((skill) => skill.slug),
     });
     for (const routine of routines) this.proactivity().addPausedRoutine(routine);
+    this.ctx.storage.kv.put("copySource", { instructions, skills, apps, routines });
     return expiresAt;
+  }
+
+  /** The source can come from a link or the catalog. Only explicit acceptance changes a copy. */
+  async copyUpdate(source: CopySource, accept?: { edited: boolean }) {
+    const before = this.ctx.storage.kv.get<CopySource>("copySource");
+    if (!before) return null;
+    const added = source.apps.filter((app) => !before.apps.includes(app));
+    const reset = new Set<string>();
+    if (accept && added.length) {
+      const hub = await this.hub();
+      const [connections, servers] = await Promise.all([hub.listApps(), hub.listCustomMcpServers()]);
+      for (const app of appsOfUser(connections, servers)) {
+        if (!added.includes(app.toolkit)) continue;
+        for (const account of allAppAccounts(app)) reset.add(accountChoiceKey(account));
+      }
+      for (const app of added) reset.add(nextServerOf(app));
+      if (JSON.stringify(before) !== JSON.stringify(this.ctx.storage.kv.get("copySource")))
+        throw codedError("conflict", "Review the changes again.");
+    }
+    const current = this.settings();
+    if (!current.copy || this.deletion) return null;
+    const changes = changesForCopy(before, source, current.instructions);
+    if (!changes || !accept) return changes;
+    if (changes.edited !== accept.edited) throw codedError("conflict", "Check your instructions again.");
+    const disabledSkills = [...new Set([...current.disabledSkills, ...changes.skills.map((s) => s.slug)])];
+    const pending = new Set([...current.copy.skills, ...changes.skills].map((s) => s.slug));
+    const skills = source.skills.filter((s) => pending.has(s.slug));
+    const approvedSkills = (current.copy.approvedSkills ?? []).filter((skill) => !pending.has(skill.slug));
+    const appAccountChoices = { ...current.appAccountChoices };
+    for (const key of reset) delete appAccountChoices[key];
+    this.ctx.storage.transactionSync(() => {
+      for (const routine of changes.routines) this.proactivity().addPausedRoutine(routine);
+      this.saveSettings({
+        ...current,
+        instructions: changes.instructions ?? current.instructions,
+        disabledSkills,
+        appAccountChoices,
+        copy: { skills, apps: source.apps, approvedSkills },
+      });
+      this.ctx.storage.kv.put("copySource", source);
+    });
+    return null;
   }
 
   /** An interrupted Add can leave a Bot without an owner row. D1 rejects late inserts. */

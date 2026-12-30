@@ -43,7 +43,7 @@ export function SharedBotPage() {
             </Button>
           </InlineEmpty>
         ) : query.data ? (
-          <Details key={id} id={id} bot={query.data} back={back} refresh={() => void query.refetch()} />
+          <Details key={query.data.version} id={id} bot={query.data} back={back} refresh={() => void query.refetch()} />
         ) : (
           <Text>Opening link…</Text>
         )}
@@ -145,11 +145,11 @@ function Details({
           disabled: !name.trim(),
           onAction: () =>
             add.mutate(
-              { name: name.trim() },
+              { name: name.trim(), version: bot.version },
               {
                 onSuccess: (copy) => nav.navigate("/chat/" + copy.slug),
                 onError: (error) => {
-                  if (error instanceof ApiError && error.status === 404) refresh();
+                  if (error instanceof ApiError && [404, 409].includes(error.status)) refresh();
                 },
               },
             ),

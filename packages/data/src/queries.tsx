@@ -2858,3 +2858,29 @@ export function useAddCopy(id: string) {
     onSuccess: invalidate,
   });
 }
+
+export function useCopyUpdate(bot: string, id: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const key = ["copy-update", id];
+  const preview = useAuthQuery({
+    queryKey: key,
+    queryFn: () => api.copyUpdate(bot, { action: "preview" }),
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const accept = useMutation({
+    networkMode: "always",
+    mutationFn: ({ version, edited }: { version: string; edited: boolean }) =>
+      api.copyUpdate(bot, { action: "accept", version, edited }),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) }),
+        qc.invalidateQueries({ queryKey: ["routines"] }),
+        qc.invalidateQueries({ queryKey: key }),
+      ]);
+    },
+    onError: () => void preview.refetch(),
+  });
+  return { preview, accept };
+}

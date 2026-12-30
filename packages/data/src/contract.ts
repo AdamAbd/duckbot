@@ -358,7 +358,13 @@ export const SharedBot = Bot.pick({ name: true, character: true }).extend({
   routines: z.array(Routine.pick({ title: true, prompt: true, schedule: true, timezone: true })),
 });
 export const ShareId = z.string().regex(/^[a-f0-9]{64}$/);
-const ShareLink = z.object({ id: ShareId, url: z.string(), copies: z.number().int().nonnegative() });
+const ShareLink = z.object({
+  id: ShareId,
+  url: z.string(),
+  version: ShareId,
+  apps: z.array(z.string()),
+  copies: z.number().int().nonnegative(),
+});
 const requestedApps = z
   .array(z.string().refine((id) => APP_CATALOG.some((app) => app.toolkit === id)))
   .max(100)
@@ -367,6 +373,7 @@ export const ShareInput = z.discriminatedUnion("action", [
   z.object({ action: z.literal("check"), apps: requestedApps }),
   z.object({
     action: z.literal("publish"),
+    update: z.object({ id: ShareId, version: ShareId }).optional(),
     apps: requestedApps,
     revision: ShareId,
     remove: z.array(z.string().max(120)).max(500),
@@ -397,10 +404,30 @@ export const API = {
     response: ShareResult,
     summary: "Check a Bot, share a fixed version or stop sharing.",
   }),
+  copyUpdate: route({
+    method: "PATCH",
+    path: "/api/bots/:bot/share",
+    body: z.discriminatedUnion("action", [
+      z.object({ action: z.literal("preview") }),
+      z.object({ action: z.literal("accept"), version: ShareId, edited: z.boolean() }),
+    ]),
+    response: z
+      .object({
+        version: ShareId,
+        edited: z.boolean(),
+        instructions: z.string().nullable(),
+        skills: SharedBot.shape.skills,
+        routines: SharedBot.shape.routines,
+        apps: z.array(z.string()),
+        removed: z.array(z.string()),
+      })
+      .nullable(),
+    summary: "Review or accept a fixed version for this Bot Copy.",
+  }),
   addCopy: route({
     method: "POST",
     path: "/api/share/:id",
-    body: z.strictObject({ name: Bot.shape.name.optional() }),
+    body: z.strictObject({ name: Bot.shape.name.optional(), version: ShareId }),
     response: Bot,
     summary: "Add the fixed version once for the signed-in User.",
   }),
@@ -408,7 +435,7 @@ export const API = {
     method: "GET",
     path: "/api/share/:id",
     body: undefined,
-    response: SharedBot,
+    response: SharedBot.extend({ version: ShareId }),
     summary: "Read the shared version after sign-in.",
   }),
   // Generative UI (M4): a submitted OpenUI form passes server Zod before the chat uses it.

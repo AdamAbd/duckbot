@@ -487,6 +487,7 @@ export function createApiClient(options: ApiClientOptions) {
     stopRun: (bot: string, runId: string) => call("stopRun", { params: { bot, runId } }),
     pauseAll: () => call("pauseAll"),
     getShare: (bot: string) => call("getShare", { params: { bot } }),
+    copyUpdate: (bot: string, body: RouteBody<"copyUpdate">) => call("copyUpdate", { params: { bot }, body }),
     changeShare: (bot: string, body: RouteBody<"changeShare">) => call("changeShare", { params: { bot }, body }),
     addCopy: (id: string, body: RouteBody<"addCopy">) => call("addCopy", { params: { id }, body }),
     readShare: (id: string) => call("readShare", { params: { id } }),
