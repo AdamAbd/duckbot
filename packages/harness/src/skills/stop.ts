@@ -8,7 +8,10 @@ export async function skillStopReason(db: D1Database, pin: Pin): Promise<string 
   const unavailable = "Duck Bot cannot check the stop list. Try again later.";
   try {
     const row = await db
-      .prepare("SELECT reason FROM skill_stops WHERE repo=? AND path=? AND safe_commit IS NOT ?")
+      .prepare(`SELECT reason FROM skill_stops WHERE repo=? AND path=? AND NOT EXISTS (
+        SELECT 1 FROM skill_catalog c WHERE c.repo=skill_stops.repo AND c.path=skill_stops.path
+          AND c.commit_sha=? AND c.safe_after_stop=1
+      )`)
       .bind(pin.repo.toLowerCase(), pin.path, pin.commitSha)
       .first<{ reason: string }>();
     return row === null ? null : row.reason.trim() || unavailable;

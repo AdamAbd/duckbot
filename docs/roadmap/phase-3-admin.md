@@ -82,7 +82,7 @@ A User must select `Update` to install it.
 - A Bot does not load the Skill and does not run its scripts. A Run that already uses the Skill stops before its next step with the Skill. The reply says why.
 - The files stay. In Settings, the Skill is first in the installed list under `Stopped by Duck Bot`. Its page shows the reason and `Remove`. The User cannot turn it on.
 - `Turn on` works only after all checks pass. The Skill then works again for the Users who still have it.
-- The owner can also publish a safe version. Only that version works, and the User selects `Update`.
+- The owner can also publish a safe version. The User selects `Update` to install it. Earlier unsafe versions stay blocked. Each safe version stays available to its Users until the next stop.
 - A ready-made Bot that uses the Skill continues without it.
 
 ### A User's own server
