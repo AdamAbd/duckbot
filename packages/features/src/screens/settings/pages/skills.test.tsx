@@ -483,3 +483,25 @@ it("offers a review when the published commit differs from the installed one", a
   expect(await screen.findByRole("button", { name: "Update" })).toBeTruthy();
   expect(installSkill).not.toHaveBeenCalled();
 });
+
+it("shows four topic cards in a narrow window and keeps all twelve topics available", async () => {
+  const wide = window.matchMedia;
+  window.matchMedia = (() => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as unknown as typeof window.matchMedia;
+  try {
+    open({ call: async () => [ENTRY] }, "");
+    const all = await screen.findByText("All topics");
+    expect(screen.getByText("Official")).toBeTruthy();
+    expect(screen.getByText("Writing")).toBeTruthy();
+    expect(screen.getByText("Design")).toBeTruthy();
+    expect(screen.queryByText("Code")).toBeNull();
+    expect(screen.queryByText("Files")).toBeNull();
+    fireEvent.click(all);
+    expect(await screen.findByText("Databases")).toBeTruthy();
+  } finally {
+    window.matchMedia = wide;
+  }
+});

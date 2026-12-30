@@ -64,6 +64,13 @@ it("reviews a published Skill and checks its exact version again at install", as
     const page = surface;
     const capture = async (name: string) => {
       expect(await page.js("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
+      await until(
+        page,
+        `[...document.querySelectorAll('[role=dialog] button')].filter(b=>b.clientWidth>10).every(b=>{
+        const r=b.getBoundingClientRect();
+        return r.left>=-1 && r.right<=innerWidth+1 && b.scrollWidth<=b.clientWidth+1;
+      })`,
+      );
       if (!out) return;
       mkdirSync(out, { recursive: true });
       await new Promise((resolve) => setTimeout(resolve, 400));
@@ -83,8 +90,28 @@ it("reviews a published Skill and checks its exact version again at install", as
     await page.go("/chat/" + COS + "?settings=skills");
     await until(page, 'document.body.innerText.includes("Most installed")');
     await capture("catalog");
+    const width = app ? 900 : 390;
+    await page.resize!({ width, height: 844 });
+    await until(page, app ? "innerWidth <= 900 && innerWidth >= 768" : "innerWidth === 390");
+    await until(
+      page,
+      app
+        ? 'document.body.innerText.includes("PDF, Word and Excel")'
+        : '!document.body.innerText.includes("PDF, Word and Excel")',
+    );
+    await capture("catalog-" + width);
+    const topics = await page.js(`[...document.querySelectorAll("button")].filter(b=>b.getClientRects().length)
+      .map(b=>b.querySelector("span")?.textContent.trim()).filter(t=>["Official","Writing","Design","Code","Files","All topics"].includes(t))`);
+    expect(topics).toEqual(
+      app
+        ? ["Official", "Writing", "Design", "Code", "Files", "All topics"]
+        : ["Official", "Writing", "Design", "All topics"],
+    );
     await click("Add Weekly Review");
     await until(page, 'document.body.innerText.includes("Reads outside the folder.")');
+    await capture("warning-" + width);
+    await page.resize!({ width: 1440, height: 900 });
+    await until(page, "innerWidth >= 1400");
     await capture("warning");
     await click("Install");
     await poll(async () => (await api.listSkills()).length === 1);
