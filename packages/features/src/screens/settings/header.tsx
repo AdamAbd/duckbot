@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, type ReactNo
 
 /** Header action a page puts next to the modal title (`Install`, `Connect`, `Add secret`). */
 export interface PageHeaderAction extends ActionProps {
-  variant?: "outline" | "default";
+  variant?: "outline" | "default" | "icon";
   /** Small pictures before the label. Keep the same node between renders (`useMemo`). */
   media?: ReactNode;
 }

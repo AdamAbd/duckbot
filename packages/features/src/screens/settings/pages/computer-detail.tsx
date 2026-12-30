@@ -34,7 +34,7 @@ import {
   useRetry,
 } from "@duckbot/ui";
 import { ComputerIcon, NameColorDialog } from "../../computer/name-color";
-import { Ellipsis, Pencil } from "lucide-react";
+import { Ellipsis, Pencil, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
 import { AgentSwitches, Stop } from "../../computer/agent-switches";
@@ -49,10 +49,19 @@ import { ErrorState, NotReady, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { InstaboxKeyDialog } from "./vault";
 
+const refreshIcon = <Icon as={RefreshCw} />;
+
 export function ComputerDetail({ params, open }: SettingsPageProps) {
   const computers = useComputers();
   const refresh = useRetry(useRefreshAgentAssignments());
-  useHeaderAction({ label: "Refresh", loading: refresh.waiting, loadingLabel: "Checking…", onAction: refresh.retry });
+  useHeaderAction({
+    label: "Refresh",
+    media: refreshIcon,
+    variant: "icon",
+    loading: refresh.waiting,
+    loadingLabel: "Checking…",
+    onAction: refresh.retry,
+  });
   const cloud = useComputerAction();
   const revoke = useRevokeDesktop();
   const removeCloud = useOneClick(cloud);

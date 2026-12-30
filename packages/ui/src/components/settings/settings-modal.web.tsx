@@ -384,15 +384,16 @@ export function SettingsModal({
               </DialogTitle>
               {action ? (
                 <Button
-                  variant={actionVariant}
-                  size="sm"
+                  variant={actionVariant === "icon" ? "ghost" : actionVariant}
+                  size={actionVariant === "icon" ? "icon-sm" : "sm"}
+                  {...(actionVariant === "icon" ? { "aria-label": action.label } : {})}
                   onClick={action.onAction}
                   disabled={action.disabled}
                   loading={action.loading}
                   loadingLabel={action.loadingLabel}
                 >
                   {action.media}
-                  {action.label}
+                  {actionVariant === "icon" ? null : action.label}
                 </Button>
               ) : narrow ? (
                 <span className="size-11" />
