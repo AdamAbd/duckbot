@@ -1,0 +1,163 @@
+import { SKILL_TOPICS, type CatalogSkill, type Skill } from "@duckbot/domain";
+import { Box, Button, DetailHeader, Icon, InlineEmpty, Text } from "@duckbot/ui";
+import {
+  BadgeCheck,
+  ChartPie,
+  Check,
+  Clapperboard,
+  Code,
+  Database,
+  FileText,
+  Globe,
+  LayoutGrid,
+  Megaphone,
+  Palette,
+  Pencil,
+  Smartphone,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+
+const topics = {
+  Official: [BadgeCheck, "From the makers"],
+  Writing: [Pencil, "Posts, plans and docs"],
+  Design: [Palette, "Screens and slides"],
+  Code: [Code, "Tests and reviews"],
+  Files: [FileText, "PDF, Word and Excel"],
+  Marketing: [Megaphone, "Pages and launches"],
+  Video: [Clapperboard, "Clips and captions"],
+  Data: [ChartPie, "Tables and charts"],
+  Meetings: [Users, "Notes and recaps"],
+  Websites: [Globe, "React and Next.js"],
+  "Mobile apps": [Smartphone, "iOS and Android"],
+  Databases: [Database, "Queries and changes"],
+  "All topics": [LayoutGrid, "12 topics"],
+} satisfies Record<(typeof SKILL_TOPICS)[number] | "All topics", [LucideIcon, string]>;
+
+const counts = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+export function BrowseSkills({
+  entries,
+  installed,
+  query,
+  show,
+  onShow,
+  onOpen,
+  onAdd,
+  busy,
+  checking,
+}: {
+  entries: CatalogSkill[];
+  installed: Skill[];
+  query: string;
+  show?: string;
+  onShow: (name: string) => void;
+  onOpen: (slug: string) => void;
+  onAdd: (entry: CatalogSkill) => void;
+  busy: boolean;
+  checking?: string | undefined;
+}) {
+  const all = show === "All topics" && !query;
+  const topic = SKILL_TOPICS.find((item) => item === show);
+  const cards = all ? SKILL_TOPICS : [...SKILL_TOPICS.slice(0, 5), "All topics" as const];
+  const words = query.split(/\s+/);
+  const matches = entries.filter((entry) => {
+    if (topic && topic !== entry.topic) return false;
+    const text = [entry.name, entry.description, entry.publisher, entry.topic, entry.slug].join(" ").toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  return (
+    <>
+      {all || topic ? (
+        <DetailHeader title={topic ?? "All topics"} description={topic ? topics[topic][1] : undefined} />
+      ) : null}
+      {!query && !topic ? (
+        <Box className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          {cards.map((name) => {
+            const [icon, note] = topics[name];
+            return (
+              <Button
+                key={name}
+                variant="outline"
+                className="h-auto min-h-25 flex-col items-start gap-0 rounded-xl p-3.5 text-left whitespace-normal"
+                onClick={() => onShow(name)}
+              >
+                <Icon as={icon} className="mb-2 size-4.5" />
+                <Text as="span" className="text-sm font-medium">
+                  {name}
+                </Text>
+                <Text as="span" className="text-sm font-normal text-muted-foreground">
+                  {note}
+                </Text>
+              </Button>
+            );
+          })}
+        </Box>
+      ) : null}
+      {all ? null : !matches.length ? (
+        <InlineEmpty title="No Skills found" description="Try another topic or paste a GitHub link." />
+      ) : (
+        <Box className="flex flex-col divide-y divide-divider text-sm">
+          {!topic ? (
+            <Box className="flex flex-row justify-between pb-2">
+              <Text className="font-medium">{query ? "Results" : "Most installed"}</Text>
+              <Text className="pr-14 text-xs text-muted-foreground">Installs</Text>
+            </Box>
+          ) : null}
+          {matches.map((entry) => {
+            const found = installed.find(
+              (skill) =>
+                skill.source !== "upload" &&
+                skill.repo.toLowerCase() === entry.repo.toLowerCase() &&
+                skill.path === entry.path,
+            );
+            const open = () => (found ? onOpen(found.slug) : onAdd(entry));
+            return (
+              <Box key={entry.id} className="flex flex-row items-center gap-3 py-2.5">
+                <Text className="min-w-5 text-muted-foreground">{entry.rank}</Text>
+                <Button
+                  variant="ghost"
+                  className="h-auto min-w-0 flex-1 flex-col items-start gap-0 rounded-md p-0 text-left font-normal whitespace-normal [overflow-wrap:anywhere]"
+                  disabled={busy}
+                  onClick={open}
+                >
+                  <Text as="span" className="flex flex-wrap items-center gap-x-1.5">
+                    <Text as="span" className="font-medium">
+                      {entry.name}
+                    </Text>
+                    {entry.topic === "Official" ? <Icon as={BadgeCheck} className="size-4" /> : null}
+                    <Text as="span" className="text-muted-foreground">
+                      By {entry.publisher}
+                    </Text>
+                  </Text>
+                  <Text as="span" className="text-muted-foreground">
+                    {entry.description}
+                  </Text>
+                </Button>
+                <Text className="text-muted-foreground">{counts.format(entry.installs)}</Text>
+                {found ? (
+                  <Box className="flex w-12 items-end">
+                    <Icon as={Check} className="size-4" />
+                    <Text className="sr-only">Installed</Text>
+                  </Box>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Add ${entry.name}`}
+                    disabled={busy}
+                    loading={checking === entry.id}
+                    loadingLabel="Checking…"
+                    onClick={open}
+                  >
+                    Add
+                  </Button>
+                )}
+              </Box>
+            );
+          })}
+        </Box>
+      )}
+    </>
+  );
+}

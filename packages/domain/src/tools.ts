@@ -4,6 +4,7 @@ import { Effort, ModelVendor } from "./brain";
 import { CustomProviderFailure, CustomProviderId } from "./custom-provider";
 import { Id, Slug, Timestamp } from "./ids";
 import { OptionalModelType } from "./model-catalog";
+import { CatalogSkill, CatalogCheck } from "./skill-catalog";
 import { ActionClass } from "./policy";
 import { CHOOSE_ACCOUNT_TOOL } from "./proactivity";
 import { SecretName } from "./vault";
@@ -562,6 +563,11 @@ export const SkillUpload = z.union([
 ]);
 export type SkillUpload = z.infer<typeof SkillUpload>;
 export const SkillReviewRequest = z.union([
+  z.strictObject({
+    source: z.literal("catalog"),
+    id: z.string().min(1).max(200),
+    expectedCommit: SkillRepository.shape.commitSha,
+  }),
   SkillReviewInput.extend({ copy: z.object({ bot: Slug, slug: Slug }).optional() }),
   SkillUpload,
   z.strictObject({ source: z.literal("bot"), bot: Slug, task: z.string().trim().min(1).max(4000) }),
@@ -598,6 +604,8 @@ export type SkillFileChange = z.infer<typeof SkillFileChange>;
 
 /** Shown before install or update: every file, every script, and the requested Action Classes. */
 export const SkillReview = z.object({
+  checks: z.array(CatalogCheck).optional(),
+  catalog: CatalogSkill.optional(),
   reviewId: Id,
   slug: Slug,
   name: z.string(),

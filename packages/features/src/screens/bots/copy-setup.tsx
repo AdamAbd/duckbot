@@ -13,8 +13,9 @@ import {
   type SharedSkill,
 } from "@duckbot/domain";
 import { ActionDialog, Box, Button, ListCard, ListRow, LogoTile, Text } from "@duckbot/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigation } from "../../navigation";
+import { SkillSafety, failedCheck } from "../settings/pages/skill-safety";
 import { appLogo } from "../settings/catalog";
 
 export function CopySetup({ bot, settings }: { bot: string; settings: BotSettings }) {
@@ -121,6 +122,7 @@ export function CopiedSkills({ bot, skills }: { bot: string; skills: SharedSkill
 function Review({ bot, skill }: { bot: string; skill: SharedSkill }) {
   const review = useReviewSkill();
   const install = useInstallSkill();
+  const sending = useRef(false);
   const skills = useSkills();
   const installed = skills.data?.find((s) => s.slug === skill.slug);
   const conflict = installed && !sameSkillPin(installed, skill);
@@ -142,6 +144,7 @@ function Review({ bot, skill }: { bot: string; skill: SharedSkill }) {
             variant="outline"
             disabled={!skills.data || review.isPending}
             onClick={() => {
+              sending.current = false;
               install.reset();
               review.mutate({
                 source: skill.source,
@@ -167,15 +170,23 @@ function Review({ bot, skill }: { bot: string; skill: SharedSkill }) {
             if (!next) review.reset();
           }}
           error={install.isError ? "Could not enable this Skill. Check the version and review it again." : undefined}
-          primaryAction={{
-            label: installed ? "Enable" : "Install and enable",
-            loading: install.isPending,
-            loadingLabel: "Saving…",
-            disabled: !!conflict || !sameSkillPin(info, skill),
-            onAction: () =>
-              install.mutate({ copyBot: bot, reviewId: info.reviewId }, { onSuccess: () => review.reset() }),
-          }}
+          primaryAction={
+            failedCheck(info) || install.isError
+              ? undefined
+              : {
+                  label: installed ? "Enable" : "Install and enable",
+                  loading: install.isPending,
+                  loadingLabel: "Saving…",
+                  disabled: !!conflict || !sameSkillPin(info, skill),
+                  onAction: () => {
+                    if (sending.current) return;
+                    sending.current = true;
+                    install.mutate({ copyBot: bot, reviewId: info.reviewId }, { onSuccess: () => review.reset() });
+                  },
+                }
+          }
         >
+          <SkillSafety review={info} />
           <Text className="text-sm">
             Action Classes · {info.actionClasses.map((c) => ACTION_CLASS_LABELS[c]).join(", ")}
           </Text>

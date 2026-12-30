@@ -12,6 +12,10 @@ vi.mock("@duckbot/harness", () => ({
   logEvent: vi.fn(),
 }));
 
+const catalogVersion = vi.fn();
+const publishedSkill = vi.fn();
+vi.mock("./skill-catalog", () => ({ catalogVersion, publishedSkill }));
+
 const saveSkillReview = vi.fn();
 const getSettings = vi.fn();
 const makeSkill = vi.fn();
@@ -166,6 +170,8 @@ function fakeGitHub(versions: Record<string, { sha: string; files: Record<string
 describe("installed Skills", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
+    catalogVersion.mockReset().mockResolvedValue(null);
+    publishedSkill.mockReset().mockResolvedValue(null);
     kv.clear();
     r2.clear();
     steps.length = 0;
@@ -177,6 +183,20 @@ describe("installed Skills", () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
+  it("stops an update when the fixed version fails a check after review", async () => {
+    upstream(NEW, { "SKILL.md": manifest("changed") });
+    const review = await reviewSkillUpdate("user_1", "demo");
+    catalogVersion.mockResolvedValue({
+      checks: [{ name: "Socket", date: "2026-12-25", result: "fail", reason: "Unsafe script" }],
+    });
+    await expect(installSkill("user_1", saveSkillReview.mock.calls[0]![0])).rejects.toThrow(/safety check/i);
+    expect(catalogVersion).toHaveBeenLastCalledWith(
+      expect.objectContaining({ repo: ROW.repo, path: "demo", commitSha: NEW }),
+    );
+    expect(review.checks).toEqual([]);
+    expect(r2.size).toBe(2);
+  });
+
   it("reads full file text for the share check and rejects incomplete installations", async () => {
     const script = " ".repeat(70_000) + "echo user@example.test";
     r2.set("old/run.sh", script);
@@ -284,6 +304,39 @@ describe("installed Skills", () => {
   const same = { "demo/SKILL.md": manifest("one"), "demo/run.sh": "echo 1" };
   const other = { "demo/SKILL.md": manifest("two") };
   const lastPayload = () => saveSkillReview.mock.calls.at(-1)![0];
+
+  it("uses the published commit and checks for a catalog install and rejects stale selections", async () => {
+    const checks = [{ name: "Socket", result: "warn", date: "2026-12-22", reason: "Reads outside the folder" }];
+    const entry = { id: "cat_1", slug: "demo", repo: ROW.repo, path: ROW.path, commitSha: NEW, checks };
+    publishedSkill.mockResolvedValue(entry);
+    catalogVersion.mockResolvedValue(entry);
+    const { refs } = fakeGitHub({ [`acme/skills@${NEW}`]: { sha: NEW, files: other } });
+    const input = SkillReviewRequest.parse({ source: "catalog", id: entry.id, expectedCommit: NEW });
+    await expect(reviewSkill("user_1", input)).resolves.toMatchObject({ catalog: entry, checks });
+    expect(refs).toEqual([NEW]);
+    await expect(installSkill("user_1", lastPayload())).resolves.toMatchObject({ commitSha: NEW });
+    publishedSkill.mockResolvedValue({ ...entry, commitSha: NEWEST });
+    await expect(reviewSkill("user_1", input)).rejects.toThrow();
+    expect(refs).toEqual([NEW]);
+  });
+
+  it("shows a failed result for an exact GitHub pin and never enables a blocked copy", async () => {
+    const checks = [{ name: "Snyk", result: "fail", date: "2026-12-22" }];
+    catalogVersion.mockResolvedValue({ checks });
+    upstream(OLD, { "SKILL.md": manifest("one") });
+    await expect(reviewSkill("user_1", { source: "github", repo: ROW.repo, path: ROW.path })).resolves.toMatchObject({
+      checks,
+    });
+    await expect(installSkill("user_1", lastPayload(), false, true)).rejects.toThrow(/safety check/i);
+  });
+
+  it("fails closed when the results cannot be read", async () => {
+    upstream(NEW, { "SKILL.md": manifest("two") });
+    await reviewSkillUpdate("user_1", ROW.slug);
+    catalogVersion.mockRejectedValue(new Error("offline"));
+    await expect(installSkill("user_1", lastPayload())).rejects.toThrow(/safety checks/i);
+    expect(r2.size).toBe(2);
+  });
 
   it("keeps the pending slug of a renamed Skill only for the exact source and commit of the Bot Copy", async () => {
     const files = { "demo/SKILL.md": manifest("two").replace("name: Demo", "name: New name") };

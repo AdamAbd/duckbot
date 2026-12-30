@@ -30,6 +30,7 @@ import { and, eq } from "drizzle-orm";
 import { botBySlug, botStub, chiefOfStaff, hubStub, NotFoundError } from "./bots";
 import { db, schema } from "./db";
 import { env } from "./env";
+import { catalogVersion, publishedSkill } from "./skill-catalog";
 
 /**
  * Skills: review (every file shown before install), install (pinned commit SHA, files in R2,
@@ -211,7 +212,32 @@ async function compare({ review, files }: SkillReviewPayload, existing: SkillRow
   review.changes = skillFileChanges(await installedFiles(existing), files);
 }
 
+/** No matching version means there are no results. A failed read must stop the request. */
+async function safetyChecks(review: SkillReview) {
+  if (review.source === "upload") return [];
+  try {
+    const entry = await catalogVersion({ repo: review.repo, path: review.path, commitSha: review.commitSha });
+    return entry ? entry.checks : [];
+  } catch {
+    throw new SkillSourceError("Could not load the safety checks. Review the Skill again.", 502);
+  }
+}
+
 async function prepareReview(userId: string, input: SkillReviewRequest): Promise<SkillReviewPayload> {
+  if (input.source === "catalog") {
+    const entry = await publishedSkill(input.id);
+    if (!entry || input.expectedCommit !== entry.commitSha)
+      throw new SkillSourceError("The catalog changed. Open Skills again.", 409);
+    const { repo, path, commitSha } = entry;
+    const payload = await buildSkillReview(
+      { source: "github", repo, path, ref: commitSha, expectedCommit: commitSha },
+      { ...sourceOptions(), exactPath: true },
+    );
+    // Install the exact reviewed files. Check the default branch only for a later update review.
+    payload.review.ref = null;
+    payload.review.catalog = entry;
+    return payload;
+  }
   if (input.source === "bot") {
     const bot = await chiefOfStaff(userId);
     if (bot.role !== "chief-of-staff") throw new NotFoundError("Chief of Staff not found");
@@ -243,6 +269,8 @@ export async function reviewSkill(userId: string, input: SkillReviewRequest): Pr
       throw new SkillSourceError("Check the source of this Skill again.", 409);
     payload.review.slug = pending.slug;
   }
+  if (payload.review.source !== "upload")
+    payload.review.checks = payload.review.catalog?.checks ?? (await safetyChecks(payload.review));
   const existing = await findSkill(userId, payload.review.slug);
   if (existing) await compare(payload, existing);
   if (!(await (await hubStub(userId)).saveSkillReview(payload)))
@@ -257,6 +285,7 @@ export async function reviewSkillUpdate(userId: string, slug: string): Promise<S
   if (!existing) throw new NotFoundError("Skill not found");
   const payload = await buildSkillReview(inputOf(existing), { ...sourceOptions(), exactPath: true });
   payload.review.slug = existing.slug;
+  payload.review.checks = await safetyChecks(payload.review);
   await compare(payload, existing);
   await (await hubStub(userId)).saveSkillReview(payload);
   return payload.review;
@@ -292,6 +321,23 @@ export async function installSkill(
   // A review from before Duck Bot saved the branch does not say which one it read.
   if (review.ref === undefined) return null;
   const existing = await findSkill(userId, review.slug);
+  const checks = await safetyChecks(review);
+  const failed = [...checks, ...(review.checks ?? [])].find((check) => check.result === "fail");
+  if (failed)
+    throw new SkillSourceError(
+      `${failed.name} failed the safety check. ${failed.reason || "You cannot install this version."}`,
+      400,
+    );
+  if (review.catalog) {
+    const current = await publishedSkill(review.catalog.id);
+    if (
+      !current ||
+      current.commitSha !== review.commitSha ||
+      current.repo !== review.repo ||
+      current.path !== review.path
+    )
+      throw new SkillSourceError("The catalog changed. Review the Skill again.", 409);
+  }
   if (keepInstalled && existing) return sameSkillPin(existing, review) ? toSkill(existing) : null;
   const installed = existing?.commitSha ?? null;
   if (installed !== review.updatesCommitSha && installed !== review.commitSha) return null;
