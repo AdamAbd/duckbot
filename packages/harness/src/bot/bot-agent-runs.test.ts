@@ -5261,6 +5261,7 @@ describe("Apps, Skills and folders of one Bot", () => {
   it("reports an unavailable Computer after Approval even with an online Desktop", async () => {
     const t = setup();
     const bot = t.boot();
+    await bot.updatePolicy({ preset: "ask-for-changes" });
     t.desktops.push({ id: "dsk_1", presence: "online", folders: [] });
     t.skills.set("weekly-report", {
       name: "Weekly report",
