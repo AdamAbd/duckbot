@@ -42,3 +42,18 @@ it("bounds file count, file size and total bytes after extraction", async () => 
   new DataView(lie.buffer).setUint32(header + 24, 1, true);
   await expect(reviewUpload({ source: "upload", zip: toBase64(lie) })).rejects.toThrow("incorrect");
 });
+
+it("accepts exactly 50 files with a total size of 1 MB", async () => {
+  const full = new Uint8Array(256 * 1024);
+  const files = {
+    "SKILL.md": manifest,
+    a: full,
+    b: full,
+    c: full,
+    d: full.subarray(manifest.length),
+    ...Object.fromEntries(Array.from({ length: 45 }, (_, i) => ["empty/" + i, new Uint8Array()])),
+  };
+  const result = await uploadZip(files);
+  expect(result.review.files).toHaveLength(50);
+  expect(result.review.files.reduce((sum, f) => sum + f.size, 0)).toBe(1024 * 1024);
+});

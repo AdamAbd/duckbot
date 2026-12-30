@@ -331,7 +331,6 @@ it("keeps the link after an empty repository and reviews the exact folder in the
 it("clears the repository choices when the User edits the search field", async () => {
   open({ listRepositorySkills: async () => ({ repo: "acme/skills", commitSha: NEW, paths: ["demo"] }) }, "");
   const name = "Search Skills or paste a GitHub link";
-  fireEvent.click(await screen.findByRole("button", { name }));
   const search = await screen.findByRole("searchbox", { name });
   fireEvent.change(search, { target: { value: "github.com/acme/skills" } });
   fireEvent.click(await screen.findByRole("button", { name: "Find Skills" }));

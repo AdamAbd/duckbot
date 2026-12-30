@@ -5063,7 +5063,7 @@ describe("Apps, Skills and folders of one Bot", () => {
     expect(t.mcpCalls).toHaveLength(1);
   });
 
-  it("requires Approval for a script from an upload under Act freely", async () => {
+  it.each(["deny", "replace"])("requires Approval for the exact upload under Act freely (%s)", async (choice) => {
     const t = setup();
     const bot = t.boot();
     t.skills.set("local", {
@@ -5073,13 +5073,18 @@ describe("Apps, Skills and folders of one Bot", () => {
       r2_prefix: "local/",
       files: JSON.stringify([{ path: "run.sh", isScript: true }]),
     });
-    t.files.set("local/run.sh", () => ({ body: "# inert", mime: "text/plain" }));
+    const read = vi.fn(() => ({ body: "# inert", mime: "text/plain" }));
+    t.files.set("local/run.sh", read);
     await bot.updatePolicy({ preset: "act-freely" });
     t.obey.call = { name: "run_skill_script", input: { skill: "local", script: "run.sh" } };
     send(bot, "run_1", "main", "Run the script");
     const approval = await waitingApproval(bot);
     expect(approval.toolName).toBe("run_skill_script");
-    await bot.resolveApproval(approval.id, false);
+    expect(approval.input).toMatchObject({ skill: "local", script: "run.sh", version: "a".repeat(40) });
+    if (choice === "replace") t.skills.get("local")!.commit_sha = "b".repeat(40);
+    await bot.resolveApproval(approval.id, choice === "replace");
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    expect(read).not.toHaveBeenCalled();
   });
   it("a Skill that is off gives no instructions and no script to the next Run", async () => {
     const t = setup();

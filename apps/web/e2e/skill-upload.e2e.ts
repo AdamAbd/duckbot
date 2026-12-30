@@ -101,6 +101,12 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])(
         await until(surface, '!!document.querySelector("[data-testid=skill-local-report]")');
         expect(await surface.js('document.body.innerText.includes("Added by you")')).toBe(true);
         await capture(folder ? "installed-folder" : "installed-zip");
+        if (folder && out) {
+          await surface.go("/chat/" + COS + "?settings=skills&q=github.com%2Facme%2Fskills%2Ftree%2Fmain");
+          await click("Find Skills");
+          await until(surface, 'document.body.innerText.includes("Skills in acme/skills")');
+          await capture("repository-search");
+        }
         await api.removeSkill("local-report");
       }
     } finally {

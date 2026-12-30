@@ -150,8 +150,13 @@ function RepositorySkills({ start }: { start: ReturnType<typeof useStartReview> 
       legend={`Skills in ${source.repo}`}
       items={source.paths.map((path) => ({
         id: path || "/",
-        title: (path || source.repo).split("/").at(-1)!,
-        description: `${publisher(source)} · ${path || "Repository root"}`,
+        title: (
+          <Text className="text-sm font-medium [overflow-wrap:anywhere]">
+            {(path || source.repo).split("/").at(-1)!}{" "}
+            <Text className="text-sm font-normal text-muted-foreground">{publisher(source)}</Text>
+          </Text>
+        ),
+        description: path || "Repository root",
         actions: (
           <Button
             size="sm"
@@ -247,6 +252,7 @@ export function SkillsPage({
   const error = start.error ?? update.error;
   return (
     <Catalog
+      showSearch
       search={q}
       onSearchChange={(value) => {
         start.reset();
@@ -554,9 +560,10 @@ export function UploadSkillPage({ onReview }: { onReview: (slug: string) => void
     }
   };
   return (
-    <Box className="flex flex-col gap-4">
+    <Box className="flex flex-col gap-6">
+      <DetailHeader title="Upload a Skill" description="Only your Bots can use it." />
       {problem || review.error ? (
-        <Box role="alert">
+        <Box role="alert" className="rounded-surface border border-border px-3.5 py-3">
           <Text className="text-sm text-destructive">{problem || errorMessage(review.error)}</Text>
         </Box>
       ) : null}
@@ -868,19 +875,33 @@ export function SkillReviewPage({
           {`The installed ${installed?.name ?? review.name} comes from ${originText(review.replacesSource)}.`}
         </SourceAlert>
       ) : null}
-      <ListSection
-        legend="Source"
-        items={[
-          {
-            id: "source",
-            title: review.name,
-            description:
-              review.source === "upload"
-                ? `Added by you · Version ${review.commitSha.slice(0, 12)}`
-                : `${originText(review)} · pinned to commit ${review.commitSha.slice(0, 7)}`,
-          },
-        ]}
-      />
+      {review.source === "upload" ? (
+        <>
+          <DetailHeader
+            title={review.name}
+            description={
+              <Box className="flex flex-col gap-0.5">
+                {review.description ? (
+                  <Text className="text-sm text-muted-foreground">{review.description}</Text>
+                ) : null}
+                <Text className="text-sm text-muted-foreground">{`Added by you · Version ${review.commitSha.slice(0, 12)}`}</Text>
+              </Box>
+            }
+          />
+          <Capabilities actionClasses={review.actionClasses} added={added} />
+        </>
+      ) : (
+        <ListSection
+          legend="Source"
+          items={[
+            {
+              id: "source",
+              title: review.name,
+              description: `${originText(review)} · pinned to commit ${review.commitSha.slice(0, 7)}`,
+            },
+          ]}
+        />
+      )}
       <Box className="flex flex-col gap-1.5">
         <SectionHeader
           title="Files"
@@ -906,7 +927,6 @@ export function SkillReviewPage({
           })}
         </FileList>
       </Box>
-      <Capabilities actionClasses={review.actionClasses} added={added} />
       {review.source === "upload" ? (
         <ListSection
           items={[
@@ -917,7 +937,9 @@ export function SkillReviewPage({
             },
           ]}
         />
-      ) : null}
+      ) : (
+        <Capabilities actionClasses={review.actionClasses} added={added} />
+      )}
       {install.error && !confirming ? (
         <Text className="text-sm text-destructive">{errorMessage(install.error)}</Text>
       ) : null}

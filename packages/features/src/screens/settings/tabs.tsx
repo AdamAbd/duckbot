@@ -516,7 +516,6 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       },
       {
         when: { add: "upload", review: true },
-        title: SkillReviewTitle,
         back: { add: "upload" },
         Page: ({ params, open }) => (
           <SkillReviewPage
@@ -529,8 +528,6 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       },
       {
         when: { add: "upload" },
-        title: "Upload a Skill",
-        description: "Only your Bots can use it.",
         Page: ({ open }) => <UploadSkillPage onReview={(review) => open({ add: "upload", review })} />,
       },
       {

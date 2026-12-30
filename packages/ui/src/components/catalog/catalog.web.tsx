@@ -95,6 +95,7 @@ export function Catalog({
   search,
   onSearchChange,
   searchLabel,
+  showSearch = false,
   names = [],
   categories = [],
   category = null,
@@ -107,7 +108,7 @@ export function Catalog({
   const [opened, setOpened] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const openButton = useRef<HTMLButtonElement>(null);
-  const searching = search !== "" || (opened && !narrow);
+  const searching = search !== "" || ((showSearch || opened) && !narrow);
 
   // The control that opened or closed the search is gone, and its focus with it.
   const moveFocus = useRef(false);
@@ -129,7 +130,13 @@ export function Catalog({
   };
 
   const input = (
-    <InputGroup className={cn("flex-1 rounded-full", narrow && "h-11")}>
+    <InputGroup
+      className={cn(
+        "flex-1 rounded-full",
+        showSearch && "rounded-surface border-transparent bg-input-fill",
+        narrow && "h-11",
+      )}
+    >
       <InputGroupAddon className="pl-3">
         <Search />
       </InputGroupAddon>
@@ -167,9 +174,13 @@ export function Catalog({
             {searching && !narrow ? (
               <div className="flex items-center gap-2 px-6">
                 {input}
-                <Button variant="ghost" size="icon" aria-label="Close search" onClick={closeSearch}>
-                  <X />
-                </Button>
+                {showSearch ? (
+                  plus
+                ) : (
+                  <Button variant="ghost" size="icon" aria-label="Close search" onClick={closeSearch}>
+                    <X />
+                  </Button>
+                )}
               </div>
             ) : null}
             {searching || (narrow && categories.length === 0) ? null : (

@@ -16,12 +16,12 @@ export const Skill = z.object({
   name: z.string().min(1).max(120),
   description: z.string().max(500).default(""),
   source: SkillSource,
-  /** `owner/repo` or skills.sh identifier. */
+  /** `owner/repo` or the fixed label `Upload`. */
   repo: z.string().min(1),
   path: z.string().default(""),
   /** Branch, tag, or commit for updates. `null`: the default branch. */
   ref: z.string().nullable().default(null),
-  /** Skills are pinned to a full commit SHA (files stored in R2). */
+  /** The full commit SHA or a fixed version from the uploaded files. */
   commitSha: z.string().regex(/^[0-9a-f]{40}$/),
   files: z.array(z.object({ path: z.string(), size: z.number().int().min(0), isScript: z.boolean() })),
   /** Requested Action Classes, reviewed before install. Scripts always request `execute`. */
