@@ -55,6 +55,7 @@ export function SidebarRow({
       type="button"
       data-slot="sidebar-row"
       data-kind={kind}
+      aria-label={unread > 0 ? [name, time, preview, unreadLabel(unread)].filter(Boolean).join(", ") : undefined}
       data-active={active || undefined}
       aria-current={active ? "page" : undefined}
       onClick={onSelect}

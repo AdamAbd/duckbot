@@ -1,6 +1,6 @@
 import { ApiError, useEmailSettings, useResolveApproval } from "@duckbot/data";
 import { accountQuestion, effectiveApprovalStatus, routineCard } from "@duckbot/domain";
-import { ApprovalCard, ApprovalPending, ApprovalResult, EmailSendPreview } from "@duckbot/ui";
+import { ApprovalCard, ApprovalPending, ApprovalResult, Box, EmailSendPreview } from "@duckbot/ui";
 import { useRef, useState, type ReactNode } from "react";
 import { AccountCard } from "./account-card";
 import { CreatedRoutineCard, NewRoutineCard } from "./routine-card";
@@ -65,17 +65,7 @@ export function useApprovalActions(bot: string, options?: Parameters<typeof useR
   return { busy, errors, answer };
 }
 
-/** Inline Approval card, result row, or expired card (lane C1–C4, C8). */
-export function ApprovalBlock({
-  bot,
-  approval,
-  botName,
-  busy,
-  error,
-  meta,
-  onAnswer,
-  now,
-}: {
+interface ApprovalBlockProps {
   bot: string;
   approval: ApprovalView;
   botName: string;
@@ -85,14 +75,46 @@ export function ApprovalBlock({
   meta?: ReactNode;
   onAnswer: (approved: boolean, answer?: Answer) => void;
   now: number;
-}) {
+}
+
+/** Keep the status region mounted before the server answers. Screen readers can miss a new region with text. */
+export function ApprovalBlock(props: ApprovalBlockProps) {
+  const { approval, now } = props;
+  const status = effectiveApprovalStatus(approval, new Date(now));
+  const card = routineCard(approval);
+  const answered = status === "denied" || (status === "approved" && !card);
+  return (
+    <>
+      <Box role="status" className={answered ? undefined : "absolute size-0 overflow-hidden"}>
+        {answered ? (
+          <ApprovalResult
+            result={status === "denied" || approval.closedBy ? "denied" : "approved"}
+            label={approvalResult(approval)}
+          />
+        ) : null}
+      </Box>
+      {answered ? null : <RequestCard {...props} status={status} card={card} />}
+    </>
+  );
+}
+
+function RequestCard({
+  bot,
+  approval,
+  botName,
+  busy,
+  error,
+  meta,
+  onAnswer,
+  now,
+  status,
+  card,
+}: ApprovalBlockProps & { status: ReturnType<typeof effectiveApprovalStatus>; card: ReturnType<typeof routineCard> }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
-  const status = effectiveApprovalStatus(approval, new Date(now));
   const maybeEmail = status === "pending" && emailPreview(approval) !== null;
   // M8: Cloudflare Email Service `E_DAILY_LIMIT_EXCEEDED` today -> Send is disabled.
   const emailSettings = useEmailSettings({ enabled: maybeEmail });
-  const card = routineCard(approval);
   if (card && status === "approved") return <CreatedRoutineCard bot={bot} approvalId={approval.id} card={card} />;
   const question = accountQuestion(approval);
   if (question && (status === "pending" || status === "expired"))
@@ -107,7 +129,6 @@ export function ApprovalBlock({
         onChoose={(account) => onAnswer(true, { account })}
       />
     );
-  if (status === "denied") return <ApprovalResult result="denied" label={approvalResult(approval)} />;
   if (card)
     return (
       <NewRoutineCard
@@ -126,8 +147,6 @@ export function ApprovalBlock({
         onCancel={() => onAnswer(false)}
       />
     );
-  if (status === "approved")
-    return <ApprovalResult result={approval.closedBy ? "denied" : "approved"} label={approvalResult(approval)} />;
   const description = approvalDescription(botName, approval);
   const email = status === "pending" ? emailPreview(approval) : null;
   if (email) {

@@ -55,6 +55,8 @@ it("waits for the server, then shows the saved result, also when the next read f
   const { server, resolveApproval } = show();
   expect((await screen.findByText("Needs your Approval")).className).toContain("text-warning");
   expect(labels()).toEqual(["Approve", "Deny"]);
+  const result = screen.getByRole("status");
+  expect(result.textContent).toBe("");
   let confirm!: (saved: Approval) => void;
   resolveApproval.mockReturnValue(new Promise((resolve) => (confirm = resolve)));
   fireEvent.click(screen.getByRole("button", { name: "Deny" }));
@@ -63,7 +65,8 @@ it("waits for the server, then shows the saved result, also when the next read f
   expect(screen.queryByText(/You denied/)).toBeNull();
   server.readFails = true;
   await act(async () => confirm({ ...server.row, status: "denied" }));
-  expect(await screen.findByText("You denied · Nothing was deleted")).toBeTruthy();
+  await waitFor(() => expect(result.textContent).toBe("You denied · Nothing was deleted"));
+  expect(screen.getByRole("status")).toBe(result);
 });
 
 it("stays open with a message when the answer does not reach the server", async () => {
@@ -137,7 +140,7 @@ it("shows why the server refused a Trigger, and keeps the buttons", async () => 
   expect(labels()).toEqual(["Approve", "Deny"]);
   resolveApproval.mockImplementation(async () => (server.row = { ...server.row, status: "approved" }));
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-  expect(await screen.findByText(`You approved · ${summary}`)).toBeTruthy();
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe(`You approved · ${summary}`));
 });
 
 const QUESTION = {

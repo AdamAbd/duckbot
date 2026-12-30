@@ -39,7 +39,7 @@ export interface RightPanelProps {
   label?: string;
   onClose?: () => void;
   onBack?: () => void;
-  /** Web and Desktop: the panel takes the focus, gives it back when it closes, and `Escape` calls `onEscape`. */
+  /** Web and Desktop. Overrides the default Escape action of a panel with a Close button. Escape first goes back, then closes. */
   keyboard?: { onEscape: () => void; /** A new value: another page is in the panel. */ page: string };
   "data-testid"?: string;
   children: ReactNode;

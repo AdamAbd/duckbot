@@ -32,6 +32,7 @@ describe("Button Loading", () => {
       </Button>,
     );
     expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("status").textContent).toBe("Loading");
   });
 
   it("locks at once and shows the spinner only after 0.3 s", () => {

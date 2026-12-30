@@ -16,6 +16,10 @@ export interface SurfaceDriver {
   /** Put the text cursor in an element, then type. */
   type(selector: string, text: string): Promise<void>;
   enter(): Promise<void>;
+  key(key: "Tab" | "Escape"): Promise<void>;
+  screenshot(): Promise<string>;
+  /** Ask the browser for the names it exposes to assistive technology. */
+  controls(): Promise<{ count: number; unnamed: string[] }>;
   browser: string;
   close(): Promise<void>;
 }
@@ -92,6 +96,36 @@ export async function openChrome(origin: string, size: typeof WINDOW): Promise<S
       const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
       await send("Input.dispatchKeyEvent", { type: "keyDown", ...key, text: "\r" });
       await send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+    },
+    async key(name) {
+      const key = { key: name, code: name, windowsVirtualKeyCode: name === "Tab" ? 9 : 27 };
+      await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...key });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+    },
+    async screenshot() {
+      return (await send<{ data: string }>("Page.captureScreenshot")).data;
+    },
+    async controls() {
+      type Node = { ignored: boolean; role?: { value: string }; name?: { value: string } };
+      const { nodes } = await send<{ nodes: Node[] }>("Accessibility.getFullAXTree");
+      const controls = new Set([
+        "button",
+        "checkbox",
+        "combobox",
+        "link",
+        "radio",
+        "slider",
+        "switch",
+        "tab",
+        "textbox",
+        "searchbox",
+        "spinbutton",
+      ]);
+      const interactive = nodes.filter((node) => !node.ignored && controls.has(node.role?.value ?? ""));
+      return {
+        count: interactive.length,
+        unnamed: interactive.filter((node) => !node.name?.value.trim()).map((node) => node.role!.value),
+      };
     },
     async close() {
       socket.close();
@@ -203,6 +237,22 @@ export async function openDesktopWindow(
       await keys(text);
     },
     enter: () => keys("\uE007"),
+    key: (name) => keys(name === "Tab" ? "\uE004" : "\uE00C"),
+    screenshot: () => call<string>("GET", "/screenshot"),
+    async controls() {
+      const elements = await call<Record<string, string>[]>("POST", "/execute/sync", {
+        script: `return [...document.querySelectorAll('button,input,a[href],select,textarea,[role=button],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=textbox],[role=combobox],[role=slider]')]
+          .filter(e=>e.getClientRects().length && !e.closest('[inert],[aria-hidden="true"]') && getComputedStyle(e).visibility==="visible")`,
+        args: [],
+      });
+      const unnamed: string[] = [];
+      for (const element of elements) {
+        const path = `/element/${Object.values(element)[0]}`;
+        const label = await call<string>("GET", path + "/computedlabel");
+        if (!label.trim()) unnamed.push(await call<string>("GET", path + "/computedrole"));
+      }
+      return { count: elements.length, unnamed };
+    },
     async close() {
       await quit();
       driver.kill();
