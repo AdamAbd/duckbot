@@ -71,10 +71,19 @@ it("05 E1 centers the empty agenda and 09 G64 keeps the confirmation size", asyn
   b.waitFor(`${dialog}?.getAnimations().length===0`);
   const box = b.js<number[]>(`(()=>{const e=${dialog};return [e.offsetWidth,e.offsetHeight]})()`);
   expect(box).toEqual([440, 408]);
-  b.press("Tab");
-  expect(b.js(`${dialog}.contains(document.activeElement) && document.activeElement.matches(":focus-visible")`)).toBe(
-    true,
-  );
+  // Tab from Close uses a focus guard. Base UI moves focus to the first action on the next frame.
+  const inside = `${dialog}.contains(document.activeElement)`;
+  b.waitFor(inside, 3_000);
+  const name = () => b.js<string>("document.activeElement.textContent.trim()");
+  const order = ["Download first", "Continue", "Close"];
+  const start = order.indexOf(name());
+  expect(start).toBeGreaterThanOrEqual(0);
+  for (let step = 1; step <= order.length; step++) {
+    b.press("Tab");
+    b.waitFor(inside, 3_000);
+    expect(name()).toBe(order[(start + step) % order.length]);
+    expect(b.js(`document.activeElement.matches(":focus-visible")`)).toBe(true);
+  }
   b.press("Escape");
   b.waitFor(`!(${dialog})`);
   b.waitFor(`document.activeElement === ${trigger}`);
