@@ -20,6 +20,7 @@ import {
   logEvent,
   newDesktopId,
   savedComputers,
+  visibleAgents,
   type DesktopRelay,
 } from "@duckbot/harness";
 import { and, eq, isNull } from "drizzle-orm";
@@ -178,7 +179,9 @@ export async function desktopViews(userId: string): Promise<DesktopView[]> {
     const own = saved.get(desktop.id);
     if (!own) return [];
     const capabilities = availableCapabilities(desktop.capabilities, env.DISABLED_COMPUTER_CAPABILITIES);
-    return [DesktopView.parse({ ...desktop, ...own, capabilities })];
+    return [
+      DesktopView.parse({ ...desktop, ...own, ...visibleAgents(desktop.agents, own.removedAgents), capabilities }),
+    ];
   });
 }
 

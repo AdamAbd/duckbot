@@ -68,6 +68,7 @@ function open(search: string, presence = "online", waking = false, installed = f
         ],
         status: "running",
         agents: [],
+        availableAgents: ["codex"],
         computer: { id: "cmp_1", name: "Remote", color: "cyan", createdAt: NOW },
       },
     }),
@@ -208,4 +209,29 @@ it("keeps the Computer visible and sends one removal while the answer is pending
   expect(computerAction).toHaveBeenCalledExactlyOnceWith({ action: "remove", account: "PRIMARY", computerId: "cmp_1" });
   finish();
   await waitFor(() => expect(screen.queryByText("Remove Remote?")).toBeNull());
+});
+
+it("adds only installed Coding Agents that a cloud Computer supports", async () => {
+  const { computerAction } = open("&computer=cmp_1");
+  fireEvent.click(await screen.findByRole("button", { name: "Add a coding agent" }));
+  expect(await screen.findByText("Already on this computer")).toBeTruthy();
+  expect(screen.getByText("Not installed yet")).toBeTruthy();
+  expect(screen.queryByText("Antigravity")).toBeNull();
+  expect(screen.queryByText("OpenCode")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() =>
+    expect(computerAction).toHaveBeenCalledWith({ action: "add-agent", id: "cmp_1", agent: "codex" }),
+  );
+});
+
+it("keeps an inherited Main model after Stop until the User selects a replacement", async () => {
+  const { computerAction, href } = open("&desktop=dsk_1", "online", false, true);
+  fireEvent.click(await screen.findByRole("button", { name: "Codex details" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove from Duck Bot" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Stop the Run" }));
+  expect(await screen.findByText("Choose another Main model for each Bot first.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  fireEvent.click(screen.getByText("Uses it as Main model"));
+  await waitFor(() => expect(href.current).toContain("/chat/" + BOT.slug + "?panel=profile&view=models"));
+  expect(computerAction).not.toHaveBeenCalled();
 });
