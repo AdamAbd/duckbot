@@ -39,8 +39,8 @@ pub fn configure(cmd: &mut Command, home: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bridge::protocol::{Agent, Decision};
-    use crate::bridge::rpc::{permission, receive, Action};
+    use crate::protocol::{Agent, Decision};
+    use crate::rpc::{permission, receive, Action};
 
     #[test]
     fn only_one_action_and_only_on_the_tested_version() {

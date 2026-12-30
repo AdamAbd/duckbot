@@ -19,10 +19,11 @@ Tauri 2 Desktop for macOS, Windows, and Linux (M8). It bundles the static SPA of
 | `src-tauri/src/microphone.rs` | Speak to type: permits only the microphone in the WebView, and its settings page |
 | `src-tauri/src/downloads.rs` | `save_file`: a file from the chat or an export goes to Downloads. A name is never a path, and no file is replaced |
 | `src-tauri/src/notify_actions.rs` | M8 native approval notifications: `NativeNotifier` trait, `MacNotifier` (macOS, `mac-notification-sys`), `dispatch` (validates ids, maps the click to `approve`/`deny`/`open`, emits `duckbot://notification-action`), and `on_click` for a click on each other notification |
-| `src-tauri/src/bridge/platform.rs` | M8 platform seams: `PATHEXT` lookup (`.exe` then `.cmd`), home and install folders, Windows env keys, own process group, `kill_tree` (`killpg` on Unix, `taskkill /T` on Windows) |
+| `packages/bridge/src/platform.rs` | M8 platform seams: `PATHEXT` lookup (`.exe` then `.cmd`), home and install folders, Windows env keys, own process group, `kill_tree` (`killpg` on Unix, `taskkill /T` on Windows) |
 | `src-tauri/tauri.windows.conf.json`, `src-tauri/tauri.linux.conf.json` | Per-platform bundle config (merged by Tauri): NSIS and MSI; deb, rpm, and AppImage |
-| `src-tauri/src/token_store.rs` | `TokenStore` trait, Keychain store (`keyring`), memory store for tests |
-| `src-tauri/src/bridge/` | M3 Bridge daemon (wire contract: [bridge-protocol.md](../../docs/architecture/bridge-protocol.md)). `relay` outbound WS + Ed25519 challenge, `pairing` device key (Keychain account `device-key`), `folders` allowlist, `agents` detection, `runner` + `vendors` + `worktree` sessions, `limits` vendor limits as numbers only (`usage.snapshot`), `service` glue, `fake_relay` (tests and proof only, feature `fake-relay`) |
+| `src-tauri/src/token_store.rs` | Keychain adapter (`keyring`) and exports from `packages/bridge/src/token_store.rs` |
+| `src-tauri/src/bridge/mod.rs` | Connects Tauri to the shared Bridge. It supplies the Keychain stores and handles tray events and notifications. |
+| `packages/bridge/src/` | Shared Bridge daemon (wire contract: [bridge-protocol.md](../../docs/architecture/bridge-protocol.md)). `relay` outbound WS + Ed25519 challenge, `pairing` device key (Keychain account `device-key`), `folders` allowlist, `agents` detection, `runner` + `vendors` + `worktree` sessions, `limits` vendor limits as numbers only (`usage.snapshot`), `service` glue, `fake_relay` (tests and proof only, feature `fake-relay`) |
 | `src/platform/types.ts` (`DesktopBridge`) | `platform.bridge`: Pairing, folders, sessions, stop all, `duckbot://bridge-status` / `duckbot://bridge-session` |
 | `src/bridge-debug/` | Temporary debug panel, built only with `VITE_DUCKBOT_BRIDGE_DEBUG=1` (lazy chunk, absent from the default build) |
 
@@ -57,7 +58,7 @@ Run from the repository root. Keep heavy Rust builds one at a time (8 GB machine
 | Release `.app` with local signing when configured | `vp run desktop#app:build` |
 | Windows installers (on Windows only) | `vp run desktop#app:build:windows` |
 | Linux packages (on Linux only) | `vp run desktop#app:build:linux` |
-| Rust check and tests | `vp run desktop#rust:check`, `vp run desktop#rust:test` |
+| Rust check and tests for Desktop and Bridge | `vp run desktop#rust:check`, `vp run desktop#rust:test` |
 | Real Keychain test (test service only) | `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml -- --ignored` |
 | JS tests and checks | `vp test apps/desktop`, `vp check apps/desktop` |
 | Fake relay for a manual Bridge proof (port 8787) | `cargo run --manifest-path apps/desktop/src-tauri/Cargo.toml --example fake_relay --features fake-relay -- 8787` |

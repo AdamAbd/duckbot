@@ -145,7 +145,7 @@ export function parseVendorLine(agent: CodingAgent, line: string): ParsedLine[] 
   const type = typeof event.type === "string" ? event.type : "";
 
   // Claude Code stream-json host protocol (`--permission-prompt-tool stdio`), as the Desktop
-  // daemon parses it (apps/desktop/src-tauri/src/bridge/vendors.rs).
+  // daemon parses it (packages/bridge/src/vendors.rs).
   if (type === "control_request") {
     const request = (event.request ?? {}) as Record<string, unknown>;
     const id = typeof event.request_id === "string" ? event.request_id : null;

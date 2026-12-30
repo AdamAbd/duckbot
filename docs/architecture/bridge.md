@@ -23,7 +23,8 @@ flowchart LR
   CA -->|Stream events| DMN
 ```
 
-- **Rust Daemon:** Lives inside `apps/desktop/src-tauri/`. It runs in the system tray, stays active when the window closes, and spawns Coding Agent binaries.
+- **Rust daemon** — The `duckbot-bridge` crate in `packages/bridge` handles Pairing, folder access, relay connections, and Coding Agent Runs.
+- **Desktop adapter** — `apps/desktop/src-tauri/src/bridge/mod.rs` connects the daemon to Tauri. It supplies Keychain access, storage paths, and notifications. The daemon stays active when the window closes.
 - **`DesktopRelay` DO:** One DO per paired Desktop (displayed by device name such as `MacBook Pro` under Settings `Computers` -> `Desktops`). It queues commands and streams events back to `BotAgent` DO.
 - **`BotAgent` DO:** The only component allowed to send commands to a Desktop. Surfaces never talk directly to a Desktop, so Policy and Approval always apply.
 
@@ -54,6 +55,8 @@ Use `screenView`, `screenInput`, `terminal`, or `runOutput`. Each name disables 
 The switch keeps Pairing and Run history.
 
 ## Closed Command Protocol
+
+The Rust mirror of the [frozen protocol](./bridge-protocol.md) is now in `packages/bridge/src/protocol.rs`.
 
 Commands from `DesktopRelay` to the daemon come from a **closed allowlist**. No arbitrary shell execution exists.
 

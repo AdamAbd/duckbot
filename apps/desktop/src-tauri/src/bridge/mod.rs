@@ -1,38 +1,8 @@
-//! Web-to-Desktop Bridge daemon (Phase 1 M3). Wire contract: docs/architecture/bridge-protocol.md.
-//!
-//! - `relay`:    outbound WS(S) to the `DesktopRelay` DO, Ed25519 challenge, backoff, heartbeat,
-//!               wake detection, closed command list.
-//! - `pairing`:  Ed25519 device key in the Keychain (`device-key`), Pairing code display.
-//! - `folders`:  Desktop-only folder allowlist (`No access` by default), canonical paths.
-//! - `agents`:   Coding Agent install and login detection through the vendors' own status commands.
-//! - `runner`:   one session per Run in its own git worktree (`worktree`), vendor adapters
-//!               (`vendors`), permission forwarding, timeouts, the 5-second kill switch.
-//! - `limits`:   vendor limits from official interfaces, as numbers only (`usage.snapshot`).
-//! - `service`:  ties it together and answers relay commands; `install` wires it to Tauri.
-//!
-//! Tauri commands (`BRIDGE_COMMANDS`) are listed in `build.rs`, `capabilities/main.json`, the
-//! `invoke_handler` in `lib.rs`, and `src/platform/commands.ts`.
+//! Tauri adapter for the shared Bridge daemon.
 
-pub mod agents;
-mod opencode;
-mod rpc;
-#[cfg(any(test, feature = "fake-relay"))]
-pub mod fake_relay;
-pub mod folders;
-mod limits;
-// Unix-only tests (shell scripts, symlinks, process groups). Windows CI runs the rest.
-#[cfg(all(test, unix))]
-mod integration_tests;
-pub mod pairing;
-pub mod platform;
-pub mod protocol;
-pub mod relay;
-pub mod runner;
-pub mod service;
-#[cfg(target_os = "linux")]
-mod sleep;
-pub mod vendors;
-pub mod worktree;
+pub use duckbot_bridge::{agents, folders, pairing, platform, protocol, relay, runner, service, vendors, worktree};
+#[cfg(feature = "fake-relay")]
+pub use duckbot_bridge::fake_relay;
 
 use std::sync::Arc;
 
@@ -165,6 +135,41 @@ mod tests {
         for event in BRIDGE_EVENTS {
             assert!(commands_ts.contains(event), "{event} missing in commands.ts");
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn shared_bridge_reads_existing_linux_pairing_and_folders() {
+        use crate::token_store::MemoryTokenStore;
+
+        let data = tempfile::tempdir().unwrap();
+        // A known Desktop storage directory and v1 files from before the crate split.
+        let dir = data.path().join("38612c965a9c4c35d713439919804ad960eb54d0ad41b4362ffd85343d4bbb4f");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("bridge.json"), r#"{"desktopId":"dsk_0123456789abcdefghijklmnop"}"#).unwrap();
+        std::fs::write(
+            dir.join("bridge-folders.json"),
+            r#"{"version":1,"updated_at":10,"folders":[{"id":"0123456789abcdef","name":"repo","path":"/tmp/repo","addedAt":9}]}"#,
+        )
+        .unwrap();
+
+        let bridge = duckbot_bridge::service::Bridge::new(
+            BridgeConfig {
+                data_dir: data.path().to_path_buf(),
+                api_origin: "https://a.example".into(),
+                app_version: "0.1.0".into(),
+                device_name: "Linux".into(),
+                locator: AgentLocator::from_env(),
+            },
+            DeviceKeyStore::new(Box::new(MemoryTokenStore::default())),
+            Arc::new(|| None),
+            Arc::new(|_| {}),
+        );
+        let status = bridge.status();
+        assert_eq!(status.desktop_id.as_deref(), Some("dsk_0123456789abcdefghijklmnop"));
+        assert_eq!(status.folders.len(), 1);
+        assert_eq!(status.folders[0].path, "/tmp/repo");
+        assert_eq!(status.folders[0].id, "0123456789abcdef");
     }
 
     #[test]

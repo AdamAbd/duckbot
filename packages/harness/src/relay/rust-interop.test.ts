@@ -12,7 +12,7 @@ import {
 } from "./relay-core";
 
 /**
- * Interoperability with the real Rust daemon (`apps/desktop/src-tauri/src/bridge`), without the
+ * Interoperability with the real Rust daemon (`packages/bridge/src`), without the
  * app. Daemon frames below are byte-for-byte what the daemon emits: `serde_json::json!` without
  * `preserve_order` writes object keys in sorted order (`protocol.rs` `hello_auth`, `result_ok`,
  * `result_err`, `event_frame`; `runner.rs` payloads; `agents.rs` `DetectedAgent` with

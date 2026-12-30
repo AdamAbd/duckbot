@@ -2,7 +2,7 @@
 // `codex`, and `agy` (see the wrappers next to it). It reads no files outside the working
 // directory and never reads a login token.
 //
-// Invocations it understands (the Desktop daemon's, apps/desktop/src-tauri/src/bridge/vendors.rs,
+// Invocations it understands (the Desktop daemon's, packages/bridge/src/vendors.rs,
 // and the Computer executor's, packages/harness/src/coding/vendors.ts):
 //   claude -p --input-format stream-json --output-format stream-json ...   prompt = first stdin
 //          `{"type":"user",...}` line; permission prompts are `control_request` (`can_use_tool`)

@@ -33,7 +33,7 @@ To remove that entry, open `Settings` → `Computers` on the old server and sele
 | `windows-latest` | `vp run desktop#app:build:windows` | `nsis/*.exe`, `msi/*.msi` |
 | `ubuntu-22.04` | `vp run desktop#app:build:linux` | `deb/*.deb`, `rpm/*.rpm`, `appimage/*.AppImage` |
 
-Each job runs `cargo test` first. Tests that need Unix shell scripts, symlinks, or process groups are `#[cfg(all(test, unix))]` and do not run on Windows. Bundles are uploaded as workflow artifacts. The workflow never publishes a release.
+Each job runs `vp run desktop#rust:test` first. This command tests both the shared Bridge crate and Desktop. Tests that need Unix shell scripts, symlinks, or process groups are `#[cfg(all(test, unix))]` and do not run on Windows. Bundles are uploaded as workflow artifacts. The workflow never publishes a release.
 
 Tauri merges `tauri.windows.conf.json` and `tauri.linux.conf.json` into `tauri.conf.json` on that OS:
 

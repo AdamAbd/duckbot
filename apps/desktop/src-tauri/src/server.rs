@@ -1,19 +1,10 @@
 //! A probe has no cookies, token or redirects. Only its checked origin can replace the running server.
 use crate::{bridge::BridgeState, state::AppState, token_store::KeyringTokenStore, urls};
+use duckbot_bridge::server_scope as scope;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::{path::PathBuf, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Manager, Runtime, State};
 use tokio::sync::oneshot;
-
-pub fn scope(origin: &str) -> String {
-    // The legacy Linux Keychain account and Pairing have no trusted origin.
-    if !cfg!(target_os = "linux") {
-        String::new()
-    } else {
-        format!("{:x}", Sha256::digest(origin.as_bytes()))
-    }
-}
 
 pub fn store(origin: &str, account: &str) -> KeyringTokenStore {
     KeyringTokenStore::new(crate::token_store::KEYCHAIN_SERVICE, format!("{account}{}", scope(origin)))
