@@ -2514,10 +2514,13 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
       instructions: next.instructions,
       policy: before.policy,
       disabledSkills: ["mail"],
-      copy: { apps: next.apps, skills: next.skills },
+      copy: { apps: next.apps, skills: next.skills, approvedSkills: [] },
     });
     await expect(bot.allowCopiedSkill(input.skills[0]!)).rejects.toThrow();
     expect(await bot.copyUpdate(next)).toBeNull();
+    await bot.allowCopiedSkill(next.skills[0]!);
+    await bot.copyUpdate({ ...next, instructions: "Revised" }, { edited: false });
+    expect((await bot.getSettings()).copy?.approvedSkills).toEqual(next.skills);
     expect(await bot.listRoutines()).toHaveLength(2);
     expect(await bot.listRoutines()).toContainEqual(expect.objectContaining({ title: "New", status: "paused" }));
   });

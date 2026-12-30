@@ -3112,6 +3112,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const disabledSkills = [...new Set([...current.disabledSkills, ...changes.skills.map((s) => s.slug)])];
     const pending = new Set([...current.copy.skills, ...changes.skills].map((s) => s.slug));
     const skills = source.skills.filter((s) => pending.has(s.slug));
+    const approvedSkills = (current.copy.approvedSkills ?? []).filter((skill) => !pending.has(skill.slug));
     const appAccountChoices = { ...current.appAccountChoices };
     for (const key of reset) delete appAccountChoices[key];
     this.ctx.storage.transactionSync(() => {
@@ -3121,7 +3122,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         instructions: changes.instructions ?? current.instructions,
         disabledSkills,
         appAccountChoices,
-        copy: { skills, apps: source.apps },
+        copy: { skills, apps: source.apps, approvedSkills },
       });
       this.ctx.storage.kv.put("copySource", source);
     });
