@@ -575,7 +575,15 @@ export const API = {
       runs: z.number(),
       failed: z.number(),
       previous: z.object({ active: z.number(), joined: z.number(), runs: z.number(), failed: z.number() }),
-      days: z.array(z.object({ date: z.iso.date(), active: z.number(), joined: z.number() })),
+      services: z.array(
+        z.object({
+          label: z.enum(["Chat", "Routines", "Email", "Notifications"]),
+          state: z.enum(["Working", "Slow", "No data yet"]),
+          duration: z.number().nonnegative().nullable(),
+        }),
+      ),
+      reasons: z.array(z.object({ label: z.string(), count: z.number() })),
+      days: z.array(z.object({ date: z.iso.date(), active: z.number(), joined: z.number(), failed: z.number() })),
       cohorts: z.array(z.object({ date: z.iso.date(), users: z.number(), weeks: z.array(z.number()) })),
     }),
     summary: "Daily counts and weekly returns for the service owner.",

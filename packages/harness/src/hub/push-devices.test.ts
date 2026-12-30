@@ -8,6 +8,7 @@ const sent = vi.hoisted(() => ({
   endpoints: [] as string[],
   payloads: [] as unknown[],
   web: [] as unknown[],
+  timeout: false,
   gone: false,
   fail: false,
   /** Runs while the push service answers. */
@@ -36,6 +37,10 @@ vi.mock("../notifications/web-push", async (original) => ({
   ...(await original<object>()),
   sendWebPush: async (_device: unknown, payload: unknown) => {
     sent.web.push(payload);
+    if (sent.timeout) {
+      vi.setSystemTime(Date.now() + 8000);
+      throw new DOMException("private endpoint", "TimeoutError");
+    }
     return "sent";
   },
 }));
@@ -53,7 +58,7 @@ const BROWSER = { app: null, user_agent: "Mozilla/5.0 (Windows NT 10.0) Chrome/1
 
 function world() {
   const storage = fakeDoStorage();
-  const state = { failures: 0, sessions: [] as Session[], work: [] as Promise<unknown>[] };
+  const state = { timings: [] as unknown[][], failures: 0, sessions: [] as Session[], work: [] as Promise<unknown>[] };
   const start = () => {
     const hub = new UserHub(
       { storage, waitUntil: (work: Promise<unknown>) => void state.work.push(work) } as never,
@@ -61,7 +66,10 @@ function world() {
         ENVIRONMENT: "test",
         DB: {
           prepare: (query: string) => ({
-            bind: (userId: string) => ({
+            bind: (userId: string, ...params: unknown[]) => ({
+              run: async () => {
+                if (query.includes("admin_health")) state.timings.push([userId, ...params]);
+              },
               first: async () => ({ name: "Alex", slug: "alex" }),
               all: async () => {
                 if (query.includes("FROM session") && state.failures-- > 0) throw new Error("D1 is not available");
@@ -103,7 +111,7 @@ function world() {
 }
 
 beforeEach(() => {
-  Object.assign(sent, { gone: false, fail: false, during: null });
+  Object.assign(sent, { gone: false, fail: false, timeout: false, during: null });
   for (const level of ["log", "info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
 });
 afterEach(() => {
@@ -555,4 +563,17 @@ describe("`Send a test` (#237)", () => {
     await expect(w.test()).rejects.toThrow("[conflict]");
     expect(sent.payloads).toEqual([]);
   });
+});
+
+it("measures a Web Push timeout without counting a delivery or recording private details", async () => {
+  const now = Date.parse("2026-12-30T12:00Z");
+  vi.useFakeTimers({ toFake: ["Date"], now });
+  const w = world();
+  w.state.sessions = [{ id: "s_b", ...BROWSER }];
+  const keys = { p256dh: "p".repeat(40), auth: "a".repeat(16) };
+  await w.hub.savePushSubscription({ surface: "web", endpoint: "https://push.example.com/b", keys }, "s_b");
+  sent.timeout = true;
+  expect(await w.hub.sendTestNotification()).toEqual({ sent: 0, closed: 0, failed: 1 });
+  await Promise.all(w.state.work);
+  expect(w.state.timings).toEqual([["Notifications", now + 8000, 8000]]);
 });

@@ -211,6 +211,7 @@ export async function sendBotEmail(
     kv: KVNamespace;
     domain: string;
     sender: () => Promise<EmailSender>;
+    sent?: (started: number) => void;
     now?: () => Date;
   },
   ids: { userId: string; botId: string; threadId: string },
@@ -245,6 +246,7 @@ export async function sendBotEmail(
   let messageId: string;
   try {
     const sender = await deps.sender();
+    const start = now().getTime();
     const sent = await sender.send({
       from: { email: botEmailAddress(bot.slug, handle, deps.domain), name: bot.name },
       to,
@@ -252,6 +254,7 @@ export async function sendBotEmail(
       text: input.body,
       headers,
     });
+    deps.sent?.(start);
     messageId = normalizeMessageId(sent.messageId) ?? `local-${crypto.randomUUID()}@${deps.domain}`;
   } catch (error) {
     const code = error instanceof EmailSendError ? error.code : "E_UNKNOWN";

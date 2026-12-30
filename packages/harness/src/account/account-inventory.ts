@@ -33,6 +33,7 @@ export const D1_PLACES: Record<string, D1Place> = {
   skill_catalog: { stays: "The service owns the Skill Catalog. It contains no User data." },
   admin_activity: own,
   admin_runs: own,
+  admin_health: { stays: "Service timings have no User identifiers or content." },
   open_approvals: own,
   bot_shares: { rows: inOwn("bot_id", "bots") },
   email_messages: own,

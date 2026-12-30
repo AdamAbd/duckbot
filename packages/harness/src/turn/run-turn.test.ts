@@ -200,19 +200,19 @@ describe("A refused Model key", () => {
     adapter.setResponses([{ error: "401 Unauthorized" }]);
     const { deps } = base([user("hi")], { models: [{ adapter, vendor, modelId: "m" }] });
     const result = await runTurn(ctx("run_k"), deps);
-    expect(result).toMatchObject({ status: "failed", problem });
+    expect(result).toMatchObject({ status: "failed", problem, failureCode: "model_key_missing" });
   });
 });
 
 describe("A Model that the vendor stopped", () => {
   const stop = { day: "11 December 2026", stopped: true, soon: true };
   const problem = { code: "model_stopped", vendor: "openai", model: "gpt-5-mini", slot: "main", day: stop.day };
-  const turn = (error: string, more: { stop?: typeof stop; backup?: boolean } = {}) => {
+  const turn = (error: string, more: { stop?: typeof stop; backup?: boolean; backupError?: string } = {}) => {
     const lines = spyConsole();
     const main = fakeText();
     main.setResponses([{ error }]);
     const backup = fakeText();
-    backup.setResponses([{ text: "from backup" }]);
+    backup.setResponses([more.backupError ? { error: more.backupError } : { text: "from backup" }]);
     const t = base([user(USER_TEXT)], {
       models: [
         { adapter: main, vendor: "openai", modelId: "gpt-5-mini", slot: "main", ...(more.stop ? { stop } : {}) },
@@ -229,9 +229,18 @@ describe("A Model that the vendor stopped", () => {
     ["no date", {}, null],
   ])("fails with this reason, with %s, and an older app keeps its text", async (_name, more, day) => {
     const { result, chunks, lines } = turn(`404 The model \`gpt-5-mini\` does not exist: ${USER_TEXT}`, more);
-    expect(await result).toMatchObject({ status: "failed", problem: { ...problem, day } });
+    expect(await result).toMatchObject({
+      status: "failed",
+      failureCode: "model_stopped",
+      problem: { ...problem, day },
+    });
     expect(chunks.find((c) => c.type === EventType.RUN_ERROR)).toMatchObject({ code: "model_access" });
     expect(JSON.stringify(chunks) + lines.join("")).not.toContain("Elm");
+  });
+
+  it("counts the last Model failure when a stopped Model triggers failover", async () => {
+    const { result } = turn("404 model_not_found", { stop, backup: true, backupError: "403 permission denied" });
+    expect(await result).toMatchObject({ status: "failed", failureCode: "model_access", problem });
   });
 
   it("gives the Turn to the Backup Model, and keeps the reason", async () => {
