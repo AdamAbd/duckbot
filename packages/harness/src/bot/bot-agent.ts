@@ -4011,7 +4011,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     return { caughtUp: result.caughtUp.length };
   }
 
-  async listCodingRuns(limit = 50) {
+  async listCodingRuns(limit: number | "active" = 50) {
+    if (limit === "active") return this.coding().active();
     return this.coding().list(limit);
   }
 
