@@ -13,7 +13,18 @@ import {
   UNPROVEN_SLOTS,
 } from "@duckbot/domain";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bell, Blocks, BookOpen, Brain, Gauge, KeyRound, Monitor, SlidersHorizontal, UserRound } from "lucide-react";
+import {
+  Bell,
+  Blocks,
+  Bot,
+  BookOpen,
+  Brain,
+  Gauge,
+  KeyRound,
+  Monitor,
+  SlidersHorizontal,
+  UserRound,
+} from "lucide-react";
 import { PairDesktop } from "../computer";
 import { providerProblem, vendorLabel } from "./catalog";
 import { AccountPage } from "./pages/account";
@@ -21,6 +32,7 @@ import { AddProviderPage } from "./pages/add-provider";
 import { AgentsPage } from "./pages/agents";
 import { AppDetailsPage } from "./pages/app";
 import { AppsPage, ConnectedAppsPage } from "./pages/apps";
+import { YourBotPage, YourBotsPage } from "./pages/bots";
 import { CodingAgentPage } from "./pages/coding-agents";
 import { ComputersPage } from "./pages/computers";
 import { DevicesPage } from "./pages/devices";
@@ -267,6 +279,24 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       { label: "Runs for each Bot", words: ["period"], params: USAGE_BOTS },
       { label: "Tokens for each provider", words: ["Models", "vendor", "period"], params: USAGE_BOTS },
     ],
+  },
+  {
+    id: "bots",
+    group: "Bots",
+    label: "Bots",
+    icon: Bot,
+    description: "Find your Bots and open a chat.",
+    pages: [
+      { title: "Your Bots", reads: ["q"], Page: YourBotsPage },
+      {
+        when: { bot: true },
+        title: "Your Bot",
+        reads: ["q", "delete"],
+        back: ({ q }) => ({ q: q ?? "" }),
+        Page: YourBotPage,
+      },
+    ],
+    settings: [{ label: "Your Bots" }],
   },
   {
     id: "models",

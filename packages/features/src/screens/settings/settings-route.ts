@@ -56,13 +56,30 @@ export function resolveSettings(search: URLSearchParams, hash: string, tabs: rea
 }
 
 /** Params that open one page. The params of all other pages are cleared. */
-export function settingsParams(tab: string, params: SettingsParams = {}): Record<string, string | null> {
-  const out: Record<string, string | null> = { ...closedSettingsParams(), settings: tab };
+export function settingsParams(
+  tab: string,
+  params: SettingsParams = {},
+  current?: URLSearchParams,
+): Record<string, string | null> {
+  const out: Record<string, string | null> = { ...closedSettingsParams(current), settings: tab };
+  if (tab === "bots") {
+    // The Desk, Tasks and Routines use the same parameter for their filter.
+    out["filterBot"] = current?.get(current.get("settings") === "bots" ? "filterBot" : "bot") ?? null;
+    out["bot"] = null;
+  }
   for (const [name, value] of Object.entries(params)) out[name] = value || null;
   return out;
 }
 
 /** Params that close the modal. */
-export function closedSettingsParams(): Record<string, null> {
-  return Object.fromEntries(settingsParamNames().map((name) => [name, null]));
+export function closedSettingsParams(current?: URLSearchParams): Record<string, string | null> {
+  const out: Record<string, string | null> = Object.fromEntries(settingsParamNames().map((name) => [name, null]));
+  if (current?.get("settings") === "bots") {
+    out["bot"] = current.get("filterBot");
+    out["filterBot"] = null;
+  } else {
+    delete out["bot"];
+    delete out["delete"];
+  }
+  return out;
 }
