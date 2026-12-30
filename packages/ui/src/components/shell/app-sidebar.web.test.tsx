@@ -247,6 +247,7 @@ it("a right panel takes focus, steps back with Escape, then closes and returns f
         {step ? (
           <RightPanel
             title={step}
+            keyboard={{ page: step, onEscape: () => setStep(step === "Computer" ? "Work" : null) }}
             onClose={() => setStep(null)}
             {...(step === "Computer" ? { onBack: () => setStep("Work") } : {})}
           >
@@ -275,4 +276,18 @@ it("a right panel takes focus, steps back with Escape, then closes and returns f
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByRole("complementary")).toBeNull();
   expect(document.activeElement).toBe(opener);
+});
+
+it("Escape leaves a panel with a draft open when it has no keyboard handler", async () => {
+  const close = vi.fn();
+  render(
+    <RightPanel title="Task" onClose={close}>
+      <input aria-label="Labels" defaultValue="New label" />
+    </RightPanel>,
+  );
+  const field = screen.getByRole("textbox");
+  field.focus();
+  await userEvent.keyboard("{Escape}");
+  expect(close).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(field);
 });

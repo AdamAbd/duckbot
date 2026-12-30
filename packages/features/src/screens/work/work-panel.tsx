@@ -87,7 +87,12 @@ export function WorkPanel({ bot, botName, character, store }: WorkPanelProps) {
       </ActionDialog>
     );
   return (
-    <RightPanel title={title} onClose={close} {...(settings ? { onBack: back } : {})}>
+    <RightPanel
+      title={title}
+      keyboard={{ page: title, onEscape: settings ? back : close }}
+      onClose={close}
+      {...(settings ? { onBack: back } : {})}
+    >
       <Box data-testid="work-panel" className="flex flex-col gap-6 px-4 pt-2 pb-4">
         {body}
       </Box>
