@@ -2935,3 +2935,14 @@ export function useAdminAnalytics(period: 7 | 30 | 90) {
     networkMode: "always",
   });
 }
+
+export function useSkillCatalog() {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: ["skill-catalog"],
+    queryFn: () => api.call("skillCatalog"),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
