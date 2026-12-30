@@ -2,7 +2,6 @@ import { CatalogChange, SkillReviewInput } from "@duckbot/domain";
 import { buildSkillReview } from "@duckbot/harness";
 import { createFileRoute } from "@tanstack/react-router";
 import { isOwner } from "#/server/admin";
-import { compareSkill } from "#/server/skill-comparison";
 import { env } from "#/server/env";
 import { apiError, json, parseBody, preflight, withUser } from "#/server/http";
 import { adminSkills, createDraft, hideSkill, publishSkill, saveSkill, stopSkill } from "#/server/skill-catalog";
@@ -48,9 +47,7 @@ function handle({ request }: { request: Request }) {
         return apiError("conflict", "Check the latest version and its safety checks. Open the Skill again.");
       return json(updated);
     }
-    const params = new URL(request.url).searchParams;
-    const compare = params.get("compare");
-    const response = json(compare === null ? await adminSkills() : await compareSkill(compare, params.get("target")));
+    const response = json(await adminSkills());
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   });
