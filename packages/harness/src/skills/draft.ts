@@ -7,7 +7,7 @@ import {
   type TokenUsage,
 } from "@tanstack/ai";
 import { z } from "zod";
-import { redactLikelySecrets } from "../memory/memory-store";
+import { safeSkillText } from "./safety";
 import type { SecretLedger } from "../permissions/redaction";
 import { SKILL_LIMITS, toBase64 } from "./github";
 import { reviewUpload } from "./upload";
@@ -22,16 +22,6 @@ const Draft = z.strictObject({
   files: z.array(z.strictObject({ path: z.string().max(512), content: z.string() })).max(SKILL_LIMITS.maxFiles),
 });
 
-function safe(text: string, ledger: SecretLedger) {
-  return (
-    ledger.redact(text) === text &&
-    redactLikelySecrets(text) === text &&
-    !/(?:-----BEGIN [^\n]*PRIVATE KEY-----|\bbearer\s+\S+|\b(?:password|api[_-]?key|token|secret)\s*[:=]\s*\S+)/i.test(
-      text,
-    )
-  );
-}
-
 /** A fresh conversation with no tools, Memory or previous messages. Discard unsafe drafts in full. */
 export async function draftSkill(
   adapter: AnyTextAdapter,
@@ -39,7 +29,7 @@ export async function draftSkill(
   ledger: SecretLedger,
   onUsage: (usage: TokenUsage) => void,
 ) {
-  if (!safe(task, ledger)) return null;
+  if (!safeSkillText(task, ledger)) return null;
   const abortController = new AbortController();
   const stream = chat({
     adapter,
@@ -65,7 +55,8 @@ export async function draftSkill(
     }
   }
   const draft = Draft.parse(JSON.parse(text));
-  if (!draft.files.every(({ path, content }) => safe(path, ledger) && safe(content, ledger))) return null;
+  if (!draft.files.every(({ path, content }) => safeSkillText(path, ledger) && safeSkillText(content, ledger)))
+    return null;
   return reviewUpload({
     source: "upload",
     files: draft.files.map(({ path, content }) => ({ path, data: toBase64(new TextEncoder().encode(content)) })),

@@ -130,6 +130,7 @@ import { ApprovalStateError, ApprovalStore } from "../permissions/approval-store
 import { modelAutoReviewer, type AutoReviewer, type ReviewAction } from "../permissions/auto-review";
 import { SecretLedger } from "../permissions/redaction";
 import { proactivityHooks, type BackgroundRunRequest, type BackgroundRunResult, type BotHandle } from "../seams";
+import { safeSkillText } from "../skills/safety";
 import { draftSkill } from "../skills/draft";
 import { skillInvocation } from "../skills/github";
 import { APPROVAL_LINE, Conversation, CONVERSATION_RETRY_SECONDS, SECRET_LINE } from "../surfaces/conversation";
@@ -1148,7 +1149,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         `Other Bots of the User: ${peers.map((b) => `${b.name} (${b.slug})${b.description ? `: ${b.description}` : ""}`).join("; ")}. Use delegate_task when one of them is clearly better at a task.`,
       );
     }
-    const skill = await this.skillPrompt(history, settings);
+    const skill = await this.skillPrompt(history, settings, active.ledger);
     if (skill) systemPrompts.push(skill);
     if (surface) {
       systemPrompts.push(surface.stored.systemPrompt);
@@ -2639,7 +2640,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             .first<{ source: string; commit_sha: string }>();
           return row?.source === "upload" ? row.commit_sha : null;
         },
-        skillScript: (slug, path, version) => this.skillScript(slug, path, version),
+        skillScript: (slug, path, version) => this.skillScript(slug, path, ledger, version),
       }),
     );
     tools.push(...teamTools(this.teamPort()));
@@ -2678,14 +2679,32 @@ export class BotAgent extends Agent<HarnessEnv> {
     return collectTools({ userId: this.ids.userId, botId: this.ids.botId, background }, tools);
   }
 
+  /** Check the complete file before truncation. The Vault can change after installation. */
+  private async safeSkillFile(key: string, fields: string[], ledger = new SecretLedger()) {
+    try {
+      const object = await this.env.R2.get(key);
+      if (!object) return null;
+      const text = await object.text();
+      ledger.addAll(await (await this.hub()).secretValuesForRedaction({ complete: true }));
+      return [...fields, text].every((field) => safeSkillText(field, ledger)) ? text : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** A Skill script from R2, only when the Skill is on and the reviewed install marked the file `isScript`. */
-  private async skillScript(slug: string, path: string, approvedVersion?: string): Promise<string | null> {
+  private async skillScript(
+    slug: string,
+    path: string,
+    ledger: SecretLedger | undefined,
+    approvedVersion?: string,
+  ): Promise<string | null> {
     if (this.settings().disabledSkills.includes(slug)) return null;
     const row = await this.env.DB.prepare(
-      "SELECT r2_prefix, files, source, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
+      "SELECT r2_prefix, name, files, source, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
     )
       .bind(this.ids.userId, slug)
-      .first<{ r2_prefix: string; files: string; source: string; commit_sha: string }>();
+      .first<{ r2_prefix: string; name: string; files: string; source: string; commit_sha: string }>();
     // A replacement between the guard and the R2 read cannot reuse the Approval.
     if ((row?.source === "upload" ? row.commit_sha : undefined) !== approvedVersion) return null;
     if (!row) return null;
@@ -2694,14 +2713,15 @@ export class BotAgent extends Agent<HarnessEnv> {
       isScript: boolean;
     }>;
     if (!files.some((f) => f.path === path && f.isScript)) return null;
-    const object = await this.env.R2.get(`${row.r2_prefix}${path}`);
-    return object ? (await object.text()).slice(0, 64_000) : null;
+    const text = await this.safeSkillFile(`${row.r2_prefix}${path}`, [row.name, slug, path], ledger);
+    return text?.slice(0, 64_000) ?? null;
   }
 
   /** `/slug` at the start of the newest User message loads that Skill's SKILL.md (scripts stay inert). */
   private async skillPrompt(
     history: Array<Pick<ChatMessage, "role" | "parts">>,
     settings: BotSettings,
+    ledger: SecretLedger,
   ): Promise<string | null> {
     const last = [...history].reverse().find((m) => m.role === "user");
     const text = last?.parts.find((p) => p.type === "text") as { content: string } | undefined;
@@ -2712,13 +2732,11 @@ export class BotAgent extends Agent<HarnessEnv> {
         .bind(this.ids.userId, call.slug)
         .first<{ r2_prefix: string; name: string }>();
       if (!row) return null;
-      const object = await this.env.R2.get(`${row.r2_prefix}SKILL.md`);
-      if (!object) return null;
-      const body = (await object.text()).slice(0, 32_000);
-      logEvent("info", "skill.invoked", { botId: this.ids.botId, skill: call.slug });
+      const manifest = await this.safeSkillFile(`${row.r2_prefix}SKILL.md`, [row.name, call.slug], ledger);
+      if (manifest === null) return null;
+      const body = manifest.slice(0, 32_000);
       return `The User invoked the Skill "${row.name}". Follow its instructions. Its scripts cannot run yet; describe what they would do instead.\n\n${body}`;
-    } catch (error) {
-      logEvent("warn", "skill.load_failed", { botId: this.ids.botId, ...errorFields(error) });
+    } catch {
       return null;
     }
   }
@@ -4812,7 +4830,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           const brain = resolveBrain(await hub.getModelSlots(), this.settings().brain);
           const ledger = new SecretLedger();
           ledger.addAll(await hub.secretValuesForRedaction({ complete: true }));
-          if (ledger.redact(name) !== name || redactLikelySecrets(name) !== name) return null;
+          if (!safeSkillText(name, ledger)) return null;
           const model = await this.modelFor(brain.main, ledger);
           const timezone = await hub.getTimezone().catch(() => "UTC");
           const payload = await draftSkill(model.adapter, task, ledger, (u) =>

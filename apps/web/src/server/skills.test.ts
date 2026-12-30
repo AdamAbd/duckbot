@@ -12,6 +12,8 @@ vi.mock("@duckbot/harness", () => ({
 }));
 
 const saveSkillReview = vi.fn();
+const makeSkill = vi.fn();
+const botStub = vi.fn(async () => ({ makeSkill }));
 const findExisting = vi.fn();
 const steps: string[] = [];
 const r2 = new Map<string, string>();
@@ -41,6 +43,9 @@ vi.mock("./env", () => ({
 }));
 
 vi.mock("./bots", () => ({
+  botBySlug: async () => ({ bot: { name: "Other" }, stub: { makeSkill } }),
+  botStub,
+  chiefOfStaff: async () => ({ id: "chief_id", role: "chief-of-staff", name: "Quill" }),
   NotFoundError: class NotFoundError extends Error {},
   hubStub: vi.fn(async () => ({ saveSkillReview })),
 }));
@@ -156,12 +161,21 @@ describe("installed Skills", () => {
     steps.length = 0;
     r2.set("old/SKILL.md", manifest("one")).set("old/run.sh", "echo 1");
     findExisting.mockReset().mockResolvedValue(ROW);
-    saveSkillReview.mockReset().mockResolvedValue(undefined);
+    saveSkillReview.mockReset().mockResolvedValue(true);
   });
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
+  it("uses the Chief of Staff even when the request selects another Bot", async () => {
+    makeSkill.mockResolvedValue(null);
+    await expect(reviewSkill("user_1", { source: "bot", bot: "other", task: "Write a report" })).rejects.toThrow(
+      "safe Skill",
+    );
+    expect(botStub).toHaveBeenCalledWith("user_1", "chief_id");
+    expect(makeSkill).toHaveBeenCalledWith("Write a report", "Quill");
+  });
+
   const later = (hours: number) => vi.setSystemTime(Date.now() + hours * 3_600_000);
 
   it("finds an update and asks GitHub one time in 6 hours", async () => {
@@ -393,7 +407,7 @@ describe("installed Skills", () => {
 
 describe("reviewSkill", () => {
   beforeEach(() => {
-    saveSkillReview.mockReset().mockResolvedValue(undefined);
+    saveSkillReview.mockReset().mockResolvedValue(true);
     findExisting.mockReset().mockResolvedValue(undefined);
   });
 
