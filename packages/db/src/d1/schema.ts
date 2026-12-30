@@ -404,6 +404,7 @@ export const skillStops = sqliteTable(
     repo: text("repo").notNull(),
     path: text("path").notNull(),
     reason: text("reason").notNull(),
+    previousReason: text("previous_reason"),
   },
   (t) => [primaryKey({ columns: [t.repo, t.path] })],
 );

@@ -536,7 +536,7 @@ export const API = {
   }),
   compareSkill: route({
     method: "GET",
-    path: "/api/admin/skills",
+    path: "/api/admin/skill-comparison",
     body: undefined,
     response: SkillComparison.nullable(),
     summary: "Compare a public Skill with a draft or the default branch (`?compare=id&target=id`).",
