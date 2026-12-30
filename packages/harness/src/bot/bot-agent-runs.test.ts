@@ -2965,6 +2965,26 @@ describe("Each Approval on Desk (#55)", () => {
   const saved = async (t: Awaited<ReturnType<typeof asked>>) =>
     (await t.bot.listApprovals()).find((a) => a.id === t.approval.id);
 
+  it.each(["pending", "approved"])("closes an Approval from before the Skill pin migration (%s)", async (status) => {
+    const t = await asked();
+    expect(t.turn("run_1")?.skillPins).toEqual([]);
+    if (status === "approved") t.db.update(schema.approvals).set({ status: "approved" }).run();
+    // Restore the schema that existed when this Turn requested Approval.
+    t.storage.sql.exec("ALTER TABLE turns DROP COLUMN skill_pins");
+    t.storage.sql.exec("DELETE FROM __duckbot_migrations WHERE tag = '0016_skill_pins'");
+    const bot = t.boot();
+    expect(t.turn("run_1")?.status).toBe("failed");
+    expect(await saved(t)).toMatchObject({ closedBy: "ended" });
+    expect(await bot.listApprovals("pending")).toHaveLength(0);
+    const again = t.boot();
+    expect(
+      (await again.listMessages())
+        .flatMap((m) => m.parts)
+        .filter((part) => part.type === "text" && part.content.includes("Send the request again")),
+    ).toHaveLength(1);
+    expect(t.db.select().from(schema.turns).all()).toHaveLength(1);
+  });
+
   it("shows an Approval from chat, with a push only when no Surface shows the chat", async () => {
     const closed = await asked();
     expect(closed.desk[0]).toMatchObject({
