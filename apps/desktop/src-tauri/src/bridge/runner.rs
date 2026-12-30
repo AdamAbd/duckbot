@@ -128,6 +128,7 @@ struct Session {
 }
 
 pub struct Runner {
+    server_scope: String,
     locator: AgentLocator,
     folders: Arc<FolderAllowlist>,
     sink: Sink,
@@ -189,8 +190,14 @@ fn stopped_early() -> BridgeError {
 }
 
 impl Runner {
-    pub fn new(locator: AgentLocator, folders: Arc<FolderAllowlist>, sink: Sink) -> Arc<Self> {
+    #[cfg(test)]
+    fn new(locator: AgentLocator, folders: Arc<FolderAllowlist>, sink: Sink) -> Arc<Self> {
+        Self::for_server(locator, folders, sink, "https://first.example")
+    }
+
+    pub fn for_server(locator: AgentLocator, folders: Arc<FolderAllowlist>, sink: Sink, origin: &str) -> Arc<Self> {
         Arc::new(Self {
+            server_scope: crate::server::scope(origin),
             locator,
             folders,
             sink,
@@ -312,7 +319,9 @@ impl Runner {
             }
             let home = self.locator.home.canonicalize().map_err(|_| not_allowed())?;
             let mut path = home;
-            for name in [".duckbot", "bots", id] {
+            // Never reuse a legacy folder whose server is unknown.
+            let scope = (!self.server_scope.is_empty()).then_some(["servers", self.server_scope.as_str()]);
+            for name in [".duckbot", "bots"].into_iter().chain(scope.into_iter().flatten()).chain([id]) {
                 path.push(name);
                 if !path.exists() {
                     std::fs::create_dir(&path).map_err(|_| not_allowed())?;
@@ -1172,6 +1181,29 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"canary-rep
         assert!(!seen.lock().unwrap().iter().any(|(n, _)| n == "usage.snapshot"));
     }
 
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn private_chat_rejects_links_to_another_server_and_keeps_the_allowlist_empty() {
+        let fx = fixture();
+        let servers = fx.repo.join(".duckbot/bots/servers");
+        let first = servers.join(crate::server::scope("https://first.example"));
+        let second = servers.join(crate::server::scope("https://second.example"));
+        std::fs::create_dir_all(&first).unwrap();
+        std::os::unix::fs::symlink(&first, &second).unwrap();
+        let (sink, _) = collect();
+        let runner = Runner::for_server(
+            fx.locator.clone(),
+            Arc::new(FolderAllowlist::in_memory()),
+            sink,
+            "https://second.example",
+        );
+        let mut req = start_payload("run_link", "claude-code", &fx.repo);
+        assert_eq!(runner.start(req.clone()).await.unwrap_err().code, ErrorCode::FolderNotAllowed);
+        req.project_dir = format!("@bot/{}", "a".repeat(64));
+        assert_eq!(runner.start(req).await.unwrap_err().code, ErrorCode::FolderNotAllowed);
+        assert!(!first.join("a".repeat(64)).exists());
+    }
+
     #[tokio::test]
     async fn private_chat_uses_native_account_without_project_or_git() {
         let fx = fixture();
@@ -1223,7 +1255,10 @@ cat >/dev/null
             ]})
         );
         assert!(!format!("{seen:?}").contains("private-account"));
-        assert!(fx.repo.join(".duckbot/bots").join("a".repeat(64)).is_dir());
+        let bots = fx.repo.join(".duckbot/bots");
+        let scope = crate::server::scope("https://first.example");
+        let root = if cfg!(target_os = "linux") { bots.join("servers").join(scope) } else { bots };
+        assert!(root.join("a".repeat(64)).is_dir());
     }
 
     #[tokio::test]

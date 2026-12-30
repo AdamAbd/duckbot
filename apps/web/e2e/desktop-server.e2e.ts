@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -49,7 +49,17 @@ it.skipIf(!app)("checks a second server without a session, then starts a clean D
     }).listen(port, "127.0.0.1"),
   );
   const profile = mkdtempSync(join(tmpdir(), "duckbot-server-"));
-  const surface = await openDesktopWindow(app, first, WINDOW, profile);
+  const cleanup = () => {
+    rmSync(profile, { recursive: true, force: true });
+    for (const server of servers) {
+      server.closeAllConnections();
+      server.close();
+    }
+  };
+  const surface = await openDesktopWindow(app, first, WINDOW, profile).catch((error: unknown) => {
+    cleanup();
+    throw error;
+  });
   const wait = (text: string) => until(surface, `document.body.innerText.includes(${JSON.stringify(text)})`, 8000);
   const click = async (name: string) => {
     await wait(name);
@@ -82,7 +92,11 @@ it.skipIf(!app)("checks a second server without a session, then starts a clean D
     await wait("Server address");
     await surface.type("#server-address", second);
     await shot("K33");
+    expect(existsSync(join(profile, "keyrings"))).toBe(true);
     await surface.js('window.__TAURI_INTERNALS__.invoke("auth_set_token",{token:"sample-old-session"})');
+    expect(
+      await surface.js('window.__TAURI_INTERNALS__.invoke("auth_get_token").then(t=>t==="sample-old-session")'),
+    ).toBe(true);
     for (const [result, label, id] of [
       ["invalid", "This address is not a Duck Bot server", "K35"],
       ["offline", "No answer", "K36"],
@@ -116,11 +130,6 @@ it.skipIf(!app)("checks a second server without a session, then starts a clean D
     await expect.poll(() => paths.includes("/api/me"), { timeout: 5000 }).toBe(true);
     expect(leaks).toEqual([]);
   } finally {
-    await surface.close();
-    rmSync(profile, { recursive: true, force: true });
-    for (const server of servers) {
-      server.closeAllConnections();
-      server.close();
-    }
+    await surface.close().finally(cleanup);
   }
 });

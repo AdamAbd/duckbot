@@ -6,6 +6,28 @@ import { PRODUCTION_API_URL } from "./config";
 import { createMemoryPlatform } from "./platform";
 import { Recovery, type RecoveryState } from "./recovery";
 
+const mcpState = `app.11111111-1111-4111-8111-111111111111.${"s".repeat(43)}`;
+
+vi.mock("@duckbot/features", async (original) => {
+  const { usePlatform } = await import("@duckbot/data");
+  return {
+    ...(await original<typeof import("@duckbot/features")>()),
+    DesktopAlerts() {
+      const platform = usePlatform();
+      const open = (origin: string) => {
+        const params = new URLSearchParams({ state: mcpState, redirect_uri: origin + "/api/mcp/callback" });
+        return platform.openExternal("https://vendor.example/authorize?" + params, "mcp").catch(() => {});
+      };
+      return (
+        <>
+          <button onClick={() => open(PRODUCTION_API_URL)}>Open MCP</button>
+          <button onClick={() => open("https://previous.example")}>Other MCP</button>
+        </>
+      );
+    },
+  };
+});
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -89,13 +111,18 @@ describe("Desktop sign-in", () => {
     const { fetchSpy, send } = start("sample-desktop-session");
     await waitFor(() => expect(fetchSpy).toHaveBeenCalled());
     const finishes = () => fetchSpy.mock.calls.filter(([url]) => String(url).endsWith("/api/mcp/sign-ins"));
-    const state = `app.11111111-1111-4111-8111-111111111111.${"s".repeat(43)}`;
-    await waitFor(() => {
-      send(`duckbot://mcp/callback?state=${state}&code=c1&iss=https%3A%2F%2Fauth.example.com&next=https://other.test`);
-      expect(finishes()).not.toHaveLength(0);
+    const link = `duckbot://mcp/callback?state=${mcpState}&code=c1&iss=https%3A%2F%2Fauth.example.com&next=https://other.test`;
+    fireEvent.click(await screen.findByText("Other MCP"));
+    await act(async () => send(link));
+    expect(finishes()).toHaveLength(0);
+    fireEvent.click(screen.getByText("Open MCP"));
+    await act(async () => {
+      send(link);
+      send(link);
     });
+    expect(finishes()).toHaveLength(1);
     const [, init] = finishes()[0]!;
-    expect(JSON.parse(String(init!.body))).toEqual({ state, code: "c1", iss: "https://auth.example.com" });
+    expect(JSON.parse(String(init!.body))).toEqual({ state: mcpState, code: "c1", iss: "https://auth.example.com" });
     expect(new Headers(init!.headers).get("authorization")).toBe("Bearer sample-desktop-session");
     const before = finishes().length;
     send("duckbot://mcp/callback?state=wrong&code=c1");

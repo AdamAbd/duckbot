@@ -65,7 +65,7 @@ export function useSignIn(onDone: (id: string) => void) {
   const open = () => {
     if (!signIn) return;
     setOpened(true);
-    platform.openExternal(signIn.authorizationUrl).catch((e: unknown) => {
+    platform.openExternal(signIn.authorizationUrl, "mcp").catch((e: unknown) => {
       stop();
       setError(errorMessage(e));
     });
