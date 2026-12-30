@@ -154,7 +154,9 @@ it("shows what the Skill can do, its files, Bots, source, version and date", asy
   expect(await screen.findByText("1.2, commit 4f2c9a1")).toBeTruthy();
   for (const text of ["Read", "Run code", "scripts/collect.py", "github.com/acme/skills/weekly-report"])
     expect(screen.getByText(text)).toBeTruthy();
-  expect(screen.getByText("Runs a script on a Computer. Your Policy controls Approval.")).toBeTruthy();
+  expect(
+    screen.getByText("Can run a script on a Computer even without a slash command. Your Policy controls Approval."),
+  ).toBeTruthy();
   expect(screen.getByText("3 December 2026")).toBeTruthy();
   expect(screen.getByText("Update 1.3 is ready")).toBeTruthy();
   expect(screen.getByText("Changes one script")).toBeTruthy();
@@ -397,6 +399,8 @@ it("opens a fresh Skill chat and waits for the User to install the reviewed file
   expect(reviewSkill).toHaveBeenCalledWith({ source: "bot", bot: "research", task: "Write a weekly report" });
   expect(href.current).toBe("/tasks?settings=skills&add=make&review=weekly-report");
   expect(screen.getByText(/Made by Research Bot/)).toBeTruthy();
-  expect(screen.getByText("Runs a script on a Computer. Always requires your Approval.")).toBeTruthy();
+  expect(
+    screen.getByText("Can run a script on a Computer even without a slash command. Always requires your Approval."),
+  ).toBeTruthy();
   expect(installSkill).not.toHaveBeenCalled();
 });

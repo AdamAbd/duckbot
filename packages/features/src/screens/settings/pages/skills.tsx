@@ -756,7 +756,7 @@ const CAPABILITY_COPY: Record<ActionClass, string> = {
   read: "Looks things up in your Apps and files.",
   write: "Creates and edits. Your Policy decides if it asks.",
   send: "Email, chat and posts. Your Policy decides if it asks.",
-  execute: "Runs a script on a Computer. Your Policy controls Approval.",
+  execute: "Can run a script on a Computer even without a slash command. Your Policy controls Approval.",
   spend: "Requires your Approval unless your Policy blocks spending.",
   destructive: `${DELETE_DESCRIPTION} Requires your Approval.`,
 };
@@ -816,7 +816,7 @@ function Capabilities({
               title: ACTION_CLASS_LABELS[c],
               description:
                 upload && c === "execute"
-                  ? "Runs a script on a Computer. Always requires your Approval."
+                  ? "Can run a script on a Computer even without a slash command. Always requires your Approval."
                   : CAPABILITY_COPY[c],
               ...(added.includes(c) ? { value: "New", valueTone: "warning" as const } : {}),
             }))
