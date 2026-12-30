@@ -14,7 +14,8 @@ vi.mock("@duckbot/harness", () => ({
 
 const catalogVersion = vi.fn();
 const publishedSkill = vi.fn();
-vi.mock("./skill-catalog", () => ({ catalogVersion, publishedSkill }));
+const catalogUpdate = vi.fn();
+vi.mock("./skill-catalog", () => ({ catalogVersion, publishedSkill, catalogUpdate }));
 
 const saveSkillReview = vi.fn();
 const getSettings = vi.fn();
@@ -173,6 +174,7 @@ describe("installed Skills", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     catalogVersion.mockReset().mockResolvedValue(null);
     publishedSkill.mockReset().mockResolvedValue(null);
+    catalogUpdate.mockReset();
     kv.clear();
     r2.clear();
     steps.length = 0;
@@ -184,6 +186,21 @@ describe("installed Skills", () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
+  it("offers and reviews only the published version even when HEAD moves", async () => {
+    const { refs } = fakeGitHub({
+      ["acme/skills@" + NEW]: { sha: NEW, files: { "demo/SKILL.md": manifest("safe") } },
+      "acme/skills@HEAD": { sha: NEWEST, files: { "demo/SKILL.md": manifest("unpublished") } },
+    });
+    const entry = { id: "pin", repo: ROW.repo, path: ROW.path, commitSha: NEW, checks: [] };
+    catalogUpdate.mockResolvedValue(entry);
+    expect(await listSkillUpdates("user_1")).toMatchObject([{ commitSha: NEW }]);
+    expect(await reviewSkillUpdate("user_1", "demo")).toMatchObject({ commitSha: NEW, catalog: entry, ref: null });
+    expect(refs).toEqual([NEW, NEW]);
+    catalogUpdate.mockResolvedValue(null);
+    expect(await listSkillUpdates("user_1")).toEqual([]);
+    await expect(reviewSkillUpdate("user_1", "demo")).rejects.toThrow(/catalog/i);
+  });
+
   it("stops an update when the fixed version fails a check after review", async () => {
     upstream(NEW, { "SKILL.md": manifest("changed") });
     const review = await reviewSkillUpdate("user_1", "demo");

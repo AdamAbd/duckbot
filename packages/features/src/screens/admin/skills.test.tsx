@@ -105,3 +105,56 @@ it("warns when a live Skill loses a result and still saves the remaining checks"
     }),
   );
 });
+
+it("shows changed lines and clears old checks for a new Skill version", async () => {
+  const live = {
+    id: "first",
+    revision: 1,
+    status: "live",
+    name: "Demo",
+    description: "Read files",
+    publisher: "acme",
+    repo: "acme/tools",
+    path: "demo",
+    commitSha: "a".repeat(40),
+    actions: ["read"],
+    fileCount: 1,
+    bytes: 45,
+    topic: "Files",
+    rank: 1,
+    installs: 23,
+    stars: null,
+    checks: [{ name: "Socket", result: "pass", date: "2026-12-30" }],
+  };
+  const draft = { ...live, id: "second", status: "draft", checks: [], commitSha: "b".repeat(40) };
+  const comparison = {
+    commitSha: draft.commitSha,
+    files: [
+      {
+        path: "SKILL.md",
+        kind: "changed",
+        chunks: [
+          { added: false, text: "Remove me" },
+          { added: true, text: "Read me" },
+        ],
+      },
+    ],
+  };
+  const call = vi.fn(async (name: string) =>
+    name === "adminSkills" ? [live] : name === "compareSkill" ? comparison : draft,
+  );
+  render(
+    <Providers client={fakeClient({ call })}>
+      <AdminSkills />
+    </Providers>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Demo" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+  await screen.findByText("What changed");
+  expect(screen.getByText(/Remove me/)).toBeTruthy();
+  expect(screen.getByText(/Read me/)).toBeTruthy();
+  expect((screen.getByRole("combobox", { name: "Socket" }) as HTMLSelectElement).value).toBe("");
+  expect(call).toHaveBeenCalledWith("changeCatalog", {
+    body: { action: "create", repo: live.repo, path: live.path, commitSha: draft.commitSha },
+  });
+});
