@@ -125,7 +125,7 @@ export async function addCopy(userId: string, id: string, input: RouteBody<"addC
   const slug = (slugify(name).slice(0, 48).replace(/-+$/, "") || "bot") + "-" + botId.slice(-10);
   const stub = await botStub(userId, botId);
   try {
-    await stub.configureCopy({
+    const expiresAt = await stub.configureCopy({
       name,
       instructions: version.instructions,
       skills: version.skills,
@@ -137,7 +137,7 @@ export async function addCopy(userId: string, id: string, input: RouteBody<"addC
       db
         .insert(bots)
         .values({
-          id: sql<string>`CASE WHEN ${liveShare(id)} = ${row.snapshot} AND ${exists(owner)} THEN ${botId} END`,
+          id: sql<string>`CASE WHEN ${liveShare(id)} = ${row.snapshot} AND ${exists(owner)} AND unixepoch('subsecond') * 1000 < ${expiresAt} THEN ${botId} END`,
           userId,
           slug,
           name,

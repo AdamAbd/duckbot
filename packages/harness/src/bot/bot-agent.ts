@@ -3062,8 +3062,11 @@ export class BotAgent extends Agent<HarnessEnv> {
     apps: string[];
     skills: SharedSkill[];
     routines: Pick<Routine, "title" | "prompt" | "schedule" | "timezone">[];
-  }): Promise<void> {
-    if (this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get()) return;
+  }): Promise<number> {
+    if (this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get()) return 0;
+    const expiresAt = this.clock.now().getTime() + 10 * 60_000;
+    // Install the cleanup alarm before storing any of the maker's text.
+    await this.schedule(new Date(expiresAt + 1000), "expireStagedCopy", { expiresAt });
     const { name, instructions, skills, apps, routines } = input;
     this.db.insert(schema.settings).values({ key: "name", value: name, updatedAt: this.clock.now().getTime() }).run();
     this.saveSettings({
@@ -3074,6 +3077,23 @@ export class BotAgent extends Agent<HarnessEnv> {
       disabledSkills: skills.map((skill) => skill.slug),
     });
     for (const routine of routines) this.proactivity().addPausedRoutine(routine);
+    return expiresAt;
+  }
+
+  /** An interrupted Add can leave a Bot without an owner row. D1 rejects late inserts. */
+  async expireStagedCopy({ expiresAt }: { expiresAt: number }): Promise<void> {
+    const retry = await this.schedule(300, "expireStagedCopy", { expiresAt });
+    if (this.clock.now().getTime() <= expiresAt) return;
+    const { userId, botId } = this.ids;
+    try {
+      const saved = await this.env.DB.prepare("SELECT id FROM bots WHERE user_id = ? AND id = ?")
+        .bind(userId, botId)
+        .first();
+      if (saved) await this.cancelSchedule(retry.id);
+      else await this.eraseForAccount();
+    } catch {
+      // Keep one retry. A failed D1 lookup must never delete a Bot.
+    }
   }
 
   /** A confirmed review grants only this Skill. Parallel reviews cannot turn another Skill back on. */

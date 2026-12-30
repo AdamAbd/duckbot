@@ -2457,6 +2457,35 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
     expect(w.services.state.composioExecutions).toEqual([]);
   });
 
+  it("cleans up an interrupted Add after its deadline and keeps a committed Bot", async () => {
+    const bot = setup().boot();
+    const destroy = vi.fn(async () => {});
+    const find = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("D1 unavailable"))
+      .mockResolvedValueOnce({ id: "bot_1" })
+      .mockResolvedValueOnce(null);
+    const bind = vi.fn(() => ({ first: find }));
+    Object.assign(bot, {
+      clock: fakeClock("2026-12-29T12:00:00Z"),
+      destroy,
+      env: { DB: { prepare: () => ({ bind }) } },
+    });
+    const schedule = vi.spyOn(bot, "schedule");
+    const expiresAt = await bot.configureCopy({ name: "New", instructions: "", apps: [], skills: [], routines: [] });
+    expect(expiresAt).toBe(Date.parse("2026-12-29T12:10:00Z"));
+    expect(schedule).toHaveBeenCalledWith(expect.any(Date), "expireStagedCopy", { expiresAt });
+    Object.assign(bot, { clock: fakeClock("2026-12-29T12:11:00Z") });
+    await bot.expireStagedCopy({ expiresAt });
+    expect(destroy).not.toHaveBeenCalled();
+    expect(schedule).toHaveBeenCalledTimes(2);
+    await bot.expireStagedCopy({ expiresAt });
+    expect(bind).toHaveBeenCalledWith("user_1", "bot_1");
+    expect(destroy).not.toHaveBeenCalled();
+    await bot.expireStagedCopy({ expiresAt });
+    expect(destroy).toHaveBeenCalledOnce();
+  });
+
   it("imports a fixed version once with no active Routine or Skill", async () => {
     const { bot } = await world();
     Object.assign(bot, { clock: fakeClock("2026-12-29T12:00:00Z") });
