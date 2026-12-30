@@ -18,6 +18,7 @@ export interface SurfaceDriver {
   enter(): Promise<void>;
   key(key: "Tab" | "Escape"): Promise<void>;
   screenshot(): Promise<string>;
+  resize?(size: typeof WINDOW): Promise<void>;
   /** Ask the browser for the names it exposes to assistive technology. */
   controls(): Promise<{ count: number; unnamed: string[] }>;
   browser: string;
@@ -248,6 +249,9 @@ export async function openDesktopWindow(
     enter: () => keys("\uE007"),
     key: (name) => keys(name === "Tab" ? "\uE004" : "\uE00C"),
     screenshot: () => call<string>("GET", "/screenshot"),
+    async resize(size) {
+      await call("POST", "/window/rect", { x: 0, y: 0, ...size });
+    },
     async controls() {
       const elements = await call<Record<string, string>[]>("POST", "/execute/sync", {
         script: `return [...document.querySelectorAll('button,input,a[href],select,textarea,[role=button],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=textbox],[role=combobox],[role=slider]')]

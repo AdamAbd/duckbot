@@ -105,6 +105,9 @@ it.skipIf(!app)("checks a second server without a session, then starts a clean D
     await click("Check");
     await wait("Use this server?");
     await shot("K34");
+    await surface.resize?.({ width: 900, height: 600 });
+    await shot("K34-narrow");
+    expect(await surface.js("document.body.scrollWidth <= innerWidth")).toBe(true);
     expect(paths.every((path) => path === "/api/health")).toBe(true);
     await surface.js(
       `setTimeout(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==="Use this server").click(),100)`,

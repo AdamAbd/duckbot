@@ -139,14 +139,21 @@ fn pair_body(key: &DeviceKey, cfg: &BridgeConfig) -> Value {
 }
 
 impl Bridge {
-    pub fn new(cfg: BridgeConfig, keys: DeviceKeyStore, token: TokenFn, ui: UiSink) -> Arc<Self> {
+    pub fn new(mut cfg: BridgeConfig, keys: DeviceKeyStore, token: TokenFn, ui: UiSink) -> Arc<Self> {
+        if cfg!(target_os = "linux") {
+            cfg.data_dir.push(crate::server::scope(&cfg.api_origin));
+        }
         let folders = Arc::new(FolderAllowlist::load(cfg.data_dir.join("bridge-folders.json")));
         let persisted = std::fs::read(cfg.data_dir.join("bridge.json"))
             .ok()
             .and_then(|b| serde_json::from_slice::<Persisted>(&b).ok())
             .filter(|p| p.desktop_id.as_deref().is_none_or(protocol::is_desktop_id))
             .unwrap_or_default();
-        let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(15)).build().expect("http client");
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(15))
+            .build()
+            .expect("http client");
         let bridge = Arc::new(Self {
             cfg,
             keys,

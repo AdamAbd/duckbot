@@ -19,6 +19,9 @@ The WebView and Bridge use the same origin.
 Each server has separate Keychain entries and a separate folder list.
 Earlier Linux builds did not record the origin of the token or Pairing.
 After an upgrade, the User must sign in and pair again.
+Desktop does not reconnect the old Pairing.
+The old server can still show an offline Desktop.
+To remove that entry, open `Settings` → `Computers` on the old server and select `Remove`.
 
 ## Build Matrix
 

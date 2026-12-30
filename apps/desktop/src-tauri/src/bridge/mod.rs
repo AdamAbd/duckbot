@@ -98,11 +98,10 @@ fn agent_label(agent: protocol::Agent) -> &'static str {
 /// Create the Bridge, manage it, and reconnect if this Desktop is already paired.
 pub fn install<R: Runtime>(app: &tauri::App<R>, api_override: Option<&str>) -> tauri::Result<()> {
     let handle = app.handle().clone();
-    let api_origin = api_origin(api_override);
-    let data_dir = app.path().app_data_dir()?.join(crate::server::scope(&api_origin));
+    let data_dir = app.path().app_data_dir()?;
     let cfg = BridgeConfig {
         data_dir,
-        api_origin,
+        api_origin: api_origin(api_override),
         app_version: app.package_info().version.to_string(),
         device_name: device_name(),
         locator: AgentLocator::from_env(),
