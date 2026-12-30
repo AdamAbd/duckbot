@@ -49,12 +49,13 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
         );
         await hub.recordCodingAgentSnapshot(snapshot);
       },
-      saveName: async (desktopId, name) => {
-        // A failure must not stop the connection. The next connection saves the name.
-        await env.DB.prepare("UPDATE desktops SET name = ?1 WHERE id = ?2 AND name <> ?1")
-          .bind(name, desktopId)
+      saveDevice: async (desktopId, name, platform) => {
+        // Retry on the next connection if D1 is unavailable.
+        await env.DB.prepare(`UPDATE desktops SET name = COALESCE(?1, name), platform = COALESCE(?2, platform)
+          WHERE id = ?3 AND revoked_at IS NULL AND (name <> ?1 OR platform <> ?2)`)
+          .bind(name ?? null, platform ?? null, desktopId)
           .run()
-          .catch((error: unknown) => logEvent("warn", "relay.name_failed", errorFields(error)));
+          .catch((error: unknown) => logEvent("warn", "relay.device_failed", errorFields(error)));
       },
       onDesktopOnline: async (botNames) => {
         for (const botName of botNames) {

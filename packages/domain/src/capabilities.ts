@@ -85,6 +85,27 @@ export function suggestMcpActionClass(
 
 export const DEFAULT_COMPUTER_AUTO_PAUSE_MINUTES = 30;
 
+export const DesktopPlatform = z.enum(["macos", "windows", "linux"]);
+
+/** Missing fields mean that this connection has no support for the function. */
+export const ComputerCapabilities = z.object({
+  screenView: z.boolean().optional(),
+  screenInput: z.boolean().optional(),
+  terminal: z.boolean().optional(),
+  runOutput: z.boolean().optional(),
+});
+export type ComputerCapabilities = z.infer<typeof ComputerCapabilities>;
+
+export function availableCapabilities(report: ComputerCapabilities = {}, disabled = "") {
+  const off = new Set(disabled.split(",").map((item) => item.trim()));
+  return {
+    screenView: report.screenView === true && !off.has("screenView"),
+    screenInput: report.screenInput === true && !off.has("screenInput"),
+    terminal: report.terminal === true && !off.has("terminal"),
+    runOutput: report.runOutput === true && !off.has("runOutput"),
+  };
+}
+
 export const Computer = z.object({
   id: Id,
   provider: z.literal("instabox"),
@@ -104,7 +125,7 @@ export const Desktop = z.object({
   id: Id,
   /** Device name, for example `MacBook Pro`. */
   name: z.string().min(1).max(80),
-  platform: z.enum(["macos", "windows", "linux"]),
+  platform: DesktopPlatform,
   /** Hash of the Ed25519 public key; D1 stores hashes only. */
   publicKeyHash: z.string(),
   online: z.boolean().default(false),

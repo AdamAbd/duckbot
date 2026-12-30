@@ -284,6 +284,7 @@ function DesktopSection({ desktop }: { desktop: DesktopView }) {
       media: <Icon as={Laptop} className="size-4" />,
       title: desktop.name,
       description: presence,
+      value: { macos: "macOS", windows: "Windows", linux: "Linux" }[desktop.platform],
       actions: (
         <Button variant="outline" size="sm" aria-label={`Remove ${desktop.name}`} onClick={() => setConfirm(true)}>
           Remove

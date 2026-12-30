@@ -41,6 +41,7 @@ export interface RelaySocketAttachment {
   desktopId: string;
   nonce: string;
   authed: boolean;
+  capabilities?: DesktopView["capabilities"];
   connectedAt: number;
 }
 
@@ -72,8 +73,7 @@ export interface RelayPorts {
   now(): number;
   deliverToBot(botName: string, event: RelayRunEvent): Promise<void>;
   recordUsage(snapshot: CodingAgentUsageSnapshot): Promise<void>;
-  /** The Desktop said its name at connect. D1 keeps the same name for the account. */
-  saveName(desktopId: string, name: string): Promise<void>;
+  saveDevice(desktopId: string, name?: string, platform?: DesktopView["platform"]): Promise<void>;
   /** A Desktop came online: Bots run Catch-up (Missed Runs). */
   onDesktopOnline(botNames: string[]): Promise<void>;
   verify(publicKeyB64: string, message: string, signatureB64: string): Promise<boolean>;
@@ -269,7 +269,8 @@ export class RelayCore {
   private toView(d: DeviceRow): DesktopView {
     const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
     // The runtime answers the pings, so `last_seen_at` can be older than the last ping.
-    const pings = this.socketsOf(d.desktop_id).map((s) => this.p.lastPing(s) ?? 0);
+    const sockets = this.socketsOf(d.desktop_id);
+    const pings = sockets.map((s) => this.p.lastPing(s) ?? 0);
     const lastSeen = Math.max(d.last_seen_at ?? 0, ...pings) || null;
     const parse = <T>(json: string | null, fallback: T): T => {
       try {
@@ -281,7 +282,8 @@ export class RelayCore {
     return {
       id: d.desktop_id,
       name: d.name,
-      platform: (d.platform as DesktopView["platform"]) ?? "macos",
+      platform: d.platform as DesktopView["platform"],
+      capabilities: sockets[0]?.attachment()?.capabilities,
       appVersion: d.app_version,
       presence: this.presenceOf(d.desktop_id),
       pairedAt: new Date(d.paired_at).toISOString(),
@@ -433,14 +435,15 @@ export class RelayCore {
     for (const other of this.socketsOf(att.desktopId)) {
       if (other !== socket) other.close(BridgeCloseCode.replaced, "replaced");
     }
-    socket.setAttachment({ ...att, nonce: "", authed: true });
+    socket.setAttachment({ ...att, nonce: "", authed: true, capabilities: hello.capabilities });
     const now = this.p.now();
     this.p.sql.exec(
-      "UPDATE devices SET last_seen_at = ?, presence = 'online', presence_at = ?, app_version = ?, name = COALESCE(?, name) WHERE desktop_id = ?",
+      "UPDATE devices SET last_seen_at = ?, presence = 'online', presence_at = ?, app_version = ?, name = COALESCE(?, name), platform = COALESCE(?, platform) WHERE desktop_id = ?",
       now,
       now,
       hello.appVersion,
       hello.name ?? null,
+      hello.platform ?? null,
       att.desktopId,
     );
     socket.send(
@@ -454,7 +457,7 @@ export class RelayCore {
     );
     logEvent("info", "relay.online", { count: hello.activeRuns.length });
     // Without a wait: a Run that starts now is not in `activeRuns`.
-    if (hello.name) void this.p.saveName(att.desktopId, hello.name);
+    if (hello.name || hello.platform) void this.p.saveDevice(att.desktopId, hello.name, hello.platform);
     // Runs this relay thinks are active but the daemon does not: they ended while offline.
     await this.failRuns(att.desktopId, new Set(hello.activeRuns), "offline");
     // Runs that ended here while this Desktop was offline (a stop, or a deleted Bot): stop them.

@@ -1,4 +1,5 @@
 import {
+  availableCapabilities,
   ComputerColor,
   DEFAULT_COMPUTER_AUTO_PAUSE_MINUTES,
   type ComputerStatus,
@@ -95,6 +96,7 @@ export class ComputerService {
       account: this.d.account ?? "PRIMARY",
       folder: row?.folder ?? "work",
       hasKey: client !== null,
+      capabilities: availableCapabilities(),
       status,
       ...(problem ? { problem } : {}),
       computer: row

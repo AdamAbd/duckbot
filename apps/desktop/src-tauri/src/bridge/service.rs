@@ -133,7 +133,7 @@ fn pair_body(key: &DeviceKey, cfg: &BridgeConfig) -> Value {
     json!({
         "publicKey": key.public_key_b64url(),
         "name": protocol::truncate(&cfg.device_name, 80),
-        "platform": "macos",
+        "platform": std::env::consts::OS,
         "appVersion": protocol::truncate(&cfg.app_version, 40),
     })
 }

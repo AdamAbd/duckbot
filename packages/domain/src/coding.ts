@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AgentLogin, AllowedFolder, BridgeAuth, DetectedAgent, SessionEventType } from "./bridge";
-import { DEFAULT_COMPUTER_AUTO_PAUSE_MINUTES } from "./capabilities";
+import { ComputerCapabilities, DesktopPlatform, DEFAULT_COMPUTER_AUTO_PAUSE_MINUTES } from "./capabilities";
 import { Id, Timestamp } from "./ids";
 import { CodingAgent, type AuthMode } from "./vendor-policy";
 
@@ -246,7 +246,8 @@ export const DesktopView = z.object({
   id: Id,
   name: z.string(),
   color: computerColor,
-  platform: z.enum(["macos", "windows", "linux"]),
+  platform: DesktopPlatform,
+  capabilities: ComputerCapabilities.optional(),
   appVersion: z.string().nullable(),
   presence: DesktopPresence,
   pairedAt: Timestamp,
@@ -274,6 +275,7 @@ export function instaboxSecret(account = "PRIMARY") {
   return account === "PRIMARY" ? "INSTABOX_API_KEY" : "INSTABOX_API_KEY_" + SandboxAccount.parse(account);
 }
 export const ComputerView = z.object({
+  capabilities: ComputerCapabilities.optional(),
   account: SandboxAccount.optional(),
   folder: SandboxFolder.optional(),
   /** True when the Instabox API key is in Vault. */
