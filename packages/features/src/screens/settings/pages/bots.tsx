@@ -30,7 +30,7 @@ export function BotsBar({ params, open }: Pick<SettingsPageProps, "params" | "op
   return (
     <>
       <SearchField
-        className="h-11 rounded-full border-transparent bg-sidebar-accent md:h-10"
+        className="h-11 rounded-control! border-transparent bg-sidebar-accent md:h-10"
         placeholder={narrow ? "Search Bots" : "Search your Bots"}
         value={params["q"] ?? ""}
         onChange={(value) => open({ q: value }, { replace: true })}
@@ -56,7 +56,7 @@ export function YourBotsPage({ params, open }: SettingsPageProps) {
   const query = q.trim().toLowerCase();
   const matches = bots.data.filter((bot) => bot.name.toLowerCase().includes(query));
   return (
-    <Box className="flex flex-col gap-6">
+    <Box className="flex flex-col gap-6 md:pt-1">
       {narrow ? null : (
         <Box className="flex flex-row items-center gap-2">
           <BotsBar params={params} open={open} />
@@ -103,7 +103,7 @@ export function YourBotPage({ params, open }: SettingsPageProps) {
       {!bot ? (
         <InlineEmpty title="This Bot is gone" description="Choose another Bot in Your Bots." />
       ) : (
-        <Box className="flex flex-col gap-6">
+        <Box className="flex flex-col gap-6 md:pt-1">
           <DetailHeader
             title={bot.name}
             description={bot.description}
