@@ -596,7 +596,8 @@ export function createFakeServices(
     const commit = /^\/repos\/([^/]+)\/([^/]+)\/commits\/([^/]+)$/.exec(path);
     if (commit) {
       if (!["acme", "fork"].includes(commit[1]!) || commit[2] !== "skills") return json({ message: "Not Found" }, 404);
-      if (commit[3] === FAKE_SKILL_SHA || commit[3] === state.skillSha) return json({ sha: commit[3] });
+      if (commit[3] === FAKE_SKILL_SHA || commit[3] === FAKE_SKILL_NEXT_SHA || commit[3] === state.skillSha)
+        return json({ sha: commit[3] });
       if (!["HEAD", "main", "v1"].includes(commit[3]!)) return json({ message: "No commit found for SHA" }, 422);
       return json({ sha: state.skillSha });
     }
