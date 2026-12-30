@@ -1,5 +1,5 @@
 import { useBotSettings, useSkillChecks, useSkills } from "@duckbot/data";
-import type { Bot } from "@duckbot/domain";
+import { matchesSkillReview, type Bot } from "@duckbot/domain";
 import { Box, Icon, ListSection, Switch, Text } from "@duckbot/ui";
 import { Plus } from "lucide-react";
 import { CopiedSkills } from "../../bots/copy-setup";
@@ -28,18 +28,24 @@ export function BotSkillsView({ bot, onMore }: { bot: Bot; onMore: () => void })
         <ListSection
           items={skills.data
             .filter((skill) => !s.copy?.skills.some((pending) => pending.slug === skill.slug))
-            .map((skill) => ({
-              id: skill.slug,
-              title: skill.name,
-              description: `${publisher(skill)}${updateFor(skill, checks.data?.updates) ? " · Update ready" : ""}`,
-              actions: (
-                <Switch
-                  aria-label={skill.name}
-                  checked={!s.disabledSkills.includes(skill.slug)}
-                  onCheckedChange={(on: boolean) => toggle(skill.slug, on)}
-                />
-              ),
-            }))}
+            .map((skill) => {
+              const matches = matchesSkillReview(s, skill);
+              return {
+                id: skill.slug,
+                title: skill.name,
+                description: matches
+                  ? `${publisher(skill)}${updateFor(skill, checks.data?.updates) ? " · Update ready" : ""}`
+                  : "Off · The installed version differs from the version you reviewed.",
+                actions: (
+                  <Switch
+                    aria-label={skill.name}
+                    disabled={!matches}
+                    checked={matches && !s.disabledSkills.includes(skill.slug)}
+                    onCheckedChange={(on: boolean) => toggle(skill.slug, on)}
+                  />
+                ),
+              };
+            })}
         />
       ) : null}
       {optimistic.error ? <Text className="text-sm text-destructive">{errorMessage(optimistic.error)}</Text> : null}

@@ -7,7 +7,7 @@ import {
   type RouteBody,
   type RouteResponse,
 } from "@duckbot/data";
-import { APP_CATALOG, appName, type Bot } from "@duckbot/domain";
+import { APP_CATALOG, allowsSkillVersion, appName, type Bot } from "@duckbot/domain";
 import { ActionDialog, Box, Button, Icon, ListCard, ListRow, SectionHeader, copyText, toast } from "@duckbot/ui";
 import { BookOpen, RefreshCw, Link, ShieldCheck, Share, UserRound, X, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -104,7 +104,7 @@ function ShareDialog({
   const settings = useBotSettings(bot.slug);
   const routines = useRoutines({ bot: bot.slug });
   const enabled = skills.data?.filter(
-    (skill) => skill.source !== "upload" && !settings.data?.disabledSkills.includes(skill.slug),
+    (skill) => skill.source !== "upload" && settings.data && allowsSkillVersion(settings.data, skill),
   );
   const [search, setSearch] = useState("");
   const [apps, setApps] = useState<string[]>(update?.apps ?? []);

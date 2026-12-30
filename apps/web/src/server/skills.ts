@@ -1,5 +1,6 @@
 import {
   sameSkillOrigin,
+  sameSkillPin,
   skillVersion,
   type Skill,
   type SkillChecks,
@@ -282,14 +283,7 @@ export async function installSkill(
   // A review from before Duck Bot saved the branch does not say which one it read.
   if (review.ref === undefined) return null;
   const existing = await findSkill(userId, review.slug);
-  if (keepInstalled && existing) {
-    return existing.commitSha === review.commitSha &&
-      existing.repo === review.repo &&
-      existing.path === review.path &&
-      existing.source === review.source
-      ? toSkill(existing)
-      : null;
-  }
+  if (keepInstalled && existing) return sameSkillPin(existing, review) ? toSkill(existing) : null;
   const installed = existing?.commitSha ?? null;
   if (installed !== review.updatesCommitSha && installed !== review.commitSha) return null;
   if (existing && !sameSkillOrigin(existing, review)) {
