@@ -1,4 +1,16 @@
-import { agentNeedsDesktop, CodingAgent, type DetectedAgent, type AgentChoice, type AgentPlace } from "@duckbot/domain";
+import {
+  interactiveBrain,
+  computerAssignment,
+  type BotSettings,
+  type ComputerView,
+  type DesktopView,
+  type ModelSlots,
+  agentNeedsDesktop,
+  CodingAgent,
+  type DetectedAgent,
+  type AgentChoice,
+  type AgentPlace,
+} from "@duckbot/domain";
 import { codedError } from "../hub/errors";
 
 export function disabledAgents(value: string = "{}"): CodingAgent[] {
@@ -60,6 +72,29 @@ export async function claimAgent(db: D1Database, userId: string, id: string, age
     .bind(id, userId, "$." + agent, "$.revision_" + agent)
     .run();
   return result.meta.changes === 1;
+}
+
+export async function assertAgentUnused(
+  agent: CodingAgent,
+  source: DesktopView | ComputerView,
+  slots: ModelSlots,
+  bots: { name: string; busy: boolean; settings: BotSettings }[],
+  listDesktops: () => Promise<DesktopView[]>,
+) {
+  const busy = bots.find((b) => b.busy);
+  if (busy) throw codedError("conflict", "Stop the Run of " + busy.name + " first.");
+  // Main can move to another Desktop while the route reads Computers or checks the Bots.
+  // Resolve the default from the same relay as a Main save, immediately before the revision check.
+  const needsDefault =
+    "presence" in source &&
+    bots.some(({ settings }) => {
+      if (settings.execution !== "desktop" || settings.desktopId) return false;
+      const choice = interactiveBrain(slots, settings.brain);
+      return choice.agent === agent && !choice.agentComputer;
+    });
+  const desktops = needsDefault ? await listDesktops() : [];
+  const main = bots.find((b) => computerAssignment(b.settings, slots, source, desktops).agent === agent);
+  if (main) throw codedError("conflict", "Choose another Main model for " + main.name + " first.");
 }
 
 /** Read the revision before checking the Bots. A Run can start during that check. */
