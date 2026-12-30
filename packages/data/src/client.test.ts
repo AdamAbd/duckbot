@@ -20,6 +20,28 @@ function mockFetch(handler: (url: string, init: RequestInit) => Response) {
 }
 
 describe("createApiClient", () => {
+  it.each([{ kind: "cookie" as const }, { kind: "bearer" as const, getToken: () => "tok" }])(
+    "keeps Memory searches out of request URLs with $kind authentication",
+    async (auth) => {
+      const q = "privateMemoryProbe";
+      const day = "2026-12-11";
+      const fetch = mockFetch((url) => Response.json(url.includes("/activity") ? { day, entries: [], days: [] } : []));
+      const api = createApiClient({ baseUrl: "https://api.test", auth, fetch });
+      await api.listLongTerm(bot.slug, q);
+      await api.activityLog(bot.slug, { day, q });
+      expect(
+        fetch.mock.calls.map(([url, init]) => [
+          url,
+          init?.method,
+          typeof init?.body === "string" ? JSON.parse(init.body) : null,
+        ]),
+      ).toEqual([
+        ["https://api.test/api/bots/chief-of-staff/memory/search", "POST", { q }],
+        ["https://api.test/api/bots/chief-of-staff/memory/activity", "POST", { day, q }],
+      ]);
+    },
+  );
+
   it("shows only the matching linked profile and prefers a GitHub login", async () => {
     const fetch = mockFetch((url) => {
       if (url.endsWith("=expired")) return new Response(null, { status: 401 });

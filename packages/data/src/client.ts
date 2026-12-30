@@ -510,7 +510,7 @@ export function createApiClient(options: ApiClientOptions) {
     listProposals: (bot: string, status?: string) => call("listProposals", { params: { bot }, query: { status } }),
     resolveProposal: (bot: string, id: string, approved: boolean) =>
       call("resolveProposal", { params: { bot, id }, body: { approved } }),
-    listLongTerm: (bot: string, q?: string) => call("listLongTerm", { params: { bot }, query: { q } }),
+    listLongTerm: (bot: string, q?: string) => call("listLongTerm", { params: { bot }, body: { q } }),
     addLongTerm: (bot: string, content: string) => call("addLongTerm", { params: { bot }, body: { content } }),
     updateLongTerm: (bot: string, id: string, content: string) =>
       call("updateLongTerm", { params: { bot, id }, body: { content } }),
@@ -525,7 +525,7 @@ export function createApiClient(options: ApiClientOptions) {
       }),
     undoMemoryChange: (bot: string, id: string) => call("undoMemoryChange", { params: { bot, id } }),
     activityLog: (bot: string, query: { day?: string; q?: string } = {}) =>
-      call("activityLog", { params: { bot }, query }),
+      call("activityLog", { params: { bot }, body: query }),
     exportMemory: (bot: string, format: "markdown" | "json") =>
       call("exportMemory", { params: { bot }, query: { format } }),
     dreamNow: (bot: string) => call("dreamNow", { params: { bot } }),

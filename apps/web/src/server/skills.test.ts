@@ -436,6 +436,11 @@ describe("cloudflare.config.ts production guard", () => {
 
     process.env.DUCKBOT_PUBLIC_URL = "https://duckbot.example.com";
     const prod = configFn({ mode: "production" });
-    expect(prod.worker.observability.traces?.enabled).toBe(true);
+    expect(prod.worker.observability).toMatchObject({
+      enabled: true,
+      redactQueryString: true,
+      logs: { enabled: true, headSamplingRate: 1 },
+      traces: { enabled: true, headSamplingRate: 0.05 },
+    });
   });
 });
