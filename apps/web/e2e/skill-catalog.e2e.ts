@@ -113,7 +113,37 @@ it("reviews a published Skill and checks its exact version again at install", as
     await page.resize!({ width: 1440, height: 900 });
     await until(page, "innerWidth >= 1400");
     await capture("warning");
-    await click("Install");
+    if (app) {
+      await click("Install");
+    } else {
+      await page.resize!({ width: 390, height: 844 });
+      const action = "document.querySelector('[data-slot=action-bar] button')";
+      await until(page, `${action}?.innerText.trim()==="Install"`);
+      // Wait for the header and scroll area to finish changing size after the resize.
+      await page.js("document.fonts.ready.then(() => true)");
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await page.js(`(()=>{
+        const area = document.querySelector('[data-testid=skill-review]').parentElement;
+        area.scrollTop = area.scrollHeight;
+        return true;
+      })()`);
+      await until(
+        page,
+        `(()=>{
+        const button = ${action}.getBoundingClientRect();
+        const review = document.querySelector('[data-testid=skill-review]');
+        const lastFile = [...review.querySelectorAll('button')].at(-1).getBoundingClientRect();
+        const area = review.parentElement;
+        return button.bottom <= innerHeight - 8 && button.width >= innerWidth - 34 && button.height >= 44 &&
+          area.scrollTop > 0 && area.scrollHeight-area.scrollTop-area.clientHeight <= 1 &&
+          lastFile.bottom <= area.getBoundingClientRect().bottom && lastFile.top > 0 &&
+          review.getBoundingClientRect().bottom <= button.top - 8;
+      })()`,
+      );
+      await capture("scrolled-390");
+      await page.js(`${action}.focus()`);
+      await page.enter();
+    }
     await poll(async () => (await api.listSkills()).length === 1);
     expect(await api.listSkills()).toMatchObject([{ ...source, commitSha }]);
   } finally {

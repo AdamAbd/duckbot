@@ -60,7 +60,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot as BotIcon, BookOpen, ChevronDown, Ellipsis, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { botCharacter } from "../../bots/contacts";
-import { BrowseSkills } from "./skill-catalog";
+import { BrowseSkills, SkillCounts, InstalledSkillCounts } from "./skill-catalog";
 import { SkillSafety, failedCheck } from "./skill-safety";
 import { UploadFiles } from "./upload-files";
 import { SkillSelectionError, type UploadFilesProps } from "./upload-files.types";
@@ -511,6 +511,7 @@ export function SkillPage({
           </Box>
         }
       />
+      {skill.source !== "upload" ? <InstalledSkillCounts skill={skill} /> : null}
       <Prompts prompts={skillPrompts(slug)} chat={chat} />
       {update ? (
         <ListCard>
@@ -1001,6 +1002,7 @@ export function SkillReviewPage({
     review && !expired && !blocked
       ? {
           label: review.updatesCommitSha ? "Update" : "Install",
+          narrowBottom: true,
           variant: "default",
           loading: install.isPending,
           loadingLabel: review.updatesCommitSha ? "Updating…" : "Installing…",
@@ -1064,16 +1066,7 @@ export function SkillReviewPage({
                   </Box>
                 }
               />
-              <Box className="flex flex-row flex-wrap gap-6 rounded-xl border bg-card p-4 text-sm">
-                <Text>
-                  {review.catalog.installs.toLocaleString("en-US")} installs · {review.catalog.installsAt}
-                </Text>
-                {review.catalog.stars !== null ? (
-                  <Text>
-                    {review.catalog.stars.toLocaleString("en-US")} GitHub stars · {review.catalog.starsAt}
-                  </Text>
-                ) : null}
-              </Box>
+              <SkillCounts entry={review.catalog} />
             </>
           ) : null}
           <SkillSafety review={review} />
