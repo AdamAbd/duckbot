@@ -119,6 +119,17 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])("stops a Run on i
       'document.body.innerText.includes("projects/shop-new") && !document.querySelector("#computer-folder")',
       10000,
     );
+    const removeFolder = async () => {
+      const { computer } = await api.getComputers();
+      return api.computerAction({
+        action: "remove-folder",
+        account,
+        folder: "projects/shop-new",
+        computerId,
+        folderId: computer.folders![1]!.id,
+        folderRevision: computer.folderRevision!,
+      });
+    };
     const cloud = await api.startCodingRun(COS, {
       executor: "computer",
       agent: "claude-code",
@@ -128,14 +139,15 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])("stops a Run on i
       await poll(async () => (await api.getCodingRun(COS, cloud.id)).output.length > 1, 10000);
       expect((await api.listCodingRuns(COS, "active")).runs.map((r) => r.id)).toContain(cloud.id);
       expect(cloud.folder).toMatch(/\/projects\/shop-new$/);
-      await expect(
-        api.computerAction({ action: "remove-folder", account, folder: "projects/shop-new" }),
-      ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("Chief of Staff") });
+      await expect(removeFolder()).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining("Chief of Staff"),
+      });
     } finally {
       await api.stopCodingRun(COS, cloud.id);
     }
     await poll(async () => !(await api.listCodingRuns(COS, "active")).runs.length);
-    await api.computerAction({ action: "remove-folder", account, folder: "projects/shop-new" });
+    await removeFolder();
     await expect(api.updateBotSettings(COS, { sandboxFolder: "projects/shop-new" })).rejects.toMatchObject({
       status: 409,
     });
