@@ -1,10 +1,25 @@
-import { expect, it } from "vite-plus/test";
-import { recordActivity } from "../../../../packages/harness/src/observability/activity";
+import { expect, it, vi } from "vite-plus/test";
+import {
+  activity,
+  deliverActivity,
+  type PendingActivity,
+} from "../../../../packages/harness/src/observability/activity";
 import { adminAnalytics } from "./admin-analytics";
 import { testD1 } from "./test-d1";
 
+const noRetry = async () => {
+  throw new Error("Unexpected retry");
+};
+
+function analyticsD1() {
+  const db = testD1();
+  db.d1.exec("CREATE TABLE d1_migrations(name TEXT, applied_at TEXT)");
+  db.d1.exec("INSERT INTO d1_migrations VALUES('0021_admin_activity.sql','2026-01-01 00:00:00')");
+  return db;
+}
+
 it("counts distinct active Users, retries and returns without collecting content", async () => {
-  const { d1, binding } = testD1();
+  const { d1, binding } = analyticsD1();
   const db = binding as unknown as D1Database;
   const now = Date.parse("2026-12-30T12:00Z");
   const day = 86400000;
@@ -32,11 +47,11 @@ it("counts distinct active Users, retries and returns without collecting content
     runId: privateValues.secret,
     failed: true,
   };
-  await recordActivity(db, { userId: "user-one", ...privateValues }, now - 8 * day);
-  await recordActivity(db, run, now);
-  await recordActivity(db, run, now);
-  await recordActivity(db, { ...run, failed: false }, now + day);
-  await recordActivity(db, { userId: "user-two", ...privateValues }, now);
+  await deliverActivity(db, "user-one", activity(now - 8 * day), noRetry);
+  await deliverActivity(db, run.userId, activity(now, run), noRetry);
+  await deliverActivity(db, run.userId, activity(now, run), noRetry);
+  await deliverActivity(db, run.userId, activity(now + day, { ...run, failed: false }), noRetry);
+  await deliverActivity(db, "user-two", activity(now), noRetry);
   const report = await adminAnalytics(db, 30, now);
   expect(report).toMatchObject({ total: 2, active: 2, today: 2, week: 2, joined: 2, runs: 1, failed: 1 });
   expect(report.days).toHaveLength(30);
@@ -54,17 +69,75 @@ it("counts distinct active Users, retries and returns without collecting content
 });
 
 it("uses UTC dates, matches the previous period and omits unfinished return weeks", async () => {
-  const { d1, binding } = testD1();
+  const { d1, binding } = analyticsD1();
   const db = binding as unknown as D1Database;
   const now = Date.parse("2026-12-30T00:00Z");
   d1.prepare("INSERT INTO user(id,name,email,created_at) VALUES('u','A','a@example.test',?)").run(now - 7 * 86400000);
-  await recordActivity(db, { userId: "u" }, now - 7 * 86400000);
-  await recordActivity(db, { userId: "u" }, now - 1);
-  await recordActivity(db, { userId: "u" }, now);
+  await deliverActivity(db, "u", activity(now - 7 * 86400000), noRetry);
+  await deliverActivity(db, "u", activity(now - 1), noRetry);
+  await deliverActivity(db, "u", activity(now), noRetry);
   const report = await adminAnalytics(db, 7, now);
   expect(report).toMatchObject({ active: 1, week: 1, today: 1, joined: 0, previous: { active: 1, joined: 1 } });
   expect(report.days[0]?.date).toBe("2026-12-24");
   expect(report.days.slice(-2).map((day) => day.active)).toEqual([1, 1]);
   expect(report.cohorts).toEqual([]);
   expect((await adminAnalytics(db, 90, now)).days).toHaveLength(90);
+});
+
+it("keeps the original UTC day when D1 loses a write response", async () => {
+  const { d1, binding } = analyticsD1();
+  const at = Date.parse("2026-12-29T23:59:59Z");
+  d1.exec("INSERT INTO user(id,name,email) VALUES('u','A','a@example.test')");
+  let attempts = 0;
+  const db = {
+    ...binding,
+    batch: async (list: Parameters<typeof binding.batch>[0]) => {
+      if (++attempts === 1) throw new Error("Unavailable");
+      const result = await binding.batch(list);
+      if (attempts === 2) throw new Error("Lost response");
+      return result;
+    },
+  } as unknown as D1Database;
+  await deliverActivity(db, "u", activity(at, { botId: "b", runId: "r", failed: true }), noRetry);
+  expect(attempts).toBe(3);
+  expect(d1.prepare("SELECT date,failed FROM admin_runs").all()).toEqual([{ date: "2026-12-29", failed: 1 }]);
+  expect(d1.prepare("SELECT date FROM admin_activity").all()).toEqual([{ date: "2026-12-29" }]);
+});
+
+it("keeps signup history but excludes unobserved return weeks after an upgrade", async () => {
+  const { d1, binding } = analyticsD1();
+  const now = Date.parse("2026-12-30T12:00Z");
+  d1.exec("UPDATE d1_migrations SET applied_at='2026-12-28 03:00:00'");
+  d1.prepare("INSERT INTO user(id,name,email,created_at) VALUES('u','A','a@example.test',?)").run(now - 21 * 86400000);
+  const report = await adminAnalytics(binding as unknown as D1Database, 30, now);
+  expect(report.joined).toBe(1);
+  expect(report.cohorts).toEqual([]);
+  expect(report.activitySince).toBe("2026-12-28");
+});
+
+it("retries a longer outage with a content-free alarm and respects account removal", async () => {
+  const { d1, binding } = analyticsD1();
+  d1.exec("INSERT INTO user(id,name,email) VALUES('u','A','a@example.test')");
+  const offline = {
+    prepare: () => {
+      throw new Error("offline");
+    },
+  } as unknown as D1Database;
+  const event = { userId: "u", botId: "private-bot", runId: "private-run", failed: false };
+  const retry = vi.fn();
+  const alarms: PendingActivity[] = [];
+  const item = activity(Date.parse("2026-12-29T23:59:59Z"), event);
+  await deliverActivity(offline, event.userId, item, async () => {
+    alarms.push(item);
+  });
+  expect(alarms).toHaveLength(1);
+  expect(alarms[0]).toEqual({ date: "2026-12-29", digest: expect.stringMatching(/^[a-f0-9]{64}$/), failed: false });
+  const db = binding as unknown as D1Database;
+  await deliverActivity(db, "u", alarms[0]!, retry);
+  expect(d1.prepare("SELECT date FROM admin_activity").all()).toEqual([{ date: "2026-12-29" }]);
+  d1.exec("DELETE FROM user WHERE id='u'");
+  await deliverActivity(db, "u", alarms[0]!, retry);
+  expect(retry).not.toHaveBeenCalled();
+  expect(d1.prepare("SELECT * FROM admin_activity").all()).toEqual([]);
+  expect(d1.prepare("SELECT * FROM admin_runs").all()).toEqual([]);
 });

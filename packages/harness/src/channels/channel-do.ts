@@ -1,4 +1,4 @@
-import { trackActivity } from "../observability/activity";
+import { activity, deliverActivity, type PendingActivity } from "../observability/activity";
 import {
   botAgentName,
   userHubName,
@@ -60,7 +60,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
       migrateDurableObject(this.ctx.storage, schema.migrations);
       const db = drizzle(this.ctx.storage, { schema });
       this.engineInstance = new ChannelEngine(db, {
-        userPosted: () => this.background(() => trackActivity(this.env.DB, { userId: this.ids.userId })),
+        userPosted: () => this.background(() => this.syncActivity(activity())),
         startRun: (botId, input) => this.work.start(botId, input),
         stopRun: (botId, runId) => this.work.stopRun(botId, runId),
         stopAll: (botIds) => this.work.stopAll(botIds),
@@ -171,6 +171,14 @@ export class ChannelDO extends Agent<HarnessEnv> {
     await this.conversation().synchronize();
   }
 
+  /** Retry only the count. Never repeat a message or a Run. */
+  async syncActivity(event: PendingActivity): Promise<void> {
+    if (this.destroyed) return;
+    await deliverActivity(this.env.DB, this.ids.userId, event, async () => {
+      if (!this.destroyed) await this.schedule(60, "syncActivity", event);
+    });
+  }
+
   /** The User sees the posts up to this time (ms). */
   async readConversation(upTo: number): Promise<void> {
     await this.conversation().read(upTo);
@@ -218,7 +226,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
     return rpc(async () => {
       const engine = this.ready();
       if (engine.saveReply(threadId, input).created) {
-        this.background(() => trackActivity(this.env.DB, { userId: this.ids.userId }));
+        this.background(() => this.syncActivity(activity()));
         this.background(() => engine.answerReply(threadId, input.markdown, input.attachments));
       }
       return { ok: true as const };

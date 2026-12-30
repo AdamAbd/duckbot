@@ -24,10 +24,18 @@ function Stats({ data, users }: { data: Report; users: boolean }) {
         ? "No change"
         : percent(Math.abs(value - before), before) + (value > before ? " more" : " less") + " than before";
   const days = data.days.length;
+  const previousStart = new Date(Date.parse(data.days[0]!.date) - days * 86400000).toISOString().slice(0, 10);
+  const comparable = data.activitySince < previousStart;
+  const since = "Since " + shortDate(data.activitySince);
+  const comparison = data.activitySince >= data.days[0]!.date ? since : "No full comparison yet";
   const items = users
     ? [
         ["All Users", number(total), number(joined) + " joined in " + days + " days"],
-        ["Active this week", number(week), percent(week, total) + " of all Users"],
+        [
+          "Active this week",
+          number(week),
+          data.activitySince >= data.days[Math.max(0, days - 7)]!.date ? since : percent(week, total) + " of all Users",
+        ],
         ["Active today", number(today), percent(today, total) + " of all Users"],
         [
           "Came back after a week",
@@ -36,13 +44,15 @@ function Stats({ data, users }: { data: Report; users: boolean }) {
         ],
       ]
     : [
-        ["Active Users, " + days + " days", number(active), change(active, previous.active)],
+        ["Active Users, " + days + " days", number(active), comparable ? change(active, previous.active) : comparison],
         ["New Users", number(joined), change(joined, previous.joined)],
-        ["Runs", number(runs), change(runs, previous.runs)],
+        ["Runs", number(runs), comparable ? change(runs, previous.runs) : comparison],
         [
           "Failed Runs",
           percent(failed, runs),
-          number(failed) + " failed" + (previous.runs ? " · Was " + percent(previous.failed, previous.runs) : ""),
+          number(failed) +
+            " failed" +
+            (comparable && previous.runs ? " · Was " + percent(previous.failed, previous.runs) : ""),
         ],
       ];
   return (
@@ -60,10 +70,15 @@ function Stats({ data, users }: { data: Report; users: boolean }) {
 
 function Chart({ data, users }: { data: Report; users: boolean }) {
   const nav = useNavigation();
-  const values = data.days.map((day) => (users ? day.joined : day.active));
+  const days = users ? data.days : data.days.filter((day) => day.date >= data.activitySince);
+  const values = days.map((day) => (users ? day.joined : day.active));
   const max = Math.max(3, Math.ceil(Math.max(...values) / 3) * 3);
+  const labels = days.length <= 4 ? days : [0, 1, 2, 3].map((n) => days[Math.round((n * (days.length - 1)) / 3)]!);
+  const bars = users || days.length === 1;
   const title = users ? "New Users each day" : "Active Users each day";
-  const points = values.map((v, i) => (1000 * i) / (values.length - 1) + "," + (150 - (150 * v) / max)).join(" ");
+  const points = bars
+    ? ""
+    : values.map((v, i) => (1000 * i) / (values.length - 1) + "," + (150 - (150 * v) / max)).join(" ");
   return (
     <section className={card}>
       <div className="flex items-center justify-between">
@@ -95,7 +110,7 @@ function Chart({ data, users }: { data: Report; users: boolean }) {
             {[0, 50, 100, 150].map((y) => (
               <line key={y} x1="0" x2="1000" y1={y} y2={y} stroke="currentColor" opacity=".1" />
             ))}
-            {!users ? (
+            {!bars ? (
               <>
                 <polygon points={"0,150 " + points + " 1000,150"} fill="currentColor" opacity=".06" />
                 <polyline
@@ -107,28 +122,28 @@ function Chart({ data, users }: { data: Report; users: boolean }) {
                 />
               </>
             ) : null}
-            {data.days.map((day, i) => {
+            {days.map((day, i) => {
               const w = 1000 / values.length;
-              const height = users ? (150 * day.joined) / max : 150;
+              const height = bars ? (150 * values[i]!) / max : 150;
               return (
                 <rect
                   key={day.date}
-                  x={(i + 0.1) * w}
+                  x={days.length === 1 ? 480 : (i + 0.1) * w}
                   y={150 - height}
-                  width={0.8 * w}
+                  width={days.length === 1 ? 40 : 0.8 * w}
                   height={height}
                   rx={3}
                   fill="currentColor"
-                  opacity={users ? 0.5 : 0}
+                  opacity={bars ? 0.5 : 0}
                 >
                   <title>{shortDate(day.date) + " · " + number(values[i]!)}</title>
                 </rect>
               );
             })}
           </svg>
-          <div className="mt-2 flex justify-between">
-            {[0, 1, 2, 3].map((n) => (
-              <span key={n}>{shortDate(data.days[Math.round((n * (values.length - 1)) / 3)]!.date)}</span>
+          <div className={days.length === 1 ? "mt-2 flex justify-center" : "mt-2 flex justify-between"}>
+            {labels.map(({ date }) => (
+              <span key={date}>{shortDate(date)}</span>
             ))}
           </div>
         </div>
@@ -136,7 +151,7 @@ function Chart({ data, users }: { data: Report; users: boolean }) {
       <table className="sr-only">
         <caption>{title}</caption>
         <tbody>
-          {data.days.map((day) => (
+          {days.map((day) => (
             <tr key={day.date}>
               <th>{day.date}</th>
               <td>{users ? day.joined : day.active}</td>

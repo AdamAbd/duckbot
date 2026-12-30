@@ -36,3 +36,35 @@ it("keeps the catalogs available on error and retries without an empty chart", a
   expect(screen.queryByText("0")).toBeNull();
   expect(screen.queryByText("Active Users each day")).toBeNull();
 });
+
+it("shows only observed activity and compares signups during the first month", async () => {
+  const call = vi.fn().mockResolvedValue({
+    activitySince: "2026-12-30",
+    total: 5,
+    active: 1,
+    joined: 3,
+    runs: 2,
+    failed: 0,
+    updatedAt: "2026-12-30T12:00:00Z",
+    previous: { active: 0, joined: 2, runs: 0, failed: 0 },
+    days: [
+      { date: "2026-12-29", active: 0, joined: 2 },
+      { date: "2026-12-30", active: 1, joined: 1 },
+    ],
+    cohorts: [],
+  });
+  const Admin = adminRoutes.find((route) => route.path === "/admin")!.component;
+  render(
+    <Providers client={fakeClient({ call })}>
+      <NavigationProvider value={{ pathname: "/admin", search: {}, hash: "", navigate: vi.fn(), back: vi.fn() }}>
+        <FeaturesRoot config={{ storage: fakeStorage() }}>
+          <Admin />
+        </FeaturesRoot>
+      </NavigationProvider>
+    </Providers>,
+  );
+  expect(await screen.findByText("50% more than before")).toBeTruthy();
+  expect(screen.queryByText("Previously 0")).toBeNull();
+  expect(screen.queryByText("2026-12-29")).toBeNull();
+  expect(screen.getByText("2026-12-30")).toBeTruthy();
+});

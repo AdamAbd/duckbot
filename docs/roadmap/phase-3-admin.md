@@ -53,6 +53,9 @@ No open decision is left in this document.
 - An active User sent a message or had a Run on that day.
 - Count each event one time, also after a retry.
 - Use UTC dates. Count each Run on its start date.
+- Activity counts start on the date of D1 migration `0021_admin_activity`. The first day can be incomplete.
+- Keep earlier signup counts. Compare activity only when both periods have data. Omit groups with an incomplete first return week.
+- If D1 fails, the Bot, Group or Channel tries again. The `syncActivity` alarm keeps the date and optional Run digest and failure flag.
 - Group Users by the Monday of the week they joined. Week 1 covers days 7 to 13 after signup.
 - Show a return week only after it ends for all Users in that group.
 - Show no money amounts.

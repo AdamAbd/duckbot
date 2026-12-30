@@ -1,4 +1,4 @@
-import { trackActivity } from "../observability/activity";
+import { activity, deliverActivity, type PendingActivity } from "../observability/activity";
 import {
   botAgentName,
   splitChatFiles,
@@ -172,6 +172,14 @@ export class GroupDO extends Agent<HarnessEnv> {
     await this.conversation().synchronize();
   }
 
+  /** Retry only the count. Never repeat a message or a Run. */
+  async syncActivity(event: PendingActivity): Promise<void> {
+    if (this.destroyed) return;
+    await deliverActivity(this.env.DB, this.ids.userId, event, async () => {
+      if (!this.destroyed) await this.schedule(60, "syncActivity", event);
+    });
+  }
+
   /** The User sees the messages up to this time (ms). */
   async readConversation(upTo: number): Promise<void> {
     await this.conversation().read(upTo);
@@ -186,7 +194,7 @@ export class GroupDO extends Agent<HarnessEnv> {
     return rpc(async () => {
       const engine = this.engine();
       if (engine.saveUserMessage(text, idempotencyKey, files, quote)) {
-        this.background(() => trackActivity(this.env.DB, { userId: this.ids.userId }));
+        this.background(() => this.syncActivity(activity()));
         this.background(() => engine.answerUser(text, files));
       }
       return { ok: true as const };
