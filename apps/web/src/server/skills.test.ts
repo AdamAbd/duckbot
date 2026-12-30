@@ -283,6 +283,20 @@ describe("installed Skills", () => {
   const other = { "demo/SKILL.md": manifest("two") };
   const lastPayload = () => saveSkillReview.mock.calls.at(-1)![0];
 
+  it("reviews the pinned update of a Bot Copy and keeps the installed Skill until an explicit change", async () => {
+    fakeGitHub({ [`acme/skills@${NEW}`]: { sha: NEW, files: other } });
+    const input = { source: "github" as const, repo: ROW.repo, path: ROW.path, ref: NEW, expectedCommit: NEW };
+    const files = new Map(r2);
+    const review = await reviewSkill("user_1", input);
+    expect(review).toMatchObject({ commitSha: NEW, updatesCommitSha: OLD, actionClasses: ["read"] });
+    expect(await installSkill("user_1", lastPayload(), false, true)).toBeNull();
+    expect(r2).toEqual(files);
+    expect((await reviewSkill("user_1", input)).updatesCommitSha).toBe(OLD);
+    expect(await installSkill("user_1", lastPayload(), true)).toMatchObject({ commitSha: NEW });
+    await reviewSkill("user_1", input);
+    expect(await installSkill("user_1", lastPayload(), false, true)).toMatchObject({ commitSha: NEW });
+  });
+
   it("keeps an upload private and requires confirmation to replace a repository Skill", async () => {
     const fetch = upstream(NEW, {});
     const review = await reviewSkill("user_1", {

@@ -130,32 +130,30 @@ function Review({ bot, skill }: { bot: string; skill: SharedSkill }) {
       <ListRow
         title={skill.name}
         description={
-          conflict
-            ? "You already have a different Skill or version. Your Skill stays unchanged."
-            : review.isError
-              ? "Could not review this version. The Skill stays off."
+          review.isError
+            ? "Could not review this version. The Skill stays off."
+            : conflict
+              ? "You already have a different Skill or version. Your Skill stays unchanged."
               : skill.repo + " · Off"
         }
         actions={
-          conflict ? null : (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!skills.data || review.isPending}
-              onClick={() => {
-                install.reset();
-                review.mutate({
-                  source: skill.source,
-                  repo: skill.repo,
-                  path: skill.path,
-                  ref: skill.commitSha,
-                  expectedCommit: skill.commitSha,
-                });
-              }}
-            >
-              {review.isPending ? "Checking…" : "Review"}
-            </Button>
-          )
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!skills.data || review.isPending}
+            onClick={() => {
+              install.reset();
+              review.mutate({
+                source: skill.source,
+                repo: skill.repo,
+                path: skill.path,
+                ref: skill.commitSha,
+                expectedCommit: skill.commitSha,
+              });
+            }}
+          >
+            {review.isPending ? "Checking…" : "Review"}
+          </Button>
         }
       />
       {info ? (
@@ -172,7 +170,7 @@ function Review({ bot, skill }: { bot: string; skill: SharedSkill }) {
             label: installed ? "Enable" : "Install and enable",
             loading: install.isPending,
             loadingLabel: "Saving…",
-            disabled: !!conflict || info.slug !== skill.slug,
+            disabled: !!conflict || !sameSkillPin(info, skill),
             onAction: () =>
               install.mutate({ copyBot: bot, reviewId: info.reviewId }, { onSuccess: () => review.reset() }),
           }}
@@ -180,6 +178,11 @@ function Review({ bot, skill }: { bot: string; skill: SharedSkill }) {
           <Text className="text-sm">
             Action Classes · {info.actionClasses.map((c) => ACTION_CLASS_LABELS[c]).join(", ")}
           </Text>
+          {conflict ? (
+            <Text className="text-sm text-muted-foreground">
+              To enable this Skill, install this version in Settings → Skills first. This change can affect other Bots.
+            </Text>
+          ) : null}
           {info.files.map((file) => (
             <Box key={file.path} className="flex flex-col gap-1">
               <Text className="text-sm font-medium [overflow-wrap:anywhere]">{file.path}</Text>
