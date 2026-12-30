@@ -34,6 +34,7 @@ import { AppDetailsPage } from "./pages/app";
 import { AppsPage, ConnectedAppsPage } from "./pages/apps";
 import { YourBotPage, YourBotsPage } from "./pages/bots";
 import { CodingAgentPage } from "./pages/coding-agents";
+import { ComputerDetail } from "./pages/computer-detail";
 import { ComputersPage } from "./pages/computers";
 import { DevicesPage } from "./pages/devices";
 import { GeneralPage } from "./pages/general";
@@ -547,11 +548,22 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         reads: ["add"],
         Page: ({ params, open }) => (
           <ComputersPage
+            onOpen={open}
             onPair={() => open({ pair: "desktop" })}
             addCloud={params["add"] === "cloud"}
             onAddCloud={(on) => open(on ? { add: "cloud" } : {}, { replace: !on })}
           />
         ),
+      },
+      {
+        when: { desktop: true },
+        title: "Desktop",
+        Page: ComputerDetail,
+      },
+      {
+        when: { computer: true },
+        title: "Cloud computer",
+        Page: ComputerDetail,
       },
       {
         when: { pair: "desktop" },

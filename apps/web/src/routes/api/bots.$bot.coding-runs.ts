@@ -13,7 +13,7 @@ export const Route = createFileRoute("/api/bots/$bot/coding-runs")({
           const query = parseQuery(request, CodingRunsQuery);
           if (query instanceof Response) return query;
           const { stub } = await botBySlug(s.userId, params.bot);
-          return json({ runs: await stub.listCodingRuns(query.limit ?? 50) });
+          return json({ runs: await stub.listCodingRuns(query.active ? "active" : (query.limit ?? 50)) });
         }),
       POST: ({ request, params }) =>
         withUser(request, "/api/bots/:bot/coding-runs", async (s) => {

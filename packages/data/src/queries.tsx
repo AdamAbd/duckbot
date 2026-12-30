@@ -2232,6 +2232,23 @@ export function useDetectDesktopAgents() {
 
 // ------------------------------------------------------------------- M3: Coding Agent Runs
 
+/** Settings shows all active Runs, including those outside the first history page. */
+export function useActiveCodingRuns(bots: readonly string[]) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const authAllowed = useAuthAllowed();
+  return useQueries({
+    queries: bots.map((bot) => ({
+      queryKey: [...queryKeys.codingRuns(bot), "active"],
+      queryFn: async () => (await api.listCodingRuns(bot, "active")).runs,
+      enabled: () => authAllowed && isAuthAllowed(qc),
+      retry: resolveAuthRetry(qc, undefined),
+      refetchInterval: (query: { state: { data?: unknown[]; error: unknown } }) =>
+        isSignedOut(query.state.error) ? false : query.state.data?.length ? 2_000 : 15_000,
+    })),
+  });
+}
+
 export function useCodingRuns(bot: string) {
   const api = useApiClient();
   return useAuthQuery({

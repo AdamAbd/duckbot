@@ -329,7 +329,10 @@ export const StartCodingRunInput = z.object({
 });
 export type StartCodingRunInput = z.infer<typeof StartCodingRunInput>;
 
-export const CodingRunsQuery = z.object({ limit: z.coerce.number().int().min(1).max(200).optional() });
+export const CodingRunsQuery = z.object({
+  active: z.literal("1").optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+});
 
 export const ComputerAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("desktop-folder"), desktopId: Id, folder: z.string().min(1).max(1024) }),

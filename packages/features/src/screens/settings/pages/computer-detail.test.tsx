@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
+import { SettingsHost } from "../settings-host";
+import { BOT, MemoryNavigation, NOW, Providers, fakeClient, stubDom } from "../test-utils";
+
+beforeAll(stubDom);
+afterEach(cleanup);
+
+function open(search: string, presence = "online") {
+  const href = { current: "" };
+  const stopCodingRun = vi.fn(async () => ({ stopped: true }));
+  const desktop = {
+    id: "dsk_1",
+    name: "Office",
+    platform: "linux",
+    pairedAt: NOW,
+    lastSeenAt: NOW,
+    presence,
+    folders: [{ name: "Site", path: "/home/projects/site" }],
+    agents: [],
+  };
+  const run = {
+    id: "run_1",
+    executor: "desktop",
+    desktopId: desktop.id,
+    title: "Check links",
+    status: "running",
+    folder: "/home/projects/site/src",
+  };
+  const client = fakeClient({
+    listBots: async () => [BOT],
+    getBotSettings: async () => ({ execution: "desktop", desktopId: desktop.id }),
+    listCodingRuns: async () => ({
+      runs: [
+        { ...run, id: "other", desktopId: "dsk_2", title: "Other" },
+        { ...run, id: "old", status: "failed", title: "Failed" },
+        ...(stopCodingRun.mock.calls.length ? [] : [run]),
+      ],
+    }),
+    stopCodingRun,
+    getComputers: async () => ({
+      desktops: [desktop],
+      computer: {
+        hasKey: true,
+        status: "running",
+        agents: [],
+        computer: { id: "cmp_1", name: "Remote", createdAt: NOW },
+      },
+    }),
+  });
+  render(
+    <Providers client={client}>
+      <MemoryNavigation initial={"/desk?settings=computers" + search} hrefRef={href}>
+        <SettingsHost />
+      </MemoryNavigation>
+    </Providers>,
+  );
+  return { href, stopCodingRun };
+}
+
+it("shows only this Desktop’s active Runs and releases a folder after Stop", async () => {
+  const { stopCodingRun } = open("&desktop=dsk_1");
+  expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
+  expect(screen.getByText("Check links")).toBeTruthy();
+  expect(screen.queryByText("Other")).toBeNull();
+  expect(screen.queryByText("Failed")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await waitFor(() => expect(stopCodingRun).toHaveBeenCalledWith(BOT.slug, "run_1"));
+  await waitFor(() => expect(screen.queryByText("In use by Chief of Staff")).toBeNull());
+});
+
+it("opens the cloud Computer from its name and keeps Desktop Runs separate", async () => {
+  const { href } = open("");
+  fireEvent.click(await screen.findByRole("button", { name: "Instabox · Remote" }));
+  expect(await screen.findByText("Linux · Instabox")).toBeTruthy();
+  expect(href.current).toContain("computer=cmp_1");
+  expect(screen.getByText("No active Runs")).toBeTruthy();
+  expect(screen.getByText("Created")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+});
+
+it("returns from an unknown address to Computers and opens an offline Desktop", async () => {
+  const { href } = open("&desktop=missing", "offline");
+  fireEvent.click(await screen.findByRole("button", { name: "Back to Computers" }));
+  expect(href.current).toBe("/desk?settings=computers");
+  fireEvent.click(await screen.findByRole("button", { name: "Office" }));
+  expect(await screen.findByText(/Offline since .*09:00/)).toBeTruthy();
+  expect(href.current).toContain("desktop=dsk_1");
+  expect(screen.getByText("Paired")).toBeTruthy();
+  expect(screen.getByText("Linux")).toBeTruthy();
+});

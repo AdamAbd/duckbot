@@ -64,6 +64,8 @@ describe("Settings Modal address (routes.md)", () => {
       { add: "skill", review: true },
       { add: "skill", review: "weekly" },
     ]);
+    expect(detail("settings=computers&desktop=d1")).toEqual(["computers", { desktop: true }, { desktop: "d1" }]);
+    expect(detail("settings=computers&computer=c1")).toEqual(["computers", { computer: true }, { computer: "c1" }]);
     expect(detail("settings=computers&pair=desktop")).toEqual(["computers", { pair: "desktop" }, { pair: "desktop" }]);
   });
 
@@ -119,6 +121,7 @@ describe("the tab list", () => {
       "confirmed",
       "data",
       "delete",
+      "desktop",
       "edit",
       "error",
       "error_description",

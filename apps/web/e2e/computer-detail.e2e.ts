@@ -1,0 +1,89 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { FakeDaemon, makeGitRepo } from "@duckbot/harness/testing";
+import { afterAll, beforeAll, expect, it } from "vite-plus/test";
+import { startM3Servers } from "./m3-servers";
+import { openDesktopWindow, openChrome, type SurfaceDriver } from "./measure/surface";
+import { until } from "./measure/tasks";
+import { COS, PASSWORD, Studio, until as poll } from "./screens/studio";
+import { SAMPLE } from "./screens/sample";
+
+const out = process.env["COMPUTER_SHOTS"];
+const app = process.env["COMPUTER_DESKTOP_APP"];
+const repo = makeGitRepo(mkdtempSync(join(tmpdir(), "computer-detail-")));
+const daemon = new FakeDaemon({ folders: [{ path: repo, name: "Shop" }] });
+let studio: Studio;
+let desktopId: string;
+let computerId: string;
+
+beforeAll(async () => {
+  const servers = await startM3Servers({ webPort: 3671, emulatePort: 4671, fakePort: 4672, instaboxPort: 4673 });
+  studio = new Studio(servers, []);
+  await studio.signUp();
+  await studio.seedBots();
+  const { api } = studio;
+  const { code, pairingId } = await daemon.startPairing(servers.webUrl);
+  await api.confirmDesktopPairing(code);
+  desktopId = await daemon.pollPairing(servers.webUrl, pairingId);
+  await daemon.connect(servers.webUrl);
+  await poll(async () => (await api.getComputers()).desktops.some((d) => d.folders.length === 1));
+  await api.detectDesktopAgents(desktopId);
+  await api.updateBotSettings(COS, { execution: "desktop", desktopId, workingFolder: repo });
+  await api.updatePolicy(COS, { preset: "act-freely" });
+  await api.saveSecret({
+    name: "INSTABOX_API_KEY",
+    kind: "instabox-key",
+    vendor: null,
+    binding: { host: new URL(servers.instaboxUrl).host, header: "x-api-key", scheme: "" },
+    value: "ibk_e2e_0001",
+  });
+  computerId = (await api.computerAction("create")).computer!.id;
+  if (out) mkdirSync(out, { recursive: true });
+});
+afterAll(() => {
+  daemon.close();
+  studio?.close();
+  rmSync(repo, { recursive: true, force: true });
+});
+async function capture(surface: SurfaceDriver, name: string) {
+  await until(surface, 'document.body.innerText.includes("Information")');
+  await surface.js("document.fonts.ready.then(()=>true)");
+  if (out) {
+    await new Promise((r) => setTimeout(r, 400));
+    writeFileSync(join(out, name + ".png"), Buffer.from(await surface.screenshot(), "base64"));
+  }
+  expect(await surface.js("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
+}
+
+it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])("stops a Run on its Desktop at %i px", async (width) => {
+  const size = { width, height: 900 };
+  const origin = studio.servers.webUrl;
+  const surface = app ? await openDesktopWindow(app, origin, size) : await openChrome(origin, size);
+  try {
+    await surface.signOut();
+    await until(surface, '!!document.querySelector("input[type=password]")');
+    await surface.type("input[type=email]", SAMPLE.email);
+    await surface.type("input[type=password]", PASSWORD);
+    await surface.enter();
+    await until(surface, "!!document.querySelector('[contenteditable=\"true\"]')");
+    const { api } = studio;
+    const run = await api.startCodingRun(COS, { projectDir: repo, agent: "codex", prompt: "Check the links [slow]" });
+    await poll(async () => (await api.getCodingRun(COS, run.id)).output.length > 1);
+    await surface.go("/chat/" + COS + "?settings=computers&desktop=" + desktopId);
+    await until(surface, 'document.body.innerText.includes("In use by Chief of Staff")', 15000);
+    await capture(surface, "desktop-" + width);
+    expect((await api.listCodingRuns(COS, "active")).runs.map((r) => r.id)).toEqual([run.id]);
+    const start = Date.now();
+    await surface.js('([...document.querySelectorAll("button")].find(b=>b.innerText.trim()==="Stop").click(),true)');
+    await poll(async () => (await api.getCodingRun(COS, run.id)).run.status === "cancelled", 5000);
+    expect(Date.now() - start).toBeLessThan(5000);
+    await until(surface, 'document.body.innerText.includes("No active Runs")', 5000);
+    expect((await api.listCodingRuns(COS, "active")).runs).toEqual([]);
+    await surface.go("/chat/" + COS + "?settings=computers&computer=" + computerId);
+    await until(surface, 'document.body.innerText.includes("Linux · Instabox")', 15000);
+    await capture(surface, "computer-" + width);
+  } finally {
+    await surface.close();
+  }
+});

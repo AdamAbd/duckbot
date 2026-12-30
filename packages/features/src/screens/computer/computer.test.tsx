@@ -15,7 +15,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { HeaderActionContext } from "../settings/header";
-import { NOW, Providers, fakeClient, stubDom } from "../settings/test-utils";
+import { BOT, NOW, Providers, fakeClient, stubDom } from "../settings/test-utils";
 import {
   BotComputer,
   CodingRunCard,
@@ -550,6 +550,22 @@ describe("PairDesktop (F2)", () => {
 });
 
 describe("DesktopFolders (F3)", () => {
+  it("hides folder removal while the Bot uses the folder", async () => {
+    const bridge = fakeBridge({
+      paired: true,
+      folders: [{ id: "f1", path: "/home/projects/site", name: "Site", addedAt: 0 }],
+    });
+    render(
+      <Providers client={fakeClient({})}>
+        <Desktop bridge={bridge}>
+          <DesktopFolders inUse={() => [{ ...BOT, character: "chief-of-staff" }]} />
+        </Desktop>
+      </Providers>,
+    );
+    expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
+    expect(screen.queryByLabelText("Access to Site")).toBeNull();
+  });
+
   it("renders nothing on web", () => {
     const { container } = render(
       <Providers client={fakeClient({})}>
