@@ -149,6 +149,7 @@ function setup() {
   /** Checks of own Advanced Models: the new ones and the saved ones. */
   const advancedChecks: Array<[AdvancedModels, AdvancedModels]> = [];
   const hub = fake({
+    getModelSlots: async () => ({ main: null, background: null, backup: null }),
     executeAppTool: async (_slug: string, _args: unknown, config: { toolkits?: string[] }) => {
       appToolkits.push(config.toolkits);
       return appCalls.execute();

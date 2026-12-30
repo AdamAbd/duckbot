@@ -65,6 +65,10 @@ export const BotSettings = z.object({
 });
 export type BotSettings = z.infer<typeof BotSettings>;
 
+export function defaultDesktopId(desktops: Pick<DesktopView, "id" | "presence">[]) {
+  return (desktops.find((d) => d.presence === "online") ?? desktops[0])?.id;
+}
+
 /** Computers and the server must agree on each Bot that needs another Main model before removal. */
 export function computerAssignment(
   settings: BotSettings,
@@ -72,11 +76,10 @@ export function computerAssignment(
   source: DesktopView | ComputerView,
   desktops: DesktopView[],
 ) {
-  const fallback = (desktops.find((d) => d.presence === "online") ?? desktops[0])?.id;
   const desktop = "presence" in source;
   const id = desktop ? source.id : source.computer?.id;
   const runsHere = desktop
-    ? settings.execution === "desktop" && (settings.desktopId ?? fallback) === id
+    ? settings.execution === "desktop" && (settings.desktopId ?? defaultDesktopId(desktops)) === id
     : settings.execution === "computer" && (settings.sandboxAccount ?? "PRIMARY") === (source.account ?? "PRIMARY");
   const choice = slots && interactiveBrain(slots, settings.brain);
   const agent = (choice?.agentComputer ? choice.agentComputer === id : runsHere) ? choice?.agent : undefined;
