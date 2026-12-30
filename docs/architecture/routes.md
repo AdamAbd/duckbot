@@ -161,7 +161,7 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=custom`, `add=model` (one custom provider), `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, Skills, one vendor, and Models on a phone), `show` (Account, Apps, Usage, Models, and one vendor), `edit` (Account and Ways to sign in), `linkFailed`, `confirmed`, `confirmFailed`, `error`, and `error_description` (Ways to sign in and Where you're logged in), `app` (Apps), `skill`, `mcp`, `review`, `pair`, and `agent` with `computer` (Models). Computers also reads `desktop`, `computer`, and `edit=name`. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=custom`, `add=model` (one custom provider), `add=mcp`, `add=skill`, `add=upload`, `add=cloud`, `slot`, `q` (Apps, Skills, one vendor, and Models on a phone), `show` (Account, Apps, Usage, Models, and one vendor), `edit` (Account and Ways to sign in), `linkFailed`, `confirmed`, `confirmFailed`, `error`, and `error_description` (Ways to sign in and Where you're logged in), `app` (Apps), `skill`, `mcp`, `review`, `pair`, and `agent` with `computer` (Models). Computers also reads `desktop`, `computer`, and `edit=name`. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
 - `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
@@ -196,14 +196,14 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 - `?settings=apps&q=<query>` — Filtered App catalog search results
 - `?settings=apps&add=mcp` — Add a custom HTTPS MCP server, with a Vault Secret or an OAuth sign-in if it needs one
 - `?settings=apps&mcp=<id>` — One MCP server, custom or from the catalog: status and per-tool Action Class review
-- `?settings=skills` — Skill catalog: topics and the most installed Skills. The button at the top opens installed Skills. The catalog and the four parameters `view=topics`, `topic`, `q`, and `add=upload` are planned for [M45](../roadmap/phase-3-skills.md)
+- `?settings=skills` — Skill catalog: topics and the most installed Skills. The button at the top opens installed Skills. The catalog and the parameters `view=topics` and `topic` are planned for [M45](../roadmap/phase-3-skills.md)
 - `?settings=skills&view=topics` — All topics
 - `?settings=skills&topic=<topic>` — One topic, for example `official` or `writing`
 - `?settings=skills&q=<query>` — Search results. A GitHub link shows the Skills in that repository
 - `?settings=skills&view=installed` — Installed Skills. An update is first. Planned for M45. In the current code, `?settings=skills` opens this list and `&q=<query>` filters it
 - `?settings=skills&skill=<skill>` — One Skill: Action Classes, files, Bots, source, and version. M45 adds the safety checks
 - `?settings=skills&skill=<skill>&review=update` — The changes of an update before it installs. Back opens the Skill
-- `?settings=skills&add=skill` — The `+` menu: `From GitHub`, `Upload files`, and `Make with a Bot`. The current code opens a form for a GitHub link
+- `?settings=skills&add=skill` — The `+` menu: `From GitHub`, `Upload files`, and `Make with a Bot`. The current page accepts a GitHub link and includes `Upload files`
 - `?settings=skills&add=upload` — Upload a Skill. `&review=<skill>` opens its review
 - `?settings=skills&add=skill&review=<skill>` — Skill source and Action Class review before install
 - `?settings=email` — Email: choose a service, or the service, the Bot addresses, and the allowed senders. The seven `email` lines are planned for [M47](../roadmap/phase-3-email.md)

@@ -2630,7 +2630,15 @@ export class BotAgent extends Agent<HarnessEnv> {
         ...(!background && settings.execution !== "cloud" ? { target: settings.execution } : {}),
         budgetSeconds: settings.runLimit.codingAgentMinutes * 60,
         runExecution: (turnRunId) => this.runExecution.get(this.rootRunId(turnRunId)) ?? null,
-        skillScript: (slug, path) => this.skillScript(slug, path),
+        uploadVersion: async (slug) => {
+          const row = await this.env.DB.prepare(
+            "SELECT source, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
+          )
+            .bind(this.ids.userId, slug)
+            .first<{ source: string; commit_sha: string }>();
+          return row?.source === "upload" ? row.commit_sha : null;
+        },
+        skillScript: (slug, path, version) => this.skillScript(slug, path, version),
       }),
     );
     tools.push(...teamTools(this.teamPort()));
@@ -2670,11 +2678,15 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** A Skill script from R2, only when the Skill is on and the reviewed install marked the file `isScript`. */
-  private async skillScript(slug: string, path: string): Promise<string | null> {
+  private async skillScript(slug: string, path: string, approvedVersion?: string): Promise<string | null> {
     if (this.settings().disabledSkills.includes(slug)) return null;
-    const row = await this.env.DB.prepare("SELECT r2_prefix, files FROM skills WHERE user_id = ?1 AND slug = ?2")
+    const row = await this.env.DB.prepare(
+      "SELECT r2_prefix, files, source, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
+    )
       .bind(this.ids.userId, slug)
-      .first<{ r2_prefix: string; files: string }>();
+      .first<{ r2_prefix: string; files: string; source: string; commit_sha: string }>();
+    // A replacement between the guard and the R2 read cannot reuse the Approval.
+    if ((row?.source === "upload" ? row.commit_sha : undefined) !== approvedVersion) return null;
     if (!row) return null;
     const files = (typeof row.files === "string" ? JSON.parse(row.files) : row.files) as Array<{
       path: string;
