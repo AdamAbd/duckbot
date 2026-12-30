@@ -2946,3 +2946,30 @@ export function useSkillCatalog() {
     gcTime: 0,
   });
 }
+
+export function useAdminSkills() {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: ["admin", "skills"],
+    queryFn: () => api.call("adminSkills"),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    networkMode: "always",
+  });
+}
+
+export function useChangeCatalog() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"changeCatalog">) => api.call("changeCatalog", { body }),
+    networkMode: "always",
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["admin", "skills"] }),
+        qc.invalidateQueries({ queryKey: ["skill-catalog"] }),
+      ]);
+    },
+  });
+}
