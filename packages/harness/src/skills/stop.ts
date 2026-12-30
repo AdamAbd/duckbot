@@ -1,0 +1,43 @@
+import type { Skill } from "@duckbot/domain";
+
+type Pin = Pick<Skill, "repo" | "path" | "commitSha"> & Partial<Pick<Skill, "source">>;
+
+/** Do not cache this decision. A stop can arrive during a Run or an installation. */
+export async function skillStopReason(db: D1Database, pin: Pin): Promise<string | null> {
+  if (pin.source === "upload") return null;
+  const unavailable = "Duck Bot cannot check the stop list. Try again later.";
+  try {
+    const row = await db
+      .prepare("SELECT reason FROM skill_stops WHERE repo=? AND path=? AND safe_commit IS NOT ?")
+      .bind(pin.repo.toLowerCase(), pin.path, pin.commitSha)
+      .first<{ reason: string }>();
+    return row === null ? null : row.reason.trim() || unavailable;
+  } catch {
+    return unavailable;
+  }
+}
+
+/** Keep the pins that supplied instructions to this Run. Never reuse a positive decision. */
+export class SkillGuard {
+  private readonly pins = new Map<string, Pin>();
+  private reason: string | null = null;
+
+  constructor(private readonly db: D1Database) {}
+
+  async load(pin: Pin) {
+    this.pins.set(JSON.stringify([pin.repo, pin.path, pin.commitSha]), pin);
+    return !(await this.check());
+  }
+
+  async check(): Promise<string | null> {
+    if (this.reason) return this.reason;
+    for (const pin of this.pins.values()) {
+      const reason = await skillStopReason(this.db, pin);
+      if (reason) {
+        this.reason = reason;
+        break;
+      }
+    }
+    return this.reason;
+  }
+}

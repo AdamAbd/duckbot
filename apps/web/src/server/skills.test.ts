@@ -7,6 +7,7 @@ const { SkillSourceError } = github;
 
 vi.mock("@duckbot/harness", () => ({
   ...github,
+  skillStopReason: async () => null,
   reviewUpload,
   errorFields: () => ({}),
   logEvent: vi.fn(),

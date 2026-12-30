@@ -101,6 +101,7 @@ export interface TurnDeps {
   history: ReadonlyArray<Pick<ChatMessage, "role" | "parts" | "reactions">>;
   systemPrompts: string[];
   sharedBotContext?: string;
+  skillGuard?: { check: () => Promise<string | null> };
   abortController: AbortController;
   /** Send one chunk to the Surfaces (the caller redacts and mirrors). */
   emit: (chunk: StreamChunk) => void;
@@ -245,8 +246,18 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     }
   }
 
+  let stopReason: string | null = null;
+  const checkSkill = async () => {
+    const reason = await deps.skillGuard?.check();
+    if (reason) {
+      stopReason = reason;
+      deps.abortController.abort();
+      throw new Error("Skill stopped");
+    }
+  };
   const gateBlocks = new Map<string, GateErrorCode>();
   const gated = buildGatedTools({
+    beforeExecute: checkSkill,
     policy: deps.policy ?? {
       preset: "read-only",
       levels: {} as Policy["levels"],
@@ -299,6 +310,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     name: "duckbot-turn",
     onConfig: async (mctx, config) => {
       if (mctx.phase !== "beforeModel") return;
+      await checkSkill();
       const elapsed = now() - started;
       const patch: {
         messages?: typeof config.messages;
@@ -594,6 +606,10 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
   for (const step of steps.values()) {
     if (step.status === "running")
       finishStep(step.id, { status: stopped ? "stopped" : "error", errorCode: stopped ? null : "interrupted" });
+  }
+  if (stopReason) {
+    interrupts.length = 0;
+    builder.parts.push({ type: "text", content: "Duck Bot stopped this Skill. " + stopReason });
   }
   const parts = ledger.redactValue(builder.parts);
   for (const i of interrupts) {

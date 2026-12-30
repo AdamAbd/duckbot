@@ -94,8 +94,8 @@ export function matchesSkillReview(settings: BotSettings, skill: SkillPin): bool
   return !approved || sameSkillPin(approved, skill);
 }
 
-export function allowsSkillVersion(settings: BotSettings, skill: SkillPin): boolean {
-  return !settings.disabledSkills.includes(skill.slug) && matchesSkillReview(settings, skill);
+export function allowsSkillVersion(settings: BotSettings, skill: SkillPin & Pick<Skill, "stopReason">): boolean {
+  return !skill.stopReason && !settings.disabledSkills.includes(skill.slug) && matchesSkillReview(settings, skill);
 }
 
 export function defaultDesktopId(desktops: Pick<DesktopView, "id" | "presence">[]) {

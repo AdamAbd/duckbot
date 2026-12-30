@@ -11,6 +11,8 @@ import {
 import { ActionDialog, Button, Card, Input } from "@duckbot/ui";
 import { ChevronLeft, TriangleAlert } from "lucide-react";
 
+import { TurnOff } from "./turn-off.web";
+
 const select = "h-10 rounded-full border bg-card px-3 font-normal";
 const field = "grid gap-1.5 font-medium";
 const input = "rounded-full font-normal";
@@ -107,22 +109,7 @@ export function SkillEditor({ entry, close }: { entry: AdminSkill; close: () => 
             {live ? "Live" : entry.status === "off" ? "Off" : "Draft"} · By {entry.publisher}
           </span>
         </div>
-        {live ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={change.isPending}
-            onClick={() =>
-              change.mutate(
-                { action: "hide", id, revision },
-                { onSuccess: close, onError: (err) => setError(err.message) },
-              )
-            }
-          >
-            Turn off
-          </Button>
-        ) : null}
+        {live || entry.status === "off" ? <TurnOff entry={entry} close={close} /> : null}
         <Button type="submit" variant={live ? "default" : "outline"} size="sm" loading={change.isPending && !confirm}>
           Save
         </Button>

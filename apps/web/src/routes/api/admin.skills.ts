@@ -4,7 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { isOwner } from "#/server/admin";
 import { env } from "#/server/env";
 import { apiError, json, parseBody, preflight, withUser } from "#/server/http";
-import { adminSkills, createDraft, hideSkill, publishSkill, saveSkill } from "#/server/skill-catalog";
+import { adminSkills, createDraft, hideSkill, publishSkill, saveSkill, stopSkill } from "#/server/skill-catalog";
 
 async function change(input: CatalogChange) {
   switch (input.action) {
@@ -27,6 +27,8 @@ async function change(input: CatalogChange) {
     }
     case "save":
       return saveSkill(input.id, input.revision, input.fields);
+    case "stop":
+      return stopSkill(input.id, input.revision, input.reason);
     case "hide":
       return hideSkill(input.id, input.revision);
     case "publish":

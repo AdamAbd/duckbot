@@ -102,7 +102,7 @@ export async function publishSkill(id: string, revision: number): Promise<AdminS
   return result.meta.changes ? { ...entry, status: "live", revision: revision + 1 } : null;
 }
 export function hideSkill(id: string, revision: number) {
-  return change(id, revision, (entry) => ({ ...entry, status: "off" }));
+  return change(id, revision, (entry) => (entry.status === "live" ? { ...entry, status: "off" } : null));
 }
 export function saveSkill(id: string, revision: number, fields: CatalogEdit) {
   return change(id, revision, (entry) => {
@@ -120,4 +120,28 @@ export function saveSkill(id: string, revision: number, fields: CatalogEdit) {
       starsAt: fields.stars === null ? null : fields.stars === entry.stars ? entry.starsAt : day,
     };
   });
+}
+
+/** Invalidate each editor of this source in the same transaction as the stop. */
+export async function stopSkill(id: string, revision: number, reason: string): Promise<AdminSkill | null> {
+  const entry = await find("id=?", id);
+  if (!entry || entry.revision !== revision || (entry.status !== "live" && entry.status !== "off")) return null;
+  const stopReason = AdminSkill.shape.stopReason.unwrap().safeParse(reason);
+  if (!stopReason.success) return null;
+  const stopped = { ...entry, status: "stopped" as const, stopReason: stopReason.data, revision: revision + 1 };
+  const [, write] = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO skill_stops(repo,path,reason,safe_commit)
+      SELECT repo,path,?,NULL FROM skill_catalog WHERE id=? AND revision=?
+      ON CONFLICT(repo,path) DO UPDATE SET reason=excluded.reason,safe_commit=NULL`).bind(
+      stopped.stopReason,
+      id,
+      revision,
+    ),
+    env.DB.prepare(`UPDATE skill_catalog SET revision=revision+1,
+      status=CASE WHEN id=? THEN 'stopped' WHEN status IN ('live','stopped') THEN 'off' ELSE status END,
+      metadata=CASE WHEN id=? THEN ? ELSE json_remove(metadata,'$.stopReason') END
+      WHERE repo=? AND path=? AND EXISTS(SELECT 1 FROM skill_catalog AS target WHERE target.id=? AND target.revision=?)
+      RETURNING id`).bind(id, id, pack(stopped), entry.repo, entry.path, id, revision),
+  ]);
+  return write?.results.length ? stopped : null;
 }
