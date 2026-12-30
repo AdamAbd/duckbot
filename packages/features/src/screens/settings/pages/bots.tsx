@@ -1,4 +1,5 @@
-import { useModelSlots, useBots, useBotSettings, useSkills, useRoutines } from "@duckbot/data";
+import { useState } from "react";
+import { usePlatform, ShareId, useModelSlots, useBots, useBotSettings, useSkills, useRoutines } from "@duckbot/data";
 import {
   AppLogo,
   useIsMobile,
@@ -7,6 +8,7 @@ import {
   Box,
   DuckAvatar,
   InlineEmpty,
+  Input,
   DetailHeader,
   ListCard,
   ListRow,
@@ -21,7 +23,7 @@ import { Plus, Brain, BookOpen, Clock } from "lucide-react";
 import { MODEL_LOGOS } from "../catalog";
 import { AGENT_LOGOS } from "../../computer/bridge";
 import { useOverlayNavigation } from "../navigation";
-import { SearchField, NotReady } from "../parts";
+import { SearchField, NotReady, submitOnEnter } from "../parts";
 import { CopyRow } from "./copy-update";
 import { CopySetup } from "../../bots/copy-setup";
 import { BotSharing } from "./sharing";
@@ -51,8 +53,52 @@ export function BotsBar({ params, open }: Pick<SettingsPageProps, "params" | "op
   );
 }
 
+function SharedBotLink({ origin }: { origin: string }) {
+  const nav = useOverlayNavigation();
+  const [link, setLink] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  function openLink() {
+    // Accept only generated links. Never open or fetch a pasted URL.
+    const prefix = origin + "/share/";
+    const value = link.trim();
+    const id = ShareId.safeParse(value.slice(prefix.length));
+    if (!value.startsWith(prefix) || !id.success) {
+      setInvalid(true);
+      return;
+    }
+    nav.navigate("/share/" + id.data);
+  }
+  return (
+    <Box className="flex flex-col gap-2">
+      <Box className="flex flex-row items-center gap-2">
+        <Input
+          className="min-w-0 flex-1"
+          aria-label="Shared Bot link"
+          placeholder="Paste a Shared Bot link"
+          aria-invalid={invalid || undefined}
+          value={link}
+          onChange={(event: { target: { value: string } }) => {
+            setInvalid(false);
+            setLink(event.target.value);
+          }}
+          {...submitOnEnter(openLink)}
+        />
+        <Button variant="outline" onClick={openLink} disabled={!link.trim()}>
+          Open link
+        </Button>
+      </Box>
+      {invalid ? (
+        <Box role="alert">
+          <Text className="text-sm text-destructive">Paste a Shared Bot link from this server.</Text>
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
 export function YourBotsPage({ params, open }: SettingsPageProps) {
   const narrow = useIsMobile();
+  const platform = usePlatform();
   const bots = useBots();
   const q = params["q"] ?? "";
   if (!bots.data) return <NotReady queries={[bots]} />;
@@ -65,6 +111,7 @@ export function YourBotsPage({ params, open }: SettingsPageProps) {
           <BotsBar params={params} open={open} />
         </Box>
       )}
+      {platform.kind === "desktop" && platform.apiOrigin ? <SharedBotLink origin={platform.apiOrigin} /> : null}
       {matches.length ? (
         [false, true].map((copy) => {
           const group = matches.filter((bot) => !!bot.isCopy === copy);
