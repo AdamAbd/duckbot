@@ -269,6 +269,14 @@ export type BrainOverrides = z.infer<typeof BrainOverrides>;
 export const SetBotBrainInput = BrainOverrides.extend({ advanced: AdvancedChanges.optional() });
 export type SetBotBrainInput = z.infer<typeof SetBotBrainInput>;
 
+export function agentNeedsDesktop(agent: CodingAgent) {
+  return agent === "agy" || agent === "opencode";
+}
+
+export function usesGlobalMain(brain: BrainOverrides) {
+  return !brain.agent && !brain.main;
+}
+
 export type AgentChoice = Pick<BrainOverrides, "agent" | "agentComputer">;
 
 /**
@@ -279,7 +287,7 @@ export type AgentChoice = Pick<BrainOverrides, "agent" | "agentComputer">;
 export function withSavedComputer<T extends AgentChoice>(next: T, saved: AgentChoice): T {
   const { agentComputer, ...rest } = next;
   const kept =
-    (next.agent === "agy" || next.agent === "opencode") && !saved.agentComputer?.startsWith("dsk_")
+    next.agent && agentNeedsDesktop(next.agent) && !saved.agentComputer?.startsWith("dsk_")
       ? undefined
       : saved.agentComputer;
   const computer = next.agent && (agentComputer ?? (saved.agent && kept));
@@ -287,7 +295,7 @@ export function withSavedComputer<T extends AgentChoice>(next: T, saved: AgentCh
 }
 
 export function interactiveBrain(global: ModelSlots, bot: BrainOverrides) {
-  const source = bot.agent || bot.main ? bot : global;
+  const source = usesGlobalMain(bot) ? global : bot;
   return {
     codex: source.agent === "codex" ? source.codex : undefined,
     agent: source.agent,

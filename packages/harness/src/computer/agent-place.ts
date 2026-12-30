@@ -1,4 +1,4 @@
-import { CodingAgent, type DetectedAgent, type AgentChoice, type AgentPlace } from "@duckbot/domain";
+import { agentNeedsDesktop, CodingAgent, type DetectedAgent, type AgentChoice, type AgentPlace } from "@duckbot/domain";
 import { codedError } from "../hub/errors";
 
 export function disabledAgents(value: string = "{}"): CodingAgent[] {
@@ -26,6 +26,28 @@ export function setAgentEnabled(db: D1Database, userId: string, id: string, agen
 
 function targetOf(id: string) {
   return id.startsWith("dsk_") ? "desktops" : "computers";
+}
+
+/**
+ * A removal can read the D1 revision after a claim but before the Durable Object saves the Model.
+ * Refuse that read. A read before the claim is safe because the claim changes the revision.
+ */
+export class AgentAssignmentGuard {
+  private saving = false;
+
+  assertIdle() {
+    if (this.saving) throw codedError("conflict", "The Main model is changing. Check the Bots again.");
+  }
+
+  async save<T>(work: () => Promise<T>): Promise<T> {
+    this.assertIdle();
+    this.saving = true;
+    try {
+      return await work();
+    } finally {
+      this.saving = false;
+    }
+  }
 }
 
 /** Each Run or new Main model invalidates a concurrent removal on this computer. */
@@ -133,10 +155,9 @@ export async function assertAgentComputer(
   const { agent, agentComputer: id } = next;
   if (!agent || !id || (id === saved.agentComputer && agent === saved.agent)) return;
   const place = await agentPlace(db, userId, id);
-  if (!place && id !== saved.agentComputer)
-    throw codedError("conflict", "This computer is not in your account. Choose another computer.");
-  if (place && (place.disabledAgents.includes(agent) || !(await claimAgent(db, userId, id, agent))))
+  if (!place) throw codedError("conflict", "This computer is not in your account. Choose another computer.");
+  if (place.kind === "computer" && agentNeedsDesktop(agent))
+    throw codedError("conflict", agent === "opencode" ? "OpenCode needs a Desktop." : "Antigravity needs a Desktop.");
+  if (place.disabledAgents.includes(agent) || !(await claimAgent(db, userId, id, agent)))
     throw codedError("conflict", "This coding agent is off. Choose another coding agent.");
-  if (agent === "opencode" && place?.kind === "computer") throw codedError("conflict", "OpenCode needs a Desktop.");
-  if (agent === "agy" && place?.kind === "computer") throw codedError("conflict", "Antigravity needs a Desktop.");
 }
