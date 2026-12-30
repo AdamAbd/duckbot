@@ -80,7 +80,7 @@ export interface SettingsModalProps {
   /** Header action, for example `Add secret` (Vault) or `Pair a Desktop` (Computers). */
   action?: SettingsModalAction;
   /** `default` (primary) for review pages, for example `Install`. Default `outline`. */
-  actionVariant?: "outline" | "default";
+  actionVariant?: "outline" | "default" | "icon";
   children?: ReactNode;
   /** Phone and narrow window: an `ActionBar` below the page, for example a search field and a round `+`. */
   bottomBar?: ReactNode;

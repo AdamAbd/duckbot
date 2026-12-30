@@ -528,7 +528,16 @@ export type ConfirmMcpToolsInput = z.infer<typeof ConfirmMcpToolsInput>;
 // Skills
 // ---------------------------------------------------------------------------------------------
 
+export const SkillRepository = z.object({
+  repo: z.string(),
+  commitSha: z.string().regex(/^[0-9a-f]{40}$/),
+  paths: z.array(z.string()),
+});
+export type SkillRepository = z.infer<typeof SkillRepository>;
+
 export const SkillReviewInput = z.object({
+  /** A selection must still match the commit of the repository list. */
+  expectedCommit: SkillRepository.shape.commitSha.optional(),
   source: z.enum(["github", "skills.sh"]),
   /** `owner/repo` (GitHub) or `owner/repo` as listed on skills.sh. */
   repo: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, "Use owner/repo"),
@@ -536,16 +545,32 @@ export const SkillReviewInput = z.object({
   path: z
     .string()
     .max(200)
-    .regex(/^[A-Za-z0-9_./-]*$/)
+    .regex(/^[A-Za-z0-9_./ -]*$/)
+    .refine((path) => !path || path.split("/").every((part) => part && part !== "." && part !== ".."))
     .default(""),
   /** Branch, tag, or commit. Default: the default branch. */
   ref: z.string().max(200).optional(),
 });
 export type SkillReviewInput = z.infer<typeof SkillReviewInput>;
 
+export const SkillUpload = z.union([
+  z.strictObject({ source: z.literal("upload"), zip: z.string() }),
+  z.strictObject({
+    source: z.literal("upload"),
+    files: z.array(z.strictObject({ path: z.string().max(512), data: z.string() })).max(50, "Choose up to 50 files."),
+  }),
+]);
+export type SkillUpload = z.infer<typeof SkillUpload>;
+export const SkillReviewRequest = z.union([
+  SkillReviewInput,
+  SkillUpload,
+  z.strictObject({ source: z.literal("bot"), bot: Slug, task: z.string().trim().min(1).max(4000) }),
+]);
+export type SkillReviewRequest = z.infer<typeof SkillReviewRequest>;
+
 /** Where a Skill comes from. Updates come from the same place. */
 export const SkillOrigin = z.object({
-  source: z.enum(["github", "skills.sh"]),
+  source: z.enum(["github", "skills.sh", "upload"]),
   repo: z.string(),
   path: z.string(),
   /** Branch, tag, or commit. `null`: the default branch. */
@@ -555,6 +580,7 @@ export type SkillOrigin = z.infer<typeof SkillOrigin>;
 
 /** `skills.sh` lists GitHub repositories, and GitHub ignores the case of a repository name. */
 export function sameSkillOrigin(a: SkillOrigin, b: SkillOrigin): boolean {
+  if (a.source === "upload" || b.source === "upload") return a.source === b.source && a.repo === b.repo;
   return a.repo.toLowerCase() === b.repo.toLowerCase() && a.path === b.path && a.ref === b.ref;
 }
 
@@ -576,7 +602,7 @@ export const SkillReview = z.object({
   slug: Slug,
   name: z.string(),
   description: z.string(),
-  source: z.enum(["github", "skills.sh"]),
+  source: z.enum(["github", "skills.sh", "upload"]),
   repo: z.string(),
   path: z.string(),
   /** Branch, tag, or commit that the User gave. `null`: the default branch. */

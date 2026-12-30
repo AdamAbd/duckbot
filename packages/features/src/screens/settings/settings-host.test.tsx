@@ -93,12 +93,17 @@ describe("SettingsHost", () => {
       </Providers>,
     );
     fireEvent.change(await screen.findByLabelText("GitHub link"), {
-      target: { value: "github.com/acme/release-notes" },
+      target: { value: "github.com/acme/release-notes/tree/main/notes" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Install" }));
     // The first `Install` only fetches files for review.
     await waitFor(() =>
-      expect(reviewSkill).toHaveBeenCalledWith({ source: "github", repo: "acme/release-notes", path: "" }),
+      expect(reviewSkill).toHaveBeenCalledWith({
+        source: "github",
+        repo: "acme/release-notes",
+        ref: "main",
+        path: "notes",
+      }),
     );
     expect(installSkill).not.toHaveBeenCalled();
     await screen.findByTestId("skill-review");
@@ -125,7 +130,7 @@ describe("SettingsHost", () => {
       </Providers>,
     );
     fireEvent.change(await screen.findByLabelText("GitHub link"), {
-      target: { value: "github.com/acme/release-notes" },
+      target: { value: "github.com/acme/release-notes/tree/main/notes" },
     });
     vi.useFakeTimers();
     try {

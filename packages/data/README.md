@@ -102,13 +102,14 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `confirmMcpTools` | `PUT /api/mcp/:id/tools` | Confirm or clear the Action Class of each tool. |
 | `refreshMcpServer` | `POST /api/mcp/:id/refresh` | Discover tools again. |
 | `removeMcpServer` | `DELETE /api/mcp/:id` | Remove a server. |
-| `listSkills` | `GET /api/skills` | Installed Skills (pinned commit SHA). |
+| `listSkills` | `GET /api/skills` | Installed Skills with a fixed commit or upload version. |
+| `listRepositorySkills` | `POST /api/skill-checks` | List the Skill folders at one GitHub commit. |
 | `checkSkills` | `GET /api/skill-checks` | `updates`: newer versions of installed Skills. `missing`: Skills whose source is not on GitHub. GitHub gets at most one check for each Skill in 6 hours. |
 | none | `GET /api/skill-updates` | Only `updates`, for installed apps from before `/api/skill-checks`. |
 | `readSkillFile` | `GET /api/skills/:slug/file?path=` | One file of an installed Skill as plain text. |
-| `reviewSkill` | `POST /api/skills/review` | Fetch from GitHub or skills.sh. Returns every file for review (1 hour). |
+| `reviewSkill` | `POST /api/skills/review` | Review a repository or private upload for one hour. For an upload, send `source: "upload"` with Base64 `zip` or `files` with paths and Base64 data. |
 | `installSkill` | `POST /api/skills` | Install exactly the reviewed files at the pinned SHA. A review works once. `409` when the installed Skill changed after the review. `400` when the source is different (`replacesSource` of the review) and the body has no `confirmSourceChange`. |
-| `reviewSkillUpdate` | `POST /api/skills/:slug/review-update` | Review the newest commit of the same branch or tag before an update. `404` when the source is not on GitHub. |
+| `reviewSkillUpdate` | `POST /api/skills/:slug/review-update` | Review the newest commit of the same branch or tag before an update. Uploads require a new upload. `404` when the source is not on GitHub. |
 | `removeSkill` | `DELETE /api/skills/:slug` | Remove a Skill and its files. |
 | `desktopAuthProviders` | `GET /api/auth/desktop/providers` | List the sign-in providers that Desktop can use without a session. |
 | `desktopExchange` | `POST /api/auth/desktop/exchange` | Exchange a single-use OAuth code for a session (`set-auth-token`). |
@@ -148,7 +149,7 @@ M3 (Desktops, Computer, Coding Agents). Wire protocol of the Desktop daemon: `do
 | Client method | Route | Purpose |
 |---|---|---|
 | `getComputers` | `GET /api/computers` | Desktops (presence, detected Coding Agents, read-only folders) and the Computer (`?refresh=1` asks Instabox now). |
-| `computerAction` | `POST /api/computers` | Use `create`, `wake`, `pause`, or `detect` in `action`. Use `{ action: "attach", machine: "<name-or-id>" }` to link an existing Computer. For a Coding Agent switch, send `{ action: "agent", id, agent, enabled }`. Use the Desktop or Computer ID. To unlink a Computer, send `{ action: "remove", account, computerId }`. Its Runs stop. Its files stay at Instabox. For `add-folder`, `folder`, or `remove-folder`, send `account`, `computerId`, `folderRevision`, and `folder`. Changes and removals also need `folderId`. For a change, send the old path in `previous`. Refresh Computers after a conflict. |
+| `computerAction` | `POST /api/computers` | Use `create`, `wake`, `pause`, or `detect` in `action`. Use `{ action: "attach", machine: "<name-or-id>" }` to link an existing Computer. For a Coding Agent switch, send `{ action: "agent", id, agent, enabled }`. Use the Desktop or Computer ID. Use `{ action: "add-agent", id, agent }` for an installed Coding Agent in `availableAgents`. Use `remove-agent` with the same fields to remove it from Duck Bot. To unlink a Computer, send `{ action: "remove", account, computerId }`. Its Runs stop. Its files stay at Instabox. For `add-folder`, `folder`, or `remove-folder`, send `account`, `computerId`, `folderRevision`, and `folder`. Changes and removals also need `folderId`. For a change, send the old path in `previous`. Refresh Computers after a conflict. |
 | `editComputer` | `PATCH /api/computers` | Save the name and color of a Desktop or Computer. Use `kind`, `id`, `name`, and `color`. |
 | `listDesktops` / `getDesktop` | `GET /api/desktops`, `GET /api/desktops/:desktopId` | Paired Desktops. |
 | `autoPairDesktop` | `POST /api/desktops` | Automatic Pairing from a signed-in Desktop (bearer). `201`, or `200` for a key that is already paired. |

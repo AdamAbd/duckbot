@@ -25,6 +25,8 @@ export interface CatalogProps {
   onSearchChange: (search: string) => void;
   /** For example `Search 250 apps`. */
   searchLabel: string;
+  /** Keep the search field and add button together on wide screens. */
+  showSearch?: boolean;
   names?: readonly CatalogName[];
   categories?: readonly CatalogCategory[];
   /** `null` is `All`. */

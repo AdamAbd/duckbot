@@ -32,7 +32,7 @@ import { AddProviderPage } from "./pages/add-provider";
 import { AgentsPage } from "./pages/agents";
 import { AppDetailsPage } from "./pages/app";
 import { AppsPage, ConnectedAppsPage } from "./pages/apps";
-import { YourBotPage, YourBotsPage } from "./pages/bots";
+import { BotsBar, YourBotPage, YourBotsPage } from "./pages/bots";
 import { CodingAgentPage } from "./pages/coding-agents";
 import { ComputerDetail } from "./pages/computer-detail";
 import { ComputersPage } from "./pages/computers";
@@ -42,7 +42,15 @@ import { AddMcpPage, McpReviewPage } from "./pages/mcp";
 import { ModelsBar, ModelsPage } from "./pages/models";
 import { NotificationsPage } from "./pages/notifications";
 import { ProviderBar, ProviderPage } from "./pages/provider";
-import { AddSkillPage, SkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
+import {
+  MakeSkillPage,
+  UploadSkillPage,
+  AddSkillPage,
+  SkillPage,
+  SkillReviewPage,
+  SkillsPage,
+  skillReviewKey,
+} from "./pages/skills";
 import { SignInMethodsPage } from "./pages/sign-in-methods";
 import { UsagePage } from "./pages/usage";
 import { VaultPage } from "./pages/vault";
@@ -288,10 +296,10 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     icon: Bot,
     description: "Find your Bots and open a chat.",
     pages: [
-      { title: "Your Bots", reads: ["q"], Page: YourBotsPage },
+      { title: "Your Bots", reads: ["q"], Page: YourBotsPage, BottomBar: BotsBar },
       {
         when: { bot: true },
-        title: "Your Bot",
+        title: "Your Bots",
         reads: ["q", "delete"],
         back: ({ q }) => ({ q: q ?? "" }),
         Page: YourBotPage,
@@ -515,10 +523,51 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         ),
       },
       {
+        when: { add: "make", review: true },
+        title: SkillReviewTitle,
+        back: { add: "make" },
+        Page: ({ params, open }) => (
+          <SkillReviewPage
+            upload
+            slug={params["review"]!}
+            onRestart={() => open({ add: "make" }, { replace: true })}
+            onInstalled={() => open({}, { replace: true })}
+          />
+        ),
+      },
+      {
+        when: { add: "make" },
+        title: "Make with a Bot",
+        back: { add: "skill" },
+        Page: ({ open }) => <MakeSkillPage onReview={(review) => open({ add: "make", review })} />,
+      },
+      {
+        when: { add: "upload", review: true },
+        back: { add: "upload" },
+        Page: ({ params, open }) => (
+          <SkillReviewPage
+            upload
+            slug={params["review"]!}
+            onRestart={() => open({ add: "upload" }, { replace: true })}
+            onInstalled={() => open({}, { replace: true })}
+          />
+        ),
+      },
+      {
+        when: { add: "upload" },
+        Page: ({ open }) => <UploadSkillPage onReview={(review) => open({ add: "upload", review })} />,
+      },
+      {
         when: { add: "skill" },
         title: "Add a skill",
         description: "You pick which Bots use it after it installs.",
-        Page: ({ open }) => <AddSkillPage onReview={(review) => open({ add: "skill", review })} />,
+        Page: ({ open }) => (
+          <AddSkillPage
+            onMake={() => open({ add: "make" })}
+            onUpload={() => open({ add: "upload" })}
+            onReview={(review) => open({ add: "skill", review })}
+          />
+        ),
       },
     ],
     settings: [{ label: "Installed Skills" }, { label: "Add a skill", words: ["GitHub"], params: { add: "skill" } }],
@@ -558,13 +607,13 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       {
         when: { desktop: true },
         reads: ["edit", "remove"],
-        title: "Desktop",
+        title: "Computers",
         Page: ComputerDetail,
       },
       {
         when: { computer: true },
         reads: ["edit", "remove"],
-        title: "Cloud computer",
+        title: "Computers",
         Page: ComputerDetail,
       },
       {

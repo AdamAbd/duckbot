@@ -300,3 +300,101 @@ it("installs from a different source only after the User confirms it", async () 
   await waitFor(() => expect(href.current).toBe("/tasks?settings=skills&skill=weekly-report"));
   expect(installSkill).toHaveBeenCalledExactlyOnceWith({ reviewId: "rev_2", confirmSourceChange: true });
 });
+
+it("keeps the link after an empty repository and reviews the exact folder in the new list", async () => {
+  const listRepositorySkills = vi
+    .fn()
+    .mockResolvedValueOnce({ repo: "acme/empty", commitSha: OLD, paths: [] })
+    .mockResolvedValue({ repo: "acme/skills", commitSha: NEW, paths: ["", "a/demo", "b/demo"] });
+  const reviewSkill = vi.fn(async () => REVIEW);
+  open({ listRepositorySkills, reviewSkill }, "&add=skill");
+  const link = await screen.findByLabelText("GitHub link");
+  fireEvent.change(link, { target: { value: "github.com/acme/empty" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Find Skills" }));
+  await screen.findByText("No SKILL.md in this repository.");
+  expect((link as HTMLInputElement).value).toBe("github.com/acme/empty");
+  fireEvent.change(link, { target: { value: "github.com/acme/skills/tree/v1" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Find Skills" }));
+  const selected = await screen.findByRole("button", { name: "Review b/demo" });
+  expect(reviewSkill).not.toHaveBeenCalled();
+  fireEvent.click(selected);
+  await screen.findByTestId("skill-review");
+  expect(reviewSkill).toHaveBeenCalledWith({
+    source: "github",
+    repo: "acme/skills",
+    ref: "v1",
+    path: "b/demo",
+    expectedCommit: NEW,
+  });
+});
+
+it("clears the repository choices when the User edits the search field", async () => {
+  open({ listRepositorySkills: async () => ({ repo: "acme/skills", commitSha: NEW, paths: ["demo"] }) }, "");
+  const name = "Search Skills or paste a GitHub link";
+  const search = await screen.findByRole("searchbox", { name });
+  fireEvent.change(search, { target: { value: "github.com/acme/skills" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Find Skills" }));
+  await screen.findByRole("button", { name: "Review demo" });
+  fireEvent.change(search, { target: { value: "github.com/acme/other" } });
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Review demo" })).toBeNull());
+  expect(screen.getByRole("button", { name: "Find Skills" })).toBeTruthy();
+});
+
+it("refuses missing or mismatched folder paths before reading file bytes", async () => {
+  const reviewSkill = vi.fn(async () => REVIEW);
+  open({ reviewSkill }, "&add=upload");
+  const input = await screen.findByLabelText("Skill folder");
+  const read = vi.fn(async () => new ArrayBuffer(0));
+  for (const webkitRelativePath of ["", "local/../SKILL.md", "local/other.md"]) {
+    const file = { name: "SKILL.md", webkitRelativePath, size: 0, arrayBuffer: read };
+    fireEvent.change(input, { target: { files: [file] } });
+    await screen.findByText("Remove links and special files from this Skill.");
+  }
+  expect(read).not.toHaveBeenCalled();
+  expect(reviewSkill).not.toHaveBeenCalled();
+});
+
+it("refuses a dropped special entry before reading its bytes", async () => {
+  const reviewSkill = vi.fn();
+  open({ reviewSkill }, "&add=upload");
+  const read = vi.fn(async () => new ArrayBuffer(0));
+  fireEvent.drop(await screen.findByText("Choose folder"), {
+    dataTransfer: {
+      items: [{ webkitGetAsEntry: () => ({ isFile: false, isDirectory: false }) }],
+      files: [{ name: "link.zip", size: 0, arrayBuffer: read }],
+    },
+  });
+  await screen.findByText("Remove links and special files from this Skill.");
+  expect(read).not.toHaveBeenCalled();
+  expect(reviewSkill).not.toHaveBeenCalled();
+});
+
+it("returns an expired upload review to the upload page", async () => {
+  const href = open({}, "&add=upload&review=weekly-report");
+  expect(await screen.findByText("Choose folder")).toBeTruthy();
+  expect(href.current).toBe("/tasks?settings=skills&add=upload");
+});
+
+it("opens a fresh Skill chat and waits for the User to install the reviewed files", async () => {
+  const reviewSkill = vi.fn(async () => ({
+    ...REVIEW,
+    source: "upload",
+    repo: "Bot:Research Bot",
+    updatesCommitSha: null,
+  }));
+  const installSkill = vi.fn();
+  const href = open(
+    { listBots: async () => [RESEARCH], listSkills: async () => [], reviewSkill, installSkill },
+    "&add=skill",
+  );
+  fireEvent.click(await screen.findByText("Make with a Bot"));
+  const field = await screen.findByLabelText("Describe the task");
+  expect(reviewSkill).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: "Write a weekly report" } });
+  fireEvent.click(await screen.findByLabelText("Send task"));
+  await screen.findByTestId("skill-review");
+  expect(reviewSkill).toHaveBeenCalledWith({ source: "bot", bot: "research", task: "Write a weekly report" });
+  expect(href.current).toBe("/tasks?settings=skills&add=make&review=weekly-report");
+  expect(screen.getByText(/Made by Research Bot/)).toBeTruthy();
+  expect(installSkill).not.toHaveBeenCalled();
+});

@@ -19,6 +19,7 @@ vi.mock("./bots", () => ({
 }));
 vi.mock("@duckbot/harness", async () => ({
   ...(await import("../../../../packages/harness/src/computer/computer-color")),
+  ...(await import("../../../../packages/harness/src/computer/agent-place")),
   ...(await import("../../../../packages/harness/src/computer/computer-service")),
   logEvent: () => {},
   newDesktopId: () => `dsk_${crypto.randomUUID()}`,

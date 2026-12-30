@@ -207,3 +207,7 @@ Apply D1 migration `0018_agent_switches` before the Worker update.
 Each Desktop and Computer has its own `disabled_agents` column.
 Existing Coding Agents stay on.
 An earlier Worker ignores these switches.
+
+The value `1` means off. The value `2` means removed. A missing value keeps the installed Coding Agent on.
+The same column saves a revision for each Coding Agent. An earlier Worker cannot enforce removal.
+Run `vp run web#e2e e2e/installed-agents.e2e.ts` to check Add and Remove.

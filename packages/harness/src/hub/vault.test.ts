@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { COMPOSIO_KEY_NAME, MAX_MODEL_FAVORITES, MODEL_KEY_BINDINGS, type ModelVendor } from "@duckbot/domain";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { reviewUpload } from "../skills/upload";
 import type { HarnessEnv } from "../env";
 import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
 import { fakeDoStorage, tableNames } from "../testing/do-sqlite";
@@ -302,6 +303,38 @@ it("leaves no value in the list, the errors, the logs, or plain storage", async 
   const places = [JSON.stringify(await hub.listSecrets()), error, logged.join(), dump(db)];
   for (const place of places)
     for (const value of ["value-one-0001", "value-two-0002", CLIENT_SECRET]) expect(place).not.toContain(value);
+});
+
+it("refuses to save a Skill review with a Secret in a script or an incomplete Vault check", async () => {
+  const { hub } = start();
+  await hub.connectInfisical(connection);
+  await hub.saveSecret(token("value-one-0001"));
+  const upload = (script: string) =>
+    reviewUpload({
+      source: "upload",
+      files: [
+        { path: "SKILL.md", data: btoa("Write a report.") },
+        { path: "run.sh", data: btoa(script) },
+      ],
+    });
+  const safe = await upload("echo hello");
+  expect(await hub.saveSkillReview(safe)).toBe(true);
+  expect(await hub.takeSkillReview(safe.review.reviewId)).toMatchObject({ files: safe.files });
+  const unsafe = await upload("echo value-one-0001");
+  expect(await hub.saveSkillReview(unsafe)).toBe(false);
+  expect(await hub.takeSkillReview(unsafe.review.reviewId)).toBeNull();
+  fake.state.infisicalSecrets.clear();
+  const unchecked = await upload("echo hello");
+  expect(await hub.saveSkillReview(unchecked)).toBe(false);
+  expect(await hub.takeSkillReview(unchecked.review.reviewId)).toBeNull();
+  expect(logged.join("")).not.toContain("value-one-0001");
+});
+
+it("refuses a complete list when a built-in Secret cannot open", async () => {
+  const { hub, db } = start();
+  await hub.saveSecret(token("value-one-0001", "built-in"));
+  db.exec("UPDATE secrets SET name = 'CHANGED'");
+  await expect(hub.secretValuesForRedaction({ complete: true })).rejects.toThrow();
 });
 
 it("a list for a file that leaves Duck Bot is complete, or there is no list", async () => {

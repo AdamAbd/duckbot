@@ -615,6 +615,7 @@ export function createApiClient(options: ApiClientOptions) {
     listSkills: () => call("listSkills"),
     checkSkills: () => call("checkSkills"),
     readSkillFile: (slug: string, path: string) => call("readSkillFile", { params: { slug }, query: { path } }),
+    listRepositorySkills: (body: RouteBody<"listRepositorySkills">) => call("listRepositorySkills", { body }),
     reviewSkill: (body: RouteBody<"reviewSkill">) => call("reviewSkill", { body }),
     installSkill: (body: RouteBody<"installSkill">) => call("installSkill", { body }),
     reviewSkillUpdate: (slug: string) => call("reviewSkillUpdate", { params: { slug } }),
@@ -627,7 +628,15 @@ export function createApiClient(options: ApiClientOptions) {
       action:
         | Exclude<
             RouteBody<"computerAction">["action"],
-            "attach" | "folder" | "add-folder" | "remove-folder" | "desktop-folder" | "remove" | "agent"
+            | "attach"
+            | "folder"
+            | "add-folder"
+            | "remove-folder"
+            | "desktop-folder"
+            | "remove"
+            | "agent"
+            | "add-agent"
+            | "remove-agent"
           >
         | RouteBody<"computerAction">,
     ) => call("computerAction", { body: typeof action === "string" ? { action } : action }),

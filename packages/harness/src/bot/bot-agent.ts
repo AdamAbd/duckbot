@@ -8,6 +8,7 @@ import {
   MCP_RUN_TOOL,
   type AccountQuestion,
   type ComputerView,
+  defaultDesktopId,
   followsPreset,
   BotSettings,
   SetBotBrainInput,
@@ -50,6 +51,7 @@ import {
   INSTABOX_DEFAULT_API,
   instaboxSecret,
   interactiveBrain,
+  usesGlobalMain,
   settingsOnComputer,
   type CodingAgent,
   withSavedComputer,
@@ -130,6 +132,8 @@ import { ApprovalStateError, ApprovalStore } from "../permissions/approval-store
 import { modelAutoReviewer, type AutoReviewer, type ReviewAction } from "../permissions/auto-review";
 import { SecretLedger } from "../permissions/redaction";
 import { proactivityHooks, type BackgroundRunRequest, type BackgroundRunResult, type BotHandle } from "../seams";
+import { safeSkillText } from "../skills/safety";
+import { draftSkill } from "../skills/draft";
 import { skillInvocation } from "../skills/github";
 import { APPROVAL_LINE, Conversation, CONVERSATION_RETRY_SECONDS, SECRET_LINE } from "../surfaces/conversation";
 import {
@@ -188,7 +192,7 @@ import { CodingRunManager, type RelayPort } from "../coding/manager";
 import { codingTools } from "../coding/tools";
 import { AgentChat, canChatOnDesktop } from "../turn/agent-chat";
 import { vendorGate } from "../coding/vendor-gate";
-import { agentPlace, assertAgentComputer } from "../computer/agent-place";
+import { AgentAssignmentGuard, agentPlace, assertAgentComputer, claimAgent } from "../computer/agent-place";
 import { ComputerExecutor } from "../computer/computer-executor";
 import { ComputerService } from "../computer/computer-service";
 import type { DesktopRelay } from "../relay/desktop-relay";
@@ -645,6 +649,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         const place = await agentPlace(this.env.DB, userId, id);
         return !!place && !place.disabledAgents.includes(agent);
       },
+      claimAgent: (id, agent) => claimAgent(this.env.DB, userId, id, agent),
       relay: async () => this.relayStub(),
       computer: {
         available: async (id) => (await (await computerOf(id))?.service.available()) ?? false,
@@ -1146,7 +1151,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         `Other Bots of the User: ${peers.map((b) => `${b.name} (${b.slug})${b.description ? `: ${b.description}` : ""}`).join("; ")}. Use delegate_task when one of them is clearly better at a task.`,
       );
     }
-    const skill = await this.skillPrompt(history, settings);
+    const skill = await this.skillPrompt(history, settings, active.ledger);
     if (skill) systemPrompts.push(skill);
     if (surface) {
       systemPrompts.push(surface.stored.systemPrompt);
@@ -2629,7 +2634,15 @@ export class BotAgent extends Agent<HarnessEnv> {
         ...(!background && settings.execution !== "cloud" ? { target: settings.execution } : {}),
         budgetSeconds: settings.runLimit.codingAgentMinutes * 60,
         runExecution: (turnRunId) => this.runExecution.get(this.rootRunId(turnRunId)) ?? null,
-        skillScript: (slug, path) => this.skillScript(slug, path),
+        uploadVersion: async (slug) => {
+          const row = await this.env.DB.prepare(
+            "SELECT source, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
+          )
+            .bind(this.ids.userId, slug)
+            .first<{ source: string; commit_sha: string }>();
+          return row?.source === "upload" ? row.commit_sha : null;
+        },
+        skillScript: (slug, path, version) => this.skillScript(slug, path, ledger, version),
       }),
     );
     tools.push(...teamTools(this.teamPort()));
@@ -2668,26 +2681,49 @@ export class BotAgent extends Agent<HarnessEnv> {
     return collectTools({ userId: this.ids.userId, botId: this.ids.botId, background }, tools);
   }
 
+  /** Check the complete file before truncation. The Vault can change after installation. */
+  private async safeSkillFile(key: string, fields: string[], ledger = new SecretLedger()) {
+    try {
+      const object = await this.env.R2.get(key);
+      if (!object) return null;
+      const text = await object.text();
+      ledger.addAll(await (await this.hub()).secretValuesForRedaction({ complete: true }));
+      return [...fields, text].every((field) => safeSkillText(field, ledger)) ? text : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** A Skill script from R2, only when the Skill is on and the reviewed install marked the file `isScript`. */
-  private async skillScript(slug: string, path: string): Promise<string | null> {
+  private async skillScript(
+    slug: string,
+    path: string,
+    ledger: SecretLedger | undefined,
+    approvedVersion?: string,
+  ): Promise<string | null> {
     if (this.settings().disabledSkills.includes(slug)) return null;
-    const row = await this.env.DB.prepare("SELECT r2_prefix, files FROM skills WHERE user_id = ?1 AND slug = ?2")
+    const row = await this.env.DB.prepare(
+      "SELECT r2_prefix, name, files, source, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
+    )
       .bind(this.ids.userId, slug)
-      .first<{ r2_prefix: string; files: string }>();
+      .first<{ r2_prefix: string; name: string; files: string; source: string; commit_sha: string }>();
+    // A replacement between the guard and the R2 read cannot reuse the Approval.
+    if ((row?.source === "upload" ? row.commit_sha : undefined) !== approvedVersion) return null;
     if (!row) return null;
     const files = (typeof row.files === "string" ? JSON.parse(row.files) : row.files) as Array<{
       path: string;
       isScript: boolean;
     }>;
     if (!files.some((f) => f.path === path && f.isScript)) return null;
-    const object = await this.env.R2.get(`${row.r2_prefix}${path}`);
-    return object ? (await object.text()).slice(0, 64_000) : null;
+    const text = await this.safeSkillFile(`${row.r2_prefix}${path}`, [row.name, slug, path], ledger);
+    return text?.slice(0, 64_000) ?? null;
   }
 
   /** `/slug` at the start of the newest User message loads that Skill's SKILL.md (scripts stay inert). */
   private async skillPrompt(
     history: Array<Pick<ChatMessage, "role" | "parts">>,
     settings: BotSettings,
+    ledger: SecretLedger,
   ): Promise<string | null> {
     const last = [...history].reverse().find((m) => m.role === "user");
     const text = last?.parts.find((p) => p.type === "text") as { content: string } | undefined;
@@ -2698,13 +2734,11 @@ export class BotAgent extends Agent<HarnessEnv> {
         .bind(this.ids.userId, call.slug)
         .first<{ r2_prefix: string; name: string }>();
       if (!row) return null;
-      const object = await this.env.R2.get(`${row.r2_prefix}SKILL.md`);
-      if (!object) return null;
-      const body = (await object.text()).slice(0, 32_000);
-      logEvent("info", "skill.invoked", { botId: this.ids.botId, skill: call.slug });
+      const manifest = await this.safeSkillFile(`${row.r2_prefix}SKILL.md`, [row.name, call.slug], ledger);
+      if (manifest === null) return null;
+      const body = manifest.slice(0, 32_000);
       return `The User invoked the Skill "${row.name}". Follow its instructions. Its scripts cannot run yet; describe what they would do instead.\n\n${body}`;
-    } catch (error) {
-      logEvent("warn", "skill.load_failed", { botId: this.ids.botId, ...errorFields(error) });
+    } catch {
       return null;
     }
   }
@@ -3190,7 +3224,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     return work.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   }
 
-  async getSettings(): Promise<BotSettings> {
+  private readonly agentAssignment = new AgentAssignmentGuard();
+
+  async getSettings(check?: "agent-check"): Promise<BotSettings> {
+    if (check) this.agentAssignment.assertIdle();
     return this.settings();
   }
 
@@ -3262,19 +3299,37 @@ export class BotAgent extends Agent<HarnessEnv> {
       await assertFolder(id, input.workingFolder);
       if (desktopId) projectFolders[desktopId] = input.workingFolder;
     } else if (desktopId && input.workingFolder === null) delete projectFolders[desktopId];
-    const saved = this.saveSettings({
-      // Read again: the User can pause the Bot or change its Policy while the computer answers.
-      ...this.settings(),
-      ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
-      appAccountChoices: { ...this.settings().appAccountChoices, ...input.appAccountChoices },
-      projectFolders,
-      ...(path !== undefined ? { sandboxFolders, sandboxFolderIds } : {}),
-      workingFolder: workingFolder ?? null,
-      projectTask:
-        projectFolder || input.workingFolder !== undefined || desktopId !== current.desktopId
-          ? crypto.randomUUID()
-          : current.projectTask,
-    });
+    const save = () =>
+      this.saveSettings({
+        // Read again: the User can pause the Bot or change its Policy while the computer answers.
+        ...this.settings(),
+        ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
+        appAccountChoices: { ...this.settings().appAccountChoices, ...input.appAccountChoices },
+        projectFolders,
+        ...(path !== undefined ? { sandboxFolders, sandboxFolderIds } : {}),
+        workingFolder: workingFolder ?? null,
+        projectTask:
+          projectFolder || input.workingFolder !== undefined || desktopId !== current.desktopId
+            ? crypto.randomUUID()
+            : current.projectTask,
+      });
+    const saveTarget = async () => {
+      const now = this.settings();
+      const next = { ...now, ...input };
+      if (
+        next.execution !== now.execution ||
+        next.desktopId !== now.desktopId ||
+        next.sandboxAccount !== now.sandboxAccount
+      ) {
+        const choice = usesGlobalMain(now.brain) ? await (await this.hub()).getModelSlots("agent-check") : now.brain;
+        if (choice.agent && !choice.agentComputer) await this.assertRunsOn(next, choice.agent);
+      }
+      return save();
+    };
+    const saved =
+      input.execution !== undefined || input.desktopId !== undefined || input.sandboxAccount !== undefined
+        ? await this.agentAssignment.save(saveTarget)
+        : save();
     if (input.heartbeat !== undefined || input.dreaming !== undefined) await this.proactivity().onSettingsChanged();
     return saved;
   }
@@ -3346,16 +3401,42 @@ export class BotAgent extends Agent<HarnessEnv> {
     const { advanced: changes, ...brain } = SetBotBrainInput.parse(raw);
     const saved = this.settings().brain;
     if (brain.main || brain.background || brain.backup) await (await this.hub()).assertChatModels(brain, saved);
-    await assertAgentComputer(this.env.DB, this.ids.userId, brain, saved);
     if (changes)
       await (await this.hub()).assertAdvancedModels(withAdvancedChanges(saved.advanced, changes), saved.advanced);
-    // An older app sends no Advanced Models, so the own ones stay. Read them again: they can change during the checks.
-    const current = this.settings();
-    const advanced = withAdvancedChanges(current.brain.advanced, changes);
-    return this.saveSettings({
-      ...current,
-      brain: withSavedComputer(Object.keys(advanced).length ? { ...brain, advanced } : brain, current.brain),
+    return this.agentAssignment.save(async () => {
+      const current = this.settings();
+      const advanced = withAdvancedChanges(current.brain.advanced, changes);
+      const next = withSavedComputer(Object.keys(advanced).length ? { ...brain, advanced } : brain, current.brain);
+      const choice =
+        usesGlobalMain(next) && !usesGlobalMain(current.brain)
+          ? await (await this.hub()).getModelSlots("agent-check")
+          : next;
+      if (choice.agent && !choice.agentComputer) await this.assertRunsOn(current, choice.agent);
+      else await assertAgentComputer(this.env.DB, this.ids.userId, choice, current.brain);
+      return this.saveSettings({ ...this.settings(), brain: next });
     });
+  }
+
+  /** The UserHub checks each Bot before it saves a global Coding Agent without a computer. */
+  async assertInheritedAgent(agent: CodingAgent) {
+    this.agentAssignment.assertIdle();
+    const settings = this.settings();
+    if (usesGlobalMain(settings.brain)) await this.assertRunsOn(settings, agent);
+  }
+
+  private async assertRunsOn(settings: BotSettings, agent: CodingAgent) {
+    const { DB } = this.env;
+    const { userId } = this.ids;
+    let id;
+    if (settings.execution === "desktop") {
+      id = settings.desktopId ?? defaultDesktopId(await this.relayStub().listDesktops());
+    } else if (settings.execution === "computer") {
+      const computer = await DB.prepare("SELECT id FROM computers WHERE user_id=?1 AND account=?2")
+        .bind(userId, settings.sandboxAccount ?? "PRIMARY")
+        .first<{ id: string }>();
+      id = computer?.id;
+    }
+    if (id) await assertAgentComputer(DB, userId, { agent, agentComputer: id }, {});
   }
 
   /** Connecting an App ends the read-only first look: the Bot moves to "Ask for changes". */
@@ -4786,6 +4867,33 @@ export class BotAgent extends Agent<HarnessEnv> {
         return { audio: result.audio, cut };
       });
     return rpc(() => this.track(this.keepAliveWhile(read)));
+  }
+
+  /** A Skill chat can only return a review. It has no Computer or tool access. */
+  async makeSkill(task: string, name: string) {
+    return this.track(
+      this.keepAliveWhile(async () => {
+        if (this.deletion || this.accountStopped) return null;
+        try {
+          const hub = await this.hub();
+          const brain = resolveBrain(await hub.getModelSlots(), this.settings().brain);
+          const ledger = new SecretLedger();
+          ledger.addAll(await hub.secretValuesForRedaction({ complete: true }));
+          if (!safeSkillText(name, ledger)) return null;
+          const model = await this.modelFor(brain.main, ledger);
+          const timezone = await hub.getTimezone().catch(() => "UTC");
+          const payload = await draftSkill(model.adapter, task, ledger, (u) =>
+            this.recordUsage(timezone, turnProvider(model), u.promptTokens, u.completionTokens),
+          );
+          if (!payload || this.deletion || this.accountStopped) return null;
+          payload.review.repo = `Bot:${name}`;
+          return payload;
+        } catch {
+          // Vendor and parser errors can contain the entire response.
+          return null;
+        }
+      }),
+    );
   }
 
   private async routeInBackground(

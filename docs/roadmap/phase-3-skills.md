@@ -52,7 +52,7 @@ No open decision is left in this document.
 | Search | One field accepts words or a GitHub link. Words search only the catalog of Duck Bot. A link shows each Skill in that repository |
 | Details | Show the safety checks, Action Classes, and files. Show the installs and stars with the date when the owner entered them. `Add` in the list opens this page |
 | Safety checks | The owner enters the results for each fixed version. A new version starts without results. A Skill from a GitHub link or an upload has no results. Read the results again on the server at `Install`. A failed check stops the installation, also for a direct request to the server. A warning or no result does not stop it |
-| Upload | Accept a folder or a `.zip` file with a `SKILL.md`. Use the current limits. Reject paths outside the folder, links, and archives that become too large |
+| Upload | Accept a folder or a `.zip` file with a `SKILL.md`. Use the current limits. Reject paths outside the folder, links, and archives that become too large. Keep uploads private to the User. Exclude them from Shared Bots |
 | Make with a Bot | Open a new chat. The Bot writes the files. The User reviews them before the installation |
 | Installed list | Show `By acme`, `Added by you`, or `Made by Chief of Staff` |
 | Privacy | Search stays inside Duck Bot. A GitHub link sends only the repository name to GitHub |

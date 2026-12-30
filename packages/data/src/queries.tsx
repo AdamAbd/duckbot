@@ -1444,6 +1444,14 @@ export function useSkillFile(slug: string, installedAt: string, path: string, { 
   });
 }
 
+export function useRepositorySkills() {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"listRepositorySkills">) => api.listRepositorySkills(body),
+    networkMode: "always",
+  });
+}
+
 /** Step 1: fetch every file for review (nothing installs yet). */
 export function useReviewSkill() {
   const api = useApiClient();
@@ -2199,12 +2207,32 @@ export function useEditComputer() {
   });
 }
 
+/** Another Surface can change a Main model or start a Run while Settings stays open. */
+export function useRefreshAgentAssignments() {
+  const qc = useQueryClient();
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({
+        predicate: ({ queryKey: [a, , b, c] }) =>
+          a === "bots" && (!b || b === "settings" || (b === "coding-runs" && c === "active")),
+      }),
+      qc.invalidateQueries({ queryKey: queryKeys.modelSlots }),
+      qc.invalidateQueries({ queryKey: queryKeys.computers }),
+    ]);
+}
+
 export function useComputerAction() {
+  const refreshAssignments = useRefreshAgentAssignments();
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (action: Parameters<typeof api.computerAction>[0]) => api.computerAction(action),
     networkMode: "always",
+    onError: async (_, action) => {
+      if (typeof action !== "string" && action.action === "remove-agent") {
+        await refreshAssignments();
+      }
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
   });
 }

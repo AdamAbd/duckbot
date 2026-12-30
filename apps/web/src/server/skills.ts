@@ -6,11 +6,14 @@ import {
   type SkillFileText,
   type SkillOrigin,
   type SkillReview,
+  type SkillReviewRequest,
   type SkillReviewInput,
   type SkillUpdate,
 } from "@duckbot/domain";
 import {
   buildSkillReview,
+  reviewUpload,
+  listRepositorySkills,
   errorFields,
   logEvent,
   readNewerSkill,
@@ -23,14 +26,14 @@ import {
   type SkillReviewPayload,
 } from "@duckbot/harness";
 import { and, eq } from "drizzle-orm";
-import { hubStub, NotFoundError } from "./bots";
+import { botStub, chiefOfStaff, hubStub, NotFoundError } from "./bots";
 import { db, schema } from "./db";
 import { env } from "./env";
 
 /**
  * Skills: review (every file shown before install), install (pinned commit SHA, files in R2,
  * row in D1), update (review the newest commit of the same source first), remove. A different source
- * needs a confirmation of the User. Scripts stay inert until M3.
+ * needs a confirmation of the User. Each uploaded script needs Approval.
  */
 
 type SkillRow = typeof schema.skills.$inferSelect;
@@ -55,17 +58,22 @@ function toSkill(row: SkillRow): Skill {
 const originOf = ({ source, repo, path, ref }: SkillOrigin): SkillOrigin => ({ source, repo, path, ref });
 
 /** The installed source as the input of a review. */
-const inputOf = ({ source, repo, path, ref }: SkillRow): SkillReviewInput => ({
-  source,
-  repo,
-  path,
-  ...(ref === null ? {} : { ref }),
-});
+const inputOf = ({ source, repo, path, ref }: SkillRow): SkillReviewInput => {
+  if (source === "upload") throw new SkillSourceError("Upload the files again to update this Skill.", 400);
+  return {
+    source,
+    repo,
+    path,
+    ...(ref === null ? {} : { ref }),
+  };
+};
 
 const sourceOptions = () => ({
   apiUrl: env.GITHUB_API_URL || undefined,
   rawUrl: env.GITHUB_RAW_URL || undefined,
 });
+
+export const repositorySkills = (input: SkillReviewInput) => listRepositorySkills(input, sourceOptions());
 
 export async function listSkills(userId: string): Promise<Skill[]> {
   const rows = await db.select().from(schema.skills).where(eq(schema.skills.userId, userId)).all();
@@ -161,6 +169,7 @@ export async function checkSkills(userId: string): Promise<SkillChecks> {
   const checks: SkillChecks = { updates: [], missing: [] };
   const work = async () => {
     for (let row = rows.shift(); row; row = rows.shift()) {
+      if (row.source === "upload") continue;
       const check = await checkUpdate(row).catch(() => null);
       if (check?.update) checks.updates.push(check.update);
       if (check?.missing) checks.missing.push({ slug: row.slug, fromCommitSha: row.commitSha });
@@ -182,12 +191,35 @@ async function compare({ review, files }: SkillReviewPayload, existing: SkillRow
   review.changes = skillFileChanges(await installedFiles(existing), files);
 }
 
-export async function reviewSkill(userId: string, input: SkillReviewInput): Promise<SkillReview> {
-  const payload = await buildSkillReview(input, sourceOptions());
+async function prepareReview(userId: string, input: SkillReviewRequest): Promise<SkillReviewPayload> {
+  if (input.source === "bot") {
+    const bot = await chiefOfStaff(userId);
+    if (bot.role !== "chief-of-staff") throw new NotFoundError("Chief of Staff not found");
+    const stub = await botStub(userId, bot.id);
+    const draft = await stub.makeSkill(input.task, bot.name);
+    if (!draft)
+      throw new SkillSourceError(
+        "The Bot could not make a safe Skill. Check your Model and describe the task without Secrets.",
+        400,
+      );
+    return draft;
+  }
+  return input.source === "upload"
+    ? await reviewUpload(input)
+    : await buildSkillReview(input, {
+        ...sourceOptions(),
+        exactPath: input.source === "github" && !!input.path,
+      });
+}
+
+export async function reviewSkill(userId: string, input: SkillReviewRequest): Promise<SkillReview> {
+  const payload = await prepareReview(userId, input);
   const existing = await findSkill(userId, payload.review.slug);
   if (existing) await compare(payload, existing);
-  await (await hubStub(userId)).saveSkillReview(payload);
-  logEvent("info", "skills.reviewed", { userId, skill: payload.review.slug, sha: payload.review.commitSha });
+  if (!(await (await hubStub(userId)).saveSkillReview(payload)))
+    throw new SkillSourceError("Check your Vault and remove Secret values from the Skill.", 400);
+  if (payload.review.source !== "upload")
+    logEvent("info", "skills.reviewed", { userId, skill: payload.review.slug, sha: payload.review.commitSha });
   return payload.review;
 }
 
@@ -268,7 +300,8 @@ export async function installSkill(
       .values({ id: `skl_${crypto.randomUUID()}`, userId, slug: review.slug, ...values })
       .run();
   }
-  logEvent("info", "skills.installed", { userId, skill: review.slug, sha: review.commitSha, count: files.length });
+  if (payload.review.source !== "upload")
+    logEvent("info", "skills.installed", { userId, skill: review.slug, sha: review.commitSha, count: files.length });
   const row = await findSkill(userId, review.slug);
   if (!row) throw new Error("Skill install failed");
   return toSkill(row);
@@ -280,6 +313,6 @@ export async function removeSkill(userId: string, slug: string): Promise<boolean
   // The row goes first: a Bot must never find a Skill without its files.
   await db.delete(schema.skills).where(eq(schema.skills.id, existing.id)).run();
   await deletePrefix(existing.r2Prefix);
-  logEvent("info", "skills.removed", { userId, skill: slug });
+  if (existing.source !== "upload") logEvent("info", "skills.removed", { userId, skill: slug });
   return true;
 }

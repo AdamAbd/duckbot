@@ -125,7 +125,20 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 **Skills:** Duck Bot uses the standard Agent Skills format (`SKILL.md` plus optional files):
 
-- Users install Skills from GitHub or [skills.sh](https://skills.sh). [M45](../roadmap/phase-3-skills.md) adds uploaded files and Skills that a Bot makes. Duck Bot pins each Skill to a commit SHA and stores its files in R2.
+- Users install Skills from GitHub, [skills.sh](https://skills.sh), or a private upload. Duck Bot stores the installed files in R2.
+- A repository Skill has a fixed commit SHA. An upload uses the first 160 bits of a SHA-256 digest of sorted paths and file contents.
+- The User can upload a folder or a ZIP file with `SKILL.md`. Duck Bot accepts up to 50 files and 1 MB after extraction. Each file can have up to 256 KB.
+- Duck Bot rejects ZIP links, special entries, and paths outside the folder. The folder picker can omit symbolic links without notice.
+- The browser gives Duck Bot only the selected files and their relative paths. The User must review the files before installation. The review expires after one hour.
+- `Make with a Bot` opens a new chat in Settings. The Chief of Staff uses the Main Model without tools or previous messages.
+- Duck Bot checks the task and generated files for Secret values. The same upload limits and path rules apply.
+- Duck Bot checks uploads for Secret values before review and installation. It checks installed instructions and scripts before use.
+- If the Vault check fails or finds a Secret value, Duck Bot blocks that operation.
+- The review and installed list show the Bot name. Only the User can install the Skill after review.
+- Uploads have no safety results. Each uploaded script needs Approval for its version, even with `Act freely`. A Policy denial still blocks it.
+- Only the User and their Bots can use an upload. Shared Bots must exclude uploaded Skills. Duck Bot skips GitHub update checks for uploads.
+- A GitHub repository link lists each folder with a `SKILL.md` file. A folder link opens that Skill directly. Folder names can contain spaces. A link can use `%20` for a space.
+- The User must refresh the list if the repository or commit changes before review. Each nested Skill has a separate review.
 - Duck Bot saves the branch or tag of the link, and updates come only from it. The User must confirm a different source.
 - Before install or update, the UI shows every file, script, and requested Action Class for review. M45 adds safety checks. One failed check blocks the installation. A warning shows an orange notice and permits it.
 - The harness loads Skill instructions when the User invokes `/` or when the Bot selects the Skill.
@@ -231,7 +244,7 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
     - **Version:** It comes from `version` or `metadata.version` in `SKILL.md`. Without it, the page shows only the commit.
     - **Remove:** The dialog names the Skill. Bots that used it continue to work without it.
   - **Stopped by Duck Bot:** The owner can stop a dangerous Skill for all Users ([M48](../roadmap/phase-3-admin.md#stop-for-everyone)). The Skill is then first in the list. Its page shows the reason and `Remove`. No Bot loads it, and a reply that needed it says why.
-  - **Planned:** [M45](../roadmap/phase-3-skills.md) adds the catalog, the safety checks, and own Skills. The current code has the installed list, the page of each installed Skill, and installation from GitHub.
+  - **Planned:** [M45](../roadmap/phase-3-skills.md) adds the catalog, the safety checks, and own Skills. The current code has the installed list, a page for each Skill, GitHub installation, and private uploads.
 - **Bots tab:** The tab opens the catalog of official Bots that Duck Bot makes and tests. The catalog shows no ranking and no number of installs.
   - **Your Bots:** The button at the top right, for example `Your 4 Bots`, opens the Bots and copies of the User. This page has Back.
   - **Catalog:** `Start here` has three picture cards. One section for each topic follows. On mobile, the cards scroll sideways and the search bar is at the bottom.
@@ -252,6 +265,7 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
     - **Checks:** The server checks that the computer belongs to the User when a new ID is saved and when a Run starts. A removed computer and one of a different User give the same answer.
     - **Run start:** A Run starts only on this computer. It replaces `Runs on` for the Coding Agent only. If it is offline, a BYOK Model answers in the order of [ADR 0012](../adr/0012-interactive-agent-brain.md#computer-of-a-coding-agent).
     - **Folder:** A folder belongs to one computer. The Coding Agent uses the folder that the User saved for the selected Desktop, or the private Bot folder. `Remember for this Bot` in the project picker saves this folder and does not change `Runs on`.
+    - **Remove a Coding Agent**. The server checks active Runs and the Main model of each Bot again. The User must stop active Runs and select a replacement first. Removal blocks new Runs on this computer. The app stays installed. Refresh keeps the choice. Only `Add` can put it back.
     - **Removed computer:** Its entry goes away. The Main Model card and the picker say `The computer of Codex was removed.` The next reply shows `Codex has no computer` with `Choose Model`.
     - **Slot without a computer:** It uses `Runs on`, as before. Duck Bot never adds a computer to it.
     - **Older app:** It does not send `agentComputer`, so the server keeps the saved one while the slot has a Coding Agent. If the older app selects a BYOK Model, the slot loses the computer. The same happens when it selects Antigravity and the saved computer is in the cloud, because Antigravity needs a Desktop.

@@ -168,7 +168,7 @@ import {
   type SessionAccounts,
 } from "../apps/composio";
 import { unlinkComputer } from "../computer/computer-service";
-import { assertAgentComputer } from "../computer/agent-place";
+import { AgentAssignmentGuard, assertAgentComputer } from "../computer/agent-place";
 import type { HarnessEnv } from "../env";
 import {
   ConnectionProblem,
@@ -199,6 +199,8 @@ import type { McpToolRef, McpTurnTool } from "../tools/builtin";
 import { mcpToolName, mcpToolPrefix, prefixesOfOldServers } from "../mcp/tool-names";
 import { type VendorAccount, vendorAccount } from "../mcp/vendor-account";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
+import { SecretLedger } from "../permissions/redaction";
+import { safeSkillText } from "../skills/safety";
 import type { SkillReviewPayload } from "../skills/github";
 import { openSecret, resolveMasterKey, type SealedSecret, sealSecret, secretAad } from "../permissions/vault-crypto";
 import { readModelCatalog } from "../turn/remote-catalog";
@@ -1296,7 +1298,7 @@ export class UserHub extends Agent<HarnessEnv> {
         try {
           values.push(await openSecret(master, row, secretAad(this.userId, row.id, row.name)));
         } catch {
-          // A row that does not open cannot leak its value.
+          if (complete) throw new Error("Cannot check all Secret values.");
         }
       }
     }
@@ -2161,7 +2163,10 @@ export class UserHub extends Agent<HarnessEnv> {
     return { baseUrl: row?.baseUrl ?? null, effort: model?.effort ?? [] };
   }
 
-  async getModelSlots(): Promise<ModelSlots> {
+  private readonly agentAssignment = new AgentAssignmentGuard();
+
+  async getModelSlots(check?: "agent-check"): Promise<ModelSlots> {
+    if (check) this.agentAssignment.assertIdle();
     const value = this.getSetting<unknown>("modelSlots");
     return value ? ModelSlots.parse(value) : EMPTY_MODEL_SLOTS;
   }
@@ -2186,13 +2191,24 @@ export class UserHub extends Agent<HarnessEnv> {
     const saved = await this.getModelSlots();
     await this.assertChatModels(slots, saved);
     await this.assertAdvancedModels(slots.advanced, saved.advanced);
-    await assertAgentComputer(this.env.DB, this.userId, slots, saved);
-    // An older app sends no Advanced Models, so the saved ones stay. Read them again: they can change during the checks.
-    const current = await this.getModelSlots();
-    const advanced = { ...current.advanced, ...slots.advanced };
-    const next = withSavedComputer(Object.keys(advanced).length ? { ...slots, advanced } : slots, current);
-    this.writeModelSlots(next);
-    return next;
+    return this.agentAssignment.save(async () => {
+      const current = await this.getModelSlots();
+      const advanced = { ...current.advanced, ...slots.advanced };
+      const next = withSavedComputer(Object.keys(advanced).length ? { ...slots, advanced } : slots, current);
+      await assertAgentComputer(this.env.DB, this.userId, next, current);
+      if (next.agent && !next.agentComputer && (next.agent !== current.agent || current.agentComputer)) {
+        // Older apps use the computer of each Bot that inherits the global Main model.
+        const bots = await this.env.DB.prepare("SELECT id FROM bots WHERE user_id=?1 AND deleting_at IS NULL")
+          .bind(this.userId)
+          .all<{ id: string }>();
+        for (const { id } of bots.results) {
+          const bot = await this.stub<BotAgent>(this.env.BotAgent, botAgentName(this.userId, id));
+          await bot.assertInheritedAgent(next.agent);
+        }
+      }
+      this.writeModelSlots(next);
+      return next;
+    });
   }
 
   /**
@@ -4691,12 +4707,39 @@ export class UserHub extends Agent<HarnessEnv> {
 
   // ------------------------------------------------------------- Skills
 
-  async saveSkillReview(payload: SkillReviewPayload): Promise<void> {
+  private async safeSkillUpload({ review, files }: SkillReviewPayload): Promise<boolean> {
+    if (review.source !== "upload") return true;
+    try {
+      const ledger = new SecretLedger();
+      ledger.addAll(await this.secretValuesForRedaction({ complete: true }));
+      const safe = (text: string) => safeSkillText(text, ledger);
+      if (![review.name, review.description, review.slug, review.repo].every(safe)) return false;
+      // At install time the saved review only has the original bytes, without previews.
+      return Object.entries(files).every(([path, data]) => {
+        const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+        return safe(path) && safe(new TextDecoder().decode(bytes));
+      });
+    } catch {
+      return false;
+    }
+  }
+
+  async saveSkillReview(payload: SkillReviewPayload): Promise<boolean> {
+    if (!(await this.safeSkillUpload(payload))) return false;
     this.db.delete(schema.skillReviews).where(lt(schema.skillReviews.expiresAt, Date.now())).run();
     this.db
       .insert(schema.skillReviews)
-      .values({ id: payload.review.reviewId, payload, expiresAt: Date.parse(payload.review.expiresAt) })
+      // The bytes already include every preview. Keep the SQLite row below 2 MB.
+      .values({
+        id: payload.review.reviewId,
+        payload: {
+          ...payload,
+          review: { ...payload.review, files: payload.review.files.map((file) => ({ ...file, content: null })) },
+        },
+        expiresAt: Date.parse(payload.review.expiresAt),
+      })
       .run();
+    return true;
   }
 
   /** Take (and delete) an unexpired review: install exactly what the User reviewed. */
@@ -4704,6 +4747,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const row = this.db.select().from(schema.skillReviews).where(eq(schema.skillReviews.id, id)).get();
     if (!row) return null;
     this.db.delete(schema.skillReviews).where(eq(schema.skillReviews.id, id)).run();
-    return row.expiresAt > Date.now() ? (row.payload as SkillReviewPayload) : null;
+    const payload = row.payload as SkillReviewPayload;
+    return row.expiresAt > Date.now() && (await this.safeSkillUpload(payload)) ? payload : null;
   }
 }

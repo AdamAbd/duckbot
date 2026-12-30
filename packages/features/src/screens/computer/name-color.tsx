@@ -11,16 +11,35 @@ import { useOneClick } from "./one-click";
 
 const label = (color: ComputerColor) => color.charAt(0).toUpperCase() + color.slice(1);
 
-export function ComputerIcon({ color, cloud = false }: { color: ComputerColor | undefined; cloud?: boolean }) {
+const glyphColor: Record<ComputerColor, string> = {
+  violet: "text-violet-500",
+  cyan: "text-cyan-600",
+  orange: "text-orange-600",
+  green: "text-green-600",
+  pink: "text-pink-600",
+  yellow: "text-yellow-700",
+  blue: "text-blue-500",
+  gray: "text-gray-500",
+};
+
+export function ComputerIcon({
+  color,
+  cloud = false,
+  large = false,
+}: {
+  color: ComputerColor | undefined;
+  cloud?: boolean;
+  large?: boolean;
+}) {
   return (
-    <Box className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-muted">
+    <Box
+      className={`relative flex shrink-0 items-center justify-center rounded-full ${large ? "size-[60px]" : "size-10"} ${color ? "" : "bg-muted"}`}
+    >
       {color ? <Box className={`absolute inset-0 rounded-full opacity-15 ${COMPUTER_COLOR[color]}`} /> : null}
-      <Icon as={cloud ? Cloud : Laptop} className="size-5" />
-      {color ? (
-        <Box
-          className={`absolute right-0 bottom-0 size-3 rounded-full border-2 border-background ${COMPUTER_COLOR[color]}`}
-        />
-      ) : null}
+      <Icon
+        as={cloud ? Cloud : Laptop}
+        className={`${large ? "size-7" : "size-5"} ${color ? glyphColor[color] : ""}`}
+      />
     </Box>
   );
 }
@@ -56,7 +75,7 @@ export function NameColorDialog({ id, view, onClose }: { id: string; view: Compu
       onOpenChange={(open) => {
         if (!open) leave(onClose);
       }}
-      secondaryAction={{ label: "Cancel", disabled: edit.isPending, onAction: finish }}
+      secondaryAction={null}
       error={edit.error ? errorMessage(edit.error) : null}
       primaryAction={{
         label: "Save",

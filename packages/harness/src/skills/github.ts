@@ -6,6 +6,8 @@ import {
   skillActionClasses,
   type SkillFileChange,
   type SkillReview,
+  type SkillOrigin,
+  type SkillRepository,
   type SkillReviewInput,
 } from "@duckbot/domain";
 
@@ -51,7 +53,7 @@ export interface SkillReviewPayload {
 
 export function toBase64(bytes: Uint8Array): string {
   let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(s);
 }
 
@@ -126,7 +128,7 @@ export async function buildSkillReview(
   input: SkillReviewInput,
   options: ReviewOptions = {},
 ): Promise<SkillReviewPayload> {
-  return (await readSkill(input, options))!;
+  return (await readSource(() => fetchSkillReview(input, options)))!;
 }
 
 /** The newest version, or null when its commit is in `known`: then it reads no files. */
@@ -134,7 +136,7 @@ export function readNewerSkill(
   input: SkillReviewInput,
   options: SkillSourceOptions & { known: readonly string[] },
 ): Promise<SkillReviewPayload | null> {
-  return readSkill(input, { ...options, exactPath: true });
+  return readSource(() => fetchSkillReview(input, { ...options, exactPath: true }));
 }
 
 /** Compares base64 file bytes by path. */
@@ -168,12 +170,9 @@ export function skillFileText(bytes: Uint8Array): { content: string | null; trun
   return { content: text.slice(0, SKILL_TEXT_LIMIT), truncated: text.length > SKILL_TEXT_LIMIT };
 }
 
-async function readSkill(
-  input: SkillReviewInput,
-  options: ReviewOptions & { known?: readonly string[] },
-): Promise<SkillReviewPayload | null> {
+async function readSource<T>(run: () => Promise<T>): Promise<T> {
   try {
-    return await fetchSkillReview(input, options);
+    return await run();
   } catch (error) {
     if (error instanceof SkillSourceError) throw error;
     if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
@@ -183,10 +182,18 @@ async function readSkill(
   }
 }
 
-async function fetchSkillReview(
+/** Read the tree only. The folder identifies a Skill even if two names match. */
+export async function listRepositorySkills(
   input: SkillReviewInput,
-  options: ReviewOptions & { known?: readonly string[] },
-): Promise<SkillReviewPayload | null> {
+  options: SkillSourceOptions = {},
+): Promise<SkillRepository> {
+  return readSource(async () => {
+    const { owner, repo, sha, manifests } = (await repositoryTree(input, options))!;
+    return { repo: owner + "/" + repo, commitSha: sha, paths: [...manifests].map((prefix) => prefix.slice(0, -1)) };
+  });
+}
+
+async function repositoryTree(input: SkillReviewInput, options: SkillSourceOptions & { known?: readonly string[] }) {
   const api = (options.apiUrl ?? "https://api.github.com").replace(/\/$/, "");
   const raw = (options.rawUrl ?? "https://raw.githubusercontent.com").replace(/\/$/, "");
   const f = options.fetch ?? ((i, init) => fetch(i, init));
@@ -253,12 +260,30 @@ async function fetchSkillReview(
     ));
     if (options.known?.includes(sha)) return null;
   }
+  const manifests = new Set(
+    entries
+      .filter((e) => e.type === "blob" && (e.path === "SKILL.md" || e.path.endsWith("/SKILL.md")))
+      .map((e) => e.path.slice(0, -8)),
+  );
+  return { owner, repo, sha, givenRef, entries, manifests, get, raw };
+}
+
+async function fetchSkillReview(
+  input: SkillReviewInput,
+  options: ReviewOptions & { known?: readonly string[] },
+): Promise<SkillReviewPayload | null> {
+  const tree = await repositoryTree(input, options);
+  if (!tree) return null;
+  const { owner, repo, sha, givenRef, entries, manifests: folders, get, raw } = tree;
+  if (
+    input.expectedCommit &&
+    (sha !== input.expectedCommit || input.repo.toLowerCase() !== (owner + "/" + repo).toLowerCase())
+  )
+    throw new SkillSourceError("This repository changed. Find its Skills again.", 409);
   const path = input.path.replace(/^\/+|\/+$/g, "");
   let prefix = path ? path + "/" : "";
-  const manifests = entries
-    .filter((e) => e.type === "blob" && e.path.endsWith("/SKILL.md"))
-    .map((e) => e.path.slice(0, -8));
-  if (!options.exactPath && !entries.some((e) => e.path === prefix + "SKILL.md") && (!path || !path.includes("/"))) {
+  const manifests = [...folders].filter(Boolean);
+  if (!options.exactPath && !input.expectedCommit && !folders.has(prefix) && (!path || !path.includes("/"))) {
     const name = (path || repo).toLowerCase();
     const matches = manifests.filter((p) => p.toLowerCase().endsWith("/" + name + "/"));
     const standard = matches.find((p) => p.toLowerCase() === "skills/" + name + "/");
@@ -271,17 +296,22 @@ async function fetchSkillReview(
         400,
       );
   }
-  const blobs = entries.filter((e) => e.type === "blob" && e.path.startsWith(prefix));
+  // A nested Skill owns its subtree, even when the repository root has a manifest.
+  const blobs = entries.filter((e) => {
+    if (e.type !== "blob" || !e.path.startsWith(prefix)) return false;
+    for (let i = e.path.indexOf("/", prefix.length); i >= 0; i = e.path.indexOf("/", i + 1)) {
+      if (folders.has(e.path.slice(0, i + 1))) return false;
+    }
+    return true;
+  });
   if (!blobs.some((b) => b.path === `${prefix}SKILL.md`)) {
     if (options.exactPath) throw new SkillSourceMissingError();
     throw new SkillSourceError("No SKILL.md in this folder", 400);
   }
   if (blobs.length > SKILL_LIMITS.maxFiles) throw new SkillSourceError("This Skill has too many files", 400);
 
-  const files = new Map<string, string>();
-  const reviewFiles: SkillReview["files"] = [];
+  const files = new Map<string, Uint8Array>();
   let total = 0;
-  let skillMd = "";
   for (const blob of blobs) {
     if (blob.path.includes("\\") || blob.path.split("/").some((part) => !part || part === ".." || part === "."))
       throw new SkillSourceError("Invalid Skill path", 400);
@@ -292,6 +322,25 @@ async function fetchSkillReview(
     total += bytes.byteLength;
     if (total > SKILL_LIMITS.maxTotalBytes) throw new SkillSourceError("This Skill is too large", 400);
     const rel = blob.path.slice(prefix.length);
+    files.set(rel, bytes);
+  }
+  return makeReview(
+    files,
+    { source: input.source, repo: `${owner}/${repo}`, path: prefix.slice(0, -1), ref: givenRef, commitSha: sha },
+    prefix.slice(0, -1).split("/").pop() || repo,
+    options.now,
+  );
+}
+
+export function makeReview(
+  files: Map<string, Uint8Array>,
+  origin: SkillOrigin & { commitSha: string },
+  fallback: string,
+  now = Date.now,
+): SkillReviewPayload {
+  const reviewFiles: SkillReview["files"] = [];
+  let skillMd = "";
+  for (const [rel, bytes] of files) {
     let text: string | null = null;
     try {
       text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
@@ -299,7 +348,6 @@ async function fetchSkillReview(
       text = null;
     }
     if (rel === "SKILL.md") skillMd = text ?? "";
-    files.set(rel, toBase64(bytes));
     reviewFiles.push({ path: rel, size: bytes.byteLength, isScript: isSkillScript(rel), content: text });
   }
 
@@ -308,19 +356,14 @@ async function fetchSkillReview(
     .split(",")
     .map((s) => s.trim())
     .filter((s): s is ActionClass => ActionClass.safeParse(s).success);
-  const name = (meta.name ?? prefix.slice(0, -1).split("/").pop() ?? repo).slice(0, 120) || repo;
-  const now = options.now ?? Date.now;
+  const name = (meta.name || fallback).slice(0, 120);
   return {
     review: {
       reviewId: `skr_${crypto.randomUUID()}`,
       slug: slugify(name),
       name,
       description: (meta.description ?? "").slice(0, 500),
-      source: input.source,
-      repo: `${owner}/${repo}`,
-      path: prefix.slice(0, -1),
-      ref: givenRef,
-      commitSha: sha,
+      ...origin,
       files: reviewFiles,
       actionClasses: skillActionClasses(reviewFiles, declared.length > 0 ? declared : ["read"]),
       updatesCommitSha: null,
@@ -328,7 +371,7 @@ async function fetchSkillReview(
       changes: null,
       expiresAt: new Date(now() + SKILL_REVIEW_TTL_MS).toISOString(),
     },
-    files: Object.fromEntries(files),
+    files: Object.fromEntries([...files].map(([path, bytes]) => [path, toBase64(bytes)])),
   };
 }
 

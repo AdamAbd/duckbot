@@ -37,7 +37,7 @@ export { readModelCatalog } from "./turn/remote-catalog";
 export { readVendorPolicy, vendorBlocked, vendorGate } from "./coding/vendor-gate";
 export { detectScript, parseDetect, parseVendorLine, vendorCommand } from "./coding/vendors";
 export { ComputerExecutor, safeComputerDir } from "./computer/computer-executor";
-export { setAgentEnabled } from "./computer/agent-place";
+export { assertAgentUnused, setAgentEnabled, setAgentAdded, visibleAgents } from "./computer/agent-place";
 export { savedComputers, freeColor, editComputer, saveReportedDevice } from "./computer/computer-color";
 export { ComputerService } from "./computer/computer-service";
 export { computerStatusOf, InstaboxClient, InstaboxError, isKeyRejected } from "./computer/instabox";
@@ -60,8 +60,10 @@ export { InfisicalClient, InfisicalError } from "./vault/infisical";
 export { McpClient, McpError } from "./mcp/client";
 export { mcpClientMetadata } from "./mcp/oauth";
 export type { McpSignInStart, SavedDevice } from "./hub/user-hub";
+export { reviewUpload } from "./skills/upload";
 export {
   buildSkillReview,
+  listRepositorySkills,
   readNewerSkill,
   skillFileChanges,
   skillFileText,

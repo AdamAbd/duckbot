@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { reviewUpload } from "../../../../packages/harness/src/skills/upload";
 import * as github from "../../../../packages/harness/src/skills/github";
 
 const { SkillSourceError } = github;
 
 vi.mock("@duckbot/harness", () => ({
   ...github,
+  reviewUpload,
   errorFields: () => ({}),
   logEvent: vi.fn(),
 }));
 
 const saveSkillReview = vi.fn();
+const makeSkill = vi.fn();
+const botStub = vi.fn(async () => ({ makeSkill }));
 const findExisting = vi.fn();
 const steps: string[] = [];
 const r2 = new Map<string, string>();
@@ -39,6 +43,9 @@ vi.mock("./env", () => ({
 }));
 
 vi.mock("./bots", () => ({
+  botBySlug: async () => ({ bot: { name: "Other" }, stub: { makeSkill } }),
+  botStub,
+  chiefOfStaff: async () => ({ id: "chief_id", role: "chief-of-staff", name: "Quill" }),
   NotFoundError: class NotFoundError extends Error {},
   hubStub: vi.fn(async () => ({ saveSkillReview })),
 }));
@@ -154,12 +161,21 @@ describe("installed Skills", () => {
     steps.length = 0;
     r2.set("old/SKILL.md", manifest("one")).set("old/run.sh", "echo 1");
     findExisting.mockReset().mockResolvedValue(ROW);
-    saveSkillReview.mockReset().mockResolvedValue(undefined);
+    saveSkillReview.mockReset().mockResolvedValue(true);
   });
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
+  it("uses the Chief of Staff even when the request selects another Bot", async () => {
+    makeSkill.mockResolvedValue(null);
+    await expect(reviewSkill("user_1", { source: "bot", bot: "other", task: "Write a report" })).rejects.toThrow(
+      "safe Skill",
+    );
+    expect(botStub).toHaveBeenCalledWith("user_1", "chief_id");
+    expect(makeSkill).toHaveBeenCalledWith("Write a report", "Quill");
+  });
+
   const later = (hours: number) => vi.setSystemTime(Date.now() + hours * 3_600_000);
 
   it("finds an update and asks GitHub one time in 6 hours", async () => {
@@ -237,6 +253,28 @@ describe("installed Skills", () => {
   const other = { "demo/SKILL.md": manifest("two") };
   const lastPayload = () => saveSkillReview.mock.calls.at(-1)![0];
 
+  it("keeps an upload private and requires confirmation to replace a repository Skill", async () => {
+    const fetch = upstream(NEW, {});
+    const review = await reviewSkill("user_1", {
+      source: "upload",
+      files: [{ path: "SKILL.md", data: btoa(manifest("private")) }],
+    });
+    expect(review.replacesSource).toMatchObject({ source: "github" });
+    await expect(installSkill("user_1", lastPayload())).rejects.toThrow("different source");
+    expect(await installSkill("user_1", lastPayload(), true)).toMatchObject({ source: "upload" });
+    expect(await checkSkills("user_1")).toEqual({ updates: [], missing: [] });
+    await expect(reviewSkillUpdate("user_1", "demo")).rejects.toThrow("Upload the files again");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("saves no review or files for an invalid upload", async () => {
+    const before = new Map(r2);
+    await expect(
+      reviewSkill("user_1", { source: "upload", files: [{ path: "../SKILL.md", data: "" }] }),
+    ).rejects.toThrow("inside");
+    expect(saveSkillReview).not.toHaveBeenCalled();
+    expect(r2).toEqual(before);
+  });
   it("looks for updates on the branch or tag of the Skill", async () => {
     findExisting.mockResolvedValue({ ...ROW, ref: "release/v1" });
     const { refs } = fakeGitHub({
@@ -369,7 +407,7 @@ describe("installed Skills", () => {
 
 describe("reviewSkill", () => {
   beforeEach(() => {
-    saveSkillReview.mockReset().mockResolvedValue(undefined);
+    saveSkillReview.mockReset().mockResolvedValue(true);
     findExisting.mockReset().mockResolvedValue(undefined);
   });
 

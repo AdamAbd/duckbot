@@ -1,4 +1,4 @@
-import { disabledAgents } from "./agent-place";
+import { disabledAgents, removedAgents } from "./agent-place";
 import { ComputerColor, type CodingAgent, type EditComputer, type DesktopView } from "@duckbot/domain";
 
 /**
@@ -22,6 +22,7 @@ export const freeColor = (user: `?${number}`) => `(
 
 export interface SavedComputer {
   disabledAgents: CodingAgent[];
+  removedAgents: CodingAgent[];
   name: string;
   /** Absent: a color of a newer server version. */
   color: ComputerColor | undefined;
@@ -61,7 +62,12 @@ export async function savedComputers(db: D1Database, userId: string): Promise<Ma
   return new Map(
     rows.map(({ id, name, color, disabled_agents }) => [
       id,
-      { name, disabledAgents: disabledAgents(disabled_agents), color: ComputerColor.safeParse(color).data },
+      {
+        name,
+        removedAgents: removedAgents(disabled_agents),
+        disabledAgents: disabledAgents(disabled_agents),
+        color: ComputerColor.safeParse(color).data,
+      },
     ]),
   );
 }

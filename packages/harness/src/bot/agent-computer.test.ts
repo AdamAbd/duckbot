@@ -1,4 +1,4 @@
-import { setAgentEnabled } from "../computer/agent-place";
+import { assertAgentUnused, setAgentEnabled, setAgentAdded } from "../computer/agent-place";
 import { ComputerService } from "../computer/computer-service";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -67,6 +67,7 @@ const SLOTS: ModelSlots = { main: ECHO, background: null, backup: null };
 
 function fakeD1() {
   const d1 = new DatabaseSync(":memory:");
+  const network: { afterWrite?: () => Promise<void> } = {};
   for (const file of readdirSync(MIGRATIONS).sort())
     if (file.endsWith(".sql")) d1.exec(readFileSync(join(MIGRATIONS, file), "utf8"));
   const statement = (query: string, values: unknown[] = []) => {
@@ -78,11 +79,12 @@ function fakeD1() {
       first: async () => all()[0] ?? null,
       run: async () => {
         const { changes } = d1.prepare(query).run(...(values as string[]));
+        await network.afterWrite?.();
         return { success: true, meta: { changes: Number(changes) } };
       },
     };
   };
-  return { d1, binding: { prepare: (query: string) => statement(query), batch: async () => [] } };
+  return { d1, network, binding: { prepare: (query: string) => statement(query), batch: async () => [] } };
 }
 
 const desktop = (id: string, folders: string[] = []): DesktopView => ({
@@ -107,7 +109,7 @@ const desktop = (id: string, folders: string[] = []): DesktopView => ({
 });
 
 async function world(beforeFinish?: Promise<void>) {
-  const { d1, binding } = fakeD1();
+  const { d1, network, binding } = fakeD1();
   for (const user of ["user_1", "user_2"])
     d1.exec(`INSERT INTO user (id, name, email, email_verified, created_at, updated_at)
       VALUES ('${user}', 'A', '${user}@example.com', 1, 1, 1)`);
@@ -182,7 +184,7 @@ async function world(beforeFinish?: Promise<void>) {
       { timeout: 10_000 },
     );
   };
-  return { db: env.DB, d1, desktops, sessions, hub, bot, saveSlots, ask, kv };
+  return { db: env.DB, d1, network, desktops, sessions, hub, bot, saveSlots, ask, kv };
 }
 
 beforeEach(() => {
@@ -198,6 +200,143 @@ const instead = (turn: { steps: { kind: string; output: string | null }[] }) =>
   turn.steps.some((s) => s.kind === "notice" && s.output?.includes('"instead":"codex"'));
 
 describe("The computer of a Model Slot", () => {
+  it("protects the new default Desktop when Main saves before removal reads the revision", async () => {
+    const t = await world();
+    await t.bot.updateSettings({ execution: "desktop", desktopId: null });
+    const snapshot = structuredClone(t.desktops);
+    t.desktops[0]!.presence = "offline";
+    await t.bot.setBrain({ agent: "codex" });
+    const remove = (target: DesktopView) =>
+      setAgentAdded(t.db, "user_1", target.id, "codex", false, async () => {
+        const slots = await t.hub.getModelSlots("agent-check");
+        const settings = await t.bot.getSettings("agent-check");
+        await assertAgentUnused("codex", target, slots, [{ name: "A", busy: false, settings }], async () => t.desktops);
+      });
+    await expect(remove(snapshot[1]!)).rejects.toThrow("Main model");
+    await remove(snapshot[0]!);
+    await t.bot.setBrain({ agent: "codex", agentComputer: B });
+  });
+
+  it("refuses removal when a Run starts after the server reads this Bot", async () => {
+    const t = await world();
+    await expect(
+      setAgentAdded(t.db, "user_1", A, "codex", false, async () => {
+        await t.bot.startCodingRun({
+          agent: "codex",
+          desktopId: A,
+          auth: "local_login",
+          projectDir: "/a/app",
+          prompt: "Check",
+        });
+      }),
+    ).rejects.toThrow("changed");
+    await t.bot.setBrain({ agent: "codex", agentComputer: A });
+  });
+
+  it("refuses removal if a Bot starts to use the global Main model after the check", async () => {
+    const t = await world();
+    await t.saveSlots({ ...SLOTS, agent: "codex", agentComputer: A });
+    await t.bot.setBrain({ main: ECHO });
+    await expect(
+      setAgentAdded(t.db, "user_1", A, "codex", false, async () => {
+        expect((await t.bot.getSettings()).brain).toEqual({ main: ECHO });
+        await t.bot.setBrain({});
+      }),
+    ).rejects.toThrow("changed");
+  });
+
+  it("checks the saved computer when an older app changes a Coding Agent", async () => {
+    const t = await world();
+    const previous = { agent: "claude-code", agentComputer: A } as const;
+    await t.saveSlots({ ...SLOTS, ...previous });
+    await t.bot.setBrain(previous);
+    await setAgentAdded(t.db, "user_1", A, "codex", false, async () => {});
+    await expect(t.bot.setBrain({ agent: "codex" })).rejects.toThrow("off");
+    await expect(t.saveSlots({ ...SLOTS, agent: "codex" })).rejects.toThrow("off");
+    expect((await t.bot.getSettings()).brain).toEqual(previous);
+    expect(await t.hub.getModelSlots()).toMatchObject(previous);
+  });
+
+  it("checks Runs on for an unpinned global Main model without saving a Desktop in the slot", async () => {
+    const t = await world();
+    t.d1.exec("INSERT INTO bots (id,user_id,slug,name,role) VALUES ('bot_1','user_1','a','A','specialist')");
+    await t.bot.updateSettings({ execution: "desktop", desktopId: null });
+    await expect(
+      setAgentAdded(t.db, "user_1", A, "codex", false, async () => {
+        await t.saveSlots({ ...SLOTS, agent: "codex" });
+      }),
+    ).rejects.toThrow("changed");
+    expect(await t.hub.getModelSlots()).not.toHaveProperty("agentComputer");
+    await t.bot.updateSettings({ execution: "desktop", desktopId: B });
+    await setAgentAdded(t.db, "user_1", A, "codex", false, async () => {});
+    await expect(t.bot.updateSettings({ desktopId: A })).rejects.toThrow("off");
+    await expect(t.bot.updateSettings({ desktopId: null })).rejects.toThrow("off");
+    expect((await t.bot.getSettings()).desktopId).toBe(B);
+  });
+
+  it("checks an unpinned Bot Main model against Runs on", async () => {
+    const t = await world();
+    await t.bot.updateSettings({ execution: "desktop", desktopId: A });
+    await setAgentAdded(t.db, "user_1", A, "codex", false, async () => {});
+    await expect(t.bot.setBrain({ agent: "codex" })).rejects.toThrow("off");
+  });
+
+  it("refuses a Main model if removal wins during the Advanced Model check", async () => {
+    const t = await world();
+    vi.spyOn(t.hub, "assertAdvancedModels").mockImplementationOnce(async () => {
+      await setAgentAdded(t.db, "user_1", A, "codex", false, async () => {
+        expect((await t.bot.getSettings()).brain).toEqual({});
+      });
+    });
+    await expect(t.bot.setBrain({ agent: "codex", agentComputer: A, advanced: {} })).rejects.toThrow("off");
+    expect((await t.bot.getSettings()).brain).toEqual({});
+  });
+
+  it.each(["global", "Bot"])("refuses removal while a %s Main model save waits for the D1 reply", async (scope) => {
+    const t = await world();
+    const choice = { agent: "codex", agentComputer: A } as const;
+    const remove = vi.fn(async () => {
+      delete t.network.afterWrite;
+      await expect(
+        setAgentAdded(t.db, "user_1", A, "codex", false, async () => {
+          await t.hub.getModelSlots("agent-check");
+          await t.bot.getSettings("agent-check");
+        }),
+      ).rejects.toThrow("Main model is changing");
+    });
+    t.network.afterWrite = remove;
+    if (scope === "global") await t.saveSlots({ ...SLOTS, ...choice });
+    else await t.bot.setBrain(choice);
+    expect(remove).toHaveBeenCalledOnce();
+    await t.ask();
+    expect(t.sessions.map((s) => s.desktopId)).toEqual([A]);
+  });
+
+  it("keeps a removed Coding Agent unavailable until the User adds it again", async () => {
+    const t = await world();
+    const choice = { agent: "codex", agentComputer: A } as const;
+    await expect(setAgentAdded(t.db, "user_1", OTHER_USER, "codex", false, async () => {})).rejects.toThrow("account");
+    await setAgentAdded(t.db, "user_1", A, "codex", false, async () => {});
+    await expect(setAgentEnabled(t.db, "user_1", A, "codex", true)).rejects.toThrow("removed");
+    await expect(setAgentEnabled(t.db, "user_1", A, "codex", false)).rejects.toThrow("removed");
+    await expect(t.bot.setBrain(choice)).rejects.toThrow("off");
+    await expect(
+      t.bot.startCodingRun({
+        agent: "codex",
+        desktopId: A,
+        auth: "local_login",
+        projectDir: "/a/app",
+        prompt: "Check",
+      }),
+    ).rejects.toThrow("off");
+    await t.bot.setBrain({ ...choice, agentComputer: B });
+    await t.ask();
+    await setAgentAdded(t.db, "user_1", A, "codex", true, async () => {});
+    await t.bot.setBrain(choice);
+    await t.ask();
+    expect(t.sessions.map((s) => s.desktopId)).toEqual([B, A]);
+  });
+
   it("asks for a choice when this Coding Agent is off, even when its Desktop is offline", async () => {
     const t = await world();
     const choice = { agent: "codex", agentComputer: A } as const;

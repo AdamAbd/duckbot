@@ -36,7 +36,11 @@ export function ActionDialog({
     if (next || !locked) onOpenChange(next);
   };
   const second =
-    secondaryAction ?? (primaryAction ? { label: "Cancel", disabled: locked, onAction: () => change(false) } : null);
+    secondaryAction !== undefined
+      ? secondaryAction
+      : primaryAction
+        ? { label: "Cancel", disabled: locked, onAction: () => change(false) }
+        : null;
   return (
     <Drawer open={open} onOpenChange={change}>
       <DrawerContent dismissable={!locked}>

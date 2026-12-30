@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { botAgentName, withChatFiles, type DataDownload } from "@duckbot/domain";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { HarnessEnv } from "../env";
-import { DEV_VAULT_MASTER_KEY } from "../permissions/vault-crypto";
+import { DEV_VAULT_MASTER_KEY, importMasterKey, sealSecret, secretAad } from "../permissions/vault-crypto";
 import { fakeDoStorage, tableNames } from "../testing/do-sqlite";
 import { FakeR2 } from "../testing/fake-r2";
 import { createFakeServices } from "../testing/fake-services";
@@ -174,7 +174,7 @@ class World {
   }
 
   /** A row in each table of each store of one User. */
-  seedAll(user: string, bot: string) {
+  async seedAll(user: string, bot: string) {
     for (const table of tableNames(this.d1)) {
       if (skip(table)) continue;
       const ids: Record<string, Row> = {
@@ -197,6 +197,16 @@ class World {
       const db = this.db(kind, name);
       for (const table of tableNames(db)) if (!skip(table)) seed(db, store, table);
     }
+
+    // Keep the column markers for the Secret metadata. Seal the value with the seeded identity.
+    const hub = this.db("UserHub", user);
+    const { id, name } = hub.prepare("SELECT id, name FROM secrets").get() as { id: string; name: string };
+    const master = await importMasterKey(DEV_VAULT_MASTER_KEY);
+    const sealed = await sealSecret(master, VAULT, secretAad(user, id, name));
+    hub
+      .prepare("UPDATE secrets SET ciphertext = ?, iv = ?, wrapped_key = ?, wrap_iv = ? WHERE id = ?")
+      .run(sealed.ciphertext, sealed.iv, sealed.wrappedKey, sealed.wrapIv, id);
+    return sealed;
   }
 
   async download(user = "user_1"): Promise<{ zip: Record<string, string>; view: DataDownload }> {
@@ -231,12 +241,13 @@ afterEach(() => {
 
 it("has only the permitted columns of all tables in all stores", async () => {
   const w = new World();
-  w.seedAll("user_1", "bot_1");
-  // This table has sealed values, which the seeded text is not.
+  const sealed = await w.seedAll("user_1", "bot_1");
+  // The tests below use fake Infisical services for external Secrets.
   w.db("UserHub", "user_1").exec("DELETE FROM external_secrets; DELETE FROM data_downloads");
   await w.r2.put("reports/user_1.html", "<p>report</p>");
   const { zip } = await w.download();
   const everything = Object.entries(zip).flat().join("\n");
+  for (const value of [VAULT, ...Object.values(sealed)]) expect(everything).not.toContain(value);
   // A path has other characters than a value.
   const found = new Set([...everything.matchAll(/[<_](\w+\.\w+\.\w+)[>_]/g)].map((m) => m[1]!.replace(/^_+|_+$/g, "")));
   const permitted = PERMITTED.flatMap((line) => {
@@ -404,9 +415,11 @@ it("has the same number of records as the account", async () => {
   for (const f of files) if (f.records !== undefined) expect(records(f.path), f.path).toBe(f.records);
 });
 
-it("makes no file while a Secret value cannot be read", async () => {
+it.each(["built-in", "Infisical"])("makes no file when the %s Vault cannot read a Secret", async (backend) => {
   const w = await leaky();
-  fake.state.infisicalMode = "down";
+  if (backend === "built-in")
+    w.db("UserHub", "user_1").exec("UPDATE secrets SET ciphertext = 'invalid' WHERE name = 'ONE'");
+  else fake.state.infisicalMode = "down";
   await expect(w.download()).rejects.toThrow("failed");
   expect([...w.r2.objects.keys()].filter((k) => k.startsWith("exports/"))).toEqual([]);
   const { doneWhileAway } = await w.hub().listDesk();
@@ -417,7 +430,7 @@ it("makes no file while a Secret value cannot be read", async () => {
 
 it("has nothing of a different User, and gives them no file", async () => {
   const w = await leaky();
-  w.seedAll("user_2", "bot_9");
+  await w.seedAll("user_2", "bot_9");
   const { zip, view } = await w.download();
   expect(Object.keys(zip).filter((path) => /^bots\/[^/]+\/bot\.json$/.test(path))).toEqual([
     "bots/chief/bot.json",
