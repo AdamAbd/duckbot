@@ -317,7 +317,7 @@ export class ComputerService {
   }
 
   /** Machine ready for a Run: wakes it when paused. Null when no Computer or no key. */
-  async ensureRunning(): Promise<{
+  async ensureRunning(wake = true): Promise<{
     client: InstaboxClient;
     machineId: string;
     computerId: string;
@@ -329,7 +329,7 @@ export class ComputerService {
     if (!client || !row) return null;
     const m = await client.getMachine(row.external_id);
     let status = computerStatusOf(m.state);
-    if (status === "paused" && m.state !== "suspending") {
+    if (wake && status === "paused" && m.state !== "suspending") {
       const op = m.state === "stopped" ? await client.start(row.external_id) : await client.resume(row.external_id);
       await client.waitForSuccess(op);
       status = computerStatusOf((await client.getMachine(row.external_id)).state);

@@ -76,6 +76,7 @@ export interface ComputerPort {
   executor(
     computerId?: string,
     pinnedFolder?: string,
+    wake?: boolean,
   ): Promise<{ executor: CodingExecutor; computerId: string; name: string; folder: string | null } | null>;
   /** Name and base folder of the selected Computer (no wake). */
   describe(
@@ -328,10 +329,29 @@ export class CodingRunManager implements ExecutorSink {
       .map((r) => this.toRun(r));
   }
 
-  blocksControl(targetId: string): boolean {
+  async blocksControl(targetId: string): Promise<boolean> {
+    const conflicts = this.controlConflicts(targetId);
+    if (!conflicts.length) return false;
+    if (conflicts.some((run) => isCodingRunActive(run.status))) return true;
+    // Polling can end before the process exits. Check the original Computer without waking it.
+    try {
+      const computer = await this.d.computer.executor(targetId, undefined, false);
+      if (computer?.computerId !== targetId || !computer.executor.readExitCode) return true;
+      for (const run of conflicts) {
+        const exitCode = await computer.executor.readExitCode(run.id);
+        if (exitCode === null) return true;
+        this.update(run.id, { errorCode: null, exitCode });
+      }
+    } catch {
+      return true;
+    }
+    return this.controlConflicts(targetId).length > 0;
+  }
+
+  private controlConflicts(targetId: string) {
     const runs = schema.codingRuns;
-    return !!this.d.db
-      .select({ id: runs.id })
+    return this.d.db
+      .select({ id: runs.id, status: runs.status })
       .from(runs)
       .where(
         and(
@@ -340,7 +360,7 @@ export class CodingRunManager implements ExecutorSink {
           or(inArray(runs.status, ["starting", "running", "waiting"]), eq(runs.errorCode, STOP_UNCONFIRMED)),
         ),
       )
-      .get();
+      .all();
   }
 
   active(): CodingRun[] {
