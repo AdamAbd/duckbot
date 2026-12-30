@@ -25,7 +25,7 @@ describe("createApiClient", () => {
     const fetch = mockFetch((url, init) => {
       expect(url).toBe("https://api.test/api/bots/copy/settings");
       expect(init.method).toBe("POST");
-      expect(JSON.parse(String(init.body))).toEqual({ app: "gmail", accountId: "acc_2" });
+      expect(JSON.parse(init.body as string)).toEqual({ app: "gmail", accountId: "acc_2" });
       return Response.json({
         policy: NEW_BOT_POLICY,
         heartbeat: {},
@@ -37,6 +37,7 @@ describe("createApiClient", () => {
     const settings = await api.allowAppAccount("copy", { app: "gmail", accountId: "acc_2" });
     expect(settings.appAccountChoices).toEqual({ "*": false, acc_2: true });
     const body = API.allowAppAccount.body;
+    expect(body.safeParse({ app: "gmail" }).success).toBe(false);
     expect(body.safeParse({ app: "gmail", accountId: "*" }).success).toBe(false);
     expect(body.safeParse({ app: "gmail", accountId: "acc_2", policy: NEW_BOT_POLICY }).success).toBe(false);
   });
