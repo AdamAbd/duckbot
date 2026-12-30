@@ -19,7 +19,12 @@ function open(path: string, methods: Parameters<typeof fakeClient>[0] = {}) {
   const href = { current: "" };
   const client = fakeClient({
     listBots: async () => [BOT, writer],
-    getBotSettings: async () => ({ disabledSkills: ["review"] }),
+    getBotSettings: async () => ({ brain: {}, disabledSkills: ["review"] }),
+    getModelSlots: async () => ({
+      main: { model: { vendor: "openai", model: "gpt-5.5" }, effort: "high" },
+      background: null,
+      backup: null,
+    }),
     listSkills: async () => [
       { slug: "review", name: "Code review" },
       { slug: "draft", name: "Draft edits" },
@@ -42,7 +47,7 @@ it("opens Your Bots first and searches by name", async () => {
   open("/desk?settings=bots");
   expect(await screen.findByText("Your Bots")).toBeTruthy();
   expect(await screen.findByText("Chief of Staff")).toBeTruthy();
-  const search = screen.getByPlaceholderText("Search Bots");
+  const search = screen.getByPlaceholderText("Search your Bots");
   fireEvent.change(search, { target: { value: " WRIT " } });
   expect(screen.queryByText("Chief of Staff")).toBeNull();
   expect(screen.getByText("Writer")).toBeTruthy();
@@ -58,9 +63,8 @@ it("opens a Bot by its address and shows its own Skills and Routines", async () 
   }));
   const href = open("/desk?settings=bots&bot=writer", { listRoutines });
   expect(await screen.findByText("Check my drafts.")).toBeTruthy();
-  expect(await screen.findByText("Draft edits")).toBeTruthy();
-  expect(screen.queryByText("Code review")).toBeNull();
-  expect(await screen.findByText("Monday summary")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Skills 1" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Routines 1" })).toBeTruthy();
   expect(listRoutines).toHaveBeenCalledWith({ bot: "writer" });
   fireEvent.click(await screen.findByRole("button", { name: "Open chat" }));
   expect(href.current).toBe("/chat/writer");
@@ -95,4 +99,34 @@ it("offers the Bot Panel deletion dialog only for a specialist", async () => {
   await waitFor(() => expect(href.current).toBe("/chat/chief-of-staff?settings=bots"));
   expect(deleteBot).toHaveBeenCalledWith("writer", "bot_2");
   expect(screen.queryByText("Writer")).toBeNull();
+});
+
+it.each([
+  ["Models openai", "/chat/writer?panel=profile&view=models"],
+  ["Skills 1", "/chat/writer?panel=profile&view=skills"],
+  ["Routines 0", "/routines?bot=writer"],
+])("opens %s for the selected Bot", async (label, path) => {
+  const href = open("/desk?settings=bots&bot=writer");
+  fireEvent.click(await screen.findByRole("button", { name: label }));
+  expect(href.current).toBe(path);
+});
+
+it("opens the New Bot dialog from Your Bots", async () => {
+  const href = open("/desk?settings=bots");
+  fireEvent.click(await screen.findByRole("button", { name: "New Bot" }));
+  expect(href.current).toBe("/chat?new=bot");
+});
+
+it("keeps one Bot search and creation button in a narrow window", async () => {
+  const media = window.matchMedia;
+  window.matchMedia = (query) => ({ ...media(query), matches: true });
+  try {
+    open("/desk?settings=bots&q=writ");
+    await screen.findByText("Writer");
+    expect(screen.getByRole("searchbox", { name: "Search Bots" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New Bot" })).toBeTruthy();
+    expect(screen.queryByText("Chief of Staff")).toBeNull();
+  } finally {
+    window.matchMedia = media;
+  }
 });
