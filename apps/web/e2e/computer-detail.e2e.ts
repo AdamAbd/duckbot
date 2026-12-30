@@ -83,7 +83,7 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])("stops a Run on i
     expect((await api.listCodingRuns(COS, "active")).runs.map((r) => r.id)).toEqual([run.id]);
     const output = `document.querySelector('[data-testid="run-output"]')`;
     await surface.js(
-      '([...document.querySelectorAll("button")].find(b=>b.innerText.trim()==="See output").click(),true)',
+      '([...document.querySelectorAll("[role=dialog] button")].find(b=>b.innerText.trim()==="See output").click(),true)',
     );
     await until(surface, `${output}?.innerText.includes("Planning the change")`, 10000);
     const first = await surface.js(`${output}.innerText`);
