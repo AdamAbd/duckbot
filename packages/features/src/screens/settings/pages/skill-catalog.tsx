@@ -1,3 +1,4 @@
+import { useSkillCatalog } from "@duckbot/data";
 import { SKILL_TOPICS, type CatalogSkill, type Skill } from "@duckbot/domain";
 import { Box, Button, DetailHeader, Icon, InlineEmpty, Text, useIsMobile } from "@duckbot/ui";
 import {
@@ -35,6 +36,33 @@ const topics = {
 } satisfies Record<(typeof SKILL_TOPICS)[number] | "All topics", [LucideIcon, string]>;
 
 const counts = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+
+function sameCatalogSource(skill: Skill, entry: CatalogSkill) {
+  return (
+    skill.source !== "upload" && skill.repo.toLowerCase() === entry.repo.toLowerCase() && skill.path === entry.path
+  );
+}
+
+export function SkillCounts({ entry }: { entry: CatalogSkill }) {
+  return (
+    <Box className="flex flex-row flex-wrap gap-6 rounded-xl border bg-card p-4 text-sm">
+      <Text>
+        {entry.installs.toLocaleString("en-US")} installs · {entry.installsAt}
+      </Text>
+      {entry.stars !== null && entry.starsAt ? (
+        <Text>
+          {entry.stars.toLocaleString("en-US")} GitHub stars · {entry.starsAt}
+        </Text>
+      ) : null}
+    </Box>
+  );
+}
+
+export function InstalledSkillCounts({ skill }: { skill: Skill }) {
+  const catalog = useSkillCatalog();
+  const entry = catalog.data?.find((item) => sameCatalogSource(skill, item) && item.commitSha === skill.commitSha);
+  return entry ? <SkillCounts entry={entry} /> : null;
+}
 
 export function BrowseSkills({
   entries,
@@ -106,12 +134,7 @@ export function BrowseSkills({
             </Box>
           ) : null}
           {matches.map((entry) => {
-            const source = installed.find(
-              (skill) =>
-                skill.source !== "upload" &&
-                skill.repo.toLowerCase() === entry.repo.toLowerCase() &&
-                skill.path === entry.path,
-            );
+            const source = installed.find((skill) => sameCatalogSource(skill, entry));
             const found = source?.commitSha === entry.commitSha ? source : undefined;
             const action = source ? "Review" : "Add";
             const open = () => (found ? onOpen(found.slug) : onAdd(entry));

@@ -534,3 +534,41 @@ it("keeps one busy Install action below the review in a narrow browser", async (
     window.matchMedia = wide;
   }
 });
+
+const PUBLISHED_REPORT = {
+  ...ENTRY,
+  slug: REPORT.slug,
+  name: REPORT.name,
+  path: REPORT.path,
+  repo: "ACME/Skills",
+  commitSha: OLD,
+};
+
+it("opens the installed version from the Catalog with the dates of its installs and stars", async () => {
+  const href = open({ call: async () => [PUBLISHED_REPORT] }, "");
+  await screen.findByText("Most installed");
+  fireEvent.click(screen.getByText(REPORT.name));
+  expect(await screen.findByText("300 installs · 2026-12-24")).toBeTruthy();
+  expect(screen.getByText("42 GitHub stars · 2026-12-25")).toBeTruthy();
+  expect(href.current).toBe("/tasks?settings=skills&skill=weekly-report");
+});
+
+it.each([{ commitSha: NEW }, { repo: "other/skills" }, { path: "Weekly-report" }])(
+  "keeps counts from another version or source off installed details (%o)",
+  async (change) => {
+    open({ call: async () => [{ ...PUBLISHED_REPORT, ...change }] });
+    await screen.findByText("1.2, commit 4f2c9a1");
+    expect(screen.queryByText(/installs ·|GitHub stars/)).toBeNull();
+  },
+);
+
+it("opens installed details when the Catalog cannot load", async () => {
+  open({
+    call: async () => {
+      throw new Error("offline");
+    },
+  });
+  await screen.findByText("1.2, commit 4f2c9a1");
+  expect(screen.getByText("scripts/collect.py")).toBeTruthy();
+  expect(screen.queryByText(/installs ·|GitHub stars|Can't load Skills/)).toBeNull();
+});
