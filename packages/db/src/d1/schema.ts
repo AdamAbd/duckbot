@@ -1,7 +1,7 @@
 // D1 holds only cross-entity directory data (cloudflare.md "Data Placement"): auth tables, the
 // `bots` directory, Desktops and Pairing codes (hashes only), Computers, installed Skill
 // metadata, and (Phase 2) Groups and Channels. Per-Bot and per-User state lives in DO SQLite
-// (see ../bot-agent and ../user-hub). Every row is owned by exactly one User (ADR 0006).
+// (see ../bot-agent and ../user-hub). Each private row belongs to one User (ADR 0006).
 import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { user } from "./auth-schema";
