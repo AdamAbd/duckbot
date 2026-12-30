@@ -520,6 +520,7 @@ export const API = {
     body: undefined,
     response: z.object({
       updatedAt: z.iso.datetime(),
+      activitySince: z.iso.date(),
       total: z.number(),
       active: z.number(),
       today: z.number(),

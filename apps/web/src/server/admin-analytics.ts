@@ -20,6 +20,9 @@ SELECT d.date,COALESCE(s.joined,0) AS joined,
  (SELECT COUNT(*) FROM admin_activity a WHERE a.date=d.date) AS active
  FROM dates d LEFT JOIN signups s ON s.date=d.date ORDER BY d.date`;
 
+// The migration day can be partial. A cohort needs a complete first return week.
+const coverage = "(SELECT date(applied_at) FROM d1_migrations WHERE name='0021_admin_activity.sql')";
+
 // Group by Monday of the signup week. Week 1 covers days 7 through 13 after each signup.
 // Only show intervals that have ended for every member of the cohort.
 const returns = `WITH signups AS (
@@ -28,7 +31,7 @@ const returns = `WITH signups AS (
  WHERE created_at >= unixepoch(?1)*1000 AND created_at < unixepoch(?2,'+1 day')*1000
 ), cohorts AS (
  SELECT cohort,COUNT(*) AS users,CAST((julianday(?2)-julianday(MAX(joined)))/7 AS INTEGER)-1 AS complete
- FROM signups GROUP BY cohort
+ FROM signups GROUP BY cohort HAVING date(MIN(joined),'+7 days') > ${coverage}
 ), visits AS (
  SELECT s.cohort,CAST((julianday(a.date)-julianday(s.joined))/7 AS INTEGER) AS week,
  COUNT(DISTINCT s.id) AS visitors FROM signups s JOIN admin_activity a
@@ -49,7 +52,7 @@ export async function adminAnalytics(db: D1Database, period: 7 | 30 | 90, now = 
     db.prepare(daily).bind(start, end),
     db.prepare(returns).bind(start, end),
     db
-      .prepare(`SELECT (SELECT COUNT(*) FROM user) AS total,COUNT(DISTINCT user_id) AS week
+      .prepare(`SELECT ${coverage} AS activitySince,(SELECT COUNT(*) FROM user) AS total,COUNT(DISTINCT user_id) AS week
  FROM admin_activity WHERE date BETWEEN ? AND ?`)
       .bind(date(6), end),
   ]);
@@ -63,7 +66,12 @@ export async function adminAnalytics(db: D1Database, period: 7 | 30 | 90, now = 
     week: number | null;
     visitors: number | null;
   }[];
-  const { total, week } = results[4]!.results[0] as { total: number; week: number };
+  const { total, week, activitySince } = results[4]!.results[0] as {
+    total: number;
+    week: number;
+    activitySince: string;
+  };
+  if (!activitySince) throw new Error("Missing activity migration date");
   const cohorts = new Map<string, Report["cohorts"][number]>();
   for (const row of rows) {
     const group = cohorts.get(row.date) ?? {
@@ -77,6 +85,7 @@ export async function adminAnalytics(db: D1Database, period: 7 | 30 | 90, now = 
   return {
     ...current,
     previous,
+    activitySince,
     updatedAt: new Date(now).toISOString(),
     total,
     week,
