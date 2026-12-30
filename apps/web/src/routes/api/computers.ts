@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { botStub, listBots, forEachBot } from "#/server/bots";
+import { botStub, hubStub, listBots } from "#/server/bots";
 import { ComputerAction, EditComputer, computerRunPath } from "@duckbot/domain";
 import { env } from "#/server/env";
 import { setAgentEnabled, editComputer, InstaboxError, isKeyRejected } from "@duckbot/harness";
@@ -41,8 +41,8 @@ export const Route = createFileRoute("/api/computers")({
           try {
             switch (input.action) {
               case "remove":
-                if (!(await service.remove(input.computerId))) return apiError("not_found", "Computer not found");
-                await forEachBot(s.userId, (stub) => stub.removeComputer(input.computerId));
+                if (!(await (await hubStub(s.userId)).removeComputer(input.account, input.computerId)))
+                  return apiError("not_found", "Computer not found");
                 return json(await service.view(false));
               case "folder":
               case "add-folder":
