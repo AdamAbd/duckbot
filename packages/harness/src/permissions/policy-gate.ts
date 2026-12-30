@@ -161,6 +161,7 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
         ...deps.runtime,
         toolCallId: context?.toolCallId ?? "",
         actionClass: classes.get(context?.toolCallId ?? "") ?? tool.actionClass,
+        approvedInput: approved.get(context?.toolCallId ?? ""),
         accountId: accounts.get(context?.toolCallId ?? ""),
       }),
     ) as Tool;
@@ -215,7 +216,11 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       const level = decide(deps.policy, actionClass);
       const account = tool.account && level !== "deny" ? await tool.account(args, chunk.toolCallId) : null;
       if (account?.kind === "refuse" || (tool.account && level === "deny")) return;
-      const asks = account?.kind === "ask" || tool.alwaysAsk || (tool.asksPerCall && level === "ask");
+      const asks =
+        account?.kind === "ask" ||
+        tool.alwaysAsk ||
+        (await tool.requiresApproval?.(args)) ||
+        (tool.asksPerCall && level === "ask");
       if (!asks) {
         if (!needsAutoReview(deps.policy, actionClass, tool)) return;
         if (await review(tool, chunk.toolCallId, args, actionClass, account?.id)) return;
@@ -247,7 +252,7 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       if (!actionClass) return block("not_available");
       classes.set(toolCallId, actionClass);
       let level = decide(deps.policy, actionClass);
-      if (tool.alwaysAsk && level === "allow") level = "ask";
+      if (level === "allow" && (tool.alwaysAsk || (await tool.requiresApproval?.(args)))) level = "ask";
       if (level === "deny") return block("policy_denied");
       const account = tool.account ? await tool.account(args, toolCallId) : null;
       if (account && account.kind !== "use")
@@ -273,6 +278,7 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
         // A per-call `ask` on a tool without `needsApproval` cannot have an Approval yet.
         const hasApprovalPath =
           tool.alwaysAsk === true ||
+          !!tool.requiresApproval ||
           tool.asksPerCall === true ||
           (!tool.classify && toolLevel(deps.policy, tool) === "ask");
         if (!hasApprovalPath) return block("needs_approval");
@@ -286,7 +292,8 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       } else if (resumed.has(toolCallId) && !account?.chosenNow) {
         // The Policy allows it now, so the answer does not decide. The store must still know that it runs.
         // The User saw one account on the card: with a change of it, nothing runs.
-        if (!(await consume(tool, toolCallId, args)) && account) return block("not_approved");
+        if (!(await consume(tool, toolCallId, args)) && (account || tool.requiresApproval))
+          return block("not_approved");
       }
       return undefined;
     },

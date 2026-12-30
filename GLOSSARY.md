@@ -257,7 +257,7 @@ One account of an App, with its own name, vendor identity, and status. It connec
 *Do not use*: Profile, identity, connected account
 
 **Skill**
-An instruction package (with optional supporting files) installed from GitHub or `skills.sh`. [M45](docs/roadmap/phase-3-skills.md) adds uploaded files and Skills that a Bot makes. The User invokes a Skill with `/`.
+An instruction package with optional supporting files. The User can install it from GitHub, `skills.sh`, or a private upload. Shared Bots exclude uploaded Skills. The User invokes a Skill with `/`.
 *Do not use*: Plugin, command, prompt template
 
 **Stopped Skill**
