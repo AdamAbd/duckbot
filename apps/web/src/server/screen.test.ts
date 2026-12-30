@@ -5,6 +5,8 @@ import { testD1 } from "./test-d1";
 const h = vi.hoisted(() => ({
   env: { DB: null as unknown, SYNTHETIC_SCREEN: "on", INSTABOX_API_URL: "http://localhost:4100" },
   select: vi.fn(),
+  active: vi.fn(),
+  account: "PRIMARY",
   log: vi.fn(),
 }));
 vi.mock("./env", () => ({ env: h.env }));
@@ -12,7 +14,12 @@ vi.mock("./auth", () => ({ getSession: () => ({ userId: "one", sessionId: "sign-
 vi.mock("./bots", () => ({
   findBot: async () => ({ id: "bot" }),
   botStub: async () => ({
-    getSettings: async () => ({ execution: "computer", policy: { levels: { read: "allow" } } }),
+    hasActiveComputerRun: h.active,
+    getSettings: async () => ({
+      execution: "computer",
+      sandboxAccount: h.account,
+      policy: { levels: { read: "allow", write: "allow" } },
+    }),
   }),
   hubStub: h.select,
   NotFoundError: class extends Error {},
@@ -20,6 +27,9 @@ vi.mock("./bots", () => ({
 vi.mock("@duckbot/harness", () => ({ logEvent: h.log }));
 const { d1, binding } = testD1();
 h.env.DB = binding;
+d1.exec(
+  "INSERT INTO user (id,name,email,email_verified,created_at,updated_at) VALUES ('one','A','a@example.com',1,1,1)",
+);
 const { handleScreen } = await import("./screen");
 const { withUser } = await import("./http");
 const route = "/api/computers";
@@ -28,7 +38,9 @@ function call(body: unknown) {
   return withUser(request, route, (s) => handleScreen(request, s));
 }
 it("selects the relay only after ownership and keeps private data out of request logs", async () => {
-  d1.exec(`INSERT INTO user (id,name,email,email_verified,created_at,updated_at) VALUES ('two','B','b@example.com',1,1,1),('one','A','a@example.com',1,1,1);
+  h.account = "PRIMARY";
+  h.select.mockClear();
+  d1.exec(`INSERT INTO user (id,name,email,email_verified,created_at,updated_at) VALUES ('two','B','b@example.com',1,1,1);
  INSERT INTO computers (id,user_id,provider,external_id,name,status) VALUES ('target','two','instabox','external','Test','running')`);
   const request = {
     bot: "chief-of-staff",
@@ -86,4 +98,31 @@ it("selects the relay only after ownership and keeps private data out of request
     request.key,
   ])
     expect(telemetry).not.toContain(privateData);
+});
+
+it("keeps control on the first Surface when a Bot reports a conflicting Run", async () => {
+  h.account = "OTHER";
+  d1.exec(`INSERT INTO bots (id,user_id,slug,name,role,created_at) VALUES ('bot','one','chief-of-staff','Chief','chief-of-staff',1);
+ INSERT INTO computers (id,user_id,account,provider,external_id,name,status) VALUES ('second','one','OTHER','instabox','second','Test','running')`);
+  const screen = vi.fn().mockResolvedValue({ kind: "grant", key: crypto.randomUUID() });
+  h.select.mockResolvedValue({
+    listSecrets: async () => [
+      { name: "INSTABOX_API_KEY_OTHER", kind: "instabox-key", available: true, binding: { host: "localhost:4100" } },
+    ],
+    screen,
+    cancelScreenGrant: vi.fn(),
+  });
+  h.active.mockResolvedValueOnce(true);
+  const move = {
+    bot: "chief-of-staff",
+    targetId: "second",
+    surface: "web",
+    mode: "control",
+    action: "move",
+    key: crypto.randomUUID(),
+    from: crypto.randomUUID(),
+  };
+  expect(await (await call(move)).json()).toEqual({ kind: "busy" });
+  expect(h.active).toHaveBeenCalledWith("second");
+  expect(screen).not.toHaveBeenCalled();
 });

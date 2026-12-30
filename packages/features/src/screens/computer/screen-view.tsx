@@ -1,8 +1,8 @@
-import type { ScreenRequest } from "@duckbot/domain";
+import type { ScreenControl, ScreenRequest } from "@duckbot/domain";
 import { type ApiClient, ApiError, useApiClient, usePlatform } from "@duckbot/data";
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Icon } from "@duckbot/ui";
 import { Monitor } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigation } from "../../navigation";
 import { useOverlayNavigation } from "../settings/navigation";
 
@@ -85,6 +85,7 @@ function ViewSession({
   const surface = usePlatform().kind;
   const [name, setName] = useState("Computer");
   const [status, setStatus] = useState("Connecting…");
+  const [control, setControl] = useState<ControlSession>();
   const [picture, setPicture] = useState("");
   const [seconds, setSeconds] = useState(900);
   useEffect(() => {
@@ -139,6 +140,12 @@ function ViewSession({
       if (stopped) return stop();
       deadline = Math.min(deadline || Infinity, Date.now() + session.remaining);
       let lastPicture = Date.now();
+      function updateControl(state?: ScreenControl) {
+        setControl(
+          box?.capabilities?.screenInput && state ? { scope: { ...bound, mode: "control" }, state } : undefined,
+        );
+      }
+      updateControl(session.control);
       setPicture(session.picture);
       setStatus("Connected");
       async function refresh() {
@@ -163,11 +170,13 @@ function ViewSession({
           if (result.kind !== "picture" || Date.now() >= deadline) return end();
           deadline = Math.min(deadline, Date.now() + result.remaining);
           lastPicture = Date.now();
+          updateControl(result.control);
           setPicture(result.picture);
           setStatus("Connected");
         } catch (error) {
           if (stopped) return;
           if (error instanceof ApiError && error.status < 500) return end();
+          if (box?.capabilities?.screenInput) lastPicture = 0;
           setStatus("Connecting again…");
         } finally {
           clearTimeout(timeout);
@@ -192,30 +201,54 @@ function ViewSession({
   const lost = status === "Connecting again…";
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-popover px-4 py-2 shadow-sm">
-        <div className="flex min-w-0 items-center gap-2">
-          <Icon as={Monitor} className="size-4" />
-          <DialogTitle className="truncate">{name}</DialogTitle>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 md:grid-cols-[1fr_auto_1fr]">
+        <div className="flex min-w-0 max-w-full items-center gap-3 justify-self-start rounded-full bg-popover px-4 py-2 shadow-sm">
+          <Icon as={Monitor} className="size-5 shrink-0" />
+          <div className="min-w-0">
+            <DialogTitle className="truncate">{name}</DialogTitle>
+            <div className="flex flex-wrap gap-x-1 text-xs text-muted-foreground">
+              {!lost ? (
+                <DialogDescription role="status" className="text-xs">
+                  {status}
+                </DialogDescription>
+              ) : null}
+              <span className="tabular-nums">
+                {!lost && (control?.state.kind === "mine" || control?.state.kind === "idle")
+                  ? "Bot paused"
+                  : "View only"}{" "}
+                · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} left
+              </span>
+            </div>
+          </div>
         </div>
-        <DialogDescription role="status" className="text-sm">
-          {status}
-          {lost ? " You see an older picture" : ""}
-        </DialogDescription>
-        <span className="text-sm tabular-nums">
-          View only · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} left
-        </span>
-        {picture ? (
-          <Button variant="outline" onClick={toggle}>
-            {fit ? "Actual size" : "Fit"}
-          </Button>
+        {lost ? (
+          <DialogDescription
+            role="status"
+            className="col-span-2 row-start-2 justify-self-center rounded-full bg-popover px-4 py-2.5 text-center text-sm text-popover-foreground shadow-lg md:col-span-1 md:col-start-2 md:row-start-1"
+          >
+            Connecting again… You see an older picture
+          </DialogDescription>
+        ) : status === "Connected" && control && control.state.kind !== "view" ? (
+          <span
+            role="status"
+            className="col-span-2 row-start-2 justify-self-center rounded-full bg-foreground px-4 py-2.5 text-center text-sm text-background shadow-lg md:col-span-1 md:col-start-2 md:row-start-1"
+          >
+            {controlLabel(control.state)}
+          </span>
         ) : null}
-        <Button onClick={close}>Disconnect</Button>
+        <Button
+          className="col-start-2 row-start-1 mt-1 self-start justify-self-end rounded-full shadow-md md:col-start-3"
+          variant="outline"
+          onClick={close}
+        >
+          Disconnect
+        </Button>
       </div>
       {picture ? (
         <div className="min-h-0 flex-1 overflow-auto">
           <img
             alt="Computer screen"
-            className={fit ? "size-full object-contain" : "mx-auto max-w-none"}
+            className={fit ? "size-full object-contain drop-shadow-lg" : "mx-auto max-w-none"}
             src={picture}
             draggable={false}
           />
@@ -229,6 +262,132 @@ function ViewSession({
           )}
         </div>
       )}
+      {picture ? (
+        <div className="flex min-h-11 items-center justify-between gap-1 sm:grid sm:grid-cols-[1fr_auto_1fr]">
+          <div className="min-w-0 sm:col-start-2">
+            {status === "Connected" && control ? <ControlBar key={control.scope.key} session={control} /> : null}
+          </div>
+          <Button variant="outline" className="shrink-0 justify-self-end rounded-full shadow-md" onClick={toggle}>
+            {fit ? "Actual size" : "Fit"}
+          </Button>
+        </div>
+      ) : null}
     </>
   );
+}
+
+type ControlSession = {
+  scope: Pick<ScreenRequest, "bot" | "targetId" | "surface"> & { key: string; mode: "control" };
+  state: ScreenControl;
+};
+
+function ControlBar({ session }: { session: ControlSession }) {
+  const api = useApiClient();
+  const [confirm, setConfirm] = useState<Extract<ScreenControl, { kind: "view" | "other" }>>();
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState("");
+  const lifetime = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
+  const { state, scope } = session;
+  const mine = state.kind === "mine" || state.kind === "idle";
+  // A new frame can change the action or the controller while the dialog is open.
+  const current =
+    confirm?.kind === "view"
+      ? state.kind === "view"
+      : confirm?.kind === "other" && state.kind === "other" && state.id === confirm.id;
+  useEffect(() => {
+    if (confirm && !current) setConfirm(undefined);
+  }, [confirm, current]);
+  async function act(keep = false) {
+    const signal = lifetime.current?.signal;
+    if (!signal || signal.aborted || pending || (!mine && !current)) return;
+    setConfirm(undefined);
+    setPending(true);
+    setMessage("");
+    try {
+      if (state.kind === "mine" || state.kind === "idle") {
+        await api.screen({ ...scope, action: keep ? "keep" : "release", id: state.id }, signal);
+        if (!keep) setMessage("The Bot can continue.");
+      } else if (confirm) {
+        const grant = await api.screen(
+          confirm.kind === "other" ? { ...scope, action: "move", from: confirm.id } : { ...scope, action: "take" },
+          signal,
+        );
+        if (grant.kind === "busy") {
+          setMessage("Wait for the other Runs to finish, then try again.");
+          return;
+        }
+        if (signal.aborted || grant.kind !== "grant") return;
+        await api.screen({ ...scope, action: "control", grant: grant.key }, signal);
+      }
+    } catch {
+      if (!signal.aborted) setMessage("Control is unavailable. Check the status and try again.");
+    } finally {
+      if (!signal.aborted) setPending(false);
+    }
+  }
+  return (
+    <div className="flex flex-col items-center gap-2">
+      {message ? (
+        <p role="status" className="text-sm">
+          {message}
+        </p>
+      ) : null}
+      <div className="flex max-w-full flex-wrap justify-center gap-1 rounded-3xl bg-popover p-1 shadow-lg">
+        {state.kind === "idle" ? (
+          <Button disabled={pending} onClick={() => void act(true)}>
+            Keep control
+          </Button>
+        ) : null}
+        <Button
+          variant={state.kind === "idle" ? "ghost" : "default"}
+          disabled={pending}
+          onClick={() => (mine ? void act() : setConfirm(state))}
+        >
+          {mine ? "Give back" : state.kind === "other" ? "Use it here" : "Take control"}
+        </Button>
+      </div>
+      <Dialog
+        open={current}
+        onOpenChange={(open) => {
+          if (!open) setConfirm(undefined);
+        }}
+      >
+        <DialogContent className="sm:max-w-[440px]">
+          <div className="grid gap-1 pr-7">
+            <DialogTitle>Take control?</DialogTitle>
+            <DialogDescription>
+              {confirm?.kind === "other" ? "Control ends on " + confirm.device + ". " : ""}
+              The Bot pauses on this Computer. You can give control back at any time.
+            </DialogDescription>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" onClick={() => setConfirm(undefined)}>
+              Cancel
+            </Button>
+            <Button disabled={!current} onClick={() => void act()}>
+              Take control
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function controlLabel(state?: ScreenControl) {
+  switch (state?.kind) {
+    case "other":
+      return "You have control on " + state.device;
+    case "mine":
+      return "You have control";
+    case "idle":
+      return "Still there? Control ends in " + state.seconds + " seconds";
+    default:
+      return "View only";
+  }
 }

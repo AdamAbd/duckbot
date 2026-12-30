@@ -31,7 +31,7 @@ import {
   type VendorEffortValue,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/bot-agent";
-import { and, desc, eq, inArray, isNull, lte } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lte, or } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { redactLikelySecrets } from "../memory/memory-store";
 import { errorFields, logEvent, secretForms } from "../observability/log";
@@ -76,6 +76,7 @@ export interface ComputerPort {
   executor(
     computerId?: string,
     pinnedFolder?: string,
+    wake?: boolean,
   ): Promise<{ executor: CodingExecutor; computerId: string; name: string; folder: string | null } | null>;
   /** Name and base folder of the selected Computer (no wake). */
   describe(
@@ -170,6 +171,7 @@ export const CODING_EVENTS = {
 } as const;
 
 const MAX_OUTPUT_ROWS = 2000;
+const STOP_UNCONFIRMED = "stop_unconfirmed";
 /** An older Desktop app cuts `detail` at 4000 bytes, on a character boundary. */
 const CUT_DETAIL_BYTES = 4000 - 3;
 
@@ -325,6 +327,40 @@ export class CodingRunManager implements ExecutorSink {
       .limit(Math.min(limit, 200))
       .all()
       .map((r) => this.toRun(r));
+  }
+
+  async blocksControl(targetId: string): Promise<boolean> {
+    const conflicts = this.controlConflicts(targetId);
+    if (!conflicts.length) return false;
+    if (conflicts.some((run) => isCodingRunActive(run.status))) return true;
+    // Polling can end before the process exits. Check the original Computer without waking it.
+    try {
+      const computer = await this.d.computer.executor(targetId, undefined, false);
+      if (computer?.computerId !== targetId || !computer.executor.readExitCode) return true;
+      for (const run of conflicts) {
+        const exitCode = await computer.executor.readExitCode(run.id);
+        if (exitCode === null) return true;
+        this.update(run.id, { errorCode: null, exitCode });
+      }
+    } catch {
+      return true;
+    }
+    return this.controlConflicts(targetId).length > 0;
+  }
+
+  private controlConflicts(targetId: string) {
+    const runs = schema.codingRuns;
+    return this.d.db
+      .select({ id: runs.id, status: runs.status })
+      .from(runs)
+      .where(
+        and(
+          eq(runs.executor, "computer"),
+          eq(runs.computerId, targetId),
+          or(inArray(runs.status, ["starting", "running", "waiting"]), eq(runs.errorCode, STOP_UNCONFIRMED)),
+        ),
+      )
+      .all();
   }
 
   active(): CodingRun[] {
@@ -1000,6 +1036,11 @@ export class CodingRunManager implements ExecutorSink {
 
   async done(runId: string, done: ExecutorDone): Promise<void> {
     const r = this.row(runId);
+    if (r?.errorCode === STOP_UNCONFIRMED && Number.isInteger(done.exitCode)) {
+      // A late exit confirms the stop. Keep the local result and discard late output.
+      this.update(runId, { errorCode: null, exitCode: done.exitCode });
+      return;
+    }
     if (!r || !isCodingRunActive(r.status)) return;
     const requested = this.cancelling.get(runId);
     const status =
@@ -1008,6 +1049,16 @@ export class CodingRunManager implements ExecutorSink {
   }
 
   private finalize(runId: string, done: ExecutorDone, errorCode: string | null = null): void {
+    // A local stop closes the Run even when the Computer does not answer.
+    // A null executor means the Run never reached the Computer.
+    if (
+      !errorCode &&
+      !Number.isInteger(done.exitCode) &&
+      this.computerExecutors.get(runId) !== null &&
+      this.row(runId)?.executor === "computer"
+    ) {
+      errorCode = STOP_UNCONFIRMED;
+    }
     const timer = this.timers.get(runId);
     if (timer) clearTimeout(timer);
     this.timers.delete(runId);

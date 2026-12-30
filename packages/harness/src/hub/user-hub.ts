@@ -1,4 +1,4 @@
-import { screenStep, type ScreenState } from "../computer/screen";
+import { blocksComputerRun, screenStep, type ScreenState } from "../computer/screen";
 import { createHash } from "node:crypto";
 import {
   AddMcpServerInput,
@@ -809,6 +809,21 @@ export class UserHub extends Agent<HarnessEnv> {
   /** Scheduled by `AccountDeletion`. Never rename: stored alarms use this name. */
   async continueAccountDeletion(): Promise<void> {
     await this.keepAliveWhile(() => this.accountDeletion.resume());
+  }
+
+  computerReserved(targetId: string) {
+    this.refuseStoppedAccount();
+    return blocksComputerRun(this.ctx.storage.kv.get<ScreenState>("screen"), targetId, Date.now());
+  }
+
+  cancelScreenGrant(grant: string) {
+    const { kv } = this.ctx.storage;
+    const state = kv.get<ScreenState>("screen");
+    const entry = state?.active.find((e) => e.control && "grant" in e.control && e.control.grant === grant);
+    if (state && entry) {
+      delete entry.control;
+      kv.put("screen", state);
+    }
   }
 
   screen(input: Parameters<typeof screenStep>[1]) {
