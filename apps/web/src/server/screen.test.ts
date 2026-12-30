@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
+import { adminAnalytics } from "./admin-analytics";
 import { testD1 } from "./test-d1";
 
 const h = vi.hoisted(() => ({
@@ -52,12 +53,30 @@ it("selects the relay only after ownership and keeps private data out of request
   }
   expect(h.select).not.toHaveBeenCalled();
   const picture = "data:image/svg+xml,synthetic-pixels";
-  h.select.mockResolvedValue({ screen: async () => ({ kind: "picture", picture }) });
+  const listSecrets = vi
+    .fn()
+    .mockResolvedValue([
+      { name: "INSTABOX_API_KEY", kind: "instabox-key", available: true, binding: { host: "localhost:4100" } },
+    ]);
+  h.select.mockResolvedValue({
+    listSecrets,
+    screen: async ({ action }: { action: string }) =>
+      action === "disconnect" ? { kind: "ended" } : { kind: "picture", picture },
+  });
   const response = await call(request);
   expect(response.headers.get("cache-control")).toContain("no-store");
   expect(await response.json()).toEqual({ kind: "picture", picture });
+  listSecrets.mockResolvedValue([
+    { name: "INSTABOX_API_KEY_OTHER", kind: "instabox-key", available: true, binding: { host: "localhost:4100" } },
+  ]);
+  expect((await call({ ...request, action: "frame" })).status).toBe(403);
+  expect((await call(request)).status).toBe(403);
+  expect(await (await call({ ...request, action: "disconnect" })).json()).toEqual({ kind: "ended" });
   expect(h.log).toHaveBeenCalled();
-  const logs = JSON.stringify(h.log.mock.calls);
+  d1.exec("CREATE TABLE d1_migrations(name TEXT, applied_at TEXT)");
+  d1.exec("INSERT INTO d1_migrations VALUES('0021_admin_activity.sql','2026-01-01 00:00:00')");
+  const analytics = await adminAnalytics(binding as unknown as D1Database, 7);
+  const telemetry = JSON.stringify([h.log.mock.calls, analytics]);
   for (const privateData of [
     "key-press",
     "terminal-bytes",
@@ -66,5 +85,5 @@ it("selects the relay only after ownership and keeps private data out of request
     picture,
     request.key,
   ])
-    expect(logs).not.toContain(privateData);
+    expect(telemetry).not.toContain(privateData);
 });
