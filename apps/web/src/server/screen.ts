@@ -1,4 +1,4 @@
-import { availableCapabilities, ScreenRequest } from "@duckbot/domain";
+import { availableCapabilities, bindingAllows, instaboxSecret, ScreenRequest } from "@duckbot/domain";
 import { and, eq } from "drizzle-orm";
 import { type SessionInfo } from "./auth";
 import { findBot, botStub, hubStub } from "./bots";
@@ -23,6 +23,7 @@ export async function handleScreen(request: Request, session: SessionInfo) {
   const { userId, sessionId } = session;
   if (input.surface !== (session.app ?? "web") || input.surface !== (appOfRequest(request.headers) ?? "web"))
     return denied();
+  let account: string | undefined;
   // Disconnect must work even after revocation. It never delivers a picture.
   if (input.action !== "disconnect") {
     const { computers } = schema;
@@ -41,8 +42,16 @@ export async function handleScreen(request: Request, session: SessionInfo) {
     )
       return denied();
     if (!syntheticScreen()) return denied();
+    account = target.account;
   }
-  const result = await (await hubStub(userId)).screen({ ...input, userId, sessionId });
+  const hub = await hubStub(userId);
+  if (account !== undefined) {
+    // Check the Vault binding without opening a Secret for each synthetic frame.
+    const name = instaboxSecret(account);
+    const key = (await hub.listSecrets()).find((item) => item.name === name && item.available);
+    if (key?.kind !== "instabox-key" || !bindingAllows(key.binding, env.INSTABOX_API_URL ?? "")) return denied();
+  }
+  const result = await hub.screen({ ...input, userId, sessionId });
   if (!result) return denied();
   const response = json(result);
   response.headers.set("Cache-Control", "private, no-store");
