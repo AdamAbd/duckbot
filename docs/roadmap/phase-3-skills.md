@@ -14,7 +14,7 @@
 |---|---|
 | Sources | GitHub, or an `owner/repo` name from skills.sh. Both read the files from GitHub (`packages/harness/src/skills/github.ts`). |
 | Catalog | Settings shows published Skills by topic and rank. The browser and Desktop filter the list locally. |
-| Updates | A User with a Catalog version gets the published commit when they select `Update`. A newer GitHub commit stays out of the update. |
+| Updates | A User with a Catalog version gets the published commit when they select `Update`. A newer GitHub commit stays out of the update. Direct GitHub installations keep their source unless the owner stops the Skill. |
 | Safety checks | The server reads results by repository, folder, and commit. It reads them again before installation or update. |
 | Upload | The User can review a folder, a ZIP file, or a draft from a Bot. |
 | Limits | 50 files, 256 KB for each file, and 1 MB in total. A review expires after 1 hour. |

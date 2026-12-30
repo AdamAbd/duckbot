@@ -28,16 +28,12 @@ export async function catalogVersion(pin: Pin) {
   return row ? CatalogSkill.parse(row) : null;
 }
 /** Undefined keeps direct sources on GitHub. Null means there is no published update. */
-export async function catalogUpdate(pin: Pin & { ref?: string | null }) {
+export async function catalogUpdate(pin: Pin & { catalogId?: string | null }) {
   const repo = pin.repo.toLowerCase();
-  const managed = await env.DB.prepare(`SELECT 1 WHERE EXISTS (
-    SELECT 1 FROM skill_stops WHERE repo=? AND path=?
-  ) OR EXISTS (
-    SELECT 1 FROM skill_catalog WHERE repo=? AND path=? AND commit_sha=? AND status!='draft' AND ? IS NULL
-  )`)
-    .bind(repo, pin.path, repo, pin.path, pin.commitSha, pin.ref ?? null)
-    .first();
-  if (!managed) return undefined;
+  if (!pin.catalogId) {
+    const stop = await env.DB.prepare("SELECT 1 FROM skill_stops WHERE repo=? AND path=?").bind(repo, pin.path).first();
+    if (!stop) return undefined;
+  }
   const live = await find("repo=? AND path=? AND status='live'", repo, pin.path);
   return live && live.commitSha !== pin.commitSha ? CatalogSkill.parse(live) : null;
 }
@@ -124,32 +120,26 @@ export async function publishSkill(id: string, revision: number): Promise<AdminS
   const passed = SKILL_CHECKS.every((name) =>
     entry.checks.some((check) => check.name === name && check.result === "pass"),
   );
-  const { repo, path, commitSha } = entry;
-  // A stop invalidates every draft revision. Both writes test the same revision in one transaction.
+  const { repo, path } = entry;
   const guard = "EXISTS(SELECT 1 FROM skill_catalog AS target WHERE target.id=? AND target.revision=?)";
   const restore = entry.status === "stopped";
   if (restore && !passed) return null;
-  const rule = restore
-    ? env.DB.prepare(`DELETE FROM skill_stops WHERE repo=? AND path=? AND ${guard}`).bind(repo, path, id, revision)
-    : env.DB.prepare(`UPDATE skill_stops SET safe_commit=? WHERE repo=? AND path=? AND ?=1 AND ${guard}`).bind(
-        commitSha,
-        repo,
-        path,
-        Number(passed),
-        id,
-        revision,
-      );
-  const [, result] = await env.DB.batch([
-    rule,
+  const results = await env.DB.batch([
+    ...(restore
+      ? [env.DB.prepare(`DELETE FROM skill_stops WHERE repo=? AND path=? AND ${guard}`).bind(repo, path, id, revision)]
+      : []),
     env.DB.prepare(`UPDATE skill_catalog
       SET status=CASE WHEN id=? THEN 'live' ELSE 'off' END,
+          safe_after_stop=CASE WHEN id=? THEN EXISTS(
+            SELECT 1 FROM skill_stops WHERE repo=? AND path=?
+          ) ELSE safe_after_stop END,
           metadata=json_remove(metadata,'$.stopReason'), revision=revision+1
       WHERE repo=? AND path=? AND (id=? OR status IN ('live','stopped'))
       AND ${guard}
       AND (?=1 OR NOT EXISTS(SELECT 1 FROM skill_stops WHERE repo=? AND path=?))
-      RETURNING id`).bind(id, repo, path, id, id, revision, Number(passed), repo, path),
+      RETURNING id`).bind(id, id, repo, path, repo, path, id, id, revision, Number(passed), repo, path),
   ]);
-  if (!result?.results.length) return null;
+  if (!results.at(-1)?.results.length) return null;
   return { ...entry, stopReason: undefined, status: "live", revision: revision + 1 };
 }
 export function hideSkill(id: string, revision: number) {
@@ -181,14 +171,10 @@ export async function stopSkill(id: string, revision: number, reason: string): P
   if (!stopReason.success) return null;
   const stopped = { ...entry, status: "stopped" as const, stopReason: stopReason.data, revision: revision + 1 };
   const [, write] = await env.DB.batch([
-    env.DB.prepare(`INSERT INTO skill_stops(repo,path,reason,safe_commit)
-      SELECT repo,path,?,NULL FROM skill_catalog WHERE id=? AND revision=?
-      ON CONFLICT(repo,path) DO UPDATE SET reason=excluded.reason,safe_commit=NULL`).bind(
-      stopped.stopReason,
-      id,
-      revision,
-    ),
-    env.DB.prepare(`UPDATE skill_catalog SET revision=revision+1,
+    env.DB.prepare(`INSERT INTO skill_stops(repo,path,reason)
+      SELECT repo,path,? FROM skill_catalog WHERE id=? AND revision=?
+      ON CONFLICT(repo,path) DO UPDATE SET reason=excluded.reason`).bind(stopped.stopReason, id, revision),
+    env.DB.prepare(`UPDATE skill_catalog SET revision=revision+1, safe_after_stop=0,
       status=CASE WHEN id=? THEN 'stopped' WHEN status IN ('live','stopped') THEN 'off' ELSE status END,
       metadata=CASE WHEN id=? THEN ? ELSE json_remove(metadata,'$.stopReason') END
       WHERE repo=? AND path=? AND EXISTS(SELECT 1 FROM skill_catalog AS target WHERE target.id=? AND target.revision=?)
