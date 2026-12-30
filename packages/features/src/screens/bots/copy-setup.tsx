@@ -76,6 +76,7 @@ function Permission({
           accounts.map((account) => (
             <Button
               key={accountChoiceKey(account)}
+              className="h-auto min-h-8 max-w-full whitespace-normal [overflow-wrap:anywhere]"
               size="sm"
               disabled={!ready || allow.isPending}
               onClick={() => allow.mutate({ app, accountId: accountChoiceKey(account) })}
@@ -97,9 +98,9 @@ function Permission({
         </Button>
       </Box>
       {allow.isError ? (
-        <Text role="alert" className="text-sm text-destructive">
-          Could not allow this account. Check it in Settings.
-        </Text>
+        <Box role="alert">
+          <Text className="text-sm text-destructive">Could not allow this account. Check it in Settings.</Text>
+        </Box>
       ) : null}
     </Box>
   );

@@ -28,6 +28,7 @@ import { ProjectPicker } from "../computer/project-picker";
 import { useIsMutating } from "@tanstack/react-query";
 import {
   Box,
+  Text,
   ChatDivider,
   duckStateFor,
   ChatMessage,
@@ -667,7 +668,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             id: "intro",
             node: (
               <ChatTurn>
-                <ChatMessage sender="bot" text={introText} actions={messageActions({ text: introText })} />
+                <ChatMessage sender="bot" actions={messageActions({ text: introText })}>
+                  <Text className="text-sm [overflow-wrap:anywhere]">{introText}</Text>
+                </ChatMessage>
                 {settings.data?.copy ? (
                   <CopySetup bot={bot} settings={settings.data} />
                 ) : (
