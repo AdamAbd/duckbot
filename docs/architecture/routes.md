@@ -24,6 +24,7 @@ Use `/404` and `/500` to check the pages.
 | `/desktop/signed-in` | The browser opens Desktop after social sign-in. The User can select `Open Duck Bot` to retry. | 1 (M1) |
 | `/mcp/signed-in` | The browser returns here after the sign-in to an MCP server. It opens Desktop or mobile, or shows that the sign-in did not finish. | 3 (M34) |
 | `/sign-up` | Sign up with Google, GitHub, or email | 1 (M1) |
+| `/share/<id>` | A guest signs in first. The link opens the fixed version of a Bot. | 3 (M28) |
 | `/sign-in` | Sign in with Google, GitHub, or email. During the request, all buttons are locked. A wrong password keeps the email. | 1 (M1) |
 | `/reset-password` | Ask for a reset link by email. With `#token=`, set a new password. `Forgot password?` on `/sign-in` opens this page if the server can send email. | 3 (M41) |
 | `/setup` | Owner setup of a new server with the code from the terminal | 3 (M10) |
@@ -177,7 +178,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 - `?settings=bots` opens `Your Bots` until [M46](../roadmap/phase-3-ready-made-bots.md) adds the catalog. Use `&q=<query>` to search by name. Select `+` to open `/chat?new=bot`.
 - `?settings=bots&ready=<bot>` — One ready-made Bot. `&add=1` opens the dialog that adds it (M46)
 - `?settings=bots&view=yours` opens the same list. [M28](../roadmap/phase-3-expansion.md#m28-shared-bots) adds copies from other people.
-- `?settings=bots&bot=<bot>` shows the description and the counts of enabled Skills and Routines for one Bot. Select `Models` or `Skills` to open that page in the Bot Panel. Select `Routines` to see the Routines of this Bot. Select `Open chat` to start a chat. Add `&delete=1` to open the Delete Bot dialog for a specialist. The parameter `filterBot` keeps the Bot filter of the page under Settings. M28 adds `&share=1` for sharing.
+- `?settings=bots&bot=<bot>` shows the description and the counts of enabled Skills and Routines for one Bot. Select `Models` or `Skills` to open that page in the Bot Panel. Select `Routines` to see the Routines of this Bot. Select `Open chat` to start a chat. Add `&delete=1` to open the Delete Bot dialog for a specialist. The parameter `filterBot` keeps the Bot filter of the page under Settings. Add `&share=1` to check the Bot or stop sharing.
 - `?settings=models` — Three Model Slot cards (`Main Model`, `Background Model`, `Backup Model`), vendors, and one row for each Coding Agent on each computer
 - `?settings=models&q=<query>` — Search in all vendors and their Models, on a phone only. It does not change a Model Slot
 - `?settings=models&slot=<slot>` — Model picker for one slot: `main`, `background`, `backup`, `decision`, `image`, `speech`, or `transcription`. [M44](../roadmap/phase-3-models.md) adds `realtime`

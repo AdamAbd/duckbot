@@ -22,9 +22,8 @@ function count(n: number, noun: string) {
   return n + " " + noun + (n === 1 ? "" : "s");
 }
 
-export function BotSharing({ bot }: { bot: Bot }) {
+export function BotSharing({ bot, open, setOpen }: { bot: Bot; open: boolean; setOpen: (value: boolean) => void }) {
   const state = useBotShare(bot.slug, bot.id);
-  const [open, setOpen] = useState(false);
   const link = state.data;
   if (link === undefined) return <NotReady queries={[state]} rows={1} />;
   async function copy(url: string) {

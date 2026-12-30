@@ -359,8 +359,8 @@ The owner made this decision on 26 December 2026. The instructions of a copy com
 | Area | Work |
 |---|---|
 | Shared version | Save a fixed snapshot for each published version. Never read the live Bot for another person |
-| Link | Use a long random ID. Let the maker close it. Show the number of copies, never the people |
-| Skills | Exclude uploaded Skills. Copy the source and fixed version of other Skills. Show the Action Class review before first use |
+| Link | Use `/share/<id>` with a long random ID. A guest must sign in before Duck Bot shows the Bot. Let the maker close the link. Show the number of copies, never the people |
+| Skills | Exclude uploaded Skills and Skills that a Bot makes. Copy the source and fixed version of other Skills. Show the Action Class review before first use |
 | Safety | Treat the instructions of a shared Bot as untrusted text. They cannot change the Policy |
 | Delivery | A link only. Official Bots are in the catalog of the tab `Bots` ([M46](./phase-3-ready-made-bots.md)). There is no open marketplace |
 

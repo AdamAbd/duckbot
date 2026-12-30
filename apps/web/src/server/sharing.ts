@@ -77,7 +77,15 @@ export async function readShare(id: string) {
         .select({ snapshot: botShares.snapshot })
         .from(botShares)
         .innerJoin(bots, eq(bots.id, botShares.botId))
-        .where(and(eq(botShares.id, id), isNull(bots.deletingAt)))
+        .innerJoin(schema.user, eq(schema.user.id, bots.userId))
+        .where(
+          and(
+            eq(botShares.id, id),
+            isNull(bots.deletingAt),
+            isNull(schema.user.deletionAt),
+            isNull(schema.user.deletionStartedAt),
+          ),
+        )
         .get()
     : null;
   return noStore(row ? json(SharedBot.parse(JSON.parse(row.snapshot))) : apiError("not_found", "This link is closed."));

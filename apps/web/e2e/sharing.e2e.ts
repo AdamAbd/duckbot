@@ -9,7 +9,7 @@ import { PASSWORD, Studio } from "./screens/studio";
 import { startServers } from "./servers";
 
 it("shares a fixed version after sign-in and closes the link", async () => {
-  const servers = await startServers({ webPort: 3671, emulatePort: 4671, fakePort: 4672 });
+  const servers = await startServers({ webPort: 3771, emulatePort: 4771, fakePort: 4772 });
   const studio = new Studio(servers, []);
   const { api } = studio;
   const bot = "code-bot";
@@ -19,6 +19,14 @@ it("shares a fixed version after sign-in and closes the link", async () => {
   try {
     await studio.signUp();
     await studio.seedBots();
+    // The local Echo Model uses this inert fixture. A Vault match always needs removal.
+    await api.updateBotSettings(bot, { instructions: "sample-openai-key-0001" });
+    const blocked = await api.changeShare(bot, { action: "check" });
+    if (blocked.action !== "check") throw new Error("Missing Vault check.");
+    expect(blocked.issues).toEqual([{ section: "Instructions", kind: "Vault value", required: true }]);
+    await expect(
+      api.changeShare(bot, { action: "publish", revision: blocked.revision, remove: [] }),
+    ).rejects.toMatchObject({ status: 409 });
     const instructions = "Contact helper@example.test in /Users/example/project";
     await api.updateBotSettings(bot, { instructions });
     const checked = await api.changeShare(bot, { action: "check" });
