@@ -153,6 +153,7 @@ import { Route as ApiBotsBotMemoryExportRouteImport } from './routes/api/bots.$b
 import { Route as ApiBotsBotMemoryLongTermRouteImport } from './routes/api/bots.$bot.memory.long-term'
 import { Route as ApiBotsBotMemoryProfileRouteImport } from './routes/api/bots.$bot.memory.profile'
 import { Route as ApiBotsBotMemoryProposalsRouteImport } from './routes/api/bots.$bot.memory.proposals'
+import { Route as ApiBotsBotMemorySearchRouteImport } from './routes/api/bots.$bot.memory.search'
 import { Route as ApiBotsBotMissedRunsIdRouteImport } from './routes/api/bots.$bot.missed-runs.$id'
 import { Route as ApiBotsBotPicturesIdRouteImport } from './routes/api/bots.$bot.pictures.$id'
 import { Route as ApiBotsBotRoutinesIdRouteImport } from './routes/api/bots.$bot.routines.$id'
@@ -929,6 +930,11 @@ const ApiBotsBotMemoryProposalsRoute =
     path: '/proposals',
     getParentRoute: () => ApiBotsBotMemoryRoute,
   } as any)
+const ApiBotsBotMemorySearchRoute = ApiBotsBotMemorySearchRouteImport.update({
+  id: '/search',
+  path: '/search',
+  getParentRoute: () => ApiBotsBotMemoryRoute,
+} as any)
 const ApiBotsBotMissedRunsIdRoute = ApiBotsBotMissedRunsIdRouteImport.update({
   id: '/missed-runs/$id',
   path: '/missed-runs/$id',
@@ -1220,6 +1226,7 @@ export interface FileRoutesByFullPath {
   '/api/bots/$bot/memory/long-term': typeof ApiBotsBotMemoryLongTermRouteWithChildren
   '/api/bots/$bot/memory/profile': typeof ApiBotsBotMemoryProfileRoute
   '/api/bots/$bot/memory/proposals': typeof ApiBotsBotMemoryProposalsRouteWithChildren
+  '/api/bots/$bot/memory/search': typeof ApiBotsBotMemorySearchRoute
   '/api/bots/$bot/missed-runs/$id': typeof ApiBotsBotMissedRunsIdRoute
   '/api/bots/$bot/pictures/$id': typeof ApiBotsBotPicturesIdRoute
   '/api/bots/$bot/routines/$id': typeof ApiBotsBotRoutinesIdRouteWithChildren
@@ -1391,6 +1398,7 @@ export interface FileRoutesByTo {
   '/api/bots/$bot/memory/long-term': typeof ApiBotsBotMemoryLongTermRouteWithChildren
   '/api/bots/$bot/memory/profile': typeof ApiBotsBotMemoryProfileRoute
   '/api/bots/$bot/memory/proposals': typeof ApiBotsBotMemoryProposalsRouteWithChildren
+  '/api/bots/$bot/memory/search': typeof ApiBotsBotMemorySearchRoute
   '/api/bots/$bot/missed-runs/$id': typeof ApiBotsBotMissedRunsIdRoute
   '/api/bots/$bot/pictures/$id': typeof ApiBotsBotPicturesIdRoute
   '/api/bots/$bot/routines/$id': typeof ApiBotsBotRoutinesIdRouteWithChildren
@@ -1563,6 +1571,7 @@ export interface FileRoutesById {
   '/api/bots/$bot/memory/long-term': typeof ApiBotsBotMemoryLongTermRouteWithChildren
   '/api/bots/$bot/memory/profile': typeof ApiBotsBotMemoryProfileRoute
   '/api/bots/$bot/memory/proposals': typeof ApiBotsBotMemoryProposalsRouteWithChildren
+  '/api/bots/$bot/memory/search': typeof ApiBotsBotMemorySearchRoute
   '/api/bots/$bot/missed-runs/$id': typeof ApiBotsBotMissedRunsIdRoute
   '/api/bots/$bot/pictures/$id': typeof ApiBotsBotPicturesIdRoute
   '/api/bots/$bot/routines/$id': typeof ApiBotsBotRoutinesIdRouteWithChildren
@@ -1736,6 +1745,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/memory/long-term'
     | '/api/bots/$bot/memory/profile'
     | '/api/bots/$bot/memory/proposals'
+    | '/api/bots/$bot/memory/search'
     | '/api/bots/$bot/missed-runs/$id'
     | '/api/bots/$bot/pictures/$id'
     | '/api/bots/$bot/routines/$id'
@@ -1907,6 +1917,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/memory/long-term'
     | '/api/bots/$bot/memory/profile'
     | '/api/bots/$bot/memory/proposals'
+    | '/api/bots/$bot/memory/search'
     | '/api/bots/$bot/missed-runs/$id'
     | '/api/bots/$bot/pictures/$id'
     | '/api/bots/$bot/routines/$id'
@@ -2078,6 +2089,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/memory/long-term'
     | '/api/bots/$bot/memory/profile'
     | '/api/bots/$bot/memory/proposals'
+    | '/api/bots/$bot/memory/search'
     | '/api/bots/$bot/missed-runs/$id'
     | '/api/bots/$bot/pictures/$id'
     | '/api/bots/$bot/routines/$id'
@@ -3174,6 +3186,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiBotsBotMemoryProposalsRouteImport
       parentRoute: typeof ApiBotsBotMemoryRoute
     }
+    '/api/bots/$bot/memory/search': {
+      id: '/api/bots/$bot/memory/search'
+      path: '/search'
+      fullPath: '/api/bots/$bot/memory/search'
+      preLoaderRoute: typeof ApiBotsBotMemorySearchRouteImport
+      parentRoute: typeof ApiBotsBotMemoryRoute
+    }
     '/api/bots/$bot/missed-runs/$id': {
       id: '/api/bots/$bot/missed-runs/$id'
       path: '/missed-runs/$id'
@@ -3501,6 +3520,7 @@ interface ApiBotsBotMemoryRouteChildren {
   ApiBotsBotMemoryLongTermRoute: typeof ApiBotsBotMemoryLongTermRouteWithChildren
   ApiBotsBotMemoryProfileRoute: typeof ApiBotsBotMemoryProfileRoute
   ApiBotsBotMemoryProposalsRoute: typeof ApiBotsBotMemoryProposalsRouteWithChildren
+  ApiBotsBotMemorySearchRoute: typeof ApiBotsBotMemorySearchRoute
 }
 
 const ApiBotsBotMemoryRouteChildren: ApiBotsBotMemoryRouteChildren = {
@@ -3511,6 +3531,7 @@ const ApiBotsBotMemoryRouteChildren: ApiBotsBotMemoryRouteChildren = {
   ApiBotsBotMemoryLongTermRoute: ApiBotsBotMemoryLongTermRouteWithChildren,
   ApiBotsBotMemoryProfileRoute: ApiBotsBotMemoryProfileRoute,
   ApiBotsBotMemoryProposalsRoute: ApiBotsBotMemoryProposalsRouteWithChildren,
+  ApiBotsBotMemorySearchRoute: ApiBotsBotMemorySearchRoute,
 }
 
 const ApiBotsBotMemoryRouteWithChildren =

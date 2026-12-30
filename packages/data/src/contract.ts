@@ -703,11 +703,18 @@ export const API = {
     summary: "Approve or deny a Profile Proposal. Deny blocks the same proposal for 30 days.",
   }),
   listLongTerm: route({
+    method: "POST",
+    path: "/api/bots/:bot/memory/search",
+    body: LongTermQuery,
+    response: z.array(LongTermMemoryEntry),
+    summary: "List Long-term Memory. Use q to filter by text.",
+  }),
+  legacyListLongTerm: route({
     method: "GET",
     path: "/api/bots/:bot/memory/long-term",
     body: undefined,
     response: z.array(LongTermMemoryEntry),
-    summary: "Long-term Memory, newest first (`?q=` filters by text).",
+    summary: "Remove on 1 July 2027. Long-term Memory, newest first (`?q=` filters by text).",
   }),
   addLongTerm: route({
     method: "POST",
@@ -745,11 +752,18 @@ export const API = {
     summary: "One-click undo. Only the newest open change of a memory can be undone.",
   }),
   activityLog: route({
+    method: "POST",
+    path: "/api/bots/:bot/memory/activity",
+    body: ActivityQuery,
+    response: ActivityDayView,
+    summary: "Read the Activity Log for one local day or search by text.",
+  }),
+  legacyActivityLog: route({
     method: "GET",
     path: "/api/bots/:bot/memory/activity",
     body: undefined,
     response: ActivityDayView,
-    summary: "Activity Log of one local day (`?day=YYYY-MM-DD`) or a search (`?q=`).",
+    summary: "Remove on 1 July 2027. Activity Log of one local day (`?day=YYYY-MM-DD`) or a search (`?q=`).",
   }),
   exportMemory: route({
     method: "GET",
