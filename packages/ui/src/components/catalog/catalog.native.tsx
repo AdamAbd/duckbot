@@ -53,14 +53,15 @@ function NameRow({
       {[0, 1].map((copy) => (
         <View
           key={copy}
-          className="shrink-0 flex-row gap-2 pr-2"
+          className="shrink-0 flex-row gap-2 py-1.5 pr-2"
           onLayout={copy === 0 ? (e) => setWidth(e.nativeEvent.layout.width) : undefined}
         >
           {row.map((name) => (
             <Pressable
               key={name.label}
+              hitSlop={{ top: 6, bottom: 6 }}
               onPress={() => onPick(name.label)}
-              className="h-9 shrink-0 flex-row items-center gap-2 rounded-full border border-border bg-card px-3"
+              className="min-h-9 min-w-12 shrink-0 flex-row items-center gap-2 rounded-full border border-border bg-card px-3"
             >
               {name.media}
               <Text className="font-medium">{name.label}</Text>
@@ -78,10 +79,22 @@ function Names({ names, onPick }: { names: readonly CatalogName[]; onPick: (labe
   const [still, setStill] = useState(true);
   const touched = useRef(false);
   useEffect(() => {
-    const set = (reduce: boolean) => setStill(reduce || touched.current);
-    void AccessibilityInfo.isReduceMotionEnabled().then(set);
-    const listener = AccessibilityInfo.addEventListener("reduceMotionChanged", set);
-    return () => listener.remove();
+    let pending = true;
+    const listener = AccessibilityInfo.addEventListener("reduceMotionChanged", (reduce) => {
+      pending = false;
+      setStill(reduce || touched.current);
+    });
+    // A change on the phone takes priority over the initial answer.
+    void AccessibilityInfo.isReduceMotionEnabled().then(
+      (reduce) => {
+        if (pending) setStill(reduce || touched.current);
+      },
+      () => {},
+    );
+    return () => {
+      pending = false;
+      listener.remove();
+    };
   }, []);
   return (
     <View
@@ -91,7 +104,7 @@ function Names({ names, onPick }: { names: readonly CatalogName[]; onPick: (labe
         touched.current = true;
         setStill(true);
       }}
-      className="gap-2 overflow-hidden"
+      className="overflow-hidden"
     >
       {nameRows(names).map((row) => (
         <NameRow key={row[0]!.label} row={row} still={still} onPick={onPick} />
@@ -158,7 +171,7 @@ export function Catalog({
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 aria-label="Categories"
-                contentContainerClassName="flex-row gap-1 px-4"
+                contentContainerClassName="flex-row gap-1 px-4 py-2.5"
               >
                 {[{ id: null, label: "All" }, ...categories].map((c) => (
                   <Button
@@ -167,7 +180,7 @@ export function Catalog({
                     size="sm"
                     aria-pressed={category === c.id}
                     onPress={() => onCategoryChange?.(c.id)}
-                    className="rounded-full"
+                    className="min-w-12 rounded-full"
                   >
                     {c.label}
                   </Button>

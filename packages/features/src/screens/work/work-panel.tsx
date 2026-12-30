@@ -32,7 +32,7 @@ import {
   type DuckCharacter,
 } from "@duckbot/ui";
 import { Monitor, SlidersHorizontal } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { BotComputer } from "../computer/bot-computer";
 import { slotComputer } from "../computer/agent-computers";
@@ -64,19 +64,7 @@ export function WorkPanel({ bot, botName, character, store }: WorkPanelProps) {
   const settings = nav.search["view"] === "computer";
   const back = () => setSearch({ view: undefined });
 
-  // × gives the focus back to the control that opened the panel.
-  const closed = useRef(false);
-  useEffect(() => {
-    if (!web) return;
-    const opener = document.activeElement;
-    return () => {
-      if (closed.current && opener instanceof HTMLElement) opener.focus();
-    };
-  }, []);
-  const close = () => {
-    closed.current = true;
-    setSearch({ panel: undefined, view: undefined });
-  };
+  const close = () => setSearch({ panel: undefined, view: undefined });
 
   const title = settings ? "Computer" : "Work";
   const body = settings ? (
@@ -99,7 +87,12 @@ export function WorkPanel({ bot, botName, character, store }: WorkPanelProps) {
       </ActionDialog>
     );
   return (
-    <RightPanel title={title} onClose={close} {...(settings ? { onBack: back } : {})}>
+    <RightPanel
+      title={title}
+      keyboard={{ page: title, onEscape: settings ? back : close }}
+      onClose={close}
+      {...(settings ? { onBack: back } : {})}
+    >
       <Box data-testid="work-panel" className="flex flex-col gap-6 px-4 pt-2 pb-4">
         {body}
       </Box>

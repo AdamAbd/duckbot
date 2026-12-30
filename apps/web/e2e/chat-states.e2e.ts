@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, it } from "vite-plus/test";
 import {
   keepsDraftAfterRefusal,
+  keepsDraftOnStyleRollback,
   keepsPlaceAfterStop,
   sendsOnceAfterReconnect,
   showsErrorWithoutHistory,
@@ -46,6 +47,7 @@ afterAll(() => {
 describe("chat states in Chrome", { timeout: 240_000 }, () => {
   it("starts a short chat directly above the Composer", () => startsAboveTheComposer(t));
   it("shows an error with Try again when the history does not load", () => showsErrorWithoutHistory(t, "code-bot"));
+  it("keeps focus, the draft and the theme setting through style rollback", () => keepsDraftOnStyleRollback(t));
   it("keeps the draft after a refusal", () => keepsDraftAfterRefusal(t));
   it("sends a message one time after a lost connection", () => sendsOnceAfterReconnect(t));
   it("keeps the draft, the scroll position, and the part of the reply after Stop", () => keepsPlaceAfterStop(t));

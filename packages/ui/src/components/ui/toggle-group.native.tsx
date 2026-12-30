@@ -14,6 +14,7 @@ const GroupContext = React.createContext<GroupState>({ isOn: () => false, toggle
 function ToggleGroup({
   className,
   children,
+  "aria-label": label,
   type = "single",
   value,
   defaultValue,
@@ -21,6 +22,7 @@ function ToggleGroup({
   variant,
   size,
 }: BoxProps & {
+  "aria-label"?: string;
   type?: "single" | "multiple";
   value?: string | string[];
   defaultValue?: string | string[];
@@ -52,12 +54,20 @@ function ToggleGroup({
     <GroupContext.Provider value={state}>
       <View
         role="group"
+        aria-label={label}
         className={cn(
           "flex-row items-center gap-1 self-start rounded-control",
-          variant === "track" && "h-8 gap-0 bg-track p-[3px] shadow-solid-inset",
+          variant === "track" && "min-h-12 items-stretch gap-0 px-[3px] py-[11px]",
           className,
         )}
       >
+        {/* Keep the track 32 dp high and leave space for each 48 dp touch area. */}
+        {variant === "track" ? (
+          <View
+            pointerEvents="none"
+            className="absolute inset-x-0 inset-y-2 rounded-control bg-track shadow-solid-inset"
+          />
+        ) : null}
         {children}
       </View>
     </GroupContext.Provider>
@@ -78,14 +88,15 @@ function ToggleGroupItem({
   return (
     <TextClassContext.Provider value={cn("text-sm font-medium", track && !on && "text-muted-foreground")}>
       <Pressable
-        aria-pressed={on}
+        role="button"
+        aria-selected={on}
         aria-label={label}
         disabled={Boolean(disabled)}
         hitSlop={{ top: slop, bottom: slop }}
         onPress={() => group.toggle(value)}
         className={cn(
           toggleVariants({ variant: group.variant, size: group.size }),
-          track && "h-full px-3 active:bg-transparent",
+          track && "h-auto min-h-[26px] min-w-12 px-3 active:bg-transparent",
           on && (track ? "border-border bg-raised-active shadow-solid-raised" : "bg-muted"),
           Boolean(disabled) && "opacity-50",
           className,

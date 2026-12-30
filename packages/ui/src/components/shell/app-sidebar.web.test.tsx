@@ -229,8 +229,65 @@ it("a row says its status, time, and unread count in words", () => {
     />,
   );
   const [first, second] = within(screen.getByRole("region", { name: "Recent" })).getAllByRole("button");
+  expect(button("A, 09:41, Needs your Approval, 2 unread messages")).toBe(first);
   for (const text of ["09:41", "Needs your Approval", "2 unread messages"])
     expect(within(first!).getByText(text)).toBeTruthy();
   expect(screen.getByText("Needs your Approval").className).toContain("text-warning");
   expect(second!.textContent).toBe("bMonText");
+});
+
+it("a right panel takes focus, steps back with Escape, then closes and returns focus", async () => {
+  function Panels() {
+    const [step, setStep] = useState<"Work" | "Computer" | null>(null);
+    return (
+      <>
+        <button type="button" onClick={() => setStep("Work")}>
+          Show work
+        </button>
+        {step ? (
+          <RightPanel
+            title={step}
+            keyboard={{ page: step, onEscape: () => setStep(step === "Computer" ? "Work" : null) }}
+            onClose={() => setStep(null)}
+            {...(step === "Computer" ? { onBack: () => setStep("Work") } : {})}
+          >
+            {step === "Work" ? (
+              <button type="button" onClick={() => setStep("Computer")}>
+                Open computer
+              </button>
+            ) : null}
+          </RightPanel>
+        ) : null}
+      </>
+    );
+  }
+  render(<Panels />);
+  const opener = button("Show work");
+  opener.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(document.activeElement).toBe(screen.getByRole("complementary", { name: "Work" }));
+  await userEvent.tab();
+  expect(document.activeElement).toBe(button("Close"));
+  await userEvent.tab();
+  await userEvent.keyboard("{Enter}");
+  expect(document.activeElement).toBe(screen.getByRole("complementary", { name: "Computer" }));
+  await userEvent.keyboard("{Escape}");
+  expect(screen.getByRole("complementary", { name: "Work" })).toBeTruthy();
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("complementary")).toBeNull();
+  expect(document.activeElement).toBe(opener);
+});
+
+it("Escape leaves a panel with a draft open when it has no keyboard handler", async () => {
+  const close = vi.fn();
+  render(
+    <RightPanel title="Task" onClose={close}>
+      <input aria-label="Labels" defaultValue="New label" />
+    </RightPanel>,
+  );
+  const field = screen.getByRole("textbox");
+  field.focus();
+  await userEvent.keyboard("{Escape}");
+  expect(close).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(field);
 });

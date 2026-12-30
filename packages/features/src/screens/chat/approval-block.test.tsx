@@ -38,6 +38,11 @@ function show(values: Partial<Approval> = {}) {
       if (server.readFails) throw new ApiError(500, "internal", "No");
       return [{ ...server.row }];
     },
+    getRoutine: async () => ({
+      routine: { title: "Morning brief", schedule: "0 8 * * *", timezone: "UTC", execution: "cloud" },
+      runs: [],
+      missed: [],
+    }),
     resolveApproval,
   });
   render(
@@ -55,6 +60,8 @@ it("waits for the server, then shows the saved result, also when the next read f
   const { server, resolveApproval } = show();
   expect((await screen.findByText("Needs your Approval")).className).toContain("text-warning");
   expect(labels()).toEqual(["Approve", "Deny"]);
+  const result = screen.getByRole("status");
+  expect(result.textContent).toBe("");
   let confirm!: (saved: Approval) => void;
   resolveApproval.mockReturnValue(new Promise((resolve) => (confirm = resolve)));
   fireEvent.click(screen.getByRole("button", { name: "Deny" }));
@@ -63,7 +70,8 @@ it("waits for the server, then shows the saved result, also when the next read f
   expect(screen.queryByText(/You denied/)).toBeNull();
   server.readFails = true;
   await act(async () => confirm({ ...server.row, status: "denied" }));
-  expect(await screen.findByText("You denied · Nothing was deleted")).toBeTruthy();
+  await waitFor(() => expect(result.textContent).toBe("You denied · Nothing was deleted"));
+  expect(screen.getByRole("status")).toBe(result);
 });
 
 it("stays open with a message when the answer does not reach the server", async () => {
@@ -99,10 +107,36 @@ it("loses its buttons at the expiry", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   show({ expiresAt: new Date(Date.now() + 5000).toISOString() });
   await screen.findByRole("button", { name: "Approve" });
+  const result = screen.getByRole("status");
   await act(() => vi.advanceTimersByTimeAsync(5200));
+  expect(screen.getByRole("status")).toBe(result);
+  expect(result.textContent).toBe("Approval expired. No answer in 24 hours, so nothing was deleted.");
   expect(screen.getByText("Expired")).toBeTruthy();
   expect(screen.getByText("No answer in 24 hours, so nothing was deleted.")).toBeTruthy();
   expect(labels()).toEqual([]);
+});
+
+it("announces a new Routine in the same region only after the server confirms it", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2027-03-26T12:00:00Z") });
+  const time = { schedule: "0 8 * * *", timezone: "UTC" };
+  const { server, resolveApproval } = show({
+    toolName: "create_routine",
+    actionClass: "read",
+    summary: "Create a Routine: Morning brief",
+    input: { title: "Morning brief", prompt: "Check email", execution: "cloud", ...time, choices: [time] },
+  });
+  const create = await screen.findByRole("button", { name: "Create routine" });
+  const result = screen.getAllByRole("status").find((region) => !region.textContent)!;
+  let confirm!: (saved: Approval) => void;
+  resolveApproval.mockReturnValue(new Promise((resolve) => (confirm = resolve)));
+  fireEvent.click(create);
+  await screen.findByText("Creating…");
+  expect(result.textContent).toBe("");
+  server.row = { ...server.row, status: "approved" };
+  await act(async () => confirm(server.row));
+  await screen.findByRole("button", { name: "Open routine" });
+  expect(screen.getByRole("status")).toBe(result);
+  expect(result.textContent).toBe("Routine created");
 });
 
 it("sends the edited email only", async () => {
@@ -137,7 +171,7 @@ it("shows why the server refused a Trigger, and keeps the buttons", async () => 
   expect(labels()).toEqual(["Approve", "Deny"]);
   resolveApproval.mockImplementation(async () => (server.row = { ...server.row, status: "approved" }));
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-  expect(await screen.findByText(`You approved · ${summary}`)).toBeTruthy();
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe(`You approved · ${summary}`));
 });
 
 const QUESTION = {
@@ -177,6 +211,7 @@ it("asks which account, sends the ID of the selected one, and shows the saved an
 it("an old question has no accounts to select", async () => {
   show({ ...question, expiresAt: new Date(Date.now() - 1000).toISOString() });
   expect(await screen.findByText("No answer in 24 hours, so nothing was sent.")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("");
   expect(labels()).toEqual([]);
 });
 

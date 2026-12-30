@@ -1,7 +1,7 @@
 import { Markdown } from "@tanstack/markdown/react";
 import { streamingMarkdownExtension } from "@tanstack/markdown/extensions/streaming";
 import { FileText } from "lucide-react";
-import { createContext, useContext, useMemo, type KeyboardEvent } from "react";
+import { createContext, memo, useContext, useMemo, type KeyboardEvent } from "react";
 import { cn } from "../../lib/cn";
 import type { BotTint } from "../../lib/types";
 import { FILE_NAME_TAG, markFileNames } from "../../lib/message-file-names";
@@ -23,6 +23,8 @@ const TINT: Record<BotTint, string> = {
   yellow: "*:data-[slot=bubble-content]:bg-tint-yellow",
 };
 
+// New chunks update the whole thread. Parse only messages whose source or rendering options changed.
+const MessageMarkdown = memo(Markdown);
 const STREAMING = [streamingMarkdownExtension()];
 
 const OpenFile = createContext<((id: string) => void) | undefined>(undefined);
@@ -76,7 +78,7 @@ export function BotMarkdown({ children, fileNames, onOpenFile, streaming = false
   }
   return (
     <div data-slot="bot-markdown" className={cn("typeset typeset-chat", className)}>
-      <Markdown extensions={streaming ? STREAMING : undefined}>{children}</Markdown>
+      <MessageMarkdown extensions={streaming ? STREAMING : undefined}>{children}</MessageMarkdown>
     </div>
   );
 }

@@ -18,9 +18,9 @@ function DrawerPortal({ children }: BoxProps) {
 function DrawerOverlay() {
   return null;
 }
-function DrawerContent({ className, children }: BoxProps) {
+function DrawerContent({ className, children, dismissable = true }: BoxProps & { dismissable?: boolean }) {
   return (
-    <ModalSurface placement="bottom" className={className}>
+    <ModalSurface placement="bottom" dismissable={dismissable} className={className}>
       <View className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-border" />
       {textChildren(children)}
     </ModalSurface>
@@ -29,7 +29,10 @@ function DrawerContent({ className, children }: BoxProps) {
 // Bottom drawer header is centred (web: `group-data-[vaul-drawer-direction=bottom]:text-center`).
 const DrawerHeader = createBox("items-center gap-0.5 p-4", "text-center");
 const DrawerFooter = createBox("mt-auto gap-2 p-4");
-const DrawerTitle = createText("text-base font-medium");
+const Title = createText("text-base font-medium");
+function DrawerTitle(props: BoxProps) {
+  return <Title role="heading" {...props} />;
+}
 const DrawerDescription = createText("text-sm text-muted-foreground");
 
 export {

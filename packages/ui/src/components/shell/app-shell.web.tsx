@@ -104,8 +104,9 @@ export function RightPanel({
       tabIndex={keyboard ? -1 : undefined}
       data-slot="right-panel"
       data-testid={testId}
-      aria-label={label}
+      aria-label={label ?? title}
       className={cn(
+        keyboard && "focus-line focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
         "relative flex h-full w-panel shrink-0 flex-col overflow-clip bg-background outline-none max-lg:w-auto max-lg:min-w-0 max-lg:flex-1 md:rounded-2xl md:border",
         className,
       )}

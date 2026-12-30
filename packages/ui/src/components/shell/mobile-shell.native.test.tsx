@@ -87,6 +87,7 @@ it("Android Back closes the + menu and selects nothing", async () => {
 });
 
 it.each([
+  ["iPhone home indicator", 34],
   ["gesture navigation", 24],
   ["three-button navigation", 48],
 ])("with %s, the tab bar and the end of the page stay above the system bar", (_name, bottom) => {
@@ -140,6 +141,7 @@ it("each control has a touch area of 48 or more", async () => {
         px(el.className, "size|w|min-w") + slop.left + slop.right,
       ];
     });
+  for (const tab of screen.getAllByRole("tab")) expect(px(tab.className, "min-w")).toBeGreaterThanOrEqual(48);
   const all = [...areas("button"), ...areas("tab")];
   expect(all).toHaveLength(8);
   for (const [height, width] of all) {

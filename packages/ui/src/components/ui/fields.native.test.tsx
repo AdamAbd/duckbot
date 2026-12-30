@@ -52,8 +52,16 @@ it("has a touch area 48 dp high on Select and Toggle", () => {
     </Select>,
   );
   expect(height(28, slop)).toBe(48);
-  render(<Toggle size="sm">Bold</Toggle>);
+  render(
+    <Toggle aria-label="Bold text" size="sm">
+      Bold
+    </Toggle>,
+  );
   expect(height(28, slop)).toBe(48);
+  const bold = screen.getByRole("button", { name: "Bold text" });
+  expect(bold.getAttribute("aria-selected")).toBe("false");
+  fireEvent.click(bold);
+  expect(bold.getAttribute("aria-selected")).toBe("true");
 });
 
 it("does not open a disabled Select", () => {
@@ -69,17 +77,22 @@ it("does not open a disabled Select", () => {
 
 it("shows tabs on one page as a white tab in a grey track, 48 dp for the finger", () => {
   render(
-    <ToggleGroup type="single" variant="track" size="sm" defaultValue="simple">
+    <ToggleGroup type="single" aria-label="Policy mode" variant="track" size="sm" defaultValue="simple">
       <ToggleGroupItem value="simple">Simple</ToggleGroupItem>
       <ToggleGroupItem value="custom">Custom</ToggleGroupItem>
       <ToggleGroupItem value="icon" aria-label="Favorites" />
     </ToggleGroup>,
   );
   expect(screen.getByRole("button", { name: "Favorites" })).toBeTruthy();
-  expect(screen.getByRole("group").className).toContain("bg-track");
+  const group = screen.getByRole("group", { name: "Policy mode" });
+  expect(group.classList.contains("min-h-12")).toBe(true);
+  expect(group.firstElementChild!.classList.contains("bg-track")).toBe(true);
   const custom = screen.getByText("Custom").closest("button")!;
   expect(custom.className).not.toContain("bg-raised-active");
+  expect(custom.getAttribute("aria-selected")).toBe("false");
   fireEvent.click(custom);
+  expect(custom.getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("button", { name: "Simple" }).getAttribute("aria-selected")).toBe("false");
   expect(custom.className).toContain("bg-raised-active");
   expect(height(26, slop)).toBe(48);
 });
