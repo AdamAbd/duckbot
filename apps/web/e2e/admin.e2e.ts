@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApiClient } from "@duckbot/data";
 import { expect, it } from "vite-plus/test";
@@ -54,6 +55,7 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
   const desktop = process.env["ADMIN_DESKTOP_APP"];
   const out = process.env["ADMIN_SHOTS"];
   let surface: SurfaceDriver | undefined;
+  let profile: string | undefined;
   try {
     await hidden(servers.webUrl);
     await client.signUpEmail({ name: "Other", email: "other@example.test", password: PASSWORD });
@@ -82,16 +84,20 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     ])
       expect(body).not.toContain(value);
     const size = { width: 1440, height: 900 };
-    const page = desktop
-      ? await openDesktopWindow(desktop, servers.webUrl, size)
-      : await openChrome(servers.webUrl, size);
-    surface = page;
-    await page.signOut();
+    if (desktop) {
+      profile = mkdtempSync(join(tmpdir(), "duckbot-admin-"));
+      surface = await openDesktopWindow(desktop, servers.webUrl, size, profile);
+    } else {
+      surface = await openChrome(servers.webUrl, size);
+      await surface.signOut();
+    }
+    const page = surface;
     await until(page, '!!document.querySelector("input[type=password]")');
     await page.type("input[type=email]", SAMPLE.email);
     await page.type("input[type=password]", PASSWORD);
     await page.enter();
     await until(page, '!!document.querySelector("[contenteditable=true]")');
+    if (profile) expect(existsSync(join(profile, "keyrings"))).toBe(true);
     await page.js("document.querySelector(\"[aria-label='Account menu']\").click()");
     await until(page, '!!document.querySelector("[role=menuitem]")');
     await page.js('[...document.querySelectorAll("[role=menuitem]")].find(e=>e.innerText.trim()==="Admin").click()');
@@ -117,7 +123,11 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
       await until(page, "!!document.querySelector('nav[aria-label=\"Admin\"]')");
     }
   } finally {
-    await surface?.close();
-    servers.stop();
+    try {
+      await surface?.close();
+    } finally {
+      servers.stop();
+      if (profile) rmSync(profile, { recursive: true, force: true });
+    }
   }
 }, 240000);
