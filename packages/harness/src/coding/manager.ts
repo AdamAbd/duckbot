@@ -197,7 +197,7 @@ function overlap(left: string, right: string): number {
 /** A Computer can send each line of one Secret in a separate output event. */
 class RunLedger extends SecretLedger {
   private readonly forms = new Set<string>();
-  private readonly continuations = new Set<string>();
+  private readonly continuations = new Map<string, string>();
   private readonly shortLines = new Set<string>();
 
   override add(value: string | null | undefined): void {
@@ -212,24 +212,35 @@ class RunLedger extends SecretLedger {
     }
   }
 
-  output(text: string, desktopField?: string, afterGap = false): string {
+  // Keep only a matching prefix in memory. No partial Secret can enter the first event.
+  private maskEdges(field: string, text: string, afterGap: boolean): string {
+    const previous = this.continuations.get(field) ?? "";
+    const combined = previous + text;
+    let head = 0;
+    let tail = 0;
+    for (const form of this.forms) {
+      if (afterGap) head = Math.max(head, overlap(form, text));
+      if (previous) {
+        const start = combined.lastIndexOf(form, previous.length - 1);
+        if (start >= 0) head = Math.max(head, start + form.length - previous.length);
+      }
+      tail = Math.max(tail, overlap(combined, form));
+    }
+    if (tail) this.continuations.set(field, combined.slice(-tail));
+    else this.continuations.delete(field);
+    if (tail + head >= text.length && text) return "[secret]";
+    return (head ? "[secret]" : "") + text.slice(head, text.length - tail) + (tail ? "[secret]" : "");
+  }
+
+  output(text: string, field?: string, afterGap = false): string {
     let safe = this.redact(text);
-    if (desktopField) {
-      // The Desktop splits text at 16 KiB. A UTF-8 character can move the cut back three bytes.
-      const bytes = new TextEncoder().encode(text).length;
-      const split = bytes >= 16_381;
-      const continued = this.continuations.delete(desktopField) || afterGap;
-      if (split) this.continuations.add(desktopField);
-      // Older Desktops also truncate fields at the vendor and Bridge limits.
-      const clipped = [100, 2000, 4000].some((limit) => bytes <= limit && bytes >= limit - 3);
-      if (continued || split || clipped) {
-        let head = 0;
-        let tail = 0;
-        for (const form of this.forms) {
-          if (continued) head = Math.max(head, overlap(form, safe));
-          if (split || clipped) tail = Math.max(tail, overlap(safe, form));
-        }
-        safe = (head ? "[secret]" : "") + safe.slice(head, safe.length - tail) + (tail ? "[secret]" : "");
+    if (field) {
+      // Every Coding Agent can send text deltas of any size. Other Desktop fields have byte limits.
+      const streamed = field === "text";
+      const bytes = streamed ? 0 : new TextEncoder().encode(text).length;
+      const clipped = [100, 2000, 4000, 16_384].some((limit) => bytes <= limit && bytes >= limit - 3);
+      if (streamed || afterGap || clipped || this.continuations.has(field)) {
+        safe = this.maskEdges(field, safe, afterGap);
       }
     }
     safe = redactLikelySecrets(safe);
@@ -758,7 +769,8 @@ export class CodingRunManager implements ExecutorSink {
     if (!claimed) return;
     const { seq, gapsBefore, removedRows } = claimed;
     const desktop = event.seq !== undefined;
-    const safe = this.redact(runId, event.text, desktop ? event.type : undefined, Boolean(gapsBefore?.length));
+    const field = desktop || event.type === "text" ? event.type : undefined;
+    const safe = this.redact(runId, event.text, field, Boolean(gapsBefore?.length));
     const text = safe === null ? null : desktop ? safe.slice(0, 16_384) : clipComputerOutput(event.type, safe);
     const tool = this.redact(runId, event.tool, desktop ? "tool" : undefined)?.slice(0, 16_384) ?? null;
     const at = this.d.now();
