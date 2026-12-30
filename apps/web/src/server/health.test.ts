@@ -10,7 +10,8 @@ vi.mock("cloudflare:workers", () => ({ env, DurableObject: class {}, waitUntil: 
 vi.mock("agents", () => ({ Agent: class {}, getAgentByName: vi.fn() }));
 
 const { Route } = await import("../routes/api/health");
-const get = (Route.options as unknown as { server: { handlers: { GET(): Promise<Response> } } }).server.handlers.GET;
+const get = (Route.options as unknown as { server: { handlers: { GET: () => Promise<Response> } } }).server.handlers
+  .GET;
 const { d1, binding } = testD1();
 d1.exec("CREATE TABLE d1_migrations (name TEXT)");
 beforeEach(() => {
