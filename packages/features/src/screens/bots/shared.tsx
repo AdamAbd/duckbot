@@ -29,8 +29,8 @@ export function SharedBotPage() {
   const back = () => nav.navigate("/?settings=bots");
   const closed = query.error instanceof ApiError && query.error.status === 404;
   return (
-    <Box className="flex h-full flex-col items-center overflow-y-auto bg-muted/40 md:p-8">
-      <Box className="my-auto flex w-full max-w-xl flex-col gap-6 bg-background p-4 md:rounded-xl md:border md:p-6 md:shadow-sm">
+    <Box className="flex h-dvh flex-col items-center overflow-y-auto md:bg-muted/40 md:p-8">
+      <Box className="flex w-full max-w-xl shrink-0 flex-col gap-6 bg-background p-4 md:my-auto md:rounded-xl md:border md:p-6 md:shadow-sm">
         {query.isError ? (
           <InlineEmpty
             title={closed ? "This Bot is no longer shared" : "This link is unavailable"}

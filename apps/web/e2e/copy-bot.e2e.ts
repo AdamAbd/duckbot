@@ -137,6 +137,11 @@ it("copies only the reviewed version and asks before using the recipient's App A
     if (again.action !== "saved" || !again.link) throw new Error("Missing second link");
     const [first, secondCopy] = await Promise.all([api.addCopy(again.link.id, {}), api.addCopy(again.link.id, {})]);
     expect(secondCopy.id).toBe(first.id);
+    const literalName = "![picture](/copy-fixture.png)";
+    await api.updateBot(first.slug, { name: literalName });
+    await page.go("/chat/" + first.slug);
+    await wait("Hi! I’m " + literalName);
+    expect(await page.js(`document.querySelectorAll('img[src$="copy-fixture.png"]').length`)).toBe(0);
     expect((await maker.api.getShare(bot))?.copies).toBe(1);
     const existing = await api.listSkills();
     const attempted = await api.reviewSkill(fork);
