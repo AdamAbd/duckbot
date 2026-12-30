@@ -7,7 +7,7 @@ import { SAMPLE } from "./screens/sample";
 import { COS, PASSWORD, Studio, until as poll } from "./screens/studio";
 
 it("shows the sleep time, a wake and an unexplained disconnection", async () => {
-  const servers = await startM3Servers({ webPort: 3678, emulatePort: 4678, fakePort: 4679, instaboxPort: 4680 });
+  const servers = await startM3Servers({ webPort: 3678, emulatePort: 4678, fakePort: 4679, instaboxPort: 4693 });
   const studio = new Studio(servers, []);
   const daemon = new FakeDaemon({ name: "Office Linux", platform: "linux" });
   const { api } = studio;

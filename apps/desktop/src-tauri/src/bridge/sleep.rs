@@ -30,9 +30,12 @@ async fn listen(bridge: &Bridge) -> zbus::Result<()> {
     while let Some(signal) = signals.next().await {
         let sleeping = signal.args()?.sleeping;
         bridge.prepare_for_sleep(sleeping).await;
-        lock = if sleeping { None } else { delay().await.ok() };
+        if sleeping {
+            drop(lock.take());
+        } else {
+            lock = delay().await.ok();
+        }
     }
-    drop(lock);
     Ok(())
 }
 

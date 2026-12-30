@@ -315,7 +315,14 @@ impl Bridge {
                     }
                 })
             };
+            // Only a paired Desktop needs a logind delay lock.
+            #[cfg(target_os = "linux")]
+            let power = (!cfg!(test)).then(|| tokio::spawn(super::sleep::watch(me.clone())));
             let end = relay::run(cfg, Arc::new(key), handler, out_rx, ctl_rx, st_tx).await;
+            #[cfg(target_os = "linux")]
+            if let Some(task) = power {
+                task.abort();
+            }
             watcher.abort();
             me.on_relay_end(end).await;
         });
