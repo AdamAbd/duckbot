@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import { Providers, fakeClient, stubDom } from "../settings/test-utils";
 import { AdminSkills } from "./skills.web";
@@ -53,4 +53,55 @@ it("filters the catalog by status and searches publisher names locally", async (
   expect(screen.getAllByRole("button", { name: /^Skill / })).toHaveLength(1);
   expect(screen.getByText("Skill 1")).toBeTruthy();
   expect(call).toHaveBeenCalledTimes(1);
+});
+
+it("warns when a live Skill loses a result and still saves the remaining checks", async () => {
+  const checks = ["Gen Agent Trust Hub", "Socket", "Snyk"].map((name) => ({
+    name,
+    result: "pass",
+    date: "2026-12-30",
+  }));
+  const entry = {
+    id: "demo",
+    revision: 2,
+    status: "live",
+    name: "Demo",
+    description: "Read files",
+    publisher: "acme",
+    repo: "acme/tools",
+    path: "demo",
+    commitSha: "a".repeat(40),
+    actions: ["read"],
+    fileCount: 1,
+    bytes: 45,
+    topic: "Files",
+    rank: 1,
+    installs: 23,
+    stars: null,
+    checks,
+  };
+  const call = vi.fn().mockResolvedValue([entry]);
+  render(
+    <Providers client={fakeClient({ call })}>
+      <AdminSkills />
+    </Providers>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Demo" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.change(screen.getByRole("combobox", { name: "Snyk" }), { target: { value: "" } });
+  expect(screen.getByRole("alert").textContent).toContain("No result from Snyk");
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(call).toHaveBeenCalledWith("changeCatalog", {
+      body: expect.objectContaining({
+        action: "save",
+        fields: expect.objectContaining({
+          checks: [
+            { name: "Gen Agent Trust Hub", result: "pass" },
+            { name: "Socket", result: "pass" },
+          ],
+        }),
+      }),
+    }),
+  );
 });
