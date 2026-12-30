@@ -1,3 +1,4 @@
+import { guardEvents } from "../observability/events";
 import {
   BRIDGE_PING_FRAME,
   BRIDGE_PONG_FRAME,
@@ -236,3 +237,10 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
     return this.core.command(desktopId, name, payload);
   }
 }
+
+guardEvents(
+  "DesktopRelay",
+  DesktopRelay.prototype,
+  [],
+  ["fetch", "webSocketMessage", "webSocketClose", "webSocketError"],
+);

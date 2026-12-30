@@ -45,3 +45,10 @@ describe("edge rules", () => {
     expect(apiNotFound(new Request("https://duckbot.example/api/me"), real)).toBe(real);
   });
 });
+
+it("keeps a server failure visible to Issues without returning the HTML error text from an API", async () => {
+  const error = new Response("<html>chat-sample</html>", { status: 503, headers: { "content-type": "text/html" } });
+  const result = apiNotFound(new Request("https://duckbot.example/api/start"), error);
+  expect(result.status).toBe(503);
+  expect(await result.json()).toEqual({ error: { code: "internal", message: "Something went wrong" } });
+});

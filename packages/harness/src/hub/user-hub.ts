@@ -1,3 +1,4 @@
+import { failEvent, guardEvents } from "../observability/events";
 import { measureService } from "../observability/health";
 import { blocksComputerRun, screenStep, type ScreenState } from "../computer/screen";
 import { createHash } from "node:crypto";
@@ -435,6 +436,10 @@ export class UserHub extends Agent<HarnessEnv> {
   private accountDeletion!: AccountDeletion;
   /** Answers in progress, by Secret request id. */
   private readonly working = new Map<string, Promise<unknown>>();
+
+  override onError(_connectionOrError: unknown, _error?: unknown): never {
+    failEvent("UserHub.error");
+  }
 
   override onStart(): void {
     migrateDurableObject(this.ctx.storage, schema.migrations);
@@ -4865,3 +4870,17 @@ export class UserHub extends Agent<HarnessEnv> {
     return row.expiresAt > Date.now() && (await this.safeSkillUpload(payload)) ? payload : null;
   }
 }
+
+guardEvents(
+  "UserHub",
+  UserHub.prototype,
+  ["onStart"],
+  [
+    "cleanAccountPictures",
+    "continueComputerRemoval",
+    "continueBotDeletion",
+    "continueDataDownload",
+    "continueAccountDeletion",
+    "retrySecretAnswer",
+  ],
+);
