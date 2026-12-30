@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ComputerAction } from "@duckbot/domain";
+import { botStub, listBots } from "#/server/bots";
+import { ComputerAction, computerRunPath } from "@duckbot/domain";
 import { InstaboxError, isKeyRejected } from "@duckbot/harness";
 import { computerService, computersView, relayStub } from "#/server/desktops";
 import { apiError, json, parseBody, preflight, withUser } from "#/server/http";
@@ -27,7 +28,29 @@ export const Route = createFileRoute("/api/computers")({
           try {
             switch (input.action) {
               case "folder":
-                return json(await service.setFolder(input.folder));
+              case "add-folder":
+              case "remove-folder":
+                return json(
+                  await service.editFolder(input, async (id, legacy) => {
+                    const bots = await listBots(s.userId);
+                    return Promise.all(
+                      bots.map(async (bot) => {
+                        const stub = await botStub(s.userId, bot.id);
+                        const paths = (await stub.listCodingRuns("active")).flatMap((run) => {
+                          if (run.executor !== "computer" || run.computerId !== id) return [];
+                          const path = computerRunPath(bot.id, run.folder);
+                          if (!path) throw new Error("[conflict] Stop the Run of " + bot.name + " first.");
+                          return [path];
+                        });
+                        return {
+                          name: bot.name,
+                          paths,
+                          legacy: legacy ? (await stub.getSettings()).sandboxFolders?.[input.account] : undefined,
+                        };
+                      }),
+                    );
+                  }),
+                );
               case "attach":
                 return json(await service.attach(input.machine));
               case "create":

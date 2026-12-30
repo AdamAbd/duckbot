@@ -37,7 +37,16 @@ function open(search: string, presence = "online", waking = false) {
         { ...run, id: "old", status: "failed", title: "Failed" },
         ...(stopCodingRun.mock.calls.length ? [] : [run]),
         ...(waking && !stopCodingRun.mock.calls.length
-          ? [{ id: "run_2", executor: "computer", computerId: "cmp_1", status: "starting", title: "Check tests" }]
+          ? [
+              {
+                id: "run_2",
+                executor: "computer",
+                computerId: "cmp_1",
+                folder: `~/duckbot/${BOT.id}/work/docs`,
+                status: "starting",
+                title: "Check tests",
+              },
+            ]
           : []),
       ],
     }),
@@ -46,6 +55,10 @@ function open(search: string, presence = "online", waking = false) {
       desktops: [desktop],
       computer: {
         hasKey: true,
+        folders: [
+          { id: "work", path: "work" },
+          { id: "notes", path: "notes" },
+        ],
         status: "running",
         agents: [],
         computer: { id: "cmp_1", name: "Remote", createdAt: NOW },
@@ -101,4 +114,15 @@ it("returns from an unknown address to Computers and opens an offline Desktop", 
   expect(href.current).toContain("desktop=dsk_1");
   expect(screen.getByText("Paired")).toBeTruthy();
   expect(screen.getByText("Linux")).toBeTruthy();
+});
+
+it("protects only the active Computer folder and allows another folder", async () => {
+  open("&computer=cmp_1", "online", true);
+  expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "work options" })).toBeNull();
+  expect(screen.getByRole("button", { name: "notes options" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
+  const field = await screen.findByRole("textbox", { name: "Folder" });
+  fireEvent.change(field, { target: { value: "../outside" } });
+  expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
 });

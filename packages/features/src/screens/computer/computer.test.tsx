@@ -650,6 +650,37 @@ describe("DesktopFolders (F3)", () => {
 });
 
 describe("BotComputer (J8)", () => {
+  it("selects an allowed Computer folder for this Bot", async () => {
+    const update = vi.fn(async () => ({}));
+    const box = {
+      ...NO_COMPUTER,
+      hasKey: true,
+      status: "running" as const,
+      computer: { id: "cmp_1", name: "Cloud", autoPauseMinutes: 30, createdAt: NOW },
+      folders: [
+        { id: "a", path: "work" },
+        { id: "b", path: "projects/shop" },
+      ],
+    };
+    render(
+      <Providers
+        client={fakeClient({
+          getComputers: async () => view([], box),
+          getBotSettings: async () => ({ execution: "computer" }),
+          updateBotSettings: update,
+        })}
+      >
+        <BotComputer bot="chief-of-staff" botName="Chief of Staff" />
+      </Providers>,
+    );
+    fireEvent.click(await screen.findByText("projects/shop"));
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith("chief-of-staff", {
+        sandboxAccount: "PRIMARY",
+        sandboxFolder: "projects/shop",
+      }),
+    );
+  });
   it("shows Runs on and the folders from the Desktop allowlist", async () => {
     const update = vi.fn(async () => ({}));
     render(

@@ -37,7 +37,11 @@ it("inherits the interactive default until a Bot selects its own Main model", ()
 it.each(["/Users", "../bad", "app/../bad", "runs/temp", "x;ls", "a//b"])(
   "refuses unsafe Sandbox folder %s",
   (folder) => {
-    expect(ComputerAction.safeParse({ action: "folder", folder, account: "SECOND" }).success).toBe(false);
+    for (const action of ["add-folder", "folder", "remove-folder"])
+      expect(ComputerAction.safeParse({ action, folder, account: "SECOND" }).success).toBe(false);
+    expect(
+      ComputerAction.safeParse({ action: "folder", folder: "valid", previous: folder, account: "PRIMARY" }).success,
+    ).toBe(false);
   },
 );
 

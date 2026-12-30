@@ -86,7 +86,8 @@ export class ComputerExecutor implements CodingExecutor {
   async start(req: ExecutorStart): Promise<{ worktree: string | null; branch: string | null }> {
     const B = this.base();
     const run = req.runId.replace(/[^\w-]/g, "");
-    const project = safeComputerDir([this.o.folder, req.projectDir].filter(Boolean).join("/"));
+    const subfolder = safeComputerDir(req.projectDir);
+    const project = safeComputerDir([this.o.folder, subfolder].filter(Boolean).join("/"));
     const P = project ? `${B}/${project}` : `${B}/work`;
     const git = "git -c user.name='Duck Bot' -c user.email=bot@duckbot.local";
     const isAgent = req.kind === "coding-agent" && req.agent;
@@ -99,10 +100,17 @@ export class ComputerExecutor implements CodingExecutor {
       "set -e",
       // Exported: the background `sh -c` below reads $B.
       `export B=${B}`,
-      `mkdir -p "$B/work" "$B/runs"`,
+      // Check each component before creating children. Never follow a link left by a previous Run.
+      `for D in "$HOME/duckbot" "$B" "$B/runs" "$B/scripts"; do [ ! -L "$D" ] || exit 78; done`,
+      `mkdir -p "$B/runs"`,
+      `cd -P "$B"`,
+      `for D in ${(project ?? "work").split("/").map(shQuote).join(" ")}; do`,
+      `  [ ! -L "$D" ] || exit 78`,
+      `  mkdir -p -- "$D"`,
+      `  cd -P "./$D"`,
+      `done`,
       `P=${P}`,
-      `mkdir -p "$P"`,
-      `cd "$P"`,
+      `[ "$(pwd -P)" = "$P" ] || exit 78`,
     ];
     if (req.file) {
       lines.push(`mkdir -p "$B/scripts"`, `printf '%s' ${shQuote(req.file.content)} > "$B/scripts/${run}.sh"`);
@@ -132,6 +140,7 @@ export class ComputerExecutor implements CodingExecutor {
       envs: req.env,
       timeoutSeconds: 120,
     });
+    if (res.exitCode === 78) throw new ExecutorError("folder_not_allowed", "Use a folder inside the Bot directory.");
     if (res.exitCode !== 0) {
       logEvent("warn", "computer.start_failed", { runId: req.runId, code: String(res.exitCode) });
       throw new ExecutorError(isAgent ? "not_a_git_repo" : "internal", "The Computer could not start this Run");
