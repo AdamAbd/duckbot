@@ -42,7 +42,15 @@ import { AddMcpPage, McpReviewPage } from "./pages/mcp";
 import { ModelsBar, ModelsPage } from "./pages/models";
 import { NotificationsPage } from "./pages/notifications";
 import { ProviderBar, ProviderPage } from "./pages/provider";
-import { UploadSkillPage, AddSkillPage, SkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
+import {
+  MakeSkillPage,
+  UploadSkillPage,
+  AddSkillPage,
+  SkillPage,
+  SkillReviewPage,
+  SkillsPage,
+  skillReviewKey,
+} from "./pages/skills";
 import { SignInMethodsPage } from "./pages/sign-in-methods";
 import { UsagePage } from "./pages/usage";
 import { VaultPage } from "./pages/vault";
@@ -515,6 +523,25 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         ),
       },
       {
+        when: { add: "make", review: true },
+        title: SkillReviewTitle,
+        back: { add: "make" },
+        Page: ({ params, open }) => (
+          <SkillReviewPage
+            upload
+            slug={params["review"]!}
+            onRestart={() => open({ add: "make" }, { replace: true })}
+            onInstalled={() => open({}, { replace: true })}
+          />
+        ),
+      },
+      {
+        when: { add: "make" },
+        title: "Make with a Bot",
+        back: { add: "skill" },
+        Page: ({ open }) => <MakeSkillPage onReview={(review) => open({ add: "make", review })} />,
+      },
+      {
         when: { add: "upload", review: true },
         back: { add: "upload" },
         Page: ({ params, open }) => (
@@ -536,6 +563,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         description: "You pick which Bots use it after it installs.",
         Page: ({ open }) => (
           <AddSkillPage
+            onMake={() => open({ add: "make" })}
             onUpload={() => open({ add: "upload" })}
             onReview={(review) => open({ add: "skill", review })}
           />
