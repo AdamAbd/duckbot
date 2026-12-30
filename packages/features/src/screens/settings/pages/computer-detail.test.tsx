@@ -7,7 +7,7 @@ import { BOT, MemoryNavigation, NOW, Providers, fakeClient, stubDom } from "../t
 beforeAll(stubDom);
 afterEach(cleanup);
 
-function open(search: string, presence = "online") {
+function open(search: string, presence = "online", waking = false) {
   const href = { current: "" };
   const stopCodingRun = vi.fn(async () => ({ stopped: true }));
   const desktop = {
@@ -36,6 +36,9 @@ function open(search: string, presence = "online") {
         { ...run, id: "other", desktopId: "dsk_2", title: "Other" },
         { ...run, id: "old", status: "failed", title: "Failed" },
         ...(stopCodingRun.mock.calls.length ? [] : [run]),
+        ...(waking && !stopCodingRun.mock.calls.length
+          ? [{ id: "run_2", executor: "computer", computerId: "cmp_1", status: "starting", title: "Check tests" }]
+          : []),
       ],
     }),
     stopCodingRun,
@@ -68,6 +71,15 @@ it("shows only this Desktop’s active Runs and releases a folder after Stop", a
   fireEvent.click(screen.getByRole("button", { name: "Stop" }));
   await waitFor(() => expect(stopCodingRun).toHaveBeenCalledWith(BOT.slug, "run_1"));
   await waitFor(() => expect(screen.queryByText("In use by Chief of Staff")).toBeNull());
+});
+
+it("lets the User stop a Run while the Computer wakes", async () => {
+  const { stopCodingRun } = open("&computer=cmp_1", "online", true);
+  expect(await screen.findByText("Check tests")).toBeTruthy();
+  expect(screen.queryByText("Check links")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  expect(await screen.findByText("No active Runs")).toBeTruthy();
+  expect(stopCodingRun).toHaveBeenCalledWith(BOT.slug, "run_2");
 });
 
 it("opens the cloud Computer from its name and keeps Desktop Runs separate", async () => {

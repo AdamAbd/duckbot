@@ -468,7 +468,8 @@ Run output reaches every Surface (web, Desktop SPA, mobile) through the Thread W
 This update replaces the earlier invocation and project rules in section 6.2.
 The Worker creates an internal `@bot/<sha256>` reference from the authenticated Bot identity for private chat.
 Desktop resolves this reference under `~/.duckbot/bots`. Desktop rejects links outside this path.
-External paths must pass both allowlists. Desktop stops affected Runs after folder removal.
+External paths must pass both allowlists. Desktop refuses folder removal in Settings while a Run uses the folder.
+This check includes Runs that start or wait for Approval.
 Codex can use `readOnly` for direct project inspection. Desktop declines permission requests in this mode.
 A private or read-only Run returns empty branch and worktree strings.
 Project edits use an isolated worktree. Each saved project can reuse its task branch across Runs.

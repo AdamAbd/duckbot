@@ -35,6 +35,8 @@ import { AGENT_LOGOS, FOLDER_ERROR, AGENT_NAMES, AGENT_ORDER, needsPairAgain, us
 import { useOneClick } from "./one-click";
 import { PauseAllRuns } from "./pause-all";
 
+export const DESKTOP_SYSTEM = { macos: "macOS", windows: "Windows", linux: "Linux" };
+
 export interface ComputersSettingsProps {
   onOpen?: ((params: Record<string, string>) => void) | undefined;
   /** `Pair a Desktop` / `Pair again`: open F2 (`?settings=computers&pair=desktop`). */
@@ -294,7 +296,7 @@ function DesktopSection({ desktop, onOpen }: { desktop: DesktopView; onOpen: Com
         desktop.name
       ),
       description: presence,
-      value: { macos: "macOS", windows: "Windows", linux: "Linux" }[desktop.platform],
+      value: DESKTOP_SYSTEM[desktop.platform],
       actions: (
         <Button variant="outline" size="sm" aria-label={`Remove ${desktop.name}`} onClick={() => setConfirm(true)}>
           Remove

@@ -41,19 +41,29 @@ const NO_ACCESS = "none";
  * (`removeFolder`). `Add folder` opens the native picker (`addFolder`); the WebView never sends a
  * path. On web and mobile this renders nothing: folder access is never set there.
  */
-export function DesktopFolders({ inUse }: { inUse?: (path: string) => Bot[] } = {}) {
+export function DesktopFolders({
+  inUse,
+  refreshRuns,
+}: { inUse?: (path: string) => Bot[]; refreshRuns?: () => void } = {}) {
   const local = useBridge();
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   if (!local) return null;
   const { bridge, status } = local;
   const folders = status?.folders ?? [];
   const run = (fn: () => Promise<unknown>) => {
     setBusy(true);
-    setFailed(false);
+    setFailure(null);
     void fn()
       .then(() => bridge.status())
-      .catch(() => setFailed(true))
+      .catch((error: unknown) => {
+        if (error === "folder in use") {
+          refreshRuns?.();
+          setFailure("Stop the Run before you remove this folder.");
+        } else {
+          setFailure("Could not change the folder access. Try again.");
+        }
+      })
       .finally(() => setBusy(false));
   };
   return (
@@ -106,9 +116,9 @@ export function DesktopFolders({ inUse }: { inUse?: (path: string) => Bot[] } = 
           Add folder
         </Button>
       </Box>
-      {failed ? (
+      {failure ? (
         <Box role="alert">
-          <Text className="text-sm text-destructive">Could not change the folder access. Try again.</Text>
+          <Text className="text-sm text-destructive">{failure}</Text>
         </Box>
       ) : null}
     </Box>

@@ -256,9 +256,9 @@ export class ComputerService {
   }
 
   /** Name and folder of the Computer (no network call, no wake). */
-  async describe(): Promise<{ name: string; folder: string } | null> {
+  async describe(): Promise<{ computerId: string; name: string; folder: string } | null> {
     const row = await this.row();
-    return row && { name: row.name, folder: row.folder ?? "work" };
+    return row && { computerId: row.id, name: row.name, folder: row.folder ?? "work" };
   }
 
   /** A Computer exists and the key is saved (no network call, no wake). */
