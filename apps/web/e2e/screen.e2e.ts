@@ -81,6 +81,7 @@ it("opens a synthetic picture from Settings and leaves the view", async () => {
       `location.href.includes("view=screen") && document.body.innerText.includes("Connected") && !!document.querySelector('img[alt="Computer screen"]')?.naturalWidth`,
     );
     expect(await surface.js('document.body.innerText.includes("View only")')).toBe(true);
+    expect(await surface.js(`location.href.includes("target="+${JSON.stringify(targetId)})`)).toBe(true);
     await surface.js(`(${button("Disconnect")}.click(),true)`);
     await until(surface, '!location.href.includes("view=screen")');
   } finally {

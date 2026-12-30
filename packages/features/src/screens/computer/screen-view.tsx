@@ -1,15 +1,35 @@
-import { ApiError, useApiClient, usePlatform } from "@duckbot/data";
+import type { ScreenRequest } from "@duckbot/domain";
+import { type ApiClient, ApiError, useApiClient, usePlatform } from "@duckbot/data";
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, Icon } from "@duckbot/ui";
 import { Monitor } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigation } from "../../navigation";
 import { useOverlayNavigation } from "../settings/navigation";
 
-export function OpenScreen({ bot }: { bot: string }) {
+async function disconnectScreen(api: ApiClient, input: ScreenRequest) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 1000);
+    try {
+      await api.screen(input, controller.signal);
+      return;
+    } catch (error) {
+      if (error instanceof ApiError && error.status < 500) return;
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+export function OpenScreen({ bot, targetId }: { bot: string; targetId: string }) {
   const nav = useOverlayNavigation();
   if (usePlatform().kind === "mobile") return null;
   return (
-    <Button variant="outline" onClick={() => nav.navigate("/chat/" + bot + "?view=screen")}>
+    <Button
+      variant="outline"
+      onClick={() => nav.navigate("/chat/" + bot + "?view=screen&target=" + encodeURIComponent(targetId))}
+    >
       Open
     </Button>
   );
@@ -17,6 +37,7 @@ export function OpenScreen({ bot }: { bot: string }) {
 
 export function ScreenView({ bot }: { bot: string }) {
   const nav = useNavigation();
+  const target = nav.search["target"];
   const [attempt, retry] = useState(0);
   const [fit, setFit] = useState(true);
   const close = () => nav.navigate("/chat/" + bot, { replace: true });
@@ -32,7 +53,8 @@ export function ScreenView({ bot }: { bot: string }) {
         className="flex h-dvh w-screen max-w-none flex-col gap-4 rounded-none bg-[#d4d3ce] p-3 sm:max-w-none sm:px-6 sm:py-5 dark:bg-background"
       >
         <ViewSession
-          key={attempt}
+          key={JSON.stringify([attempt, target])}
+          target={target}
           bot={bot}
           close={close}
           retry={() => retry(attempt + 1)}
@@ -45,12 +67,14 @@ export function ScreenView({ bot }: { bot: string }) {
 }
 
 function ViewSession({
+  target,
   bot,
   close,
   retry,
   fit,
   toggle,
 }: {
+  target: string | undefined;
   bot: string;
   close: () => void;
   retry: () => void;
@@ -93,6 +117,7 @@ function ViewSession({
       if (left <= 0) end();
       else setSeconds(Math.ceil(left / 1000));
     }, 500);
+    let expected = target;
     async function connect() {
       const [settings, view] = await Promise.all([api.getBotSettings(bot), api.getComputers()]);
       if (stopped) return;
@@ -101,6 +126,8 @@ function ViewSession({
       );
       if (settings.execution !== "computer" || !box?.computer || !box.capabilities?.screenView || surface === "mobile")
         return end();
+      if (expected !== undefined && expected !== box.computer.id) return end();
+      expected = box.computer.id;
       setName(box.computer.name);
       const scope = { bot, targetId: box.computer.id, surface, mode: "view" } as const;
       const grant = await api.screen({ ...scope, action: "issue" });
@@ -108,13 +135,25 @@ function ViewSession({
       const session = await api.screen({ ...scope, action: "connect", key: grant.key });
       if (session.kind !== "picture") return end();
       const bound = { ...scope, key: session.key };
-      disconnect = () => void api.screen({ ...bound, action: "disconnect" }).catch(() => undefined);
+      disconnect = () => void disconnectScreen(api, { ...bound, action: "disconnect" });
       if (stopped) return stop();
-      deadline = Date.now() + session.remaining;
+      deadline = Math.min(deadline || Infinity, Date.now() + session.remaining);
+      let lastPicture = Date.now();
       setPicture(session.picture);
       setStatus("Connected");
       async function refresh() {
         if (stopped) return;
+        if (Date.now() - lastPicture >= 4000) {
+          setStatus("Connecting again…");
+          disconnect?.();
+          disconnect = undefined;
+          void connect().catch((error) => {
+            if (stopped) return;
+            if (error instanceof ApiError && error.status < 500) return end();
+            timer = setTimeout(refresh, 1000);
+          });
+          return;
+        }
         const controller = new AbortController();
         frame = controller;
         const timeout = setTimeout(() => controller.abort(), 3000);
@@ -123,6 +162,7 @@ function ViewSession({
           if (stopped) return;
           if (result.kind !== "picture" || Date.now() >= deadline) return end();
           deadline = Math.min(deadline, Date.now() + result.remaining);
+          lastPicture = Date.now();
           setPicture(result.picture);
           setStatus("Connected");
         } catch (error) {
@@ -148,7 +188,7 @@ function ViewSession({
       window.removeEventListener("pagehide", end);
       stop();
     };
-  }, [api, bot, surface]);
+  }, [api, bot, surface, target]);
   const lost = status === "Connecting again…";
   return (
     <>

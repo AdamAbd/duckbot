@@ -159,8 +159,11 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
           })
         }
       />
-      {execution === "computer" && cloud?.capabilities?.screenView && chosen.policy.levels.read === "allow" ? (
-        <OpenScreen bot={bot} />
+      {execution === "computer" &&
+      cloud?.computer &&
+      cloud.capabilities?.screenView &&
+      chosen.policy.levels.read === "allow" ? (
+        <OpenScreen bot={bot} targetId={cloud.computer.id} />
       ) : null}
       {!hasComputer ? (
         <ListSection

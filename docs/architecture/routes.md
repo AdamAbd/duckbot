@@ -357,8 +357,9 @@ The server filters by Computer before it limits the list of Runs.
 `/chat/<bot>?view=screen` opens the Computer in View only on web and Desktop.
 Only the synthetic Computer in the [M13](../roadmap/phase-3-computers.md) test supports this view.
 Select `Open` in Settings → Computers or in the Bot Panel.
+The link includes `&target=<id>`. A different Computer cannot replace the selected Computer.
 The Bot must use the Computer. Its Policy must allow Read.
-A grant expires after 30 seconds. A session ends after 15 minutes.
+A grant expires after 30 seconds. A session ends after 15 minutes or after four seconds without a frame request.
 `Disconnect` ends the session. If the Surface goes into the background, it clears the picture and ends the session.
 
 ## Desktop-Only Screens

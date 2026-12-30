@@ -330,7 +330,7 @@ function Details({
       {editing ? <NameColorDialog view={view} id={machine.id} onClose={() => onEdit(false)} /> : null}
       {box ? <InstaboxSection view={box} checks={0} retry={retry} onAddKey={() => setFix(true)} detail /> : null}
       {fix ? <InstaboxKeyDialog account={account} onClose={() => setFix(false)} /> : null}
-      {screenBot ? <OpenScreen bot={screenBot.slug} /> : null}
+      {screenBot ? <OpenScreen bot={screenBot.slug} targetId={machine.id} /> : null}
       {headless ? (
         <InlineEmpty
           title="This Computer has no screen"

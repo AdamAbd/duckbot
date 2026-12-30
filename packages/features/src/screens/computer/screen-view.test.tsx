@@ -16,6 +16,7 @@ it("keeps the last picture during an outage, resumes View only and disconnects i
   vi.useFakeTimers();
   const calls: ScreenRequest[] = [];
   let frames = 0;
+  let disconnects = 0;
   const client = fakeClient({
     getBotSettings: async () => ({ execution: "computer" }),
     getComputers: async () => ({
@@ -23,6 +24,7 @@ it("keeps the last picture during an outage, resumes View only and disconnects i
     }),
     screen: async (input: ScreenRequest) => {
       calls.push(input);
+      if (input.action === "disconnect" && disconnects++ === 0) throw new TypeError("lost packet");
       if (input.action === "issue") return { kind: "grant", key: "grant" };
       if (input.action === "frame" && frames++ === 0) throw new TypeError("offline");
       return { kind: "picture", picture: "data:image/svg+xml," + frames, key: "session", remaining: 900000 };
@@ -59,6 +61,36 @@ it("keeps the last picture during an outage, resumes View only and disconnects i
   });
   expect(screen.queryByAltText("Computer screen")).toBeNull();
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-  expect(calls.map((c) => c.action)).toEqual(["issue", "connect", "frame", "frame", "disconnect"]);
+  await act(async () => vi.advanceTimersByTimeAsync(500));
+  expect(calls.map((c) => c.action)).toEqual(["issue", "connect", "frame", "frame", "disconnect", "disconnect"]);
   expect(calls.every((c) => c.mode === "view")).toBe(true);
+});
+it("never opens a replacement target if the Bot assignment changed after selection", async () => {
+  const open = vi.fn();
+  const client = fakeClient({
+    getBotSettings: async () => ({ execution: "computer" }),
+    getComputers: async () => ({
+      computer: { computer: { id: "replacement", name: "Wrong" }, capabilities: { screenView: true } },
+    }),
+    screen: open,
+  });
+  await act(async () => {
+    render(
+      <Providers client={client}>
+        <NavigationProvider
+          value={{
+            pathname: "/chat/chief-of-staff",
+            hash: "",
+            search: { view: "screen", target: "selected" },
+            navigate: vi.fn(),
+            back: vi.fn(),
+          }}
+        >
+          <ScreenView bot="chief-of-staff" />
+        </NavigationProvider>
+      </Providers>,
+    );
+  });
+  expect(open).not.toHaveBeenCalled();
+  expect(screen.getByText("Session ended")).toBeTruthy();
 });

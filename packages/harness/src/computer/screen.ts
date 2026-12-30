@@ -1,18 +1,19 @@
 import type { ScreenRequest, ScreenReply } from "@duckbot/domain";
 
 type Scope = Pick<ScreenRequest, "surface" | "bot" | "targetId" | "mode"> & { userId: string; sessionId: string };
-type Entry = Scope & { key: string; start: number; phase: "grant" | "session" };
+type Entry = Scope & { key: string; start: number; expires: number; phase: "grant" | "session" };
 interface RecordEntry {
   targetId: string;
   mode: "view";
   start: number;
   end: number;
-  reason: "expired" | "disconnect";
+  reason: "expired" | "disconnect" | "lost";
 }
 export interface ScreenState {
   active: Entry[];
   records: RecordEntry[];
 }
+const LEASE_MS = 4000;
 const SESSION_MS = 15 * 60_000;
 
 function record(state: ScreenState, entry: Entry, end: number, reason: RecordEntry["reason"]) {
@@ -40,9 +41,9 @@ function picture(now: number) {
 /** Synchronous inside one UserHub transaction. No relay stays open between frame requests. */
 export function screenStep(state: ScreenState, input: ScreenRequest & Scope, now: number): ScreenReply | null {
   state.active = state.active.filter((entry) => {
-    const end = entry.start + (entry.phase === "grant" ? 30_000 : SESSION_MS);
+    const end = entry.expires;
     if (now < end) return true;
-    if (entry.phase === "session") record(state, entry, end, "expired");
+    if (entry.phase === "session") record(state, entry, end, end < entry.start + SESSION_MS ? "lost" : "expired");
     return false;
   });
   const { userId, sessionId, targetId, bot, surface, mode } = input;
@@ -50,7 +51,18 @@ export function screenStep(state: ScreenState, input: ScreenRequest & Scope, now
   if (input.action === "issue") {
     if (state.active.length >= 64) return null;
     const key = crypto.randomUUID();
-    state.active.push({ userId, sessionId, targetId, bot, surface, mode, key, start: now, phase: "grant" });
+    state.active.push({
+      userId,
+      sessionId,
+      targetId,
+      bot,
+      surface,
+      mode,
+      key,
+      start: now,
+      expires: now + 30000,
+      phase: "grant",
+    });
     return { kind: "grant", key };
   }
   const entry = state.active.find(
@@ -75,5 +87,6 @@ export function screenStep(state: ScreenState, input: ScreenRequest & Scope, now
     record(state, entry, now, "disconnect");
     return { kind: "ended" };
   }
+  entry.expires = Math.min(entry.start + SESSION_MS, now + LEASE_MS);
   return { kind: "picture", key: entry.key, remaining: entry.start + SESSION_MS - now, picture: picture(now) };
 }

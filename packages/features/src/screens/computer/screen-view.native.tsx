@@ -2,4 +2,6 @@
 export function ScreenView(_props: { bot: string }) {
   return null;
 }
-export const OpenScreen = ScreenView;
+export function OpenScreen(_props: { bot: string; targetId: string }) {
+  return null;
+}
