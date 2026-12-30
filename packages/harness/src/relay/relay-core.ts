@@ -1,6 +1,5 @@
 import {
   AgentsDetectResult,
-  BRIDGE_ASLEEP_GRACE_MS,
   BRIDGE_COMMAND_DEADLINE_MS,
   BRIDGE_HEARTBEAT_MS,
   BRIDGE_HELLO_TIMEOUT_MS,
@@ -241,21 +240,11 @@ export class RelayCore {
   presenceOf(desktopId: string): DesktopPresence {
     const d = this.device(desktopId);
     if (!d || d.revoked_at !== null) return "offline";
-    const now = this.p.now();
+    if (d.presence === "asleep") return "asleep";
     const socket = this.socketsOf(desktopId)[0];
-    if (socket) {
-      if (d.presence === "asleep") return "asleep";
-      const a = socket.attachment();
-      const last = Math.max(this.p.lastPing(socket) ?? 0, d.last_seen_at ?? 0, a?.connectedAt ?? 0);
-      return now - last < BRIDGE_PRESENCE_STALE_MS ? "online" : "offline";
-    }
-    if (
-      d.presence === "asleep" &&
-      d.presence_at !== null &&
-      now - (d.last_seen_at ?? d.presence_at) < BRIDGE_ASLEEP_GRACE_MS
-    )
-      return "asleep";
-    return "offline";
+    if (!socket) return "offline";
+    const last = Math.max(this.p.lastPing(socket) ?? 0, d.last_seen_at ?? 0, socket.attachment()?.connectedAt ?? 0);
+    return this.p.now() - last < BRIDGE_PRESENCE_STALE_MS ? "online" : "offline";
   }
 
   private activeRunCount(desktopId: string): number {
@@ -287,7 +276,8 @@ export class RelayCore {
       appVersion: d.app_version,
       presence: this.presenceOf(d.desktop_id),
       pairedAt: new Date(d.paired_at).toISOString(),
-      lastSeenAt: iso(lastSeen),
+      // A delayed close or ping must not move the start of sleep.
+      lastSeenAt: iso(d.presence === "asleep" ? d.presence_at : lastSeen),
       folders: parse<AllowedFolder[]>(d.folders, []),
       foldersUpdatedAt: iso(d.folders_at),
       agents: parse<DetectedAgent[]>(d.agents, []),
@@ -314,7 +304,7 @@ export class RelayCore {
     return this.listDesktops().find((d) => d.presence === "online")?.id ?? null;
   }
 
-  /** Unpair: drop the socket now and refuse every reconnect (4403). Active Runs end as failed. */
+  /** Unpair: drop the socket now and refuse every reconnect (4403). Active Runs stop. */
   async revoke(desktopId: string): Promise<boolean> {
     const d = this.device(desktopId);
     if (!d || d.revoked_at !== null) return false;
@@ -366,7 +356,10 @@ export class RelayCore {
       if (!att.authed) socket.close(BridgeCloseCode.badHello, "bad_hello");
       return;
     }
-    if (!att.authed) return this.onHello(socket, att, raw);
+    if (!att.authed) {
+      if (!att.nonce) return;
+      return this.onHello(socket, att, raw);
+    }
     // A frame that was on its way when the User removed this Desktop.
     if (this.isRevoked(att.desktopId) !== false) return socket.close(BridgeCloseCode.revoked, "revoked");
 
@@ -433,7 +426,11 @@ export class RelayCore {
     // The User can remove this Desktop during the signature check.
     if (this.isRevoked(att.desktopId) !== false) return socket.close(BridgeCloseCode.revoked, "revoked");
     for (const other of this.socketsOf(att.desktopId)) {
-      if (other !== socket) other.close(BridgeCloseCode.replaced, "replaced");
+      if (other !== socket) {
+        // Ignore frames still in transit on the previous connection.
+        other.setAttachment({ ...other.attachment()!, authed: false });
+        other.close(BridgeCloseCode.replaced, "replaced");
+      }
     }
     socket.setAttachment({ ...att, nonce: "", authed: true, capabilities: hello.capabilities });
     const now = this.p.now();
@@ -488,8 +485,8 @@ export class RelayCore {
     if (this.socketsOf(att.desktopId).some((s) => s !== socket)) return;
     // After a network loss, the close can come much later than the last ping.
     const ping = this.p.lastPing(socket);
-    const lost = ping !== null && this.p.now() - ping >= BRIDGE_PRESENCE_STALE_MS;
-    this.touch(att.desktopId, lost ? Math.max(ping, this.device(att.desktopId)?.last_seen_at ?? 0) : undefined);
+    const last = Math.max(ping ?? 0, this.device(att.desktopId)?.last_seen_at ?? 0, att.connectedAt);
+    this.touch(att.desktopId, this.p.now() - last >= BRIDGE_PRESENCE_STALE_MS ? last : undefined);
     for (const [id, p] of this.pending) {
       if (p.desktopId !== att.desktopId) continue;
       clearTimeout(p.timer);
@@ -510,7 +507,7 @@ export class RelayCore {
     );
   }
 
-  /** Mark active Runs of a Desktop as failed (Desktop gone or revoked), except `keep`. */
+  /** Close active Runs of a Desktop (Desktop gone or revoked), except `keep`. */
   private async failRuns(desktopId: string, keep: Set<string> | null, code: string): Promise<void> {
     const rows = this.p.sql
       .exec("SELECT run_id, bot_name, started_at FROM runs WHERE desktop_id = ? AND ended_at IS NULL", desktopId)
@@ -527,7 +524,7 @@ export class RelayCore {
           payload: {
             runId,
             seq: 1,
-            status: "failed",
+            status: code === "revoked" ? "cancelled" : "failed",
             summary: code === "revoked" ? "The Desktop was removed" : "The Desktop went offline",
             durationMs: this.p.now() - Number(r.started_at),
           },

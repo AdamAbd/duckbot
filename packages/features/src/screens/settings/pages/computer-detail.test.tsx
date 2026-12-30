@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import { SettingsHost } from "../settings-host";
 import { BOT, MemoryNavigation, NOW, Providers, fakeClient, stubDom } from "../test-utils";
@@ -7,37 +7,53 @@ import { BOT, MemoryNavigation, NOW, Providers, fakeClient, stubDom } from "../t
 beforeAll(stubDom);
 afterEach(cleanup);
 
-function open(search: string, presence = "online", waking = false) {
+function open(search: string, presence = "online", waking = false, installed = false) {
   const href = { current: "" };
   const stopCodingRun = vi.fn(async () => ({ stopped: true }));
   const desktop = {
     id: "dsk_1",
     name: "Office",
+    color: "violet",
     platform: "linux",
     pairedAt: NOW,
     lastSeenAt: NOW,
     presence,
     folders: [{ name: "Site", path: "/home/projects/site" }],
-    agents: [],
+    agents: installed ? [{ agent: "codex", login: "signed_in", installed: true }] : [],
   };
   const run = {
     id: "run_1",
+    agent: "codex",
     executor: "desktop",
     desktopId: desktop.id,
     title: "Check links",
     status: "running",
     folder: "/home/projects/site/src",
   };
+  const editComputer = vi.fn(async () => ({}));
+  const computerAction = vi.fn(async () => ({}));
   const client = fakeClient({
+    computerAction,
+    getModelSlots: async () => ({ main: null, backup: null, background: null, agent: "codex", agentComputer: "dsk_1" }),
+    editComputer,
     listBots: async () => [BOT],
-    getBotSettings: async () => ({ execution: "desktop", desktopId: desktop.id }),
+    getBotSettings: async () => ({ brain: {}, execution: "desktop", desktopId: desktop.id }),
     listCodingRuns: async () => ({
       runs: [
         { ...run, id: "other", desktopId: "dsk_2", title: "Other" },
         { ...run, id: "old", status: "failed", title: "Failed" },
         ...(stopCodingRun.mock.calls.length ? [] : [run]),
         ...(waking && !stopCodingRun.mock.calls.length
-          ? [{ id: "run_2", executor: "computer", computerId: "cmp_1", status: "starting", title: "Check tests" }]
+          ? [
+              {
+                id: "run_2",
+                executor: "computer",
+                computerId: "cmp_1",
+                folder: `~/duckbot/${BOT.id}/work/docs`,
+                status: "starting",
+                title: "Check tests",
+              },
+            ]
           : []),
       ],
     }),
@@ -46,9 +62,13 @@ function open(search: string, presence = "online", waking = false) {
       desktops: [desktop],
       computer: {
         hasKey: true,
+        folders: [
+          { id: "work", path: "work" },
+          { id: "notes", path: "notes" },
+        ],
         status: "running",
         agents: [],
-        computer: { id: "cmp_1", name: "Remote", createdAt: NOW },
+        computer: { id: "cmp_1", name: "Remote", color: "cyan", createdAt: NOW },
       },
     }),
   });
@@ -59,7 +79,7 @@ function open(search: string, presence = "online", waking = false) {
       </MemoryNavigation>
     </Providers>,
   );
-  return { href, stopCodingRun };
+  return { href, stopCodingRun, editComputer, computerAction };
 }
 
 it("shows only this Desktop’s active Runs and releases a folder after Stop", async () => {
@@ -97,8 +117,95 @@ it("returns from an unknown address to Computers and opens an offline Desktop", 
   fireEvent.click(await screen.findByRole("button", { name: "Back to Computers" }));
   expect(href.current).toBe("/desk?settings=computers");
   fireEvent.click(await screen.findByRole("button", { name: "Office" }));
-  expect(await screen.findByText(/Offline since .*09:00/)).toBeTruthy();
+  expect(await screen.findByText(/Last seen .*09:00/)).toBeTruthy();
   expect(href.current).toContain("desktop=dsk_1");
   expect(screen.getByText("Paired")).toBeTruthy();
   expect(screen.getByText("Linux")).toBeTruthy();
+});
+
+it("protects only the active Computer folder and allows another folder", async () => {
+  open("&computer=cmp_1", "online", true);
+  expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "work options" })).toBeNull();
+  expect(screen.getByRole("button", { name: "notes options" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
+  const field = await screen.findByRole("textbox", { name: "Folder" });
+  fireEvent.change(field, { target: { value: "../outside" } });
+  expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+});
+it("previews all eight named colors and allows a shared color", async () => {
+  const { href, editComputer } = open("&desktop=dsk_1");
+  fireEvent.click(await screen.findByRole("button", { name: "Name and color" }));
+  expect(href.current).toContain("edit=name");
+  for (const name of ["Violet", "Cyan", "Orange", "Green", "Pink", "Yellow", "Blue", "Gray"]) {
+    expect(screen.getByRole("button", { name, pressed: name === "Violet" })).toBeTruthy();
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Cyan" }));
+  expect(screen.getByText("Remote uses this color too.")).toBeTruthy();
+  const input = screen.getByRole("textbox", { name: "Name" });
+  fireEvent.change(input, { target: { value: " " } });
+  expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(input, { target: { value: " Studio " } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(editComputer).toHaveBeenCalledWith({ kind: "desktop", id: "dsk_1", name: "Studio", color: "cyan" }),
+  );
+  await waitFor(() => expect(href.current).not.toContain("edit=name"));
+});
+
+it("opens Name and color from the Computer menu", async () => {
+  const { href } = open("&computer=cmp_1");
+  const menu = await screen.findByRole("button", { name: "Remote options" });
+  fireEvent.pointerDown(menu, { button: 0, pointerType: "mouse" });
+  fireEvent.mouseDown(menu, { button: 0 });
+  fireEvent.click(menu);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Name and color" }));
+  expect(await screen.findByRole("button", { name: "Cyan", pressed: true })).toBeTruthy();
+  expect(href.current).toContain("computer=cmp_1&edit=name");
+});
+
+it("lists the Runs of this computer and returns to details on Cancel", async () => {
+  const { href } = open("&desktop=dsk_1&remove=1");
+  expect(await screen.findByRole("button", { name: "Stop Runs and remove" })).toBeTruthy();
+  expect(screen.getByText("Stops: Check links")).toBeTruthy();
+  expect(screen.queryByText(/Other|Failed/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(href.current).toBe("/desk?settings=computers&desktop=dsk_1"));
+});
+
+it("keeps a running Bot in the confirmation and opens the options for this computer", async () => {
+  const { href, computerAction, stopCodingRun } = open("&desktop=dsk_1", "online", false, true);
+  const control = await screen.findByRole("switch", { name: "Codex" });
+  await waitFor(() => expect(control.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(control);
+  expect(await screen.findByText("Finishes its Run first")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Keep on" }));
+  expect(computerAction).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "Codex details" }));
+  fireEvent.click(await screen.findByText("Model and effort"));
+  await waitFor(() => expect(href.current).toContain("settings=models"));
+  expect(href.current).toContain("agent=codex");
+  expect(href.current).toContain("computer=dsk_1");
+  expect(stopCodingRun).not.toHaveBeenCalled();
+});
+
+it("keeps the Computer visible and sends one removal while the answer is pending", async () => {
+  const { computerAction } = open("&computer=cmp_1&remove=1");
+  let finish!: () => void;
+  computerAction.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({});
+      }),
+  );
+  const remove = await screen.findByRole("button", { name: "Remove" });
+  act(() => {
+    remove.click();
+    remove.click();
+  });
+  expect(await screen.findByRole("button", { name: "Removing…" })).toBeTruthy();
+  expect(screen.getByText("Remove Remote?")).toBeTruthy();
+  expect(computerAction).toHaveBeenCalledExactlyOnceWith({ action: "remove", account: "PRIMARY", computerId: "cmp_1" });
+  finish();
+  await waitFor(() => expect(screen.queryByText("Remove Remote?")).toBeNull());
 });

@@ -182,7 +182,7 @@ describe("ComputersSettings (G6, F1)", () => {
     expect(document.body.textContent).not.toMatch(/disconnect/i);
   });
 
-  it("keeps the state, the access mode and Remove in view, and says since when a Desktop is offline", async () => {
+  it("keeps the state, the access mode and Remove in view, and shows the last contact time", async () => {
     const seen = new Date(Date.now() - 60_000).toISOString();
     const off = { ...DESKTOP, presence: "offline" as const, lastSeenAt: seen };
     const closed = { ...off, id: "dsk_1123456789abcdefghijklmnop", name: "Mac mini", folders: [], lastSeenAt: null };
@@ -191,7 +191,7 @@ describe("ComputersSettings (G6, F1)", () => {
         <ComputersSettings onPair={() => undefined} />
       </Providers>,
     );
-    expect(await screen.findByText(/^Offline since \d/)).toBeTruthy();
+    expect(await screen.findByText(/^Last seen \d/)).toBeTruthy();
     expect(screen.getByText("Offline · Not connected yet")).toBeTruthy();
     expect(screen.getByText("Read and write")).toBeTruthy();
     expect(screen.getByText("No access")).toBeTruthy();
@@ -199,12 +199,15 @@ describe("ComputersSettings (G6, F1)", () => {
     expect(screen.getByRole("button", { name: "Remove Mac mini" })).toBeTruthy();
   });
 
-  it("presenceText shows the time today, and the date before", () => {
+  it("shows the time in the User time zone and adds the date for earlier days", () => {
     const now = new Date("2026-12-27T10:00:00Z");
+    expect(presenceText({ presence: "asleep", lastSeenAt: "2026-12-26T01:15:00Z" }, "Asia/Jakarta", now)).toBe(
+      "Asleep since 26 Dec · 08:15",
+    );
     const at = (lastSeenAt: string) => presenceText({ presence: "offline", lastSeenAt }, "Asia/Jakarta", now);
-    expect(at("2026-12-27T01:15:00Z")).toBe("Offline since 08:15");
-    expect(at("2026-12-26T01:15:00Z")).toBe("Offline since 26 Dec");
-    expect(at("2025-12-27T01:15:00Z")).toBe("Offline since 27 Dec 2025");
+    expect(at("2026-12-27T01:15:00Z")).toBe("Last seen 08:15");
+    expect(at("2026-12-26T01:15:00Z")).toBe("Last seen 26 Dec · 08:15");
+    expect(at("2025-12-27T01:15:00Z")).toBe("Last seen 27 Dec 2025 · 08:15");
   });
 
   it("a full Instabox plan has one action: link a Computer that exists. Refresh offers Create again", async () => {
@@ -418,7 +421,7 @@ describe("PairDesktop (F2)", () => {
     expect(await screen.findByText("That code does not match. Check the Desktop app and try again.")).toBeTruthy();
     expect(confirm).toHaveBeenLastCalledWith("7Q2KXM4P");
     fireEvent.click(pair);
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(DESKTOP.id));
     expect(screen.getByText("Your Desktop opens only the folders you allow in the Desktop app.")).toBeTruthy();
   });
 
@@ -512,7 +515,7 @@ describe("PairDesktop (F2)", () => {
     fireEvent.click(screen.getByText("Pair"));
     const status = await bridge.status();
     act(() => bridge.emit({ ...status, paired: true, desktopId: DESKTOP.id, connection: { state: "online" } }));
-    await waitFor(() => expect(onDone).toHaveBeenCalledOnce());
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(DESKTOP.id));
   });
 
   it("Desktop app: Pair calls pairStart and shows the code and pairing errors", async () => {
@@ -650,6 +653,79 @@ describe("DesktopFolders (F3)", () => {
 });
 
 describe("BotComputer (J8)", () => {
+  it("selects an allowed Computer folder for this Bot", async () => {
+    const update = vi.fn(async () => ({}));
+    const box = {
+      ...NO_COMPUTER,
+      hasKey: true,
+      status: "running" as const,
+      computer: { id: "cmp_1", name: "Cloud", autoPauseMinutes: 30, createdAt: NOW },
+      folders: [
+        { id: "a", path: "work" },
+        { id: "b", path: "projects/shop" },
+      ],
+    };
+    render(
+      <Providers
+        client={fakeClient({
+          getComputers: async () => view([], box),
+          getBotSettings: async () => ({ execution: "computer" }),
+          updateBotSettings: update,
+        })}
+      >
+        <BotComputer bot="chief-of-staff" botName="Chief of Staff" />
+      </Providers>,
+    );
+    fireEvent.click(await screen.findByText("projects/shop"));
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith("chief-of-staff", {
+        computerFolder: { account: "PRIMARY", folderId: "b", folder: "projects/shop" },
+      }),
+    );
+  });
+  it("selects a folder for the Coding Agent without changing Runs on", async () => {
+    const settings = { execution: "desktop", desktopId: DESKTOP.id, brain: {} };
+    const update = vi.fn(async () => ({ ...settings, sandboxFolderIds: { SECOND: "b" } }));
+    const box = {
+      ...NO_COMPUTER,
+      hasKey: true,
+      account: "SECOND",
+      status: "running" as const,
+      computer: { id: "cmp_2", name: "Studio", autoPauseMinutes: 30, createdAt: NOW },
+      folders: [
+        { id: "a", path: "work" },
+        { id: "b", path: "projects/shop" },
+      ],
+    };
+    render(
+      <Providers
+        client={fakeClient({
+          getComputers: async () => view([DESKTOP], box),
+          getBotSettings: async () => settings,
+          getModelSlots: async () => ({
+            main: null,
+            backup: null,
+            background: null,
+            agent: "codex",
+            agentComputer: "cmp_2",
+          }),
+          updateBotSettings: update,
+        })}
+      >
+        <BotComputer bot="chief-of-staff" botName="Chief of Staff" />
+      </Providers>,
+    );
+    expect(await screen.findByText("Folders on Studio")).toBeTruthy();
+    expect(screen.getByText("~/Code/duckbot")).toBeTruthy();
+    fireEvent.click(screen.getByText("projects/shop"));
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith("chief-of-staff", {
+        computerFolder: { account: "SECOND", folderId: "b", folder: "projects/shop" },
+      }),
+    );
+    expect(await screen.findByRole("radio", { name: "projects/shop", checked: true })).toBeTruthy();
+  });
+
   it("shows Runs on and the folders from the Desktop allowlist", async () => {
     const update = vi.fn(async () => ({}));
     render(

@@ -1,4 +1,12 @@
-import { useApps, useComputers, useMcpServers, useModelSlots, useSettingsOfBots, useVendors } from "@duckbot/data";
+import {
+  useSetBotBrain,
+  useApps,
+  useComputers,
+  useMcpServers,
+  useModelSlots,
+  useSettingsOfBots,
+  useVendors,
+} from "@duckbot/data";
 import {
   CODING_AGENT_LABELS,
   canonicalModelId,
@@ -10,9 +18,9 @@ import {
   type ModelSlot,
   type ModelSlots,
 } from "@duckbot/domain";
-import { ErrorCard } from "@duckbot/ui";
+import { Box, Button, Text, ErrorCard } from "@duckbot/ui";
 import { useEffect } from "react";
-import { slotComputer } from "../computer/agent-computers";
+import { chatAgents, slotComputer } from "../computer/agent-computers";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { dayKey, hm, shortDay, useTimezone } from "../desk/shared";
 import { modelLabel, providerLabel, providerProblem } from "../settings/catalog";
@@ -46,6 +54,8 @@ export function ProblemCard({
     case "model-stopped":
       return <ModelStoppedCard bot={bot} problem={problem} onRetry={onRetry} />;
     case "agent-computer":
+      if (problem.reason === "off" && !onRetry)
+        return <Text className="text-sm text-muted-foreground">The coding agent was off. Nothing started.</Text>;
       return <AgentComputerCard bot={bot} problem={problem} />;
     case "model":
       return <Failed description={problem.description} onRetry={onRetry} />;
@@ -161,6 +171,17 @@ function AgentComputerCard({
   const now = slots && brain && interactiveBrain(slots, brain);
   // The User selected a different Model or computer after this Turn.
   const repaired = now?.agentComputer && computers && !slotComputer(computers, now).problem;
+  if (reason === "off") {
+    if (now && (now.agent !== agent || repaired))
+      return <Text className="text-sm text-muted-foreground">Send your message again to use the current model.</Text>;
+    return (
+      <AgentChoiceCard
+        bot={bot}
+        name={agent ? CODING_AGENT_LABELS[agent] : "This coding agent"}
+        id={now?.agentComputer}
+      />
+    );
+  }
   if (backup && now && (now.agent !== agent || repaired)) return null;
   const name = agent ? CODING_AGENT_LABELS[agent] : "The coding agent";
   return (
@@ -170,6 +191,57 @@ function AgentComputerCard({
       retryLabel="Choose Model"
       onRetry={() => choose("main", brain?.agent || brain?.main ? bot : undefined)}
     />
+  );
+}
+
+/** Choose for this Bot only. Never replay a message after a change. */
+function AgentChoiceCard({ bot, name, id }: { bot: string; name: string; id: string | undefined }) {
+  const choose = useChooseModel();
+  const change = useSetBotBrain(bot);
+  const computers = useComputers();
+  const choices = computers.data ? chatAgents(computers.data) : [];
+  const other = choices.find(
+    (a) =>
+      a.computer.id === id &&
+      a.found.login === "signed_in" &&
+      a.computer.state === null &&
+      a.agent !== "opencode" &&
+      (a.agent !== "claude-code" || (a.computer.kind === "desktop" && a.found.authMethods.includes("local_login"))),
+  );
+  const where = other ? " on " + other.computer.name : "";
+  return (
+    <Box className="flex flex-col gap-2 rounded-xl border bg-muted p-3">
+      <Text className="text-sm font-medium">Choose a coding agent</Text>
+      <Text className="text-sm text-muted-foreground">
+        {name} is off{where}. Choose a coding agent for this Bot, then send your message again.
+      </Text>
+      <Box className="flex flex-row flex-wrap gap-2">
+        {other ? (
+          <Button
+            size="sm"
+            disabled={change.isPending}
+            onClick={() =>
+              change.mutate(({ advanced: _advanced, ...saved }) => ({
+                ...saved,
+                agent: other.agent,
+                agentComputer: other.computer.id,
+                ...(other.agent === "claude-code"
+                  ? { claude: { model: "sonnet", desktopAuth: "local_login", effort: "medium" } }
+                  : {}),
+              }))
+            }
+          >
+            Use {CODING_AGENT_LABELS[other.agent]}
+          </Button>
+        ) : null}
+        <Button size="sm" variant="outline" disabled={change.isPending} onClick={() => choose("main", bot)}>
+          Choose another
+        </Button>
+      </Box>
+      {change.error ? (
+        <Text className="text-sm text-destructive">Could not save this choice. Choose another coding agent.</Text>
+      ) : null}
+    </Box>
   );
 }
 

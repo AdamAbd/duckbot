@@ -197,6 +197,7 @@ function setup(options: { computer?: boolean; wake?: Promise<void>; policy?: Pol
     approvals: () => approvals,
     policy: () => policy,
     review,
+    agentEnabled: async () => true,
     relay: async () => relayPort,
     computer: {
       available: async () => computerOn,
@@ -376,7 +377,7 @@ describe("M3 Bridge: Pairing and device auth", () => {
       mode: "interactive",
     });
     expect(await t.relay.revoke(id)).toBe(true);
-    expect((await t.manager.waitFor(run.id)).status).toBe("failed");
+    expect((await t.manager.waitFor(run.id)).status).toBe("cancelled");
     expect(await t.relay.command(id, "agents.detect", {})).toMatchObject({ ok: false, error: { code: "offline" } });
     await expect(
       t.manager.start({ kind: "coding-agent", agent: "codex", prompt: "B", mode: "interactive" }),
@@ -747,6 +748,38 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     expect((await t.manager.waitFor(run.id, AbortSignal.abort())).status).toBe("cancelled");
   });
 
+  it("keeps the sleep time through a long disconnect until a signed reconnect", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    const id = await t.pair(d);
+    const socket = await t.connect(d);
+    d.presence("asleep");
+    await until(() => t.relay.presenceOf(id) === "asleep");
+    const since = t.relay.getDesktop(id)!.lastSeenAt;
+    t.silentFor(30_000);
+    socket.open = false;
+    await t.relay.onClose(socket);
+    t.silentFor(12 * 60 * 60_000);
+    expect(t.relay.getDesktop(id)).toMatchObject({ presence: "asleep", lastSeenAt: since });
+    await t.connect(d);
+    expect(t.relay.presenceOf(id)).toBe("online");
+  });
+
+  it("ignores a delayed sleep report from a replaced socket", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    const id = await t.pair(d);
+    const old = await t.connect(d);
+    await t.connect(d);
+    await t.relay.onMessage(
+      old,
+      JSON.stringify({ v: 1, kind: "event", name: "presence.update", payload: { state: "asleep" }, at: Date.now() }),
+    );
+    expect(t.relay.presenceOf(id)).toBe("online");
+    t.silentFor(90_000);
+    expect(t.relay.presenceOf(id)).toBe("offline");
+  });
+
   it("a lost connection keeps the time of the last ping, also when the close comes later", async () => {
     const t = setup();
     const d = newDaemon(repo());
@@ -840,6 +873,33 @@ describe("M22-12: the computer of a Run and its Approval", () => {
     await until(() => t.approvalsSeen.length === 1);
     return t.approvals.get(t.approvalsSeen[0]!)!;
   }
+
+  it("removal closes a waiting Approval immediately and ignores late output and success", async () => {
+    const { t, id } = await desktop();
+    const run = await t.manager.start({ ...start, prompt: "Read [ask]" });
+    const approval = await firstApproval(t);
+    expect(t.manager.removeComputer("another")).toHaveLength(0);
+    expect(t.approvals.get(approval.id)?.status).toBe("pending");
+    expect(t.manager.removeComputer(id)).toHaveLength(0);
+    expect(t.approvals.get(approval.id)?.status).toBe("denied");
+    const before = t.events.length;
+    await t.manager.output(run.id, { type: "text", text: "late" });
+    await t.manager.done(run.id, { status: "succeeded" });
+    expect(t.events).toHaveLength(before);
+    expect(t.manager.get(run.id)?.status).toBe("cancelled");
+  });
+
+  it("does not reopen a Run when removal interrupts Approval creation", async () => {
+    const { t, id } = await desktop();
+    const run = await t.manager.start({ ...start, prompt: "Check files [slow]" });
+    const creating = t.manager.permission(run.id, { requestId: "ask", tool: "Bash", summary: "Check files" });
+    expect(t.manager.removeComputer(id)).toHaveLength(0);
+    await creating;
+    expect(t.approvals.list("pending")).toEqual([]);
+    expect(t.approvals.list("denied")).toHaveLength(1);
+    expect(t.manager.active()).toEqual([]);
+    expect(t.approvalsSeen).toEqual([]);
+  });
 
   it("identifies and stops a starting Run before the Computer wakes", async () => {
     let resume!: () => void;

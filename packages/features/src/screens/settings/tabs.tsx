@@ -557,11 +557,13 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       },
       {
         when: { desktop: true },
+        reads: ["edit", "remove"],
         title: "Desktop",
         Page: ComputerDetail,
       },
       {
         when: { computer: true },
+        reads: ["edit", "remove"],
         title: "Cloud computer",
         Page: ComputerDetail,
       },
@@ -569,7 +571,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         when: { pair: "desktop" },
         title: "Pair a Desktop",
         description: PairDescription,
-        Page: ({ open }) => <PairDesktop onDone={() => open({}, { replace: true })} />,
+        Page: ({ open }) => <PairDesktop onDone={(desktop) => open({ desktop, edit: "name" }, { replace: true })} />,
       },
     ],
     settings: [

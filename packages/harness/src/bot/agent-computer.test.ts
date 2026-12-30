@@ -1,3 +1,5 @@
+import { setAgentEnabled } from "../computer/agent-place";
+import { ComputerService } from "../computer/computer-service";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -104,7 +106,7 @@ const desktop = (id: string, folders: string[] = []): DesktopView => ({
   activeRuns: 0,
 });
 
-async function world() {
+async function world(beforeFinish?: Promise<void>) {
   const { d1, binding } = fakeD1();
   for (const user of ["user_1", "user_2"])
     d1.exec(`INSERT INTO user (id, name, email, email_verified, created_at, updated_at)
@@ -124,14 +126,14 @@ async function world() {
     remember: async () => undefined,
     startSession: async (_bot: string, desktopId: string, payload: { runId: string }) => {
       sessions.push({ desktopId, payload });
-      setTimeout(
-        () =>
-          void bot.codingRunEvent({
-            name: "session.done",
-            desktopId,
-            payload: { runId: payload.runId, seq: 1, status: "succeeded", summary: "Done" },
-          } as never),
-      );
+      setTimeout(async () => {
+        await beforeFinish;
+        await bot.codingRunEvent({
+          name: "session.done",
+          desktopId,
+          payload: { runId: payload.runId, seq: 1, status: "succeeded", summary: "Done" },
+        } as never);
+      });
       return { ok: true, payload: { worktree: "/w", branch: "" } };
     },
   };
@@ -180,7 +182,7 @@ async function world() {
       { timeout: 10_000 },
     );
   };
-  return { d1, desktops, sessions, hub, bot, saveSlots, ask, kv };
+  return { db: env.DB, d1, desktops, sessions, hub, bot, saveSlots, ask, kv };
 }
 
 beforeEach(() => {
@@ -196,6 +198,76 @@ const instead = (turn: { steps: { kind: string; output: string | null }[] }) =>
   turn.steps.some((s) => s.kind === "notice" && s.output?.includes('"instead":"codex"'));
 
 describe("The computer of a Model Slot", () => {
+  it("asks for a choice when this Coding Agent is off, even when its Desktop is offline", async () => {
+    const t = await world();
+    const choice = { agent: "codex", agentComputer: A } as const;
+    await t.bot.setBrain(choice);
+    await expect(setAgentEnabled(t.db, "user_1", OTHER_USER, "codex", false)).rejects.toThrow("account");
+    await setAgentEnabled(t.db, "user_1", A, "codex", false);
+    t.desktops[0]!.presence = "offline";
+    const turn = await t.ask();
+    expect(turn).toMatchObject({
+      status: "failed",
+      problem: { code: "agent_computer", agent: "codex", reason: "off" },
+    });
+    expect(instead(turn)).toBe(false);
+    t.desktops[0]!.presence = "online";
+    await expect(
+      t.bot.startCodingRun({
+        agent: "codex",
+        desktopId: A,
+        auth: "local_login",
+        projectDir: "/a/app",
+        prompt: "Check",
+      }),
+    ).rejects.toThrow("off");
+    await t.bot.setBrain({ ...choice, agentComputer: B });
+    await t.ask();
+    await expect(t.bot.setBrain(choice)).rejects.toThrow("off");
+    await setAgentEnabled(t.db, "user_1", A, "codex", true);
+    await t.bot.setBrain(choice);
+    await t.ask();
+    expect(t.sessions.map((s) => s.desktopId)).toEqual([B, A]);
+  });
+
+  it("lets the active Run finish and blocks only the next one", async () => {
+    let done!: () => void;
+    const t = await world(
+      new Promise<void>((resolve) => {
+        done = resolve;
+      }),
+    );
+    await t.saveSlots({ ...SLOTS, agent: "codex", agentComputer: A });
+    const turn = t.ask();
+    try {
+      await vi.waitFor(async () => expect(await t.bot.listCodingRuns("active")).toHaveLength(1));
+      await setAgentEnabled(t.db, "user_1", A, "codex", false);
+    } finally {
+      done();
+    }
+    expect((await turn).status).toBe("done");
+    expect((await t.ask()).problem).toEqual({ code: "agent_computer", agent: "codex", reason: "off" });
+    expect(t.sessions).toHaveLength(1);
+    expect(await t.bot.listCodingRuns()).toMatchObject([{ status: "succeeded" }]);
+  });
+
+  it("checks a global slot without a computer before and after Approval", async () => {
+    const t = await world();
+    await t.bot.updateSettings({ execution: "desktop", desktopId: B });
+    await t.saveSlots({ ...SLOTS, agent: "codex" });
+    await t.bot.updatePolicy({ preset: "ask-for-changes" });
+    expect((await t.ask()).status).toBe("waiting");
+    await setAgentEnabled(t.db, "user_1", B, "codex", false);
+    const [approval] = await t.bot.listApprovals("pending");
+    await t.bot.resolveApproval(approval!.id, true);
+    await vi.waitFor(async () =>
+      expect((await t.bot.listTurns("main")).every((turn) => !["working", "waiting"].includes(turn.status))).toBe(true),
+    );
+    expect((await t.ask()).problem).toEqual({ code: "agent_computer", agent: "codex", reason: "off" });
+    expect(t.sessions).toEqual([]);
+    expect(await t.bot.listCodingRuns()).toEqual([]);
+  });
+
   it("saves the Coding Agent and its computer, for all Bots and for one Bot, and runs only there", async () => {
     const t = await world();
     // `Runs on` has Duck Bot cloud. The first online Desktop is A.
@@ -383,11 +455,32 @@ describe("The computer of a Model Slot", () => {
     };
     await t.bot.updateSettings({ execution: "computer", sandboxAccount: "PRIMARY" });
     await t.saveSlots({ ...SLOTS, agent: "codex", agentComputer: "cmp_SECOND" });
+    t.d1.exec(
+      `UPDATE computers SET folders = '[{"id":"a","path":"work"},{"id":"b","path":"shop"}]' WHERE id = 'cmp_SECOND'`,
+    );
+    const computerFolder = { account: "SECOND", folderId: "b", folder: "shop" };
+    await expect(t.bot.updateSettings({ computerFolder: { ...computerFolder, folderId: "missing" } })).rejects.toThrow(
+      "Choose a folder",
+    );
+    expect(await t.bot.updateSettings({ computerFolder })).toMatchObject({
+      execution: "computer",
+      sandboxAccount: "PRIMARY",
+      sandboxFolderIds: { SECOND: "b" },
+    });
     await t.ask();
+    expect((await t.bot.listCodingRuns())[0]?.folder).toContain("/shop");
     await t.saveSlots({ ...SLOTS, agent: "codex", agentComputer: "cmp_PRIMARY" });
     await t.ask();
     // The newest Run is first.
     expect((await t.bot.listCodingRuns()).map((r) => r.computerId)).toEqual(["cmp_PRIMARY", "cmp_SECOND"]);
+    // A choice on the same Computer stays off when the User changes a different switch.
+    await setAgentEnabled(t.db, "user_1", "cmp_PRIMARY", "codex", false);
+    await setAgentEnabled(t.db, "user_1", "cmp_PRIMARY", "claude-code", false);
+    await setAgentEnabled(t.db, "user_1", "cmp_PRIMARY", "claude-code", true);
+    expect((await t.ask()).problem).toEqual({ code: "agent_computer", agent: "codex", reason: "off" });
+    await expect(t.bot.startCodingRun({ agent: "codex", executor: "computer", prompt: "Check" })).rejects.toThrow(
+      "off",
+    );
     // The User removes the second account.
     await t.saveSlots({ ...SLOTS, agent: "codex", agentComputer: "cmp_SECOND" });
     await expect(t.bot.setBrain({ agent: "agy", agentComputer: "cmp_SECOND" })).rejects.toThrow("needs a Desktop");
@@ -455,5 +548,209 @@ describe("The options of the Model picker", () => {
     // A different computer changes no setting, and gives no folder of the first one.
     await run({ agent: "codex", agentComputer: B });
     expect(t.sessions.at(-1)!.payload["projectDir"]).toMatch(/^@bot\//);
+  });
+});
+
+function folderService() {
+  const { d1, binding } = fakeD1();
+  d1.exec(`INSERT INTO user (id,name,email,email_verified,created_at,updated_at)
+    VALUES ('user_1','A','a@example.com',1,1,1);
+    INSERT INTO computers (id,user_id,provider,external_id,name,status,created_at,folder)
+    VALUES ('cmp_1','user_1','instabox','m_1','box','running',1,'site')`);
+  return new ComputerService({
+    db: binding as unknown as D1Database,
+    userId: "user_1",
+    baseUrl: INSTABOX,
+    kv: { get: async () => null } as unknown as KVNamespace,
+    apiKey: async () => KEY,
+    fetch: createFakeInstabox({ apiKey: KEY }).fetch,
+  });
+}
+
+it("starts a replacement Computer without the previous Bot folders", async () => {
+  const service = folderService();
+  await service.remove("cmp_1");
+  const replacement = await service.create();
+  expect((await service.describe("shop"))?.folder).toBe("work");
+  expect(replacement.legacyBotFolders).toBe(false);
+  expect(replacement.folders?.[0]?.id).not.toBe("work");
+  const added = await service.editFolder(
+    {
+      action: "add-folder",
+      account: "PRIMARY",
+      folder: "docs",
+      computerId: replacement.computer!.id,
+      folderRevision: 0,
+    },
+    async () => [{ name: "Chief of Staff", legacy: "shop", paths: [] }],
+  );
+  expect(added.folders?.map((f) => f.path)).toEqual(["work", "docs"]);
+});
+
+it("refuses stale edits after a replacement, path reuse, or revision change", async () => {
+  const service = folderService();
+  const request = {
+    action: "remove-folder" as const,
+    account: "PRIMARY",
+    folder: "site",
+    computerId: "cmp_1",
+    folderId: "site",
+    folderRevision: 0,
+  };
+  const unused = async () => [];
+  await expect(service.editFolder({ ...request, computerId: "cmp_old" }, unused)).rejects.toThrow("Refresh");
+  await service.editFolder(request, unused);
+  await service.editFolder(
+    { action: "add-folder", account: "PRIMARY", folder: "site", computerId: "cmp_1", folderRevision: 1 },
+    unused,
+  );
+  await expect(service.editFolder({ ...request, folderRevision: 2 }, unused)).rejects.toThrow("Refresh");
+  const folderId = (await service.view(false)).folders![0]!.id;
+  await expect(service.editFolder({ ...request, folderId }, unused)).rejects.toThrow("Refresh");
+  expect((await service.describe())?.folder).toBe("site");
+});
+
+it("preserves a folder if a Run starts after the active list was read", async () => {
+  const service = folderService();
+  const before = await service.describe();
+  let started = false;
+  await expect(
+    service.editFolder(
+      {
+        action: "remove-folder",
+        account: "PRIMARY",
+        folder: "site",
+        computerId: "cmp_1",
+        folderRevision: 0,
+        folderId: "site",
+      },
+      async () => {
+        if (started) return [{ name: "Chief of Staff", paths: ["site/docs"] }];
+        await before!.confirm();
+        started = true;
+        return [];
+      },
+    ),
+  ).rejects.toThrow("Chief of Staff");
+  expect((await service.view(false)).folders).toMatchObject([{ path: "site" }]);
+  await service.editFolder(
+    {
+      action: "folder",
+      account: "PRIMARY",
+      folder: "new",
+      previous: "site",
+      computerId: "cmp_1",
+      folderRevision: 1,
+      folderId: "site",
+    },
+    async () => [],
+  );
+  await expect(before!.confirm()).rejects.toThrow();
+});
+
+it("keeps the original Working folders and follows a change by ID until removal", async () => {
+  const service = folderService();
+  const legacy = async () => [{ name: "Chief of Staff", legacy: "shop", paths: [] }];
+  const target = { account: "PRIMARY", computerId: "cmp_1" };
+  const added = await service.editFolder(
+    { action: "add-folder", ...target, folderRevision: 0, folder: "docs" },
+    legacy,
+  );
+  expect(added.folders?.map((f) => f.path)).toEqual(["site", "shop", "docs"]);
+  await expect(
+    service.editFolder({ action: "add-folder", ...target, folderRevision: 1, folder: "site" }, legacy),
+  ).rejects.toThrow("already");
+  await service.editFolder(
+    { action: "folder", ...target, folderRevision: 1, folderId: "shop", folder: "shop/new", previous: "shop" },
+    legacy,
+  );
+  expect((await service.describe("shop"))?.folder).toBe("shop/new");
+  await service.editFolder(
+    { action: "remove-folder", ...target, folderRevision: 2, folderId: "shop", folder: "shop/new" },
+    legacy,
+  );
+  expect((await service.describe("shop"))?.folder).toBe("site");
+  await service.editFolder(
+    { action: "remove-folder", ...target, folderRevision: 3, folderId: "site", folder: "site" },
+    legacy,
+  );
+  expect((await service.describe())?.folder).toBe("docs");
+  await service.editFolder(
+    { action: "remove-folder", ...target, folderRevision: 4, folderId: added.folders![2]!.id, folder: "docs" },
+    legacy,
+  );
+  await expect(service.describe()).rejects.toMatchObject({ code: "folder_not_allowed" });
+});
+
+it("retries a failed Bot stop after unlinking, even after the User links another Computer", async () => {
+  const t = await world();
+  t.d1.exec(`INSERT INTO bots (id,user_id,slug,name,role) VALUES
+    ('bot_1','user_1','one','One','chief-of-staff'), ('bot_2','user_2','two','Two','chief-of-staff');
+    INSERT INTO computers (id,user_id,provider,external_id,name,status,created_at)
+    VALUES ('cmp_old','user_1','instabox','m_1','box','running',1),
+           ('cmp_other','user_2','instabox','m_2','box','running',1)`);
+  const alarms = new Map<string, { account: string; computerId: string }>();
+  Object.assign(t.hub, {
+    schedule: async (_delay: number, callback: string, payload: { account: string; computerId: string }) => {
+      expect(callback).toBe("continueComputerRemoval");
+      const id = crypto.randomUUID();
+      alarms.set(id, payload);
+      return { id };
+    },
+    cancelSchedule: async (id: string) => alarms.delete(id),
+  });
+  const stop = vi.spyOn(t.bot, "removeComputer").mockRejectedValueOnce(new Error("Bot unavailable"));
+  expect(await t.hub.removeComputer("PRIMARY", "cmp_other")).toBe(false);
+  expect(await t.hub.removeComputer("SECOND", "cmp_old")).toBe(false);
+  expect(stop).not.toHaveBeenCalled();
+  expect(alarms.size).toBe(0);
+  expect(await t.hub.removeComputer("PRIMARY", "cmp_old")).toBe(true);
+  expect(stop).toHaveBeenCalledExactlyOnceWith("cmp_old");
+  expect(alarms.size).toBe(1);
+  t.d1.exec(`INSERT INTO computers (id,user_id,provider,external_id,name,status,created_at)
+    VALUES ('cmp_new','user_1','instabox','m_1','box','running',2)`);
+  const [id, payload] = [...alarms.entries()][0]!;
+  alarms.delete(id);
+  await t.hub.continueComputerRemoval(payload);
+  expect(stop.mock.calls).toEqual([["cmp_old"], ["cmp_old"]]);
+  expect(alarms.size).toBe(0);
+  expect(t.d1.prepare("SELECT id FROM computers ORDER BY id").all()).toEqual([{ id: "cmp_new" }, { id: "cmp_other" }]);
+});
+
+it("reports an unlink failure to the User and keeps one retry during a D1 outage", async () => {
+  const t = await world();
+  t.d1.exec(`INSERT INTO computers (id,user_id,provider,external_id,name,status,created_at)
+    VALUES ('cmp_old','user_1','instabox','m_1','box','running',1);
+    CREATE TRIGGER unavailable BEFORE DELETE ON computers BEGIN SELECT RAISE(ABORT, 'D1 unavailable'); END;`);
+  const alarms: { account: string; computerId: string }[] = [];
+  Object.assign(t.hub, {
+    schedule: async (_delay: number, _callback: string, job: (typeof alarms)[number]) => {
+      alarms.push(job);
+      return { id: crypto.randomUUID() };
+    },
+    cancelSchedule: async () => alarms.pop(),
+  });
+  await expect(t.hub.removeComputer("PRIMARY", "cmp_old")).rejects.toThrow("D1 unavailable");
+  expect(alarms).toHaveLength(1);
+  await t.hub.continueComputerRemoval(alarms.shift()!);
+  expect(alarms).toHaveLength(1);
+  t.d1.exec("DROP TRIGGER unavailable");
+  await t.hub.continueComputerRemoval(alarms.shift()!);
+  expect(alarms).toHaveLength(0);
+  expect(t.d1.prepare("SELECT id FROM computers").all()).toEqual([]);
+});
+
+it("accepts a path alone only on a legacy Computer and allows a reset after folder replacement", async () => {
+  const t = await world();
+  t.d1.exec(`INSERT INTO computers (id,user_id,provider,external_id,name,status,created_at,folder)
+    VALUES ('cmp_old','user_1','instabox','m_1','box','running',1,'shop')`);
+  const old = { sandboxAccount: "PRIMARY", sandboxFolder: "shop" };
+  expect((await t.bot.updateSettings(old)).sandboxFolderIds).toEqual({ PRIMARY: "shop" });
+  t.d1.exec(`UPDATE computers SET folders = '[{"id":"new","path":"shop"}]'`);
+  await expect(t.bot.updateSettings(old)).rejects.toThrow("Choose a folder");
+  expect((await t.bot.getSettings()).sandboxFolderIds).toEqual({ PRIMARY: "shop" });
+  expect(await t.bot.updateSettings({ ...old, sandboxFolder: null })).toMatchObject({
+    sandboxFolders: {},
+    sandboxFolderIds: {},
   });
 });

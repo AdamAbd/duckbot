@@ -3,6 +3,7 @@ import {
   CODING_AGENT_LABELS,
   interactiveBrain,
   SandboxFolder,
+  selectedComputerFolder,
   settingsOnComputer,
   type BotSettings,
   type ComputerView,
@@ -72,6 +73,12 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
   const execution = chosen.execution;
   const account = chosen.sandboxAccount ?? "PRIMARY";
   const currentFolder = savedFolder(chosen);
+  const cloud = boxes.find((b) => (b.account ?? "PRIMARY") === account);
+  const slotCloud = agentOn?.kind === "cloud" ? boxes.find((b) => b.computer?.id === agentOn.id) : undefined;
+  const cloudPlaces = [
+    ...(execution === "computer" && cloud?.folders ? [cloud] : []),
+    ...(slotCloud?.folders && (execution !== "computer" || slotCloud !== cloud) ? [slotCloud] : []),
+  ];
   const sandboxFolder = draft ?? currentFolder;
   const folderValid = !sandboxFolder || SandboxFolder.safeParse(sandboxFolder).success;
   const options = [
@@ -204,7 +211,42 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
         />
       ))}
       {failed ? <Text className="text-sm text-destructive">Check folder access and try again.</Text> : null}
-      {execution === "computer" ? (
+      {cloudPlaces.map((place) => {
+        const target = place.account ?? "PRIMARY";
+        const name = place.computer!.name;
+        const allowed = place.folders!;
+        const saved = chosen.sandboxFolders?.[target];
+        const start = selectedComputerFolder(allowed, saved, chosen.sandboxFolderIds?.[target]);
+        const custom = place.legacyBotFolders && saved && !allowed.some((f) => f.path === saved) ? saved : null;
+        const selected = custom ?? start?.path;
+        return allowed.length ? (
+          <ChoiceSection
+            key={place.computer!.id}
+            legend={execution === "computer" && place === cloud ? "Folders" : `Folders on ${name}`}
+            options={[...(custom ? [custom] : []), ...allowed.map((f) => f.path)].map((path) => ({
+              title: path,
+              value: path,
+              disabled: update.isPending,
+              icon: <Icon as={Folder} className="size-4" />,
+              ...(path === selected ? { description: "Starts here" } : {}),
+            }))}
+            value={selected ?? ""}
+            onValueChange={(path) => {
+              const folder = allowed.find((f) => f.path === path);
+              if (!folder) return;
+              update.mutate(
+                { computerFolder: { account: target, folderId: folder.id, folder: path } },
+                { onError: () => void computers.refetch() },
+              );
+            }}
+          />
+        ) : (
+          <Text key={place.computer!.id} className="text-sm text-muted-foreground">
+            {`Add a folder on ${name} in Settings → Computers.`}
+          </Text>
+        );
+      })}
+      {execution === "computer" && !cloud?.folders ? (
         <Box className="flex flex-col gap-2">
           <TextField
             id="sandbox-folder"

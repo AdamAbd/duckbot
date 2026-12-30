@@ -113,6 +113,27 @@
       "when": 1798557657562,
       "tag": "0015_pending_hub_removal",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1798605073946,
+      "tag": "0016_computer_folders",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798605693150,
+      "tag": "0017_desktop_custom_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798606863421,
+      "tag": "0018_agent_switches",
+      "breakpoints": true
     }
   ]
 }

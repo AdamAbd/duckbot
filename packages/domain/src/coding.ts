@@ -242,6 +242,20 @@ export type ComputerColor = z.infer<typeof ComputerColor>;
 /** Absent: an older server, or a color of a newer one. */
 const computerColor = ComputerColor.optional().catch(undefined);
 
+export const ComputerName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^\p{Cc}]+$/u);
+export const EditComputer = z.object({
+  id: Id,
+  kind: z.enum(["desktop", "computer"]),
+  name: ComputerName,
+  color: ComputerColor,
+});
+export type EditComputer = z.infer<typeof EditComputer>;
+
 export const DesktopView = z.object({
   id: Id,
   name: z.string(),
@@ -256,6 +270,7 @@ export const DesktopView = z.object({
   folders: z.array(AllowedFolder),
   defaultFolder: z.string().optional(),
   foldersUpdatedAt: Timestamp.nullable(),
+  disabledAgents: z.array(CodingAgent).optional(),
   agents: z.array(DetectedAgent),
   agentsCheckedAt: Timestamp.nullable(),
   activeRuns: z.number().int().min(0),
@@ -274,10 +289,32 @@ export const SandboxFolder = z
 export function instaboxSecret(account = "PRIMARY") {
   return account === "PRIMARY" ? "INSTABOX_API_KEY" : "INSTABOX_API_KEY_" + SandboxAccount.parse(account);
 }
+export const ComputerFolders = z.array(z.object({ id: z.string(), path: SandboxFolder }));
+export type ComputerFolders = z.infer<typeof ComputerFolders>;
+
+/** A folder keeps its identity when its path changes. The first folder is the default. */
+export function selectedComputerFolder(folders: ComputerFolders, legacy?: string, id?: string) {
+  return folders.find((f) => f.id === (id ?? legacy)) ?? folders[0];
+}
+
+export function computerRunPath(botId: string, folder: string | null) {
+  const prefix = `~/duckbot/${botId.replace(/[^\w-]/g, "")}/`;
+  if (!folder?.startsWith(prefix)) return null;
+  // Older Runs can include a relative project path such as "./app".
+  return folder
+    .slice(prefix.length)
+    .split("/")
+    .filter((part) => part && part !== ".")
+    .join("/");
+}
+
 export const ComputerView = z.object({
   capabilities: ComputerCapabilities.optional(),
   account: SandboxAccount.optional(),
   folder: SandboxFolder.optional(),
+  folders: ComputerFolders.optional(),
+  folderRevision: z.number().int().min(0).optional(),
+  legacyBotFolders: z.boolean().optional(),
   /** True when the Instabox API key is in Vault. */
   hasKey: z.boolean(),
   status: ComputerStatus,
@@ -293,6 +330,7 @@ export const ComputerView = z.object({
     })
     .nullable(),
   /** Coding Agents found on the Computer (`agents.detect` equivalent). */
+  disabledAgents: z.array(CodingAgent).optional(),
   agents: z.array(DetectedAgent).default([]),
   checkedAt: Timestamp.nullable(),
 });
@@ -334,9 +372,22 @@ export const CodingRunsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
 
+const folderEdit = {
+  account: SandboxAccount,
+  computerId: Id,
+  folderRevision: z.number().int().min(0),
+  folder: SandboxFolder,
+};
+// A pre-migration folder can still have its original path as its ID.
+const folderId = z.string().min(1).max(200);
+
 export const ComputerAction = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("remove"), account: SandboxAccount, computerId: Id }),
+  z.object({ action: z.literal("agent"), id: Id, agent: CodingAgent, enabled: z.boolean() }),
   z.object({ action: z.literal("desktop-folder"), desktopId: Id, folder: z.string().min(1).max(1024) }),
-  z.object({ action: z.literal("folder"), account: SandboxAccount, folder: SandboxFolder }),
+  z.object({ action: z.literal("folder"), ...folderEdit, folderId, previous: SandboxFolder }),
+  z.object({ action: z.literal("add-folder"), ...folderEdit }),
+  z.object({ action: z.literal("remove-folder"), ...folderEdit, folderId }),
   z.object({ account: SandboxAccount.optional(), action: z.enum(["create", "wake", "pause"]) }),
   /** `wake: false` checks only a Computer that runs: a start can cost money. */
   z.object({ account: SandboxAccount.optional(), action: z.literal("detect"), wake: z.boolean().optional() }),

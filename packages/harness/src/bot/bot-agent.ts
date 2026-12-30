@@ -7,6 +7,7 @@ import {
   CHOOSE_ACCOUNT_TOOL,
   MCP_RUN_TOOL,
   type AccountQuestion,
+  type ComputerView,
   followsPreset,
   BotSettings,
   SetBotBrainInput,
@@ -50,7 +51,6 @@ import {
   instaboxSecret,
   interactiveBrain,
   settingsOnComputer,
-  type AgentPlace,
   type CodingAgent,
   withSavedComputer,
   modelKey,
@@ -264,10 +264,13 @@ interface UnreadSecretAnswer extends SecretAnswer {
   origin: RunOrigin;
 }
 
-/** The User selected a project, and the Coding Agent now runs on a different computer. */
-class ComputerChangedError extends Error {
-  constructor(readonly agent: CodingAgent | null) {
-    super("The computer changed. Choose the project again.");
+/** A project changed computers or the User turned off its Coding Agent. Ask for a choice. */
+class ComputerChoiceError extends Error {
+  constructor(
+    readonly agent: CodingAgent | null,
+    readonly reason: "changed" | "off" = "changed",
+  ) {
+    super(reason === "off" ? "Choose another coding agent." : "The computer changed. Choose the project again.");
   }
 }
 
@@ -619,11 +622,15 @@ export class BotAgent extends Agent<HarnessEnv> {
 
     /** One Computer of the User, and the folder that this Bot uses there. */
     const computerOf = async (computerId?: string) => {
-      const { sandboxFolders, sandboxAccount = "PRIMARY" } = this.settings();
+      const { sandboxFolders, sandboxFolderIds, sandboxAccount = "PRIMARY" } = this.settings();
       const place = computerId ? await agentPlace(this.env.DB, userId, computerId) : null;
       if (computerId && place?.kind !== "computer") return null;
       const account = place?.kind === "computer" ? place.account : sandboxAccount;
-      return { service: this.computerService(account), botFolder: sandboxFolders?.[account] };
+      return {
+        service: this.computerService(account),
+        botFolder: sandboxFolders?.[account],
+        folderId: sandboxFolderIds?.[account],
+      };
     };
     this.codingManager = new CodingRunManager({
       db: this.db,
@@ -634,19 +641,23 @@ export class BotAgent extends Agent<HarnessEnv> {
       approvals: () => this.approvals(),
       policy: () => this.settings().policy,
       review: (action, userRequest) => this.autoReview(this.settings(), action, userRequest),
+      agentEnabled: async (id, agent) => {
+        const place = await agentPlace(this.env.DB, userId, id);
+        return !!place && !place.disabledAgents.includes(agent);
+      },
       relay: async () => this.relayStub(),
       computer: {
         available: async (id) => (await (await computerOf(id))?.service.available()) ?? false,
         describe: async (id) => {
           const computer = await computerOf(id);
-          const found = await computer?.service.describe();
-          return found ? { ...found, folder: computer?.botFolder ?? found.folder } : null;
+          const info = await computer?.service.describe(computer.botFolder, computer.folderId);
+          return info && (!id || info.computerId === id) ? info : null;
         },
-        executor: async (id) => {
+        executor: async (id, pinnedFolder) => {
           const computer = await computerOf(id);
           const running = await computer?.service.ensureRunning();
           if (!running) return null;
-          const folder = computer?.botFolder ?? running.folder;
+          const folder = pinnedFolder ?? running.folder;
           return {
             computerId: running.computerId,
             name: running.name,
@@ -654,6 +665,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             executor: new ComputerExecutor({
               client: running.client,
               machineId: running.machineId,
+              linked: async () => (await agentPlace(this.env.DB, userId, running.computerId))?.kind === "computer",
               folder,
               botId,
               sink: this.coding(),
@@ -680,6 +692,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       },
       onApproval: async (approval) => {
         await this.scheduleExpiry(approval.id, new Date(approval.expiresAt));
+        if (this.approvals().get(approval.id)?.status !== "pending") return;
         this.broadcastApproval(approval.id, "pending", approval.runId);
         void this.logActivity({
           kind: "approval",
@@ -1052,8 +1065,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         },
       });
     } catch (error) {
-      if (error instanceof ComputerChangedError) {
-        active.problem = { code: "agent_computer", agent: error.agent, reason: "changed" };
+      if (error instanceof ComputerChoiceError) {
+        active.problem = { code: "agent_computer", agent: error.agent, reason: error.reason };
         this.emit(active, {
           type: EventType.RUN_ERROR,
           runId: active.runId,
@@ -2294,7 +2307,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const brain = resolveBrain(slots, settings.brain);
     const { agent, agentComputer, claude, codex } = interactiveBrain(slots, settings.brain);
     // The slot decides where its Coding Agent runs. Without a computer in the slot, `Runs on` does, as before M36.
-    let place: AgentPlace | "removed" | "unknown" | null = null;
+    let place: Awaited<ReturnType<typeof agentPlace>> | "removed" | "unknown" = null;
     if (agentComputer && origin === "user") {
       place = await agentPlace(this.env.DB, this.ids.userId, agentComputer).then(
         (found) => found ?? "removed",
@@ -2309,12 +2322,29 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (place && typeof place === "object") Object.assign(settings, settingsOnComputer(settings, place));
     if (project) {
       if (lost || settings.execution !== "desktop" || (settings.desktopId && settings.desktopId !== project.desktopId))
-        throw new ComputerChangedError(agent ?? null);
+        throw new ComputerChoiceError(agent ?? null);
       if (project.folder !== settings.workingFolder) settings.projectTask = project.task;
       settings.desktopId = project.desktopId;
       settings.workingFolder = project.folder || null;
     }
     if (place === "removed") noComputer();
+    let unpinnedComputer: ComputerView | undefined;
+    // Turning off a Coding Agent is an explicit choice. Never use a BYOK Model for this message.
+    if (agent && origin === "user" && !lost) {
+      if (place && typeof place === "object") {
+        if (place.disabledAgents.includes(agent)) throw new ComputerChoiceError(agent, "off");
+      } else if (settings.execution === "desktop") {
+        const id = settings.desktopId ?? (await this.relayStub().pickDesktop());
+        if (id) {
+          settings.desktopId = id;
+          if ((await agentPlace(this.env.DB, this.ids.userId, id))?.disabledAgents.includes(agent))
+            throw new ComputerChoiceError(agent, "off");
+        }
+      } else if (settings.execution === "computer") {
+        unpinnedComputer = await this.computerService(settings.sandboxAccount).view(false);
+        if (unpinnedComputer.disabledAgents?.includes(agent)) throw new ComputerChoiceError(agent, "off");
+      }
+    }
     if (
       agent &&
       !lost &&
@@ -2341,7 +2371,7 @@ export class BotAgent extends Agent<HarnessEnv> {
                 (await hub.listSecrets()).some((k) => k.name === "ANTHROPIC_API_KEY" && k.available)) &&
               canChatOnDesktop(desktop, agent, settings.workingFolder, localLogin);
           } else if (agent !== "agy" && agent !== "opencode") {
-            const view = await this.computerService(settings.sandboxAccount).view(false);
+            const view = unpinnedComputer ?? (await this.computerService(settings.sandboxAccount).view(false));
             // Without its key, a second account and its Computer are not in the list of the User.
             if (!view.computer || (!view.hasKey && view.account !== "PRIMARY")) noComputer();
             ready =
@@ -3185,15 +3215,24 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private async updateSettingsImpl(raw: unknown): Promise<BotSettings> {
-    const { projectFolder, ...input } = UpdateBotSettingsInput.parse(raw);
+    const { projectFolder, computerFolder, sandboxFolder, ...input } = UpdateBotSettingsInput.parse(raw);
+    const path = computerFolder?.folder ?? sandboxFolder;
+    const account = computerFolder?.account ?? input.sandboxAccount ?? this.settings().sandboxAccount ?? "PRIMARY";
+    const folderId = path ? await this.computerService(account).folderId(path, computerFolder?.folderId) : null;
+    if (path && !folderId) throw codedError("conflict", "Choose a folder from this Computer.");
     const current = this.settings();
     // The Desktop of `Runs on` has its folder in `workingFolder`.
     const own = projectFolder && projectFolder.desktopId === (input.desktopId ?? current.desktopId);
     if (own) input.workingFolder = projectFolder.folder;
     const sandboxFolders = { ...current.sandboxFolders };
-    const account = input.sandboxAccount ?? current.sandboxAccount ?? "PRIMARY";
-    if (input.sandboxFolder === null) delete sandboxFolders[account];
-    else if (input.sandboxFolder) sandboxFolders[account] = input.sandboxFolder;
+    const sandboxFolderIds = { ...current.sandboxFolderIds };
+    if (path === null) {
+      delete sandboxFolders[account];
+      delete sandboxFolderIds[account];
+    } else if (path && folderId) {
+      sandboxFolders[account] = path;
+      sandboxFolderIds[account] = folderId;
+    }
     const projectFolders = { ...current.projectFolders };
     if (current.desktopId && current.workingFolder) projectFolders[current.desktopId] = current.workingFolder;
     const desktopId = input.desktopId === undefined ? current.desktopId : input.desktopId;
@@ -3229,7 +3268,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
       appAccountChoices: { ...this.settings().appAccountChoices, ...input.appAccountChoices },
       projectFolders,
-      sandboxFolders,
+      ...(path !== undefined ? { sandboxFolders, sandboxFolderIds } : {}),
       workingFolder: workingFolder ?? null,
       projectTask:
         projectFolder || input.workingFolder !== undefined || desktopId !== current.desktopId
@@ -4009,6 +4048,14 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.deletion) return { caughtUp: 0 };
     const result = await this.proactivity().catchUp();
     return { caughtUp: result.caughtUp.length };
+  }
+
+  async removeComputer(id: string) {
+    const stops = this.coding().removeComputer(id);
+    if (stops.length)
+      void this.keepAliveWhile(async () => {
+        await Promise.all(stops);
+      });
   }
 
   async listCodingRuns(limit: number | "active" = 50) {

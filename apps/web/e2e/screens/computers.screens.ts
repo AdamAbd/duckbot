@@ -96,7 +96,7 @@ describe("Computers and Coding Agents", () => {
     await until(async () => (await s.api.getComputers()).desktops.every((d) => d.presence === "offline"));
     await s.shoot("06-computers-and-coding-agents", "computers-problems", {
       path: settings("computers"),
-      ready: `${hasText("Offline since")} && ${hasText("Key was rejected")}`,
+      ready: `${hasText("Last seen")} && ${hasText("Key was rejected")}`,
     });
     s.expectComplete();
   });

@@ -1,12 +1,17 @@
 import {
   availableCapabilities,
   ComputerColor,
+  ComputerFolders,
+  selectedComputerFolder,
+  type ComputerAction,
   DEFAULT_COMPUTER_AUTO_PAUSE_MINUTES,
   type ComputerStatus,
   type ComputerView,
   type DetectedAgent,
 } from "@duckbot/domain";
+import { ExecutorError } from "../coding/executors";
 import { logEvent } from "../observability/log";
+import { disabledAgents } from "./agent-place";
 import { freeColor } from "./computer-color";
 import { computerStatusOf, InstaboxClient, InstaboxError, isKeyRejected } from "./instabox";
 import { detectScript, parseDetect } from "../coding/vendors";
@@ -31,6 +36,9 @@ export interface ComputerServiceDeps {
 }
 
 interface ComputerRow {
+  disabled_agents: string;
+  folders: string | null;
+  folder_revision: number;
   folder: string;
   id: string;
   external_id: string;
@@ -41,7 +49,23 @@ interface ComputerRow {
   created_at: number;
 }
 
+type FolderChange = Extract<ComputerAction, { action: "folder" | "add-folder" | "remove-folder" }>;
+type FolderUse = { name: string; paths: string[]; legacy?: string };
+
+function folderList(row: ComputerRow) {
+  const path = row.folder ?? "work";
+  return row.folders ? ComputerFolders.parse(JSON.parse(row.folders)) : [{ id: path, path }];
+}
+
 const TEMPLATES = ["universal", "agent-browser"];
+
+export async function unlinkComputer(db: D1Database, userId: string, account: string, id: string): Promise<boolean> {
+  const result = await db
+    .prepare("DELETE FROM computers WHERE user_id=?1 AND account=?2 AND id=?3")
+    .bind(userId, account, id)
+    .run();
+  return result.meta.changes > 0;
+}
 
 export class ComputerService {
   constructor(private readonly d: ComputerServiceDeps) {}
@@ -57,6 +81,11 @@ export class ComputerService {
         .bind(this.d.userId, this.d.account ?? "PRIMARY")
         .first<ComputerRow>()) ?? null
     );
+  }
+
+  /** Unlink the exact Computer. Its machine, files and key stay with the User. */
+  async remove(id: string): Promise<boolean> {
+    return unlinkComputer(this.d.db, this.d.userId, this.d.account ?? "PRIMARY", id);
   }
 
   private async setStatus(id: string, status: string): Promise<void> {
@@ -89,12 +118,21 @@ export class ComputerService {
         problem = isKeyRejected(error) ? "key_rejected" : "unreachable";
       }
     }
-    const cached = await this.d.kv
-      .get<{ agents: DetectedAgent[]; checkedAt: string }>(this.agentsKey(), "json")
+    const saved = await this.d.kv
+      .get<{ computerId?: string; agents: DetectedAgent[]; checkedAt: string }>(this.agentsKey(), "json")
       .catch(() => null);
+    // Older checks lack an ID. Never use a check from before this link.
+    const cached =
+      row && saved && (saved.computerId ? saved.computerId === row.id : Date.parse(saved.checkedAt) > row.created_at)
+        ? saved
+        : null;
+    const folders = row ? folderList(row) : [];
     return {
       account: this.d.account ?? "PRIMARY",
-      folder: row?.folder ?? "work",
+      folder: row ? folders[0]?.path : "work",
+      folders,
+      folderRevision: row?.folder_revision,
+      legacyBotFolders: !!row && !row.folders,
       hasKey: client !== null,
       capabilities: availableCapabilities(),
       status,
@@ -108,6 +146,7 @@ export class ComputerService {
             createdAt: new Date(row.created_at).toISOString(),
           }
         : null,
+      disabledAgents: disabledAgents(row?.disabled_agents),
       agents: cached?.agents ?? [],
       checkedAt: cached?.checkedAt ?? null,
     };
@@ -173,7 +212,7 @@ export class ComputerService {
   private async record(machineId: string, name: string, status: ComputerStatus, minutes: number) {
     const result = await this.d.db
       .prepare(
-        `INSERT INTO computers (id,user_id,provider,external_id,name,status,auto_pause_minutes,created_at,account,color) SELECT ?1,?2,'instabox',?3,?4,?5,?6,?7,?8,${freeColor("?2")} WHERE NOT EXISTS (SELECT 1 FROM computers WHERE user_id = ?2 AND account = ?8)`,
+        `INSERT INTO computers (id,user_id,provider,external_id,name,status,auto_pause_minutes,created_at,account,color,folders) SELECT ?1,?2,'instabox',?3,?4,?5,?6,?7,?8,${freeColor("?2")},?9 WHERE NOT EXISTS (SELECT 1 FROM computers WHERE user_id = ?2 AND account = ?8)`,
       )
       .bind(
         `cmp_${crypto.randomUUID()}`,
@@ -184,20 +223,62 @@ export class ComputerService {
         minutes,
         this.now(),
         this.d.account ?? "PRIMARY",
+        JSON.stringify([{ id: crypto.randomUUID(), path: "work" }]),
       )
       .run();
     if (result.meta.changes === 0) throw new Error("[conflict] You already have a Computer");
   }
 
-  async setFolder(folder: string) {
+  /** Read the revision before the active Runs. A new Run must change it before launch. */
+  async editFolder(input: FolderChange, usage: (computerId: string, legacy: boolean) => Promise<FolderUse[]>) {
     const row = await this.row();
-    if (!row) throw new Error("[conflict] Link a Sandbox first");
-    await this.d.db
-      .prepare("UPDATE computers SET folder=?1 WHERE user_id=?2 AND id=?3")
-      .bind(folder, this.d.userId, row.id)
+    if (!row) throw new Error("[conflict] Link a Computer first");
+    if (row.id !== input.computerId || row.folder_revision !== input.folderRevision)
+      throw new Error("[conflict] The Computer or folders changed. Refresh Computers.");
+    const folders = folderList(row);
+    const bots = await usage(row.id, !row.folders);
+    // Before the first edit, a Bot can have its own Working folder outside the default.
+    if (!row.folders)
+      for (const { legacy } of bots) {
+        if (legacy && !folders.some((f) => f.path === legacy)) folders.push({ id: legacy, path: legacy });
+      }
+    const target =
+      input.action === "remove-folder" ? input.folder : input.action === "folder" ? input.previous : undefined;
+    const check = (users: FolderUse[]) => {
+      if (!target) return;
+      const busy = users.find((b) => b.paths.some((path) => path === target || path.startsWith(target + "/")));
+      if (busy) throw new Error("[conflict] In use by " + busy.name + ". Stop the Run first.");
+    };
+    check(bots);
+    if (input.action !== "remove-folder" && folders.some((f) => f.path === input.folder))
+      throw new Error("[conflict] This folder is already in the list.");
+    if (input.action !== "add-folder") {
+      const index = folders.findIndex((f) => f.id === input.folderId && f.path === target);
+      if (index === -1) throw new Error("[conflict] The folder changed. Refresh Computers.");
+      if (input.action === "remove-folder") folders.splice(index, 1);
+      else folders[index]!.path = input.folder;
+    } else folders.push({ id: crypto.randomUUID(), path: input.folder });
+    const result = await this.d.db
+      .prepare(
+        "UPDATE computers SET folder=?1, folders=?2, folder_revision=folder_revision+1 WHERE user_id=?3 AND id=?4 AND folder_revision=?5",
+      )
+      .bind(folders[0]?.path ?? "work", JSON.stringify(folders), this.d.userId, row.id, row.folder_revision)
       .run();
+    if (!result.meta.changes) {
+      check(await usage(row.id, false));
+      throw new Error("[conflict] A Run started or the folders changed. Refresh Computers.");
+    }
     return this.view(false);
   }
+
+  async folderId(path: string, expectedId: string | undefined) {
+    const row = await this.row();
+    if (!row) return;
+    // Only legacy Computers accept a path alone. A new folder can reuse a removed folder's path.
+    if (row.folders !== null && expectedId === undefined) return;
+    return folderList(row).find((f) => f.path === path && (expectedId === undefined || f.id === expectedId))?.id;
+  }
+
   async wake(): Promise<ComputerView> {
     if (!(await this.ensureRunning())) throw new Error("[conflict] The Computer is not ready. Check its status.");
     return this.view(false);
@@ -228,7 +309,10 @@ export class ComputerService {
       throw new Error("[conflict] The Computer could not check Coding Agents. Try again.");
     }
     const agents = parseDetect(res.stdout) as DetectedAgent[];
-    await this.d.kv.put(this.agentsKey(), JSON.stringify({ agents, checkedAt: new Date(this.now()).toISOString() }));
+    await this.d.kv.put(
+      this.agentsKey(),
+      JSON.stringify({ computerId: running.computerId, agents, checkedAt: new Date(this.now()).toISOString() }),
+    );
     return this.view();
   }
 
@@ -256,9 +340,31 @@ export class ComputerService {
   }
 
   /** Name and folder of the Computer (no network call, no wake). */
-  async describe(): Promise<{ computerId: string; name: string; folder: string } | null> {
+  async describe(legacy?: string, id?: string) {
     const row = await this.row();
-    return row && { computerId: row.id, name: row.name, folder: row.folder ?? "work" };
+    if (!row) return null;
+    const folder = !row.folders && legacy ? legacy : selectedComputerFolder(folderList(row), legacy, id)?.path;
+    if (!folder) throw new ExecutorError("folder_not_allowed", "Add a folder to this Computer first.");
+    return {
+      computerId: row.id,
+      name: row.name,
+      folder,
+      // The Bot has already saved a starting Run. An edit either sees it, loses the revision
+      // check, or wins first. In that last case, never launch with the old list.
+      confirm: async () => {
+        const result = await this.d.db
+          .prepare(
+            "UPDATE computers SET folder_revision=folder_revision+1 WHERE user_id=?1 AND id=?2 AND folders IS ?3 AND folder=?4",
+          )
+          .bind(this.d.userId, row.id, row.folders, row.folder)
+          .run();
+        if (!result.meta.changes)
+          throw new ExecutorError(
+            "folder_not_allowed",
+            "The Computer folders changed. Check the folder and try again.",
+          );
+      },
+    };
   }
 
   /** A Computer exists and the key is saved (no network call, no wake). */

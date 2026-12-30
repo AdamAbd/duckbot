@@ -26,6 +26,8 @@ export interface ComputerExecutorOptions {
   folder?: string;
   botId: string;
   sink: ExecutorSink;
+  /** Check the link before accepting a batch, even if the removal RPC has not arrived. */
+  linked?: () => Promise<boolean>;
   /** Poll interval (ms). Tests use a short one. */
   pollMs?: number;
   sleep?: (ms: number) => Promise<void>;
@@ -52,12 +54,22 @@ export function safeComputerDir(dir: string | null): string | null {
   if (dir.startsWith("/") || clean.split("/").some((p) => p === ".." || p === "") || !/^[\w./-]{1,200}$/.test(clean)) {
     throw new ExecutorError("folder_not_allowed", "Use a folder inside the Bot's working directory");
   }
-  return clean;
+  return (
+    clean
+      .split("/")
+      .filter((part) => part !== ".")
+      .join("/") || null
+  );
+}
+
+function computerProject(folder: string | null, projectDir: string | null) {
+  const subfolder = safeComputerDir(projectDir);
+  return safeComputerDir([folder, subfolder].filter(Boolean).join("/")) ?? "work";
 }
 
 /** The project folder of a Run, for display. It is the folder that `start()` uses. */
 export function computerFolder(botId: string, folder: string | null, projectDir: string | null): string {
-  return `~/duckbot/${botId.replace(/[^\w-]/g, "")}/${[folder, projectDir].filter(Boolean).join("/") || "work"}`;
+  return `~/duckbot/${botId.replace(/[^\w-]/g, "")}/${computerProject(folder, projectDir)}`;
 }
 
 /** Does a Coding Agent Run get its own worktree and branch? Private chat in the default folder does not. */
@@ -65,8 +77,7 @@ export function isolatedOnComputer(
   run: { privateChat?: boolean; projectDir?: string | null },
   folder: string | null,
 ): boolean {
-  const project = [folder, run.projectDir].filter(Boolean).join("/");
-  return !run.privateChat || (project !== "" && project !== "work");
+  return !run.privateChat || computerProject(folder, run.projectDir ?? null) !== "work";
 }
 
 export class ComputerExecutor implements CodingExecutor {
@@ -86,8 +97,8 @@ export class ComputerExecutor implements CodingExecutor {
   async start(req: ExecutorStart): Promise<{ worktree: string | null; branch: string | null }> {
     const B = this.base();
     const run = req.runId.replace(/[^\w-]/g, "");
-    const project = safeComputerDir([this.o.folder, req.projectDir].filter(Boolean).join("/"));
-    const P = project ? `${B}/${project}` : `${B}/work`;
+    const project = computerProject(this.o.folder ?? null, req.projectDir);
+    const P = `${B}/${project}`;
     const git = "git -c user.name='Duck Bot' -c user.email=bot@duckbot.local";
     const isAgent = req.kind === "coding-agent" && req.agent;
     const isolate = isAgent && isolatedOnComputer(req, this.o.folder ?? null);
@@ -99,10 +110,17 @@ export class ComputerExecutor implements CodingExecutor {
       "set -e",
       // Exported: the background `sh -c` below reads $B.
       `export B=${B}`,
-      `mkdir -p "$B/work" "$B/runs"`,
+      // Check each component before creating children. Never follow a link left by a previous Run.
+      `for D in "$HOME/duckbot" "$B" "$B/runs" "$B/scripts"; do [ ! -L "$D" ] || exit 78; done`,
+      `mkdir -p "$B/runs"`,
+      `cd -P "$B"`,
+      `for D in ${project.split("/").map(shQuote).join(" ")}; do`,
+      `  [ ! -L "$D" ] || exit 78`,
+      `  mkdir -p -- "$D"`,
+      `  cd -P "./$D"`,
+      `done`,
       `P=${P}`,
-      `mkdir -p "$P"`,
-      `cd "$P"`,
+      `[ "$(pwd -P)" = "$P" ] || exit 78`,
     ];
     if (req.file) {
       lines.push(`mkdir -p "$B/scripts"`, `printf '%s' ${shQuote(req.file.content)} > "$B/scripts/${run}.sh"`);
@@ -132,6 +150,7 @@ export class ComputerExecutor implements CodingExecutor {
       envs: req.env,
       timeoutSeconds: 120,
     });
+    if (res.exitCode === 78) throw new ExecutorError("folder_not_allowed", "Use a folder inside the Bot directory.");
     if (res.exitCode !== 0) {
       logEvent("warn", "computer.start_failed", { runId: req.runId, code: String(res.exitCode) });
       throw new ExecutorError(isAgent ? "not_a_git_repo" : "internal", "The Computer could not start this Run");
@@ -173,6 +192,7 @@ export class ComputerExecutor implements CodingExecutor {
   async cancel(runId: string, reason: "user" | "pause_all" | "budget" | "revoked"): Promise<void> {
     const a = this.active.get(runId);
     if (a) a.cancelled = reason;
+    if (reason === "revoked") this.active.delete(runId);
     const B = this.base();
     const run = runId.replace(/[^\w-]/g, "");
     const pid = `"$B/runs/${run}.pid"`;
@@ -237,8 +257,19 @@ export class ComputerExecutor implements CodingExecutor {
         await this.sleep(this.o.pollMs ?? 1000);
         continue;
       }
+      if (!this.active.has(runId)) return;
       const [first = "", b64 = ""] = res.stdout.split("\n");
       const exit = first.startsWith("X:") ? first.slice(2).trim() : "-";
+      if ((b64 || exit !== "-") && this.o.linked && !(await this.o.linked())) {
+        if (!this.active.has(runId)) return;
+        await this.o.sink.done(runId, {
+          status: "cancelled",
+          summary: "This Computer was removed. Choose another computer.",
+        });
+        await this.cancel(runId, "revoked").catch(() => logEvent("warn", "coding.cancel_failed", { runId }));
+        return;
+      }
+      if (!this.active.has(runId)) return;
       const bytes = b64 ? Uint8Array.from(atob(b64.trim()), (c) => c.charCodeAt(0)) : new Uint8Array();
       a.offset += bytes.length;
       const durationMs = Date.now() - a.startedAt;
@@ -252,6 +283,7 @@ export class ComputerExecutor implements CodingExecutor {
         progressAt = durationMs + 30000;
       }
       for (const line of a.lines.push(bytes)) await Promise.all(this.emitLine(runId, a, line));
+      if (!this.active.has(runId)) return;
       if (exit !== "-" && bytes.length < POLL_CHUNK) {
         for (const line of a.lines.flush()) await Promise.all(this.emitLine(runId, a, line));
         await this.finish(runId, a, Number(exit));

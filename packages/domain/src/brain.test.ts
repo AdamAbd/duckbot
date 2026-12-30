@@ -18,7 +18,7 @@ import {
   withSavedComputer,
 } from "./brain";
 import { settingsOnComputer } from "./bot";
-import { ComputerAction } from "./coding";
+import { ComputerAction, computerRunPath } from "./coding";
 const main = { model: { vendor: "openai", model: "demo" }, effort: "medium" } as const;
 const slots = ModelSlots.parse({
   main,
@@ -37,7 +37,12 @@ it("inherits the interactive default until a Bot selects its own Main model", ()
 it.each(["/Users", "../bad", "app/../bad", "runs/temp", "x;ls", "a//b"])(
   "refuses unsafe Sandbox folder %s",
   (folder) => {
-    expect(ComputerAction.safeParse({ action: "folder", folder, account: "SECOND" }).success).toBe(false);
+    const target = { computerId: "cmp_1", folderId: "work", folderRevision: 0, account: "SECOND", previous: "work" };
+    for (const action of ["add-folder", "folder", "remove-folder"])
+      expect(ComputerAction.safeParse({ ...target, action, folder }).success).toBe(false);
+    expect(ComputerAction.safeParse({ ...target, action: "folder", folder: "valid", previous: folder }).success).toBe(
+      false,
+    );
   },
 );
 
@@ -209,4 +214,22 @@ it("uses only the folder that the User saved for the computer of the slot", () =
     sandboxAccount: "SECOND",
     workingFolder: null,
   });
+});
+
+it("matches a Run saved with a relative path to the folder in use", () => {
+  expect(computerRunPath("bot", "~/duckbot/bot/work/./app")).toBe("work/app");
+});
+
+it("requires a current Computer, folder and revision for removal", () => {
+  const target = {
+    action: "remove-folder",
+    account: "PRIMARY",
+    folder: "work",
+    computerId: "cmp_1",
+    folderId: "work",
+    folderRevision: 0,
+  };
+  expect(ComputerAction.safeParse(target).success).toBe(true);
+  for (const field of ["folderId", "folderRevision", "computerId"])
+    expect(ComputerAction.safeParse({ ...target, [field]: undefined }).success).toBe(false);
 });

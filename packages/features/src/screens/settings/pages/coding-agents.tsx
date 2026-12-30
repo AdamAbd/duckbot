@@ -85,7 +85,13 @@ export function CodingAgents({
               key={`${agent}/${computer.id}`}
               logo={<Logo app={AGENT_LOGOS[agent]} name={CODING_AGENT_LABELS[agent]} size={20} />}
               title={CODING_AGENT_LABELS[agent]}
-              description={<ComputerLabel name={computer.name} color={computer.color} state={computer.state} />}
+              description={
+                <ComputerLabel
+                  name={computer.name}
+                  color={computer.color}
+                  state={computer.disabledAgents?.includes(agent) ? "Off" : computer.state}
+                />
+              }
               onOpen={() => onOpenAgent(agent, computer.id)}
             />
           ))}
@@ -203,7 +209,9 @@ export function CodingAgentPage({
               id: computer.id,
               ...(computer.color ? { media: <ComputerDot color={computer.color} /> } : {}),
               title: computer.name,
-              description: [computer.state, signInText(found)].filter(Boolean).join(" · "),
+              description: [computer.state, computer.disabledAgents?.includes(entry.agent) ? "Off" : signInText(found)]
+                .filter(Boolean)
+                .join(" · "),
               chevron: true,
               onSelect: onOpenComputers,
             },

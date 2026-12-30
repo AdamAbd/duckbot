@@ -2,6 +2,7 @@ import { BRIDGE_PING_FRAME, BRIDGE_PONG_FRAME, userHubName, type BridgeCommandNa
 import { getAgentByName } from "agents";
 import { DurableObject } from "cloudflare:workers";
 import type { BotAgent } from "../bot/bot-agent";
+import { saveReportedDevice } from "../computer/computer-color";
 import type { HarnessEnv } from "../env";
 import type { UserHub } from "../hub/user-hub";
 import { errorFields, logEvent } from "../observability/log";
@@ -51,11 +52,9 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
       },
       saveDevice: async (desktopId, name, platform) => {
         // Retry on the next connection if D1 is unavailable.
-        await env.DB.prepare(`UPDATE desktops SET name = COALESCE(?1, name), platform = COALESCE(?2, platform)
-          WHERE id = ?3 AND revoked_at IS NULL AND (name <> ?1 OR platform <> ?2)`)
-          .bind(name ?? null, platform ?? null, desktopId)
-          .run()
-          .catch((error: unknown) => logEvent("warn", "relay.device_failed", errorFields(error)));
+        await saveReportedDevice(env.DB, desktopId, name, platform).catch((error: unknown) =>
+          logEvent("warn", "relay.device_failed", errorFields(error)),
+        );
       },
       onDesktopOnline: async (botNames) => {
         for (const botName of botNames) {
@@ -141,8 +140,16 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
   }
 
   async getDesktop(desktopId: string) {
+    // The daemon reports its host name. Runs and Approvals use the name in Settings.
+    const userId = await this.userId();
+    if (!userId) return null;
+    const saved = await this.env.DB.prepare(
+      "SELECT name FROM desktops WHERE id = ?1 AND user_id = ?2 AND revoked_at IS NULL",
+    )
+      .bind(desktopId, userId)
+      .first<{ name: string }>();
     const desktop = this.core.getDesktop(desktopId);
-    return desktop ? this.withDefaultFolder(desktop) : null;
+    return saved && desktop ? this.withDefaultFolder({ ...desktop, name: saved.name }) : null;
   }
   private async withDefaultFolder(d: import("@duckbot/domain").DesktopView) {
     const folder = await this.ctx.storage.get<string>("folder:" + d.id);

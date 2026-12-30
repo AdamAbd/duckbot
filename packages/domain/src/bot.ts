@@ -43,6 +43,7 @@ export const BotSettings = z.object({
   /** Read-only list of Desktop folders allowed in the Desktop app. */
   desktopId: z.string().nullable().optional(),
   sandboxAccount: SandboxAccount.optional(),
+  sandboxFolderIds: z.record(SandboxAccount, z.string()).optional(),
   sandboxFolders: z.record(SandboxAccount, SandboxFolder).optional(),
   projectTask: z.string().optional(),
   projectFolders: z.record(z.string(), z.string()).optional(),
@@ -91,6 +92,10 @@ export const UpdateBotSettingsInput = z.object({
   desktopId: z.string().nullable().optional(),
   sandboxAccount: SandboxAccount.optional(),
   sandboxFolder: SandboxFolder.nullable().optional(),
+  /** Change the folder on one Computer without changing `Runs on`. */
+  computerFolder: z
+    .object({ account: SandboxAccount, folderId: z.string().min(1).max(200), folder: SandboxFolder })
+    .optional(),
   workingFolder: z.string().min(1).max(1024).nullable().optional(),
   /** The folder for a Coding Agent on the Desktop of its Model Slot. Null: private. It does not change `Runs on`. */
   projectFolder: z

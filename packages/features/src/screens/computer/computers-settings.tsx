@@ -33,6 +33,7 @@ import { ConfirmDialog, LoadingRows, Logo, RetryButton, TextField, errorMessage 
 import { useUnsaved } from "../settings/unsaved";
 import { AGENT_LOGOS, FOLDER_ERROR, AGENT_NAMES, AGENT_ORDER, needsPairAgain, useBridge } from "./bridge";
 import { useOneClick } from "./one-click";
+import { ComputerIcon } from "./name-color";
 import { PauseAllRuns } from "./pause-all";
 
 export const DESKTOP_SYSTEM = { macos: "macOS", windows: "Windows", linux: "Linux" };
@@ -50,22 +51,21 @@ export interface ComputersSettingsProps {
   onFixKey?: (account: string) => void;
 }
 
-/** `Offline since 08:15`, or the date when that was not today. */
+/** Add the date for earlier days in the User time zone. */
 export function presenceText(
   desktop: Pick<DesktopView, "presence" | "lastSeenAt">,
   timeZone: string,
   now = new Date(),
-  includeTime = false,
 ) {
   if (desktop.presence === "online") return "Online now";
-  if (desktop.presence === "asleep") return "Asleep";
+  const label = desktop.presence === "asleep" ? "Asleep since" : "Last seen";
   if (!desktop.lastSeenAt) return "Offline · Not connected yet";
   const seen = new Date(desktop.lastSeenAt);
   const day = (at: Date, year?: "numeric") =>
     new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", year }).format(at);
-  if (day(seen, "numeric") === day(now, "numeric")) return `Offline since ${hm(seen, timeZone)}`;
+  if (day(seen, "numeric") === day(now, "numeric")) return `${label} ${hm(seen, timeZone)}`;
   const sameYear = day(seen, "numeric").slice(-4) === day(now, "numeric").slice(-4);
-  return `Offline since ${day(seen, sameYear ? undefined : "numeric")}${includeTime ? " · " + hm(seen, timeZone) : ""}`;
+  return `${label} ${day(seen, sameYear ? undefined : "numeric")} · ${hm(seen, timeZone)}`;
 }
 
 /**
@@ -230,6 +230,7 @@ function agentRow(
     media: <Logo app={AGENT_LOGOS[agent]} name={AGENT_NAMES[agent]} />,
     title: AGENT_NAMES[agent],
   };
+  if (availability === "Off") return { ...base, description: "Off" };
   if (!found?.installed) return { ...base, description: "Not installed" };
   if (agent === "claude-code")
     return {
@@ -287,9 +288,14 @@ function DesktopSection({ desktop, onOpen }: { desktop: DesktopView; onOpen: Com
   const items: ListSectionItem[] = [
     {
       id: desktop.id,
-      media: <Icon as={Laptop} className="size-4" />,
+      media: <ComputerIcon color={desktop.color} />,
       title: onOpen ? (
-        <Button variant="link" size="sm" className="h-auto px-0" onClick={() => onOpen({ desktop: desktop.id })}>
+        <Button
+          variant="link"
+          size="sm"
+          className="h-auto max-w-full truncate px-0"
+          onClick={() => onOpen({ desktop: desktop.id })}
+        >
           {desktop.name}
         </Button>
       ) : (
@@ -298,8 +304,14 @@ function DesktopSection({ desktop, onOpen }: { desktop: DesktopView; onOpen: Com
       description: presence,
       value: DESKTOP_SYSTEM[desktop.platform],
       actions: (
-        <Button variant="outline" size="sm" aria-label={`Remove ${desktop.name}`} onClick={() => setConfirm(true)}>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`Remove ${desktop.name}`}
+          onClick={() => (onOpen ? onOpen({ desktop: desktop.id, remove: "1" }) : setConfirm(true))}
+        >
           Remove
+          {desktop.activeRuns ? " · Stops " + desktop.activeRuns + (desktop.activeRuns === 1 ? " Run" : " Runs") : ""}
         </Button>
       ),
     },
@@ -317,7 +329,13 @@ function DesktopSection({ desktop, onOpen }: { desktop: DesktopView; onOpen: Com
     ...AGENT_ORDER.map((a) =>
       agentRow(
         desktop.id,
-        desktop.presence === "online" ? "Ready" : desktop.presence === "asleep" ? "Asleep" : "Offline",
+        desktop.disabledAgents?.includes(a)
+          ? "Off"
+          : desktop.presence === "online"
+            ? "Ready"
+            : desktop.presence === "asleep"
+              ? "Asleep"
+              : "Offline",
         a,
         desktop.agents.find((x) => x.agent === a),
         () => {
@@ -384,9 +402,17 @@ export function InstaboxSection({
   const saved = view.folder ?? "work";
   const folder = draft ?? saved;
   const folderValid = SandboxFolder.safeParse(folder).success;
-  const { question } = useUnsaved(folder !== saved || machine !== "");
+  const { question, release } = useUnsaved(folder !== saved || machine !== "");
   const send = useOneClick(action);
-  const run = (a: "create" | "wake" | "pause" | "detect") => send({ action: a, account });
+  const connected = (result: ComputerView) => {
+    setMachine("");
+    if (result?.computer && onOpen) {
+      release();
+      onOpen({ computer: result.computer.id, edit: "name" });
+    }
+  };
+  const run = (a: "create" | "wake" | "pause" | "detect") =>
+    send({ action: a, account }, a === "create" ? connected : undefined);
   const reason = action.error instanceof ApiError ? action.error.details.reason : undefined;
   /** Instabox refused one more Computer. It stays while the User links one that already exists. */
   const [full, setFull] = useState(false);
@@ -444,13 +470,20 @@ export function InstaboxSection({
         items={[
           {
             id: "instabox",
-            media: <Icon as={Monitor} className="size-4" />,
-            title: view.computer ? (
+            media:
+              view.computer && !detail ? (
+                <ComputerIcon color={view.computer.color} cloud />
+              ) : (
+                <Icon as={Monitor} className="size-4" />
+              ),
+            title: detail ? (
+              "Power"
+            ) : view.computer ? (
               onOpen ? (
                 <Button
                   variant="link"
                   size="sm"
-                  className="h-auto px-0"
+                  className="h-auto max-w-full truncate px-0"
                   onClick={() => onOpen({ computer: view.computer!.id })}
                 >{`Instabox · ${view.computer.name}`}</Button>
               ) : (
@@ -477,7 +510,7 @@ export function InstaboxSection({
           },
         ]}
       />
-      {view.computer && !detail ? (
+      {view.computer && !detail && !view.folders ? (
         <Box className="flex flex-col gap-1.5">
           <TextField
             id={`folder-${account}`}
@@ -494,7 +527,20 @@ export function InstaboxSection({
                 disabled={action.isPending || !folderValid || folder === saved}
                 loading={running === "folder"}
                 loadingLabel="Saving…"
-                onClick={() => send({ action: "folder", account, folder }, () => setDraft(null))}
+                onClick={() =>
+                  send(
+                    {
+                      action: "folder",
+                      account,
+                      folder,
+                      computerId: view.computer!.id,
+                      folderRevision: view.folderRevision ?? 0,
+                      folderId: saved,
+                      previous: saved,
+                    },
+                    () => setDraft(null),
+                  )
+                }
               >
                 Save
               </Button>
@@ -522,9 +568,7 @@ export function InstaboxSection({
               loading={running === "attach"}
               loadingLabel="Linking…"
               onClick={() =>
-                send({ action: "attach", ...(view.account ? { account } : {}), machine: machine.trim() }, () =>
-                  setMachine(""),
-                )
+                send({ action: "attach", ...(view.account ? { account } : {}), machine: machine.trim() }, connected)
               }
             >
               Link Computer
@@ -555,13 +599,15 @@ export function InstaboxSection({
             ...view.agents.map((item) => ({
               id: item.agent,
               title: AGENT_NAMES[item.agent],
-              description: !item.installed
-                ? "Not installed"
-                : item.login === "signed_in"
-                  ? "Signed in"
-                  : item.login === "signed_out"
-                    ? "Not signed in"
-                    : "Installed",
+              description: view.disabledAgents?.includes(item.agent)
+                ? "Off"
+                : !item.installed
+                  ? "Not installed"
+                  : item.login === "signed_in"
+                    ? "Signed in"
+                    : item.login === "signed_out"
+                      ? "Not signed in"
+                      : "Installed",
             })),
           ]}
         />

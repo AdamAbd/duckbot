@@ -161,7 +161,7 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=custom`, `add=model` (one custom provider), `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, Skills, one vendor, and Models on a phone), `show` (Account, Apps, Usage, Models, and one vendor), `edit` (Account and Ways to sign in), `linkFailed`, `confirmed`, `confirmFailed`, `error`, and `error_description` (Ways to sign in and Where you're logged in), `app` (Apps), `skill`, `mcp`, `review`, `pair`, and `agent` with `computer` (Models). Computers also reads `desktop` and `computer`. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=custom`, `add=model` (one custom provider), `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, Skills, one vendor, and Models on a phone), `show` (Account, Apps, Usage, Models, and one vendor), `edit` (Account and Ways to sign in), `linkFailed`, `confirmed`, `confirmFailed`, `error`, and `error_description` (Ways to sign in and Where you're logged in), `app` (Apps), `skill`, `mcp`, `review`, `pair`, and `agent` with `computer` (Models). Computers also reads `desktop`, `computer`, and `edit=name`. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
 - `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
@@ -219,8 +219,8 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 - `?settings=computers&pair=desktop` — Desktop Pairing code entry dialog
 - `?settings=computers&add=cloud` — Connect Instabox with a BYOK Key. The page itself links an existing Computer
 - `?settings=computers&desktop=<id>` opens one Desktop. The User can stop a Run and see folders, Coding Agents, and information.
-- `?settings=computers&computer=<id>` opens one Computer. The page also has power and key controls. M39 adds `&edit=folder`.
-- `?settings=computers&desktop=<id>&edit=name` — Name and color. It opens after Pairing and from the details. A Computer uses `&computer=<id>` ([M40](../roadmap/phase-3-cli.md))
+- `?settings=computers&computer=<id>` opens one Computer. The page has power and key controls. The User can add, change, or remove a folder here.
+- `?settings=computers&desktop=<id>&edit=name` — Name and color. It opens after Pairing or a cloud connection. The User can open it again from the details. A Computer uses `&computer=<id>` ([M40](../roadmap/phase-3-cli.md))
 - `?settings=computers&desktop=<id>&remove=1` — Remove a computer. With active Runs, the button is `Stop Runs and remove`. A Computer uses `&computer=<id>`
 - `?settings=computers&desktop=<id>&add=folder` — Request a folder. `&allow=folder` confirms it on a trusted phone, and `&remove=folder` removes it ([M39](../roadmap/phase-3-cli.md))
 - `?settings=computers&desktop=<id>&add=agent` — Add a Coding Agent. `&agent=<agent>` shows its details, and `&remove=1` removes it ([M40](../roadmap/phase-3-cli.md))

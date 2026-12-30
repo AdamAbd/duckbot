@@ -622,9 +622,13 @@ export function createApiClient(options: ApiClientOptions) {
 
     // ---- M3: Desktops, Computer, Coding Agent Runs ----
     getComputers: (refresh = false) => call("getComputers", { query: { refresh: refresh ? "1" : undefined } }),
+    editComputer: (body: RouteBody<"editComputer">) => call("editComputer", { body }),
     computerAction: (
       action:
-        | Exclude<RouteBody<"computerAction">["action"], "attach" | "folder" | "desktop-folder">
+        | Exclude<
+            RouteBody<"computerAction">["action"],
+            "attach" | "folder" | "add-folder" | "remove-folder" | "desktop-folder" | "remove" | "agent"
+          >
         | RouteBody<"computerAction">,
     ) => call("computerAction", { body: typeof action === "string" ? { action } : action }),
     listDesktops: () => call("listDesktops"),
