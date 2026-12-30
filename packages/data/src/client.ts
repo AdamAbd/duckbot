@@ -486,6 +486,9 @@ export function createApiClient(options: ApiClientOptions) {
     activeWork: (bot: string) => call("activeWork", { params: { bot } }),
     stopRun: (bot: string, runId: string) => call("stopRun", { params: { bot, runId } }),
     pauseAll: () => call("pauseAll"),
+    getShare: (bot: string) => call("getShare", { params: { bot } }),
+    changeShare: (bot: string, body: RouteBody<"changeShare">) => call("changeShare", { params: { bot }, body }),
+    readShare: (id: string) => call("readShare", { params: { id } }),
     getBotSettings: (bot: string) => call("getBotSettings", { params: { bot } }),
     updateBotSettings: (bot: string, body: RouteBody<"updateBotSettings">) =>
       call("updateBotSettings", { params: { bot }, body }),

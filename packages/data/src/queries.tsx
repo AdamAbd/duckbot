@@ -2824,3 +2824,19 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
   }, [api, qc, kind, key]);
   return { connected };
 }
+
+export function useBotShare(bot: string, id: string) {
+  const api = useApiClient();
+  return useAuthQuery({ queryKey: ["bot-share", id], queryFn: () => api.getShare(bot), staleTime: 0 });
+}
+
+export function useSharedBot(id: string) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: ["shared-bot", id],
+    queryFn: () => api.readShare(id),
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+  });
+}

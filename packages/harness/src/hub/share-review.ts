@@ -1,0 +1,75 @@
+import { createHash } from "node:crypto";
+import type { Bot, Routine, Skill } from "@duckbot/domain";
+
+export type ShareSource = Pick<Bot, "name" | "character"> & {
+  instructions: string;
+  skills: Pick<Skill, "source" | "name" | "slug" | "repo" | "path" | "commitSha">[];
+  routines: Pick<Routine, "title" | "prompt" | "schedule" | "timezone">[];
+};
+
+const patterns = [
+  ["Email address", /[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi],
+  [
+    "Possible key",
+    /\b(?:(?:sk|pk|ghp|gho|github_pat|xox[baprs])[-_][\w.-]{6,}|AKIA[A-Z0-9]{16}|(?:api[-_ ]?key|token|password|secret)\s*[:=]\s*\S+|bearer\s+\S+)/gi,
+  ],
+  ["Local path", /(?:[a-z]:[\\/]|~\/|\/(?:users|home|private|var|tmp|etc|root|mnt|opt|volumes)\/)[^\s"']+/gi],
+] as const;
+
+/** Run inside UserHub. Never return a Vault value or the contents of a private Skill. */
+export function reviewShare(source: ShareSource, values: string[], remove?: string[]) {
+  const issues = new Map<string, { kind: string; section: string; required: boolean }>();
+  const vault = values.filter(Boolean).sort((a, b) => b.length - a.length);
+  function flag(section: string, kind: string, required = false) {
+    const key = section + "/" + kind;
+    issues.set(key, { section, kind, required });
+    return required || remove === undefined || remove.includes(key);
+  }
+  function check(section: string, original: string) {
+    let text = original;
+    for (const value of vault) {
+      if (!text.includes(value)) continue;
+      flag(section, "Vault value", true);
+      text = text.replaceAll(value, "[removed]");
+    }
+    for (const [kind, pattern] of patterns) {
+      text = text.replace(pattern, (match) => (flag(section, kind) ? "[removed]" : match));
+    }
+    return text;
+  }
+  const snapshot = {
+    name: check("Name", source.name).slice(0, 80),
+    character: source.character,
+    instructions: check("Instructions", source.instructions).slice(0, 4000),
+    skills: source.skills.flatMap(({ source, name, slug, repo, path, commitSha }, index) => {
+      if (source !== "github" && source !== "skills.sh") {
+        flag("Skills", "Private Skill", true);
+        return [];
+      }
+      // Never change a repository or path. Leave the Skill out if a reference needs an edit.
+      const section = "Skill " + (index + 1);
+      const skill = { source, name, slug, repo, path, commitSha };
+      const changed = Object.values(skill).map((text) => check(section, text) !== text);
+      return changed.includes(true) ? [] : [skill];
+    }),
+    routines: source.routines.flatMap(({ title, prompt, schedule, timezone }, index) => {
+      const section = "Routine " + (index + 1);
+      const row = {
+        title: check(section, title).slice(0, 120),
+        prompt: check(section, prompt).slice(0, 4000),
+        schedule,
+        timezone,
+      };
+      if (check(section, schedule) !== schedule || check(section, timezone) !== timezone) return [];
+      return [row];
+    }),
+  };
+  // Fail closed for overlapping values or a match created by removal itself.
+  JSON.stringify(snapshot, (_key, value: unknown) => {
+    if (typeof value === "string" && vault.some((secret) => value.includes(secret)))
+      throw new Error("Cannot make a safe snapshot.");
+    return value;
+  });
+  const revision = createHash("sha256").update(JSON.stringify(source)).digest("hex");
+  return { revision, issues: Array.from(issues.values()), snapshot };
+}

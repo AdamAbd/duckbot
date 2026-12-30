@@ -344,3 +344,14 @@ export const emailMessages = sqliteTable(
 export const pendingHubRemoval = sqliteTable("pending_hub_removal", {
   userId: text("user_id").primaryKey(),
 });
+
+/** Stop sharing deletes the snapshot. Deleting a Bot also deletes its link. */
+export const botShares = sqliteTable("bot_shares", {
+  id: text("id").primaryKey(),
+  botId: text("bot_id")
+    .notNull()
+    .unique()
+    .references(() => bots.id, { onDelete: "cascade" }),
+  snapshot: text("snapshot").notNull(),
+  copies: integer("copies").notNull().default(0),
+});
