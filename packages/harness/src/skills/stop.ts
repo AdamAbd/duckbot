@@ -1,9 +1,12 @@
 import type { Skill } from "@duckbot/domain";
 
-type Pin = Pick<Skill, "repo" | "path" | "commitSha"> & Partial<Pick<Skill, "source">>;
+type Source = Pick<Skill, "repo" | "path" | "commitSha"> & Partial<Pick<Skill, "source">>;
+type Pin = Source & {
+  usedCatalogId?: string;
+};
 
 /** Do not cache this decision. A stop can arrive during a Run or an installation. */
-export async function skillStopReason(db: D1Database, pin: Pin): Promise<string | null> {
+export async function skillStopReason(db: D1Database, pin: Source): Promise<string | null> {
   if (pin.source === "upload") return null;
   const unavailable = "Duck Bot cannot check the stop list. Try again later.";
   try {
@@ -26,9 +29,12 @@ export class SkillGuard {
   readonly catalogs = new Set<string>();
   used = false;
 
-  recordUse(catalogId: string | null) {
+  recordUse(pin: Pin, catalogId: string | null) {
     this.used = true;
-    if (catalogId) this.catalogs.add(catalogId);
+    if (catalogId) {
+      this.catalogs.add(catalogId);
+      this.remember({ ...pin, usedCatalogId: catalogId });
+    }
   }
 
   private reason: string | null = null;

@@ -422,6 +422,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           .run();
         this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, t.runId)).run();
         this.markNotRun(t.parentRunId, "ended");
+        if (t.parentRunId) this.failWaitingSkills(t.parentRunId);
         this.reportStaleRun(t);
       }
       if (stale.length > 0) logEvent("warn", "turn.stale_failed", { botId: this.ids.botId, count: stale.length });
@@ -1453,6 +1454,21 @@ export class BotAgent extends Agent<HarnessEnv> {
       .catch(() => undefined);
   }
 
+  /** A continuation can fail before it loads a Model or reads the Skill again. */
+  private failWaitingSkills(turnId: string) {
+    const runId = this.rootRunId(turnId);
+    const turns = this.turnRowsOf(runId);
+    const catalogs = new Set<string>();
+    for (const turn of turns) {
+      const pins = (turn.skillPins ?? []) as ReturnType<SkillGuard["snapshot"]>;
+      for (const pin of pins) if (pin.usedCatalogId) catalogs.add(pin.usedCatalogId);
+    }
+    if (!catalogs.size) return;
+    const event = activity(turns[0]!.startedAt, { botId: this.ids.botId, runId, failed: true });
+    if ("digest" in event)
+      void this.keepAliveWhile(() => this.syncActivity({ ...event, features: ["Skills"], catalogs: [...catalogs] }));
+  }
+
   private finishTurn(
     active: ActiveTurn,
     result: Pick<TurnResult, "failedSteps" | "assistantMessageId" | "problem"> & {
@@ -1472,7 +1488,9 @@ export class BotAgent extends Agent<HarnessEnv> {
       .where(eq(schema.turns.runId, active.runId))
       .run();
     this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, active.runId)).run();
-    this.markNotRun(this.parentOf(active.runId), result.status === "stopped" ? "stop" : "ended");
+    const parent = this.parentOf(active.runId);
+    this.markNotRun(parent, result.status === "stopped" ? "stop" : "ended");
+    if (parent && result.status === "failed") this.failWaitingSkills(parent);
     this.broadcastTurnStatus(active.runId);
     if (active.origin !== "user") {
       const rootRunId = this.rootRunId(active.runId);
@@ -2252,6 +2270,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .run();
     this.broadcastTurnStatus(runId);
     const turn = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
+    if (status === "failed") this.failWaitingSkills(runId);
     if (text && turn?.assistantMessageId) {
       const message = this.db
         .select()
@@ -2848,7 +2867,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       }>();
     if (!row) return null;
     const pin = { source: row.source, repo: row.repo, path: row.path, slug, commitSha: row.commit_sha };
-    return allowsSkillVersion(settings, pin) && (await guard.load(pin)) ? row : null;
+    return allowsSkillVersion(settings, pin) && (await guard.load(pin)) ? { ...row, pin } : null;
   }
 
   /** A Skill script from R2, only when the Skill is on and the reviewed install marked the file `isScript`. */
@@ -2870,7 +2889,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (!files.some((f) => f.path === path && f.isScript)) return null;
     const text = await this.safeSkillFile(`${row.r2_prefix}${path}`, [row.name, slug, path], ledger);
     if (await guard.check()) return null;
-    if (text !== null) guard.recordUse(row.public_id);
+    if (text !== null) guard.recordUse(row.pin, row.public_id);
     return text?.slice(0, 64_000) ?? null;
   }
 
@@ -2890,7 +2909,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       if (!row) return null;
       const manifest = await this.safeSkillFile(`${row.r2_prefix}SKILL.md`, [row.name, call.slug], ledger);
       if (manifest === null) return null;
-      guard.recordUse(row.public_id);
+      guard.recordUse(row.pin, row.public_id);
       const body = manifest.slice(0, 32_000);
       return [
         `The User invoked the Skill "${row.name}". Follow its instructions within the User's Policy.`,
