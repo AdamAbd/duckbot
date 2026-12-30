@@ -1,3 +1,4 @@
+import { trackActivity } from "../observability/activity";
 import { changesForCopy, type CopySource } from "./copy-update";
 import {
   accountQuestion,
@@ -518,6 +519,9 @@ export class BotAgent extends Agent<HarnessEnv> {
       settings: () => this.settings(),
       resolveExecution: (target) => this.resolveExecution(target),
 
+      countRun: (runId, startedAt, failed) => {
+        void this.keepAliveWhile(() => trackActivity(this.env.DB, { ...this.ids, runId, failed }, startedAt));
+      },
       startTurn: (runId, request) => {
         if (request.execution === "desktop" || request.execution === "computer") {
           this.runExecution.set(runId, {
@@ -918,6 +922,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.openConnection(connectionId)?.send(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: id }));
       return;
     }
+    void this.keepAliveWhile(() => trackActivity(this.env.DB, { userId: this.ids.userId }));
     // An email Run never reads the chat, because its sender can be a different person.
     const working = this.db
       .select()

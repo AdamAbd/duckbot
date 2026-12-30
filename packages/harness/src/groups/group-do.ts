@@ -1,3 +1,4 @@
+import { trackActivity } from "../observability/activity";
 import {
   botAgentName,
   splitChatFiles,
@@ -184,8 +185,10 @@ export class GroupDO extends Agent<HarnessEnv> {
   async postMessage(text: string, idempotencyKey?: string, files: SentChatFile[] = [], quote?: Quote) {
     return rpc(async () => {
       const engine = this.engine();
-      if (engine.saveUserMessage(text, idempotencyKey, files, quote))
+      if (engine.saveUserMessage(text, idempotencyKey, files, quote)) {
+        this.background(() => trackActivity(this.env.DB, { userId: this.ids.userId }));
         this.background(() => engine.answerUser(text, files));
+      }
       return { ok: true as const };
     });
   }

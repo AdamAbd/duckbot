@@ -1,3 +1,4 @@
+import { trackActivity } from "../observability/activity";
 import {
   botAgentName,
   userHubName,
@@ -59,6 +60,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
       migrateDurableObject(this.ctx.storage, schema.migrations);
       const db = drizzle(this.ctx.storage, { schema });
       this.engineInstance = new ChannelEngine(db, {
+        userPosted: () => this.background(() => trackActivity(this.env.DB, { userId: this.ids.userId })),
         startRun: (botId, input) => this.work.start(botId, input),
         stopRun: (botId, runId) => this.work.stopRun(botId, runId),
         stopAll: (botIds) => this.work.stopAll(botIds),
@@ -215,8 +217,10 @@ export class ChannelDO extends Agent<HarnessEnv> {
   async postReply(threadId: string, input: ReplyInput) {
     return rpc(async () => {
       const engine = this.ready();
-      if (engine.saveReply(threadId, input).created)
+      if (engine.saveReply(threadId, input).created) {
+        this.background(() => trackActivity(this.env.DB, { userId: this.ids.userId }));
         this.background(() => engine.answerReply(threadId, input.markdown, input.attachments));
+      }
       return { ok: true as const };
     });
   }

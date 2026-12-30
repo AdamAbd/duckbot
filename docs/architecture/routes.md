@@ -57,6 +57,7 @@ Only the owner sees `Admin` in the User Menu and the Settings list on narrow scr
 |---|---|
 | `/admin` | Overview. On mobile, the list of Admin pages |
 | `/admin?view=overview` | Overview on mobile |
+| `/api/admin/analytics/<period>` | Counts for 7, 30 or 90 UTC days. Only the owner can read the counts. |
 | `/admin/users` | User growth and returning Users |
 | `/admin/features` | Feature use, what starts a Run, and Apps |
 | `/admin/health` | Failed Runs and the state of each service |

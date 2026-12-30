@@ -1,3 +1,4 @@
+import { Analytics } from "./analytics.web";
 import { BrandMark, useIsMobile } from "@duckbot/ui";
 import { ArrowLeft, BookOpen, Bot, Gauge, ShieldCheck, Users, ChartNoAxesColumn } from "lucide-react";
 import { useDocumentTitle, type FeatureRoute } from "../../app/route-frame";
@@ -66,10 +67,16 @@ function AdminPage() {
             </button>
           ) : null}
           <div className="mx-auto max-w-[960px]">
-            <h1 className="text-2xl font-semibold">{current.label}</h1>
-            <p className="mt-1 text-muted-foreground">
-              {current.group === "Analytics" ? "No data yet." : "No published " + current.label + " yet."}
-            </p>
+            {current.path === "/admin" || current.path === "/admin/users" ? (
+              <Analytics users={current.path === "/admin/users"} />
+            ) : (
+              <>
+                <h1 className="text-2xl font-semibold">{current.label}</h1>
+                <p className="mt-1 text-muted-foreground">
+                  {current.group === "Analytics" ? "No data yet." : "No published " + current.label + " yet."}
+                </p>
+              </>
+            )}
           </div>
         </main>
       ) : null}

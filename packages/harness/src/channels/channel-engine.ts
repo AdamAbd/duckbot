@@ -74,6 +74,7 @@ export interface ChannelConfig {
 }
 
 export interface ChannelPorts {
+  userPosted?(): void;
   startRun(botId: string, input: StartSurfaceRunInput & { runId: string }): Promise<StartSurfaceRunResult>;
   /** Stop this reply. The Channel does not wait for the answer. */
   stopRun(botId: string, runId: string): void;
@@ -464,6 +465,7 @@ export class ChannelEngine {
       [],
       input.idempotencyKey,
     );
+    if (!input.botId) this.ports.userPosted?.();
     input.onCreated?.(threadId);
     this.ports.changed(null);
     if (input.botId) {

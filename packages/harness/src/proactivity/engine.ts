@@ -81,6 +81,7 @@ export interface ProactivityPorts {
   scheduler: SchedulerPort;
   timezone: () => Promise<string>;
   settings: () => BotSettings;
+  countRun?: (runId: string, startedAt: number, failed: boolean) => void;
   /** Start the work turn of a Run that the engine already recorded. */
   startTurn: (runId: string, request: BackgroundRunRequest) => void;
   /** UserHub Desk write. */
@@ -262,6 +263,7 @@ export class Proactivity {
       logEvent("warn", "run.budget_exceeded", { botId: this.p.botId, origin: request.origin });
       return { runId, status: "run-limit" };
     }
+    const startedAt = this.now().getTime();
     this.db
       .insert(schema.runs)
       .values({
@@ -273,11 +275,12 @@ export class Proactivity {
         execution: request.execution ?? "cloud",
         localDay: today,
         failedSteps: 0,
-        startedAt: this.now().getTime(),
+        startedAt,
         endedAt: null,
       })
       .run();
     onSaved?.();
+    this.p.countRun?.(runId, startedAt, false);
     logEvent("info", "run.started", { botId: this.p.botId, runId, origin: request.origin });
     await this.maybeWarnUsage(count + 1, settings, today);
     // The User paused the Bot during the `await`: `pauseAll` did not see this Run, because it had no turn.
@@ -315,6 +318,7 @@ export class Proactivity {
       .set({ status, endedAt: this.now().getTime(), failedSteps })
       .where(eq(schema.runs.id, runId))
       .run();
+    if (status === "failed") this.p.countRun?.(runId, row.startedAt, true);
     return this.toRun(this.db.select().from(schema.runs).where(eq(schema.runs.id, runId)).get()!);
   }
 

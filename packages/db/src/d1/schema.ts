@@ -360,3 +360,21 @@ export const botShares = sqliteTable("bot_shares", {
   snapshot: text("snapshot").notNull(),
   copies: integer("copies").notNull().default(0),
 });
+
+/** One UTC day per active User. No content (ADR 0017). */
+export const adminActivity = sqliteTable("admin_activity", { userId: userId(), date: text("date").notNull() }, (t) => [
+  primaryKey({ columns: [t.userId, t.date] }),
+  index("admin_activity_date").on(t.date),
+]);
+
+/** The digest distinguishes retries without saving a client-supplied Run ID. */
+export const adminRuns = sqliteTable(
+  "admin_runs",
+  {
+    userId: userId(),
+    digest: text("digest").notNull(),
+    date: text("date").notNull(),
+    failed: integer("failed", { mode: "boolean" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.digest] }), index("admin_runs_date").on(t.date)],
+);
