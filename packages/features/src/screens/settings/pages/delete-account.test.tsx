@@ -98,7 +98,7 @@ const dialog = async (options: { name: string }) => {
   return within(await screen.findByRole(role, options));
 };
 const press = async (options: { name: string }, name: string) =>
-  fireEvent.click((await dialog(options)).getByRole("button", { name }));
+  fireEvent.click(await (await dialog(options)).findByRole("button", { name }));
 const type = async (email: string) =>
   fireEvent.change((await dialog(LAST)).getByLabelText("Type your email to confirm"), { target: { value: email } });
 
