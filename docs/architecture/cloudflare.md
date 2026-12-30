@@ -96,7 +96,7 @@ Mandatory DO rules:
 
 | Store | Data | Reason |
 |---|---|---|
-| **D1** | Better Auth tables, `bots` directory, `desktops` and `pairings` (hashes only), `computers`, installed Skill metadata; Phase 2: `groups`, `channels`, `channel_members` | Requires cross-Bot queries and list views |
+| **D1** | Better Auth tables, `bots` directory, `desktops` and `pairings` (hashes only), `computers`, installed Skill metadata, the Skill Catalog; Phase 2: `groups`, `channels`, `channel_members` | Requires cross-Bot queries and list views |
 | **D1** (copy) | Summary of each conversation (`last_message_text`, `last_message_at`, `unread_count`, `read_at`) and `open_approvals` | The Sidebar reads all conversations without a call to each DO. See [Conversation Summary](#conversation-summary) |
 | **DO SQLite** | All per-Bot, per-User, and per-Group or Channel state (up to 10 GB per DO) | Transactional consistency with active turns and zero D1 latency |
 | **KV** | Coding Agent vendor policy, feature flags, and the remote Model catalog | Fast global reads and instant updates without deploys |
@@ -295,6 +295,7 @@ The server logs only the step, IDs, counts and error types.
 |---|---|
 | D1 recovery | Keep `pending_hub_removal` until the `UserHub` is empty. The hourly Worker retries this step even after an alarm stops. |
 | D1 directories | Remove `group_members`, `channel_members`, `groups`, `channels` and `bots` with their objects. |
+| D1 Skill Catalog | Keep `skill_catalog`. The service owns these entries. They contain no User ID or private files. |
 | D1 Admin | Remove the UTC dates in `admin_activity` and the Run counts in `admin_runs`. |
 | D1 work | Remove `bot_shares`, `open_approvals`, `reports`, `skills`, `email_messages`, `email_threads` and `email_settings`. |
 | D1 devices | Remove `computers`, `desktops`, `pairing_codes` and confirmed `desktop_pairings`. |

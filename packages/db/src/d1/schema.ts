@@ -378,3 +378,18 @@ export const adminRuns = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.digest] }), index("admin_runs_date").on(t.date)],
 );
+
+/** Service data. The owner selects a fixed version and saves its checks. No User files. */
+export const skillCatalog = sqliteTable(
+  "skill_catalog",
+  {
+    id: text("id").primaryKey(),
+    repo: text("repo").notNull(),
+    path: text("path").notNull(),
+    commitSha: text("commit_sha").notNull(),
+    status: text("status", { enum: ["draft", "live", "off"] }).notNull(),
+    revision: integer("revision").notNull(),
+    metadata: text("metadata", { mode: "json" }).notNull(),
+  },
+  (t) => [uniqueIndex("skill_catalog_version").on(t.repo, t.path, t.commitSha)],
+);
