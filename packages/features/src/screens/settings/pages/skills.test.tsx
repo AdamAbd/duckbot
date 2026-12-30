@@ -505,3 +505,32 @@ it("shows four topic cards in a narrow window and keeps all twelve topics availa
     window.matchMedia = wide;
   }
 });
+
+it("keeps one busy Install action below the review in a narrow browser", async () => {
+  const wide = window.matchMedia;
+  window.matchMedia = (() => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as unknown as typeof window.matchMedia;
+  try {
+    const installSkill = vi.fn(() => new Promise(() => {}));
+    open(
+      {
+        call: async () => [ENTRY],
+        reviewSkill: async () => ({ ...REVIEW, ...ENTRY, catalog: ENTRY, updatesCommitSha: null }),
+        installSkill,
+      },
+      "",
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add Summarize PDF" }));
+    const install = await screen.findByRole("button", { name: "Install" });
+    expect(install.closest('[data-slot="action-bar"]')).toBeTruthy();
+    fireEvent.click(install);
+    fireEvent.click(install);
+    await waitFor(() => expect(install.getAttribute("aria-busy")).toBe("true"));
+    expect(installSkill).toHaveBeenCalledExactlyOnceWith({ reviewId: "rev_2" });
+  } finally {
+    window.matchMedia = wide;
+  }
+});

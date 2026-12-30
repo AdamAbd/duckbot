@@ -1001,6 +1001,7 @@ export function SkillReviewPage({
     review && !expired && !blocked
       ? {
           label: review.updatesCommitSha ? "Update" : "Install",
+          narrowBottom: true,
           variant: "default",
           loading: install.isPending,
           loadingLabel: review.updatesCommitSha ? "Updating…" : "Installing…",

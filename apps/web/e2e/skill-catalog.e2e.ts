@@ -113,7 +113,28 @@ it("reviews a published Skill and checks its exact version again at install", as
     await page.resize!({ width: 1440, height: 900 });
     await until(page, "innerWidth >= 1400");
     await capture("warning");
-    await click("Install");
+    if (app) {
+      await click("Install");
+    } else {
+      await page.resize!({ width: 390, height: 844 });
+      const action = "document.querySelector('[data-slot=action-bar] button')";
+      await until(page, `${action}?.innerText.trim()==="Install"`);
+      await page.js(
+        `document.querySelector('[data-testid=skill-review]').lastElementChild.scrollIntoView({block:"end"})`,
+      );
+      await until(
+        page,
+        `(()=>{
+        const button = ${action}.getBoundingClientRect();
+        const review = document.querySelector('[data-testid=skill-review]').getBoundingClientRect();
+        return button.bottom <= innerHeight - 8 && button.width >= innerWidth - 34 && button.height >= 44 &&
+          review.bottom <= button.top && review.top < 0;
+      })()`,
+      );
+      await capture("scrolled-390");
+      await page.js(`${action}.focus()`);
+      await page.enter();
+    }
     await poll(async () => (await api.listSkills()).length === 1);
     expect(await api.listSkills()).toMatchObject([{ ...source, commitSha }]);
   } finally {

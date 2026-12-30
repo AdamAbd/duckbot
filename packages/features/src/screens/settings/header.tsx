@@ -3,6 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, type ReactNo
 
 /** Header action a page puts next to the modal title (`Install`, `Connect`, `Add secret`). */
 export interface PageHeaderAction extends ActionProps {
+  /** Keep the primary action below the scroll area in narrow browser windows. */
+  narrowBottom?: boolean | undefined;
   variant?: "outline" | "default" | "icon";
   /** Small pictures before the label. Keep the same node between renders (`useMemo`). */
   media?: ReactNode;
@@ -20,6 +22,7 @@ export const HeaderActionContext = createContext<SetAction>(() => {});
 export function useHeaderAction(action: PageHeaderAction | null): void {
   const set = useContext(HeaderActionContext);
   const label = action?.label;
+  const narrowBottom = action?.narrowBottom;
   const disabled = action?.disabled;
   const variant = action?.variant;
   const media = action?.media;
@@ -31,7 +34,7 @@ export function useHeaderAction(action: PageHeaderAction | null): void {
   });
   const onAction = useCallback(() => latest.current?.(), []);
   useEffect(() => {
-    set(label ? { label, disabled, variant, media, loading, loadingLabel, onAction } : null);
-  }, [set, label, disabled, variant, media, loading, loadingLabel, onAction]);
+    set(label ? { label, narrowBottom, disabled, variant, media, loading, loadingLabel, onAction } : null);
+  }, [set, label, narrowBottom, disabled, variant, media, loading, loadingLabel, onAction]);
   useEffect(() => () => set(null), [set]);
 }
