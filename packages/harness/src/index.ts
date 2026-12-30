@@ -37,7 +37,7 @@ export { readModelCatalog } from "./turn/remote-catalog";
 export { readVendorPolicy, vendorBlocked, vendorGate } from "./coding/vendor-gate";
 export { detectScript, parseDetect, parseVendorLine, vendorCommand } from "./coding/vendors";
 export { ComputerExecutor, safeComputerDir } from "./computer/computer-executor";
-export { savedComputers, freeColor } from "./computer/computer-color";
+export { savedComputers, freeColor, editComputer, saveReportedDevice } from "./computer/computer-color";
 export { ComputerService } from "./computer/computer-service";
 export { computerStatusOf, InstaboxClient, InstaboxError, isKeyRejected } from "./computer/instabox";
 export type { HarnessEnv } from "./env";

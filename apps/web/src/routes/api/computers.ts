@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { botStub, listBots } from "#/server/bots";
-import { ComputerAction, computerRunPath } from "@duckbot/domain";
-import { InstaboxError, isKeyRejected } from "@duckbot/harness";
+import { ComputerAction, EditComputer, computerRunPath } from "@duckbot/domain";
+import { env } from "#/server/env";
+import { editComputer, InstaboxError, isKeyRejected } from "@duckbot/harness";
 import { computerService, computersView, relayStub } from "#/server/desktops";
 import { apiError, json, parseBody, preflight, withUser } from "#/server/http";
 
@@ -14,6 +15,14 @@ export const Route = createFileRoute("/api/computers")({
         withUser(request, "/api/computers", async (s) => {
           const refresh = new URL(request.url).searchParams.get("refresh") === "1";
           return json(await computersView(s.userId, refresh));
+        }),
+      PATCH: ({ request }) =>
+        withUser(request, "/api/computers", async (s) => {
+          const input = await parseBody(request, EditComputer);
+          if (input instanceof Response) return input;
+          return (await editComputer(env.DB, s.userId, input))
+            ? json({ ok: true })
+            : apiError("not_found", "Computer not found");
         }),
       POST: ({ request }) =>
         withUser(request, "/api/computers", async (s) => {

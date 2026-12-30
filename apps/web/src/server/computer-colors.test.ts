@@ -152,3 +152,23 @@ it("does not show a removed Desktop that the relay still has, and shows the name
   expect(await desktopView("user_1", gone)).toBeUndefined();
   expect(await desktopView("user_2", kept)).toBeUndefined();
 });
+
+it("keeps the User name on reconnection and permits a shared color only on owned devices", async () => {
+  const { editComputer, saveReportedDevice } = await import("@duckbot/harness");
+  const db = binding as unknown as D1Database;
+  const id = await pair("user_1");
+  const box = await computerService("user_1", "TWO").attach("box");
+  const edit = { kind: "desktop", id, name: "Studio", color: "pink" } as const;
+  await saveReportedDevice(db, id, "New hostname", "linux");
+  expect((await desktopView("user_1", id))?.name).toBe("New hostname");
+  expect(await editComputer(db, "user_1", edit)).toBe(true);
+  await saveReportedDevice(db, id, "Other hostname", "windows");
+  expect(await editComputer(db, "user_2", edit)).toBe(false);
+  expect(await desktopView("user_1", id)).toMatchObject({ name: "Studio", color: "pink" });
+  const cloud = { ...edit, kind: "computer", id: box.computer!.id, name: "Build" } as const;
+  expect(await editComputer(db, "user_2", cloud)).toBe(false);
+  expect(await editComputer(db, "user_1", cloud)).toBe(true);
+  expect((await computersView("user_1")).sandboxes?.[1]?.computer).toMatchObject({ name: "Build", color: "pink" });
+  await revokeDesktop("user_1", id);
+  expect(await editComputer(db, "user_1", edit)).toBe(false);
+});

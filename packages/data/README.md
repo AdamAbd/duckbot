@@ -149,6 +149,7 @@ M3 (Desktops, Computer, Coding Agents). Wire protocol of the Desktop daemon: `do
 |---|---|---|
 | `getComputers` | `GET /api/computers` | Desktops (presence, detected Coding Agents, read-only folders) and the Computer (`?refresh=1` asks Instabox now). |
 | `computerAction` | `POST /api/computers` | Use `create`, `wake`, `pause`, or `detect` in `action`. Use `{ action: "attach", machine: "<name-or-id>" }` to link an existing Computer. For folders, send `account`, `folder`, and the action `add-folder`, `folder`, or `remove-folder`. For a change, `previous` identifies the old path. Without it, the change applies to the default. |
+| `editComputer` | `PATCH /api/computers` | Save the name and color of a Desktop or Computer. Use `kind`, `id`, `name`, and `color`. |
 | `listDesktops` / `getDesktop` | `GET /api/desktops`, `GET /api/desktops/:desktopId` | Paired Desktops. |
 | `autoPairDesktop` | `POST /api/desktops` | Automatic Pairing from a signed-in Desktop (bearer). `201`, or `200` for a key that is already paired. |
 | `startDesktopPairing` / `pollDesktopPairing` | `POST /api/desktops/pairing`, `GET /api/desktops/pairing/:pairingId` | Daemon side, no auth: show a code, poll for `pending` / `paired` / `expired`. |

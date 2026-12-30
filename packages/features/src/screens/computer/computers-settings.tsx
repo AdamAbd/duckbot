@@ -33,6 +33,7 @@ import { ConfirmDialog, LoadingRows, Logo, RetryButton, TextField, errorMessage 
 import { useUnsaved } from "../settings/unsaved";
 import { AGENT_LOGOS, FOLDER_ERROR, AGENT_NAMES, AGENT_ORDER, needsPairAgain, useBridge } from "./bridge";
 import { useOneClick } from "./one-click";
+import { ComputerIcon } from "./name-color";
 import { PauseAllRuns } from "./pause-all";
 
 export const DESKTOP_SYSTEM = { macos: "macOS", windows: "Windows", linux: "Linux" };
@@ -287,9 +288,14 @@ function DesktopSection({ desktop, onOpen }: { desktop: DesktopView; onOpen: Com
   const items: ListSectionItem[] = [
     {
       id: desktop.id,
-      media: <Icon as={Laptop} className="size-4" />,
+      media: <ComputerIcon color={desktop.color} />,
       title: onOpen ? (
-        <Button variant="link" size="sm" className="h-auto px-0" onClick={() => onOpen({ desktop: desktop.id })}>
+        <Button
+          variant="link"
+          size="sm"
+          className="h-auto max-w-full truncate px-0"
+          onClick={() => onOpen({ desktop: desktop.id })}
+        >
           {desktop.name}
         </Button>
       ) : (
@@ -384,9 +390,17 @@ export function InstaboxSection({
   const saved = view.folder ?? "work";
   const folder = draft ?? saved;
   const folderValid = SandboxFolder.safeParse(folder).success;
-  const { question } = useUnsaved(folder !== saved || machine !== "");
+  const { question, release } = useUnsaved(folder !== saved || machine !== "");
   const send = useOneClick(action);
-  const run = (a: "create" | "wake" | "pause" | "detect") => send({ action: a, account });
+  const connected = (result: ComputerView) => {
+    setMachine("");
+    if (result?.computer && onOpen) {
+      release();
+      onOpen({ computer: result.computer.id, edit: "name" });
+    }
+  };
+  const run = (a: "create" | "wake" | "pause" | "detect") =>
+    send({ action: a, account }, a === "create" ? connected : undefined);
   const reason = action.error instanceof ApiError ? action.error.details.reason : undefined;
   /** Instabox refused one more Computer. It stays while the User links one that already exists. */
   const [full, setFull] = useState(false);
@@ -444,13 +458,20 @@ export function InstaboxSection({
         items={[
           {
             id: "instabox",
-            media: <Icon as={Monitor} className="size-4" />,
-            title: view.computer ? (
+            media:
+              view.computer && !detail ? (
+                <ComputerIcon color={view.computer.color} cloud />
+              ) : (
+                <Icon as={Monitor} className="size-4" />
+              ),
+            title: detail ? (
+              "Power"
+            ) : view.computer ? (
               onOpen ? (
                 <Button
                   variant="link"
                   size="sm"
-                  className="h-auto px-0"
+                  className="h-auto max-w-full truncate px-0"
                   onClick={() => onOpen({ computer: view.computer!.id })}
                 >{`Instabox · ${view.computer.name}`}</Button>
               ) : (
@@ -522,9 +543,7 @@ export function InstaboxSection({
               loading={running === "attach"}
               loadingLabel="Linking…"
               onClick={() =>
-                send({ action: "attach", ...(view.account ? { account } : {}), machine: machine.trim() }, () =>
-                  setMachine(""),
-                )
+                send({ action: "attach", ...(view.account ? { account } : {}), machine: machine.trim() }, connected)
               }
             >
               Link Computer

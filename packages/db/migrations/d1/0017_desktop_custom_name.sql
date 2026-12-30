@@ -1,0 +1,1 @@
+ALTER TABLE `desktops` ADD `custom_name` integer DEFAULT false NOT NULL;

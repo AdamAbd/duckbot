@@ -69,6 +69,7 @@ export const desktops = sqliteTable(
     /** SHA-256 of the Ed25519 public key (hashes only in D1). */
     publicKeyHash: text("public_key_hash").notNull(),
     color: computerColor(),
+    customName: integer("custom_name", { mode: "boolean" }).notNull().default(false),
     pairedAt: integer("paired_at", { mode: "timestamp_ms" }).default(now).notNull(),
     revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
     lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" }),

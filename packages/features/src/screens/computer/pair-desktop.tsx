@@ -9,8 +9,8 @@ import { useBridge } from "./bridge";
 import { useOneClick } from "./one-click";
 
 export interface PairDesktopProps {
-  /** Called after the Desktop is paired (go back to G6). */
-  onDone: () => void;
+  /** Open Name and color for this Desktop. */
+  onDone: (desktopId: string) => void;
 }
 
 /** Milliseconds until `until`, updated while the User waits. */
@@ -75,9 +75,9 @@ function PairWithCode({ onDone }: PairDesktopProps) {
   const { question, release } = useUnsaved(code !== "");
   const submit = () => {
     if (!valid) return;
-    pair(normalizePairingCode(code), () => {
+    pair(normalizePairingCode(code), ({ desktop }) => {
       release();
-      onDone();
+      onDone(desktop.id);
     });
   };
   return (
@@ -119,7 +119,7 @@ function PairThisDesktop({
 }: {
   bridge: NonNullable<ReturnType<typeof useBridge>>["bridge"];
   status: NonNullable<ReturnType<typeof useBridge>>["status"];
-  onDone: () => void;
+  onDone: (desktopId: string) => void;
 }) {
   const [pending, setPending] = useState(false);
   const [byCode, setByCode] = useState(false);
@@ -139,11 +139,11 @@ function PairThisDesktop({
   const registered = devices.data?.desktops.some((device) => device.id === id);
   const online = status?.paired && status.connection.state === "online";
   useEffect(() => {
-    if (online && pending && registered && !devices.isFetching && !devices.error) {
+    if (id && online && pending && registered && !devices.isFetching && !devices.error) {
       void qc.invalidateQueries({ queryKey: queryKeys.computers });
-      onDone();
+      onDone(id);
     }
-  }, [online, pending, registered, devices.isFetching, devices.error, qc, onDone]);
+  }, [id, online, pending, registered, devices.isFetching, devices.error, qc, onDone]);
 
   if (id && devices.error) return <ErrorState error={devices.error} onRetry={() => devices.refetch()} />;
   if (id && (devices.isPending || devices.isFetching)) return <LoadingRows />;
