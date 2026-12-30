@@ -146,7 +146,7 @@ function OpenPanel({ slug, renderMemory }: { slug: string; renderMemory?: BotPan
           <DeleteBotDialog
             key={slug}
             bot={bot}
-            open={nav.search.get("delete") === "1"}
+            open={nav.search.get("settings") !== "bots" && nav.search.get("delete") === "1"}
             onClose={() => nav.setParams({ delete: null }, { replace: true })}
             onDeleted={() => nav.setParams(closedBotPanelParams(), { replace: true })}
           />

@@ -174,10 +174,10 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 - `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login)
 - `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). The old address `?settings=account#notifications` opens this tab too. The dialog closes with Back
 - `?settings=notifications&view=telegram` — Telegram: account, Bot, and what it sends ([M27](../roadmap/phase-3-expansion.md))
-- `?settings=bots` — Bots: the catalog of ready-made Bots. `&q=<query>` searches it. The button at the top opens `Your Bots`. Planned for [M46](../roadmap/phase-3-ready-made-bots.md)
+- `?settings=bots` opens `Your Bots` until [M46](../roadmap/phase-3-ready-made-bots.md) adds the catalog. Use `&q=<query>` to search by name.
 - `?settings=bots&ready=<bot>` — One ready-made Bot. `&add=1` opens the dialog that adds it (M46)
-- `?settings=bots&view=yours` — Your Bots: the User's Bots and copies ([M28](../roadmap/phase-3-expansion.md#m28-shared-bots))
-- `?settings=bots&bot=<bot>` — One Bot: details and `Add`, or sharing for the User's own Bot. `&share=1` opens the share dialog. `&delete=1` opens the Delete Bot dialog
+- `?settings=bots&view=yours` opens the same list. [M28](../roadmap/phase-3-expansion.md#m28-shared-bots) adds copies from other people.
+- `?settings=bots&bot=<bot>` shows the description, Skills and Routines of one Bot. Select `Open chat` to start a chat. Add `&delete=1` to open the Delete Bot dialog for a specialist. The parameter `filterBot` keeps the Bot filter of the page under Settings. M28 adds `&share=1` for sharing.
 - `?settings=models` — Three Model Slot cards (`Main Model`, `Background Model`, `Backup Model`), vendors, and one row for each Coding Agent on each computer
 - `?settings=models&q=<query>` — Search in all vendors and their Models, on a phone only. It does not change a Model Slot
 - `?settings=models&slot=<slot>` — Model picker for one slot: `main`, `background`, `backup`, `decision`, `image`, `speech`, or `transcription`. [M44](../roadmap/phase-3-models.md) adds `realtime`
