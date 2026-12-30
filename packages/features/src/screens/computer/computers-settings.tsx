@@ -326,7 +326,7 @@ function DesktopSection({ desktop, onOpen }: { desktop: DesktopView; onOpen: Com
           : "Bots use only their private folders. Allow a project in the Desktop app."),
       value: desktop.folders.length > 0 ? "Read and write" : "No access",
     },
-    ...AGENT_ORDER.map((a) =>
+    ...AGENT_ORDER.filter((a) => !desktop.availableAgents?.includes(a)).map((a) =>
       agentRow(
         desktop.id,
         desktop.disabledAgents?.includes(a)

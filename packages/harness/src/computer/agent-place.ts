@@ -1,28 +1,63 @@
-import { CodingAgent, type AgentChoice, type AgentPlace } from "@duckbot/domain";
+import { CodingAgent, type DetectedAgent, type AgentChoice, type AgentPlace } from "@duckbot/domain";
 import { codedError } from "../hub/errors";
 
 export function disabledAgents(value: string = "{}"): CodingAgent[] {
   const flags = JSON.parse(value) as Record<string, number>;
-  return CodingAgent.options.filter((agent) => flags[agent] === 1);
+  return CodingAgent.options.filter((agent) => flags[agent] === 1 || flags[agent] === 2);
 }
 
-/** Change only this switch, even when another Surface changes a different one at the same time. */
-export async function setAgentEnabled(
+/** Missing means added and on. Earlier switches use 1 for off. A removed Coding Agent (2) also blocks Runs. */
+export function removedAgents(value = "{}"): CodingAgent[] {
+  const flags = JSON.parse(value) as Record<string, number>;
+  return CodingAgent.options.filter((agent) => flags[agent] === 2);
+}
+
+/** Detection never adds a removed Coding Agent again. Only Add needs to know which ones are still installed. */
+export function visibleAgents(agents: DetectedAgent[], removed: CodingAgent[]) {
+  return {
+    agents: agents.filter((a) => !removed.includes(a.agent)),
+    availableAgents: agents.filter((a) => a.installed && removed.includes(a.agent)).map((a) => a.agent),
+  };
+}
+
+export function setAgentEnabled(db: D1Database, userId: string, id: string, agent: CodingAgent, enabled: boolean) {
+  return changeAgent(db, userId, id, agent, enabled ? "on" : "off");
+}
+
+export function setAgentAdded(db: D1Database, userId: string, id: string, agent: CodingAgent, added: boolean) {
+  return changeAgent(db, userId, id, agent, added ? "add" : "remove");
+}
+
+/** A stale switch cannot add a removed Coding Agent. Add cannot override a later Turn off. */
+async function changeAgent(
   db: D1Database,
   userId: string,
   id: string,
   agent: CodingAgent,
-  enabled: boolean,
+  action: "add" | "remove" | "on" | "off",
 ) {
-  const update = enabled ? "json_remove(disabled_agents, ?3)" : "json_set(disabled_agents, ?3, 1)";
-  const sql = id.startsWith("dsk_")
-    ? `UPDATE desktops SET disabled_agents = ${update} WHERE id = ?1 AND user_id = ?2 AND revoked_at IS NULL`
-    : `UPDATE computers SET disabled_agents = ${update} WHERE id = ?1 AND user_id = ?2`;
+  const update =
+    action === "on" || action === "add"
+      ? "json_remove(disabled_agents, ?3)"
+      : action === "off"
+        ? "json_set(disabled_agents, ?3, 1)"
+        : "json_set(disabled_agents, ?3, 2)";
+  const target = id.startsWith("dsk_") ? "desktops" : "computers";
+  const condition = action === "add" ? "= 2" : "!= 2";
+  const sql = `UPDATE ${target} SET disabled_agents = ${update} WHERE id = ?1 AND user_id = ?2
+      ${target === "desktops" ? "AND revoked_at IS NULL" : ""}
+      AND COALESCE(json_extract(disabled_agents, ?3), 0) ${condition}`;
   const result = await db
     .prepare(sql)
     .bind(id, userId, "$." + agent)
     .run();
-  if (!result.meta.changes) throw codedError("conflict", "This computer is not in your account.");
+  if (!result.meta.changes) {
+    if (!(await agentPlace(db, userId, id))) throw codedError("conflict", "This computer is not in your account.");
+    throw codedError(
+      "conflict",
+      action === "add" ? "This coding agent is already on the list." : "This coding agent was removed.",
+    );
+  }
 }
 
 /**

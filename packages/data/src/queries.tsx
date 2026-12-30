@@ -2205,6 +2205,15 @@ export function useComputerAction() {
   return useMutation({
     mutationFn: (action: Parameters<typeof api.computerAction>[0]) => api.computerAction(action),
     networkMode: "always",
+    onError: async (_, action) => {
+      if (typeof action !== "string" && action.action === "remove-agent") {
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["bots"] }),
+          qc.invalidateQueries({ queryKey: queryKeys.modelSlots }),
+          qc.invalidateQueries({ queryKey: queryKeys.computers }),
+        ]);
+      }
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
   });
 }

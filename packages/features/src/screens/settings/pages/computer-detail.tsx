@@ -6,14 +6,12 @@ import {
   useComputers,
   useModelSlots,
   useSettingsOfBots,
-  useStopCodingRun,
 } from "@duckbot/data";
 import {
   interactiveBrain,
   isCodingRunActive,
   computerRunPath,
   type Bot,
-  type CodingRun,
   type ComputersView,
   type DesktopView,
   type ComputerView,
@@ -31,13 +29,12 @@ import {
   Icon,
   InlineEmpty,
   ListSection,
-  Text,
 } from "@duckbot/ui";
 import { ComputerIcon, NameColorDialog } from "../../computer/name-color";
 import { Ellipsis, Pencil } from "lucide-react";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
-import { AgentSwitches } from "../../computer/agent-switches";
+import { AgentSwitches, Stop } from "../../computer/agent-switches";
 import { useBridge } from "../../computer/bridge";
 import { CloudFolders } from "../../computer/cloud-folders";
 import { desktopOf } from "../../computer/computer-name";
@@ -48,29 +45,6 @@ import { useTimezone } from "../../desk/shared";
 import { ErrorState, NotReady, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { InstaboxKeyDialog } from "./vault";
-
-function Stop({ bot, run }: { bot: Bot; run: CodingRun }) {
-  const stop = useStopCodingRun(bot.slug);
-  const send = useOneClick(stop);
-  return (
-    <Box className="flex flex-col items-end gap-1">
-      <Button
-        variant="outline"
-        size="sm"
-        loading={stop.isPending}
-        loadingLabel="Stopping…"
-        onClick={() => send(run.id)}
-      >
-        Stop
-      </Button>
-      {stop.error ? (
-        <Box role="alert">
-          <Text className="text-sm text-destructive">{errorMessage(stop.error)}</Text>
-        </Box>
-      ) : null}
-    </Box>
-  );
-}
 
 export function ComputerDetail({ params, open }: SettingsPageProps) {
   const computers = useComputers();
