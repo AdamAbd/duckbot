@@ -31,9 +31,9 @@ it("copies only the reviewed version and asks before using the recipient's App A
     if (checked.action !== "check") throw new Error("Missing check");
     const saved = await maker.api.changeShare(bot, { action: "publish", apps, revision: checked.revision, remove: [] });
     if (saved.action !== "saved" || !saved.link) throw new Error("Missing link");
-    const { id } = saved.link;
+    const { id, version } = saved.link;
     await recipient.signUp();
-    await expect(api.addCopy(id, { name: "a".repeat(81) })).rejects.toMatchObject({ status: 400 });
+    await expect(api.addCopy(id, { version, name: "a".repeat(81) })).rejects.toMatchObject({ status: 400 });
     expect((await maker.api.getShare(bot))?.copies).toBe(0);
     await recipient.seedBots();
     await api.saveSecret({
@@ -95,7 +95,7 @@ it("copies only the reviewed version and asks before using the recipient's App A
     const copies = (await api.listBots()).filter((b) => b.isCopy);
     expect(copies).toHaveLength(1);
     const copy = copies[0]!;
-    expect(await api.addCopy(id, {})).toMatchObject({ id: copy.id });
+    expect(await api.addCopy(id, { version })).toMatchObject({ id: copy.id });
     expect((await maker.api.getShare(bot))?.copies).toBe(1);
     expect((await maker.api.listBots()).some((b) => b.id === copy.id)).toBe(false);
     expect(await api.getBotSettings(copy.slug)).toMatchObject({
@@ -119,8 +119,63 @@ it("copies only the reviewed version and asks before using the recipient's App A
     await click("Install and enable");
     await poll(async () => !(await api.getBotSettings(copy.slug)).disabledSkills.includes(skill.slug));
     expect((await api.listSkills())[0]?.commitSha).toBe(skill.commitSha);
+    await recipient.ask(copy.slug, "Before accepting");
+    const history = await api.listMessages(copy.slug);
+    const memory = await api.memorySummary(copy.slug);
+    await api.updateBotSettings(copy.slug, { instructions: "My invoice rules" });
+    const before = await api.getBotSettings(copy.slug);
+    const updatedInstructions = "Review invoices each week.";
+    await maker.api.updateBotSettings(bot, { instructions: updatedInstructions });
+    expect(await api.copyUpdate(copy.slug, { action: "preview" })).toBeNull();
+    const requested = [...apps, "github"];
+    const check = await maker.api.changeShare(bot, { action: "check", apps: requested });
+    if (check.action !== "check") throw new Error("Missing review");
+    const refreshed = await maker.api.changeShare(bot, {
+      action: "publish",
+      apps: requested,
+      revision: check.revision,
+      remove: [],
+      update: { id, version },
+    });
+    if (refreshed.action !== "saved" || !refreshed.link) throw new Error("Missing update");
+    expect(refreshed.link).toMatchObject({ id, copies: 1 });
+    await expect(maker.api.addCopy(id, { version })).rejects.toMatchObject({ status: 409 });
+    await expect(api.copyUpdate(copy.slug, { action: "accept", version, edited: true })).rejects.toMatchObject({
+      status: 409,
+    });
+    for (const width of out ? (desktop ? [1440, 900] : [1440, 900, 390]) : [1440]) {
+      if (page.resize) await page.resize({ width, height: 900 });
+      await page.go("/chat/chief-of-staff?settings=bots");
+      await wait("Update");
+      await shot("list", width);
+      await click("Update");
+      await wait("Your own edits will be replaced.");
+      await wait("New App: GitHub");
+      await shot("review", width);
+      await click("Not now");
+      await until(page, '!document.body.innerText.includes("Your own edits will be replaced.")');
+      expect(await api.getBotSettings(copy.slug)).toEqual(before);
+    }
+    await click("Update");
+    await wait("Your own edits will be replaced.");
+    await click("Update");
+    await wait("Bot updated");
+    expect(await api.copyUpdate(copy.slug, { action: "preview" })).toBeNull();
+    expect(await api.getBotSettings(copy.slug)).toMatchObject({
+      instructions: updatedInstructions,
+      policy: before.policy,
+      appAccountChoices: before.appAccountChoices,
+      disabledSkills: [],
+      copy: { apps: requested, skills: [] },
+    });
+    expect(await api.listMessages(copy.slug)).toEqual(history);
+    expect((await api.memorySummary(copy.slug)).longTermCount).toBe(memory.longTermCount);
     await maker.api.changeShare(bot, { action: "stop", id });
-    await expect(api.addCopy(id, {})).rejects.toMatchObject({ status: 404 });
+    expect(await api.copyUpdate(copy.slug, { action: "preview" })).toBeNull();
+    await expect(
+      api.copyUpdate(copy.slug, { action: "accept", version: refreshed.link.version, edited: true }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(api.addCopy(id, { version })).rejects.toMatchObject({ status: 404 });
     await page.go("/share/" + id);
     await wait("This Bot is no longer shared");
     await recipient.ask(copy.slug, "Still working?");
@@ -135,7 +190,10 @@ it("copies only the reviewed version and asks before using the recipient's App A
     if (nextCheck.action !== "check") throw new Error("Missing second check");
     const again = await maker.api.changeShare(bot, { action: "publish", revision: nextCheck.revision, remove: [] });
     if (again.action !== "saved" || !again.link) throw new Error("Missing second link");
-    const [first, secondCopy] = await Promise.all([api.addCopy(again.link.id, {}), api.addCopy(again.link.id, {})]);
+    const [first, secondCopy] = await Promise.all([
+      api.addCopy(again.link.id, { version: again.link.version }),
+      api.addCopy(again.link.id, { version: again.link.version }),
+    ]);
     expect(secondCopy.id).toBe(first.id);
     expect((await maker.api.getShare(bot))?.copies).toBe(1);
     const existing = await api.listSkills();
@@ -145,6 +203,11 @@ it("copies only the reviewed version and asks before using the recipient's App A
     ).rejects.toMatchObject({ status: 409 });
     expect(await api.listSkills()).toEqual(existing);
     expect((await api.getBotSettings(first.slug)).disabledSkills).toContain(skill.slug);
+    await maker.api.deleteBot(bot);
+    expect(await api.copyUpdate(first.slug, { action: "preview" })).toBeNull();
+    await expect(api.readShare(again.link.id)).rejects.toMatchObject({ status: 404 });
+    await recipient.ask(first.slug, "After deletion");
+    expect(JSON.stringify(await api.listMessages(first.slug))).toContain("Echo: After deletion");
   } finally {
     await surface?.close();
     recipient.close();

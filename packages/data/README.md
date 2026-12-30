@@ -43,8 +43,11 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `accountPicture` | `GET /api/me/picture?id=` | The picture of the session User. An ID that is not the current picture gives `not_found`. |
 | `setAccountPicture` | `PUT /api/me/picture` | Raw PNG, JPEG, or WebP bytes, 5 MB or less. The server removes the metadata and answers with the new ID. |
 | `removeAccountPicture` | `DELETE /api/me/picture` | Removes the picture. |
+| `getShare` | `GET /api/bots/:bot/share` | Read the link, version, Apps and copy count of a Shared Bot. |
+| `changeShare` | `POST /api/bots/:bot/share` | Check for private text, publish a fixed version, or stop sharing. An update must include the current link ID and version. |
+| `copyUpdate` | `PATCH /api/bots/:bot/share` | Preview the changes or accept the reviewed version. A later version needs a new review. |
 | `readShare` | `GET /api/share/:id` | Read a fixed Shared Bot after sign-in. |
-| `addCopy` | `POST /api/share/:id` | Add a Bot Copy or return the existing copy for this User. A closed link returns `404`. |
+| `addCopy` | `POST /api/share/:id` | Send the reviewed version to add a Bot Copy. A stale version returns `409`. A closed link returns `404`. |
 | `listBots` | `GET /api/bots` | Bots of the User (Phase 1: one Chief of Staff). |
 | `getBot` | `GET /api/bots/:bot` | One Bot. |
 | `listMessages` | `GET /api/bots/:bot/messages?thread=` | Persisted chat messages with `delivery` (`sent` or `waiting`). |

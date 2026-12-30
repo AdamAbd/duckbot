@@ -1,3 +1,4 @@
+import { changesForCopy, type CopySource } from "./copy-update";
 import {
   accountQuestion,
   APP_APPROVAL_TOOL,
@@ -13,6 +14,9 @@ import {
   BotSettings,
   SetBotBrainInput,
   appAccounts,
+  accountChoiceKey,
+  allAppAccounts,
+  appsOfUser,
   isAppOnForBot,
   type AccountPause,
   appStateOfBot,
@@ -3056,13 +3060,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** Only the Worker can stage the published fields on a new, private Bot. */
-  async configureCopy(input: {
-    name: string;
-    instructions: string;
-    apps: string[];
-    skills: SharedSkill[];
-    routines: Pick<Routine, "title" | "prompt" | "schedule" | "timezone">[];
-  }): Promise<void> {
+  async configureCopy(input: CopySource & { name: string }): Promise<void> {
     if (this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get()) return;
     const { name, instructions, skills, apps, routines } = input;
     this.db.insert(schema.settings).values({ key: "name", value: name, updatedAt: this.clock.now().getTime() }).run();
@@ -3074,6 +3072,48 @@ export class BotAgent extends Agent<HarnessEnv> {
       disabledSkills: skills.map((skill) => skill.slug),
     });
     for (const routine of routines) this.proactivity().addPausedRoutine(routine);
+    this.ctx.storage.kv.put("copySource", { instructions, skills, apps, routines });
+  }
+
+  /** The source can come from a link or the catalog. Only explicit acceptance changes a copy. */
+  async copyUpdate(source: CopySource, accept?: { edited: boolean }) {
+    const before = this.ctx.storage.kv.get<CopySource>("copySource");
+    if (!before) return null;
+    const added = source.apps.filter((app) => !before.apps.includes(app));
+    const reset = new Set<string>();
+    if (accept && added.length) {
+      const hub = await this.hub();
+      const [connections, servers] = await Promise.all([hub.listApps(), hub.listCustomMcpServers()]);
+      for (const app of appsOfUser(connections, servers)) {
+        if (!added.includes(app.toolkit)) continue;
+        for (const account of allAppAccounts(app)) reset.add(accountChoiceKey(account));
+      }
+      for (const app of added) reset.add(nextServerOf(app));
+      if (JSON.stringify(before) !== JSON.stringify(this.ctx.storage.kv.get("copySource")))
+        throw codedError("conflict", "Review the changes again.");
+    }
+    const current = this.settings();
+    if (!current.copy || this.deletion) return null;
+    const changes = changesForCopy(before, source, current.instructions);
+    if (!changes || !accept) return changes;
+    if (changes.edited !== accept.edited) throw codedError("conflict", "Check your instructions again.");
+    const disabledSkills = [...new Set([...current.disabledSkills, ...changes.skills.map((s) => s.slug)])];
+    const pending = new Set([...current.copy.skills, ...changes.skills].map((s) => s.slug));
+    const skills = source.skills.filter((s) => pending.has(s.slug));
+    const appAccountChoices = { ...current.appAccountChoices };
+    for (const key of reset) delete appAccountChoices[key];
+    this.ctx.storage.transactionSync(() => {
+      for (const routine of changes.routines) this.proactivity().addPausedRoutine(routine);
+      this.saveSettings({
+        ...current,
+        instructions: changes.instructions ?? current.instructions,
+        disabledSkills,
+        appAccountChoices,
+        copy: { skills, apps: source.apps },
+      });
+      this.ctx.storage.kv.put("copySource", source);
+    });
+    return null;
   }
 
   /** A confirmed review grants only this Skill. Parallel reviews cannot turn another Skill back on. */

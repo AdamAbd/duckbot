@@ -22,6 +22,8 @@ import { MODEL_LOGOS } from "../catalog";
 import { AGENT_LOGOS } from "../../computer/bridge";
 import { useOverlayNavigation } from "../navigation";
 import { SearchField, NotReady } from "../parts";
+import { CopyRow } from "./copy-update";
+import { CopySetup } from "../../bots/copy-setup";
 import { BotSharing } from "./sharing";
 import type { SettingsPageProps } from "../settings-tab";
 
@@ -72,16 +74,20 @@ export function YourBotsPage({ params, open }: SettingsPageProps) {
               <SectionHeader title={copy ? "Added from others" : "Made by you"} />
               {group.length ? (
                 <ListCard>
-                  {group.map((bot) => (
-                    <ListRow
-                      key={bot.id}
-                      media={<DuckAvatar character={botCharacter(bot)} size={40} />}
-                      title={bot.name}
-                      description={bot.description}
-                      chevron
-                      onSelect={() => open({ bot: bot.slug, q })}
-                    />
-                  ))}
+                  {group.map((bot) =>
+                    bot.isCopy ? (
+                      <CopyRow key={bot.id} bot={bot} open={() => open({ bot: bot.slug, q })} />
+                    ) : (
+                      <ListRow
+                        key={bot.id}
+                        media={<DuckAvatar character={botCharacter(bot)} size={40} />}
+                        title={bot.name}
+                        description={bot.description}
+                        chevron
+                        onSelect={() => open({ bot: bot.slug, q })}
+                      />
+                    ),
+                  )}
                 </ListCard>
               ) : (
                 <Text className="text-sm text-muted-foreground">Copies of Bots from other people appear here.</Text>
@@ -161,6 +167,7 @@ function BotSetup({ bot }: { bot: Bot }) {
   );
   return (
     <Box className="flex flex-col gap-2">
+      {settings.data?.copy ? <CopySetup bot={bot.slug} settings={settings.data} /> : null}
       <SectionHeader title="Set up" />
       <ListCard>
         <ListRow

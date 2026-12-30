@@ -217,4 +217,8 @@ Run `vp run web#e2e e2e/installed-agents.e2e.ts` to check Add and Remove.
 Apply D1 migration `0020_bot_copies` before the Worker update.
 The unique index on `bots.user_id` and `bots.copy_of` permits one Bot Copy per User and link.
 A closed link does not remove an existing Bot Copy.
+The Worker must check the version before it adds or updates a Bot Copy.
+Each Bot Copy keeps its last accepted source in Durable Object storage.
+An update keeps the local name and picture. It adds changed Routines as paused Routines and keeps local Routines.
+The User must review each new or changed Skill and allow each new App.
 Run `vp run web#e2e e2e/copy-bot.e2e.ts` to check two accounts.

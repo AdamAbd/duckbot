@@ -83,16 +83,29 @@ it("shares a fixed version after sign-in and closes the link", async () => {
     if (!link) throw new Error("Missing link.");
     expect(link.id).not.toBe(id);
     expect(link.url.endsWith("/share/" + link.id)).toBe(true);
-    expect(Object.keys(link).sort()).toEqual(["copies", "id", "url"]);
+    expect(Object.keys(link).sort()).toEqual(["apps", "copies", "id", "url", "version"]);
     expect((await api.getBotSettings(bot)).instructions).toBe(instructions);
     await api.updateBotSettings(bot, { instructions: "Edited" });
     expect(await api.readShare(link.id)).toEqual({
+      version: link.version,
       name: "Code Bot",
       character: "code-bot",
       instructions: "Contact [removed] in [removed]",
       skills: [],
       routines: [],
     });
+    await api.updateBotSettings(bot, { instructions: "sample-openai-key-0001" });
+    await click("Update the shared version");
+    await wait("The link stays the same");
+    await shot("publish");
+    await click("Update");
+    await wait("Must remove");
+    expect((await api.readShare(link.id)).version).toBe(link.version);
+    await click("Remove");
+    await wait("Shared version updated");
+    const updated = await api.readShare(link.id);
+    expect(updated.version).not.toBe(link.version);
+    expect(updated.instructions).not.toContain("sample-openai-key-0001");
     await click("Stop sharing");
     await wait("Existing copies");
     await shot("stop");

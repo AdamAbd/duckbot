@@ -9,7 +9,7 @@ import {
 } from "@duckbot/data";
 import { APP_CATALOG, appName, type Bot } from "@duckbot/domain";
 import { ActionDialog, Box, Button, Icon, ListCard, ListRow, SectionHeader, copyText, toast } from "@duckbot/ui";
-import { BookOpen, Link, ShieldCheck, Share, UserRound, X, LoaderCircle } from "lucide-react";
+import { BookOpen, RefreshCw, Link, ShieldCheck, Share, UserRound, X, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { NotReady, SearchField } from "../parts";
 
@@ -23,6 +23,7 @@ function count(n: number, noun: string) {
 }
 
 export function BotSharing({ bot, open, setOpen }: { bot: Bot; open: boolean; setOpen: (value: boolean) => void }) {
+  const [update, setUpdate] = useState<RouteResponse<"getShare">>(null);
   const state = useBotShare(bot.slug, bot.id);
   const link = state.data;
   if (link === undefined) return <NotReady queries={[state]} rows={1} />;
@@ -47,6 +48,13 @@ export function BotSharing({ bot, open, setOpen }: { bot: Bot; open: boolean; se
               }
             />
             <ListRow
+              media={<Icon as={RefreshCw} className="size-4" />}
+              title="Update the shared version"
+              description="People can choose when to update their copies."
+              onSelect={() => setUpdate(link)}
+              chevron
+            />
+            <ListRow
               media={<Icon as={X} className="size-4" />}
               title="Stop sharing"
               onSelect={() => setOpen(true)}
@@ -63,7 +71,15 @@ export function BotSharing({ bot, open, setOpen }: { bot: Bot; open: boolean; se
           />
         )}
       </ListCard>
-      {open ? (
+      {update ? (
+        <ShareDialog
+          bot={bot}
+          link={null}
+          update={update}
+          close={() => setUpdate(null)}
+          refresh={() => void state.refetch()}
+        />
+      ) : open ? (
         <ShareDialog bot={bot} link={link} close={() => setOpen(false)} refresh={() => void state.refetch()} />
       ) : null}
     </Box>
@@ -73,11 +89,13 @@ export function BotSharing({ bot, open, setOpen }: { bot: Bot; open: boolean; se
 function ShareDialog({
   bot,
   link,
+  update,
   close,
   refresh,
 }: {
   bot: Bot;
   link: RouteResponse<"getShare">;
+  update?: NonNullable<RouteResponse<"getShare">>;
   close: () => void;
   refresh: () => void;
 }) {
@@ -89,7 +107,7 @@ function ShareDialog({
     (skill) => skill.source !== "upload" && !settings.data?.disabledSkills.includes(skill.slug),
   );
   const [search, setSearch] = useState("");
-  const [apps, setApps] = useState<string[]>([]);
+  const [apps, setApps] = useState<string[]>(update?.apps ?? []);
   const options = search.trim()
     ? APP_CATALOG.filter(
         (app) => app.name.toLowerCase().includes(search.trim().toLowerCase()) && !apps.includes(app.toolkit),
@@ -114,9 +132,11 @@ function ShareDialog({
     setError(undefined);
     setPhase(body.action === "check" ? "checking" : "saving");
     try {
+      if (body.action === "publish" && update) body = { ...body, update: { id: update.id, version: update.version } };
       const result = await api.changeShare(bot.slug, body.action !== "stop" && apps.length ? { ...body, apps } : body);
       if (cancelled.current) return;
       if (result.action === "saved") {
+        if (update) toast.success("Shared version updated");
         refresh();
         close();
         return;
@@ -151,14 +171,22 @@ function ShareDialog({
         if (!next) cancel();
       }}
       title={
-        link ? "Stop sharing " + bot.name + "?" : review ? "Check this before you share" : "Share " + bot.name + "?"
+        link
+          ? "Stop sharing " + bot.name + "?"
+          : review
+            ? "Check this before you share"
+            : update
+              ? "Update the shared version?"
+              : "Share " + bot.name + "?"
       }
       description={
         link
           ? "The link stops working. Existing copies stay with the people who added them."
           : review
             ? "Remove private text from this copy only. Your Bot stays the same."
-            : "Anyone with the link can sign in to see this Bot."
+            : update
+              ? "The link stays the same. Each person can review the changes before they update."
+              : "Anyone with the link can sign in to see this Bot."
       }
       error={error}
       danger={!!review && remaining.length > 0}
@@ -171,10 +199,12 @@ function ShareDialog({
               : "Remove all"
             : checking
               ? "Checking…"
-              : "Create link",
+              : update
+                ? "Update"
+                : "Create link",
         disabled: checking || (!link && !ready),
         loading: saving,
-        loadingLabel: link ? "Stopping…" : "Creating…",
+        loadingLabel: link ? "Stopping…" : update ? "Updating…" : "Creating…",
         onAction: () => {
           if (link) void submit({ action: "stop", id: link.id });
           else if (review) publish(review.issues.map(key));

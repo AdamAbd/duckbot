@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { SharedBot, ShareId, type RouteBody } from "@duckbot/data";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import { botBySlug, botStub, findBot, hubStub, leastUsedTint, toBot } from "./bots";
@@ -9,8 +9,17 @@ import { json, apiError } from "./http";
 import { env } from "./env";
 
 const { bots, botShares } = schema;
-function link(row: { id: string; copies: number }) {
-  return { id: row.id, url: publicOrigin() + "/share/" + row.id, copies: row.copies };
+const versionOf = (snapshot: string) => createHash("sha256").update(snapshot).digest("hex");
+const fields = { id: botShares.id, copies: botShares.copies, snapshot: botShares.snapshot };
+function link(row: { id: string; copies: number; snapshot: string }) {
+  const { apps = [] } = SharedBot.parse(JSON.parse(row.snapshot));
+  return {
+    id: row.id,
+    version: versionOf(row.snapshot),
+    apps,
+    url: publicOrigin() + "/share/" + row.id,
+    copies: row.copies,
+  };
 }
 
 function noStore(response: Response) {
@@ -20,11 +29,7 @@ function noStore(response: Response) {
 
 export async function getShare(userId: string, slug: string) {
   const bot = await findBot(userId, slug);
-  const row = await db
-    .select({ id: botShares.id, copies: botShares.copies })
-    .from(botShares)
-    .where(eq(botShares.botId, bot.id))
-    .get();
+  const row = await db.select(fields).from(botShares).where(eq(botShares.botId, bot.id)).get();
   return noStore(json(row ? link(row) : null));
 }
 
@@ -68,12 +73,27 @@ export async function changeShare(userId: string, slug: string, input: RouteBody
     return apiError("conflict", "Check this Bot again.");
   }
   const snapshot = JSON.stringify(SharedBot.parse(review.snapshot));
+  if (input.update) {
+    const { id, version } = input.update;
+    const own = and(eq(botShares.id, id), eq(botShares.botId, bot.id));
+    const previous = await db.select(fields).from(botShares).where(own).get();
+    if (!previous || versionOf(previous.snapshot) !== version) return apiError("conflict", "Check this Bot again.");
+    const saved = await db
+      .update(botShares)
+      .set({ snapshot })
+      .where(and(own, eq(botShares.snapshot, previous.snapshot)))
+      .returning(fields)
+      .get();
+    return saved
+      ? noStore(json({ action: "saved", link: link(saved) }))
+      : apiError("conflict", "Check this Bot again.");
+  }
   const id = randomBytes(32).toString("hex");
   const saved = await db
     .insert(botShares)
     .values({ id, botId: bot.id, snapshot })
     .onConflictDoNothing()
-    .returning({ id: botShares.id, copies: botShares.copies })
+    .returning(fields)
     .get();
   if (!saved) return apiError("conflict", "This Bot already has a link.");
   return noStore(json({ action: "saved", link: link(saved) }));
@@ -99,7 +119,9 @@ const closed = () => noStore(apiError("not_found", "This link is closed."));
 
 export async function readShare(id: string) {
   const row = ShareId.safeParse(id).success ? await liveShare(id).get() : null;
-  return row ? noStore(json(SharedBot.parse(JSON.parse(row.snapshot)))) : closed();
+  return row
+    ? noStore(json({ ...SharedBot.parse(JSON.parse(row.snapshot)), version: versionOf(row.snapshot) }))
+    : closed();
 }
 
 /** Only the fixed version crosses the account boundary. The new Bot is private until the batch succeeds. */
@@ -118,6 +140,7 @@ export async function addCopy(userId: string, id: string, input: RouteBody<"addC
   const [row, account, existing] = await Promise.all([liveShare(id).get(), owner.get(), own()]);
   if (!row || !account) return closed();
   const conflict = () => apiError("conflict", "Could not add this Bot. Open the link again.");
+  if (versionOf(row.snapshot) !== input.version) return conflict();
   if (existing) return existing.deletingAt ? conflict() : noStore(json(toBot(existing)));
   const version = SharedBot.parse(JSON.parse(row.snapshot));
   const { botId } = account;
@@ -161,4 +184,25 @@ export async function addCopy(userId: string, id: string, input: RouteBody<"addC
   if (saved?.id !== botId) await stub.eraseForAccount();
   if (saved && !saved.deletingAt) return noStore(json(toBot(saved)));
   return (await liveShare(id).get()) ? conflict() : closed();
+}
+
+/** Resolve the source through the signed-in User's copy. The caller cannot provide a snapshot or a link. */
+export async function copyUpdate(userId: string, slug: string, input: RouteBody<"copyUpdate">) {
+  const copy = await db
+    .select({ id: bots.id, source: bots.copyOf })
+    .from(bots)
+    .where(and(eq(bots.userId, userId), eq(bots.slug, slug), isNull(bots.deletingAt)))
+    .get();
+  if (!copy?.source) return closed();
+  const row = await liveShare(copy.source).get();
+  if (!row) return input.action === "preview" ? noStore(json(null)) : closed();
+  const version = versionOf(row.snapshot);
+  if (input.action === "accept" && input.version !== version) return apiError("conflict", "Review the new version.");
+  const source = SharedBot.parse(JSON.parse(row.snapshot));
+  const stub = await botStub(userId, copy.id);
+  const changes = await stub.copyUpdate(
+    { instructions: source.instructions, skills: source.skills, routines: source.routines, apps: source.apps ?? [] },
+    input.action === "accept" ? { edited: input.edited } : undefined,
+  );
+  return noStore(json(changes ? { ...changes, version } : null));
 }
