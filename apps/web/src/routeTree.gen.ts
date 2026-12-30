@@ -28,6 +28,7 @@ import { Route as ApiOnboardingRouteImport } from './routes/api/onboarding'
 import { Route as ApiPasswordResetRouteImport } from './routes/api/password-reset'
 import { Route as ApiReportsRouteImport } from './routes/api/reports'
 import { Route as ApiRoutinesRouteImport } from './routes/api/routines'
+import { Route as ApiSkillCatalogRouteImport } from './routes/api/skill-catalog'
 import { Route as ApiSkillChecksRouteImport } from './routes/api/skill-checks'
 import { Route as ApiSkillUpdatesRouteImport } from './routes/api/skill-updates'
 import { Route as ApiSkillsRouteImport } from './routes/api/skills'
@@ -35,6 +36,7 @@ import { Route as ApiTasksRouteImport } from './routes/api/tasks'
 import { Route as ApiUsageRouteImport } from './routes/api/usage'
 import { Route as DesktopSignedInRouteImport } from './routes/desktop.signed-in'
 import { Route as McpSignedInRouteImport } from './routes/mcp.signed-in'
+import { Route as ApiAdminSkillsRouteImport } from './routes/api/admin.skills'
 import { Route as ApiAppsToolkitRouteImport } from './routes/api/apps.$toolkit'
 import { Route as ApiAppsRefreshRouteImport } from './routes/api/apps.refresh'
 import { Route as ApiAppsWebhookRouteImport } from './routes/api/apps.webhook'
@@ -278,6 +280,11 @@ const ApiRoutinesRoute = ApiRoutinesRouteImport.update({
   path: '/api/routines',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSkillCatalogRoute = ApiSkillCatalogRouteImport.update({
+  id: '/api/skill-catalog',
+  path: '/api/skill-catalog',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSkillChecksRoute = ApiSkillChecksRouteImport.update({
   id: '/api/skill-checks',
   path: '/api/skill-checks',
@@ -311,6 +318,11 @@ const DesktopSignedInRoute = DesktopSignedInRouteImport.update({
 const McpSignedInRoute = McpSignedInRouteImport.update({
   id: '/mcp/signed-in',
   path: '/mcp/signed-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAdminSkillsRoute = ApiAdminSkillsRouteImport.update({
+  id: '/api/admin/skills',
+  path: '/api/admin/skills',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAppsToolkitRoute = ApiAppsToolkitRouteImport.update({
@@ -1119,6 +1131,7 @@ export interface FileRoutesByFullPath {
   '/api/password-reset': typeof ApiPasswordResetRouteWithChildren
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
+  '/api/skill-catalog': typeof ApiSkillCatalogRoute
   '/api/skill-checks': typeof ApiSkillChecksRoute
   '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
@@ -1126,6 +1139,7 @@ export interface FileRoutesByFullPath {
   '/api/usage': typeof ApiUsageRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/mcp/signed-in': typeof McpSignedInRoute
+  '/api/admin/skills': typeof ApiAdminSkillsRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
   '/api/apps/webhook': typeof ApiAppsWebhookRoute
@@ -1294,6 +1308,7 @@ export interface FileRoutesByTo {
   '/api/password-reset': typeof ApiPasswordResetRouteWithChildren
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
+  '/api/skill-catalog': typeof ApiSkillCatalogRoute
   '/api/skill-checks': typeof ApiSkillChecksRoute
   '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
@@ -1301,6 +1316,7 @@ export interface FileRoutesByTo {
   '/api/usage': typeof ApiUsageRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/mcp/signed-in': typeof McpSignedInRoute
+  '/api/admin/skills': typeof ApiAdminSkillsRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
   '/api/apps/webhook': typeof ApiAppsWebhookRoute
@@ -1470,6 +1486,7 @@ export interface FileRoutesById {
   '/api/password-reset': typeof ApiPasswordResetRouteWithChildren
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
+  '/api/skill-catalog': typeof ApiSkillCatalogRoute
   '/api/skill-checks': typeof ApiSkillChecksRoute
   '/api/skill-updates': typeof ApiSkillUpdatesRoute
   '/api/skills': typeof ApiSkillsRouteWithChildren
@@ -1477,6 +1494,7 @@ export interface FileRoutesById {
   '/api/usage': typeof ApiUsageRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/mcp/signed-in': typeof McpSignedInRoute
+  '/api/admin/skills': typeof ApiAdminSkillsRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
   '/api/apps/webhook': typeof ApiAppsWebhookRoute
@@ -1647,6 +1665,7 @@ export interface FileRouteTypes {
     | '/api/password-reset'
     | '/api/reports'
     | '/api/routines'
+    | '/api/skill-catalog'
     | '/api/skill-checks'
     | '/api/skill-updates'
     | '/api/skills'
@@ -1654,6 +1673,7 @@ export interface FileRouteTypes {
     | '/api/usage'
     | '/desktop/signed-in'
     | '/mcp/signed-in'
+    | '/api/admin/skills'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
     | '/api/apps/webhook'
@@ -1822,6 +1842,7 @@ export interface FileRouteTypes {
     | '/api/password-reset'
     | '/api/reports'
     | '/api/routines'
+    | '/api/skill-catalog'
     | '/api/skill-checks'
     | '/api/skill-updates'
     | '/api/skills'
@@ -1829,6 +1850,7 @@ export interface FileRouteTypes {
     | '/api/usage'
     | '/desktop/signed-in'
     | '/mcp/signed-in'
+    | '/api/admin/skills'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
     | '/api/apps/webhook'
@@ -1997,6 +2019,7 @@ export interface FileRouteTypes {
     | '/api/password-reset'
     | '/api/reports'
     | '/api/routines'
+    | '/api/skill-catalog'
     | '/api/skill-checks'
     | '/api/skill-updates'
     | '/api/skills'
@@ -2004,6 +2027,7 @@ export interface FileRouteTypes {
     | '/api/usage'
     | '/desktop/signed-in'
     | '/mcp/signed-in'
+    | '/api/admin/skills'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
     | '/api/apps/webhook'
@@ -2173,6 +2197,7 @@ export interface RootRouteChildren {
   ApiPasswordResetRoute: typeof ApiPasswordResetRouteWithChildren
   ApiReportsRoute: typeof ApiReportsRouteWithChildren
   ApiRoutinesRoute: typeof ApiRoutinesRoute
+  ApiSkillCatalogRoute: typeof ApiSkillCatalogRoute
   ApiSkillChecksRoute: typeof ApiSkillChecksRoute
   ApiSkillUpdatesRoute: typeof ApiSkillUpdatesRoute
   ApiSkillsRoute: typeof ApiSkillsRouteWithChildren
@@ -2180,6 +2205,7 @@ export interface RootRouteChildren {
   ApiUsageRoute: typeof ApiUsageRoute
   DesktopSignedInRoute: typeof DesktopSignedInRoute
   McpSignedInRoute: typeof McpSignedInRoute
+  ApiAdminSkillsRoute: typeof ApiAdminSkillsRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiControlPlaneAgentsRoute: typeof ApiControlPlaneAgentsRouteWithChildren
   ApiControlPlaneConsentRoute: typeof ApiControlPlaneConsentRoute
@@ -2349,6 +2375,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiRoutinesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/skill-catalog': {
+      id: '/api/skill-catalog'
+      path: '/api/skill-catalog'
+      fullPath: '/api/skill-catalog'
+      preLoaderRoute: typeof ApiSkillCatalogRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/skill-checks': {
       id: '/api/skill-checks'
       path: '/api/skill-checks'
@@ -2396,6 +2429,13 @@ declare module '@tanstack/react-router' {
       path: '/mcp/signed-in'
       fullPath: '/mcp/signed-in'
       preLoaderRoute: typeof McpSignedInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/skills': {
+      id: '/api/admin/skills'
+      path: '/api/admin/skills'
+      fullPath: '/api/admin/skills'
+      preLoaderRoute: typeof ApiAdminSkillsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/apps/$toolkit': {
@@ -4202,6 +4242,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPasswordResetRoute: ApiPasswordResetRouteWithChildren,
   ApiReportsRoute: ApiReportsRouteWithChildren,
   ApiRoutinesRoute: ApiRoutinesRoute,
+  ApiSkillCatalogRoute: ApiSkillCatalogRoute,
   ApiSkillChecksRoute: ApiSkillChecksRoute,
   ApiSkillUpdatesRoute: ApiSkillUpdatesRoute,
   ApiSkillsRoute: ApiSkillsRouteWithChildren,
@@ -4209,6 +4250,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiUsageRoute: ApiUsageRoute,
   DesktopSignedInRoute: DesktopSignedInRoute,
   McpSignedInRoute: McpSignedInRoute,
+  ApiAdminSkillsRoute: ApiAdminSkillsRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiControlPlaneAgentsRoute: ApiControlPlaneAgentsRouteWithChildren,
   ApiControlPlaneConsentRoute: ApiControlPlaneConsentRoute,
@@ -4247,13 +4289,10 @@ export const routeTree = rootRouteImport
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-
 import type { createStart } from '@tanstack/react-start'
-
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
-
     router: Awaited<ReturnType<typeof getRouter>>
   }
 }
