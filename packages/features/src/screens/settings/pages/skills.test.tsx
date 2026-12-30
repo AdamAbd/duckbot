@@ -446,7 +446,7 @@ it("browses topics, searches locally and opens the fixed version before installa
   const install = await screen.findByRole("button", { name: "Install" });
   fireEvent.click(install);
   fireEvent.click(install);
-  await screen.findByText("Installing…");
+  await waitFor(() => expect(install.getAttribute("aria-busy")).toBe("true"));
   expect(installSkill).toHaveBeenCalledTimes(1);
 });
 
@@ -468,4 +468,18 @@ it.each(["fail", "warn"])("shows a %s result and only permits a warning on updat
   await screen.findByText(/Reads outside the folder/);
   expect(screen.getByText(result === "fail" ? "Failed" : "Warning")).toBeTruthy();
   expect(!!screen.queryByRole("button", { name: "Update" })).toBe(result === "warn");
+});
+
+it("offers a review when the published commit differs from the installed one", async () => {
+  const entry = { ...ENTRY, slug: REPORT.slug, name: REPORT.name, path: REPORT.path };
+  const checks = [{ name: "Socket", result: "warn", date: "2026-12-25", reason: "Reads the weekly files." }];
+  const reviewSkill = vi.fn(async () => ({ ...REVIEW, catalog: entry, checks }));
+  const installSkill = vi.fn();
+  open({ call: async () => [entry], reviewSkill, installSkill }, "");
+  await screen.findByText("Most installed");
+  fireEvent.click(await screen.findByRole("button", { name: "Review Weekly report" }));
+  expect(await screen.findByText(/Reads the weekly files/)).toBeTruthy();
+  expect(reviewSkill).toHaveBeenCalledExactlyOnceWith({ source: "catalog", id: entry.id, expectedCommit: NEW });
+  expect(await screen.findByRole("button", { name: "Update" })).toBeTruthy();
+  expect(installSkill).not.toHaveBeenCalled();
 });

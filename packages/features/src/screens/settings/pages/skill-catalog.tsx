@@ -105,12 +105,14 @@ export function BrowseSkills({
             </Box>
           ) : null}
           {matches.map((entry) => {
-            const found = installed.find(
+            const source = installed.find(
               (skill) =>
                 skill.source !== "upload" &&
                 skill.repo.toLowerCase() === entry.repo.toLowerCase() &&
                 skill.path === entry.path,
             );
+            const found = source?.commitSha === entry.commitSha ? source : undefined;
+            const action = source ? "Review" : "Add";
             const open = () => (found ? onOpen(found.slug) : onAdd(entry));
             return (
               <Box key={entry.id} className="flex flex-row items-center gap-3 py-2.5">
@@ -144,13 +146,13 @@ export function BrowseSkills({
                   <Button
                     variant="outline"
                     size="sm"
-                    aria-label={`Add ${entry.name}`}
+                    aria-label={`${action} ${entry.name}`}
                     disabled={busy}
                     loading={checking === entry.id}
                     loadingLabel="Checking…"
                     onClick={open}
                   >
-                    Add
+                    {action}
                   </Button>
                 )}
               </Box>
