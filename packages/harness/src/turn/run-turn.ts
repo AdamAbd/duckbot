@@ -140,6 +140,8 @@ export interface TurnResult {
   failedSteps: number;
   interrupts: TurnInterrupt[];
   usedBackup: boolean;
+  /** The last failed attempt. The chat problem can refer to an earlier Model. */
+  failureCode?: string;
   parts: MessagePart[];
   /** The Model key, the Model, or the server is the problem. With `usedBackup`, the turn can still be `done`. */
   problem?: TurnProblem;
@@ -184,6 +186,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
   const toolsByName = new Map(tools.map((t) => [t.name, t]));
   const interrupts: TurnInterrupt[] = [];
   let failed = false;
+  let failureCode: string | undefined;
   let problem: TurnProblem | undefined;
   let usedBackup = false;
   let warned = false;
@@ -588,6 +591,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       continue;
     }
     failed = true;
+    failureCode = gone ? "model_stopped" : code;
     if (code === "model_server") problem ??= { code };
     // A Coding Agent has its own key, so there is no provider to open.
     if (code === "model_key_missing") problem ??= { code: "model_key", vendor: vendor ? turnProvider(model) : null };
@@ -645,6 +649,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     failedSteps,
     interrupts,
     usedBackup,
+    ...(failureCode ? { failureCode } : {}),
     parts,
     ...(problem ? { problem } : {}),
   };

@@ -1076,7 +1076,6 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** Send one chunk: raw to the origin Surface, mirrored to the others, buffered for replay. */
   private emit(active: ActiveTurn, chunk: StreamChunk): void {
-    if (chunk.type === EventType.RUN_ERROR && chunk.code) active.failureCode = chunk.code;
     if (active.origin === "heartbeat") return;
     if (chunk.type === EventType.TEXT_MESSAGE_CONTENT && chunk.delta && active.chatStart !== undefined) {
       const started = active.chatStart;
@@ -1138,6 +1137,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       logEvent("warn", "turn.no_model", { botId, runId: active.runId, ...errorFields(error) });
       const vendor = await this.mainVendor(settings).catch(() => null);
       active.problem = { code: "model_key", vendor };
+      active.failureCode = "model_key_missing";
       this.emit(active, {
         type: EventType.RUN_ERROR,
         runId: active.runId,
@@ -1360,6 +1360,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         recordUsage: (u) => this.recordUsage(timezone, u.vendor, u.inputTokens, u.outputTokens),
       },
     );
+    if (result.failureCode) active.failureCode = result.failureCode;
     // The Backup Model finished the Turn, so an App or a server that needs the User comes first.
     if (!(result.problem?.code === "model_stopped" && result.status !== "failed" && active.problem))
       active.problem = result.problem ?? active.problem;

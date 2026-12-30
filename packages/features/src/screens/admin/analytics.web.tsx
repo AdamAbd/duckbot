@@ -72,7 +72,10 @@ function Chart({ data, users, health = false }: { data: Report; users: boolean; 
   const nav = useNavigation();
   const days = users ? data.days : data.days.filter((day) => day.date >= data.activitySince);
   const values = days.map((day) => (health ? day.failed : users ? day.joined : day.active));
-  const max = Math.max(3, Math.ceil(Math.max(...values) / 3) * 3);
+  const high = Math.max(0, ...values);
+  const peak = health && high > 0 ? values.indexOf(high) : -1;
+  // Leave room above the tallest bar for a label at the normal text size.
+  const max = Math.max(3, Math.ceil((high * (health ? 1.2 : 1)) / 3) * 3);
   const labels = days.length <= 4 ? days : [0, 1, 2, 3].map((n) => days[Math.round((n * (days.length - 1)) / 3)]!);
   const bars = health || users || days.length === 1;
   const title = health ? "Failed Runs each day" : users ? "New Users each day" : "Active Users each day";
@@ -104,7 +107,7 @@ function Chart({ data, users, health = false }: { data: Report; users: boolean; 
             <span key={n}>{number((n * max) / 3)}</span>
           ))}
         </div>
-        <div className="min-w-0 flex-1 pt-2">
+        <div className="relative min-w-0 flex-1 pt-2">
           <svg
             viewBox="0 0 1000 150"
             preserveAspectRatio="none"
@@ -139,13 +142,33 @@ function Chart({ data, users, health = false }: { data: Report; users: boolean; 
                   height={height}
                   rx={3}
                   fill="currentColor"
-                  opacity={bars ? 0.5 : 0}
+                  className={i === peak ? "text-orange-700 dark:text-orange-400" : undefined}
+                  opacity={i === peak ? 1 : bars ? 0.5 : 0}
                 >
                   <title>{shortDate(day.date) + " · " + number(values[i]!)}</title>
                 </rect>
               );
             })}
           </svg>
+          {peak >= 0 ? (
+            <span
+              role="img"
+              aria-label={
+                "Peak · " +
+                shortDate(days[peak]!.date) +
+                " · " +
+                number(high) +
+                (high === 1 ? " failed Run" : " failed Runs")
+              }
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-full bg-card px-1 font-medium text-orange-700 dark:text-orange-400"
+              style={{
+                left: "clamp(2rem, " + (100 * (peak + 0.5)) / values.length + "%, 100% - 2rem)",
+                top: 6 + 150 * (1 - high / max),
+              }}
+            >
+              {number(high)}
+            </span>
+          ) : null}
           <div className={days.length === 1 ? "mt-2 flex justify-center" : "mt-2 flex justify-between"}>
             {labels.map(({ date }) => (
               <span key={date}>{shortDate(date)}</span>
@@ -252,10 +275,7 @@ function Ranking({
       {rows.length ? (
         <dl className="grid gap-3">
           {rows.map(({ label, count }, index) => (
-            <div
-              key={label + index}
-              className="grid grid-cols-[clamp(6rem,30%,9.625rem)_1fr_3.5rem] items-center gap-2"
-            >
+            <div key={label + index} className="grid grid-cols-[min(46%,11.5rem)_1fr_3.5rem] items-center gap-2">
               <dt className="wrap-anywhere">{label}</dt>
               <dd className="contents">
                 <span aria-hidden className="h-2 overflow-hidden rounded-full bg-muted">

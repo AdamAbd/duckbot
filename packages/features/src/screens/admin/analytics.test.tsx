@@ -110,6 +110,8 @@ it("opens Health from the most important problem and shows its measured delay an
   expect(screen.getByText(/6 minutes/)).toBeTruthy();
   expect(screen.getByText("Model limit reached")).toBeTruthy();
   expect(screen.getAllByText("50%")).toHaveLength(2);
+  expect(screen.getByLabelText("Peak · Dec 30 · 2 failed Runs").textContent).toBe("2");
+  expect(screen.getByText("Dec 30 · 2")).toBeTruthy();
   const open = vi.spyOn(window, "open").mockReturnValue(null);
   try {
     fireEvent.click(screen.getByRole("button", { name: "Open logs" }));
