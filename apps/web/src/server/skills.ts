@@ -11,6 +11,7 @@ import {
 } from "@duckbot/domain";
 import {
   buildSkillReview,
+  listRepositorySkills,
   errorFields,
   logEvent,
   readNewerSkill,
@@ -66,6 +67,8 @@ const sourceOptions = () => ({
   apiUrl: env.GITHUB_API_URL || undefined,
   rawUrl: env.GITHUB_RAW_URL || undefined,
 });
+
+export const repositorySkills = (input: SkillReviewInput) => listRepositorySkills(input, sourceOptions());
 
 export async function listSkills(userId: string): Promise<Skill[]> {
   const rows = await db.select().from(schema.skills).where(eq(schema.skills.userId, userId)).all();
@@ -183,7 +186,10 @@ async function compare({ review, files }: SkillReviewPayload, existing: SkillRow
 }
 
 export async function reviewSkill(userId: string, input: SkillReviewInput): Promise<SkillReview> {
-  const payload = await buildSkillReview(input, sourceOptions());
+  const payload = await buildSkillReview(input, {
+    ...sourceOptions(),
+    exactPath: input.source === "github" && !!input.path,
+  });
   const existing = await findSkill(userId, payload.review.slug);
   if (existing) await compare(payload, existing);
   await (await hubStub(userId)).saveSkillReview(payload);

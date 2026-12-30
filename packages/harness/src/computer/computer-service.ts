@@ -271,9 +271,12 @@ export class ComputerService {
     return this.view(false);
   }
 
-  async folderId(path: string) {
+  async folderId(path: string, expectedId: string | undefined) {
     const row = await this.row();
-    return row && folderList(row).find((f) => f.path === path)?.id;
+    if (!row) return;
+    // Only legacy Computers accept a path alone. A new folder can reuse a removed folder's path.
+    if (row.folders !== null && expectedId === undefined) return;
+    return folderList(row).find((f) => f.path === path && (expectedId === undefined || f.id === expectedId))?.id;
   }
 
   async wake(): Promise<ComputerView> {

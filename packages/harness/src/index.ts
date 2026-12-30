@@ -62,6 +62,7 @@ export { mcpClientMetadata } from "./mcp/oauth";
 export type { McpSignInStart, SavedDevice } from "./hub/user-hub";
 export {
   buildSkillReview,
+  listRepositorySkills,
   readNewerSkill,
   skillFileChanges,
   skillFileText,

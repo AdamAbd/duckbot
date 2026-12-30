@@ -1444,6 +1444,14 @@ export function useSkillFile(slug: string, installedAt: string, path: string, { 
   });
 }
 
+export function useRepositorySkills() {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"listRepositorySkills">) => api.listRepositorySkills(body),
+    networkMode: "always",
+  });
+}
+
 /** Step 1: fetch every file for review (nothing installs yet). */
 export function useReviewSkill() {
   const api = useApiClient();

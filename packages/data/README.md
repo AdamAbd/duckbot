@@ -103,6 +103,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `refreshMcpServer` | `POST /api/mcp/:id/refresh` | Discover tools again. |
 | `removeMcpServer` | `DELETE /api/mcp/:id` | Remove a server. |
 | `listSkills` | `GET /api/skills` | Installed Skills (pinned commit SHA). |
+| `listRepositorySkills` | `POST /api/skill-checks` | List the Skill folders at one GitHub commit. |
 | `checkSkills` | `GET /api/skill-checks` | `updates`: newer versions of installed Skills. `missing`: Skills whose source is not on GitHub. GitHub gets at most one check for each Skill in 6 hours. |
 | none | `GET /api/skill-updates` | Only `updates`, for installed apps from before `/api/skill-checks`. |
 | `readSkillFile` | `GET /api/skills/:slug/file?path=` | One file of an installed Skill as plain text. |

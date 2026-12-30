@@ -3219,9 +3219,8 @@ export class BotAgent extends Agent<HarnessEnv> {
     const { projectFolder, computerFolder, sandboxFolder, ...input } = UpdateBotSettingsInput.parse(raw);
     const path = computerFolder?.folder ?? sandboxFolder;
     const account = computerFolder?.account ?? input.sandboxAccount ?? this.settings().sandboxAccount ?? "PRIMARY";
-    const folderId = path ? await this.computerService(account).folderId(path) : null;
-    if (path && (!folderId || (computerFolder && computerFolder.folderId !== folderId)))
-      throw codedError("conflict", "Choose a folder from this Computer.");
+    const folderId = path ? await this.computerService(account).folderId(path, computerFolder?.folderId) : null;
+    if (path && !folderId) throw codedError("conflict", "Choose a folder from this Computer.");
     const current = this.settings();
     // The Desktop of `Runs on` has its folder in `workingFolder`.
     const own = projectFolder && projectFolder.desktopId === (input.desktopId ?? current.desktopId);

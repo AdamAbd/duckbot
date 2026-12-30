@@ -126,6 +126,8 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 **Skills:** Duck Bot uses the standard Agent Skills format (`SKILL.md` plus optional files):
 
 - Users install Skills from GitHub or [skills.sh](https://skills.sh). [M45](../roadmap/phase-3-skills.md) adds uploaded files and Skills that a Bot makes. Duck Bot pins each Skill to a commit SHA and stores its files in R2.
+- A GitHub repository link lists each folder with a `SKILL.md` file. A folder link opens that Skill directly.
+- The User must refresh the list if the repository or commit changes before review. Each nested Skill has a separate review.
 - Duck Bot saves the branch or tag of the link, and updates come only from it. The User must confirm a different source.
 - Before install or update, the UI shows every file, script, and requested Action Class for review. M45 adds safety checks. One failed check blocks the installation. A warning shows an orange notice and permits it.
 - The harness loads Skill instructions when the User invokes `/` or when the Bot selects the Skill.
