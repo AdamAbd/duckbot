@@ -14,6 +14,7 @@ import {
 import {
   ACTION_CLASS_LABELS,
   DELETE_DESCRIPTION,
+  allowsSkillVersion,
   isSkillScript,
   skillVersion,
   type ActionClass,
@@ -248,7 +249,7 @@ export function SkillsPage({
 
   const line = (skill: Skill) => {
     if (bots.isPending || bots.isError) return publisher(skill);
-    const count = bots.all.filter((b) => !b.settings?.disabledSkills.includes(skill.slug)).length;
+    const count = bots.all.filter((b) => b.settings && allowsSkillVersion(b.settings, skill)).length;
     return `${publisher(skill)} · ${count} ${count === 1 ? "Bot" : "Bots"}`;
   };
   const query = q.trim().toLowerCase();
@@ -396,13 +397,13 @@ export function SkillPage({
 }) {
   const skills = useSkills();
   const checks = useSkillChecks();
-  const used = useBotsWith((settings) => !settings.disabledSkills.includes(slug));
+  const skill = skills.data?.find((s) => s.slug === slug);
+  const used = useBotsWith((settings) => !!skill && allowsSkillVersion(settings, skill));
   const chat = usePromptChat(used);
   const { bot, openChat } = chat;
   const start = useStartReview(onReview);
   const remove = useRemoveSkill();
   const [removing, setRemoving] = useState(false);
-  const skill = skills.data?.find((s) => s.slug === slug);
   const manifest = skill?.files.find((f) => isManifest(f.path));
   const text = useSkillFile(slug, skill?.installedAt ?? "", manifest?.path ?? "", { enabled: !!manifest }).data
     ?.content;

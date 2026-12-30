@@ -7,6 +7,7 @@ import {
   appAccounts,
   appName,
   appsOfUser,
+  sameSkillPin,
   type AppAccount,
   type BotSettings,
   type SharedSkill,
@@ -122,12 +123,7 @@ function Review({ bot, skill }: { bot: string; skill: SharedSkill }) {
   const install = useInstallSkill();
   const skills = useSkills();
   const installed = skills.data?.find((s) => s.slug === skill.slug);
-  const conflict =
-    installed &&
-    (installed.source !== skill.source ||
-      installed.repo !== skill.repo ||
-      installed.path !== skill.path ||
-      installed.commitSha !== skill.commitSha);
+  const conflict = installed && !sameSkillPin(installed, skill);
   const info = review.data;
   return (
     <>

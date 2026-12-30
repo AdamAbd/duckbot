@@ -2,7 +2,7 @@ import { BaseTextAdapter } from "@tanstack/ai/adapters";
 import { EventType, type AdapterYieldChunk, type TextOptions } from "@tanstack/ai";
 import { codingTaskFits, type CodingAgent, type CodingExecutor, type DesktopView } from "@duckbot/domain";
 import type { SecretLedger } from "../permissions/redaction";
-import { QUOTE_START } from "./quotes";
+import { COPY_RULE, copyContext, QUOTE_START } from "./quotes";
 
 export function canChatOnDesktop(
   desktop: DesktopView | null,
@@ -58,7 +58,7 @@ export class AgentChat extends BaseTextAdapter<
   constructor(
     agent: CodingAgent,
     private readonly where: CodingExecutor,
-    private readonly instructions: string,
+    private readonly instructions: string | { copied: string },
     private readonly ledger: SecretLedger,
     private readonly project?:
       | { desktopId: string; folder?: string; readOnly: boolean; projectTask?: string }
@@ -100,7 +100,12 @@ export class AgentChat extends BaseTextAdapter<
     let latest = history.pop() ?? "";
     // The Quote belongs to the newest message, not to the context, which can be cut.
     if (history.at(-1)?.startsWith(`user: ${QUOTE_START}`)) latest = `${history.pop()}\n${latest}`;
-    const prompt = [latest, this.instructions && "Bot instructions: " + this.instructions].filter(Boolean).join("\n\n");
+    const instructions = this.instructions;
+    const guidance =
+      typeof instructions === "string"
+        ? instructions && "Bot instructions: " + instructions
+        : instructions.copied.trim() && COPY_RULE + "\n" + copyContext(instructions.copied);
+    const prompt = [latest, guidance].filter(Boolean).join("\n\n");
     // Earlier messages only fill a short task.
     const remaining = 20000 - prompt.length - 40;
     const context = remaining > 0 ? history.join("\n").slice(-remaining) : "";

@@ -2,6 +2,7 @@ import { changesForCopy, type CopySource } from "./copy-update";
 import {
   accountQuestion,
   allowsSkillVersion,
+  sameSkillPin,
   APP_APPROVAL_TOOL,
   APP_TOOL,
   applyPolicyUpdate,
@@ -183,7 +184,7 @@ import {
 } from "../turn/messages";
 import { makePicturesTool, Pictures, type PaidCall } from "./pictures";
 import { ReactionStore } from "./reaction-store";
-import { QUOTE_PROMPT, quotedTexts } from "../turn/quotes";
+import { COPY_RULE, QUOTE_PROMPT, quotedTexts } from "../turn/quotes";
 import { oneEmoji, REACTION_PROMPT, reactionReply } from "../turn/reactions";
 import { BOT_TABLES, readExportPage, type BotTable, type ExportPage } from "../data-download/tables";
 import { modelDreamPlanner, recallPrompt, type DreamPlanner } from "../memory/dreaming";
@@ -1148,7 +1149,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     const direct = !background && active.threadId === DEFAULT_THREAD_ID;
     if (direct || surface?.kind === "group" || surface?.kind === "channel")
       systemPrompts.push(REACTION_PROMPT, QUOTE_PROMPT);
-    if (settings.instructions.trim()) {
+    const copiedInstructions = settings.copy ? settings.instructions.trim() : "";
+    if (copiedInstructions) {
+      systemPrompts.push(COPY_RULE);
+    } else if (settings.instructions.trim()) {
       systemPrompts.push(`Instructions from the User for you: ${settings.instructions.trim()}`);
     }
     const peers = await this.listPeers().catch((): PeerBot[] => []);
@@ -1248,6 +1252,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             }
           : {}),
         systemPrompts,
+        copiedInstructions: codingAgent ? "" : copiedInstructions,
         abortController: active.abort,
         ledger: active.ledger,
         tools,
@@ -2405,7 +2410,7 @@ export class BotAgent extends Agent<HarnessEnv> {
                 adapter: new AgentChat(
                   agent,
                   settings.execution,
-                  settings.instructions,
+                  settings.copy ? { copied: settings.instructions } : settings.instructions,
                   ledger,
                   local && settings.desktopId
                     ? {
@@ -3152,14 +3157,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   async allowCopiedSkill(skill: SharedSkill): Promise<void> {
     const current = this.settings();
     const pending = current.copy?.skills.find((s) => s.slug === skill.slug);
-    if (
-      !current.copy ||
-      !pending ||
-      pending.repo !== skill.repo ||
-      pending.path !== skill.path ||
-      pending.commitSha !== skill.commitSha ||
-      pending.source !== skill.source
-    )
+    if (!current.copy || !pending || !sameSkillPin(pending, skill))
       throw codedError("conflict", "Review this Skill again.");
     this.saveSettings({
       ...current,

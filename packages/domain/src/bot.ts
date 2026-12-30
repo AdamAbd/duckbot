@@ -72,27 +72,30 @@ export const BotSettings = z.object({
    * off (`isAccountOn`).
    */
   appAccountChoices: z.record(z.string(), z.boolean()).default({}),
-  /** M5: Bot Panel `Profile` → `Instructions`, added to the system prompt of every turn. */
+  /** M5: Bot Panel `Profile` → `Instructions`, trusted only on a Bot the User made. */
   instructions: z.string().max(4000).default(""),
   /** M5: `Pause this Bot`. A paused Bot starts no turn and no Run until the User turns it on. */
   paused: z.boolean().default(false),
 });
 export type BotSettings = z.infer<typeof BotSettings>;
 
-/** An approved Skill stays at its reviewed source and commit, even after a new installation. */
-export function allowsSkillVersion(
-  settings: BotSettings,
-  skill: Pick<Skill, "slug" | "source" | "repo" | "path" | "commitSha">,
-): boolean {
-  if (settings.disabledSkills.includes(skill.slug)) return false;
-  const approved = settings.copy?.approvedSkills?.find((item) => item.slug === skill.slug);
+type SkillPin = Pick<Skill, "slug" | "source" | "repo" | "path" | "commitSha">;
+
+export function sameSkillPin(a: SkillPin, b: SkillPin): boolean {
   return (
-    !approved ||
-    (approved.source === skill.source &&
-      approved.repo === skill.repo &&
-      approved.path === skill.path &&
-      approved.commitSha === skill.commitSha)
+    a.slug === b.slug && a.source === b.source && a.repo === b.repo && a.path === b.path && a.commitSha === b.commitSha
   );
+}
+
+/** A copy must keep the reviewed source and version after installation. */
+export function matchesSkillReview(settings: BotSettings, skill: SkillPin): boolean {
+  if (settings.copy?.skills.some((item) => item.slug === skill.slug)) return false;
+  const approved = settings.copy?.approvedSkills?.find((item) => item.slug === skill.slug);
+  return !approved || sameSkillPin(approved, skill);
+}
+
+export function allowsSkillVersion(settings: BotSettings, skill: SkillPin): boolean {
+  return !settings.disabledSkills.includes(skill.slug) && matchesSkillReview(settings, skill);
 }
 
 export function defaultDesktopId(desktops: Pick<DesktopView, "id" | "presence">[]) {

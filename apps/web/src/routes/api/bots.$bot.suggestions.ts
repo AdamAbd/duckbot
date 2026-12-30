@@ -1,5 +1,5 @@
 import { SuggestionsQuery } from "@duckbot/data";
-import type { ComposerSuggestion } from "@duckbot/domain";
+import { allowsSkillVersion, type ComposerSuggestion } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { and, eq, isNull } from "drizzle-orm";
 import { appSuggestions } from "#/server/app-suggestions";
@@ -45,7 +45,7 @@ export const Route = createFileRoute("/api/bots/$bot/suggestions")({
           } else {
             const skills = await db.select().from(schema.skills).where(eq(schema.skills.userId, s.userId)).all();
             items = skills
-              .filter((k) => !settings.disabledSkills.includes(k.slug))
+              .filter((k) => allowsSkillVersion(settings, k))
               .map((k) => ({ kind: "skill", id: k.slug, label: k.name, description: k.description, available: true }));
           }
           const q = query.q?.toLowerCase().trim();
