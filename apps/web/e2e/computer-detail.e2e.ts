@@ -81,10 +81,24 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])("stops a Run on i
     await until(surface, 'document.body.innerText.includes("In use by Chief of Staff")', 15000);
     await capture(surface, "desktop-" + width);
     expect((await api.listCodingRuns(COS, "active")).runs.map((r) => r.id)).toEqual([run.id]);
+    const output = `document.querySelector('[data-testid="run-output"]')`;
+    await surface.js(
+      '([...document.querySelectorAll("[role=dialog] button")].find(b=>b.innerText.trim()==="See output").click(),true)',
+    );
+    await until(surface, `${output}?.innerText.includes("Planning the change")`, 10000);
+    const first = await surface.js(`${output}.innerText`);
+    await until(surface, `${output}?.innerText !== ${JSON.stringify(first)}`, 10000);
+    await capture(surface, "output-" + width);
     const start = Date.now();
-    await surface.js('([...document.querySelectorAll("button")].find(b=>b.innerText.trim()==="Stop").click(),true)');
+    await surface.js(
+      `([...${output}.closest('[role="dialog"]').querySelectorAll("button")].find(b=>b.innerText.trim()==="Stop").click(),true)`,
+    );
     await poll(async () => (await api.getCodingRun(COS, run.id)).run.status === "cancelled", 5000);
     expect(Date.now() - start).toBeLessThan(5000);
+    await until(surface, `${output}?.closest('[role="dialog"]').innerText.includes("Stopped")`, 5000);
+    await surface.js(
+      `([...${output}.closest('[role="dialog"]').querySelectorAll("button")].find(b=>b.textContent.trim()==="Close").click(),true)`,
+    );
     await until(surface, 'document.body.innerText.includes("No active Runs")', 5000);
     expect((await api.listCodingRuns(COS, "active")).runs).toEqual([]);
     await surface.go("/chat/" + COS + "?settings=computers&computer=" + computerId);
@@ -99,6 +113,7 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])("stops a Run on i
       'document.body.innerText.includes("projects/shop") && !document.querySelector("#computer-folder")',
       10000,
     );
+    expect(await surface.js('document.body.innerText.includes("This Computer has no screen")')).toBe(true);
     await capture(surface, "computer-" + width);
     const account = "PRIMARY";
     const { folders } = (await api.getComputers()).computer;
@@ -176,6 +191,23 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])("stops a Run on i
     expect(readFileSync(original, "utf8")).toBe("Keep me");
     expect(statSync(original).mode & 0o777).toBe(0o600);
     await api.updateBotSettings(COS, { sandboxFolder: null });
+    if (width === 1440) {
+      await studio.ask(COS, '/tool terminal {"command":"echo terminal-output"}');
+      const terminal = (await api.listCodingRuns(COS)).runs.find((r) => r.kind === "terminal");
+      expect(terminal).toMatchObject({ executor: "computer", agent: null, status: "succeeded", exitCode: 0 });
+      await surface.go("/chat/" + COS);
+      const seeOutput = '[...document.querySelectorAll("button")].find(b=>b.innerText.trim()==="See output")';
+      await until(surface, `!!${seeOutput}`, 15000);
+      await surface.js(`(${seeOutput}.click(),true)`);
+      await until(surface, `${output}?.innerText.includes("terminal-output")`, 10000);
+      expect(await surface.js(`${output}.closest('[role="dialog"]').innerText.includes("Succeeded · Exit 0")`)).toBe(
+        true,
+      );
+      if (out) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        writeFileSync(join(out, "terminal-" + width + ".png"), Buffer.from(await surface.screenshot(), "base64"));
+      }
+    }
   } finally {
     await surface.close();
   }

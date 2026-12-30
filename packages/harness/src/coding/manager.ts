@@ -31,7 +31,7 @@ import {
   type VendorEffortValue,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/bot-agent";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lte } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
 import type { ApprovalStore } from "../permissions/approval-store";
@@ -99,6 +99,9 @@ export interface CodingDeps {
   claimAgent: (id: string, agent: CodingAgent) => Promise<boolean>;
   relay: () => Promise<RelayPort>;
   computer: ComputerPort;
+  /** Vault and pattern redaction also apply to Runs without a Coding Agent. */
+  redact: (text: string) => string;
+  refreshRedaction?: () => Promise<void>;
   /** BYOK value for a Desktop Run (Vault, host-bound). Throws when missing. */
   secretValue: (name: string, url: string) => Promise<string>;
   /** Computer env for a Coding Agent: Agent Vault proxy settings or nothing (Instabox Secret placeholders). */
@@ -261,9 +264,11 @@ export class CodingRunManager implements ExecutorSink {
       .select()
       .from(schema.codingRunOutput)
       .where(eq(schema.codingRunOutput.runId, runId))
+      .orderBy(desc(schema.codingRunOutput.seq))
+      .limit(MAX_OUTPUT_ROWS)
       .all()
       .filter((o) => o.seq > afterSeq)
-      .sort((a, b) => a.seq - b.seq)
+      .reverse()
       .map((o) => ({
         runId: o.runId,
         seq: o.seq,
@@ -421,6 +426,8 @@ export class CodingRunManager implements ExecutorSink {
     if (input.kind === "coding-agent" && input.mode === "scheduled")
       throw new ExecutorError("auth_not_allowed", "Scheduled Runs use BYOK Models only.");
     const stops = this.stops;
+    // Direct API requests have no Turn to refresh the Vault values.
+    if (!input.turnRunId) await this.d.refreshRedaction?.();
     const { executor, desktop } = await this.place(input);
     const agent = input.kind === "coding-agent" ? input.agent : null;
     if (input.kind === "coding-agent" && !agent) throw new ExecutorError("invalid_payload", "Choose a Coding Agent");
@@ -490,7 +497,7 @@ export class CodingRunManager implements ExecutorSink {
       }
     }
 
-    const title = (input.prompt.split("\n")[0] ?? "").slice(0, 120) || "Run";
+    const title = this.d.redact(ledger.redact(input.prompt.split("\n")[0] ?? "")).slice(0, 120) || "Run";
     let branch = agent ? codingRunBranch(runId) : null;
     if (
       agent &&
@@ -662,24 +669,38 @@ export class CodingRunManager implements ExecutorSink {
   private redact(runId: string, text: string | undefined): string | null {
     if (text === undefined) return null;
     const ledger = this.ledgers.get(runId);
-    return ledger ? ledger.redact(text) : text;
+    // A restarted host has no ledger of the values that this Run received.
+    if (!ledger) return "[redacted]";
+    return this.d.redact(ledger.redact(text));
   }
 
   async output(runId: string, event: ExecutorOutput): Promise<void> {
     const seq = this.claimSeq(runId, event.seq);
     if (seq === null) return;
     const text = this.redact(runId, event.text)?.slice(0, 16_384) ?? null;
+    const tool = this.redact(runId, event.tool)?.slice(0, 16_384) ?? null;
     const at = this.d.now();
     this.d.db
       .insert(schema.codingRunOutput)
-      .values({ runId, seq, type: event.type, text, tool: event.tool ?? null, at })
+      .values({ runId, seq, type: event.type, text, tool, at })
       .onConflictDoNothing()
       .run();
     if (seq > MAX_OUTPUT_ROWS) {
-      this.d.db
-        .delete(schema.codingRunOutput)
-        .where(and(eq(schema.codingRunOutput.runId, runId), eq(schema.codingRunOutput.seq, seq - MAX_OUTPUT_ROWS)))
-        .run();
+      // Desktop permissions and metadata also consume sequence numbers.
+      const rows = schema.codingRunOutput;
+      const obsolete = this.d.db
+        .select({ seq: rows.seq })
+        .from(rows)
+        .where(eq(rows.runId, runId))
+        .orderBy(desc(rows.seq))
+        .limit(1)
+        .offset(MAX_OUTPUT_ROWS)
+        .get();
+      if (obsolete)
+        this.d.db
+          .delete(rows)
+          .where(and(eq(rows.runId, runId), lte(rows.seq, obsolete.seq)))
+          .run();
     }
     const r = this.row(runId);
     this.d.broadcast(CODING_EVENTS.output, {
@@ -688,7 +709,7 @@ export class CodingRunManager implements ExecutorSink {
       seq,
       type: event.type,
       text,
-      tool: event.tool ?? null,
+      tool,
       at: new Date(at).toISOString(),
     });
   }

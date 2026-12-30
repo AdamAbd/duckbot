@@ -40,6 +40,7 @@ import type {
 } from "@duckbot/domain";
 import {
   DESKTOP_CHECK_MS,
+  isCodingRunActive,
   isFavorite,
   isOpenDelegation,
   MODEL_CATALOG,
@@ -2293,19 +2294,23 @@ export function useDetectDesktopAgents() {
 
 /** Settings shows all active Runs, including those outside the first history page. */
 export function useActiveCodingRuns(bots: readonly string[]) {
+  return useCodingRunLists(bots, "active");
+}
+
+export function useCodingRunLists(bots: readonly string[], scope: "active" | "recent") {
   const api = useApiClient();
   const qc = useQueryClient();
   const authAllowed = useAuthAllowed();
   return useQueries({
     queries: bots.map((bot) => ({
-      queryKey: [...queryKeys.codingRuns(bot), "active"],
+      queryKey: scope === "active" ? [...queryKeys.codingRuns(bot), "active"] : queryKeys.codingRuns(bot),
       // Computer removal needs a fresh list, including Runs waiting for Approval.
       staleTime: 0,
-      queryFn: async () => (await api.listCodingRuns(bot, "active")).runs,
+      queryFn: async () => (await api.listCodingRuns(bot, scope === "active" ? "active" : undefined)).runs,
       enabled: () => authAllowed && isAuthAllowed(qc),
       retry: resolveAuthRetry(qc, undefined),
       refetchInterval: (query: { state: { data?: unknown[]; error: unknown } }) =>
-        isSignedOut(query.state.error) ? false : query.state.data?.length ? 2_000 : 15_000,
+        scope === "recent" || isSignedOut(query.state.error) ? false : query.state.data?.length ? 2_000 : 15_000,
     })),
   });
 }
@@ -2318,11 +2323,15 @@ export function useCodingRuns(bot: string) {
   });
 }
 
-export function useCodingRun(bot: string, id: string | null) {
+export function useCodingRun(bot: string, id: string | null, watch = false) {
   const api = useApiClient();
   return useAuthQuery({
     queryKey: queryKeys.codingRun(bot, id ?? ""),
     queryFn: () => api.getCodingRun(bot, id!),
+    // Settings has no thread socket. Also recover missed chunks while the output view is open.
+    refetchInterval: ({ state }) =>
+      watch && !isSignedOut(state.error) && state.data && isCodingRunActive(state.data.run.status) ? 2000 : false,
+    ...(watch ? { staleTime: 0 } : {}),
     enabled: Boolean(id),
   });
 }
@@ -2349,8 +2358,8 @@ export function useStopCodingRun(bot: string) {
  * One Run for the Coding Agent Run card: stored output from HTTP, then live chunks and status
  * from the Thread WS (`duckbot.coding-output`, `duckbot.coding-run`) merged in `seq` order.
  */
-export function useLiveCodingRun(bot: string, runId: string | null, store: LiveStore | null) {
-  const detail = useCodingRun(bot, runId);
+export function useLiveCodingRun(bot: string, runId: string | null, store: LiveStore | null, watch = false) {
+  const detail = useCodingRun(bot, runId, watch);
   const live = useSyncExternalStore(
     store?.subscribe ?? noopSubscribe,
     () => store?.getState() ?? null,
@@ -2360,9 +2369,11 @@ export function useLiveCodingRun(bot: string, runId: string | null, store: LiveS
   const liveOutput = runId ? (live?.codingOutput?.[runId] ?? []) : [];
   const stored = detail.data?.output ?? [];
   const lastStored = stored.length > 0 ? stored[stored.length - 1]!.seq : 0;
-  const output = [...stored, ...liveOutput.filter((c) => c.seq > lastStored)];
-  const run = liveRun ?? detail.data?.run ?? null;
-  return { run, output, isLoading: detail.isLoading, error: detail.error };
+  const output = [...stored, ...liveOutput.filter((c) => c.seq > lastStored)].slice(-2000);
+  // A missed final event must not leave the Run active after a reconnect.
+  const saved = detail.data?.run;
+  const run = saved && !isCodingRunActive(saved.status) ? saved : (liveRun ?? saved ?? null);
+  return { run, output, isLoading: detail.isLoading, error: detail.error, refetch: detail.refetch };
 }
 
 const noopSubscribe = () => () => undefined;
