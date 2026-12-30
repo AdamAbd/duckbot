@@ -841,6 +841,33 @@ describe("M22-12: the computer of a Run and its Approval", () => {
     return t.approvals.get(t.approvalsSeen[0]!)!;
   }
 
+  it("removal closes a waiting Approval immediately and ignores late output and success", async () => {
+    const { t, id } = await desktop();
+    const run = await t.manager.start({ ...start, prompt: "Read [ask]" });
+    const approval = await firstApproval(t);
+    t.manager.removeComputer("another");
+    expect(t.approvals.get(approval.id)?.status).toBe("pending");
+    t.manager.removeComputer(id);
+    expect(t.approvals.get(approval.id)?.status).toBe("denied");
+    const before = t.events.length;
+    await t.manager.output(run.id, { type: "text", text: "late" });
+    await t.manager.done(run.id, { status: "succeeded" });
+    expect(t.events).toHaveLength(before);
+    expect(t.manager.get(run.id)?.status).toBe("cancelled");
+  });
+
+  it("does not reopen a Run when removal interrupts Approval creation", async () => {
+    const { t, id } = await desktop();
+    const run = await t.manager.start({ ...start, prompt: "Check files [slow]" });
+    const creating = t.manager.permission(run.id, { requestId: "ask", tool: "Bash", summary: "Check files" });
+    t.manager.removeComputer(id);
+    await creating;
+    expect(t.approvals.list("pending")).toEqual([]);
+    expect(t.approvals.list("denied")).toHaveLength(1);
+    expect(t.manager.active()).toEqual([]);
+    expect(t.approvalsSeen).toEqual([]);
+  });
+
   it("identifies and stops a starting Run before the Computer wakes", async () => {
     let resume!: () => void;
     const wake = new Promise<void>((resolve) => (resume = resolve));

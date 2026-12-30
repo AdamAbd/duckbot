@@ -26,6 +26,8 @@ export interface ComputerExecutorOptions {
   folder?: string;
   botId: string;
   sink: ExecutorSink;
+  /** Check the link before accepting a batch, even if the removal RPC has not arrived. */
+  linked?: () => Promise<boolean>;
   /** Poll interval (ms). Tests use a short one. */
   pollMs?: number;
   sleep?: (ms: number) => Promise<void>;
@@ -182,6 +184,7 @@ export class ComputerExecutor implements CodingExecutor {
   async cancel(runId: string, reason: "user" | "pause_all" | "budget" | "revoked"): Promise<void> {
     const a = this.active.get(runId);
     if (a) a.cancelled = reason;
+    if (reason === "revoked") this.active.delete(runId);
     const B = this.base();
     const run = runId.replace(/[^\w-]/g, "");
     const pid = `"$B/runs/${run}.pid"`;
@@ -246,8 +249,19 @@ export class ComputerExecutor implements CodingExecutor {
         await this.sleep(this.o.pollMs ?? 1000);
         continue;
       }
+      if (!this.active.has(runId)) return;
       const [first = "", b64 = ""] = res.stdout.split("\n");
       const exit = first.startsWith("X:") ? first.slice(2).trim() : "-";
+      if ((b64 || exit !== "-") && this.o.linked && !(await this.o.linked())) {
+        if (!this.active.has(runId)) return;
+        await this.o.sink.done(runId, {
+          status: "cancelled",
+          summary: "This Computer was removed. Choose another computer.",
+        });
+        await this.cancel(runId, "revoked").catch(() => logEvent("warn", "coding.cancel_failed", { runId }));
+        return;
+      }
+      if (!this.active.has(runId)) return;
       const bytes = b64 ? Uint8Array.from(atob(b64.trim()), (c) => c.charCodeAt(0)) : new Uint8Array();
       a.offset += bytes.length;
       const durationMs = Date.now() - a.startedAt;
@@ -261,6 +275,7 @@ export class ComputerExecutor implements CodingExecutor {
         progressAt = durationMs + 30000;
       }
       for (const line of a.lines.push(bytes)) await Promise.all(this.emitLine(runId, a, line));
+      if (!this.active.has(runId)) return;
       if (exit !== "-" && bytes.length < POLL_CHUNK) {
         for (const line of a.lines.flush()) await Promise.all(this.emitLine(runId, a, line));
         await this.finish(runId, a, Number(exit));

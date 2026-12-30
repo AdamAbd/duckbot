@@ -159,3 +159,12 @@ it("opens Name and color from the Computer menu", async () => {
   expect(await screen.findByRole("button", { name: "Cyan", pressed: true })).toBeTruthy();
   expect(href.current).toContain("computer=cmp_1&edit=name");
 });
+
+it("lists the Runs of this computer and returns to details on Cancel", async () => {
+  const { href } = open("&desktop=dsk_1&remove=1");
+  expect(await screen.findByRole("button", { name: "Stop Runs and remove" })).toBeTruthy();
+  expect(screen.getByText("Stops: Check links")).toBeTruthy();
+  expect(screen.queryByText(/Other|Failed/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(href.current).toBe("/desk?settings=computers&desktop=dsk_1"));
+});

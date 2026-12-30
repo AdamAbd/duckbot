@@ -643,7 +643,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         available: async (id) => (await (await computerOf(id))?.service.available()) ?? false,
         describe: async (id) => {
           const computer = await computerOf(id);
-          return computer ? computer.service.describe(computer.botFolder, computer.folderId) : null;
+          const info = await computer?.service.describe(computer.botFolder, computer.folderId);
+          return info && (!id || info.computerId === id) ? info : null;
         },
         executor: async (id, pinnedFolder) => {
           const computer = await computerOf(id);
@@ -657,6 +658,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             executor: new ComputerExecutor({
               client: running.client,
               machineId: running.machineId,
+              linked: async () => (await agentPlace(this.env.DB, userId, running.computerId))?.kind === "computer",
               folder,
               botId,
               sink: this.coding(),
@@ -683,6 +685,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       },
       onApproval: async (approval) => {
         await this.scheduleExpiry(approval.id, new Date(approval.expiresAt));
+        if (this.approvals().get(approval.id)?.status !== "pending") return;
         this.broadcastApproval(approval.id, "pending", approval.runId);
         void this.logActivity({
           kind: "approval",
@@ -4020,6 +4023,14 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.deletion) return { caughtUp: 0 };
     const result = await this.proactivity().catchUp();
     return { caughtUp: result.caughtUp.length };
+  }
+
+  async removeComputer(id: string) {
+    const stops = this.coding().removeComputer(id);
+    if (stops.length)
+      void this.keepAliveWhile(async () => {
+        await Promise.all(stops);
+      });
   }
 
   async listCodingRuns(limit: number | "active" = 50) {
