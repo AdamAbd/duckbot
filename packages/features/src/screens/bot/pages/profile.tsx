@@ -1,5 +1,12 @@
 import { useApps, useMcpServers, useSkills } from "@duckbot/data";
-import { appsOfUser, isAppOnForBot, isMcpServerOn, type Bot, type BotSettings } from "@duckbot/domain";
+import {
+  allowsSkillVersion,
+  appsOfUser,
+  isAppOnForBot,
+  isMcpServerOn,
+  type Bot,
+  type BotSettings,
+} from "@duckbot/domain";
 import {
   Box,
   Button,
@@ -137,8 +144,7 @@ export function ProfileTab({
             .map((m) => ({ id: m.id, app: "", name: m.name })),
         ]
       : undefined;
-  const onSkills =
-    settings && skills ? skills.filter((s) => !settings.disabledSkills.includes(s.slug)).length : undefined;
+  const onSkills = settings && skills ? skills.filter((s) => allowsSkillVersion(settings, s)).length : undefined;
   return (
     <Box className="flex flex-col gap-6">
       <Identity profile={profile} />

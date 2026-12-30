@@ -16,7 +16,7 @@ import {
 import { DeleteBotDialog } from "../../bot/delete-bot-dialog";
 import { DeleteBotRow } from "../../bot/pages/profile";
 import { botCharacter } from "../../bots/contacts";
-import { interactiveBrain, type Bot } from "@duckbot/domain";
+import { allowsSkillVersion, interactiveBrain, type Bot } from "@duckbot/domain";
 import { Plus, Brain, BookOpen, Clock } from "lucide-react";
 import { MODEL_LOGOS } from "../catalog";
 import { AGENT_LOGOS } from "../../computer/bridge";
@@ -153,8 +153,8 @@ function BotSetup({ bot }: { bot: Bot }) {
   const slots = useModelSlots();
   const skills = useSkills();
   const routines = useRoutines({ bot: bot.slug });
-  const disabled = settings.data?.disabledSkills;
-  const enabled = disabled && skills.data?.filter((skill) => !disabled.includes(skill.slug));
+  const current = settings.data;
+  const enabled = current && skills.data?.filter((skill) => allowsSkillVersion(current, skill));
   const brain = settings.data?.brain;
   const defaults = slots.data;
   const agent = defaults && brain && interactiveBrain(defaults, brain).agent;
