@@ -636,7 +636,8 @@ export const SkillUpdate = z.object({
   commitSha: z.string(),
   /** From `SKILL.md`. Many Skills have none. */
   version: z.string().nullable(),
-  changes: z.array(SkillFileChange).min(1),
+  /** A safe commit can have the same files as a stopped version. */
+  changes: z.array(SkillFileChange),
 });
 export type SkillUpdate = z.infer<typeof SkillUpdate>;
 

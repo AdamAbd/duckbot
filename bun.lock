@@ -103,6 +103,7 @@
         "@tanstack/react-start": "catalog:",
         "agents": "catalog:",
         "better-auth": "catalog:",
+        "diff": "9.0.0",
         "drizzle-orm": "catalog:",
         "react": "catalog:",
         "react-dom": "catalog:",

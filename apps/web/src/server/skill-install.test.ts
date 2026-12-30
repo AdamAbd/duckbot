@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import type { SkillReviewPayload } from "@duckbot/harness";
+import { skillStopReason } from "../../../../packages/harness/src/skills/stop";
 import * as github from "../../../../packages/harness/src/skills/github";
 import { testD1 } from "./test-d1";
 
@@ -17,7 +18,7 @@ const R2 = {
 };
 vi.mock("./env", () => ({ env: { DB: binding, R2 } }));
 vi.mock("./bots", () => ({}));
-vi.mock("@duckbot/harness", () => ({ ...github, logEvent: vi.fn() }));
+vi.mock("@duckbot/harness", () => ({ ...github, skillStopReason, logEvent: vi.fn() }));
 const { installSkill, listSkills, readSkillFile } = await import("./skills");
 const { createDraft, saveSkill, publishSkill, hideSkill } = await import("./skill-catalog");
 
@@ -74,4 +75,23 @@ it("discards the files of a new Catalog install if the owner hides the version d
   await expect(installSkill("v", next)).resolves.toBeNull();
   expect(await listSkills("v")).toEqual([]);
   expect(files).toEqual(before);
+});
+
+it("blocks a GitHub update during staging and keeps the installed files until removal", async () => {
+  const { stopSkill } = await import("./skill-catalog");
+  d1.exec("INSERT INTO user(id,name,email) VALUES('w','C','c@example.test')");
+  const old = "d".repeat(40);
+  const next = payload("e".repeat(40), old);
+  await installSkill("w", payload(old, null));
+  const draft = await createDraft(next.review);
+  const live = (await publishSkill(draft.id, draft.revision))!;
+  put.mockImplementationOnce(async (key, bytes) => {
+    files.set(key, bytes);
+    await stopSkill(live.id, live.revision, "Unsafe script");
+  });
+  await expect(installSkill("w", next)).resolves.toBeNull();
+  expect(await listSkills("w")).toMatchObject([{ commitSha: old, stopReason: "Unsafe script" }]);
+  expect(await readSkillFile("w", "demo", "SKILL.md")).toMatchObject({ content: old });
+  await expect(installSkill("w", next)).rejects.toThrow("Unsafe script");
+  await expect(installSkill("w", payload(old, null), false, true)).rejects.toThrow("Unsafe script");
 });

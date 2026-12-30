@@ -161,6 +161,7 @@ export interface StartInput {
   /** Desktop missing: use the Computer (scheduled fallback). */
   allowFallback?: boolean;
   file?: { path: string; content: string };
+  checkSkill?: () => Promise<void>;
   /** Stop of the turn. No Run starts after it. */
   signal?: AbortSignal;
 }
@@ -712,6 +713,8 @@ export class CodingRunManager implements ExecutorSink {
           folder: computerFolder(this.d.botId, c.folder, projectDir),
         });
       }
+      // A stop can arrive while the Computer starts. Check again before sending the script.
+      if (input.checkSkill) await input.checkSkill();
       if (!isCodingRunActive(this.row(runId)!.status)) return this.get(runId)!;
       const started = await exec.start({
         privateChat: input.privateChat,

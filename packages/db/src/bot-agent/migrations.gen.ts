@@ -65,5 +65,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0015_run_output_gaps",
     "sql": "ALTER TABLE `coding_run_output` ADD `gaps_before` text;--> statement-breakpoint\nALTER TABLE `coding_runs` ADD `pending_gaps` text;--> statement-breakpoint\nALTER TABLE `coding_runs` ADD `removed_rows` integer DEFAULT 0 NOT NULL;"
+  },
+  {
+    "tag": "0016_skill_pins",
+    "sql": "ALTER TABLE `turns` ADD `skill_pins` text;"
   }
 ];

@@ -1,0 +1,1 @@
+ALTER TABLE `turns` ADD `skill_pins` text;

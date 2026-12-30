@@ -156,15 +156,16 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       // With `account`, `onChunk` decides it for each call: a call that must not run gets no card.
       needsApproval: level === "ask" && !tool.classify ? true : tool.alwaysAsk === true && !tool.account,
     });
-    const serverTool = def.server(async (args: unknown, context?: { toolCallId?: string }) =>
-      tool.execute(approved.get(context?.toolCallId ?? "") ?? args, {
+    const serverTool = def.server(async (args: unknown, context?: { toolCallId?: string }) => {
+      await deps.runtime.checkSkill?.();
+      return tool.execute(approved.get(context?.toolCallId ?? "") ?? args, {
         ...deps.runtime,
         toolCallId: context?.toolCallId ?? "",
         actionClass: classes.get(context?.toolCallId ?? "") ?? tool.actionClass,
         approvedInput: approved.get(context?.toolCallId ?? ""),
         accountId: accounts.get(context?.toolCallId ?? ""),
-      }),
-    ) as Tool;
+      });
+    }) as Tool;
     // The Approval of a resumed call only counts for a tool that asks.
     if (!serverTool.needsApproval && resumedNames.has(tool.name)) {
       serverTool.needsApproval = true;

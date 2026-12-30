@@ -2,11 +2,12 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApiClient } from "@duckbot/data";
+import { FAKE_SKILL_SHA, FAKE_SKILL_NEXT_SHA } from "@duckbot/harness/testing";
 import { expect, it } from "vite-plus/test";
 import { openChrome, openDesktopWindow, type SurfaceDriver } from "./measure/surface";
 import { until } from "./measure/tasks";
 import { SAMPLE } from "./screens/sample";
-import { PASSWORD, Studio } from "./screens/studio";
+import { PASSWORD, Studio, until as poll } from "./screens/studio";
 import { startServers } from "./servers";
 
 async function hidden(baseUrl: string, token?: string | null) {
@@ -179,8 +180,96 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
         checks: [{ name: "Snyk", result: "warn" }],
       },
     ]);
+    const source = { source: "github" as const, repo: "acme/skills", path: "skills/weekly-review" };
+    const pin = { source: "catalog" as const, id: draft!.id, expectedCommit: FAKE_SKILL_SHA };
+    const review = await client.reviewSkill(pin);
+    await client.installSkill({ reviewId: review.reviewId });
+    await click("Weekly Review");
+    await click("Turn off");
+    await until(page, 'document.querySelector("[role=dialog] input[type=radio]")?.checked');
+    await click("Turn off", "[role=dialog] ");
+    await until(page, 'document.body.innerText.includes("1 off")');
+    expect(await client.call("skillCatalog")).toEqual([]);
+    await expect(client.reviewSkill(pin)).rejects.toMatchObject({ status: 400 });
+    expect(await client.listSkills()).toMatchObject([{ commitSha: FAKE_SKILL_SHA }]);
+    await click("Weekly Review");
+    await click("Turn on");
+    await click("Turn on", "[role=dialog] ");
+    await until(page, 'document.body.innerText.includes("1 live")');
+    await click("Weekly Review");
+    await click("Turn off");
+    await until(page, 'document.querySelector("[role=dialog] input[type=radio]")?.checked');
+    await page.js('document.querySelectorAll("[role=dialog] input[type=radio]")[1].click()');
+    const reason = "Unsafe file access";
+    await until(page, '!!document.querySelector("[role=alertdialog] input[maxlength]")');
+    await page.type("[role=alertdialog] input[maxlength]", reason);
+    await capture("stop");
+    await click("Stop for everyone", "[role=alertdialog] ");
+    await until(page, 'document.body.innerText.includes("1 stopped")');
+    expect(await client.call("skillCatalog")).toEqual([]);
+    expect(await client.listSkills()).toMatchObject([{ ...source, stopReason: reason }]);
+    await expect(client.reviewSkill(source)).rejects.toMatchObject({ status: 400 });
+    await fetch(servers.fakeUrl + "/__fake/skills/release", { method: "POST" });
+    await click("Weekly Review");
+    await until(page, 'document.body.innerText.includes("A new version is out")');
+    expect(await page.js('document.querySelector("button[name=publish]").disabled')).toBe(true);
+    await capture("version-ready");
+    await click("Review");
+    await until(page, 'document.body.innerText.includes("What changed")');
+    expect(await page.js('[...document.querySelectorAll("main pre")].map(e=>e.textContent)')).toEqual([
+      "+ version: 1.3",
+      "− echo collect",
+      "+ echo collect more",
+    ]);
+    expect(await page.js('[...document.querySelectorAll("main select[aria-label]")].map(e=>e.value)')).toEqual([
+      "",
+      "",
+      "",
+    ]);
+    await capture("comparison-1440");
+    for (const width of desktop ? [900] : [900, 390]) {
+      await page.resize!({ width, height: 844 });
+      await until(page, width === 390 ? "innerWidth === 390" : "innerWidth >= 768 && innerWidth <= 900");
+      await until(page, 'document.querySelectorAll("main pre").length === 3');
+      // The viewport can change before React removes the full-width navigation.
+      await until(page, `!!document.querySelector('nav[aria-label="Admin"]') === ${width !== 390}`);
+      await capture("comparison-" + width);
+      expect(
+        await page.js(`(()=>{
+        const main = document.querySelector("main");
+        const [save,publish] = [...main.querySelectorAll("button[type=submit]")].map(b=>b.getBoundingClientRect());
+        return main.scrollWidth <= main.clientWidth && Math.abs(save.top - publish.top) < 2 &&
+          save.left >= main.getBoundingClientRect().left && publish.right <= innerWidth;
+      })()`),
+      ).toBe(true);
+    }
+    expect(await page.js('document.querySelector("button[name=publish]").disabled')).toBe(true);
+    for (const name of ["Gen Agent Trust Hub", "Socket", "Snyk"]) {
+      await page.js(
+        `(()=>{const s=document.querySelector("select[aria-label='${name}']");s.value="pass";s.dispatchEvent(new Event("change",{bubbles:true}));return true})()`,
+      );
+    }
+    await click("Publish");
+    await click("Publish", "[role=dialog] ");
+    await until(page, 'document.body.innerText.includes("1 live")');
+    expect(await client.call("skillCatalog")).toMatchObject([{ commitSha: FAKE_SKILL_NEXT_SHA }]);
+    // GitHub moves on after publication. The User must receive the reviewed commit.
+    servers.fake.state.skillSha = "c".repeat(40);
+    expect(await client.listSkills()).toMatchObject([{ commitSha: FAKE_SKILL_SHA, stopReason: reason }]);
+    expect(await client.checkSkills()).toMatchObject({ updates: [{ commitSha: FAKE_SKILL_NEXT_SHA }] });
+    await page.resize!(size);
+    await until(page, 'innerWidth >= 1400 && !!document.querySelector("nav")');
     await page.js('[...document.querySelectorAll("button")].find(e=>e.innerText.trim()==="Back to chats").click()');
     await until(page, '!!document.querySelector("[contenteditable=true]")');
+    await page.go("/chat/chief-of-staff?settings=skills&skill=weekly-review");
+    await until(page, 'document.body.innerText.includes("Unsafe file access")');
+    await click("Review", "[role=dialog] ");
+    await until(page, '!!document.querySelector("[data-testid=skill-review]")');
+    await capture("safe-update");
+    await click("Update", "[role=dialog] ");
+    await poll(async () => (await client.listSkills())[0]?.commitSha === FAKE_SKILL_NEXT_SHA);
+    expect((await client.listSkills())[0]?.stopReason).toBeUndefined();
+    await expect(client.reviewSkill({ ...source, ref: FAKE_SKILL_SHA })).rejects.toMatchObject({ status: 400 });
     if (!desktop && page.resize) {
       await page.resize({ width: 390, height: 844 });
       await page.go("/chat/chief-of-staff?settings");

@@ -141,6 +141,7 @@ import { ApprovalStateError, ApprovalStore } from "../permissions/approval-store
 import { modelAutoReviewer, type AutoReviewer, type ReviewAction } from "../permissions/auto-review";
 import { SecretLedger } from "../permissions/redaction";
 import { proactivityHooks, type BackgroundRunRequest, type BackgroundRunResult, type BotHandle } from "../seams";
+import { SkillGuard, skillStopReason } from "../skills/stop";
 import { safeSkillText } from "../skills/safety";
 import { draftSkill } from "../skills/draft";
 import { skillInvocation } from "../skills/github";
@@ -1001,7 +1002,11 @@ export class BotAgent extends Agent<HarnessEnv> {
     origin: RunOrigin;
     originConnectionId: string | null;
     parentRunId?: string;
-    resume?: { items: ResumeItem[]; pendingToolCallIds: ReadonlySet<string> };
+    resume?: {
+      skillPins: ReturnType<SkillGuard["snapshot"]>;
+      items: ResumeItem[];
+      pendingToolCallIds: ReadonlySet<string>;
+    };
     project?: { desktopId: string; folder: string; readOnly: boolean };
     backgroundPrompt?: string;
     /** Server text for the Model after an answer to a Secret request. Not shown and not stored as a User message. */
@@ -1136,8 +1141,10 @@ export class BotAgent extends Agent<HarnessEnv> {
 
     const hub = await this.hub();
     await this.refreshVaultRedaction();
+    const skillGuard = new SkillGuard(this.env.DB, input.resume?.skillPins);
     const tools = (
       await this.buildTools(settings, background, active.ledger, {
+        skillGuard,
         accounts: this.accountPort(active),
         onSignInExpired: (app) => {
           active.problem = { code: "app_sign_in", app: app.toolkit, name: app.name };
@@ -1193,8 +1200,6 @@ export class BotAgent extends Agent<HarnessEnv> {
         `Other Bots of the User: ${peers.map((b) => `${b.name} (${b.slug})${b.description ? `: ${b.description}` : ""}`).join("; ")}. Use delegate_task when one of them is clearly better at a task.`,
       );
     }
-    const skill = await this.skillPrompt(history, settings, active.ledger);
-    if (skill) systemPrompts.push(skill);
     if (surface) {
       systemPrompts.push(surface.stored.systemPrompt);
     } else if (input.backgroundPrompt) {
@@ -1203,6 +1208,17 @@ export class BotAgent extends Agent<HarnessEnv> {
         `This is a background Run (${input.origin}). The User is not watching. Work, then report briefly.`,
       );
     }
+    const routinePrompt =
+      active.origin === "routine" && input.resume
+        ? this.backgroundRequests.get(this.rootRunId(active.runId))
+        : undefined;
+    const skill = await this.skillPrompt(
+      routinePrompt ? [{ role: "user", parts: [{ type: "text", content: routinePrompt }] }] : history,
+      settings,
+      active.ledger,
+      skillGuard,
+    );
+    if (skill) systemPrompts.push(skill);
     if (input.note) history.push({ role: "user", parts: [{ type: "text", content: input.note }] });
     if (isHeartbeat || active.origin === "routine" || active.origin === "trigger") {
       // Nothing started after a `Not now` in a background Run: tell the next one, so it does not ask again.
@@ -1285,6 +1301,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           : {}),
         systemPrompts,
         sharedBotContext: codingAgent ? "" : sharedText.join("\n"),
+        skillGuard,
         abortController: active.abort,
         ledger: active.ledger,
         tools,
@@ -1360,7 +1377,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
 
     if (result.status === "waiting") {
-      await this.openApprovals(active, result, background);
+      await this.openApprovals(active, result, background, skillGuard);
       return;
     }
     this.finishTurn(active, { ...result, status: result.status as "done" | "stopped" | "failed" });
@@ -1708,7 +1725,12 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   // -------------------------------------------------------------- Approvals
 
-  private async openApprovals(active: ActiveTurn, result: TurnResult, background: boolean): Promise<void> {
+  private async openApprovals(
+    active: ActiveTurn,
+    result: TurnResult,
+    background: boolean,
+    skillGuard: SkillGuard,
+  ): Promise<void> {
     const store = this.approvals();
     const created: Approval[] = [];
     for (const i of result.interrupts) {
@@ -1758,7 +1780,12 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
     this.db
       .update(schema.turns)
-      .set({ status: "waiting", step: "Waiting for your approval", failedSteps: result.failedSteps })
+      .set({
+        status: "waiting",
+        step: "Waiting for your approval",
+        failedSteps: result.failedSteps,
+        skillPins: skillGuard.snapshot(),
+      })
       .where(eq(schema.turns.runId, active.runId))
       .run();
     this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, active.runId)).run();
@@ -2083,7 +2110,11 @@ export class BotAgent extends Agent<HarnessEnv> {
       origin: turn.origin,
       originConnectionId,
       parentRunId: runId,
-      resume: { items, pendingToolCallIds: new Set(rows.map((r) => r.toolCallId).filter((x): x is string => !!x)) },
+      resume: {
+        skillPins: (turn.skillPins ?? []) as ReturnType<SkillGuard["snapshot"]>,
+        items,
+        pendingToolCallIds: new Set(rows.map((r) => r.toolCallId).filter((x): x is string => !!x)),
+      },
     });
     return true;
   }
@@ -2096,10 +2127,22 @@ export class BotAgent extends Agent<HarnessEnv> {
    */
   private continueAnswered(): void {
     const store = this.approvals();
-    for (const { runId } of this.db.select().from(schema.turns).where(eq(schema.turns.status, "waiting")).all()) {
+    for (const turn of this.db.select().from(schema.turns).where(eq(schema.turns.status, "waiting")).all()) {
+      const { runId } = turn;
       const rows = store.rowsForRun(runId);
       // No rows: the trace of a Handoff. Its Approvals are in the store of the other Bot.
-      if (rows.length === 0 || rows.some((r) => r.status === "pending")) continue;
+      if (rows.length === 0) continue;
+      // Before migration 0016 the Bot did not record which Skills it used. An empty list is explicit.
+      if (turn.skillPins === null) {
+        this.closeWaitingTurn(
+          runId,
+          "failed",
+          "ended",
+          "Duck Bot cannot verify the Skill versions for this older request. Check completed actions. Send the request again for any remaining work.",
+        );
+        continue;
+      }
+      if (rows.some((r) => r.status === "pending")) continue;
       const late = rows.some((r) => r.expiresAt <= Date.now());
       if (late) this.closeWaitingTurn(runId, "failed", "late");
       else void this.maybeContinue(runId, null);
@@ -2160,6 +2203,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     runId: string,
     status: "stopped" | "failed",
     closedBy: ApprovalClosedBy = status === "stopped" ? "stop" : "ended",
+    text = "",
   ): void {
     const store = this.approvals();
     for (const id of store.denyPendingForRun(runId, closedBy)) {
@@ -2175,6 +2219,18 @@ export class BotAgent extends Agent<HarnessEnv> {
       .run();
     this.broadcastTurnStatus(runId);
     const turn = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
+    if (text && turn?.assistantMessageId) {
+      const message = this.db
+        .select()
+        .from(schema.messages)
+        .where(eq(schema.messages.id, turn.assistantMessageId))
+        .get();
+      if (message) {
+        const parts = [...(message.parts as MessagePart[]), { type: "text", content: text }];
+        this.db.update(schema.messages).set({ parts }).where(eq(schema.messages.id, message.id)).run();
+        this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId: turn.threadId, messageId: message.id }));
+      }
+    }
     if (turn && turn.origin !== "user" && !isTraceRun(runId)) {
       const root = this.rootRunId(runId);
       this.proactivity().finishRun(root, status);
@@ -2183,7 +2239,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         runId: root,
         botId: this.ids.botId,
         status,
-        text: "",
+        text,
         failedSteps: 0,
       });
     }
@@ -2602,7 +2658,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     settings: BotSettings,
     background: boolean,
     ledger: SecretLedger | undefined,
-    options: { accounts: AppAccountPort } & Pick<AppToolsOptions, "onSignInExpired"> &
+    options: { accounts: AppAccountPort; skillGuard: SkillGuard } & Pick<AppToolsOptions, "onSignInExpired"> &
       Pick<McpToolsOptions, "resumedTools" | "onMcpProblem">,
   ): Promise<HarnessTool[]> {
     const hub = await this.hub();
@@ -2679,13 +2735,17 @@ export class BotAgent extends Agent<HarnessEnv> {
         runExecution: (turnRunId) => this.runExecution.get(this.rootRunId(turnRunId)) ?? null,
         uploadVersion: async (slug) => {
           const row = await this.env.DB.prepare(
-            "SELECT source, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
+            "SELECT source, repo, path, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
           )
             .bind(this.ids.userId, slug)
-            .first<{ source: string; commit_sha: string }>();
-          return row?.source === "upload" ? row.commit_sha : null;
+            .first<{ source: string; repo: string; path: string; commit_sha: string }>();
+          if (!row) return null;
+          if (row.source === "upload") return row.commit_sha;
+          // A direct script call can wait for Approval before the Bot reads its first file.
+          options.skillGuard.remember({ repo: row.repo, path: row.path, commitSha: row.commit_sha });
+          return null;
         },
-        skillScript: (slug, path, version) => this.skillScript(slug, path, ledger, version),
+        skillScript: (slug, path, version) => this.skillScript(slug, path, ledger, options.skillGuard, version),
       }),
     );
     tools.push(...teamTools(this.teamPort()));
@@ -2738,7 +2798,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** Check the same row that supplies the installation prefix for the file read. */
-  private async installedSkill(slug: string, settings: BotSettings) {
+  private async installedSkill(slug: string, settings: BotSettings, guard: SkillGuard) {
     const row = await this.env.DB.prepare(
       "SELECT r2_prefix, name, files, source, repo, path, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
     )
@@ -2752,7 +2812,9 @@ export class BotAgent extends Agent<HarnessEnv> {
         path: string;
         commit_sha: string;
       }>();
-    return row && allowsSkillVersion(settings, { ...row, slug, commitSha: row.commit_sha }) ? row : null;
+    if (!row) return null;
+    const pin = { source: row.source, repo: row.repo, path: row.path, slug, commitSha: row.commit_sha };
+    return allowsSkillVersion(settings, pin) && (await guard.load(pin)) ? row : null;
   }
 
   /** A Skill script from R2, only when the Skill is on and the reviewed install marked the file `isScript`. */
@@ -2760,9 +2822,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     slug: string,
     path: string,
     ledger: SecretLedger | undefined,
+    guard: SkillGuard,
     approvedVersion?: string,
   ): Promise<string | null> {
-    const row = await this.installedSkill(slug, this.settings());
+    const row = await this.installedSkill(slug, this.settings(), guard);
     // A replacement between the guard and the R2 read cannot reuse the Approval.
     if ((row?.source === "upload" ? row.commit_sha : undefined) !== approvedVersion) return null;
     if (!row) return null;
@@ -2772,6 +2835,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     }>;
     if (!files.some((f) => f.path === path && f.isScript)) return null;
     const text = await this.safeSkillFile(`${row.r2_prefix}${path}`, [row.name, slug, path], ledger);
+    if (await guard.check()) return null;
     return text?.slice(0, 64_000) ?? null;
   }
 
@@ -2780,13 +2844,14 @@ export class BotAgent extends Agent<HarnessEnv> {
     history: Array<Pick<ChatMessage, "role" | "parts">>,
     settings: BotSettings,
     ledger: SecretLedger,
+    guard: SkillGuard,
   ): Promise<string | null> {
     const last = [...history].reverse().find((m) => m.role === "user");
     const text = last?.parts.find((p) => p.type === "text") as { content: string } | undefined;
     const call = text ? skillInvocation(text.content) : null;
     if (!call) return null;
     try {
-      const row = await this.installedSkill(call.slug, settings);
+      const row = await this.installedSkill(call.slug, settings, guard);
       if (!row) return null;
       const manifest = await this.safeSkillFile(`${row.r2_prefix}SKILL.md`, [row.name, call.slug], ledger);
       if (manifest === null) return null;
@@ -3194,6 +3259,8 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** A confirmed review grants only this Skill. Parallel reviews cannot turn another Skill back on. */
   async allowCopiedSkill(skill: SharedSkill): Promise<void> {
+    const reason = await skillStopReason(this.env.DB, skill);
+    if (reason) throw codedError("conflict", "Duck Bot stopped this Skill. " + reason);
     const current = this.settings();
     const pending = current.copy?.skills.find((s) => s.slug === skill.slug);
     if (!current.copy || !pending || !sameSkillPin(pending, skill))

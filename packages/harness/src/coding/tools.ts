@@ -79,7 +79,11 @@ function runResult(run: CodingRun, output: string) {
 async function runAndWait(ctx: CodingToolContext, input: StartInput, runtime: ToolRuntime) {
   const manager = ctx.manager();
   try {
-    const started = await manager.start({ ...input, ...(runtime.signal ? { signal: runtime.signal } : {}) });
+    const started = await manager.start({
+      ...input,
+      checkSkill: runtime.checkSkill,
+      ...(runtime.signal ? { signal: runtime.signal } : {}),
+    });
     const run = await manager.waitFor(started.id, runtime.signal);
     const tail = manager
       .outputOf(run.id)

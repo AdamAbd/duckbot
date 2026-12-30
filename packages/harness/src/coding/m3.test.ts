@@ -1111,6 +1111,29 @@ describe("M22-12: the computer of a Run and its Approval", () => {
     expect(await t.restartManager().blocksControl("cmp_1")).toBe(false);
   });
 
+  it("refuses a script if the Skill stops while the Computer wakes", async () => {
+    let resume!: () => void;
+    const wake = new Promise<void>((resolve) => (resume = resolve));
+    const t = setup({ computer: true, wake });
+    let stopped = false;
+    const starting = t.manager.start({
+      kind: "skill-script",
+      agent: null,
+      prompt: "/demo run.sh",
+      mode: "interactive",
+      executor: "computer",
+      file: { path: "run.sh", content: "true" },
+      checkSkill: async () => {
+        if (stopped) throw new Error("Skill stopped");
+      },
+    });
+    await until(() => t.computerChecks() === 1);
+    stopped = true;
+    resume();
+    await expect(starting).rejects.toThrow("Skill stopped");
+    expect(t.instabox()!.state.execs).toBe(0);
+  });
+
   it("identifies and stops a starting Run before the Computer wakes", async () => {
     let resume!: () => void;
     const wake = new Promise<void>((resolve) => (resume = resolve));

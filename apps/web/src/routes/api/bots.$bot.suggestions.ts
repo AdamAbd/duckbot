@@ -6,6 +6,7 @@ import { appSuggestions } from "#/server/app-suggestions";
 import { botBySlug, hubStub } from "#/server/bots";
 import { db, schema } from "#/server/db";
 import { json, parseQuery, preflight, withUser } from "#/server/http";
+import { listSkills } from "#/server/skills";
 
 const LIMIT = 20;
 
@@ -43,7 +44,7 @@ export const Route = createFileRoute("/api/bots/$bot/suggestions")({
               .catch(() => []);
             items = [...botItems, ...apps];
           } else {
-            const skills = await db.select().from(schema.skills).where(eq(schema.skills.userId, s.userId)).all();
+            const skills = await listSkills(s.userId);
             items = skills
               .filter((k) => allowsSkillVersion(settings, k))
               .map((k) => ({ kind: "skill", id: k.slug, label: k.name, description: k.description, available: true }));

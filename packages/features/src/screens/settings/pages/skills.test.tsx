@@ -572,3 +572,12 @@ it("opens installed details when the Catalog cannot load", async () => {
   expect(screen.getByText("scripts/collect.py")).toBeTruthy();
   expect(screen.queryByText(/installs ·|GitHub stars|Can't load Skills/)).toBeNull();
 });
+
+it("shows stopped Skills first and keeps Remove available", async () => {
+  open({ listSkills: async () => [NOTES, { ...REPORT, stopReason: "Unsafe script" }] }, "");
+  const stopped = (await screen.findByRole("heading", { name: "Stopped by Duck Bot" })).closest("section")!;
+  fireEvent.click(within(stopped).getByText("Weekly report"));
+  expect(await screen.findByText("Unsafe script")).toBeTruthy();
+  expect(screen.queryByText("Try in chat")).toBeNull();
+  expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+});

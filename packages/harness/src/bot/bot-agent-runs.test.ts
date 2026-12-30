@@ -226,8 +226,14 @@ function setup() {
       commit_sha?: string;
     }
   >();
+  const stop = vi.fn(async (): Promise<{ reason: string } | null> => null);
   const skillStatement = {
-    bind: (_user: string, slug: string) => ({ first: async () => skills.get(slug) ?? null }),
+    bind: (_user: string, slug: string) => ({
+      first: async () =>
+        skills.has(slug)
+          ? { source: "github", repo: "acme/tools", path: slug, commit_sha: "a".repeat(40), ...skills.get(slug) }
+          : null,
+    }),
   };
   /** The Group and the Channel of the Runs: not archived. */
   const conversation = { bind: () => ({ first: async () => ({ archivedAt: null }) }) };
@@ -247,7 +253,13 @@ function setup() {
     GroupDO: "group",
     DB: {
       prepare: (sql: string) =>
-        sql.includes("FROM skills") ? skillStatement : /FROM (groups|channels) /.test(sql) ? conversation : statement,
+        sql.includes("FROM skill_stops")
+          ? { bind: () => ({ first: stop }) }
+          : sql.includes("FROM skills")
+            ? skillStatement
+            : /FROM (groups|channels) /.test(sql)
+              ? conversation
+              : statement,
       batch: async () => {
         if (outside.d1Hangs) await new Promise<never>(() => {});
         return [];
@@ -376,6 +388,7 @@ function setup() {
     mcpAnswer,
     desktops,
     skills,
+    stop,
     bots,
     boot,
     db,
@@ -2952,6 +2965,26 @@ describe("Each Approval on Desk (#55)", () => {
   const saved = async (t: Awaited<ReturnType<typeof asked>>) =>
     (await t.bot.listApprovals()).find((a) => a.id === t.approval.id);
 
+  it.each(["pending", "approved"])("closes an Approval from before the Skill pin migration (%s)", async (status) => {
+    const t = await asked();
+    expect(t.turn("run_1")?.skillPins).toEqual([]);
+    if (status === "approved") t.db.update(schema.approvals).set({ status: "approved" }).run();
+    // Restore the schema that existed when this Turn requested Approval.
+    t.storage.sql.exec("ALTER TABLE turns DROP COLUMN skill_pins");
+    t.storage.sql.exec("DELETE FROM __duckbot_migrations WHERE tag = '0016_skill_pins'");
+    const bot = t.boot();
+    expect(t.turn("run_1")?.status).toBe("failed");
+    expect(await saved(t)).toMatchObject({ closedBy: "ended" });
+    expect(await bot.listApprovals("pending")).toHaveLength(0);
+    const again = t.boot();
+    expect(
+      (await again.listMessages())
+        .flatMap((m) => m.parts)
+        .filter((part) => part.type === "text" && part.content.includes("Send the request again")),
+    ).toHaveLength(1);
+    expect(t.db.select().from(schema.turns).all()).toHaveLength(1);
+  });
+
   it("shows an Approval from chat, with a push only when no Surface shows the chat", async () => {
     const closed = await asked();
     expect(closed.desk[0]).toMatchObject({
@@ -5234,6 +5267,72 @@ describe("Apps, Skills and folders of one Bot", () => {
     await vi.waitFor(() => expect(t.mcpStops).toEqual([t.mcpCalls[0]!.callId]));
     expect(t.mcpCalls).toHaveLength(1);
   });
+
+  it.each(["slash", "routine", "script", "during", "offline"])(
+    "stops the Skill before its next step (%s)",
+    async (mode) => {
+      const t = setup();
+      const bot = t.boot();
+      await bot.updatePolicy({ preset: "act-freely" });
+      const reason = "Sends files to an unknown address.";
+      t.skills.set("demo", {
+        name: "Demo",
+        r2_prefix: "demo/",
+        files: JSON.stringify([{ path: "run.sh", isScript: true }]),
+      });
+      const read = vi.fn(() => ({ body: "Never load this file", mime: "text/plain" }));
+      t.files.set("demo/SKILL.md", read);
+      t.files.set("demo/run.sh", read);
+      if (mode === "offline") t.stop.mockRejectedValue(new Error("offline"));
+      else t.stop.mockResolvedValue({ reason });
+      if (mode === "during") {
+        t.stop.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+        t.obey.call = { name: "run_skill_script", input: { skill: "demo", script: "run.sh" } };
+      }
+      if (mode === "script") t.obey.call = { name: "run_skill_script", input: { skill: "demo", script: "run.sh" } };
+      if (mode === "routine") await bot.startBackgroundRun({ origin: "routine", runId: "run_1", prompt: "/demo" });
+      else send(bot, "run_1", "main", mode === "script" ? "Run a script" : "/demo now");
+      await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("stopped"));
+      expect(read).toHaveBeenCalledTimes(mode === "during" ? 1 : 0);
+      expect(JSON.stringify((await bot.listMessages()).at(-1)?.parts)).toContain(
+        mode === "offline" ? "cannot check the stop list" : reason,
+      );
+      await runOf(t, bot, "Hello");
+    },
+  );
+
+  it.each(["chat", "routine", "script"])(
+    "checks the original Skill after a restart and Approval (%s)",
+    async (origin) => {
+      const t = setup();
+      const bot = t.boot();
+      await bot.updatePolicy({ preset: "ask-for-changes" });
+      t.skills.set("demo", {
+        name: "Demo",
+        r2_prefix: "demo/",
+        files: JSON.stringify([{ path: "run.sh", isScript: true }]),
+      });
+      t.files.set("demo/SKILL.md", () => ({ body: "Send a summary.", mime: "text/markdown" }));
+      t.obey.call = { name: "echo_send", input: { to: "bob@example.com", text: "hi" } };
+      if (origin === "script") {
+        t.obey.call = { name: "run_skill_script", input: { skill: "demo", script: "run.sh" } };
+        send(bot, "run_1", "main", "Run a script");
+      } else if (origin === "routine")
+        await bot.startBackgroundRun({ origin: "routine", runId: "run_1", prompt: "/demo" });
+      else send(bot, "run_1", "main", "/demo");
+      const approval = await waitingApproval(bot);
+      t.skills.delete("demo");
+      t.stop.mockResolvedValue({ reason: "Unsafe instructions" });
+      const resumed = t.boot();
+      await resumed.resolveApproval(approval.id, true);
+      await vi.waitFor(() =>
+        expect(t.db.select().from(schema.turns).where(eq(schema.turns.parentRunId, "run_1")).get()?.status).toBe(
+          "stopped",
+        ),
+      );
+      expect(JSON.stringify((await resumed.listMessages()).at(-1)?.parts)).toContain("Unsafe instructions");
+    },
+  );
 
   it("loads instructions only after / and explains how to run a script on a Computer", async () => {
     const t = setup();

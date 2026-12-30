@@ -131,6 +131,8 @@ export const skills = sqliteTable(
     path: text("path").default("").notNull(),
     /** Branch, tag, or commit for updates. Null: the default branch. */
     ref: text("ref"),
+    /** The Catalog version selected at installation or update. */
+    catalogId: text("catalog_id"),
     commitSha: text("commit_sha").notNull(),
     /** R2 key prefix of the pinned files. */
     r2Prefix: text("r2_prefix").notNull(),
@@ -387,9 +389,22 @@ export const skillCatalog = sqliteTable(
     repo: text("repo").notNull(),
     path: text("path").notNull(),
     commitSha: text("commit_sha").notNull(),
-    status: text("status", { enum: ["draft", "live", "off"] }).notNull(),
+    status: text("status", { enum: ["draft", "live", "off", "stopped"] }).notNull(),
     revision: integer("revision").notNull(),
+    safeAfterStop: integer("safe_after_stop", { mode: "boolean" }).default(false).notNull(),
     metadata: text("metadata", { mode: "json" }).notNull(),
   },
   (t) => [uniqueIndex("skill_catalog_version").on(t.repo, t.path, t.commitSha)],
+);
+
+/** A stop covers all commits in a repository folder except versions published as safe after this stop. */
+export const skillStops = sqliteTable(
+  "skill_stops",
+  {
+    repo: text("repo").notNull(),
+    path: text("path").notNull(),
+    reason: text("reason").notNull(),
+    previousReason: text("previous_reason"),
+  },
+  (t) => [primaryKey({ columns: [t.repo, t.path] })],
 );
