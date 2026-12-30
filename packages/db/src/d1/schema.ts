@@ -98,6 +98,8 @@ export const computers = sqliteTable(
     provider: text("provider", { enum: ["instabox"] }).notNull(),
     account: text("account").default("PRIMARY").notNull(),
     folder: text("folder").default("work").notNull(),
+    folders: text("folders"),
+    folderRevision: integer("folder_revision").default(0).notNull(),
     externalId: text("external_id").notNull(),
     name: text("name").notNull(),
     color: computerColor(),
