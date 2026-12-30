@@ -1,3 +1,4 @@
+import { handleScreen } from "#/server/screen";
 import { createFileRoute } from "@tanstack/react-router";
 import { botStub, hubStub, listBots, forEachBot } from "#/server/bots";
 import { agentNeedsDesktop, ComputerAction, EditComputer, computerRunPath } from "@duckbot/domain";
@@ -23,6 +24,7 @@ export const Route = createFileRoute("/api/computers")({
           const refresh = new URL(request.url).searchParams.get("refresh") === "1";
           return json(await computersView(s.userId, refresh));
         }),
+      PUT: ({ request }) => withUser(request, "/api/computers", (s) => handleScreen(request, s)),
       PATCH: ({ request }) =>
         withUser(request, "/api/computers", async (s) => {
           const input = await parseBody(request, EditComputer);

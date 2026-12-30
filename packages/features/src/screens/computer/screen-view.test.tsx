@@ -1,0 +1,64 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen } from "@testing-library/react";
+import type { ScreenRequest } from "@duckbot/domain";
+import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
+import { NavigationProvider } from "../../navigation";
+import { Providers, fakeClient, stubDom } from "../settings/test-utils";
+import { ScreenView } from "./screen-view";
+
+beforeAll(stubDom);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+it("keeps the last picture during an outage, resumes View only and disconnects in the background", async () => {
+  vi.useFakeTimers();
+  const calls: ScreenRequest[] = [];
+  let frames = 0;
+  const client = fakeClient({
+    getBotSettings: async () => ({ execution: "computer" }),
+    getComputers: async () => ({
+      computer: { computer: { id: "c", name: "Studio" }, capabilities: { screenView: true } },
+    }),
+    screen: async (input: ScreenRequest) => {
+      calls.push(input);
+      if (input.action === "issue") return { kind: "grant", key: "grant" };
+      if (input.action === "frame" && frames++ === 0) throw new TypeError("offline");
+      return { kind: "picture", picture: "data:image/svg+xml," + frames, key: "session", remaining: 900000 };
+    },
+  });
+  await act(async () => {
+    render(
+      <Providers client={client}>
+        <NavigationProvider
+          value={{
+            pathname: "/chat/chief-of-staff",
+            hash: "",
+            search: { view: "screen" },
+            navigate: vi.fn(),
+            back: vi.fn(),
+          }}
+        >
+          <ScreenView bot="chief-of-staff" />
+        </NavigationProvider>
+      </Providers>,
+    );
+  });
+  expect(screen.getByText("Connected")).toBeTruthy();
+  expect(screen.getByText("Studio")).toBeTruthy();
+  expect(screen.getByText(/View only · 15:00/)).toBeTruthy();
+  await act(async () => vi.advanceTimersByTimeAsync(1500));
+  expect(screen.getByText(/Connecting again… You see an older picture/)).toBeTruthy();
+  expect(screen.getByAltText("Computer screen").getAttribute("src")).toBe("data:image/svg+xml,0");
+  await act(async () => vi.advanceTimersByTimeAsync(1500));
+  expect(screen.getByText("Connected")).toBeTruthy();
+  expect(screen.getByAltText("Computer screen").getAttribute("src")).toBe("data:image/svg+xml,2");
+  act(() => {
+    window.dispatchEvent(new Event("pagehide"));
+  });
+  expect(screen.queryByAltText("Computer screen")).toBeNull();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(calls.map((c) => c.action)).toEqual(["issue", "connect", "frame", "frame", "disconnect"]);
+  expect(calls.every((c) => c.mode === "view")).toBe(true);
+});

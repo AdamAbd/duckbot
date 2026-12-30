@@ -354,7 +354,12 @@ In Settings → Computers, select a Computer without a screen. Select `View scre
 Select `See output` to view an active Run. If no Run is active, the window offers the latest Run on that Computer.
 The server filters by Computer before it limits the list of Runs.
 
-`/chat/<bot>?view=screen` opens the full view of the Computer or Desktop that the Bot uses. It starts in View only. Planned for [M13 to M16](../roadmap/phase-3-computers.md).
+`/chat/<bot>?view=screen` opens the Computer in View only on web and Desktop.
+Only the synthetic Computer in the [M13](../roadmap/phase-3-computers.md) test supports this view.
+Select `Open` in Settings → Computers or in the Bot Panel.
+The Bot must use the Computer. Its Policy must allow Read.
+A grant expires after 30 seconds. A session ends after 15 minutes.
+`Disconnect` ends the session. If the Surface goes into the background, it clears the picture and ends the session.
 
 ## Desktop-Only Screens
 
