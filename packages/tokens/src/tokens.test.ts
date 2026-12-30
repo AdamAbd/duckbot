@@ -106,14 +106,28 @@ const TINTS: ColorToken[] = [
   "tintYellow",
 ];
 
-it.each(MODES.flatMap((mode) => TINTS.map((tint) => [mode, tint] as const)))(
-  "text has a contrast of 4.5:1 or more in %s on %s",
-  (mode, tint) => {
+const TEXT_SURFACES: ColorToken[] = ["background", "card", "popover", "raised", "raisedActive", ...TINTS];
+
+function checkText(text: string, surface: string) {
+  const ratio = contrast(rgb(text), rgb(surface));
+  expect(ratio, `${text} on ${surface} has contrast ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
+}
+
+it.each(MODES.flatMap((mode) => TEXT_SURFACES.map((surface) => [mode, surface] as const)))(
+  "body text has a contrast of 4.5:1 or more in %s on %s",
+  (mode, surface) => {
     const color = tokens.color[mode];
-    for (const text of [color.foreground, color.mutedForeground])
-      expect(contrast(rgb(text), rgb(color[tint]))).toBeGreaterThanOrEqual(4.5);
+    for (const text of [color.foreground, color.mutedForeground]) checkText(text, color[surface]);
   },
 );
+
+it.each(MODES)("keeps the fixed light headline readable on the %s brand panel", (mode) => {
+  checkText(tokens.color.light.primaryForeground, tokens.color[mode].brandDuckBlue);
+});
+
+it("rejects a low contrast pair and reports both colors", () => {
+  expect(() => checkText("#888888", "#ffffff")).toThrow("#888888 on #ffffff");
+});
 
 describe("input line", () => {
   const mix = (top: Rgb, bottom: Rgb, alpha: number) => top.map((c, i) => c * alpha + bottom[i]! * (1 - alpha)) as Rgb;

@@ -26,7 +26,7 @@ import {
 } from "./auth.types";
 
 const DUCK_POSITION = {
-  desktop: "left-[105px] top-[55px] w-[890px]",
+  desktop: "left-[12.72%] top-[3.55%] w-[126.45%] max-xl:top-[90px] max-lg:top-[72px] max-lg:w-[140%]",
   tablet: "left-[300px] top-[100px] w-[560px]",
   mobile: "left-[110px] top-[150px] w-[440px]",
 } as const;
@@ -40,7 +40,9 @@ export function BrandPanel({ promise = BRAND_PROMISE, viewport = "desktop", clas
       <p
         className={cn(
           "relative z-10 font-serif",
-          viewport === "mobile" ? "max-w-[288px] p-6 text-2xl/[30px]" : "max-w-[576px] px-12 pt-12 text-[32px]/10",
+          viewport === "mobile"
+            ? "max-w-[288px] p-6 text-2xl/[30px]"
+            : "max-w-[676px] px-12 pt-12 text-[32px]/10 max-lg:px-7 max-lg:pt-7 max-lg:text-[26px]/8",
         )}
       >
         {promise}

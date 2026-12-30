@@ -112,7 +112,7 @@ export const tokens = {
       "inputFill": "#3a3a37",
       "mixPrimaryTint": "#363634",
       "muted": "#2a2a28",
-      "mutedForeground": "#a1a1a1",
+      "mutedForeground": "#a7a7a7",
       "popover": "#222221",
       "popoverForeground": "#f3f3f0",
       "primary": "#deded9",

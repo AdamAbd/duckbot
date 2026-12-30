@@ -8,7 +8,7 @@ vi.mock("lucide-react-native", () => import("../../test/native-mocks").then((m) 
 vi.mock("react-native-svg", () => import("../../test/native-mocks").then((m) => m.svg));
 vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks").then((m) => m.safeArea));
 
-const { AuthEmailForm, KeepAccountForm, ResetPasswordForm, WelcomeActions } = await import("./auth.native");
+const { BrandPanel, AuthEmailForm, KeepAccountForm, ResetPasswordForm, WelcomeActions } = await import("./auth.native");
 
 afterEach(cleanup);
 
@@ -90,4 +90,18 @@ it("asks to keep the account, and locks both actions during the work", () => {
   rerender(form({ ended: true }));
   expect(button("Keep account").disabled).toBe(true);
   expect(button("Log out").disabled).toBe(false);
+});
+
+it("keeps white text on the blue panel and a 48 dp password control", () => {
+  render(
+    <>
+      <BrandPanel promise="Duck Bot welcome" />
+      <AuthEmailForm mode="sign-in" onSubmit={nothing} />
+    </>,
+  );
+  expect(screen.getByText("Duck Bot welcome").style.color).toBe("rgb(255, 255, 255)");
+  expect(button("Show password").classList.contains("size-12")).toBe(true);
+  expect(screen.getByPlaceholderText("••••••••").classList.contains("h-12")).toBe(true);
+  fireEvent.click(button("Show password"));
+  expect(button("Hide password")).toBeTruthy();
 });

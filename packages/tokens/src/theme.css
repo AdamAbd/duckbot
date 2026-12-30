@@ -143,7 +143,7 @@
   --input-fill: #3a3a37;
   --mix-primary-tint: #363634;
   --muted: #2a2a28;
-  --muted-foreground: #a1a1a1;
+  --muted-foreground: #a7a7a7; /* M24: 4.53 to 1 on raised-active. */
   --popover: #222221;
   --popover-foreground: #f3f3f0;
   --primary: #deded9;

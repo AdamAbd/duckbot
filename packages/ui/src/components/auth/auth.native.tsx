@@ -2,7 +2,7 @@ import { Eye, EyeOff, Mail } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, StatusBar, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Icon, Text, cn } from "../../lib/rn";
+import { COLOR, Icon, Text, cn } from "../../lib/rn";
 import { AppLogo } from "../brand/app-logo.native";
 import { BrandDuck, BrandMark } from "../brand/brand.native";
 import { Button } from "../ui/button.native";
@@ -30,8 +30,9 @@ export function BrandPanel({ promise = BRAND_PROMISE, viewport = "mobile", class
   return (
     <View className={cn("relative h-full w-full overflow-hidden bg-brand-duck-blue", className)}>
       <Text
+        style={{ color: COLOR.primaryForeground }}
         className={cn(
-          "relative z-10 font-serif text-primary-foreground",
+          "relative z-10 font-serif",
           viewport === "mobile"
             ? "max-w-[312px] p-6 text-2xl leading-[30px]"
             : "max-w-[576px] px-12 pt-12 text-[32px] leading-10",
@@ -79,13 +80,13 @@ function PasswordInput({
         autoCapitalize="none"
         placeholder={signUp ? "At least 8 characters" : "••••••••"}
         aria-invalid={invalid || undefined}
-        className="pr-10"
+        className="h-12 pr-12"
       />
       <Pressable
         role="button"
         aria-label={visible ? "Hide password" : "Show password"}
         onPress={() => setVisible((v) => !v)}
-        className="absolute right-1.5 size-7 items-center justify-center rounded-control active:bg-muted"
+        className="absolute right-0 size-12 items-center justify-center rounded-control active:bg-muted"
       >
         <Icon as={visible ? EyeOff : Eye} className="text-muted-foreground" />
       </Pressable>
