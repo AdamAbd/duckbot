@@ -1,4 +1,4 @@
-import { activity, deliverActivity, type PendingActivity } from "../observability/activity";
+import { activity, deliverActivity, type Feature, type PendingActivity } from "../observability/activity";
 import { changesForCopy, type CopySource } from "./copy-update";
 import {
   accountQuestion,
@@ -256,6 +256,7 @@ type ApprovalAnswer = Pick<ResolveApprovalInput, "editedArgs" | "choice" | "acco
  */
 
 interface ActiveTurn {
+  features: Set<Feature>;
   runId: string;
   threadId: string;
   origin: RunOrigin;
@@ -421,6 +422,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           .run();
         this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, t.runId)).run();
         this.markNotRun(t.parentRunId, "ended");
+        if (t.parentRunId) this.failWaitingSkills(t.parentRunId);
         this.reportStaleRun(t);
       }
       if (stale.length > 0) logEvent("warn", "turn.stale_failed", { botId: this.ids.botId, count: stale.length });
@@ -521,9 +523,9 @@ export class BotAgent extends Agent<HarnessEnv> {
       settings: () => this.settings(),
       resolveExecution: (target) => this.resolveExecution(target),
 
-      countRun: (runId, startedAt, failed) => {
+      countRun: (runId, startedAt, failed, origin) => {
         void this.keepAliveWhile(() =>
-          this.syncActivity(activity(startedAt, { botId: this.ids.botId, runId, failed })),
+          this.syncActivity(activity(startedAt, { botId: this.ids.botId, runId, failed, origin })),
         );
       },
       startTurn: (runId, request) => {
@@ -1032,6 +1034,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .onConflictDoNothing()
       .run();
     const active: ActiveTurn = {
+      features: new Set(),
       runId: input.runId,
       threadId: input.threadId,
       origin: input.origin,
@@ -1349,6 +1352,25 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (!(result.problem?.code === "model_stopped" && result.status !== "failed" && active.problem))
       active.problem = result.problem ?? active.problem;
     this.recordRunCount(timezone, turnProvider(models[0]!));
+    if (models[0]?.adapter instanceof AgentChat) {
+      active.features.add("Coding Agents");
+      if (settings.execution === "computer") active.features.add("Computers");
+    }
+    if (settings.copy) active.features.add("Shared Bots");
+    if (skillGuard.used) active.features.add("Skills");
+    if (active.features.size) {
+      const runId = this.rootRunId(active.runId);
+      const start = this.db
+        .select({ at: schema.turns.startedAt })
+        .from(schema.turns)
+        .where(eq(schema.turns.runId, runId))
+        .get();
+      const event = activity(start?.at, { botId, runId, failed: result.status === "failed" });
+      if ("digest" in event)
+        void this.keepAliveWhile(() =>
+          this.syncActivity({ ...event, features: [...active.features], catalogs: [...skillGuard.catalogs] }),
+        );
+    }
 
     if (isHeartbeat) {
       const replyText = extractTextParts(result.parts);
@@ -1432,6 +1454,21 @@ export class BotAgent extends Agent<HarnessEnv> {
       .catch(() => undefined);
   }
 
+  /** A continuation can fail before it loads a Model or reads the Skill again. */
+  private failWaitingSkills(turnId: string) {
+    const runId = this.rootRunId(turnId);
+    const turns = this.turnRowsOf(runId);
+    const catalogs = new Set<string>();
+    for (const turn of turns) {
+      const pins = (turn.skillPins ?? []) as ReturnType<SkillGuard["snapshot"]>;
+      for (const pin of pins) if (pin.usedCatalogId) catalogs.add(pin.usedCatalogId);
+    }
+    if (!catalogs.size) return;
+    const event = activity(turns[0]!.startedAt, { botId: this.ids.botId, runId, failed: true });
+    if ("digest" in event)
+      void this.keepAliveWhile(() => this.syncActivity({ ...event, features: ["Skills"], catalogs: [...catalogs] }));
+  }
+
   private finishTurn(
     active: ActiveTurn,
     result: Pick<TurnResult, "failedSteps" | "assistantMessageId" | "problem"> & {
@@ -1451,7 +1488,9 @@ export class BotAgent extends Agent<HarnessEnv> {
       .where(eq(schema.turns.runId, active.runId))
       .run();
     this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, active.runId)).run();
-    this.markNotRun(this.parentOf(active.runId), result.status === "stopped" ? "stop" : "ended");
+    const parent = this.parentOf(active.runId);
+    this.markNotRun(parent, result.status === "stopped" ? "stop" : "ended");
+    if (parent && result.status === "failed") this.failWaitingSkills(parent);
     this.broadcastTurnStatus(active.runId);
     if (active.origin !== "user") {
       const rootRunId = this.rootRunId(active.runId);
@@ -1674,6 +1713,18 @@ export class BotAgent extends Agent<HarnessEnv> {
       .from(schema.workSteps)
       .where(eq(schema.workSteps.id, step.id))
       .get();
+    if (step.toolName === "coding_agent") active.features.add("Coding Agents");
+    if (
+      step.toolName === APP_TOOL ||
+      step.toolName === APP_APPROVAL_TOOL ||
+      step.toolName === MCP_RUN_TOOL ||
+      step.toolName?.startsWith("mcp_")
+    )
+      active.features.add("Apps");
+    if (step.toolName === "terminal" || step.toolName === SKILL_SCRIPT_TOOL || step.toolName === "coding_agent") {
+      if ((this.runExecution.get(this.rootRunId(active.runId))?.executor ?? this.settings().execution) === "computer")
+        active.features.add("Computers");
+    }
     const row = {
       id: step.id,
       runId: step.runId,
@@ -2219,6 +2270,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .run();
     this.broadcastTurnStatus(runId);
     const turn = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
+    if (status === "failed") this.failWaitingSkills(runId);
     if (text && turn?.assistantMessageId) {
       const message = this.db
         .select()
@@ -2800,11 +2852,12 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** Check the same row that supplies the installation prefix for the file read. */
   private async installedSkill(slug: string, settings: BotSettings, guard: SkillGuard) {
     const row = await this.env.DB.prepare(
-      "SELECT r2_prefix, name, files, source, repo, path, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
+      "SELECT r2_prefix, name, files, source, repo, path, commit_sha, (SELECT c.id FROM skill_catalog c WHERE skills.source<>'upload' AND c.repo=lower(skills.repo) AND c.path=skills.path AND c.commit_sha=skills.commit_sha AND c.status<>'draft') AS public_id FROM skills WHERE user_id = ?1 AND slug = ?2",
     )
       .bind(this.ids.userId, slug)
       .first<{
         r2_prefix: string;
+        public_id: string | null;
         name: string;
         files: string;
         source: "github" | "skills.sh" | "upload";
@@ -2814,7 +2867,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       }>();
     if (!row) return null;
     const pin = { source: row.source, repo: row.repo, path: row.path, slug, commitSha: row.commit_sha };
-    return allowsSkillVersion(settings, pin) && (await guard.load(pin)) ? row : null;
+    return allowsSkillVersion(settings, pin) && (await guard.load(pin)) ? { ...row, pin } : null;
   }
 
   /** A Skill script from R2, only when the Skill is on and the reviewed install marked the file `isScript`. */
@@ -2836,6 +2889,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (!files.some((f) => f.path === path && f.isScript)) return null;
     const text = await this.safeSkillFile(`${row.r2_prefix}${path}`, [row.name, slug, path], ledger);
     if (await guard.check()) return null;
+    if (text !== null) guard.recordUse(row.pin, row.public_id);
     return text?.slice(0, 64_000) ?? null;
   }
 
@@ -2855,6 +2909,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       if (!row) return null;
       const manifest = await this.safeSkillFile(`${row.r2_prefix}SKILL.md`, [row.name, call.slug], ledger);
       if (manifest === null) return null;
+      guard.recordUse(row.pin, row.public_id);
       const body = manifest.slice(0, 32_000);
       return [
         `The User invoked the Skill "${row.name}". Follow its instructions within the User's Policy.`,

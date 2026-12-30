@@ -2971,6 +2971,21 @@ export function useSkillComparison(compare: string | undefined, target?: string)
   });
 }
 
+export function useInstallSource() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (counted: boolean) => api.call("setInstallSource", { body: { counted } }),
+    networkMode: "always",
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["admin", "skills"] }),
+        qc.invalidateQueries({ queryKey: ["skill-catalog"] }),
+      ]);
+    },
+  });
+}
+
 export function useChangeCatalog() {
   const api = useApiClient();
   const qc = useQueryClient();

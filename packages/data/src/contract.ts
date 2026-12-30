@@ -115,6 +115,7 @@ import {
   SkillReviewInput,
   SkillReviewRequest,
   AdminSkill,
+  InstallSource,
   SkillComparison,
   CatalogSkill,
   CatalogChange,
@@ -548,6 +549,13 @@ export const API = {
     response: AdminSkill,
     summary: "Create, edit, publish or hide a Skill as the owner.",
   }),
+  setInstallSource: route({
+    method: "PATCH",
+    path: "/api/admin/skills",
+    body: InstallSource,
+    response: InstallSource,
+    summary: "Choose one install count for every public Skill.",
+  }),
   adminAnalytics: route({
     method: "GET",
     path: "/api/admin/analytics/:period",
@@ -555,6 +563,10 @@ export const API = {
     response: z.object({
       updatedAt: z.iso.datetime(),
       activitySince: z.iso.date(),
+      features: z.array(z.object({ label: z.string(), count: z.number() })),
+      starts: z.array(z.object({ label: z.string(), count: z.number() })),
+      apps: z.array(z.object({ label: z.string(), count: z.number() })),
+      topSkills: z.array(z.object({ label: z.string(), count: z.number() })),
       total: z.number(),
       active: z.number(),
       today: z.number(),

@@ -228,7 +228,52 @@ function Loading({ users }: { users: boolean }) {
   );
 }
 
-export function Analytics({ users }: { users: boolean }) {
+function Ranking({
+  title,
+  note,
+  rows,
+  total,
+}: {
+  title: string;
+  note: string;
+  rows: Report["features"];
+  total?: number;
+}) {
+  const max = rows[0]?.count || 1;
+  return (
+    <section className={card}>
+      <h2 className="font-medium">{title}</h2>
+      <p className="mb-3 text-muted-foreground">{note}</p>
+      {rows.length ? (
+        <dl className="grid gap-3">
+          {rows.map(({ label, count }, index) => (
+            <div
+              key={label + index}
+              className="grid grid-cols-[clamp(6rem,30%,9.625rem)_1fr_3.5rem] items-center gap-2"
+            >
+              <dt className="wrap-anywhere">{label}</dt>
+              <dd className="contents">
+                <span aria-hidden className="h-2 overflow-hidden rounded-full bg-muted">
+                  <span
+                    className="block h-full rounded-full bg-foreground/70"
+                    style={{ width: (100 * count) / max + "%" }}
+                  />
+                </span>
+                <span className="text-right tabular-nums text-muted-foreground" title={number(count)}>
+                  {total ? percent(count, total) : number(count)}
+                </span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="text-muted-foreground">No numbers yet</p>
+      )}
+    </section>
+  );
+}
+
+export function Analytics({ users, features }: { users: boolean; features: boolean }) {
   const [period, setPeriod] = useState<(typeof periods)[number]>(30);
   const query = useAdminAnalytics(period);
   const data = query.data;
@@ -237,7 +282,7 @@ export function Analytics({ users }: { users: boolean }) {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">{users ? "Users" : "Overview"}</h1>
+          <h1 className="text-2xl font-semibold">{features ? "Features" : users ? "Users" : "Overview"}</h1>
           {query.isPending ? (
             <p role="status" className="mt-1 text-muted-foreground">
               Loading the numbers
@@ -294,9 +339,34 @@ export function Analytics({ users }: { users: boolean }) {
         </div>
       ) : (
         <>
-          <Stats users={users} data={data} />
-          <Chart users={users} data={data} />
-          {users ? <Returns cohorts={data.cohorts} /> : null}
+          {features ? (
+            <>
+              <Ranking
+                title="Users who used it"
+                note={"Out of " + number(data.active) + (data.active === 1 ? " active User" : " active Users")}
+                rows={data.features}
+              />
+              <div className="grid gap-3 lg:grid-cols-2">
+                <Ranking
+                  title="What starts a Run"
+                  note={number(data.runs) + (data.runs === 1 ? " Run" : " Runs")}
+                  rows={data.starts}
+                  total={data.runs}
+                />
+                <Ranking title="Most connected Apps" note="Users with the App now" rows={data.apps} />
+              </div>
+            </>
+          ) : (
+            <>
+              <Stats users={users} data={data} />
+              <Chart users={users} data={data} />
+              {users ? (
+                <Returns cohorts={data.cohorts} />
+              ) : data.topSkills?.length ? (
+                <Ranking title="Most added Skills" note="Users who added each Skill" rows={data.topSkills} />
+              ) : null}
+            </>
+          )}
         </>
       )}
     </div>

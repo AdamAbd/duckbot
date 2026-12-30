@@ -48,10 +48,14 @@ export const CatalogSkill = fields.extend({
 export type CatalogSkill = z.infer<typeof CatalogSkill>;
 
 const version = z.object({ id: z.string(), revision: count });
+export const InstallSource = z.strictObject({ counted: z.boolean() });
 export const AdminSkill = CatalogSkill.extend({
   ...version.shape,
   status: z.enum(["draft", "live", "off", "stopped"]),
   stopReason: z.string().trim().min(1).max(240).optional(),
+  counts: z
+    .object({ added: count, used: count, removed: count, failed: count, runs: count, counted: z.boolean() })
+    .optional(),
   fileCount: count,
   bytes: count,
   actions: z.array(z.string()),

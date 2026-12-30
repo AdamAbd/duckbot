@@ -1,6 +1,9 @@
+import { activity, deliverActivity } from "../../../../packages/harness/src/observability/activity";
+import { adminAnalytics } from "./admin-analytics";
 import { expect, it, vi } from "vite-plus/test";
 import { testD1 } from "./test-d1";
 import {
+  adminSkills,
   catalogVersion,
   createDraft,
   listCatalog,
@@ -122,4 +125,74 @@ it("replaces only the published version of the same folder and keeps its checks"
   expect(await publishedSkill(next.id)).toBeTruthy();
   expect((await catalogVersion(review))?.checks[0]?.result).toBe("warn");
   expect(await publishSkill(first.id, prior!.revision)).toBeNull();
+});
+
+it("switches every live Skill together and counts only catalog versions without private content", async () => {
+  const { d1, binding } = testD1();
+  env.DB = binding as unknown as D1Database;
+  d1.exec("INSERT INTO user(id,name,email) VALUES('private-user','private-name','private@example.test')");
+  d1.exec("CREATE TABLE d1_migrations(name TEXT, applied_at TEXT)");
+  d1.exec("INSERT INTO d1_migrations VALUES('0021_admin_activity.sql','2026-01-01')");
+  const sha = "d".repeat(40);
+  const ids: string[] = [];
+  for (const name of ["First", "Second"]) {
+    const draft = await createDraft({
+      repo: "acme/demo",
+      path: name,
+      commitSha: sha,
+      name,
+      description: "Description",
+      slug: name.toLowerCase(),
+      files: [],
+      actionClasses: [],
+    });
+    const saved = await saveSkill(draft.id, draft.revision, {
+      name,
+      description: "Description",
+      topic: "Code",
+      rank: draft.rank,
+      installs: 500,
+      stars: null,
+      checks: [],
+    });
+    await publishSkill(draft.id, saved!.revision);
+    ids.push(draft.id);
+  }
+  const install = d1.prepare(
+    "INSERT INTO skills (id,user_id,slug,name,source,repo,path,commit_sha,r2_prefix,files,action_classes) VALUES(?,'private-user',?,'private-title',?,'acme/demo',?,?,'private-files','[]','[]')",
+  );
+  install.run("1", "demo", "github", "First", sha);
+  install.run("2", "private-upload", "upload", "Second", sha);
+  install.run("3", "private-github", "github", "private-folder", sha);
+  const run = activity(Date.now(), { botId: "private-bot", runId: "private-run", failed: true });
+  if (!("digest" in run)) throw new Error("Missing Run");
+  for (const failed of [false, true, false]) {
+    await deliverActivity(
+      env.DB,
+      "private-user",
+      { ...run, failed, catalogs: [ids[0]!, "private-id"], features: ["Skills"] },
+      async () => {
+        throw new Error("Unexpected retry");
+      },
+    );
+  }
+  d1.exec("DELETE FROM skills");
+  expect(await listCatalog()).toMatchObject([{ installs: 500 }, { installs: 500 }]);
+  d1.exec("INSERT INTO catalog_settings(id,counted) VALUES(1,1)");
+  expect(await listCatalog()).toMatchObject([{ installs: 1 }, { installs: 0 }]);
+  expect(await publishedSkill(ids[0]!)).toMatchObject({ installs: 1 });
+  const rows = await adminSkills();
+  expect(rows).toMatchObject([
+    { installs: 500, counts: { added: 1, removed: 1, used: 1, runs: 1, failed: 1, counted: true } },
+    { counts: { added: 0, removed: 0 } },
+  ]);
+  const report = await adminAnalytics(env.DB, 7);
+  expect(report.topSkills).toEqual([{ label: "First", count: 1 }]);
+  const events = d1.prepare("SELECT catalog_id,action,digest FROM admin_skill_events").all();
+  expect(events).toHaveLength(3);
+  expect(JSON.stringify([report, rows, events])).not.toContain("private-");
+  d1.exec("UPDATE catalog_settings SET counted=0");
+  expect(await listCatalog()).toMatchObject([{ installs: 500 }, { installs: 500 }]);
+  d1.exec("DELETE FROM user");
+  expect(d1.prepare("SELECT * FROM admin_skill_events").all()).toEqual([]);
 });

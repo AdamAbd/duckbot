@@ -183,6 +183,13 @@
       "when": 1798636888916,
       "tag": "0025_skill_stop_restore",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1798636912528,
+      "tag": "0026_admin_features",
+      "breakpoints": true
     }
   ]
 }

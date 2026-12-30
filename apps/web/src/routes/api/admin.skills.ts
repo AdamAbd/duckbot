@@ -1,4 +1,4 @@
-import { CatalogChange, SkillReviewInput } from "@duckbot/domain";
+import { InstallSource, CatalogChange, SkillReviewInput } from "@duckbot/domain";
 import { buildSkillReview } from "@duckbot/harness";
 import { createFileRoute } from "@tanstack/react-router";
 import { isOwner } from "#/server/admin";
@@ -39,6 +39,16 @@ async function change(input: CatalogChange) {
 function handle({ request }: { request: Request }) {
   return withUser(request, "/api/admin/skills", async (session) => {
     if (!isOwner(session.userId)) return apiError("not_found", "Not found");
+    if (request.method === "PATCH") {
+      const source = await parseBody(request, InstallSource);
+      if (source instanceof Response) return source;
+      await env.DB.prepare(
+        "INSERT INTO catalog_settings(id,counted) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET counted=excluded.counted",
+      )
+        .bind(Number(source.counted))
+        .run();
+      return json(source);
+    }
     if (request.method === "POST") {
       const input = await parseBody(request, CatalogChange);
       if (input instanceof Response) return input;
@@ -53,5 +63,5 @@ function handle({ request }: { request: Request }) {
   });
 }
 export const Route = createFileRoute("/api/admin/skills")({
-  server: { handlers: { OPTIONS: () => preflight(), GET: handle, POST: handle } },
+  server: { handlers: { OPTIONS: () => preflight(), GET: handle, POST: handle, PATCH: handle } },
 });

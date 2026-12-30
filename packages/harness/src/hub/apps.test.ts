@@ -29,7 +29,7 @@ const BINDING = { host: "composio.fake", header: "x-api-key", scheme: "" };
 const start = new Date("2026-12-28T09:00:00.000Z");
 const later = () => vi.setSystemTime(Date.now() + 60_000);
 
-function world() {
+function world(DB?: D1Database) {
   const fake = createFakeServices();
   /** Replaces the answer of the fake Composio for one path. */
   const override: { path?: string; answer?: (url: URL) => Response | Promise<Response> } = {};
@@ -42,6 +42,7 @@ function world() {
   const hub = new UserHub(
     { storage, waitUntil: () => undefined } as never,
     {
+      DB,
       ENVIRONMENT: "test",
       VAULT_MASTER_KEY: DEV_VAULT_MASTER_KEY,
       COMPOSIO_API_URL: "https://composio.fake",
@@ -847,4 +848,20 @@ describe("the migration to App Accounts", () => {
     await w.hub.removeCustomMcpServer("mcp_linear");
     expect(accounts(w.db)).toEqual([]);
   });
+});
+
+it("updates connected App counts without an account label, credential or address", async () => {
+  const writes: string[] = [];
+  const db = {
+    prepare: () => ({ bind: (...values: string[]) => values }),
+    batch: async (items: string[][]) => {
+      writes.push(JSON.stringify(items));
+    },
+  } as unknown as D1Database;
+  const w = world(db);
+  await w.connected("private@example.test");
+  expect(writes).toEqual([JSON.stringify([["user_1"], ['["gmail"]', "user_1"]])]);
+  w.expire();
+  await w.hub.refreshApps();
+  expect(writes.at(-1)).toEqual(JSON.stringify([["user_1"], ["[]", "user_1"]]));
 });

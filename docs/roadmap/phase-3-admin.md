@@ -59,6 +59,12 @@ No open decision is left in this document.
 - Group Users by the Monday of the week they joined. Week 1 covers days 7 to 13 after signup.
 - Show a return week only after it ends for all Users in that group.
 - Show no money amounts.
+- Features counts each active User once per feature in the period. Run origins apply to the same Runs as Overview.
+- The UserHub updates connected App counts after connection changes and when the User opens the App catalog.
+- D1 stores only known App IDs, fixed feature labels and public Skill IDs for these counts.
+- The Skill list groups versions by repository and folder. Added and Removed count distinct Users. Used this week covers seven UTC dates.
+- Failed Runs counts Runs that use the Skill. Overview lists live Skills by new Users in the period.
+- The owner can select Duck Bot counts for all public installs. The default uses the numbers the owner enters.
 
 ### Skills
 

@@ -45,6 +45,7 @@ it("counts distinct active Users, retries and returns without collecting content
     userId: "user-one",
     botId: privateValues.memory,
     runId: privateValues.secret,
+    origin: "routine" as const,
     failed: true,
   };
   await deliverActivity(db, "user-one", activity(now - 8 * day), noRetry);
@@ -52,8 +53,18 @@ it("counts distinct active Users, retries and returns without collecting content
   await deliverActivity(db, run.userId, activity(now, run), noRetry);
   await deliverActivity(db, run.userId, activity(now + day, { ...run, failed: false }), noRetry);
   await deliverActivity(db, "user-two", activity(now), noRetry);
+  d1.exec("INSERT INTO admin_apps VALUES('user-one','gmail'),('user-two','gmail'),('user-two','github')");
   const report = await adminAnalytics(db, 30, now);
+  expect(report.apps).toEqual([
+    { label: "Gmail", count: 2 },
+    { label: "GitHub", count: 1 },
+  ]);
+  expect(report.features.slice(0, 2)).toEqual([
+    { label: "Chat", count: 2 },
+    { label: "Routines", count: 1 },
+  ]);
   expect(report).toMatchObject({ total: 2, active: 2, today: 2, week: 2, joined: 2, runs: 1, failed: 1 });
+  expect(report.starts).toEqual([{ label: "A Routine", count: 1 }]);
   expect(report.days).toHaveLength(30);
   expect(report.days.at(-1)).toEqual({ date: "2026-12-30", active: 2, joined: 1 });
   expect(report.cohorts[0]?.weeks[0]).toBe(100);
@@ -62,7 +73,10 @@ it("counts distinct active Users, retries and returns without collecting content
   expect(rows).toHaveLength(3);
   expect(Object.keys(rows[0]!)).toEqual(["user_id", "date"]);
   const runs = d1.prepare("SELECT * FROM admin_runs").all();
-  for (const value of Object.values(privateValues)) expect(JSON.stringify({ report, rows, runs })).not.toContain(value);
+  const features = d1.prepare("SELECT * FROM admin_features").all();
+  const apps = d1.prepare("SELECT * FROM admin_apps").all();
+  for (const value of Object.values(privateValues))
+    expect(JSON.stringify({ report, rows, runs, features, apps })).not.toContain(value);
   d1.exec("DELETE FROM user WHERE id='user-one'");
   expect(d1.prepare("SELECT * FROM admin_activity").all()).toEqual([{ user_id: "user-two", date: "2026-12-30" }]);
   expect(d1.prepare("SELECT * FROM admin_runs").all()).toEqual([]);
@@ -140,4 +154,23 @@ it("retries a longer outage with a content-free alarm and respects account remov
   expect(retry).not.toHaveBeenCalled();
   expect(d1.prepare("SELECT * FROM admin_activity").all()).toEqual([]);
   expect(d1.prepare("SELECT * FROM admin_runs").all()).toEqual([]);
+});
+
+it("counts the first addition across versions and only feature use by active Users", async () => {
+  const { d1, binding } = analyticsD1();
+  d1.exec(`INSERT INTO user(id,name,email) VALUES('u','A','a@example.test'),('v','B','b@example.test');
+ INSERT INTO admin_activity VALUES('u','2026-12-29'),('v','2026-12-10');
+ INSERT INTO admin_features VALUES('u','2026-12-30','Skills'),('v','2026-12-30','Skills');
+ INSERT INTO skill_catalog(id,repo,path,commit_sha,status,revision,metadata) VALUES
+ ('old','acme/tools','files','a','off',1,'{"name":"Files"}'),('new','acme/tools','files','b','live',1,'{"name":"Files"}');
+ INSERT INTO admin_skill_events(user_id,catalog_id,action,date) VALUES
+ ('u','old','added','2026-12-10'),('u','new','added','2026-12-29'),('v','new','added','2026-12-30');`);
+  const db = binding as unknown as D1Database;
+  const now = Date.parse("2026-12-30T12:00Z");
+  const week = await adminAnalytics(db, 7, now);
+  expect(week.topSkills).toEqual([{ label: "Files", count: 1 }]);
+  expect(week.features[0]).toEqual({ label: "Skills", count: 1 });
+  const month = await adminAnalytics(db, 30, now);
+  expect(month.topSkills).toEqual([{ label: "Files", count: 2 }]);
+  expect(month.features[0]).toEqual({ label: "Skills", count: 2 });
 });

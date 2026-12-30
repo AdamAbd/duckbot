@@ -375,6 +375,7 @@ export const adminRuns = sqliteTable(
   {
     userId: userId(),
     digest: text("digest").notNull(),
+    origin: text("origin"),
     date: text("date").notNull(),
     failed: integer("failed", { mode: "boolean" }).notNull(),
   },
@@ -408,3 +409,44 @@ export const skillStops = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.repo, t.path] })],
 );
+
+/** Only fixed labels and public catalog identifiers can enter these counts. */
+export const adminFeatures = sqliteTable(
+  "admin_features",
+  {
+    userId: userId(),
+    date: text("date").notNull(),
+    feature: text("feature").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.date, t.feature] }), index("admin_features_date").on(t.date)],
+);
+
+export const adminApps = sqliteTable(
+  "admin_apps",
+  {
+    userId: userId(),
+    toolkit: text("toolkit").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.toolkit] })],
+);
+
+export const adminSkillEvents = sqliteTable(
+  "admin_skill_events",
+  {
+    userId: userId(),
+    catalogId: text("catalog_id").notNull(),
+    action: text("action", { enum: ["added", "removed", "used"] }).notNull(),
+    date: text("date").notNull(),
+    digest: text("digest").default("").notNull(),
+    failed: integer("failed", { mode: "boolean" }).default(false).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.catalogId, t.action, t.digest] }),
+    index("admin_skill_catalog").on(t.catalogId, t.action, t.date),
+  ],
+);
+
+export const catalogSettings = sqliteTable("catalog_settings", {
+  id: integer("id").primaryKey(),
+  counted: integer("counted", { mode: "boolean" }).notNull(),
+});

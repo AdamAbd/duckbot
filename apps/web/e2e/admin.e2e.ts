@@ -63,6 +63,7 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     expect((await client.me()).user.id).not.toBe(ownerId);
     expect(await client.me()).not.toHaveProperty("canAdmin");
     await hidden(servers.webUrl, token);
+    await expect(client.call("setInstallSource", { body: { counted: true } })).rejects.toMatchObject({ status: 404 });
     expect(
       (
         await fetch(servers.webUrl + "/api/admin/skills", {
@@ -132,6 +133,12 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
       await new Promise((resolve) => setTimeout(resolve, 400));
       writeFileSync(join(out, "admin-skills-" + name + ".png"), Buffer.from(await page.screenshot(), "base64"));
     };
+    await click("Features", "nav ");
+    await until(
+      page,
+      'document.body.innerText.includes("Most connected Apps") && document.body.innerText.includes("What starts a Run")',
+    );
+    await capture("features");
     await click("Skills", "nav ");
     await click("Add a Skill");
     await until(page, `!!document.querySelector("input[aria-label='GitHub link']")`);
@@ -184,7 +191,19 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     const pin = { source: "catalog" as const, id: draft!.id, expectedCommit: FAKE_SKILL_SHA };
     const review = await client.reviewSkill(pin);
     await client.installSkill({ reviewId: review.reviewId });
+    await click("Overview", "nav ");
+    await until(page, 'document.body.innerText.includes("Most added Skills")');
+    await click("Skills", "nav ");
+    await until(page, '!!document.querySelector("[role=switch]")');
+    await page.js('document.querySelector("[role=switch]").click()');
+    await until(page, 'document.querySelector("[role=switch]")?.getAttribute("aria-checked")==="true"');
+    expect(await client.call("skillCatalog")).toMatchObject([{ installs: 1 }]);
     await click("Weekly Review");
+    await until(
+      page,
+      'document.body.innerText.includes("Used this week") && document.body.innerText.includes("Removed")',
+    );
+    await capture("live-counts");
     await click("Turn off");
     await until(page, 'document.querySelector("[role=dialog] input[type=radio]")?.checked');
     await click("Turn off", "[role=dialog] ");

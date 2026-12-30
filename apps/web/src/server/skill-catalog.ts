@@ -4,12 +4,24 @@ import { env } from "./env";
 type Pin = Pick<CatalogSkill, "repo" | "path" | "commitSha">;
 type Row = Pin & Pick<AdminSkill, "id" | "revision" | "status"> & { metadata: string };
 const select = "SELECT id,repo,path,commit_sha AS commitSha,status,revision,metadata FROM skill_catalog";
+const publicCatalog = `SELECT c.*,CASE WHEN (SELECT counted FROM catalog_settings WHERE id=1)=1
+    THEN (SELECT count(DISTINCT e.user_id) FROM skill_catalog v JOIN admin_skill_events e ON e.catalog_id=v.id
+      WHERE v.repo=c.repo AND v.path=c.path AND e.action='added') END AS installs
+    FROM (${select}) c WHERE c.status='live'`;
 const today = () => new Date().toISOString().slice(0, 10);
 
 function unpack({ metadata, ...row }: Row) {
   return AdminSkill.parse({ ...JSON.parse(metadata), ...row });
 }
-const metadata = AdminSkill.omit({ id: true, repo: true, path: true, commitSha: true, status: true, revision: true });
+const metadata = AdminSkill.omit({
+  id: true,
+  repo: true,
+  path: true,
+  commitSha: true,
+  status: true,
+  revision: true,
+  counts: true,
+});
 function pack(entry: AdminSkill) {
   return JSON.stringify(metadata.parse(entry));
 }
@@ -34,21 +46,70 @@ export async function catalogUpdate(pin: Pin & { catalogId?: string | null }) {
     const stop = await env.DB.prepare("SELECT 1 FROM skill_stops WHERE repo=? AND path=?").bind(repo, pin.path).first();
     if (!stop) return undefined;
   }
-  const live = await find("repo=? AND path=? AND status='live'", repo, pin.path);
-  return live && live.commitSha !== pin.commitSha ? CatalogSkill.parse(live) : null;
+  const live = await publicSkill("c.repo=? AND c.path=?", repo, pin.path);
+  return live && live.commitSha !== pin.commitSha ? live : null;
 }
 export function adminSkill(id: string) {
   return find("id=?", id);
 }
 
-export async function publishedSkill(id: string) {
-  const row = await find("id=? AND status='live'", id);
-  return row ? CatalogSkill.parse(row) : null;
+function publicEntry(row: Row, installs?: number | null) {
+  const entry = unpack(row);
+  return installs == null ? entry : { ...entry, installs, installsAt: today() };
+}
+
+async function publicSkill(where: string, ...values: string[]) {
+  const row = await env.DB.prepare(publicCatalog + " AND " + where)
+    .bind(...values)
+    .first<Row & { installs: number | null }>();
+  if (!row) return null;
+  const { installs, ...fields } = row;
+  return CatalogSkill.parse(publicEntry(fields, installs));
+}
+
+export function publishedSkill(id: string) {
+  return publicSkill("c.id=?", id);
 }
 export async function adminSkills(liveOnly = false) {
-  const rows = await env.DB.prepare(select + (liveOnly ? " WHERE status='live'" : "")).all<Row>();
+  // Group all published versions by folder. Read the switch and the counts in one snapshot.
+  const query = liveOnly
+    ? publicCatalog
+    : `WITH totals AS (SELECT v.repo,v.path,
+      count(DISTINCT CASE WHEN e.action='added' THEN e.user_id END) AS added,
+      count(DISTINCT CASE WHEN e.action='removed' THEN e.user_id END) AS removed,
+      count(DISTINCT CASE WHEN e.action='used' AND e.date>=date('now','-6 days') THEN e.user_id END) AS used,
+      count(DISTINCT CASE WHEN e.action='used' THEN e.digest END) AS runs,
+      count(DISTINCT CASE WHEN e.failed=1 THEN e.digest END) AS failed
+      FROM skill_catalog v JOIN admin_skill_events e ON e.catalog_id=v.id GROUP BY v.repo,v.path)
+    SELECT c.*,t.added,t.removed,t.used,t.runs,t.failed,(SELECT counted FROM catalog_settings WHERE id=1) AS counted
+    FROM (${select}) c LEFT JOIN totals t ON c.repo=t.repo AND c.path=t.path`;
+  const rows = await env.DB.prepare(query).all<
+    Row & {
+      installs?: number | null;
+      counted?: number;
+      added?: number;
+      removed?: number;
+      used?: number;
+      runs?: number;
+      failed?: number;
+    }
+  >();
   return rows.results
-    .map(unpack)
+    .map(({ installs, counted, added, removed, used, runs, failed, ...row }) => {
+      if (liveOnly) return publicEntry(row, installs);
+      const entry = unpack(row);
+      return {
+        ...entry,
+        counts: {
+          counted: !!counted,
+          added: added ?? 0,
+          removed: removed ?? 0,
+          used: used ?? 0,
+          runs: runs ?? 0,
+          failed: failed ?? 0,
+        },
+      };
+    })
     .sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 export async function listCatalog() {

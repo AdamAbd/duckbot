@@ -224,6 +224,7 @@ function setup() {
       repo?: string;
       path?: string;
       commit_sha?: string;
+      public_id?: string | null;
     }
   >();
   const stop = vi.fn(async (): Promise<{ reason: string } | null> => null);
@@ -5300,6 +5301,30 @@ describe("Apps, Skills and folders of one Bot", () => {
       await runOf(t, bot, "Hello");
     },
   );
+
+  it("counts a failed Skill Run when the Model is unavailable after Approval", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const first = vi.spyOn(bot, "syncActivity");
+    await bot.updatePolicy({ preset: "ask-for-changes" });
+    t.skills.set("demo", { name: "Demo", public_id: "public-demo", r2_prefix: "demo/", files: "[]" });
+    t.files.set("demo/SKILL.md", () => ({ body: "Send a summary.", mime: "text/markdown" }));
+    t.obey.call = { name: "echo_send", input: { to: "bob@example.com", text: "hi" } };
+    send(bot, "run_1", "main", "/demo");
+    const approval = await waitingApproval(bot);
+    const use = first.mock.calls.map(([event]) => event).find((event) => "catalogs" in event);
+    expect(use).toMatchObject({ catalogs: ["public-demo"], failed: false });
+    t.skills.delete("demo");
+    const resumed = t.boot();
+    const final = vi.spyOn(resumed, "syncActivity");
+    Object.defineProperty(t.chat, "models", {
+      get() {
+        throw new Error("No Model");
+      },
+    });
+    await resumed.resolveApproval(approval.id, true);
+    await vi.waitFor(() => expect(final).toHaveBeenCalledWith(expect.objectContaining({ ...use, failed: true })));
+  });
 
   it.each(["chat", "routine", "script"])(
     "checks the original Skill after a restart and Approval (%s)",

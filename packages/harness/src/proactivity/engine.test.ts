@@ -818,7 +818,7 @@ it("counts a failed Run on its start date without its prompt", async () => {
   t.clock.set(new Date("2026-12-30T00:00:01Z"));
   t.engine.finishRun(runId, "failed");
   expect(t.countRun.mock.calls).toEqual([
-    [runId, Date.parse(start), false],
-    [runId, Date.parse(start), true],
+    [runId, Date.parse(start), false, "heartbeat"],
+    [runId, Date.parse(start), true, "heartbeat"],
   ]);
 });

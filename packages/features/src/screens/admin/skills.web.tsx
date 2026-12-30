@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { useAdminSkills, useChangeCatalog, useRepositorySkills } from "@duckbot/data";
+import { useAdminSkills, useInstallSource, useChangeCatalog, useRepositorySkills } from "@duckbot/data";
 import type { AdminSkill, SkillRepository } from "@duckbot/domain";
-import { ActionDialog, Button, Card, InlineEmpty, Input, Tabs, TabsList, TabsTrigger } from "@duckbot/ui";
+import { ActionDialog, Button, Card, InlineEmpty, Input, Switch, Tabs, TabsList, TabsTrigger } from "@duckbot/ui";
 import { ChevronRight, Plus, Search } from "lucide-react";
 import { parseSkillLink } from "../settings/skill-link";
 import { SkillEditor } from "./skill-editor.web";
@@ -104,7 +104,8 @@ function AddSkill({ close, open }: { close: () => void; open: (entry: AdminSkill
   );
 }
 const labels = { draft: "Draft", off: "Off", stopped: "Stopped", live: "Live" };
-const columns = "grid grid-cols-[1.7rem_1fr_3rem] items-center gap-2 md:grid-cols-[3.5rem_2fr_1fr_1fr_1fr_0.6fr_1rem]";
+const columns =
+  "grid grid-cols-[1.7rem_1fr_3rem] items-center gap-2 md:grid-cols-[3rem_2fr_1fr_0.6fr_1fr_1fr_0.6fr_1rem]";
 function CheckSummary({ checks }: { checks: AdminSkill["checks"] }) {
   const failed = checks.filter((check) => check.result === "fail").length;
   const warnings = checks.filter((check) => check.result === "warn").length;
@@ -120,6 +121,7 @@ function CheckSummary({ checks }: { checks: AdminSkill["checks"] }) {
 
 export function AdminSkills() {
   const catalog = useAdminSkills();
+  const source = useInstallSource();
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
@@ -148,12 +150,26 @@ export function AdminSkills() {
   }
   return (
     <div className="grid gap-6">
-      <header>
-        <h1 className="text-2xl font-semibold">Skills</h1>
-        <p className="mt-1 text-muted-foreground">
-          {count("live")} live, {count("draft")} draft, {count("off")} off, {count("stopped")} stopped
-        </p>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">Skills</h1>
+          <p className="mt-1 text-muted-foreground">
+            {count("live")} live, {count("draft")} draft, {count("off")} off, {count("stopped")} stopped
+          </p>
+        </div>
+        {entries[0]?.counts ? (
+          <label className="flex items-center gap-3">
+            Use Duck Bot installs for all Skills
+            <Switch
+              aria-label="Use Duck Bot installs for all Skills"
+              checked={entries[0].counts.counted}
+              disabled={source.isPending}
+              onCheckedChange={(on: boolean) => source.mutate(on)}
+            />
+          </label>
+        ) : null}
       </header>
+      {source.isError ? <p role="alert">Could not change the install counts. Try again.</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Tabs value={filter} onValueChange={setFilter}>
           <TabsList aria-label="Status">
@@ -203,7 +219,8 @@ export function AdminSkills() {
             <span>Place</span>
             <span>Skill</span>
             <span className="hidden md:block">Topic</span>
-            <span className="hidden md:block">Installs</span>
+            <span className="hidden md:block">Added</span>
+            <span className="hidden md:block">Used this week</span>
             <span className="hidden md:block">Checks</span>
             <span>Status</span>
           </div>
@@ -221,7 +238,12 @@ export function AdminSkills() {
                 <span className="block text-muted-foreground">By {item.publisher}</span>
               </span>
               <span className="hidden text-muted-foreground md:block">{item.topic}</span>
-              <span className="hidden md:block">{item.installs.toLocaleString()}</span>
+              <span className="hidden md:block">
+                {item.status === "draft" ? "–" : (item.counts?.added.toLocaleString() ?? "–")}
+              </span>
+              <span className="hidden md:block">
+                {item.status === "draft" ? "–" : (item.counts?.used.toLocaleString() ?? "–")}
+              </span>
               <span className="hidden md:block">
                 <CheckSummary checks={item.checks} />
               </span>
