@@ -143,6 +143,21 @@ describe("ComputersSettings (G6, F1)", () => {
     expect(onOpenDesk).toHaveBeenCalled();
   });
 
+  it.each([
+    ["macos", "macOS"],
+    ["linux", "Linux"],
+    ["windows", "Windows"],
+  ] as const)("shows %s without unreleased access", async (platform, label) => {
+    const desktop = { ...DESKTOP, platform, capabilities: { screenView: true } };
+    render(
+      <Providers client={fakeClient({ getComputers: async () => view([desktop]) })}>
+        <ComputersSettings onPair={() => undefined} />
+      </Providers>,
+    );
+    expect(await screen.findByText(label)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
+  });
+
   it("removes a Desktop after confirmation", async () => {
     const revoke = vi.fn(async () => undefined);
     render(
@@ -584,7 +599,7 @@ describe("BotComputer (J8)", () => {
     render(
       <Providers
         client={fakeClient({
-          getComputers: async () => view([DESKTOP]),
+          getComputers: async () => view([{ ...DESKTOP, capabilities: { terminal: true } }]),
           getBotSettings: async () => ({ execution: "desktop", workingFolder: "/Users/sam/Code/duckbot" }) as never,
           updateBotSettings: update,
         })}
@@ -594,6 +609,7 @@ describe("BotComputer (J8)", () => {
     );
     expect(await screen.findByText("Where Chief of Staff runs commands and Skills.")).toBeTruthy();
     expect(screen.getByText("Runs on")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
     expect(screen.getByText("Online")).toBeTruthy();
     expect(screen.getByText("~/Code/duckbot")).toBeTruthy();
     expect(screen.getByText("Starts here")).toBeTruthy();

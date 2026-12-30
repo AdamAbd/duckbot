@@ -34,7 +34,14 @@ import {
   type RelaySocketAttachment,
 } from "../relay/relay-core";
 import { fakeDoStorage, testDoDb } from "../testing/do-sqlite";
-import { createFakeInstabox, FAKE_CLI_DIR, FakeDaemon, makeGitRepo, type FakeInstabox } from "../testing/m3";
+import {
+  createFakeInstabox,
+  FAKE_CLI_DIR,
+  FakeDaemon,
+  makeGitRepo,
+  type FakeDaemonOptions,
+  type FakeInstabox,
+} from "../testing/m3";
 import { CodingRunManager, insideAllowedFolder, type CodingDeps, type RelayPort } from "./manager";
 import { parseVendorLine, vendorCommand } from "./vendors";
 
@@ -102,7 +109,7 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
   const delivered: unknown[] = [];
   const usage: unknown[] = [];
   const online: string[][] = [];
-  const names: string[][] = [];
+  const devices: Array<{ id: string; name?: string; platform?: string }> = [];
   const events: Array<{ event: string; value: Record<string, unknown> }> = [];
   const { kv, store } = fakeKv();
   let manager!: CodingRunManager;
@@ -121,7 +128,7 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
     },
     recordUsage: async (s) => void usage.push(s),
     onDesktopOnline: async (bots) => void online.push(bots),
-    saveName: async (id, name) => void names.push([id, name]),
+    saveDevice: async (id, name, platform) => void devices.push({ id, name, platform }),
     verify: async (...args) => {
       const ok = await verifyEd25519(...args);
       await beforeVerified?.();
@@ -154,7 +161,7 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
       desktopId: daemon.desktopId,
       publicKey: daemon.publicKey,
       name: "MacBook Pro",
-      platform: "macos",
+      platform: daemon.pairingBody().platform,
       appVersion: "0.3.0",
     });
     return daemon.desktopId;
@@ -237,7 +244,7 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
     delivered,
     usage,
     online,
-    names,
+    devices,
     kvStore: store,
     connect,
     pair,
@@ -284,6 +291,31 @@ function repo(): string {
 }
 
 describe("M3 Bridge: Pairing and device auth", () => {
+  it.each(["linux", "windows", "macos"] as const)(
+    "repairs the platform and replaces capabilities on reconnect (%s)",
+    async (platform) => {
+      const t = setup();
+      const options: FakeDaemonOptions = { platform, capabilities: { screenInput: true, runOutput: true } };
+      const d = new FakeDaemon(options);
+      daemons.push(d);
+      expect(d.pairingBody().platform).toBe(platform);
+      const id = await t.pair(d);
+      expect(t.relay.getDesktop(id)?.platform).toBe(platform);
+      options.platform = platform === "macos" ? "linux" : "macos";
+      await t.connect(d);
+      expect(t.relay.getDesktop(id)?.platform).toBe(options.platform);
+      options.platform = platform;
+      await t.connect(d);
+      expect(t.relay.getDesktop(id)).toMatchObject({ platform, capabilities: options.capabilities });
+      expect(t.devices).toContainEqual({ id, name: "MacBook Pro", platform });
+      options.capabilities = undefined;
+      options.platform = undefined;
+      await t.connect(d);
+      expect(t.relay.getDesktop(id)?.platform).toBe(platform);
+      expect(t.relay.getDesktop(id)?.capabilities).toBeUndefined();
+    },
+  );
+
   it("accepts a correctly signed hello, lists folders read-only, and shows presence", async () => {
     const t = setup();
     const folder = repo();
@@ -295,7 +327,7 @@ describe("M3 Bridge: Pairing and device auth", () => {
     const view = t.relay.getDesktop(id)!;
     expect(view.presence).toBe("online");
     expect(view.folders[0]!.path).toBe(folder);
-    expect(t.names).toEqual([[id, "MacBook Pro"]]);
+    expect(t.devices).toEqual([{ id, name: "MacBook Pro" }]);
     d.presence("asleep");
     await until(() => t.relay.getDesktop(id)?.presence === "asleep");
     d.presence("online");

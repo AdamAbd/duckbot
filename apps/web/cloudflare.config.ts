@@ -182,6 +182,10 @@ export default defineConfig(({ mode }) => {
           ? { ACCOUNT_EMAIL: bindings.sendEmail({ allowedSenderAddresses: [ACCOUNT_EMAIL_FROM] }) }
           : {}),
 
+        DISABLED_COMPUTER_CAPABILITIES: bindings.text(
+          isProduction ? (process.env.DISABLED_COMPUTER_CAPABILITIES ?? "") : local("DISABLED_COMPUTER_CAPABILITIES"),
+        ),
+
         // Only new requests use this switch. A saved decision stays in effect.
         ACCOUNT_DELETION: bindings.text(
           isProduction ? (process.env.ACCOUNT_DELETION ?? "on") : local("ACCOUNT_DELETION", "on"),

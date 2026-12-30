@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PAIRING_ALPHABET } from "./capabilities";
+import { ComputerCapabilities, DesktopPlatform, PAIRING_ALPHABET } from "./capabilities";
 import { CodingAgent } from "./vendor-policy";
 
 /**
@@ -89,6 +89,8 @@ export type HelloChallenge = z.infer<typeof HelloChallenge>;
 export const HelloAuth = z.object({
   v: z.literal(1),
   kind: z.literal("hello.auth"),
+  platform: DesktopPlatform.optional(),
+  capabilities: ComputerCapabilities.optional(),
   desktopId: DesktopId,
   signature: DeviceSignature,
   protocol: z.number().int(),
@@ -347,7 +349,7 @@ export type DaemonFrame = z.infer<typeof DaemonFrame>;
 export const PairingStartRequest = z.object({
   publicKey: DevicePublicKey,
   name: z.string().min(1).max(80),
-  platform: z.enum(["macos", "windows", "linux"]),
+  platform: DesktopPlatform,
   appVersion: z.string().max(40),
 });
 export type PairingStartRequest = z.infer<typeof PairingStartRequest>;

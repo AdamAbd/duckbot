@@ -114,9 +114,17 @@ All frames are UTF-8 JSON text frames. Binary frames are an error.
      "protocol": 1,
      "appVersion": "0.3.0",
      "name": "MacBook Pro",
+     "platform": "linux",
+     "capabilities": { "screenView": false, "screenInput": false, "terminal": false, "runOutput": false },
      "activeRuns": ["run_…"]
    }
    ```
+
+   The optional `platform` field accepts `macos`, `windows`, or `linux`. After authentication, the relay updates the saved platform.
+   If the Desktop omits this field, the relay keeps the saved platform.
+
+   The optional `capabilities` object contains independent Boolean fields. A missing field means `false`.
+   Each connection replaces the previous report. A report gives no permission for access.
 
    `activeRuns` lists Runs that still run after a reconnect. The relay sends `session.cancel` with the reason `revoked` for each Run that it does not know or that already ended on the server. Examples: a Run of a Bot that was deleted, or a Run that the User stopped, while the Desktop was offline. `name` is optional and updates the display name.
 3. The relay verifies the signature with the stored public key (WebCrypto `Ed25519`). On success:
