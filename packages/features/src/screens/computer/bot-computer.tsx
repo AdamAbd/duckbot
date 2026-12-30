@@ -3,6 +3,7 @@ import {
   CODING_AGENT_LABELS,
   interactiveBrain,
   SandboxFolder,
+  selectedComputerFolder,
   settingsOnComputer,
   type BotSettings,
   type ComputerView,
@@ -72,6 +73,11 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
   const execution = chosen.execution;
   const account = chosen.sandboxAccount ?? "PRIMARY";
   const currentFolder = savedFolder(chosen);
+  const cloud = boxes.find((b) => (b.account ?? "PRIMARY") === account);
+  const allowed = cloud?.folders;
+  const start = allowed && selectedComputerFolder(allowed, currentFolder, chosen.sandboxFolderIds?.[account]);
+  const custom =
+    cloud?.legacyBotFolders && currentFolder && !allowed?.some((f) => f.path === currentFolder) ? currentFolder : null;
   const sandboxFolder = draft ?? currentFolder;
   const folderValid = !sandboxFolder || SandboxFolder.safeParse(sandboxFolder).success;
   const options = [
@@ -204,7 +210,29 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
         />
       ))}
       {failed ? <Text className="text-sm text-destructive">Check folder access and try again.</Text> : null}
-      {execution === "computer" ? (
+      {execution === "computer" && allowed ? (
+        allowed.length ? (
+          <ChoiceSection
+            legend="Folders"
+            options={[...(custom ? [custom] : []), ...allowed.map((f) => f.path)].map((path) => ({
+              title: path,
+              value: path,
+              disabled: update.isPending,
+              icon: <Icon as={Folder} className="size-4" />,
+              ...(path === (custom ?? start?.path) ? { description: "Starts here" } : {}),
+            }))}
+            value={custom ?? start?.path ?? ""}
+            onValueChange={(path) =>
+              update.mutate(
+                { sandboxAccount: account, sandboxFolder: path },
+                { onError: () => void computers.refetch() },
+              )
+            }
+          />
+        ) : (
+          <Text className="text-sm text-muted-foreground">Add a folder in Settings → Computers.</Text>
+        )
+      ) : execution === "computer" ? (
         <Box className="flex flex-col gap-2">
           <TextField
             id="sandbox-folder"

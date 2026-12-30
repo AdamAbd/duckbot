@@ -1,6 +1,7 @@
 import { useActiveCodingRuns, useBots, useComputers, useSettingsOfBots, useStopCodingRun } from "@duckbot/data";
 import {
   isCodingRunActive,
+  computerRunPath,
   type Bot,
   type CodingRun,
   type ComputersView,
@@ -12,6 +13,7 @@ import { Laptop } from "lucide-react";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
 import { AGENT_NAMES, AGENT_LOGOS, useBridge } from "../../computer/bridge";
+import { CloudFolders } from "../../computer/cloud-folders";
 import { desktopOf } from "../../computer/computer-name";
 import { DESKTOP_SYSTEM, InstaboxSection, presenceText } from "../../computer/computers-settings";
 import { DesktopFolders, folderRow } from "../../computer/desktop-folders";
@@ -111,15 +113,15 @@ function Details({ desktop, box, view, retry }: DetailsProps) {
   const folderUsers = (path: string) => {
     const base = path.replace(/\/+$/, "");
     return runs
-      .filter(({ run }) => {
-        const folder = run.folder ?? run.projectDir;
-        return !desktop || folder === base || folder?.startsWith(base + "/");
+      .filter(({ run, bot }) => {
+        const folder = desktop ? (run.folder ?? run.projectDir) : computerRunPath(bot.id, run.folder);
+        return (!desktop && !folder) || folder === base || folder?.startsWith(base + "/");
       })
       .map(({ bot }) => bot);
   };
   const date = new Date(desktop?.pairedAt ?? box!.computer!.createdAt);
   const presence = desktop ? presenceText(desktop, zone, new Date(), true) : "Instabox";
-  const folders = desktop?.folders ?? [{ name: box?.folder ?? "work", path: box?.folder ?? "work" }];
+  const folders = desktop?.folders ?? [];
   return (
     <Box className="flex flex-col gap-6">
       {box ? (
@@ -142,7 +144,13 @@ function Details({ desktop, box, view, retry }: DetailsProps) {
             : [{ id: "none", title: "No active Runs" }]
         }
       />
-      {desktop && local?.status?.desktopId === desktop.id ? (
+      {box ? (
+        <CloudFolders
+          view={box}
+          inUse={folderUsers}
+          legacy={settings.flatMap((s) => s.data?.sandboxFolders?.[account] ?? [])}
+        />
+      ) : desktop && local?.status?.desktopId === desktop.id ? (
         <DesktopFolders
           inUse={folderUsers}
           refreshRuns={() => {
@@ -154,7 +162,7 @@ function Details({ desktop, box, view, retry }: DetailsProps) {
           legend="Folders"
           items={
             folders.length
-              ? folders.map((f) => folderRow(f, folderUsers(f.path), desktop ? undefined : "Working folder"))
+              ? folders.map((f) => folderRow(f, folderUsers(f.path)))
               : [{ id: "none", title: "No access" }]
           }
         />

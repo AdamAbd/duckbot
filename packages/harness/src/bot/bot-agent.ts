@@ -619,11 +619,15 @@ export class BotAgent extends Agent<HarnessEnv> {
 
     /** One Computer of the User, and the folder that this Bot uses there. */
     const computerOf = async (computerId?: string) => {
-      const { sandboxFolders, sandboxAccount = "PRIMARY" } = this.settings();
+      const { sandboxFolders, sandboxFolderIds, sandboxAccount = "PRIMARY" } = this.settings();
       const place = computerId ? await agentPlace(this.env.DB, userId, computerId) : null;
       if (computerId && place?.kind !== "computer") return null;
       const account = place?.kind === "computer" ? place.account : sandboxAccount;
-      return { service: this.computerService(account), botFolder: sandboxFolders?.[account] };
+      return {
+        service: this.computerService(account),
+        botFolder: sandboxFolders?.[account],
+        folderId: sandboxFolderIds?.[account],
+      };
     };
     this.codingManager = new CodingRunManager({
       db: this.db,
@@ -639,14 +643,13 @@ export class BotAgent extends Agent<HarnessEnv> {
         available: async (id) => (await (await computerOf(id))?.service.available()) ?? false,
         describe: async (id) => {
           const computer = await computerOf(id);
-          const found = await computer?.service.describe();
-          return found ? { ...found, folder: computer?.botFolder ?? found.folder } : null;
+          return computer ? computer.service.describe(computer.botFolder, computer.folderId) : null;
         },
-        executor: async (id) => {
+        executor: async (id, pinnedFolder) => {
           const computer = await computerOf(id);
           const running = await computer?.service.ensureRunning();
           if (!running) return null;
-          const folder = computer?.botFolder ?? running.folder;
+          const folder = pinnedFolder ?? running.folder;
           return {
             computerId: running.computerId,
             name: running.name,
@@ -3192,8 +3195,16 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (own) input.workingFolder = projectFolder.folder;
     const sandboxFolders = { ...current.sandboxFolders };
     const account = input.sandboxAccount ?? current.sandboxAccount ?? "PRIMARY";
-    if (input.sandboxFolder === null) delete sandboxFolders[account];
-    else if (input.sandboxFolder) sandboxFolders[account] = input.sandboxFolder;
+    const sandboxFolderIds = { ...current.sandboxFolderIds };
+    if (input.sandboxFolder === null) {
+      delete sandboxFolders[account];
+      delete sandboxFolderIds[account];
+    } else if (input.sandboxFolder) {
+      const id = await this.computerService(account).folderId(input.sandboxFolder);
+      if (!id) throw codedError("conflict", "Choose a folder from this Computer.");
+      sandboxFolders[account] = input.sandboxFolder;
+      sandboxFolderIds[account] = id;
+    }
     const projectFolders = { ...current.projectFolders };
     if (current.desktopId && current.workingFolder) projectFolders[current.desktopId] = current.workingFolder;
     const desktopId = input.desktopId === undefined ? current.desktopId : input.desktopId;
@@ -3229,7 +3240,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
       appAccountChoices: { ...this.settings().appAccountChoices, ...input.appAccountChoices },
       projectFolders,
-      sandboxFolders,
+      ...(input.sandboxFolder !== undefined ? { sandboxFolders, sandboxFolderIds } : {}),
       workingFolder: workingFolder ?? null,
       projectTask:
         projectFolder || input.workingFolder !== undefined || desktopId !== current.desktopId

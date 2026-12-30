@@ -624,7 +624,10 @@ export function createApiClient(options: ApiClientOptions) {
     getComputers: (refresh = false) => call("getComputers", { query: { refresh: refresh ? "1" : undefined } }),
     computerAction: (
       action:
-        | Exclude<RouteBody<"computerAction">["action"], "attach" | "folder" | "desktop-folder">
+        | Exclude<
+            RouteBody<"computerAction">["action"],
+            "attach" | "folder" | "add-folder" | "remove-folder" | "desktop-folder"
+          >
         | RouteBody<"computerAction">,
     ) => call("computerAction", { body: typeof action === "string" ? { action } : action }),
     listDesktops: () => call("listDesktops"),

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { FakeDaemon, makeGitRepo } from "@duckbot/harness/testing";
@@ -16,6 +16,7 @@ const daemon = new FakeDaemon({ folders: [{ path: repo, name: "Shop" }] });
 let studio: Studio;
 let desktopId: string;
 let computerId: string;
+let original: string;
 
 beforeAll(async () => {
   const servers = await startM3Servers({ webPort: 3671, emulatePort: 4671, fakePort: 4672, instaboxPort: 4673 });
@@ -39,6 +40,12 @@ beforeAll(async () => {
     value: "ibk_e2e_0001",
   });
   computerId = (await api.computerAction("create")).computer!.id;
+  const home = [...servers.instabox.state.machines.values()][0]!.home;
+  const bot = (await api.listBots()).find((b) => b.slug === COS)!;
+  const path = join(home, "duckbot", bot.id, "projects/shop");
+  mkdirSync(path, { recursive: true });
+  original = join(path, "notes");
+  writeFileSync(original, "Keep me", { mode: 0o600 });
   if (out) mkdirSync(out, { recursive: true });
 });
 afterAll(() => {
@@ -82,7 +89,59 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])("stops a Run on i
     expect((await api.listCodingRuns(COS, "active")).runs).toEqual([]);
     await surface.go("/chat/" + COS + "?settings=computers&computer=" + computerId);
     await until(surface, 'document.body.innerText.includes("Linux · Instabox")', 15000);
+    await surface.js(`(document.querySelector('[aria-label="Add folder"]').click(),true)`);
+    await until(surface, '!!document.querySelector("#computer-folder")', 5000);
+    await surface.type("#computer-folder", "projects/shop");
+    await capture(surface, "add-folder-" + width);
+    await surface.js('([...document.querySelectorAll("button")].find(b=>b.innerText.trim()==="Save").click(),true)');
+    await until(
+      surface,
+      'document.body.innerText.includes("projects/shop") && !document.querySelector("#computer-folder")',
+      10000,
+    );
     await capture(surface, "computer-" + width);
+    const account = "PRIMARY";
+    expect((await api.getComputers()).computer.folders?.map((f) => f.path)).toEqual(["work", "projects/shop"]);
+    await api.updateBotSettings(COS, { sandboxAccount: account, sandboxFolder: "projects/shop" });
+    await surface.js(`(document.querySelector('[aria-label="projects/shop options"]').focus(),true)`);
+    await surface.enter();
+    await until(surface, '!!document.querySelector("[role=menuitem]")', 5000);
+    await surface.js(
+      `([...document.querySelectorAll("[role=menuitem]")].find(m=>m.textContent==="Change folder").click(),true)`,
+    );
+    await until(surface, 'document.querySelector("#computer-folder")?.value === "projects/shop"', 5000);
+    await surface.js('document.querySelector("#computer-folder").setSelectionRange(13,13) ?? true');
+    await surface.type("#computer-folder", "-new");
+    await capture(surface, "change-folder-" + width);
+    await surface.js('([...document.querySelectorAll("button")].find(b=>b.innerText.trim()==="Save").click(),true)');
+    await until(
+      surface,
+      'document.body.innerText.includes("projects/shop-new") && !document.querySelector("#computer-folder")',
+      10000,
+    );
+    const cloud = await api.startCodingRun(COS, {
+      executor: "computer",
+      agent: "claude-code",
+      prompt: "Review [slow]",
+    });
+    try {
+      await poll(async () => (await api.getCodingRun(COS, cloud.id)).output.length > 1, 10000);
+      expect((await api.listCodingRuns(COS, "active")).runs.map((r) => r.id)).toContain(cloud.id);
+      expect(cloud.folder).toMatch(/\/projects\/shop-new$/);
+      await expect(
+        api.computerAction({ action: "remove-folder", account, folder: "projects/shop-new" }),
+      ).rejects.toMatchObject({ status: 409, message: expect.stringContaining("Chief of Staff") });
+    } finally {
+      await api.stopCodingRun(COS, cloud.id);
+    }
+    await poll(async () => !(await api.listCodingRuns(COS, "active")).runs.length);
+    await api.computerAction({ action: "remove-folder", account, folder: "projects/shop-new" });
+    await expect(api.updateBotSettings(COS, { sandboxFolder: "projects/shop-new" })).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(readFileSync(original, "utf8")).toBe("Keep me");
+    expect(statSync(original).mode & 0o777).toBe(0o600);
+    await api.updateBotSettings(COS, { sandboxFolder: null });
   } finally {
     await surface.close();
   }
