@@ -1433,7 +1433,7 @@ export const API = {
     path: "/api/skills/review",
     body: SkillReviewRequest,
     response: SkillReview,
-    summary: "Check an upload or fetch a Skill from GitHub or skills.sh and return every file for review (1 hour).",
+    summary: "Review all files from a Bot, upload, GitHub or skills.sh for one hour.",
   }),
   installSkill: route({
     method: "POST",
