@@ -619,6 +619,33 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     expect(await t.manager.waitFor(run.id, stop.signal)).toMatchObject({ status: "cancelled" });
   });
 
+  it.each([
+    ["two", ["delta-left", "-middle-right"]],
+    ["three", ["delta-left", "-middle", "-right"]],
+  ] as const)("masks a Secret across %s short Desktop text events before each broadcast", async (_, parts) => {
+    const t = setup({ vault: async () => ["delta-left-middle-right"] });
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const run = await t.manager.start({
+      kind: "coding-agent",
+      agent: "claude-code",
+      prompt: "Review [ask]",
+      mode: "interactive",
+    });
+    await until(() => t.approvalsSeen.length === 1);
+    const start = t.manager.outputOf(run.id).at(-1)?.seq ?? 0;
+    let seq = 3000;
+    await t.manager.output(run.id, { seq, type: "text", text: "Begin" });
+    for (const part of parts) {
+      await t.manager.output(run.id, { seq: ++seq, type: "text", text: part });
+      expect(t.manager.outputOf(run.id, start).at(-1)?.text).toBe("[secret]");
+      expect(JSON.stringify(t.events)).not.toContain(part);
+    }
+    await t.manager.cancel(run.id, "user");
+  });
+
   it("masks both sides of a Desktop chunk boundary before storage and broadcast", async () => {
     const t = setup();
     const d = newDaemon(repo());
