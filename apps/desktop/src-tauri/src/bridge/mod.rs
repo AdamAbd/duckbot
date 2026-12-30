@@ -41,7 +41,7 @@ use tauri_plugin_notification::NotificationExt;
 use self::agents::AgentLocator;
 use self::pairing::DeviceKeyStore;
 use self::service::{Bridge, BridgeConfig, UiEvent};
-use crate::token_store::{KeyringTokenStore, TokenStore};
+use crate::token_store::{TokenStore, KEYCHAIN_ACCOUNT};
 
 /// Tauri command names of the Bridge UI seam.
 pub const BRIDGE_COMMANDS: &[&str] = &[
@@ -98,10 +98,11 @@ fn agent_label(agent: protocol::Agent) -> &'static str {
 /// Create the Bridge, manage it, and reconnect if this Desktop is already paired.
 pub fn install<R: Runtime>(app: &tauri::App<R>, api_override: Option<&str>) -> tauri::Result<()> {
     let handle = app.handle().clone();
-    let data_dir = app.path().app_data_dir()?;
+    let api_origin = api_origin(api_override);
+    let data_dir = app.path().app_data_dir()?.join(crate::server::scope(&api_origin));
     let cfg = BridgeConfig {
         data_dir,
-        api_origin: api_origin(api_override),
+        api_origin,
         app_version: app.package_info().version.to_string(),
         device_name: device_name(),
         locator: AgentLocator::from_env(),
@@ -110,8 +111,10 @@ pub fn install<R: Runtime>(app: &tauri::App<R>, api_override: Option<&str>) -> t
     let ui = Arc::new(move |event: UiEvent| on_ui_event(&ui_handle, event));
     // The session token (for automatic Pairing and the pause-all call) is read from the Keychain
     // when needed; it never leaves Rust except as the bearer header to the API origin.
-    let token = Arc::new(|| KeyringTokenStore::app_default().get().ok().flatten());
-    let bridge = Bridge::new(cfg, DeviceKeyStore::keychain(), token, ui);
+    let tokens = crate::server::store(&cfg.api_origin, KEYCHAIN_ACCOUNT);
+    let token = Arc::new(move || tokens.get().ok().flatten());
+    let keys = DeviceKeyStore::new(Box::new(crate::server::store(&cfg.api_origin, pairing::DEVICE_KEY_ACCOUNT)));
+    let bridge = Bridge::new(cfg, keys, token, ui);
     app.manage(BridgeState(bridge.clone()));
     tauri::async_runtime::spawn(async move { bridge.resume().await });
     Ok(())

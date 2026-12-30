@@ -32,7 +32,7 @@ describe("Tauri command allowlist", () => {
 
   it("lib.rs registers exactly these commands", () => {
     const handler = libRs.split("generate_handler![")[1]?.split("]")[0] ?? "";
-    const registered = [...handler.matchAll(/commands::([a-z_]+)/g)].map((m) => m[1]);
+    const registered = [...handler.matchAll(/(?:commands|server)::([a-z_]+)/g)].map((m) => m[1]);
     expect(sorted(registered)).toEqual(names);
   });
 });

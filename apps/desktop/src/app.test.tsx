@@ -52,6 +52,22 @@ function start(
 }
 
 describe("Desktop sign-in", () => {
+  it("keeps an invalid server address and never sends it a password", async () => {
+    const { fetchSpy } = start(null);
+    fireEvent.click(await screen.findByText("Use your own server"));
+    fireEvent.click(await screen.findByText("Add a server"));
+    const field = await screen.findByLabelText("Server address");
+    fireEvent.change(field, { target: { value: "http://unsafe.example" } });
+    fireEvent.click(screen.getByText("Check"));
+    await screen.findByText("This address is not a Duck Bot server");
+    expect((field as HTMLInputElement).value).toBe("http://unsafe.example");
+    expect(
+      fetchSpy.mock.calls.every(
+        ([url, init]) => new URL(String(url)).origin === PRODUCTION_API_URL && init?.redirect === "error",
+      ),
+    ).toBe(true);
+  });
+
   it("retries Keychain access and uses only providers enabled by web", async () => {
     const { getToken, openExternal, send } = start(null, { denied: true });
     fireEvent.click(await screen.findByText("Try again"));

@@ -14,6 +14,7 @@ import { toast } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { KeychainError } from "./platform/bearer-auth";
+import { ServerPicker } from "./server-picker";
 import { Recovery, type RecoveryState } from "./recovery";
 import { parseAuthCallback } from "./auth/desktop-oauth";
 import { useDesktopContext } from "./desktop-context";
@@ -39,7 +40,7 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
   const api = useApiClient();
   const qc = useQueryClient();
   const nav = useNavigation();
-  const { oauthStates, hasSession, clearSession } = useDesktopContext();
+  const { apiBaseUrl, oauthStates, hasSession, clearSession } = useDesktopContext();
   const me = useMe();
   const [failure, setFailure] = useState<RecoveryState>();
   const [dismissed, setDismissed] = useState(false);
@@ -166,7 +167,14 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
     // Each route shows `Keep your account?`.
     return children;
   } else if (!me.data && (me.error || me.fetchStatus === "paused")) {
-    return <Recovery state={loadFailure(me.error)} retry={() => void me.refetch()} />;
+    return (
+      <>
+        <Recovery state={loadFailure(me.error)} retry={() => void me.refetch()} />
+        <div className="fixed top-8 right-8 z-10 flex w-1/2">
+          <ServerPicker current={apiBaseUrl} disabled={false} />
+        </div>
+      </>
+    );
   }
   return children;
 }

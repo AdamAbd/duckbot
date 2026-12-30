@@ -146,7 +146,7 @@ impl Bridge {
             .and_then(|b| serde_json::from_slice::<Persisted>(&b).ok())
             .filter(|p| p.desktop_id.as_deref().is_none_or(protocol::is_desktop_id))
             .unwrap_or_default();
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().expect("http client");
+        let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(15)).build().expect("http client");
         let bridge = Arc::new(Self {
             cfg,
             keys,

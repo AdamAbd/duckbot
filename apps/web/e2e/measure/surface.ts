@@ -142,12 +142,21 @@ export async function openDesktopWindow(
   application: string,
   apiUrl: string,
   size: typeof WINDOW,
+  profile?: string,
 ): Promise<SurfaceDriver> {
   const port = 4790;
   const driver: ChildProcess = spawn("WebKitWebDriver", [`--port=${port}`], {
     // Without this output, a crash of the application only shows as a lost session.
     stdio: ["ignore", "ignore", "inherit"],
-    env: { ...process.env, DUCKBOT_API_URL: apiUrl, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true" },
+    // Desktop can restart after a server change. Give this test a private process group and profile.
+    detached: !!profile,
+    env: {
+      ...process.env,
+      ...(profile ? { XDG_CONFIG_HOME: profile, XDG_DATA_HOME: profile, XDG_CACHE_HOME: profile } : {}),
+      DUCKBOT_API_URL: apiUrl,
+      TAURI_AUTOMATION: "true",
+      TAURI_WEBVIEW_AUTOMATION: "true",
+    },
   });
   const server = `http://127.0.0.1:${port}`;
   let base = server;
@@ -255,7 +264,13 @@ export async function openDesktopWindow(
     },
     async close() {
       await quit();
-      driver.kill();
+      if (profile && driver.pid) {
+        try {
+          process.kill(-driver.pid);
+        } catch {
+          // WebKit already closed the process group.
+        }
+      } else driver.kill();
     },
   };
 }
