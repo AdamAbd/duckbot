@@ -18,6 +18,7 @@ export interface SurfaceDriver {
   enter(): Promise<void>;
   key(key: "Tab" | "Escape"): Promise<void>;
   screenshot(): Promise<string>;
+  resize?(size: typeof WINDOW): Promise<void>;
   /** Ask the browser for the names it exposes to assistive technology. */
   controls(): Promise<{ count: number; unnamed: string[] }>;
   browser: string;
@@ -142,12 +143,21 @@ export async function openDesktopWindow(
   application: string,
   apiUrl: string,
   size: typeof WINDOW,
+  profile?: string,
 ): Promise<SurfaceDriver> {
   const port = 4790;
   const driver: ChildProcess = spawn("WebKitWebDriver", [`--port=${port}`], {
     // Without this output, a crash of the application only shows as a lost session.
     stdio: ["ignore", "ignore", "inherit"],
-    env: { ...process.env, DUCKBOT_API_URL: apiUrl, TAURI_AUTOMATION: "true", TAURI_WEBVIEW_AUTOMATION: "true" },
+    // Desktop can restart after a server change. Give this test a private process group and profile.
+    detached: !!profile,
+    env: {
+      ...process.env,
+      ...(profile ? { XDG_CONFIG_HOME: profile, XDG_DATA_HOME: profile, XDG_CACHE_HOME: profile } : {}),
+      DUCKBOT_API_URL: apiUrl,
+      TAURI_AUTOMATION: "true",
+      TAURI_WEBVIEW_AUTOMATION: "true",
+    },
   });
   const server = `http://127.0.0.1:${port}`;
   let base = server;
@@ -239,6 +249,9 @@ export async function openDesktopWindow(
     enter: () => keys("\uE007"),
     key: (name) => keys(name === "Tab" ? "\uE004" : "\uE00C"),
     screenshot: () => call<string>("GET", "/screenshot"),
+    async resize(size) {
+      await call("POST", "/window/rect", { x: 0, y: 0, ...size });
+    },
     async controls() {
       const elements = await call<Record<string, string>[]>("POST", "/execute/sync", {
         script: `return [...document.querySelectorAll('button,input,a[href],select,textarea,[role=button],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=textbox],[role=combobox],[role=slider]')]
@@ -255,7 +268,13 @@ export async function openDesktopWindow(
     },
     async close() {
       await quit();
-      driver.kill();
+      if (profile && driver.pid) {
+        try {
+          process.kill(-driver.pid);
+        } catch {
+          // WebKit already closed the process group.
+        }
+      } else driver.kill();
     },
   };
 }

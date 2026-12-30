@@ -283,3 +283,34 @@ async fn connects_again_after_a_login_with_a_locked_keychain() {
     assert_eq!(second.status().desktop_id, desktop_id, "the Pairing stays");
     assert!(until(T, || second.status().connection == Connection::Relay(ConnState::Online)).await);
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn linux_upgrade_ignores_legacy_and_other_server_pairings() {
+    let data = tempfile::tempdir().unwrap();
+    let relay = FakeRelay::start(0).await.unwrap();
+    let other = data.path().join(crate::server::scope("https://other.example"));
+    std::fs::create_dir_all(&other).unwrap();
+    for dir in [data.path(), other.as_path()] {
+        std::fs::write(dir.join("bridge.json"), r#"{"desktopId":"dsk_0123456789abcdefghijklmnop"}"#).unwrap();
+    }
+    // Even with a key, neither file can start a relay on this server.
+    let keys = DeviceKeyStore::new(Box::new(MemoryTokenStore::default()));
+    keys.load_or_create().unwrap();
+    let bridge = Bridge::new(
+        BridgeConfig {
+            data_dir: data.path().to_owned(),
+            api_origin: relay.origin.clone(),
+            app_version: "0.1.0".into(),
+            device_name: "Linux".into(),
+            locator: super::agents::AgentLocator::from_env(),
+        },
+        keys,
+        Arc::new(|| None),
+        ui().0,
+    );
+    bridge.resume().await;
+    assert!(!bridge.status().paired);
+    assert_eq!(bridge.status().connection, Connection::Unpaired);
+    assert_eq!(relay.auth_ok(), 0);
+}

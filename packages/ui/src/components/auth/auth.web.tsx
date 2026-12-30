@@ -415,7 +415,7 @@ export function WelcomeActions({
   );
 }
 
-export function AuthLayout({ children, brand, viewport = "desktop", className }: AuthLayoutProps) {
+export function AuthLayout({ children, brand, server, viewport = "desktop", className }: AuthLayoutProps) {
   if (viewport === "mobile") {
     return (
       <div data-slot="auth-layout" className={cn("flex min-h-svh flex-col bg-background", className)}>
@@ -434,6 +434,7 @@ export function AuthLayout({ children, brand, viewport = "desktop", className }:
         <div className="flex items-center gap-2 text-sm font-medium">
           <BrandMark size={32} />
           Duck Bot
+          {server}
         </div>
         {/* The bottom space has the height of the logo, so the form is in the center of the card. */}
         <div className="m-auto flex w-full justify-center pb-8">{children}</div>
