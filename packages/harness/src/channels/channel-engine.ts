@@ -47,6 +47,7 @@ import {
   withPictureIds,
   type StartSurfaceRunInput,
   type StartSurfaceRunResult,
+  type TranscriptLine,
   type SurfaceRunEvent,
 } from "../team/surface";
 import { reactionViews, SurfaceReactions, type StoredReaction } from "../team/surface-reactions";
@@ -783,8 +784,8 @@ export class ChannelEngine {
     const posts = all.slice(-30);
     const nameOf = (id: string | null) =>
       channel.members.find((m) => m.id === id)?.name ?? this.formerName(id) ?? "Bot";
-    const name = (p: typeof schema.posts.$inferSelect) =>
-      p.authorKind === "user" ? "User" : p.authorKind === "bot" ? nameOf(p.botId) : "Channel";
+    const speaker = (p: typeof schema.posts.$inferSelect): TranscriptLine["speaker"] =>
+      p.authorKind === "user" ? "User" : p.authorKind === "bot" ? { botName: nameOf(p.botId) } : "Channel";
     const reader = { botId, nameOf };
     const reactions = this.reactions.all();
     const newReactions = this.reactions
@@ -803,7 +804,7 @@ export class ChannelEngine {
       .join(" ");
     const answered = posts.map((p) => p.botId).lastIndexOf(botId);
     const lines = posts.map((p, i) => ({
-      speaker: name(p),
+      speaker: speaker(p),
       text: withPictureIds(p.markdown, savedPictures(p.pictures).pictures),
       files: filesOf(p),
       answered: i < answered,
