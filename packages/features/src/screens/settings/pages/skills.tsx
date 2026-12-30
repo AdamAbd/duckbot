@@ -1,6 +1,7 @@
 import {
   ApiError,
   queryKeys,
+  useBots,
   useInstallSkill,
   useRemoveSkill,
   useReviewSkill,
@@ -32,6 +33,7 @@ import {
   Catalog,
   CatalogCard,
   CatalogSection,
+  ChatMessage,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
@@ -53,8 +55,9 @@ import {
 } from "@duckbot/ui";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, ChevronDown, Ellipsis, TriangleAlert } from "lucide-react";
+import { Bot as BotIcon, BookOpen, ChevronDown, Ellipsis, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { botCharacter } from "../../bots/contacts";
 import { UploadFiles } from "./upload-files";
 import type { UploadFilesProps } from "./upload-files.types";
 import { useHeaderAction } from "../header";
@@ -100,7 +103,7 @@ function useStartReview(onReady: (slug: string) => void) {
   const pending = repository.isPending || review.isPending || update.isPending;
   return {
     repository: repository.data,
-    selected: review.isPending && review.variables.source !== "upload" ? review.variables.path : undefined,
+    selected: review.isPending && "path" in review.variables ? review.variables.path : undefined,
     choose: (path: string) => {
       const { data, variables } = repository;
       if (pending || !data || !variables) return;
@@ -177,9 +180,15 @@ function RepositorySkills({ start }: { start: ReturnType<typeof useStartReview> 
   );
 }
 
-/** The owner of the repository. A Skill has no logo. */
+/** Private drafts keep the Bot name at the time of the review. */
+const maker = (repo: string) => (repo.startsWith("Bot:") ? repo.slice(4) : null);
+
 export const publisher = (skill: Pick<Skill, "repo"> & Partial<Pick<Skill, "source">>) =>
-  skill.source === "upload" ? "Added by you" : `By ${skill.repo.split("/")[0]}`;
+  skill.source === "upload"
+    ? maker(skill.repo)
+      ? `Made by ${maker(skill.repo)}`
+      : "Added by you"
+    : `By ${skill.repo.split("/")[0]}`;
 
 /** The update of the version that is installed now. An answer from before an update does not count. */
 export const updateFor = (skill: Skill, updates: SkillUpdate[] | undefined) =>
@@ -488,7 +497,11 @@ export function SkillPage({
       <ListSection
         legend="Information"
         items={[
-          { id: "publisher", title: "Publisher", value: skill.source === "upload" ? "You" : skill.repo.split("/")[0] },
+          {
+            id: "publisher",
+            title: "Publisher",
+            value: skill.source === "upload" ? (maker(skill.repo) ?? "You") : skill.repo.split("/")[0],
+          },
           { id: "source", title: "Source", value: sourceAddress(skill) },
           ...(skill.source === "upload" ? [] : [{ id: "ref", title: "Branch or tag", value: refText(skill) }]),
           {
@@ -575,7 +588,74 @@ export function UploadSkillPage({ onReview }: { onReview: (slug: string) => void
   );
 }
 
-export function AddSkillPage({ onReview, onUpload }: { onReview: (slug: string) => void; onUpload: () => void }) {
+export function MakeSkillPage({ onReview }: { onReview: (slug: string) => void }) {
+  const bots = useBots();
+  const bot = bots.data?.find((b) => b.role === "chief-of-staff") ?? bots.data?.[0];
+  const qc = useQueryClient();
+  const review = useReviewSkill();
+  const [task, setTask] = useState("");
+  const { question, release } = useUnsaved(!!task);
+  if (bots.isPending) return <LoadingRows rows={2} />;
+  if (!bot)
+    return (
+      <InlineEmpty title="No Bot available">
+        <RetryButton onRetry={() => bots.refetch()} />
+      </InlineEmpty>
+    );
+  const send = () => {
+    if (!task.trim() || review.isPending) return;
+    review.mutate(
+      { source: "bot", bot: bot.slug, task },
+      {
+        onSuccess: (draft) => {
+          qc.setQueryData(skillReviewKey(draft.slug), draft);
+          release();
+          onReview(draft.slug);
+        },
+      },
+    );
+  };
+  return (
+    <Box className="flex flex-col gap-4">
+      <ChatMessage
+        sender="bot"
+        header={{ name: bot.name, character: botCharacter(bot) }}
+        text="What should the Skill do? Describe the task without Secrets. I’ll write the files for you to review."
+      />
+      {review.isPending ? (
+        <>
+          <Text className="text-sm text-muted-foreground">Writing files…</Text>
+        </>
+      ) : (
+        <Box className="flex flex-row items-center gap-2">
+          <Input
+            aria-label="Describe the task"
+            placeholder="Describe the task"
+            value={task}
+            maxLength={4000}
+            onChange={(e: { target: { value: string } }) => setTask(e.target.value)}
+            {...submitOnEnter(send)}
+          />
+          <Button aria-label="Send task" disabled={!task.trim()} onClick={send}>
+            Send
+          </Button>
+        </Box>
+      )}
+      {review.error ? <ReviewError error={review.error} /> : null}
+      {question}
+    </Box>
+  );
+}
+
+export function AddSkillPage({
+  onReview,
+  onUpload,
+  onMake,
+}: {
+  onMake: () => void;
+  onReview: (slug: string) => void;
+  onUpload: () => void;
+}) {
   const start = useStartReview((slug) => {
     release();
     onReview(slug);
@@ -659,6 +739,14 @@ export function AddSkillPage({ onReview, onUpload }: { onReview: (slug: string) 
             onSelect: onUpload,
             chevron: true,
           },
+          {
+            id: "make",
+            media: <Icon as={BotIcon} />,
+            title: "Make with a Bot",
+            description: "Describe the task in a chat",
+            onSelect: onMake,
+            chevron: true,
+          },
         ]}
       />
     </Box>
@@ -683,7 +771,9 @@ function fileNote(f: { path: string; isScript: boolean; content?: string | null 
 
 const sourceAddress = ({ source, repo, path }: Pick<Skill, "source" | "repo" | "path">) =>
   source === "upload"
-    ? "Uploaded files"
+    ? maker(repo)
+      ? "Private Skill"
+      : "Uploaded files"
     : `${source === "github" ? "github.com" : "skills.sh"}/${repo}${path ? `/${path}` : ""}`;
 
 /** A link with a commit gets no updates. */
@@ -695,7 +785,9 @@ const refText = ({ ref, commitSha }: Pick<Skill, "ref" | "commitSha">) =>
       : ref;
 
 const originText = (origin: SkillOrigin) =>
-  origin.source === "upload" ? "your upload" : `${sourceAddress(origin)} (${origin.ref ?? "default branch"})`;
+  origin.source === "upload"
+    ? (maker(origin.repo) ?? "your upload")
+    : `${sourceAddress(origin)} (${origin.ref ?? "default branch"})`;
 
 const SourceAlert = ({ title, children }: { title: string; children: string }) => (
   <Alert variant="warning">
@@ -886,7 +978,7 @@ export function SkillReviewPage({
                 {review.description ? (
                   <Text className="text-sm text-muted-foreground">{review.description}</Text>
                 ) : null}
-                <Text className="text-sm text-muted-foreground">{`Added by you · Version ${review.commitSha.slice(0, 12)}`}</Text>
+                <Text className="text-sm text-muted-foreground">{`${publisher(review)} · Version ${review.commitSha.slice(0, 12)}`}</Text>
               </Box>
             }
           />

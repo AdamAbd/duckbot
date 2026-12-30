@@ -26,7 +26,7 @@ import {
   type SkillReviewPayload,
 } from "@duckbot/harness";
 import { and, eq } from "drizzle-orm";
-import { hubStub, NotFoundError } from "./bots";
+import { botBySlug, hubStub, NotFoundError } from "./bots";
 import { db, schema } from "./db";
 import { env } from "./env";
 
@@ -191,14 +191,27 @@ async function compare({ review, files }: SkillReviewPayload, existing: SkillRow
   review.changes = skillFileChanges(await installedFiles(existing), files);
 }
 
+async function prepareReview(userId: string, input: SkillReviewRequest): Promise<SkillReviewPayload> {
+  if (input.source === "bot") {
+    const { bot, stub } = await botBySlug(userId, input.bot);
+    const draft = await stub.makeSkill(input.task, bot.name);
+    if (!draft)
+      throw new SkillSourceError(
+        "The Bot could not make a safe Skill. Check your Model and describe the task without Secrets.",
+        400,
+      );
+    return draft;
+  }
+  return input.source === "upload"
+    ? await reviewUpload(input)
+    : await buildSkillReview(input, {
+        ...sourceOptions(),
+        exactPath: input.source === "github" && !!input.path,
+      });
+}
+
 export async function reviewSkill(userId: string, input: SkillReviewRequest): Promise<SkillReview> {
-  const payload =
-    input.source === "upload"
-      ? await reviewUpload(input)
-      : await buildSkillReview(input, {
-          ...sourceOptions(),
-          exactPath: input.source === "github" && !!input.path,
-        });
+  const payload = await prepareReview(userId, input);
   const existing = await findSkill(userId, payload.review.slug);
   if (existing) await compare(payload, existing);
   await (await hubStub(userId)).saveSkillReview(payload);

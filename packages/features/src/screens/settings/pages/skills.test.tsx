@@ -345,3 +345,27 @@ it("returns an expired upload review to the upload page", async () => {
   expect(await screen.findByText("Choose folder")).toBeTruthy();
   expect(href.current).toBe("/tasks?settings=skills&add=upload");
 });
+
+it("opens a fresh Skill chat and waits for the User to install the reviewed files", async () => {
+  const reviewSkill = vi.fn(async () => ({
+    ...REVIEW,
+    source: "upload",
+    repo: "Bot:Research Bot",
+    updatesCommitSha: null,
+  }));
+  const installSkill = vi.fn();
+  const href = open(
+    { listBots: async () => [RESEARCH], listSkills: async () => [], reviewSkill, installSkill },
+    "&add=skill",
+  );
+  fireEvent.click(await screen.findByText("Make with a Bot"));
+  const field = await screen.findByLabelText("Describe the task");
+  expect(reviewSkill).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: "Write a weekly report" } });
+  fireEvent.click(await screen.findByLabelText("Send task"));
+  await screen.findByTestId("skill-review");
+  expect(reviewSkill).toHaveBeenCalledWith({ source: "bot", bot: "research", task: "Write a weekly report" });
+  expect(href.current).toBe("/tasks?settings=skills&add=make&review=weekly-report");
+  expect(screen.getByText(/Made by Research Bot/)).toBeTruthy();
+  expect(installSkill).not.toHaveBeenCalled();
+});
