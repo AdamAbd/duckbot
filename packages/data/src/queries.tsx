@@ -2199,7 +2199,22 @@ export function useEditComputer() {
   });
 }
 
+/** Another Surface can change a Main model or start a Run while Settings stays open. */
+export function useRefreshAgentAssignments() {
+  const qc = useQueryClient();
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({
+        predicate: ({ queryKey: [a, , b, c] }) =>
+          a === "bots" && (!b || b === "settings" || (b === "coding-runs" && c === "active")),
+      }),
+      qc.invalidateQueries({ queryKey: queryKeys.modelSlots }),
+      qc.invalidateQueries({ queryKey: queryKeys.computers }),
+    ]);
+}
+
 export function useComputerAction() {
+  const refreshAssignments = useRefreshAgentAssignments();
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
@@ -2207,14 +2222,7 @@ export function useComputerAction() {
     networkMode: "always",
     onError: async (_, action) => {
       if (typeof action !== "string" && action.action === "remove-agent") {
-        await Promise.all([
-          qc.invalidateQueries({
-            predicate: ({ queryKey: [a, , b, c] }) =>
-              a === "bots" && (!b || b === "settings" || (b === "coding-runs" && c === "active")),
-          }),
-          qc.invalidateQueries({ queryKey: queryKeys.modelSlots }),
-          qc.invalidateQueries({ queryKey: queryKeys.computers }),
-        ]);
+        await refreshAssignments();
       }
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),

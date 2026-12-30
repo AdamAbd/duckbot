@@ -1,4 +1,4 @@
-import { useComputerAction, useStopCodingRun } from "@duckbot/data";
+import { useComputerAction, useRefreshAgentAssignments, useStopCodingRun } from "@duckbot/data";
 import { type Bot, type CodingAgent, type CodingRun, type ComputerView, type DesktopView } from "@duckbot/domain";
 import { ActionDialog, Box, Button, DuckAvatar, Icon, ListSection, Switch, Text } from "@duckbot/ui";
 import { ChevronRight, Plus } from "lucide-react";
@@ -52,9 +52,11 @@ interface Props {
 
 export function AgentSwitches({ machine, source, ready, assignments, onModels }: Props) {
   const action = useComputerAction();
+  const refreshAssignments = useRefreshAgentAssignments();
   const nav = useOverlayNavigation();
   const send = useOneClick(action);
   const [dialog, setDialog] = useState<{ agent: CodingAgent; step: "details" | "off" | "remove" } | null>(null);
+  const [checking, setChecking] = useState(false);
   const [adding, setAdding] = useState(false);
   const choices = AGENT_ORDER.filter((agent) => "presence" in source || (agent !== "agy" && agent !== "opencode"));
   const agents = source.agents.filter((a) => a.installed && choices.includes(a.agent));
@@ -291,10 +293,18 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
             <Button
               variant="outline"
               className="text-destructive"
-              disabled={!ready || action.isPending}
-              onClick={() => {
+              disabled={!ready || action.isPending || checking}
+              loading={checking}
+              loadingLabel="Checking…"
+              onClick={async () => {
                 action.reset();
-                setDialog({ agent: selected.agent, step: "remove" });
+                setChecking(true);
+                try {
+                  await refreshAssignments();
+                  setDialog((current) => (current === dialog ? { agent: selected.agent, step: "remove" } : current));
+                } finally {
+                  setChecking(false);
+                }
               }}
             >
               Remove from Duck Bot
