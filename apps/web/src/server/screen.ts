@@ -15,6 +15,15 @@ export function syntheticScreen() {
   );
 }
 
+// Include Bots that are being removed.
+async function hasConflictingRun(userId: string, targetId: string) {
+  const bots = await db.select({ id: schema.bots.id }).from(schema.bots).where(eq(schema.bots.userId, userId));
+  const conflicts = await Promise.all(
+    bots.map(async (bot) => (await botStub(userId, bot.id)).hasActiveComputerRun(targetId)),
+  );
+  return conflicts.some(Boolean);
+}
+
 export async function handleScreen(request: Request, session: SessionInfo) {
   const denied = () => apiError("forbidden", "Screen unavailable.");
   const parsed = ScreenRequest.safeParse(await request.json().catch(() => null));
@@ -56,19 +65,17 @@ export async function handleScreen(request: Request, session: SessionInfo) {
     const key = (await hub.listSecrets()).find((item) => item.name === name && item.available);
     if (key?.kind !== "instabox-key" || !bindingAllows(key.binding, env.INSTABOX_API_URL ?? "")) return denied();
   }
+  // The current controller blocks new Runs. UserHub checks its ID again in the transfer transaction.
+  if (input.action === "move" && (await hasConflictingRun(userId, input.targetId))) return json({ kind: "busy" });
   const device = nameOfApp(input.surface, request.headers.get("user-agent") ?? "");
   const result = await hub.screen({ ...input, userId, sessionId, device, allowed });
   if (!result) return denied();
-  // Reserve before checking every Bot, including those that are being removed.
+  // Without a controller, reserve the Computer before checking for Runs.
   // The client only gets the single-use grant after all checks succeed.
-  if (result.kind === "grant" && input.mode === "control") {
+  if (result.kind === "grant" && input.action === "take") {
     let busy = true;
     try {
-      const bots = await db.select({ id: schema.bots.id }).from(schema.bots).where(eq(schema.bots.userId, userId));
-      const conflicts = await Promise.all(
-        bots.map(async (bot) => (await botStub(userId, bot.id)).hasActiveComputerRun(input.targetId)),
-      );
-      busy = conflicts.some(Boolean);
+      busy = await hasConflictingRun(userId, input.targetId);
     } finally {
       if (busy) await hub.cancelScreenGrant(result.key);
     }
