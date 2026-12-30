@@ -347,7 +347,7 @@ export async function installSkill(
     if (
       !current ||
       current.commitSha !== review.commitSha ||
-      current.repo !== review.repo ||
+      current.repo !== review.repo.toLowerCase() ||
       current.path !== review.path
     )
       throw new SkillSourceError("The catalog changed. Review the Skill again.", 409);
