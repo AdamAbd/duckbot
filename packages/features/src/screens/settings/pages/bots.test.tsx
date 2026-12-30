@@ -119,7 +119,7 @@ it("opens the New Bot dialog from Your Bots", async () => {
 
 it("keeps one Bot search and creation button in a narrow window", async () => {
   const media = window.matchMedia;
-  window.matchMedia = (query) => ({ ...media(query), matches: true });
+  window.matchMedia = (query) => ({ ...media(query), matches: true, addEventListener() {}, removeEventListener() {} });
   try {
     open("/desk?settings=bots&q=writ");
     await screen.findByText("Writer");
