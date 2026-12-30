@@ -34,7 +34,7 @@ import * as schema from "@duckbot/db/bot-agent";
 import { and, desc, eq, inArray, isNull, lte } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { redactLikelySecrets } from "../memory/memory-store";
-import { errorFields, logEvent } from "../observability/log";
+import { errorFields, logEvent, secretForms } from "../observability/log";
 import type { ApprovalStore } from "../permissions/approval-store";
 import { needsAutoReview, type ReviewAction } from "../permissions/auto-review";
 import { SecretLedger } from "../permissions/redaction";
@@ -47,6 +47,7 @@ import {
   type ExecutorSink,
 } from "./executors";
 import { computerFolder, isolatedOnComputer, safeComputerDir } from "../computer/computer-executor";
+import { clipComputerOutput } from "./vendors";
 import { vendorGate } from "./vendor-gate";
 
 type Db = DrizzleSqliteDODatabase<typeof schema>;
@@ -182,21 +183,56 @@ export function insideAllowedFolder(path: string, folders: ReadonlyArray<Allowed
   });
 }
 
+/** Longest suffix of left that is also a prefix of right. */
+function overlap(left: string, right: string): number {
+  if (!right) return 0;
+  let start = left.indexOf(right[0]!, Math.max(0, left.length - right.length));
+  while (start >= 0) {
+    if (right.startsWith(left.slice(start))) return left.length - start;
+    start = left.indexOf(right[0]!, start + 1);
+  }
+  return 0;
+}
+
 /** A Computer can send each line of one Secret in a separate output event. */
 class RunLedger extends SecretLedger {
+  private readonly forms = new Set<string>();
+  private readonly continuations = new Set<string>();
   private readonly shortLines = new Set<string>();
 
   override add(value: string | null | undefined): void {
     super.add(value);
     if (!value) return;
+    for (const form of secretForms(value)) this.forms.add(form);
     for (const line of value.split(/[\r\n]+/)) {
-      if (line.length >= 4) super.add(line);
-      else if (line) this.shortLines.add(line);
+      if (line.length >= 4) {
+        super.add(line);
+        if (line !== value) for (const form of secretForms(line)) this.forms.add(form);
+      } else if (line) this.shortLines.add(line);
     }
   }
 
-  output(text: string): string {
-    const safe = redactLikelySecrets(this.redact(text));
+  output(text: string, desktopField?: string, afterGap = false): string {
+    let safe = this.redact(text);
+    if (desktopField) {
+      // The Desktop splits text at 16 KiB. A UTF-8 character can move the cut back three bytes.
+      const bytes = new TextEncoder().encode(text).length;
+      const split = bytes >= 16_381;
+      const continued = this.continuations.delete(desktopField) || afterGap;
+      if (split) this.continuations.add(desktopField);
+      // Older Desktops also truncate fields at the vendor and Bridge limits.
+      const clipped = [100, 2000, 4000].some((limit) => bytes <= limit && bytes >= limit - 3);
+      if (continued || split || clipped) {
+        let head = 0;
+        let tail = 0;
+        for (const form of this.forms) {
+          if (continued) head = Math.max(head, overlap(form, safe));
+          if (split || clipped) tail = Math.max(tail, overlap(safe, form));
+        }
+        safe = (head ? "[secret]" : "") + safe.slice(head, safe.length - tail) + (tail ? "[secret]" : "");
+      }
+    }
+    safe = redactLikelySecrets(safe);
     // The standard ledger skips values shorter than four characters.
     for (const line of this.shortLines) if (safe.includes(line)) return "[redacted]";
     return safe;
@@ -261,10 +297,15 @@ export class CodingRunManager implements ExecutorSink {
     return r ? this.toRun(r) : null;
   }
 
-  list(limit = 50): CodingRun[] {
+  list(limit = 50, computerId?: string): CodingRun[] {
     return this.d.db
       .select()
       .from(schema.codingRuns)
+      .where(
+        computerId
+          ? and(eq(schema.codingRuns.executor, "computer"), eq(schema.codingRuns.computerId, computerId))
+          : undefined,
+      )
       .orderBy(desc(schema.codingRuns.startedAt))
       .limit(Math.min(limit, 200))
       .all()
@@ -293,6 +334,7 @@ export class CodingRunManager implements ExecutorSink {
       .reverse()
       .map((o) => ({
         runId: o.runId,
+        ...(o.gapsBefore ? { gapsBefore: o.gapsBefore } : {}),
         seq: o.seq,
         type: o.type,
         text: o.text,
@@ -302,8 +344,15 @@ export class CodingRunManager implements ExecutorSink {
   }
 
   detail(runId: string): CodingRunDetail | null {
-    const run = this.get(runId);
-    return run ? { run, output: this.outputOf(runId) } : null;
+    const row = this.row(runId);
+    return row
+      ? {
+          run: this.toRun(row),
+          output: this.outputOf(runId),
+          ...(row.pendingGaps ? { pendingGaps: row.pendingGaps } : {}),
+          ...(row.removedRows ? { removedRows: row.removedRows } : {}),
+        }
+      : null;
   }
 
   private broadcastRun(runId: string): void {
@@ -684,32 +733,38 @@ export class CodingRunManager implements ExecutorSink {
   // ---------------------------------------------------------------- events (ExecutorSink)
 
   /** Next output seq; drops a duplicate daemon seq. */
-  private claimSeq(runId: string, seq: number | undefined): number | null {
+  private claimSeq(runId: string, seq: number | undefined, output = false) {
     const r = this.row(runId);
     if (!r || !isCodingRunActive(r.status)) return null;
     const next = seq ?? r.lastSeq + 1;
     if (next <= r.lastSeq) return null;
-    this.update(runId, { lastSeq: next });
-    return next;
+    // Metadata and permission requests use the same counter. Only a jump means a lost event.
+    const gaps =
+      next > r.lastSeq + 1 ? [...(r.pendingGaps ?? []), { from: r.lastSeq + 1, to: next - 1 }] : r.pendingGaps;
+    this.update(runId, { lastSeq: next, pendingGaps: output ? null : gaps });
+    return { seq: next, gapsBefore: gaps, removedRows: r.removedRows };
   }
 
-  private redact(runId: string, text: string | undefined): string | null {
+  private redact(runId: string, text: string | undefined, desktopField?: string, afterGap = false): string | null {
     if (text === undefined) return null;
     const ledger = this.ledgers.get(runId);
     // A restarted host has no ledger of the values that this Run received.
     if (!ledger) return "[redacted]";
-    return ledger.output(text);
+    return ledger.output(text, desktopField, afterGap);
   }
 
   async output(runId: string, event: ExecutorOutput): Promise<void> {
-    const seq = this.claimSeq(runId, event.seq);
-    if (seq === null) return;
-    const text = this.redact(runId, event.text)?.slice(0, 16_384) ?? null;
-    const tool = this.redact(runId, event.tool)?.slice(0, 16_384) ?? null;
+    const claimed = this.claimSeq(runId, event.seq, true);
+    if (!claimed) return;
+    const { seq, gapsBefore, removedRows } = claimed;
+    const desktop = event.seq !== undefined;
+    const safe = this.redact(runId, event.text, desktop ? event.type : undefined, Boolean(gapsBefore?.length));
+    const text = safe === null ? null : desktop ? safe.slice(0, 16_384) : clipComputerOutput(event.type, safe);
+    const tool = this.redact(runId, event.tool, desktop ? "tool" : undefined)?.slice(0, 16_384) ?? null;
     const at = this.d.now();
     this.d.db
       .insert(schema.codingRunOutput)
-      .values({ runId, seq, type: event.type, text, tool, at })
+      .values({ runId, seq, type: event.type, text, tool, at, gapsBefore })
       .onConflictDoNothing()
       .run();
     if (seq > MAX_OUTPUT_ROWS) {
@@ -723,17 +778,20 @@ export class CodingRunManager implements ExecutorSink {
         .limit(1)
         .offset(MAX_OUTPUT_ROWS)
         .get();
-      if (obsolete)
+      if (obsolete) {
+        this.update(runId, { removedRows: removedRows + 1 });
         this.d.db
           .delete(rows)
           .where(and(eq(rows.runId, runId), lte(rows.seq, obsolete.seq)))
           .run();
+      }
     }
     const r = this.row(runId);
     this.d.broadcast(CODING_EVENTS.output, {
       runId,
       threadId: r?.threadId ?? null,
       seq,
+      ...(gapsBefore ? { gapsBefore } : {}),
       type: event.type,
       text,
       tool,
@@ -802,8 +860,7 @@ export class CodingRunManager implements ExecutorSink {
   }
 
   async permission(runId: string, req: PermissionPrompt): Promise<void> {
-    const seq = this.claimSeq(runId, req.seq);
-    if (seq === null) return;
+    if (!this.claimSeq(runId, req.seq)) return;
     const run = this.get(runId)!;
     const { level: decided, actionClass } = this.decidePermission(run, req);
     const level = decided === "review" ? ((await this.review(run, req)) ? "allow" : "ask") : decided;
@@ -939,7 +996,7 @@ export class CodingRunManager implements ExecutorSink {
     if (timer) clearTimeout(timer);
     this.timers.delete(runId);
     this.cancelling.delete(runId);
-    const summary = done.summary ? this.redact(runId, done.summary)!.slice(0, 2000) : null;
+    const summary = done.summary ? this.redact(runId, done.summary, "summary")!.slice(0, 2000) : null;
     this.update(runId, {
       status: done.status,
       exitCode: done.exitCode ?? null,

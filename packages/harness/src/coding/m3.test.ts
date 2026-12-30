@@ -619,6 +619,103 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     expect(await t.manager.waitFor(run.id, stop.signal)).toMatchObject({ status: "cancelled" });
   });
 
+  it("masks both sides of a Desktop chunk boundary before storage and broadcast", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const run = await t.manager.start({
+      kind: "coding-agent",
+      agent: "claude-code",
+      prompt: "Review [ask]",
+      mode: "interactive",
+    });
+    await until(() => t.approvalsSeen.length === 1);
+    const prefix = "é".repeat(8189);
+    await t.manager.output(run.id, { seq: 3000, type: "text", text: prefix + "vault-" });
+    await t.manager.output(run.id, { seq: 3001, type: "text", text: "test-canary done" });
+    await t.manager.output(run.id, { seq: 3003, type: "text", text: "test-canary after a gap" });
+    const rows = t.manager.outputOf(run.id, 2999);
+    expect(rows.map((row) => row.text)).toEqual([prefix + "[secret]", "[secret] done", "[secret] after a gap"]);
+    expect(JSON.stringify(t.events)).not.toMatch(/vault-|test-canary/);
+    await t.manager.cancel(run.id, "user");
+  });
+
+  it("keeps Computer tool results intact until redaction at the output limit", async () => {
+    const t = setup({ computer: true });
+    const run = await t.manager.start({
+      kind: "terminal",
+      agent: null,
+      prompt: "sleep 1",
+      mode: "interactive",
+      executor: "computer",
+    });
+    const full = "x".repeat(3994) + "vault-test-canary";
+    const claude = { type: "user", message: { content: [{ type: "tool_result", content: full }] } };
+    const codex = { type: "item.completed", item: { type: "command_execution", aggregated_output: full } };
+    await t.manager.output(run.id, parseVendorLine("claude-code", JSON.stringify(claude))[0]!);
+    await t.manager.output(run.id, parseVendorLine("codex", JSON.stringify(codex))[0]!);
+    const rows = t.manager.outputOf(run.id).filter((row) => row.type === "tool_result");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.text).toHaveLength(4001);
+      expect(row.text).not.toContain("vault-");
+    }
+    expect(JSON.stringify(t.events)).not.toContain("vault-");
+    await t.manager.waitFor(run.id);
+  });
+
+  it("records missing events through the final event and skips received Desktop metadata", async () => {
+    const t = setup();
+    const base = {
+      kind: "terminal",
+      executor: "computer",
+      mode: "interactive",
+      title: "Test",
+      status: "running",
+      budgetSeconds: 30,
+      outputRedacted: true,
+    } as const;
+    t.db
+      .insert(schema.codingRuns)
+      .values({ ...base, id: "run_one", computerId: "cmp_one", startedAt: 1 })
+      .run();
+    t.db
+      .insert(schema.codingRuns)
+      .values({ ...base, id: "run_two", computerId: "cmp_two", startedAt: 2 })
+      .run();
+    expect(t.manager.list(1, "cmp_one").map((r) => r.id)).toEqual(["run_one"]);
+    t.db
+      .insert(schema.codingRuns)
+      .values({
+        ...base,
+        kind: "coding-agent",
+        agent: "codex",
+        executor: "desktop",
+        id: "run_d",
+        desktopId: "dsk_one",
+        startedAt: 3,
+      })
+      .run();
+    const event = (seq: number, type: string, text?: string) =>
+      t.manager.onRelayEvent({
+        desktopId: "dsk_one",
+        name: type === "done" ? "session.done" : "session.event",
+        payload: { runId: "run_d", seq, type, text, status: "succeeded" },
+      });
+    await event(1, "status");
+    await event(2, "text", "one");
+    await event(4, "status");
+    await event(5, "text", "two");
+    await event(8, "done");
+    expect(t.manager.detail("run_d")).toMatchObject({
+      output: [{ seq: 2 }, { seq: 5, gapsBefore: [{ from: 3, to: 3 }] }],
+      pendingGaps: [{ from: 6, to: 7 }],
+    });
+    expect(t.manager.detail("run_d")?.output[0]?.gapsBefore).toBeUndefined();
+  });
+
   it("keeps 2,000 actual output rows across sequence gaps and redacts tool names", async () => {
     const t = setup();
     const d = newDaemon(repo());
@@ -632,11 +729,14 @@ describe("M3 Coding Agents on a paired Desktop", () => {
       mode: "interactive",
     });
     await until(() => t.approvalsSeen.length === 1);
+    expect(t.manager.detail(run.id)?.pendingGaps).toBeUndefined();
+    const before = t.manager.outputOf(run.id).length;
     for (let i = 0; i <= 2000; i++) {
       await t.manager.output(run.id, { seq: 3000 + 2 * i, type: "tool_call", tool: SECRET, text: String(i) });
     }
     const output = t.manager.detail(run.id)!.output;
     expect(output).toHaveLength(2000);
+    expect(t.manager.detail(run.id)?.removedRows).toBe(before + 1);
     expect(output[0]).toMatchObject({ text: "1", tool: "[secret]" });
     expect(output.at(-1)?.text).toBe("2000");
     expect(JSON.stringify(t.events.filter((e) => e.event === "duckbot.coding-output"))).not.toContain(SECRET);

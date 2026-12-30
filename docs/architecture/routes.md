@@ -340,10 +340,16 @@ Select `Stop` to stop the Run. Closing the dialog keeps the Run active.
 Duck Bot checks all available Secret values in Vault before it starts a Run.
 If the check fails, Duck Bot does not start the Run.
 For older Runs without verified redaction, Duck Bot hides the title, summary and output.
-The server keeps the last 2,000 output rows. The dialog marks missing sequence numbers.
-A Desktop can also use a sequence number for a permission request or Run metadata.
+The server keeps the last 2,000 output rows. The dialog shows the number of removed rows.
+The server records gaps between received Desktop events, including the final event.
+Permission requests and Run metadata do not cause gaps when the server receives them.
+The BotAgent migration `0015_run_output_gaps` records this information for new events only.
 
 ### Computer screen
+
+In Settings → Computers, select a Computer without a screen. Select `View screen` to open the Computer window.
+Select `See output` to view an active Run. If no Run is active, the window offers the latest Run on that Computer.
+The server filters by Computer before it limits the list of Runs.
 
 `/chat/<bot>?view=screen` opens the full view of the Computer or Desktop that the Bot uses. It starts in View only. Planned for [M13 to M16](../roadmap/phase-3-computers.md).
 

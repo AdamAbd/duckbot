@@ -207,6 +207,27 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])("stops a Run on i
         await new Promise((resolve) => setTimeout(resolve, 400));
         writeFileSync(join(out, "terminal-" + width + ".png"), Buffer.from(await surface.screenshot(), "base64"));
       }
+      await surface.js(`(${output}.closest('[role="dialog"]').querySelector('[aria-label="Close"]').click(),true)`);
+      await until(surface, `!${output}`, 5000);
+      await surface.go("/chat/" + COS + "?settings=computers&computer=" + computerId);
+      const viewScreen =
+        '[...document.querySelectorAll("[role=dialog] button")].find(b=>b.innerText.trim()==="View screen")';
+      await until(surface, `!!${viewScreen}`, 15000);
+      await surface.js(`(${viewScreen}.click(),true)`);
+      const windowOutput = '[...document.querySelectorAll("[role=dialog]")].at(-1)';
+      await until(
+        surface,
+        `${windowOutput}.innerText.includes("This Computer has no screen") && !![...${windowOutput}.querySelectorAll("button")].find(b=>b.innerText.trim()==="See output" && !b.disabled) && !${windowOutput}.innerText.includes("View screen")`,
+        10000,
+      );
+      if (out) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        writeFileSync(join(out, "no-screen-" + width + ".png"), Buffer.from(await surface.screenshot(), "base64"));
+      }
+      await surface.js(
+        `([...${windowOutput}.querySelectorAll("button")].find(b=>b.innerText.trim()==="See output").click(),true)`,
+      );
+      await until(surface, `${output}?.innerText.includes("terminal-output")`, 10000);
     }
   } finally {
     await surface.close();

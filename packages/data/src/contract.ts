@@ -1727,7 +1727,8 @@ export const API = {
     path: "/api/bots/:bot/coding-runs",
     body: undefined,
     response: z.object({ runs: z.array(CodingRun) }),
-    summary: "Coding Agent, terminal, and Skill script Runs of a Bot, newest first.",
+    summary:
+      "Coding Agent, terminal, and Skill script Runs of a Bot, newest first. Filter by computerId before the limit.",
   }),
   startCodingRun: route({
     method: "POST",

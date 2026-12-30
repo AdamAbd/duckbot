@@ -2295,23 +2295,26 @@ export function useDetectDesktopAgents() {
 
 /** Settings shows all active Runs, including those outside the first history page. */
 export function useActiveCodingRuns(bots: readonly string[]) {
-  return useCodingRunLists(bots, "active");
+  return useCodingRunLists(bots);
 }
 
-export function useCodingRunLists(bots: readonly string[], scope: "active" | "recent") {
+export function useCodingRunLists(bots: readonly string[], computerId?: string) {
   const api = useApiClient();
   const qc = useQueryClient();
   const authAllowed = useAuthAllowed();
   return useQueries({
     queries: bots.map((bot) => ({
-      queryKey: scope === "active" ? [...queryKeys.codingRuns(bot), "active"] : queryKeys.codingRuns(bot),
+      queryKey: computerId
+        ? [...queryKeys.codingRuns(bot), "recent", computerId]
+        : [...queryKeys.codingRuns(bot), "active"],
       // Computer removal needs a fresh list, including Runs waiting for Approval.
       staleTime: 0,
-      queryFn: async () => (await api.listCodingRuns(bot, scope === "active" ? "active" : undefined)).runs,
+      queryFn: async () =>
+        (await (computerId ? api.listCodingRuns(bot, 1, computerId) : api.listCodingRuns(bot, "active"))).runs,
       enabled: () => authAllowed && isAuthAllowed(qc),
       retry: resolveAuthRetry(qc, undefined),
       refetchInterval: (query: { state: { data?: unknown[]; error: unknown } }) =>
-        scope === "recent" || isSignedOut(query.state.error) ? false : query.state.data?.length ? 2_000 : 15_000,
+        computerId || isSignedOut(query.state.error) ? false : query.state.data?.length ? 2_000 : 15_000,
     })),
   });
 }
@@ -2370,11 +2373,23 @@ export function useLiveCodingRun(bot: string, runId: string | null, store: LiveS
   const liveOutput = runId ? (live?.codingOutput?.[runId] ?? []) : [];
   const stored = detail.data?.output ?? [];
   const lastStored = stored.length > 0 ? stored[stored.length - 1]!.seq : 0;
-  const output = [...stored, ...liveOutput.filter((c) => c.seq > lastStored)].slice(-2000);
+  const merged = [...stored, ...liveOutput.filter((c) => c.seq > lastStored)];
+  const output = merged.slice(-2000);
+  const removedRows = (detail.data?.removedRows ?? 0) + merged.length - output.length;
+  // The next live row already includes gaps held at the end of the snapshot.
+  const pendingGaps = merged.length === stored.length ? detail.data?.pendingGaps : undefined;
   // A missed final event must not leave the Run active after a reconnect.
   const saved = detail.data?.run;
   const run = saved && !isCodingRunActive(saved.status) ? saved : (liveRun ?? saved ?? null);
-  return { run, output, isLoading: detail.isLoading, error: detail.error, refetch: detail.refetch };
+  return {
+    run,
+    output,
+    removedRows,
+    pendingGaps,
+    isLoading: detail.isLoading,
+    error: detail.error,
+    refetch: detail.refetch,
+  };
 }
 
 const noopSubscribe = () => () => undefined;

@@ -444,6 +444,9 @@ export const codingRuns = sqliteTable(
     budgetSeconds: integer("budget_seconds").notNull(),
     /** Older Runs have no verified redaction of the title, summary and output. */
     outputRedacted: integer("output_redacted", { mode: "boolean" }).default(false).notNull(),
+    /** Missing Desktop events after the latest output row. */
+    pendingGaps: text("pending_gaps", { mode: "json" }).$type<{ from: number; to: number }[]>(),
+    removedRows: integer("removed_rows").default(0).notNull(),
     /** Last output seq stored (dedupe of daemon events). */
     lastSeq: integer("last_seq").default(0).notNull(),
     startedAt: ms("started_at").notNull(),
@@ -461,6 +464,7 @@ export const codingRunOutput = sqliteTable(
     type: text("type", { enum: ["text", "tool_call", "tool_result", "diff", "status", "stderr"] }).notNull(),
     text: text("text"),
     tool: text("tool"),
+    gapsBefore: text("gaps_before", { mode: "json" }).$type<{ from: number; to: number }[]>(),
     at: ms("at").notNull(),
   },
   (t) => [uniqueIndex("coding_run_output_run_seq_uq").on(t.runId, t.seq)],
