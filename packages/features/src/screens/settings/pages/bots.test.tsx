@@ -118,8 +118,7 @@ it("opens the New Bot dialog from Your Bots", async () => {
 });
 
 it("keeps one Bot search and creation button in a narrow window", async () => {
-  const media = window.matchMedia;
-  window.matchMedia = (query) => ({ ...media(query), matches: true, addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   try {
     open("/desk?settings=bots&q=writ");
     await screen.findByText("Writer");
@@ -127,6 +126,6 @@ it("keeps one Bot search and creation button in a narrow window", async () => {
     expect(screen.getByRole("button", { name: "New Bot" })).toBeTruthy();
     expect(screen.queryByText("Chief of Staff")).toBeNull();
   } finally {
-    window.matchMedia = media;
+    vi.unstubAllGlobals();
   }
 });
