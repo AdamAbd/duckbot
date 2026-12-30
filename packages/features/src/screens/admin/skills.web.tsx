@@ -103,7 +103,7 @@ function AddSkill({ close, open }: { close: () => void; open: (entry: AdminSkill
     </ActionDialog>
   );
 }
-const labels = { draft: "Draft", off: "Off", live: "Live" };
+const labels = { draft: "Draft", off: "Off", stopped: "Stopped", live: "Live" };
 const columns = "grid grid-cols-[1.7rem_1fr_3rem] items-center gap-2 md:grid-cols-[3.5rem_2fr_1fr_1fr_1fr_0.6fr_1rem]";
 function CheckSummary({ checks }: { checks: AdminSkill["checks"] }) {
   const failed = checks.filter((check) => check.result === "fail").length;
@@ -140,17 +140,19 @@ export function AdminSkills() {
       <header>
         <h1 className="text-2xl font-semibold">Skills</h1>
         <p className="mt-1 text-muted-foreground">
-          {count("live")} live, {count("draft")} draft, {count("off")} off
+          {count("live")} live, {count("draft")} draft, {count("off")} off, {count("stopped")} stopped
         </p>
       </header>
       <div className="flex flex-wrap items-center gap-2">
         <Tabs value={filter} onValueChange={setFilter}>
           <TabsList aria-label="Status">
-            {Object.entries({ All: "All", live: "Live", draft: "Drafts", off: "Off" }).map(([value, label]) => (
-              <TabsTrigger value={value} key={value}>
-                {label}
-              </TabsTrigger>
-            ))}
+            {Object.entries({ All: "All", live: "Live", draft: "Drafts", off: "Off", stopped: "Stopped" }).map(
+              ([value, label]) => (
+                <TabsTrigger value={value} key={value}>
+                  {label}
+                </TabsTrigger>
+              ),
+            )}
           </TabsList>
         </Tabs>
         <div className="relative w-64 max-w-full md:ml-auto">

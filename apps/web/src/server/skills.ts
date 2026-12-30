@@ -21,6 +21,7 @@ import {
   skillFileChanges,
   skillFileText,
   skillR2Prefix,
+  skillStopReason,
   SkillSourceError,
   SkillSourceMissingError,
   toBase64,
@@ -79,7 +80,15 @@ export const repositorySkills = (input: SkillReviewInput) => listRepositorySkill
 
 export async function listSkills(userId: string): Promise<Skill[]> {
   const rows = await db.select().from(schema.skills).where(eq(schema.skills.userId, userId)).all();
-  return rows.map(toSkill);
+  const skills = await Promise.all(
+    rows.map(async (row) => {
+      const skill = toSkill(row);
+      const reason = await skillStopReason(env.DB, skill);
+      if (reason) skill.stopReason = reason;
+      return skill;
+    }),
+  );
+  return skills.sort((a, b) => Number(!!b.stopReason) - Number(!!a.stopReason));
 }
 
 async function findSkill(userId: string, slug: string): Promise<SkillRow | undefined> {
@@ -192,7 +201,8 @@ export async function checkSkills(userId: string): Promise<SkillChecks> {
     for (let row = rows.shift(); row; row = rows.shift()) {
       if (row.source === "upload") continue;
       const check = await checkUpdate(row).catch(() => null);
-      if (check?.update) checks.updates.push(check.update);
+      if (check?.update && !(await skillStopReason(env.DB, { ...row, commitSha: check.update.commitSha })))
+        checks.updates.push(check.update);
       if (check?.missing) checks.missing.push({ slug: row.slug, fromCommitSha: row.commitSha });
     }
   };
@@ -212,9 +222,15 @@ async function compare({ review, files }: SkillReviewPayload, existing: SkillRow
   review.changes = skillFileChanges(await installedFiles(existing), files);
 }
 
+async function requireAllowedSkill(review: SkillReview) {
+  const reason = await skillStopReason(env.DB, review);
+  if (reason) throw new SkillSourceError("Duck Bot stopped this Skill. " + reason, 409);
+}
+
 /** No matching version means there are no results. A failed read must stop the request. */
 async function safetyChecks(review: SkillReview) {
   if (review.source === "upload") return [];
+  await requireAllowedSkill(review);
   try {
     const entry = await catalogVersion({ repo: review.repo, path: review.path, commitSha: review.commitSha });
     return entry ? entry.checks : [];
@@ -260,6 +276,7 @@ async function prepareReview(userId: string, input: SkillReviewRequest): Promise
 
 export async function reviewSkill(userId: string, input: SkillReviewRequest): Promise<SkillReview> {
   const payload = await prepareReview(userId, input);
+  if (payload.review.catalog) await requireAllowedSkill(payload.review);
   if ("copy" in input && input.copy) {
     const { bot, slug } = input.copy;
     const { stub } = await botBySlug(userId, bot);
@@ -312,6 +329,8 @@ function installAllowed(review: SkillReview) {
   if (review.source === "upload") return sql`1`;
   const pin = sql`c.repo = ${review.repo.toLowerCase()} AND c.path = ${review.path} AND c.commit_sha = ${review.commitSha}`;
   const safe = sql`NOT EXISTS (
+    SELECT 1 FROM skill_stops WHERE repo = ${review.repo.toLowerCase()} AND path = ${review.path} AND safe_commit IS NOT ${review.commitSha}
+  ) AND NOT EXISTS (
     SELECT 1 FROM skill_catalog c, json_each(c.metadata, '$.checks') verdict
     WHERE ${pin} AND json_extract(verdict.value, '$.result') = 'fail'
   )`;

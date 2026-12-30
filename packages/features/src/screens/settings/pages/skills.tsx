@@ -278,11 +278,14 @@ export function SkillsPage({
   const shown = (skills.data ?? []).filter(
     (s) => !isLink && (!query || `${s.name} ${s.description} ${s.repo}`.toLowerCase().includes(query)),
   );
-  const ready = shown.flatMap((skill) => {
-    const found = updateFor(skill, checks.data?.updates);
-    return found ? [{ skill, update: found }] : [];
-  });
-  const others = shown.filter((s) => !ready.some((r) => r.skill === s));
+  const stopped = shown.filter((skill) => skill.stopReason);
+  const ready = shown
+    .filter((skill) => !skill.stopReason)
+    .flatMap((skill) => {
+      const found = updateFor(skill, checks.data?.updates);
+      return found ? [{ skill, update: found }] : [];
+    });
+  const others = shown.filter((s) => !s.stopReason && !ready.some((r) => r.skill === s));
   const error = start.error ?? update.error ?? selection.error;
   return (
     <Catalog
@@ -353,6 +356,24 @@ export function SkillsPage({
             )
           }
         />
+      ) : null}
+      {!browse && stopped.length ? (
+        <CatalogSection title="Stopped by Duck Bot">
+          {stopped.map((skill) => (
+            <CatalogCard
+              key={skill.slug}
+              data-testid={`skill-${skill.slug}`}
+              title={skill.name}
+              description={publisher(skill)}
+              onSelect={() => onOpen(skill.slug)}
+              action={
+                <Button variant="outline" size="sm" onClick={() => onOpen(skill.slug)}>
+                  Open
+                </Button>
+              }
+            />
+          ))}
+        </CatalogSection>
       ) : null}
       {!browse && ready.length ? (
         <CatalogSection title="Update ready">
@@ -490,29 +511,45 @@ export function SkillPage({
           </Box>
         }
         action={
-          <Box className="flex flex-row items-center gap-2">
-            <Button size="sm" disabled={!bot} onClick={() => openChat()}>
-              Try in chat
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button variant="ghost" size="icon-sm" aria-label={`${skill.name} options`}>
-                    <Icon as={Ellipsis} />
-                  </Button>
-                }
-              />
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>
-                  Remove
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </Box>
+          skill.stopReason ? null : (
+            <Box className="flex flex-row items-center gap-2">
+              <Button size="sm" disabled={!bot} onClick={() => openChat()}>
+                Try in chat
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button variant="ghost" size="icon-sm" aria-label={`${skill.name} options`}>
+                      <Icon as={Ellipsis} />
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>
+                    Remove
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </Box>
+          )
         }
       />
       {skill.source !== "upload" ? <InstalledSkillCounts skill={skill} /> : null}
-      <Prompts prompts={skillPrompts(slug)} chat={chat} />
+      {skill.stopReason ? (
+        <ListCard>
+          <ListRow
+            title="Duck Bot stopped this Skill"
+            description={skill.stopReason}
+            actions={
+              <Button size="sm" variant="outline" onClick={() => setRemoving(true)}>
+                Remove
+              </Button>
+            }
+          />
+        </ListCard>
+      ) : (
+        <Prompts prompts={skillPrompts(slug)} chat={chat} />
+      )}
       {update ? (
         <ListCard>
           <ListRow
@@ -532,7 +569,7 @@ export function SkillPage({
           />
         </ListCard>
       ) : null}
-      {missing ? (
+      {missing && !skill.stopReason ? (
         <SourceAlert title="Duck Bot cannot find the source">
           {`${originText(skill)} is not on GitHub now. The installed Skill still works, but it gets no updates.`}
         </SourceAlert>
@@ -549,7 +586,7 @@ export function SkillPage({
           ))}
         </FileList>
       </Box>
-      <UsedBy legend="Used by" used={used} view="skills" />
+      {!skill.stopReason ? <UsedBy legend="Used by" used={used} view="skills" /> : null}
       <ListSection
         legend="Information"
         items={[

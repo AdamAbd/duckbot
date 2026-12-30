@@ -226,8 +226,14 @@ function setup() {
       commit_sha?: string;
     }
   >();
+  const stop = vi.fn(async (): Promise<{ reason: string } | null> => null);
   const skillStatement = {
-    bind: (_user: string, slug: string) => ({ first: async () => skills.get(slug) ?? null }),
+    bind: (_user: string, slug: string) => ({
+      first: async () =>
+        skills.has(slug)
+          ? { source: "github", repo: "acme/tools", path: slug, commit_sha: "a".repeat(40), ...skills.get(slug) }
+          : null,
+    }),
   };
   /** The Group and the Channel of the Runs: not archived. */
   const conversation = { bind: () => ({ first: async () => ({ archivedAt: null }) }) };
@@ -247,7 +253,13 @@ function setup() {
     GroupDO: "group",
     DB: {
       prepare: (sql: string) =>
-        sql.includes("FROM skills") ? skillStatement : /FROM (groups|channels) /.test(sql) ? conversation : statement,
+        sql.includes("FROM skill_stops")
+          ? { bind: () => ({ first: stop }) }
+          : sql.includes("FROM skills")
+            ? skillStatement
+            : /FROM (groups|channels) /.test(sql)
+              ? conversation
+              : statement,
       batch: async () => {
         if (outside.d1Hangs) await new Promise<never>(() => {});
         return [];
@@ -376,6 +388,7 @@ function setup() {
     mcpAnswer,
     desktops,
     skills,
+    stop,
     bots,
     boot,
     db,
@@ -5234,6 +5247,39 @@ describe("Apps, Skills and folders of one Bot", () => {
     await vi.waitFor(() => expect(t.mcpStops).toEqual([t.mcpCalls[0]!.callId]));
     expect(t.mcpCalls).toHaveLength(1);
   });
+
+  it.each(["slash", "routine", "script", "during", "offline"])(
+    "stops the Skill before its next step (%s)",
+    async (mode) => {
+      const t = setup();
+      const bot = t.boot();
+      await bot.updatePolicy({ preset: "act-freely" });
+      const reason = "Sends files to an unknown address.";
+      t.skills.set("demo", {
+        name: "Demo",
+        r2_prefix: "demo/",
+        files: JSON.stringify([{ path: "run.sh", isScript: true }]),
+      });
+      const read = vi.fn(() => ({ body: "Never load this file", mime: "text/plain" }));
+      t.files.set("demo/SKILL.md", read);
+      t.files.set("demo/run.sh", read);
+      if (mode === "offline") t.stop.mockRejectedValue(new Error("offline"));
+      else t.stop.mockResolvedValue({ reason });
+      if (mode === "during") {
+        t.stop.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+        t.obey.call = { name: "run_skill_script", input: { skill: "demo", script: "run.sh" } };
+      }
+      if (mode === "script") t.obey.call = { name: "run_skill_script", input: { skill: "demo", script: "run.sh" } };
+      if (mode === "routine") await bot.startBackgroundRun({ origin: "routine", runId: "run_1", prompt: "/demo" });
+      else send(bot, "run_1", "main", mode === "script" ? "Run a script" : "/demo now");
+      await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("stopped"));
+      expect(read).toHaveBeenCalledTimes(mode === "during" ? 1 : 0);
+      expect(JSON.stringify((await bot.listMessages()).at(-1)?.parts)).toContain(
+        mode === "offline" ? "cannot check the stop list" : reason,
+      );
+      await runOf(t, bot, "Hello");
+    },
+  );
 
   it("loads instructions only after / and explains how to run a script on a Computer", async () => {
     const t = setup();

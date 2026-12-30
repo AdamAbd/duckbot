@@ -105,3 +105,51 @@ it("warns when a live Skill loses a result and still saves the remaining checks"
     }),
   );
 });
+
+it("defaults to hiding and requires a reason before a global stop", async () => {
+  const checks = ["Gen Agent Trust Hub", "Socket", "Snyk"].map((name) => ({
+    name,
+    result: "pass",
+    date: "2026-12-30",
+  }));
+  const entry = {
+    id: "demo",
+    revision: 2,
+    status: "live",
+    name: "Demo",
+    description: "Read files",
+    publisher: "acme",
+    repo: "acme/tools",
+    path: "demo",
+    commitSha: "a".repeat(40),
+    actions: ["read"],
+    fileCount: 1,
+    bytes: 45,
+    topic: "Files",
+    rank: 1,
+    installs: 23,
+    stars: null,
+    checks,
+  };
+  const call = vi.fn().mockResolvedValue([entry]);
+  render(
+    <Providers client={fakeClient({ call })}>
+      <AdminSkills />
+    </Providers>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Demo" }));
+  fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+  expect((await screen.findByRole<HTMLInputElement>("radio", { name: /Turn off for new Users/ })).checked).toBe(true);
+  fireEvent.click(screen.getByRole("radio", { name: /Stop for everyone/ }));
+  const stop = screen.getByRole<HTMLButtonElement>("button", { name: "Stop for everyone" });
+  expect(stop.disabled).toBe(true);
+  fireEvent.change(screen.getByRole("textbox", { name: "Reason that Users see" }), {
+    target: { value: "Unsafe script" },
+  });
+  fireEvent.click(stop);
+  await waitFor(() =>
+    expect(call).toHaveBeenCalledWith("changeCatalog", {
+      body: { action: "stop", id: "demo", revision: 2, reason: "Unsafe script" },
+    }),
+  );
+});

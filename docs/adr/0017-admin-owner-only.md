@@ -23,7 +23,9 @@ This decision has three parts:
 
 - The Worker checks `ADMIN_OWNER_ID` for each Admin request. Web and Desktop have the Admin sidebar.
 - D1 stores one UTC date per active User and day. Each Run has a digest, a date, a User ID and a failure flag. The digest prevents duplicate counts. Account removal deletes both sets of rows.
-- A Bot loads the saved files of a Skill directly from R2 (`packages/harness/src/bot/bot-agent.ts`). Nothing can stop a Skill for all Users.
+- D1 stores each Skill stop by repository and folder. A stop keeps the files in R2.
+- The Bot checks the stop list before it loads a Skill and before each later Model or tool call.
+- Duck Bot checks the stop list again when it installs or updates a Skill.
 
 [M48](../roadmap/phase-3-admin.md) contains the work.
 

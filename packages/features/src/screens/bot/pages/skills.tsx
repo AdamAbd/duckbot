@@ -33,14 +33,16 @@ export function BotSkillsView({ bot, onMore }: { bot: Bot; onMore: () => void })
               return {
                 id: skill.slug,
                 title: skill.name,
-                description: matches
-                  ? `${publisher(skill)}${updateFor(skill, checks.data?.updates) ? " · Update ready" : ""}`
-                  : "Off · The installed version differs from the version you reviewed.",
+                description: skill.stopReason
+                  ? "Stopped by Duck Bot · " + skill.stopReason
+                  : matches
+                    ? `${publisher(skill)}${updateFor(skill, checks.data?.updates) ? " · Update ready" : ""}`
+                    : "Off · The installed version differs from the version you reviewed.",
                 actions: (
                   <Switch
                     aria-label={skill.name}
-                    disabled={!matches}
-                    checked={matches && !s.disabledSkills.includes(skill.slug)}
+                    disabled={!!skill.stopReason || !matches}
+                    checked={!skill.stopReason && matches && !s.disabledSkills.includes(skill.slug)}
                     onCheckedChange={(on: boolean) => toggle(skill.slug, on)}
                   />
                 ),
