@@ -1,5 +1,5 @@
 import { SKILL_TOPICS, type CatalogSkill, type Skill } from "@duckbot/domain";
-import { Box, Button, DetailHeader, Icon, InlineEmpty, Text } from "@duckbot/ui";
+import { Box, Button, DetailHeader, Icon, InlineEmpty, Text, useIsMobile } from "@duckbot/ui";
 import {
   BadgeCheck,
   ChartPie,
@@ -57,9 +57,10 @@ export function BrowseSkills({
   busy: boolean;
   checking?: string | undefined;
 }) {
+  const narrow = useIsMobile();
   const all = show === "All topics" && !query;
   const topic = SKILL_TOPICS.find((item) => item === show);
-  const cards = all ? SKILL_TOPICS : [...SKILL_TOPICS.slice(0, 5), "All topics" as const];
+  const cards = all ? SKILL_TOPICS : [...SKILL_TOPICS.slice(0, narrow ? 3 : 5), "All topics" as const];
   const words = query.split(/\s+/);
   const matches = entries.filter((entry) => {
     if (topic && topic !== entry.topic) return false;
@@ -101,7 +102,7 @@ export function BrowseSkills({
           {!topic ? (
             <Box className="flex flex-row justify-between pb-2">
               <Text className="font-medium">{query ? "Results" : "Most installed"}</Text>
-              <Text className="pr-14 text-xs text-muted-foreground">Installs</Text>
+              <Text className="hidden pr-14 text-xs text-muted-foreground md:block">Installs</Text>
             </Box>
           ) : null}
           {matches.map((entry) => {
@@ -128,15 +129,22 @@ export function BrowseSkills({
                       {entry.name}
                     </Text>
                     {entry.topic === "Official" ? <Icon as={BadgeCheck} className="size-4" /> : null}
-                    <Text as="span" className="text-muted-foreground">
-                      By {entry.publisher}
-                    </Text>
+                    {!narrow ? (
+                      <Text as="span" className="text-muted-foreground">
+                        By {entry.publisher}
+                      </Text>
+                    ) : null}
                   </Text>
                   <Text as="span" className="text-muted-foreground">
                     {entry.description}
                   </Text>
+                  {narrow ? (
+                    <Text as="span" className="text-muted-foreground">
+                      By {entry.publisher} · {counts.format(entry.installs)}
+                    </Text>
+                  ) : null}
                 </Button>
-                <Text className="text-muted-foreground">{counts.format(entry.installs)}</Text>
+                {!narrow ? <Text className="text-muted-foreground">{counts.format(entry.installs)}</Text> : null}
                 {found ? (
                   <Box className="flex w-12 items-end">
                     <Icon as={Check} className="size-4" />

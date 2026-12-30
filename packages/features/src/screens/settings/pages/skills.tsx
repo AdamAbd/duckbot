@@ -1057,7 +1057,12 @@ export function SkillReviewPage({
             <>
               <DetailHeader
                 title={review.catalog.name}
-                description={review.catalog.description + " · By " + review.catalog.publisher}
+                description={
+                  <Box className="flex flex-col gap-0.5">
+                    <Text>{review.catalog.description}</Text>
+                    <Text>By {review.catalog.publisher}</Text>
+                  </Box>
+                }
               />
               <Box className="flex flex-row flex-wrap gap-6 rounded-xl border bg-card p-4 text-sm">
                 <Text>
