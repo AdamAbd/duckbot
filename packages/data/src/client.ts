@@ -490,6 +490,8 @@ export function createApiClient(options: ApiClientOptions) {
     changeShare: (bot: string, body: RouteBody<"changeShare">) => call("changeShare", { params: { bot }, body }),
     readShare: (id: string) => call("readShare", { params: { id } }),
     getBotSettings: (bot: string) => call("getBotSettings", { params: { bot } }),
+    allowAppAccount: (bot: string, body: RouteBody<"allowAppAccount">) =>
+      call("allowAppAccount", { params: { bot }, body }),
     updateBotSettings: (bot: string, body: RouteBody<"updateBotSettings">) =>
       call("updateBotSettings", { params: { bot }, body }),
     updatePolicy: (bot: string, body: RouteBody<"updatePolicy">) => call("updatePolicy", { params: { bot }, body }),
