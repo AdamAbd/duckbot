@@ -670,7 +670,23 @@ export class BotAgent extends Agent<HarnessEnv> {
         describe: async (id) => {
           const computer = await computerOf(id);
           const info = await computer?.service.describe(computer.botFolder, computer.folderId);
-          return info && (!id || info.computerId === id) ? info : null;
+          if (!info || (id && info.computerId !== id)) return null;
+          if (this.env.SYNTHETIC_SCREEN !== "on" || !/^http:\/\/localhost:\d+$/.test(this.env.INSTABOX_API_URL ?? ""))
+            return info;
+          // A concurrent request for control sees the starting Run after the insert.
+          // Check on both sides of that insert so neither can miss the other.
+          const check = async () => {
+            if (await (await this.hub()).computerReserved(info.computerId))
+              throw new ExecutorError("no_executor", "Give back control before you start a Run.");
+          };
+          await check();
+          return {
+            ...info,
+            confirm: async () => {
+              await check();
+              await info.confirm();
+            },
+          };
         },
         executor: async (id, pinnedFolder) => {
           const computer = await computerOf(id);
@@ -4296,6 +4312,12 @@ export class BotAgent extends Agent<HarnessEnv> {
       void this.keepAliveWhile(async () => {
         await Promise.all(stops);
       });
+  }
+
+  hasActiveComputerRun(targetId: string): boolean {
+    return this.coding()
+      .active()
+      .some((run) => run.executor === "computer" && run.computerId === targetId);
   }
 
   async listCodingRuns(limit: number | "active" = 50, computerId?: string) {

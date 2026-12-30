@@ -94,3 +94,53 @@ it("never opens a replacement target if the Bot assignment changed after selecti
   expect(open).not.toHaveBeenCalled();
   expect(screen.getByText("Session ended")).toBeTruthy();
 });
+
+it("drops control on frame loss and reconnects with a fresh View only grant", async () => {
+  vi.useFakeTimers();
+  const actions: string[] = [];
+  let sessions = 0;
+  const client = fakeClient({
+    getBotSettings: async () => ({ execution: "computer" }),
+    getComputers: async () => ({
+      computer: { computer: { id: "c", name: "Studio" }, capabilities: { screenView: true, screenInput: true } },
+    }),
+    screen: async (input: ScreenRequest) => {
+      actions.push(input.action);
+      if (input.action === "issue") return { kind: "grant", key: "grant" };
+      if (input.action === "disconnect") return { kind: "ended" };
+      if (input.action === "frame") throw new TypeError("offline");
+      sessions++;
+      return {
+        kind: "picture",
+        picture: "data:image/svg+xml,frame",
+        key: "session-" + sessions,
+        remaining: 900000,
+        control: sessions === 1 ? { kind: "idle", id: "old", seconds: 30 } : { kind: "view" },
+      };
+    },
+  });
+  await act(async () => {
+    render(
+      <Providers client={client}>
+        <NavigationProvider
+          value={{
+            pathname: "/chat/chief-of-staff",
+            hash: "",
+            search: { view: "screen" },
+            navigate: vi.fn(),
+            back: vi.fn(),
+          }}
+        >
+          <ScreenView bot="chief-of-staff" />
+        </NavigationProvider>
+      </Providers>,
+    );
+  });
+  expect(screen.getByText("Still there? Control ends in 30 seconds")).toBeTruthy();
+  expect(screen.getByText("Keep control")).toBeTruthy();
+  await act(async () => vi.advanceTimersByTimeAsync(1500));
+  expect(screen.queryByText("Give back")).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(1500));
+  expect(screen.getByText("Take control")).toBeTruthy();
+  expect(actions).toEqual(["issue", "connect", "frame", "disconnect", "issue", "connect"]);
+});

@@ -249,7 +249,11 @@ export async function computersView(userId: string, refresh = false): Promise<Co
   if (syntheticScreen())
     for (const box of sandboxes) {
       if (box.hasKey && box.computer && box.status === "running")
-        box.capabilities = { ...box.capabilities, screenView: true };
+        box.capabilities = {
+          ...box.capabilities,
+          screenView: true,
+          screenInput: availableCapabilities({ screenInput: true }, env.DISABLED_COMPUTER_CAPABILITIES).screenInput,
+        };
     }
   return { desktops, computer, sandboxes };
 }

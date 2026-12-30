@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { type SessionInfo } from "./auth";
 import { findBot, botStub, hubStub } from "./bots";
 import { db, schema } from "./db";
-import { appOfRequest } from "./device-names";
+import { appOfRequest, nameOfApp } from "./device-names";
 import { env } from "./env";
 import { apiError, json } from "./http";
 
@@ -23,6 +23,7 @@ export async function handleScreen(request: Request, session: SessionInfo) {
   const { userId, sessionId } = session;
   if (input.surface !== (session.app ?? "web") || input.surface !== (appOfRequest(request.headers) ?? "web"))
     return denied();
+  let allowed = false;
   let account: string | undefined;
   // Disconnect must work even after revocation. It never delivers a picture.
   if (input.action !== "disconnect") {
@@ -42,6 +43,10 @@ export async function handleScreen(request: Request, session: SessionInfo) {
     )
       return denied();
     if (!syntheticScreen()) return denied();
+    allowed =
+      settings.policy.levels.write === "allow" &&
+      availableCapabilities({ screenInput: true }, env.DISABLED_COMPUTER_CAPABILITIES).screenInput;
+    if (!allowed && input.mode === "control") return denied();
     account = target.account;
   }
   const hub = await hubStub(userId);
@@ -51,8 +56,24 @@ export async function handleScreen(request: Request, session: SessionInfo) {
     const key = (await hub.listSecrets()).find((item) => item.name === name && item.available);
     if (key?.kind !== "instabox-key" || !bindingAllows(key.binding, env.INSTABOX_API_URL ?? "")) return denied();
   }
-  const result = await hub.screen({ ...input, userId, sessionId });
+  const device = nameOfApp(input.surface, request.headers.get("user-agent") ?? "");
+  const result = await hub.screen({ ...input, userId, sessionId, device, allowed });
   if (!result) return denied();
+  // Reserve before checking every Bot, including those that are being removed.
+  // The client only gets the single-use grant after all checks succeed.
+  if (result.kind === "grant" && input.mode === "control") {
+    let busy = true;
+    try {
+      const bots = await db.select({ id: schema.bots.id }).from(schema.bots).where(eq(schema.bots.userId, userId));
+      const conflicts = await Promise.all(
+        bots.map(async (bot) => (await botStub(userId, bot.id)).hasActiveComputerRun(input.targetId)),
+      );
+      busy = conflicts.some(Boolean);
+    } finally {
+      if (busy) await hub.cancelScreenGrant(result.key);
+    }
+    if (busy) return json({ kind: "busy" });
+  }
   const response = json(result);
   response.headers.set("Cache-Control", "private, no-store");
   return response;
