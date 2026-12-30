@@ -44,6 +44,26 @@ describe("OAuthStates", () => {
     expect(states.consume("never123")).toBe(false);
   });
 
+  it("keeps MCP states separate from browser links, other servers and expired attempts", () => {
+    let now = 0;
+    const first = new OAuthStates(api, () => now);
+    const second = new OAuthStates("https://second.example");
+    const state = `app.11111111-1111-4111-8111-111111111111.${"s".repeat(43)}`;
+    const link =
+      "https://vendor.example/authorize?" + new URLSearchParams({ state, redirect_uri: api + "/api/mcp/callback" });
+    first.remember(link);
+    expect(first.consumeMcp(state)).toBe(false);
+    first.rememberMcp(link);
+    second.rememberMcp(link);
+    expect(second.consumeMcp(state)).toBe(false);
+    expect(first.consume(state)).toBe(false);
+    expect(first.consumeMcp(state)).toBe(true);
+    expect(first.consumeMcp(state)).toBe(false);
+    first.rememberMcp(link);
+    now = OAUTH_STATE_TTL_MS;
+    expect(first.consumeMcp(state)).toBe(false);
+  });
+
   it("rejects an expired state", () => {
     let now = 0;
     const states = new OAuthStates(api, () => now);

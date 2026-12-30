@@ -175,8 +175,12 @@ impl Bridge {
                 b.on_runner(out);
             }
         });
-        *bridge.runner.lock().unwrap() =
-            Some(Runner::new(bridge.cfg.locator.clone(), bridge.folders.clone(), sink));
+        *bridge.runner.lock().unwrap() = Some(Runner::for_server(
+            bridge.cfg.locator.clone(),
+            bridge.folders.clone(),
+            sink,
+            &bridge.cfg.api_origin,
+        ));
         bridge
     }
 
