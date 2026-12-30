@@ -140,8 +140,16 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
   }
 
   async getDesktop(desktopId: string) {
+    // The daemon reports its host name. Runs and Approvals use the name in Settings.
+    const userId = await this.userId();
+    if (!userId) return null;
+    const saved = await this.env.DB.prepare(
+      "SELECT name FROM desktops WHERE id = ?1 AND user_id = ?2 AND revoked_at IS NULL",
+    )
+      .bind(desktopId, userId)
+      .first<{ name: string }>();
     const desktop = this.core.getDesktop(desktopId);
-    return desktop ? this.withDefaultFolder(desktop) : null;
+    return saved && desktop ? this.withDefaultFolder({ ...desktop, name: saved.name }) : null;
   }
   private async withDefaultFolder(d: import("@duckbot/domain").DesktopView) {
     const folder = await this.ctx.storage.get<string>("folder:" + d.id);
