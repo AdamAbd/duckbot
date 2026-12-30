@@ -211,3 +211,10 @@ An earlier Worker ignores these switches.
 The value `1` means off. The value `2` means removed. A missing value keeps the installed Coding Agent on.
 The same column saves a revision for each Coding Agent. An earlier Worker cannot enforce removal.
 Run `vp run web#e2e e2e/installed-agents.e2e.ts` to check Add and Remove.
+
+## Bot Copies
+
+Apply D1 migration `0020_bot_copies` before the Worker update.
+The unique index on `bots.user_id` and `bots.copy_of` permits one Bot Copy per User and link.
+A closed link does not remove an existing Bot Copy.
+Run `vp run web#e2e e2e/copy-bot.e2e.ts` to check two accounts.

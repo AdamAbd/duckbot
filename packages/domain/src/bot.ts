@@ -1,5 +1,6 @@
 import { SandboxAccount, SandboxFolder, type DesktopView, type ComputerView } from "./coding";
 import { z } from "zod";
+import { Skill } from "./capabilities";
 import { BrainOverrides, interactiveBrain, type ModelSlots } from "./brain";
 import { Id, Slug, Timestamp } from "./ids";
 import { DreamingSettings } from "./memory";
@@ -19,6 +20,7 @@ export const Bot = z.object({
   slug: Slug,
   name: z.string().min(1).max(80),
   role: BotRole,
+  isCopy: z.boolean().optional(),
   description: z.string().max(500).default(""),
   status: z.enum(["active", "paused"]).default("active"),
   /** M5: `duckvatar` character (one of the three exported ducks). */
@@ -31,9 +33,15 @@ export const Bot = z.object({
 });
 export type Bot = z.infer<typeof Bot>;
 
+export const SharedSkill = Skill.pick({ name: true, slug: true, repo: true, path: true, commitSha: true }).extend({
+  source: z.enum(["github", "skills.sh"]),
+});
+export type SharedSkill = z.infer<typeof SharedSkill>;
+
 /** Per-Bot settings (Bot Panel). Stored in the `BotAgent` DO. */
 export const BotSettings = z.object({
   brain: BrainOverrides.default({}),
+  copy: z.object({ apps: z.array(z.string()), skills: z.array(SharedSkill) }).optional(),
   policy: Policy,
   heartbeat: HeartbeatSettings,
   runLimit: RunLimit,

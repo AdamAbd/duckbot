@@ -25,6 +25,8 @@ import {
   AddMcpServerInput,
   AddVendorInput,
   AppCatalogItem,
+  APP_CATALOG,
+  SharedSkill,
   AppConnection,
   AppDetails,
   AppConnectLink,
@@ -351,18 +353,24 @@ const AccountPictureResponse = z.object({ picture: z.uuid().nullable() });
 /** Every HTTP route the Worker implements in this wave. */
 export const SharedBot = Bot.pick({ name: true, character: true }).extend({
   instructions: z.string(),
-  skills: z.array(
-    Skill.pick({ name: true, slug: true, repo: true, path: true, commitSha: true }).extend({
-      source: z.enum(["github", "skills.sh"]),
-    }),
-  ),
+  apps: z.array(z.string()).optional(),
+  skills: z.array(SharedSkill),
   routines: z.array(Routine.pick({ title: true, prompt: true, schedule: true, timezone: true })),
 });
 export const ShareId = z.string().regex(/^[a-f0-9]{64}$/);
 const ShareLink = z.object({ id: ShareId, url: z.string(), copies: z.number().int().nonnegative() });
+const requestedApps = z
+  .array(z.string().refine((id) => APP_CATALOG.some((app) => app.toolkit === id)))
+  .max(100)
+  .optional();
 export const ShareInput = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("check") }),
-  z.object({ action: z.literal("publish"), revision: ShareId, remove: z.array(z.string().max(120)).max(500) }),
+  z.object({ action: z.literal("check"), apps: requestedApps }),
+  z.object({
+    action: z.literal("publish"),
+    apps: requestedApps,
+    revision: ShareId,
+    remove: z.array(z.string().max(120)).max(500),
+  }),
   z.object({ action: z.literal("stop"), id: ShareId }),
 ]);
 const ShareResult = z.discriminatedUnion("action", [
@@ -388,6 +396,13 @@ export const API = {
     body: ShareInput,
     response: ShareResult,
     summary: "Check a Bot, share a fixed version or stop sharing.",
+  }),
+  addCopy: route({
+    method: "POST",
+    path: "/api/share/:id",
+    body: z.strictObject({ name: Bot.shape.name.optional() }),
+    response: Bot,
+    summary: "Add the fixed version once for the signed-in User.",
   }),
   readShare: route({
     method: "GET",

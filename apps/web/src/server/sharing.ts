@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { SharedBot, ShareId, type RouteBody } from "@duckbot/data";
-import { and, eq, isNull } from "drizzle-orm";
-import { botBySlug, findBot, hubStub } from "./bots";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { botBySlug, botStub, findBot, hubStub, leastUsedTint, toBot } from "./bots";
+import { slugify } from "@duckbot/domain";
 import { publicOrigin } from "./control-plane-config";
 import { db, schema } from "./db";
 import { json, apiError } from "./http";
@@ -41,6 +42,7 @@ export async function changeShare(userId: string, slug: string, input: RouteBody
   ]);
   const review = await hub.reviewBotShare(
     {
+      ...(input.apps?.length ? { apps: [...new Set(input.apps)] } : {}),
       name: bot.name,
       character: bot.character,
       instructions: settings.instructions,
@@ -71,22 +73,86 @@ export async function changeShare(userId: string, slug: string, input: RouteBody
   return noStore(json({ action: "saved", link: link(saved) }));
 }
 
+function liveShare(id: string) {
+  return db
+    .select({ snapshot: botShares.snapshot })
+    .from(botShares)
+    .innerJoin(bots, eq(bots.id, botShares.botId))
+    .innerJoin(schema.user, eq(schema.user.id, bots.userId))
+    .where(
+      and(
+        eq(botShares.id, id),
+        isNull(bots.deletingAt),
+        isNull(schema.user.deletionAt),
+        isNull(schema.user.deletionStartedAt),
+      ),
+    );
+}
+
+const closed = () => noStore(apiError("not_found", "This link is closed."));
+
 export async function readShare(id: string) {
-  const row = ShareId.safeParse(id).success
-    ? await db
-        .select({ snapshot: botShares.snapshot })
-        .from(botShares)
-        .innerJoin(bots, eq(bots.id, botShares.botId))
-        .innerJoin(schema.user, eq(schema.user.id, bots.userId))
-        .where(
-          and(
-            eq(botShares.id, id),
-            isNull(bots.deletingAt),
-            isNull(schema.user.deletionAt),
-            isNull(schema.user.deletionStartedAt),
-          ),
-        )
-        .get()
-    : null;
-  return noStore(row ? json(SharedBot.parse(JSON.parse(row.snapshot))) : apiError("not_found", "This link is closed."));
+  const row = ShareId.safeParse(id).success ? await liveShare(id).get() : null;
+  return row ? noStore(json(SharedBot.parse(JSON.parse(row.snapshot)))) : closed();
+}
+
+/** Only the fixed version crosses the account boundary. The new Bot is private until the batch succeeds. */
+export async function addCopy(userId: string, id: string, input: RouteBody<"addCopy">) {
+  if (!ShareId.safeParse(id).success) return closed();
+  const owner = db
+    .select({ botId: sql<string>`'bot_' || lower(hex(randomblob(16)))` })
+    .from(schema.user)
+    .where(and(eq(schema.user.id, userId), isNull(schema.user.deletionStartedAt), isNull(schema.user.deletionAt)));
+  const own = () =>
+    db
+      .select()
+      .from(bots)
+      .where(and(eq(bots.userId, userId), eq(bots.copyOf, id)))
+      .get();
+  const [row, account, existing] = await Promise.all([liveShare(id).get(), owner.get(), own()]);
+  if (!row || !account) return closed();
+  const conflict = () => apiError("conflict", "Could not add this Bot. Open the link again.");
+  if (existing) return existing.deletingAt ? conflict() : noStore(json(toBot(existing)));
+  const version = SharedBot.parse(JSON.parse(row.snapshot));
+  const { botId } = account;
+  const name = input.name?.trim() || version.name;
+  const slug = (slugify(name).slice(0, 48).replace(/-+$/, "") || "bot") + "-" + botId.slice(-10);
+  const stub = await botStub(userId, botId);
+  try {
+    await stub.configureCopy({
+      name,
+      instructions: version.instructions,
+      skills: version.skills,
+      apps: version.apps ?? [],
+      routines: version.routines,
+    });
+    // The ID is mandatory. A closed or changed link aborts this batch before the copy count changes.
+    const [added] = await db.batch([
+      db
+        .insert(bots)
+        .values({
+          id: sql<string>`CASE WHEN (${liveShare(id)}) = ${row.snapshot} AND EXISTS (${owner}) THEN ${botId} END`,
+          userId,
+          slug,
+          name,
+          role: "specialist",
+          character: version.character,
+          copyOf: id,
+          tint: leastUsedTint(userId),
+        })
+        .onConflictDoNothing()
+        .returning(),
+      db
+        .update(botShares)
+        .set({ copies: sql`${botShares.copies}+1` })
+        .where(and(eq(botShares.id, id), sql`EXISTS(SELECT 1 FROM bots WHERE id=${botId} AND user_id=${userId})`)),
+    ]);
+    if (added[0]) return noStore(json(toBot(added[0]), 201));
+  } catch {
+    // A lost D1 reply can mean that it committed. Check ownership before removing a staged object.
+  }
+  const saved = await own();
+  if (saved?.id !== botId) await stub.eraseForAccount();
+  if (saved && !saved.deletingAt) return noStore(json(toBot(saved)));
+  return (await liveShare(id).get()) ? conflict() : closed();
 }

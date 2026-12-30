@@ -7,11 +7,11 @@ import {
   type RouteBody,
   type RouteResponse,
 } from "@duckbot/data";
-import type { Bot } from "@duckbot/domain";
+import { APP_CATALOG, appName, type Bot } from "@duckbot/domain";
 import { ActionDialog, Box, Button, Icon, ListCard, ListRow, SectionHeader, copyText, toast } from "@duckbot/ui";
 import { BookOpen, Link, ShieldCheck, Share, UserRound, X, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { NotReady } from "../parts";
+import { NotReady, SearchField } from "../parts";
 
 type Check = Extract<RouteResponse<"changeShare">, { action: "check" }>;
 type Issue = Check["issues"][number];
@@ -88,6 +88,13 @@ function ShareDialog({
   const enabled = skills.data?.filter(
     (skill) => skill.source !== "upload" && !settings.data?.disabledSkills.includes(skill.slug),
   );
+  const [search, setSearch] = useState("");
+  const [apps, setApps] = useState<string[]>([]);
+  const options = search.trim()
+    ? APP_CATALOG.filter(
+        (app) => app.name.toLowerCase().includes(search.trim().toLowerCase()) && !apps.includes(app.toolkit),
+      ).slice(0, 5)
+    : [];
   const [review, setReview] = useState<Check>();
   const [removed, setRemoved] = useState<string[]>([]);
   const [phase, setPhase] = useState<"idle" | "checking" | "saving">("idle");
@@ -107,7 +114,7 @@ function ShareDialog({
     setError(undefined);
     setPhase(body.action === "check" ? "checking" : "saving");
     try {
-      const result = await api.changeShare(bot.slug, body);
+      const result = await api.changeShare(bot.slug, body.action !== "stop" && apps.length ? { ...body, apps } : body);
       if (cancelled.current) return;
       if (result.action === "saved") {
         refresh();
@@ -224,6 +231,49 @@ function ShareDialog({
                 }
               />
             </ListCard>
+          </Box>
+          <Box className="flex flex-col gap-2">
+            <SectionHeader title="Apps this Bot needs (optional)" />
+            <SearchField placeholder="Find an App" value={search} onChange={setSearch} />
+            {apps.length || options.length ? (
+              <ListCard>
+                {apps.map((app) => (
+                  <ListRow
+                    key={app}
+                    title={appName(app)}
+                    actions={
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={checking}
+                        onClick={() => setApps(apps.filter((item) => item !== app))}
+                      >
+                        Remove
+                      </Button>
+                    }
+                  />
+                ))}
+                {options.map((app) => (
+                  <ListRow
+                    key={app.toolkit}
+                    title={app.name}
+                    actions={
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={checking}
+                        onClick={() => {
+                          setApps([...apps, app.toolkit]);
+                          setSearch("");
+                        }}
+                      >
+                        Add
+                      </Button>
+                    }
+                  />
+                ))}
+              </ListCard>
+            ) : null}
           </Box>
           <Box className="flex flex-col gap-2">
             <SectionHeader title="Never shared" />

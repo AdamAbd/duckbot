@@ -64,30 +64,34 @@ export function YourBotsPage({ params, open }: SettingsPageProps) {
         </Box>
       )}
       {matches.length ? (
-        <Box className="flex flex-col gap-2">
-          <SectionHeader title="Made by you" />
-          <ListCard>
-            {matches.map((bot) => (
-              <ListRow
-                key={bot.id}
-                media={<DuckAvatar character={botCharacter(bot)} size={40} />}
-                title={bot.name}
-                description={bot.description}
-                chevron
-                onSelect={() => open({ bot: bot.slug, q })}
-              />
-            ))}
-          </ListCard>
-        </Box>
+        [false, true].map((copy) => {
+          const group = matches.filter((bot) => !!bot.isCopy === copy);
+          if (!group.length && (query || !copy)) return null;
+          return (
+            <Box key={String(copy)} className="flex flex-col gap-2">
+              <SectionHeader title={copy ? "Added from others" : "Made by you"} />
+              {group.length ? (
+                <ListCard>
+                  {group.map((bot) => (
+                    <ListRow
+                      key={bot.id}
+                      media={<DuckAvatar character={botCharacter(bot)} size={40} />}
+                      title={bot.name}
+                      description={bot.description}
+                      chevron
+                      onSelect={() => open({ bot: bot.slug, q })}
+                    />
+                  ))}
+                </ListCard>
+              ) : (
+                <Text className="text-sm text-muted-foreground">Copies of Bots from other people appear here.</Text>
+              )}
+            </Box>
+          );
+        })
       ) : (
         <InlineEmpty title="No Bots found" description="Try another name." />
       )}
-      {!q.trim() ? (
-        <Box className="flex flex-col gap-2">
-          <SectionHeader title="Added from others" />
-          <Text className="text-sm text-muted-foreground">Copies of Bots from other people appear here.</Text>
-        </Box>
-      ) : null}
     </Box>
   );
 }

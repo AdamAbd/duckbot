@@ -651,6 +651,7 @@ export const SkillFileText = z.object({
 export type SkillFileText = z.infer<typeof SkillFileText>;
 
 export const InstallSkillInput = z.object({
+  copyBot: Slug.optional(),
   reviewId: Id,
   /** The User confirmed `replacesSource` of the review. Without it, a different source does not install. */
   confirmSourceChange: z.boolean().optional(),
