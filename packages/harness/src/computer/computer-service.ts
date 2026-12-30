@@ -113,9 +113,13 @@ export class ComputerService {
       }
     }
     const saved = await this.d.kv
-      .get<{ computerId: string; agents: DetectedAgent[]; checkedAt: string }>(this.agentsKey(), "json")
+      .get<{ computerId?: string; agents: DetectedAgent[]; checkedAt: string }>(this.agentsKey(), "json")
       .catch(() => null);
-    const cached = row && saved?.computerId === row.id ? saved : null;
+    // Older checks lack an ID. Never use a check from before this link.
+    const cached =
+      row && saved && (saved.computerId ? saved.computerId === row.id : Date.parse(saved.checkedAt) > row.created_at)
+        ? saved
+        : null;
     const folders = row ? folderList(row) : [];
     return {
       account: this.d.account ?? "PRIMARY",

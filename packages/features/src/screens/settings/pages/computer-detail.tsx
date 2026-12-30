@@ -89,7 +89,7 @@ export function ComputerDetail({ params, open }: SettingsPageProps) {
     );
   const back = () => open({}, { replace: true });
   const removal = desktop ? revoke : cloud;
-  const target = desktop ? { desktop: desktop.id } : { computer: box!.computer!.id };
+  const target: SettingsPageProps["params"] = desktop ? { desktop: desktop.id } : { computer: box!.computer!.id };
   return (
     <Details
       removing={params["remove"] === "1"}
@@ -112,7 +112,7 @@ export function ComputerDetail({ params, open }: SettingsPageProps) {
       onEdit={(editing) =>
         open(
           {
-            ...(desktop ? { desktop: desktop.id } : { computer: box!.computer!.id }),
+            ...target,
             ...(editing ? { edit: "name" } : {}),
           },
           { replace: true },

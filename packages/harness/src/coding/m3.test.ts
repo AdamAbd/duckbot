@@ -376,7 +376,7 @@ describe("M3 Bridge: Pairing and device auth", () => {
       mode: "interactive",
     });
     expect(await t.relay.revoke(id)).toBe(true);
-    expect((await t.manager.waitFor(run.id)).status).toBe("failed");
+    expect((await t.manager.waitFor(run.id)).status).toBe("cancelled");
     expect(await t.relay.command(id, "agents.detect", {})).toMatchObject({ ok: false, error: { code: "offline" } });
     await expect(
       t.manager.start({ kind: "coding-agent", agent: "codex", prompt: "B", mode: "interactive" }),
@@ -845,9 +845,9 @@ describe("M22-12: the computer of a Run and its Approval", () => {
     const { t, id } = await desktop();
     const run = await t.manager.start({ ...start, prompt: "Read [ask]" });
     const approval = await firstApproval(t);
-    t.manager.removeComputer("another");
+    expect(t.manager.removeComputer("another")).toHaveLength(0);
     expect(t.approvals.get(approval.id)?.status).toBe("pending");
-    t.manager.removeComputer(id);
+    expect(t.manager.removeComputer(id)).toHaveLength(0);
     expect(t.approvals.get(approval.id)?.status).toBe("denied");
     const before = t.events.length;
     await t.manager.output(run.id, { type: "text", text: "late" });
@@ -860,7 +860,7 @@ describe("M22-12: the computer of a Run and its Approval", () => {
     const { t, id } = await desktop();
     const run = await t.manager.start({ ...start, prompt: "Check files [slow]" });
     const creating = t.manager.permission(run.id, { requestId: "ask", tool: "Bash", summary: "Check files" });
-    t.manager.removeComputer(id);
+    expect(t.manager.removeComputer(id)).toHaveLength(0);
     await creating;
     expect(t.approvals.list("pending")).toEqual([]);
     expect(t.approvals.list("denied")).toHaveLength(1);

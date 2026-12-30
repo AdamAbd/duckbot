@@ -33,6 +33,13 @@ beforeAll(async () => {
   await api.updateBotSettings(COS, { execution: "desktop", desktopId, workingFolder: repo });
   await api.updatePolicy(COS, { preset: "act-freely" });
   await api.saveSecret({
+    name: "ANTHROPIC_API_KEY",
+    kind: "tool",
+    vendor: null,
+    binding: { host: "api.anthropic.com", header: "x-api-key", scheme: "" },
+    value: `sk-ant-e2e-${crypto.randomUUID()}`,
+  });
+  await api.saveSecret({
     name: "INSTABOX_API_KEY",
     kind: "instabox-key",
     vendor: null,
