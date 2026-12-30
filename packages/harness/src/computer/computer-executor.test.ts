@@ -122,3 +122,40 @@ it("refuses a symlink before creating a folder outside the Bot directory", async
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+it("discards the final output of an unlinked Computer before the Bot receives the removal", async () => {
+  const done = vi.fn(async () => {});
+  const output = vi.fn(async () => {});
+  let loop: Promise<void> | undefined;
+  const client = new InstaboxClient({
+    apiKey: "fake",
+    fetch: async () =>
+      Response.json({ exitCode: 0, stdout: "X:0\n" + btoa("late\n"), timedOut: false, truncated: false }),
+  });
+  const executor = new ComputerExecutor({
+    client,
+    machineId: "m_1",
+    botId: "bot_1",
+    linked: async () => false,
+    sink: { done, output, permission: async () => {} },
+    keepAlive: (fn) => {
+      loop = fn();
+    },
+  });
+  await executor.start({
+    runId: "run_removed",
+    kind: "terminal",
+    agent: null,
+    prompt: "echo late",
+    mode: "interactive",
+    projectDir: null,
+    branch: null,
+    budgetSeconds: 30,
+    auth: "api_key",
+    secretEnv: {},
+    env: {},
+  });
+  await loop;
+  expect(output).not.toHaveBeenCalled();
+  expect(done).toHaveBeenCalledExactlyOnceWith("run_removed", expect.objectContaining({ status: "cancelled" }));
+});

@@ -1,4 +1,6 @@
 import {
+  useComputerAction,
+  useRevokeDesktop,
   useActiveCodingRuns,
   useBots,
   useComputers,
@@ -17,6 +19,7 @@ import {
   type ComputerView,
 } from "@duckbot/domain";
 import {
+  ActionDialog,
   Box,
   Button,
   DetailHeader,
@@ -42,7 +45,7 @@ import { DESKTOP_SYSTEM, InstaboxSection, presenceText } from "../../computer/co
 import { DesktopFolders, folderRow } from "../../computer/desktop-folders";
 import { useOneClick } from "../../computer/one-click";
 import { useTimezone } from "../../desk/shared";
-import { NotReady, errorMessage } from "../parts";
+import { ErrorState, NotReady, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { InstaboxKeyDialog } from "./vault";
 
@@ -71,6 +74,10 @@ function Stop({ bot, run }: { bot: Bot; run: CodingRun }) {
 
 export function ComputerDetail({ params, open }: SettingsPageProps) {
   const computers = useComputers();
+  const cloud = useComputerAction();
+  const revoke = useRevokeDesktop();
+  const removeCloud = useOneClick(cloud);
+  const removeDesktop = useOneClick(revoke);
   const view = computers.data;
   if (!view) return <NotReady queries={[computers]} />;
   const desktop = view.desktops.find((d) => d.id === params["desktop"]);
@@ -83,18 +90,33 @@ export function ComputerDetail({ params, open }: SettingsPageProps) {
         </Button>
       </InlineEmpty>
     );
+  const back = () => open({}, { replace: true });
+  const removal = desktop ? revoke : cloud;
+  const target: SettingsPageProps["params"] = desktop ? { desktop: desktop.id } : { computer: box!.computer!.id };
   return (
     <Details
-      key={desktop?.id ?? box?.computer?.id}
+      removing={params["remove"] === "1"}
+      onRemove={(show) => {
+        removal.reset();
+        open(show ? { ...target, remove: "1" } : target, { replace: true });
+      }}
+      pending={removal.isPending}
+      error={removal.error ? errorMessage(removal.error) : null}
+      confirm={() =>
+        desktop
+          ? removeDesktop(desktop.id, back)
+          : removeCloud({ action: "remove", computerId: box!.computer!.id, account: box!.account ?? "PRIMARY" }, back)
+      }
+      key={`${desktop?.id ?? box?.computer?.id}-${params["remove"] === "1"}`}
       desktop={desktop}
       box={box}
       view={view}
       open={open}
-      editing={params["edit"] === "name"}
+      editing={params["edit"] === "name" && params["remove"] !== "1"}
       onEdit={(editing) =>
         open(
           {
-            ...(desktop ? { desktop: desktop.id } : { computer: box!.computer!.id }),
+            ...target,
             ...(editing ? { edit: "name" } : {}),
           },
           { replace: true },
@@ -110,12 +132,30 @@ type DetailsProps = {
   desktop: DesktopView | undefined;
   box: ComputerView | undefined;
   view: ComputersView;
+  removing: boolean;
+  onRemove: (show: boolean) => void;
+  pending: boolean;
+  error: string | null;
+  confirm: () => void;
   editing: boolean;
   onEdit: (editing: boolean) => void;
   retry: () => Promise<unknown>;
 };
 
-function Details({ open, desktop, box, view, retry, editing, onEdit }: DetailsProps) {
+function Details({
+  open,
+  desktop,
+  box,
+  view,
+  retry,
+  editing,
+  onEdit,
+  removing,
+  onRemove,
+  pending,
+  error,
+  confirm,
+}: DetailsProps) {
   const bots = useBots();
   const slots = useModelSlots();
   const slugs = bots.data?.map((b) => b.slug) ?? [];
@@ -124,7 +164,10 @@ function Details({ open, desktop, box, view, retry, editing, onEdit }: DetailsPr
   const local = useBridge();
   const zone = useTimezone();
   const [fix, setFix] = useState(false);
-  if (!bots.data || lists.some((list) => !list.data)) return <NotReady queries={[bots, ...lists]} />;
+  const unavailable = removing && lists.find((list) => list.isError || list.isPaused);
+  if (unavailable) return <ErrorState error={unavailable.error} onRetry={() => unavailable.refetch()} />;
+  if (!bots.data || lists.some((list) => !list.data || (removing && !list.isFetchedAfterMount)))
+    return <NotReady queries={[bots, ...lists]} />;
   const account = box?.account ?? "PRIMARY";
   const machine = desktop ?? box!.computer!;
   const runs = lists.flatMap((list, i) =>
@@ -191,10 +234,45 @@ function Details({ open, desktop, box, view, retry, editing, onEdit }: DetailsPr
             />
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => onEdit(true)}>Name and color</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onRemove(true)}>
+                Remove{runs.length ? " · Stops " + runs.length + (runs.length === 1 ? " Run" : " Runs") : ""}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         }
       />
+      {removing ? (
+        <ActionDialog
+          open
+          danger
+          wide
+          onOpenChange={onRemove}
+          title={`Remove ${machine.name}?`}
+          description={
+            desktop
+              ? "It loses access now. Files stay on it. You can pair it again."
+              : "Duck Bot loses access now. The Computer and its files stay at Instabox. Your key stays in Vault."
+          }
+          primaryAction={{
+            label: runs.length ? "Stop Runs and remove" : "Remove",
+            loading: pending,
+            loadingLabel: "Removing…",
+            onAction: confirm,
+          }}
+          error={error}
+        >
+          {runs.length ? (
+            <ListSection
+              items={runs.map(({ bot, run }) => ({
+                id: run.id,
+                media: <DuckAvatar character={botCharacter(bot)} size={32} />,
+                title: bot.name,
+                description: `Stops: ${run.title || run.id}${run.status === "waiting" ? " · Waiting for Approval" : ""}`,
+              }))}
+            />
+          ) : null}
+        </ActionDialog>
+      ) : null}
       {editing ? <NameColorDialog view={view} id={machine.id} onClose={() => onEdit(false)} /> : null}
       {box ? <InstaboxSection view={box} checks={0} retry={retry} onAddKey={() => setFix(true)} detail /> : null}
       {fix ? <InstaboxKeyDialog account={account} onClose={() => setFix(false)} /> : null}

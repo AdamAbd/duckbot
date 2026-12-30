@@ -314,7 +314,7 @@ export class RelayCore {
     return this.listDesktops().find((d) => d.presence === "online")?.id ?? null;
   }
 
-  /** Unpair: drop the socket now and refuse every reconnect (4403). Active Runs end as failed. */
+  /** Unpair: drop the socket now and refuse every reconnect (4403). Active Runs stop. */
   async revoke(desktopId: string): Promise<boolean> {
     const d = this.device(desktopId);
     if (!d || d.revoked_at !== null) return false;
@@ -510,7 +510,7 @@ export class RelayCore {
     );
   }
 
-  /** Mark active Runs of a Desktop as failed (Desktop gone or revoked), except `keep`. */
+  /** Close active Runs of a Desktop (Desktop gone or revoked), except `keep`. */
   private async failRuns(desktopId: string, keep: Set<string> | null, code: string): Promise<void> {
     const rows = this.p.sql
       .exec("SELECT run_id, bot_name, started_at FROM runs WHERE desktop_id = ? AND ended_at IS NULL", desktopId)
@@ -527,7 +527,7 @@ export class RelayCore {
           payload: {
             runId,
             seq: 1,
-            status: "failed",
+            status: code === "revoked" ? "cancelled" : "failed",
             summary: code === "revoked" ? "The Desktop was removed" : "The Desktop went offline",
             durationMs: this.p.now() - Number(r.started_at),
           },

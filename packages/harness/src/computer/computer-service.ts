@@ -75,6 +75,15 @@ export class ComputerService {
     );
   }
 
+  /** Unlink the exact Computer. Its machine, files and key stay with the User. */
+  async remove(id: string): Promise<boolean> {
+    const result = await this.d.db
+      .prepare("DELETE FROM computers WHERE user_id=?1 AND account=?2 AND id=?3")
+      .bind(this.d.userId, this.d.account ?? "PRIMARY", id)
+      .run();
+    return result.meta.changes > 0;
+  }
+
   private async setStatus(id: string, status: string): Promise<void> {
     await this.d.db.prepare("UPDATE computers SET status = ?1 WHERE id = ?2").bind(status, id).run();
   }
@@ -105,9 +114,14 @@ export class ComputerService {
         problem = isKeyRejected(error) ? "key_rejected" : "unreachable";
       }
     }
-    const cached = await this.d.kv
-      .get<{ agents: DetectedAgent[]; checkedAt: string }>(this.agentsKey(), "json")
+    const saved = await this.d.kv
+      .get<{ computerId?: string; agents: DetectedAgent[]; checkedAt: string }>(this.agentsKey(), "json")
       .catch(() => null);
+    // Older checks lack an ID. Never use a check from before this link.
+    const cached =
+      row && saved && (saved.computerId ? saved.computerId === row.id : Date.parse(saved.checkedAt) > row.created_at)
+        ? saved
+        : null;
     const folders = row ? folderList(row) : [];
     return {
       account: this.d.account ?? "PRIMARY",
@@ -288,7 +302,10 @@ export class ComputerService {
       throw new Error("[conflict] The Computer could not check Coding Agents. Try again.");
     }
     const agents = parseDetect(res.stdout) as DetectedAgent[];
-    await this.d.kv.put(this.agentsKey(), JSON.stringify({ agents, checkedAt: new Date(this.now()).toISOString() }));
+    await this.d.kv.put(
+      this.agentsKey(),
+      JSON.stringify({ computerId: running.computerId, agents, checkedAt: new Date(this.now()).toISOString() }),
+    );
     return this.view();
   }
 

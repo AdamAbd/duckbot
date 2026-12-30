@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import { SettingsHost } from "../settings-host";
 import { BOT, MemoryNavigation, NOW, Providers, fakeClient, stubDom } from "../test-utils";
@@ -164,6 +164,15 @@ it("opens Name and color from the Computer menu", async () => {
   expect(href.current).toContain("computer=cmp_1&edit=name");
 });
 
+it("lists the Runs of this computer and returns to details on Cancel", async () => {
+  const { href } = open("&desktop=dsk_1&remove=1");
+  expect(await screen.findByRole("button", { name: "Stop Runs and remove" })).toBeTruthy();
+  expect(screen.getByText("Stops: Check links")).toBeTruthy();
+  expect(screen.queryByText(/Other|Failed/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(href.current).toBe("/desk?settings=computers&desktop=dsk_1"));
+});
+
 it("keeps a running Bot in the confirmation and opens the options for this computer", async () => {
   const { href, computerAction, stopCodingRun } = open("&desktop=dsk_1", "online", false, true);
   const control = await screen.findByRole("switch", { name: "Codex" });
@@ -178,4 +187,25 @@ it("keeps a running Bot in the confirmation and opens the options for this compu
   expect(href.current).toContain("agent=codex");
   expect(href.current).toContain("computer=dsk_1");
   expect(stopCodingRun).not.toHaveBeenCalled();
+});
+
+it("keeps the Computer visible and sends one removal while the answer is pending", async () => {
+  const { computerAction } = open("&computer=cmp_1&remove=1");
+  let finish!: () => void;
+  computerAction.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({});
+      }),
+  );
+  const remove = await screen.findByRole("button", { name: "Remove" });
+  act(() => {
+    remove.click();
+    remove.click();
+  });
+  expect(await screen.findByRole("button", { name: "Removing…" })).toBeTruthy();
+  expect(screen.getByText("Remove Remote?")).toBeTruthy();
+  expect(computerAction).toHaveBeenCalledExactlyOnceWith({ action: "remove", account: "PRIMARY", computerId: "cmp_1" });
+  finish();
+  await waitFor(() => expect(screen.queryByText("Remove Remote?")).toBeNull());
 });

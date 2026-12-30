@@ -148,14 +148,14 @@ M3 (Desktops, Computer, Coding Agents). Wire protocol of the Desktop daemon: `do
 | Client method | Route | Purpose |
 |---|---|---|
 | `getComputers` | `GET /api/computers` | Desktops (presence, detected Coding Agents, read-only folders) and the Computer (`?refresh=1` asks Instabox now). |
-| `computerAction` | `POST /api/computers` | Use `create`, `wake`, `pause`, or `detect` in `action`. Use `{ action: "attach", machine: "<name-or-id>" }` to link an existing Computer. For a Coding Agent switch, send `{ action: "agent", id, agent, enabled }`. Use the Desktop or Computer ID. For folders, send `account`, `folder`, and the action `add-folder`, `folder`, or `remove-folder`. For a change, `previous` identifies the old path. Without it, the change applies to the default. |
+| `computerAction` | `POST /api/computers` | Use `create`, `wake`, `pause`, or `detect` in `action`. Use `{ action: "attach", machine: "<name-or-id>" }` to link an existing Computer. For a Coding Agent switch, send `{ action: "agent", id, agent, enabled }`. Use the Desktop or Computer ID. To unlink a Computer, send `{ action: "remove", account, computerId }`. Its Runs stop. Its files stay at Instabox. For folders, send `account`, `folder`, and the action `add-folder`, `folder`, or `remove-folder`. For a change, `previous` identifies the old path. Without it, the change applies to the default. |
 | `editComputer` | `PATCH /api/computers` | Save the name and color of a Desktop or Computer. Use `kind`, `id`, `name`, and `color`. |
 | `listDesktops` / `getDesktop` | `GET /api/desktops`, `GET /api/desktops/:desktopId` | Paired Desktops. |
 | `autoPairDesktop` | `POST /api/desktops` | Automatic Pairing from a signed-in Desktop (bearer). `201`, or `200` for a key that is already paired. |
 | `startDesktopPairing` / `pollDesktopPairing` | `POST /api/desktops/pairing`, `GET /api/desktops/pairing/:pairingId` | Daemon side, no auth: show a code, poll for `pending` / `paired` / `expired`. |
 | `confirmDesktopPairing` | `POST /api/desktops/pairing/confirm` | Web confirms the code. Errors `invalid_code` (400), `expired_code` (410), `rate_limited` (429, 5 wrong codes in 10 minutes). |
 | `detectDesktopAgents` | `POST /api/desktops/:desktopId/detect` | Install and sign-in state of Claude Code, Codex, `agy`. Login tokens are never read. |
-| `revokeDesktop` | `DELETE /api/desktops/:desktopId` | Unpair. The relay closes the socket (4403) and refuses reconnects. |
+| `revokeDesktop` | `DELETE /api/desktops/:desktopId` | Unpair. The relay closes the socket (4403) and refuses reconnects. Each Bot stops its Runs on this Desktop and closes their pending Approvals. |
 | `listCodingRuns` / `startCodingRun` | `GET` / `POST /api/bots/:bot/coding-runs` | Coding Agent Runs. Every Run records agent, auth source, Desktop or Computer, worktree, branch. |
 | `getCodingRun` | `GET /api/bots/:bot/coding-runs/:id` | One Run with stored (redacted) output. |
 | `stopCodingRun` | `POST /api/bots/:bot/coding-runs/:id/stop` | Stop one Run (within 5 seconds). `POST /api/runs/pause-all` stops every Run. |
