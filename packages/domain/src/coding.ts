@@ -242,6 +242,20 @@ export type ComputerColor = z.infer<typeof ComputerColor>;
 /** Absent: an older server, or a color of a newer one. */
 const computerColor = ComputerColor.optional().catch(undefined);
 
+export const ComputerName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[^\p{Cc}]+$/u);
+export const EditComputer = z.object({
+  id: Id,
+  kind: z.enum(["desktop", "computer"]),
+  name: ComputerName,
+  color: ComputerColor,
+});
+export type EditComputer = z.infer<typeof EditComputer>;
+
 export const DesktopView = z.object({
   id: Id,
   name: z.string(),

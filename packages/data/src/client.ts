@@ -622,6 +622,7 @@ export function createApiClient(options: ApiClientOptions) {
 
     // ---- M3: Desktops, Computer, Coding Agent Runs ----
     getComputers: (refresh = false) => call("getComputers", { query: { refresh: refresh ? "1" : undefined } }),
+    editComputer: (body: RouteBody<"editComputer">) => call("editComputer", { body }),
     computerAction: (
       action:
         | Exclude<

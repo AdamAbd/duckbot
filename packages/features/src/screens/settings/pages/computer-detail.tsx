@@ -8,8 +8,22 @@ import {
   type DesktopView,
   type ComputerView,
 } from "@duckbot/domain";
-import { Box, Button, DetailHeader, DuckAvatar, Icon, InlineEmpty, ListSection, Text } from "@duckbot/ui";
-import { Laptop } from "lucide-react";
+import {
+  Box,
+  Button,
+  DetailHeader,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+  DropdownMenuItem,
+  DuckAvatar,
+  Icon,
+  InlineEmpty,
+  ListSection,
+  Text,
+} from "@duckbot/ui";
+import { ComputerIcon, NameColorDialog } from "../../computer/name-color";
+import { Ellipsis, Pencil } from "lucide-react";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
 import { AGENT_NAMES, AGENT_LOGOS, useBridge } from "../../computer/bridge";
@@ -66,6 +80,16 @@ export function ComputerDetail({ params, open }: SettingsPageProps) {
       desktop={desktop}
       box={box}
       view={view}
+      editing={params["edit"] === "name"}
+      onEdit={(editing) =>
+        open(
+          {
+            ...(desktop ? { desktop: desktop.id } : { computer: box!.computer!.id }),
+            ...(editing ? { edit: "name" } : {}),
+          },
+          { replace: true },
+        )
+      }
       retry={() => computers.refetch()}
     />
   );
@@ -75,10 +99,12 @@ type DetailsProps = {
   desktop: DesktopView | undefined;
   box: ComputerView | undefined;
   view: ComputersView;
+  editing: boolean;
+  onEdit: (editing: boolean) => void;
   retry: () => Promise<unknown>;
 };
 
-function Details({ desktop, box, view, retry }: DetailsProps) {
+function Details({ desktop, box, view, retry, editing, onEdit }: DetailsProps) {
   const bots = useBots();
   const slugs = bots.data?.map((b) => b.slug) ?? [];
   const lists = useActiveCodingRuns(slugs);
@@ -124,11 +150,40 @@ function Details({ desktop, box, view, retry }: DetailsProps) {
   const folders = desktop?.folders ?? [];
   return (
     <Box className="flex flex-col gap-6">
-      {box ? (
-        <InstaboxSection view={box} checks={0} retry={retry} onAddKey={() => setFix(true)} detail />
-      ) : (
-        <DetailHeader title={machine.name} description={presence} media={<Icon as={Laptop} className="size-6" />} />
-      )}
+      <DetailHeader
+        title={machine.name}
+        description={presence}
+        media={
+          <Button
+            size="icon-lg"
+            variant="ghost"
+            className="relative size-12 rounded-full"
+            aria-label="Name and color"
+            onClick={() => onEdit(true)}
+          >
+            <ComputerIcon cloud={!!box} color={machine.color} />
+            <Box className="absolute right-0 bottom-0 flex size-5 items-center justify-center rounded-full border border-border bg-background">
+              <Icon as={Pencil} className="size-3" />
+            </Box>
+          </Button>
+        }
+        action={
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button variant="ghost" size="icon-sm" aria-label={`${machine.name} options`}>
+                  <Icon as={Ellipsis} />
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => onEdit(true)}>Name and color</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+      />
+      {editing ? <NameColorDialog view={view} id={machine.id} onClose={() => onEdit(false)} /> : null}
+      {box ? <InstaboxSection view={box} checks={0} retry={retry} onAddKey={() => setFix(true)} detail /> : null}
       {fix ? <InstaboxKeyDialog account={account} onClose={() => setFix(false)} /> : null}
       <ListSection
         legend="Running now"

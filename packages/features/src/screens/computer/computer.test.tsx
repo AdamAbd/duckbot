@@ -418,7 +418,7 @@ describe("PairDesktop (F2)", () => {
     expect(await screen.findByText("That code does not match. Check the Desktop app and try again.")).toBeTruthy();
     expect(confirm).toHaveBeenLastCalledWith("7Q2KXM4P");
     fireEvent.click(pair);
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(DESKTOP.id));
     expect(screen.getByText("Your Desktop opens only the folders you allow in the Desktop app.")).toBeTruthy();
   });
 
@@ -512,7 +512,7 @@ describe("PairDesktop (F2)", () => {
     fireEvent.click(screen.getByText("Pair"));
     const status = await bridge.status();
     act(() => bridge.emit({ ...status, paired: true, desktopId: DESKTOP.id, connection: { state: "online" } }));
-    await waitFor(() => expect(onDone).toHaveBeenCalledOnce());
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(DESKTOP.id));
   });
 
   it("Desktop app: Pair calls pairStart and shows the code and pairing errors", async () => {

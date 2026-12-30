@@ -150,7 +150,9 @@ Computer color notes (Settings > Models > Coding agents, #197):
 
 - D1 migration `0013_computer_color` adds `color` to `desktops` and `computers`. Each list of computers reads it, so apply it with `vp run web#db:migrate:remote` before the deploy that uses it. It only adds, so the earlier version continues to work. D1 records it, so a second start does nothing.
 - A computer without a color gets one at the next list of computers. No User action is necessary. This includes a computer that the earlier version adds between the migration and the deploy.
-- Installed apps ignore the color.
+- Apply D1 migration `0017_desktop_custom_name` before the Worker update. It adds `desktops.custom_name` with a default of false.
+- The relay updates a Desktop name until the User saves a name in Settings. An earlier Worker can replace that name.
+- Run `vp run web#e2e e2e/computer-name.e2e.ts` on ports 3675, 4675, 4676, and 4677.
 - E2E: `vp run web#e2e e2e/coding-agents.e2e.ts` (ports 3231, 4233, 4331).
 
 Email go-live (owner steps; do them in the Cloudflare dashboard or with `cf`, not from an agent):

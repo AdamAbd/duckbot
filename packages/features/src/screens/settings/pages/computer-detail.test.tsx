@@ -13,6 +13,7 @@ function open(search: string, presence = "online", waking = false) {
   const desktop = {
     id: "dsk_1",
     name: "Office",
+    color: "violet",
     platform: "linux",
     pairedAt: NOW,
     lastSeenAt: NOW,
@@ -28,7 +29,9 @@ function open(search: string, presence = "online", waking = false) {
     status: "running",
     folder: "/home/projects/site/src",
   };
+  const editComputer = vi.fn(async () => ({}));
   const client = fakeClient({
+    editComputer,
     listBots: async () => [BOT],
     getBotSettings: async () => ({ execution: "desktop", desktopId: desktop.id }),
     listCodingRuns: async () => ({
@@ -61,7 +64,7 @@ function open(search: string, presence = "online", waking = false) {
         ],
         status: "running",
         agents: [],
-        computer: { id: "cmp_1", name: "Remote", createdAt: NOW },
+        computer: { id: "cmp_1", name: "Remote", color: "cyan", createdAt: NOW },
       },
     }),
   });
@@ -72,7 +75,7 @@ function open(search: string, presence = "online", waking = false) {
       </MemoryNavigation>
     </Providers>,
   );
-  return { href, stopCodingRun };
+  return { href, stopCodingRun, editComputer };
 }
 
 it("shows only this Desktop’s active Runs and releases a folder after Stop", async () => {
@@ -125,4 +128,34 @@ it("protects only the active Computer folder and allows another folder", async (
   const field = await screen.findByRole("textbox", { name: "Folder" });
   fireEvent.change(field, { target: { value: "../outside" } });
   expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
+});
+it("previews all eight named colors and allows a shared color", async () => {
+  const { href, editComputer } = open("&desktop=dsk_1");
+  fireEvent.click(await screen.findByRole("button", { name: "Name and color" }));
+  expect(href.current).toContain("edit=name");
+  for (const name of ["Violet", "Cyan", "Orange", "Green", "Pink", "Yellow", "Blue", "Gray"]) {
+    expect(screen.getByRole("button", { name, pressed: name === "Violet" })).toBeTruthy();
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Cyan" }));
+  expect(screen.getByText("Remote uses this color too.")).toBeTruthy();
+  const input = screen.getByRole("textbox", { name: "Name" });
+  fireEvent.change(input, { target: { value: " " } });
+  expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(input, { target: { value: " Studio " } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(editComputer).toHaveBeenCalledWith({ kind: "desktop", id: "dsk_1", name: "Studio", color: "cyan" }),
+  );
+  await waitFor(() => expect(href.current).not.toContain("edit=name"));
+});
+
+it("opens Name and color from the Computer menu", async () => {
+  const { href } = open("&computer=cmp_1");
+  const menu = await screen.findByRole("button", { name: "Remote options" });
+  fireEvent.pointerDown(menu, { button: 0, pointerType: "mouse" });
+  fireEvent.mouseDown(menu, { button: 0 });
+  fireEvent.click(menu);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Name and color" }));
+  expect(await screen.findByRole("button", { name: "Cyan", pressed: true })).toBeTruthy();
+  expect(href.current).toContain("computer=cmp_1&edit=name");
 });

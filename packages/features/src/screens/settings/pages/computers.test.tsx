@@ -154,3 +154,24 @@ describe("Settings > Computers page (G6, F2, F3)", () => {
     expect(screen.getByRole("button", { name: "Pair" })).toBeTruthy();
   });
 });
+
+it.each(["create", "attach"])("opens Name and color after %s", async (action) => {
+  const onOpen = vi.fn();
+  const computer = { ...EMPTY.computer, hasKey: true };
+  const computerAction = vi.fn(async () => ({
+    ...computer,
+    status: "running",
+    computer: { id: "cmp_cloud", name: "Build", color: "violet" },
+  }));
+  render(
+    <Providers client={fakeClient({ computerAction, getComputers: async () => ({ ...EMPTY, computer }) })}>
+      <ComputersPage onPair={noop} onOpen={onOpen} />
+    </Providers>,
+  );
+  if (action === "attach")
+    fireEvent.change(await screen.findByLabelText("Instabox name or ID"), { target: { value: "box" } });
+  fireEvent.click(
+    await screen.findByRole("button", { name: action === "attach" ? "Link Computer" : "Create Computer" }),
+  );
+  await waitFor(() => expect(onOpen).toHaveBeenCalledWith({ computer: "cmp_cloud", edit: "name" }));
+});

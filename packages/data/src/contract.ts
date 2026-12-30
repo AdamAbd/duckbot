@@ -11,6 +11,7 @@ import {
   CodingRun,
   CodingRunDetail,
   ComputerAction,
+  EditComputer,
   ComputersView,
   ComputerView,
   ConfirmPairingInput,
@@ -1589,6 +1590,13 @@ export const API = {
     body: undefined,
     response: ComputersView,
     summary: "Desktops and the Computer (Instabox, BYOK) in one view (Settings > Computers).",
+  }),
+  editComputer: route({
+    method: "PATCH",
+    path: "/api/computers",
+    body: EditComputer,
+    response: Ok,
+    summary: "Save the name and color of a Desktop or Computer.",
   }),
   computerAction: route({
     method: "POST",

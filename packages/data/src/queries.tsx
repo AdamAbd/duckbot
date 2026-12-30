@@ -2189,6 +2189,16 @@ export function useComputers(options: { refreshMs?: number } = {}) {
   });
 }
 
+export function useEditComputer() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (edit: Parameters<typeof api.editComputer>[0]) => api.editComputer(edit),
+    networkMode: "always",
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
+  });
+}
+
 export function useComputerAction() {
   const api = useApiClient();
   const qc = useQueryClient();

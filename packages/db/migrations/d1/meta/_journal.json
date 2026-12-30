@@ -120,6 +120,13 @@
       "when": 1798605073946,
       "tag": "0016_computer_folders",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798605693150,
+      "tag": "0017_desktop_custom_name",
+      "breakpoints": true
     }
   ]
 }
