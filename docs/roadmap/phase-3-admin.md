@@ -82,7 +82,7 @@ These provisional limits for NEW-13 are in `slowAfter` in `apps/web/src/server/a
 | Chat | Start of a direct Turn to the first text | 10 seconds |
 | Routines | Scheduled time to the alarm callback | 60 seconds |
 | Email | Start of an approved send to acceptance by the provider | 60 seconds |
-| Notifications | Start of a push batch to completion with at least one accepted push | 10 seconds |
+| Notifications | Start of a push batch to completion with an accepted push or a Web Push timeout | 5 seconds |
 
 These measurements exclude delivery to the device or inbox. The service times contain no User ID or content.
 

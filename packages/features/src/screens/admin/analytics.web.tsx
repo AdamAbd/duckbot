@@ -271,7 +271,7 @@ function Ranking({
             </div>
           ))}
         </dl>
-      ) : (
+      ) : total === 0 ? null : (
         <p className="text-muted-foreground">No numbers yet</p>
       )}
     </section>

@@ -197,6 +197,9 @@ it("ranks the biggest relative delay first and ignores expired and missing sampl
   const recovered = await adminAnalytics(db, 30, now + 1);
   expect(recovered.services[0]?.label).toBe("Chat");
   expect(recovered.services.find((s) => s.label === "Email")?.state).toBe("Working");
+  await measureService(db, "Notifications", now - 8000, now);
+  const timeout = await adminAnalytics(db, 7, now + 1);
+  expect(timeout.services[0]).toEqual({ label: "Notifications", duration: 8000, state: "Slow" });
   d1.exec("DELETE FROM admin_health");
   expect((await adminAnalytics(db, 7, now)).services.every((s) => s.state === "No data yet")).toBe(true);
 });

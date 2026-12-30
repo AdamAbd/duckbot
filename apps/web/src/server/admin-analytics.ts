@@ -5,7 +5,7 @@ type Report = RouteResponse<"adminAnalytics">;
 type Summary = Report["previous"];
 
 // Provisional defaults for NEW-13. The duration is in milliseconds.
-const slowAfter = { Chat: 10_000, Routines: 60_000, Email: 60_000, Notifications: 10_000 };
+const slowAfter = { Chat: 10_000, Routines: 60_000, Email: 60_000, Notifications: 5_000 };
 type Service = Report["services"][number];
 
 function serviceStates(samples: { service: string; duration: number }[]) {

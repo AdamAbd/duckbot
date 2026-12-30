@@ -2894,6 +2894,7 @@ export class UserHub extends Agent<HarnessEnv> {
     const { kind } = payload;
     if (kind !== "test" && this.isQuietNow()) return 0;
     const started = Date.now();
+    let timedOut = false;
     let sent = 0;
     const done = (device: (typeof on)[number], outcome: PushOutcome) => {
       if (outcome === "gone") this.forgetDevice(device);
@@ -2914,11 +2915,16 @@ export class UserHub extends Agent<HarnessEnv> {
       if (!vapid || !keys) return;
       done(
         device,
-        await sendWebPush({ endpoint: device.endpoint, keys }, payload, vapid).catch(() => "failed" as const),
+        await sendWebPush({ endpoint: device.endpoint, keys }, payload, vapid).catch((error: unknown) => {
+          // The only abort signal here is the Web Push timeout. Keep no endpoint or error text.
+          if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError"))
+            timedOut = true;
+          return "failed" as const;
+        }),
       );
     };
     await Promise.all([phones(), ...on.filter((d) => d.surface === "web").map(browser)]);
-    if (sent) this.ctx.waitUntil(measureService(this.env.DB, "Notifications", started));
+    if (sent || timedOut) this.ctx.waitUntil(measureService(this.env.DB, "Notifications", started));
     return sent;
   }
 
