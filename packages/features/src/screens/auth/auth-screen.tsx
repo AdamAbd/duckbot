@@ -157,12 +157,13 @@ export function useAuthController(mode: Mode) {
 }
 
 function AuthScreen({ mode }: { mode: Mode }) {
-  useDeletionNotice(useFeaturesConfig().storage);
+  const config = useFeaturesConfig();
+  useDeletionNotice(config.storage);
   const auth = useAuthController(mode);
   // Mobile draws a different composition (K2–K4): Welcome actions with the email form in a drawer.
   if ((PLATFORM as string) === "native") return <WelcomeScreen auth={auth} />;
   return (
-    <AuthLayout>
+    <AuthLayout server={config.authServer?.(auth.status === "submitting" || !!auth.pendingProvider)}>
       <AuthCard
         mode={mode}
         status={auth.status}

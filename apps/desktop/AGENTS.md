@@ -12,6 +12,7 @@ Tauri 2 Desktop for macOS, Windows, and Linux (M8). It bundles the static SPA of
 | `src/desktop-effects.tsx` | OAuth deep links (`duckbot://auth/callback`, `duckbot://mcp/callback`) and tray `Pause all Runs` result toast |
 | `src/platform/` | Tauri implementation of `Platform` (types from `@duckbot/data`): Keychain token store, notifications, deep links, open external, app info, launch at login, `bridge` |
 | `src/auth/desktop-oauth.ts` | OAuth callback parser and `OAuthStates` (accept a callback only for a state this app opened, once, 10 minutes) |
+| `src/server-picker.tsx`, `src-tauri/src/server.rs` | Linux checks the server without credentials. A confirmed server takes priority over launch settings. |
 | `src/config.ts` | API origin: `DUCKBOT_API_URL` (runtime) > `VITE_DUCKBOT_API_URL` (build) > default |
 | `src-tauri/src/commands.rs` | Every Tauri command the WebView can call |
 | `src-tauri/src/autostart.rs` | `Open at login`: the real state in the system (`on`, `off`, or `blocked`) and its settings page |

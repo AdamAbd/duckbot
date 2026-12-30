@@ -58,7 +58,15 @@ export function App({ platform, apiBaseUrl, socialProviders }: AppProps) {
       },
     };
     const auth = createBearerAuth(platform.tokens);
-    const api = createApiClient({ baseUrl: apiBaseUrl, auth });
+    const api = createApiClient({
+      baseUrl: apiBaseUrl,
+      auth,
+      fetch: async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.origin !== apiBaseUrl) throw new Error("Unexpected server");
+        return fetch(input, { ...init, redirect: "error" });
+      },
+    });
     const queryClient = new QueryClient({
       defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false, retry: shouldRetryQuery } },
     });

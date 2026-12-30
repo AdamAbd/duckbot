@@ -85,6 +85,7 @@ export interface WelcomeActionsProps {
 export interface AuthLayoutProps {
   children: ReactNode;
   brand?: ReactNode;
+  server?: ReactNode;
   viewport?: Viewport;
   className?: string;
 }
