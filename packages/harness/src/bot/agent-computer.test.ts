@@ -455,7 +455,20 @@ describe("The computer of a Model Slot", () => {
     };
     await t.bot.updateSettings({ execution: "computer", sandboxAccount: "PRIMARY" });
     await t.saveSlots({ ...SLOTS, agent: "codex", agentComputer: "cmp_SECOND" });
+    t.d1.exec(
+      `UPDATE computers SET folders = '[{"id":"a","path":"work"},{"id":"b","path":"shop"}]' WHERE id = 'cmp_SECOND'`,
+    );
+    const computerFolder = { account: "SECOND", folderId: "b", folder: "shop" };
+    await expect(t.bot.updateSettings({ computerFolder: { ...computerFolder, folderId: "missing" } })).rejects.toThrow(
+      "Choose a folder",
+    );
+    expect(await t.bot.updateSettings({ computerFolder })).toMatchObject({
+      execution: "computer",
+      sandboxAccount: "PRIMARY",
+      sandboxFolderIds: { SECOND: "b" },
+    });
     await t.ask();
+    expect((await t.bot.listCodingRuns())[0]?.folder).toContain("/shop");
     await t.saveSlots({ ...SLOTS, agent: "codex", agentComputer: "cmp_PRIMARY" });
     await t.ask();
     // The newest Run is first.

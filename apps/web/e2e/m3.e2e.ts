@@ -349,8 +349,10 @@ describe("M3 Coding Agents on a paired Desktop", () => {
   });
 
   it("shows the full command, computer, folder, branch and account on the Approval of a Coding Agent", async () => {
+    const { id } = (await api.getComputers()).desktops[0]!;
+    await api.editComputer({ kind: "desktop", id, name: "Studio", color: "pink" });
     const run = await api.startCodingRun(BOT, { projectDir: repo, agent: "claude-code", prompt: "Try [ask] [long]" });
-    expect(run).toMatchObject({ computerName: "MacBook Pro", folder: repo });
+    expect(run).toMatchObject({ computerName: "Studio", folder: repo });
     const approval = await until(async () => (await api.listApprovals(BOT)).find((a) => a.runId === run.id));
     const card = codingApproval(approval)!;
     expect(card).toMatchObject({
@@ -358,7 +360,7 @@ describe("M3 Coding Agents on a paired Desktop", () => {
       complete: true,
       place: {
         agent: "claude-code",
-        computer: "MacBook Pro",
+        computer: "Studio",
         folder: repo,
         actionFolder: null,
         branch: { kind: "name", name: run.branch },
@@ -481,9 +483,7 @@ describe("M3 Computer (Instabox, BYOK) fallback", () => {
     // The new Run names the cloud Computer. The old Runs keep the name of the Desktop.
     const cloud = (await api.getComputers()).sandboxes!.find((b) => b.account === "PRIMARY")!.computer!;
     expect(run).toMatchObject({ executor: "computer", authSource: "instabox_secret", computerName: cloud.name });
-    expect((await api.listCodingRuns(BOT)).runs.find((r) => r.executor === "desktop")?.computerName).toBe(
-      "MacBook Pro",
-    );
+    expect((await api.listCodingRuns(BOT)).runs.find((r) => r.executor === "desktop")?.computerName).toBe("Studio");
     const done = await ended(run.id, 30_000);
     expect(done.status).toBe("succeeded");
     expect(done.branch).toBe(`duckbot/${run.id}`);
