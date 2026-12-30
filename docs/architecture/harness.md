@@ -141,7 +141,8 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 - The User must refresh the list if the repository or commit changes before review. Each nested Skill has a separate review.
 - Duck Bot saves the branch or tag of the link, and updates come only from it. The User must confirm a different source.
 - Before install or update, the UI shows every file, script, and requested Action Class for review. M45 adds safety checks. One failed check blocks the installation. A warning shows an orange notice and permits it.
-- The harness loads Skill instructions only when the User starts a message with `/slug`. The Bot cannot select a Skill automatically.
+- The harness loads Skill instructions only when the User starts a message with `/slug`.
+- The Bot can request a script from an active Skill even when the message has no slash command.
 - The Bot uses `run_skill_script` with the Skill slug and the reviewed script path. The Action Class is `execute`.
 - The Policy controls Approval. An uploaded script always needs Approval for its version.
 - Skill scripts run only on a Computer. If no Computer is available, the Bot tells the User.
@@ -462,7 +463,7 @@ These four cognitive-science terms serve as a reference mapping only. They are n
 | `Working` | Work turn state (not a Memory layer) | Current chat messages and loaded state during one work turn |
 | `Episodic` | **Activity Log** | Chronological record of daily messages, Runs, tool outputs, and Approvals |
 | `Semantic` | **Profile** and **Long-term Memory** | Profile always loads; Long-term Memory loads by recall in each work turn |
-| `Procedural` | **Skills** | Installed instruction packages (`SKILL.md`) that the User starts with `/` |
+| `Procedural` | **Skills** | The harness loads `SKILL.md` only for a `/slug` command |
 
 Skills and work turn state are not Memory layers. Memory has three layers: Profile, Activity Log, and Long-term Memory.
 
