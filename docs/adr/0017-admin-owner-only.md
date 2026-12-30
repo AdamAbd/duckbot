@@ -22,7 +22,7 @@ This decision has three parts:
 ## Current State
 
 - The Worker checks `ADMIN_OWNER_ID` for each Admin request. Web and Desktop have the Admin sidebar.
-- D1 has the creation date of each account and the installed Skills of each User (`packages/db/src/d1`). It has no counts of use.
+- D1 stores one UTC date per active User and day. Each Run has a digest, a date, a User ID and a failure flag. The digest prevents duplicate counts. Account removal deletes both sets of rows.
 - A Bot loads the saved files of a Skill directly from R2 (`packages/harness/src/bot/bot-agent.ts`). Nothing can stop a Skill for all Users.
 
 [M48](../roadmap/phase-3-admin.md) contains the work.

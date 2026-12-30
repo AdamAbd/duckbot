@@ -55,7 +55,9 @@ function setup(options: {
   let settings = BotSettings.parse({ policy: NEW_BOT_POLICY, heartbeat: {}, runLimit: {}, ...options.settings });
   let seq = 0;
   const memory = new MemoryStore({ db, botId: "bot_1", index: new SqliteMemoryIndex(db), clock });
+  const countRun = vi.fn();
   const engine = new Proactivity({
+    countRun,
     db,
     botId: "bot_1",
     botName: () => "Chief of Staff",
@@ -121,6 +123,7 @@ function setup(options: {
     clock,
     db,
     engine,
+    countRun,
     memory,
     alarms,
     fired,
@@ -806,4 +809,16 @@ describe("Pause this Bot (#82)", () => {
     expect((await t.engine.scheduleHeartbeat())?.toISOString()).toBe("2026-12-10T12:00:00.000Z");
     expect(await t.engine.heartbeat()).toBe("started");
   });
+});
+
+it("counts a failed Run on its start date without its prompt", async () => {
+  const start = "2026-12-29T23:59:59Z";
+  const t = setup({ tz: "Asia/Jakarta", start });
+  const { runId } = await t.engine.startRun({ origin: "heartbeat", prompt: "private-prompt" });
+  t.clock.set(new Date("2026-12-30T00:00:01Z"));
+  t.engine.finishRun(runId, "failed");
+  expect(t.countRun.mock.calls).toEqual([
+    [runId, Date.parse(start), false],
+    [runId, Date.parse(start), true],
+  ]);
 });

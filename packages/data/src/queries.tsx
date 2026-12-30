@@ -2909,3 +2909,14 @@ export function useCopyUpdate(bot: string, id: string) {
   });
   return { preview, accept };
 }
+
+export function useAdminAnalytics(period: 7 | 30 | 90) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: ["admin", "analytics", period],
+    queryFn: () => api.call("adminAnalytics", { params: { period: String(period) } }),
+    retry: false,
+    gcTime: 0,
+    networkMode: "always",
+  });
+}

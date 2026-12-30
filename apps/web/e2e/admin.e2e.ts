@@ -10,7 +10,7 @@ import { startServers } from "./servers";
 
 async function hidden(baseUrl: string, token?: string | null) {
   const headers = token ? { authorization: "Bearer " + token } : undefined;
-  for (const path of ["/admin", "/admin/skills", "/api/admin/skills"]) {
+  for (const path of ["/admin", "/admin/skills", "/api/admin/skills", "/api/admin/analytics/30"]) {
     const missing = path.startsWith("/api/") ? "/api/missing" : "/missing";
     const normal = await fetch(baseUrl + missing, { headers });
     const response = await fetch(baseUrl + path, { headers });
@@ -38,6 +38,9 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
   try {
     await owner.signUp();
     await owner.seedBots();
+    await owner.api.addLongTerm("chief-of-staff", "private-memory");
+    await owner.api.setProfileEntry("chief-of-staff", { key: "Role", value: "private-profile" });
+    await owner.ask("chief-of-staff", "private-chat");
     ownerId = (await owner.api.me()).user.id;
     await client.signInEmail({ email: SAMPLE.email, password: PASSWORD });
     expect(token).toBeTruthy();
@@ -61,6 +64,23 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     expect((await fetch(servers.webUrl + "/admin", { headers: { authorization: "Bearer " + token } })).status).toBe(
       200,
     );
+    const analytics = await client.call("adminAnalytics", { params: { period: "30" } });
+    expect(analytics.total).toBe(2);
+    expect(analytics.active).toBe(1);
+    const response = await fetch(servers.webUrl + "/api/admin/analytics/30", {
+      headers: { authorization: "Bearer " + token },
+    });
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    const body = await response.text();
+    for (const value of [
+      ownerId,
+      SAMPLE.email,
+      "private-memory",
+      "private-chat",
+      "private-profile",
+      "sample-openai-key-0001",
+    ])
+      expect(body).not.toContain(value);
     const size = { width: 1440, height: 900 };
     const page = desktop
       ? await openDesktopWindow(desktop, servers.webUrl, size)
@@ -76,11 +96,17 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     await until(page, '!!document.querySelector("[role=menuitem]")');
     await page.js('[...document.querySelectorAll("[role=menuitem]")].find(e=>e.innerText.trim()==="Admin").click()');
     await until(page, 'document.body.innerText.includes("Analytics") && document.body.innerText.includes("Catalog")');
+    await until(page, 'document.body.innerText.includes("Active Users, 30 days")');
     if (out) {
       mkdirSync(out, { recursive: true });
       await new Promise((resolve) => setTimeout(resolve, 500));
       writeFileSync(join(out, "admin.png"), Buffer.from(await page.screenshot(), "base64"));
     }
+    await page.js('document.querySelector("nav button:nth-child(2)").click()');
+    await until(page, 'document.body.innerText.includes("Who comes back")');
+    if (out) writeFileSync(join(out, "users.png"), Buffer.from(await page.screenshot(), "base64"));
+    await page.js('[...document.querySelectorAll("button")].find(e=>e.innerText.trim()==="7 days").click()');
+    await until(page, 'document.body.innerText.includes("joined in 7 days")');
     await page.js('[...document.querySelectorAll("button")].find(e=>e.innerText.trim()==="Back to chats").click()');
     await until(page, '!!document.querySelector("[contenteditable=true]")');
     if (!desktop && page.resize) {

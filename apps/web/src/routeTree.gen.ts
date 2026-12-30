@@ -83,6 +83,7 @@ import { Route as ApiVaultInfisicalRouteImport } from './routes/api/vault.infisi
 import { Route as ApiVaultRequestsRouteImport } from './routes/api/vault.requests'
 import { Route as ApiVaultSecretsRouteImport } from './routes/api/vault.secrets'
 import { Route as ApiVaultStatusRouteImport } from './routes/api/vault.status'
+import { Route as ApiAdminAnalyticsPeriodRouteImport } from './routes/api/admin.analytics.$period'
 import { Route as ApiAppsToolkitConnectRouteImport } from './routes/api/apps.$toolkit.connect'
 import { Route as ApiAuthDesktopExchangeRouteImport } from './routes/api/auth/desktop.exchange'
 import { Route as ApiAuthDesktopFinishRouteImport } from './routes/api/auth/desktop.finish'
@@ -556,6 +557,11 @@ const ApiVaultSecretsRoute = ApiVaultSecretsRouteImport.update({
 const ApiVaultStatusRoute = ApiVaultStatusRouteImport.update({
   id: '/api/vault/status',
   path: '/api/vault/status',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAdminAnalyticsPeriodRoute = ApiAdminAnalyticsPeriodRouteImport.update({
+  id: '/api/admin/analytics/$period',
+  path: '/api/admin/analytics/$period',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAppsToolkitConnectRoute = ApiAppsToolkitConnectRouteImport.update({
@@ -1168,6 +1174,7 @@ export interface FileRoutesByFullPath {
   '/api/vault/requests': typeof ApiVaultRequestsRouteWithChildren
   '/api/vault/secrets': typeof ApiVaultSecretsRouteWithChildren
   '/api/vault/status': typeof ApiVaultStatusRoute
+  '/api/admin/analytics/$period': typeof ApiAdminAnalyticsPeriodRoute
   '/api/apps/$toolkit/connect': typeof ApiAppsToolkitConnectRoute
   '/api/auth/desktop/exchange': typeof ApiAuthDesktopExchangeRoute
   '/api/auth/desktop/finish': typeof ApiAuthDesktopFinishRoute
@@ -1342,6 +1349,7 @@ export interface FileRoutesByTo {
   '/api/vault/requests': typeof ApiVaultRequestsRouteWithChildren
   '/api/vault/secrets': typeof ApiVaultSecretsRouteWithChildren
   '/api/vault/status': typeof ApiVaultStatusRoute
+  '/api/admin/analytics/$period': typeof ApiAdminAnalyticsPeriodRoute
   '/api/apps/$toolkit/connect': typeof ApiAppsToolkitConnectRoute
   '/api/auth/desktop/exchange': typeof ApiAuthDesktopExchangeRoute
   '/api/auth/desktop/finish': typeof ApiAuthDesktopFinishRoute
@@ -1517,6 +1525,7 @@ export interface FileRoutesById {
   '/api/vault/requests': typeof ApiVaultRequestsRouteWithChildren
   '/api/vault/secrets': typeof ApiVaultSecretsRouteWithChildren
   '/api/vault/status': typeof ApiVaultStatusRoute
+  '/api/admin/analytics/$period': typeof ApiAdminAnalyticsPeriodRoute
   '/api/apps/$toolkit/connect': typeof ApiAppsToolkitConnectRoute
   '/api/auth/desktop/exchange': typeof ApiAuthDesktopExchangeRoute
   '/api/auth/desktop/finish': typeof ApiAuthDesktopFinishRoute
@@ -1693,6 +1702,7 @@ export interface FileRouteTypes {
     | '/api/vault/requests'
     | '/api/vault/secrets'
     | '/api/vault/status'
+    | '/api/admin/analytics/$period'
     | '/api/apps/$toolkit/connect'
     | '/api/auth/desktop/exchange'
     | '/api/auth/desktop/finish'
@@ -1867,6 +1877,7 @@ export interface FileRouteTypes {
     | '/api/vault/requests'
     | '/api/vault/secrets'
     | '/api/vault/status'
+    | '/api/admin/analytics/$period'
     | '/api/apps/$toolkit/connect'
     | '/api/auth/desktop/exchange'
     | '/api/auth/desktop/finish'
@@ -2041,6 +2052,7 @@ export interface FileRouteTypes {
     | '/api/vault/requests'
     | '/api/vault/secrets'
     | '/api/vault/status'
+    | '/api/admin/analytics/$period'
     | '/api/apps/$toolkit/connect'
     | '/api/auth/desktop/exchange'
     | '/api/auth/desktop/finish'
@@ -2193,6 +2205,7 @@ export interface RootRouteChildren {
   ApiVaultRequestsRoute: typeof ApiVaultRequestsRouteWithChildren
   ApiVaultSecretsRoute: typeof ApiVaultSecretsRouteWithChildren
   ApiVaultStatusRoute: typeof ApiVaultStatusRoute
+  ApiAdminAnalyticsPeriodRoute: typeof ApiAdminAnalyticsPeriodRoute
   ApiAuthDesktopExchangeRoute: typeof ApiAuthDesktopExchangeRoute
   ApiAuthDesktopFinishRoute: typeof ApiAuthDesktopFinishRoute
   ApiAuthDesktopProvidersRoute: typeof ApiAuthDesktopProvidersRoute
@@ -2719,6 +2732,13 @@ declare module '@tanstack/react-router' {
       path: '/api/vault/status'
       fullPath: '/api/vault/status'
       preLoaderRoute: typeof ApiVaultStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/analytics/$period': {
+      id: '/api/admin/analytics/$period'
+      path: '/api/admin/analytics/$period'
+      fullPath: '/api/admin/analytics/$period'
+      preLoaderRoute: typeof ApiAdminAnalyticsPeriodRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/apps/$toolkit/connect': {
@@ -4214,6 +4234,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiVaultRequestsRoute: ApiVaultRequestsRouteWithChildren,
   ApiVaultSecretsRoute: ApiVaultSecretsRouteWithChildren,
   ApiVaultStatusRoute: ApiVaultStatusRoute,
+  ApiAdminAnalyticsPeriodRoute: ApiAdminAnalyticsPeriodRoute,
   ApiAuthDesktopExchangeRoute: ApiAuthDesktopExchangeRoute,
   ApiAuthDesktopFinishRoute: ApiAuthDesktopFinishRoute,
   ApiAuthDesktopProvidersRoute: ApiAuthDesktopProvidersRoute,
