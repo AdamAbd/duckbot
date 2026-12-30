@@ -14,6 +14,7 @@ import { toast } from "@duckbot/ui";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { ComputerDetail } from "../settings/pages/computer-detail";
 import { HeaderActionContext } from "../settings/header";
 import { BOT, NOW, Providers, fakeClient, stubDom } from "../settings/test-utils";
 import {
@@ -550,6 +551,45 @@ describe("PairDesktop (F2)", () => {
 });
 
 describe("DesktopFolders (F3)", () => {
+  it("refreshes Runs when the Bridge refuses removal after a Run starts", async () => {
+    const bridge = fakeBridge({
+      paired: true,
+      desktopId: DESKTOP.id,
+      folders: [{ id: "f1", path: "/home/projects/site", name: "Site", addedAt: 0 }],
+    });
+    const remove = vi.spyOn(bridge, "removeFolder").mockRejectedValue("folder in use");
+    const run = {
+      id: "run_1",
+      executor: "desktop",
+      desktopId: DESKTOP.id,
+      status: "starting",
+      folder: "/home/projects/site",
+    };
+    const client = fakeClient({
+      getComputers: async () => view([DESKTOP]),
+      listBots: async () => [BOT],
+      getBotSettings: async () => ({ execution: "desktop", desktopId: DESKTOP.id }),
+      listCodingRuns: async () => ({ runs: remove.mock.calls.length ? [run] : [] }),
+    });
+    render(
+      <Providers client={client}>
+        <Desktop bridge={bridge}>
+          <ComputerDetail params={{ desktop: DESKTOP.id }} open={vi.fn()} onSignedOut={vi.fn()} />
+        </Desktop>
+      </Providers>,
+    );
+    const menu = await screen.findByLabelText("Access to Site");
+    fireEvent.mouseDown(menu);
+    fireEvent.click(menu);
+    const option = await screen.findByRole("option", { name: "No access" });
+    fireEvent.pointerMove(option);
+    fireEvent.mouseMove(option);
+    fireEvent.click(option);
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("f1"));
+    expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
+    expect(screen.queryByLabelText("Access to Site")).toBeNull();
+  });
+
   it("hides folder removal while the Bot uses the folder", async () => {
     const bridge = fakeBridge({
       paired: true,

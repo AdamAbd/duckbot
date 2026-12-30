@@ -13,7 +13,7 @@ import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
 import { AGENT_NAMES, AGENT_LOGOS, useBridge } from "../../computer/bridge";
 import { desktopOf } from "../../computer/computer-name";
-import { InstaboxSection, presenceText } from "../../computer/computers-settings";
+import { DESKTOP_SYSTEM, InstaboxSection, presenceText } from "../../computer/computers-settings";
 import { DesktopFolders, folderRow } from "../../computer/desktop-folders";
 import { useOneClick } from "../../computer/one-click";
 import { useTimezone } from "../../desk/shared";
@@ -143,7 +143,12 @@ function Details({ desktop, box, view, retry }: DetailsProps) {
         }
       />
       {desktop && local?.status?.desktopId === desktop.id ? (
-        <DesktopFolders inUse={folderUsers} />
+        <DesktopFolders
+          inUse={folderUsers}
+          refreshRuns={() => {
+            for (const list of lists) void list.refetch();
+          }}
+        />
       ) : (
         <ListSection
           legend="Folders"
@@ -174,9 +179,7 @@ function Details({ desktop, box, view, retry }: DetailsProps) {
           {
             id: "system",
             title: "System",
-            value: desktop
-              ? { macos: "macOS", linux: "Linux", windows: "Windows" }[desktop.platform]
-              : "Linux · Instabox",
+            value: desktop ? DESKTOP_SYSTEM[desktop.platform] : "Linux · Instabox",
           },
           {
             id: "date",

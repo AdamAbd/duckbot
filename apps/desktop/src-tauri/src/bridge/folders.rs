@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 pub enum FolderError {
     /// The path does not exist or cannot be resolved.
     NotFound,
+    InUse,
     /// The resolved path is outside every allowed folder.
     NotAllowed,
     /// The path is not a directory, is relative, or is too broad (for example `/`).
@@ -26,6 +27,7 @@ pub enum FolderError {
 impl std::fmt::Display for FolderError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            FolderError::InUse => write!(f, "folder in use"),
             FolderError::NotFound => write!(f, "folder not found"),
             FolderError::NotAllowed => write!(f, "folder not allowed"),
             FolderError::Invalid(why) => write!(f, "invalid folder: {why}"),
