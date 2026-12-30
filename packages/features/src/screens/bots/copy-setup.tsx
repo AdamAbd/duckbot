@@ -149,6 +149,7 @@ function Review({ bot, skill }: { bot: string; skill: SharedSkill }) {
                 path: skill.path,
                 ref: skill.commitSha,
                 expectedCommit: skill.commitSha,
+                copy: { bot, slug: skill.slug },
               });
             }}
           >
