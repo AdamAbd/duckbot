@@ -1,3 +1,4 @@
+import { failEvent, guardEvents } from "../observability/events";
 import { measureService } from "../observability/health";
 import { activity, deliverActivity, type Feature, type PendingActivity } from "../observability/activity";
 import { changesForCopy, type CopySource } from "./copy-update";
@@ -398,6 +399,10 @@ export class BotAgent extends Agent<HarnessEnv> {
   private readonly tracked = new Set<Promise<unknown>>();
   /** Real time; tests drive the engines with fake clocks directly. */
   protected readonly clock: Clock = { now: () => new Date() };
+
+  override onError(_connectionOrError: unknown, _error?: unknown): never {
+    failEvent("BotAgent.error");
+  }
 
   override onStart(): void {
     this.deletion = this.ctx.storage.kv.get<"deleting" | "deleted">(DELETION_KEY) ?? null;
@@ -5402,3 +5407,21 @@ export class BotAgent extends Agent<HarnessEnv> {
     await this.proactivity().onTimezoneChanged(previous, next);
   }
 }
+
+guardEvents(
+  "BotAgent",
+  BotAgent.prototype,
+  ["onStart", "getConnectionTags", "onConnect"],
+  [
+    "onMessage",
+    "syncApprovalOnDesk",
+    "expireStagedCopy",
+    "syncConversation",
+    "syncActivity",
+    "expireApproval",
+    "fireRoutine",
+    "heartbeat",
+    "dream",
+    "expireLeases",
+  ],
+);

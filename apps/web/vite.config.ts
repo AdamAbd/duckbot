@@ -19,7 +19,9 @@ export default defineConfig(({ mode }) => ({
   server: { strictPort: true, cors: { origin: DEV_CORS_ORIGINS, exposedHeaders: ["set-auth-token"] } },
   environments: {
     // workerd imports the SSR entry at startup to discover its exports; do not wait for the crawl.
-    ssr: { optimizeDeps: { holdUntilCrawlEnd: false } },
+    // cf uploads the server maps for Issues. No map belongs in the public assets.
+    client: { build: { sourcemap: false } },
+    ssr: { build: { sourcemap: true }, optimizeDeps: { holdUntilCrawlEnd: false } },
   },
   resolve: {
     tsconfigPaths: true,

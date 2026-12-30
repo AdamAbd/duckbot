@@ -771,11 +771,16 @@ describe("the migration to App Accounts", () => {
   it("starts again after a stop in the middle", async () => {
     const w = await old(...all);
     const { exec } = w.storage.sql;
+    let interrupted = false;
     w.storage.sql.exec = (query, ...bindings) => {
-      if (query.startsWith("INSERT OR IGNORE INTO `app_accounts`")) throw new Error("stopped");
+      if (query.startsWith("INSERT OR IGNORE INTO `app_accounts`")) {
+        interrupted = true;
+        throw new Error("stopped");
+      }
       return exec(query, ...bindings);
     };
-    expect(() => w.hub.onStart()).toThrow("stopped");
+    expect(() => w.hub.onStart()).toThrow(/^Server operation failed$/);
+    expect(interrupted).toBe(true);
     expect(tableNames(w.db)).not.toContain("app_accounts");
     expect(table(w.db, "apps")).toHaveLength(5);
     w.storage.sql.exec = exec;

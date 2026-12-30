@@ -1,3 +1,4 @@
+import { failEvent, guardEvents } from "../observability/events";
 import { activity, deliverActivity, type PendingActivity } from "../observability/activity";
 import {
   botAgentName,
@@ -43,6 +44,10 @@ export class GroupDO extends Agent<HarnessEnv> {
     bot: (botId) => this.bot(botId),
     keepAlive: (work) => this.keepAliveWhile(work),
   });
+
+  override onError(_connectionOrError: unknown, _error?: unknown): never {
+    failEvent("GroupDO.error");
+  }
 
   override onStart(): void {
     migrateDurableObject(this.ctx.storage, schema.migrations);
@@ -265,3 +270,10 @@ export class GroupDO extends Agent<HarnessEnv> {
     await this.destroy();
   }
 }
+
+guardEvents(
+  "GroupDO",
+  GroupDO.prototype,
+  ["onStart", "getConnectionTags", "onConnect"],
+  ["syncConversation", "syncActivity"],
+);

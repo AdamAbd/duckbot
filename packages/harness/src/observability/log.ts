@@ -80,10 +80,29 @@ export function scrubFields(fields: LogFields): Record<string, string | number |
 
 export type LogLevel = "info" | "warn" | "error";
 
-/** Error to a loggable shape: name and code only. The message can quote user input. */
+// Error.name is writable and can contain a Secret even when it looks like an ID.
+const ERROR_NAMES = new Set([
+  "Error",
+  "TypeError",
+  "RangeError",
+  "SyntaxError",
+  "ReferenceError",
+  "AbortError",
+  "TimeoutError",
+  "ZodError",
+]);
+
+/** Never read the message, stack or cause of a caught value. */
 export function errorFields(error: unknown): { errorName: string } {
-  const name = error instanceof Error ? error.name : typeof error;
-  return { errorName: SAFE_STRING.test(name) ? name : "Error" };
+  try {
+    if (error instanceof Error) {
+      const name = error.name;
+      if (ERROR_NAMES.has(name)) return { errorName: name };
+    }
+  } catch {
+    // An object can throw on property access.
+  }
+  return { errorName: "Error" };
 }
 
 export function logEvent(level: LogLevel, event: string, fields: LogFields = {}): void {
@@ -92,10 +111,12 @@ export function logEvent(level: LogLevel, event: string, fields: LogFields = {})
   const line = JSON.stringify({
     event: safeEvent,
     ...scrubFields(rest),
-    ...(typeof errorName === "string" && SAFE_STRING.test(errorName) ? { errorName } : {}),
+    ...(typeof errorName === "string" && ERROR_NAMES.has(errorName) ? { errorName } : {}),
   });
+  // A fresh Error gives Issues a source location without copying the thrown value.
+  const trace = level === "error" ? [new Error(safeEvent)] : [];
   // eslint-disable-next-line no-console -- this is the one sanctioned console sink.
-  console[level](line);
+  console[level](line, ...trace);
 }
 
 /**

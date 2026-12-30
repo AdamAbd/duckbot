@@ -42,6 +42,7 @@ export async function servePage(
   request: Request,
   handle: () => Response | Promise<Response>,
   checkOwner?: (request: Request) => Promise<boolean>,
+  reportFailure?: () => void,
 ) {
   const path = new URL(request.url).pathname;
   // The WebView sends no bearer token on a preflight. Give the same answer even for a missing API path.
@@ -80,6 +81,7 @@ export async function servePage(
   try {
     response = await handle();
   } catch {
+    reportFailure?.();
     return errorDocument(500, request);
   }
   if (response.status === 500) return errorDocument(500, request);
