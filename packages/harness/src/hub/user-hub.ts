@@ -168,7 +168,7 @@ import {
   type SessionAccounts,
 } from "../apps/composio";
 import { unlinkComputer } from "../computer/computer-service";
-import { assertAgentComputer } from "../computer/agent-place";
+import { AgentAssignmentGuard, assertAgentComputer } from "../computer/agent-place";
 import type { HarnessEnv } from "../env";
 import {
   ConnectionProblem,
@@ -2163,7 +2163,10 @@ export class UserHub extends Agent<HarnessEnv> {
     return { baseUrl: row?.baseUrl ?? null, effort: model?.effort ?? [] };
   }
 
-  async getModelSlots(): Promise<ModelSlots> {
+  private readonly agentAssignment = new AgentAssignmentGuard();
+
+  async getModelSlots(check?: "agent-check"): Promise<ModelSlots> {
+    if (check) this.agentAssignment.assertIdle();
     const value = this.getSetting<unknown>("modelSlots");
     return value ? ModelSlots.parse(value) : EMPTY_MODEL_SLOTS;
   }
@@ -2188,13 +2191,24 @@ export class UserHub extends Agent<HarnessEnv> {
     const saved = await this.getModelSlots();
     await this.assertChatModels(slots, saved);
     await this.assertAdvancedModels(slots.advanced, saved.advanced);
-    await assertAgentComputer(this.env.DB, this.userId, slots, saved);
-    // An older app sends no Advanced Models, so the saved ones stay. Read them again: they can change during the checks.
-    const current = await this.getModelSlots();
-    const advanced = { ...current.advanced, ...slots.advanced };
-    const next = withSavedComputer(Object.keys(advanced).length ? { ...slots, advanced } : slots, current);
-    this.writeModelSlots(next);
-    return next;
+    return this.agentAssignment.save(async () => {
+      const current = await this.getModelSlots();
+      const advanced = { ...current.advanced, ...slots.advanced };
+      const next = withSavedComputer(Object.keys(advanced).length ? { ...slots, advanced } : slots, current);
+      await assertAgentComputer(this.env.DB, this.userId, next, current);
+      if (next.agent && !next.agentComputer && (next.agent !== current.agent || current.agentComputer)) {
+        // Older apps use the computer of each Bot that inherits the global Main model.
+        const bots = await this.env.DB.prepare("SELECT id FROM bots WHERE user_id=?1 AND deleting_at IS NULL")
+          .bind(this.userId)
+          .all<{ id: string }>();
+        for (const { id } of bots.results) {
+          const bot = await this.stub<BotAgent>(this.env.BotAgent, botAgentName(this.userId, id));
+          await bot.assertInheritedAgent(next.agent);
+        }
+      }
+      this.writeModelSlots(next);
+      return next;
+    });
   }
 
   /**

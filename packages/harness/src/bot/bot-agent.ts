@@ -8,6 +8,7 @@ import {
   MCP_RUN_TOOL,
   type AccountQuestion,
   type ComputerView,
+  defaultDesktopId,
   followsPreset,
   BotSettings,
   SetBotBrainInput,
@@ -50,6 +51,7 @@ import {
   INSTABOX_DEFAULT_API,
   instaboxSecret,
   interactiveBrain,
+  usesGlobalMain,
   settingsOnComputer,
   type CodingAgent,
   withSavedComputer,
@@ -190,7 +192,7 @@ import { CodingRunManager, type RelayPort } from "../coding/manager";
 import { codingTools } from "../coding/tools";
 import { AgentChat, canChatOnDesktop } from "../turn/agent-chat";
 import { vendorGate } from "../coding/vendor-gate";
-import { agentPlace, assertAgentComputer, claimAgent } from "../computer/agent-place";
+import { AgentAssignmentGuard, agentPlace, assertAgentComputer, claimAgent } from "../computer/agent-place";
 import { ComputerExecutor } from "../computer/computer-executor";
 import { ComputerService } from "../computer/computer-service";
 import type { DesktopRelay } from "../relay/desktop-relay";
@@ -3222,7 +3224,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     return work.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   }
 
-  async getSettings(): Promise<BotSettings> {
+  private readonly agentAssignment = new AgentAssignmentGuard();
+
+  async getSettings(check?: "agent-check"): Promise<BotSettings> {
+    if (check) this.agentAssignment.assertIdle();
     return this.settings();
   }
 
@@ -3294,19 +3299,37 @@ export class BotAgent extends Agent<HarnessEnv> {
       await assertFolder(id, input.workingFolder);
       if (desktopId) projectFolders[desktopId] = input.workingFolder;
     } else if (desktopId && input.workingFolder === null) delete projectFolders[desktopId];
-    const saved = this.saveSettings({
-      // Read again: the User can pause the Bot or change its Policy while the computer answers.
-      ...this.settings(),
-      ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
-      appAccountChoices: { ...this.settings().appAccountChoices, ...input.appAccountChoices },
-      projectFolders,
-      ...(path !== undefined ? { sandboxFolders, sandboxFolderIds } : {}),
-      workingFolder: workingFolder ?? null,
-      projectTask:
-        projectFolder || input.workingFolder !== undefined || desktopId !== current.desktopId
-          ? crypto.randomUUID()
-          : current.projectTask,
-    });
+    const save = () =>
+      this.saveSettings({
+        // Read again: the User can pause the Bot or change its Policy while the computer answers.
+        ...this.settings(),
+        ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
+        appAccountChoices: { ...this.settings().appAccountChoices, ...input.appAccountChoices },
+        projectFolders,
+        ...(path !== undefined ? { sandboxFolders, sandboxFolderIds } : {}),
+        workingFolder: workingFolder ?? null,
+        projectTask:
+          projectFolder || input.workingFolder !== undefined || desktopId !== current.desktopId
+            ? crypto.randomUUID()
+            : current.projectTask,
+      });
+    const saveTarget = async () => {
+      const now = this.settings();
+      const next = { ...now, ...input };
+      if (
+        next.execution !== now.execution ||
+        next.desktopId !== now.desktopId ||
+        next.sandboxAccount !== now.sandboxAccount
+      ) {
+        const choice = usesGlobalMain(now.brain) ? await (await this.hub()).getModelSlots("agent-check") : now.brain;
+        if (choice.agent && !choice.agentComputer) await this.assertRunsOn(next, choice.agent);
+      }
+      return save();
+    };
+    const saved =
+      input.execution !== undefined || input.desktopId !== undefined || input.sandboxAccount !== undefined
+        ? await this.agentAssignment.save(saveTarget)
+        : save();
     if (input.heartbeat !== undefined || input.dreaming !== undefined) await this.proactivity().onSettingsChanged();
     return saved;
   }
@@ -3378,16 +3401,42 @@ export class BotAgent extends Agent<HarnessEnv> {
     const { advanced: changes, ...brain } = SetBotBrainInput.parse(raw);
     const saved = this.settings().brain;
     if (brain.main || brain.background || brain.backup) await (await this.hub()).assertChatModels(brain, saved);
-    await assertAgentComputer(this.env.DB, this.ids.userId, brain, saved);
     if (changes)
       await (await this.hub()).assertAdvancedModels(withAdvancedChanges(saved.advanced, changes), saved.advanced);
-    // An older app sends no Advanced Models, so the own ones stay. Read them again: they can change during the checks.
-    const current = this.settings();
-    const advanced = withAdvancedChanges(current.brain.advanced, changes);
-    return this.saveSettings({
-      ...current,
-      brain: withSavedComputer(Object.keys(advanced).length ? { ...brain, advanced } : brain, current.brain),
+    return this.agentAssignment.save(async () => {
+      const current = this.settings();
+      const advanced = withAdvancedChanges(current.brain.advanced, changes);
+      const next = withSavedComputer(Object.keys(advanced).length ? { ...brain, advanced } : brain, current.brain);
+      const choice =
+        usesGlobalMain(next) && !usesGlobalMain(current.brain)
+          ? await (await this.hub()).getModelSlots("agent-check")
+          : next;
+      if (choice.agent && !choice.agentComputer) await this.assertRunsOn(current, choice.agent);
+      else await assertAgentComputer(this.env.DB, this.ids.userId, choice, current.brain);
+      return this.saveSettings({ ...this.settings(), brain: next });
     });
+  }
+
+  /** The UserHub checks each Bot before it saves a global Coding Agent without a computer. */
+  async assertInheritedAgent(agent: CodingAgent) {
+    this.agentAssignment.assertIdle();
+    const settings = this.settings();
+    if (usesGlobalMain(settings.brain)) await this.assertRunsOn(settings, agent);
+  }
+
+  private async assertRunsOn(settings: BotSettings, agent: CodingAgent) {
+    const { DB } = this.env;
+    const { userId } = this.ids;
+    let id;
+    if (settings.execution === "desktop") {
+      id = settings.desktopId ?? defaultDesktopId(await this.relayStub().listDesktops());
+    } else if (settings.execution === "computer") {
+      const computer = await DB.prepare("SELECT id FROM computers WHERE user_id=?1 AND account=?2")
+        .bind(userId, settings.sandboxAccount ?? "PRIMARY")
+        .first<{ id: string }>();
+      id = computer?.id;
+    }
+    if (id) await assertAgentComputer(DB, userId, { agent, agentComputer: id }, {});
   }
 
   /** Connecting an App ends the read-only first look: the Bot moves to "Ask for changes". */
