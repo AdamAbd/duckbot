@@ -224,7 +224,7 @@ async function compare({ review, files }: SkillReviewPayload, existing: SkillRow
 
 async function requireAllowedSkill(review: SkillReview) {
   const reason = await skillStopReason(env.DB, review);
-  if (reason) throw new SkillSourceError("Duck Bot stopped this Skill. " + reason, 409);
+  if (reason) throw new SkillSourceError("Duck Bot stopped this Skill. " + reason, 400);
 }
 
 /** No matching version means there are no results. A failed read must stop the request. */

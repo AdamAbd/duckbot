@@ -2969,6 +2969,8 @@ export function useChangeCatalog() {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["admin", "skills"] }),
         qc.invalidateQueries({ queryKey: ["skill-catalog"] }),
+        qc.invalidateQueries({ queryKey: queryKeys.skills }),
+        qc.invalidateQueries({ queryKey: queryKeys.skillChecks }),
       ]);
     },
   });
