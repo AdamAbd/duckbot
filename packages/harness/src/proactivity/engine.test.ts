@@ -8,6 +8,7 @@ import {
   nextFireTime,
   NEW_BOT_POLICY,
   parseDreamPlan,
+  routineIdOfApproval,
   type PutDeskItemInput,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/bot-agent";
@@ -16,6 +17,7 @@ import { dreamPrompt } from "../memory/dreaming";
 import { MemoryStore } from "../memory/memory-store";
 import { memoryTools } from "../memory/tools";
 import { SqliteMemoryIndex } from "../memory/vector-index";
+import { ApprovalStore } from "../permissions/approval-store";
 import { SecretLedger } from "../permissions/redaction";
 import { registerExecutorProbe, type BackgroundRunRequest } from "../seams";
 import { testDoDb } from "../testing/do-sqlite";
@@ -137,6 +139,35 @@ afterEach(() => {
 });
 
 describe("Routine card (#59)", () => {
+  it("shows an unreviewed legacy Routine as paused without hiding a confirmed local Routine", async () => {
+    const t = setup({ tz: "UTC", start: "2027-03-27T12:00:00Z" });
+    const input = { title: "Brief", prompt: "Brief", schedule: "0 8 * * *" };
+    const legacy = await t.engine.createRoutine(input);
+    const card = await t.engine.resolveRoutineCard({ ...input, choices: [] });
+    const store = new ApprovalStore(t.db, "bot_1", () => t.clock.now());
+    const approval = await store.create({
+      botId: "bot_1",
+      threadId: "main",
+      runId: "run_1",
+      toolName: "create_routine",
+      actionClass: "read",
+      summary: "Create Brief",
+      input: card,
+      kind: "generic",
+    });
+    const local = routineIdOfApproval(approval.id);
+    await store.resolve(approval.id, true, card, () => t.engine.addRoutineFromCard(local, card));
+    await t.engine.scheduleRoutine(local);
+    // Older copies have a schedule but no review markers.
+    t.setSettings({ copy: { skills: [], apps: [] } });
+    expect(t.engine.getRoutine(legacy.id)).toMatchObject({ reviewRequired: true, status: "paused", nextRunAt: null });
+    expect(t.engine.routineSnapshot(legacy.id)?.status).toBe("paused");
+    expect(t.engine.getRoutine(local)).toMatchObject({ reviewRequired: false, status: "active" });
+    expect(t.engine.agenda(t.clock.now(), new Date("2027-03-28T12:00:00Z"))).toHaveLength(1);
+    await t.advanceTo("2027-03-28T08:01:00Z");
+    expect(t.turns.map((turn) => turn.request.routineId)).toEqual([local]);
+  });
+
   it("saves the next time that the card showed, across a daylight saving change", async () => {
     // Berlin changes its clocks on 28 March 2027 at 02:00.
     const t = setup({ tz: "Europe/Berlin", start: "2027-03-27T12:00:00Z" });

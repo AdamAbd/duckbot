@@ -209,7 +209,7 @@ export class ChannelEngine {
       this.addPost(
         threadId,
         { kind: "bot", botId: bot.id },
-        `I'm ${bot.name}. ${bot.description || "I help in this Channel."}`,
+        bot.isCopy ? "I help in this Channel." : `I'm ${bot.name}. ${bot.description || "I help in this Channel."}`,
       );
     }
   }

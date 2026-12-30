@@ -217,7 +217,9 @@ export class GroupEngine {
       const text =
         bot.id === lead?.id
           ? `Hi${config.userFirstName ? ` ${config.userFirstName}` : ""}, I lead this Group and keep the ${topic} on track.`
-          : `I'm ${bot.name}. ${bot.description || "I help with this Group."}`;
+          : bot.isCopy
+            ? "I help with this Group."
+            : `I'm ${bot.name}. ${bot.description || "I help with this Group."}`;
       const chips =
         i === ordered.length - 1 ? [`Plan the ${topic} post`, "Find three examples", "Draft a timeline"] : [];
       this.append({ author: { kind: "bot", botId: bot.id }, text, kind: "intro", chips });

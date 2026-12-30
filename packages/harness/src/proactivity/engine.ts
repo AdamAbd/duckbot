@@ -406,7 +406,25 @@ export class Proactivity {
 
   /** Older copies have no review record. Only a User action or local creation can supply one. */
   private needsReview(id: string): boolean {
-    return (id.startsWith("rtn_copy_") || !!this.p.settings().copy) && this.getState("routineReviewed:" + id) !== true;
+    const imported = id.startsWith("rtn_copy_");
+    if (!imported && !this.p.settings().copy) return false;
+    if (this.getState("routineReviewed:" + id) === true) return false;
+    if (imported) return true;
+    // A legacy chat card and its Routine share the same ID suffix (routineIdOfApproval).
+    const { approvals } = schema;
+    const card = this.db
+      .select({ id: approvals.id })
+      .from(approvals)
+      .where(
+        and(
+          eq(approvals.id, id.replace(/^rtn_/, "apr_")),
+          eq(approvals.toolName, "create_routine"),
+          eq(approvals.status, "approved"),
+          eq(approvals.background, false),
+        ),
+      )
+      .get();
+    return !card;
   }
 
   /** Only the authenticated Routine details route can accept the full prompt. No Run starts here. */
@@ -427,9 +445,10 @@ export class Proactivity {
   }
 
   private toRoutine(r: typeof schema.routines.$inferSelect): RoutineView {
+    const reviewRequired = this.needsReview(r.id);
     return {
       id: r.id,
-      reviewRequired: this.needsReview(r.id),
+      reviewRequired,
       botId: this.p.botId,
       title: r.title,
       prompt: r.prompt,
@@ -438,10 +457,10 @@ export class Proactivity {
       catchUp: r.catchUp,
       execution: r.execution,
       codingAgent: null,
-      status: r.status,
+      status: reviewRequired ? "paused" : r.status,
       watch: (r.watch as WatchBeforeWake | null) ?? null,
       targetChannelId: r.targetChannelId ?? null,
-      nextRunAt: this.iso(r.nextRunAt),
+      nextRunAt: reviewRequired ? null : this.iso(r.nextRunAt),
       lastRunAt: this.iso(r.lastRunAt),
       createdAt: new Date(r.createdAt).toISOString(),
       cadence: describeSchedule(r.schedule),
@@ -478,7 +497,7 @@ export class Proactivity {
       schedule: r.schedule,
       timezone: r.timezone,
       execution: r.execution,
-      status: r.status,
+      status: this.needsReview(id) ? "paused" : r.status,
       watchUrl: (r.watch as WatchBeforeWake | null)?.target ?? null,
     };
   }
