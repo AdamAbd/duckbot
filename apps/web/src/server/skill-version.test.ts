@@ -96,3 +96,17 @@ it("keeps direct GitHub updates separate from a catalog installation of the same
   expect(await catalogUpdate(direct)).toBeUndefined();
   expect(await catalogUpdate({ ...direct, catalogId: draft.id })).toBeNull();
 });
+
+it("restores only the checked replacement when an earlier stop still applies", async () => {
+  await stop();
+  const draft = await createDraft({ ...source, commitSha: "b".repeat(40) });
+  const checked = await check(draft, "pass");
+  const live = (await publishSkill(checked.id, checked.revision))!;
+  const stopped = (await stopSkill(live.id, live.revision, "Check the replacement"))!;
+  expect(await skillStopReason(env.DB, live)).toBe("Check the replacement");
+  expect(await publishSkill(stopped.id, stopped.revision)).toMatchObject({ status: "live" });
+  expect(await skillStopReason(env.DB, live)).toBeNull();
+  expect(await skillStopReason(env.DB, source)).toBe("Unsafe script");
+  expect(await skillStopReason(env.DB, { ...source, commitSha: "c".repeat(40) })).toBe("Unsafe script");
+  expect(await catalogUpdate(source)).toMatchObject({ id: live.id });
+});

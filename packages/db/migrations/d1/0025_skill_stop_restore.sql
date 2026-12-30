@@ -1,0 +1,1 @@
+ALTER TABLE `skill_stops` ADD `previous_reason` text;

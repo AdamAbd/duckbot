@@ -176,6 +176,13 @@
       "when": 1798635934428,
       "tag": "0024_skill_pin_history",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1798636888916,
+      "tag": "0025_skill_stop_restore",
+      "breakpoints": true
     }
   ]
 }

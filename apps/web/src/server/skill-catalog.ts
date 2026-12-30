@@ -126,7 +126,14 @@ export async function publishSkill(id: string, revision: number): Promise<AdminS
   if (restore && !passed) return null;
   const results = await env.DB.batch([
     ...(restore
-      ? [env.DB.prepare(`DELETE FROM skill_stops WHERE repo=? AND path=? AND ${guard}`).bind(repo, path, id, revision)]
+      ? [
+          // A replacement can lift only its own stop. Keep the earlier rule for all other commits.
+          env.DB.prepare(
+            `DELETE FROM skill_stops WHERE repo=? AND path=? AND previous_reason IS NULL AND ${guard}`,
+          ).bind(repo, path, id, revision),
+          env.DB.prepare(`UPDATE skill_stops SET reason=previous_reason, previous_reason=NULL
+            WHERE repo=? AND path=? AND previous_reason IS NOT NULL AND ${guard}`).bind(repo, path, id, revision),
+        ]
       : []),
     env.DB.prepare(`UPDATE skill_catalog
       SET status=CASE WHEN id=? THEN 'live' ELSE 'off' END,
@@ -173,7 +180,11 @@ export async function stopSkill(id: string, revision: number, reason: string): P
   const [, write] = await env.DB.batch([
     env.DB.prepare(`INSERT INTO skill_stops(repo,path,reason)
       SELECT repo,path,? FROM skill_catalog WHERE id=? AND revision=?
-      ON CONFLICT(repo,path) DO UPDATE SET reason=excluded.reason`).bind(stopped.stopReason, id, revision),
+      ON CONFLICT(repo,path) DO UPDATE SET previous_reason=skill_stops.reason, reason=excluded.reason`).bind(
+      stopped.stopReason,
+      id,
+      revision,
+    ),
     env.DB.prepare(`UPDATE skill_catalog SET revision=revision+1, safe_after_stop=0,
       status=CASE WHEN id=? THEN 'stopped' WHEN status IN ('live','stopped') THEN 'off' ELSE status END,
       metadata=CASE WHEN id=? THEN ? ELSE json_remove(metadata,'$.stopReason') END
