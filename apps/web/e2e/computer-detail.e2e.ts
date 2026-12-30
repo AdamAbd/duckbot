@@ -101,14 +101,23 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])("stops a Run on i
     );
     await capture(surface, "computer-" + width);
     const account = "PRIMARY";
-    expect((await api.getComputers()).computer.folders?.map((f) => f.path)).toEqual(["work", "projects/shop"]);
+    const { folders } = (await api.getComputers()).computer;
+    expect(folders?.map((f) => f.path)).toEqual(["work", "projects/shop"]);
+    await expect(api.updateBotSettings(COS, { sandboxFolder: "projects/shop" })).rejects.toMatchObject({
+      status: 409,
+    });
     await api.setBotBrain(COS, { agent: "codex", agentComputer: computerId });
     await surface.go("/chat/" + COS + "?panel=profile&view=computers");
     const project = `document.querySelector('[aria-label="projects/shop"]')`;
     await until(surface, `document.body.innerText.includes("Folders on ") && !!${project}`, 15000);
     await surface.js(`(${project}.click(),true)`);
     await poll(async () => (await api.getBotSettings(COS)).sandboxFolders?.[account] === "projects/shop");
-    expect(await api.getBotSettings(COS)).toMatchObject({ execution: "desktop", desktopId, workingFolder: repo });
+    expect(await api.getBotSettings(COS)).toMatchObject({
+      execution: "desktop",
+      desktopId,
+      workingFolder: repo,
+      sandboxFolderIds: { [account]: folders![1]!.id },
+    });
     await api.setBotBrain(COS, {});
     await surface.go("/chat/" + COS + "?settings=computers&computer=" + computerId);
     await until(surface, `!!document.querySelector('[aria-label="projects/shop options"]')`, 15000);
