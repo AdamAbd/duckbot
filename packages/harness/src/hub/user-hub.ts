@@ -4695,7 +4695,15 @@ export class UserHub extends Agent<HarnessEnv> {
     this.db.delete(schema.skillReviews).where(lt(schema.skillReviews.expiresAt, Date.now())).run();
     this.db
       .insert(schema.skillReviews)
-      .values({ id: payload.review.reviewId, payload, expiresAt: Date.parse(payload.review.expiresAt) })
+      // The bytes already include every preview. Keep the SQLite row below 2 MB.
+      .values({
+        id: payload.review.reviewId,
+        payload: {
+          ...payload,
+          review: { ...payload.review, files: payload.review.files.map((file) => ({ ...file, content: null })) },
+        },
+        expiresAt: Date.parse(payload.review.expiresAt),
+      })
       .run();
   }
 

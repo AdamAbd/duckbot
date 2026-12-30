@@ -26,6 +26,8 @@ export interface HarnessTool<I = any> {
   summary?: (input: I) => string;
   /** Force an Approval for every call (for example `use_app_tool_with_approval`). */
   alwaysAsk?: boolean;
+  /** A server check can require the User even when the Policy allows this call. */
+  requiresApproval?: (input: I) => Promise<boolean>;
   /** With `classify`: a call whose class has the level `ask` becomes an Approval of this same tool. */
   asksPerCall?: boolean;
   /**
@@ -55,6 +57,8 @@ export interface ToolRuntime {
   actionClass?: ActionClass;
   /** The App Account that the Policy Gate checked for this call. The call uses only this one. */
   accountId?: string;
+  /** Only the Policy Gate can supply values from a consumed Approval. */
+  approvedInput?: unknown;
   /** Background Run (Routine, Trigger, Heartbeat, Dreaming): Approvals go to Desk. */
   background: boolean;
   signal: AbortSignal;

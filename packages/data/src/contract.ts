@@ -108,6 +108,7 @@ import {
   SkillFileText,
   SkillReview,
   SkillReviewInput,
+  SkillReviewRequest,
   SkillRepository,
   SkillUpdate,
   SuggestionTrigger,
@@ -1430,9 +1431,9 @@ export const API = {
   reviewSkill: route({
     method: "POST",
     path: "/api/skills/review",
-    body: SkillReviewInput,
+    body: SkillReviewRequest,
     response: SkillReview,
-    summary: "Fetch a Skill from GitHub or skills.sh and return every file for review (1 hour).",
+    summary: "Check an upload or fetch a Skill from GitHub or skills.sh and return every file for review (1 hour).",
   }),
   installSkill: route({
     method: "POST",

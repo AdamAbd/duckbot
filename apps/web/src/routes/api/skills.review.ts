@@ -1,6 +1,6 @@
-import { SkillReviewInput } from "@duckbot/domain";
+import { SkillReviewRequest } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
-import { apiError, json, parseBody, preflight, withUser } from "#/server/http";
+import { apiError, json, parseBody, preflight, readLimited, withUser } from "#/server/http";
 import { removeSkill, reviewSkill } from "#/server/skills";
 
 export const Route = createFileRoute("/api/skills/review")({
@@ -9,7 +9,9 @@ export const Route = createFileRoute("/api/skills/review")({
       OPTIONS: () => preflight(),
       POST: ({ request }) =>
         withUser(request, "/api/skills/review", async (s) => {
-          const input = await parseBody(request, SkillReviewInput);
+          const body = await readLimited(request, 2 * 1024 * 1024);
+          if (!body) return apiError("bad_request", "Choose a Skill up to 1 MB.");
+          const input = await parseBody(new Request(request.url, { method: "POST", body }), SkillReviewRequest);
           if (input instanceof Response) return input;
           return json(await reviewSkill(s.userId, input));
         }),

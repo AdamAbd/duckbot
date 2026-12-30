@@ -57,8 +57,10 @@ export interface CodingToolContext {
   budgetSeconds?: number;
   /** Execution target of a background Run (Routine), by turn run id. */
   runExecution: (turnRunId: string) => { executor?: "desktop" | "computer"; routineId?: string } | null;
-  /** Skill script file from R2 (null when the Skill or file does not exist or is not a script). */
-  skillScript: (slug: string, path: string) => Promise<string | null>;
+  /** Only an upload has a version that must be on the Approval. */
+  uploadVersion: (slug: string) => Promise<string | null>;
+  /** Reject an upload if its version differs from the approved version. */
+  skillScript: (slug: string, path: string, approvedVersion?: string) => Promise<string | null>;
 }
 
 function runResult(run: CodingRun, output: string) {
@@ -214,11 +216,17 @@ export function codingTools(ctx: CodingToolContext): HarnessTool[] {
       description: "Run a script from an installed Skill on the User's Computer.",
       source: "skill",
       inputSchema: SkillScriptInput,
+      requiresApproval: async ({ skill }: z.infer<typeof SkillScriptInput>) => !!(await ctx.uploadVersion(skill)),
+      approvalInput: async ({ skill, script }: z.infer<typeof SkillScriptInput>) => {
+        const version = await ctx.uploadVersion(skill);
+        return version ? { skill, script, version } : { skill, script };
+      },
       actionClass: "execute",
       label: (i: z.infer<typeof SkillScriptInput>) => `Running /${i.skill}`,
       summary: (i: z.infer<typeof SkillScriptInput>) => `Run ${i.script} from /${i.skill}`,
       execute: async (i: z.infer<typeof SkillScriptInput>, runtime: ToolRuntime) => {
-        const content = await ctx.skillScript(i.skill, i.script);
+        const approved = runtime.approvedInput as { version?: string } | undefined;
+        const content = await ctx.skillScript(i.skill, i.script, approved?.version);
         if (content === null) return { error: "This Skill has no such script", code: "not_found" };
         const b = base(runtime);
         return runAndWait(
