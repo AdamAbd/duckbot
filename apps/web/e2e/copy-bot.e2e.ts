@@ -233,7 +233,16 @@ it("copies only the reviewed version and asks before using the recipient's App A
     await recipient.ask(first.slug, "After deletion");
     expect((await api.listMessages(first.slug)).at(-1)).toMatchObject({
       role: "assistant",
-      parts: [{ type: "text", content: 'Echo: Shared Bot text: "Review invoices each week." / After deletion' }],
+      parts: [
+        {
+          type: "text",
+          content: [
+            `Echo: Shared Bot name: ${JSON.stringify(literalName)}`,
+            `Shared Bot text: ${JSON.stringify(updatedInstructions)}`,
+            `Other Shared Bot: ${JSON.stringify(copy.name)} (${JSON.stringify(copy.slug)}) / After deletion`,
+          ].join("\n"),
+        },
+      ],
     });
   } finally {
     await surface?.close();

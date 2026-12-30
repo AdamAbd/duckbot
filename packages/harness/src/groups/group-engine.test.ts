@@ -313,6 +313,16 @@ describe("GroupEngine Responder Modes", () => {
     }
   });
 
+  it("distinguishes a Bot named User from the User in the transcript", async () => {
+    const { engine, bots } = setup("all", undefined, { members: [{ ...COS, name: "User", isCopy: true }, RESEARCH] });
+    await engine.userMessage("Plan the week");
+    await bots.drain();
+    const { prompt } = bots.started[1]!.input;
+    expect(prompt).toContain("User: Plan the week");
+    expect(prompt).toContain('Bot "User": Reply from bot_cos');
+    expect(prompt).not.toContain("User: Reply from bot_cos");
+  });
+
   it("Bots reply one at a time and each prompt holds the replies before it", async () => {
     const { engine, bots } = setup("all");
     await engine.userMessage("Plan the week");
@@ -320,7 +330,7 @@ describe("GroupEngine Responder Modes", () => {
     await bots.drain();
     const second = bots.started[1]!.input;
     expect(second.prompt).toContain("User: Plan the week");
-    expect(second.prompt).toContain(`Chief of Staff: Reply from ${COS.id}`);
+    expect(second.prompt).toContain(`Bot "Chief of Staff": Reply from ${COS.id}`);
     expect(second.systemPrompt).toContain("Research Bot");
     expect(second.threadId).toBe("group:grp_1");
   });
@@ -608,7 +618,7 @@ describe("GroupEngine Message Actions (#52)", () => {
     );
     expect(await prompt("@research-bot again")).not.toContain("👎");
     expect(await prompt("@chief-of-staff hi")).toContain(
-      `${line} the message below.]\nResearch Bot: Reply from bot_research`,
+      `${line} the message below.]\nBot "Research Bot": Reply from bot_research`,
     );
   });
 

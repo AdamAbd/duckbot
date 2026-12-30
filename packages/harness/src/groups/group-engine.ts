@@ -42,6 +42,7 @@ import {
   withPictureIds,
   type StartSurfaceRunInput,
   type StartSurfaceRunResult,
+  type TranscriptLine,
   type SurfaceRunEvent,
 } from "../team/surface";
 import { reactionViews, SurfaceReactions } from "../team/surface-reactions";
@@ -597,13 +598,13 @@ export class GroupEngine {
       if (m.author.kind === "bot" && m.author.botId === bot.id) from = i + 1;
     });
     const nameOf = (id: string) => group.members.find((b) => b.id === id)?.name ?? this.former()[id] ?? "Bot";
-    const name = ({ author }: GroupMessage) =>
-      author.kind === "user" ? "User" : author.kind === "bot" ? nameOf(author.botId) : "Group";
+    const speaker = ({ author }: GroupMessage): TranscriptLine["speaker"] =>
+      author.kind === "user" ? "User" : author.kind === "bot" ? { botName: nameOf(author.botId) } : "Group";
     const reader = { botId: bot.id, nameOf };
     const reactions = this.reactions.all();
     const read = all.slice(Math.max(from, all.length - 30));
     const lines = read.map((m) => ({
-      speaker: name(m),
+      speaker: speaker(m),
       text: withPictureIds(m.text, m.pictures),
       files: m.attachments,
       notes: messageNotes(m, reactions.get(m.id), reader),
