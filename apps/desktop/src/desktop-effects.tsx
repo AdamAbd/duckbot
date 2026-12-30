@@ -55,6 +55,7 @@ export function DesktopEffects({ children }: { children: ReactNode }) {
         // The page `Add custom MCP` shows the result. The server knows which session started the sign-in.
         const signIn = parseMcpAppCallback(link);
         if (signIn) {
+          if (!alive || !oauthStates.consumeMcp(signIn.state)) return;
           void api
             .finishMcpSignIn(signIn)
             .then(() => qc.invalidateQueries({ queryKey: queryKeys.mcp }))

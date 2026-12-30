@@ -117,7 +117,7 @@ export interface Platform {
   /** M8 Desktop: notification buttons. Absent where notifications have no actions. */
   onNotificationAction?: (handler: (action: NotificationAction) => void) => Promise<() => void>;
   /** Open an `https:` URL in the system browser (OAuth, docs). Never in the app WebView. */
-  openExternal(url: string): Promise<void>;
+  openExternal(url: string, purpose?: "mcp"): Promise<void>;
   /**
    * Subscribe to `duckbot://` deep links. Links that arrived before the call (cold start)
    * are delivered first. Returns an unsubscribe function.

@@ -51,7 +51,18 @@ export function App({ platform, apiBaseUrl, socialProviders }: AppProps) {
     // The sign-in screen opens the OAuth start URL; remember its state for the deep link.
     const desktopPlatform: Platform = {
       ...platform,
-      openExternal: async (url) => {
+      openExternal: async (url, purpose) => {
+        if (purpose === "mcp") {
+          const state = oauthStates.rememberMcp(url);
+          if (!state) throw new Error("This sign-in does not belong to this server.");
+          try {
+            await platform.openExternal(url);
+          } catch (error) {
+            oauthStates.consumeMcp(state);
+            throw error;
+          }
+          return;
+        }
         const target = FAKE_OAUTH ? toFakeProvider(url) : url;
         oauthStates.remember(target);
         await platform.openExternal(target);

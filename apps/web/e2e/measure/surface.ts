@@ -146,19 +146,49 @@ export async function openDesktopWindow(
   profile?: string,
 ): Promise<SurfaceDriver> {
   const port = 4790;
-  const driver: ChildProcess = spawn("WebKitWebDriver", [`--port=${port}`], {
+  // A private XDG profile alone still uses the login session's Secret Service.
+  const args = [`--port=${port}`];
+  if (profile) {
+    args.unshift(
+      "--",
+      "sh",
+      "-ec",
+      'printf "\n" | gnome-keyring-daemon --unlock --components=secrets; exec WebKitWebDriver "$@"',
+      "desktop-test",
+    );
+  }
+  const driver: ChildProcess = spawn(profile ? "dbus-run-session" : "WebKitWebDriver", args, {
     // Without this output, a crash of the application only shows as a lost session.
     stdio: ["ignore", "ignore", "inherit"],
     // Desktop can restart after a server change. Give this test a private process group and profile.
     detached: !!profile,
     env: {
       ...process.env,
-      ...(profile ? { XDG_CONFIG_HOME: profile, XDG_DATA_HOME: profile, XDG_CACHE_HOME: profile } : {}),
+      ...(profile
+        ? {
+            HOME: profile,
+            XDG_CONFIG_HOME: profile,
+            XDG_DATA_HOME: profile,
+            XDG_CACHE_HOME: profile,
+            XDG_RUNTIME_DIR: profile,
+            GNOME_KEYRING_CONTROL: undefined,
+            DBUS_SESSION_BUS_ADDRESS: undefined,
+          }
+        : {}),
       DUCKBOT_API_URL: apiUrl,
       TAURI_AUTOMATION: "true",
       TAURI_WEBVIEW_AUTOMATION: "true",
     },
   });
+  const stopDriver = () => {
+    if (profile && driver.pid) {
+      try {
+        process.kill(-driver.pid);
+      } catch {
+        // WebKit already closed the process group.
+      }
+    } else driver.kill();
+  };
   const server = `http://127.0.0.1:${port}`;
   let base = server;
   const call = async <T>(method: "GET" | "POST" | "DELETE", path: string, body?: object): Promise<T> => {
@@ -175,7 +205,10 @@ export async function openDesktopWindow(
       await call("GET", "/status");
       break;
     } catch (error) {
-      if (i > 50) throw error;
+      if (i > 50 || driver.exitCode !== null) {
+        stopDriver();
+        throw error;
+      }
       await pause(200);
     }
   }
@@ -206,7 +239,10 @@ export async function openDesktopWindow(
     }
     await pause(1_000);
   };
-  const wry = await launch();
+  const wry = await launch().catch((error: unknown) => {
+    stopDriver();
+    throw error;
+  });
 
   const js = async <T>(expression: string, timeoutMs = 5_000): Promise<T> => {
     // A page that loads again never answers. Then only this limit ends the call.
@@ -267,14 +303,7 @@ export async function openDesktopWindow(
       return { count: elements.length, unnamed };
     },
     async close() {
-      await quit();
-      if (profile && driver.pid) {
-        try {
-          process.kill(-driver.pid);
-        } catch {
-          // WebKit already closed the process group.
-        }
-      } else driver.kill();
+      await quit().finally(stopDriver);
     },
   };
 }

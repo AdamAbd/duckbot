@@ -1,3 +1,5 @@
+import { MCP_CALLBACK_PATH } from "@duckbot/data";
+
 /**
  * Desktop OAuth (Google, GitHub) through the system browser and a `duckbot://` deep link.
  *
@@ -38,10 +40,28 @@ export function parseAuthCallback(link: string): AuthCallback | null {
 /** OAuth states the app opened in the system browser. Each one is accepted once. */
 export class OAuthStates {
   private readonly states = new Map<string, number>();
+  private mcp?: { state: string; expires: number };
   constructor(
     private readonly apiBaseUrl: string,
     private readonly now: () => number = Date.now,
   ) {}
+
+  /** Only an MCP sign-in can register a vendor URL. Its redirect must return to this server. */
+  rememberMcp(link: string): string | undefined {
+    const params = new URL(link).searchParams;
+    const state = params.get("state");
+    if (!state?.startsWith("app.") || params.get("redirect_uri") !== new URL(MCP_CALLBACK_PATH, this.apiBaseUrl).href)
+      return;
+    this.mcp = { state, expires: this.now() + OAUTH_STATE_TTL_MS };
+    return state;
+  }
+
+  consumeMcp(state: string): boolean {
+    if (this.mcp?.state !== state) return false;
+    const { expires } = this.mcp;
+    this.mcp = undefined;
+    return expires > this.now();
+  }
 
   /** Record the state of a `<api>/api/auth/desktop/start` URL. Other URLs are ignored. */
   remember(link: string): void {
