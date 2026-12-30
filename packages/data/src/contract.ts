@@ -108,6 +108,7 @@ import {
   SkillFileText,
   SkillReview,
   SkillReviewInput,
+  SkillRepository,
   SkillUpdate,
   SuggestionTrigger,
   TurnState,
@@ -1418,6 +1419,13 @@ export const API = {
     body: undefined,
     response: SkillFileText,
     summary: "One file of an installed Skill as plain text (`?path=`, at most 64,000 characters).",
+  }),
+  listRepositorySkills: route({
+    method: "POST",
+    path: "/api/skill-checks",
+    body: SkillReviewInput,
+    response: SkillRepository,
+    summary: "List each Skill folder in a GitHub repository at one commit.",
   }),
   reviewSkill: route({
     method: "POST",

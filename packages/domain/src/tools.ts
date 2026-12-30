@@ -528,7 +528,16 @@ export type ConfirmMcpToolsInput = z.infer<typeof ConfirmMcpToolsInput>;
 // Skills
 // ---------------------------------------------------------------------------------------------
 
+export const SkillRepository = z.object({
+  repo: z.string(),
+  commitSha: z.string().regex(/^[0-9a-f]{40}$/),
+  paths: z.array(z.string()),
+});
+export type SkillRepository = z.infer<typeof SkillRepository>;
+
 export const SkillReviewInput = z.object({
+  /** A selection must still match the commit of the repository list. */
+  expectedCommit: SkillRepository.shape.commitSha.optional(),
   source: z.enum(["github", "skills.sh"]),
   /** `owner/repo` (GitHub) or `owner/repo` as listed on skills.sh. */
   repo: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, "Use owner/repo"),
