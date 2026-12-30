@@ -3,7 +3,7 @@ import { type Bot, type CodingAgent, type CodingRun, type ComputerView, type Des
 import { ActionDialog, Box, Button, DuckAvatar, Icon, ListSection, Switch, Text } from "@duckbot/ui";
 import { ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
-import { useNavigation } from "../../navigation";
+import { useOverlayNavigation } from "../settings/navigation";
 import { botCharacter } from "../bots/contacts";
 import { Logo, errorMessage } from "../settings/parts";
 import { AGENT_NAMES, AGENT_LOGOS, AGENT_ORDER } from "./bridge";
@@ -52,7 +52,7 @@ interface Props {
 
 export function AgentSwitches({ machine, source, ready, assignments, onModels }: Props) {
   const action = useComputerAction();
-  const nav = useNavigation();
+  const nav = useOverlayNavigation();
   const send = useOneClick(action);
   const [dialog, setDialog] = useState<{ agent: CodingAgent; step: "details" | "off" | "remove" } | null>(null);
   const [adding, setAdding] = useState(false);
@@ -229,8 +229,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                 title: bot.name,
                 description: "Uses it as Main model",
                 chevron: true,
-                onSelect: () =>
-                  nav.navigate({ pathname: "/chat/" + bot.slug, search: { panel: "profile", view: "models" } }),
+                onSelect: () => nav.navigate("/chat/" + bot.slug + "?panel=profile&view=models"),
                 media: <DuckAvatar character={botCharacter(bot)} size={32} />,
               }))}
             />
