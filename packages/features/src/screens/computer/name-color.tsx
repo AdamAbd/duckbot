@@ -1,10 +1,10 @@
 import { useEditComputer } from "@duckbot/data";
 import { ComputerColor, ComputerName, type ComputersView } from "@duckbot/domain";
-import { Box, Button, COMPUTER_COLOR, Icon, Text } from "@duckbot/ui";
+import { ActionDialog, Box, Button, COMPUTER_COLOR, Icon, Text } from "@duckbot/ui";
 import { Check, Cloud, Laptop } from "lucide-react";
 import { useState } from "react";
 import { errorMessage, Logo, TextField } from "../settings/parts";
-import { FormDialog } from "../settings/unsaved";
+import { useUnsaved } from "../settings/unsaved";
 import { agentComputers } from "./agent-computers";
 import { AGENT_LOGOS, AGENT_NAMES } from "./bridge";
 import { useOneClick } from "./one-click";
@@ -38,17 +38,25 @@ export function NameColorDialog({ id, view, onClose }: { id: string; view: Compu
   const agent = machine.agents.find((a) => a.installed)?.agent;
   const cloud = machine.kind === "cloud";
   const valid = ComputerName.safeParse(name);
+  const { leave, release, question } = useUnsaved(name !== machine.name || color !== machine.color);
+  const finish = () => {
+    release();
+    onClose();
+  };
   const save = () => {
     if (!valid.success || edit.isPending) return;
-    send({ id, kind: cloud ? "computer" : "desktop", name: valid.data, color }, onClose);
+    send({ id, kind: cloud ? "computer" : "desktop", name: valid.data, color }, finish);
   };
   return (
-    <FormDialog
+    <ActionDialog
+      open
       wide
       title="Name and color"
       description="You see this color in Models too."
-      unsaved={name !== machine.name || color !== machine.color}
-      onClose={onClose}
+      onOpenChange={(open) => {
+        if (!open) leave(onClose);
+      }}
+      secondaryAction={{ label: "Cancel", disabled: edit.isPending, onAction: finish }}
       error={edit.error ? errorMessage(edit.error) : null}
       primaryAction={{
         label: "Save",
@@ -114,6 +122,7 @@ export function NameColorDialog({ id, view, onClose }: { id: string; view: Compu
           ) : null}
         </Box>
       </Box>
-    </FormDialog>
+      {question}
+    </ActionDialog>
   );
 }
