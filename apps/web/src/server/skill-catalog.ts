@@ -9,8 +9,9 @@ const today = () => new Date().toISOString().slice(0, 10);
 function unpack({ metadata, ...row }: Row) {
   return AdminSkill.parse({ ...JSON.parse(metadata), ...row });
 }
-function pack({ id, repo, path, commitSha, status, revision, ...details }: AdminSkill) {
-  return JSON.stringify(details);
+const metadata = AdminSkill.omit({ id: true, repo: true, path: true, commitSha: true, status: true, revision: true });
+function pack(entry: AdminSkill) {
+  return JSON.stringify(metadata.parse(entry));
 }
 async function find(where: string, ...values: string[]) {
   const row = await env.DB.prepare(select + " WHERE " + where)
@@ -88,10 +89,17 @@ async function change(id: string, revision: number, apply: (entry: AdminSkill) =
   return write.meta.changes === 1 ? { ...next, revision: revision + 1 } : null;
 }
 
-export function publishSkill(id: string, revision: number) {
-  return change(id, revision, (entry) =>
-    entry.checks.some((check) => check.result === "fail") ? null : { ...entry, status: "live" },
-  );
+export async function publishSkill(id: string, revision: number): Promise<AdminSkill | null> {
+  const entry = await find("id=?", id);
+  if (!entry || entry.revision !== revision || entry.checks.some((check) => check.result === "fail")) return null;
+  // Change both rows in one statement. The revision guard also protects the old listing from stale requests.
+  const result = await env.DB.prepare(`UPDATE skill_catalog
+ SET status=CASE WHEN id=? THEN 'live' ELSE 'off' END, revision=revision+1
+ WHERE repo=? AND path=? AND (id=? OR status='live')
+ AND EXISTS(SELECT 1 FROM skill_catalog AS target WHERE target.id=? AND target.revision=?)`)
+    .bind(id, entry.repo, entry.path, id, id, revision)
+    .run();
+  return result.meta.changes ? { ...entry, status: "live", revision: revision + 1 } : null;
 }
 export function hideSkill(id: string, revision: number) {
   return change(id, revision, (entry) => ({ ...entry, status: "off" }));
