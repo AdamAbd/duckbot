@@ -33,6 +33,8 @@ it("copies only the reviewed version and asks before using the recipient's App A
     if (saved.action !== "saved" || !saved.link) throw new Error("Missing link");
     const { id } = saved.link;
     await recipient.signUp();
+    await expect(api.addCopy(id, { name: "a".repeat(81) })).rejects.toMatchObject({ status: 400 });
+    expect((await maker.api.getShare(bot))?.copies).toBe(0);
     await recipient.seedBots();
     await api.saveSecret({
       name: "COMPOSIO_API_KEY",
@@ -124,6 +126,25 @@ it("copies only the reviewed version and asks before using the recipient's App A
     await recipient.ask(copy.slug, "Still working?");
     expect(JSON.stringify(await api.listMessages(copy.slug))).toContain("Echo: Still working?");
     expect(await maker.api.listMessages(bot)).toEqual([]);
+    await expect(maker.api.listMessages(copy.slug)).rejects.toMatchObject({ status: 404 });
+    // Two clients add another link together. The same slug from another source cannot replace an installed Skill.
+    const fork = { source: "github" as const, repo: "fork/skills", path: skill.path };
+    const forkReview = await maker.api.reviewSkill(fork);
+    await maker.api.installSkill({ reviewId: forkReview.reviewId, confirmSourceChange: true });
+    const nextCheck = await maker.api.changeShare(bot, { action: "check" });
+    if (nextCheck.action !== "check") throw new Error("Missing second check");
+    const again = await maker.api.changeShare(bot, { action: "publish", revision: nextCheck.revision, remove: [] });
+    if (again.action !== "saved" || !again.link) throw new Error("Missing second link");
+    const [first, secondCopy] = await Promise.all([api.addCopy(again.link.id, {}), api.addCopy(again.link.id, {})]);
+    expect(secondCopy.id).toBe(first.id);
+    expect((await maker.api.getShare(bot))?.copies).toBe(1);
+    const existing = await api.listSkills();
+    const attempted = await api.reviewSkill(fork);
+    await expect(
+      api.installSkill({ copyBot: first.slug, reviewId: attempted.reviewId, confirmSourceChange: true }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await api.listSkills()).toEqual(existing);
+    expect((await api.getBotSettings(first.slug)).disabledSkills).toContain(skill.slug);
   } finally {
     await surface?.close();
     recipient.close();

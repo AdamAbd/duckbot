@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { SharedBot, ShareId, type RouteBody } from "@duckbot/data";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import { botBySlug, botStub, findBot, hubStub, leastUsedTint, toBot } from "./bots";
 import { slugify } from "@duckbot/domain";
 import { publicOrigin } from "./control-plane-config";
@@ -137,7 +137,7 @@ export async function addCopy(userId: string, id: string, input: RouteBody<"addC
       db
         .insert(bots)
         .values({
-          id: sql<string>`CASE WHEN (${liveShare(id)}) = ${row.snapshot} AND EXISTS (${owner}) THEN ${botId} END`,
+          id: sql<string>`CASE WHEN ${liveShare(id)} = ${row.snapshot} AND ${exists(owner)} THEN ${botId} END`,
           userId,
           slug,
           name,
