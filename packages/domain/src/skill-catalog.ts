@@ -50,7 +50,8 @@ export type CatalogSkill = z.infer<typeof CatalogSkill>;
 const version = z.object({ id: z.string(), revision: count });
 export const AdminSkill = CatalogSkill.extend({
   ...version.shape,
-  status: z.enum(["draft", "live", "off"]),
+  status: z.enum(["draft", "live", "off", "stopped"]),
+  stopReason: z.string().trim().min(1).max(240).optional(),
   fileCount: count,
   bytes: count,
   actions: z.array(z.string()),
@@ -74,5 +75,6 @@ export const CatalogChange = z.discriminatedUnion("action", [
   version.extend({ action: z.literal("save"), fields: CatalogEdit }),
   version.extend({ action: z.literal("publish") }),
   version.extend({ action: z.literal("hide") }),
+  version.extend({ action: z.literal("stop"), reason: AdminSkill.shape.stopReason.unwrap() }),
 ]);
 export type CatalogChange = z.infer<typeof CatalogChange>;

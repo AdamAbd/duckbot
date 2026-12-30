@@ -26,6 +26,7 @@ export const Skill = z.object({
   files: z.array(z.object({ path: z.string(), size: z.number().int().min(0), isScript: z.boolean() })),
   /** Requested Action Classes, reviewed before install. Scripts always request `execute`. */
   actionClasses: z.array(ActionClass),
+  stopReason: z.string().optional(),
   installedAt: Timestamp,
 });
 export type Skill = z.infer<typeof Skill>;

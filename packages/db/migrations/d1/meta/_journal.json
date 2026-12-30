@@ -162,6 +162,13 @@
       "when": 1798632602953,
       "tag": "0022_skill_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1798634670544,
+      "tag": "0023_skill_stops",
+      "breakpoints": true
     }
   ]
 }

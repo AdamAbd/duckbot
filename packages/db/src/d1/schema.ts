@@ -393,3 +393,15 @@ export const skillCatalog = sqliteTable(
   },
   (t) => [uniqueIndex("skill_catalog_version").on(t.repo, t.path, t.commitSha)],
 );
+
+/** A stop covers all commits in a repository folder except a published safe replacement. */
+export const skillStops = sqliteTable(
+  "skill_stops",
+  {
+    repo: text("repo").notNull(),
+    path: text("path").notNull(),
+    reason: text("reason").notNull(),
+    safeCommit: text("safe_commit"),
+  },
+  (t) => [primaryKey({ columns: [t.repo, t.path] })],
+);
