@@ -4275,9 +4275,9 @@ export class BotAgent extends Agent<HarnessEnv> {
       });
   }
 
-  async listCodingRuns(limit: number | "active" = 50) {
+  async listCodingRuns(limit: number | "active" = 50, computerId?: string) {
     if (limit === "active") return this.coding().active();
-    return this.coding().list(limit);
+    return this.coding().list(limit, computerId);
   }
 
   async codingRunDetail(runId: string) {
