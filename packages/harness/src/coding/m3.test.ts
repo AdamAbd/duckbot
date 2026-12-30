@@ -104,7 +104,7 @@ async function until<T>(fn: () => T | undefined | null | false, timeoutMs = 10_0
   }
 }
 
-function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean } = {}) {
+function setup(options: { computer?: boolean; wake?: Promise<void>; policy?: Policy; allow?: boolean } = {}) {
   const sockets: MemSocket[] = [];
   const delivered: unknown[] = [];
   const usage: unknown[] = [];
@@ -200,9 +200,10 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
     relay: async () => relayPort,
     computer: {
       available: async () => computerOn,
-      describe: async () => (computerOn ? { name: computerName, folder: "work" } : null),
+      describe: async () => (computerOn ? { computerId: "cmp_1", name: computerName, folder: "work" } : null),
       executor: async () => {
         computerChecks++;
+        await options.wake;
         if (!computerOn) return null;
         instabox ??= createFakeInstabox({ apiKey: "ibk_test", extraEnv: { FAKE_CLI_DELAY_MS: "10" } });
         const client = new InstaboxClient({
@@ -839,6 +840,21 @@ describe("M22-12: the computer of a Run and its Approval", () => {
     await until(() => t.approvalsSeen.length === 1);
     return t.approvals.get(t.approvalsSeen[0]!)!;
   }
+
+  it("identifies and stops a starting Run before the Computer wakes", async () => {
+    let resume!: () => void;
+    const wake = new Promise<void>((resolve) => (resume = resolve));
+    const t = setup({ computer: true, wake });
+    const starting = t.manager.start({ ...start, prompt: "Check files", executor: "computer" });
+    await until(() => t.computerChecks() === 1);
+    const run = t.manager.list()[0]!;
+    expect(run).toMatchObject({ status: "starting", computerId: "cmp_1" });
+    expect(await t.manager.cancel(run.id, "user")).toBe(true);
+    expect(t.manager.get(run.id)?.status).toBe("cancelled");
+    expect(t.computerChecks()).toBe(1);
+    resume();
+    expect(await starting).toMatchObject({ status: "cancelled", worktree: null });
+  });
 
   it("keeps the computer name of an old Run after the User removes the Desktop", async () => {
     const { t, id, folder } = await desktop();

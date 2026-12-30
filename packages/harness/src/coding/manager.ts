@@ -75,7 +75,7 @@ export interface ComputerPort {
     computerId?: string,
   ): Promise<{ executor: CodingExecutor; computerId: string; name: string; folder: string | null } | null>;
   /** Name and base folder of the selected Computer (no wake). */
-  describe(computerId?: string): Promise<{ name: string; folder: string | null } | null>;
+  describe(computerId?: string): Promise<{ computerId: string; name: string; folder: string | null } | null>;
   /** True when a Computer exists and the key is in Vault (no wake). */
   available(computerId?: string): Promise<boolean>;
 }
@@ -184,7 +184,7 @@ export class CodingRunManager implements ExecutorSink {
   private stops = 0;
   private readonly cancelling = new Map<string, "user" | "pause_all" | "budget" | "revoked">();
   // Keep Stop bound to its Run. A new Run must check the current key and machine state.
-  private readonly computerExecutors = new Map<string, CodingExecutor>();
+  private readonly computerExecutors = new Map<string, CodingExecutor | null>();
 
   constructor(private readonly d: CodingDeps) {}
 
@@ -493,6 +493,9 @@ export class CodingRunManager implements ExecutorSink {
     ) {
       branch = await this.taskBranch(projectDir, input.projectTask);
     }
+    const computer = executor === "computer" ? await this.d.computer.describe(input.computerId) : null;
+    if (executor === "computer" && !computer)
+      throw new ExecutorError("no_executor", "Set up a Computer or pair a Desktop first");
     // `Pause all Runs` or Stop of the turn came during the checks above. No `await` between this check and the insert.
     if (this.stops !== stops || input.signal?.aborted)
       throw new ExecutorError("cancelled", "Stopped before the Run started");
@@ -504,9 +507,13 @@ export class CodingRunManager implements ExecutorSink {
         agent,
         executor,
         desktopId: desktop?.id ?? null,
-        computerId: null,
-        computerName: desktop?.name ?? null,
-        folder: desktop && projectDir ? placeFolder(projectDir) : null,
+        computerId: computer?.computerId ?? null,
+        computerName: desktop?.name ?? computer?.name ?? null,
+        folder: computer
+          ? computerFolder(this.d.botId, computer.folder, projectDir)
+          : projectDir
+            ? placeFolder(projectDir)
+            : null,
         authSource,
         mode: input.mode,
         turnRunId: input.turnRunId ?? null,
@@ -531,11 +538,8 @@ export class CodingRunManager implements ExecutorSink {
       .run();
     this.ledgers.set(runId, ledger);
     this.prompts.set(runId, input.prompt);
-    if (executor === "computer") {
-      // Known before the Computer wakes. The wake then confirms it.
-      const c = await this.d.computer.describe(input.computerId).catch(() => null);
-      if (c) this.update(runId, { computerName: c.name, folder: computerFolder(this.d.botId, c.folder, projectDir) });
-    }
+    // A null executor means this Computer is waking. Stop can still prevent the launch.
+    if (computer) this.computerExecutors.set(runId, null);
     this.broadcastRun(runId);
     logEvent("info", "coding.run_started", { botId: this.d.botId, runId, kind: input.kind, backend: executor });
 
@@ -543,7 +547,8 @@ export class CodingRunManager implements ExecutorSink {
       let exec: CodingExecutor;
       if (executor === "desktop") exec = await this.desktopExecutor(desktop!.id);
       else {
-        const c = await this.computer(input.computerId);
+        const c = await this.computer(computer!.computerId);
+        if (!this.computerExecutors.has(runId)) return this.get(runId)!;
         exec = c.executor;
         this.computerExecutors.set(runId, exec);
         this.update(runId, {
@@ -967,6 +972,10 @@ export class CodingRunManager implements ExecutorSink {
         this.finalize(runId, { status: reason === "budget" ? "timed_out" : "cancelled", summary: "Stopped" });
       }
     };
+    if (this.computerExecutors.get(runId) === null) {
+      stopNow();
+      return "stopped";
+    }
     // The kill switch never waits on a slow executor: the Run is closed on the server side in
     // time even if the Desktop or the Computer does not answer.
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1016,7 +1025,11 @@ export class CodingRunManager implements ExecutorSink {
     await Promise.all(
       this.active().map(async ({ id }) => {
         const row = this.row(id)!;
-        if (row.executor === "computer" && this.d.now() < row.startedAt + row.budgetSeconds * 1000) {
+        if (
+          row.executor === "computer" &&
+          this.computerExecutors.get(id) !== null &&
+          this.d.now() < row.startedAt + row.budgetSeconds * 1000
+        ) {
           await (await this.executorFor(this.toRun(row))).cancel(id, "revoked");
         }
         await this.cancel(id, "revoked");

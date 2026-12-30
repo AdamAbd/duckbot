@@ -127,15 +127,19 @@ struct Session {
     asked_usage: AtomicBool,
 }
 
+struct Reservation {
+    project: String,
+    stopped: bool,
+}
+
 pub struct Runner {
     server_scope: String,
     locator: AgentLocator,
     folders: Arc<FolderAllowlist>,
     sink: Sink,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
-    /// Runs that are starting (detection, worktree, spawn). `Some` = stopped before the process was
-    /// registered. Lock `sessions` first, then `reserved`.
-    reserved: Mutex<HashMap<String, Option<CancelReason>>>,
+    /// Runs that are starting. Lock `sessions` first, then `reserved`.
+    reserved: Mutex<HashMap<String, Reservation>>,
 }
 
 fn emit_event(sink: &Sink, run_id: &str, seq: &AtomicU64, kind: &str, text: Option<String>, tool: Option<String>, data: Option<Value>) {
@@ -226,7 +230,7 @@ impl Runner {
         self.list().into_iter().map(|s| s.run_id).collect()
     }
 
-    fn reserve(&self, run_id: &str) -> Result<(), BridgeError> {
+    fn reserve(&self, run_id: &str, project: &str) -> Result<(), BridgeError> {
         let sessions = self.sessions.lock().unwrap();
         let mut reserved = self.reserved.lock().unwrap();
         if sessions.contains_key(run_id) || reserved.contains_key(run_id) {
@@ -235,7 +239,7 @@ impl Runner {
         if sessions.len() + reserved.len() >= MAX_ACTIVE_RUNS {
             return Err(BridgeError::new(ErrorCode::SessionBusy, "too many active Runs on this Desktop"));
         }
-        reserved.insert(run_id.to_string(), None);
+        reserved.insert(run_id.to_string(), Reservation { project: project.to_owned(), stopped: false });
         Ok(())
     }
 
@@ -246,7 +250,7 @@ impl Runner {
     /// Error when a starting Run was stopped. Called between the start steps.
     fn check_not_stopped(&self, run_id: &str) -> Result<(), BridgeError> {
         match self.reserved.lock().unwrap().get(run_id) {
-            Some(Some(_)) => Err(stopped_early()),
+            Some(r) if r.stopped => Err(stopped_early()),
             _ => Ok(()),
         }
     }
@@ -255,11 +259,29 @@ impl Runner {
     fn register(&self, run_id: &str, session: Arc<Session>) -> Result<(), BridgeError> {
         let mut sessions = self.sessions.lock().unwrap();
         let mut reserved = self.reserved.lock().unwrap();
-        if let Some(Some(_)) = reserved.remove(run_id) {
+        if reserved.remove(run_id).is_some_and(|r| r.stopped) {
             return Err(stopped_early());
         }
         sessions.insert(run_id.to_string(), session);
         Ok(())
+    }
+
+    /// Keep the same locks as reserve and register until the allowlist change is complete.
+    pub fn remove_folder(&self, id: &str) -> Result<bool, FolderError> {
+        let sessions = self.sessions.lock().unwrap();
+        let reserved = self.reserved.lock().unwrap();
+        let Some(folder) = self.folders.list().into_iter().find(|f| f.id == id) else {
+            return Ok(false);
+        };
+        let root = Path::new(&folder.path);
+        let uses = |project: &str| {
+            let path = Path::new(project);
+            path.is_absolute() && (is_within(path, root) || path.canonicalize().is_ok_and(|p| is_within(&p, root)))
+        };
+        if sessions.values().any(|s| uses(&s.project)) || reserved.values().any(|r| uses(&r.project)) {
+            return Err(FolderError::InUse);
+        }
+        self.folders.remove(id)
     }
 
     /// Active Runs and Runs that are starting.
@@ -277,7 +299,7 @@ impl Runner {
                 "this auth is not allowed for this agent and mode",
             ));
         }
-        self.reserve(&start.run_id)?;
+        self.reserve(&start.run_id, &start.project_dir)?;
         let result = self.start_reserved(start.clone()).await;
         self.unreserve(&start.run_id);
         result
@@ -848,8 +870,8 @@ impl Runner {
             return tx.map(|tx| tx.send(reason).is_ok()).unwrap_or(false);
         }
         match self.reserved.lock().unwrap().get_mut(run_id) {
-            Some(stop @ None) => {
-                *stop = Some(reason);
+            Some(r) if !r.stopped => {
+                r.stopped = true;
                 true
             }
             _ => false,
@@ -1334,10 +1356,13 @@ sleep 600
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         assert!(runner.list().is_empty(), "the Run is still starting");
+        let folder = &fx.folders.list()[0];
+        assert_eq!(runner.remove_folder(&folder.id), Err(FolderError::InUse));
         let t0 = Instant::now();
         assert_eq!(runner.stop_all(CancelReason::PauseAll).await, vec!["run_early".to_string()]);
         assert!(t0.elapsed() < STOP_DEADLINE, "took {:?}", t0.elapsed());
         assert!(starting.await.unwrap().is_err());
+        assert_eq!(runner.remove_folder(&folder.id), Ok(true));
         assert!(runner.stoppable_run_ids().is_empty());
         assert!(!started.exists(), "the Coding Agent started after Stop");
         assert!(!fx.repo.join(".duckbot/worktrees/run_early").exists());
@@ -1349,7 +1374,7 @@ sleep 600
         let fx = fixture();
         let (sink, _seen) = collect();
         let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
-        runner.reserve("run_r").unwrap();
+        runner.reserve("run_r", fx.repo.to_str().unwrap()).unwrap();
         assert!(runner.check_not_stopped("run_r").is_ok());
         assert!(runner.signal_stop("run_r", CancelReason::User));
         assert!(!runner.signal_stop("run_r", CancelReason::User), "one Stop counts once");
