@@ -1,4 +1,6 @@
 import { execFile, execFileSync } from "node:child_process";
+import { MODEL_KEY_BINDINGS } from "@duckbot/domain";
+import type { CallRecord } from "@emulators/ai";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { startF2Servers, type F2Servers } from "./f2-servers";
 
@@ -202,9 +204,9 @@ async function apiWithFakes(method: string, path: string, body?: unknown): Promi
   return answer.json;
 }
 
-async function until(fn: () => boolean, timeoutMs = 20_000): Promise<void> {
+async function until(fn: () => boolean | Promise<boolean>, timeoutMs = 20_000): Promise<void> {
   const end = Date.now() + timeoutMs;
-  while (!fn()) {
+  while (!(await fn())) {
     if (Date.now() > end) throw new Error("timed out");
     await new Promise((r) => setTimeout(r, 300));
   }
@@ -643,6 +645,17 @@ describe("Settings (lanes G, H)", () => {
   });
 
   it("installs a Skill only through the review page, then offers it in `/`", async () => {
+    // Select a Model that the emulator serves, independent of the provider tests.
+    await apiWithFakes("POST", "/api/vault/secrets", {
+      name: "OPENAI_API_KEY",
+      backend: "built-in",
+      kind: "model-key",
+      vendor: "openai",
+      binding: MODEL_KEY_BINDINGS.openai,
+      value: "sk-e2e-fake-openai-0001",
+    });
+    const main = { model: { vendor: "openai", model: "gpt-x" }, effort: "medium" };
+    expect(api("PUT", "/api/settings/models", { main, background: null, backup: null }).status).toBe(200);
     open(`/chat/${BOT}?settings=skills&add=skill`);
     waitText("From a GitHub link");
     fill("GitHub link", "github.com/acme/skills/tree/main/skills/weekly-review");
@@ -671,7 +684,20 @@ describe("Settings (lanes G, H)", () => {
     ab("keyboard", "type", "plan");
     ab("press", "Enter");
     await until(() => JSON.stringify(api("GET", `/api/bots/${BOT}/messages`).json).includes("/weekly-review plan"));
-    await until(() => /"event":"skill\.invoked".*"skill":"weekly-review"/.test(servers.logs()), 30_000);
+    // Check the prompt at the fake Model. The invocation must stay out of logs.
+    await until(async () => {
+      const calls = (await (await fetch(`${servers.emulateUrl}/_ai/calls`)).json()) as CallRecord[];
+      return calls.some(({ messages }) => {
+        const contains = (role: "user" | "system", text: string) =>
+          messages.some((m) => m.role === role && m.parts.some((p) => p.type === "text" && p.text.includes(text)));
+        return (
+          contains("user", "/weekly-review plan") &&
+          contains("system", "List what happened this week, then three priorities.")
+        );
+      });
+    }, 30_000);
+    expect(servers.logs()).not.toContain("/weekly-review plan");
+    expect(servers.logs()).not.toMatch(/"event":"skill\.invoked".*"skill":"weekly-review"/);
   });
 
   it("shows an update first, installs what its review shows, and removes the Skill", async () => {
