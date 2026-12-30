@@ -8,7 +8,7 @@ import { CodingAgent } from "./vendor-policy";
 // Skill
 // ---------------------------------------------------------------------------------------------
 
-export const SkillSource = z.enum(["github", "skills.sh"]);
+export const SkillSource = z.enum(["github", "skills.sh", "upload"]);
 
 export const Skill = z.object({
   id: Id,

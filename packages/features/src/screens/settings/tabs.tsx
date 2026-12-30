@@ -42,7 +42,7 @@ import { AddMcpPage, McpReviewPage } from "./pages/mcp";
 import { ModelsBar, ModelsPage } from "./pages/models";
 import { NotificationsPage } from "./pages/notifications";
 import { ProviderBar, ProviderPage } from "./pages/provider";
-import { AddSkillPage, SkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
+import { UploadSkillPage, AddSkillPage, SkillPage, SkillReviewPage, SkillsPage, skillReviewKey } from "./pages/skills";
 import { SignInMethodsPage } from "./pages/sign-in-methods";
 import { UsagePage } from "./pages/usage";
 import { VaultPage } from "./pages/vault";
@@ -515,10 +515,34 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         ),
       },
       {
+        when: { add: "upload", review: true },
+        title: SkillReviewTitle,
+        back: { add: "upload" },
+        Page: ({ params, open }) => (
+          <SkillReviewPage
+            upload
+            slug={params["review"]!}
+            onRestart={() => open({ add: "upload" }, { replace: true })}
+            onInstalled={() => open({}, { replace: true })}
+          />
+        ),
+      },
+      {
+        when: { add: "upload" },
+        title: "Upload a Skill",
+        description: "Only your Bots can use it.",
+        Page: ({ open }) => <UploadSkillPage onReview={(review) => open({ add: "upload", review })} />,
+      },
+      {
         when: { add: "skill" },
         title: "Add a skill",
         description: "You pick which Bots use it after it installs.",
-        Page: ({ open }) => <AddSkillPage onReview={(review) => open({ add: "skill", review })} />,
+        Page: ({ open }) => (
+          <AddSkillPage
+            onUpload={() => open({ add: "upload" })}
+            onReview={(review) => open({ add: "skill", review })}
+          />
+        ),
       },
     ],
     settings: [{ label: "Installed Skills" }, { label: "Add a skill", words: ["GitHub"], params: { add: "skill" } }],

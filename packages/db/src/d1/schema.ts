@@ -121,7 +121,7 @@ export const skills = sqliteTable(
     slug: text("slug").notNull(),
     name: text("name").notNull(),
     description: text("description").default("").notNull(),
-    source: text("source", { enum: ["github", "skills.sh"] }).notNull(),
+    source: text("source", { enum: ["github", "skills.sh", "upload"] }).notNull(),
     repo: text("repo").notNull(),
     path: text("path").default("").notNull(),
     /** Branch, tag, or commit for updates. Null: the default branch. */

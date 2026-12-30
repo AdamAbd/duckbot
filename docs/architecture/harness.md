@@ -125,7 +125,12 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 
 **Skills:** Duck Bot uses the standard Agent Skills format (`SKILL.md` plus optional files):
 
-- Users install Skills from GitHub or [skills.sh](https://skills.sh). [M45](../roadmap/phase-3-skills.md) adds uploaded files and Skills that a Bot makes. Duck Bot pins each Skill to a commit SHA and stores its files in R2.
+- Users install Skills from GitHub, [skills.sh](https://skills.sh), or a private upload. Duck Bot stores the installed files in R2.
+- A repository Skill has a fixed commit SHA. An upload uses the first 160 bits of a SHA-256 digest of sorted paths and file contents.
+- The User can upload a folder or a ZIP file with `SKILL.md`. Duck Bot accepts up to 50 files and 1 MB after extraction. Each file can have up to 256 KB.
+- Duck Bot rejects links and paths outside the folder. The User must review the files before installation. The review expires after one hour.
+- Uploads have no safety results. Each uploaded script needs Approval for its version, even with `Act freely`. A Policy denial still blocks it.
+- Only the User and their Bots can use an upload. Shared Bots must exclude uploaded Skills. Duck Bot skips GitHub update checks for uploads.
 - A GitHub repository link lists each folder with a `SKILL.md` file. A folder link opens that Skill directly.
 - The User must refresh the list if the repository or commit changes before review. Each nested Skill has a separate review.
 - Duck Bot saves the branch or tag of the link, and updates come only from it. The User must confirm a different source.
@@ -233,7 +238,7 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
     - **Version:** It comes from `version` or `metadata.version` in `SKILL.md`. Without it, the page shows only the commit.
     - **Remove:** The dialog names the Skill. Bots that used it continue to work without it.
   - **Stopped by Duck Bot:** The owner can stop a dangerous Skill for all Users ([M48](../roadmap/phase-3-admin.md#stop-for-everyone)). The Skill is then first in the list. Its page shows the reason and `Remove`. No Bot loads it, and a reply that needed it says why.
-  - **Planned:** [M45](../roadmap/phase-3-skills.md) adds the catalog, the safety checks, and own Skills. The current code has the installed list, the page of each installed Skill, and installation from GitHub.
+  - **Planned:** [M45](../roadmap/phase-3-skills.md) adds the catalog, the safety checks, and own Skills. The current code has the installed list, a page for each Skill, GitHub installation, and private uploads.
 - **Bots tab:** The tab opens the catalog of official Bots that Duck Bot makes and tests. The catalog shows no ranking and no number of installs.
   - **Your Bots:** The button at the top right, for example `Your 4 Bots`, opens the Bots and copies of the User. This page has Back.
   - **Catalog:** `Start here` has three picture cards. One section for each topic follows. On mobile, the cards scroll sideways and the search bar is at the bottom.

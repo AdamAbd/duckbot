@@ -15,6 +15,7 @@ vi.mock("#/server/bots", () => ({ hubStub: vi.fn() }));
 vi.mock("#/server/http", () => ({
   apiError: (code: string) => Response.json({ code }, { status: 404 }),
   json: (body: unknown) => Response.json(body),
+  readLimited: (request: Request) => request.arrayBuffer(),
   parseBody: (request: Request) => request.json(),
   preflight: () => new Response(null, { status: 204 }),
   withUser: (_request: Request, _route: string, run: (s: { userId: string }) => unknown) => run({ userId: "user_1" }),

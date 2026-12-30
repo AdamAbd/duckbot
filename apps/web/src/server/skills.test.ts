@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { reviewUpload } from "../../../../packages/harness/src/skills/upload";
 import * as github from "../../../../packages/harness/src/skills/github";
 
 const { SkillSourceError } = github;
 
 vi.mock("@duckbot/harness", () => ({
   ...github,
+  reviewUpload,
   errorFields: () => ({}),
   logEvent: vi.fn(),
 }));
@@ -237,6 +239,28 @@ describe("installed Skills", () => {
   const other = { "demo/SKILL.md": manifest("two") };
   const lastPayload = () => saveSkillReview.mock.calls.at(-1)![0];
 
+  it("keeps an upload private and requires confirmation to replace a repository Skill", async () => {
+    const fetch = upstream(NEW, {});
+    const review = await reviewSkill("user_1", {
+      source: "upload",
+      files: [{ path: "SKILL.md", data: btoa(manifest("private")) }],
+    });
+    expect(review.replacesSource).toMatchObject({ source: "github" });
+    await expect(installSkill("user_1", lastPayload())).rejects.toThrow("different source");
+    expect(await installSkill("user_1", lastPayload(), true)).toMatchObject({ source: "upload" });
+    expect(await checkSkills("user_1")).toEqual({ updates: [], missing: [] });
+    await expect(reviewSkillUpdate("user_1", "demo")).rejects.toThrow("Upload the files again");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("saves no review or files for an invalid upload", async () => {
+    const before = new Map(r2);
+    await expect(
+      reviewSkill("user_1", { source: "upload", files: [{ path: "../SKILL.md", data: "" }] }),
+    ).rejects.toThrow("inside");
+    expect(saveSkillReview).not.toHaveBeenCalled();
+    expect(r2).toEqual(before);
+  });
   it("looks for updates on the branch or tag of the Skill", async () => {
     findExisting.mockResolvedValue({ ...ROW, ref: "release/v1" });
     const { refs } = fakeGitHub({

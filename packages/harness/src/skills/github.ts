@@ -6,6 +6,7 @@ import {
   skillActionClasses,
   type SkillFileChange,
   type SkillReview,
+  type SkillOrigin,
   type SkillRepository,
   type SkillReviewInput,
 } from "@duckbot/domain";
@@ -52,7 +53,7 @@ export interface SkillReviewPayload {
 
 export function toBase64(bytes: Uint8Array): string {
   let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(s);
 }
 
@@ -309,10 +310,8 @@ async function fetchSkillReview(
   }
   if (blobs.length > SKILL_LIMITS.maxFiles) throw new SkillSourceError("This Skill has too many files", 400);
 
-  const files = new Map<string, string>();
-  const reviewFiles: SkillReview["files"] = [];
+  const files = new Map<string, Uint8Array>();
   let total = 0;
-  let skillMd = "";
   for (const blob of blobs) {
     if (blob.path.includes("\\") || blob.path.split("/").some((part) => !part || part === ".." || part === "."))
       throw new SkillSourceError("Invalid Skill path", 400);
@@ -323,6 +322,25 @@ async function fetchSkillReview(
     total += bytes.byteLength;
     if (total > SKILL_LIMITS.maxTotalBytes) throw new SkillSourceError("This Skill is too large", 400);
     const rel = blob.path.slice(prefix.length);
+    files.set(rel, bytes);
+  }
+  return makeReview(
+    files,
+    { source: input.source, repo: `${owner}/${repo}`, path: prefix.slice(0, -1), ref: givenRef, commitSha: sha },
+    prefix.slice(0, -1).split("/").pop() || repo,
+    options.now,
+  );
+}
+
+export function makeReview(
+  files: Map<string, Uint8Array>,
+  origin: SkillOrigin & { commitSha: string },
+  fallback: string,
+  now = Date.now,
+): SkillReviewPayload {
+  const reviewFiles: SkillReview["files"] = [];
+  let skillMd = "";
+  for (const [rel, bytes] of files) {
     let text: string | null = null;
     try {
       text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
@@ -330,7 +348,6 @@ async function fetchSkillReview(
       text = null;
     }
     if (rel === "SKILL.md") skillMd = text ?? "";
-    files.set(rel, toBase64(bytes));
     reviewFiles.push({ path: rel, size: bytes.byteLength, isScript: isSkillScript(rel), content: text });
   }
 
@@ -339,19 +356,14 @@ async function fetchSkillReview(
     .split(",")
     .map((s) => s.trim())
     .filter((s): s is ActionClass => ActionClass.safeParse(s).success);
-  const name = (meta.name ?? prefix.slice(0, -1).split("/").pop() ?? repo).slice(0, 120) || repo;
-  const now = options.now ?? Date.now;
+  const name = (meta.name || fallback).slice(0, 120);
   return {
     review: {
       reviewId: `skr_${crypto.randomUUID()}`,
       slug: slugify(name),
       name,
       description: (meta.description ?? "").slice(0, 500),
-      source: input.source,
-      repo: `${owner}/${repo}`,
-      path: prefix.slice(0, -1),
-      ref: givenRef,
-      commitSha: sha,
+      ...origin,
       files: reviewFiles,
       actionClasses: skillActionClasses(reviewFiles, declared.length > 0 ? declared : ["read"]),
       updatesCommitSha: null,
@@ -359,7 +371,7 @@ async function fetchSkillReview(
       changes: null,
       expiresAt: new Date(now() + SKILL_REVIEW_TTL_MS).toISOString(),
     },
-    files: Object.fromEntries(files),
+    files: Object.fromEntries([...files].map(([path, bytes]) => [path, toBase64(bytes)])),
   };
 }
 

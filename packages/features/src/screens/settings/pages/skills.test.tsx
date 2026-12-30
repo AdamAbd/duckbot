@@ -340,3 +340,9 @@ it("clears the repository choices when the User edits the search field", async (
   await waitFor(() => expect(screen.queryByRole("button", { name: "Review demo" })).toBeNull());
   expect(screen.getByRole("button", { name: "Find Skills" })).toBeTruthy();
 });
+
+it("returns an expired upload review to the upload page", async () => {
+  const href = open({}, "&add=upload&review=weekly-report");
+  expect(await screen.findByText("Choose folder")).toBeTruthy();
+  expect(href.current).toBe("/tasks?settings=skills&add=upload");
+});

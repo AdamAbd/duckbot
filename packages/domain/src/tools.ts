@@ -552,9 +552,20 @@ export const SkillReviewInput = z.object({
 });
 export type SkillReviewInput = z.infer<typeof SkillReviewInput>;
 
+export const SkillUpload = z.union([
+  z.strictObject({ source: z.literal("upload"), zip: z.string() }),
+  z.strictObject({
+    source: z.literal("upload"),
+    files: z.array(z.strictObject({ path: z.string().max(512), data: z.string() })).max(50, "Choose up to 50 files."),
+  }),
+]);
+export type SkillUpload = z.infer<typeof SkillUpload>;
+export const SkillReviewRequest = z.union([SkillReviewInput, SkillUpload]);
+export type SkillReviewRequest = z.infer<typeof SkillReviewRequest>;
+
 /** Where a Skill comes from. Updates come from the same place. */
 export const SkillOrigin = z.object({
-  source: z.enum(["github", "skills.sh"]),
+  source: z.enum(["github", "skills.sh", "upload"]),
   repo: z.string(),
   path: z.string(),
   /** Branch, tag, or commit. `null`: the default branch. */
@@ -564,6 +575,7 @@ export type SkillOrigin = z.infer<typeof SkillOrigin>;
 
 /** `skills.sh` lists GitHub repositories, and GitHub ignores the case of a repository name. */
 export function sameSkillOrigin(a: SkillOrigin, b: SkillOrigin): boolean {
+  if (a.source === "upload" || b.source === "upload") return a.source === b.source;
   return a.repo.toLowerCase() === b.repo.toLowerCase() && a.path === b.path && a.ref === b.ref;
 }
 
@@ -585,7 +597,7 @@ export const SkillReview = z.object({
   slug: Slug,
   name: z.string(),
   description: z.string(),
-  source: z.enum(["github", "skills.sh"]),
+  source: z.enum(["github", "skills.sh", "upload"]),
   repo: z.string(),
   path: z.string(),
   /** Branch, tag, or commit that the User gave. `null`: the default branch. */

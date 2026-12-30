@@ -55,6 +55,8 @@ import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, ChevronDown, Ellipsis, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { UploadFiles } from "./upload-files";
+import type { UploadFilesProps } from "./upload-files.types";
 import { useHeaderAction } from "../header";
 import {
   ConfirmDialog,
@@ -98,7 +100,7 @@ function useStartReview(onReady: (slug: string) => void) {
   const pending = repository.isPending || review.isPending || update.isPending;
   return {
     repository: repository.data,
-    selected: review.isPending ? review.variables.path : undefined,
+    selected: review.isPending && review.variables.source !== "upload" ? review.variables.path : undefined,
     choose: (path: string) => {
       const { data, variables } = repository;
       if (pending || !data || !variables) return;
@@ -169,7 +171,8 @@ function RepositorySkills({ start }: { start: ReturnType<typeof useStartReview> 
 }
 
 /** The owner of the repository. A Skill has no logo. */
-export const publisher = (skill: Pick<Skill, "repo">) => `By ${skill.repo.split("/")[0]}`;
+export const publisher = (skill: Pick<Skill, "repo"> & Partial<Pick<Skill, "source">>) =>
+  skill.source === "upload" ? "Added by you" : `By ${skill.repo.split("/")[0]}`;
 
 /** The update of the version that is installed now. An answer from before an update does not count. */
 export const updateFor = (skill: Skill, updates: SkillUpdate[] | undefined) =>
@@ -477,10 +480,19 @@ export function SkillPage({
       <ListSection
         legend="Information"
         items={[
-          { id: "publisher", title: "Publisher", value: skill.repo.split("/")[0] },
+          { id: "publisher", title: "Publisher", value: skill.source === "upload" ? "You" : skill.repo.split("/")[0] },
           { id: "source", title: "Source", value: sourceAddress(skill) },
-          { id: "ref", title: "Branch or tag", value: refText(skill) },
-          { id: "version", title: "Version", value: version ? `${version}, ${commit}` : `Commit ${commit.slice(7)}` },
+          ...(skill.source === "upload" ? [] : [{ id: "ref", title: "Branch or tag", value: refText(skill) }]),
+          {
+            id: "version",
+            title: "Version",
+            value:
+              skill.source === "upload"
+                ? skill.commitSha.slice(0, 12)
+                : version
+                  ? `${version}, ${commit}`
+                  : `Commit ${commit.slice(7)}`,
+          },
           { id: "installed", title: "Installed", value: day(skill.installedAt) },
         ]}
       />
@@ -501,7 +513,60 @@ export function SkillPage({
 
 const EXAMPLES = ["ponytail", "grill-me"];
 
-export function AddSkillPage({ onReview }: { onReview: (slug: string) => void }) {
+export function UploadSkillPage({ onReview }: { onReview: (slug: string) => void }) {
+  const qc = useQueryClient();
+  const review = useReviewSkill();
+  const [reading, setReading] = useState(false);
+  const [problem, setProblem] = useState("");
+  const choose: UploadFilesProps["onChoose"] = async (selection, folder) => {
+    setProblem("");
+    review.reset();
+    setReading(true);
+    try {
+      const files = await selection;
+      if (!files.length) return;
+      if (files.length > 50) return setProblem("Choose up to 50 files.");
+      if (folder && files.some((f) => f.size > 256 * 1024)) return setProblem("Each file must be 256 KB or smaller.");
+      if (files.reduce((n, f) => n + f.size, 0) > (folder ? 1024 : 1152) * 1024)
+        return setProblem("Choose a Skill up to 1 MB.");
+      if (!folder && (files.length !== 1 || !files[0]!.path.toLowerCase().endsWith(".zip")))
+        return setProblem("Choose one .zip file.");
+      const input = folder
+        ? { files: await Promise.all(files.map(async (f) => ({ path: f.path, data: await f.read() }))) }
+        : { zip: await files[0]!.read() };
+      review.mutate(
+        { source: "upload", ...input },
+        {
+          onSuccess: (r) => {
+            qc.setQueryData(skillReviewKey(r.slug), r);
+            onReview(r.slug);
+          },
+        },
+      );
+    } catch (error) {
+      setProblem(
+        error instanceof Error && error.message === "Choose up to 50 files."
+          ? error.message
+          : "Could not read these files. Choose them again.",
+      );
+    } finally {
+      setReading(false);
+    }
+  };
+  return (
+    <Box className="flex flex-col gap-4">
+      {problem || review.error ? (
+        <Box role="alert">
+          <Text className="text-sm text-destructive">{problem || errorMessage(review.error)}</Text>
+        </Box>
+      ) : null}
+      <UploadFiles onChoose={choose} pending={reading || review.isPending} />
+      {reading || review.isPending ? <Text className="text-sm text-muted-foreground">Checking files…</Text> : null}
+    </Box>
+  );
+}
+
+export function AddSkillPage({ onReview, onUpload }: { onReview: (slug: string) => void; onUpload: () => void }) {
   const start = useStartReview((slug) => {
     release();
     onReview(slug);
@@ -576,6 +641,17 @@ export function AddSkillPage({ onReview }: { onReview: (slug: string) => void })
         </Text>
         {question}
       </Box>
+      <ListSection
+        items={[
+          {
+            id: "upload",
+            title: "Upload files",
+            description: "A folder or a .zip file",
+            onSelect: onUpload,
+            chevron: true,
+          },
+        ]}
+      />
     </Box>
   );
 }
@@ -597,7 +673,9 @@ function fileNote(f: { path: string; isScript: boolean; content?: string | null 
 }
 
 const sourceAddress = ({ source, repo, path }: Pick<Skill, "source" | "repo" | "path">) =>
-  `${source === "github" ? "github.com" : "skills.sh"}/${repo}${path ? `/${path}` : ""}`;
+  source === "upload"
+    ? "Uploaded files"
+    : `${source === "github" ? "github.com" : "skills.sh"}/${repo}${path ? `/${path}` : ""}`;
 
 /** A link with a commit gets no updates. */
 const refText = ({ ref, commitSha }: Pick<Skill, "ref" | "commitSha">) =>
@@ -607,7 +685,8 @@ const refText = ({ ref, commitSha }: Pick<Skill, "ref" | "commitSha">) =>
       ? "Fixed commit, no updates"
       : ref;
 
-const originText = (origin: SkillOrigin) => `${sourceAddress(origin)} (${origin.ref ?? "default branch"})`;
+const originText = (origin: SkillOrigin) =>
+  origin.source === "upload" ? "your upload" : `${sourceAddress(origin)} (${origin.ref ?? "default branch"})`;
 
 const SourceAlert = ({ title, children }: { title: string; children: string }) => (
   <Alert variant="warning">
@@ -699,7 +778,9 @@ export function SkillReviewPage({
   slug,
   onInstalled,
   onRestart,
+  upload = false,
 }: {
+  upload?: boolean;
   slug: string;
   onInstalled: () => void;
   onRestart: () => void;
@@ -728,6 +809,9 @@ export function SkillReviewPage({
   const installed = useSkills().data?.find((s) => s.slug === slug);
   const gone = install.error instanceof ApiError && [404, 409].includes(install.error.status);
   const expired = gone || !review || ended === review.reviewId || !(expiresAt > Date.now());
+  useEffect(() => {
+    if (upload && expired && !install.isPending && !install.isSuccess) onRestart();
+  }, [upload, expired, install.isPending, install.isSuccess, onRestart]);
   // Another source never installs from the header: the User confirms it in a dialog.
   const [confirming, setConfirming] = useState(false);
   const submit = useCallback(() => {
@@ -790,7 +874,10 @@ export function SkillReviewPage({
           {
             id: "source",
             title: review.name,
-            description: `${originText(review)} · pinned to commit ${review.commitSha.slice(0, 7)}`,
+            description:
+              review.source === "upload"
+                ? `Added by you · Version ${review.commitSha.slice(0, 12)}`
+                : `${originText(review)} · pinned to commit ${review.commitSha.slice(0, 7)}`,
           },
         ]}
       />
@@ -820,6 +907,17 @@ export function SkillReviewPage({
         </FileList>
       </Box>
       <Capabilities actionClasses={review.actionClasses} added={added} />
+      {review.source === "upload" ? (
+        <ListSection
+          items={[
+            {
+              id: "checks",
+              title: "Safety checks",
+              description: "None. Read the files before you install this Skill. Scripts always need your Approval.",
+            },
+          ]}
+        />
+      ) : null}
       {install.error && !confirming ? (
         <Text className="text-sm text-destructive">{errorMessage(install.error)}</Text>
       ) : null}
