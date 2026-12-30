@@ -72,6 +72,7 @@ vi.mock("./db", () => ({
           run: async () => {
             const row = await findExisting();
             findExisting.mockResolvedValue({ ...row, ...values });
+            return { meta: { changes: 1 } };
           },
         }),
       }),
