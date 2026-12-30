@@ -340,6 +340,35 @@ it("clears the repository choices when the User edits the search field", async (
   expect(screen.getByRole("button", { name: "Find Skills" })).toBeTruthy();
 });
 
+it("refuses missing or mismatched folder paths before reading file bytes", async () => {
+  const reviewSkill = vi.fn(async () => REVIEW);
+  open({ reviewSkill }, "&add=upload");
+  const input = await screen.findByLabelText("Skill folder");
+  const read = vi.fn(async () => new ArrayBuffer(0));
+  for (const webkitRelativePath of ["", "local/../SKILL.md", "local/other.md"]) {
+    const file = { name: "SKILL.md", webkitRelativePath, size: 0, arrayBuffer: read };
+    fireEvent.change(input, { target: { files: [file] } });
+    await screen.findByText("Remove links and special files from this Skill.");
+  }
+  expect(read).not.toHaveBeenCalled();
+  expect(reviewSkill).not.toHaveBeenCalled();
+});
+
+it("refuses a dropped special entry before reading its bytes", async () => {
+  const reviewSkill = vi.fn();
+  open({ reviewSkill }, "&add=upload");
+  const read = vi.fn(async () => new ArrayBuffer(0));
+  fireEvent.drop(await screen.findByText("Choose folder"), {
+    dataTransfer: {
+      items: [{ webkitGetAsEntry: () => ({ isFile: false, isDirectory: false }) }],
+      files: [{ name: "link.zip", size: 0, arrayBuffer: read }],
+    },
+  });
+  await screen.findByText("Remove links and special files from this Skill.");
+  expect(read).not.toHaveBeenCalled();
+  expect(reviewSkill).not.toHaveBeenCalled();
+});
+
 it("returns an expired upload review to the upload page", async () => {
   const href = open({}, "&add=upload&review=weekly-report");
   expect(await screen.findByText("Choose folder")).toBeTruthy();

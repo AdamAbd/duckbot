@@ -545,7 +545,8 @@ export const SkillReviewInput = z.object({
   path: z
     .string()
     .max(200)
-    .regex(/^[A-Za-z0-9_./-]*$/)
+    .regex(/^[A-Za-z0-9_./ -]*$/)
+    .refine((path) => !path || path.split("/").every((part) => part && part !== "." && part !== ".."))
     .default(""),
   /** Branch, tag, or commit. Default: the default branch. */
   ref: z.string().max(200).optional(),
