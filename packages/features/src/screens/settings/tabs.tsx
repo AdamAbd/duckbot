@@ -136,6 +136,24 @@ function McpTitle({ params }: { params: SettingsParams }) {
   return isOneOfMore ? `${server.name} · ${appAccountLabel(server.account!, server.name)}` : server.name;
 }
 
+function SkillsList({ params, open }: SettingsPageProps) {
+  const show = params["show"] ?? "";
+  const q = params["q"] ?? "";
+  return (
+    <SkillsPage
+      q={q}
+      show={show}
+      onShow={(next) => open({ show: next })}
+      onQueryChange={(value) => open({ show, q: value }, { replace: true })}
+      onAdd={() => open({ add: "skill" })}
+      onOpen={(skill) => open({ skill })}
+      onReview={(review) => open({ add: "skill", review })}
+      onCatalog={(review) => open({ add: "catalog", review, show, q })}
+      onReviewUpdate={(skill) => open({ skill, review: "update" })}
+    />
+  );
+}
+
 function SkillReviewTitle({ params }: { params: SettingsParams }) {
   const slug = params["skill"] ?? params["review"]!;
   return useQueryClient().getQueryData<SkillReview>(skillReviewKey(slug))?.name ?? "Review";
@@ -473,19 +491,24 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     icon: BookOpen,
     useStatus: useSkillsStatus,
     pages: [
+      { reads: ["q"], fill: true, Page: SkillsList },
       {
-        reads: ["q"],
-        fill: true,
+        when: { add: "catalog", review: true },
+        reads: ["show", "q"],
+        back: ({ show, q }) => ({ show: show ?? "", q: q ?? "" }),
         Page: ({ params, open }) => (
-          <SkillsPage
-            q={params["q"] ?? ""}
-            onQueryChange={(q) => open({ q }, { replace: true })}
-            onAdd={() => open({ add: "skill" })}
-            onOpen={(skill) => open({ skill })}
-            onReview={(review) => open({ add: "skill", review })}
-            onReviewUpdate={(skill) => open({ skill, review: "update" })}
+          <SkillReviewPage
+            slug={params["review"]!}
+            onRestart={() => open({}, { replace: true })}
+            onInstalled={() => open({ skill: params["review"]! }, { replace: true })}
           />
         ),
+      },
+      {
+        when: { show: true },
+        reads: ["q"],
+        fill: true,
+        Page: SkillsList,
       },
       {
         when: { skill: true, review: "update" },
@@ -572,7 +595,10 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         ),
       },
     ],
-    settings: [{ label: "Installed Skills" }, { label: "Add a skill", words: ["GitHub"], params: { add: "skill" } }],
+    settings: [
+      { label: "Installed Skills", params: { show: "installed" } },
+      { label: "Add a skill", words: ["GitHub"], params: { add: "skill" } },
+    ],
   },
   {
     id: "vault",

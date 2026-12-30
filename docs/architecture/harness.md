@@ -140,7 +140,9 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 - A GitHub repository link lists each folder with a `SKILL.md` file. A folder link opens that Skill directly. Folder names can contain spaces. A link can use `%20` for a space.
 - The User must refresh the list if the repository or commit changes before review. Each nested Skill has a separate review.
 - Duck Bot saves the branch or tag of the link, and updates come only from it. The User must confirm a different source.
-- Before install or update, the UI shows every file, script, and requested Action Class for review. M45 adds safety checks. One failed check blocks the installation. A warning shows an orange notice and permits it.
+- Before install or update, the UI shows every file, script, and requested Action Class for review. The server reads the safety checks for the exact repository, folder, and commit at review and installation.
+- A failed check blocks installation. A warning shows an orange notice and permits installation. A version without results tells the User to read the files first.
+- If the server cannot read the safety checks, the User must try again. The same rules apply to updates and Skills from a Bot Copy.
 - The harness loads Skill instructions only when the User starts a message with `/slug`.
 - The Bot can request a script from an active Skill even when the message has no slash command.
 - The Bot uses `run_skill_script` with the Skill slug and the reviewed script path. The Action Class is `execute`.
@@ -233,11 +235,11 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
   - **Expired sign-in:** Duck Bot reads the connections one time when the page of an App or the connected list opens. The catalog shows the saved state. A connected App becomes `Sign in again` only when Composio gives its complete list and the App is not active in it. An error, a timeout, or an incomplete list changes nothing. A Trigger of that App stays on. Its event still starts a Run, but the Run cannot use that App.
 - **Skills tab:** A Skill has no logo. It shows its publisher.
   - **Catalog:** Topic cards are first, each with an icon. `Official` is the first card and `All topics` is the last card. Desktop shows six cards and mobile shows four. The most installed Skills follow in a ranked list. `Add` opens the details page.
-  - **Search:** One field accepts words or a GitHub link. On mobile, it is at the bottom.
+  - **Search:** One field accepts words or a GitHub link. Duck Bot filters the Catalog locally. Only a link can start a GitHub request.
   - **Own Skills:** `+` has `From GitHub`, `Upload files`, and `Make with a Bot`. On mobile, it opens a drawer.
   - **Details before the installation:** Installs, GitHub stars, safety checks, Action Classes, and files. One failed check removes `Install` and shows the reason.
   - **Installed Skills:** The button at the top right, for example `4 installed`, opens the list. A Skill update is first. The page of an installed Skill shows three prompts, its Bots, files, and version.
-    - **In the current code:** Until the catalog of M45 is available, the Skills tab opens this list.
+    - If the Catalog is empty or unavailable, the Skills tab shows the installed list. The User can still enter a GitHub link.
     - **Update check:** Duck Bot checks for a newer version when the list or the page of a Skill opens. GitHub gets at most one check for each Skill in 6 hours. After a failure, the next check is after 30 minutes. A failed check changes nothing for the installed Skill. A new commit is an update only if it changes the files of the Skill.
     - **Source:** Duck Bot saves the repository, the folder, and the branch or tag of the link. The page shows them, and updates come only from this source. A Skill without a saved branch or tag uses the default branch. A link with a commit gets no updates.
     - **Missing source:** If the repository, branch, tag, or folder is not on GitHub, the page says so. Duck Bot never uses the default branch or a different folder instead. The installed Skill continues to work. The next check is after 30 minutes.
@@ -247,7 +249,7 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
     - **Version:** It comes from `version` or `metadata.version` in `SKILL.md`. Without it, the page shows only the commit.
     - **Remove:** The dialog names the Skill. Bots that used it continue to work without it.
   - **Stopped by Duck Bot:** The owner can stop a dangerous Skill for all Users ([M48](../roadmap/phase-3-admin.md#stop-for-everyone)). The Skill is then first in the list. Its page shows the reason and `Remove`. No Bot loads it, and a reply that needed it says why.
-  - **Planned:** [M45](../roadmap/phase-3-skills.md) adds the catalog, the safety checks, and own Skills. The current code has the installed list, a page for each Skill, GitHub installation, and private uploads.
+  - The Catalog uses the published commit. Duck Bot checks the default branch for later updates. Each update needs a new review.
 - **Bots tab:** The tab opens the catalog of official Bots that Duck Bot makes and tests. The catalog shows no ranking and no number of installs.
   - **Your Bots:** The button at the top right, for example `Your 4 Bots`, opens the Bots and copies of the User. This page has Back.
   - **Catalog:** `Start here` has three picture cards. One section for each topic follows. On mobile, the cards scroll sideways and the search bar is at the bottom.

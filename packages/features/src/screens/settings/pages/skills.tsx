@@ -7,6 +7,7 @@ import {
   useReviewSkill,
   useRepositorySkills,
   useReviewSkillUpdate,
+  useSkillCatalog,
   useSkillFile,
   useSkillChecks,
   useSkills,
@@ -57,8 +58,10 @@ import {
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot as BotIcon, BookOpen, ChevronDown, Ellipsis, TriangleAlert } from "lucide-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { botCharacter } from "../../bots/contacts";
+import { BrowseSkills, SkillCounts, InstalledSkillCounts } from "./skill-catalog";
+import { SkillSafety, failedCheck } from "./skill-safety";
 import { UploadFiles } from "./upload-files";
 import { SkillSelectionError, type UploadFilesProps } from "./upload-files.types";
 import { useHeaderAction } from "../header";
@@ -208,7 +211,7 @@ function NotLoaded({ onRetry }: { onRetry: () => unknown }) {
   );
 }
 
-/** The installed Skills (Figma G33, M30). One with an update is first. */
+/** Catalog and installed Skills. One with an update is first. */
 export function SkillsPage({
   q,
   onQueryChange,
@@ -216,7 +219,13 @@ export function SkillsPage({
   onOpen,
   onReview,
   onReviewUpdate,
+  show,
+  onShow,
+  onCatalog,
 }: {
+  show: string;
+  onShow: (show: string) => void;
+  onCatalog: (slug: string) => void;
   q: string;
   onQueryChange: (q: string) => void;
   onAdd: () => void;
@@ -229,11 +238,24 @@ export function SkillsPage({
   const bots = useBotsAndSettings();
   const start = useStartReview(onReview);
   const update = useStartReview(onReviewUpdate);
+  const catalog = useSkillCatalog();
+  const selection = useReviewSkill();
+  const qc = useQueryClient();
+  const installed = show === "installed";
+  const browse = !installed && !!catalog.data?.length;
+  useHeaderAction(
+    !installed && skills.data?.length
+      ? {
+          label: `${skills.data.length} installed`,
+          onAction: () => onShow("installed"),
+        }
+      : null,
+  );
   // After a failed refresh, the Skills that are on the page stay.
   if (failedToLoad(skills)) return <NotLoaded onRetry={() => skills.refetch()} />;
 
-  const isLink = looksLikeLink(q) && parseSkillLink(q) !== null;
-  if (skills.data?.length === 0 && !q)
+  const isLink = q.includes("/") && looksLikeLink(q) && parseSkillLink(q) !== null;
+  if (skills.data?.length === 0 && !q && (installed || catalog.data?.length === 0))
     return (
       <InlineEmpty
         tile
@@ -261,7 +283,7 @@ export function SkillsPage({
     return found ? [{ skill, update: found }] : [];
   });
   const others = shown.filter((s) => !ready.some((r) => r.skill === s));
-  const error = start.error ?? update.error;
+  const error = start.error ?? update.error ?? selection.error;
   return (
     <Catalog
       showSearch
@@ -269,6 +291,7 @@ export function SkillsPage({
       onSearchChange={(value) => {
         start.reset();
         update.reset();
+        selection.reset();
         onQueryChange(value);
       }}
       searchLabel="Search Skills or paste a GitHub link"
@@ -300,7 +323,38 @@ export function SkillsPage({
       ) : null}
       <RepositorySkills start={start} />
       {error ? <ReviewError error={error} /> : null}
-      {ready.length ? (
+      {!isLink && !installed && catalog.isPending ? <LoadingRows rows={4} /> : null}
+      {!isLink && !installed && failedToLoad(catalog) ? (
+        <InlineEmpty title="Can't load Skills" description="Installed Skills and GitHub links still work.">
+          <RetryButton onRetry={() => catalog.refetch()} />
+        </InlineEmpty>
+      ) : null}
+      {!isLink && browse && catalog.data ? (
+        <BrowseSkills
+          entries={catalog.data}
+          installed={skills.data ?? []}
+          query={query}
+          show={show}
+          onShow={onShow}
+          busy={selection.isPending}
+          checking={
+            selection.isPending && selection.variables.source === "catalog" ? selection.variables.id : undefined
+          }
+          onOpen={onOpen}
+          onAdd={(entry) =>
+            selection.mutate(
+              { source: "catalog", id: entry.id, expectedCommit: entry.commitSha },
+              {
+                onSuccess: (review) => {
+                  qc.setQueryData(skillReviewKey(review.slug), review);
+                  onCatalog(review.slug);
+                },
+              },
+            )
+          }
+        />
+      ) : null}
+      {!browse && ready.length ? (
         <CatalogSection title="Update ready">
           {ready.map(({ skill, update: next }) => (
             <CatalogCard
@@ -326,7 +380,7 @@ export function SkillsPage({
           ))}
         </CatalogSection>
       ) : null}
-      {others.length ? (
+      {!browse && others.length ? (
         <CatalogSection title="Installed">
           {others.map((skill) => (
             <CatalogCard
@@ -339,7 +393,7 @@ export function SkillsPage({
           ))}
         </CatalogSection>
       ) : null}
-      {shown.length === 0 && !isLink ? (
+      {!browse && (installed || (!catalog.isPending && !catalog.isError)) && shown.length === 0 && !isLink ? (
         <InlineEmpty title="No Skills found" description="Paste a GitHub link to add one." />
       ) : null}
     </Catalog>
@@ -457,6 +511,7 @@ export function SkillPage({
           </Box>
         }
       />
+      {skill.source !== "upload" ? <InstalledSkillCounts skill={skill} /> : null}
       <Prompts prompts={skillPrompts(slug)} chat={chat} />
       {update ? (
         <ListCard>
@@ -925,10 +980,13 @@ export function SkillReviewPage({
   }, [upload, expired, install.isPending, install.isSuccess, onRestart]);
   // Another source never installs from the header: the User confirms it in a dialog.
   const [confirming, setConfirming] = useState(false);
+  const sending = useRef(false);
+  const blocked = !!review && (!!failedCheck(review) || install.isError);
   const submit = useCallback(() => {
-    if (!review || !(expiresAt > Date.now())) return;
+    if (!review || blocked || sending.current || !(expiresAt > Date.now())) return;
     if (review.replacesSource && !confirming) return setConfirming(true);
     const body = { reviewId: review.reviewId, ...(review.replacesSource ? { confirmSourceChange: true } : {}) };
+    sending.current = true;
     install.mutate(body, {
       onSuccess: () => {
         qc.removeQueries({ queryKey: skillReviewKey(slug) });
@@ -939,11 +997,12 @@ export function SkillReviewPage({
         if (isConflict(error)) void qc.invalidateQueries({ queryKey: queryKeys.skills });
       },
     });
-  }, [review, expiresAt, confirming, install, qc, slug, onInstalled]);
+  }, [review, blocked, expiresAt, confirming, install, qc, slug, onInstalled]);
   useHeaderAction(
-    review && !expired
+    review && !expired && !blocked
       ? {
           label: review.updatesCommitSha ? "Update" : "Install",
+          narrowBottom: true,
           variant: "default",
           loading: install.isPending,
           loadingLabel: review.updatesCommitSha ? "Updating…" : "Installing…",
@@ -995,16 +1054,34 @@ export function SkillReviewPage({
           <Capabilities actionClasses={review.actionClasses} added={added} upload />
         </>
       ) : (
-        <ListSection
-          legend="Source"
-          items={[
-            {
-              id: "source",
-              title: review.name,
-              description: `${originText(review)} · pinned to commit ${review.commitSha.slice(0, 7)}`,
-            },
-          ]}
-        />
+        <>
+          {review.catalog ? (
+            <>
+              <DetailHeader
+                title={review.catalog.name}
+                description={
+                  <Box className="flex flex-col gap-0.5">
+                    <Text>{review.catalog.description}</Text>
+                    <Text>By {review.catalog.publisher}</Text>
+                  </Box>
+                }
+              />
+              <SkillCounts entry={review.catalog} />
+            </>
+          ) : null}
+          <SkillSafety review={review} />
+          <ListSection
+            legend="Source"
+            items={[
+              {
+                id: "source",
+                title: review.name,
+                description: `${originText(review)} · pinned to commit ${review.commitSha.slice(0, 7)}`,
+              },
+            ]}
+          />
+          <Capabilities actionClasses={review.actionClasses} added={added} />
+        </>
       )}
       <Box className="flex flex-col gap-1.5">
         <SectionHeader
@@ -1041,13 +1118,9 @@ export function SkillReviewPage({
             },
           ]}
         />
-      ) : (
-        <Capabilities actionClasses={review.actionClasses} added={added} />
-      )}
-      {install.error && !confirming ? (
-        <Text className="text-sm text-destructive">{errorMessage(install.error)}</Text>
       ) : null}
-      {review.replacesSource ? (
+      {install.error ? <Text className="text-sm text-destructive">{errorMessage(install.error)}</Text> : null}
+      {review.replacesSource && !blocked ? (
         <ActionDialog
           open={confirming}
           onOpenChange={setConfirming}

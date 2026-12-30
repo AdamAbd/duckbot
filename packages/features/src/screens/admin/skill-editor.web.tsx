@@ -1,0 +1,269 @@
+import { useState } from "react";
+import { useChangeCatalog } from "@duckbot/data";
+import {
+  ACTION_CLASS_LABELS,
+  CatalogEdit,
+  SKILL_CHECKS,
+  SKILL_TOPICS,
+  type AdminSkill,
+  type ActionClass,
+} from "@duckbot/domain";
+import { ActionDialog, Button, Card, Input } from "@duckbot/ui";
+import { ChevronLeft, TriangleAlert } from "lucide-react";
+
+const select = "h-10 rounded-full border bg-card px-3 font-normal";
+const field = "grid gap-1.5 font-medium";
+const input = "rounded-full font-normal";
+
+function Source({ entry }: { entry: AdminSkill }) {
+  const rows = {
+    Repository: entry.repo,
+    Folder: entry.path || "/",
+    Version: entry.commitSha.slice(0, 7),
+    Files: entry.fileCount + " files, " + Math.ceil(entry.bytes / 1024) + " KB",
+    Actions: entry.actions.map((action) => ACTION_CLASS_LABELS[action as ActionClass] ?? action).join(", ") || "None",
+  };
+  return (
+    <Card className="p-4">
+      <h2 className="font-medium">Source</h2>
+      <dl className="grid gap-3">
+        {Object.entries(rows).map(([key, value]) => (
+          <div key={key} className="flex justify-between gap-4">
+            <dt className="text-muted-foreground">{key}</dt>
+            <dd className="text-right wrap-anywhere" title={key === "Version" ? entry.commitSha : value}>
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
+  );
+}
+
+type Result = CatalogEdit["checks"][number];
+
+export function SkillEditor({ entry, close }: { entry: AdminSkill; close: () => void }) {
+  const [checks, setChecks] = useState<Result[]>(entry.checks);
+  const [confirm, setConfirm] = useState<CatalogEdit>();
+  const [error, setError] = useState("");
+  const change = useChangeCatalog();
+  const failed = checks.find((item) => item.result === "fail");
+  const missing = SKILL_CHECKS.filter((name) => !checks.some((item) => item.name === name));
+  const missingNotice = missing.length
+    ? "No result from " + missing.join(", ") + ". Users see the missing checks."
+    : "";
+  const live = entry.status === "live";
+  const { id, revision } = entry;
+
+  async function save(fields: CatalogEdit, publish = false) {
+    if (change.isPending) return;
+    try {
+      const saved = await change.mutateAsync({ action: "save", id, revision, fields });
+      if (publish) await change.mutateAsync({ action: "publish", id, revision: saved.revision });
+      close();
+    } catch (err) {
+      setConfirm(undefined);
+      setError(err instanceof Error ? err.message : "Open the Skill again.");
+    }
+  }
+  return (
+    <form
+      className="grid gap-6"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        const parsed = CatalogEdit.safeParse({
+          name: data.get("name"),
+          description: data.get("description"),
+          topic: data.get("topic"),
+          rank: Number(data.get("rank")),
+          installs: Number(data.get("installs")),
+          stars: data.get("stars") ? Number(data.get("stars")) : null,
+          checks,
+        });
+        if (!parsed.success) {
+          setError("Check the text and numbers.");
+          return;
+        }
+        if ((event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "publish") {
+          if (!failed) setConfirm(parsed.data);
+        } else void save(parsed.data);
+      }}
+    >
+      <header className="flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          aria-label="Back to Skills"
+          onClick={close}
+          disabled={change.isPending}
+        >
+          <ChevronLeft />
+        </Button>
+        <div className="mr-auto min-w-0 wrap-anywhere">
+          <h1 className="text-2xl font-semibold">{entry.name}</h1>
+          <span className="text-muted-foreground">
+            {live ? "Live" : entry.status === "off" ? "Off" : "Draft"} · By {entry.publisher}
+          </span>
+        </div>
+        {live ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={change.isPending}
+            onClick={() =>
+              change.mutate(
+                { action: "hide", id, revision },
+                { onSuccess: close, onError: (err) => setError(err.message) },
+              )
+            }
+          >
+            Turn off
+          </Button>
+        ) : null}
+        <Button type="submit" variant={live ? "default" : "outline"} size="sm" loading={change.isPending && !confirm}>
+          Save
+        </Button>
+        {!live ? (
+          <Button type="submit" name="publish" size="sm" disabled={!!failed || change.isPending}>
+            Publish
+          </Button>
+        ) : null}
+      </header>
+      {error ? (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      ) : null}
+      {failed ? (
+        <Card role="alert" className="flex-row items-center gap-3 px-4 py-3">
+          <TriangleAlert size={16} className="text-warning" />
+          <div>
+            <strong className="font-medium text-warning">
+              {live ? "Saving turns this Skill off" : "You can’t publish this Skill"}
+            </strong>
+            <p className="text-muted-foreground">
+              {failed.name} failed. Users can’t install a Skill with a failed check.
+            </p>
+          </div>
+        </Card>
+      ) : null}
+      <div className="grid items-start gap-3 lg:grid-cols-2">
+        <Card className="p-4">
+          <h2 className="font-medium">What Users see</h2>
+          <label className={field}>
+            Name
+            <Input className={input} name="name" required maxLength={100} defaultValue={entry.name} />
+          </label>
+          <label className={field}>
+            Short description
+            <Input className={input} name="description" required maxLength={320} defaultValue={entry.description} />
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className={field}>
+              Topic
+              <select className={select} name="topic" defaultValue={entry.topic}>
+                {SKILL_TOPICS.map((topic) => (
+                  <option key={topic}>{topic}</option>
+                ))}
+              </select>
+            </label>
+            <label className={field}>
+              Place
+              <Input className={input} name="rank" type="number" min={1} required defaultValue={entry.rank} />
+            </label>
+          </div>
+          <label className={field}>
+            Installs on skills.sh
+            <Input className={input} name="installs" type="number" min={0} required defaultValue={entry.installs} />
+            <span className="text-xs font-normal text-muted-foreground">Last entry · {entry.installsAt}</span>
+          </label>
+          <label className={field}>
+            GitHub stars
+            <Input className={input} name="stars" type="number" min={0} defaultValue={entry.stars ?? ""} />
+            {entry.starsAt ? (
+              <span className="text-xs font-normal text-muted-foreground">Last entry · {entry.starsAt}</span>
+            ) : null}
+          </label>
+        </Card>
+        <div className="grid gap-3">
+          <Card className="gap-3 p-4">
+            <header>
+              <h2 className="font-medium">Safety checks</h2>
+              <p className="text-muted-foreground">Copy the results from skills.sh</p>
+            </header>
+            {live && !failed && missingNotice ? (
+              <p role="alert" className="text-warning">
+                {missingNotice} Users can still install this Skill.
+              </p>
+            ) : null}
+            {SKILL_CHECKS.map((name) => {
+              const current = checks.find((item) => item.name === name);
+              const other = checks.filter((item) => item.name !== name);
+              const saved = entry.checks.find((item) => item.name === name);
+              return (
+                <div key={name} className="grid gap-2">
+                  <label className="flex items-center justify-between gap-2">
+                    <span>
+                      {name}
+                      {saved ? <span className="block text-xs text-muted-foreground">{saved.date}</span> : null}
+                    </span>
+                    <select
+                      aria-label={name}
+                      className={
+                        select +
+                        " h-9 " +
+                        (current?.result === "fail"
+                          ? "text-destructive"
+                          : current?.result === "warn"
+                            ? "text-warning"
+                            : "")
+                      }
+                      value={current?.result ?? ""}
+                      onChange={(event) => {
+                        const result = event.target.value as Result["result"] | "";
+                        setChecks(result ? [...other, { name, result }] : other);
+                      }}
+                    >
+                      <option value="">Select result</option>
+                      <option value="pass">Passed</option>
+                      <option value="warn">Warning</option>
+                      <option value="fail">Failed</option>
+                    </select>
+                  </label>
+                  {current && current.result !== "pass" ? (
+                    <Input
+                      aria-label={name + " reason"}
+                      placeholder="Reason (optional)"
+                      maxLength={240}
+                      value={current.reason ?? ""}
+                      onChange={(event) => setChecks([...other, { ...current, reason: event.target.value }])}
+                    />
+                  ) : null}
+                </div>
+              );
+            })}
+          </Card>
+          <Source entry={entry} />
+        </div>
+      </div>
+      <ActionDialog
+        open={!!confirm}
+        onOpenChange={(open) => {
+          if (!open) setConfirm(undefined);
+        }}
+        title={"Publish " + (confirm?.name ?? entry.name) + "?"}
+        description={("Users can add it now. " + missingNotice).trim()}
+        primaryAction={{
+          label: "Publish",
+          loading: change.isPending,
+          onAction: () => {
+            if (confirm) void save(confirm, true);
+          },
+        }}
+      />
+    </form>
+  );
+}

@@ -1,7 +1,7 @@
 // D1 holds only cross-entity directory data (cloudflare.md "Data Placement"): auth tables, the
 // `bots` directory, Desktops and Pairing codes (hashes only), Computers, installed Skill
 // metadata, and (Phase 2) Groups and Channels. Per-Bot and per-User state lives in DO SQLite
-// (see ../bot-agent and ../user-hub). Every row is owned by exactly one User (ADR 0006).
+// (see ../bot-agent and ../user-hub). Each private row belongs to one User (ADR 0006).
 import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { user } from "./auth-schema";
@@ -377,4 +377,19 @@ export const adminRuns = sqliteTable(
     failed: integer("failed", { mode: "boolean" }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.digest] }), index("admin_runs_date").on(t.date)],
+);
+
+/** Service data. The owner selects a fixed version and saves its checks. No User files. */
+export const skillCatalog = sqliteTable(
+  "skill_catalog",
+  {
+    id: text("id").primaryKey(),
+    repo: text("repo").notNull(),
+    path: text("path").notNull(),
+    commitSha: text("commit_sha").notNull(),
+    status: text("status", { enum: ["draft", "live", "off"] }).notNull(),
+    revision: integer("revision").notNull(),
+    metadata: text("metadata", { mode: "json" }).notNull(),
+  },
+  (t) => [uniqueIndex("skill_catalog_version").on(t.repo, t.path, t.commitSha)],
 );

@@ -2,9 +2,9 @@
 
 [Skills flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-937018) · Code and vendor check 25 December 2026
 
-**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section `Skills` and in lanes 19.01 to 19.06. The first mobile list is still in lane 11.05. Cases 19.01 to 19.03 show the problems and a stopped Skill. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
+**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section `Skills` and in lanes 19.01 to 19.06. The first mobile list is still in lane 11.05. Cases 19.01 to 19.03 show the problems and a stopped Skill. The browser and Desktop Linux share the Catalog and review screens. Mobile verification remains open.
 
-**Goal:** The User finds a useful Skill, sees that it is safe, and can add a Skill of their own.
+**Goal:** The User can find a Skill, review its files and safety checks, or add a private Skill.
 
 [harness.md](../architecture/harness.md) has the rules of the page. This document has the work.
 
@@ -13,9 +13,9 @@
 | Area | Today |
 |---|---|
 | Sources | GitHub, or an `owner/repo` name from skills.sh. Both read the files from GitHub (`packages/harness/src/skills/github.ts`). |
-| Catalog | Not available. Settings shows a list of installed Skills. |
-| Safety checks | Not available. The User reads the files and the Action Classes before the installation. |
-| Upload | Not available. |
+| Catalog | Settings shows published Skills by topic and rank. The browser and Desktop filter the list locally. |
+| Safety checks | The server reads results by repository, folder, and commit. It reads them again before installation or update. |
+| Upload | The User can review a folder, a ZIP file, or a draft from a Bot. |
 | Limits | 50 files, 256 KB for each file, and 1 MB in total. A review expires after 1 hour. |
 
 ## Decisions
@@ -33,7 +33,8 @@ The owner made these decisions on 25 December 2026.
 - OD-18.5: The owner saves the safety check results and their date for each fixed version in the catalog.
 - The owner enters all of this in [Admin](./phase-3-admin.md) (M48). `Stop for everyone` stops a dangerous Skill for all Users.
 
-No open decision is left in this document.
+A missing result gives no safety guarantee. The User can review the files and install a version that has no results.
+If Duck Bot cannot read the results, the installation stops. A catalog outage does not hide installed Skills or disable GitHub links.
 
 ---
 

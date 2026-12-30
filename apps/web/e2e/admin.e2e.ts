@@ -62,6 +62,14 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     expect((await client.me()).user.id).not.toBe(ownerId);
     expect(await client.me()).not.toHaveProperty("canAdmin");
     await hidden(servers.webUrl, token);
+    expect(
+      (
+        await fetch(servers.webUrl + "/api/admin/skills", {
+          method: "POST",
+          headers: { authorization: "Bearer " + token, origin: servers.webUrl },
+        })
+      ).status,
+    ).toBe(404);
     await client.signInEmail({ email: SAMPLE.email, password: PASSWORD });
     expect((await fetch(servers.webUrl + "/admin", { headers: { authorization: "Bearer " + token } })).status).toBe(
       200,
@@ -113,6 +121,64 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     if (out) writeFileSync(join(out, "users.png"), Buffer.from(await page.screenshot(), "base64"));
     await page.js('[...document.querySelectorAll("button")].find(e=>e.innerText.trim()==="7 days").click()');
     await until(page, 'document.body.innerText.includes("joined in 7 days")');
+    const click = async (label: string, scope = "") => {
+      const button = `[...document.querySelectorAll("${scope}button")].find(b=>!b.disabled && (b.getAttribute("aria-label") || b.innerText.trim())===${JSON.stringify(label)})`;
+      await until(page, `!!${button}`);
+      await page.js(`(${button}.click(),true)`);
+    };
+    const capture = async (name: string) => {
+      if (!out) return;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      writeFileSync(join(out, "admin-skills-" + name + ".png"), Buffer.from(await page.screenshot(), "base64"));
+    };
+    await click("Skills", "nav ");
+    await click("Add a Skill");
+    await until(page, `!!document.querySelector("input[aria-label='GitHub link']")`);
+    await page.type('input[aria-label="GitHub link"]', "github.com/acme/skills");
+    await click("Find Skills");
+    await until(page, 'document.querySelectorAll("input[type=radio]").length===3');
+    await capture("add");
+    await page.js(`document.querySelector("input[value='skills/weekly-review']").click()`);
+    await click("Save draft");
+    await until(page, 'document.body.innerText.includes("Safety checks")');
+    await capture("draft");
+    expect(await client.call("skillCatalog")).toEqual([]);
+    const [draft] = await client.call("adminSkills");
+    expect(draft).toMatchObject({ status: "draft", path: "skills/weekly-review", publisher: "acme" });
+    const failed = await client.call("changeCatalog", {
+      body: {
+        id: draft!.id,
+        revision: draft!.revision,
+        action: "save",
+        fields: { ...draft!, checks: [{ name: "Snyk", result: "fail" }] },
+      },
+    });
+    await expect(
+      client.call("changeCatalog", { body: { id: failed.id, revision: failed.revision, action: "publish" } }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await client.call("skillCatalog")).toEqual([]);
+    await click("Users", "nav ");
+    await until(page, 'document.body.innerText.includes("Who comes back")');
+    await click("Skills", "nav ");
+    await click("Weekly Review");
+    await until(page, 'document.body.innerText.includes("Snyk failed")');
+    await capture("failed");
+    await page.js(
+      `(()=>{const s=document.querySelector("select[aria-label='Snyk']");s.value="warn";s.dispatchEvent(new Event("change",{bubbles:true}));return true})()`,
+    );
+    await click("Publish");
+    await until(page, '!!document.querySelector("[role=dialog]")');
+    await capture("confirm");
+    await click("Publish", "[role=dialog] ");
+    await until(page, 'document.body.innerText.includes("1 live")');
+    await capture("list");
+    expect(await client.call("skillCatalog")).toMatchObject([
+      {
+        path: "skills/weekly-review",
+        commitSha: "0123456789abcdef0123456789abcdef01234567",
+        checks: [{ name: "Snyk", result: "warn" }],
+      },
+    ]);
     await page.js('[...document.querySelectorAll("button")].find(e=>e.innerText.trim()==="Back to chats").click()');
     await until(page, '!!document.querySelector("[contenteditable=true]")');
     if (!desktop && page.resize) {

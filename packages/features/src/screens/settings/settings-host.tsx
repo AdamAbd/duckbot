@@ -1,6 +1,6 @@
 import { Gauge } from "lucide-react";
 import { useMe, usePlatform } from "@duckbot/data";
-import { Icon, useIsMobile, SettingsModal, type SettingsModalGroup } from "@duckbot/ui";
+import { Button, Icon, useIsMobile, SettingsModal, type SettingsModalGroup } from "@duckbot/ui";
 import { useCallback, useMemo, useState } from "react";
 import { HeaderActionContext, type PageHeaderAction } from "./header";
 import { DataDownloadWatch } from "./data-download";
@@ -115,6 +115,7 @@ function OpenSettings({
   }, [nav, onSignedOut]);
   const { logOut, question } = useLogOut(signedOut);
   const place = useMemo(settingsParamNames, []);
+  const bottomAction = narrow && platform === "web" && action?.narrowBottom ? action : null;
 
   return (
     <HeaderActionContext.Provider value={setAction}>
@@ -152,9 +153,24 @@ function OpenSettings({
             ? undefined
             : () => open((typeof page.back === "function" ? page.back(params) : page.back) ?? {})
         }
-        action={action ?? undefined}
+        action={bottomAction ? undefined : (action ?? undefined)}
         actionVariant={action?.variant}
-        bottomBar={page.BottomBar ? <page.BottomBar params={params} open={open} /> : undefined}
+        bottomBar={
+          bottomAction ? (
+            <Button
+              size="action"
+              className="w-full"
+              disabled={bottomAction.disabled}
+              loading={bottomAction.loading}
+              loadingLabel={bottomAction.loadingLabel}
+              onClick={bottomAction.onAction}
+            >
+              {bottomAction.label}
+            </Button>
+          ) : page.BottomBar ? (
+            <page.BottomBar params={params} open={open} />
+          ) : undefined
+        }
         fill={page.fill}
         showIndex={nav.search.get("settings") === ""}
         onShowIndex={() => open({}, { tab: "" })}

@@ -249,7 +249,7 @@ A third-party application connected through the MCP server of its vendor or thro
 *Do not use*: Integration, connector, toolkit
 
 **Catalog**
-The list of Apps or Skills that the User can add. It is the first page of the `Apps` and `Skills` tabs in the Settings Modal (planned for M45 in `Skills`). The Catalog stays open when the User has no Composio Key.
+The list of Apps or Skills that the User can add. It is the first page of the `Apps` and `Skills` tabs in the Settings Modal. The Catalog stays open when the User has no Composio Key.
 *Do not use*: Store, marketplace, directory
 
 **App Account**
@@ -257,7 +257,7 @@ One account of an App, with its own name, vendor identity, and status. It connec
 *Do not use*: Profile, identity, connected account
 
 **Skill**
-An instruction package with optional supporting files. The User can install it from GitHub, `skills.sh`, or a private upload. A Bot can write the files for a private upload. Only the User can install the Skill. Shared Bots exclude uploaded Skills. The User invokes a Skill with `/`.
+An instruction package with optional supporting files. The User can install it from the Catalog, GitHub, `skills.sh`, or a private upload. A Bot can write the files for a private upload. Only the User can install the Skill. Shared Bots exclude uploaded Skills. The User invokes a Skill with `/`.
 *Do not use*: Plugin, command, prompt template
 
 **Stopped Skill**

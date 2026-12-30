@@ -1,3 +1,4 @@
+import { AdminSkills } from "./skills.web";
 import { Analytics } from "./analytics.web";
 import { BrandMark, useIsMobile } from "@duckbot/ui";
 import { ArrowLeft, BookOpen, Bot, Gauge, ShieldCheck, Users, ChartNoAxesColumn } from "lucide-react";
@@ -67,7 +68,9 @@ function AdminPage() {
             </button>
           ) : null}
           <div className="mx-auto max-w-[960px]">
-            {current.path === "/admin" || current.path === "/admin/users" ? (
+            {current.path === "/admin/skills" ? (
+              <AdminSkills />
+            ) : current.path === "/admin" || current.path === "/admin/users" ? (
               <Analytics users={current.path === "/admin/users"} />
             ) : (
               <>

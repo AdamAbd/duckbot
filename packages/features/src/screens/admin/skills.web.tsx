@@ -1,0 +1,232 @@
+import { useState } from "react";
+import { useAdminSkills, useChangeCatalog, useRepositorySkills } from "@duckbot/data";
+import type { AdminSkill, SkillRepository } from "@duckbot/domain";
+import { ActionDialog, Button, Card, InlineEmpty, Input, Tabs, TabsList, TabsTrigger } from "@duckbot/ui";
+import { ChevronRight, Plus, Search } from "lucide-react";
+import { parseSkillLink } from "../settings/skill-link";
+import { SkillEditor } from "./skill-editor.web";
+
+function AddSkill({ close, open }: { close: () => void; open: (entry: AdminSkill) => void }) {
+  const [link, setLink] = useState("");
+  const [repo, setRepo] = useState<SkillRepository>();
+  const [path, select] = useState("");
+  const [error, setError] = useState("");
+  const find = useRepositorySkills();
+  const create = useChangeCatalog();
+  const busy = find.isPending || create.isPending;
+  function submit() {
+    if (busy) return;
+    setError("");
+    if (repo) {
+      create.mutate(
+        { action: "create", repo: repo.repo, path, commitSha: repo.commitSha },
+        { onSuccess: open, onError: (err) => setError(err.message) },
+      );
+      return;
+    }
+    const input = parseSkillLink(link);
+    if (!input || input.source !== "github" || !link.includes("/")) {
+      setError("Paste a GitHub link.");
+      return;
+    }
+    find.mutate(input, {
+      onSuccess: (result) => {
+        if (!result.paths.length) {
+          setError("No Skill here. The repository needs a SKILL.md file.");
+          return;
+        }
+        setRepo(result);
+        select(result.paths.includes(input.path) ? input.path : result.paths[0]!);
+      },
+      onError: (err) => setError(err.message),
+    });
+  }
+  return (
+    <ActionDialog
+      open
+      onOpenChange={(value) => {
+        if (!value) close();
+      }}
+      title="Add a Skill"
+      description="Paste a GitHub link. Duck Bot reads the files and saves a draft."
+      primaryAction={{
+        label: repo ? "Save draft" : "Find Skills",
+        loading: busy,
+        disabled: !link.trim(),
+        onAction: submit,
+      }}
+    >
+      <label className="grid gap-1.5 font-medium">
+        GitHub link
+        <Input
+          className="rounded-full font-normal"
+          aria-label="GitHub link"
+          disabled={busy}
+          value={link}
+          aria-invalid={!!error}
+          onChange={(event) => {
+            setLink(event.target.value);
+            setRepo(undefined);
+            setError("");
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") submit();
+          }}
+        />
+        {error ? (
+          <span role="alert" className="text-xs text-destructive">
+            {error}
+          </span>
+        ) : null}
+      </label>
+      {repo ? (
+        <Card className="max-h-64 gap-0 divide-y overflow-y-auto px-3 py-0">
+          {repo.paths.map((folder) => (
+            <label className="flex items-center gap-3 py-3" key={folder}>
+              <input
+                type="radio"
+                name="folder"
+                disabled={busy}
+                checked={path === folder}
+                value={folder}
+                onChange={() => select(folder)}
+                className="size-4 accent-primary"
+              />
+              <span className="min-w-0 wrap-anywhere">
+                <strong className="font-medium">{folder.split("/").at(-1) || repo.repo}</strong>
+                <span className="block text-muted-foreground">{folder ? folder + "/" : ""}SKILL.md</span>
+              </span>
+            </label>
+          ))}
+        </Card>
+      ) : null}
+    </ActionDialog>
+  );
+}
+const labels = { draft: "Draft", off: "Off", live: "Live" };
+const columns = "grid grid-cols-[1.7rem_1fr_3rem] items-center gap-2 md:grid-cols-[3.5rem_2fr_1fr_1fr_1fr_0.6fr_1rem]";
+function CheckSummary({ checks }: { checks: AdminSkill["checks"] }) {
+  const failed = checks.filter((check) => check.result === "fail").length;
+  const warnings = checks.filter((check) => check.result === "warn").length;
+  if (failed) return <span className="text-destructive">{failed} failed</span>;
+  if (warnings || !checks.length)
+    return (
+      <span className="text-warning">
+        {warnings ? warnings + " warning" + (warnings > 1 ? "s" : "") : "No results"}
+      </span>
+    );
+  return <span>{checks.length} passed</span>;
+}
+
+export function AdminSkills() {
+  const catalog = useAdminSkills();
+  const [filter, setFilter] = useState("All");
+  const [search, setSearch] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [editing, edit] = useState<AdminSkill>();
+  const entries = catalog.data ?? [];
+  const visible = entries.filter(
+    (entry) =>
+      (filter === "All" || filter === entry.status) &&
+      [entry.name, entry.publisher, entry.topic, entry.repo, entry.path]
+        .join(" ")
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
+  );
+  const count = (status: AdminSkill["status"]) => entries.filter((item) => item.status === status).length;
+  if (editing) return <SkillEditor entry={editing} close={() => edit(undefined)} />;
+  return (
+    <div className="grid gap-6">
+      <header>
+        <h1 className="text-2xl font-semibold">Skills</h1>
+        <p className="mt-1 text-muted-foreground">
+          {count("live")} live, {count("draft")} draft, {count("off")} off
+        </p>
+      </header>
+      <div className="flex flex-wrap items-center gap-2">
+        <Tabs value={filter} onValueChange={setFilter}>
+          <TabsList aria-label="Status">
+            {Object.entries({ All: "All", live: "Live", draft: "Drafts", off: "Off" }).map(([value, label]) => (
+              <TabsTrigger value={value} key={value}>
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        <div className="relative w-64 max-w-full md:ml-auto">
+          <Search aria-hidden size={16} className="absolute top-2.5 left-2.5 text-muted-foreground" />
+          <Input
+            type="search"
+            aria-label="Search Skills"
+            placeholder="Search Skills"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            className="h-9 rounded-full border-0 bg-input-fill pl-8"
+          />
+        </div>
+        {entries.length ? (
+          <Button size="icon" variant="outline" aria-label="Add a Skill" onClick={() => setAdding(true)}>
+            <Plus />
+          </Button>
+        ) : null}
+      </div>
+      {catalog.isPending ? (
+        <p>Loading Skills…</p>
+      ) : catalog.isError ? (
+        <InlineEmpty title="Skills did not load">
+          <Button variant="outline" onClick={() => void catalog.refetch()}>
+            Try again
+          </Button>
+        </InlineEmpty>
+      ) : !entries.length ? (
+        <InlineEmpty title="No Skills yet">
+          <Button onClick={() => setAdding(true)}>Add a Skill</Button>
+        </InlineEmpty>
+      ) : !visible.length ? (
+        <InlineEmpty title="No Skills match" />
+      ) : (
+        <Card className="gap-0 divide-y px-4 py-2">
+          <div className={columns + " py-2 text-xs text-muted-foreground"}>
+            <span>Place</span>
+            <span>Skill</span>
+            <span className="hidden md:block">Topic</span>
+            <span className="hidden md:block">Installs</span>
+            <span className="hidden md:block">Checks</span>
+            <span>Status</span>
+          </div>
+          {visible.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-label={item.name}
+              className={columns + " py-3 text-left hover:bg-muted"}
+              onClick={() => edit(item)}
+            >
+              <span>{item.status === "live" ? item.rank : "–"}</span>
+              <span className="min-w-0 wrap-anywhere">
+                <strong className="font-medium">{item.name}</strong>
+                <span className="block text-muted-foreground">By {item.publisher}</span>
+              </span>
+              <span className="hidden text-muted-foreground md:block">{item.topic}</span>
+              <span className="hidden md:block">{item.installs.toLocaleString()}</span>
+              <span className="hidden md:block">
+                <CheckSummary checks={item.checks} />
+              </span>
+              <span>{labels[item.status]}</span>
+              <ChevronRight className="hidden md:block" size={16} />
+            </button>
+          ))}
+        </Card>
+      )}
+      {adding ? (
+        <AddSkill
+          close={() => setAdding(false)}
+          open={(item) => {
+            setAdding(false);
+            edit(item);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

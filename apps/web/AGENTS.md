@@ -222,3 +222,11 @@ Each Bot Copy keeps its last accepted source in Durable Object storage.
 An update keeps the local name and picture. It adds changed Routines as paused Routines and keeps local Routines.
 The User must review each new or changed Skill and allow each new App.
 Run `vp run web#e2e e2e/copy-bot.e2e.ts` to check two accounts.
+
+## Skill Catalog
+
+Apply D1 migration `0022_skill_catalog` before the Worker update.
+The Catalog starts empty. Only the owner can save and publish Skills in Admin.
+The owner can enter the install count and safety checks for each version.
+The server permits missing results and rejects publication after a failed check.
+Run `vp run web#e2e e2e/admin.e2e.ts` to check access and publication with the local GitHub service.
