@@ -200,6 +200,7 @@ import { mcpToolName, mcpToolPrefix, prefixesOfOldServers } from "../mcp/tool-na
 import { type VendorAccount, vendorAccount } from "../mcp/vendor-account";
 import { errorFields, logEvent, redactSecrets } from "../observability/log";
 import { SecretLedger } from "../permissions/redaction";
+import { reviewShare, type ShareSource } from "./share-review";
 import { safeSkillText } from "../skills/safety";
 import type { SkillReviewPayload } from "../skills/github";
 import { openSecret, resolveMasterKey, type SealedSecret, sealSecret, secretAad } from "../permissions/vault-crypto";
@@ -4706,6 +4707,10 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   // ------------------------------------------------------------- Skills
+
+  async reviewBotShare(source: ShareSource, remove?: string[]) {
+    return reviewShare(source, await this.secretValuesForRedaction({ complete: true }), remove);
+  }
 
   private async safeSkillUpload({ review, files }: SkillReviewPayload): Promise<boolean> {
     if (review.source !== "upload") return true;

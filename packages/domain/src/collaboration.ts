@@ -113,6 +113,7 @@ export function computeReplySummary(
 
 /** A Bot as a Group or Channel member shows it (no ids of other Users ever exist). */
 export const MemberBot = z.object({
+  isCopy: z.boolean().optional(),
   id: Id,
   slug: Slug,
   name: z.string(),

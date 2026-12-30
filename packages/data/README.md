@@ -43,6 +43,11 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `accountPicture` | `GET /api/me/picture?id=` | The picture of the session User. An ID that is not the current picture gives `not_found`. |
 | `setAccountPicture` | `PUT /api/me/picture` | Raw PNG, JPEG, or WebP bytes, 5 MB or less. The server removes the metadata and answers with the new ID. |
 | `removeAccountPicture` | `DELETE /api/me/picture` | Removes the picture. |
+| `getShare` | `GET /api/bots/:bot/share` | Read the link, version, Apps and copy count of a Shared Bot. |
+| `changeShare` | `POST /api/bots/:bot/share` | Check for private text, publish a fixed version, or stop sharing. An update must include the current link ID and version. |
+| `copyUpdate` | `PATCH /api/bots/:bot/share` | Preview the changes or accept the reviewed version. A later version needs a new review. |
+| `readShare` | `GET /api/share/:id` | Read a fixed Shared Bot after sign-in. |
+| `addCopy` | `POST /api/share/:id` | Send the reviewed version to add a Bot Copy. A stale version returns `409`. A closed link returns `404`. |
 | `listBots` | `GET /api/bots` | Bots of the User (Phase 1: one Chief of Staff). |
 | `getBot` | `GET /api/bots/:bot` | One Bot. |
 | `listMessages` | `GET /api/bots/:bot/messages?thread=` | Persisted chat messages with `delivery` (`sent` or `waiting`). |
@@ -57,6 +62,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `listApprovals` | `GET /api/bots/:bot/approvals?status=` | Approvals from the server ApprovalStore. |
 | `resolveApproval` | `POST /api/bots/:bot/approvals/:id` | Approve, deny, or approve with `editedArgs`. Returns the confirmed server state. `Which account?` takes `account` (the ID of the selected App Account). A Routine card takes `choice` (the index of the selected time), and a second approval of it returns the first answer. Any other second answer is `409`. `400` says why the server refused an answer, for example a Trigger whose App is not connected. The Approval stays open. |
 | `getBotSettings` | `GET /api/bots/:bot/settings` | Brain overrides, Policy, Heartbeat, Run budget, toggles. |
+| `allowAppAccount` | `POST /api/bots/:bot/settings` | Give the Bot permission to use one App Account. The Policy stays the same. |
 | `updateBotSettings` | `PATCH /api/bots/:bot/settings` | Heartbeat, Run budget, App, Skill, and MCP toggles. `appAccountChoices` changes only the App Accounts in it. |
 | `updatePolicy` | `PATCH /api/bots/:bot/policy` | Preset or Action Class levels. `spend` and `destructive` can never be Allow (`409`). |
 | `setBotBrain` | `PUT /api/bots/:bot/brain` | Per-Bot Main, Background, Backup Model and Effort. |

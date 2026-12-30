@@ -1,5 +1,8 @@
+import { changesForCopy, type CopySource } from "./copy-update";
 import {
   accountQuestion,
+  allowsSkillVersion,
+  sameSkillPin,
   APP_APPROVAL_TOOL,
   APP_TOOL,
   applyPolicyUpdate,
@@ -13,6 +16,9 @@ import {
   BotSettings,
   SetBotBrainInput,
   appAccounts,
+  accountChoiceKey,
+  allAppAccounts,
+  appsOfUser,
   isAppOnForBot,
   type AccountPause,
   appStateOfBot,
@@ -90,6 +96,7 @@ import {
   type WorkStep,
   type BotCharacter,
   type BotRole,
+  type SharedSkill,
   type GroupRoute,
   type MemberBot,
   type ModelRef,
@@ -177,7 +184,7 @@ import {
 } from "../turn/messages";
 import { makePicturesTool, Pictures, type PaidCall } from "./pictures";
 import { ReactionStore } from "./reaction-store";
-import { QUOTE_PROMPT, quotedTexts } from "../turn/quotes";
+import { COPY_RULE, copyContext, outsideText, QUOTE_PROMPT, quotedTexts } from "../turn/quotes";
 import { oneEmoji, REACTION_PROMPT, reactionReply } from "../turn/reactions";
 import { BOT_TABLES, readExportPage, type BotTable, type ExportPage } from "../data-download/tables";
 import { modelDreamPlanner, recallPrompt, type DreamPlanner } from "../memory/dreaming";
@@ -1138,14 +1145,24 @@ export class BotAgent extends Agent<HarnessEnv> {
             input.resume && background ? input.parentRunId : undefined,
             emailContext(surface),
           );
-    const systemPrompts = [chiefOfStaffSystemPrompt(this.botName())];
+    const systemPrompts = [chiefOfStaffSystemPrompt(settings.copy ? "a shared Bot" : this.botName())];
     const direct = !background && active.threadId === DEFAULT_THREAD_ID;
     if (direct || surface?.kind === "group" || surface?.kind === "channel")
       systemPrompts.push(REACTION_PROMPT, QUOTE_PROMPT);
-    if (settings.instructions.trim()) {
+    const sharedText: string[] = [];
+    if (settings.copy) {
+      sharedText.push("Shared Bot name: " + outsideText(this.botName()));
+      if (settings.instructions.trim()) sharedText.push(copyContext(settings.instructions.trim()));
+    } else if (settings.instructions.trim()) {
       systemPrompts.push(`Instructions from the User for you: ${settings.instructions.trim()}`);
     }
-    const peers = await this.listPeers().catch((): PeerBot[] => []);
+    const allPeers = await this.listPeers().catch((): PeerBot[] => []);
+    const peers = allPeers.filter((peer) => !peer.isCopy);
+    for (const peer of allPeers) {
+      if (peer.isCopy)
+        sharedText.push("Other Shared Bot: " + outsideText(peer.name) + " (" + outsideText(peer.slug) + ")");
+    }
+    if (sharedText.length) systemPrompts.push(COPY_RULE);
     if (peers.length > 0) {
       systemPrompts.push(
         `Other Bots of the User: ${peers.map((b) => `${b.name} (${b.slug})${b.description ? `: ${b.description}` : ""}`).join("; ")}. Use delegate_task when one of them is clearly better at a task.`,
@@ -1242,6 +1259,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             }
           : {}),
         systemPrompts,
+        sharedBotContext: codingAgent ? "" : sharedText.join("\n"),
         abortController: active.abort,
         ledger: active.ledger,
         tools,
@@ -2399,7 +2417,7 @@ export class BotAgent extends Agent<HarnessEnv> {
                 adapter: new AgentChat(
                   agent,
                   settings.execution,
-                  settings.instructions,
+                  settings.copy ? { copied: settings.instructions } : settings.instructions,
                   ledger,
                   local && settings.desktopId
                     ? {
@@ -2694,6 +2712,24 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
   }
 
+  /** Check the same row that supplies the installation prefix for the file read. */
+  private async installedSkill(slug: string, settings: BotSettings) {
+    const row = await this.env.DB.prepare(
+      "SELECT r2_prefix, name, files, source, repo, path, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
+    )
+      .bind(this.ids.userId, slug)
+      .first<{
+        r2_prefix: string;
+        name: string;
+        files: string;
+        source: "github" | "skills.sh" | "upload";
+        repo: string;
+        path: string;
+        commit_sha: string;
+      }>();
+    return row && allowsSkillVersion(settings, { ...row, slug, commitSha: row.commit_sha }) ? row : null;
+  }
+
   /** A Skill script from R2, only when the Skill is on and the reviewed install marked the file `isScript`. */
   private async skillScript(
     slug: string,
@@ -2701,12 +2737,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     ledger: SecretLedger | undefined,
     approvedVersion?: string,
   ): Promise<string | null> {
-    if (this.settings().disabledSkills.includes(slug)) return null;
-    const row = await this.env.DB.prepare(
-      "SELECT r2_prefix, name, files, source, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
-    )
-      .bind(this.ids.userId, slug)
-      .first<{ r2_prefix: string; name: string; files: string; source: string; commit_sha: string }>();
+    const row = await this.installedSkill(slug, this.settings());
     // A replacement between the guard and the R2 read cannot reuse the Approval.
     if ((row?.source === "upload" ? row.commit_sha : undefined) !== approvedVersion) return null;
     if (!row) return null;
@@ -2728,11 +2759,9 @@ export class BotAgent extends Agent<HarnessEnv> {
     const last = [...history].reverse().find((m) => m.role === "user");
     const text = last?.parts.find((p) => p.type === "text") as { content: string } | undefined;
     const call = text ? skillInvocation(text.content) : null;
-    if (!call || settings.disabledSkills.includes(call.slug)) return null;
+    if (!call) return null;
     try {
-      const row = await this.env.DB.prepare("SELECT r2_prefix, name FROM skills WHERE user_id = ?1 AND slug = ?2")
-        .bind(this.ids.userId, call.slug)
-        .first<{ r2_prefix: string; name: string }>();
+      const row = await this.installedSkill(call.slug, settings);
       if (!row) return null;
       const manifest = await this.safeSkillFile(`${row.r2_prefix}SKILL.md`, [row.name, call.slug], ledger);
       if (manifest === null) return null;
@@ -3053,6 +3082,101 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (!existing) this.saveSettings(defaultBotSettings(input.role, input.isCopy));
   }
 
+  /** Only the Worker can stage the published fields on a new, private Bot. */
+  async configureCopy(input: CopySource & { name: string }): Promise<number> {
+    if (this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get()) return 0;
+    const expiresAt = this.clock.now().getTime() + 10 * 60_000;
+    // Install the cleanup alarm before storing any of the maker's text.
+    await this.schedule(new Date(expiresAt + 1000), "expireStagedCopy", { expiresAt });
+    const { name, instructions, skills, apps, routines } = input;
+    this.db.insert(schema.settings).values({ key: "name", value: name, updatedAt: this.clock.now().getTime() }).run();
+    this.saveSettings({
+      ...defaultBotSettings("specialist", true),
+      instructions,
+      policy: presetPolicy("ask-for-changes"),
+      copy: { apps, skills },
+      disabledSkills: skills.map((skill) => skill.slug),
+    });
+    for (const routine of routines) this.proactivity().addPausedRoutine(routine);
+    this.ctx.storage.kv.put("copySource", { instructions, skills, apps, routines });
+    return expiresAt;
+  }
+
+  /** The source can come from a link or the catalog. Only explicit acceptance changes a copy. */
+  async copyUpdate(source: CopySource, accept?: { edited: boolean }) {
+    const before = this.ctx.storage.kv.get<CopySource>("copySource");
+    if (!before) return null;
+    const added = source.apps.filter((app) => !before.apps.includes(app));
+    const reset = new Set<string>();
+    if (accept && added.length) {
+      const hub = await this.hub();
+      const [connections, servers] = await Promise.all([hub.listApps(), hub.listCustomMcpServers()]);
+      for (const app of appsOfUser(connections, servers)) {
+        if (!added.includes(app.toolkit)) continue;
+        for (const account of allAppAccounts(app)) reset.add(accountChoiceKey(account));
+      }
+      for (const app of added) reset.add(nextServerOf(app));
+      if (JSON.stringify(before) !== JSON.stringify(this.ctx.storage.kv.get("copySource")))
+        throw codedError("conflict", "Review the changes again.");
+    }
+    const current = this.settings();
+    if (!current.copy || this.deletion) return null;
+    const changes = changesForCopy(before, source, current.instructions);
+    if (!changes || !accept) return changes;
+    if (changes.edited !== accept.edited) throw codedError("conflict", "Check your instructions again.");
+    const disabledSkills = [...new Set([...current.disabledSkills, ...changes.skills.map((s) => s.slug)])];
+    const pending = new Set([...current.copy.skills, ...changes.skills].map((s) => s.slug));
+    const skills = source.skills.filter((s) => pending.has(s.slug));
+    const approvedSkills = (current.copy.approvedSkills ?? []).filter((skill) => !pending.has(skill.slug));
+    const appAccountChoices = { ...current.appAccountChoices };
+    for (const key of reset) delete appAccountChoices[key];
+    this.ctx.storage.transactionSync(() => {
+      for (const routine of changes.routines) this.proactivity().addPausedRoutine(routine);
+      this.saveSettings({
+        ...current,
+        instructions: changes.instructions ?? current.instructions,
+        disabledSkills,
+        appAccountChoices,
+        copy: { skills, apps: source.apps, approvedSkills },
+      });
+      this.ctx.storage.kv.put("copySource", source);
+    });
+    return null;
+  }
+
+  /** An interrupted Add can leave a Bot without an owner row. D1 rejects late inserts. */
+  async expireStagedCopy({ expiresAt }: { expiresAt: number }): Promise<void> {
+    const retry = await this.schedule(300, "expireStagedCopy", { expiresAt });
+    if (this.clock.now().getTime() <= expiresAt) return;
+    const { userId, botId } = this.ids;
+    try {
+      const saved = await this.env.DB.prepare("SELECT id FROM bots WHERE user_id = ? AND id = ?")
+        .bind(userId, botId)
+        .first();
+      if (saved) await this.cancelSchedule(retry.id);
+      else await this.eraseForAccount();
+    } catch {
+      // Keep one retry. A failed D1 lookup must never delete a Bot.
+    }
+  }
+
+  /** A confirmed review grants only this Skill. Parallel reviews cannot turn another Skill back on. */
+  async allowCopiedSkill(skill: SharedSkill): Promise<void> {
+    const current = this.settings();
+    const pending = current.copy?.skills.find((s) => s.slug === skill.slug);
+    if (!current.copy || !pending || !sameSkillPin(pending, skill))
+      throw codedError("conflict", "Review this Skill again.");
+    this.saveSettings({
+      ...current,
+      copy: {
+        ...current.copy,
+        skills: current.copy.skills.filter((s) => s.slug !== skill.slug),
+        approvedSkills: [...(current.copy.approvedSkills ?? []), pending],
+      },
+      disabledSkills: current.disabledSkills.filter((slug) => slug !== skill.slug),
+    });
+  }
+
   // ---------------------------------------------------------- conversation
 
   /** The chat of this Bot in the sidebar: the `main` Thread, and the open Approvals of this Bot. */
@@ -3304,6 +3428,13 @@ export class BotAgent extends Agent<HarnessEnv> {
         // Read again: the User can pause the Bot or change its Policy while the computer answers.
         ...this.settings(),
         ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
+        ...(input.disabledSkills
+          ? {
+              disabledSkills: [
+                ...new Set([...input.disabledSkills, ...(this.settings().copy?.skills.map((s) => s.slug) ?? [])]),
+              ],
+            }
+          : {}),
         appAccountChoices: { ...this.settings().appAccountChoices, ...input.appAccountChoices },
         projectFolders,
         ...(path !== undefined ? { sandboxFolders, sandboxFolderIds } : {}),
@@ -3933,6 +4064,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     return this.proactivity().routineDetail(id);
   }
 
+  async reviewRoutine(id: string, prompt: string) {
+    return rpc(() => this.proactivity().reviewRoutine(id, prompt));
+  }
+
   async runRoutineNow(id: string) {
     return rpc(async () => this.proactivity().runRoutineNow(id));
   }
@@ -4245,7 +4380,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.delegationEngine) return this.delegationEngine;
     this.delegationEngine = new Delegations(this.db, {
       selfId: this.ids.botId,
-      selfName: () => this.botName(),
+      selfName: () => (this.settings().copy ? "A shared Bot" : this.botName()),
       resolveBot: (ref) => this.peerBot(ref),
       startRemote: async (botId, input) => (await this.peerStub(botId)).startSurfaceRun(input),
       stopRemote: async (botId, runId, options) => (await this.peerStub(botId)).stopSurfaceRun(runId, options),
@@ -4281,9 +4416,11 @@ export class BotAgent extends Agent<HarnessEnv> {
     character: string;
     description: string;
     status: string;
+    copy_of?: string | null;
   }): PeerBot {
     return {
       id: r.id,
+      isCopy: r.copy_of != null,
       slug: r.slug,
       name: r.name,
       character: (r.character as BotCharacter) ?? "chief-of-staff",
@@ -4305,10 +4442,18 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private async listPeers(): Promise<PeerBot[]> {
     const rows = await this.env.DB.prepare(
-      "SELECT id, slug, name, character, description, status FROM bots WHERE user_id = ?1 AND id != ?2 AND deleting_at IS NULL ORDER BY created_at",
+      "SELECT id, slug, name, character, description, status, copy_of FROM bots WHERE user_id = ?1 AND id != ?2 AND deleting_at IS NULL ORDER BY created_at",
     )
       .bind(this.ids.userId, this.ids.botId)
-      .all<{ id: string; slug: string; name: string; character: string; description: string; status: string }>();
+      .all<{
+        id: string;
+        slug: string;
+        name: string;
+        character: string;
+        description: string;
+        status: string;
+        copy_of: string | null;
+      }>();
     const peers = (rows.results ?? []).map((r) => this.toPeer(r));
     this.peerNames = new Map(peers.map((b) => [b.slug, b.name]));
     return peers;

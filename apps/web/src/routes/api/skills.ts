@@ -1,6 +1,6 @@
-import { InstallSkillInput } from "@duckbot/domain";
+import { InstallSkillInput, sameSkillPin, SharedSkill } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
-import { hubStub } from "#/server/bots";
+import { hubStub, botBySlug } from "#/server/bots";
 import { apiError, json, parseBody, preflight, withUser } from "#/server/http";
 import { installSkill, listSkills } from "#/server/skills";
 
@@ -16,6 +16,17 @@ export const Route = createFileRoute("/api/skills")({
           if (input instanceof Response) return input;
           const payload = await (await hubStub(s.userId)).takeSkillReview(input.reviewId);
           if (!payload) return apiError("not_found", "This review expired. Review the Skill again.");
+          if (input.copyBot) {
+            const { stub } = await botBySlug(s.userId, input.copyBot);
+            const pending = (await stub.getSettings()).copy?.skills.find((skill) => skill.slug === payload.review.slug);
+            const review = SharedSkill.safeParse(payload.review);
+            if (!pending || !review.success || !sameSkillPin(pending, review.data))
+              return apiError("conflict", "Check the source of this Skill again.");
+            const skill = await installSkill(s.userId, payload, false, true);
+            if (!skill) return apiError("conflict", "You already have another version of this Skill.");
+            await stub.allowCopiedSkill(review.data);
+            return json(skill, 201);
+          }
           const skill = await installSkill(s.userId, payload, input.confirmSourceChange);
           return skill
             ? json(skill, 201)

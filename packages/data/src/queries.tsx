@@ -980,6 +980,11 @@ function useBotSettingsMutation<B>(
   });
 }
 
+/** Give the Bot access to the App Account that the User selects in the first chat. */
+export function useAllowAppAccount(bot: string) {
+  return useBotSettingsMutation(bot, (api, body: RouteBody<"allowAppAccount">) => api.allowAppAccount(bot, body));
+}
+
 export function useUpdateBotSettings(bot: string) {
   return useBotSettingsMutation(bot, (api, body: RouteBody<"updateBotSettings">) => api.updateBotSettings(bot, body));
 }
@@ -1470,7 +1475,10 @@ export function useInstallSkill() {
   return useMutation({
     mutationFn: (body: RouteBody<"installSkill">) => api.installSkill(body),
     networkMode: "always",
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.skills }),
+    onSuccess: async (_, input) => {
+      await qc.invalidateQueries({ queryKey: queryKeys.skills });
+      if (input.copyBot) await qc.invalidateQueries({ queryKey: queryKeys.botSettings(input.copyBot) });
+    },
   });
 }
 
@@ -1798,6 +1806,19 @@ export function useRoutine(bot: string, id: string) {
     enabled: Boolean(bot && id),
     // Follow a working Run until it has a result.
     refetchInterval: ({ state }) => (state.data?.runs[0]?.status === "running" && !state.error ? 5_000 : false),
+  });
+}
+
+export function useReviewRoutine(bot: string, id: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (prompt: string) => api.reviewRoutine(bot, id, { prompt }),
+    networkMode: "always",
+    onSuccess: (data) => {
+      qc.setQueryData(queryKeys.routine(bot, id), data);
+      void qc.invalidateQueries({ queryKey: ["routines"] });
+    },
   });
 }
 
@@ -2823,4 +2844,56 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
     };
   }, [api, qc, kind, key]);
   return { connected };
+}
+
+export function useBotShare(bot: string, id: string) {
+  const api = useApiClient();
+  return useAuthQuery({ queryKey: ["bot-share", id], queryFn: () => api.getShare(bot), staleTime: 0 });
+}
+
+export function useSharedBot(id: string) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: ["shared-bot", id],
+    queryFn: () => api.readShare(id),
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+  });
+}
+
+export function useAddCopy(id: string) {
+  const api = useApiClient();
+  const invalidate = useInvalidateBots();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: (body: RouteBody<"addCopy">) => api.addCopy(id, body),
+    onSuccess: invalidate,
+  });
+}
+
+export function useCopyUpdate(bot: string, id: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  const key = ["copy-update", id];
+  const preview = useAuthQuery({
+    queryKey: key,
+    queryFn: () => api.copyUpdate(bot, { action: "preview" }),
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const accept = useMutation({
+    networkMode: "always",
+    mutationFn: ({ version, edited }: { version: string; edited: boolean }) =>
+      api.copyUpdate(bot, { action: "accept", version, edited }),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) }),
+        qc.invalidateQueries({ queryKey: ["routines"] }),
+        qc.invalidateQueries({ queryKey: key }),
+      ]);
+    },
+    onError: () => void preview.refetch(),
+  });
+  return { preview, accept };
 }

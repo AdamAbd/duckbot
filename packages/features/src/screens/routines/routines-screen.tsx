@@ -1,4 +1,4 @@
-import { ApiError, useRoutine, useRoutines, useRunRoutineNow } from "@duckbot/data";
+import { ApiError, useReviewRoutine, useRoutine, useRoutines, useRunRoutineNow } from "@duckbot/data";
 import {
   lastRoutineRun,
   type AgendaItem,
@@ -34,6 +34,7 @@ import {
   NowLine,
   PageContent,
   Spinner,
+  Text,
   TopBar,
   WeekStrip,
 } from "@duckbot/ui";
@@ -456,6 +457,7 @@ function RoutineDetails({ id, bot, detail }: { id: string; bot: string; detail: 
   const setSearch = useSearchUpdater();
   const tz = useTimezone();
   const runNow = useRunRoutineNow(bot);
+  const review = useReviewRoutine(bot, id);
   // `isPending` arrives after a render. The ref also stops a second click before that render.
   const sending = useRef(false);
   const close = () => setSearch(routineClosePatch(false));
@@ -489,12 +491,19 @@ function RoutineDetails({ id, bot, detail }: { id: string; bot: string; detail: 
       {...(r ? { description: scheduleLine(r) } : {})}
       {...(r
         ? {
-            primaryAction: {
-              label: "Run now",
-              loading: runNow.isPending,
-              loadingLabel: "Starting…",
-              onAction: start,
-            },
+            primaryAction: r.reviewRequired
+              ? {
+                  label: "Approve prompt",
+                  loading: review.isPending,
+                  loadingLabel: "Saving…",
+                  onAction: () => review.mutate(r.prompt, { onSuccess: close, onError: () => void detail.refetch() }),
+                }
+              : {
+                  label: "Run now",
+                  loading: runNow.isPending,
+                  loadingLabel: "Starting…",
+                  onAction: start,
+                },
             secondaryAction: { label: "Open chat", onAction: () => nav.navigate(`/chat/${bot}`) },
           }
         : {})}
@@ -505,6 +514,22 @@ function RoutineDetails({ id, bot, detail }: { id: string; bot: string; detail: 
         <LoadFailure subject="this Routine" onRetry={() => detail.refetch()} />
       ) : (
         <>
+          {r.reviewRequired ? (
+            <Box className="flex flex-col gap-2">
+              <Text>
+                Review this prompt from a Shared Bot. Approval keeps the Routine paused. You can then run it or turn it
+                on in chat.
+              </Text>
+              <Box className="max-h-56 overflow-y-auto rounded-md border p-3">
+                <Text className="whitespace-pre-wrap wrap-anywhere text-sm">{r.prompt}</Text>
+              </Box>
+              {review.isError ? (
+                <Text className="text-sm text-destructive">
+                  Could not approve this prompt. Check the Routine again.
+                </Text>
+              ) : null}
+            </Box>
+          ) : null}
           <ListSection
             items={[
               {

@@ -28,6 +28,7 @@ import { ProjectPicker } from "../computer/project-picker";
 import { useIsMutating } from "@tanstack/react-query";
 import {
   Box,
+  Text,
   ChatDivider,
   duckStateFor,
   ChatMessage,
@@ -63,6 +64,7 @@ import {
   type PickerItem,
 } from "@duckbot/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { CopySetup } from "../bots/copy-setup";
 import { AppPage } from "../../app/app-page";
 import { BotTextWithGenUi, useGenUiFormSubmit } from "./genui-block";
 import { useFeaturesConfig } from "../../app/config";
@@ -568,7 +570,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
 
   const showIntro = step === "done" && items.length === 0 && chat.load === "ready";
   const firstName = session.me?.user.name.split(/\s+/)[0] ?? "";
-  const introText = `Hi${firstName ? ` ${firstName}` : ""}, I'm your ${botName}. I keep your inbox, calendar and tasks moving.`;
+  const introText = settings.data?.copy
+    ? "Hi! I’m " + botName + ". What would you like to work on?"
+    : `Hi${firstName ? ` ${firstName}` : ""}, I'm your ${botName}. I keep your inbox, calendar and tasks moving.`;
   const reconnecting = useReconnectWarning(chat.status === "reconnecting");
   const docked = pendingApprovals.find(
     (p) =>
@@ -664,8 +668,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             id: "intro",
             node: (
               <ChatTurn>
-                <ChatMessage sender="bot" text={introText} actions={messageActions({ text: introText })} />
-                <SuggestionChips suggestions={B1_CHIPS} onPick={sendText} />
+                <ChatMessage sender="bot" actions={messageActions({ text: introText })}>
+                  <Text className="text-sm [overflow-wrap:anywhere]">{introText}</Text>
+                </ChatMessage>
+                {settings.data?.copy ? (
+                  <CopySetup bot={bot} settings={settings.data} />
+                ) : (
+                  <SuggestionChips suggestions={B1_CHIPS} onPick={sendText} />
+                )}
               </ChatTurn>
             ),
           },

@@ -87,7 +87,7 @@ Remove both GET handlers on 1 July 2027.
 Mandatory DO rules:
 
 - **Derive every DO name from the authenticated session**, never from URL parameters (`twibbot/app` security rule).
-- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`, `continueBotDeletion`, `syncConversation`, `expireApproval`, `syncApprovalOnDesk`, `cleanAccountPictures`, `continueDataDownload`, `continueAccountDeletion`) because stored alarms depend on exact method names.
+- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`, `continueBotDeletion`, `expireStagedCopy`, `syncConversation`, `expireApproval`, `syncApprovalOnDesk`, `cleanAccountPictures`, `continueDataDownload`, `continueAccountDeletion`) because stored alarms depend on exact method names.
 - **WebSocket Hibernation is always active (~10s idle) and DOs evict after ~70–140s idle.** Never keep durable state in JavaScript memory. Persist state to SQLite or `connection.state`, and wrap long operations in `keepAliveWhile()`.
 - **Accept only HTTPS and WSS.** Reject plain HTTP and WS connections.
 - **DO alarms have a 15-minute wall-time limit.** Dispatch long tasks asynchronously to Computer or Desktop and receive results as messages.
@@ -149,6 +149,19 @@ The Sidebar shows the last message, its time, the unread count, and an open Appr
 - If only step 5 fails, the deletion is complete for the User, and the server writes `chat_files.delete_failed` to the log.
 - An upload that ends after the deletion deletes its own file and gets `404`.
 
+## Bot Copies
+
+Only a signed-in User can read a Shared Bot.
+The Worker reads a fixed version from `bot_shares`.
+It prepares a new `BotAgent` for the User who adds the Bot Copy.
+The `BotAgent` schedules `expireStagedCopy` before it saves the instructions or Routines.
+The Worker has ten minutes to add the Bot Copy to `bots`.
+One D1 batch checks the link, adds the Bot Copy, and increases the count.
+A unique index on `user_id` and `copy_of` prevents duplicate copies of the same link.
+The callback checks the exact User ID and Bot ID after the deadline.
+It removes the object only if D1 confirms that no record exists.
+If D1 is unavailable, the callback tries again later.
+
 ## Bot Deletion
 
 `DELETE /api/bots/:bot` calls `UserHub.deleteBot(botId)`. `BotDeletions` (`packages/harness/src/bot/bot-deletion.ts`) removes every place that keeps data of one Bot, in this order:
@@ -164,7 +177,7 @@ The Sidebar shows the last message, its time, the unread count, and an open Appr
 | `directory` | D1 `reports`, `email_threads`, `email_messages` | Report links and email threads |
 | `hub` | `UserHub` `desk_items`, `secret_requests`, `shared_memories`, `shared_profile.updated_by_bot_id` | Desk items, Secret requests, copies of shared Memories, and the id of the last writer of a Profile entry |
 | `relay` | `DesktopRelay` `runs`, `bots` | Run routes. A Desktop that was offline stops its Runs of this Bot when it connects |
-| `record` | D1 `bots`, `open_approvals` | The Bot itself, with its conversation summary and the copies of its open Approvals |
+| `record` | D1 `bots`, `bot_shares`, `open_approvals` | The Bot itself, with its conversation summary and the copies of its open Approvals |
 
 Rules:
 
@@ -282,7 +295,7 @@ The server logs only the step, IDs, counts and error types.
 |---|---|
 | D1 recovery | Keep `pending_hub_removal` until the `UserHub` is empty. The hourly Worker retries this step even after an alarm stops. |
 | D1 directories | Remove `group_members`, `channel_members`, `groups`, `channels` and `bots` with their objects. |
-| D1 work | Remove `open_approvals`, `reports`, `skills`, `email_messages`, `email_threads` and `email_settings`. |
+| D1 work | Remove `bot_shares`, `open_approvals`, `reports`, `skills`, `email_messages`, `email_threads` and `email_settings`. |
 | D1 devices | Remove `computers`, `desktops`, `pairing_codes` and confirmed `desktop_pairings`. |
 | D1 authorization | Remove `oauth_access_token`, `oauth_refresh_token`, `oauth_consent` and private `oauth_client` rows. Release shared clients. |
 | D1 service data | Keep `oauth_resource`, `oauth_client_assertion` and `jwks`. Each `oauth_client_resource` row follows its client. |

@@ -25,6 +25,8 @@ import {
   AddMcpServerInput,
   AddVendorInput,
   AppCatalogItem,
+  APP_CATALOG,
+  SharedSkill,
   AppConnection,
   AppDetails,
   AppConnectLink,
@@ -73,6 +75,7 @@ import {
   ReportDeviceResult,
   SwitchDeviceInput,
   ResolveProposalInput,
+  Routine,
   RoutineDetail,
   RoutinesView,
   RunNowStatus,
@@ -270,6 +273,7 @@ export const ConsentInfoQuery = z.object({
 });
 export { ActivityQuery };
 export const DreamNowResponse = z.object({ outcome: z.enum(["done", "skipped-empty", "off", "already", "run-limit"]) });
+export const ReviewRoutineInput = z.object({ prompt: z.string().min(1).max(4000) });
 export const RunRoutineResponse = z.object({ runId: z.string(), status: RunNowStatus });
 export const UsageQuery = z.object({ days: z.coerce.number().int().min(1).max(31).optional() });
 export const SuggestionsQuery = z.object({ trigger: SuggestionTrigger, q: z.string().max(64).optional() });
@@ -348,7 +352,93 @@ function route<
 const AccountPictureResponse = z.object({ picture: z.uuid().nullable() });
 
 /** Every HTTP route the Worker implements in this wave. */
+export const SharedBot = Bot.pick({ name: true, character: true }).extend({
+  instructions: z.string(),
+  apps: z.array(z.string()).optional(),
+  skills: z.array(SharedSkill),
+  routines: z.array(Routine.pick({ title: true, prompt: true, schedule: true, timezone: true })),
+});
+export const ShareId = z.string().regex(/^[a-f0-9]{64}$/);
+const ShareLink = z.object({
+  id: ShareId,
+  url: z.string(),
+  version: ShareId,
+  apps: z.array(z.string()),
+  copies: z.number().int().nonnegative(),
+});
+const requestedApps = z
+  .array(z.string().refine((id) => APP_CATALOG.some((app) => app.toolkit === id)))
+  .max(100)
+  .optional();
+export const ShareInput = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("check"), apps: requestedApps }),
+  z.object({
+    action: z.literal("publish"),
+    update: z.object({ id: ShareId, version: ShareId }).optional(),
+    apps: requestedApps,
+    revision: ShareId,
+    remove: z.array(z.string().max(120)).max(500),
+  }),
+  z.object({ action: z.literal("stop"), id: ShareId }),
+]);
+const ShareResult = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("check"),
+    revision: ShareId,
+    issues: z.array(z.object({ kind: z.string(), section: z.string(), required: z.boolean() })),
+  }),
+  z.object({ action: z.literal("saved"), link: ShareLink.nullable() }),
+]);
+
 export const API = {
+  getShare: route({
+    method: "GET",
+    path: "/api/bots/:bot/share",
+    body: undefined,
+    response: ShareLink.nullable(),
+    summary: "Get the link and copy count of this Bot.",
+  }),
+  changeShare: route({
+    method: "POST",
+    path: "/api/bots/:bot/share",
+    body: ShareInput,
+    response: ShareResult,
+    summary: "Check a Bot, share a fixed version or stop sharing.",
+  }),
+  copyUpdate: route({
+    method: "PATCH",
+    path: "/api/bots/:bot/share",
+    body: z.discriminatedUnion("action", [
+      z.object({ action: z.literal("preview") }),
+      z.object({ action: z.literal("accept"), version: ShareId, edited: z.boolean() }),
+    ]),
+    response: z
+      .object({
+        version: ShareId,
+        edited: z.boolean(),
+        instructions: z.string().nullable(),
+        skills: SharedBot.shape.skills,
+        routines: SharedBot.shape.routines,
+        apps: z.array(z.string()),
+        removed: z.array(z.string()),
+      })
+      .nullable(),
+    summary: "Review or accept a fixed version for this Bot Copy.",
+  }),
+  addCopy: route({
+    method: "POST",
+    path: "/api/share/:id",
+    body: z.strictObject({ name: Bot.shape.name.optional(), version: ShareId }),
+    response: Bot,
+    summary: "Add the fixed version once for the signed-in User.",
+  }),
+  readShare: route({
+    method: "GET",
+    path: "/api/share/:id",
+    body: undefined,
+    response: SharedBot.extend({ version: ShareId }),
+    summary: "Read the shared version after sign-in.",
+  }),
   // Generative UI (M4): a submitted OpenUI form passes server Zod before the chat uses it.
   submitGenUiForm: route({
     method: "POST",
@@ -625,6 +715,16 @@ export const API = {
     summary:
       "Change Heartbeat, Run budget, execution, or App/Skill/MCP toggles. `appAccountChoices` changes only the App Accounts in it.",
   }),
+  allowAppAccount: route({
+    method: "POST",
+    path: "/api/bots/:bot/settings",
+    body: z.strictObject({
+      app: z.string().regex(/^[a-z0-9_-]{1,64}$/),
+      accountId: z.string().regex(/^[a-z][\w-]{0,63}$/i),
+    }),
+    response: BotSettings,
+    summary: "Give a Bot permission to use one App Account. Keep its Policy.",
+  }),
   updatePolicy: route({
     method: "PATCH",
     path: "/api/bots/:bot/policy",
@@ -798,6 +898,13 @@ export const API = {
     body: undefined,
     response: RoutineDetail,
     summary: "One Routine with its recent Runs and Missed Runs.",
+  }),
+  reviewRoutine: route({
+    method: "POST",
+    path: "/api/bots/:bot/routines/:id",
+    body: ReviewRoutineInput,
+    response: RoutineDetail,
+    summary: "Approve the prompt of a copied Routine. Keep the Routine paused.",
   }),
   runRoutineNow: route({
     method: "POST",

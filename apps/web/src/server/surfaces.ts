@@ -42,7 +42,14 @@ import { redeemTicket } from "./ws";
 type BotRow = typeof schema.bots.$inferSelect;
 
 function memberOf(row: BotRow): MemberBot {
-  return { id: row.id, slug: row.slug, name: row.name, character: row.character, description: row.description };
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    character: row.character,
+    description: row.description,
+    ...(row.copyOf ? { isCopy: true } : {}),
+  };
 }
 
 /** Bots of this User by slug, in the given order. Unknown slugs are a 400. */

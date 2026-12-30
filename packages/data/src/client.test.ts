@@ -1,3 +1,4 @@
+import { NEW_BOT_POLICY } from "@duckbot/domain";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { ApiError, createApiClient } from "./client";
 import { API, buildPath } from "./contract";
@@ -20,6 +21,56 @@ function mockFetch(handler: (url: string, init: RequestInit) => Response) {
 }
 
 describe("createApiClient", () => {
+  it("sends the exact copied prompt for review without asking for a Run", async () => {
+    const prompt = "First line.\nLast line.";
+    const fetch = mockFetch((url, init) => {
+      expect(url).toBe("https://api.test/api/bots/copy/routines/rtn_1");
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body as string)).toEqual({ prompt });
+      return Response.json({
+        routine: {
+          id: "rtn_1",
+          botId: "bot_1",
+          title: "Check",
+          prompt,
+          schedule: "0 9 * * *",
+          timezone: "UTC",
+          cadence: "Daily",
+          status: "paused",
+          reviewRequired: false,
+          nextRunAt: null,
+          createdAt: bot.createdAt,
+        },
+        runs: [],
+        missed: [],
+      });
+    });
+    const api = createApiClient({ baseUrl: "https://api.test", auth: { kind: "cookie" }, fetch });
+    const detail = await api.reviewRoutine("copy", "rtn_1", { prompt });
+    expect(detail.routine).toMatchObject({ reviewRequired: false, status: "paused" });
+  });
+
+  it("sends permission for one App Account and reads the saved choices of the copy", async () => {
+    const fetch = mockFetch((url, init) => {
+      expect(url).toBe("https://api.test/api/bots/copy/settings");
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body as string)).toEqual({ app: "gmail", accountId: "acc_2" });
+      return Response.json({
+        policy: NEW_BOT_POLICY,
+        heartbeat: {},
+        runLimit: {},
+        appAccountChoices: { "*": false, acc_2: true },
+      });
+    });
+    const api = createApiClient({ baseUrl: "https://api.test", auth: { kind: "cookie" }, fetch });
+    const settings = await api.allowAppAccount("copy", { app: "gmail", accountId: "acc_2" });
+    expect(settings.appAccountChoices).toEqual({ "*": false, acc_2: true });
+    const body = API.allowAppAccount.body;
+    expect(body.safeParse({ app: "gmail" }).success).toBe(false);
+    expect(body.safeParse({ app: "gmail", accountId: "*" }).success).toBe(false);
+    expect(body.safeParse({ app: "gmail", accountId: "acc_2", policy: NEW_BOT_POLICY }).success).toBe(false);
+  });
+
   it.each([{ kind: "cookie" as const }, { kind: "bearer" as const, getToken: () => "tok" }])(
     "keeps Memory searches out of request URLs with $kind authentication",
     async (auth) => {

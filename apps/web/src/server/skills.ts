@@ -1,5 +1,6 @@
 import {
   sameSkillOrigin,
+  sameSkillPin,
   skillVersion,
   type Skill,
   type SkillChecks,
@@ -26,7 +27,7 @@ import {
   type SkillReviewPayload,
 } from "@duckbot/harness";
 import { and, eq } from "drizzle-orm";
-import { botStub, chiefOfStaff, hubStub, NotFoundError } from "./bots";
+import { botBySlug, botStub, chiefOfStaff, hubStub, NotFoundError } from "./bots";
 import { db, schema } from "./db";
 import { env } from "./env";
 
@@ -86,6 +87,25 @@ async function findSkill(userId: string, slug: string): Promise<SkillRow | undef
     .from(schema.skills)
     .where(and(eq(schema.skills.userId, userId), eq(schema.skills.slug, slug)))
     .get();
+}
+
+/** Read the complete installation for the private check. The file preview can omit text. */
+export async function readSkillForShare(row: Pick<SkillRow, "r2Prefix" | "files">) {
+  let manifest: string | null = null;
+  const additionalText: string[] = [];
+  try {
+    for (const { path, size } of row.files as Skill["files"]) {
+      const file = await env.R2.get(row.r2Prefix + path);
+      const bytes = await file?.arrayBuffer();
+      if (!bytes || bytes.byteLength !== size) return { manifest, additionalText: null };
+      const text = new TextDecoder().decode(bytes);
+      if (path === "SKILL.md") manifest = text;
+      else additionalText.push(path, text);
+    }
+    return { manifest, additionalText };
+  } catch {
+    return { manifest, additionalText: null };
+  }
 }
 
 /** Base64 bytes of the installed files, to compare them with another version. */
@@ -214,6 +234,15 @@ async function prepareReview(userId: string, input: SkillReviewRequest): Promise
 
 export async function reviewSkill(userId: string, input: SkillReviewRequest): Promise<SkillReview> {
   const payload = await prepareReview(userId, input);
+  if ("copy" in input && input.copy) {
+    const { bot, slug } = input.copy;
+    const { stub } = await botBySlug(userId, bot);
+    const pending = (await stub.getSettings()).copy?.skills.find((skill) => skill.slug === slug);
+    // A new manifest name does not change the slug that the maker kept on update.
+    if (!pending || !sameSkillPin(pending, { ...payload.review, slug: pending.slug }))
+      throw new SkillSourceError("Check the source of this Skill again.", 409);
+    payload.review.slug = pending.slug;
+  }
   const existing = await findSkill(userId, payload.review.slug);
   if (existing) await compare(payload, existing);
   if (!(await (await hubStub(userId)).saveSkillReview(payload)))
@@ -257,11 +286,13 @@ export async function installSkill(
   userId: string,
   payload: SkillReviewPayload,
   confirmSourceChange = false,
+  keepInstalled = false,
 ): Promise<Skill | null> {
   const { review } = payload;
   // A review from before Duck Bot saved the branch does not say which one it read.
   if (review.ref === undefined) return null;
   const existing = await findSkill(userId, review.slug);
+  if (keepInstalled && existing) return sameSkillPin(existing, review) ? toSkill(existing) : null;
   const installed = existing?.commitSha ?? null;
   if (installed !== review.updatesCommitSha && installed !== review.commitSha) return null;
   if (existing && !sameSkillOrigin(existing, review)) {

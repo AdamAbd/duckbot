@@ -404,9 +404,51 @@ export class Proactivity {
     return this.db.select().from(schema.routines).where(eq(schema.routines.id, id)).get();
   }
 
+  /** Older copies have no review record. Only a User action or local creation can supply one. */
+  private needsReview(id: string): boolean {
+    const imported = id.startsWith("rtn_copy_");
+    if (!imported && !this.p.settings().copy) return false;
+    if (this.getState("routineReviewed:" + id) === true) return false;
+    if (imported) return true;
+    // A legacy chat card and its Routine share the same ID suffix (routineIdOfApproval).
+    const { approvals } = schema;
+    const card = this.db
+      .select({ id: approvals.id })
+      .from(approvals)
+      .where(
+        and(
+          eq(approvals.id, id.replace(/^rtn_/, "apr_")),
+          eq(approvals.toolName, "create_routine"),
+          eq(approvals.status, "approved"),
+          eq(approvals.background, false),
+        ),
+      )
+      .get();
+    return !card;
+  }
+
+  /** Only the authenticated Routine details route can accept the full prompt. No Run starts here. */
+  reviewRoutine(id: string, prompt: string): RoutineDetail {
+    const row = this.routineRow(id);
+    if (!row) throw new Error("[not_found] Routine not found");
+    if (!this.needsReview(id) || row.prompt !== prompt) throw new Error("[conflict] Review this Routine again.");
+    // An older copy can have an active schedule. Review must never activate it.
+    if (row.status !== "paused") {
+      this.db
+        .update(schema.routines)
+        .set({ status: "paused", nextRunAt: null })
+        .where(eq(schema.routines.id, id))
+        .run();
+    }
+    this.setState("routineReviewed:" + id, true);
+    return this.routineDetail(id)!;
+  }
+
   private toRoutine(r: typeof schema.routines.$inferSelect): RoutineView {
+    const reviewRequired = this.needsReview(r.id);
     return {
       id: r.id,
+      reviewRequired,
       botId: this.p.botId,
       title: r.title,
       prompt: r.prompt,
@@ -415,10 +457,10 @@ export class Proactivity {
       catchUp: r.catchUp,
       execution: r.execution,
       codingAgent: null,
-      status: r.status,
+      status: reviewRequired ? "paused" : r.status,
       watch: (r.watch as WatchBeforeWake | null) ?? null,
       targetChannelId: r.targetChannelId ?? null,
-      nextRunAt: this.iso(r.nextRunAt),
+      nextRunAt: reviewRequired ? null : this.iso(r.nextRunAt),
       lastRunAt: this.iso(r.lastRunAt),
       createdAt: new Date(r.createdAt).toISOString(),
       cadence: describeSchedule(r.schedule),
@@ -455,7 +497,7 @@ export class Proactivity {
       schedule: r.schedule,
       timezone: r.timezone,
       execution: r.execution,
-      status: r.status,
+      status: this.needsReview(id) ? "paused" : r.status,
       watchUrl: (r.watch as WatchBeforeWake | null)?.target ?? null,
     };
   }
@@ -498,7 +540,18 @@ export class Proactivity {
     return this.getRoutine(id)!;
   }
 
-  private insertRoutine(id: string, input: CreateRoutineInput, timezone: string, targetChannelId: string | null): void {
+  /** No alarm or Approval exists for a Routine imported from another User. */
+  addPausedRoutine(input: Pick<CreateRoutineInput, "title" | "prompt" | "schedule"> & { timezone: string }): void {
+    this.insertRoutine("rtn_copy_" + crypto.randomUUID(), input, input.timezone, null, "paused");
+  }
+
+  private insertRoutine(
+    id: string,
+    input: CreateRoutineInput,
+    timezone: string,
+    targetChannelId: string | null,
+    status: "active" | "paused" = "active",
+  ): void {
     if (this.db.select({ id: schema.routines.id }).from(schema.routines).all().length >= MAX_ROUTINES_PER_BOT) {
       throw new ProactivityLimitError(`A Bot can have at most ${MAX_ROUTINES_PER_BOT} routines`);
     }
@@ -513,7 +566,7 @@ export class Proactivity {
         catchUp: input.catchUp ?? "run-once",
         execution: input.execution ?? "cloud",
         codingAgent: null,
-        status: "active",
+        status,
         watch: input.watchUrl ? urlWatch(input.watchUrl) : null,
         targetChannelId,
         scheduleId: null,
@@ -522,6 +575,7 @@ export class Proactivity {
         createdAt: this.now().getTime(),
       })
       .run();
+    if (status === "active" && this.p.settings().copy) this.setState("routineReviewed:" + id, true);
     logEvent("info", "routine.created", { botId: this.p.botId, routineId: id });
   }
 
@@ -529,6 +583,7 @@ export class Proactivity {
     const input = UpdateRoutineInput.parse(raw);
     const row = this.routineRow(id);
     if (!row) throw new Error("[not_found] Routine not found");
+    if (this.needsReview(id)) throw new Error("[conflict] Review the prompt in Routines first.");
     const watch = input.watchUrl === undefined ? row.watch : input.watchUrl === null ? null : urlWatch(input.watchUrl);
     const targetChannelId =
       input.channel === undefined
@@ -567,13 +622,17 @@ export class Proactivity {
     if (!row) return false;
     if (row.scheduleId) await this.p.scheduler.cancel(row.scheduleId).catch(() => undefined);
     this.db.delete(schema.routines).where(eq(schema.routines.id, id)).run();
+    this.db
+      .delete(schema.settings)
+      .where(eq(schema.settings.key, "routineReviewed:" + id))
+      .run();
     return true;
   }
 
   /** Compute the next absolute Run time in the Routine's timezone and (re)place its alarm. */
   async scheduleRoutine(id: string, after: Date = this.now()): Promise<Date | null> {
     const row = this.routineRow(id);
-    if (!row) return null;
+    if (!row || this.needsReview(id)) return null;
     if (row.scheduleId) await this.p.scheduler.cancel(row.scheduleId).catch(() => undefined);
     const next = nextRoutineRun(row, after);
     const scheduleId = next
@@ -608,7 +667,7 @@ export class Proactivity {
     scheduledFor?: string;
   }): Promise<"started" | "skipped" | "missed" | "unchanged"> {
     const row = this.routineRow(payload.routineId);
-    if (!row || row.status === "paused") return "skipped";
+    if (!row || row.status === "paused" || this.needsReview(row.id)) return "skipped";
     const scheduledFor = payload.scheduledFor ? new Date(payload.scheduledFor) : this.now();
     const after = new Date(Math.max(this.now().getTime(), scheduledFor.getTime()));
     await this.scheduleRoutine(row.id, after);
@@ -671,6 +730,7 @@ export class Proactivity {
   ): Promise<RunNowResult> {
     const row = this.routineRow(id);
     if (!row) throw new Error("[not_found] Routine not found");
+    if (this.needsReview(id)) throw new Error("[conflict] Review the prompt in Routines first.");
     if (this.p.settings().paused) return { runId: "", status: "paused" };
     const execution = await this.pickExecution(row);
     if (!execution) return { runId: "", status: noExecutorReason(row.execution) };
@@ -929,7 +989,7 @@ export class Proactivity {
       const result = await runDreaming({
         store: this.p.memory,
         clock: this.p.clock,
-        botName: this.p.botName(),
+        botName: this.p.settings().copy ? "Shared Bot" : this.p.botName(),
         runId: started.runId,
         plan: await this.p.dreamPlanner(),
         ...(this.p.queueProposal ? { onProposal: this.p.queueProposal } : {}),

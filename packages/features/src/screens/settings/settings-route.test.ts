@@ -134,6 +134,8 @@ describe("the tab list", () => {
       "remove",
       "review",
       "settings",
+      "share",
+      "sharedBot",
       "show",
       "skill",
       "slot",

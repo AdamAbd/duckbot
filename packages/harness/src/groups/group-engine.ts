@@ -42,6 +42,7 @@ import {
   withPictureIds,
   type StartSurfaceRunInput,
   type StartSurfaceRunResult,
+  type TranscriptLine,
   type SurfaceRunEvent,
 } from "../team/surface";
 import { reactionViews, SurfaceReactions } from "../team/surface-reactions";
@@ -216,7 +217,9 @@ export class GroupEngine {
       const text =
         bot.id === lead?.id
           ? `Hi${config.userFirstName ? ` ${config.userFirstName}` : ""}, I lead this Group and keep the ${topic} on track.`
-          : `I'm ${bot.name}. ${bot.description || "I help with this Group."}`;
+          : bot.isCopy
+            ? "I help with this Group."
+            : `I'm ${bot.name}. ${bot.description || "I help with this Group."}`;
       const chips =
         i === ordered.length - 1 ? [`Plan the ${topic} post`, "Find three examples", "Draft a timeline"] : [];
       this.append({ author: { kind: "bot", botId: bot.id }, text, kind: "intro", chips });
@@ -597,13 +600,13 @@ export class GroupEngine {
       if (m.author.kind === "bot" && m.author.botId === bot.id) from = i + 1;
     });
     const nameOf = (id: string) => group.members.find((b) => b.id === id)?.name ?? this.former()[id] ?? "Bot";
-    const name = ({ author }: GroupMessage) =>
-      author.kind === "user" ? "User" : author.kind === "bot" ? nameOf(author.botId) : "Group";
+    const speaker = ({ author }: GroupMessage): TranscriptLine["speaker"] =>
+      author.kind === "user" ? "User" : author.kind === "bot" ? { botName: nameOf(author.botId) } : "Group";
     const reader = { botId: bot.id, nameOf };
     const reactions = this.reactions.all();
     const read = all.slice(Math.max(from, all.length - 30));
     const lines = read.map((m) => ({
-      speaker: name(m),
+      speaker: speaker(m),
       text: withPictureIds(m.text, m.pictures),
       files: m.attachments,
       notes: messageNotes(m, reactions.get(m.id), reader),
@@ -614,7 +617,7 @@ export class GroupEngine {
     const before = [earlierReactionNotes(newReactions, all, reader)];
     const others = group.members.filter((m) => m.id !== bot.id);
     const system = [
-      `You are ${bot.name} in the Group "${group.name}" with the User and ${others.map((o) => `${o.name} (@${o.slug})`).join(", ")}.`,
+      `You are ${bot.isCopy ? "a shared Bot" : bot.name} in the Group "${group.name}" with the User and ${others.map((o) => (o.isCopy ? "a shared Bot" : `${o.name} (@${o.slug})`)).join(", ")}.`,
       group.leadBotId === bot.id ? "You lead this Group: you choose who speaks next." : "",
       "Reply with one short message. Mention another Bot with @slug only when you need it to answer.",
       `The Group stops after ${this.limit(config)} Bot replies in a row until the User answers.`,

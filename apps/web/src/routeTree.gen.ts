@@ -74,6 +74,7 @@ import { Route as ApiSettingsPasswordRouteImport } from './routes/api/settings.p
 import { Route as ApiSettingsPictureOptionsRouteImport } from './routes/api/settings.picture-options'
 import { Route as ApiSettingsVendorsRouteImport } from './routes/api/settings.vendors'
 import { Route as ApiSettingsVoicesRouteImport } from './routes/api/settings.voices'
+import { Route as ApiShareIdRouteImport } from './routes/api/share.$id'
 import { Route as ApiSkillsSlugRouteImport } from './routes/api/skills.$slug'
 import { Route as ApiSkillsReviewRouteImport } from './routes/api/skills.review'
 import { Route as ApiTasksTaskRouteImport } from './routes/api/tasks.$task'
@@ -99,6 +100,7 @@ import { Route as ApiBotsBotPauseRouteImport } from './routes/api/bots.$bot.paus
 import { Route as ApiBotsBotPolicyRouteImport } from './routes/api/bots.$bot.policy'
 import { Route as ApiBotsBotRunsRouteImport } from './routes/api/bots.$bot.runs'
 import { Route as ApiBotsBotSettingsRouteImport } from './routes/api/bots.$bot.settings'
+import { Route as ApiBotsBotShareRouteImport } from './routes/api/bots.$bot.share'
 import { Route as ApiBotsBotSuggestionsRouteImport } from './routes/api/bots.$bot.suggestions'
 import { Route as ApiBotsBotTranscriptionsRouteImport } from './routes/api/bots.$bot.transcriptions'
 import { Route as ApiBotsBotTurnsRouteImport } from './routes/api/bots.$bot.turns'
@@ -511,6 +513,11 @@ const ApiSettingsVoicesRoute = ApiSettingsVoicesRouteImport.update({
   path: '/api/settings/voices',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiShareIdRoute = ApiShareIdRouteImport.update({
+  id: '/api/share/$id',
+  path: '/api/share/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSkillsSlugRoute = ApiSkillsSlugRouteImport.update({
   id: '/$slug',
   path: '/$slug',
@@ -634,6 +641,11 @@ const ApiBotsBotRunsRoute = ApiBotsBotRunsRouteImport.update({
 const ApiBotsBotSettingsRoute = ApiBotsBotSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => ApiBotsBotRoute,
+} as any)
+const ApiBotsBotShareRoute = ApiBotsBotShareRouteImport.update({
+  id: '/share',
+  path: '/share',
   getParentRoute: () => ApiBotsBotRoute,
 } as any)
 const ApiBotsBotSuggestionsRoute = ApiBotsBotSuggestionsRouteImport.update({
@@ -1147,6 +1159,7 @@ export interface FileRoutesByFullPath {
   '/api/settings/picture-options': typeof ApiSettingsPictureOptionsRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
   '/api/settings/voices': typeof ApiSettingsVoicesRoute
+  '/api/share/$id': typeof ApiShareIdRoute
   '/api/skills/$slug': typeof ApiSkillsSlugRouteWithChildren
   '/api/skills/review': typeof ApiSkillsReviewRoute
   '/api/tasks/$task': typeof ApiTasksTaskRouteWithChildren
@@ -1172,6 +1185,7 @@ export interface FileRoutesByFullPath {
   '/api/bots/$bot/policy': typeof ApiBotsBotPolicyRoute
   '/api/bots/$bot/runs': typeof ApiBotsBotRunsRouteWithChildren
   '/api/bots/$bot/settings': typeof ApiBotsBotSettingsRoute
+  '/api/bots/$bot/share': typeof ApiBotsBotShareRoute
   '/api/bots/$bot/suggestions': typeof ApiBotsBotSuggestionsRoute
   '/api/bots/$bot/transcriptions': typeof ApiBotsBotTranscriptionsRoute
   '/api/bots/$bot/turns': typeof ApiBotsBotTurnsRoute
@@ -1319,6 +1333,7 @@ export interface FileRoutesByTo {
   '/api/settings/picture-options': typeof ApiSettingsPictureOptionsRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
   '/api/settings/voices': typeof ApiSettingsVoicesRoute
+  '/api/share/$id': typeof ApiShareIdRoute
   '/api/skills/$slug': typeof ApiSkillsSlugRouteWithChildren
   '/api/skills/review': typeof ApiSkillsReviewRoute
   '/api/tasks/$task': typeof ApiTasksTaskRouteWithChildren
@@ -1344,6 +1359,7 @@ export interface FileRoutesByTo {
   '/api/bots/$bot/policy': typeof ApiBotsBotPolicyRoute
   '/api/bots/$bot/runs': typeof ApiBotsBotRunsRouteWithChildren
   '/api/bots/$bot/settings': typeof ApiBotsBotSettingsRoute
+  '/api/bots/$bot/share': typeof ApiBotsBotShareRoute
   '/api/bots/$bot/suggestions': typeof ApiBotsBotSuggestionsRoute
   '/api/bots/$bot/transcriptions': typeof ApiBotsBotTranscriptionsRoute
   '/api/bots/$bot/turns': typeof ApiBotsBotTurnsRoute
@@ -1492,6 +1508,7 @@ export interface FileRoutesById {
   '/api/settings/picture-options': typeof ApiSettingsPictureOptionsRoute
   '/api/settings/vendors': typeof ApiSettingsVendorsRouteWithChildren
   '/api/settings/voices': typeof ApiSettingsVoicesRoute
+  '/api/share/$id': typeof ApiShareIdRoute
   '/api/skills/$slug': typeof ApiSkillsSlugRouteWithChildren
   '/api/skills/review': typeof ApiSkillsReviewRoute
   '/api/tasks/$task': typeof ApiTasksTaskRouteWithChildren
@@ -1517,6 +1534,7 @@ export interface FileRoutesById {
   '/api/bots/$bot/policy': typeof ApiBotsBotPolicyRoute
   '/api/bots/$bot/runs': typeof ApiBotsBotRunsRouteWithChildren
   '/api/bots/$bot/settings': typeof ApiBotsBotSettingsRoute
+  '/api/bots/$bot/share': typeof ApiBotsBotShareRoute
   '/api/bots/$bot/suggestions': typeof ApiBotsBotSuggestionsRoute
   '/api/bots/$bot/transcriptions': typeof ApiBotsBotTranscriptionsRoute
   '/api/bots/$bot/turns': typeof ApiBotsBotTurnsRoute
@@ -1666,6 +1684,7 @@ export interface FileRouteTypes {
     | '/api/settings/picture-options'
     | '/api/settings/vendors'
     | '/api/settings/voices'
+    | '/api/share/$id'
     | '/api/skills/$slug'
     | '/api/skills/review'
     | '/api/tasks/$task'
@@ -1691,6 +1710,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/policy'
     | '/api/bots/$bot/runs'
     | '/api/bots/$bot/settings'
+    | '/api/bots/$bot/share'
     | '/api/bots/$bot/suggestions'
     | '/api/bots/$bot/transcriptions'
     | '/api/bots/$bot/turns'
@@ -1838,6 +1858,7 @@ export interface FileRouteTypes {
     | '/api/settings/picture-options'
     | '/api/settings/vendors'
     | '/api/settings/voices'
+    | '/api/share/$id'
     | '/api/skills/$slug'
     | '/api/skills/review'
     | '/api/tasks/$task'
@@ -1863,6 +1884,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/policy'
     | '/api/bots/$bot/runs'
     | '/api/bots/$bot/settings'
+    | '/api/bots/$bot/share'
     | '/api/bots/$bot/suggestions'
     | '/api/bots/$bot/transcriptions'
     | '/api/bots/$bot/turns'
@@ -2010,6 +2032,7 @@ export interface FileRouteTypes {
     | '/api/settings/picture-options'
     | '/api/settings/vendors'
     | '/api/settings/voices'
+    | '/api/share/$id'
     | '/api/skills/$slug'
     | '/api/skills/review'
     | '/api/tasks/$task'
@@ -2035,6 +2058,7 @@ export interface FileRouteTypes {
     | '/api/bots/$bot/policy'
     | '/api/bots/$bot/runs'
     | '/api/bots/$bot/settings'
+    | '/api/bots/$bot/share'
     | '/api/bots/$bot/suggestions'
     | '/api/bots/$bot/transcriptions'
     | '/api/bots/$bot/turns'
@@ -2163,6 +2187,7 @@ export interface RootRouteChildren {
   ApiSettingsPictureOptionsRoute: typeof ApiSettingsPictureOptionsRoute
   ApiSettingsVendorsRoute: typeof ApiSettingsVendorsRouteWithChildren
   ApiSettingsVoicesRoute: typeof ApiSettingsVoicesRoute
+  ApiShareIdRoute: typeof ApiShareIdRoute
   ApiVaultDefaultRoute: typeof ApiVaultDefaultRoute
   ApiVaultInfisicalRoute: typeof ApiVaultInfisicalRoute
   ApiVaultRequestsRoute: typeof ApiVaultRequestsRouteWithChildren
@@ -2633,6 +2658,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSettingsVoicesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/share/$id': {
+      id: '/api/share/$id'
+      path: '/api/share/$id'
+      fullPath: '/api/share/$id'
+      preLoaderRoute: typeof ApiShareIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/skills/$slug': {
       id: '/api/skills/$slug'
       path: '/$slug'
@@ -2806,6 +2838,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/api/bots/$bot/settings'
       preLoaderRoute: typeof ApiBotsBotSettingsRouteImport
+      parentRoute: typeof ApiBotsBotRoute
+    }
+    '/api/bots/$bot/share': {
+      id: '/api/bots/$bot/share'
+      path: '/share'
+      fullPath: '/api/bots/$bot/share'
+      preLoaderRoute: typeof ApiBotsBotShareRouteImport
       parentRoute: typeof ApiBotsBotRoute
     }
     '/api/bots/$bot/suggestions': {
@@ -3586,6 +3625,7 @@ interface ApiBotsBotRouteChildren {
   ApiBotsBotPolicyRoute: typeof ApiBotsBotPolicyRoute
   ApiBotsBotRunsRoute: typeof ApiBotsBotRunsRouteWithChildren
   ApiBotsBotSettingsRoute: typeof ApiBotsBotSettingsRoute
+  ApiBotsBotShareRoute: typeof ApiBotsBotShareRoute
   ApiBotsBotSuggestionsRoute: typeof ApiBotsBotSuggestionsRoute
   ApiBotsBotTranscriptionsRoute: typeof ApiBotsBotTranscriptionsRoute
   ApiBotsBotTurnsRoute: typeof ApiBotsBotTurnsRoute
@@ -3609,6 +3649,7 @@ const ApiBotsBotRouteChildren: ApiBotsBotRouteChildren = {
   ApiBotsBotPolicyRoute: ApiBotsBotPolicyRoute,
   ApiBotsBotRunsRoute: ApiBotsBotRunsRouteWithChildren,
   ApiBotsBotSettingsRoute: ApiBotsBotSettingsRoute,
+  ApiBotsBotShareRoute: ApiBotsBotShareRoute,
   ApiBotsBotSuggestionsRoute: ApiBotsBotSuggestionsRoute,
   ApiBotsBotTranscriptionsRoute: ApiBotsBotTranscriptionsRoute,
   ApiBotsBotTurnsRoute: ApiBotsBotTurnsRoute,
@@ -4167,6 +4208,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSettingsPictureOptionsRoute: ApiSettingsPictureOptionsRoute,
   ApiSettingsVendorsRoute: ApiSettingsVendorsRouteWithChildren,
   ApiSettingsVoicesRoute: ApiSettingsVoicesRoute,
+  ApiShareIdRoute: ApiShareIdRoute,
   ApiVaultDefaultRoute: ApiVaultDefaultRoute,
   ApiVaultInfisicalRoute: ApiVaultInfisicalRoute,
   ApiVaultRequestsRoute: ApiVaultRequestsRouteWithChildren,

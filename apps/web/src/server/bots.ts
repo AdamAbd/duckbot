@@ -21,6 +21,7 @@ export function toBot(row: BotRow): Bot {
     slug: row.slug,
     name: row.name,
     role: row.role,
+    ...(row.copyOf ? { isCopy: true } : {}),
     description: row.description,
     status: row.status,
     character: row.character,

@@ -85,6 +85,9 @@ export async function openChrome(origin: string, size: typeof WINDOW): Promise<S
     browser: `${product} (headless)`,
     js,
     go,
+    async resize(size) {
+      await send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
+    },
     async signOut() {
       await send("Network.clearBrowserCookies");
       await go("/sign-in");

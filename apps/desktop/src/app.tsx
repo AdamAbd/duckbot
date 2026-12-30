@@ -51,6 +51,7 @@ export function App({ platform, apiBaseUrl, socialProviders }: AppProps) {
     // The sign-in screen opens the OAuth start URL; remember its state for the deep link.
     const desktopPlatform: Platform = {
       ...platform,
+      apiOrigin: apiBaseUrl,
       openExternal: async (url, purpose) => {
         if (purpose === "mcp") {
           const state = oauthStates.rememberMcp(url);

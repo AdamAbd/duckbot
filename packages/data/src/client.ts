@@ -486,7 +486,14 @@ export function createApiClient(options: ApiClientOptions) {
     activeWork: (bot: string) => call("activeWork", { params: { bot } }),
     stopRun: (bot: string, runId: string) => call("stopRun", { params: { bot, runId } }),
     pauseAll: () => call("pauseAll"),
+    getShare: (bot: string) => call("getShare", { params: { bot } }),
+    copyUpdate: (bot: string, body: RouteBody<"copyUpdate">) => call("copyUpdate", { params: { bot }, body }),
+    changeShare: (bot: string, body: RouteBody<"changeShare">) => call("changeShare", { params: { bot }, body }),
+    addCopy: (id: string, body: RouteBody<"addCopy">) => call("addCopy", { params: { id }, body }),
+    readShare: (id: string) => call("readShare", { params: { id } }),
     getBotSettings: (bot: string) => call("getBotSettings", { params: { bot } }),
+    allowAppAccount: (bot: string, body: RouteBody<"allowAppAccount">) =>
+      call("allowAppAccount", { params: { bot }, body }),
     updateBotSettings: (bot: string, body: RouteBody<"updateBotSettings">) =>
       call("updateBotSettings", { params: { bot }, body }),
     updatePolicy: (bot: string, body: RouteBody<"updatePolicy">) => call("updatePolicy", { params: { bot }, body }),
@@ -533,6 +540,8 @@ export function createApiClient(options: ApiClientOptions) {
     // ---- Routines, Runs, Tasks ----
     listRoutines: (query: { bot?: string; from?: string; to?: string } = {}) => call("listRoutines", { query }),
     getRoutine: (bot: string, id: string) => call("getRoutine", { params: { bot, id } }),
+    reviewRoutine: (bot: string, id: string, body: RouteBody<"reviewRoutine">) =>
+      call("reviewRoutine", { params: { bot, id }, body }),
     runRoutineNow: (bot: string, id: string) => call("runRoutineNow", { params: { bot, id } }),
     resolveMissedRun: (bot: string, id: string, action: "run" | "skip") =>
       call("resolveMissedRun", { params: { bot, id }, body: { action } }),

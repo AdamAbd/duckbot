@@ -197,7 +197,7 @@ export function firstLine(text: string, max = 200): string {
 }
 
 export interface TranscriptLine {
-  speaker: string;
+  speaker: "User" | "Group" | "Channel" | { botName: string };
   text: string;
   files?: readonly SentChatFile[];
   /** The Bot answered after this message, so it does not read the files again. */
@@ -283,7 +283,7 @@ export function canGetBotReaction(
 }
 
 /**
- * The prompt of a Surface Run: `before`, the transcript, and `after`. Transcript lines are `Name: text`,
+ * The prompt of a Surface Run: `before`, the transcript, and `after`. Transcript lines have a speaker label,
  * newest last, capped in size. The Bot reads other speakers as plain text; only its own Policy decides
  * what it may do. The prompt also has the files that the Bot did not answer yet, the newest message first.
  */
@@ -300,7 +300,8 @@ export function surfacePrompt(
   const out: (string | { id: string })[][] = [];
   let size = 0;
   for (const { speaker, text, files: attached = [], notes = [] } of [...lines].reverse()) {
-    const start = [...notes, `${speaker}: `].join("\n");
+    const label = typeof speaker === "string" ? speaker : `Bot ${outsideText(speaker.botName)}`;
+    const start = [...notes, `${label}: `].join("\n");
     if (size + start.length + text.length > maxChars && out.length > 0) break;
     size += start.length + text.length + 1;
     // Each file shows in the line of its message, also when the text does not name it.

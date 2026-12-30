@@ -47,6 +47,7 @@ import {
   withPictureIds,
   type StartSurfaceRunInput,
   type StartSurfaceRunResult,
+  type TranscriptLine,
   type SurfaceRunEvent,
 } from "../team/surface";
 import { reactionViews, SurfaceReactions, type StoredReaction } from "../team/surface-reactions";
@@ -208,7 +209,7 @@ export class ChannelEngine {
       this.addPost(
         threadId,
         { kind: "bot", botId: bot.id },
-        `I'm ${bot.name}. ${bot.description || "I help in this Channel."}`,
+        bot.isCopy ? "I help in this Channel." : `I'm ${bot.name}. ${bot.description || "I help in this Channel."}`,
       );
     }
   }
@@ -783,8 +784,8 @@ export class ChannelEngine {
     const posts = all.slice(-30);
     const nameOf = (id: string | null) =>
       channel.members.find((m) => m.id === id)?.name ?? this.formerName(id) ?? "Bot";
-    const name = (p: typeof schema.posts.$inferSelect) =>
-      p.authorKind === "user" ? "User" : p.authorKind === "bot" ? nameOf(p.botId) : "Channel";
+    const speaker = (p: typeof schema.posts.$inferSelect): TranscriptLine["speaker"] =>
+      p.authorKind === "user" ? "User" : p.authorKind === "bot" ? { botName: nameOf(p.botId) } : "Channel";
     const reader = { botId, nameOf };
     const reactions = this.reactions.all();
     const newReactions = this.reactions
@@ -803,7 +804,7 @@ export class ChannelEngine {
       .join(" ");
     const answered = posts.map((p) => p.botId).lastIndexOf(botId);
     const lines = posts.map((p, i) => ({
-      speaker: name(p),
+      speaker: speaker(p),
       text: withPictureIds(p.markdown, savedPictures(p.pictures).pictures),
       files: filesOf(p),
       answered: i < answered,
@@ -824,8 +825,10 @@ export class ChannelEngine {
       threadId: `channel:${channel.id}:${threadId}`,
       prompt: surfacePrompt(lines, { before: [reason, labels ? `Labels: ${labels}` : "", earlier] }),
       systemPrompt: [
-        `You are ${bot.name} in the Channel #${channel.name}${channel.description ? ` (${channel.description})` : ""}.`,
-        others.length > 0 ? `Other Bots here: ${others.map((o) => `${o.name} (@${o.slug})`).join(", ")}.` : "",
+        `You are ${bot.isCopy ? "a shared Bot" : bot.name} in the Channel #${channel.name}${channel.description ? ` (${channel.description})` : ""}.`,
+        others.length > 0
+          ? `Other Bots here: ${others.map((o) => (o.isCopy ? "a shared Bot" : `${o.name} (@${o.slug})`)).join(", ")}.`
+          : "",
         "Reply in this Thread with one short Markdown message, or reply NOTHING_TO_REPORT when you have nothing to add.",
         "Mention another Bot with @slug only when you need it to answer.",
       ]

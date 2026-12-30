@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { PlatformProvider, createBrowserPlatform } from "@duckbot/data";
+import { Toaster } from "@duckbot/ui";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import { SettingsHost } from "../settings-host";
@@ -19,6 +21,7 @@ function open(path: string, methods: Parameters<typeof fakeClient>[0] = {}) {
   const href = { current: "" };
   const client = fakeClient({
     listBots: async () => [BOT, writer],
+    getShare: async () => null,
     getBotSettings: async () => ({ brain: {}, disabledSkills: ["review"] }),
     getModelSlots: async () => ({
       main: { model: { vendor: "openai", model: "gpt-5.5" }, effort: "high" },
@@ -128,4 +131,167 @@ it("keeps one Bot search and creation button in a narrow window", async () => {
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("Cancel while checking does not create a link", async () => {
+  let finish!: () => void;
+  const changeShare = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ action: "check", revision: "ok", issues: [] });
+      }),
+  );
+  open("/desk?settings=bots&bot=writer", { changeShare, getShare: async () => null });
+  fireEvent.click(await screen.findByText("Share this Bot"));
+  fireEvent.click(await screen.findByText("Create link"));
+  await screen.findByText("Checking…");
+  fireEvent.click(screen.getByText("Cancel"));
+  finish();
+  await waitFor(() => expect(screen.queryByText("Checking…")).toBeNull());
+  expect(changeShare).toHaveBeenCalledTimes(1);
+  expect(changeShare).toHaveBeenCalledWith("writer", { action: "check" });
+});
+
+it("keeps the reviewed version in the dialog until the User accepts it", async () => {
+  const update = {
+    version: "a".repeat(64),
+    edited: true,
+    instructions: "Read the invoice.",
+    apps: ["gmail"],
+    routines: [{ title: "Check the inbox" }],
+    skills: [{ name: "Invoice review", slug: "invoices" }],
+    removed: [],
+  };
+  let accepted = false;
+  const copyUpdate = vi.fn(async (_bot: string, input: { action: string }) => {
+    if (input.action === "accept") accepted = true;
+    return accepted ? null : update;
+  });
+  open("/desk?settings=bots", { listBots: async () => [{ ...writer, isCopy: true }], copyUpdate });
+  fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+  const dialog = await screen.findByRole("dialog", { name: "Update Writer?" });
+  expect(within(dialog).getByText("Your own edits will be replaced.")).toBeTruthy();
+  fireEvent.click(within(dialog).getByText("New instructions"));
+  expect(within(dialog).getByText("Read the invoice.")).toBeTruthy();
+  expect(within(dialog).getByText("New App: Gmail")).toBeTruthy();
+  expect(within(dialog).getByText("New Routine: Check the inbox")).toBeTruthy();
+  expect(within(dialog).getByText("Skill: Invoice review")).toBeTruthy();
+  fireEvent.click(within(dialog).getByText("Not now"));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Update Writer?" })).toBeNull());
+  expect(accepted).toBe(false);
+  fireEvent.click(await screen.findByRole("button", { name: "Update" }));
+  const again = await screen.findByRole("dialog", { name: "Update Writer?" });
+  fireEvent.click(within(again).getByRole("button", { name: "Update" }));
+  await waitFor(() =>
+    expect(copyUpdate).toHaveBeenCalledWith("writer", { action: "accept", version: update.version, edited: true }),
+  );
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Update" })).toBeNull());
+});
+
+it("opens only Shared Bot links from the selected Desktop server", async () => {
+  const href = { current: "" };
+  const apiOrigin = "https://duck.example:8443";
+  const path = "/share/" + "b".repeat(64);
+  render(
+    <Providers client={fakeClient({ listBots: async () => [BOT] })}>
+      <PlatformProvider platform={{ ...createBrowserPlatform(), kind: "desktop", apiOrigin }}>
+        <MemoryNavigation initial="/desk?settings=bots" hrefRef={href}>
+          <SettingsHost />
+        </MemoryNavigation>
+      </PlatformProvider>
+    </Providers>,
+  );
+  const input = await screen.findByLabelText("Shared Bot link");
+  const submit = (value: string) => {
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Open link" }));
+  };
+  for (const value of [
+    "https://duck.example" + path,
+    "https://duck.example:8443@evil.example" + path,
+    "https://user@duck.example:8443" + path,
+    apiOrigin + path + "?next=1",
+    apiOrigin + path + "a",
+    path,
+  ]) {
+    submit(value);
+    expect(href.current).toBe("/desk?settings=bots");
+    expect(screen.getByText("Paste a Shared Bot link from this server.")).toBeTruthy();
+  }
+  submit(" " + apiOrigin + path + " ");
+  expect(href.current).toBe(path);
+});
+
+it("previews a Shared Bot in Settings and confirms a renamed copy of that version", async () => {
+  const id = "a".repeat(64);
+  const version = "b".repeat(64);
+  const addCopy = vi.fn(async () => ({ slug: "my-helper" }));
+  const href = open("/chat/chief-of-staff?settings=bots&sharedBot=" + id, {
+    readShare: async () => ({
+      name: "Invoice Helper",
+      version,
+      instructions: "Check invoices.",
+      apps: ["gmail"],
+      skills: [],
+      routines: [],
+    }),
+    addCopy,
+  });
+  expect(await screen.findByText("Gmail")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Add Bot" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Add Invoice Helper?" }));
+  expect(dialog.getByText("Ask for changes")).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Edit Bot name" }));
+  fireEvent.change(dialog.getByLabelText("Bot name"), { target: { value: "My Helper" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Add Bot" }));
+  await waitFor(() => expect(href.current).toBe("/chat/my-helper"));
+  expect(addCopy).toHaveBeenCalledWith(id, { name: "My Helper", version });
+});
+
+it("keeps selected Apps on update and clears the update notice when Stop sharing opens", async () => {
+  const id = "c".repeat(64);
+  const version = "d".repeat(64);
+  const link = { id, version, apps: ["gmail"], copies: 1, url: "https://duck.example/share/" + id };
+  const revision = "e".repeat(64);
+  const changeShare = vi
+    .fn()
+    .mockResolvedValueOnce({ action: "check", revision, issues: [] })
+    .mockResolvedValueOnce({ action: "saved", link: { ...link, version: "f".repeat(64) } });
+  render(<Toaster />);
+  open("/desk?settings=bots&bot=writer", { getShare: async () => link, changeShare });
+  fireEvent.click(await screen.findByText("Update the shared version"));
+  const update = within(await screen.findByRole("dialog", { name: "Update the shared version?" }));
+  expect(update.getByText("Gmail")).toBeTruthy();
+  fireEvent.click(update.getByRole("button", { name: "Update" }));
+  await screen.findByText("Shared version updated");
+  expect(changeShare).toHaveBeenCalledWith("writer", {
+    action: "publish",
+    revision,
+    remove: [],
+    apps: ["gmail"],
+    update: { id, version },
+  });
+  fireEvent.click(screen.getByText("Stop sharing"));
+  await screen.findByText("Stop sharing Writer?");
+  await waitFor(() => expect(screen.queryByText("Shared version updated")).toBeNull());
+});
+
+it("shows the fixed Skill source before adding a copy and clears the link on Back", async () => {
+  const commitSha = "a".repeat(40);
+  const href = open("/chat/chief-of-staff?settings=bots&sharedBot=" + "b".repeat(64), {
+    readShare: async () => ({
+      name: "Invoice Helper",
+      version: "c".repeat(64),
+      instructions: "",
+      skills: [
+        { name: "Find invoices", slug: "find", repo: "acme/tools", path: "skills/find", source: "github", commitSha },
+      ],
+      routines: [],
+    }),
+  });
+  fireEvent.click(await screen.findByRole("button", { name: /Find invoices/ }));
+  expect(screen.getByText(commitSha)).toBeTruthy();
+  expect(screen.getByText("skills/find")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(href.current).toBe("/chat/chief-of-staff?settings=bots");
 });

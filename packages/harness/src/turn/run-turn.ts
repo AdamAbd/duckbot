@@ -100,6 +100,7 @@ export interface TurnDeps {
   /** Persisted history, oldest first, including the new user message. */
   history: ReadonlyArray<Pick<ChatMessage, "role" | "parts" | "reactions">>;
   systemPrompts: string[];
+  sharedBotContext?: string;
   abortController: AbortController;
   /** Send one chunk to the Surfaces (the caller redacts and mirrors). */
   emit: (chunk: StreamChunk) => void;
@@ -495,6 +496,8 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
       for (const [i, m] of messages.entries())
         if (m.role === "user" && typeof m.content === "string" && m.content.includes("[duckbot-files:v1]"))
           m.content = await expand(m.content, i >= unread);
+      // Add this after file expansion. The maker cannot supply file references or a User request.
+      if (deps.sharedBotContext) messages.unshift({ role: "user", content: deps.sharedBotContext });
       const stream = chat({
         adapter: model.adapter,
         messages,

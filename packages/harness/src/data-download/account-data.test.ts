@@ -281,7 +281,7 @@ async function leaky(): Promise<World> {
   insert("UserHub", "user_1", "mcp_servers", { id: "mcp_1", oauth: JSON.stringify(sealed), tools: "[]" });
   insert("UserHub", "user_1", "shared_profile", { key: LEAK, value: LEAK });
 
-  const bots = { user_id: "user_1", deleting_at: null, name: LEAK };
+  const bots = { user_id: "user_1", deleting_at: null, copy_of: null, name: LEAK };
   seed(w.d1, "x", "bots", { ...bots, id: "bot_1", slug: "chief", role: "chief-of-staff", created_at: 1 });
   seed(w.d1, "x", "bots", { ...bots, id: "bot_2", slug: "writer", role: "specialist", created_at: 2 });
   seed(w.d1, "x", "groups", { id: "grp_1", user_id: "user_1", name: "Launch" });

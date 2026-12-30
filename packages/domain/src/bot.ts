@@ -1,5 +1,6 @@
 import { SandboxAccount, SandboxFolder, type DesktopView, type ComputerView } from "./coding";
 import { z } from "zod";
+import { Skill } from "./capabilities";
 import { BrainOverrides, interactiveBrain, type ModelSlots } from "./brain";
 import { Id, Slug, Timestamp } from "./ids";
 import { DreamingSettings } from "./memory";
@@ -19,6 +20,7 @@ export const Bot = z.object({
   slug: Slug,
   name: z.string().min(1).max(80),
   role: BotRole,
+  isCopy: z.boolean().optional(),
   description: z.string().max(500).default(""),
   status: z.enum(["active", "paused"]).default("active"),
   /** M5: `duckvatar` character (one of the three exported ducks). */
@@ -31,9 +33,21 @@ export const Bot = z.object({
 });
 export type Bot = z.infer<typeof Bot>;
 
+export const SharedSkill = Skill.pick({ name: true, slug: true, repo: true, path: true, commitSha: true }).extend({
+  source: z.enum(["github", "skills.sh"]),
+});
+export type SharedSkill = z.infer<typeof SharedSkill>;
+
 /** Per-Bot settings (Bot Panel). Stored in the `BotAgent` DO. */
 export const BotSettings = z.object({
   brain: BrainOverrides.default({}),
+  copy: z
+    .object({
+      apps: z.array(z.string()),
+      skills: z.array(SharedSkill),
+      approvedSkills: z.array(SharedSkill).optional(),
+    })
+    .optional(),
   policy: Policy,
   heartbeat: HeartbeatSettings,
   runLimit: RunLimit,
@@ -58,12 +72,31 @@ export const BotSettings = z.object({
    * off (`isAccountOn`).
    */
   appAccountChoices: z.record(z.string(), z.boolean()).default({}),
-  /** M5: Bot Panel `Profile` → `Instructions`, added to the system prompt of every turn. */
+  /** M5: Bot Panel `Profile` → `Instructions`, trusted only on a Bot the User made. */
   instructions: z.string().max(4000).default(""),
   /** M5: `Pause this Bot`. A paused Bot starts no turn and no Run until the User turns it on. */
   paused: z.boolean().default(false),
 });
 export type BotSettings = z.infer<typeof BotSettings>;
+
+type SkillPin = Pick<Skill, "slug" | "source" | "repo" | "path" | "commitSha">;
+
+export function sameSkillPin(a: SkillPin, b: SkillPin): boolean {
+  return (
+    a.slug === b.slug && a.source === b.source && a.repo === b.repo && a.path === b.path && a.commitSha === b.commitSha
+  );
+}
+
+/** A copy must keep the reviewed source and version after installation. */
+export function matchesSkillReview(settings: BotSettings, skill: SkillPin): boolean {
+  if (settings.copy?.skills.some((item) => item.slug === skill.slug)) return false;
+  const approved = settings.copy?.approvedSkills?.find((item) => item.slug === skill.slug);
+  return !approved || sameSkillPin(approved, skill);
+}
+
+export function allowsSkillVersion(settings: BotSettings, skill: SkillPin): boolean {
+  return !settings.disabledSkills.includes(skill.slug) && matchesSkillReview(settings, skill);
+}
 
 export function defaultDesktopId(desktops: Pick<DesktopView, "id" | "presence">[]) {
   return (desktops.find((d) => d.presence === "online") ?? desktops[0])?.id;

@@ -983,6 +983,8 @@ describe("BotPanelHost · Skills", () => {
     slug,
     name,
     repo,
+    source: "github" as const,
+    path: "weekly",
     description: "Text",
     commitSha: "a",
   });
@@ -1001,6 +1003,18 @@ describe("BotPanelHost · Skills", () => {
     });
     return server;
   }
+
+  it("keeps a replacement for a reviewed Skill off and explains why", async () => {
+    const approved = {
+      ...skill("weekly-report", "Weekly report", "acme/skills"),
+      commitSha: "b",
+    };
+    const { api } = open({ copy: { apps: [], skills: [], approvedSkills: [approved] } });
+    expect(await checked("switch", "Weekly report")).toBe("false");
+    expect(screen.getByText("Off · The installed version differs from the version you reviewed.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Weekly report" }));
+    expect(api.updateBotSettings).not.toHaveBeenCalled();
+  });
 
   it("shows the name and the publisher of each Skill, with one switch", async () => {
     const { saved } = open({ disabledSkills: ["pr-review"] });

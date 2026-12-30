@@ -562,7 +562,7 @@ export const SkillUpload = z.union([
 ]);
 export type SkillUpload = z.infer<typeof SkillUpload>;
 export const SkillReviewRequest = z.union([
-  SkillReviewInput,
+  SkillReviewInput.extend({ copy: z.object({ bot: Slug, slug: Slug }).optional() }),
   SkillUpload,
   z.strictObject({ source: z.literal("bot"), bot: Slug, task: z.string().trim().min(1).max(4000) }),
 ]);
@@ -651,6 +651,7 @@ export const SkillFileText = z.object({
 export type SkillFileText = z.infer<typeof SkillFileText>;
 
 export const InstallSkillInput = z.object({
+  copyBot: Slug.optional(),
   reviewId: Id,
   /** The User confirmed `replacesSource` of the review. Without it, a different source does not install. */
   confirmSourceChange: z.boolean().optional(),

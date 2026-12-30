@@ -1,4 +1,5 @@
-import { useModelSlots, useBots, useBotSettings, useSkills, useRoutines } from "@duckbot/data";
+import { useState } from "react";
+import { usePlatform, ShareId, useModelSlots, useBots, useBotSettings, useSkills, useRoutines } from "@duckbot/data";
 import {
   AppLogo,
   useIsMobile,
@@ -7,6 +8,7 @@ import {
   Box,
   DuckAvatar,
   InlineEmpty,
+  Input,
   DetailHeader,
   ListCard,
   ListRow,
@@ -16,12 +18,15 @@ import {
 import { DeleteBotDialog } from "../../bot/delete-bot-dialog";
 import { DeleteBotRow } from "../../bot/pages/profile";
 import { botCharacter } from "../../bots/contacts";
-import { interactiveBrain, type Bot } from "@duckbot/domain";
+import { allowsSkillVersion, interactiveBrain, type Bot } from "@duckbot/domain";
 import { Plus, Brain, BookOpen, Clock } from "lucide-react";
 import { MODEL_LOGOS } from "../catalog";
 import { AGENT_LOGOS } from "../../computer/bridge";
 import { useOverlayNavigation } from "../navigation";
-import { SearchField, NotReady } from "../parts";
+import { SearchField, NotReady, submitOnEnter } from "../parts";
+import { CopyRow } from "./copy-update";
+import { CopySetup } from "../../bots/copy-setup";
+import { BotSharing } from "./sharing";
 import type { SettingsPageProps } from "../settings-tab";
 
 export function BotsBar({ params, open }: Pick<SettingsPageProps, "params" | "open">) {
@@ -48,8 +53,52 @@ export function BotsBar({ params, open }: Pick<SettingsPageProps, "params" | "op
   );
 }
 
+function SharedBotLink({ origin }: { origin: string }) {
+  const nav = useOverlayNavigation();
+  const [link, setLink] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  function openLink() {
+    // Accept only generated links. Never open or fetch a pasted URL.
+    const prefix = origin + "/share/";
+    const value = link.trim();
+    const id = ShareId.safeParse(value.slice(prefix.length));
+    if (!value.startsWith(prefix) || !id.success) {
+      setInvalid(true);
+      return;
+    }
+    nav.navigate("/share/" + id.data);
+  }
+  return (
+    <Box className="flex flex-col gap-2">
+      <Box className="flex flex-row items-center gap-2">
+        <Input
+          className="min-w-0 flex-1"
+          aria-label="Shared Bot link"
+          placeholder="Paste a Shared Bot link"
+          aria-invalid={invalid || undefined}
+          value={link}
+          onChange={(event: { target: { value: string } }) => {
+            setInvalid(false);
+            setLink(event.target.value);
+          }}
+          {...submitOnEnter(openLink)}
+        />
+        <Button variant="outline" onClick={openLink} disabled={!link.trim()}>
+          Open link
+        </Button>
+      </Box>
+      {invalid ? (
+        <Box role="alert">
+          <Text className="text-sm text-destructive">Paste a Shared Bot link from this server.</Text>
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
 export function YourBotsPage({ params, open }: SettingsPageProps) {
   const narrow = useIsMobile();
+  const platform = usePlatform();
   const bots = useBots();
   const q = params["q"] ?? "";
   if (!bots.data) return <NotReady queries={[bots]} />;
@@ -62,31 +111,40 @@ export function YourBotsPage({ params, open }: SettingsPageProps) {
           <BotsBar params={params} open={open} />
         </Box>
       )}
+      {platform.kind === "desktop" && platform.apiOrigin ? <SharedBotLink origin={platform.apiOrigin} /> : null}
       {matches.length ? (
-        <Box className="flex flex-col gap-2">
-          <SectionHeader title="Made by you" />
-          <ListCard>
-            {matches.map((bot) => (
-              <ListRow
-                key={bot.id}
-                media={<DuckAvatar character={botCharacter(bot)} size={40} />}
-                title={bot.name}
-                description={bot.description}
-                chevron
-                onSelect={() => open({ bot: bot.slug, q })}
-              />
-            ))}
-          </ListCard>
-        </Box>
+        [false, true].map((copy) => {
+          const group = matches.filter((bot) => !!bot.isCopy === copy);
+          if (!group.length && (query || !copy)) return null;
+          return (
+            <Box key={String(copy)} className="flex flex-col gap-2">
+              <SectionHeader title={copy ? "Added from others" : "Made by you"} />
+              {group.length ? (
+                <ListCard>
+                  {group.map((bot) =>
+                    bot.isCopy ? (
+                      <CopyRow key={bot.id} bot={bot} open={() => open({ bot: bot.slug, q })} />
+                    ) : (
+                      <ListRow
+                        key={bot.id}
+                        media={<DuckAvatar character={botCharacter(bot)} size={40} />}
+                        title={bot.name}
+                        description={bot.description}
+                        chevron
+                        onSelect={() => open({ bot: bot.slug, q })}
+                      />
+                    ),
+                  )}
+                </ListCard>
+              ) : (
+                <Text className="text-sm text-muted-foreground">Copies of Bots from other people appear here.</Text>
+              )}
+            </Box>
+          );
+        })
       ) : (
         <InlineEmpty title="No Bots found" description="Try another name." />
       )}
-      {!q.trim() ? (
-        <Box className="flex flex-col gap-2">
-          <SectionHeader title="Added from others" />
-          <Text className="text-sm text-muted-foreground">Copies of Bots from other people appear here.</Text>
-        </Box>
-      ) : null}
     </Box>
   );
 }
@@ -115,6 +173,12 @@ export function YourBotPage({ params, open }: SettingsPageProps) {
               </Button>
             }
           />
+          <BotSharing
+            key={bot.id}
+            bot={bot}
+            open={params["share"] === "1" && params["delete"] !== "1"}
+            setOpen={(next) => open(next ? { bot: slug, q, share: "1" } : { bot: slug, q }, { replace: !next })}
+          />
           <BotSetup bot={bot} />
           <DeleteBotRow bot={bot} onDelete={() => open({ ...params, delete: "1" })} />
         </Box>
@@ -136,8 +200,8 @@ function BotSetup({ bot }: { bot: Bot }) {
   const slots = useModelSlots();
   const skills = useSkills();
   const routines = useRoutines({ bot: bot.slug });
-  const disabled = settings.data?.disabledSkills;
-  const enabled = disabled && skills.data?.filter((skill) => !disabled.includes(skill.slug));
+  const current = settings.data;
+  const enabled = current && skills.data?.filter((skill) => allowsSkillVersion(current, skill));
   const brain = settings.data?.brain;
   const defaults = slots.data;
   const agent = defaults && brain && interactiveBrain(defaults, brain).agent;
@@ -150,6 +214,7 @@ function BotSetup({ bot }: { bot: Bot }) {
   );
   return (
     <Box className="flex flex-col gap-2">
+      {settings.data?.copy ? <CopySetup bot={bot.slug} settings={settings.data} /> : null}
       <SectionHeader title="Set up" />
       <ListCard>
         <ListRow
