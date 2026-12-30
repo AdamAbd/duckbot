@@ -53,6 +53,7 @@ export class ApprovalDesk {
         meta: {
           source: approval.toolName === "coding_agent" ? "Coding Agent" : row.background ? "Inbox" : "Chat",
           waitingSince: approval.createdAt,
+          expiresAt: approval.expiresAt,
           threadId: approval.threadId ?? "",
           toolName: approval.toolName,
         },

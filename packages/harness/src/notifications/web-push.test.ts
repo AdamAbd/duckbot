@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   b64url,
   DEV_VAPID_KEYS,
@@ -115,4 +115,46 @@ describe("Web Push", () => {
       url: "/desk",
     });
   });
+});
+
+it("limits Web Push to the open Approval lifetime and excludes names (#360)", async () => {
+  const s = await subscriber();
+  const keys = resolveVapidKeys({ ENVIRONMENT: "development" })!;
+  const seen: RequestInit[] = [];
+  const send = (remaining: number) =>
+    sendWebPush(
+      { endpoint: "https://push.example.com/send/x", keys: s.keys },
+      {
+        kind: "approval-needed",
+        title: "Private",
+        body: "Needs your approval.",
+        url: "/desk",
+        deskItemId: "d1",
+        approval: { bot: "bot_1", id: "apr_1" },
+      },
+      keys,
+      async (_url, init) => {
+        seen.push(init!);
+        return new Response(null, { status: 201 });
+      },
+      () => remaining,
+    );
+  const clock = vi.spyOn(Date, "now").mockReturnValue(10000);
+  try {
+    await send(Date.now() + 86400000);
+    await send(Date.now() + 3999);
+    await send(Date.now());
+    await send(0);
+    expect(seen.map((r) => new Headers(r.headers).get("ttl"))).toEqual(["86400", "3"]);
+    const plain = await decrypt(new Uint8Array(seen[0]!.body as ArrayBuffer), s.ua, s.uaPublic, s.auth);
+    expect(JSON.parse(plain)).toEqual({
+      kind: "approval-needed",
+      bot: "bot_1",
+      approvalId: "apr_1",
+      deskItemId: "d1",
+      url: "/desk",
+    });
+  } finally {
+    clock.mockRestore();
+  }
 });

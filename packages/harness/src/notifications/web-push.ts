@@ -144,15 +144,29 @@ export async function sendWebPush(
   payload: PushPayload,
   keys: VapidKeys,
   doFetch: typeof fetch = fetch,
+  approvalDeadline?: () => number,
 ): Promise<PushOutcome> {
-  const body = await encryptPayload(enc.encode(JSON.stringify(payload)), subscription.keys);
+  const data =
+    approvalDeadline && payload.kind === "approval-needed"
+      ? {
+          kind: payload.kind,
+          deskItemId: payload.deskItemId,
+          url: payload.url,
+          bot: payload.approval?.bot,
+          approvalId: payload.approval?.id,
+        }
+      : payload;
+  const body = await encryptPayload(enc.encode(JSON.stringify(data)), subscription.keys);
+  const authorization = await vapidAuthorization(subscription.endpoint, keys);
+  const ttl = approvalDeadline ? Math.floor((approvalDeadline() - Date.now()) / 1000) : 86400;
+  if (!(ttl > 0)) return "failed";
   const res = await doFetch(subscription.endpoint, {
     method: "POST",
     headers: {
-      authorization: await vapidAuthorization(subscription.endpoint, keys),
+      authorization,
       "content-encoding": "aes128gcm",
       "content-type": "application/octet-stream",
-      ttl: "86400",
+      ttl: String(Math.min(86400, ttl)),
       urgency: "high",
     },
     body,

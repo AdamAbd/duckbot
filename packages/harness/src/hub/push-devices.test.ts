@@ -8,6 +8,7 @@ const sent = vi.hoisted(() => ({
   endpoints: [] as string[],
   payloads: [] as unknown[],
   web: [] as unknown[],
+  deadline: undefined as (() => number) | undefined,
   timeout: false,
   gone: false,
   fail: false,
@@ -35,7 +36,8 @@ vi.mock("../notifications/android-push", () => ({
 }));
 vi.mock("../notifications/web-push", async (original) => ({
   ...(await original<object>()),
-  sendWebPush: async (_device: unknown, payload: unknown) => {
+  sendWebPush: async (_device: unknown, payload: unknown, _keys: unknown, _send: unknown, deadline?: () => number) => {
+    sent.deadline = deadline;
     sent.web.push(payload);
     if (sent.timeout) {
       vi.setSystemTime(Date.now() + 8000);
@@ -576,4 +578,14 @@ it("measures a Web Push timeout without counting a delivery or recording private
   expect(await w.hub.sendTestNotification()).toEqual({ sent: 0, closed: 0, failed: 1 });
   await Promise.all(w.state.work);
   expect(w.state.timings).toEqual([["Notifications", now + 8000, 8000]]);
+});
+
+it("uses a stable Bot ID for Web Push without changing phone delivery (#360)", async () => {
+  const put = await devices("everything");
+  const result = await put("approval", "apr_123");
+  expect(sent.deadline?.()).toBe(Date.parse(result.item.createdAt) + 86400000);
+  await put.hub.setDeskItemState("approval", "apr_123", "resolved");
+  expect(sent.deadline?.()).toBe(0);
+  expect(result.web).toMatchObject([{ approval: { bot: "bot_1", id: "apr_123" } }]);
+  expect(result.android).toMatchObject([{ approval: { bot: "alex", id: "apr_123" } }]);
 });

@@ -17,27 +17,63 @@ self.addEventListener("push", (event) => {
   } catch {
     data = {};
   }
+  event.waitUntil(showPush(data));
+});
+
+async function showPush(data) {
   const title = typeof data.title === "string" ? data.title.slice(0, 80) : "Duck Bot";
-  const body = typeof data.body === "string" ? data.body.slice(0, 160) : "";
+  const check = data.kind === "approval-needed" && typeof data.title !== "string";
+  let body = typeof data.body === "string" ? data.body.slice(0, 160) : "";
   const url = typeof data.url === "string" && data.url.startsWith("/") ? data.url : "/desk";
-  const approval =
+  let approval =
     data.approval && typeof data.approval.bot === "string" && typeof data.approval.id === "string"
       ? { bot: data.approval.bot, id: data.approval.id }
       : null;
-  event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      tag: typeof data.deskItemId === "string" ? data.deskItemId : undefined,
-      data: { url, approval },
-      actions: approval
-        ? [
-            { action: "deny", title: "Deny" },
-            { action: "approve", title: "Approve" },
-          ]
-        : [],
-    }),
-  );
-});
+  if (check) {
+    approval = null;
+    body = "Open Desk to check this request.";
+    // An offline browser can receive the push after another device has answered.
+    if (typeof data.deskItemId === "string") {
+      try {
+        const response = await fetch("/api/desk/" + encodeURIComponent(data.deskItemId), {
+          credentials: "include",
+          cache: "no-store",
+          signal: AbortSignal.timeout(5000),
+        });
+        const item = response.ok ? await response.json() : null;
+        if (item?.type === "approval") {
+          const end = Date.parse(item.meta?.expiresAt);
+          if (item.state === "resolved") body = "This request was answered.";
+          else if (item.state === "expired" || end <= Date.now()) body = "This request expired.";
+          else if (item.state === "open" && end > Date.now()) {
+            body = "Needs your approval.";
+            if (
+              typeof data.bot === "string" &&
+              item.botId === data.bot &&
+              item.refId === data.approvalId &&
+              typeof data.approvalId === "string"
+            ) {
+              approval = { bot: data.bot, id: data.approvalId, byId: true };
+            }
+          }
+        }
+      } catch {
+        // Keep the link to Desk without action buttons.
+      }
+    }
+  }
+  return self.registration.showNotification(title, {
+    body,
+    tag: typeof data.deskItemId === "string" ? data.deskItemId : undefined,
+    data: { url, approval },
+    actions: approval
+      ? [
+          { action: "deny", title: "Deny" },
+          { action: "approve", title: "Approve" },
+        ]
+      : [],
+  });
+}
 
 async function openUrl(url) {
   // Only a page that this worker controls can go to the item. One click permits one `focus` or one `openWindow`,
@@ -57,7 +93,7 @@ self.addEventListener("notificationclick", (event) => {
   if (approval && (event.action === "approve" || event.action === "deny")) {
     const path = `/api/bots/${encodeURIComponent(approval.bot)}/approvals/${encodeURIComponent(approval.id)}`;
     event.waitUntil(
-      fetch(path, {
+      fetch(approval.byId ? path + "?by=id" : path, {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },

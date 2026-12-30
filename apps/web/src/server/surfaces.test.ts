@@ -74,7 +74,7 @@ Object.assign(h.env, {
 });
 
 const surfaces = await import("./surfaces");
-const { botBySlug } = await import("./bots");
+const { botBySlug, findBot } = await import("./bots");
 const { pauseBot } = await import("./team");
 const { requireChatFiles } = await import("./chat-files");
 
@@ -127,6 +127,8 @@ describe("Pause this Bot (#82)", () => {
     d1.exec("UPDATE bots SET slug = 'other' WHERE id = 'bot_2'");
     h.calls.length = 0;
     await expect(pauseBot("user_1", "other", true)).rejects.toThrow("Bot not found");
+    expect(await findBot("user_1", "bot_1", "id")).toMatchObject({ id: "bot_1" });
+    await expect(findBot("user_1", "bot_2", "id")).rejects.toThrow("Bot not found");
     // A Policy change finds its Bot here.
     await expect(botBySlug("user_1", "other")).rejects.toThrow("Bot not found");
     expect(h.calls).toEqual([]);

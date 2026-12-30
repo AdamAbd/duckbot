@@ -2883,14 +2883,18 @@ export class UserHub extends Agent<HarnessEnv> {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       return this.devicesOn();
     });
-    await this.pushTo(on, payload);
+    await this.pushTo(on, payload, item.type === "approval" ? item : undefined);
   }
 
   /**
    * The one send path to phones and browsers. The result is the number of devices whose push service took it. Quiet
    * hours stop each kind here, also the `Run started` of a server. Only a test arrives in them.
    */
-  private async pushTo(on: Awaited<ReturnType<UserHub["devicesOn"]>>, payload: PushPayload): Promise<number> {
+  private async pushTo(
+    on: Awaited<ReturnType<UserHub["devicesOn"]>>,
+    payload: PushPayload,
+    approval?: DeskItem,
+  ): Promise<number> {
     const { kind } = payload;
     if (kind !== "test" && this.isQuietNow()) return 0;
     const started = Date.now();
@@ -2913,9 +2917,24 @@ export class UserHub extends Agent<HarnessEnv> {
     const browser = async (device: (typeof on)[number]) => {
       const keys = device.keys as { p256dh: string; auth: string } | null;
       if (!vapid || !keys) return;
+      const web =
+        approval && payload.approval ? { ...payload, approval: { ...payload.approval, bot: approval.botId } } : payload;
+      // An answer can arrive while the push service credentials are prepared.
+      const deadline = approval
+        ? () => {
+            const row = this.db
+              .select({ state: schema.deskItems.state })
+              .from(schema.deskItems)
+              .where(eq(schema.deskItems.id, approval.id))
+              .get();
+            if (row?.state !== "open") return 0;
+            const end = approval.meta["expiresAt"];
+            return end ? Date.parse(end) : Date.parse(approval.meta["waitingSince"] ?? approval.createdAt) + 86400000;
+          }
+        : undefined;
       done(
         device,
-        await sendWebPush({ endpoint: device.endpoint, keys }, payload, vapid).catch((error: unknown) => {
+        await sendWebPush({ endpoint: device.endpoint, keys }, web, vapid, fetch, deadline).catch((error: unknown) => {
           // The only abort signal here is the Web Push timeout. Keep no endpoint or error text.
           if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError"))
             timedOut = true;
