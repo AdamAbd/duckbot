@@ -231,7 +231,10 @@ it("copies only the reviewed version and asks before using the recipient's App A
     expect(await api.copyUpdate(first.slug, { action: "preview" })).toBeNull();
     await expect(api.readShare(again.link.id)).rejects.toMatchObject({ status: 404 });
     await recipient.ask(first.slug, "After deletion");
-    expect(JSON.stringify(await api.listMessages(first.slug))).toContain("Echo: After deletion");
+    expect((await api.listMessages(first.slug)).at(-1)).toMatchObject({
+      role: "assistant",
+      parts: [{ type: "text", content: 'Echo: Shared Bot text: "Review invoices each week." / After deletion' }],
+    });
   } finally {
     await surface?.close();
     recipient.close();
