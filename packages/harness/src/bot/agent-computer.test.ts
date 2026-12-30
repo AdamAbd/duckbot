@@ -198,11 +198,27 @@ const instead = (turn: { steps: { kind: string; output: string | null }[] }) =>
   turn.steps.some((s) => s.kind === "notice" && s.output?.includes('"instead":"codex"'));
 
 describe("The computer of a Model Slot", () => {
+  it("refuses removal when a Run starts after the server reads this Bot", async () => {
+    const t = await world();
+    await expect(
+      setAgentAdded(t.db, "user_1", A, "codex", false, async () => {
+        await t.bot.startCodingRun({
+          agent: "codex",
+          desktopId: A,
+          auth: "local_login",
+          projectDir: "/a/app",
+          prompt: "Check",
+        });
+      }),
+    ).rejects.toThrow("changed");
+    await t.bot.setBrain({ agent: "codex", agentComputer: A });
+  });
+
   it("keeps a removed Coding Agent unavailable until the User adds it again", async () => {
     const t = await world();
     const choice = { agent: "codex", agentComputer: A } as const;
-    await expect(setAgentAdded(t.db, "user_1", OTHER_USER, "codex", false)).rejects.toThrow("account");
-    await setAgentAdded(t.db, "user_1", A, "codex", false);
+    await expect(setAgentAdded(t.db, "user_1", OTHER_USER, "codex", false, async () => {})).rejects.toThrow("account");
+    await setAgentAdded(t.db, "user_1", A, "codex", false, async () => {});
     await expect(setAgentEnabled(t.db, "user_1", A, "codex", true)).rejects.toThrow("removed");
     await expect(setAgentEnabled(t.db, "user_1", A, "codex", false)).rejects.toThrow("removed");
     await expect(t.bot.setBrain(choice)).rejects.toThrow("off");
@@ -217,7 +233,7 @@ describe("The computer of a Model Slot", () => {
     ).rejects.toThrow("off");
     await t.bot.setBrain({ ...choice, agentComputer: B });
     await t.ask();
-    await setAgentAdded(t.db, "user_1", A, "codex", true);
+    await setAgentAdded(t.db, "user_1", A, "codex", true, async () => {});
     await t.bot.setBrain(choice);
     await t.ask();
     expect(t.sessions.map((s) => s.desktopId)).toEqual([B, A]);

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { botStub, hubStub, listBots, forEachBot } from "#/server/bots";
-import { ComputerAction, interactiveBrain, EditComputer, computerRunPath } from "@duckbot/domain";
+import { ComputerAction, computerAssignment, EditComputer, computerRunPath } from "@duckbot/domain";
 import { env } from "#/server/env";
 import { setAgentEnabled, setAgentAdded, editComputer, InstaboxError, isKeyRejected } from "@duckbot/harness";
 import { computerService, computersView, relayStub } from "#/server/desktops";
@@ -44,28 +44,20 @@ export const Route = createFileRoute("/api/computers")({
                 : !source.agents.some((a) => a.agent === agent && a.installed)
             )
               return apiError("conflict", "Check the coding agents on this computer again.");
-            if (!add) {
+            await setAgentAdded(env.DB, s.userId, id, agent, add, async () => {
               const slots = await (await hubStub(s.userId)).getModelSlots();
-              const fallback = (view.desktops.find((d) => d.presence === "online") ?? view.desktops[0])?.id;
               const uses = await forEachBot(s.userId, async (stub, bot) => {
                 const settings = await stub.getSettings();
-                const choice = interactiveBrain(slots, settings.brain);
-                const here = choice.agentComputer
-                  ? choice.agentComputer === id
-                  : desktop
-                    ? settings.execution === "desktop" && (settings.desktopId ?? fallback) === id
-                    : settings.execution === "computer" &&
-                      (settings.sandboxAccount ?? "PRIMARY") === (box?.account ?? "PRIMARY");
+                const choice = computerAssignment(settings, slots, source, view.desktops);
                 const runs = await stub.listCodingRuns("active");
                 const busy = runs.some((r) => r.agent === agent && (desktop ? r.desktopId : r.computerId) === id);
-                return { name: bot.name, busy, main: here && choice.agent === agent };
+                return { name: bot.name, busy, main: choice.agent === agent };
               });
               const busy = uses.find((b) => b.busy);
-              if (busy) return apiError("conflict", "Stop the Run of " + busy.name + " first.");
+              if (busy) throw new Error("[conflict] Stop the Run of " + busy.name + " first.");
               const main = uses.find((b) => b.main);
-              if (main) return apiError("conflict", "Choose another Main model for " + main.name + " first.");
-            }
-            await setAgentAdded(env.DB, s.userId, id, agent, add);
+              if (main) throw new Error("[conflict] Choose another Main model for " + main.name + " first.");
+            });
             return json(await computerService(s.userId, box?.account).view(false));
           }
           if (input.action === "agent") {

@@ -8,10 +8,9 @@ import {
   useSettingsOfBots,
 } from "@duckbot/data";
 import {
-  interactiveBrain,
+  computerAssignment,
   isCodingRunActive,
   computerRunPath,
-  type Bot,
   type ComputersView,
   type DesktopView,
   type ComputerView,
@@ -37,7 +36,6 @@ import { botCharacter } from "../../bots/contacts";
 import { AgentSwitches, Stop } from "../../computer/agent-switches";
 import { useBridge } from "../../computer/bridge";
 import { CloudFolders } from "../../computer/cloud-folders";
-import { desktopOf } from "../../computer/computer-name";
 import { DESKTOP_SYSTEM, InstaboxSection, presenceText } from "../../computer/computers-settings";
 import { DesktopFolders, folderRow } from "../../computer/desktop-folders";
 import { useOneClick } from "../../computer/one-click";
@@ -157,11 +155,9 @@ function Details({
   );
   const assignments = bots.data.map((bot, i) => {
     const s = settings[i]?.data;
-    const runsHere = desktop
-      ? s?.execution === "desktop" && desktopOf(s, view.desktops)?.id === desktop.id
-      : s?.execution === "computer" && (s.sandboxAccount ?? "PRIMARY") === account;
-    const choice = s && slots.data && interactiveBrain(slots.data, s.brain);
-    const agent = (choice?.agentComputer ? choice.agentComputer === machine.id : runsHere) ? choice?.agent : undefined;
+    const { runsHere, agent } = s
+      ? computerAssignment(s, slots.data, desktop ?? box!, view.desktops)
+      : { runsHere: false, agent: undefined };
     const active = runs.filter((r) => r.bot.id === bot.id);
     return { bot, agent, active, uses: runsHere || !!agent || active.length > 0 };
   });

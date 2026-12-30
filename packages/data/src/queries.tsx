@@ -2208,7 +2208,10 @@ export function useComputerAction() {
     onError: async (_, action) => {
       if (typeof action !== "string" && action.action === "remove-agent") {
         await Promise.all([
-          qc.invalidateQueries({ queryKey: ["bots"] }),
+          qc.invalidateQueries({
+            predicate: ({ queryKey: [a, , b, c] }) =>
+              a === "bots" && (!b || b === "settings" || (b === "coding-runs" && c === "active")),
+          }),
           qc.invalidateQueries({ queryKey: queryKeys.modelSlots }),
           qc.invalidateQueries({ queryKey: queryKeys.computers }),
         ]);

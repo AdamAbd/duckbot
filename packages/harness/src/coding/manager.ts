@@ -96,6 +96,7 @@ export interface CodingDeps {
   /** Auto-Review of one action (Background Model). It can throw: then the User answers. */
   review: (action: ReviewAction, userRequest: string) => Promise<boolean>;
   agentEnabled: (id: string, agent: CodingAgent) => Promise<boolean>;
+  claimAgent: (id: string, agent: CodingAgent) => Promise<boolean>;
   relay: () => Promise<RelayPort>;
   computer: ComputerPort;
   /** BYOK value for a Desktop Run (Vault, host-bound). Throws when missing. */
@@ -557,6 +558,9 @@ export class CodingRunManager implements ExecutorSink {
     logEvent("info", "coding.run_started", { botId: this.d.botId, runId, kind: input.kind, backend: executor });
 
     try {
+      // The Run is visible now. Refuse launch if removal won after the first check.
+      if (agent && !(await this.d.claimAgent(desktop?.id ?? computer!.computerId, agent)))
+        throw new ExecutorError("auth_not_allowed", "This coding agent is off. Choose another coding agent.");
       let exec: CodingExecutor;
       if (executor === "desktop") exec = await this.desktopExecutor(desktop!.id);
       else {

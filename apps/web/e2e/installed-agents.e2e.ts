@@ -93,10 +93,15 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])(
       await surface.go("/chat/" + COS + "?settings=computers&desktop=" + id);
       await click("Claude Code details");
       await click("Remove from Duck Bot");
+      await until(surface, 'document.body.innerText.includes("The app stays on the computer.")');
       await capture("remove");
       const run = await api.startCodingRun(COS, { agent: "claude-code", projectDir: repo, prompt: "Review [ask]" });
       await poll(async () => (await api.listApprovals(COS)).some((a) => a.runId === run.id));
-      await click("Remove");
+      await expect(api.computerAction({ action: "remove-agent", id, agent: "claude-code" })).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining("Stop the Run"),
+      });
+      if (!(await surface.js('document.body.innerText.includes("Stop the Run")'))) await click("Remove");
       await until(surface, 'document.body.innerText.includes("Stop the Run")');
       await capture("refused");
       await click("Stop the Run");

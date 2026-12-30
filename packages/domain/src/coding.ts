@@ -385,7 +385,8 @@ const folderId = z.string().min(1).max(200);
 
 export const ComputerAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("remove"), account: SandboxAccount, computerId: Id }),
-  z.object({ action: z.enum(["add-agent", "remove-agent"]), id: Id, agent: CodingAgent }),
+  z.object({ action: z.literal("add-agent"), id: Id, agent: CodingAgent }),
+  z.object({ action: z.literal("remove-agent"), id: Id, agent: CodingAgent }),
   z.object({ action: z.literal("agent"), id: Id, agent: CodingAgent, enabled: z.boolean() }),
   z.object({ action: z.literal("desktop-folder"), desktopId: Id, folder: z.string().min(1).max(1024) }),
   z.object({ action: z.literal("folder"), ...folderEdit, folderId, previous: SandboxFolder }),
