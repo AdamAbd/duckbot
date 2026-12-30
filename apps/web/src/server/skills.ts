@@ -27,7 +27,7 @@ import {
   type SkillReviewPayload,
 } from "@duckbot/harness";
 import { and, eq } from "drizzle-orm";
-import { botStub, chiefOfStaff, hubStub, NotFoundError } from "./bots";
+import { botBySlug, botStub, chiefOfStaff, hubStub, NotFoundError } from "./bots";
 import { db, schema } from "./db";
 import { env } from "./env";
 
