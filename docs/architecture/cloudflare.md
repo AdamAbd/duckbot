@@ -295,7 +295,7 @@ The server logs only the step, IDs, counts and error types.
 |---|---|
 | D1 recovery | Keep `pending_hub_removal` until the `UserHub` is empty. The hourly Worker retries this step even after an alarm stops. |
 | D1 directories | Remove `group_members`, `channel_members`, `groups`, `channels` and `bots` with their objects. |
-| D1 Skill Catalog | Keep `skill_catalog`. The service owns these entries. They contain no User ID or private files. |
+| D1 Skill Catalog | Keep `skill_catalog` and `skill_stops`. The service owns these entries. They contain no User ID or private files. |
 | D1 Admin | Remove the UTC dates in `admin_activity` and the Run counts in `admin_runs`. |
 | D1 work | Remove `bot_shares`, `open_approvals`, `reports`, `skills`, `email_messages`, `email_threads` and `email_settings`. |
 | D1 devices | Remove `computers`, `desktops`, `pairing_codes` and confirmed `desktop_pairings`. |

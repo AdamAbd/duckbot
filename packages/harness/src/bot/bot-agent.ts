@@ -2127,10 +2127,22 @@ export class BotAgent extends Agent<HarnessEnv> {
    */
   private continueAnswered(): void {
     const store = this.approvals();
-    for (const { runId } of this.db.select().from(schema.turns).where(eq(schema.turns.status, "waiting")).all()) {
+    for (const turn of this.db.select().from(schema.turns).where(eq(schema.turns.status, "waiting")).all()) {
+      const { runId } = turn;
       const rows = store.rowsForRun(runId);
       // No rows: the trace of a Handoff. Its Approvals are in the store of the other Bot.
-      if (rows.length === 0 || rows.some((r) => r.status === "pending")) continue;
+      if (rows.length === 0) continue;
+      // Before migration 0016 the Bot did not record which Skills it used. An empty list is explicit.
+      if (turn.skillPins === null) {
+        this.closeWaitingTurn(
+          runId,
+          "failed",
+          "ended",
+          "Duck Bot cannot verify the Skill versions for this older request. Check completed actions. Send the request again for any remaining work.",
+        );
+        continue;
+      }
+      if (rows.some((r) => r.status === "pending")) continue;
       const late = rows.some((r) => r.expiresAt <= Date.now());
       if (late) this.closeWaitingTurn(runId, "failed", "late");
       else void this.maybeContinue(runId, null);
@@ -2191,6 +2203,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     runId: string,
     status: "stopped" | "failed",
     closedBy: ApprovalClosedBy = status === "stopped" ? "stop" : "ended",
+    text = "",
   ): void {
     const store = this.approvals();
     for (const id of store.denyPendingForRun(runId, closedBy)) {
@@ -2206,6 +2219,18 @@ export class BotAgent extends Agent<HarnessEnv> {
       .run();
     this.broadcastTurnStatus(runId);
     const turn = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
+    if (text && turn?.assistantMessageId) {
+      const message = this.db
+        .select()
+        .from(schema.messages)
+        .where(eq(schema.messages.id, turn.assistantMessageId))
+        .get();
+      if (message) {
+        const parts = [...(message.parts as MessagePart[]), { type: "text", content: text }];
+        this.db.update(schema.messages).set({ parts }).where(eq(schema.messages.id, message.id)).run();
+        this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId: turn.threadId, messageId: message.id }));
+      }
+    }
     if (turn && turn.origin !== "user" && !isTraceRun(runId)) {
       const root = this.rootRunId(runId);
       this.proactivity().finishRun(root, status);
@@ -2214,7 +2239,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         runId: root,
         botId: this.ids.botId,
         status,
-        text: "",
+        text,
         failedSteps: 0,
       });
     }
