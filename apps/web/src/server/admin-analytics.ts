@@ -68,10 +68,18 @@ const featureCounts = `WITH uses AS (
  SELECT feature,user_id FROM admin_features WHERE date BETWEEN ?1 AND ?2
  UNION ALL SELECT CASE origin WHEN 'routine' THEN 'Routines' WHEN 'email' THEN 'Email for Bots' WHEN 'trigger' THEN 'Apps' END,user_id
  FROM admin_runs WHERE date BETWEEN ?1 AND ?2 AND origin IN ('routine','email','trigger')
-) SELECT feature,count(DISTINCT user_id) AS count FROM uses GROUP BY feature`;
-const mostAdded = `SELECT json_extract(c.metadata,'$.name') AS label,count(DISTINCT e.user_id) AS count
- FROM skill_catalog c JOIN skill_catalog v ON v.repo=c.repo AND v.path=c.path
- JOIN admin_skill_events e ON e.catalog_id=v.id WHERE c.status='live' AND e.action='added' AND e.date BETWEEN ? AND ?
+) SELECT feature,count(DISTINCT user_id) AS count FROM uses
+ WHERE EXISTS (SELECT 1 FROM admin_activity a WHERE a.user_id=uses.user_id AND a.date BETWEEN ?1 AND ?2)
+ GROUP BY feature`;
+// A new catalog version does not give a Skill a new User.
+const mostAdded = `WITH first_add AS (
+ SELECT v.repo,v.path,e.user_id,MIN(e.date) AS first_date
+ FROM admin_skill_events e JOIN skill_catalog v ON e.catalog_id=v.id
+ WHERE e.action='added' GROUP BY v.repo,v.path,e.user_id
+)
+ SELECT json_extract(c.metadata,'$.name') AS label,count(*) AS count
+ FROM first_add f JOIN skill_catalog c ON c.repo=f.repo AND c.path=f.path
+ WHERE c.status='live' AND f.first_date BETWEEN ? AND ?
  GROUP BY c.id ORDER BY count DESC,label LIMIT 5`;
 
 export async function adminAnalytics(db: D1Database, period: 7 | 30 | 90, now = Date.now()): Promise<Report> {

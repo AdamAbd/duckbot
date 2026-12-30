@@ -887,8 +887,8 @@ it("a tool error that only talks about limits is not a limit", async () => {
 });
 
 /** The Apps of the catalog, with the fake server as their vendor. The User has no Composio Key. */
-function catalogWorld() {
-  const w = world(undefined, undefined, undefined, { APP_MCP_BASE_URL: ORIGIN });
+function catalogWorld(DB?: D1Database) {
+  const w = world(undefined, undefined, undefined, { APP_MCP_BASE_URL: ORIGIN, DB });
   const startApp = async (app: string, signIn = "web") =>
     (await w.hub.addCustomMcpServer({ app, signIn }, START)) as McpSignIn;
   const connectApp = async (app: string, signIn = "web") => {
@@ -1179,8 +1179,9 @@ function keyWorld(
   user?: string,
   fake?: ReturnType<typeof createFakeServices>,
   storage?: ReturnType<typeof fakeDoStorage>,
+  DB?: D1Database,
 ) {
-  const w = world(user, fake, storage, { APP_MCP_BASE_URL: ORIGIN });
+  const w = world(user, fake, storage, { APP_MCP_BASE_URL: ORIGIN, DB });
   const add = (app: string, key?: object) =>
     w.hub.addCustomMcpServer({ app, signIn: "web", key }, START) as Promise<McpServerInfo>;
   const server = async () => (await w.hub.listCustomMcpServers())[0]!;
@@ -1554,3 +1555,50 @@ it("adds DeepWiki as a custom MCP server without a key", async () => {
   expect(await w.hub.addCustomMcpServer(input, START)).toMatchObject({ app: null, status: "connected" });
   await expect(w.hub.addCustomMcpServer({ app: "deepwiki", signIn: "web" }, START)).rejects.toThrow("[bad_request]");
 });
+
+function appCounts() {
+  const snapshots: string[] = [];
+  const db = {
+    prepare: () => ({ bind: (...values: string[]) => values }),
+    batch: async (items: string[][]) => {
+      snapshots.push(items[1]![0]!);
+    },
+  } as unknown as D1Database;
+  return { db, last: () => snapshots.at(-1) };
+}
+
+it("removes the App from Admin after the vendor refuses a saved key", async () => {
+  const counts = appCounts();
+  const w = keyWorld(undefined, undefined, undefined, counts.db);
+  const id = await w.connected();
+  expect(counts.last()).toBe('["exa"]');
+  w.fake.state.appKeys.delete(KEY);
+  await expect(w.lookup(id)).rejects.toThrow();
+  expect(counts.last()).toBe("[]");
+});
+
+it.each(["invalid refresh", "refused token", "tool list error"])(
+  "updates Admin after %s without opening Apps",
+  async (kind) => {
+    const counts = appCounts();
+    const w = catalogWorld(counts.db);
+    const id = await w.connectApp("notion");
+    expect(counts.last()).toBe('["notion"]');
+    if (kind === "tool list error") w.fake.handle = async () => new Response("Unavailable", { status: 503 });
+    else {
+      w.oauth.tokens.clear();
+      if (kind === "invalid refresh") w.oauth.refreshTokens.clear();
+      else {
+        const handle = w.fake.handle.bind(w.fake);
+        w.fake.handle = async (request) => {
+          const response = await handle(request);
+          w.oauth.tokens.clear();
+          return response;
+        };
+      }
+    }
+    const result = await w.hub.refreshCustomMcpServer(id);
+    expect(result.status).not.toBe("connected");
+    expect(counts.last()).toBe("[]");
+  },
+);
