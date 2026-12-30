@@ -1,6 +1,6 @@
 import { ApiError, useEmailSettings, useResolveApproval } from "@duckbot/data";
 import { accountQuestion, effectiveApprovalStatus, routineCard } from "@duckbot/domain";
-import { ApprovalCard, ApprovalPending, ApprovalResult, Box, EmailSendPreview } from "@duckbot/ui";
+import { ApprovalCard, ApprovalPending, ApprovalResult, Box, EmailSendPreview, PLATFORM } from "@duckbot/ui";
 import { useRef, useState, type ReactNode } from "react";
 import { AccountCard } from "./account-card";
 import { CreatedRoutineCard, NewRoutineCard } from "./routine-card";
@@ -12,6 +12,8 @@ import {
   type ApprovalView,
   visibleText,
 } from "./thread-model";
+
+const web = (PLATFORM as string) === "web";
 
 type Busy = "approving" | "denying" | null;
 /** `choice`: the selected time of a Routine card. `account`: the selected App Account. */
@@ -83,15 +85,24 @@ export function ApprovalBlock(props: ApprovalBlockProps) {
   const status = effectiveApprovalStatus(approval, new Date(now));
   const card = routineCard(approval);
   const answered = status === "denied" || (status === "approved" && !card);
+  // Announce only a change to a visible card. An old Routine can already be gone on reload.
+  const [pendingId] = useState(status === "pending" ? approval.id : null);
+  let announcement: string | null = null;
+  if (web && pendingId === approval.id) {
+    if (status === "expired") announcement = `Approval expired. ${approvalResult({ ...approval, status })}`;
+    if (status === "approved" && card) announcement = approvalResult(approval);
+  }
   return (
     <>
-      <Box role="status" className={answered ? undefined : "absolute size-0 overflow-hidden"}>
+      <Box role="status" className={answered ? undefined : web ? "sr-only" : "absolute size-0 overflow-hidden"}>
         {answered ? (
           <ApprovalResult
             result={status === "denied" || approval.closedBy ? "denied" : "approved"}
             label={approvalResult(approval)}
           />
-        ) : null}
+        ) : (
+          announcement
+        )}
       </Box>
       {answered ? null : <RequestCard {...props} status={status} card={card} />}
     </>
