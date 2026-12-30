@@ -1,5 +1,6 @@
 import {
   useComputerAction,
+  useRefreshAgentAssignments,
   useRevokeDesktop,
   useActiveCodingRuns,
   useBots,
@@ -28,6 +29,9 @@ import {
   Icon,
   InlineEmpty,
   ListSection,
+  SectionHeader,
+  Text,
+  useRetry,
 } from "@duckbot/ui";
 import { ComputerIcon, NameColorDialog } from "../../computer/name-color";
 import { Ellipsis, Pencil } from "lucide-react";
@@ -40,12 +44,15 @@ import { DESKTOP_SYSTEM, InstaboxSection, presenceText } from "../../computer/co
 import { DesktopFolders, folderRow } from "../../computer/desktop-folders";
 import { useOneClick } from "../../computer/one-click";
 import { useTimezone } from "../../desk/shared";
+import { useHeaderAction } from "../header";
 import { ErrorState, NotReady, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { InstaboxKeyDialog } from "./vault";
 
 export function ComputerDetail({ params, open }: SettingsPageProps) {
   const computers = useComputers();
+  const refresh = useRetry(useRefreshAgentAssignments());
+  useHeaderAction({ label: "Refresh", loading: refresh.waiting, loadingLabel: "Checking…", onAction: refresh.retry });
   const cloud = useComputerAction();
   const revoke = useRevokeDesktop();
   const removeCloud = useOneClick(cloud);
@@ -172,7 +179,11 @@ function Details({
       .map(({ bot }) => bot);
   };
   const date = new Date(desktop?.pairedAt ?? box!.computer!.createdAt);
-  const presence = desktop ? presenceText(desktop, zone) : "Instabox";
+  const presence = desktop
+    ? presenceText(desktop, zone)
+    : box?.status === "running"
+      ? "Running in the cloud"
+      : "Instabox";
   const folders = desktop?.folders ?? [];
   return (
     <Box className="flex flex-col gap-6">
@@ -183,11 +194,11 @@ function Details({
           <Button
             size="icon-lg"
             variant="ghost"
-            className="relative size-12 rounded-full"
+            className="relative size-[60px] rounded-full p-0"
             aria-label="Name and color"
             onClick={() => onEdit(true)}
           >
-            <ComputerIcon cloud={!!box} color={machine.color} />
+            <ComputerIcon large cloud={!!box} color={machine.color} />
             <Box className="absolute right-0 bottom-0 flex size-5 items-center justify-center rounded-full border border-border bg-background">
               <Icon as={Pencil} className="size-3" />
             </Box>
@@ -274,14 +285,21 @@ function Details({
           }}
         />
       ) : (
-        <ListSection
-          legend="Folders"
-          items={
-            folders.length
-              ? folders.map((f) => folderRow(f, folderUsers(f.path)))
-              : [{ id: "none", title: "No access" }]
-          }
-        />
+        <Box className="flex flex-col gap-2">
+          <ListSection
+            legend="Folders"
+            items={
+              folders.length
+                ? folders.map((f) => folderRow(f, folderUsers(f.path)))
+                : [{ id: "none", title: "No access" }]
+            }
+          />
+          {folders.length ? (
+            <Text className="text-sm text-muted-foreground">
+              Bots can use these folders and everything inside them.
+            </Text>
+          ) : null}
+        </Box>
       )}
       <AgentSwitches
         machine={machine}
@@ -291,26 +309,34 @@ function Details({
         onModels={(agent) => open({ agent, computer: machine.id }, { tab: "models" })}
       />
       {!slots.data && slots.error ? <NotReady queries={[slots]} /> : null}
-      <ListSection
-        legend="Information"
-        items={[
-          {
-            id: "system",
-            title: "System",
-            value: desktop ? DESKTOP_SYSTEM[desktop.platform] : "Linux · Instabox",
-          },
-          {
-            id: "date",
-            title: desktop ? "Paired" : "Created",
-            value: date.toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: zone }),
-          },
-          {
-            id: "bots",
-            title: "Bots",
-            description: settings.some((s) => !s.data) ? "Checking…" : users.map((b) => b.name).join(", ") || "None",
-          },
-        ]}
-      />
+      <Box className="flex flex-col">
+        <SectionHeader title="Information" />
+        <Box className="flex min-h-11 flex-row items-center border-b border-border py-2">
+          <Text className="w-1/4 text-sm text-muted-foreground">Used by</Text>
+          <Box className="flex min-w-0 flex-1 flex-row flex-wrap gap-x-4 gap-y-2">
+            {settings.some((s) => !s.data) ? (
+              <Text className="text-sm">Checking…</Text>
+            ) : users.length ? (
+              users.map((bot) => (
+                <Box key={bot.id} className="flex max-w-full flex-row items-center gap-2">
+                  <DuckAvatar character={botCharacter(bot)} size={24} />
+                  <Text className="min-w-0 text-sm [overflow-wrap:anywhere]">{bot.name}</Text>
+                </Box>
+              ))
+            ) : (
+              <Text className="text-sm">None</Text>
+            )}
+          </Box>
+        </Box>
+        <Box className="flex min-h-11 flex-row items-center border-b border-border">
+          <Text className="w-1/4 text-sm text-muted-foreground">System</Text>
+          <Text className="text-sm">{desktop ? DESKTOP_SYSTEM[desktop.platform] : "Linux · Instabox"}</Text>
+        </Box>
+        <Box className="flex min-h-11 flex-row items-center">
+          <Text className="w-1/4 text-sm text-muted-foreground">{desktop ? "Paired" : "Created"}</Text>
+          <Text className="text-sm">{date.toLocaleDateString("en-GB", { dateStyle: "long", timeZone: zone })}</Text>
+        </Box>
+      </Box>
       {settings.some((s) => !s.data && (s.isError || s.isPaused)) ? <NotReady queries={settings} /> : null}
     </Box>
   );

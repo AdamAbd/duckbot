@@ -56,7 +56,11 @@ export function ActionDialog({
   ) : null;
   const main = primaryAction ? <ActionButton action={primaryAction} tone={danger ? "danger" : "primary"} /> : null;
   const second =
-    secondaryAction ?? (primaryAction ? { label: "Cancel", disabled: locked, onAction: () => change(false) } : null);
+    secondaryAction !== undefined
+      ? secondaryAction
+      : primaryAction
+        ? { label: "Cancel", disabled: locked, onAction: () => change(false) }
+        : null;
   const other = second ? <ActionButton action={second} tone="secondary" /> : null;
 
   const layer = phone ? (

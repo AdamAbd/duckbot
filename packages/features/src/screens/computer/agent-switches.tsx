@@ -1,7 +1,7 @@
 import { useComputerAction, useRefreshAgentAssignments, useStopCodingRun } from "@duckbot/data";
 import { type Bot, type CodingAgent, type CodingRun, type ComputerView, type DesktopView } from "@duckbot/domain";
 import { ActionDialog, Box, Button, DuckAvatar, Icon, ListSection, Switch, Text } from "@duckbot/ui";
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, Download, KeyRound, MessageSquare, Plus, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { useOverlayNavigation } from "../settings/navigation";
 import { botCharacter } from "../bots/contacts";
@@ -69,6 +69,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
       return active || assigned === agent ? [{ bot, active }] : [];
     });
   const close = () => {
+    stop.reset();
     action.reset();
     setAdding(false);
     setDialog(null);
@@ -94,6 +95,9 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
   const active = assignments.flatMap(({ bot, active }) =>
     active.filter(({ run }) => run.agent === selected?.agent).map(({ run }) => ({ bot, run })),
   );
+  const single = active.length === 1 ? active[0] : undefined;
+  const stop = useStopCodingRun(single?.bot.slug ?? "");
+  const stopOnce = useOneClick(stop);
   const main = assignments.filter(({ agent }) => !!agent && agent === selected?.agent);
   const candidates = (items: CodingAgent[], installed: boolean) =>
     items.map((agent) => ({
@@ -172,6 +176,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
       {adding ? (
         <ActionDialog
           open
+          wide
           title="Add a coding agent"
           description={"On " + machine.name}
           onOpenChange={(open) => {
@@ -182,36 +187,64 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
           {available.length ? (
             <ListSection legend="Already on this computer" items={candidates(available, true)} />
           ) : null}
-          {missing.length ? <ListSection legend="Not installed yet" items={candidates(missing, false)} /> : null}
+          {missing.length ? (
+            <>
+              <ListSection legend="Not installed yet" items={candidates(missing, false)} />
+              <Text className="text-sm text-muted-foreground">
+                Only coding agents already installed on {machine.name} can be added.
+              </Text>
+            </>
+          ) : null}
         </ActionDialog>
       ) : selected && name && dialog?.step === "remove" ? (
         <ActionDialog
           open
+          wide
           danger={!active.length && !main.length}
           title={active.length ? name + " is in use now" : "Remove " + name + "?"}
           description={
-            active.length
-              ? "Stop each Run first, then remove " + name + "."
-              : main.length
-                ? "Choose another Main model for each Bot first."
-                : "Bots can no longer use it on " + machine.name + ". The app stays on the computer."
+            single
+              ? "A Run started. Stop it first, then remove " + name + "."
+              : active.length
+                ? "Stop each Run first, then remove " + name + "."
+                : main.length
+                  ? "Choose another Main model for each Bot first."
+                  : "Bots can no longer use it on " + machine.name + ". The app stays on the computer."
           }
           onOpenChange={(open) => {
             if (!open) close();
           }}
-          error={active.length || main.length ? null : error}
-          primaryAction={
-            active.length || main.length
-              ? undefined
-              : {
-                  label: "Remove",
-                  loading: action.isPending,
-                  disabled: !ready,
-                  loadingLabel: "Removing…",
-                  onAction: () => send({ action: "remove-agent", id: machine.id, agent: selected.agent }, close),
-                }
+          error={
+            single && stop.variables === single.run.id && stop.error
+              ? errorMessage(stop.error)
+              : active.length || main.length
+                ? null
+                : error
           }
-          secondaryAction={{ label: active.length ? "Close" : "Keep", disabled: action.isPending, onAction: close }}
+          primaryAction={
+            single
+              ? {
+                  label: "Stop the Run",
+                  loading: stop.isPending,
+                  disabled: action.isPending,
+                  loadingLabel: "Stopping…",
+                  onAction: () => stopOnce(single.run.id, () => action.reset()),
+                }
+              : active.length || main.length
+                ? undefined
+                : {
+                    label: "Remove",
+                    loading: action.isPending,
+                    disabled: !ready || stop.isPending,
+                    loadingLabel: "Removing…",
+                    onAction: () => send({ action: "remove-agent", id: machine.id, agent: selected.agent }, close),
+                  }
+          }
+          secondaryAction={{
+            label: active.length ? "Close" : "Keep",
+            disabled: action.isPending || stop.isPending,
+            onAction: close,
+          }}
         >
           {active.length ? (
             <ListSection
@@ -220,7 +253,9 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                 title: bot.name,
                 description: run.title || run.id,
                 media: <DuckAvatar character={botCharacter(bot)} size={32} />,
-                actions: <Stop bot={bot} run={run} label="Stop the Run" onStopped={() => action.reset()} />,
+                actions: single ? undefined : (
+                  <Stop bot={bot} run={run} label="Stop the Run" onStopped={() => action.reset()} />
+                ),
               }))}
             />
           ) : null}
@@ -240,6 +275,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
       ) : selected && name && dialog ? (
         <ActionDialog
           open
+          wide
           onOpenChange={(open) => {
             if (!open) close();
           }}
@@ -274,14 +310,30 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                     {
                       id: "switch",
                       title: "Bots can use it",
+                      media: <Icon as={MessageSquare} />,
                       description: "For new Runs",
                       actions: control(selected.agent, "Bots can use it"),
                     },
-                    { id: "account", title: "Account", description: login(selected.login) },
-                    ...(selected.version ? [{ id: "version", title: "Version", value: selected.version }] : []),
+                    {
+                      id: "account",
+                      title: "Account",
+                      media: <Icon as={KeyRound} />,
+                      description: login(selected.login),
+                    },
+                    ...(selected.version
+                      ? [
+                          {
+                            id: "version",
+                            title: "Version",
+                            media: <Icon as={Download} />,
+                            description: selected.version,
+                          },
+                        ]
+                      : []),
                     {
                       id: "models",
                       title: "Model and effort",
+                      media: <Icon as={SlidersHorizontal} />,
                       description: "Choose it in Models",
                       chevron: true,
                       onSelect: () => onModels(selected.agent),
@@ -291,8 +343,9 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
           />
           {dialog.step === "details" ? (
             <Button
-              variant="outline"
-              className="text-destructive"
+              variant="ghost"
+              size="action"
+              className="w-full rounded-full bg-muted text-destructive"
               disabled={!ready || action.isPending || checking}
               loading={checking}
               loadingLabel="Checking…"

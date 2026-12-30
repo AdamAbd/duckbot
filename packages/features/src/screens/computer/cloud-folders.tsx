@@ -11,7 +11,7 @@ import {
   ListSection,
   Text,
 } from "@duckbot/ui";
-import { Ellipsis, Plus } from "lucide-react";
+import { Ellipsis, Folder, Plus } from "lucide-react";
 import { useState } from "react";
 import { errorMessage, TextField } from "../settings/parts";
 import { FormDialog } from "../settings/unsaved";
@@ -93,9 +93,11 @@ export function CloudFolders({
           paths.length
             ? paths.map((path, i) => {
                 const users = inUse(path);
+                const row = folderRow({ path, name: path }, users, i === 0 ? "Working folder" : "");
+                if (users.length) return row;
                 return {
-                  ...folderRow({ path, name: path }, users, i === 0 ? "Working folder" : ""),
-                  actions: users.length ? undefined : (
+                  ...row,
+                  actions: (
                     <DropdownMenu key={JSON.stringify([target.computerId, target.folderRevision, folderId(path)])}>
                       <DropdownMenuTrigger
                         render={
@@ -130,6 +132,8 @@ export function CloudFolders({
       <Text className="text-sm text-muted-foreground">Bots can use these folders and everything in them.</Text>
       {previous !== null ? (
         <FormDialog
+          wide
+          secondaryAction={null}
           title={previous ? "Change folder" : "Add folder"}
           description={"On " + view.computer?.name}
           onClose={close}
@@ -145,6 +149,7 @@ export function CloudFolders({
         >
           <TextField
             id="computer-folder"
+            leading={<Icon as={Folder} />}
             label="Folder"
             placeholder="projects/app"
             autoFocus

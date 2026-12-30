@@ -7,7 +7,7 @@ import { BOT, MemoryNavigation, NOW, Providers, fakeClient, stubDom } from "../t
 beforeAll(stubDom);
 afterEach(cleanup);
 
-function open(search: string, presence = "online", waking = false, installed = false) {
+function open(search: string, presence = "online", waking = false, installed = false, multiple = false) {
   const href = { current: "" };
   const stopCodingRun = vi.fn(async () => ({ stopped: true }));
   const desktop = {
@@ -43,6 +43,7 @@ function open(search: string, presence = "online", waking = false, installed = f
         { ...run, id: "other", desktopId: "dsk_2", title: "Other" },
         { ...run, id: "old", status: "failed", title: "Failed" },
         ...(stopCodingRun.mock.calls.length ? [] : [run]),
+        ...(multiple ? [{ ...run, id: "run_3", title: "Check builds" }] : []),
         ...(waking && !stopCodingRun.mock.calls.length
           ? [
               {
@@ -87,6 +88,8 @@ it("shows only this Desktop’s active Runs and releases a folder after Stop", a
   const { stopCodingRun } = open("&desktop=dsk_1");
   expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
   expect(screen.getByText("Check links")).toBeTruthy();
+  expect(screen.getByText("Used by")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
   expect(screen.queryByText("Other")).toBeNull();
   expect(screen.queryByText("Failed")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Stop" }));
@@ -131,6 +134,7 @@ it("protects only the active Computer folder and allows another folder", async (
   expect(screen.getByRole("button", { name: "notes options" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Add folder" }));
   const field = await screen.findByRole("textbox", { name: "Folder" });
+  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   fireEvent.change(field, { target: { value: "../outside" } });
   expect(screen.getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
 });
@@ -228,10 +232,24 @@ it("keeps an inherited Main model after Stop until the User selects a replacemen
   const { computerAction, href } = open("&desktop=dsk_1", "online", false, true);
   fireEvent.click(await screen.findByRole("button", { name: "Codex details" }));
   fireEvent.click(await screen.findByRole("button", { name: "Remove from Duck Bot" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Stop the Run" }));
+  expect(await screen.findByText("A Run started. Stop it first, then remove Codex.")).toBeTruthy();
+  const stop = screen.getByRole("button", { name: "Stop the Run" });
+  expect(stop.dataset["variant"]).toBe("default");
+  fireEvent.click(stop);
   expect(await screen.findByText("Choose another Main model for each Bot first.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   fireEvent.click(screen.getByText("Uses it as Main model"));
   await waitFor(() => expect(href.current).toContain("/chat/" + BOT.slug + "?panel=profile&view=models"));
+  expect(computerAction).not.toHaveBeenCalled();
+});
+
+it("keeps a separate Stop action for each Run when removal is blocked", async () => {
+  const { stopCodingRun, computerAction } = open("&desktop=dsk_1", "online", false, true, true);
+  fireEvent.click(await screen.findByRole("button", { name: "Codex details" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove from Duck Bot" }));
+  const buttons = await screen.findAllByRole("button", { name: "Stop the Run" });
+  expect(buttons).toHaveLength(2);
+  fireEvent.click(buttons[1]!);
+  await waitFor(() => expect(stopCodingRun).toHaveBeenCalledExactlyOnceWith(BOT.slug, "run_3"));
   expect(computerAction).not.toHaveBeenCalled();
 });
