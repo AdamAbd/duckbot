@@ -4,6 +4,7 @@ import {
   useInstallSkill,
   useRemoveSkill,
   useReviewSkill,
+  useRepositorySkills,
   useReviewSkillUpdate,
   useSkillFile,
   useSkillChecks,
@@ -87,37 +88,84 @@ const ReviewError = ({ error }: { error: unknown }) => (
 function useStartReview(onReady: (slug: string) => void) {
   const qc = useQueryClient();
   const review = useReviewSkill();
+  const repository = useRepositorySkills();
   const [from, setFrom] = useState<string | null>(null);
   const update = useReviewSkillUpdate();
   const keep = (r: SkillReview) => {
     qc.setQueryData(skillReviewKey(r.slug), r);
     onReady(r.slug);
   };
+  const pending = repository.isPending || review.isPending || update.isPending;
   return {
+    repository: repository.data,
+    selected: review.isPending ? review.variables.path : undefined,
+    choose: (path: string) => {
+      const { data, variables } = repository;
+      if (pending || !data || !variables) return;
+      review.mutate({ ...variables, repo: data.repo, path, expectedCommit: data.commitSha }, { onSuccess: keep });
+    },
     reset: () => {
+      repository.reset();
       review.reset();
       update.reset();
     },
     /** `example`: the name on an example button. */
     fromLink: (next: string, example: string | null = null) => {
       const input = parseSkillLink(next);
-      if (!input || review.isPending || update.isPending) return false;
+      if (!input || pending) return false;
       setFrom(example);
-      review.mutate(input, { onSuccess: keep });
+      review.reset();
+      repository.reset();
+      if (input.source === "github" && !input.path) repository.mutate(input);
+      else review.mutate(input, { onSuccess: keep });
       return true;
     },
     forUpdate: (slug: string) => {
       if (!review.isPending && !update.isPending) update.mutate(slug, { onSuccess: keep });
     },
-    pending: review.isPending || update.isPending,
+    pending,
     /** The server checks the link in the field. */
-    checkingLink: review.isPending && from === null,
+    checkingLink: repository.isPending || (review.isPending && !repository.data && from === null),
     /** The example that the server checks now. */
     checkingExample: review.isPending ? from : null,
     /** The Skill whose newest version the server reads now. */
     checkingUpdate: update.isPending ? update.variables : null,
-    error: review.error ?? update.error,
+    error: repository.error ?? review.error ?? update.error,
   };
+}
+
+function RepositorySkills({ start }: { start: ReturnType<typeof useStartReview> }) {
+  const source = start.repository;
+  if (!source) return null;
+  if (!source.paths.length)
+    return (
+      <Box role="alert">
+        <Text className="text-sm text-muted-foreground">No SKILL.md in this repository.</Text>
+      </Box>
+    );
+  return (
+    <ListSection
+      legend={`Skills in ${source.repo}`}
+      items={source.paths.map((path) => ({
+        id: path || "/",
+        title: (path || source.repo).split("/").at(-1)!,
+        description: `${publisher(source)} · ${path || "Repository root"}`,
+        actions: (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={`Review ${path || "repository root"}`}
+            disabled={start.pending}
+            loading={start.selected === path}
+            loadingLabel="Checking…"
+            onClick={() => start.choose(path)}
+          >
+            Review
+          </Button>
+        ),
+      }))}
+    />
+  );
 }
 
 /** The owner of the repository. A Skill has no logo. */
@@ -186,7 +234,7 @@ export function SkillsPage({
   };
   const query = q.trim().toLowerCase();
   const shown = (skills.data ?? []).filter(
-    (s) => !query || isLink || `${s.name} ${s.description} ${s.repo}`.toLowerCase().includes(query),
+    (s) => !isLink && (!query || `${s.name} ${s.description} ${s.repo}`.toLowerCase().includes(query)),
   );
   const ready = shown.flatMap((skill) => {
     const found = updateFor(skill, checks.data?.updates);
@@ -206,7 +254,7 @@ export function SkillsPage({
       add={{ label: "Add a skill", onAction: onAdd }}
       loading={skills.isPending}
     >
-      {isLink ? (
+      {isLink && !start.repository?.paths.length ? (
         <ListSection
           items={[
             {
@@ -222,13 +270,14 @@ export function SkillsPage({
                   loadingLabel="Checking…"
                   onClick={() => start.fromLink(q)}
                 >
-                  Review
+                  {parseSkillLink(q)?.path ? "Review" : "Find Skills"}
                 </Button>
               ),
             },
           ]}
         />
       ) : null}
+      <RepositorySkills start={start} />
       {error ? <ReviewError error={error} /> : null}
       {ready.length ? (
         <CatalogSection title="Update ready">
@@ -496,7 +545,7 @@ export function AddSkillPage({ onReview }: { onReview: (slug: string) => void })
                   loading={start.checkingLink}
                   loadingLabel="Checking…"
                 >
-                  Install
+                  {parseSkillLink(field.state.value)?.path === "" ? "Find Skills" : "Install"}
                 </Button>
               </Box>
               {field.state.meta.errors.length > 0 ? (
@@ -520,6 +569,7 @@ export function AddSkillPage({ onReview }: { onReview: (slug: string) => void })
             </Button>
           ))}
         </Box>
+        <RepositorySkills start={start} />
         {start.error ? <ReviewError error={start.error} /> : null}
         <Text className="text-sm text-muted-foreground">
           Nothing installs until you check its files on the next page.

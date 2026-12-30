@@ -1,7 +1,14 @@
 import { zipSync, strToU8 } from "fflate";
 import { it, expect } from "vite-plus/test";
 import { Slug } from "@duckbot/domain";
-import { buildSkillReview, readNewerSkill, skillFileChanges, skillFileText, slugify } from "./github";
+import {
+  listRepositorySkills,
+  buildSkillReview,
+  readNewerSkill,
+  skillFileChanges,
+  skillFileText,
+  slugify,
+} from "./github";
 it.each([
   ["ponytail", "", "skills/ponytail"],
   ["skills", "grill-me", "skills/productivity/grill-me"],
@@ -117,4 +124,55 @@ it("shows the new repository of a Skill that moved, also after an API rate limit
     },
   );
   expect(review.repo).toBe("newowner/skills");
+});
+
+it("lists root and nested Skills without reading files and reviews only the selected Skill", async () => {
+  const sha = "b".repeat(40);
+  const input = { source: "github" as const, repo: "acme/skills", path: "", ref: "dev" };
+  const urls: string[] = [];
+  const options = {
+    fetch: async (url: RequestInfo | URL) => {
+      if (typeof url !== "string") throw new Error("Expected a URL string");
+      urls.push(url);
+      if (url.includes("/commits/")) return Response.json({ sha });
+      if (url.includes("/git/trees/"))
+        return Response.json({
+          tree: ["SKILL.md", "a/SKILL.md", "b/a/SKILL.md", "a/readme.txt"].map((path) => ({ type: "blob", path })),
+        });
+      return new Response("Read me");
+    },
+  };
+  expect(await listRepositorySkills(input, options)).toEqual({
+    repo: input.repo,
+    commitSha: sha,
+    paths: ["", "a", "b/a"],
+  });
+  expect(urls).toEqual([
+    "https://api.github.com/repos/acme/skills/commits/dev",
+    "https://api.github.com/repos/acme/skills/git/trees/" + sha + "?recursive=1",
+  ]);
+  const { review } = await buildSkillReview({ ...input, expectedCommit: sha }, options);
+  expect(review.files.map((file) => file.path)).toEqual(["SKILL.md"]);
+  await expect(buildSkillReview({ ...input, expectedCommit: "a".repeat(40) }, options)).rejects.toMatchObject({
+    status: 409,
+  });
+});
+
+it("refuses a moved repository even when its new owner serves the listed commit", async () => {
+  const sha = "c".repeat(40);
+  const urls: string[] = [];
+  const read = buildSkillReview(
+    { source: "github", repo: "acme/skills", path: "demo", expectedCommit: sha },
+    {
+      fetch: async (url) => {
+        if (typeof url !== "string") throw new Error("Expected a URL string");
+        urls.push(url);
+        if (url.includes("/commits/"))
+          return Response.json({ sha, html_url: "https://github.com/newowner/skills/commit/" + sha });
+        return Response.json({ tree: [{ type: "blob", path: "demo/SKILL.md" }] });
+      },
+    },
+  );
+  await expect(read).rejects.toMatchObject({ status: 409 });
+  expect(urls.some((url) => url.includes("raw.githubusercontent.com"))).toBe(false);
 });

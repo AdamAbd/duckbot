@@ -300,3 +300,41 @@ it("installs from a different source only after the User confirms it", async () 
   await waitFor(() => expect(href.current).toBe("/tasks?settings=skills&skill=weekly-report"));
   expect(installSkill).toHaveBeenCalledExactlyOnceWith({ reviewId: "rev_2", confirmSourceChange: true });
 });
+
+it("keeps the link after an empty repository and reviews the exact folder in the new list", async () => {
+  const listRepositorySkills = vi
+    .fn()
+    .mockResolvedValueOnce({ repo: "acme/empty", commitSha: OLD, paths: [] })
+    .mockResolvedValue({ repo: "acme/skills", commitSha: NEW, paths: ["", "a/demo", "b/demo"] });
+  const reviewSkill = vi.fn(async () => REVIEW);
+  open({ listRepositorySkills, reviewSkill }, "&add=skill");
+  const link = await screen.findByLabelText("GitHub link");
+  fireEvent.change(link, { target: { value: "github.com/acme/empty" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Find Skills" }));
+  await screen.findByText("No SKILL.md in this repository.");
+  expect((link as HTMLInputElement).value).toBe("github.com/acme/empty");
+  fireEvent.change(link, { target: { value: "github.com/acme/skills/tree/v1" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Find Skills" }));
+  const selected = await screen.findByRole("button", { name: "Review b/demo" });
+  expect(reviewSkill).not.toHaveBeenCalled();
+  fireEvent.click(selected);
+  await screen.findByTestId("skill-review");
+  expect(reviewSkill).toHaveBeenCalledWith({
+    source: "github",
+    repo: "acme/skills",
+    ref: "v1",
+    path: "b/demo",
+    expectedCommit: NEW,
+  });
+});
+
+it("clears the repository choices when the User edits the search field", async () => {
+  open({ listRepositorySkills: async () => ({ repo: "acme/skills", commitSha: NEW, paths: ["demo"] }) }, "");
+  const search = await screen.findByLabelText("Search Skills or paste a GitHub link");
+  fireEvent.change(search, { target: { value: "github.com/acme/skills" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Find Skills" }));
+  await screen.findByRole("button", { name: "Review demo" });
+  fireEvent.change(search, { target: { value: "github.com/acme/other" } });
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Review demo" })).toBeNull());
+  expect(screen.getByRole("button", { name: "Find Skills" })).toBeTruthy();
+});
