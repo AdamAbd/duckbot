@@ -11,7 +11,7 @@ import {
 } from "@duckbot/domain";
 import { ExecutorError } from "../coding/executors";
 import { logEvent } from "../observability/log";
-import { disabledAgents } from "./agent-place";
+import { disabledAgents, removedAgents, visibleAgents } from "./agent-place";
 import { freeColor } from "./computer-color";
 import { computerStatusOf, InstaboxClient, InstaboxError, isKeyRejected } from "./instabox";
 import { detectScript, parseDetect } from "../coding/vendors";
@@ -147,7 +147,7 @@ export class ComputerService {
           }
         : null,
       disabledAgents: disabledAgents(row?.disabled_agents),
-      agents: cached?.agents ?? [],
+      ...visibleAgents(cached?.agents ?? [], removedAgents(row?.disabled_agents)),
       checkedAt: cached?.checkedAt ?? null,
     };
   }

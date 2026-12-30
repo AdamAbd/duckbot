@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { botStub, hubStub, listBots } from "#/server/bots";
-import { ComputerAction, EditComputer, computerRunPath } from "@duckbot/domain";
+import { botStub, hubStub, listBots, forEachBot } from "#/server/bots";
+import { ComputerAction, computerAssignment, EditComputer, computerRunPath } from "@duckbot/domain";
 import { env } from "#/server/env";
-import { setAgentEnabled, editComputer, InstaboxError, isKeyRejected } from "@duckbot/harness";
+import { setAgentEnabled, setAgentAdded, editComputer, InstaboxError, isKeyRejected } from "@duckbot/harness";
 import { computerService, computersView, relayStub } from "#/server/desktops";
 import { apiError, json, parseBody, preflight, withUser } from "#/server/http";
 
@@ -28,6 +28,38 @@ export const Route = createFileRoute("/api/computers")({
         withUser(request, "/api/computers", async (s) => {
           const input = await parseBody(request, ComputerAction);
           if (input instanceof Response) return input;
+          if (input.action === "add-agent" || input.action === "remove-agent") {
+            const { id, agent } = input;
+            const view = await computersView(s.userId);
+            const desktop = view.desktops.find((d) => d.id === id);
+            const box = view.sandboxes?.find((b) => b.computer?.id === id);
+            const source = desktop ?? box;
+            if (!source) return apiError("not_found", "Computer not found");
+            if (box && (agent === "agy" || agent === "opencode"))
+              return apiError("conflict", "This coding agent needs a Desktop.");
+            const add = input.action === "add-agent";
+            if (
+              add
+                ? !source.availableAgents?.includes(agent)
+                : !source.agents.some((a) => a.agent === agent && a.installed)
+            )
+              return apiError("conflict", "Check the coding agents on this computer again.");
+            await setAgentAdded(env.DB, s.userId, id, agent, add, async () => {
+              const slots = await (await hubStub(s.userId)).getModelSlots();
+              const uses = await forEachBot(s.userId, async (stub, bot) => {
+                const settings = await stub.getSettings();
+                const choice = computerAssignment(settings, slots, source, view.desktops);
+                const runs = await stub.listCodingRuns("active");
+                const busy = runs.some((r) => r.agent === agent && (desktop ? r.desktopId : r.computerId) === id);
+                return { name: bot.name, busy, main: choice.agent === agent };
+              });
+              const busy = uses.find((b) => b.busy);
+              if (busy) throw new Error("[conflict] Stop the Run of " + busy.name + " first.");
+              const main = uses.find((b) => b.main);
+              if (main) throw new Error("[conflict] Choose another Main model for " + main.name + " first.");
+            });
+            return json(await computerService(s.userId, box?.account).view(false));
+          }
           if (input.action === "agent") {
             await setAgentEnabled(env.DB, s.userId, input.id, input.agent, input.enabled);
             return json(await computerService(s.userId).view(false));

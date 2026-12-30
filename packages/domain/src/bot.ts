@@ -1,6 +1,6 @@
-import { SandboxAccount, SandboxFolder } from "./coding";
+import { SandboxAccount, SandboxFolder, type DesktopView, type ComputerView } from "./coding";
 import { z } from "zod";
-import { BrainOverrides } from "./brain";
+import { BrainOverrides, interactiveBrain, type ModelSlots } from "./brain";
 import { Id, Slug, Timestamp } from "./ids";
 import { DreamingSettings } from "./memory";
 import { Policy } from "./policy";
@@ -64,6 +64,24 @@ export const BotSettings = z.object({
   paused: z.boolean().default(false),
 });
 export type BotSettings = z.infer<typeof BotSettings>;
+
+/** Computers and the server must agree on each Bot that needs another Main model before removal. */
+export function computerAssignment(
+  settings: BotSettings,
+  slots: ModelSlots | undefined,
+  source: DesktopView | ComputerView,
+  desktops: DesktopView[],
+) {
+  const fallback = (desktops.find((d) => d.presence === "online") ?? desktops[0])?.id;
+  const desktop = "presence" in source;
+  const id = desktop ? source.id : source.computer?.id;
+  const runsHere = desktop
+    ? settings.execution === "desktop" && (settings.desktopId ?? fallback) === id
+    : settings.execution === "computer" && (settings.sandboxAccount ?? "PRIMARY") === (source.account ?? "PRIMARY");
+  const choice = slots && interactiveBrain(slots, settings.brain);
+  const agent = (choice?.agentComputer ? choice.agentComputer === id : runsHere) ? choice?.agent : undefined;
+  return { runsHere, agent };
+}
 
 /** One computer of the User that can run a Coding Agent. `account`: the Instabox account of a cloud Computer. */
 export type AgentPlace = { id: string; kind: "desktop" } | { id: string; kind: "computer"; account: string };

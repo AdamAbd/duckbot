@@ -6,14 +6,11 @@ import {
   useComputers,
   useModelSlots,
   useSettingsOfBots,
-  useStopCodingRun,
 } from "@duckbot/data";
 import {
-  interactiveBrain,
+  computerAssignment,
   isCodingRunActive,
   computerRunPath,
-  type Bot,
-  type CodingRun,
   type ComputersView,
   type DesktopView,
   type ComputerView,
@@ -31,16 +28,14 @@ import {
   Icon,
   InlineEmpty,
   ListSection,
-  Text,
 } from "@duckbot/ui";
 import { ComputerIcon, NameColorDialog } from "../../computer/name-color";
 import { Ellipsis, Pencil } from "lucide-react";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
-import { AgentSwitches } from "../../computer/agent-switches";
+import { AgentSwitches, Stop } from "../../computer/agent-switches";
 import { useBridge } from "../../computer/bridge";
 import { CloudFolders } from "../../computer/cloud-folders";
-import { desktopOf } from "../../computer/computer-name";
 import { DESKTOP_SYSTEM, InstaboxSection, presenceText } from "../../computer/computers-settings";
 import { DesktopFolders, folderRow } from "../../computer/desktop-folders";
 import { useOneClick } from "../../computer/one-click";
@@ -48,29 +43,6 @@ import { useTimezone } from "../../desk/shared";
 import { ErrorState, NotReady, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { InstaboxKeyDialog } from "./vault";
-
-function Stop({ bot, run }: { bot: Bot; run: CodingRun }) {
-  const stop = useStopCodingRun(bot.slug);
-  const send = useOneClick(stop);
-  return (
-    <Box className="flex flex-col items-end gap-1">
-      <Button
-        variant="outline"
-        size="sm"
-        loading={stop.isPending}
-        loadingLabel="Stopping…"
-        onClick={() => send(run.id)}
-      >
-        Stop
-      </Button>
-      {stop.error ? (
-        <Box role="alert">
-          <Text className="text-sm text-destructive">{errorMessage(stop.error)}</Text>
-        </Box>
-      ) : null}
-    </Box>
-  );
-}
 
 export function ComputerDetail({ params, open }: SettingsPageProps) {
   const computers = useComputers();
@@ -183,11 +155,9 @@ function Details({
   );
   const assignments = bots.data.map((bot, i) => {
     const s = settings[i]?.data;
-    const runsHere = desktop
-      ? s?.execution === "desktop" && desktopOf(s, view.desktops)?.id === desktop.id
-      : s?.execution === "computer" && (s.sandboxAccount ?? "PRIMARY") === account;
-    const choice = s && slots.data && interactiveBrain(slots.data, s.brain);
-    const agent = (choice?.agentComputer ? choice.agentComputer === machine.id : runsHere) ? choice?.agent : undefined;
+    const { runsHere, agent } = s
+      ? computerAssignment(s, slots.data, desktop ?? box!, view.desktops)
+      : { runsHere: false, agent: undefined };
     const active = runs.filter((r) => r.bot.id === bot.id);
     return { bot, agent, active, uses: runsHere || !!agent || active.length > 0 };
   });

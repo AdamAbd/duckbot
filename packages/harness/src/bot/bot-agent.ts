@@ -188,7 +188,7 @@ import { CodingRunManager, type RelayPort } from "../coding/manager";
 import { codingTools } from "../coding/tools";
 import { AgentChat, canChatOnDesktop } from "../turn/agent-chat";
 import { vendorGate } from "../coding/vendor-gate";
-import { agentPlace, assertAgentComputer } from "../computer/agent-place";
+import { agentPlace, assertAgentComputer, claimAgent } from "../computer/agent-place";
 import { ComputerExecutor } from "../computer/computer-executor";
 import { ComputerService } from "../computer/computer-service";
 import type { DesktopRelay } from "../relay/desktop-relay";
@@ -645,6 +645,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         const place = await agentPlace(this.env.DB, userId, id);
         return !!place && !place.disabledAgents.includes(agent);
       },
+      claimAgent: (id, agent) => claimAgent(this.env.DB, userId, id, agent),
       relay: async () => this.relayStub(),
       computer: {
         available: async (id) => (await (await computerOf(id))?.service.available()) ?? false,
