@@ -39,7 +39,7 @@ export function ActionDialog({
     secondaryAction ?? (primaryAction ? { label: "Cancel", disabled: locked, onAction: () => change(false) } : null);
   return (
     <Drawer open={open} onOpenChange={change}>
-      <DrawerContent>
+      <DrawerContent dismissable={!locked}>
         <DrawerHeader className="items-start gap-1">
           <View className="flex-row items-center gap-2">
             {media}

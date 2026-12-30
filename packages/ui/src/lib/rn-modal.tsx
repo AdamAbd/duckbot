@@ -91,7 +91,13 @@ export function ModalSurface({
           placement === "right" && "flex-row justify-end",
         )}
       >
-        <Pressable accessibilityLabel="Close" className="absolute inset-0" onPress={close} />
+        <Pressable
+          role="button"
+          disabled={!dismissable}
+          accessibilityLabel="Close"
+          className="absolute inset-0"
+          onPress={close}
+        />
         <View
           className={cn(
             "bg-popover",

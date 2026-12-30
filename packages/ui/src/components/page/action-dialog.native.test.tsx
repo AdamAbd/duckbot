@@ -31,6 +31,7 @@ it("shows the title, the content and the main action first, has no ×, and close
   );
   for (const text of ["Morning brief", "Every weekday at 09:00", "Next Run", "Could not start."])
     expect(screen.getByText(text)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Morning brief" })).toBeTruthy();
   // `Close` is the page behind the drawer.
   expect(names()).toEqual(["Close", "Run now", "Cancel"]);
   fireEvent.click(screen.getByRole("button", { name: "Run now" }));
@@ -51,6 +52,8 @@ it("waits for the answer while the main action shows Loading", () => {
       primaryAction={{ label: "Delete", loading: true, onAction: () => {} }}
     />,
   );
+  expect(screen.getByRole("button", { name: "Close" }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: /Delete/ }).getAttribute("aria-busy")).toBe("true");
   for (const button of screen.getAllByRole("button")) fireEvent.click(button);
   expect(onOpenChange).not.toHaveBeenCalled();
 });

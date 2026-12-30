@@ -58,7 +58,11 @@ export const Text = dom("span", (props) => ({
   ...press(props),
   "data-selectable": props.selectable ? "true" : undefined,
 }));
-export const Pressable = dom("button", press);
+export const Pressable = dom("button", (props) => ({
+  ...press(props),
+  // React Native gives aria-label priority over accessibilityLabel.
+  accessibilityLabel: props["aria-label"] ?? props.accessibilityLabel,
+}));
 export const TouchableOpacity = Pressable;
 /** The width of a view with pages: jsdom has no layout. */
 export const PAGE_WIDTH = 390;

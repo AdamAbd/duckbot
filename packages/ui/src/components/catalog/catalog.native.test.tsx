@@ -1,9 +1,37 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useLayoutEffect, useState } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
-vi.mock("react-native", () => import("../../test/rn-mock.native"));
+const motion = vi.hoisted(() => ({
+  start: vi.fn(),
+  stop: vi.fn(),
+  changed: (_reduce: boolean) => {},
+  initial: (_reduce: boolean) => {},
+}));
+vi.mock("react-native", async () => {
+  const rn = await import("../../test/rn-mock.native");
+  return {
+    ...rn,
+    View: ({ onLayout, ...props }: Record<string, unknown>) => {
+      useLayoutEffect(() => {
+        if (typeof onLayout === "function") onLayout({ nativeEvent: { layout: { width: 320 } } });
+      }, [onLayout]);
+      return <rn.View {...props} />;
+    },
+    AccessibilityInfo: {
+      isReduceMotionEnabled: () =>
+        new Promise<boolean>((resolve) => {
+          motion.initial = resolve;
+        }),
+      addEventListener: (_event: string, onChange: (reduce: boolean) => void) => {
+        motion.changed = onChange;
+        return { remove: vi.fn() };
+      },
+    },
+    Animated: { ...rn.Animated, loop: () => motion },
+  };
+});
 vi.mock("uniwind", () => import("../../test/native-mocks").then((m) => m.uniwind));
 vi.mock("lucide-react-native", () => import("../../test/native-mocks").then((m) => m.lucide));
 vi.mock("react-native-svg", () => import("../../test/native-mocks").then((m) => m.svg));
@@ -56,4 +84,36 @@ it("a card can open a page and have its own button", () => {
   fireEvent.click(screen.getByRole("button", { name: "Acme" }));
   expect(open).toHaveBeenCalledOnce();
   expect(connect).toHaveBeenCalledOnce();
+});
+
+it("exposes the selected category and gives each filter a 48 dp target", () => {
+  const choose = vi.fn();
+  render(
+    <Catalog
+      search=""
+      searchLabel="Search Apps"
+      onSearchChange={vi.fn()}
+      categories={[{ id: "email", label: "Email" }]}
+      category="email"
+      onCategoryChange={choose}
+    />,
+  );
+  const all = screen.getByRole("button", { name: "All" });
+  expect(all.getAttribute("aria-selected")).toBe("false");
+  expect(screen.getByRole("button", { name: "Email" }).getAttribute("aria-selected")).toBe("true");
+  expect(all.classList.contains("min-w-12")).toBe(true);
+  expect(all.parentElement!.classList.contains("py-2.5")).toBe(true);
+  fireEvent.click(all);
+  expect(choose).toHaveBeenCalledWith(null);
+});
+
+it("keeps reduced motion on when the earlier system answer arrives late", async () => {
+  render(<Catalog search="" searchLabel="Search Apps" onSearchChange={vi.fn()} names={[{ label: "Mail" }]} />);
+  act(() => motion.changed(true));
+  await act(async () => motion.initial(false));
+  expect(motion.start).not.toHaveBeenCalled();
+  act(() => motion.changed(false));
+  expect(motion.start).toHaveBeenCalledOnce();
+  act(() => motion.changed(true));
+  expect(motion.stop).toHaveBeenCalledOnce();
 });

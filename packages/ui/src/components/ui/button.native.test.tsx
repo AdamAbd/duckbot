@@ -53,8 +53,14 @@ it("locks at once and shows the spinner only after 0.3 s", () => {
 it("gives the 44 px dialog button its tones", () => {
   render(<ButtonAction tone="danger">Delete</ButtonAction>);
   const button = screen.getByRole("button", { name: "Delete" });
-  expect(button.className).toContain("h-11");
+  expect(button.className).toContain("min-h-11");
+  expect(screen.getByText("Delete").classList.contains("shrink")).toBe(true);
   expect(button.className).toContain("bg-destructive");
+});
+
+it("replaces the icon label with its Loading state", () => {
+  render(<Button size="icon" aria-label="Add" loading loadingLabel="Adding…" />);
+  expect(screen.getByRole("button", { name: "Adding…" }).getAttribute("aria-busy")).toBe("true");
 });
 
 it("tells an iOS screen reader about the new label", async () => {

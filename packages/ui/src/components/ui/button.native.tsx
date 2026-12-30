@@ -29,7 +29,7 @@ const buttonVariants = cva("shrink-0 flex-row items-center justify-center rounde
       xs: "h-6 gap-1 px-2",
       sm: "h-7 gap-1 px-2.5",
       lg: "h-9 gap-1.5 px-2.5",
-      action: "h-11 gap-1.5 px-3",
+      action: "min-h-11 gap-1.5 px-3",
       icon: "size-8",
       "icon-xs": "size-6",
       "icon-sm": "size-7",
@@ -89,7 +89,7 @@ function touchArea(size: ButtonSize) {
 function LabelStack({ rest, waiting }: { rest: ReactNode; waiting: ReactNode }) {
   const row = "flex-row items-center justify-center gap-1.5";
   return (
-    <View className="items-center justify-center">
+    <View className="shrink items-center justify-center">
       <View className={row}>{waiting}</View>
       <View aria-hidden className={cn(row, "h-0 overflow-hidden opacity-0")}>
         {rest}
@@ -145,7 +145,13 @@ function Button({
       </>
     );
   return (
-    <TextClassContext.Provider value={cn(buttonTextVariants({ variant }), grey && "text-muted-foreground")}>
+    <TextClassContext.Provider
+      value={cn(
+        buttonTextVariants({ variant }),
+        size === "action" && "shrink text-center",
+        grey && "text-muted-foreground",
+      )}
+    >
       <LucideProvider size={ICON_SIZE[size] ?? 16} color={ICON_COLOR[variant]} strokeWidth={2}>
         <Pressable
           role="button"
@@ -158,8 +164,9 @@ function Button({
             dimmed && (grey ? "border-transparent bg-track shadow-none" : "opacity-50"),
             className,
           )}
+          {...(typeof props["aria-pressed"] === "boolean" ? { "aria-selected": props["aria-pressed"] } : {})}
           {...(props as PressableProps)}
-          accessibilityLabel={label}
+          aria-label={label}
           {...(loading === undefined ? {} : { "aria-busy": loading, accessibilityLiveRegion: "polite" as const })}
         >
           {content}

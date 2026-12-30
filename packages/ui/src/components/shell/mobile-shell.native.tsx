@@ -50,8 +50,8 @@ export function MobileTabBar({ active, onNavigate, deskCount = 0, onSearch }: Mo
               hitSlop={TAB_TOUCH}
               onPress={() => onNavigate?.(id)}
               className={cn(
-                "h-11 flex-row items-center justify-center gap-2 rounded-full active:bg-accent",
-                selected ? "w-27 shrink bg-accent px-2" : "min-w-12 flex-1",
+                "h-11 min-w-12 flex-row items-center justify-center gap-2 rounded-full active:bg-accent",
+                selected ? "w-27 shrink bg-accent px-2" : "flex-1",
               )}
             >
               <View>

@@ -19,6 +19,7 @@ const toggleVariants = cva("flex-row items-center justify-center gap-1 rounded-c
 const TOGGLE_SLOP = { sm: 10, default: 8, lg: 6 };
 
 type ToggleProps = BoxProps & {
+  "aria-label"?: string;
   pressed?: boolean;
   defaultPressed?: boolean;
   onPressedChange?: unknown;
@@ -30,6 +31,7 @@ type ToggleProps = BoxProps & {
 function Toggle({
   className,
   children,
+  "aria-label": label,
   pressed,
   defaultPressed,
   onPressedChange,
@@ -42,7 +44,9 @@ function Toggle({
   return (
     <TextClassContext.Provider value="text-sm font-medium">
       <Pressable
-        aria-pressed={on}
+        role="button"
+        aria-label={label}
+        aria-selected={on}
         disabled={Boolean(disabled)}
         hitSlop={TOGGLE_SLOP[size ?? "default"]}
         onPress={() => {
