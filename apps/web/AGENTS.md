@@ -200,3 +200,10 @@ The service account must have `cloudmessaging.messages.create` on the Firebase p
 7. Remove the Worker principal from the service account to revoke access. Issued tokens can remain valid for one hour.
 
 Never store a private key or a development token in production.
+
+## Coding Agent switches
+
+Apply D1 migration `0018_agent_switches` before the Worker update.
+Each Desktop and Computer has its own `disabled_agents` column.
+Existing Coding Agents stay on.
+An earlier Worker ignores these switches.

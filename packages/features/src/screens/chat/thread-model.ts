@@ -141,7 +141,7 @@ export type TurnProblem =
   /** `vendor`: the provider that refused the key. Null for a Coding Agent, which has its own key. */
   | { kind: "model-key"; vendor: string | null }
   /** The computer of the Coding Agent. `backup`: a BYOK Model finished the Turn. */
-  | { kind: "agent-computer"; agent: CodingAgent | null; reason: "removed" | "changed"; backup: boolean }
+  | { kind: "agent-computer"; agent: CodingAgent | null; reason: "removed" | "changed" | "off"; backup: boolean }
   /** The sign-in of an App expired. The Bot can have finished the rest of the work. */
   | { kind: "app"; app: string; name: string }
   /** A custom MCP server gave no result. `server`: its id. */

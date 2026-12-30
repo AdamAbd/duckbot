@@ -69,6 +69,7 @@ export const desktops = sqliteTable(
     /** SHA-256 of the Ed25519 public key (hashes only in D1). */
     publicKeyHash: text("public_key_hash").notNull(),
     color: computerColor(),
+    disabledAgents: text("disabled_agents").default("{}").notNull(),
     customName: integer("custom_name", { mode: "boolean" }).notNull().default(false),
     pairedAt: integer("paired_at", { mode: "timestamp_ms" }).default(now).notNull(),
     revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
@@ -104,6 +105,7 @@ export const computers = sqliteTable(
     externalId: text("external_id").notNull(),
     name: text("name").notNull(),
     color: computerColor(),
+    disabledAgents: text("disabled_agents").default("{}").notNull(),
     status: text("status", { enum: ["running", "paused", "creating", "error"] }).notNull(),
     autoPauseMinutes: integer("auto_pause_minutes").default(30).notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).default(now).notNull(),

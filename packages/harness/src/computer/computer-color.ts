@@ -1,4 +1,5 @@
-import { ComputerColor, type EditComputer, type DesktopView } from "@duckbot/domain";
+import { disabledAgents } from "./agent-place";
+import { ComputerColor, type CodingAgent, type EditComputer, type DesktopView } from "@duckbot/domain";
 
 /**
  * The color of each Desktop and Computer, saved in D1. Both tables share the eight colors. A removed Desktop frees
@@ -20,6 +21,7 @@ export const freeColor = (user: `?${number}`) => `(
 )`;
 
 export interface SavedComputer {
+  disabledAgents: CodingAgent[];
   name: string;
   /** Absent: a color of a newer server version. */
   color: ComputerColor | undefined;
@@ -34,11 +36,17 @@ export async function savedComputers(db: D1Database, userId: string): Promise<Ma
     (
       await db
         .prepare(
-          `SELECT id, name, color, 'desktops' AS source, paired_at AS added FROM desktops WHERE user_id = ?1 AND revoked_at IS NULL
-           UNION ALL SELECT id, name, color, 'computers', created_at FROM computers WHERE user_id = ?1 ORDER BY added, id`,
+          `SELECT id, name, disabled_agents, color, 'desktops' AS source, paired_at AS added FROM desktops WHERE user_id = ?1 AND revoked_at IS NULL
+           UNION ALL SELECT id, name, disabled_agents, color, 'computers', created_at FROM computers WHERE user_id = ?1 ORDER BY added, id`,
         )
         .bind(userId)
-        .all<{ id: string; name: string; color: string | null; source: "desktops" | "computers" }>()
+        .all<{
+          id: string;
+          disabled_agents: string;
+          name: string;
+          color: string | null;
+          source: "desktops" | "computers";
+        }>()
     ).results;
   let rows = await read();
   const missing = rows.filter((row) => row.color === null);
@@ -50,7 +58,12 @@ export async function savedComputers(db: D1Database, userId: string): Promise<Ma
   }
   // Another request can have been first.
   if (missing.length > 0) rows = await read();
-  return new Map(rows.map(({ id, name, color }) => [id, { name, color: ComputerColor.safeParse(color).data }]));
+  return new Map(
+    rows.map(({ id, name, color, disabled_agents }) => [
+      id,
+      { name, disabledAgents: disabledAgents(disabled_agents), color: ComputerColor.safeParse(color).data },
+    ]),
+  );
 }
 
 /** Save both values together. A revoked Desktop cannot receive a change. */
