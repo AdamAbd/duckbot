@@ -414,8 +414,15 @@ describe("F3 screens (headless Chrome)", () => {
     b.waitText("in the last 30 days");
     expect(b.js<number>(bars)).toBe(30);
     shot("G20-usage-bots-30-days");
+    // The period text stays visible while Settings still has its desktop width.
     b.resize(390, 844);
+    b.waitFor(
+      `innerWidth === 390 && innerHeight === 844 &&
+       document.querySelector('[role="dialog"]')?.getBoundingClientRect().width === innerWidth &&
+       !!document.querySelector('[role="dialog"] button[aria-label="Back"]')`,
+    );
     b.waitText("in the last 30 days");
+    expect(b.js<number>(bars)).toBe(30);
     expect(b.js<boolean>(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
     shot("M17-usage-bots");
     b.resize(1440, 900);
