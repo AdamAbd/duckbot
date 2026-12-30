@@ -55,8 +55,10 @@ beforeAll(async () => {
   writeFileSync(original, "Keep me", { mode: 0o600 });
   if (out) mkdirSync(out, { recursive: true });
 });
-afterAll(() => {
+afterAll(async () => {
   daemon.close();
+  // The fake daemon saves the branch when its child exits. Keep the repository until then.
+  await poll(async () => !daemon.activeRuns().length, 5000);
   studio?.close();
   rmSync(repo, { recursive: true, force: true });
 });
