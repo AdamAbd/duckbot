@@ -73,9 +73,12 @@ export interface ComputerPort {
   /** The Computer executor (Instabox machine running), or null when no Computer is set up. */
   executor(
     computerId?: string,
+    pinnedFolder?: string,
   ): Promise<{ executor: CodingExecutor; computerId: string; name: string; folder: string | null } | null>;
   /** Name and base folder of the selected Computer (no wake). */
-  describe(computerId?: string): Promise<{ computerId: string; name: string; folder: string | null } | null>;
+  describe(
+    computerId?: string,
+  ): Promise<{ confirm?: () => Promise<void>; computerId: string; name: string; folder: string | null } | null>;
   /** True when a Computer exists and the key is in Vault (no wake). */
   available(computerId?: string): Promise<boolean>;
 }
@@ -325,8 +328,8 @@ export class CodingRunManager implements ExecutorSink {
     };
   }
 
-  private async computer(computerId?: string) {
-    const c = await this.d.computer.executor(computerId);
+  private async computer(computerId?: string, pinnedFolder?: string) {
+    const c = await this.d.computer.executor(computerId, pinnedFolder);
     if (!c) throw new ExecutorError("no_executor", "Set up a Computer or pair a Desktop first");
     return c;
   }
@@ -547,7 +550,9 @@ export class CodingRunManager implements ExecutorSink {
       let exec: CodingExecutor;
       if (executor === "desktop") exec = await this.desktopExecutor(desktop!.id);
       else {
-        const c = await this.computer(computer!.computerId);
+        await computer!.confirm?.();
+        if (!this.computerExecutors.has(runId)) return this.get(runId)!;
+        const c = await this.computer(computer!.computerId, computer!.folder ?? undefined);
         if (!this.computerExecutors.has(runId)) return this.get(runId)!;
         exec = c.executor;
         this.computerExecutors.set(runId, exec);

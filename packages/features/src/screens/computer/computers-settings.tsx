@@ -477,7 +477,7 @@ export function InstaboxSection({
           },
         ]}
       />
-      {view.computer && !detail ? (
+      {view.computer && !detail && !view.folders ? (
         <Box className="flex flex-col gap-1.5">
           <TextField
             id={`folder-${account}`}

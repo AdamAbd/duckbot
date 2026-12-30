@@ -274,10 +274,25 @@ export const SandboxFolder = z
 export function instaboxSecret(account = "PRIMARY") {
   return account === "PRIMARY" ? "INSTABOX_API_KEY" : "INSTABOX_API_KEY_" + SandboxAccount.parse(account);
 }
+export const ComputerFolders = z.array(z.object({ id: z.string(), path: SandboxFolder }));
+export type ComputerFolders = z.infer<typeof ComputerFolders>;
+
+/** A folder keeps its identity when its path changes. The first folder is the default. */
+export function selectedComputerFolder(folders: ComputerFolders, legacy?: string, id?: string) {
+  return folders.find((f) => f.id === (id ?? legacy)) ?? folders[0];
+}
+
+export function computerRunPath(botId: string, folder: string | null) {
+  const prefix = `~/duckbot/${botId.replace(/[^\w-]/g, "")}/`;
+  return folder?.startsWith(prefix) ? folder.slice(prefix.length) : null;
+}
+
 export const ComputerView = z.object({
   capabilities: ComputerCapabilities.optional(),
   account: SandboxAccount.optional(),
   folder: SandboxFolder.optional(),
+  folders: ComputerFolders.optional(),
+  legacyBotFolders: z.boolean().optional(),
   /** True when the Instabox API key is in Vault. */
   hasKey: z.boolean(),
   status: ComputerStatus,
@@ -336,7 +351,13 @@ export const CodingRunsQuery = z.object({
 
 export const ComputerAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("desktop-folder"), desktopId: Id, folder: z.string().min(1).max(1024) }),
-  z.object({ action: z.literal("folder"), account: SandboxAccount, folder: SandboxFolder }),
+  z.object({
+    action: z.literal("folder"),
+    account: SandboxAccount,
+    folder: SandboxFolder,
+    previous: SandboxFolder.optional(),
+  }),
+  z.object({ action: z.enum(["add-folder", "remove-folder"]), account: SandboxAccount, folder: SandboxFolder }),
   z.object({ account: SandboxAccount.optional(), action: z.enum(["create", "wake", "pause"]) }),
   /** `wake: false` checks only a Computer that runs: a start can cost money. */
   z.object({ account: SandboxAccount.optional(), action: z.literal("detect"), wake: z.boolean().optional() }),

@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { createFakeInstabox } from "../testing/m3/fake-instabox";
 import { expect, it, vi } from "vite-plus/test";
 import { ComputerExecutor } from "./computer-executor";
@@ -84,5 +84,41 @@ it.each([
     expect(done).toHaveBeenCalledExactlyOnceWith("terminal_test", expect.objectContaining({ status }));
   } finally {
     rmSync(fake.state.machines.get(machineId)!.home, { recursive: true, force: true });
+  }
+});
+
+it("refuses a symlink before creating a folder outside the Bot directory", async () => {
+  const fake = createFakeInstabox();
+  const client = new InstaboxClient({ apiKey: "fake", fetch: fake.fetch });
+  const { machineId } = await client.createMachine({ name: "test" });
+  const home = fake.state.machines.get(machineId)!.home;
+  try {
+    mkdirSync(home + "/duckbot/bot_1", { recursive: true });
+    symlinkSync(home, home + "/duckbot/bot_1/out");
+    const executor = new ComputerExecutor({
+      client,
+      machineId,
+      botId: "bot_1",
+      folder: "out/new",
+      sink: { done: async () => {}, output: async () => {}, permission: async () => {} },
+    });
+    await expect(
+      executor.start({
+        runId: "symlink",
+        kind: "terminal",
+        agent: null,
+        prompt: "echo ready",
+        mode: "interactive",
+        projectDir: null,
+        branch: null,
+        budgetSeconds: 30,
+        auth: "api_key",
+        secretEnv: {},
+        env: {},
+      }),
+    ).rejects.toMatchObject({ code: "folder_not_allowed" });
+    expect(existsSync(home + "/new")).toBe(false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
   }
 });

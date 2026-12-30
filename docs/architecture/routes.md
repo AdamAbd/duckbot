@@ -219,7 +219,7 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 - `?settings=computers&pair=desktop` — Desktop Pairing code entry dialog
 - `?settings=computers&add=cloud` — Connect Instabox with a BYOK Key. The page itself links an existing Computer
 - `?settings=computers&desktop=<id>` opens one Desktop. The User can stop a Run and see folders, Coding Agents, and information.
-- `?settings=computers&computer=<id>` opens one Computer. The page also has power and key controls. M39 adds `&edit=folder`.
+- `?settings=computers&computer=<id>` opens one Computer. The page has power and key controls. The User can add, change, or remove a folder here.
 - `?settings=computers&desktop=<id>&edit=name` — Name and color. It opens after Pairing and from the details. A Computer uses `&computer=<id>` ([M40](../roadmap/phase-3-cli.md))
 - `?settings=computers&desktop=<id>&remove=1` — Remove a computer. With active Runs, the button is `Stop Runs and remove`. A Computer uses `&computer=<id>`
 - `?settings=computers&desktop=<id>&add=folder` — Request a folder. `&allow=folder` confirms it on a trusted phone, and `&remove=folder` removes it ([M39](../roadmap/phase-3-cli.md))

@@ -43,6 +43,7 @@ export const BotSettings = z.object({
   /** Read-only list of Desktop folders allowed in the Desktop app. */
   desktopId: z.string().nullable().optional(),
   sandboxAccount: SandboxAccount.optional(),
+  sandboxFolderIds: z.record(SandboxAccount, z.string()).optional(),
   sandboxFolders: z.record(SandboxAccount, SandboxFolder).optional(),
   projectTask: z.string().optional(),
   projectFolders: z.record(z.string(), z.string()).optional(),

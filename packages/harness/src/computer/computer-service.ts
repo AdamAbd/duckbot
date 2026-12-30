@@ -1,11 +1,15 @@
 import {
   availableCapabilities,
   ComputerColor,
+  ComputerFolders,
+  selectedComputerFolder,
+  type ComputerAction,
   DEFAULT_COMPUTER_AUTO_PAUSE_MINUTES,
   type ComputerStatus,
   type ComputerView,
   type DetectedAgent,
 } from "@duckbot/domain";
+import { ExecutorError } from "../coding/executors";
 import { logEvent } from "../observability/log";
 import { freeColor } from "./computer-color";
 import { computerStatusOf, InstaboxClient, InstaboxError, isKeyRejected } from "./instabox";
@@ -31,6 +35,8 @@ export interface ComputerServiceDeps {
 }
 
 interface ComputerRow {
+  folders: string | null;
+  folder_revision: number;
   folder: string;
   id: string;
   external_id: string;
@@ -39,6 +45,14 @@ interface ComputerRow {
   status: string;
   auto_pause_minutes: number;
   created_at: number;
+}
+
+type FolderChange = Extract<ComputerAction, { action: "folder" | "add-folder" | "remove-folder" }>;
+type FolderUse = { name: string; paths: string[]; legacy?: string };
+
+function folderList(row: ComputerRow) {
+  const path = row.folder ?? "work";
+  return row.folders ? ComputerFolders.parse(JSON.parse(row.folders)) : [{ id: path, path }];
 }
 
 const TEMPLATES = ["universal", "agent-browser"];
@@ -92,9 +106,12 @@ export class ComputerService {
     const cached = await this.d.kv
       .get<{ agents: DetectedAgent[]; checkedAt: string }>(this.agentsKey(), "json")
       .catch(() => null);
+    const folders = row ? folderList(row) : [];
     return {
       account: this.d.account ?? "PRIMARY",
-      folder: row?.folder ?? "work",
+      folder: row ? folders[0]?.path : "work",
+      folders,
+      legacyBotFolders: !!row && !row.folders,
       hasKey: client !== null,
       capabilities: availableCapabilities(),
       status,
@@ -189,15 +206,55 @@ export class ComputerService {
     if (result.meta.changes === 0) throw new Error("[conflict] You already have a Computer");
   }
 
-  async setFolder(folder: string) {
+  /** Read the revision before the active Runs. A new Run must change it before launch. */
+  async editFolder(input: FolderChange, usage: (computerId: string, legacy: boolean) => Promise<FolderUse[]>) {
     const row = await this.row();
-    if (!row) throw new Error("[conflict] Link a Sandbox first");
-    await this.d.db
-      .prepare("UPDATE computers SET folder=?1 WHERE user_id=?2 AND id=?3")
-      .bind(folder, this.d.userId, row.id)
+    if (!row) throw new Error("[conflict] Link a Computer first");
+    const folders = folderList(row);
+    const bots = await usage(row.id, !row.folders);
+    // Before the first edit, a Bot can have its own Working folder outside the default.
+    if (!row.folders)
+      for (const { legacy } of bots) {
+        if (legacy && !folders.some((f) => f.path === legacy)) folders.push({ id: legacy, path: legacy });
+      }
+    const target =
+      input.action === "remove-folder"
+        ? input.folder
+        : input.action === "folder"
+          ? (input.previous ?? folders[0]?.path)
+          : undefined;
+    const check = (users: FolderUse[]) => {
+      if (!target) return;
+      const busy = users.find((b) => b.paths.some((path) => path === target || path.startsWith(target + "/")));
+      if (busy) throw new Error("[conflict] In use by " + busy.name + ". Stop the Run first.");
+    };
+    check(bots);
+    if (input.action !== "remove-folder" && folders.some((f) => f.path === input.folder))
+      throw new Error("[conflict] This folder is already in the list.");
+    if (target) {
+      const index = folders.findIndex((f) => f.path === target);
+      if (index === -1) throw new Error("[conflict] The folder changed. Refresh Computers.");
+      if (input.action === "remove-folder") folders.splice(index, 1);
+      else folders[index]!.path = input.folder;
+    } else folders.push({ id: crypto.randomUUID(), path: input.folder });
+    const result = await this.d.db
+      .prepare(
+        "UPDATE computers SET folder=?1, folders=?2, folder_revision=folder_revision+1 WHERE user_id=?3 AND id=?4 AND folder_revision=?5",
+      )
+      .bind(folders[0]?.path ?? "work", JSON.stringify(folders), this.d.userId, row.id, row.folder_revision)
       .run();
+    if (!result.meta.changes) {
+      check(await usage(row.id, false));
+      throw new Error("[conflict] A Run started or the folders changed. Refresh Computers.");
+    }
     return this.view(false);
   }
+
+  async folderId(path: string) {
+    const row = await this.row();
+    return row && folderList(row).find((f) => f.path === path)?.id;
+  }
+
   async wake(): Promise<ComputerView> {
     if (!(await this.ensureRunning())) throw new Error("[conflict] The Computer is not ready. Check its status.");
     return this.view(false);
@@ -256,9 +313,31 @@ export class ComputerService {
   }
 
   /** Name and folder of the Computer (no network call, no wake). */
-  async describe(): Promise<{ computerId: string; name: string; folder: string } | null> {
+  async describe(legacy?: string, id?: string) {
     const row = await this.row();
-    return row && { computerId: row.id, name: row.name, folder: row.folder ?? "work" };
+    if (!row) return null;
+    const folder = !row.folders && legacy ? legacy : selectedComputerFolder(folderList(row), legacy, id)?.path;
+    if (!folder) throw new ExecutorError("folder_not_allowed", "Add a folder to this Computer first.");
+    return {
+      computerId: row.id,
+      name: row.name,
+      folder,
+      // The Bot has already saved a starting Run. An edit either sees it, loses the revision
+      // check, or wins first. In that last case, never launch with the old list.
+      confirm: async () => {
+        const result = await this.d.db
+          .prepare(
+            "UPDATE computers SET folder_revision=folder_revision+1 WHERE user_id=?1 AND id=?2 AND folders IS ?3 AND folder=?4",
+          )
+          .bind(this.d.userId, row.id, row.folders, row.folder)
+          .run();
+        if (!result.meta.changes)
+          throw new ExecutorError(
+            "folder_not_allowed",
+            "The Computer folders changed. Check the folder and try again.",
+          );
+      },
+    };
   }
 
   /** A Computer exists and the key is saved (no network call, no wake). */
