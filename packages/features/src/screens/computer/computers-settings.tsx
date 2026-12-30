@@ -304,8 +304,14 @@ function DesktopSection({ desktop, onOpen }: { desktop: DesktopView; onOpen: Com
       description: presence,
       value: DESKTOP_SYSTEM[desktop.platform],
       actions: (
-        <Button variant="outline" size="sm" aria-label={`Remove ${desktop.name}`} onClick={() => setConfirm(true)}>
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`Remove ${desktop.name}`}
+          onClick={() => (onOpen ? onOpen({ desktop: desktop.id, remove: "1" }) : setConfirm(true))}
+        >
           Remove
+          {desktop.activeRuns ? " · Stops " + desktop.activeRuns + (desktop.activeRuns === 1 ? " Run" : " Runs") : ""}
         </Button>
       ),
     },

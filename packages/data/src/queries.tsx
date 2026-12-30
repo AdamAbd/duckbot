@@ -2250,6 +2250,8 @@ export function useActiveCodingRuns(bots: readonly string[]) {
   return useQueries({
     queries: bots.map((bot) => ({
       queryKey: [...queryKeys.codingRuns(bot), "active"],
+      // Computer removal needs a fresh list, including Runs waiting for Approval.
+      staleTime: 0,
       queryFn: async () => (await api.listCodingRuns(bot, "active")).runs,
       enabled: () => authAllowed && isAuthAllowed(qc),
       retry: resolveAuthRetry(qc, undefined),

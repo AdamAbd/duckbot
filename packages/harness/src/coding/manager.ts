@@ -347,6 +347,8 @@ export class CodingRunManager implements ExecutorSink {
       const relay = await this.d.relay();
       const desktopId = input.desktopId ?? (await relay.pickDesktop());
       desktop = desktopId ? await relay.getDesktop(desktopId) : null;
+      if (input.desktopId && !desktop && !input.allowFallback)
+        throw new ExecutorError("no_executor", "This Desktop was removed. Choose another computer.");
       const online = desktop?.presence === "online";
       if (online || (input.executor === "desktop" && !input.allowFallback))
         return { executor: "desktop", desktop, online };
@@ -360,6 +362,8 @@ export class CodingRunManager implements ExecutorSink {
     if (executor && online) return { executor, desktop };
     if (executor)
       throw new ExecutorError("offline", desktop ? `${desktop.name} is ${desktop.presence}` : "No Desktop is paired");
+    if (input.executor === "computer" || input.computerId)
+      throw new ExecutorError("no_executor", "This Computer is unavailable. Choose another computer or check its key.");
     throw new ExecutorError("no_executor", "No Desktop is online and no Computer is set up");
   }
 
@@ -560,6 +564,8 @@ export class CodingRunManager implements ExecutorSink {
         if (!this.computerExecutors.has(runId)) return this.get(runId)!;
         const c = await this.computer(computer!.computerId, computer!.folder ?? undefined);
         if (!this.computerExecutors.has(runId)) return this.get(runId)!;
+        if (c.computerId !== computer!.computerId)
+          throw new ExecutorError("no_executor", "This Computer was removed. Choose another computer.");
         exec = c.executor;
         this.computerExecutors.set(runId, exec);
         this.update(runId, {
@@ -568,6 +574,7 @@ export class CodingRunManager implements ExecutorSink {
           folder: computerFolder(this.d.botId, c.folder, projectDir),
         });
       }
+      if (!isCodingRunActive(this.row(runId)!.status)) return this.get(runId)!;
       const started = await exec.start({
         privateChat: input.privateChat,
         readOnly: input.readOnly,
@@ -591,6 +598,10 @@ export class CodingRunManager implements ExecutorSink {
       const requested = this.cancelling.get(runId);
       if (current && (requested || !isCodingRunActive(current.status))) {
         // Stop came while the executor started this Run: that cancel can be too early to stop it.
+        if (current.errorCode === "revoked") {
+          void exec.cancel(runId, "revoked").catch(() => logEvent("warn", "coding.cancel_failed", { runId }));
+          return this.get(runId)!;
+        }
         this.update(runId, { worktree: started.worktree });
         await exec
           .cancel(runId, requested ?? "user")
@@ -727,6 +738,7 @@ export class CodingRunManager implements ExecutorSink {
   ): Promise<"sent" | "had-answer" | "failed"> {
     try {
       const exec = await this.executorFor(run);
+      if (!isCodingRunActive(this.get(run.id)?.status ?? "failed")) return "failed";
       await exec.input(run.id, { type: "permission", requestId, decision });
       return "sent";
     } catch (error) {
@@ -788,6 +800,12 @@ export class CodingRunManager implements ExecutorSink {
       kind: "generic",
       background,
     });
+    // A stop during Approval creation must not put a closed Run back into waiting.
+    if (!isCodingRunActive(this.get(runId)?.status ?? "failed")) {
+      for (const id of this.d.approvals().denyPendingForRun(runId, "stop"))
+        this.d.broadcast("duckbot.approval-updated", { approvalId: id, status: "denied", runId });
+      return;
+    }
     this.d.db
       .insert(schema.codingPermissions)
       .values({ approvalId: approval.id, runId, requestId: req.requestId, answeredAt: null })
@@ -1046,6 +1064,25 @@ export class CodingRunManager implements ExecutorSink {
         await this.cancel(id, "revoked");
       }),
     );
+  }
+
+  /** Access has ended. Close every matching Run before asking any cloud process to stop. */
+  removeComputer(id: string): Promise<void>[] {
+    const stops: Promise<void>[] = [];
+    for (const run of this.active()) {
+      if (run.desktopId !== id && run.computerId !== id) continue;
+      const executor = this.computerExecutors.get(run.id);
+      this.finalize(
+        run.id,
+        { status: "cancelled", summary: "This computer was removed. Choose another computer." },
+        "revoked",
+      );
+      if (executor)
+        stops.push(
+          executor.cancel(run.id, "revoked").catch(() => logEvent("warn", "coding.cancel_failed", { runId: run.id })),
+        );
+    }
+    return stops;
   }
 
   hasActive(): boolean {
