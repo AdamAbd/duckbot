@@ -1,4 +1,4 @@
-import { setAgentEnabled, setAgentAdded } from "../computer/agent-place";
+import { assertAgentUnused, setAgentEnabled, setAgentAdded } from "../computer/agent-place";
 import { ComputerService } from "../computer/computer-service";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -200,6 +200,23 @@ const instead = (turn: { steps: { kind: string; output: string | null }[] }) =>
   turn.steps.some((s) => s.kind === "notice" && s.output?.includes('"instead":"codex"'));
 
 describe("The computer of a Model Slot", () => {
+  it("protects the new default Desktop when Main saves before removal reads the revision", async () => {
+    const t = await world();
+    await t.bot.updateSettings({ execution: "desktop", desktopId: null });
+    const snapshot = structuredClone(t.desktops);
+    t.desktops[0]!.presence = "offline";
+    await t.bot.setBrain({ agent: "codex" });
+    const remove = (target: DesktopView) =>
+      setAgentAdded(t.db, "user_1", target.id, "codex", false, async () => {
+        const slots = await t.hub.getModelSlots("agent-check");
+        const settings = await t.bot.getSettings("agent-check");
+        await assertAgentUnused("codex", target, slots, [{ name: "A", busy: false, settings }], async () => t.desktops);
+      });
+    await expect(remove(snapshot[1]!)).rejects.toThrow("Main model");
+    await remove(snapshot[0]!);
+    await t.bot.setBrain({ agent: "codex", agentComputer: B });
+  });
+
   it("refuses removal when a Run starts after the server reads this Bot", async () => {
     const t = await world();
     await expect(

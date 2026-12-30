@@ -1,8 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { botStub, hubStub, listBots, forEachBot } from "#/server/bots";
-import { agentNeedsDesktop, ComputerAction, computerAssignment, EditComputer, computerRunPath } from "@duckbot/domain";
+import { agentNeedsDesktop, ComputerAction, EditComputer, computerRunPath } from "@duckbot/domain";
 import { env } from "#/server/env";
-import { setAgentEnabled, setAgentAdded, editComputer, InstaboxError, isKeyRejected } from "@duckbot/harness";
+import {
+  assertAgentUnused,
+  setAgentEnabled,
+  setAgentAdded,
+  editComputer,
+  InstaboxError,
+  isKeyRejected,
+} from "@duckbot/harness";
 import { computerService, computersView, relayStub } from "#/server/desktops";
 import { apiError, json, parseBody, preflight, withUser } from "#/server/http";
 
@@ -47,15 +54,11 @@ export const Route = createFileRoute("/api/computers")({
               const slots = await (await hubStub(s.userId)).getModelSlots("agent-check");
               const uses = await forEachBot(s.userId, async (stub, bot) => {
                 const settings = await stub.getSettings("agent-check");
-                const choice = computerAssignment(settings, slots, source, view.desktops);
                 const runs = await stub.listCodingRuns("active");
                 const busy = runs.some((r) => r.agent === agent && (desktop ? r.desktopId : r.computerId) === id);
-                return { name: bot.name, busy, main: choice.agent === agent };
+                return { name: bot.name, busy, settings };
               });
-              const busy = uses.find((b) => b.busy);
-              if (busy) throw new Error("[conflict] Stop the Run of " + busy.name + " first.");
-              const main = uses.find((b) => b.main);
-              if (main) throw new Error("[conflict] Choose another Main model for " + main.name + " first.");
+              await assertAgentUnused(agent, source, slots, uses, () => relayStub(s.userId).listDesktops());
             });
             return json(await computerService(s.userId, box?.account).view(false));
           }
