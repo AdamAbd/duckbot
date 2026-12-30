@@ -154,8 +154,8 @@ function RecentOutput({
   if (failed) return <ErrorState error={failed.error} onRetry={() => failed.refetch()} />;
   return (
     <Button
-      size="sm"
-      variant="outline"
+      size="action"
+      className="rounded-full px-5"
       disabled={!last || lists.some((list) => list.isPending)}
       onClick={() => last && open({ bot: last.bot, runId: last.run.id })}
     >
@@ -205,6 +205,8 @@ function Details({
       )
       .map((run) => ({ bot: bots.data![i]!, run })),
   );
+  const headless = showOutput && box && !box.capabilities?.screenView;
+  const single = headless && runs.length === 1 ? runs[0] : undefined;
   const assignments = bots.data.map((bot, i) => {
     const s = settings[i]?.data;
     const { runsHere, agent } = s
@@ -302,12 +304,21 @@ function Details({
       {editing ? <NameColorDialog view={view} id={machine.id} onClose={() => onEdit(false)} /> : null}
       {box ? <InstaboxSection view={box} checks={0} retry={retry} onAddKey={() => setFix(true)} detail /> : null}
       {fix ? <InstaboxKeyDialog account={account} onClose={() => setFix(false)} /> : null}
-      {showOutput && box && !box.capabilities?.screenView ? (
+      {headless ? (
         <InlineEmpty
           title="This Computer has no screen"
           description="Your Bots can still run commands and use files."
           icon={<Icon as={Monitor} className="size-6" />}
         >
+          {single ? (
+            <Button
+              size="action"
+              className="rounded-full px-5"
+              onClick={() => setOutput({ bot: single.bot.slug, runId: single.run.id })}
+            >
+              See output
+            </Button>
+          ) : null}
           {!runs.length ? <RecentOutput bots={slugs} computerId={machine.id} open={setOutput} /> : null}
         </InlineEmpty>
       ) : null}
@@ -323,8 +334,12 @@ function Details({
                 description: bot.name,
                 actions: (
                   <Box className="flex flex-row flex-wrap items-center gap-2">
-                    {showOutput ? (
-                      <Button size="sm" variant="outline" onClick={() => setOutput({ bot: bot.slug, runId: run.id })}>
+                    {showOutput && !single ? (
+                      <Button
+                        size="sm"
+                        variant={headless ? "default" : "outline"}
+                        onClick={() => setOutput({ bot: bot.slug, runId: run.id })}
+                      >
                         See output
                       </Button>
                     ) : null}

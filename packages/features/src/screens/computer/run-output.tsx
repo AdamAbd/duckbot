@@ -1,6 +1,18 @@
-import { useLiveCodingRun, useStopCodingRun, type LiveStore } from "@duckbot/data";
+import { useBots, useLiveCodingRun, useStopCodingRun, type LiveStore } from "@duckbot/data";
 import { isCodingRunActive, type CodingOutputChunk } from "@duckbot/domain";
-import { Box, Button, Dialog, DialogContent, DialogDescription, DialogTitle, Text } from "@duckbot/ui";
+import {
+  Box,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DuckAvatar,
+  Icon,
+  Text,
+} from "@duckbot/ui";
+import { Minimize2 } from "lucide-react";
+import { botCharacter } from "../bots/contacts";
 import { Fragment, useEffect, useRef } from "react";
 import { useOneClick } from "./one-click";
 
@@ -50,7 +62,7 @@ function OutputRows({ rows }: { rows: CodingOutputChunk[] }) {
                 {next === row.seq - 1 ? `Row ${next} unavailable` : `Rows ${next}–${row.seq - 1} unavailable`}
               </Text>
             ) : null}
-            <Text as="pre" className="min-h-6 text-sm leading-6 [overflow-wrap:anywhere]">
+            <Text as="pre" className="min-h-7.5 text-sm leading-7.5 [overflow-wrap:anywhere]">
               {row.text ?? row.tool}
             </Text>
           </Fragment>
@@ -72,6 +84,7 @@ export function RunOutputDialog({
   onClose: () => void;
 }) {
   const { run, output, error, refetch } = useLiveCodingRun(bot, runId, store, true);
+  const owner = useBots().data?.find((item) => item.slug === bot);
   const stop = useStopCodingRun(bot);
   const send = useOneClick(stop);
   const updated = run?.endedAt ?? output.at(-1)?.at ?? run?.startedAt;
@@ -83,39 +96,79 @@ export function RunOutputDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="flex h-[85dvh] min-w-0 flex-col gap-0 overflow-hidden rounded-xl p-0 sm:max-w-[min(960px,95vw)]">
-        <Box className="px-6 py-3 pr-16">
-          <DialogTitle>Output</DialogTitle>
-          <DialogDescription className="truncate text-xs">{run?.title || run?.computerName || "Run"}</DialogDescription>
-        </Box>
-        <OutputRows rows={output} />
-        <Box className="flex flex-row flex-wrap items-center justify-between gap-2 px-6 py-3">
-          <Box role="status">
+      <DialogContent
+        showCloseButton={false}
+        className="flex h-dvh w-screen max-w-none flex-col gap-4 rounded-none bg-[#d4d3ce] p-3 sm:max-w-none sm:gap-5 sm:px-6 sm:py-5 dark:bg-background"
+      >
+        <Box className="flex shrink-0 flex-row items-center justify-between gap-3">
+          <Box className="flex h-12 min-w-0 max-w-[60%] flex-row items-center gap-2 rounded-full bg-popover pr-4 pl-2 shadow-sm">
+            <DuckAvatar character={botCharacter(owner)} size={32} />
+            <Box className="min-w-0">
+              <Text className="truncate text-sm font-medium">{owner?.name ?? bot}</Text>
+              <DialogDescription className="truncate text-xs">
+                {run?.title || run?.computerName || "Run"}
+              </DialogDescription>
+            </Box>
+          </Box>
+          <Box role="status" className="min-w-0 text-right">
             {run ? (
-              <Text className="text-sm">
+              <Text className="text-sm font-medium">
                 {statusNames[run.status]}
                 {run.exitCode !== null ? ` · Exit ${run.exitCode}` : ""}
               </Text>
             ) : error ? null : (
               <Text>Loading output…</Text>
             )}
-            {updated ? (
-              <Text className="text-xs text-muted-foreground">Last update · {new Date(updated).toLocaleString()}</Text>
+            {updated ? <Text className="text-xs">Last update · {new Date(updated).toLocaleString()}</Text> : null}
+          </Box>
+        </Box>
+        <Box className="flex min-h-0 w-full max-w-[960px] flex-1 flex-col self-center overflow-hidden rounded-xl bg-muted shadow-xl">
+          <Box className="relative flex h-9 shrink-0 flex-row items-center justify-center">
+            <Box className="absolute left-3.5 flex flex-row gap-1">
+              <Box className="size-2.5 rounded-full bg-foreground/20" />
+              <Box className="size-2.5 rounded-full bg-foreground/20" />
+              <Box className="size-2.5 rounded-full bg-foreground/20" />
+            </Box>
+            <DialogTitle className="text-muted-foreground">Output</DialogTitle>
+          </Box>
+          <OutputRows rows={output} />
+        </Box>
+        <Box className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 sm:pt-2 sm:pb-1">
+          <Box>
+            {error ? (
+              <Button variant="outline" size="sm" onClick={() => void refetch()}>
+                Retry output
+              </Button>
+            ) : null}
+            {active && (stop.error || stop.data?.stopped === false) ? (
+              <Text className="text-sm text-destructive">Could not stop this Run.</Text>
             ) : null}
           </Box>
-          {error ? (
-            <Button variant="outline" size="sm" onClick={() => void refetch()}>
-              Retry output
-            </Button>
-          ) : null}
-          {active && (stop.error || stop.data?.stopped === false) ? (
-            <Text className="text-sm text-destructive">Could not stop this Run.</Text>
-          ) : null}
-          {active ? (
-            <Button size="sm" loading={stop.isPending} loadingLabel="Stopping…" onClick={() => send(runId)}>
-              Stop
-            </Button>
-          ) : null}
+          <Box>
+            {active ? (
+              <Button
+                size="action"
+                className="min-w-[72px] rounded-full border-[3px] border-white px-4 shadow-lg"
+                loading={stop.isPending}
+                loadingLabel="Stopping…"
+                onClick={() => send(runId)}
+              >
+                Stop
+              </Button>
+            ) : null}
+          </Box>
+          <Button
+            variant="outline"
+            size="icon"
+            className="size-11 justify-self-end rounded-full shadow-lg"
+            aria-label="Close"
+            onClick={onClose}
+          >
+            <Icon as={Minimize2} />
+            <Text as="span" className="sr-only">
+              Close
+            </Text>
+          </Button>
         </Box>
       </DialogContent>
     </Dialog>
