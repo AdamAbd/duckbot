@@ -62,6 +62,20 @@ function show(detail: object, methods: Parameters<typeof fakeClient>[0] = {}, se
 const runNow = () => screen.findByRole("button", { name: "Run now" });
 
 describe("Routine details", () => {
+  it("shows the full copied prompt before review and keeps the Routine paused", async () => {
+    const prompt = "Check mail. " + "Details ".repeat(200) + "Send a report.";
+    const routine = { ...ROUTINE, status: "paused", prompt, reviewRequired: true };
+    const reviewRoutine = vi.fn(async () => ({ routine: { ...routine, reviewRequired: false }, runs: [], missed: [] }));
+    const runRoutineNow = vi.fn();
+    const navigate = show({ routine }, { reviewRoutine, runRoutineNow });
+    expect(await screen.findByText(prompt)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Approve prompt" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+    expect(reviewRoutine).toHaveBeenCalledWith(BOT.slug, routine.id, { prompt });
+    expect(runRoutineNow).not.toHaveBeenCalled();
+  });
+
   it("shows the schedule and the next local time across a daylight saving change", async () => {
     show({});
     expect(await screen.findByText("Every day at 07:00 · America/New_York")).toBeTruthy();

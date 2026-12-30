@@ -273,6 +273,7 @@ export const ConsentInfoQuery = z.object({
 });
 export { ActivityQuery };
 export const DreamNowResponse = z.object({ outcome: z.enum(["done", "skipped-empty", "off", "already", "run-limit"]) });
+export const ReviewRoutineInput = z.object({ prompt: z.string().min(1).max(4000) });
 export const RunRoutineResponse = z.object({ runId: z.string(), status: RunNowStatus });
 export const UsageQuery = z.object({ days: z.coerce.number().int().min(1).max(31).optional() });
 export const SuggestionsQuery = z.object({ trigger: SuggestionTrigger, q: z.string().max(64).optional() });
@@ -897,6 +898,13 @@ export const API = {
     body: undefined,
     response: RoutineDetail,
     summary: "One Routine with its recent Runs and Missed Runs.",
+  }),
+  reviewRoutine: route({
+    method: "POST",
+    path: "/api/bots/:bot/routines/:id",
+    body: ReviewRoutineInput,
+    response: RoutineDetail,
+    summary: "Approve the prompt of a copied Routine. Keep the Routine paused.",
   }),
   runRoutineNow: route({
     method: "POST",

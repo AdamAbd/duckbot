@@ -32,7 +32,6 @@ import { buildGatedTools, type GateDeps, type GateErrorCode } from "../permissio
 import { SecretLedger, toolOutputText } from "../permissions/redaction";
 import { currentModelTool } from "../tools/builtin";
 import type { HarnessTool, ToolRuntime } from "../tools/types";
-import { copyContext } from "./quotes";
 import { gatewayRefused } from "./ai-gateway";
 import { fileContent, type ChatFileStates, type ReadChatFile } from "./chat-files";
 import { PartsBuilder, toModelMessages, toolResultPart, secretRequestIdOf } from "./messages";
@@ -101,7 +100,7 @@ export interface TurnDeps {
   /** Persisted history, oldest first, including the new user message. */
   history: ReadonlyArray<Pick<ChatMessage, "role" | "parts" | "reactions">>;
   systemPrompts: string[];
-  copiedInstructions?: string;
+  sharedBotContext?: string;
   abortController: AbortController;
   /** Send one chunk to the Surfaces (the caller redacts and mirrors). */
   emit: (chunk: StreamChunk) => void;
@@ -498,7 +497,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
         if (m.role === "user" && typeof m.content === "string" && m.content.includes("[duckbot-files:v1]"))
           m.content = await expand(m.content, i >= unread);
       // Add this after file expansion. The maker cannot supply file references or a User request.
-      if (deps.copiedInstructions) messages.unshift({ role: "user", content: copyContext(deps.copiedInstructions) });
+      if (deps.sharedBotContext) messages.unshift({ role: "user", content: deps.sharedBotContext });
       const stream = chat({
         adapter: model.adapter,
         messages,

@@ -470,6 +470,7 @@ export type UpdateRoutineInput = z.infer<typeof UpdateRoutineInput>;
 
 /** A Routine as Surfaces show it (read-only: changes happen in chat). */
 export const RoutineView = Routine.extend({
+  reviewRequired: z.boolean().optional(),
   /** `Every weekday`. */
   cadence: z.string(),
 });

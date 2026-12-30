@@ -824,8 +824,10 @@ export class ChannelEngine {
       threadId: `channel:${channel.id}:${threadId}`,
       prompt: surfacePrompt(lines, { before: [reason, labels ? `Labels: ${labels}` : "", earlier] }),
       systemPrompt: [
-        `You are ${bot.name} in the Channel #${channel.name}${channel.description ? ` (${channel.description})` : ""}.`,
-        others.length > 0 ? `Other Bots here: ${others.map((o) => `${o.name} (@${o.slug})`).join(", ")}.` : "",
+        `You are ${bot.isCopy ? "a shared Bot" : bot.name} in the Channel #${channel.name}${channel.description ? ` (${channel.description})` : ""}.`,
+        others.length > 0
+          ? `Other Bots here: ${others.map((o) => (o.isCopy ? "a shared Bot" : `${o.name} (@${o.slug})`)).join(", ")}.`
+          : "",
         "Reply in this Thread with one short Markdown message, or reply NOTHING_TO_REPORT when you have nothing to add.",
         "Mention another Bot with @slug only when you need it to answer.",
       ]

@@ -540,6 +540,8 @@ export function createApiClient(options: ApiClientOptions) {
     // ---- Routines, Runs, Tasks ----
     listRoutines: (query: { bot?: string; from?: string; to?: string } = {}) => call("listRoutines", { query }),
     getRoutine: (bot: string, id: string) => call("getRoutine", { params: { bot, id } }),
+    reviewRoutine: (bot: string, id: string, body: RouteBody<"reviewRoutine">) =>
+      call("reviewRoutine", { params: { bot, id }, body }),
     runRoutineNow: (bot: string, id: string) => call("runRoutineNow", { params: { bot, id } }),
     resolveMissedRun: (bot: string, id: string, action: "run" | "skip") =>
       call("resolveMissedRun", { params: { bot, id }, body: { action } }),

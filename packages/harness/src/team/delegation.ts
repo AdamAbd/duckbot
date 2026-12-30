@@ -42,6 +42,7 @@ import {
  */
 
 export interface PeerBot {
+  isCopy?: boolean;
   id: string;
   slug: string;
   name: string;
