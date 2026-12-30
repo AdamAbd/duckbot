@@ -84,8 +84,16 @@ vi.mock("./db", () => ({
   },
 }));
 
-const { checkSkills, installSkill, listSkillUpdates, readSkillFile, removeSkill, reviewSkill, reviewSkillUpdate } =
-  await import("./skills");
+const {
+  checkSkills,
+  installSkill,
+  listSkillUpdates,
+  readSkillFile,
+  readSkillForShare,
+  removeSkill,
+  reviewSkill,
+  reviewSkillUpdate,
+} = await import("./skills");
 
 const OLD = "b".repeat(40);
 const NEW = "a".repeat(40);
@@ -167,6 +175,28 @@ describe("installed Skills", () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
+  it("reads full file text for the share check and rejects incomplete installations", async () => {
+    const script = " ".repeat(70_000) + "echo user@example.test";
+    r2.set("old/run.sh", script);
+    r2.set("old/docs.txt", "notes");
+    const files = [
+      { path: "SKILL.md", size: manifest("one").length, isScript: false },
+      { path: "run.sh", size: script.length, isScript: true },
+      { path: "docs.txt", size: 5, isScript: false },
+    ];
+    const row = { r2Prefix: "old/", files };
+    expect(await readSkillForShare(row)).toEqual({
+      manifest: manifest("one"),
+      additionalText: ["run.sh", script, "docs.txt", "notes"],
+    });
+    r2.delete("old/docs.txt");
+    expect((await readSkillForShare(row)).additionalText).toBeNull();
+    r2.set("old/docs.txt", "no");
+    expect((await readSkillForShare(row)).additionalText).toBeNull();
+    r2.delete("old/SKILL.md");
+    expect((await readSkillForShare(row)).manifest).toBeNull();
+  });
+
   it("uses the Chief of Staff even when the request selects another Bot", async () => {
     makeSkill.mockResolvedValue(null);
     await expect(reviewSkill("user_1", { source: "bot", bot: "other", task: "Write a report" })).rejects.toThrow(

@@ -6,6 +6,7 @@ export type ShareSource = Pick<Bot, "name" | "character"> & {
   instructions: string;
   skills: (Pick<Skill, "source" | "name" | "slug" | "repo" | "path" | "commitSha"> & {
     manifest: string | null;
+    additionalText: string[] | null;
   })[];
   routines: Pick<Routine, "title" | "prompt" | "schedule" | "timezone">[];
 };
@@ -52,7 +53,7 @@ export function reviewShare(source: ShareSource, values: string[], remove?: stri
     name: check("Name", source.name).slice(0, 80),
     character: source.character,
     instructions: check("Instructions", source.instructions).slice(0, 4000),
-    skills: source.skills.flatMap(({ source, name, slug, repo, path, commitSha, manifest }, index) => {
+    skills: source.skills.flatMap(({ source, name, slug, repo, path, commitSha, manifest, additionalText }, index) => {
       if (source !== "github" && source !== "skills.sh") {
         flag("Skills", "Private Skill", true);
         return [];
@@ -63,8 +64,12 @@ export function reviewShare(source: ShareSource, values: string[], remove?: stri
         flag(section, "Missing SKILL.md", true);
         return [];
       }
+      if (!additionalText) {
+        flag(section, "Missing Skill file", true);
+        return [];
+      }
       const skill = { source, name, slug, repo, path, commitSha };
-      for (const text of [...Object.values(skill), manifest]) check(section, text);
+      for (const text of [...Object.values(skill), manifest, ...additionalText]) check(section, text);
       return removals.has(section) ? [] : [skill];
     }),
     routines: source.routines.flatMap(({ title, prompt, schedule, timezone }, index) => {
