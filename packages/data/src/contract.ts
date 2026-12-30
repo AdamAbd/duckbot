@@ -10,6 +10,8 @@ import {
   AutoPairResponse,
   CodingRun,
   CodingRunDetail,
+  ScreenRequest,
+  ScreenReply,
   ComputerAction,
   EditComputer,
   ComputersView,
@@ -1734,6 +1736,13 @@ export const API = {
     body: EditComputer,
     response: Ok,
     summary: "Save the name and color of a Desktop or Computer.",
+  }),
+  screen: route({
+    method: "PUT",
+    path: "/api/computers",
+    body: ScreenRequest,
+    response: ScreenReply,
+    summary: "Open, refresh or disconnect a View only session.",
   }),
   computerAction: route({
     method: "POST",

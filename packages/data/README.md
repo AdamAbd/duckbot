@@ -155,6 +155,7 @@ M3 (Desktops, Computer, Coding Agents). Wire protocol of the Desktop daemon: `do
 | Client method | Route | Purpose |
 |---|---|---|
 | `getComputers` | `GET /api/computers` | Desktops (presence, detected Coding Agents, read-only folders) and the Computer (`?refresh=1` asks Instabox now). |
+| `screen` | `PUT /api/computers` | Use `issue`, `connect`, `frame`, or `disconnect` for the synthetic View only test. Keep grants and session keys in request bodies. Never save pictures or keys in the client cache. |
 | `computerAction` | `POST /api/computers` | Use `create`, `wake`, `pause`, or `detect` in `action`. Use `{ action: "attach", machine: "<name-or-id>" }` to link an existing Computer. For a Coding Agent switch, send `{ action: "agent", id, agent, enabled }`. Use the Desktop or Computer ID. Use `{ action: "add-agent", id, agent }` for an installed Coding Agent in `availableAgents`. Use `remove-agent` with the same fields to remove it from Duck Bot. To unlink a Computer, send `{ action: "remove", account, computerId }`. Its Runs stop. Its files stay at Instabox. For `add-folder`, `folder`, or `remove-folder`, send `account`, `computerId`, `folderRevision`, and `folder`. Changes and removals also need `folderId`. For a change, send the old path in `previous`. Refresh Computers after a conflict. |
 | `editComputer` | `PATCH /api/computers` | Save the name and color of a Desktop or Computer. Use `kind`, `id`, `name`, and `color`. |
 | `listDesktops` / `getDesktop` | `GET /api/desktops`, `GET /api/desktops/:desktopId` | Paired Desktops. |

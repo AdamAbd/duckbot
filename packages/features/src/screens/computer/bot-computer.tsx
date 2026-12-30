@@ -1,3 +1,4 @@
+import { OpenScreen } from "./screen-view";
 import { useBotSettings, useComputers, useModelSlots, useUpdateBotSettings } from "@duckbot/data";
 import {
   CODING_AGENT_LABELS,
@@ -158,6 +159,12 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
           })
         }
       />
+      {execution === "computer" &&
+      cloud?.computer &&
+      cloud.capabilities?.screenView &&
+      chosen.policy.levels.read === "allow" ? (
+        <OpenScreen bot={bot} targetId={cloud.computer.id} />
+      ) : null}
       {!hasComputer ? (
         <ListSection
           items={[

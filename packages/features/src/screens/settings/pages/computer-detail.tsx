@@ -1,3 +1,4 @@
+import { OpenScreen } from "../../computer/screen-view";
 import {
   useComputerAction,
   usePlatform,
@@ -206,6 +207,16 @@ function Details({
       )
       .map((run) => ({ bot: bots.data![i]!, run })),
   );
+  const screenBot = box?.capabilities?.screenView
+    ? bots.data.find((_, i) => {
+        const current = settings[i]?.data;
+        return (
+          current?.execution === "computer" &&
+          (current.sandboxAccount ?? "PRIMARY") === account &&
+          current.policy.levels.read === "allow"
+        );
+      })
+    : undefined;
   const headless = showOutput && box && !box.capabilities?.screenView;
   const single = headless && runs.length === 1 ? runs[0] : undefined;
   const outputAction = headless ? (
@@ -319,6 +330,7 @@ function Details({
       {editing ? <NameColorDialog view={view} id={machine.id} onClose={() => onEdit(false)} /> : null}
       {box ? <InstaboxSection view={box} checks={0} retry={retry} onAddKey={() => setFix(true)} detail /> : null}
       {fix ? <InstaboxKeyDialog account={account} onClose={() => setFix(false)} /> : null}
+      {screenBot ? <OpenScreen bot={screenBot.slug} targetId={machine.id} /> : null}
       {headless ? (
         <InlineEmpty
           title="This Computer has no screen"
