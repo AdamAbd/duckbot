@@ -27,7 +27,9 @@ vi.mock("./bots", () => ({
 vi.mock("@duckbot/harness", () => ({ logEvent: h.log }));
 const { d1, binding } = testD1();
 h.env.DB = binding;
-d1.exec("INSERT INTO user (id,name,email,email_verified,created_at,updated_at) VALUES ('one','A','a@example.com',1,1,1)");
+d1.exec(
+  "INSERT INTO user (id,name,email,email_verified,created_at,updated_at) VALUES ('one','A','a@example.com',1,1,1)",
+);
 const { handleScreen } = await import("./screen");
 const { withUser } = await import("./http");
 const route = "/api/computers";
