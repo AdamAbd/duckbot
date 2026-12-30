@@ -107,6 +107,10 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])("stops a Run on i
       status: 409,
     });
     await api.setBotBrain(COS, { agent: "codex", agentComputer: computerId });
+    // The API changes the Main model outside the window. Refresh its cached Bot settings before opening the panel.
+    const refresh = '[...document.querySelectorAll("button")].find(b=>b.innerText.trim()==="Refresh")';
+    await surface.js(`(${refresh}.click(),true)`);
+    await until(surface, "/Used by[\\s\\S]*Chief of Staff/.test(document.body.innerText)", 15000);
     await surface.go("/chat/" + COS + "?panel=profile&view=computers");
     const project = `document.querySelector('[aria-label="projects/shop"]')`;
     await until(surface, `document.body.innerText.includes("Folders on ") && !!${project}`, 15000);
