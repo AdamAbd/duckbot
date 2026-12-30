@@ -716,3 +716,41 @@ it("retries a failed Bot stop after unlinking, even after the User links another
   expect(alarms.size).toBe(0);
   expect(t.d1.prepare("SELECT id FROM computers ORDER BY id").all()).toEqual([{ id: "cmp_new" }, { id: "cmp_other" }]);
 });
+
+it("reports an unlink failure to the User and keeps one retry during a D1 outage", async () => {
+  const t = await world();
+  t.d1.exec(`INSERT INTO computers (id,user_id,provider,external_id,name,status,created_at)
+    VALUES ('cmp_old','user_1','instabox','m_1','box','running',1);
+    CREATE TRIGGER unavailable BEFORE DELETE ON computers BEGIN SELECT RAISE(ABORT, 'D1 unavailable'); END;`);
+  const alarms: { account: string; computerId: string }[] = [];
+  Object.assign(t.hub, {
+    schedule: async (_delay: number, _callback: string, job: (typeof alarms)[number]) => {
+      alarms.push(job);
+      return { id: crypto.randomUUID() };
+    },
+    cancelSchedule: async () => alarms.pop(),
+  });
+  await expect(t.hub.removeComputer("PRIMARY", "cmp_old")).rejects.toThrow("D1 unavailable");
+  expect(alarms).toHaveLength(1);
+  await t.hub.continueComputerRemoval(alarms.shift()!);
+  expect(alarms).toHaveLength(1);
+  t.d1.exec("DROP TRIGGER unavailable");
+  await t.hub.continueComputerRemoval(alarms.shift()!);
+  expect(alarms).toHaveLength(0);
+  expect(t.d1.prepare("SELECT id FROM computers").all()).toEqual([]);
+});
+
+it("accepts a path alone only on a legacy Computer and allows a reset after folder replacement", async () => {
+  const t = await world();
+  t.d1.exec(`INSERT INTO computers (id,user_id,provider,external_id,name,status,created_at,folder)
+    VALUES ('cmp_old','user_1','instabox','m_1','box','running',1,'shop')`);
+  const old = { sandboxAccount: "PRIMARY", sandboxFolder: "shop" };
+  expect((await t.bot.updateSettings(old)).sandboxFolderIds).toEqual({ PRIMARY: "shop" });
+  t.d1.exec(`UPDATE computers SET folders = '[{"id":"new","path":"shop"}]'`);
+  await expect(t.bot.updateSettings(old)).rejects.toThrow("Choose a folder");
+  expect((await t.bot.getSettings()).sandboxFolderIds).toEqual({ PRIMARY: "shop" });
+  expect(await t.bot.updateSettings({ ...old, sandboxFolder: null })).toMatchObject({
+    sandboxFolders: {},
+    sandboxFolderIds: {},
+  });
+});
