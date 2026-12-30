@@ -22,8 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 vi.setConfig({ testTimeout: 30_000 });
 import { ComputerExecutor } from "../computer/computer-executor";
 import { InstaboxClient } from "../computer/instabox";
-import { MemoryStore, redactLikelySecrets } from "../memory/memory-store";
-import { redactSecrets } from "../observability/log";
+import { MemoryStore } from "../memory/memory-store";
 import { SqliteMemoryIndex } from "../memory/vector-index";
 import { ApprovalStore } from "../permissions/approval-store";
 import { Proactivity } from "../proactivity/engine";
@@ -105,7 +104,15 @@ async function until<T>(fn: () => T | undefined | null | false, timeoutMs = 10_0
   }
 }
 
-function setup(options: { computer?: boolean; wake?: Promise<void>; policy?: Policy; allow?: boolean } = {}) {
+function setup(
+  options: {
+    vault?: () => Promise<string[]>;
+    computer?: boolean;
+    wake?: Promise<void>;
+    policy?: Policy;
+    allow?: boolean;
+  } = {},
+) {
   const sockets: MemSocket[] = [];
   const delivered: unknown[] = [];
   const usage: unknown[] = [];
@@ -224,7 +231,7 @@ function setup(options: { computer?: boolean; wake?: Promise<void>; policy?: Pol
         };
       },
     },
-    redact: (text) => redactLikelySecrets(redactSecrets(text, ["vault-test-canary"])),
+    redactionValues: options.vault ?? (async () => ["vault-test-canary"]),
     secretValue: async (name, url) => {
       expect(
         (name === "ANTHROPIC_API_KEY" && url === "https://api.anthropic.com/") ||
@@ -1212,6 +1219,74 @@ describe("M3 vendor policy (KV) and scheduling", () => {
     await t.manager.cancelAll("pause_all");
     expect((await t.manager.waitFor(slow.id)).status).toBe("cancelled");
     expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it("withholds legacy Run titles, summaries and output without verified redaction", () => {
+    const t = setup();
+    t.db
+      .insert(schema.codingRuns)
+      .values({
+        id: "run_legacy",
+        kind: "terminal",
+        executor: "computer",
+        mode: "interactive",
+        title: "legacy-canary",
+        summary: "legacy-canary",
+        status: "succeeded",
+        budgetSeconds: 30,
+        startedAt: 1,
+      })
+      .run();
+    t.db
+      .insert(schema.codingRunOutput)
+      .values({
+        runId: "run_legacy",
+        seq: 1,
+        type: "tool_call",
+        text: "legacy-canary",
+        tool: "legacy-canary",
+        at: 2,
+      })
+      .run();
+    expect(t.manager.detail("run_legacy")?.run.status).toBe("succeeded");
+    expect(
+      JSON.stringify([t.manager.list(), t.manager.detail("run_legacy"), t.manager.outputOf("run_legacy")]),
+    ).not.toContain("legacy-canary");
+  });
+
+  it("refuses a Turn Run when Vault cannot check every Secret", async () => {
+    const t = setup({
+      computer: true,
+      vault: async () => {
+        throw new Error("unavailable");
+      },
+    });
+    await expect(
+      t.manager.start({
+        kind: "terminal",
+        agent: null,
+        prompt: "echo vault-failure-canary",
+        mode: "interactive",
+        executor: "computer",
+        turnRunId: "turn_1",
+      }),
+    ).rejects.toThrow("Cannot check all Secret values");
+    expect(t.manager.list()).toEqual([]);
+    expect(t.events).toEqual([]);
+  });
+
+  it("redacts multiline Vault values in the title, stored rows and live events", async () => {
+    const t = setup({ computer: true, vault: async () => ["canary-first\ncanary-last"] });
+    const run = await t.manager.start({
+      kind: "terminal",
+      agent: null,
+      prompt: "echo 'canary-first\ncanary-last'",
+      mode: "interactive",
+      executor: "computer",
+    });
+    await t.manager.waitFor(run.id);
+    expect(t.manager.outputOf(run.id).map((row) => row.text)).toEqual(["[secret]", "[secret]"]);
+    expect(JSON.stringify([t.manager.detail(run.id), t.events])).not.toContain("canary-");
   });
 
   it("redacts Vault values from terminal output before storage and broadcast", async () => {

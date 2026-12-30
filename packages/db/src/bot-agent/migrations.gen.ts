@@ -57,5 +57,9 @@ export const migrations: DoMigration[] = [
   {
     "tag": "0013_trigger_account",
     "sql": "ALTER TABLE `triggers` ADD `account_id` text;"
+  },
+  {
+    "tag": "0014_run_output_redaction",
+    "sql": "ALTER TABLE `coding_runs` ADD `output_redacted` integer DEFAULT false NOT NULL;"
   }
 ];

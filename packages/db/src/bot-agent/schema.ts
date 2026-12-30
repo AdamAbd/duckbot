@@ -442,6 +442,8 @@ export const codingRuns = sqliteTable(
     exitCode: integer("exit_code"),
     errorCode: text("error_code"),
     budgetSeconds: integer("budget_seconds").notNull(),
+    /** Older Runs have no verified redaction of the title, summary and output. */
+    outputRedacted: integer("output_redacted", { mode: "boolean" }).default(false).notNull(),
     /** Last output seq stored (dedupe of daemon events). */
     lastSeq: integer("last_seq").default(0).notNull(),
     startedAt: ms("started_at").notNull(),

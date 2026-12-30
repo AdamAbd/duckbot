@@ -1,0 +1,1 @@
+ALTER TABLE `coding_runs` ADD `output_redacted` integer DEFAULT false NOT NULL;

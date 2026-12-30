@@ -335,6 +335,9 @@ On the web and Desktop, select `See output` in chat or in Settings → Computers
 The dialog shows redacted text for a Coding Agent, a terminal command, or a Skill script.
 It shows the Run status, the exit code when available, and the time of the last update.
 Select `Stop` to stop the Run. Closing the dialog keeps the Run active.
+Duck Bot checks all available Secret values in Vault before it starts a Run.
+If the check fails, Duck Bot does not start the Run.
+For older Runs without verified redaction, Duck Bot hides the title, summary and output.
 The server keeps the last 2,000 output rows. The dialog marks missing sequence numbers.
 A Desktop can also use a sequence number for a permission request or Run metadata.
 
