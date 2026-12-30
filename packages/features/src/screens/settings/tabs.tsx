@@ -32,6 +32,7 @@ import { AddProviderPage } from "./pages/add-provider";
 import { AgentsPage } from "./pages/agents";
 import { AppDetailsPage } from "./pages/app";
 import { AppsPage, ConnectedAppsPage } from "./pages/apps";
+import { SharedBotPreview } from "../bots/shared";
 import { BotsBar, YourBotPage, YourBotsPage } from "./pages/bots";
 import { CodingAgentPage } from "./pages/coding-agents";
 import { ComputerDetail } from "./pages/computer-detail";
@@ -297,6 +298,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     description: "Find your Bots and open a chat.",
     pages: [
       { title: "Your Bots", reads: ["q"], Page: YourBotsPage, BottomBar: BotsBar },
+      { when: { sharedBot: true }, title: "Bots", Page: SharedBotPreview },
       {
         when: { bot: true },
         title: "Your Bots",

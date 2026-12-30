@@ -1,5 +1,5 @@
-import { ApiError, useAddCopy, useSharedBot, type RouteResponse } from "@duckbot/data";
-import { appName } from "@duckbot/domain";
+import { ApiError, ShareId, useAddCopy, useSharedBot, type RouteResponse } from "@duckbot/data";
+import { appName, type SharedSkill } from "@duckbot/domain";
 import {
   ActionDialog,
   Box,
@@ -11,73 +11,72 @@ import {
   Input,
   ListCard,
   ListRow,
-  LogoTile,
   SectionHeader,
   Text,
   useIsMobile,
 } from "@duckbot/ui";
-import { ChevronLeft, Clock, ShieldCheck } from "lucide-react";
+import { Clock, Pencil, ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import { useRouteParams } from "../../app/route-frame";
-import { useNavigation } from "../../navigation";
+import { Redirect, useRouteParams } from "../../app/route-frame";
+import { homePath, useSession } from "../../app/session";
+import { useOverlayNavigation } from "../settings/navigation";
+import type { SettingsPageProps } from "../settings/settings-tab";
 import { appLogo } from "../settings/catalog";
+import { Logo } from "../settings/parts";
 
 export function SharedBotPage() {
   const { id = "" } = useRouteParams();
-  const nav = useNavigation();
+  const { me } = useSession();
+  return <Redirect to={homePath(me) + "?settings=bots&sharedBot=" + encodeURIComponent(id)} />;
+}
+
+export function SharedBotPreview({ params, open }: SettingsPageProps) {
+  const id = ShareId.safeParse(params["sharedBot"]);
+  if (!id.success) return <InlineEmpty title="This link is unavailable" description="Check the link and try again." />;
+  return <Preview key={id.data} id={id.data} back={() => open({})} />;
+}
+
+function Preview({ id, back }: { id: string; back: () => void }) {
   const query = useSharedBot(id);
-  const back = () => nav.navigate("/?settings=bots");
   const closed = query.error instanceof ApiError && query.error.status === 404;
+  if (query.isError) {
+    return (
+      <InlineEmpty
+        title={closed ? "This Bot is no longer shared" : "This link is unavailable"}
+        description={
+          closed ? "Ask the maker for a new link or pick another Bot." : "Check your connection and try again."
+        }
+      >
+        <Button onClick={closed ? back : () => void query.refetch()}>{closed ? "See all Bots" : "Try again"}</Button>
+      </InlineEmpty>
+    );
+  }
+  if (!query.data) return <Text>Opening link…</Text>;
   return (
-    <Box className="flex h-dvh flex-col items-center overflow-y-auto md:bg-muted/40 md:p-8">
-      <Box className="flex w-full max-w-xl shrink-0 flex-col gap-6 bg-background p-4 md:my-auto md:rounded-xl md:border md:p-6 md:shadow-sm">
-        {query.isError ? (
-          <InlineEmpty
-            title={closed ? "This Bot is no longer shared" : "This link is unavailable"}
-            description={
-              closed ? "Ask the maker for a new link or pick another Bot." : "Check your connection and try again."
-            }
-          >
-            <Button onClick={closed ? back : () => void query.refetch()}>
-              {closed ? "See all Bots" : "Try again"}
-            </Button>
-          </InlineEmpty>
-        ) : query.data ? (
-          <Details key={query.data.version} id={id} bot={query.data} back={back} refresh={() => void query.refetch()} />
-        ) : (
-          <Text>Opening link…</Text>
-        )}
-      </Box>
+    <Box className="flex flex-col gap-6 md:pt-1">
+      <Details key={query.data.version} id={id} bot={query.data} refresh={() => void query.refetch()} />
     </Box>
   );
 }
 
-function Details({
-  id,
-  bot,
-  back,
-  refresh,
-}: {
-  id: string;
-  bot: RouteResponse<"readShare">;
-  back: () => void;
-  refresh: () => void;
-}) {
+function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readShare">; refresh: () => void }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(bot.name);
   const narrow = useIsMobile();
-  const nav = useNavigation();
+  const nav = useOverlayNavigation();
+  const [editing, setEditing] = useState(false);
   const add = useAddCopy(id);
-  const button = <Button onClick={() => setOpen(true)}>Add Bot</Button>;
+  const button = (
+    <Button size={narrow ? "default" : "sm"} onClick={() => setOpen(true)}>
+      Add Bot
+    </Button>
+  );
   return (
     <>
-      <Button variant="ghost" className="self-start" onClick={back}>
-        <Icon as={ChevronLeft} />
-        Bots
-      </Button>
       <DetailHeader
         title={bot.name}
         description="Shared Bot"
+        className="[overflow-wrap:anywhere]"
         media={<DuckAvatar character={bot.character} size={60} />}
         action={narrow ? null : button}
       />
@@ -91,7 +90,7 @@ function Details({
             {bot.apps.map((app) => (
               <ListRow
                 key={app}
-                media={<LogoTile app={appLogo(app)} name={appName(app)} size={32} />}
+                media={<Logo app={appLogo(app)} name={appName(app)} />}
                 title={appName(app)}
                 description="You choose which account to allow."
               />
@@ -104,25 +103,24 @@ function Details({
           <SectionHeader title="Skills" />
           <ListCard>
             {bot.skills.map((skill) => (
-              <ListRow
-                key={skill.slug}
-                title={skill.name}
-                description={skill.repo + " · " + skill.commitSha.slice(0, 8)}
-              />
+              <SkillSource key={skill.slug} skill={skill} />
             ))}
           </ListCard>
         </Box>
       ) : null}
       {bot.routines.length ? (
         <Box className="flex flex-col gap-2">
-          <SectionHeader title="Routines" />
+          <SectionHeader
+            title="Routines"
+            action={<Text className="text-sm text-muted-foreground">Off until you turn them on</Text>}
+          />
           <ListCard>
             {bot.routines.map((routine, i) => (
               <ListRow
                 key={routine.title + i}
                 media={<Icon as={Clock} />}
                 title={routine.title}
-                description={routine.schedule + " · " + routine.timezone + " · Off"}
+                description={routine.schedule + " · " + routine.timezone}
               />
             ))}
           </ListCard>
@@ -155,29 +153,64 @@ function Details({
             ),
         }}
       >
-        <Box className="flex flex-row items-center gap-2">
-          <DuckAvatar character={bot.character} size={40} />
-          <Input
-            aria-label="Bot name"
-            className="min-w-0 flex-1"
-            maxLength={80}
-            value={name}
-            onChange={(e: { target: { value: string } }) => setName(e.target.value)}
-          />
-        </Box>
         <ListCard>
           <ListRow
-            title="Ask for changes"
-            description="You approve changes before the Bot makes them."
-            media={<Icon as={ShieldCheck} />}
+            media={<DuckAvatar character={bot.character} size={40} />}
+            title={
+              editing ? (
+                <Input
+                  autoFocus
+                  aria-label="Bot name"
+                  className="min-w-0 flex-1"
+                  maxLength={80}
+                  value={name}
+                  disabled={add.isPending}
+                  onChange={(e: { target: { value: string } }) => setName(e.target.value)}
+                />
+              ) : (
+                <Text className="text-sm font-medium [overflow-wrap:anywhere]">{name}</Text>
+              )
+            }
+            actions={
+              editing ? null : (
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Edit Bot name"
+                  disabled={add.isPending}
+                  onClick={() => setEditing(true)}
+                >
+                  <Icon as={Pencil} />
+                </Button>
+              )
+            }
           />
-          <ListRow
-            title="Routines are off"
-            description="Review Skills and allow Apps in chat."
-            media={<Icon as={Clock} />}
-          />
+          <ListRow title="Ask for changes" description="You approve changes first." media={<Icon as={ShieldCheck} />} />
+          <ListRow title="Routines are off" description="Turn them on later." media={<Icon as={Clock} />} />
         </ListCard>
       </ActionDialog>
     </>
+  );
+}
+
+function SkillSource({ skill }: { skill: SharedSkill }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <Box>
+      <ListRow
+        title={skill.name}
+        description={skill.repo + " · " + skill.commitSha.slice(0, 8)}
+        onSelect={() => setExpanded(!expanded)}
+        chevron
+      />
+      {expanded ? (
+        <Box className="flex flex-col gap-1 px-3.5 pb-3 text-sm [overflow-wrap:anywhere]">
+          <Text>{skill.source === "github" ? "GitHub" : "skills.sh"}</Text>
+          {skill.path ? <Text>{skill.path}</Text> : null}
+          <Text className="font-mono text-xs">{skill.commitSha}</Text>
+          <Text className="text-muted-foreground">This Skill stays off until you review and enable it.</Text>
+        </Box>
+      ) : null}
+    </Box>
   );
 }

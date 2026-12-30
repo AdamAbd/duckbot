@@ -28,7 +28,7 @@ export function BotSharing({ bot, open, setOpen }: { bot: Bot; open: boolean; se
   const link = state.data;
   if (link === undefined) return <NotReady queries={[state]} rows={1} />;
   async function copy(url: string) {
-    if (await copyText(url)) toast.success("Link copied");
+    if (await copyText(url)) toast.success("Link copied", { id: "sharing-" + bot.id });
     else toast.error("Could not copy the link.");
   }
   return (
@@ -57,7 +57,10 @@ export function BotSharing({ bot, open, setOpen }: { bot: Bot; open: boolean; se
             <ListRow
               media={<Icon as={X} className="size-4" />}
               title="Stop sharing"
-              onSelect={() => setOpen(true)}
+              onSelect={() => {
+                toast.dismiss("sharing-" + bot.id);
+                setOpen(true);
+              }}
               chevron
             />
           </>
@@ -136,7 +139,7 @@ function ShareDialog({
       const result = await api.changeShare(bot.slug, body.action !== "stop" && apps.length ? { ...body, apps } : body);
       if (cancelled.current) return;
       if (result.action === "saved") {
-        if (update) toast.success("Shared version updated");
+        if (update) toast.success("Shared version updated", { id: "sharing-" + bot.id });
         refresh();
         close();
         return;
