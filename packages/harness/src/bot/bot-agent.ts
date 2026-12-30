@@ -688,9 +688,9 @@ export class BotAgent extends Agent<HarnessEnv> {
             },
           };
         },
-        executor: async (id, pinnedFolder) => {
+        executor: async (id, pinnedFolder, wake) => {
           const computer = await computerOf(id);
-          const running = await computer?.service.ensureRunning();
+          const running = await computer?.service.ensureRunning(wake);
           if (!running) return null;
           const folder = pinnedFolder ?? running.folder;
           return {
@@ -4314,8 +4314,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       });
   }
 
-  hasActiveComputerRun(targetId: string): boolean {
-    return this.coding().blocksControl(targetId);
+  hasActiveComputerRun(targetId: string): Promise<boolean> {
+    return this.keepAliveWhile(() => this.coding().blocksControl(targetId));
   }
 
   async listCodingRuns(limit: number | "active" = 50, computerId?: string) {

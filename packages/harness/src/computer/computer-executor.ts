@@ -189,6 +189,26 @@ export class ComputerExecutor implements CodingExecutor {
     throw new ExecutorError("session_not_found", "This Run does not take input");
   }
 
+  async readExitCode(runId: string): Promise<number | null> {
+    if (!/^[\w-]+$/.test(runId)) return null;
+    // Stop can write an exit file itself. Check for a live process or process group too.
+    const result = await this.o.client.exec(this.o.machineId, {
+      cmd: [
+        "set -e",
+        `R=${this.base()}/runs/${runId}`,
+        'P=$(cat "$R.pid")',
+        'case "$P" in ""|*[!0-9]*|0) exit 1;; esac',
+        "S=$(ps -eo pid=,pgid=,stat=)",
+        `printf '%s\\n' "$S" | awk -v p="$P" '($1 == p || $2 == p) && $3 !~ /^Z/ {exit 1}'`,
+        'cat "$R.exit"',
+      ].join("\n"),
+      timeoutSeconds: 3,
+    });
+    if (result.exitCode !== 0 || result.timedOut || result.truncated) return null;
+    const code = result.stdout.trim();
+    return /^\d{1,3}$/.test(code) && Number(code) <= 255 ? Number(code) : null;
+  }
+
   async cancel(runId: string, reason: "user" | "pause_all" | "budget" | "revoked"): Promise<void> {
     const a = this.active.get(runId);
     if (a) a.cancelled = reason;

@@ -79,6 +79,7 @@ export interface CodingExecutor {
     runId: string,
     input: { type: "message"; text: string } | { type: "permission"; requestId: string; decision: PermissionDecision },
   ): Promise<void>;
+  readExitCode?(runId: string): Promise<number | null>;
   cancel(runId: string, reason: "user" | "pause_all" | "budget" | "revoked"): Promise<void>;
 }
 
