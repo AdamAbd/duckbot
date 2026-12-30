@@ -5,6 +5,7 @@ import { ChatListScreen } from "./app/app-page";
 import type { ComponentType } from "react";
 import { ErrorScreen, HomeRedirect, NotFoundScreen, RouteFrame, type FeatureRoute } from "./app/route-frame";
 import { matchPattern, useNavigation } from "./navigation";
+import { adminRoutes } from "./screens/admin";
 import { SignInScreen, SignUpScreen } from "./screens/auth/auth-screen";
 import { ResetPasswordScreen } from "./screens/auth/reset-password-screen";
 import { ChatScreen } from "./screens/chat/chat-screen";
@@ -37,6 +38,7 @@ export const featureRoutes: ReadonlyArray<FeatureRoute> = [
   { path: "/reset-password", access: "public", title: "Reset password", component: ResetPasswordScreen },
   { path: "/chat", access: "user", component: (PLATFORM as string) === "native" ? ChatListScreen : HomeRedirect },
   { path: "/chat/$bot", access: "user", component: ChatScreen },
+  ...adminRoutes,
   ...deskRoutes,
   ...routinesRoutes,
   ...tasksRoutes,

@@ -1,4 +1,4 @@
-import { Bell, ChevronDown, LogOut, User } from "lucide-react";
+import { Bell, ChevronDown, ShieldCheck, LogOut, User } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import {
   DropdownMenu,
@@ -17,6 +17,7 @@ export function UserMenu({
   email,
   initials,
   picture,
+  onAdmin,
   onAccount,
   onNotifications,
   onLogOut,
@@ -56,6 +57,11 @@ export function UserMenu({
             <Bell />
             Notifications
           </DropdownMenuItem>
+          {onAdmin ? (
+            <DropdownMenuItem onSelect={onAdmin}>
+              <ShieldCheck /> Admin
+            </DropdownMenuItem>
+          ) : null}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onLogOut}>

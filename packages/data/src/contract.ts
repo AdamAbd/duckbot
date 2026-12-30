@@ -211,6 +211,7 @@ export const MeResponse = z.object({
   hasModelKey: z.boolean(),
   /** This server has `Delete account`. */
   canDeleteAccount: z.boolean().optional(),
+  canAdmin: z.literal(true).optional(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 

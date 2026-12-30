@@ -98,7 +98,7 @@ The part of the Sidebar, and of the mobile page Chats, with all Bots, Groups, an
 *Do not use*: History, all chats
 
 **User Menu**
-The small menu opened from the User avatar and name at the bottom of the Sidebar. It shows the User name, email, `Account`, `Notifications`, and `Log out`. On mobile, the avatar opens the Settings list.
+The small menu opened from the User avatar and name at the bottom of the Sidebar. It shows the User name, email, `Account`, `Notifications`, and `Log out`. Only the service owner also sees `Admin` on web and Desktop. On mobile, the avatar opens the Settings list.
 *Do not use*: Profile menu, Account popover
 
 **Top Bar**

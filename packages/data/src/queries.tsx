@@ -223,11 +223,12 @@ function useAuthQuery<
   });
 }
 
-export function useMe() {
+export function useMe(fresh = false) {
   const api = useApiClient();
   return useQuery({
     queryKey: queryKeys.me,
     queryFn: () => api.me(),
+    ...(fresh ? { refetchOnMount: "always" as const } : {}),
     retry: false,
     // Without a network, the start fails at once and does not load forever.
     networkMode: "always",

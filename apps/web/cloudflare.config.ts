@@ -182,6 +182,7 @@ export default defineConfig(({ mode }) => {
           ? { ACCOUNT_EMAIL: bindings.sendEmail({ allowedSenderAddresses: [ACCOUNT_EMAIL_FROM] }) }
           : {}),
 
+        ADMIN_OWNER_ID: bindings.text(isProduction ? (process.env.ADMIN_OWNER_ID ?? "") : local("ADMIN_OWNER_ID")),
         DISABLED_COMPUTER_CAPABILITIES: bindings.text(
           isProduction ? (process.env.DISABLED_COMPUTER_CAPABILITIES ?? "") : local("DISABLED_COMPUTER_CAPABILITIES"),
         ),

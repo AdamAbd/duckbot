@@ -37,8 +37,19 @@ function errorDocument(status: 404 | 500, request: Request) {
   });
 }
 
-export async function servePage(request: Request, handle: () => Response | Promise<Response>) {
+export async function servePage(
+  request: Request,
+  handle: () => Response | Promise<Response>,
+  checkOwner?: (request: Request) => Promise<boolean>,
+) {
   const path = new URL(request.url).pathname;
+  // Check the entire namespace before the router can select a handler or redirect.
+  const segments = path
+    .replace(/%([a-f0-9]{2})/gi, (_match, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
+    .split("/")
+    .filter(Boolean);
+  const admin = /^(?:api\/)?admin(?:\/|$)/i.test(segments.join("/"));
+  if (admin && !(await checkOwner?.(request))) return errorDocument(404, request);
   const head = request.method === "HEAD";
   if ((!head && request.method !== "GET") || path.startsWith("/api/") || path.startsWith("/_server/")) return handle();
   if (path === "/500") return errorDocument(500, request);

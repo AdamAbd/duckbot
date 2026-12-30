@@ -1,6 +1,7 @@
 import { accountPictureId, ThemeChoice, UpdateAccountInput, type SendWith, type User } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { eq } from "drizzle-orm";
+import { isOwner } from "#/server/admin";
 import { accountDeletionOn } from "#/server/account-deletion";
 import { advancedMode } from "#/server/advanced-mode";
 import type { SessionInfo } from "#/server/auth";
@@ -60,6 +61,7 @@ export const Route = createFileRoute("/api/me")({
               user: await toUser(s.user, row),
               bots,
               hasModelKey: state.hasModelKey,
+              ...(isOwner(s.userId) ? { canAdmin: true } : {}),
               canDeleteAccount: accountDeletionOn(),
             });
           },
