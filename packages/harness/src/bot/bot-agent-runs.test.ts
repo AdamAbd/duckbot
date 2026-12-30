@@ -5235,6 +5235,51 @@ describe("Apps, Skills and folders of one Bot", () => {
     expect(t.mcpCalls).toHaveLength(1);
   });
 
+  it("loads instructions only after / and explains how to run a script on a Computer", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.skills.set("weekly-report", {
+      name: "Weekly report",
+      r2_prefix: "skill/",
+      files: JSON.stringify([{ path: "run.sh", isScript: true }]),
+    });
+    t.files.set("skill/SKILL.md", () => ({ body: "Write five lines.", mime: "text/markdown" }));
+    await runOf(t, bot, "Write my weekly report");
+    expect(t.prompts.at(-1)).not.toContain("Write five lines.");
+
+    await runOf(t, bot, "/weekly-report now");
+    const prompt = t.prompts.at(-1);
+    expect(prompt).toContain("Write five lines.");
+    expect(prompt).toContain("run_skill_script");
+    expect(prompt).toContain("skill=weekly-report");
+    expect(prompt).toContain("execute");
+    expect(prompt).toContain("Approval");
+    expect(prompt).toContain("no Computer is available");
+    expect(prompt).not.toContain("scripts cannot run yet");
+  });
+
+  it("reports an unavailable Computer after Approval even with an online Desktop", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.desktops.push({ id: "dsk_1", presence: "online", folders: [] });
+    t.skills.set("weekly-report", {
+      name: "Weekly report",
+      r2_prefix: "skill/",
+      files: JSON.stringify([{ path: "run.sh", isScript: true }]),
+    });
+    t.files.set("skill/SKILL.md", () => ({ body: "Write five lines.", mime: "text/markdown" }));
+    const read = vi.fn(() => ({ body: "# inert", mime: "text/plain" }));
+    t.files.set("skill/run.sh", read);
+    t.obey.call = { name: "run_skill_script", input: { skill: "weekly-report", script: "run.sh" } };
+    send(bot, "run_1", "main", "/weekly-report now");
+    const approval = await waitingApproval(bot);
+    expect(approval.actionClass).toBe("execute");
+    expect(read).not.toHaveBeenCalled();
+    await bot.resolveApproval(approval.id, true);
+    await continued(t);
+    expect(JSON.stringify(t.seen.at(-1)!.at(-1))).toContain("This Computer is unavailable");
+  });
+
   it.each(["deny", "replace"])("requires Approval for the exact upload under Act freely (%s)", async (choice) => {
     const t = setup();
     const bot = t.boot();
@@ -5252,6 +5297,7 @@ describe("Apps, Skills and folders of one Bot", () => {
     send(bot, "run_1", "main", "Run the script");
     const approval = await waitingApproval(bot);
     expect(approval.toolName).toBe("run_skill_script");
+    expect(approval.actionClass).toBe("execute");
     expect(approval.input).toMatchObject({ skill: "local", script: "run.sh", version: "a".repeat(40) });
     if (choice === "replace") t.skills.get("local")!.commit_sha = "b".repeat(40);
     await bot.resolveApproval(approval.id, choice === "replace");
