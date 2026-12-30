@@ -71,6 +71,7 @@ pub struct BridgeStatus {
     pub folders: Vec<AllowedFolder>,
     pub active_runs: usize,
     pub api_origin: String,
+    /// Highest local version. The relay reports the version of the current connection.
     pub protocol: u32,
 }
 
