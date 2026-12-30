@@ -151,7 +151,8 @@ It does not have the `sendDefaultPii` option. The earlier plan used that option.
 
 ### Current state
 
-`/api/health` always returns `ok: true`. It does not check D1, KV, or Durable Objects.
+`/api/health` keeps `ok: true` for the existing monitor. It checks D1 migration records and reports the installation configuration.
+[M10](./phase-3.md#m10--install-on-cloudflare-and-connect) does not test access to KV or Durable Objects.
 Existing tests check redaction in the harness. No test covers an external monitoring tool.
 
 ### Scope
