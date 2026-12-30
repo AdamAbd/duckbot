@@ -95,6 +95,7 @@ export interface CodingDeps {
   policy: () => Policy;
   /** Auto-Review of one action (Background Model). It can throw: then the User answers. */
   review: (action: ReviewAction, userRequest: string) => Promise<boolean>;
+  agentEnabled: (id: string, agent: CodingAgent) => Promise<boolean>;
   relay: () => Promise<RelayPort>;
   computer: ComputerPort;
   /** BYOK value for a Desktop Run (Vault, host-bound). Throws when missing. */
@@ -503,6 +504,11 @@ export class CodingRunManager implements ExecutorSink {
     const computer = executor === "computer" ? await this.d.computer.describe(input.computerId) : null;
     if (executor === "computer" && !computer)
       throw new ExecutorError("no_executor", "Set up a Computer or pair a Desktop first");
+    if (agent) {
+      const id = desktop?.id ?? computer?.computerId;
+      if (!id || !(await this.d.agentEnabled(id, agent)))
+        throw new ExecutorError("auth_not_allowed", "This coding agent is off. Choose another coding agent.");
+    }
     // `Pause all Runs` or Stop of the turn came during the checks above. No `await` between this check and the insert.
     if (this.stops !== stops || input.signal?.aborted)
       throw new ExecutorError("cancelled", "Stopped before the Run started");

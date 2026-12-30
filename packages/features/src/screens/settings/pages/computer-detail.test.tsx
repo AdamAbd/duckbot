@@ -7,7 +7,7 @@ import { BOT, MemoryNavigation, NOW, Providers, fakeClient, stubDom } from "../t
 beforeAll(stubDom);
 afterEach(cleanup);
 
-function open(search: string, presence = "online", waking = false) {
+function open(search: string, presence = "online", waking = false, installed = false) {
   const href = { current: "" };
   const stopCodingRun = vi.fn(async () => ({ stopped: true }));
   const desktop = {
@@ -19,10 +19,11 @@ function open(search: string, presence = "online", waking = false) {
     lastSeenAt: NOW,
     presence,
     folders: [{ name: "Site", path: "/home/projects/site" }],
-    agents: [],
+    agents: installed ? [{ agent: "codex", login: "signed_in", installed: true }] : [],
   };
   const run = {
     id: "run_1",
+    agent: "codex",
     executor: "desktop",
     desktopId: desktop.id,
     title: "Check links",
@@ -30,10 +31,13 @@ function open(search: string, presence = "online", waking = false) {
     folder: "/home/projects/site/src",
   };
   const editComputer = vi.fn(async () => ({}));
+  const computerAction = vi.fn(async () => ({}));
   const client = fakeClient({
+    computerAction,
+    getModelSlots: async () => ({ main: null, backup: null, background: null, agent: "codex", agentComputer: "dsk_1" }),
     editComputer,
     listBots: async () => [BOT],
-    getBotSettings: async () => ({ execution: "desktop", desktopId: desktop.id }),
+    getBotSettings: async () => ({ brain: {}, execution: "desktop", desktopId: desktop.id }),
     listCodingRuns: async () => ({
       runs: [
         { ...run, id: "other", desktopId: "dsk_2", title: "Other" },
@@ -75,7 +79,7 @@ function open(search: string, presence = "online", waking = false) {
       </MemoryNavigation>
     </Providers>,
   );
-  return { href, stopCodingRun, editComputer };
+  return { href, stopCodingRun, editComputer, computerAction };
 }
 
 it("shows only this Desktop’s active Runs and releases a folder after Stop", async () => {
@@ -167,4 +171,20 @@ it("lists the Runs of this computer and returns to details on Cancel", async () 
   expect(screen.queryByText(/Other|Failed/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(href.current).toBe("/desk?settings=computers&desktop=dsk_1"));
+});
+
+it("keeps a running Bot in the confirmation and opens the options for this computer", async () => {
+  const { href, computerAction, stopCodingRun } = open("&desktop=dsk_1", "online", false, true);
+  const control = await screen.findByRole("switch", { name: "Codex" });
+  await waitFor(() => expect(control.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(control);
+  expect(await screen.findByText("Finishes its Run first")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Keep on" }));
+  expect(computerAction).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "Codex details" }));
+  fireEvent.click(await screen.findByText("Model and effort"));
+  await waitFor(() => expect(href.current).toContain("settings=models"));
+  expect(href.current).toContain("agent=codex");
+  expect(href.current).toContain("computer=dsk_1");
+  expect(stopCodingRun).not.toHaveBeenCalled();
 });

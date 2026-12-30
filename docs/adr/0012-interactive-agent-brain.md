@@ -25,6 +25,9 @@ Changed on 29 December 2026 for [M36](../roadmap/phase-3-models.md#computer-of-a
 - The Model Slot saves the Coding Agent and its computer, for all Bots or for one Bot.
 - A Run starts only on that computer. Duck Bot never selects a different one.
 - The server checks that the computer belongs to the User, when it saves the slot and when a Run starts.
+- The User can turn off a Coding Agent on one computer. Active Runs continue.
+- Check the switch before each new Run. If it is off, ask the User to select another Coding Agent.
+- Do not use failover for this choice. Do not send the previous message again.
 - If that computer is offline or not in the account, the order of the BYOK Models above applies.
 - A slot without a computer uses `Runs on` in the Bot Panel, as before. Duck Bot does not add a computer to it.
 - A project folder belongs to one computer. On a different computer, the Coding Agent uses the folder that the User saved for that computer, or the private Bot folder.

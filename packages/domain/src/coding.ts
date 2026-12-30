@@ -270,6 +270,7 @@ export const DesktopView = z.object({
   folders: z.array(AllowedFolder),
   defaultFolder: z.string().optional(),
   foldersUpdatedAt: Timestamp.nullable(),
+  disabledAgents: z.array(CodingAgent).optional(),
   agents: z.array(DetectedAgent),
   agentsCheckedAt: Timestamp.nullable(),
   activeRuns: z.number().int().min(0),
@@ -322,6 +323,7 @@ export const ComputerView = z.object({
     })
     .nullable(),
   /** Coding Agents found on the Computer (`agents.detect` equivalent). */
+  disabledAgents: z.array(CodingAgent).optional(),
   agents: z.array(DetectedAgent).default([]),
   checkedAt: Timestamp.nullable(),
 });
@@ -365,6 +367,7 @@ export const CodingRunsQuery = z.object({
 
 export const ComputerAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("remove"), account: SandboxAccount, computerId: Id }),
+  z.object({ action: z.literal("agent"), id: Id, agent: CodingAgent, enabled: z.boolean() }),
   z.object({ action: z.literal("desktop-folder"), desktopId: Id, folder: z.string().min(1).max(1024) }),
   z.object({
     action: z.literal("folder"),

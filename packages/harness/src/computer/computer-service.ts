@@ -11,6 +11,7 @@ import {
 } from "@duckbot/domain";
 import { ExecutorError } from "../coding/executors";
 import { logEvent } from "../observability/log";
+import { disabledAgents } from "./agent-place";
 import { freeColor } from "./computer-color";
 import { computerStatusOf, InstaboxClient, InstaboxError, isKeyRejected } from "./instabox";
 import { detectScript, parseDetect } from "../coding/vendors";
@@ -35,6 +36,7 @@ export interface ComputerServiceDeps {
 }
 
 interface ComputerRow {
+  disabled_agents: string;
   folders: string | null;
   folder_revision: number;
   folder: string;
@@ -139,6 +141,7 @@ export class ComputerService {
             createdAt: new Date(row.created_at).toISOString(),
           }
         : null,
+      disabledAgents: disabledAgents(row?.disabled_agents),
       agents: cached?.agents ?? [],
       checkedAt: cached?.checkedAt ?? null,
     };

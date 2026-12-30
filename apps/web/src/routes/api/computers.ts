@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { botStub, listBots, forEachBot } from "#/server/bots";
 import { ComputerAction, EditComputer, computerRunPath } from "@duckbot/domain";
 import { env } from "#/server/env";
-import { editComputer, InstaboxError, isKeyRejected } from "@duckbot/harness";
+import { setAgentEnabled, editComputer, InstaboxError, isKeyRejected } from "@duckbot/harness";
 import { computerService, computersView, relayStub } from "#/server/desktops";
 import { apiError, json, parseBody, preflight, withUser } from "#/server/http";
 
@@ -28,6 +28,10 @@ export const Route = createFileRoute("/api/computers")({
         withUser(request, "/api/computers", async (s) => {
           const input = await parseBody(request, ComputerAction);
           if (input instanceof Response) return input;
+          if (input.action === "agent") {
+            await setAgentEnabled(env.DB, s.userId, input.id, input.agent, input.enabled);
+            return json(await computerService(s.userId).view(false));
+          }
           if (input.action === "desktop-folder") {
             if (!(await relayStub(s.userId).setDefaultFolder(input.desktopId, input.folder)))
               return apiError("forbidden", "Allow this folder in Desktop first.");

@@ -50,7 +50,6 @@ import {
   instaboxSecret,
   interactiveBrain,
   settingsOnComputer,
-  type AgentPlace,
   type CodingAgent,
   withSavedComputer,
   modelKey,
@@ -264,10 +263,13 @@ interface UnreadSecretAnswer extends SecretAnswer {
   origin: RunOrigin;
 }
 
-/** The User selected a project, and the Coding Agent now runs on a different computer. */
-class ComputerChangedError extends Error {
-  constructor(readonly agent: CodingAgent | null) {
-    super("The computer changed. Choose the project again.");
+/** A project changed computers or the User turned off its Coding Agent. Ask for a choice. */
+class ComputerChoiceError extends Error {
+  constructor(
+    readonly agent: CodingAgent | null,
+    readonly reason: "changed" | "off" = "changed",
+  ) {
+    super(reason === "off" ? "Choose another coding agent." : "The computer changed. Choose the project again.");
   }
 }
 
@@ -638,6 +640,10 @@ export class BotAgent extends Agent<HarnessEnv> {
       approvals: () => this.approvals(),
       policy: () => this.settings().policy,
       review: (action, userRequest) => this.autoReview(this.settings(), action, userRequest),
+      agentEnabled: async (id, agent) => {
+        const place = await agentPlace(this.env.DB, userId, id);
+        return !!place && !place.disabledAgents.includes(agent);
+      },
       relay: async () => this.relayStub(),
       computer: {
         available: async (id) => (await (await computerOf(id))?.service.available()) ?? false,
@@ -1058,8 +1064,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         },
       });
     } catch (error) {
-      if (error instanceof ComputerChangedError) {
-        active.problem = { code: "agent_computer", agent: error.agent, reason: "changed" };
+      if (error instanceof ComputerChoiceError) {
+        active.problem = { code: "agent_computer", agent: error.agent, reason: error.reason };
         this.emit(active, {
           type: EventType.RUN_ERROR,
           runId: active.runId,
@@ -2300,7 +2306,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const brain = resolveBrain(slots, settings.brain);
     const { agent, agentComputer, claude, codex } = interactiveBrain(slots, settings.brain);
     // The slot decides where its Coding Agent runs. Without a computer in the slot, `Runs on` does, as before M36.
-    let place: AgentPlace | "removed" | "unknown" | null = null;
+    let place: Awaited<ReturnType<typeof agentPlace>> | "removed" | "unknown" = null;
     if (agentComputer && origin === "user") {
       place = await agentPlace(this.env.DB, this.ids.userId, agentComputer).then(
         (found) => found ?? "removed",
@@ -2315,12 +2321,28 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (place && typeof place === "object") Object.assign(settings, settingsOnComputer(settings, place));
     if (project) {
       if (lost || settings.execution !== "desktop" || (settings.desktopId && settings.desktopId !== project.desktopId))
-        throw new ComputerChangedError(agent ?? null);
+        throw new ComputerChoiceError(agent ?? null);
       if (project.folder !== settings.workingFolder) settings.projectTask = project.task;
       settings.desktopId = project.desktopId;
       settings.workingFolder = project.folder || null;
     }
     if (place === "removed") noComputer();
+    // Turning off a Coding Agent is an explicit choice. Never use a BYOK Model for this message.
+    if (agent && origin === "user" && !lost) {
+      if (place && typeof place === "object") {
+        if (place.disabledAgents.includes(agent)) throw new ComputerChoiceError(agent, "off");
+      } else if (settings.execution === "desktop") {
+        const id = settings.desktopId ?? (await this.relayStub().pickDesktop());
+        if (id) {
+          settings.desktopId = id;
+          if ((await agentPlace(this.env.DB, this.ids.userId, id))?.disabledAgents.includes(agent))
+            throw new ComputerChoiceError(agent, "off");
+        }
+      } else if (settings.execution === "computer") {
+        const view = await this.computerService(settings.sandboxAccount).view(false);
+        if (view.disabledAgents?.includes(agent)) throw new ComputerChoiceError(agent, "off");
+      }
+    }
     if (
       agent &&
       !lost &&

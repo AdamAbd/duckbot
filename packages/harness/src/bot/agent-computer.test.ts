@@ -1,3 +1,4 @@
+import { setAgentEnabled } from "../computer/agent-place";
 import { ComputerService } from "../computer/computer-service";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -105,7 +106,7 @@ const desktop = (id: string, folders: string[] = []): DesktopView => ({
   activeRuns: 0,
 });
 
-async function world() {
+async function world(beforeFinish?: Promise<void>) {
   const { d1, binding } = fakeD1();
   for (const user of ["user_1", "user_2"])
     d1.exec(`INSERT INTO user (id, name, email, email_verified, created_at, updated_at)
@@ -125,14 +126,14 @@ async function world() {
     remember: async () => undefined,
     startSession: async (_bot: string, desktopId: string, payload: { runId: string }) => {
       sessions.push({ desktopId, payload });
-      setTimeout(
-        () =>
-          void bot.codingRunEvent({
-            name: "session.done",
-            desktopId,
-            payload: { runId: payload.runId, seq: 1, status: "succeeded", summary: "Done" },
-          } as never),
-      );
+      setTimeout(async () => {
+        await beforeFinish;
+        await bot.codingRunEvent({
+          name: "session.done",
+          desktopId,
+          payload: { runId: payload.runId, seq: 1, status: "succeeded", summary: "Done" },
+        } as never);
+      });
       return { ok: true, payload: { worktree: "/w", branch: "" } };
     },
   };
@@ -181,7 +182,7 @@ async function world() {
       { timeout: 10_000 },
     );
   };
-  return { d1, desktops, sessions, hub, bot, saveSlots, ask, kv };
+  return { db: env.DB, d1, desktops, sessions, hub, bot, saveSlots, ask, kv };
 }
 
 beforeEach(() => {
@@ -197,6 +198,76 @@ const instead = (turn: { steps: { kind: string; output: string | null }[] }) =>
   turn.steps.some((s) => s.kind === "notice" && s.output?.includes('"instead":"codex"'));
 
 describe("The computer of a Model Slot", () => {
+  it("asks for a choice when this Coding Agent is off, even when its Desktop is offline", async () => {
+    const t = await world();
+    const choice = { agent: "codex", agentComputer: A } as const;
+    await t.bot.setBrain(choice);
+    await expect(setAgentEnabled(t.db, "user_1", OTHER_USER, "codex", false)).rejects.toThrow("account");
+    await setAgentEnabled(t.db, "user_1", A, "codex", false);
+    t.desktops[0]!.presence = "offline";
+    const turn = await t.ask();
+    expect(turn).toMatchObject({
+      status: "failed",
+      problem: { code: "agent_computer", agent: "codex", reason: "off" },
+    });
+    expect(instead(turn)).toBe(false);
+    t.desktops[0]!.presence = "online";
+    await expect(
+      t.bot.startCodingRun({
+        agent: "codex",
+        desktopId: A,
+        auth: "local_login",
+        projectDir: "/a/app",
+        prompt: "Check",
+      }),
+    ).rejects.toThrow("off");
+    await t.bot.setBrain({ ...choice, agentComputer: B });
+    await t.ask();
+    await expect(t.bot.setBrain(choice)).rejects.toThrow("off");
+    await setAgentEnabled(t.db, "user_1", A, "codex", true);
+    await t.bot.setBrain(choice);
+    await t.ask();
+    expect(t.sessions.map((s) => s.desktopId)).toEqual([B, A]);
+  });
+
+  it("lets the active Run finish and blocks only the next one", async () => {
+    let done!: () => void;
+    const t = await world(
+      new Promise<void>((resolve) => {
+        done = resolve;
+      }),
+    );
+    await t.saveSlots({ ...SLOTS, agent: "codex", agentComputer: A });
+    const turn = t.ask();
+    try {
+      await vi.waitFor(async () => expect(await t.bot.listCodingRuns("active")).toHaveLength(1));
+      await setAgentEnabled(t.db, "user_1", A, "codex", false);
+    } finally {
+      done();
+    }
+    expect((await turn).status).toBe("done");
+    expect((await t.ask()).problem).toEqual({ code: "agent_computer", agent: "codex", reason: "off" });
+    expect(t.sessions).toHaveLength(1);
+    expect(await t.bot.listCodingRuns()).toMatchObject([{ status: "succeeded" }]);
+  });
+
+  it("checks a global slot without a computer before and after Approval", async () => {
+    const t = await world();
+    await t.bot.updateSettings({ execution: "desktop", desktopId: B });
+    await t.saveSlots({ ...SLOTS, agent: "codex" });
+    await t.bot.updatePolicy({ preset: "ask-for-changes" });
+    expect((await t.ask()).status).toBe("waiting");
+    await setAgentEnabled(t.db, "user_1", B, "codex", false);
+    const [approval] = await t.bot.listApprovals("pending");
+    await t.bot.resolveApproval(approval!.id, true);
+    await vi.waitFor(async () =>
+      expect((await t.bot.listTurns("main")).every((turn) => !["working", "waiting"].includes(turn.status))).toBe(true),
+    );
+    expect((await t.ask()).problem).toEqual({ code: "agent_computer", agent: "codex", reason: "off" });
+    expect(t.sessions).toEqual([]);
+    expect(await t.bot.listCodingRuns()).toEqual([]);
+  });
+
   it("saves the Coding Agent and its computer, for all Bots and for one Bot, and runs only there", async () => {
     const t = await world();
     // `Runs on` has Duck Bot cloud. The first online Desktop is A.
@@ -389,6 +460,14 @@ describe("The computer of a Model Slot", () => {
     await t.ask();
     // The newest Run is first.
     expect((await t.bot.listCodingRuns()).map((r) => r.computerId)).toEqual(["cmp_PRIMARY", "cmp_SECOND"]);
+    // A choice on the same Computer stays off when the User changes a different switch.
+    await setAgentEnabled(t.db, "user_1", "cmp_PRIMARY", "codex", false);
+    await setAgentEnabled(t.db, "user_1", "cmp_PRIMARY", "claude-code", false);
+    await setAgentEnabled(t.db, "user_1", "cmp_PRIMARY", "claude-code", true);
+    expect((await t.ask()).problem).toEqual({ code: "agent_computer", agent: "codex", reason: "off" });
+    await expect(t.bot.startCodingRun({ agent: "codex", executor: "computer", prompt: "Check" })).rejects.toThrow(
+      "off",
+    );
     // The User removes the second account.
     await t.saveSlots({ ...SLOTS, agent: "codex", agentComputer: "cmp_SECOND" });
     await expect(t.bot.setBrain({ agent: "agy", agentComputer: "cmp_SECOND" })).rejects.toThrow("needs a Desktop");

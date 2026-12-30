@@ -127,6 +127,13 @@
       "when": 1798605693150,
       "tag": "0017_desktop_custom_name",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798606863421,
+      "tag": "0018_agent_switches",
+      "breakpoints": true
     }
   ]
 }

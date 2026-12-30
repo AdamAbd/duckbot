@@ -231,6 +231,7 @@ function agentRow(
     media: <Logo app={AGENT_LOGOS[agent]} name={AGENT_NAMES[agent]} />,
     title: AGENT_NAMES[agent],
   };
+  if (availability === "Off") return { ...base, description: "Off" };
   if (!found?.installed) return { ...base, description: "Not installed" };
   if (agent === "claude-code")
     return {
@@ -329,7 +330,13 @@ function DesktopSection({ desktop, onOpen }: { desktop: DesktopView; onOpen: Com
     ...AGENT_ORDER.map((a) =>
       agentRow(
         desktop.id,
-        desktop.presence === "online" ? "Ready" : desktop.presence === "asleep" ? "Asleep" : "Offline",
+        desktop.disabledAgents?.includes(a)
+          ? "Off"
+          : desktop.presence === "online"
+            ? "Ready"
+            : desktop.presence === "asleep"
+              ? "Asleep"
+              : "Offline",
         a,
         desktop.agents.find((x) => x.agent === a),
         () => {
@@ -580,13 +587,15 @@ export function InstaboxSection({
             ...view.agents.map((item) => ({
               id: item.agent,
               title: AGENT_NAMES[item.agent],
-              description: !item.installed
-                ? "Not installed"
-                : item.login === "signed_in"
-                  ? "Signed in"
-                  : item.login === "signed_out"
-                    ? "Not signed in"
-                    : "Installed",
+              description: view.disabledAgents?.includes(item.agent)
+                ? "Off"
+                : !item.installed
+                  ? "Not installed"
+                  : item.login === "signed_in"
+                    ? "Signed in"
+                    : item.login === "signed_out"
+                      ? "Not signed in"
+                      : "Installed",
             })),
           ]}
         />
