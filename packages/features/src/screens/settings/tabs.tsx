@@ -607,13 +607,13 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       {
         when: { desktop: true },
         reads: ["edit", "remove"],
-        title: "Desktop",
+        title: "Computers",
         Page: ComputerDetail,
       },
       {
         when: { computer: true },
         reads: ["edit", "remove"],
-        title: "Cloud computer",
+        title: "Computers",
         Page: ComputerDetail,
       },
       {

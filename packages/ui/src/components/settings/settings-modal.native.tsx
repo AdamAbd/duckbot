@@ -138,15 +138,16 @@ export function SettingsModal({
           </Text>
           {page && action ? (
             <Button
-              variant={actionVariant ?? "outline"}
-              size="sm"
+              variant={actionVariant === "icon" ? "ghost" : (actionVariant ?? "outline")}
+              size={actionVariant === "icon" ? "icon-sm" : "sm"}
+              {...(actionVariant === "icon" ? { "aria-label": action.label } : {})}
               onPress={action.onAction}
               disabled={action.disabled}
               loading={action.loading}
               loadingLabel={action.loadingLabel}
             >
               {action.media}
-              {action.label}
+              {actionVariant === "icon" ? null : action.label}
             </Button>
           ) : (
             <View className="size-11" />

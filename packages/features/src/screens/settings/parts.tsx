@@ -259,6 +259,7 @@ export function TextField({
   autoFocus,
   inputMode,
   action,
+  leading,
   onChange,
   onBlur,
   onEnter,
@@ -275,12 +276,14 @@ export function TextField({
   inputMode?: "url" | "email";
   /** A button beside the field. */
   action?: ReactNode;
+  leading?: ReactNode;
   onChange: (value: string) => void;
   onBlur?: () => void;
   onEnter?: () => void;
 }) {
+  const Control = leading ? InputGroupInput : Input;
   const input = (
-    <Input
+    <Control
       id={id}
       aria-label={name}
       autoFocus={autoFocus}
@@ -297,7 +300,12 @@ export function TextField({
   return (
     <Field data-invalid={error ? true : undefined}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      {action ? (
+      {leading ? (
+        <InputGroup>
+          <InputGroupAddon>{leading}</InputGroupAddon>
+          {input}
+        </InputGroup>
+      ) : action ? (
         <Box className="flex flex-row items-center gap-2">
           {input}
           {action}
