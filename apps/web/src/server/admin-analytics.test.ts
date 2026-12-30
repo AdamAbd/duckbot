@@ -155,3 +155,22 @@ it("retries a longer outage with a content-free alarm and respects account remov
   expect(d1.prepare("SELECT * FROM admin_activity").all()).toEqual([]);
   expect(d1.prepare("SELECT * FROM admin_runs").all()).toEqual([]);
 });
+
+it("counts the first addition across versions and only feature use by active Users", async () => {
+  const { d1, binding } = analyticsD1();
+  d1.exec(`INSERT INTO user(id,name,email) VALUES('u','A','a@example.test'),('v','B','b@example.test');
+ INSERT INTO admin_activity VALUES('u','2026-12-29'),('v','2026-12-10');
+ INSERT INTO admin_features VALUES('u','2026-12-30','Skills'),('v','2026-12-30','Skills');
+ INSERT INTO skill_catalog(id,repo,path,commit_sha,status,revision,metadata) VALUES
+ ('old','acme/tools','files','a','off',1,'{"name":"Files"}'),('new','acme/tools','files','b','live',1,'{"name":"Files"}');
+ INSERT INTO admin_skill_events(user_id,catalog_id,action,date) VALUES
+ ('u','old','added','2026-12-10'),('u','new','added','2026-12-29'),('v','new','added','2026-12-30');`);
+  const db = binding as unknown as D1Database;
+  const now = Date.parse("2026-12-30T12:00Z");
+  const week = await adminAnalytics(db, 7, now);
+  expect(week.topSkills).toEqual([{ label: "Files", count: 1 }]);
+  expect(week.features[0]).toEqual({ label: "Skills", count: 1 });
+  const month = await adminAnalytics(db, 30, now);
+  expect(month.topSkills).toEqual([{ label: "Files", count: 2 }]);
+  expect(month.features[0]).toEqual({ label: "Skills", count: 2 });
+});

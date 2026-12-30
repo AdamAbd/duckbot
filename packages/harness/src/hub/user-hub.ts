@@ -1225,6 +1225,7 @@ export class UserHub extends Agent<HarnessEnv> {
       .get();
     if (builtIn) {
       this.db.delete(schema.secrets).where(eq(schema.secrets.id, id)).run();
+      this.syncAppForSecret(builtIn.name);
       if (builtIn.kind === "model-key") this.clearProviderProblem(this.providerOfKey(builtIn));
       return true;
     }
@@ -1247,6 +1248,7 @@ export class UserHub extends Agent<HarnessEnv> {
       }
     }
     this.db.delete(schema.externalSecrets).where(eq(schema.externalSecrets.id, id)).run();
+    this.syncAppForSecret(ext.name);
     if (ext.kind === "model-key") this.clearProviderProblem(this.providerOfKey(ext));
     return true;
   }
@@ -3289,6 +3291,12 @@ export class UserHub extends Agent<HarnessEnv> {
     return [...apps].map(([app, rows]) => this.toApp(app, rows));
   }
 
+  private syncAppForSecret(name: string) {
+    const { mcpServers } = schema;
+    if (this.db.select({ id: mcpServers.id }).from(mcpServers).where(eq(mcpServers.authSecretName, name)).get())
+      this.syncConnectedApps();
+  }
+
   private appSync = Promise.resolve();
   private lastApps?: string;
 
@@ -3614,6 +3622,7 @@ export class UserHub extends Agent<HarnessEnv> {
         })
         .where(eq(appAccounts.id, id))
         .run();
+      if (now.composioAccountId === account) this.syncConnectedApps();
     }
   }
 
@@ -3858,7 +3867,10 @@ export class UserHub extends Agent<HarnessEnv> {
    */
   private async readMcpSignIn(id: string, refused?: string): Promise<McpAccess> {
     const row = this.mcpRow(id);
-    if (this.mcpStatus(row) === "needs-sign-in") throw this.mcpProblem(row, "sign-in", "The MCP server needs sign-in");
+    if (this.mcpStatus(row) === "needs-sign-in") {
+      if (row.catalogId) this.syncConnectedApps();
+      throw this.mcpProblem(row, "sign-in", "The MCP server needs sign-in");
+    }
     const version = oauthVersion(row);
     const now = () => oauthVersion(this.findMcpRow(id));
     const connection = await this.unseal<McpOAuthConnection>(row.oauth, id, MCP_OAUTH);
@@ -3890,6 +3902,7 @@ export class UserHub extends Agent<HarnessEnv> {
       if (now() === version) {
         const ended = !(error instanceof McpRefreshError) || error.ended;
         save({ oauthRefreshSentAt: null, ...(ended ? { status: "needs-sign-in" as const } : {}) });
+        if (ended && row.catalogId) this.syncConnectedApps();
         logEvent("warn", "mcp.refresh_failed", { userId: this.userId, serverId: id, ended, ...errorFields(error) });
         throw ended
           ? this.mcpProblem(row, "sign-in", "The MCP server needs sign-in")
@@ -3912,11 +3925,13 @@ export class UserHub extends Agent<HarnessEnv> {
   /** Duck Bot stopped between a refresh and its answer. Nobody knows if the server used the refresh token. */
   private endBrokenMcpRefreshes(): void {
     const { oauthRefreshSentAt } = schema.mcpServers;
-    this.db
+    const ended = this.db
       .update(schema.mcpServers)
       .set({ status: "needs-sign-in", oauthRefreshSentAt: null })
       .where(isNotNull(oauthRefreshSentAt))
-      .run();
+      .returning({ app: schema.mcpServers.catalogId })
+      .all();
+    if (ended.some((row) => row.app)) this.syncConnectedApps();
   }
 
   /** The User does not wait for the vendor. */
@@ -3934,6 +3949,11 @@ export class UserHub extends Agent<HarnessEnv> {
   private mcpLimit(row: McpServerRow): McpLimit | null {
     const limit = row.limit as McpLimit | null;
     return limit && limit.until > Date.now() ? limit : null;
+  }
+
+  private requireMcpSignIn(row: McpServerRow) {
+    this.db.update(schema.mcpServers).set({ status: "needs-sign-in" }).where(eq(schema.mcpServers.id, row.id)).run();
+    if (row.catalogId) this.syncConnectedApps();
   }
 
   private saveMcpLimit(id: string, { retryAt }: McpLimitError): McpServerRow {
@@ -3984,12 +4004,7 @@ export class UserHub extends Agent<HarnessEnv> {
         if (!(error instanceof McpError) || error.status === 499) throw error;
         const detail = redactSecrets(error.message, access.secrets);
         if (keyRefused(key, error)) {
-          if (await sameKey())
-            this.db
-              .update(schema.mcpServers)
-              .set({ status: "needs-sign-in" })
-              .where(eq(schema.mcpServers.id, id))
-              .run();
+          if (await sameKey()) this.requireMcpSignIn(row);
           throw this.mcpProblem(row, "not-connected", NEEDS_KEY, new McpError(NEEDS_KEY, 401));
         }
         if (client.callSent) {
@@ -4004,12 +4019,7 @@ export class UserHub extends Agent<HarnessEnv> {
           }
           // The server also refused the new token.
           const current = this.mcpRow(id);
-          if (oauthVersion(current) === access.version)
-            this.db
-              .update(schema.mcpServers)
-              .set({ status: "needs-sign-in" })
-              .where(eq(schema.mcpServers.id, id))
-              .run();
+          if (oauthVersion(current) === access.version) this.requireMcpSignIn(row);
           throw this.mcpProblem(current, "sign-in", detail);
         }
         throw this.mcpProblem(row, "not-connected", detail, error);
@@ -4087,6 +4097,7 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   async listCustomMcpServers(): Promise<McpServerInfo[]> {
+    this.syncConnectedApps();
     return this.db
       .select()
       .from(schema.mcpServers)
@@ -4630,6 +4641,7 @@ export class UserHub extends Agent<HarnessEnv> {
       .set({ ...values, updatedAt: Date.now() })
       .where(eq(schema.mcpServers.id, id))
       .run();
+    if (now.catalogId) this.syncConnectedApps();
     return this.toMcp(this.mcpRow(id));
   }
 
