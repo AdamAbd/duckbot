@@ -67,3 +67,20 @@ it("copies a file name as text in the rich text", () => {
   expect(box.textContent.trim()).toBe(name);
   expect(box.querySelector("a,em,code,b")).toBeNull();
 });
+
+it("keeps older text and renders new Markdown as the reply changes", () => {
+  const thread = (text: string, streaming: boolean) => (
+    <>
+      <ChatMessage sender="bot" text="**Earlier**" />
+      <ChatMessage sender="bot" text={text} streaming={streaming} />
+    </>
+  );
+  const { rerender } = render(thread("First", true));
+  expect(screen.getByText("First")).toBeTruthy();
+  rerender(thread("First and **last**", true));
+  expect(screen.getByText("last").tagName).toBe("STRONG");
+  rerender(thread("Complete", false));
+  expect(screen.queryByText("last")).toBeNull();
+  expect(screen.getByText("Complete")).toBeTruthy();
+  expect(screen.getByText("Earlier").tagName).toBe("STRONG");
+});
