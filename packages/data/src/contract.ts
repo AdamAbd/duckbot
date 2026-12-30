@@ -73,6 +73,7 @@ import {
   ReportDeviceResult,
   SwitchDeviceInput,
   ResolveProposalInput,
+  Routine,
   RoutineDetail,
   RoutinesView,
   RunNowStatus,
@@ -348,7 +349,53 @@ function route<
 const AccountPictureResponse = z.object({ picture: z.uuid().nullable() });
 
 /** Every HTTP route the Worker implements in this wave. */
+export const SharedBot = Bot.pick({ name: true, character: true }).extend({
+  instructions: z.string(),
+  skills: z.array(
+    Skill.pick({ name: true, slug: true, repo: true, path: true, commitSha: true }).extend({
+      source: z.enum(["github", "skills.sh"]),
+    }),
+  ),
+  routines: z.array(Routine.pick({ title: true, prompt: true, schedule: true, timezone: true })),
+});
+export const ShareId = z.string().regex(/^[a-f0-9]{64}$/);
+const ShareLink = z.object({ id: ShareId, url: z.string(), copies: z.number().int().nonnegative() });
+export const ShareInput = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("check") }),
+  z.object({ action: z.literal("publish"), revision: ShareId, remove: z.array(z.string().max(120)).max(500) }),
+  z.object({ action: z.literal("stop"), id: ShareId }),
+]);
+const ShareResult = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("check"),
+    revision: ShareId,
+    issues: z.array(z.object({ kind: z.string(), section: z.string(), required: z.boolean() })),
+  }),
+  z.object({ action: z.literal("saved"), link: ShareLink.nullable() }),
+]);
+
 export const API = {
+  getShare: route({
+    method: "GET",
+    path: "/api/bots/:bot/share",
+    body: undefined,
+    response: ShareLink.nullable(),
+    summary: "Get the link and copy count of this Bot.",
+  }),
+  changeShare: route({
+    method: "POST",
+    path: "/api/bots/:bot/share",
+    body: ShareInput,
+    response: ShareResult,
+    summary: "Check a Bot, share a fixed version or stop sharing.",
+  }),
+  readShare: route({
+    method: "GET",
+    path: "/api/share/:id",
+    body: undefined,
+    response: SharedBot,
+    summary: "Read the shared version after sign-in.",
+  }),
   // Generative UI (M4): a submitted OpenUI form passes server Zod before the chat uses it.
   submitGenUiForm: route({
     method: "POST",

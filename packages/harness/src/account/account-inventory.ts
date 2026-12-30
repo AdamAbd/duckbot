@@ -30,6 +30,7 @@ const json = (path: string) => `CASE WHEN json_valid(value) THEN json_extract(va
 export const D1_PLACES: Record<string, D1Place> = {
   pending_hub_removal: { stays: "The last step removes this retry after it empties the UserHub" },
   open_approvals: own,
+  bot_shares: { rows: inOwn("bot_id", "bots") },
   email_messages: own,
   email_threads: own,
   email_settings: own,

@@ -80,6 +80,7 @@ export function closedSettingsParams(current?: URLSearchParams): Record<string, 
   } else {
     delete out["bot"];
     delete out["delete"];
+    delete out["share"];
   }
   return out;
 }

@@ -9,6 +9,7 @@ import { SignInScreen, SignUpScreen } from "./screens/auth/auth-screen";
 import { ResetPasswordScreen } from "./screens/auth/reset-password-screen";
 import { ChatScreen } from "./screens/chat/chat-screen";
 import { routes as botsRoutes } from "./screens/bots";
+import { SharedBotPage } from "./screens/bots/shared";
 import { routes as channelsRoutes } from "./screens/channels";
 import { routes as controlPlaneRoutes } from "./screens/control-plane";
 import { routes as deskRoutes } from "./screens/desk";
@@ -41,6 +42,7 @@ export const featureRoutes: ReadonlyArray<FeatureRoute> = [
   ...tasksRoutes,
   ...memoryRoutes,
   ...botsRoutes,
+  { path: "/share/$id", access: "user", component: SharedBotPage },
   ...groupsRoutes,
   ...channelsRoutes,
   ...controlPlaneRoutes,

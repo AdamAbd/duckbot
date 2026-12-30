@@ -164,7 +164,7 @@ The Sidebar shows the last message, its time, the unread count, and an open Appr
 | `directory` | D1 `reports`, `email_threads`, `email_messages` | Report links and email threads |
 | `hub` | `UserHub` `desk_items`, `secret_requests`, `shared_memories`, `shared_profile.updated_by_bot_id` | Desk items, Secret requests, copies of shared Memories, and the id of the last writer of a Profile entry |
 | `relay` | `DesktopRelay` `runs`, `bots` | Run routes. A Desktop that was offline stops its Runs of this Bot when it connects |
-| `record` | D1 `bots`, `open_approvals` | The Bot itself, with its conversation summary and the copies of its open Approvals |
+| `record` | D1 `bots`, `bot_shares`, `open_approvals` | The Bot itself, with its conversation summary and the copies of its open Approvals |
 
 Rules:
 
@@ -282,7 +282,7 @@ The server logs only the step, IDs, counts and error types.
 |---|---|
 | D1 recovery | Keep `pending_hub_removal` until the `UserHub` is empty. The hourly Worker retries this step even after an alarm stops. |
 | D1 directories | Remove `group_members`, `channel_members`, `groups`, `channels` and `bots` with their objects. |
-| D1 work | Remove `open_approvals`, `reports`, `skills`, `email_messages`, `email_threads` and `email_settings`. |
+| D1 work | Remove `bot_shares`, `open_approvals`, `reports`, `skills`, `email_messages`, `email_threads` and `email_settings`. |
 | D1 devices | Remove `computers`, `desktops`, `pairing_codes` and confirmed `desktop_pairings`. |
 | D1 authorization | Remove `oauth_access_token`, `oauth_refresh_token`, `oauth_consent` and private `oauth_client` rows. Release shared clients. |
 | D1 service data | Keep `oauth_resource`, `oauth_client_assertion` and `jwks`. Each `oauth_client_resource` row follows its client. |

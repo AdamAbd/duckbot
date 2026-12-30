@@ -19,6 +19,7 @@ function open(path: string, methods: Parameters<typeof fakeClient>[0] = {}) {
   const href = { current: "" };
   const client = fakeClient({
     listBots: async () => [BOT, writer],
+    getShare: async () => null,
     getBotSettings: async () => ({ brain: {}, disabledSkills: ["review"] }),
     getModelSlots: async () => ({
       main: { model: { vendor: "openai", model: "gpt-5.5" }, effort: "high" },
@@ -128,4 +129,23 @@ it("keeps one Bot search and creation button in a narrow window", async () => {
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("Cancel while checking does not create a link", async () => {
+  let finish!: () => void;
+  const changeShare = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ action: "check", revision: "ok", issues: [] });
+      }),
+  );
+  open("/desk?settings=bots&bot=writer", { changeShare, getShare: async () => null });
+  fireEvent.click(await screen.findByText("Share this Bot"));
+  fireEvent.click(await screen.findByText("Create link"));
+  await screen.findByText("Checking…");
+  fireEvent.click(screen.getByText("Cancel"));
+  finish();
+  await waitFor(() => expect(screen.queryByText("Checking…")).toBeNull());
+  expect(changeShare).toHaveBeenCalledTimes(1);
+  expect(changeShare).toHaveBeenCalledWith("writer", { action: "check" });
 });

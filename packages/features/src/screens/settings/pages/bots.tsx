@@ -22,6 +22,7 @@ import { MODEL_LOGOS } from "../catalog";
 import { AGENT_LOGOS } from "../../computer/bridge";
 import { useOverlayNavigation } from "../navigation";
 import { SearchField, NotReady } from "../parts";
+import { BotSharing } from "./sharing";
 import type { SettingsPageProps } from "../settings-tab";
 
 export function BotsBar({ params, open }: Pick<SettingsPageProps, "params" | "open">) {
@@ -114,6 +115,12 @@ export function YourBotPage({ params, open }: SettingsPageProps) {
                 Open chat
               </Button>
             }
+          />
+          <BotSharing
+            key={bot.id}
+            bot={bot}
+            open={params["share"] === "1" && params["delete"] !== "1"}
+            setOpen={(next) => open(next ? { bot: slug, q, share: "1" } : { bot: slug, q }, { replace: !next })}
           />
           <BotSetup bot={bot} />
           <DeleteBotRow bot={bot} onDelete={() => open({ ...params, delete: "1" })} />

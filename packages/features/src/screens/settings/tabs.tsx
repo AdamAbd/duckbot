@@ -300,7 +300,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       {
         when: { bot: true },
         title: "Your Bots",
-        reads: ["q", "delete"],
+        reads: ["q", "delete", "share"],
         back: ({ q }) => ({ q: q ?? "" }),
         Page: YourBotPage,
       },
