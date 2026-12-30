@@ -26,7 +26,7 @@ import {
   toBase64,
   type SkillReviewPayload,
 } from "@duckbot/harness";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { botBySlug, botStub, chiefOfStaff, hubStub, NotFoundError } from "./bots";
 import { db, schema } from "./db";
 import { env } from "./env";
@@ -307,6 +307,20 @@ async function deletePrefix(prefix: string): Promise<void> {
   } while (cursor);
 }
 
+/** D1 evaluates the checks in the same statement that makes the staged files available. */
+function installAllowed(review: SkillReview) {
+  if (review.source === "upload") return sql`1`;
+  const pin = sql`c.repo = ${review.repo.toLowerCase()} AND c.path = ${review.path} AND c.commit_sha = ${review.commitSha}`;
+  const safe = sql`NOT EXISTS (
+    SELECT 1 FROM skill_catalog c, json_each(c.metadata, '$.checks') verdict
+    WHERE ${pin} AND json_extract(verdict.value, '$.result') = 'fail'
+  )`;
+  if (!review.catalog) return safe;
+  return sql`${safe} AND EXISTS (
+    SELECT 1 FROM skill_catalog c WHERE ${pin} AND c.id = ${review.catalog.id} AND c.status = 'live'
+  )`;
+}
+
 /**
  * Null when the installed Skill changed after the review: an old review must not replace a newer version.
  * `confirmSourceChange`: the User saw `replacesSource` and confirmed it.
@@ -351,8 +365,13 @@ export async function installSkill(
       );
   }
   const prefix = skillR2Prefix(userId, review.slug, review.commitSha);
-  for (const [path, data] of Object.entries(payload.files)) {
-    await env.R2.put(`${prefix}${path}`, fromBase64(data));
+  try {
+    for (const [path, data] of Object.entries(payload.files)) {
+      await env.R2.put(`${prefix}${path}`, fromBase64(data));
+    }
+  } catch (error) {
+    await deletePrefix(prefix);
+    throw error;
   }
   const files = review.files.map((f) => ({ path: f.path, size: f.size, isScript: f.isScript }));
   const values = {
@@ -368,15 +387,27 @@ export async function installSkill(
     actionClasses: review.actionClasses,
     installedAt: new Date(),
   };
-  if (existing) {
-    await db.update(schema.skills).set(values).where(eq(schema.skills.id, existing.id)).run();
-    if (existing.r2Prefix !== prefix) await deletePrefix(existing.r2Prefix);
-  } else {
-    await db
-      .insert(schema.skills)
-      .values({ id: `skl_${crypto.randomUUID()}`, userId, slug: review.slug, ...values })
-      .run();
+  const allowed = installAllowed(review);
+  const write = existing
+    ? await db
+        .update(schema.skills)
+        .set(values)
+        .where(and(eq(schema.skills.id, existing.id), eq(schema.skills.r2Prefix, existing.r2Prefix), allowed))
+        .run()
+    : await db.run(sql`
+        INSERT INTO skills (id, user_id, slug, name, description, source, repo, path, ref, commit_sha,
+                            r2_prefix, files, action_classes, installed_at)
+        SELECT ${"skl_" + crypto.randomUUID()}, ${userId}, ${review.slug}, ${review.name}, ${review.description},
+               ${review.source}, ${review.repo}, ${review.path}, ${review.ref}, ${review.commitSha},
+               ${prefix}, ${JSON.stringify(files)}, ${JSON.stringify(review.actionClasses)}, ${values.installedAt.getTime()}
+        WHERE ${allowed}
+        ON CONFLICT(user_id, slug) DO NOTHING
+      `);
+  if (write.meta.changes === 0) {
+    await deletePrefix(prefix);
+    return null;
   }
+  if (existing) await deletePrefix(existing.r2Prefix);
   if (payload.review.source !== "upload")
     logEvent("info", "skills.installed", { userId, skill: review.slug, sha: review.commitSha, count: files.length });
   const row = await findSkill(userId, review.slug);
