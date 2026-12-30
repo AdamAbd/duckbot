@@ -55,11 +55,11 @@ export async function listBots(userId: string): Promise<Bot[]> {
   return rows.map(toBot);
 }
 
-export async function findBot(userId: string, slug: string): Promise<Bot> {
+export async function findBot(userId: string, value: string, by: "slug" | "id" = "slug"): Promise<Bot> {
   const row = await db
     .select()
     .from(schema.bots)
-    .where(and(eq(schema.bots.userId, userId), eq(schema.bots.slug, slug), isNull(schema.bots.deletingAt)))
+    .where(and(eq(schema.bots.userId, userId), eq(schema.bots[by], value), isNull(schema.bots.deletingAt)))
     .get();
   if (!row) throw new NotFoundError("Bot not found");
   return toBot(row);

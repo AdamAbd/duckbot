@@ -11,14 +11,15 @@ export const Route = createFileRoute("/api/bots/$bot/approvals/$id")({
         withUser(request, "/api/bots/:bot/approvals/:id", async (s) => {
           const input = await parseBody(request, ResolveApprovalInput);
           if (input instanceof Response) return input;
-          const bot = await findBot(s.userId, params.bot);
+          const byId = new URL(request.url).searchParams.get("by") === "id";
+          const bot = await findBot(s.userId, params.bot, byId ? "id" : "slug");
           const stub = await botStub(s.userId, bot.id);
           // Promise.resolve: the RPC stub type of this method is not inferred as a Promise.
           return json(
             await Promise.resolve(
               stub.resolveApproval(params.id, input.approved, {
                 ...input,
-                fromNotification: isNotificationAnswer(request),
+                fromNotification: byId || isNotificationAnswer(request),
               }),
             ),
           );

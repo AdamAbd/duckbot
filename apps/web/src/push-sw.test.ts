@@ -3,6 +3,11 @@ import { expect, it, vi } from "vite-plus/test";
 
 const SOURCE = readFileSync(new URL("../public/push-sw.js", import.meta.url), "utf8");
 
+function loadWorker(self: object, fetch: unknown) {
+  // oxlint-disable-next-line no-new-func -- run the public script with the test browser
+  new Function("self", "fetch", SOURCE)(self, fetch);
+}
+
 /** One click on a notification in the real service worker file. */
 async function click(windows: object[], action = "") {
   const handlers = new Map<string, (event: object) => void>();
@@ -17,8 +22,7 @@ async function click(windows: object[], action = "") {
     },
   };
   const fetch = vi.fn(async () => ({ ok: true }));
-  // oxlint-disable-next-line no-new-func -- a service worker is a script, not a module
-  new Function("self", "fetch", SOURCE)(self, fetch);
+  loadWorker(self, fetch);
   const waits: Promise<unknown>[] = [];
   handlers.get("notificationclick")!({
     action,
@@ -62,8 +66,7 @@ it("shows a kind that this version does not know, without buttons (#228)", async
     addEventListener: (name: string, handler: (event: object) => void) => handlers.set(name, handler),
     registration: { showNotification },
   };
-  // oxlint-disable-next-line no-new-func -- a service worker is a script, not a module
-  new Function("self", SOURCE)(self);
+  loadWorker(self, vi.fn());
   const url = "/desk?item=desk_1";
   const payload = { kind: "routine-result", title: "Alex", body: "Finished something.", url, deskItemId: "desk_1" };
   const waits: Promise<unknown>[] = [];
@@ -75,4 +78,48 @@ it("shows a kind that this version does not know, without buttons (#228)", async
     data: { url, approval: null },
     actions: [],
   });
+});
+
+async function receive(state: string) {
+  const handlers = new Map<string, (event: object) => void>();
+  const showNotification = vi.fn(async (_title: string, _options: NotificationOptions) => undefined);
+  const self = {
+    addEventListener: (name: string, handler: (event: object) => void) => handlers.set(name, handler),
+    registration: { showNotification },
+  };
+  const fetch = vi.fn(async () => ({
+    ok: state !== "offline",
+    json: async () => ({
+      type: "approval",
+      botId: "bot_1",
+      refId: "apr_1",
+      state,
+      meta: { expiresAt: new Date(Date.now() + 50000).toISOString() },
+    }),
+  }));
+  loadWorker(self, fetch);
+  const payload = { kind: "approval-needed", bot: "bot_1", approvalId: "apr_1", url: "/desk", deskItemId: "desk_1" };
+  const waits: Promise<unknown>[] = [];
+  const waitUntil = (work: Promise<unknown>) => waits.push(work);
+  handlers.get("push")!({ data: { json: () => payload }, waitUntil });
+  await Promise.all(waits);
+  const [title, options] = showNotification.mock.calls[0]!;
+  return { title, options, handlers, fetch, waitUntil, waits };
+}
+
+it.each(["resolved", "expired", "offline"])("removes actions for %s on delayed delivery", async (state) => {
+  const { options } = await receive(state);
+  expect(options).toMatchObject({ actions: [], data: { approval: null } });
+  expect(options.body).not.toBe("Needs your approval.");
+});
+
+it.each(["approve", "deny"])("routes %s by Bot ID after a browser push (#360)", async (action) => {
+  const { title, options, handlers, fetch, waitUntil, waits } = await receive("open");
+  expect([title, options.body]).toEqual(["Duck Bot", "Needs your approval."]);
+  handlers.get("notificationclick")!({ action, notification: { close() {}, data: options.data }, waitUntil });
+  await Promise.all(waits);
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/bots/bot_1/approvals/apr_1?by=id",
+    expect.objectContaining({ method: "POST", body: JSON.stringify({ approved: action === "approve" }) }),
+  );
 });
