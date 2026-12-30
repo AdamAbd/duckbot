@@ -33,6 +33,7 @@ import {
  * so Desktop and Expo can mount `FeaturesRoot` with no config at all.
  */
 export interface FeaturesConfig {
+  authServer?: (disabled: boolean) => ReactNode;
   desktopSidebar?: "macos" | "standard";
   /** OAuth providers the server enables (web: `VITE_DUCKBOT_AUTH_PROVIDERS`). Default: none. */
   socialProviders?: ReadonlyArray<"google" | "github">;

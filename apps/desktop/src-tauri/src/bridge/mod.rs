@@ -41,7 +41,7 @@ use tauri_plugin_notification::NotificationExt;
 use self::agents::AgentLocator;
 use self::pairing::DeviceKeyStore;
 use self::service::{Bridge, BridgeConfig, UiEvent};
-use crate::token_store::{KeyringTokenStore, TokenStore};
+use crate::token_store::{TokenStore, KEYCHAIN_ACCOUNT};
 
 /// Tauri command names of the Bridge UI seam.
 pub const BRIDGE_COMMANDS: &[&str] = &[
@@ -110,8 +110,10 @@ pub fn install<R: Runtime>(app: &tauri::App<R>, api_override: Option<&str>) -> t
     let ui = Arc::new(move |event: UiEvent| on_ui_event(&ui_handle, event));
     // The session token (for automatic Pairing and the pause-all call) is read from the Keychain
     // when needed; it never leaves Rust except as the bearer header to the API origin.
-    let token = Arc::new(|| KeyringTokenStore::app_default().get().ok().flatten());
-    let bridge = Bridge::new(cfg, DeviceKeyStore::keychain(), token, ui);
+    let tokens = crate::server::store(&cfg.api_origin, KEYCHAIN_ACCOUNT);
+    let token = Arc::new(move || tokens.get().ok().flatten());
+    let keys = DeviceKeyStore::new(Box::new(crate::server::store(&cfg.api_origin, pairing::DEVICE_KEY_ACCOUNT)));
+    let bridge = Bridge::new(cfg, keys, token, ui);
     app.manage(BridgeState(bridge.clone()));
     tauri::async_runtime::spawn(async move { bridge.resume().await });
     Ok(())

@@ -12,6 +12,7 @@ import {
   type AnyRoute,
 } from "@tanstack/react-router";
 import { useMemo, type ReactNode } from "react";
+import { ServerPicker } from "./server-picker";
 import { DesktopEffects } from "./desktop-effects";
 import { useDesktopContext } from "./desktop-context";
 
@@ -57,6 +58,7 @@ function DesktopRoot() {
       desktopSidebar: navigator.userAgent.includes("Macintosh") ? "macos" : "standard",
       socialProviders,
       storage: browserStorage,
+      authServer: (disabled) => <ServerPicker disabled={disabled} current={apiBaseUrl} />,
       openWebAccount: (page) =>
         platform.openExternal(
           `${apiBaseUrl}/?settings=account&${page === "download" ? "data=download" : "show=sign-in"}`,

@@ -37,7 +37,7 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 
 | Name | Method and path | Purpose |
 | --- | --- | --- |
-| `health` | `GET /api/health` | Liveness. No auth. |
+| `health` | `GET /api/health` | Liveness, release and minimum app versions, migrations, bindings, Web Push and Email. No auth. |
 | `me` | `GET /api/me` | User, Bots, `hasModelKey`. `user.picture` is the ID of the account picture, or `null`. |
 | `updateMe` | `PATCH /api/me` | Name, IANA timezone, or Theme (`light`, `dark`, `system`). `GET /api/me` returns `user.theme` (default `system`). |
 | `accountPicture` | `GET /api/me/picture?id=` | The picture of the session User. An ID that is not the current picture gives `not_found`. |

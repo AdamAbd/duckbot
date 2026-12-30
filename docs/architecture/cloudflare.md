@@ -59,6 +59,22 @@ flowchart LR
 - **Browser Rendering:** Deferred to Phase 3+ (API over Browser).
 - **Workflows and Queues:** `Agent.queue()` covers Phase 1 workloads.
 
+## Memory search privacy
+
+The Worker removes query strings from URLs in logs and traces.
+It keeps all logs and samples 5% of traces.
+The shared client sends search text in the JSON body of each POST request.
+
+| Data | POST path | Body fields |
+| --- | --- | --- |
+| Long-term Memory | `/api/bots/:bot/memory/search` | Optional `q` |
+| Activity Log | `/api/bots/:bot/memory/activity` | Optional `q` and `day` |
+
+Deploy the Worker before you update the apps.
+Earlier apps still send `q` in GET requests to `/memory/long-term` and `/memory/activity`.
+These URLs can contain private data. Do not record them.
+Remove both GET handlers on 1 July 2027.
+
 ## Durable Objects
 
 | DO | Key | State Owned |

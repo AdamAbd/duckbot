@@ -157,7 +157,7 @@ class World {
     deliverToBot: async () => undefined,
     recordUsage: async () => undefined,
     onDesktopOnline: async () => undefined,
-    saveName: async () => undefined,
+    saveDevice: async () => undefined,
     verify: async () => true,
     randomNonce: () => "nonce",
   });

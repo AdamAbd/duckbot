@@ -37,6 +37,16 @@ flowchart LR
 
 Signing in on Desktop already proves User identity. Steps 2 and 3 can complete automatically for the current machine, keeping the 8-character code as fallback.
 
+## Computer capabilities
+
+The Desktop reports its platform during Pairing and on each connection. The relay keeps capabilities with the authenticated connection.
+A Computer reports all four capabilities as unavailable until a release adds support.
+Settings and the Bot Panel keep `Open` hidden until a release adds a supported function.
+
+The operator can set `DISABLED_COMPUTER_CAPABILITIES` to a list of names with commas between them.
+Use `screenView`, `screenInput`, `terminal`, or `runOutput`. Each name disables only that function.
+The switch keeps Pairing and Run history.
+
 ## Closed Command Protocol
 
 Commands from `DesktopRelay` to the daemon come from a **closed allowlist**. No arbitrary shell execution exists.

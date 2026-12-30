@@ -221,7 +221,7 @@ function setup() {
     deliverToBot: async (_bot, e) => void delivered.push(e),
     recordUsage: async (snapshot) => void usage.push(snapshot),
     onDesktopOnline: async () => undefined,
-    saveName: async () => undefined,
+    saveDevice: async () => undefined,
     verify: verifyEd25519,
     randomNonce,
   });

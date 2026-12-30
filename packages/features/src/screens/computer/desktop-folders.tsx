@@ -1,5 +1,7 @@
+import type { Bot } from "@duckbot/domain";
 import {
   Box,
+  DuckAvatar,
   Button,
   Icon,
   ListSection,
@@ -13,7 +15,22 @@ import {
 } from "@duckbot/ui";
 import { Folder } from "lucide-react";
 import { useState } from "react";
+import { botCharacter } from "../bots/contacts";
 import { displayPath, useBridge } from "./bridge";
+
+export function folderRow(
+  folder: { name: string; path: string },
+  users: Bot[],
+  description = displayPath(folder.path),
+) {
+  const first = users[0];
+  return {
+    id: folder.path,
+    title: folder.name,
+    media: first ? <DuckAvatar character={botCharacter(first)} size={24} /> : <Icon as={Folder} className="size-4" />,
+    description: first ? "In use by " + [...new Set(users.map((bot) => bot.name))].join(", ") : description,
+  };
+}
 
 const READ_WRITE = "read-write";
 const NO_ACCESS = "none";
@@ -24,19 +41,29 @@ const NO_ACCESS = "none";
  * (`removeFolder`). `Add folder` opens the native picker (`addFolder`); the WebView never sends a
  * path. On web and mobile this renders nothing: folder access is never set there.
  */
-export function DesktopFolders() {
+export function DesktopFolders({
+  inUse,
+  refreshRuns,
+}: { inUse?: (path: string) => Bot[]; refreshRuns?: () => void } = {}) {
   const local = useBridge();
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   if (!local) return null;
   const { bridge, status } = local;
   const folders = status?.folders ?? [];
   const run = (fn: () => Promise<unknown>) => {
     setBusy(true);
-    setFailed(false);
+    setFailure(null);
     void fn()
       .then(() => bridge.status())
-      .catch(() => setFailed(true))
+      .catch((error: unknown) => {
+        if (error === "folder in use") {
+          refreshRuns?.();
+          setFailure("Stop the Run before you remove this folder.");
+        } else {
+          setFailure("Could not change the folder access. Try again.");
+        }
+      })
       .finally(() => setBusy(false));
   };
   return (
@@ -57,29 +84,31 @@ export function DesktopFolders() {
       ) : (
         <ListSection
           legend={status?.deviceName}
-          items={folders.map((f) => ({
-            id: f.id,
-            media: <Icon as={Folder} className="size-4" />,
-            title: f.name,
-            description: displayPath(f.path),
-            actions: (
-              <Select
-                value={READ_WRITE}
-                disabled={busy}
-                onValueChange={(v: string) => {
-                  if (v === NO_ACCESS) run(() => bridge.removeFolder(f.id));
-                }}
-              >
-                <SelectTrigger size="sm" aria-label={`Access to ${f.name}`} className="rounded-control">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent position="popper" align="end">
-                  <SelectItem value={READ_WRITE}>Read and write</SelectItem>
-                  <SelectItem value={NO_ACCESS}>No access</SelectItem>
-                </SelectContent>
-              </Select>
-            ),
-          }))}
+          items={folders.map((f) => {
+            const using = inUse?.(f.path) ?? [];
+            const row = folderRow(f, using);
+            if (using.length) return row;
+            return {
+              ...row,
+              actions: (
+                <Select
+                  value={READ_WRITE}
+                  disabled={busy}
+                  onValueChange={(v: string) => {
+                    if (v === NO_ACCESS) run(() => bridge.removeFolder(f.id));
+                  }}
+                >
+                  <SelectTrigger size="sm" aria-label={`Access to ${f.name}`} className="rounded-control">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent position="popper" align="end">
+                    <SelectItem value={READ_WRITE}>Read and write</SelectItem>
+                    <SelectItem value={NO_ACCESS}>No access</SelectItem>
+                  </SelectContent>
+                </Select>
+              ),
+            };
+          })}
         />
       )}
       <Box className="flex flex-row">
@@ -87,9 +116,9 @@ export function DesktopFolders() {
           Add folder
         </Button>
       </Box>
-      {failed ? (
+      {failure ? (
         <Box role="alert">
-          <Text className="text-sm text-destructive">Could not change the folder access. Try again.</Text>
+          <Text className="text-sm text-destructive">{failure}</Text>
         </Box>
       ) : null}
     </Box>

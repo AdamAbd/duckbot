@@ -161,7 +161,7 @@ In a window below 1024 px, the right panel covers the page until the User closes
 
 Open the Settings Modal on any route using `?settings=<tab>` (full-screen on mobile; `?settings` opens the mobile settings list). The text in `Search settings` is not in the URL.
 
-The current code reads only `settings`, `provider`, `add=provider`, `add=custom`, `add=model` (one custom provider), `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, Skills, one vendor, and Models on a phone), `show` (Account, Apps, Usage, Models, and one vendor), `edit` (Account and Ways to sign in), `linkFailed`, `confirmed`, `confirmFailed`, `error`, and `error_description` (Ways to sign in and Where you're logged in), `app` (Apps), `skill`, `mcp`, `review`, `pair`, and `agent` with `computer` (Models). It has no `bots` or `email` tab. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
+The current code reads only `settings`, `provider`, `add=provider`, `add=custom`, `add=model` (one custom provider), `add=mcp`, `add=skill`, `add=cloud`, `slot`, `q` (Apps, Skills, one vendor, and Models on a phone), `show` (Account, Apps, Usage, Models, and one vendor), `edit` (Account and Ways to sign in), `linkFailed`, `confirmed`, `confirmFailed`, `error`, and `error_description` (Ways to sign in and Where you're logged in), `app` (Apps), `skill`, `mcp`, `review`, `pair`, and `agent` with `computer` (Models). Computers also reads `desktop` and `computer`. An unknown value of `settings` opens Account, and an unknown parameter opens the first page of the tab. The other parameters below are planned for M11, M23, M27, M28, and M35 to M47:
 
 - `?settings` — The list of tabs, on mobile and in a web window below 768 px. A wider window shows Account beside the list
 - `?settings=account` — Account: name, picture, and email, then one row for each part, and log out
@@ -174,10 +174,10 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 - `?settings=general` — General (Theme, Send with, Advanced Mode, Time zone, and Open at login)
 - `?settings=notifications` — Notifications: what to hear about, devices, and quiet hours. `&edit=quiet-hours` opens the time range ([M43](../roadmap/phase-3-notifications.md)). The old address `?settings=account#notifications` opens this tab too. The dialog closes with Back
 - `?settings=notifications&view=telegram` — Telegram: account, Bot, and what it sends ([M27](../roadmap/phase-3-expansion.md))
-- `?settings=bots` — Bots: the catalog of ready-made Bots. `&q=<query>` searches it. The button at the top opens `Your Bots`. Planned for [M46](../roadmap/phase-3-ready-made-bots.md)
+- `?settings=bots` opens `Your Bots` until [M46](../roadmap/phase-3-ready-made-bots.md) adds the catalog. Use `&q=<query>` to search by name.
 - `?settings=bots&ready=<bot>` — One ready-made Bot. `&add=1` opens the dialog that adds it (M46)
-- `?settings=bots&view=yours` — Your Bots: the User's Bots and copies ([M28](../roadmap/phase-3-expansion.md#m28-shared-bots))
-- `?settings=bots&bot=<bot>` — One Bot: details and `Add`, or sharing for the User's own Bot. `&share=1` opens the share dialog. `&delete=1` opens the Delete Bot dialog
+- `?settings=bots&view=yours` opens the same list. [M28](../roadmap/phase-3-expansion.md#m28-shared-bots) adds copies from other people.
+- `?settings=bots&bot=<bot>` shows the description, Skills and Routines of one Bot. Select `Open chat` to start a chat. Add `&delete=1` to open the Delete Bot dialog for a specialist. The parameter `filterBot` keeps the Bot filter of the page under Settings. M28 adds `&share=1` for sharing.
 - `?settings=models` — Three Model Slot cards (`Main Model`, `Background Model`, `Backup Model`), vendors, and one row for each Coding Agent on each computer
 - `?settings=models&q=<query>` — Search in all vendors and their Models, on a phone only. It does not change a Model Slot
 - `?settings=models&slot=<slot>` — Model picker for one slot: `main`, `background`, `backup`, `decision`, `image`, `speech`, or `transcription`. [M44](../roadmap/phase-3-models.md) adds `realtime`
@@ -218,8 +218,8 @@ The current code reads only `settings`, `provider`, `add=provider`, `add=custom`
 - `?settings=computers&add=desktop` — Add a Desktop: the app or the command line (M38). `&type=app` waits for the Desktop to sign in
 - `?settings=computers&pair=desktop` — Desktop Pairing code entry dialog
 - `?settings=computers&add=cloud` — Connect Instabox with a BYOK Key. The page itself links an existing Computer
-- `?settings=computers&desktop=<id>` — One Desktop: active Runs, folders, Coding Agents, and information
-- `?settings=computers&computer=<id>` — One Computer, with the same parts, power, and key. `&edit=folder` changes its folder
+- `?settings=computers&desktop=<id>` opens one Desktop. The User can stop a Run and see folders, Coding Agents, and information.
+- `?settings=computers&computer=<id>` opens one Computer. The page also has power and key controls. M39 adds `&edit=folder`.
 - `?settings=computers&desktop=<id>&edit=name` — Name and color. It opens after Pairing and from the details. A Computer uses `&computer=<id>` ([M40](../roadmap/phase-3-cli.md))
 - `?settings=computers&desktop=<id>&remove=1` — Remove a computer. With active Runs, the button is `Stop Runs and remove`. A Computer uses `&computer=<id>`
 - `?settings=computers&desktop=<id>&add=folder` — Request a folder. `&allow=folder` confirms it on a trusted phone, and `&remove=folder` removes it ([M39](../roadmap/phase-3-cli.md))

@@ -40,6 +40,14 @@ const machine = (state: string) => Response.json({ state, id: "m_1" });
 const operation = (state: string) => Response.json({ state, id: "op_1", machineId: "m_1" });
 
 describe("Computer lifecycle", () => {
+  it("reports all unreleased capabilities as unavailable on a running Computer", async () => {
+    const { service } = fixture([machine("running")]);
+    await expect(service.view()).resolves.toMatchObject({
+      status: "running",
+      capabilities: { screenView: false, screenInput: false, terminal: false, runOutput: false },
+    });
+  });
+
   it.each(["creating", "starting", "resuming", "suspending", "error"])("blocks detection while %s", async (state) => {
     const { service, calls } = fixture([machine(state)]);
     await expect(service.detect()).rejects.toThrow();

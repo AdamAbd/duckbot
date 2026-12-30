@@ -51,14 +51,33 @@ export function App({ platform, apiBaseUrl, socialProviders }: AppProps) {
     // The sign-in screen opens the OAuth start URL; remember its state for the deep link.
     const desktopPlatform: Platform = {
       ...platform,
-      openExternal: async (url) => {
+      openExternal: async (url, purpose) => {
+        if (purpose === "mcp") {
+          const state = oauthStates.rememberMcp(url);
+          if (!state) throw new Error("This sign-in does not belong to this server.");
+          try {
+            await platform.openExternal(url);
+          } catch (error) {
+            oauthStates.consumeMcp(state);
+            throw error;
+          }
+          return;
+        }
         const target = FAKE_OAUTH ? toFakeProvider(url) : url;
         oauthStates.remember(target);
         await platform.openExternal(target);
       },
     };
     const auth = createBearerAuth(platform.tokens);
-    const api = createApiClient({ baseUrl: apiBaseUrl, auth });
+    const api = createApiClient({
+      baseUrl: apiBaseUrl,
+      auth,
+      fetch: async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.origin !== apiBaseUrl) throw new Error("Unexpected server");
+        return fetch(input, { ...init, redirect: "error" });
+      },
+    });
     const queryClient = new QueryClient({
       defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false, retry: shouldRetryQuery } },
     });

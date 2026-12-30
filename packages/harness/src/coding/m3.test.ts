@@ -34,7 +34,14 @@ import {
   type RelaySocketAttachment,
 } from "../relay/relay-core";
 import { fakeDoStorage, testDoDb } from "../testing/do-sqlite";
-import { createFakeInstabox, FAKE_CLI_DIR, FakeDaemon, makeGitRepo, type FakeInstabox } from "../testing/m3";
+import {
+  createFakeInstabox,
+  FAKE_CLI_DIR,
+  FakeDaemon,
+  makeGitRepo,
+  type FakeDaemonOptions,
+  type FakeInstabox,
+} from "../testing/m3";
 import { CodingRunManager, insideAllowedFolder, type CodingDeps, type RelayPort } from "./manager";
 import { parseVendorLine, vendorCommand } from "./vendors";
 
@@ -97,12 +104,12 @@ async function until<T>(fn: () => T | undefined | null | false, timeoutMs = 10_0
   }
 }
 
-function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean } = {}) {
+function setup(options: { computer?: boolean; wake?: Promise<void>; policy?: Policy; allow?: boolean } = {}) {
   const sockets: MemSocket[] = [];
   const delivered: unknown[] = [];
   const usage: unknown[] = [];
   const online: string[][] = [];
-  const names: string[][] = [];
+  const devices: Array<{ id: string; name?: string; platform?: string }> = [];
   const events: Array<{ event: string; value: Record<string, unknown> }> = [];
   const { kv, store } = fakeKv();
   let manager!: CodingRunManager;
@@ -121,7 +128,7 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
     },
     recordUsage: async (s) => void usage.push(s),
     onDesktopOnline: async (bots) => void online.push(bots),
-    saveName: async (id, name) => void names.push([id, name]),
+    saveDevice: async (id, name, platform) => void devices.push({ id, name, platform }),
     verify: async (...args) => {
       const ok = await verifyEd25519(...args);
       await beforeVerified?.();
@@ -154,7 +161,7 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
       desktopId: daemon.desktopId,
       publicKey: daemon.publicKey,
       name: "MacBook Pro",
-      platform: "macos",
+      platform: daemon.pairingBody().platform,
       appVersion: "0.3.0",
     });
     return daemon.desktopId;
@@ -193,9 +200,10 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
     relay: async () => relayPort,
     computer: {
       available: async () => computerOn,
-      describe: async () => (computerOn ? { name: computerName, folder: "work" } : null),
+      describe: async () => (computerOn ? { computerId: "cmp_1", name: computerName, folder: "work" } : null),
       executor: async () => {
         computerChecks++;
+        await options.wake;
         if (!computerOn) return null;
         instabox ??= createFakeInstabox({ apiKey: "ibk_test", extraEnv: { FAKE_CLI_DELAY_MS: "10" } });
         const client = new InstaboxClient({
@@ -237,7 +245,7 @@ function setup(options: { computer?: boolean; policy?: Policy; allow?: boolean }
     delivered,
     usage,
     online,
-    names,
+    devices,
     kvStore: store,
     connect,
     pair,
@@ -284,6 +292,31 @@ function repo(): string {
 }
 
 describe("M3 Bridge: Pairing and device auth", () => {
+  it.each(["linux", "windows", "macos"] as const)(
+    "repairs the platform and replaces capabilities on reconnect (%s)",
+    async (platform) => {
+      const t = setup();
+      const options: FakeDaemonOptions = { platform, capabilities: { screenInput: true, runOutput: true } };
+      const d = new FakeDaemon(options);
+      daemons.push(d);
+      expect(d.pairingBody().platform).toBe(platform);
+      const id = await t.pair(d);
+      expect(t.relay.getDesktop(id)?.platform).toBe(platform);
+      options.platform = platform === "macos" ? "linux" : "macos";
+      await t.connect(d);
+      expect(t.relay.getDesktop(id)?.platform).toBe(options.platform);
+      options.platform = platform;
+      await t.connect(d);
+      expect(t.relay.getDesktop(id)).toMatchObject({ platform, capabilities: options.capabilities });
+      expect(t.devices).toContainEqual({ id, name: "MacBook Pro", platform });
+      options.capabilities = undefined;
+      options.platform = undefined;
+      await t.connect(d);
+      expect(t.relay.getDesktop(id)?.platform).toBe(platform);
+      expect(t.relay.getDesktop(id)?.capabilities).toBeUndefined();
+    },
+  );
+
   it("accepts a correctly signed hello, lists folders read-only, and shows presence", async () => {
     const t = setup();
     const folder = repo();
@@ -295,7 +328,7 @@ describe("M3 Bridge: Pairing and device auth", () => {
     const view = t.relay.getDesktop(id)!;
     expect(view.presence).toBe("online");
     expect(view.folders[0]!.path).toBe(folder);
-    expect(t.names).toEqual([[id, "MacBook Pro"]]);
+    expect(t.devices).toEqual([{ id, name: "MacBook Pro" }]);
     d.presence("asleep");
     await until(() => t.relay.getDesktop(id)?.presence === "asleep");
     d.presence("online");
@@ -807,6 +840,21 @@ describe("M22-12: the computer of a Run and its Approval", () => {
     await until(() => t.approvalsSeen.length === 1);
     return t.approvals.get(t.approvalsSeen[0]!)!;
   }
+
+  it("identifies and stops a starting Run before the Computer wakes", async () => {
+    let resume!: () => void;
+    const wake = new Promise<void>((resolve) => (resume = resolve));
+    const t = setup({ computer: true, wake });
+    const starting = t.manager.start({ ...start, prompt: "Check files", executor: "computer" });
+    await until(() => t.computerChecks() === 1);
+    const run = t.manager.list()[0]!;
+    expect(run).toMatchObject({ status: "starting", computerId: "cmp_1" });
+    expect(await t.manager.cancel(run.id, "user")).toBe(true);
+    expect(t.manager.get(run.id)?.status).toBe("cancelled");
+    expect(t.computerChecks()).toBe(1);
+    resume();
+    expect(await starting).toMatchObject({ status: "cancelled", worktree: null });
+  });
 
   it("keeps the computer name of an old Run after the User removes the Desktop", async () => {
     const { t, id, folder } = await desktop();

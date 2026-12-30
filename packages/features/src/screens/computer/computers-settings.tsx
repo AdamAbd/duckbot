@@ -35,7 +35,10 @@ import { AGENT_LOGOS, FOLDER_ERROR, AGENT_NAMES, AGENT_ORDER, needsPairAgain, us
 import { useOneClick } from "./one-click";
 import { PauseAllRuns } from "./pause-all";
 
+export const DESKTOP_SYSTEM = { macos: "macOS", windows: "Windows", linux: "Linux" };
+
 export interface ComputersSettingsProps {
+  onOpen?: ((params: Record<string, string>) => void) | undefined;
   /** `Pair a Desktop` / `Pair again`: open F2 (`?settings=computers&pair=desktop`). */
   onPair: () => void;
   /** Missed Runs this week (Desk). The row shows only when more than 0. */
@@ -52,6 +55,7 @@ export function presenceText(
   desktop: Pick<DesktopView, "presence" | "lastSeenAt">,
   timeZone: string,
   now = new Date(),
+  includeTime = false,
 ) {
   if (desktop.presence === "online") return "Online now";
   if (desktop.presence === "asleep") return "Asleep";
@@ -61,7 +65,7 @@ export function presenceText(
     new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", year }).format(at);
   if (day(seen, "numeric") === day(now, "numeric")) return `Offline since ${hm(seen, timeZone)}`;
   const sameYear = day(seen, "numeric").slice(-4) === day(now, "numeric").slice(-4);
-  return `Offline since ${day(seen, sameYear ? undefined : "numeric")}`;
+  return `Offline since ${day(seen, sameYear ? undefined : "numeric")}${includeTime ? " · " + hm(seen, timeZone) : ""}`;
 }
 
 /**
@@ -69,6 +73,7 @@ export function presenceText(
  * Desktop app also reads the local daemon (`platform.bridge`) for `Pair again` and its own Runs.
  */
 export function ComputersSettings({
+  onOpen,
   onPair,
   missedRuns = 0,
   onOpenDesk,
@@ -178,7 +183,7 @@ export function ComputersSettings({
             </InlineEmpty>
           </>
         ) : (
-          desktops.map((d) => <DesktopSection key={d.id} desktop={d} />)
+          desktops.map((d) => <DesktopSection key={d.id} desktop={d} onOpen={onOpen} />)
         )}
       </Box>
       <Box className="flex flex-col gap-3">
@@ -196,6 +201,7 @@ export function ComputersSettings({
           <InstaboxSection
             key={view.account ?? "PRIMARY"}
             checks={checks}
+            onOpen={onOpen}
             retry={() => computers.refetch()}
             view={view}
             onAddKey={view.computer || view.hasKey ? () => onFixKey?.(view.account ?? "PRIMARY") : onAddCloud}
@@ -268,7 +274,7 @@ function agentRow(
   };
 }
 
-function DesktopSection({ desktop }: { desktop: DesktopView }) {
+function DesktopSection({ desktop, onOpen }: { desktop: DesktopView; onOpen: ComputersSettingsProps["onOpen"] }) {
   const local = useBridge();
   const detect = useDetectDesktopAgents();
   const revoke = useRevokeDesktop();
@@ -282,8 +288,15 @@ function DesktopSection({ desktop }: { desktop: DesktopView }) {
     {
       id: desktop.id,
       media: <Icon as={Laptop} className="size-4" />,
-      title: desktop.name,
+      title: onOpen ? (
+        <Button variant="link" size="sm" className="h-auto px-0" onClick={() => onOpen({ desktop: desktop.id })}>
+          {desktop.name}
+        </Button>
+      ) : (
+        desktop.name
+      ),
       description: presence,
+      value: DESKTOP_SYSTEM[desktop.platform],
       actions: (
         <Button variant="outline" size="sm" aria-label={`Remove ${desktop.name}`} onClick={() => setConfirm(true)}>
           Remove
@@ -319,7 +332,7 @@ function DesktopSection({ desktop }: { desktop: DesktopView }) {
   return (
     <>
       <ListSection items={items} />
-      {here ? <DesktopFolders /> : null}
+      {here && !onOpen ? <DesktopFolders /> : null}
       {detect.error ? <Text className="text-sm text-destructive">{errorMessage(detect.error)}</Text> : null}
       <ConfirmDialog
         open={confirm}
@@ -347,7 +360,9 @@ const COMPUTER_STATUS: Record<ComputerView["status"], string> = {
   error: "Could not connect",
 };
 
-function InstaboxSection({
+export function InstaboxSection({
+  onOpen,
+  detail,
   view,
   onAddKey,
   retry,
@@ -355,6 +370,8 @@ function InstaboxSection({
 }: {
   /** A new number is a new `Refresh`. It forgets a failed action and keeps the typed text. */
   checks: number;
+  onOpen?: ComputersSettingsProps["onOpen"];
+  detail?: boolean;
   retry: () => Promise<unknown>;
   view: ComputerView;
   onAddKey?: () => void;
@@ -428,11 +445,22 @@ function InstaboxSection({
           {
             id: "instabox",
             media: <Icon as={Monitor} className="size-4" />,
-            title: view.computer
-              ? `Instabox · ${view.computer.name}`
-              : view.hasKey
-                ? "Instabox"
-                : "No cloud computer yet",
+            title: view.computer ? (
+              onOpen ? (
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="h-auto px-0"
+                  onClick={() => onOpen({ computer: view.computer!.id })}
+                >{`Instabox · ${view.computer.name}`}</Button>
+              ) : (
+                `Instabox · ${view.computer.name}`
+              )
+            ) : view.hasKey ? (
+              "Instabox"
+            ) : (
+              "No cloud computer yet"
+            ),
             description: problem ? <Text className="text-sm text-destructive">{problem}</Text> : state,
             actions: button ? (
               <Button
@@ -449,7 +477,7 @@ function InstaboxSection({
           },
         ]}
       />
-      {view.computer ? (
+      {view.computer && !detail ? (
         <Box className="flex flex-col gap-1.5">
           <TextField
             id={`folder-${account}`}
@@ -504,7 +532,7 @@ function InstaboxSection({
           </Box>
         </Box>
       ) : null}
-      {view.hasKey && view.status === "running" ? (
+      {!detail && view.hasKey && view.status === "running" ? (
         <ListSection
           legend="Instabox Coding Agents"
           items={[

@@ -14,8 +14,9 @@ import { toast } from "@duckbot/ui";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { ComputerDetail } from "../settings/pages/computer-detail";
 import { HeaderActionContext } from "../settings/header";
-import { NOW, Providers, fakeClient, stubDom } from "../settings/test-utils";
+import { BOT, NOW, Providers, fakeClient, stubDom } from "../settings/test-utils";
 import {
   BotComputer,
   CodingRunCard,
@@ -141,6 +142,21 @@ describe("ComputersSettings (G6, F1)", () => {
     await waitFor(() => expect(detect).toHaveBeenCalledWith(DESKTOP.id));
     fireEvent.click(screen.getByRole("button", { name: "Open Desk" }));
     expect(onOpenDesk).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["macos", "macOS"],
+    ["linux", "Linux"],
+    ["windows", "Windows"],
+  ] as const)("shows %s without unreleased access", async (platform, label) => {
+    const desktop = { ...DESKTOP, platform, capabilities: { screenView: true } };
+    render(
+      <Providers client={fakeClient({ getComputers: async () => view([desktop]) })}>
+        <ComputersSettings onPair={() => undefined} />
+      </Providers>,
+    );
+    expect(await screen.findByText(label)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
   });
 
   it("removes a Desktop after confirmation", async () => {
@@ -535,6 +551,61 @@ describe("PairDesktop (F2)", () => {
 });
 
 describe("DesktopFolders (F3)", () => {
+  it("refreshes Runs when the Bridge refuses removal after a Run starts", async () => {
+    const bridge = fakeBridge({
+      paired: true,
+      desktopId: DESKTOP.id,
+      folders: [{ id: "f1", path: "/home/projects/site", name: "Site", addedAt: 0 }],
+    });
+    const remove = vi.spyOn(bridge, "removeFolder").mockRejectedValue("folder in use");
+    const run = {
+      id: "run_1",
+      executor: "desktop",
+      desktopId: DESKTOP.id,
+      status: "starting",
+      folder: "/home/projects/site",
+    };
+    const client = fakeClient({
+      getComputers: async () => view([DESKTOP]),
+      listBots: async () => [BOT],
+      getBotSettings: async () => ({ execution: "desktop", desktopId: DESKTOP.id }),
+      listCodingRuns: async () => ({ runs: remove.mock.calls.length ? [run] : [] }),
+    });
+    render(
+      <Providers client={client}>
+        <Desktop bridge={bridge}>
+          <ComputerDetail params={{ desktop: DESKTOP.id }} open={vi.fn()} onSignedOut={vi.fn()} />
+        </Desktop>
+      </Providers>,
+    );
+    const menu = await screen.findByLabelText("Access to Site");
+    fireEvent.mouseDown(menu);
+    fireEvent.click(menu);
+    const option = await screen.findByRole("option", { name: "No access" });
+    fireEvent.pointerMove(option);
+    fireEvent.mouseMove(option);
+    fireEvent.click(option);
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("f1"));
+    expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
+    expect(screen.queryByLabelText("Access to Site")).toBeNull();
+  });
+
+  it("hides folder removal while the Bot uses the folder", async () => {
+    const bridge = fakeBridge({
+      paired: true,
+      folders: [{ id: "f1", path: "/home/projects/site", name: "Site", addedAt: 0 }],
+    });
+    render(
+      <Providers client={fakeClient({})}>
+        <Desktop bridge={bridge}>
+          <DesktopFolders inUse={() => [{ ...BOT, character: "chief-of-staff" }]} />
+        </Desktop>
+      </Providers>,
+    );
+    expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
+    expect(screen.queryByLabelText("Access to Site")).toBeNull();
+  });
+
   it("renders nothing on web", () => {
     const { container } = render(
       <Providers client={fakeClient({})}>
@@ -584,7 +655,7 @@ describe("BotComputer (J8)", () => {
     render(
       <Providers
         client={fakeClient({
-          getComputers: async () => view([DESKTOP]),
+          getComputers: async () => view([{ ...DESKTOP, capabilities: { terminal: true } }]),
           getBotSettings: async () => ({ execution: "desktop", workingFolder: "/Users/sam/Code/duckbot" }) as never,
           updateBotSettings: update,
         })}
@@ -594,6 +665,7 @@ describe("BotComputer (J8)", () => {
     );
     expect(await screen.findByText("Where Chief of Staff runs commands and Skills.")).toBeTruthy();
     expect(screen.getByText("Runs on")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
     expect(screen.getByText("Online")).toBeTruthy();
     expect(screen.getByText("~/Code/duckbot")).toBeTruthy();
     expect(screen.getByText("Starts here")).toBeTruthy();

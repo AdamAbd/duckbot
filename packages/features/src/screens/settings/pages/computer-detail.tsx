@@ -1,0 +1,199 @@
+import { useActiveCodingRuns, useBots, useComputers, useSettingsOfBots, useStopCodingRun } from "@duckbot/data";
+import {
+  isCodingRunActive,
+  type Bot,
+  type CodingRun,
+  type ComputersView,
+  type DesktopView,
+  type ComputerView,
+} from "@duckbot/domain";
+import { Box, Button, DetailHeader, DuckAvatar, Icon, InlineEmpty, ListSection, Text } from "@duckbot/ui";
+import { Laptop } from "lucide-react";
+import { useState } from "react";
+import { botCharacter } from "../../bots/contacts";
+import { AGENT_NAMES, AGENT_LOGOS, useBridge } from "../../computer/bridge";
+import { desktopOf } from "../../computer/computer-name";
+import { DESKTOP_SYSTEM, InstaboxSection, presenceText } from "../../computer/computers-settings";
+import { DesktopFolders, folderRow } from "../../computer/desktop-folders";
+import { useOneClick } from "../../computer/one-click";
+import { useTimezone } from "../../desk/shared";
+import { Logo, NotReady, errorMessage } from "../parts";
+import type { SettingsPageProps } from "../settings-tab";
+import { InstaboxKeyDialog } from "./vault";
+
+function Stop({ bot, run }: { bot: Bot; run: CodingRun }) {
+  const stop = useStopCodingRun(bot.slug);
+  const send = useOneClick(stop);
+  return (
+    <Box className="flex flex-col items-end gap-1">
+      <Button
+        variant="outline"
+        size="sm"
+        loading={stop.isPending}
+        loadingLabel="Stopping…"
+        onClick={() => send(run.id)}
+      >
+        Stop
+      </Button>
+      {stop.error ? (
+        <Box role="alert">
+          <Text className="text-sm text-destructive">{errorMessage(stop.error)}</Text>
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
+export function ComputerDetail({ params, open }: SettingsPageProps) {
+  const computers = useComputers();
+  const view = computers.data;
+  if (!view) return <NotReady queries={[computers]} />;
+  const desktop = view.desktops.find((d) => d.id === params["desktop"]);
+  const box = (view.sandboxes ?? [view.computer]).find((v) => v.computer && v.computer.id === params["computer"]);
+  if (!desktop && !box)
+    return (
+      <InlineEmpty title="Computer not found" description="Choose another computer.">
+        <Button variant="outline" onClick={() => open({}, { replace: true })}>
+          Back to Computers
+        </Button>
+      </InlineEmpty>
+    );
+  return (
+    <Details
+      key={desktop?.id ?? box?.computer?.id}
+      desktop={desktop}
+      box={box}
+      view={view}
+      retry={() => computers.refetch()}
+    />
+  );
+}
+
+type DetailsProps = {
+  desktop: DesktopView | undefined;
+  box: ComputerView | undefined;
+  view: ComputersView;
+  retry: () => Promise<unknown>;
+};
+
+function Details({ desktop, box, view, retry }: DetailsProps) {
+  const bots = useBots();
+  const slugs = bots.data?.map((b) => b.slug) ?? [];
+  const lists = useActiveCodingRuns(slugs);
+  const settings = useSettingsOfBots(slugs);
+  const local = useBridge();
+  const zone = useTimezone();
+  const [fix, setFix] = useState(false);
+  if (!bots.data || lists.some((list) => !list.data)) return <NotReady queries={[bots, ...lists]} />;
+  const account = box?.account ?? "PRIMARY";
+  const machine = desktop ?? box!.computer!;
+  const runs = lists.flatMap((list, i) =>
+    list
+      .data!.filter(
+        (run) =>
+          isCodingRunActive(run.status) &&
+          (desktop
+            ? run.executor === "desktop" && run.desktopId === desktop.id
+            : run.executor === "computer" && run.computerId === machine.id),
+      )
+      .map((run) => ({ bot: bots.data![i]!, run })),
+  );
+  const users = bots.data.filter((b, i) => {
+    const s = settings[i]?.data;
+    return (
+      runs.some(({ bot }) => bot.id === b.id) ||
+      (desktop
+        ? s?.execution === "desktop" && desktopOf(s, view.desktops)?.id === desktop.id
+        : s?.execution === "computer" && (s.sandboxAccount ?? "PRIMARY") === account)
+    );
+  });
+  const agents = (desktop ?? box!).agents.filter((a) => a.installed);
+  const folderUsers = (path: string) => {
+    const base = path.replace(/\/+$/, "");
+    return runs
+      .filter(({ run }) => {
+        const folder = run.folder ?? run.projectDir;
+        return !desktop || folder === base || folder?.startsWith(base + "/");
+      })
+      .map(({ bot }) => bot);
+  };
+  const date = new Date(desktop?.pairedAt ?? box!.computer!.createdAt);
+  const presence = desktop ? presenceText(desktop, zone, new Date(), true) : "Instabox";
+  const folders = desktop?.folders ?? [{ name: box?.folder ?? "work", path: box?.folder ?? "work" }];
+  return (
+    <Box className="flex flex-col gap-6">
+      {box ? (
+        <InstaboxSection view={box} checks={0} retry={retry} onAddKey={() => setFix(true)} detail />
+      ) : (
+        <DetailHeader title={machine.name} description={presence} media={<Icon as={Laptop} className="size-6" />} />
+      )}
+      {fix ? <InstaboxKeyDialog account={account} onClose={() => setFix(false)} /> : null}
+      <ListSection
+        legend="Running now"
+        items={
+          runs.length
+            ? runs.map(({ bot, run }) => ({
+                id: run.id,
+                media: <DuckAvatar character={botCharacter(bot)} size={32} />,
+                title: run.title || bot.name,
+                description: bot.name,
+                actions: <Stop key={run.id} bot={bot} run={run} />,
+              }))
+            : [{ id: "none", title: "No active Runs" }]
+        }
+      />
+      {desktop && local?.status?.desktopId === desktop.id ? (
+        <DesktopFolders
+          inUse={folderUsers}
+          refreshRuns={() => {
+            for (const list of lists) void list.refetch();
+          }}
+        />
+      ) : (
+        <ListSection
+          legend="Folders"
+          items={
+            folders.length
+              ? folders.map((f) => folderRow(f, folderUsers(f.path), desktop ? undefined : "Working folder"))
+              : [{ id: "none", title: "No access" }]
+          }
+        />
+      )}
+      <ListSection
+        legend="Coding agents"
+        items={
+          agents.length
+            ? agents.map((a) => ({
+                id: a.agent,
+                title: AGENT_NAMES[a.agent],
+                media: <Logo app={AGENT_LOGOS[a.agent]} name={AGENT_NAMES[a.agent]} />,
+                description:
+                  a.login === "signed_in" ? "Signed in" : a.login === "signed_out" ? "Not signed in" : "Installed",
+              }))
+            : [{ id: "none", title: "No coding agents detected" }]
+        }
+      />
+      <ListSection
+        legend="Information"
+        items={[
+          {
+            id: "system",
+            title: "System",
+            value: desktop ? DESKTOP_SYSTEM[desktop.platform] : "Linux · Instabox",
+          },
+          {
+            id: "date",
+            title: desktop ? "Paired" : "Created",
+            value: date.toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: zone }),
+          },
+          {
+            id: "bots",
+            title: "Bots",
+            description: settings.some((s) => !s.data) ? "Checking…" : users.map((b) => b.name).join(", ") || "None",
+          },
+        ]}
+      />
+      {settings.some((s) => !s.data && (s.isError || s.isPaused)) ? <NotReady queries={settings} /> : null}
+    </Box>
+  );
+}

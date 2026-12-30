@@ -8,6 +8,7 @@ mod downloads;
 mod microphone;
 pub mod notify_actions;
 mod runs;
+mod server;
 mod state;
 pub mod token_store;
 mod tray;
@@ -17,7 +18,6 @@ use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
 
 use crate::state::AppState;
-use crate::token_store::KeyringTokenStore;
 
 pub const DEEP_LINK_EVENT: &str = "duckbot://deep-link";
 /// Passed by the launch-at-login entry: start in the tray without showing the window.
@@ -36,7 +36,16 @@ fn handle_links<R: tauri::Runtime>(app: &tauri::AppHandle<R>, links: Vec<String>
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let api_url_override = std::env::var("DUCKBOT_API_URL").ok().and_then(|v| urls::normalize_api_url(&v));
+    let runtime = std::env::var("DUCKBOT_API_URL").ok().and_then(|v| urls::normalize_api_url(&v));
+    let mut context = tauri::generate_context!();
+    let api_url_override = if cfg!(target_os = "linux") {
+        let origin = server::saved().unwrap_or_else(|| bridge::api_origin(runtime.as_deref()));
+        server::restrict(context.config_mut().app.security.csp.as_mut().expect("Desktop CSP"), &origin);
+        Some(origin)
+    } else {
+        runtime
+    };
+    let tokens = server::store(api_url_override.as_deref().unwrap_or_default(), token_store::KEYCHAIN_ACCOUNT);
 
     let app = tauri::Builder::default()
         // Must be the first plugin: a second launch (or a deep link) focuses this instance.
@@ -55,12 +64,16 @@ pub fn run() {
         ))
         // Without an answer, WebKitGTK refuses the microphone. Each other permission keeps the default of the system.
         .on_permission_request(|_webview, kind| microphone::answer(kind))
-        .manage(AppState::new(Box::new(KeyringTokenStore::app_default()), api_url_override.clone()))
+        .manage(server::Selection::default())
+        .manage(AppState::new(Box::new(tokens), api_url_override.clone()))
         .invoke_handler(tauri::generate_handler![
             commands::auth_get_token,
             commands::auth_set_token,
             commands::auth_clear_token,
             commands::app_info,
+            server::check_server,
+            server::cancel_server,
+            server::use_server,
             commands::notify,
             commands::open_external,
             commands::save_file,
@@ -120,7 +133,7 @@ pub fn run() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building Duck Bot Desktop");
 
     app.run(|handle, event| {

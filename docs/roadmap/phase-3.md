@@ -60,7 +60,7 @@ The [Phase 1 and Phase 2 audit](../analysis/phase-1-2-audit.md) defines Entry Ga
 | Registration | Any person can register with an email and password. A reset link by email works if the server has an email sender ([M41](./phase-3-account.md), #218) | Permit one owner only. Supply an owner recovery procedure | M10 |
 | Vault master key | No code rotates `VAULT_MASTER_KEY` | Supply key recovery. See OD-8.3 for rotation | M10 and M11 |
 | Coding Agent Policy check | A KV read error or an invalid value stops new Runs. Commit `62bc666` repaired EG-05 | None | Done |
-| Health check | `/api/health` returns a fixed response | Report migrations, bindings, push and Email status | M10 |
+| Health check | `/api/health` reports the release, migrations, bindings, Web Push and Email | Check the installation before you connect | M10 |
 | Export and deletion | No account export or account deletion exists | Add export and restore for the owner. [M42](./phase-3-account.md) adds the data download and account deletion for the User | M11 and M42 |
 | Tools | The repository uses Bun 1.5.0 and `bun.lock`. The deploy script runs `cf deploy` | Use the same pinned tools in the installer | M9 |
 
@@ -127,6 +127,17 @@ Rules of the design:
 ### M10 — Install on Cloudflare and connect
 
 **Result for the User:** The User installs Duck Bot and reaches the same Bot from web, Desktop and mobile.
+
+Set `DUCKBOT_RELEASE_VERSION` to the public version when you build a release.
+The Worker uses the web package version if this value is empty.
+For an unversioned source build, it adds a development suffix and the Git revision when available.
+The oldest supported app version is `0.1.0`.
+
+`GET /api/health` returns HTTP 200 with `ok: true` when the Worker answers.
+Check `migrations` and `bindings` separately before you use an installation.
+The migration check compares the D1 records with the release journal. It waits at most one second.
+The binding check verifies the presence of required resources.
+The `push` and `email` fields report the Web Push and Email Surface configuration. They cannot confirm delivery.
 
 **Dependencies:** M9, [M34](phase-3-apps.md) and OD-8.1. All 12 items from EG-01 to EG-12 must pass before release.
 With option A of OD-8.1, the first release also needs [M25](phase-3-expansion.md).

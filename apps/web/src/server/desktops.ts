@@ -1,4 +1,5 @@
 import {
+  availableCapabilities,
   DesktopView,
   generatePairingCode,
   INSTABOX_DEFAULT_API,
@@ -175,7 +176,9 @@ export async function desktopViews(userId: string): Promise<DesktopView[]> {
   return live.flatMap((desktop) => {
     // If the relay did not answer when the User removed a Desktop, it still has it.
     const own = saved.get(desktop.id);
-    return own ? [DesktopView.parse({ ...desktop, ...own })] : [];
+    if (!own) return [];
+    const capabilities = availableCapabilities(desktop.capabilities, env.DISABLED_COMPUTER_CAPABILITIES);
+    return [DesktopView.parse({ ...desktop, ...own, capabilities })];
   });
 }
 

@@ -114,9 +114,17 @@ All frames are UTF-8 JSON text frames. Binary frames are an error.
      "protocol": 1,
      "appVersion": "0.3.0",
      "name": "MacBook Pro",
+     "platform": "linux",
+     "capabilities": { "screenView": false, "screenInput": false, "terminal": false, "runOutput": false },
      "activeRuns": ["run_…"]
    }
    ```
+
+   The optional `platform` field accepts `macos`, `windows`, or `linux`. After authentication, the relay updates the saved platform.
+   If the Desktop omits this field, the relay keeps the saved platform.
+
+   The optional `capabilities` object contains independent Boolean fields. A missing field means `false`.
+   Each connection replaces the previous report. A report gives no permission for access.
 
    `activeRuns` lists Runs that still run after a reconnect. The relay sends `session.cancel` with the reason `revoked` for each Run that it does not know or that already ended on the server. Examples: a Run of a Bot that was deleted, or a Run that the User stopped, while the Desktop was offline. `name` is optional and updates the display name.
 3. The relay verifies the signature with the stored public key (WebCrypto `Ed25519`). On success:
@@ -460,7 +468,8 @@ Run output reaches every Surface (web, Desktop SPA, mobile) through the Thread W
 This update replaces the earlier invocation and project rules in section 6.2.
 The Worker creates an internal `@bot/<sha256>` reference from the authenticated Bot identity for private chat.
 Desktop resolves this reference under `~/.duckbot/bots`. Desktop rejects links outside this path.
-External paths must pass both allowlists. Desktop stops affected Runs after folder removal.
+External paths must pass both allowlists. Desktop refuses folder removal in Settings while a Run uses the folder.
+This check includes Runs that start or wait for Approval.
 Codex can use `readOnly` for direct project inspection. Desktop declines permission requests in this mode.
 A private or read-only Run returns empty branch and worktree strings.
 Project edits use an isolated worktree. Each saved project can reuse its task branch across Runs.

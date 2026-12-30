@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import webPackage from "./package.json" with { type: "json" };
 import { authProviders, devVar } from "./auth-providers.ts";
 import { bindings, defineConfig, exports, triggers } from "cf/config";
 
@@ -20,6 +22,19 @@ export const LOCAL_D1_ID = "00000000-0000-4000-8000-000000000001";
  */
 export const REMOTE_D1_ID = process.env.DUCKBOT_D1_ID;
 export const D1_MIGRATIONS_DIR = "../../packages/db/migrations/d1";
+/** Release builds supply a public version. Source builds identify the checkout when Git is available. */
+function releaseVersion() {
+  const release = process.env.DUCKBOT_RELEASE_VERSION?.trim();
+  if (release) {
+    if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(release)) throw new Error("Invalid DUCKBOT_RELEASE_VERSION");
+    return release;
+  }
+  const { version } = webPackage;
+  if (version !== "0.0.0") return version;
+  const git = spawnSync("git", ["rev-parse", "--short=12", "HEAD"], { encoding: "utf8", cwd: import.meta.dirname });
+  return git.status === 0 ? `${version}-dev+${git.stdout.trim()}` : `${version}-dev`;
+}
+
 /** Public origin of the deployed app, for Better Auth callbacks. Example: https://duckbot.example.com */
 const PUBLIC_URL = process.env.DUCKBOT_PUBLIC_URL ?? "";
 /**
@@ -77,7 +92,13 @@ export default defineConfig(({ mode }) => {
       compatibilityFlags: ["nodejs_compat"],
       // Custom entry so the Worker can export its Durable Object classes.
       entrypoint: "./src/server.ts",
-      observability: { enabled: true, issues: { enabled: true }, traces: { enabled: true } },
+      observability: {
+        enabled: true,
+        redactQueryString: true,
+        logs: { enabled: true, headSamplingRate: 1 },
+        issues: { enabled: true },
+        traces: { enabled: true, headSamplingRate: 0.05 },
+      },
       // M8: one catch-all Email Routing rule (Email Routing allows only 200 rules per domain).
       triggers: [
         triggers.scheduled({ schedule: "17 * * * *" }),
@@ -111,6 +132,7 @@ export default defineConfig(({ mode }) => {
         // before deploy: `cf vectorize create duckbot-memory --dimensions 384 --metric cosine`.
         ...(isProduction ? { VECTORIZE: bindings.vectorize({ name: "duckbot-memory" }) } : {}),
 
+        RELEASE_VERSION: bindings.text(releaseVersion()),
         ENVIRONMENT: bindings.text(isProduction ? "production" : "development"),
         MODEL_BASE_URL: bindings.text(modelBaseUrl),
         // `https://gateway.ai.cloudflare.com/v1/<account>/<gateway>`; empty = not used.
@@ -159,6 +181,10 @@ export default defineConfig(({ mode }) => {
         ...(isProduction && ACCOUNT_EMAIL_FROM
           ? { ACCOUNT_EMAIL: bindings.sendEmail({ allowedSenderAddresses: [ACCOUNT_EMAIL_FROM] }) }
           : {}),
+
+        DISABLED_COMPUTER_CAPABILITIES: bindings.text(
+          isProduction ? (process.env.DISABLED_COMPUTER_CAPABILITIES ?? "") : local("DISABLED_COMPUTER_CAPABILITIES"),
+        ),
 
         // Only new requests use this switch. A saved decision stays in effect.
         ACCOUNT_DELETION: bindings.text(

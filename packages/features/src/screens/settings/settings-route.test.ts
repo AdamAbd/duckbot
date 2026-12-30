@@ -64,6 +64,8 @@ describe("Settings Modal address (routes.md)", () => {
       { add: "skill", review: true },
       { add: "skill", review: "weekly" },
     ]);
+    expect(detail("settings=computers&desktop=d1")).toEqual(["computers", { desktop: true }, { desktop: "d1" }]);
+    expect(detail("settings=computers&computer=c1")).toEqual(["computers", { computer: true }, { computer: "c1" }]);
     expect(detail("settings=computers&pair=desktop")).toEqual(["computers", { pair: "desktop" }, { pair: "desktop" }]);
   });
 
@@ -103,7 +105,7 @@ describe("the tab list", () => {
           .filter((t) => t.group === group)
           .map((t) => t.label),
       ]);
-    const bots = ["Bots", ["Models", "Apps", "Skills", "Vault", "Computers"]];
+    const bots = ["Bots", ["Bots", "Models", "Apps", "Skills", "Vault", "Computers"]];
     for (const mobile of [false, true])
       expect(groups(mobile)).toEqual([["You", ["Account", "General", "Notifications", "Usage"]], bots]);
   });
@@ -113,10 +115,13 @@ describe("the tab list", () => {
       "add",
       "agent",
       "app",
+      "bot",
       "computer",
       "confirmFailed",
       "confirmed",
       "data",
+      "delete",
+      "desktop",
       "edit",
       "error",
       "error_description",

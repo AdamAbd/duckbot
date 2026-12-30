@@ -198,17 +198,21 @@ export function ProfileTab({
           />
         </ListCard>
       </Box>
-      {bot.role === "chief-of-staff" ? null : (
-        <ListCard>
-          <ListRow
-            media={<Icon as={Trash2} className="size-4" />}
-            title="Delete Bot"
-            description="Removes its chats and Memory"
-            chevron
-            onSelect={onDelete}
-          />
-        </ListCard>
-      )}
+      <DeleteBotRow bot={bot} onDelete={onDelete} />
     </Box>
+  );
+}
+
+export function DeleteBotRow({ bot, onDelete }: { bot: Bot; onDelete: () => void }) {
+  return bot.role === "chief-of-staff" ? null : (
+    <ListCard>
+      <ListRow
+        media={<Icon as={Trash2} className="size-4" />}
+        title="Delete Bot"
+        description="Removes its chats and Memory"
+        chevron
+        onSelect={onDelete}
+      />
+    </ListCard>
   );
 }

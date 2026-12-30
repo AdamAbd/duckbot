@@ -1,4 +1,5 @@
 import {
+  availableCapabilities,
   ComputerColor,
   DEFAULT_COMPUTER_AUTO_PAUSE_MINUTES,
   type ComputerStatus,
@@ -95,6 +96,7 @@ export class ComputerService {
       account: this.d.account ?? "PRIMARY",
       folder: row?.folder ?? "work",
       hasKey: client !== null,
+      capabilities: availableCapabilities(),
       status,
       ...(problem ? { problem } : {}),
       computer: row
@@ -254,9 +256,9 @@ export class ComputerService {
   }
 
   /** Name and folder of the Computer (no network call, no wake). */
-  async describe(): Promise<{ name: string; folder: string } | null> {
+  async describe(): Promise<{ computerId: string; name: string; folder: string } | null> {
     const row = await this.row();
-    return row && { name: row.name, folder: row.folder ?? "work" };
+    return row && { computerId: row.id, name: row.name, folder: row.folder ?? "work" };
   }
 
   /** A Computer exists and the key is saved (no network call, no wake). */

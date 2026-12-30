@@ -133,20 +133,27 @@ fn pair_body(key: &DeviceKey, cfg: &BridgeConfig) -> Value {
     json!({
         "publicKey": key.public_key_b64url(),
         "name": protocol::truncate(&cfg.device_name, 80),
-        "platform": "macos",
+        "platform": std::env::consts::OS,
         "appVersion": protocol::truncate(&cfg.app_version, 40),
     })
 }
 
 impl Bridge {
-    pub fn new(cfg: BridgeConfig, keys: DeviceKeyStore, token: TokenFn, ui: UiSink) -> Arc<Self> {
+    pub fn new(mut cfg: BridgeConfig, keys: DeviceKeyStore, token: TokenFn, ui: UiSink) -> Arc<Self> {
+        if cfg!(target_os = "linux") {
+            cfg.data_dir.push(crate::server::scope(&cfg.api_origin));
+        }
         let folders = Arc::new(FolderAllowlist::load(cfg.data_dir.join("bridge-folders.json")));
         let persisted = std::fs::read(cfg.data_dir.join("bridge.json"))
             .ok()
             .and_then(|b| serde_json::from_slice::<Persisted>(&b).ok())
             .filter(|p| p.desktop_id.as_deref().is_none_or(protocol::is_desktop_id))
             .unwrap_or_default();
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().expect("http client");
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(15))
+            .build()
+            .expect("http client");
         let bridge = Arc::new(Self {
             cfg,
             keys,
@@ -168,8 +175,12 @@ impl Bridge {
                 b.on_runner(out);
             }
         });
-        *bridge.runner.lock().unwrap() =
-            Some(Runner::new(bridge.cfg.locator.clone(), bridge.folders.clone(), sink));
+        *bridge.runner.lock().unwrap() = Some(Runner::for_server(
+            bridge.cfg.locator.clone(),
+            bridge.folders.clone(),
+            sink,
+            &bridge.cfg.api_origin,
+        ));
         bridge
     }
 
@@ -492,7 +503,7 @@ impl Bridge {
     }
 
     pub fn folder_removed(&self, id: &str) -> Result<bool, FolderError> {
-        let removed = self.folders.remove(id)?;
+        let removed = self.runner().remove_folder(id)?;
         if removed {
             self.runner().stop_revoked();
             self.send_event(events::FOLDERS_CHANGED, self.projects_payload());
