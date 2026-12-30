@@ -120,21 +120,27 @@ export interface ParsedLine {
   vendorRequest?: { id: string; input: unknown };
 }
 
-function clip(text: string, max = 16_000): string {
+function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+/** Apply output limits only after the harness redacts the complete value. */
+export function clipComputerOutput(type: SessionEventType, text: string): string {
+  const limits = { text: 16_000, stderr: 16_000, tool_call: 2000, tool_result: 4000, diff: 4000, status: 2000 };
+  return clip(text, limits[type]);
 }
 
 /** Turn one output line of a vendor CLI into zero or more Run output events. */
 export function parseVendorLine(agent: CodingAgent, line: string): ParsedLine[] {
   const trimmed = line.trim();
   if (!trimmed) return [];
-  if (!trimmed.startsWith("{")) return [{ type: "text", text: clip(trimmed) }];
+  if (!trimmed.startsWith("{")) return [{ type: "text", text: trimmed }];
   if (agent === "agy") return parseGeneric(trimmed);
   let event: Record<string, unknown>;
   try {
     event = JSON.parse(trimmed) as Record<string, unknown>;
   } catch {
-    return [{ type: "text", text: clip(trimmed) }];
+    return [{ type: "text", text: trimmed }];
   }
   const type = typeof event.type === "string" ? event.type : "";
 
@@ -187,23 +193,23 @@ export function parseVendorLine(agent: CodingAgent, line: string): ParsedLine[] 
       const message = event.message as { content?: Array<Record<string, unknown>> } | undefined;
       const out: ParsedLine[] = [];
       for (const part of message?.content ?? []) {
-        if (part.type === "text" && typeof part.text === "string") out.push({ type: "text", text: clip(part.text) });
+        if (part.type === "text" && typeof part.text === "string") out.push({ type: "text", text: part.text });
         else if (part.type === "tool_use")
           out.push({
             type: "tool_call",
             tool: String(part.name ?? "tool"),
-            text: clip(JSON.stringify(part.input ?? {}), 2000),
+            text: JSON.stringify(part.input ?? {}),
           });
         else if (part.type === "tool_result") {
           const content = typeof part.content === "string" ? part.content : JSON.stringify(part.content ?? "");
-          out.push({ type: "tool_result", text: clip(content, 4000) });
+          out.push({ type: "tool_result", text: content });
         }
       }
       return out;
     }
     if (type === "result") {
       const ok = event.subtype === "success" && event.is_error !== true;
-      return [{ type: "status", result: { ok, summary: clip(String(event.result ?? ""), 2000) } }];
+      return [{ type: "status", result: { ok, summary: String(event.result ?? "") } }];
     }
     return [];
   }
@@ -211,16 +217,14 @@ export function parseVendorLine(agent: CodingAgent, line: string): ParsedLine[] 
   // Codex `exec --json` (JSONL thread events).
   const item = event.item as Record<string, unknown> | undefined;
   if (type === "item.completed" && item) {
-    if (item.type === "agent_message") return [{ type: "text", text: clip(String(item.text ?? "")) }];
+    if (item.type === "agent_message") return [{ type: "text", text: String(item.text ?? "") }];
     if (item.type === "command_execution")
-      return [
-        { type: "tool_result", tool: "shell", text: clip(String(item.aggregated_output ?? item.command ?? ""), 4000) },
-      ];
-    if (item.type === "file_change") return [{ type: "diff", text: clip(JSON.stringify(item.changes ?? []), 4000) }];
+      return [{ type: "tool_result", tool: "shell", text: String(item.aggregated_output ?? item.command ?? "") }];
+    if (item.type === "file_change") return [{ type: "diff", text: JSON.stringify(item.changes ?? []) }];
     return [];
   }
   if (type === "item.started" && item?.type === "command_execution")
-    return [{ type: "tool_call", tool: "shell", text: clip(String(item.command ?? ""), 2000) }];
+    return [{ type: "tool_call", tool: "shell", text: String(item.command ?? "") }];
   if (type === "turn.completed") return [{ type: "status", result: { ok: true, summary: "" } }];
   if (type === "turn.failed" || type === "error")
     return [
@@ -228,7 +232,7 @@ export function parseVendorLine(agent: CodingAgent, line: string): ParsedLine[] 
         type: "status",
         result: {
           ok: false,
-          summary: clip(String((event.error as { message?: string })?.message ?? event.message ?? ""), 500),
+          summary: String((event.error as { message?: string })?.message ?? event.message ?? ""),
         },
       },
     ];
@@ -260,11 +264,11 @@ function parseGeneric(line: string): ParsedLine[] {
   try {
     v = JSON.parse(line) as Record<string, unknown>;
   } catch {
-    return [{ type: "text", text: clip(line) }];
+    return [{ type: "text", text: line }];
   }
   if (v.type === "result") {
-    return [{ type: "status", result: { ok: v.is_error !== true, summary: clip(String(v.result ?? ""), 2000) } }];
+    return [{ type: "status", result: { ok: v.is_error !== true, summary: String(v.result ?? "") } }];
   }
   const text = ["text", "content", "message", "delta"].map((k) => v[k]).find((x): x is string => typeof x === "string");
-  return text !== undefined ? [{ type: "text", text: clip(text) }] : [{ type: "status", text: clip(line, 2000) }];
+  return text !== undefined ? [{ type: "text", text }] : [{ type: "status", text: line }];
 }

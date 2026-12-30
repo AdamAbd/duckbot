@@ -34,7 +34,7 @@ import * as schema from "@duckbot/db/bot-agent";
 import { and, desc, eq, inArray, isNull, lte } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { redactLikelySecrets } from "../memory/memory-store";
-import { errorFields, logEvent } from "../observability/log";
+import { errorFields, logEvent, secretForms } from "../observability/log";
 import type { ApprovalStore } from "../permissions/approval-store";
 import { needsAutoReview, type ReviewAction } from "../permissions/auto-review";
 import { SecretLedger } from "../permissions/redaction";
@@ -47,6 +47,7 @@ import {
   type ExecutorSink,
 } from "./executors";
 import { computerFolder, isolatedOnComputer, safeComputerDir } from "../computer/computer-executor";
+import { clipComputerOutput } from "./vendors";
 import { vendorGate } from "./vendor-gate";
 
 type Db = DrizzleSqliteDODatabase<typeof schema>;
@@ -182,21 +183,56 @@ export function insideAllowedFolder(path: string, folders: ReadonlyArray<Allowed
   });
 }
 
+/** Longest suffix of left that is also a prefix of right. */
+function overlap(left: string, right: string): number {
+  if (!right) return 0;
+  let start = left.indexOf(right[0]!, Math.max(0, left.length - right.length));
+  while (start >= 0) {
+    if (right.startsWith(left.slice(start))) return left.length - start;
+    start = left.indexOf(right[0]!, start + 1);
+  }
+  return 0;
+}
+
 /** A Computer can send each line of one Secret in a separate output event. */
 class RunLedger extends SecretLedger {
+  private readonly forms = new Set<string>();
+  private readonly continuations = new Set<string>();
   private readonly shortLines = new Set<string>();
 
   override add(value: string | null | undefined): void {
     super.add(value);
     if (!value) return;
+    for (const form of secretForms(value)) this.forms.add(form);
     for (const line of value.split(/[\r\n]+/)) {
-      if (line.length >= 4) super.add(line);
-      else if (line) this.shortLines.add(line);
+      if (line.length >= 4) {
+        super.add(line);
+        if (line !== value) for (const form of secretForms(line)) this.forms.add(form);
+      } else if (line) this.shortLines.add(line);
     }
   }
 
-  output(text: string): string {
-    const safe = redactLikelySecrets(this.redact(text));
+  output(text: string, desktopField?: string): string {
+    let safe = this.redact(text);
+    if (desktopField) {
+      // The Desktop splits text at 16 KiB. A UTF-8 character can move the cut back three bytes.
+      const bytes = new TextEncoder().encode(text).length;
+      const split = bytes >= 16_381;
+      const continued = this.continuations.delete(desktopField);
+      if (split) this.continuations.add(desktopField);
+      // Older Desktops also truncate fields at the vendor and Bridge limits.
+      const clipped = [100, 2000, 4000].some((limit) => bytes <= limit && bytes >= limit - 3);
+      if (continued || split || clipped) {
+        let head = 0;
+        let tail = 0;
+        for (const form of this.forms) {
+          if (continued) head = Math.max(head, overlap(form, safe));
+          if (split || clipped) tail = Math.max(tail, overlap(safe, form));
+        }
+        safe = (head ? "[secret]" : "") + safe.slice(head, safe.length - tail) + (tail ? "[secret]" : "");
+      }
+    }
+    safe = redactLikelySecrets(safe);
     // The standard ledger skips values shorter than four characters.
     for (const line of this.shortLines) if (safe.includes(line)) return "[redacted]";
     return safe;
@@ -693,19 +729,21 @@ export class CodingRunManager implements ExecutorSink {
     return next;
   }
 
-  private redact(runId: string, text: string | undefined): string | null {
+  private redact(runId: string, text: string | undefined, desktopField?: string): string | null {
     if (text === undefined) return null;
     const ledger = this.ledgers.get(runId);
     // A restarted host has no ledger of the values that this Run received.
     if (!ledger) return "[redacted]";
-    return ledger.output(text);
+    return ledger.output(text, desktopField);
   }
 
   async output(runId: string, event: ExecutorOutput): Promise<void> {
     const seq = this.claimSeq(runId, event.seq);
     if (seq === null) return;
-    const text = this.redact(runId, event.text)?.slice(0, 16_384) ?? null;
-    const tool = this.redact(runId, event.tool)?.slice(0, 16_384) ?? null;
+    const desktop = event.seq !== undefined;
+    const safe = this.redact(runId, event.text, desktop ? event.type : undefined);
+    const text = safe === null ? null : desktop ? safe.slice(0, 16_384) : clipComputerOutput(event.type, safe);
+    const tool = this.redact(runId, event.tool, desktop ? "tool" : undefined)?.slice(0, 16_384) ?? null;
     const at = this.d.now();
     this.d.db
       .insert(schema.codingRunOutput)
@@ -939,7 +977,7 @@ export class CodingRunManager implements ExecutorSink {
     if (timer) clearTimeout(timer);
     this.timers.delete(runId);
     this.cancelling.delete(runId);
-    const summary = done.summary ? this.redact(runId, done.summary)!.slice(0, 2000) : null;
+    const summary = done.summary ? this.redact(runId, done.summary, "summary")!.slice(0, 2000) : null;
     this.update(runId, {
       status: done.status,
       exitCode: done.exitCode ?? null,

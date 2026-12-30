@@ -619,6 +619,52 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     expect(await t.manager.waitFor(run.id, stop.signal)).toMatchObject({ status: "cancelled" });
   });
 
+  it("masks both sides of a Desktop chunk boundary before storage and broadcast", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const run = await t.manager.start({
+      kind: "coding-agent",
+      agent: "claude-code",
+      prompt: "Review [ask]",
+      mode: "interactive",
+    });
+    await until(() => t.approvalsSeen.length === 1);
+    const prefix = "é".repeat(8189);
+    await t.manager.output(run.id, { seq: 3000, type: "text", text: prefix + "vault-" });
+    await t.manager.output(run.id, { seq: 3001, type: "text", text: "test-canary done" });
+    const rows = t.manager.outputOf(run.id, 2999);
+    expect(rows.map((row) => row.text)).toEqual([prefix + "[secret]", "[secret] done"]);
+    expect(JSON.stringify(t.events)).not.toMatch(/vault-|test-canary/);
+    await t.manager.cancel(run.id, "user");
+  });
+
+  it("keeps Computer tool results intact until redaction at the output limit", async () => {
+    const t = setup({ computer: true });
+    const run = await t.manager.start({
+      kind: "terminal",
+      agent: null,
+      prompt: "sleep 1",
+      mode: "interactive",
+      executor: "computer",
+    });
+    const full = "x".repeat(3994) + "vault-test-canary";
+    const claude = { type: "user", message: { content: [{ type: "tool_result", content: full }] } };
+    const codex = { type: "item.completed", item: { type: "command_execution", aggregated_output: full } };
+    await t.manager.output(run.id, parseVendorLine("claude-code", JSON.stringify(claude))[0]!);
+    await t.manager.output(run.id, parseVendorLine("codex", JSON.stringify(codex))[0]!);
+    const rows = t.manager.outputOf(run.id).filter((row) => row.type === "tool_result");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.text).toHaveLength(4001);
+      expect(row.text).not.toContain("vault-");
+    }
+    expect(JSON.stringify(t.events)).not.toContain("vault-");
+    await t.manager.waitFor(run.id);
+  });
+
   it("keeps 2,000 actual output rows across sequence gaps and redacts tool names", async () => {
     const t = setup();
     const d = newDaemon(repo());
