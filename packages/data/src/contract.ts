@@ -672,6 +672,16 @@ export const API = {
     summary:
       "Change Heartbeat, Run budget, execution, or App/Skill/MCP toggles. `appAccountChoices` changes only the App Accounts in it.",
   }),
+  allowAppAccount: route({
+    method: "POST",
+    path: "/api/bots/:bot/settings",
+    body: z.strictObject({
+      app: z.string().regex(/^[a-z0-9_-]{1,64}$/),
+      accountId: z.string().regex(/^[a-z][\w-]{0,63}$/i),
+    }),
+    response: BotSettings,
+    summary: "Give a Bot permission to use one App Account. Keep its Policy.",
+  }),
   updatePolicy: route({
     method: "PATCH",
     path: "/api/bots/:bot/policy",

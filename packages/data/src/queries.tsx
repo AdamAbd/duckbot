@@ -980,6 +980,11 @@ function useBotSettingsMutation<B>(
   });
 }
 
+/** Give the Bot access to the App Account that the User selects in the first chat. */
+export function useAllowAppAccount(bot: string) {
+  return useBotSettingsMutation(bot, (api, body: RouteBody<"allowAppAccount">) => api.allowAppAccount(bot, body));
+}
+
 export function useUpdateBotSettings(bot: string) {
   return useBotSettingsMutation(bot, (api, body: RouteBody<"updateBotSettings">) => api.updateBotSettings(bot, body));
 }
