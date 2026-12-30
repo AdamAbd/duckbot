@@ -10,6 +10,7 @@ import {
   approvalAccount,
   CHOOSE_ACCOUNT_TOOL,
   MCP_RUN_TOOL,
+  SKILL_SCRIPT_TOOL,
   type AccountQuestion,
   type ComputerView,
   defaultDesktopId,
@@ -2758,7 +2759,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     return text?.slice(0, 64_000) ?? null;
   }
 
-  /** `/slug` at the start of the newest User message loads that Skill's SKILL.md (scripts stay inert). */
+  /** `/slug` at the start of the newest User message loads that Skill's SKILL.md without running a script. */
   private async skillPrompt(
     history: Array<Pick<ChatMessage, "role" | "parts">>,
     settings: BotSettings,
@@ -2774,7 +2775,14 @@ export class BotAgent extends Agent<HarnessEnv> {
       const manifest = await this.safeSkillFile(`${row.r2_prefix}SKILL.md`, [row.name, call.slug], ledger);
       if (manifest === null) return null;
       const body = manifest.slice(0, 32_000);
-      return `The User invoked the Skill "${row.name}". Follow its instructions. Its scripts cannot run yet; describe what they would do instead.\n\n${body}`;
+      return [
+        `The User invoked the Skill "${row.name}". Follow its instructions within the User's Policy.`,
+        `To run a reviewed script, use only ${SKILL_SCRIPT_TOOL} with skill=${call.slug} and script set to its relative path.`,
+        "Scripts run only on a Computer. The execute Policy applies. Wait for any required Approval.",
+        "Uploaded scripts always require Approval for their version.",
+        "If no Computer is available, tell the User the script did not run and why. Do not try another tool.",
+        `\n${body}`,
+      ].join("\n");
     } catch {
       return null;
     }
