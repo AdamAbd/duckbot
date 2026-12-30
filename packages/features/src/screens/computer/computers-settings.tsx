@@ -51,22 +51,21 @@ export interface ComputersSettingsProps {
   onFixKey?: (account: string) => void;
 }
 
-/** `Offline since 08:15`, or the date when that was not today. */
+/** Add the date for earlier days in the User time zone. */
 export function presenceText(
   desktop: Pick<DesktopView, "presence" | "lastSeenAt">,
   timeZone: string,
   now = new Date(),
-  includeTime = false,
 ) {
   if (desktop.presence === "online") return "Online now";
-  if (desktop.presence === "asleep") return "Asleep";
+  const label = desktop.presence === "asleep" ? "Asleep since" : "Last seen";
   if (!desktop.lastSeenAt) return "Offline · Not connected yet";
   const seen = new Date(desktop.lastSeenAt);
   const day = (at: Date, year?: "numeric") =>
     new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", year }).format(at);
-  if (day(seen, "numeric") === day(now, "numeric")) return `Offline since ${hm(seen, timeZone)}`;
+  if (day(seen, "numeric") === day(now, "numeric")) return `${label} ${hm(seen, timeZone)}`;
   const sameYear = day(seen, "numeric").slice(-4) === day(now, "numeric").slice(-4);
-  return `Offline since ${day(seen, sameYear ? undefined : "numeric")}${includeTime ? " · " + hm(seen, timeZone) : ""}`;
+  return `${label} ${day(seen, sameYear ? undefined : "numeric")} · ${hm(seen, timeZone)}`;
 }
 
 /**

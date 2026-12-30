@@ -29,6 +29,8 @@ pub mod protocol;
 pub mod relay;
 pub mod runner;
 pub mod service;
+#[cfg(target_os = "linux")]
+mod sleep;
 pub mod vendors;
 pub mod worktree;
 

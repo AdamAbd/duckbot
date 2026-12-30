@@ -202,7 +202,7 @@ function Details({
       .map(({ bot }) => bot);
   };
   const date = new Date(desktop?.pairedAt ?? box!.computer!.createdAt);
-  const presence = desktop ? presenceText(desktop, zone, new Date(), true) : "Instabox";
+  const presence = desktop ? presenceText(desktop, zone) : "Instabox";
   const folders = desktop?.folders ?? [];
   return (
     <Box className="flex flex-col gap-6">

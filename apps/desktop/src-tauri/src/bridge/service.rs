@@ -315,7 +315,14 @@ impl Bridge {
                     }
                 })
             };
+            // Only a paired Desktop needs a logind delay lock.
+            #[cfg(target_os = "linux")]
+            let power = (!cfg!(test)).then(|| tokio::spawn(super::sleep::watch(me.clone())));
             let end = relay::run(cfg, Arc::new(key), handler, out_rx, ctl_rx, st_tx).await;
+            #[cfg(target_os = "linux")]
+            if let Some(task) = power {
+                task.abort();
+            }
             watcher.abort();
             me.on_relay_end(end).await;
         });
@@ -351,6 +358,23 @@ impl Bridge {
             let _ = h.control.send(Control::Stop);
         }
         *self.outbox.lock().unwrap() = None;
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn prepare_for_sleep(&self, sleeping: bool) {
+        if !sleeping {
+            return self.reconnect_now();
+        }
+        let (done, sent) = oneshot::channel();
+        {
+            let relay = self.relay.lock().unwrap();
+            let Some(handle) = relay.as_ref() else { return };
+            if handle.control.send(Control::Sleep(done)).is_err() {
+                return;
+            }
+        }
+        // The relay acknowledges the flush. Never hold up logind for a slow connection.
+        let _ = tokio::time::timeout(Duration::from_secs(1), sent).await;
     }
 
     /// Drop the socket and dial again now (system wake).

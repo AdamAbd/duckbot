@@ -59,6 +59,10 @@ required-features = ["fake-relay"]
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# systemd-logind sleep notifications. Use the version that keyring already uses.
+zbus = "5.19"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 mac-notification-sys = "0.6.16"
 # Reads if the User turned off `Open at login` in System Settings. `auto-launch` uses the same crates.

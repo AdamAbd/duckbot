@@ -117,7 +117,7 @@ it("returns from an unknown address to Computers and opens an offline Desktop", 
   fireEvent.click(await screen.findByRole("button", { name: "Back to Computers" }));
   expect(href.current).toBe("/desk?settings=computers");
   fireEvent.click(await screen.findByRole("button", { name: "Office" }));
-  expect(await screen.findByText(/Offline since .*09:00/)).toBeTruthy();
+  expect(await screen.findByText(/Last seen .*09:00/)).toBeTruthy();
   expect(href.current).toContain("desktop=dsk_1");
   expect(screen.getByText("Paired")).toBeTruthy();
   expect(screen.getByText("Linux")).toBeTruthy();

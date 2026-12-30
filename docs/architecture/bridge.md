@@ -37,6 +37,12 @@ flowchart LR
 
 Signing in on Desktop already proves User identity. Steps 2 and 3 can complete automatically for the current machine, keeping the 8-character code as fallback.
 
+## Desktop sleep
+
+On Linux, the Bridge listens for `PrepareForSleep` from systemd-logind. It requests a delay lock to send the sleep report.
+The Bridge releases the lock after the send or after one second. It reconnects on wake.
+Without a report, the relay uses the [normal presence timeout](./bridge-protocol.md#8-heartbeat-and-presence).
+
 ## Computer capabilities
 
 The Desktop reports its platform during Pairing and on each connection. The relay keeps capabilities with the authenticated connection.
