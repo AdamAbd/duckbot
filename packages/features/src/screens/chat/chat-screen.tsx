@@ -28,6 +28,7 @@ import { ProjectPicker } from "../computer/project-picker";
 import { useIsMutating } from "@tanstack/react-query";
 import {
   Box,
+  Button,
   Text,
   ChatDivider,
   duckStateFor,
@@ -73,6 +74,7 @@ import { useSendWith } from "../../app/send-with";
 import { homePath, useSession } from "../../app/session";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { appLogo } from "../settings/catalog";
+import { RunOutputDialog } from "../computer/run-output";
 import { CodingRunCard } from "../computer/coding-run-card";
 import { useNow } from "../desk/shared";
 import { WorkPanel } from "../work/work-panel";
@@ -197,6 +199,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     /** Changes when the text goes back to the editor. */
     returned?: number;
   } | null>(null);
+  const [outputId, setOutputId] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewFile | null>(null);
   const draftStore = useComposerDraft(draftKey);
   const [quote, setQuote] = useQuoteDraft(draftKey);
@@ -509,6 +512,20 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         ) : item.trace && traceDisplay !== "hidden" ? (
           <WorkedTrace {...item.trace} mode={mode} defaultOpen={traceDisplay === "open" || undefined} />
         ) : null}
+        {platform.kind !== "mobile"
+          ? item.outputRuns?.map((run) =>
+              run.id === item.agentTrace?.run.id ? null : (
+                <Box key={run.id} className="flex flex-row flex-wrap items-center gap-2">
+                  <Text className="min-w-0 text-sm [overflow-wrap:anywhere]">
+                    {run.title || run.computerName || "Run"}
+                  </Text>
+                  <Button size="sm" variant="outline" onClick={() => setOutputId(run.id)}>
+                    See output
+                  </Button>
+                </Box>
+              ),
+            )
+          : null}
         {item.after.map((s, i) => renderSegment(s, `a${i}`, moreFor(s)))}
         {item.problem ? (
           <ProblemCard bot={bot} problem={item.problem} onRetry={isLast && idle && !editing ? retry : undefined} />
@@ -849,6 +866,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       </Box>
       {web ? null : workPanel}
       {dragging ? <FileDropOverlay /> : null}
+      {outputId ? (
+        <RunOutputDialog bot={bot} runId={outputId} store={chat.store} onClose={() => setOutputId(null)} />
+      ) : null}
       {preview ? (
         <ChatFilePreview key={preview.id} place={bot} file={preview} onClose={() => setPreview(null)} />
       ) : null}

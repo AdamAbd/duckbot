@@ -22,7 +22,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 vi.setConfig({ testTimeout: 30_000 });
 import { ComputerExecutor } from "../computer/computer-executor";
 import { InstaboxClient } from "../computer/instabox";
-import { MemoryStore } from "../memory/memory-store";
+import { MemoryStore, redactLikelySecrets } from "../memory/memory-store";
+import { redactSecrets } from "../observability/log";
 import { SqliteMemoryIndex } from "../memory/vector-index";
 import { ApprovalStore } from "../permissions/approval-store";
 import { Proactivity } from "../proactivity/engine";
@@ -223,6 +224,7 @@ function setup(options: { computer?: boolean; wake?: Promise<void>; policy?: Pol
         };
       },
     },
+    redact: (text) => redactLikelySecrets(redactSecrets(text, ["vault-test-canary"])),
     secretValue: async (name, url) => {
       expect(
         (name === "ANTHROPIC_API_KEY" && url === "https://api.anthropic.com/") ||
@@ -608,6 +610,30 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     // A Run that is already there stops too.
     const run = await t.manager.start(input);
     expect(await t.manager.waitFor(run.id, stop.signal)).toMatchObject({ status: "cancelled" });
+  });
+
+  it("keeps 2,000 actual output rows across sequence gaps and redacts tool names", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    await t.pair(d);
+    await t.connect(d);
+    await until(() => t.relay.listDesktops()[0]?.folders.length);
+    const run = await t.manager.start({
+      kind: "coding-agent",
+      agent: "claude-code",
+      prompt: "Review [ask]",
+      mode: "interactive",
+    });
+    await until(() => t.approvalsSeen.length === 1);
+    for (let i = 0; i <= 2000; i++) {
+      await t.manager.output(run.id, { seq: 3000 + 2 * i, type: "tool_call", tool: SECRET, text: String(i) });
+    }
+    const output = t.manager.detail(run.id)!.output;
+    expect(output).toHaveLength(2000);
+    expect(output[0]).toMatchObject({ text: "1", tool: "[secret]" });
+    expect(output.at(-1)?.text).toBe("2000");
+    expect(JSON.stringify(t.events.filter((e) => e.event === "duckbot.coding-output"))).not.toContain(SECRET);
+    await t.manager.cancel(run.id, "user");
   });
 
   it("Stop ends an active Run within 5 seconds", async () => {
@@ -1186,6 +1212,21 @@ describe("M3 vendor policy (KV) and scheduling", () => {
     await t.manager.cancelAll("pause_all");
     expect((await t.manager.waitFor(slow.id)).status).toBe("cancelled");
     expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it("redacts Vault values from terminal output before storage and broadcast", async () => {
+    const t = setup({ computer: true });
+    const run = await t.manager.start({
+      kind: "terminal",
+      agent: null,
+      prompt: "echo value=vault-test-canary",
+      mode: "interactive",
+      executor: "computer",
+    });
+    await t.manager.waitFor(run.id);
+    expect(t.manager.outputOf(run.id).map((row) => row.text)).toContain("value=[secret]");
+    expect(JSON.stringify(t.manager.detail(run.id))).not.toContain("vault-test-canary");
+    expect(JSON.stringify(t.events)).not.toContain("vault-test-canary");
   });
 
   it("terminal and Skill scripts run only on the Computer", async () => {

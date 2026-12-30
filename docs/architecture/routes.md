@@ -328,6 +328,15 @@ Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a ph
 - `/chat/<bot>?panel=memory&view=activity` — Activity Log for one day, with search across archived days
 - `/chat/<bot>?panel=memory&export=memory` — Export Memory dialog (Markdown or JSON)
 
+### Run output
+
+On the web and Desktop, select `See output` in chat or in Settings → Computers → Running now.
+The dialog shows redacted text for a Coding Agent, a terminal command, or a Skill script.
+It shows the Run status, the exit code when available, and the time of the last update.
+Select `Stop` to stop the Run. Closing the dialog keeps the Run active.
+The server keeps the last 2,000 output rows. The dialog marks missing sequence numbers.
+A Desktop can also use a sequence number for a permission request or Run metadata.
+
 ### Computer screen
 
 `/chat/<bot>?view=screen` opens the full view of the Computer or Desktop that the Bot uses. It starts in View only. Planned for [M13 to M16](../roadmap/phase-3-computers.md).

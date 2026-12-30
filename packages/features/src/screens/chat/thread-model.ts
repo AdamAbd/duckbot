@@ -182,6 +182,8 @@ export interface BotItem {
   runIds: string[];
   /** Segments of earlier turns (before the trace). */
   before: BotSegment[];
+  /** Runs of this Turn, including terminal commands and Skill scripts. */
+  outputRuns?: CodingRun[];
   agentTrace?: { run: CodingRun; steps: WorkStep[] };
   trace: (WorkedTraceData & { label?: string }) | null;
   /** The steps show only after `Show steps` (`stepsOnRequest`). */
@@ -511,8 +513,9 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
   for (const r of input.codingRuns ?? []) {
     const turnRunId = r.turnRunId ? placedTurn(r.turnRunId) : undefined;
     if (!turnRunId) continue;
+    const item = lineageOf.get(turnRunId)!;
+    (item.outputRuns ??= []).push(r);
     if (r.agent) {
-      const item = lineageOf.get(turnRunId)!;
       const group = agentsByItem.get(item) ?? [];
       group.push(r);
       agentsByItem.set(item, group);
@@ -673,7 +676,7 @@ export function buildThread(source: ThreadInput): ThreadItem[] {
       i.status !== "done" ||
       i.trace !== null ||
       i.problem !== null ||
-      Boolean(i.agentTrace) ||
+      Boolean(i.outputRuns?.length) ||
       i.before.length + i.after.length > 0,
   );
 }
