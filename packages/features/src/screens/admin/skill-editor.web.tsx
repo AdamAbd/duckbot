@@ -123,7 +123,7 @@ export function SkillEditor({
         >
           <ChevronLeft />
         </Button>
-        <div className="mr-auto min-w-0 wrap-anywhere">
+        <div className="min-w-0 grow basis-52 wrap-anywhere">
           <h1 className="text-2xl font-semibold">
             {newVersion ? "New version of " : ""}
             {entry.name}
@@ -134,15 +134,17 @@ export function SkillEditor({
               : (live ? "Live" : stopped ? "Stopped" : restoring ? "Off" : "Draft") + " · By " + entry.publisher}
           </span>
         </div>
-        {live || entry.status === "off" ? <TurnOff entry={entry} close={close} /> : null}
-        <Button type="submit" variant={live ? "default" : "outline"} size="sm" loading={change.isPending && !confirm}>
-          Save
-        </Button>
-        {!live ? (
-          <Button type="submit" name="publish" size="sm" disabled={blocked || change.isPending}>
-            {action}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {live || entry.status === "off" ? <TurnOff entry={entry} close={close} /> : null}
+          <Button type="submit" variant={live ? "default" : "outline"} size="sm" loading={change.isPending && !confirm}>
+            Save
           </Button>
-        ) : null}
+          {!live ? (
+            <Button type="submit" name="publish" size="sm" disabled={blocked || change.isPending}>
+              {action}
+            </Button>
+          ) : null}
+        </div>
       </header>
       {error ? (
         <p role="alert" className="text-destructive">

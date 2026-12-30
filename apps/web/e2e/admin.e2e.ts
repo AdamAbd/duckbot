@@ -190,7 +190,7 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     await click("Turn off", "[role=dialog] ");
     await until(page, 'document.body.innerText.includes("1 off")');
     expect(await client.call("skillCatalog")).toEqual([]);
-    await expect(client.reviewSkill(pin)).rejects.toThrow();
+    await expect(client.reviewSkill(pin)).rejects.toMatchObject({ status: 400 });
     expect(await client.listSkills()).toMatchObject([{ commitSha: FAKE_SKILL_SHA }]);
     await click("Weekly Review");
     await click("Turn on");
@@ -226,14 +226,21 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
       "",
       "",
     ]);
-    const width = desktop ? 900 : 390;
-    await page.resize!({ width, height: 844 });
-    await until(page, desktop ? "innerWidth >= 768 && innerWidth <= 900" : "innerWidth === 390");
-    await until(page, 'document.querySelectorAll("main pre").length === 3');
-    await capture("comparison-" + width);
-    expect(
-      await page.js('document.querySelector("main").scrollWidth <= document.querySelector("main").clientWidth'),
-    ).toBe(true);
+    await capture("comparison-1440");
+    for (const width of desktop ? [900] : [900, 390]) {
+      await page.resize!({ width, height: 844 });
+      await until(page, width === 390 ? "innerWidth === 390" : "innerWidth >= 768 && innerWidth <= 900");
+      await until(page, 'document.querySelectorAll("main pre").length === 3');
+      await capture("comparison-" + width);
+      expect(
+        await page.js(`(()=>{
+        const main = document.querySelector("main");
+        const [save,publish] = [...main.querySelectorAll("button[type=submit]")].map(b=>b.getBoundingClientRect());
+        return main.scrollWidth <= main.clientWidth && Math.abs(save.top - publish.top) < 2 &&
+          save.left >= main.getBoundingClientRect().left && publish.right <= innerWidth;
+      })()`),
+      ).toBe(true);
+    }
     expect(await page.js('document.querySelector("button[name=publish]").disabled')).toBe(true);
     for (const name of ["Gen Agent Trust Hub", "Socket", "Snyk"]) {
       await page.js(
