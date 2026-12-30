@@ -49,7 +49,9 @@ Use `/404` and `/500` to check the pages.
 
 ### Admin
 
-Planned for [M48](../roadmap/phase-3-admin.md). Only the owner of the service can open these routes. All other accounts see the `404` page ([ADR 0017](../adr/0017-admin-owner-only.md)). The User Menu and the mobile Settings list show `Admin` only to the owner.
+The Worker compares the signed-in User ID with `ADMIN_OWNER_ID` for each request to `/admin` and `/api/admin`. This check includes all child routes. An empty setting disables Admin. Each other visitor gets the standard `404` response ([ADR 0017](../adr/0017-admin-owner-only.md)).
+
+Only the owner sees `Admin` in the User Menu and the Settings list on narrow screens. Web and Desktop have the sidebar and the six main pages. [M48](../roadmap/phase-3-admin.md) adds the data and catalog actions below.
 
 | Route | View |
 |---|---|

@@ -21,9 +21,7 @@ This decision has three parts:
 
 ## Current State
 
-The code does not follow this decision yet.
-
-- No account has special access. The code has no owner setting.
+- The Worker checks `ADMIN_OWNER_ID` for each Admin request. Web and Desktop have the Admin sidebar.
 - D1 has the creation date of each account and the installed Skills of each User (`packages/db/src/d1`). It has no counts of use.
 - A Bot loads the saved files of a Skill directly from R2 (`packages/harness/src/bot/bot-agent.ts`). Nothing can stop a Skill for all Users.
 

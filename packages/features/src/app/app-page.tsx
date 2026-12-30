@@ -66,6 +66,7 @@ function UserSlot() {
         email={user.email}
         initials={initials(user.name)}
         picture={picture}
+        onAdmin={session.me?.canAdmin && !session.error ? () => nav.navigate("/admin") : undefined}
         onAccount={() => setSearch({ settings: "account" })}
         onNotifications={() => setSearch({ settings: "notifications" })}
         onLogOut={logOut}

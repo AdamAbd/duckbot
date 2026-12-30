@@ -1,4 +1,5 @@
 import { registerAccountDeletion, wakeDueAccounts } from "./server/account-deletion";
+import { canOpenAdmin } from "./server/admin";
 import { servePage } from "./server/status-page";
 import handler from "@tanstack/react-start/server-entry";
 import { CONTROL_PLANE_PATTERN, handleControlPlane } from "./server/control-plane";
@@ -31,7 +32,7 @@ export default {
     if (relay?.[1]) return handleRelaySocket(request, relay[1]);
     // M7 MCP Control Plane (`/mcp`) and its OAuth discovery documents (`/.well-known/oauth-*`).
     if (CONTROL_PLANE_PATTERN.test(pathname)) return handleControlPlane(request);
-    return servePage(request, () => handler.fetch(request)).then((response) =>
+    return servePage(request, () => handler.fetch(request), canOpenAdmin).then((response) =>
       withSecurityHeaders(request, apiNotFound(request, response)),
     );
   },
