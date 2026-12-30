@@ -86,7 +86,10 @@ function OpenSettings({
 
   const open = useCallback(
     (next: SettingsParams, options: OpenSettingsOptions = {}) =>
-      nav.setParams(settingsParams(options.tab ?? tab.id, next), { replace: options.replace ?? false, hash: null }),
+      nav.setParams(settingsParams(options.tab ?? tab.id, next, nav.search), {
+        replace: options.replace ?? false,
+        hash: null,
+      }),
     [nav, tab.id],
   );
   const signedOut = useCallback(() => {
@@ -100,7 +103,7 @@ function OpenSettings({
     <HeaderActionContext.Provider value={setAction}>
       <SettingsModal
         open
-        onOpenChange={(o) => (o ? undefined : nav.setParams(closedSettingsParams(), { hash: null }))}
+        onOpenChange={(o) => (o ? undefined : nav.setParams(closedSettingsParams(nav.search), { hash: null }))}
         groups={groups}
         search={{
           query,
