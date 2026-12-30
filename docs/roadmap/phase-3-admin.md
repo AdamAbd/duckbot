@@ -2,7 +2,7 @@
 
 [Admin flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2456-36027) · Code check 25 December 2026
 
-**Status:** The owner approved the layout on 25 December 2026. It is in lanes 15.01 to 15.04. Cases 15.01 to 15.04 show the problems. Cases 19.02 and 19.03 show a stopped Skill to the User. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
+**Status:** The owner approved the layout on 25 December 2026. It is in lanes 15.01 to 15.04. Cases 15.01 to 15.04 show the problems. Cases 19.02 and 19.03 show a stopped Skill to the User. The milestone is still a proposal. No Development Plan board exists yet. The owner can open Overview and Users on web and Desktop.
 
 **Goal:** The owner sees how Duck Bot is used, and manages the catalogs without a deploy.
 
@@ -12,8 +12,8 @@
 
 | Area | Today |
 |---|---|
-| Access | No account has special access. |
-| Analytics | Not available. D1 has the creation date of each account. |
+| Access | Only the account in `ADMIN_OWNER_ID` can open Admin. |
+| Analytics | Overview and Users show counts from D1. |
 | Skills | Each User installs from GitHub. Duck Bot has no catalog and cannot stop a Skill. |
 | Bots | No ready-made Bot exists. |
 
@@ -52,6 +52,12 @@ No open decision is left in this document.
 - The period is 7, 30, or 90 days. The page shows when the numbers were updated.
 - An active User sent a message or had a Run on that day.
 - Count each event one time, also after a retry.
+- Use UTC dates. Count each Run on its start date.
+- Activity counts start on the date of D1 migration `0021_admin_activity`. The first day can be incomplete.
+- Keep earlier signup counts. Compare activity only when both periods have data. Omit groups with an incomplete first return week.
+- If D1 fails, the Bot, Group or Channel tries again. The `syncActivity` alarm keeps the date and optional Run digest and failure flag.
+- Group Users by the Monday of the week they joined. Week 1 covers days 7 to 13 after signup.
+- Show a return week only after it ends for all Users in that group.
 - Show no money amounts.
 
 ### Skills

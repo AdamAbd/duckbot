@@ -27,7 +27,7 @@ import { homePath, safeRedirect, useSession } from "./session";
 export interface FeatureRoute {
   path: string;
   component: ComponentType;
-  access?: "public" | "guest" | "user";
+  access?: "public" | "guest" | "user" | "owner";
   /** Window title without the app name. Screens with data titles call `useDocumentTitle`. */
   title?: string;
 }
@@ -140,13 +140,17 @@ function useStoppedAccount(session: ReturnType<typeof useSession>): string | nul
 
 function Guard({ route, children }: { route: FeatureRoute; children: ReactNode }) {
   const nav = useNavigation();
-  const session = useSession();
   const access = route.access ?? "user";
+  const session = useSession(access === "owner");
   const failure = useSessionFailure(session);
   const finalDate = useStoppedAccount(session);
   // Also a public page: this account has only one page.
   if (finalDate) return <KeepAccountScreen finalDate={finalDate} />;
   if (access === "public") return children;
+  if (access === "owner") {
+    if (!session.checked && session.fetching) return <CenterSpinner />;
+    if (!session.checked || session.error || !session.me?.canAdmin) return <NotFoundScreen />;
+  }
   if (failure) return failure;
   if (session.status === "loading") return <CenterSpinner />;
   if (access === "user" && session.status === "guest") {

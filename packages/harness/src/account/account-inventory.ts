@@ -29,6 +29,8 @@ const json = (path: string) => `CASE WHEN json_valid(value) THEN json_extract(va
 /** In the order of the deletion: a row goes before the row that it refers to. */
 export const D1_PLACES: Record<string, D1Place> = {
   pending_hub_removal: { stays: "The last step removes this retry after it empties the UserHub" },
+  admin_activity: own,
+  admin_runs: own,
   open_approvals: own,
   bot_shares: { rows: inOwn("bot_id", "bots") },
   email_messages: own,

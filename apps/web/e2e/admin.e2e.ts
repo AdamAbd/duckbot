@@ -1,0 +1,133 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createApiClient } from "@duckbot/data";
+import { expect, it } from "vite-plus/test";
+import { openChrome, openDesktopWindow, type SurfaceDriver } from "./measure/surface";
+import { until } from "./measure/tasks";
+import { SAMPLE } from "./screens/sample";
+import { PASSWORD, Studio } from "./screens/studio";
+import { startServers } from "./servers";
+
+async function hidden(baseUrl: string, token?: string | null) {
+  const headers = token ? { authorization: "Bearer " + token } : undefined;
+  for (const path of ["/admin", "/admin/skills", "/api/admin/skills", "/api/admin/analytics/30"]) {
+    const missing = path.startsWith("/api/") ? "/api/missing" : "/missing";
+    const normal = await fetch(baseUrl + missing, { headers });
+    const response = await fetch(baseUrl + path, { headers });
+    expect(response.status).toBe(404);
+    expect(response.headers.get("content-type")).toBe(normal.headers.get("content-type"));
+    expect(await response.text()).toBe((await normal.text()).replace(missing, path));
+  }
+}
+
+it("checks the Worker setting on direct requests and opens Admin from the owner menu", async () => {
+  const ports = { webPort: 3781, emulatePort: 4781, fakePort: 4782 };
+  const first = await startServers({ ...ports, env: { ADMIN_OWNER_ID: "" } });
+  const owner = new Studio(first, []);
+  let token: string | null = null;
+  const client = createApiClient({
+    baseUrl: first.webUrl,
+    auth: { kind: "bearer", getToken: () => token, onToken: (value) => void (token = value) },
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("origin", first.webUrl);
+      return fetch(input, { ...init, headers });
+    },
+  });
+  let ownerId: string;
+  try {
+    await owner.signUp();
+    await owner.seedBots();
+    await owner.api.addLongTerm("chief-of-staff", "private-memory");
+    await owner.api.setProfileEntry("chief-of-staff", { key: "Role", value: "private-profile" });
+    await owner.ask("chief-of-staff", "private-chat");
+    ownerId = (await owner.api.me()).user.id;
+    await client.signInEmail({ email: SAMPLE.email, password: PASSWORD });
+    expect(token).toBeTruthy();
+    await hidden(first.webUrl, token);
+  } finally {
+    owner.close();
+  }
+
+  // Start a new local Worker with the same test accounts.
+  const servers = await startServers({ ...ports, env: { DUCKBOT_E2E_STATE: first.stateDir, ADMIN_OWNER_ID: ownerId } });
+  const desktop = process.env["ADMIN_DESKTOP_APP"];
+  const out = process.env["ADMIN_SHOTS"];
+  let surface: SurfaceDriver | undefined;
+  let profile: string | undefined;
+  try {
+    await hidden(servers.webUrl);
+    await client.signUpEmail({ name: "Other", email: "other@example.test", password: PASSWORD });
+    expect((await client.me()).user.id).not.toBe(ownerId);
+    expect(await client.me()).not.toHaveProperty("canAdmin");
+    await hidden(servers.webUrl, token);
+    await client.signInEmail({ email: SAMPLE.email, password: PASSWORD });
+    expect((await fetch(servers.webUrl + "/admin", { headers: { authorization: "Bearer " + token } })).status).toBe(
+      200,
+    );
+    const analytics = await client.call("adminAnalytics", { params: { period: "30" } });
+    expect(analytics.total).toBe(2);
+    expect(analytics.active).toBe(1);
+    const response = await fetch(servers.webUrl + "/api/admin/analytics/30", {
+      headers: { authorization: "Bearer " + token },
+    });
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    const body = await response.text();
+    for (const value of [
+      ownerId,
+      SAMPLE.email,
+      "private-memory",
+      "private-chat",
+      "private-profile",
+      "sample-openai-key-0001",
+    ])
+      expect(body).not.toContain(value);
+    const size = { width: 1440, height: 900 };
+    if (desktop) {
+      profile = mkdtempSync(join(tmpdir(), "duckbot-admin-"));
+      surface = await openDesktopWindow(desktop, servers.webUrl, size, profile);
+    } else {
+      surface = await openChrome(servers.webUrl, size);
+      await surface.signOut();
+    }
+    const page = surface;
+    await until(page, '!!document.querySelector("input[type=password]")');
+    await page.type("input[type=email]", SAMPLE.email);
+    await page.type("input[type=password]", PASSWORD);
+    await page.enter();
+    await until(page, '!!document.querySelector("[contenteditable=true]")');
+    if (profile) expect(existsSync(join(profile, "keyrings"))).toBe(true);
+    await page.js("document.querySelector(\"[aria-label='Account menu']\").click()");
+    await until(page, '!!document.querySelector("[role=menuitem]")');
+    await page.js('[...document.querySelectorAll("[role=menuitem]")].find(e=>e.innerText.trim()==="Admin").click()');
+    await until(page, 'document.body.innerText.includes("Analytics") && document.body.innerText.includes("Catalog")');
+    await until(page, 'document.body.innerText.includes("Active Users, 30 days")');
+    if (out) {
+      mkdirSync(out, { recursive: true });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      writeFileSync(join(out, "admin.png"), Buffer.from(await page.screenshot(), "base64"));
+    }
+    await page.js('document.querySelector("nav button:nth-child(2)").click()');
+    await until(page, 'document.body.innerText.includes("Who comes back")');
+    if (out) writeFileSync(join(out, "users.png"), Buffer.from(await page.screenshot(), "base64"));
+    await page.js('[...document.querySelectorAll("button")].find(e=>e.innerText.trim()==="7 days").click()');
+    await until(page, 'document.body.innerText.includes("joined in 7 days")');
+    await page.js('[...document.querySelectorAll("button")].find(e=>e.innerText.trim()==="Back to chats").click()');
+    await until(page, '!!document.querySelector("[contenteditable=true]")');
+    if (!desktop && page.resize) {
+      await page.resize({ width: 390, height: 844 });
+      await page.go("/chat/chief-of-staff?settings");
+      await until(page, "!!document.querySelector('[data-tab=\"admin\"] button')");
+      await page.js("document.querySelector('[data-tab=\"admin\"] button').click()");
+      await until(page, "!!document.querySelector('nav[aria-label=\"Admin\"]')");
+    }
+  } finally {
+    try {
+      await surface?.close();
+    } finally {
+      servers.stop();
+      if (profile) rmSync(profile, { recursive: true, force: true });
+    }
+  }
+}, 240000);

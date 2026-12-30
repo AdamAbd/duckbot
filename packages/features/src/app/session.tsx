@@ -3,8 +3,8 @@ import { isSignedOut, stoppedUntil, useMe } from "@duckbot/data";
 export type SessionStatus = "loading" | "guest" | "stopped" | "user" | "error";
 
 /** Session from `GET /api/me`. `stopped`: the User deleted the account and can still keep it. */
-export function useSession() {
-  const me = useMe();
+export function useSession(fresh = false) {
+  const me = useMe(fresh);
   const status: SessionStatus = me.data
     ? "user"
     : me.isPending
@@ -14,7 +14,14 @@ export function useSession() {
         : isSignedOut(me.error)
           ? "guest"
           : "error";
-  return { status, me: me.data ?? null, error: me.error, refetch: me.refetch };
+  return {
+    status,
+    checked: me.isFetchedAfterMount,
+    fetching: me.isFetching,
+    me: me.data ?? null,
+    error: me.error,
+    refetch: me.refetch,
+  };
 }
 
 /** The chat with the Chief of Staff: `Go home`, and `/` when there is no last conversation. */

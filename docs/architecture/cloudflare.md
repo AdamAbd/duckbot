@@ -87,7 +87,7 @@ Remove both GET handlers on 1 July 2027.
 Mandatory DO rules:
 
 - **Derive every DO name from the authenticated session**, never from URL parameters (`twibbot/app` security rule).
-- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`, `continueBotDeletion`, `expireStagedCopy`, `syncConversation`, `expireApproval`, `syncApprovalOnDesk`, `cleanAccountPictures`, `continueDataDownload`, `continueAccountDeletion`) because stored alarms depend on exact method names.
+- **Never rename scheduler callback methods** (`fireRoutine`, `heartbeat`, `dream`, `continueBotDeletion`, `expireStagedCopy`, `syncConversation`, `syncActivity`, `expireApproval`, `syncApprovalOnDesk`, `cleanAccountPictures`, `continueDataDownload`, `continueAccountDeletion`) because stored alarms depend on exact method names.
 - **WebSocket Hibernation is always active (~10s idle) and DOs evict after ~70–140s idle.** Never keep durable state in JavaScript memory. Persist state to SQLite or `connection.state`, and wrap long operations in `keepAliveWhile()`.
 - **Accept only HTTPS and WSS.** Reject plain HTTP and WS connections.
 - **DO alarms have a 15-minute wall-time limit.** Dispatch long tasks asynchronously to Computer or Desktop and receive results as messages.
@@ -295,6 +295,7 @@ The server logs only the step, IDs, counts and error types.
 |---|---|
 | D1 recovery | Keep `pending_hub_removal` until the `UserHub` is empty. The hourly Worker retries this step even after an alarm stops. |
 | D1 directories | Remove `group_members`, `channel_members`, `groups`, `channels` and `bots` with their objects. |
+| D1 Admin | Remove the UTC dates in `admin_activity` and the Run counts in `admin_runs`. |
 | D1 work | Remove `bot_shares`, `open_approvals`, `reports`, `skills`, `email_messages`, `email_threads` and `email_settings`. |
 | D1 devices | Remove `computers`, `desktops`, `pairing_codes` and confirmed `desktop_pairings`. |
 | D1 authorization | Remove `oauth_access_token`, `oauth_refresh_token`, `oauth_consent` and private `oauth_client` rows. Release shared clients. |

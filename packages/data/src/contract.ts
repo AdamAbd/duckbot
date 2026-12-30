@@ -211,6 +211,7 @@ export const MeResponse = z.object({
   hasModelKey: z.boolean(),
   /** This server has `Delete account`. */
   canDeleteAccount: z.boolean().optional(),
+  canAdmin: z.literal(true).optional(),
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 
@@ -512,6 +513,26 @@ export const API = {
       email: z.enum(["on", "off"]),
     }),
     summary: "Liveness, app compatibility and installation checks. No auth.",
+  }),
+  adminAnalytics: route({
+    method: "GET",
+    path: "/api/admin/analytics/:period",
+    body: undefined,
+    response: z.object({
+      updatedAt: z.iso.datetime(),
+      activitySince: z.iso.date(),
+      total: z.number(),
+      active: z.number(),
+      today: z.number(),
+      week: z.number(),
+      joined: z.number(),
+      runs: z.number(),
+      failed: z.number(),
+      previous: z.object({ active: z.number(), joined: z.number(), runs: z.number(), failed: z.number() }),
+      days: z.array(z.object({ date: z.iso.date(), active: z.number(), joined: z.number() })),
+      cohorts: z.array(z.object({ date: z.iso.date(), users: z.number(), weeks: z.array(z.number()) })),
+    }),
+    summary: "Daily counts and weekly returns for the service owner.",
   }),
   me: route({
     method: "GET",

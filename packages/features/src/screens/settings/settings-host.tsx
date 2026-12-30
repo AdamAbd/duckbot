@@ -1,5 +1,6 @@
-import { usePlatform } from "@duckbot/data";
-import { Icon, SettingsModal, type SettingsModalGroup } from "@duckbot/ui";
+import { Gauge } from "lucide-react";
+import { useMe, usePlatform } from "@duckbot/data";
+import { Icon, useIsMobile, SettingsModal, type SettingsModalGroup } from "@duckbot/ui";
 import { useCallback, useMemo, useState } from "react";
 import { HeaderActionContext, type PageHeaderAction } from "./header";
 import { DataDownloadWatch } from "./data-download";
@@ -79,10 +80,26 @@ function OpenSettings({
   const nav = useOverlayNavigation();
   const [action, setAction] = useState<PageHeaderAction | null>(null);
   const groups = useGroups(tabs);
+  const me = useMe();
+  const narrow = useIsMobile();
+  const platform = usePlatform().kind;
+  if (
+    platform !== "mobile" &&
+    narrow &&
+    nav.search.get("settings") === "" &&
+    me.data?.canAdmin &&
+    !me.error &&
+    groups[0]
+  ) {
+    groups[0] = {
+      ...groups[0],
+      tabs: [...groups[0].tabs, { value: "admin", label: "Admin", icon: <Icon as={Gauge} /> }],
+    };
+  }
   // Not in the address, and gone when Settings closes.
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
-  const found = searchSettings(tabs, query, usePlatform().kind);
+  const found = searchSettings(tabs, query, platform);
 
   const open = useCallback(
     (next: SettingsParams, options: OpenSettingsOptions = {}) =>
@@ -126,7 +143,7 @@ function OpenSettings({
           },
         }}
         tab={tab.id}
-        onTabChange={(id) => open({}, { tab: id })}
+        onTabChange={(id) => (id === "admin" ? nav.navigate("/admin") : open({}, { tab: id }))}
         title={text(page.title, params)}
         description={text(page.description, params)}
         pageKey={`${tab.id}/${tab.pages.indexOf(page)}`}

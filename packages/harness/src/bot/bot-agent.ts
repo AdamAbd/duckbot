@@ -1,3 +1,4 @@
+import { activity, deliverActivity, type PendingActivity } from "../observability/activity";
 import { changesForCopy, type CopySource } from "./copy-update";
 import {
   accountQuestion,
@@ -518,6 +519,11 @@ export class BotAgent extends Agent<HarnessEnv> {
       settings: () => this.settings(),
       resolveExecution: (target) => this.resolveExecution(target),
 
+      countRun: (runId, startedAt, failed) => {
+        void this.keepAliveWhile(() =>
+          this.syncActivity(activity(startedAt, { botId: this.ids.botId, runId, failed })),
+        );
+      },
       startTurn: (runId, request) => {
         if (request.execution === "desktop" || request.execution === "computer") {
           this.runExecution.set(runId, {
@@ -918,6 +924,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.openConnection(connectionId)?.send(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: id }));
       return;
     }
+    void this.keepAliveWhile(() => this.syncActivity(activity()));
     // An email Run never reads the chat, because its sender can be a different person.
     const working = this.db
       .select()
@@ -3247,6 +3254,14 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** Alarm after a failed D1 write, and the first copy of a conversation from an earlier version. */
   async syncConversation(): Promise<void> {
     if (!this.deletion) await this.track(this.conversation().synchronize());
+  }
+
+  /** Retry only the count. Never repeat a message or a Run. */
+  async syncActivity(event: PendingActivity): Promise<void> {
+    if (this.deletion) return;
+    await deliverActivity(this.env.DB, this.ids.userId, event, async () => {
+      if (!this.deletion) await this.schedule(60, "syncActivity", event);
+    });
   }
 
   /** The User sees the messages of this chat up to this time (ms). */

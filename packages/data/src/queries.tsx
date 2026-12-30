@@ -223,11 +223,12 @@ function useAuthQuery<
   });
 }
 
-export function useMe() {
+export function useMe(fresh = false) {
   const api = useApiClient();
   return useQuery({
     queryKey: queryKeys.me,
     queryFn: () => api.me(),
+    ...(fresh ? { refetchOnMount: "always" as const } : {}),
     retry: false,
     // Without a network, the start fails at once and does not load forever.
     networkMode: "always",
@@ -2922,4 +2923,15 @@ export function useCopyUpdate(bot: string, id: string) {
     onError: () => void preview.refetch(),
   });
   return { preview, accept };
+}
+
+export function useAdminAnalytics(period: 7 | 30 | 90) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: ["admin", "analytics", period],
+    queryFn: () => api.call("adminAnalytics", { params: { period: String(period) } }),
+    retry: false,
+    gcTime: 0,
+    networkMode: "always",
+  });
 }

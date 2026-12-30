@@ -1,0 +1,304 @@
+import { useAdminAnalytics, type RouteResponse } from "@duckbot/data";
+import { Button, Skeleton } from "@duckbot/ui";
+import { ChevronRight, TriangleAlert, Users } from "lucide-react";
+import { useState } from "react";
+import { useNavigation } from "../../navigation";
+
+type Report = RouteResponse<"adminAnalytics">;
+const periods = [7, 30, 90] as const;
+const card = "rounded-xl border p-4 shadow-xs";
+const grid = "grid grid-cols-2 gap-3 xl:grid-cols-4";
+const number = (n: number) => n.toLocaleString("en-US");
+const percent = (n: number, total: number) => (total ? Number(((n * 100) / total).toFixed(1)) + "%" : "—");
+const shortDate = (date: string) =>
+  new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+function Stats({ data, users }: { data: Report; users: boolean }) {
+  const { active, joined, total, week, today, runs, failed, previous, cohorts } = data;
+  const eligible = cohorts.reduce((sum, c) => sum + c.users, 0);
+  const returned = cohorts.reduce((sum, c) => sum + (c.weeks[0] ?? 0) * c.users, 0);
+  const change = (value: number, before: number) =>
+    before === 0
+      ? "Previously 0"
+      : value === before
+        ? "No change"
+        : percent(Math.abs(value - before), before) + (value > before ? " more" : " less") + " than before";
+  const days = data.days.length;
+  const previousStart = new Date(Date.parse(data.days[0]!.date) - days * 86400000).toISOString().slice(0, 10);
+  const comparable = data.activitySince < previousStart;
+  const since = "Since " + shortDate(data.activitySince);
+  const comparison = data.activitySince >= data.days[0]!.date ? since : "No full comparison yet";
+  const items = users
+    ? [
+        ["All Users", number(total), number(joined) + " joined in " + days + " days"],
+        [
+          "Active this week",
+          number(week),
+          data.activitySince >= data.days[Math.max(0, days - 7)]!.date ? since : percent(week, total) + " of all Users",
+        ],
+        ["Active today", number(today), percent(today, total) + " of all Users"],
+        [
+          "Came back after a week",
+          eligible ? Math.round(returned / eligible) + "%" : "—",
+          eligible ? "Week 1" : "No full week yet",
+        ],
+      ]
+    : [
+        ["Active Users, " + days + " days", number(active), comparable ? change(active, previous.active) : comparison],
+        ["New Users", number(joined), change(joined, previous.joined)],
+        ["Runs", number(runs), comparable ? change(runs, previous.runs) : comparison],
+        [
+          "Failed Runs",
+          percent(failed, runs),
+          number(failed) +
+            " failed" +
+            (comparable && previous.runs ? " · Was " + percent(previous.failed, previous.runs) : ""),
+        ],
+      ];
+  return (
+    <dl className={grid}>
+      {items.map(([label, value, note]) => (
+        <div key={label} className={card}>
+          <dt className="text-muted-foreground">{label}</dt>
+          <dd className="my-1 text-2xl font-semibold">{value}</dd>
+          <dd className="text-xs text-muted-foreground">{note}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Chart({ data, users }: { data: Report; users: boolean }) {
+  const nav = useNavigation();
+  const days = users ? data.days : data.days.filter((day) => day.date >= data.activitySince);
+  const values = days.map((day) => (users ? day.joined : day.active));
+  const max = Math.max(3, Math.ceil(Math.max(...values) / 3) * 3);
+  const labels = days.length <= 4 ? days : [0, 1, 2, 3].map((n) => days[Math.round((n * (days.length - 1)) / 3)]!);
+  const bars = users || days.length === 1;
+  const title = users ? "New Users each day" : "Active Users each day";
+  const points = bars
+    ? ""
+    : values.map((v, i) => (1000 * i) / (values.length - 1) + "," + (150 - (150 * v) / max)).join(" ");
+  return (
+    <section className={card}>
+      <div className="flex items-center justify-between">
+        <h2 className="font-medium">{title}</h2>
+        {!users ? (
+          <button
+            type="button"
+            className="flex items-center gap-2 text-muted-foreground hover:text-foreground"
+            onClick={() => nav.navigate("/admin/users")}
+          >
+            Users <ChevronRight size={16} aria-hidden />
+          </button>
+        ) : null}
+      </div>
+      <div className="mt-3 flex gap-3 text-xs text-muted-foreground">
+        <div className="flex h-[166px] flex-col justify-between">
+          {[3, 2, 1, 0].map((n) => (
+            <span key={n}>{number((n * max) / 3)}</span>
+          ))}
+        </div>
+        <div className="min-w-0 flex-1 pt-2">
+          <svg
+            viewBox="0 0 1000 150"
+            preserveAspectRatio="none"
+            role="img"
+            aria-label={title}
+            className="h-[150px] w-full text-foreground"
+          >
+            {[0, 50, 100, 150].map((y) => (
+              <line key={y} x1="0" x2="1000" y1={y} y2={y} stroke="currentColor" opacity=".1" />
+            ))}
+            {!bars ? (
+              <>
+                <polygon points={"0,150 " + points + " 1000,150"} fill="currentColor" opacity=".06" />
+                <polyline
+                  points={points}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </>
+            ) : null}
+            {days.map((day, i) => {
+              const w = 1000 / values.length;
+              const height = bars ? (150 * values[i]!) / max : 150;
+              return (
+                <rect
+                  key={day.date}
+                  x={days.length === 1 ? 480 : (i + 0.1) * w}
+                  y={150 - height}
+                  width={days.length === 1 ? 40 : 0.8 * w}
+                  height={height}
+                  rx={3}
+                  fill="currentColor"
+                  opacity={bars ? 0.5 : 0}
+                >
+                  <title>{shortDate(day.date) + " · " + number(values[i]!)}</title>
+                </rect>
+              );
+            })}
+          </svg>
+          <div className={days.length === 1 ? "mt-2 flex justify-center" : "mt-2 flex justify-between"}>
+            {labels.map(({ date }) => (
+              <span key={date}>{shortDate(date)}</span>
+            ))}
+          </div>
+        </div>
+      </div>
+      <table className="sr-only">
+        <caption>{title}</caption>
+        <tbody>
+          {days.map((day) => (
+            <tr key={day.date}>
+              <th>{day.date}</th>
+              <td>{users ? day.joined : day.active}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function Returns({ cohorts }: { cohorts: Report["cohorts"] }) {
+  return (
+    <section className={card}>
+      <h2 className="font-medium">Who comes back</h2>
+      <p className="text-muted-foreground">Users who were active again, by the week they joined</p>
+      {cohorts.length ? (
+        <div className="overflow-auto">
+          <table className="mt-2 w-full min-w-[460px] table-fixed border-separate border-spacing-x-1 border-spacing-y-2 text-center">
+            <thead className="text-xs text-muted-foreground">
+              <tr>
+                {["Joined", "Users", "Week 1", "Week 2", "Week 3", "Week 4"].map((label) => (
+                  <th key={label} className="py-1 text-xs font-normal first:text-left">
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {cohorts.map((group) => (
+                <tr key={group.date}>
+                  <th className="text-left font-normal">{shortDate(group.date)}</th>
+                  <td>{number(group.users)}</td>
+                  {group.weeks.map((rate, index) => (
+                    <td key={group.date + "-" + index} className="relative py-2">
+                      <span
+                        aria-hidden
+                        className="absolute inset-0 rounded-md bg-foreground"
+                        style={{ opacity: 0.04 + rate / 500 }}
+                      />
+                      {Math.round(rate)}%
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="mt-6 text-muted-foreground">No full return week in this period.</p>
+      )}
+    </section>
+  );
+}
+
+function Loading({ users }: { users: boolean }) {
+  return (
+    <div aria-hidden className="space-y-6">
+      <div className={grid}>
+        {["a", "b", "c", "d"].map((key) => (
+          <div key={key} className={card + " space-y-3"}>
+            <Skeleton className="h-3 w-2/5" />
+            <Skeleton className="h-6 w-1/3" />
+            <Skeleton className="h-3 w-3/5" />
+          </div>
+        ))}
+      </div>
+      <div className={card}>
+        <Skeleton className="mb-3 h-3 w-36" />
+        <Skeleton className="h-[150px]" />
+      </div>
+      {users ? <Skeleton className="h-44" /> : null}
+    </div>
+  );
+}
+
+export function Analytics({ users }: { users: boolean }) {
+  const [period, setPeriod] = useState<(typeof periods)[number]>(30);
+  const query = useAdminAnalytics(period);
+  const data = query.data;
+  const nav = useNavigation();
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold">{users ? "Users" : "Overview"}</h1>
+          {query.isPending ? (
+            <p role="status" className="mt-1 text-muted-foreground">
+              Loading the numbers
+            </p>
+          ) : data ? (
+            <p className="mt-1 text-muted-foreground">
+              {!data.total ? "No Users yet · " : ""}Updated{" "}
+              {new Date(data.updatedAt).toLocaleString("en-US", {
+                month: "short",
+                day: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+                timeZone: "UTC",
+              })}{" "}
+              UTC
+            </p>
+          ) : null}
+        </div>
+        <div role="group" aria-label="Period" className="flex rounded-full bg-muted p-0.5 shadow-inner">
+          {periods.map((n) => (
+            <button
+              type="button"
+              key={n}
+              aria-pressed={period === n}
+              className="rounded-full px-3 py-1.5 font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
+              onClick={() => setPeriod(n)}
+            >
+              {n} days
+            </button>
+          ))}
+        </div>
+      </div>
+      {query.isPending ? (
+        <Loading users={users} />
+      ) : query.isError || !data ? (
+        <div className="flex min-h-[440px] flex-col items-center justify-center gap-1 text-center">
+          <TriangleAlert size={16} className="mb-2 text-orange-600" />
+          <p role="alert" className="font-medium">
+            Can’t load the numbers
+          </p>
+          <p className="mb-3 text-muted-foreground">Skills and Bots still work.</p>
+          <Button size="sm" variant="outline" onClick={() => void query.refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : data.total === 0 ? (
+        <div className="flex min-h-[440px] flex-col items-center justify-center gap-1 text-center">
+          <Users size={16} className="mb-2 text-muted-foreground" />
+          <p className="font-medium">No numbers yet</p>
+          <p className="mb-3 text-muted-foreground">They appear after the first User joins.</p>
+          <Button size="sm" variant="outline" onClick={() => nav.navigate("/admin/skills")}>
+            Skills
+          </Button>
+        </div>
+      ) : (
+        <>
+          <Stats users={users} data={data} />
+          <Chart users={users} data={data} />
+          {users ? <Returns cohorts={data.cohorts} /> : null}
+        </>
+      )}
+    </div>
+  );
+}
