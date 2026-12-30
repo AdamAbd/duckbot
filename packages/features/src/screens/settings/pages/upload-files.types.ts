@@ -1,3 +1,5 @@
+export class SkillSelectionError extends Error {}
+
 export interface UploadFilesProps {
   pending: boolean;
   onChoose: (

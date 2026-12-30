@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { SkillReviewInput } from "@duckbot/domain";
 import { applyParams } from "./navigation";
 import {
   closedSettingsParams,
@@ -148,6 +149,18 @@ describe("the tab list", () => {
 });
 
 describe("parseSkillLink", () => {
+  it("opens the same Skill from a repository row or its GitHub link", () => {
+    const input = { source: "github", repo: "a/b", ref: "main", path: "tools/My Skill" };
+    expect(SkillReviewInput.safeParse(input).success).toBe(true);
+    for (const name of ["My Skill", "My%20Skill"]) {
+      expect(parseSkillLink("https://github.com/a/b/blob/main/tools/" + name + "/SKILL.md")).toEqual(input);
+    }
+    for (const path of ["../x", "x/./y", "x//y", "%2e%2e/x", "x%2fy", "x%5cy", "x%252fy", "x%00"]) {
+      expect(SkillReviewInput.safeParse({ ...input, path }).success).toBe(false);
+      expect(parseSkillLink("https://github.com/a/b/tree/main/" + path)).toBeNull();
+    }
+  });
+
   it("resolves the featured Skills and strips browser query parameters", () => {
     expect(parseSkillLink("ponytail")).toMatchObject({ repo: "dietrichgebert/ponytail", path: "skills/ponytail" });
     expect(parseSkillLink("grill-me")).toMatchObject({

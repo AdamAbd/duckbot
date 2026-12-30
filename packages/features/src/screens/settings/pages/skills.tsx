@@ -59,7 +59,7 @@ import { Bot as BotIcon, BookOpen, ChevronDown, Ellipsis, TriangleAlert } from "
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { botCharacter } from "../../bots/contacts";
 import { UploadFiles } from "./upload-files";
-import type { UploadFilesProps } from "./upload-files.types";
+import { SkillSelectionError, type UploadFilesProps } from "./upload-files.types";
 import { useHeaderAction } from "../header";
 import {
   ConfirmDialog,
@@ -566,9 +566,7 @@ export function UploadSkillPage({ onReview }: { onReview: (slug: string) => void
       );
     } catch (error) {
       setProblem(
-        error instanceof Error && error.message === "Choose up to 50 files."
-          ? error.message
-          : "Could not read these files. Choose them again.",
+        error instanceof SkillSelectionError ? error.message : "Could not read these files. Choose them again.",
       );
     } finally {
       setReading(false);

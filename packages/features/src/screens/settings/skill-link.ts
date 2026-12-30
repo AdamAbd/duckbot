@@ -1,4 +1,4 @@
-import type { SkillReviewInput } from "@duckbot/domain";
+import { SkillReviewInput } from "@duckbot/domain";
 
 /**
  * Parse what people paste into `Add a skill`: `github.com/owner/repo`, a full GitHub URL with
@@ -23,19 +23,22 @@ export function parseSkillLink(input: string): SkillReviewInput | null {
     source = "skills.sh";
     rest = rest.slice("skills.sh/".length);
   } else if (rest.includes(".") && rest.split("/")[0]?.includes(".")) return null;
-  const parts = rest.split("/").filter(Boolean);
+  const parts = rest.split("/");
+  if (parts.some((part) => !part || part === "." || part === "..")) return null;
   const [owner, repo, kind, ref, ...path] = parts;
   const seg = /^[A-Za-z0-9_.-]+$/;
   if (!owner || !repo || !seg.test(owner) || !seg.test(repo.replace(/\.git$/, ""))) return null;
   const out: SkillReviewInput = { source, repo: `${owner}/${repo.replace(/\.git$/, "")}`, path: "" };
   if (kind === "tree" || kind === "blob") {
     if (ref) out.ref = ref;
-    out.path = path.join("/").replace(/\/?SKILL\.md$/i, "");
+    out.path = path.join("/").replace(/(^|\/)SKILL\.md$/i, "");
   } else if (kind) {
     out.path = [kind, ref, ...path].filter(Boolean).join("/");
   }
-  if (!/^[A-Za-z0-9_./-]*$/.test(out.path)) return null;
-  return out;
+  // Decode spaces only. Encoded separators and double escapes must fail validation.
+  out.path = out.path.replaceAll("%20", " ");
+  const parsed = SkillReviewInput.safeParse(out);
+  return parsed.success ? parsed.data : null;
 }
 
 export function looksLikeLink(input: string): boolean {
