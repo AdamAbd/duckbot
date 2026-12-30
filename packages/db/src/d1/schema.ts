@@ -34,6 +34,7 @@ export const bots = sqliteTable(
     userId: userId(),
     slug: text("slug").notNull(),
     name: text("name").notNull(),
+    copyOf: text("copy_of"),
     role: text("role", { enum: ["chief-of-staff", "specialist"] }).notNull(),
     description: text("description").default("").notNull(),
     status: text("status", { enum: ["active", "paused"] })
@@ -52,7 +53,11 @@ export const bots = sqliteTable(
     ...conversationSummary(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).default(now).notNull(),
   },
-  (t) => [uniqueIndex("bots_user_slug_uq").on(t.userId, t.slug), index("bots_user_idx").on(t.userId)],
+  (t) => [
+    uniqueIndex("bots_user_copy_uq").on(t.userId, t.copyOf),
+    uniqueIndex("bots_user_slug_uq").on(t.userId, t.slug),
+    index("bots_user_idx").on(t.userId),
+  ],
 );
 
 /** Null: an earlier server version made the row. The next list of the computers gives it a color (`computer-color.ts`). */

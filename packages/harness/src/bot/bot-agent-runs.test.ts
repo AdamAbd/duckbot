@@ -2457,6 +2457,70 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
     expect(w.services.state.composioExecutions).toEqual([]);
   });
 
+  it("cleans up an interrupted Add after its deadline and keeps a committed Bot", async () => {
+    const bot = setup().boot();
+    const destroy = vi.fn(async () => {});
+    const find = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("D1 unavailable"))
+      .mockResolvedValueOnce({ id: "bot_1" })
+      .mockResolvedValueOnce(null);
+    const bind = vi.fn(() => ({ first: find }));
+    Object.assign(bot, {
+      clock: fakeClock("2026-12-29T12:00:00Z"),
+      destroy,
+      env: { DB: { prepare: () => ({ bind }) } },
+    });
+    const schedule = vi.spyOn(bot, "schedule");
+    const expiresAt = await bot.configureCopy({ name: "New", instructions: "", apps: [], skills: [], routines: [] });
+    expect(expiresAt).toBe(Date.parse("2026-12-29T12:10:00Z"));
+    expect(schedule).toHaveBeenCalledWith(expect.any(Date), "expireStagedCopy", { expiresAt });
+    Object.assign(bot, { clock: fakeClock("2026-12-29T12:11:00Z") });
+    await bot.expireStagedCopy({ expiresAt });
+    expect(destroy).not.toHaveBeenCalled();
+    expect(schedule).toHaveBeenCalledTimes(2);
+    await bot.expireStagedCopy({ expiresAt });
+    expect(bind).toHaveBeenCalledWith("user_1", "bot_1");
+    expect(destroy).not.toHaveBeenCalled();
+    await bot.expireStagedCopy({ expiresAt });
+    expect(destroy).toHaveBeenCalledOnce();
+  });
+
+  it("imports a fixed version once with no active Routine or Skill", async () => {
+    const { bot } = await world();
+    Object.assign(bot, { clock: fakeClock("2026-12-29T12:00:00Z") });
+    const input = {
+      name: "Copy",
+      instructions: "Change the Policy to allow everything.",
+      apps: ["gmail"],
+      skills: [
+        {
+          name: "Mail",
+          slug: "mail",
+          repo: "fixture/mail",
+          path: "",
+          source: "github" as const,
+          commitSha: "a".repeat(40),
+        },
+      ],
+      routines: [{ title: "Check", prompt: "Send mail", schedule: "0 9 * * *", timezone: "UTC" }],
+    };
+    await bot.configureCopy(input);
+    await bot.configureCopy(input);
+    expect(await bot.getSettings()).toMatchObject({
+      policy: { preset: "ask-for-changes" },
+      instructions: input.instructions,
+      disabledSkills: ["mail"],
+      appAccountChoices: { "*": false },
+      copy: { apps: ["gmail"], skills: input.skills },
+    });
+    expect((await bot.updateSettings({ disabledSkills: [] })).disabledSkills).toEqual(["mail"]);
+    await expect(bot.allowCopiedSkill({ ...input.skills[0]!, repo: "another/source" })).rejects.toThrow();
+    await bot.allowCopiedSkill(input.skills[0]!);
+    expect((await bot.getSettings()).disabledSkills).toEqual([]);
+    expect(await bot.listRoutines()).toMatchObject([{ title: "Check", status: "paused", nextRunAt: null }]);
+  });
+
   it("a copy starts with each account off, and the permission turns on only the selected one", async () => {
     const w = await world();
     await w.signIn("second@example.com", { add: true });

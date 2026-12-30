@@ -43,6 +43,8 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `accountPicture` | `GET /api/me/picture?id=` | The picture of the session User. An ID that is not the current picture gives `not_found`. |
 | `setAccountPicture` | `PUT /api/me/picture` | Raw PNG, JPEG, or WebP bytes, 5 MB or less. The server removes the metadata and answers with the new ID. |
 | `removeAccountPicture` | `DELETE /api/me/picture` | Removes the picture. |
+| `readShare` | `GET /api/share/:id` | Read a fixed Shared Bot after sign-in. |
+| `addCopy` | `POST /api/share/:id` | Add a Bot Copy or return the existing copy for this User. A closed link returns `404`. |
 | `listBots` | `GET /api/bots` | Bots of the User (Phase 1: one Chief of Staff). |
 | `getBot` | `GET /api/bots/:bot` | One Bot. |
 | `listMessages` | `GET /api/bots/:bot/messages?thread=` | Persisted chat messages with `delivery` (`sent` or `waiting`). |

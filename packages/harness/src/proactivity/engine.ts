@@ -498,7 +498,18 @@ export class Proactivity {
     return this.getRoutine(id)!;
   }
 
-  private insertRoutine(id: string, input: CreateRoutineInput, timezone: string, targetChannelId: string | null): void {
+  /** No alarm or Approval exists for a Routine imported from another User. */
+  addPausedRoutine(input: Pick<CreateRoutineInput, "title" | "prompt" | "schedule"> & { timezone: string }): void {
+    this.insertRoutine("rtn_" + crypto.randomUUID(), input, input.timezone, null, "paused");
+  }
+
+  private insertRoutine(
+    id: string,
+    input: CreateRoutineInput,
+    timezone: string,
+    targetChannelId: string | null,
+    status: "active" | "paused" = "active",
+  ): void {
     if (this.db.select({ id: schema.routines.id }).from(schema.routines).all().length >= MAX_ROUTINES_PER_BOT) {
       throw new ProactivityLimitError(`A Bot can have at most ${MAX_ROUTINES_PER_BOT} routines`);
     }
@@ -513,7 +524,7 @@ export class Proactivity {
         catchUp: input.catchUp ?? "run-once",
         execution: input.execution ?? "cloud",
         codingAgent: null,
-        status: "active",
+        status,
         watch: input.watchUrl ? urlWatch(input.watchUrl) : null,
         targetChannelId,
         scheduleId: null,

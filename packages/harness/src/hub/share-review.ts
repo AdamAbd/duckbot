@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Bot, Routine, Skill } from "@duckbot/domain";
 
 export type ShareSource = Pick<Bot, "name" | "character"> & {
+  apps?: string[];
   instructions: string;
   skills: (Pick<Skill, "source" | "name" | "slug" | "repo" | "path" | "commitSha"> & {
     manifest: string | null;
@@ -47,6 +48,7 @@ export function reviewShare(source: ShareSource, values: string[], remove?: stri
     return text;
   }
   const snapshot = {
+    ...(source.apps?.length ? { apps: source.apps } : {}),
     name: check("Name", source.name).slice(0, 80),
     character: source.character,
     instructions: check("Instructions", source.instructions).slice(0, 4000),

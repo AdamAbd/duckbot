@@ -1475,7 +1475,10 @@ export function useInstallSkill() {
   return useMutation({
     mutationFn: (body: RouteBody<"installSkill">) => api.installSkill(body),
     networkMode: "always",
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.skills }),
+    onSuccess: async (_, input) => {
+      await qc.invalidateQueries({ queryKey: queryKeys.skills });
+      if (input.copyBot) await qc.invalidateQueries({ queryKey: queryKeys.botSettings(input.copyBot) });
+    },
   });
 }
 
@@ -2843,5 +2846,15 @@ export function useSharedBot(id: string) {
     retry: false,
     gcTime: 0,
     staleTime: 0,
+  });
+}
+
+export function useAddCopy(id: string) {
+  const api = useApiClient();
+  const invalidate = useInvalidateBots();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: (body: RouteBody<"addCopy">) => api.addCopy(id, body),
+    onSuccess: invalidate,
   });
 }
