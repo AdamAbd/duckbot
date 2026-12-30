@@ -2,6 +2,13 @@
 
 Duck Bot runs its entire cloud backend on Cloudflare. Every Bot stays always-on inside a Durable Object, while heavy or local work runs on a machine owned by the User ([ADR 0001](../adr/0001-bot-durable-object-schedules-computer-executes.md)).
 
+## Installation boundaries
+
+The [installation settings](../../apps/web/AGENTS.md#installation-settings) select a Worker, D1, KV, R2 and an optional Vectorize index.
+Each Worker binds its five Durable Object classes to itself.
+Without Vectorize, each BotAgent searches its own SQLite index.
+Only the original Worker can use the operator's optional Firebase Cloud Messaging identity.
+
 ## Topology
 
 ```mermaid

@@ -12,7 +12,11 @@ const payload: PushPayload = {
 };
 
 it("sends a fixed Android action payload and removes only unregistered devices", async () => {
-  const secret = { provider: "//iam.googleapis.com/test", oidc: { getToken: async () => "worker" } };
+  const secret = {
+    project: "test-app",
+    provider: "//iam.googleapis.com/test",
+    oidc: { getToken: async () => "worker" },
+  };
   const request = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ access_token: "federated" }))
@@ -33,7 +37,7 @@ it("sends a fixed Android action payload and removes only unregistered devices",
   ]);
   expect(request).toHaveBeenCalledTimes(5);
   const [target, init] = request.mock.calls[2]!;
-  expect(target).toBe("https://fcm.googleapis.com/v1/projects/duck-bot-a2a70/messages:send");
+  expect(target).toBe("https://fcm.googleapis.com/v1/projects/test-app/messages:send");
   if (typeof init?.body !== "string") throw new Error("Missing message");
   const { message } = JSON.parse(init.body);
   expect(message.token).toBe("first");
@@ -89,6 +93,7 @@ it("exchanges the production identity, caches the FCM token and refreshes it bef
       ENVIRONMENT: "production",
       FCM_OIDC: oidc,
       FCM_PROVIDER: "//iam.googleapis.com/test-provider",
+      FCM_PROJECT_ID: "test-app",
     });
     if (!auth) throw new Error("Missing production identity");
     const request = vi.fn<typeof fetch>(async (url) => {
@@ -112,7 +117,7 @@ it("exchanges the production identity, caches the FCM token and refreshes it bef
       subjectToken: "worker",
     });
     expect(iam[0]).toBe(
-      "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/duckbot-fcm@duck-bot-a2a70.iam.gserviceaccount.com:generateAccessToken",
+      "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/duckbot-fcm@test-app.iam.gserviceaccount.com:generateAccessToken",
     );
     for (const [, init] of request.mock.calls) expect(init?.redirect).toBe("manual");
     expect(iam[1]?.headers).toMatchObject({ authorization: "Bearer sts" });
@@ -149,7 +154,7 @@ it.each(["oidc", "sts", "iam", "expired"])("keeps subscriptions when %s fails", 
     );
   expect(
     await sendAndroidPush(
-      { oidc, provider: "//iam.googleapis.com/test" },
+      { oidc, project: "test-app", provider: "//iam.googleapis.com/test" },
       [{ id: "phone", endpoint: "fcm:android:test" }],
       payload,
       request,

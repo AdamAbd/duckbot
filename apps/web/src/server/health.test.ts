@@ -113,3 +113,9 @@ it("distinguishes a new database without migration history from a failed query",
   env["DB"] = testD1().binding;
   expect(await (await get()).json()).toMatchObject({ migrations: "missing" });
 });
+
+it("keeps Web Push and the server ready without Vectorize or Android push", async () => {
+  delete env["VECTORIZE"];
+  Object.assign(env, { VAPID_PUBLIC_KEY: "public", VAPID_PRIVATE_KEY: "private" });
+  expect(await (await get()).json()).toMatchObject({ bindings: "ready", push: "on" });
+});

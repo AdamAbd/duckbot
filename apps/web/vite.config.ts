@@ -2,6 +2,7 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
+import { localState } from "./installation.ts";
 import { authProviders } from "./auth-providers.ts";
 import { defineConfig } from "vite-plus";
 
@@ -30,9 +31,7 @@ export default defineConfig(({ mode }) => ({
   },
   plugins: [
     cloudflare({
-      ...(mode === "e2e" && process.env.DUCKBOT_E2E_STATE
-        ? { persistState: { path: process.env.DUCKBOT_E2E_STATE } }
-        : {}),
+      persistState: { path: localState(mode === "e2e" ? process.env.DUCKBOT_E2E_STATE : undefined) },
       viteEnvironment: { name: "ssr" },
     }),
     tailwindcss(),

@@ -31,7 +31,7 @@ export async function health(): Promise<Health> {
   const core = [env.DB, env.KV, env.R2, env.BotAgent, env.UserHub, env.DesktopRelay, env.GroupDO, env.ChannelDO];
   const productionReady =
     env.ENVIRONMENT !== "production" ||
-    (env.VECTORIZE && env.BETTER_AUTH_SECRET && (env.VAULT_MASTER_KEY || env.VAULT_MASTER_KEY_STORE));
+    (env.BETTER_AUTH_SECRET && (env.VAULT_MASTER_KEY || env.VAULT_MASTER_KEY_STORE));
   return {
     ok: true,
     server: "Duck Bot",
