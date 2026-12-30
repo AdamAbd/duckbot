@@ -71,7 +71,7 @@ export const TurnProblem = z.discriminatedUnion("code", [
   z.object({
     code: z.literal("agent_computer"),
     agent: CodingAgent.nullable(),
-    reason: z.enum(["removed", "changed"]),
+    reason: z.enum(["removed", "changed", "off"]),
   }),
   /** The sign-in of the App expired. `app`: its toolkit slug. */
   z.object({ code: z.literal("app_sign_in"), app: z.string(), name: z.string() }),

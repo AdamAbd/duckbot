@@ -21,6 +21,7 @@ export interface AgentComputer {
   /** What the User sees when the computer is not ready: `Offline`, `Asleep`, `Paused`, or `Starting`. */
   state: string | null;
   agents: DetectedAgent[];
+  disabledAgents?: CodingAgent[] | undefined;
   checkedAt: string | null;
 }
 
@@ -33,6 +34,7 @@ export function agentComputers(view: ComputersView): AgentComputer[] {
     color: d.color,
     state: d.presence === "online" ? null : d.presence === "asleep" ? "Asleep" : "Offline",
     agents: d.agents,
+    disabledAgents: d.disabledAgents,
     checkedAt: d.agentsCheckedAt,
   }));
   const cloud = (view.sandboxes ?? [view.computer]).flatMap((box): AgentComputer[] =>
@@ -54,6 +56,7 @@ export function agentComputers(view: ComputersView): AgentComputer[] {
                     ? "Paused"
                     : "Starting",
             agents: box.agents,
+            disabledAgents: box.disabledAgents,
             checkedAt: box.checkedAt,
           },
         ]
@@ -82,7 +85,9 @@ export function agentsOnComputers(view: ComputersView): AgentOnComputer[] {
 /** Antigravity needs a Desktop, so a Model Slot never offers it on a cloud Computer. */
 export const chatAgents = (view: ComputersView) =>
   agentsOnComputers(view).filter(
-    ({ agent, computer }) => (agent !== "agy" && agent !== "opencode") || computer.kind === "desktop",
+    ({ agent, computer }) =>
+      !computer.disabledAgents?.includes(agent) &&
+      ((agent !== "agy" && agent !== "opencode") || computer.kind === "desktop"),
   );
 
 export const agentPlaceOf = ({ id, kind, account }: AgentComputer): AgentPlace =>
@@ -102,6 +107,7 @@ export function slotComputer(
     return chatAgents(view).some((a) => a.agent === agent) ? {} : { problem: `No computer has ${name}.` };
   const computer = agentComputers(view).find((c) => c.id === agentComputer);
   if (!computer) return { problem: `The computer of ${name} was removed.` };
+  if (computer.disabledAgents?.includes(agent)) return { computer, problem: `${name} is off on this computer.` };
   const found = chatAgents(view).some((a) => a.agent === agent && a.computer.id === agentComputer);
   return found ? { computer } : { computer, problem: `${name} is not on this computer.` };
 }

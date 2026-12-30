@@ -1,5 +1,13 @@
-import { useActiveCodingRuns, useBots, useComputers, useSettingsOfBots, useStopCodingRun } from "@duckbot/data";
 import {
+  useActiveCodingRuns,
+  useBots,
+  useComputers,
+  useModelSlots,
+  useSettingsOfBots,
+  useStopCodingRun,
+} from "@duckbot/data";
+import {
+  interactiveBrain,
   isCodingRunActive,
   computerRunPath,
   type Bot,
@@ -26,14 +34,15 @@ import { ComputerIcon, NameColorDialog } from "../../computer/name-color";
 import { Ellipsis, Pencil } from "lucide-react";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
-import { AGENT_NAMES, AGENT_LOGOS, useBridge } from "../../computer/bridge";
+import { AgentSwitches } from "../../computer/agent-switches";
+import { useBridge } from "../../computer/bridge";
 import { CloudFolders } from "../../computer/cloud-folders";
 import { desktopOf } from "../../computer/computer-name";
 import { DESKTOP_SYSTEM, InstaboxSection, presenceText } from "../../computer/computers-settings";
 import { DesktopFolders, folderRow } from "../../computer/desktop-folders";
 import { useOneClick } from "../../computer/one-click";
 import { useTimezone } from "../../desk/shared";
-import { Logo, NotReady, errorMessage } from "../parts";
+import { NotReady, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { InstaboxKeyDialog } from "./vault";
 
@@ -80,6 +89,7 @@ export function ComputerDetail({ params, open }: SettingsPageProps) {
       desktop={desktop}
       box={box}
       view={view}
+      open={open}
       editing={params["edit"] === "name"}
       onEdit={(editing) =>
         open(
@@ -96,6 +106,7 @@ export function ComputerDetail({ params, open }: SettingsPageProps) {
 }
 
 type DetailsProps = {
+  open: SettingsPageProps["open"];
   desktop: DesktopView | undefined;
   box: ComputerView | undefined;
   view: ComputersView;
@@ -104,8 +115,9 @@ type DetailsProps = {
   retry: () => Promise<unknown>;
 };
 
-function Details({ desktop, box, view, retry, editing, onEdit }: DetailsProps) {
+function Details({ open, desktop, box, view, retry, editing, onEdit }: DetailsProps) {
   const bots = useBots();
+  const slots = useModelSlots();
   const slugs = bots.data?.map((b) => b.slug) ?? [];
   const lists = useActiveCodingRuns(slugs);
   const settings = useSettingsOfBots(slugs);
@@ -126,16 +138,17 @@ function Details({ desktop, box, view, retry, editing, onEdit }: DetailsProps) {
       )
       .map((run) => ({ bot: bots.data![i]!, run })),
   );
-  const users = bots.data.filter((b, i) => {
+  const assignments = bots.data.map((bot, i) => {
     const s = settings[i]?.data;
-    return (
-      runs.some(({ bot }) => bot.id === b.id) ||
-      (desktop
-        ? s?.execution === "desktop" && desktopOf(s, view.desktops)?.id === desktop.id
-        : s?.execution === "computer" && (s.sandboxAccount ?? "PRIMARY") === account)
-    );
+    const runsHere = desktop
+      ? s?.execution === "desktop" && desktopOf(s, view.desktops)?.id === desktop.id
+      : s?.execution === "computer" && (s.sandboxAccount ?? "PRIMARY") === account;
+    const choice = s && slots.data && interactiveBrain(slots.data, s.brain);
+    const agent = (choice?.agentComputer ? choice.agentComputer === machine.id : runsHere) ? choice?.agent : undefined;
+    const active = runs.filter((r) => r.bot.id === bot.id);
+    return { bot, agent, active, uses: runsHere || !!agent || active.length > 0 };
   });
-  const agents = (desktop ?? box!).agents.filter((a) => a.installed);
+  const users = assignments.filter((a) => a.uses).map((a) => a.bot);
   const folderUsers = (path: string) => {
     const base = path.replace(/\/+$/, "");
     return runs
@@ -222,20 +235,14 @@ function Details({ desktop, box, view, retry, editing, onEdit }: DetailsProps) {
           }
         />
       )}
-      <ListSection
-        legend="Coding agents"
-        items={
-          agents.length
-            ? agents.map((a) => ({
-                id: a.agent,
-                title: AGENT_NAMES[a.agent],
-                media: <Logo app={AGENT_LOGOS[a.agent]} name={AGENT_NAMES[a.agent]} />,
-                description:
-                  a.login === "signed_in" ? "Signed in" : a.login === "signed_out" ? "Not signed in" : "Installed",
-              }))
-            : [{ id: "none", title: "No coding agents detected" }]
-        }
+      <AgentSwitches
+        machine={machine}
+        source={desktop ?? box!}
+        assignments={assignments}
+        ready={!!slots.data && settings.every((s) => !!s.data)}
+        onModels={(agent) => open({ agent, computer: machine.id }, { tab: "models" })}
       />
+      {!slots.data && slots.error ? <NotReady queries={[slots]} /> : null}
       <ListSection
         legend="Information"
         items={[

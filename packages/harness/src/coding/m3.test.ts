@@ -197,6 +197,7 @@ function setup(options: { computer?: boolean; wake?: Promise<void>; policy?: Pol
     approvals: () => approvals,
     policy: () => policy,
     review,
+    agentEnabled: async () => true,
     relay: async () => relayPort,
     computer: {
       available: async () => computerOn,

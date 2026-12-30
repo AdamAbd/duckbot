@@ -627,7 +627,7 @@ export function createApiClient(options: ApiClientOptions) {
       action:
         | Exclude<
             RouteBody<"computerAction">["action"],
-            "attach" | "folder" | "add-folder" | "remove-folder" | "desktop-folder"
+            "attach" | "folder" | "add-folder" | "remove-folder" | "desktop-folder" | "agent"
           >
         | RouteBody<"computerAction">,
     ) => call("computerAction", { body: typeof action === "string" ? { action } : action }),
