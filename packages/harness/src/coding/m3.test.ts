@@ -1063,6 +1063,27 @@ describe("M22-12: the computer of a Run and its Approval", () => {
     expect(t.approvalsSeen).toEqual([]);
   });
 
+  it("blocks control only on the affected Computer until a failed stop gets an exit result", async () => {
+    const t = setup({ computer: true });
+    const run = await t.manager.start({
+      kind: "terminal",
+      agent: null,
+      prompt: "sleep 1",
+      mode: "interactive",
+      executor: "computer",
+    });
+    const box = t.instabox()!;
+    const machineId = [...box.state.machines.keys()][0]!;
+    box.setState(machineId, "suspended");
+    expect(await t.manager.cancelAll("pause_all")).toEqual({ stopped: 0, unanswered: ["Cloud box"] });
+    expect(t.manager.get(run.id)?.status).toBe("cancelled");
+    expect(t.manager.blocksControl("cmp_1")).toBe(true);
+    expect(t.manager.blocksControl("cmp_2")).toBe(false);
+    box.setState(machineId, "running");
+    await until(() => !t.manager.blocksControl("cmp_1"));
+    expect(t.manager.get(run.id)?.status).toBe("cancelled");
+  });
+
   it("identifies and stops a starting Run before the Computer wakes", async () => {
     let resume!: () => void;
     const wake = new Promise<void>((resolve) => (resume = resolve));

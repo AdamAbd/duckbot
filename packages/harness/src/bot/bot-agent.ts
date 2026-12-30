@@ -4315,9 +4315,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   hasActiveComputerRun(targetId: string): boolean {
-    return this.coding()
-      .active()
-      .some((run) => run.executor === "computer" && run.computerId === targetId);
+    return this.coding().blocksControl(targetId);
   }
 
   async listCodingRuns(limit: number | "active" = 50, computerId?: string) {
