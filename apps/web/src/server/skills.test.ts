@@ -1,3 +1,4 @@
+import { SkillReviewRequest } from "@duckbot/domain";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { reviewUpload } from "../../../../packages/harness/src/skills/upload";
 import * as github from "../../../../packages/harness/src/skills/github";
@@ -12,6 +13,7 @@ vi.mock("@duckbot/harness", () => ({
 }));
 
 const saveSkillReview = vi.fn();
+const getSettings = vi.fn();
 const makeSkill = vi.fn();
 const botStub = vi.fn(async () => ({ makeSkill }));
 const findExisting = vi.fn();
@@ -43,7 +45,7 @@ vi.mock("./env", () => ({
 }));
 
 vi.mock("./bots", () => ({
-  botBySlug: async () => ({ bot: { name: "Other" }, stub: { makeSkill } }),
+  botBySlug: async () => ({ bot: { name: "Other" }, stub: { makeSkill, getSettings } }),
   botStub,
   chiefOfStaff: async () => ({ id: "chief_id", role: "chief-of-staff", name: "Quill" }),
   NotFoundError: class NotFoundError extends Error {},
@@ -282,6 +284,37 @@ describe("installed Skills", () => {
   const same = { "demo/SKILL.md": manifest("one"), "demo/run.sh": "echo 1" };
   const other = { "demo/SKILL.md": manifest("two") };
   const lastPayload = () => saveSkillReview.mock.calls.at(-1)![0];
+
+  it("keeps the pending slug of a renamed Skill only for the exact source and commit of the Bot Copy", async () => {
+    const files = { "demo/SKILL.md": manifest("two").replace("name: Demo", "name: New name") };
+    fakeGitHub({ [`acme/skills@${NEW}`]: { sha: NEW, files } });
+    const pin = { source: "github" as const, repo: ROW.repo, path: ROW.path, slug: ROW.slug, commitSha: NEW };
+    const input = SkillReviewRequest.parse({
+      source: pin.source,
+      repo: pin.repo,
+      path: pin.path,
+      ref: NEW,
+      expectedCommit: NEW,
+      copy: { bot: "copy", slug: pin.slug },
+    });
+    for (const change of [
+      { source: "skills.sh" },
+      { repo: "fork/skills" },
+      { path: "other" },
+      { commitSha: OLD },
+      { slug: "another" },
+    ]) {
+      getSettings.mockResolvedValue({ copy: { skills: [{ ...pin, ...change }] } });
+      await expect(reviewSkill("user_1", input)).rejects.toMatchObject({ status: 409 });
+    }
+    expect(saveSkillReview).not.toHaveBeenCalled();
+    getSettings.mockResolvedValue({ copy: { skills: [pin] } });
+    const review = await reviewSkill("user_1", input);
+    expect(review).toMatchObject({ name: "New name", slug: "demo", updatesCommitSha: OLD });
+    expect(lastPayload().review.slug).toBe("demo");
+    findExisting.mockResolvedValue({ ...ROW, commitSha: NEW });
+    expect(await installSkill("user_1", lastPayload(), false, true)).toMatchObject({ slug: "demo", commitSha: NEW });
+  });
 
   it("reviews the pinned update of a Bot Copy and keeps the installed Skill until an explicit change", async () => {
     fakeGitHub({ [`acme/skills@${NEW}`]: { sha: NEW, files: other } });

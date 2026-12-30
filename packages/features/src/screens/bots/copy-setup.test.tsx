@@ -38,7 +38,11 @@ it("reviews the new Skill of a Bot Copy without replacing the installed version"
   expect(await screen.findByText("Action Classes · Run code")).toBeTruthy();
   expect(screen.getByText("Run the new report.")).toBeTruthy();
   expect(reviewSkill).toHaveBeenCalledWith(
-    expect.objectContaining({ ref: skill.commitSha, expectedCommit: skill.commitSha }),
+    expect.objectContaining({
+      ref: skill.commitSha,
+      expectedCommit: skill.commitSha,
+      copy: { bot: "copy", slug: skill.slug },
+    }),
   );
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Enable" }).disabled).toBe(true);
   expect(installSkill).not.toHaveBeenCalled();

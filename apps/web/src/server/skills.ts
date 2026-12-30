@@ -234,6 +234,15 @@ async function prepareReview(userId: string, input: SkillReviewRequest): Promise
 
 export async function reviewSkill(userId: string, input: SkillReviewRequest): Promise<SkillReview> {
   const payload = await prepareReview(userId, input);
+  if ("copy" in input && input.copy) {
+    const { bot, slug } = input.copy;
+    const { stub } = await botBySlug(userId, bot);
+    const pending = (await stub.getSettings()).copy?.skills.find((skill) => skill.slug === slug);
+    // A new manifest name does not change the slug that the maker kept on update.
+    if (!pending || !sameSkillPin(pending, { ...payload.review, slug: pending.slug }))
+      throw new SkillSourceError("Check the source of this Skill again.", 409);
+    payload.review.slug = pending.slug;
+  }
   const existing = await findSkill(userId, payload.review.slug);
   if (existing) await compare(payload, existing);
   if (!(await (await hubStub(userId)).saveSkillReview(payload)))
