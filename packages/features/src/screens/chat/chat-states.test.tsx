@@ -259,12 +259,17 @@ describe("Approvals", () => {
     const c = await openChat({ turns: [turn("r1", "waiting")], approvals: [APPROVAL] });
     c.type("Still there?");
     await screen.findAllByRole("button", { name: "Deny" });
+    const editor = c.view.container.querySelector<HTMLElement>(".tiptap")!;
+    editor.focus();
+    expect(document.activeElement).toBe(editor);
     c.server.approvals = [{ ...APPROVAL, status: "expired" }];
     c.server.turns = [turn("r1", "stopped")];
     await push(event("approval-updated", { approvalId: "apr_1", status: "expired" }));
     expect(await screen.findByText("No answer in 24 hours, so nothing was sent.")).toBeTruthy();
     for (const name of ["Approve", "Deny"]) expect(screen.queryByRole("button", { name })).toBeNull();
     expect(c.draft()).toBe("Still there?");
+    expect(document.activeElement).toBe(editor);
+    expect(c.resolveApproval).not.toHaveBeenCalled();
   });
 });
 

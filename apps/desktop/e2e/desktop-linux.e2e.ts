@@ -4,6 +4,7 @@ import { createApiClient } from "@duckbot/data";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import {
   keepsDraftAfterRefusal,
+  keepsDraftOnStyleRollback,
   keepsPlaceAfterStop,
   sendsOnceAfterReconnect,
   startsAboveTheComposer,
@@ -309,6 +310,7 @@ describe("Linux Desktop SPA E2E", () => {
     const api = await createAuthedApiClient(servers.webUrl);
     const t = { browser, api, bot: "chief-of-staff", other: "linux-spec", go };
     startsAboveTheComposer(t);
+    await keepsDraftOnStyleRollback(t);
     await keepsDraftAfterRefusal(t);
     await sendsOnceAfterReconnect(t);
     await keepsPlaceAfterStop(t);

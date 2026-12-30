@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { ApiClient } from "@duckbot/data";
 import { expect } from "vite-plus/test";
 import type { Browser } from "./f1-browser";
@@ -180,4 +181,35 @@ export function showsErrorWithoutHistory({ browser, go }: ChatStates, bot: strin
   browser.js(`((window.fetch = window.__load), true)`);
   browser.clickButton("Try again");
   browser.waitFor(`!!${LIST} && !document.body.innerText.includes("Couldn't load this chat")`);
+}
+
+/** Restore the baseline theme while the User edits a draft. Run on both router types. */
+export async function keepsDraftOnStyleRollback({ browser, api, bot, go }: ChatStates) {
+  const css = readFileSync(new URL("./m19-theme.css", import.meta.url), "utf8");
+  go(bot);
+  const theme = (await api.me()).user.theme;
+  const accent = 'getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()';
+  const initial = browser.js<string>(accent);
+  browser.typeInComposer("Keep this draft during rollback");
+  const editor = `document.activeElement === ${EDITOR}`;
+  browser.waitFor(editor);
+  browser.js(`(() => {
+    const sheet = document.createElement("style");
+    sheet.id = "m19-theme";
+    sheet.textContent = ${JSON.stringify(css)};
+    document.head.append(sheet);
+    return true;
+  })()`);
+  try {
+    browser.waitFor(`${accent} === (document.documentElement.classList.contains("dark") ? "#262626" : "#ebebeb")`);
+    expect(browser.js<boolean>(editor)).toBe(true);
+    expect(browser.js<boolean>(hasDraft("Keep this draft during rollback"))).toBe(true);
+    expect((await api.me()).user.theme).toBe(theme);
+  } finally {
+    browser.js('((document.getElementById("m19-theme")?.remove()), true)');
+  }
+  browser.waitFor(`${accent} === ${JSON.stringify(initial)}`);
+  expect(browser.js<boolean>(editor)).toBe(true);
+  expect(browser.js<boolean>(hasDraft("Keep this draft during rollback"))).toBe(true);
+  clearDraft(browser);
 }
