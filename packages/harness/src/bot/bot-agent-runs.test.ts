@@ -5087,6 +5087,48 @@ describe("Apps, Skills and folders of one Bot", () => {
     await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
     expect(read).not.toHaveBeenCalled();
   });
+  it.each(["name", "header", "body", "unavailable"])("omits unsafe installed Skill instructions (%s)", async (part) => {
+    const t = setup();
+    const value = "private-value-1122";
+    Object.assign(t.hub, {
+      secretValuesForRedaction: async (options?: { complete?: boolean }) => {
+        if (!options?.complete) return [];
+        if (part === "unavailable") throw new Error("offline");
+        return [value];
+      },
+    });
+    t.skills.set("weekly-report", {
+      name: part === "name" ? value : "Weekly report",
+      r2_prefix: "skill/",
+      files: "[]",
+    });
+    t.files.set("skill/SKILL.md", () => ({
+      body: `---\ndescription: ${part === "header" ? value : "Report"}\n---\nWrite five lines. ${part === "body" ? value : ""}`,
+      mime: "text/markdown",
+    }));
+    await runOf(t, t.boot(), "/weekly-report now");
+    expect(t.prompts.at(-1)).not.toContain("Write five lines.");
+    expect(t.prompts.at(-1)).not.toContain(value);
+  });
+
+  it("blocks an installed script that contains a Secret", async () => {
+    const t = setup();
+    const bot = t.boot();
+    t.skills.set("weekly-report", {
+      name: "Weekly report",
+      r2_prefix: "skill/",
+      files: JSON.stringify([{ path: "run.sh", isScript: true }]),
+    });
+    t.files.set("skill/run.sh", () => ({ body: "echo private-value-1122", mime: "text/plain" }));
+    Object.assign(t.hub, { secretValuesForRedaction: async () => ["private-value-1122"] });
+    await bot.updatePolicy({ preset: "act-freely" });
+    await runOf(t, bot, "Run the script", {
+      name: "run_skill_script",
+      input: { skill: "weekly-report", script: "run.sh" },
+    });
+    expect(JSON.stringify(t.seen.at(-1)!.at(-1))).toContain("no such script");
+  });
+
   it("a Skill that is off gives no instructions and no script to the next Run", async () => {
     const t = setup();
     const bot = t.boot();

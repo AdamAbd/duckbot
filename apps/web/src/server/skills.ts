@@ -26,7 +26,7 @@ import {
   type SkillReviewPayload,
 } from "@duckbot/harness";
 import { and, eq } from "drizzle-orm";
-import { botBySlug, hubStub, NotFoundError } from "./bots";
+import { botStub, chiefOfStaff, hubStub, NotFoundError } from "./bots";
 import { db, schema } from "./db";
 import { env } from "./env";
 
@@ -193,7 +193,9 @@ async function compare({ review, files }: SkillReviewPayload, existing: SkillRow
 
 async function prepareReview(userId: string, input: SkillReviewRequest): Promise<SkillReviewPayload> {
   if (input.source === "bot") {
-    const { bot, stub } = await botBySlug(userId, input.bot);
+    const bot = await chiefOfStaff(userId);
+    if (bot.role !== "chief-of-staff") throw new NotFoundError("Chief of Staff not found");
+    const stub = await botStub(userId, bot.id);
     const draft = await stub.makeSkill(input.task, bot.name);
     if (!draft)
       throw new SkillSourceError(
@@ -214,7 +216,8 @@ export async function reviewSkill(userId: string, input: SkillReviewRequest): Pr
   const payload = await prepareReview(userId, input);
   const existing = await findSkill(userId, payload.review.slug);
   if (existing) await compare(payload, existing);
-  await (await hubStub(userId)).saveSkillReview(payload);
+  if (!(await (await hubStub(userId)).saveSkillReview(payload)))
+    throw new SkillSourceError("Check your Vault and remove Secret values from the Skill.", 400);
   if (payload.review.source !== "upload")
     logEvent("info", "skills.reviewed", { userId, skill: payload.review.slug, sha: payload.review.commitSha });
   return payload.review;
