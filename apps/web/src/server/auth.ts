@@ -109,172 +109,202 @@ async function createChiefOfStaff(userId: string): Promise<void> {
   logEvent("info", "bot.created", { userId, botId: id });
 }
 
-export const auth = betterAuth({
-  secret: authSecret(),
-  ...(env.BETTER_AUTH_URL ? { baseURL: env.BETTER_AUTH_URL } : {}),
-  advanced: {
-    // For the rate limiter and `session.ipAddress`. The default is `X-Forwarded-For`, and a client can write that one.
-    ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
-    // Dev is plain http on localhost.
-    ...(isDevelopment() ? { useSecureCookies: false } : {}),
-  },
-  database: drizzleAdapter(db, { provider: "sqlite", schema }),
-  emailAndPassword: { enabled: true, minPasswordLength: 8 },
-  socialProviders,
-  session: {
-    freshAge: RECENT_SIGN_IN_SECONDS,
-    // `Where you're logged in`. See `packages/db/src/d1/auth-schema.ts`.
-    additionalFields: {
-      app: { type: "string", required: false, input: false },
-      deviceName: { type: "string", required: false, input: false },
-      appSessionId: { type: "string", required: false, input: false },
+function createAuth() {
+  return betterAuth({
+    secret: authSecret(),
+    ...(env.BETTER_AUTH_URL ? { baseURL: env.BETTER_AUTH_URL } : {}),
+    advanced: {
+      // For the rate limiter and `session.ipAddress`. The default is `X-Forwarded-For`, and a client can write that one.
+      ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
+      // Dev is plain http on localhost.
+      ...(isDevelopment() ? { useSecureCookies: false } : {}),
     },
-  },
-  disabledPaths: CLOSED_AUTH_PATHS,
-  user: {
-    additionalFields: {
-      timezone: { type: "string", required: false, defaultValue: DEFAULT_TIMEZONE, input: true },
-      // M8 Theme (`light`, `dark`, `system`). Changed only through `PATCH /api/me` (Zod-checked).
-      theme: { type: "string", required: false, defaultValue: "system", input: false },
-      // M42 `Delete account`. `getSession` reads them.
-      deletionStartedAt: { type: "date", required: false, input: false },
-      deletionAt: { type: "date", required: false, input: false },
-    },
-  },
-  hooks: {
-    // By the path of the endpoint, so another form of the URL cannot skip it.
-    before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path === "/sign-in/email") {
-        const email = signInEmailOf(ctx.body);
-        const [waitMs, signInHash] = await Promise.all([startSignInTry(email, ctx.headers), passwordHashOf(email)]);
-        if (waitMs !== null)
-          throw APIError.from("TOO_MANY_REQUESTS", { code: "TOO_MANY_TRIES", message: tooManyTriesText(waitMs) });
-        return { context: { signInHash } };
-      }
-      // A request from outside. The calls of the server through `auth.api` already have a session from `getSession`.
-      if (ctx.request && !OPEN_AUTH_PATHS.test(ctx.path) && (await findSession(ctx.request.headers, false))?.finalDate)
-        throw APIError.from("FORBIDDEN", { code: "ACCOUNT_STOPPED", message: "This account is stopped" });
-      if (!SENSITIVE_AUTH_PATHS.has(ctx.path)) return;
-      if (ctx.path === "/link-social" && (await markConfirmation())) return;
-      // Without a session, the endpoint answers 401.
-      const session = ctx.headers ? await getSession(ctx.headers) : null;
-      if (session && !isRecentSignIn(session.signedInAt))
-        throw APIError.from("FORBIDDEN", { code: "SESSION_NOT_FRESH", message: "Confirm it's you first" });
-    }),
-    after: createAuthMiddleware(async (ctx) => {
-      if (ctx.path === "/sign-in/email" && ctx.context.newSession) {
-        // From the hook above.
-        const hash = (ctx as { signInHash?: string }).signInHash ?? "";
-        const tried = { email: signInEmailOf(ctx.body), headers: ctx.headers, hash };
-        if (await finishSignIn(tried, ctx.context.newSession.session)) return;
-        throw APIError.from("UNAUTHORIZED", {
-          code: "INVALID_EMAIL_OR_PASSWORD",
-          message: "Invalid email or password",
-        });
-      }
-      if (ctx.path !== "/oauth2/token") return;
-      const token = (ctx.context.returned as { access_token?: unknown } | undefined)?.access_token;
-      const error = typeof token === "string" ? await newTokenProblem(token) : null;
-      if (!error) return;
-      const description =
-        error === "invalid_grant" ? "Access was removed" : `Send the parameter resource=${controlPlaneResource()}`;
-      throw new APIError("BAD_REQUEST", { error, error_description: description });
-    }),
-  },
-  databaseHooks: {
+    database: drizzleAdapter(db, { provider: "sqlite", schema }),
+    emailAndPassword: { enabled: true, minPasswordLength: 8 },
+    socialProviders,
     session: {
-      create: {
-        before: async (session, ctx) => {
-          // The code exchange of an app sets its own values.
-          if ((session as { app?: string | null }).app !== undefined) return;
-          const callbackURL = ctx ? (await getOAuthState())?.callbackURL : undefined;
-          return {
-            data: {
-              ...session,
-              app: appOfRequest(ctx?.headers) ?? "web",
-              ...(callbackURL?.startsWith(DESKTOP_FINISH_PATH) ? { appSessionId: FOR_AN_APP } : {}),
-            },
-          };
-        },
-      },
-      delete: { after: (session) => closeSockets(session.userId, [session.id]) },
-    },
-    account: {
-      create: { before: async () => ((await isConfirmation()) ? false : undefined) },
-      update: { after: finishConfirmation },
-      delete: {
-        // `/unlink-account` examined the session. The deletion of Better Auth after this hook finds no row.
-        before: async (account, ctx) => {
-          if (ctx?.path !== "/unlink-account" || (await removeSignInMethod(account, desktopProviders))) return;
-          throw APIError.from("BAD_REQUEST", {
-            code: "FAILED_TO_UNLINK_LAST_ACCOUNT",
-            message: "You can't unlink your last sign-in method",
-          });
-        },
+      freshAge: RECENT_SIGN_IN_SECONDS,
+      // `Where you're logged in`. See `packages/db/src/d1/auth-schema.ts`.
+      additionalFields: {
+        app: { type: "string", required: false, input: false },
+        deviceName: { type: "string", required: false, input: false },
+        appSessionId: { type: "string", required: false, input: false },
       },
     },
+    disabledPaths: CLOSED_AUTH_PATHS,
     user: {
-      create: {
-        before: async (user) => {
-          const oauth = await getOAuthState();
-          return {
-            data: { ...user, timezone: signUpTimezone(oauth?.["timezone"], (user as { timezone?: unknown }).timezone) },
-          };
+      additionalFields: {
+        timezone: { type: "string", required: false, defaultValue: DEFAULT_TIMEZONE, input: true },
+        // M8 Theme (`light`, `dark`, `system`). Changed only through `PATCH /api/me` (Zod-checked).
+        theme: { type: "string", required: false, defaultValue: "system", input: false },
+        // M42 `Delete account`. `getSession` reads them.
+        deletionStartedAt: { type: "date", required: false, input: false },
+        deletionAt: { type: "date", required: false, input: false },
+      },
+    },
+    hooks: {
+      // By the path of the endpoint, so another form of the URL cannot skip it.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/sign-in/email") {
+          const email = signInEmailOf(ctx.body);
+          const [waitMs, signInHash] = await Promise.all([startSignInTry(email, ctx.headers), passwordHashOf(email)]);
+          if (waitMs !== null)
+            throw APIError.from("TOO_MANY_REQUESTS", { code: "TOO_MANY_TRIES", message: tooManyTriesText(waitMs) });
+          return { context: { signInHash } };
+        }
+        // A request from outside. The calls of the server through `auth.api` already have a session from `getSession`.
+        if (
+          ctx.request &&
+          !OPEN_AUTH_PATHS.test(ctx.path) &&
+          (await findSession(ctx.request.headers, false))?.finalDate
+        )
+          throw APIError.from("FORBIDDEN", { code: "ACCOUNT_STOPPED", message: "This account is stopped" });
+        if (!SENSITIVE_AUTH_PATHS.has(ctx.path)) return;
+        if (ctx.path === "/link-social" && (await markConfirmation())) return;
+        // Without a session, the endpoint answers 401.
+        const session = ctx.headers ? await getSession(ctx.headers) : null;
+        if (session && !isRecentSignIn(session.signedInAt))
+          throw APIError.from("FORBIDDEN", { code: "SESSION_NOT_FRESH", message: "Confirm it's you first" });
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/sign-in/email" && ctx.context.newSession) {
+          // From the hook above.
+          const hash = (ctx as { signInHash?: string }).signInHash ?? "";
+          const tried = { email: signInEmailOf(ctx.body), headers: ctx.headers, hash };
+          if (await finishSignIn(tried, ctx.context.newSession.session)) return;
+          throw APIError.from("UNAUTHORIZED", {
+            code: "INVALID_EMAIL_OR_PASSWORD",
+            message: "Invalid email or password",
+          });
+        }
+        if (ctx.path !== "/oauth2/token") return;
+        const token = (ctx.context.returned as { access_token?: unknown } | undefined)?.access_token;
+        const error = typeof token === "string" ? await newTokenProblem(token) : null;
+        if (!error) return;
+        const description =
+          error === "invalid_grant" ? "Access was removed" : `Send the parameter resource=${controlPlaneResource()}`;
+        throw new APIError("BAD_REQUEST", { error, error_description: description });
+      }),
+    },
+    databaseHooks: {
+      session: {
+        create: {
+          before: async (session, ctx) => {
+            // The code exchange of an app sets its own values.
+            if ((session as { app?: string | null }).app !== undefined) return;
+            const callbackURL = ctx ? (await getOAuthState())?.callbackURL : undefined;
+            return {
+              data: {
+                ...session,
+                app: appOfRequest(ctx?.headers) ?? "web",
+                ...(callbackURL?.startsWith(DESKTOP_FINISH_PATH) ? { appSessionId: FOR_AN_APP } : {}),
+              },
+            };
+          },
         },
-        after: async (user) => {
-          // The UserHub keeps its own copy. Set it first: the Bot plans Heartbeat and Dreaming with it.
-          await (await hubStub(user.id)).setTimezone(signUpTimezone((user as { timezone?: unknown }).timezone));
-          await createChiefOfStaff(user.id);
+        delete: { after: (session) => closeSockets(session.userId, [session.id]) },
+      },
+      account: {
+        create: { before: async () => ((await isConfirmation()) ? false : undefined) },
+        update: { after: finishConfirmation },
+        delete: {
+          // `/unlink-account` examined the session. The deletion of Better Auth after this hook finds no row.
+          before: async (account, ctx) => {
+            if (ctx?.path !== "/unlink-account" || (await removeSignInMethod(account, desktopProviders))) return;
+            throw APIError.from("BAD_REQUEST", {
+              code: "FAILED_TO_UNLINK_LAST_ACCOUNT",
+              message: "You can't unlink your last sign-in method",
+            });
+          },
+        },
+      },
+      user: {
+        create: {
+          before: async (user) => {
+            const oauth = await getOAuthState();
+            return {
+              data: {
+                ...user,
+                timezone: signUpTimezone(oauth?.["timezone"], (user as { timezone?: unknown }).timezone),
+              },
+            };
+          },
+          after: async (user) => {
+            // The UserHub keeps its own copy. Set it first: the Bot plans Heartbeat and Dreaming with it.
+            await (await hubStub(user.id)).setTimezone(signUpTimezone((user as { timezone?: unknown }).timezone));
+            await createChiefOfStaff(user.id);
+          },
         },
       },
     },
-  },
-  trustedOrigins,
-  // Desktop and mobile are cross-origin: they authenticate with `Authorization: Bearer`.
-  plugins: [
-    bearer(),
-    // M7 MCP Control Plane: OAuth 2.1 authorization server (PKCE, Dynamic Client Registration for
-    // public Coding Agent clients, consent page) whose access tokens are JWTs bound to `/mcp`.
-    jwt({ jwt: { issuer: controlPlaneIssuer() } }),
-    mcp({
-      loginPage: "/sign-in",
-      consentPage: "/oauth/consent",
-      resource: controlPlaneResource(),
-      scopes: CONTROL_PLANE_OAUTH_SCOPES,
-      allowDynamicClientRegistration: true,
-      allowUnauthenticatedClientRegistration: true,
-      clientRegistrationDefaultScopes: [...CONTROL_PLANE_SCOPES, OFFLINE_ACCESS_SCOPE],
-      clientRegistrationAllowedScopes: CONTROL_PLANE_OAUTH_SCOPES,
-      accessTokenExpiresIn: 3600,
-    }),
-    ...(fakeOAuthUrl
-      ? [
-          genericOAuth({
-            config: [
-              {
-                providerId: "fake",
-                clientId: "duckbot-dev",
-                clientSecret: "duckbot-dev",
-                authorizationUrl: `${fakeOAuthUrl}/oauth/authorize`,
-                tokenUrl: `${fakeOAuthUrl}/oauth/token`,
-                userInfoUrl: `${fakeOAuthUrl}/oauth/userinfo`,
-                pkce: false,
-                // Plain fetch keeps the fake simple (no ID token, no discovery).
-                getUserInfo: async (tokens) => {
-                  const res = await fetch(`${fakeOAuthUrl}/oauth/userinfo`, {
-                    headers: { authorization: `Bearer ${tokens.accessToken ?? ""}` },
-                  });
-                  if (!res.ok) return null;
-                  const p = (await res.json()) as { sub: string; email: string; name: string };
-                  return { id: p.sub, sub: p.sub, email: p.email, name: p.name, emailVerified: true };
+    trustedOrigins,
+    // Desktop and mobile are cross-origin: they authenticate with `Authorization: Bearer`.
+    plugins: [
+      bearer(),
+      // M7 MCP Control Plane: OAuth 2.1 authorization server (PKCE, Dynamic Client Registration for
+      // public Coding Agent clients, consent page) whose access tokens are JWTs bound to `/mcp`.
+      jwt({ jwt: { issuer: controlPlaneIssuer() } }),
+      mcp({
+        loginPage: "/sign-in",
+        consentPage: "/oauth/consent",
+        resource: controlPlaneResource(),
+        scopes: CONTROL_PLANE_OAUTH_SCOPES,
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        clientRegistrationDefaultScopes: [...CONTROL_PLANE_SCOPES, OFFLINE_ACCESS_SCOPE],
+        clientRegistrationAllowedScopes: CONTROL_PLANE_OAUTH_SCOPES,
+        accessTokenExpiresIn: 3600,
+      }),
+      ...(fakeOAuthUrl
+        ? [
+            genericOAuth({
+              config: [
+                {
+                  providerId: "fake",
+                  clientId: "duckbot-dev",
+                  clientSecret: "duckbot-dev",
+                  authorizationUrl: `${fakeOAuthUrl}/oauth/authorize`,
+                  tokenUrl: `${fakeOAuthUrl}/oauth/token`,
+                  userInfoUrl: `${fakeOAuthUrl}/oauth/userinfo`,
+                  pkce: false,
+                  // Plain fetch keeps the fake simple (no ID token, no discovery).
+                  getUserInfo: async (tokens) => {
+                    const res = await fetch(`${fakeOAuthUrl}/oauth/userinfo`, {
+                      headers: { authorization: `Bearer ${tokens.accessToken ?? ""}` },
+                    });
+                    if (!res.ok) return null;
+                    const p = (await res.json()) as { sub: string; email: string; name: string };
+                    return { id: p.sub, sub: p.sub, email: p.email, name: p.name, emailVerified: true };
+                  },
                 },
-              },
-            ],
-          }),
-        ]
-      : []),
-  ],
-});
+              ],
+            }),
+          ]
+        : []),
+    ],
+  });
+}
+
+// The public health check must load even when the production auth Secret is missing.
+let instance: ReturnType<typeof createAuth> | undefined;
+function getAuth() {
+  return (instance ??= createAuth());
+}
+
+export const auth = {
+  get api() {
+    return getAuth().api;
+  },
+  get options() {
+    return getAuth().options;
+  },
+  get handler() {
+    return getAuth().handler;
+  },
+  get $context() {
+    return getAuth().$context;
+  },
+};
 
 export interface SessionInfo {
   userId: string;

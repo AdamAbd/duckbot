@@ -3,9 +3,7 @@ import { API } from "@duckbot/data";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { testD1 } from "./test-d1";
 
-const env = vi.hoisted(() => ({}) as Record<string, unknown>);
-vi.mock("./env", () => ({ env }));
-vi.mock("./auth", () => ({ getSession: vi.fn() }));
+const env = vi.hoisted(() => ({ ENVIRONMENT: "production" }) as Record<string, unknown>);
 vi.mock("cloudflare:workers", () => ({ env, DurableObject: class {}, waitUntil: () => {} }));
 vi.mock("agents", () => ({ Agent: class {}, getAgentByName: vi.fn() }));
 
@@ -53,6 +51,15 @@ it("keeps the monitor live and gives apps only public installation details", asy
     email: "off",
   });
   expect(API.health.response.parse(body)).toEqual(body);
+});
+
+it("reports a missing production auth Secret and refuses session access", async () => {
+  delete env["BETTER_AUTH_SECRET"];
+  const response = await get();
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ ok: true, bindings: "missing", migrations: "current" });
+  const { getSession } = await import("./auth");
+  await expect(getSession(new Headers())).rejects.toThrow("BETTER_AUTH_SECRET is not set");
 });
 
 it("detects a skipped migration even if later migrations ran and reports missing bindings separately", async () => {
