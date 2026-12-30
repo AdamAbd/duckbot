@@ -1,6 +1,6 @@
 import { zipSync, strToU8 } from "fflate";
 import { it, expect } from "vite-plus/test";
-import { Slug } from "@duckbot/domain";
+import { SkillReviewInput, Slug } from "@duckbot/domain";
 import {
   listRepositorySkills,
   buildSkillReview,
@@ -137,20 +137,27 @@ it("lists root and nested Skills without reading files and reviews only the sele
       if (url.includes("/commits/")) return Response.json({ sha });
       if (url.includes("/git/trees/"))
         return Response.json({
-          tree: ["SKILL.md", "a/SKILL.md", "b/a/SKILL.md", "a/readme.txt"].map((path) => ({ type: "blob", path })),
+          tree: ["SKILL.md", "a/SKILL.md", "b/a/SKILL.md", "My Skill/SKILL.md", "a/readme.txt"].map((path) => ({
+            type: "blob",
+            path,
+          })),
         });
       return new Response("Read me");
     },
   };
-  expect(await listRepositorySkills(input, options)).toEqual({
+  const list = await listRepositorySkills(input, options);
+  expect(list).toEqual({
     repo: input.repo,
     commitSha: sha,
-    paths: ["", "a", "b/a"],
+    paths: ["", "a", "b/a", "My Skill"],
   });
   expect(urls).toEqual([
     "https://api.github.com/repos/acme/skills/commits/dev",
     "https://api.github.com/repos/acme/skills/git/trees/" + sha + "?recursive=1",
   ]);
+  const selection = SkillReviewInput.parse({ ...input, expectedCommit: list.commitSha, path: list.paths[3] });
+  expect((await buildSkillReview(selection, options)).review.path).toBe("My Skill");
+  expect(urls.at(-1)).toBe(`https://raw.githubusercontent.com/acme/skills/${sha}/My%20Skill/SKILL.md`);
   const { review } = await buildSkillReview({ ...input, expectedCommit: sha }, options);
   expect(review.files.map((file) => file.path)).toEqual(["SKILL.md"]);
   await expect(buildSkillReview({ ...input, expectedCommit: "a".repeat(40) }, options)).rejects.toMatchObject({
