@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { createFakeInstabox } from "../testing/m3/fake-instabox";
 import { expect, it, vi } from "vite-plus/test";
-import { ComputerExecutor } from "./computer-executor";
+import { ComputerExecutor, computerFolder, safeComputerDir } from "./computer-executor";
 import { InstaboxClient } from "./instabox";
 
 it.each([1, 3])("handles %i Computer polling failures without leaving a Run active", async (failures) => {
@@ -158,4 +158,10 @@ it("discards the final output of an unlinked Computer before the Bot receives th
   await loop;
   expect(output).not.toHaveBeenCalled();
   expect(done).toHaveBeenCalledExactlyOnceWith("run_removed", expect.objectContaining({ status: "cancelled" }));
+});
+
+it("records the same folder for equivalent Computer project paths", () => {
+  expect(computerFolder("bot", "work", "./app/./src")).toBe("~/duckbot/bot/work/app/src");
+  expect(safeComputerDir("work/./app")).toBe("work/app");
+  expect(() => safeComputerDir("./../app")).toThrow();
 });

@@ -131,6 +131,7 @@ export class ComputerService {
       account: this.d.account ?? "PRIMARY",
       folder: row ? folders[0]?.path : "work",
       folders,
+      folderRevision: row?.folder_revision,
       legacyBotFolders: !!row && !row.folders,
       hasKey: client !== null,
       capabilities: availableCapabilities(),
@@ -211,7 +212,7 @@ export class ComputerService {
   private async record(machineId: string, name: string, status: ComputerStatus, minutes: number) {
     const result = await this.d.db
       .prepare(
-        `INSERT INTO computers (id,user_id,provider,external_id,name,status,auto_pause_minutes,created_at,account,color) SELECT ?1,?2,'instabox',?3,?4,?5,?6,?7,?8,${freeColor("?2")} WHERE NOT EXISTS (SELECT 1 FROM computers WHERE user_id = ?2 AND account = ?8)`,
+        `INSERT INTO computers (id,user_id,provider,external_id,name,status,auto_pause_minutes,created_at,account,color,folders) SELECT ?1,?2,'instabox',?3,?4,?5,?6,?7,?8,${freeColor("?2")},?9 WHERE NOT EXISTS (SELECT 1 FROM computers WHERE user_id = ?2 AND account = ?8)`,
       )
       .bind(
         `cmp_${crypto.randomUUID()}`,
@@ -222,6 +223,7 @@ export class ComputerService {
         minutes,
         this.now(),
         this.d.account ?? "PRIMARY",
+        JSON.stringify([{ id: crypto.randomUUID(), path: "work" }]),
       )
       .run();
     if (result.meta.changes === 0) throw new Error("[conflict] You already have a Computer");
@@ -231,6 +233,8 @@ export class ComputerService {
   async editFolder(input: FolderChange, usage: (computerId: string, legacy: boolean) => Promise<FolderUse[]>) {
     const row = await this.row();
     if (!row) throw new Error("[conflict] Link a Computer first");
+    if (row.id !== input.computerId || row.folder_revision !== input.folderRevision)
+      throw new Error("[conflict] The Computer or folders changed. Refresh Computers.");
     const folders = folderList(row);
     const bots = await usage(row.id, !row.folders);
     // Before the first edit, a Bot can have its own Working folder outside the default.
@@ -239,11 +243,7 @@ export class ComputerService {
         if (legacy && !folders.some((f) => f.path === legacy)) folders.push({ id: legacy, path: legacy });
       }
     const target =
-      input.action === "remove-folder"
-        ? input.folder
-        : input.action === "folder"
-          ? (input.previous ?? folders[0]?.path)
-          : undefined;
+      input.action === "remove-folder" ? input.folder : input.action === "folder" ? input.previous : undefined;
     const check = (users: FolderUse[]) => {
       if (!target) return;
       const busy = users.find((b) => b.paths.some((path) => path === target || path.startsWith(target + "/")));
@@ -252,8 +252,8 @@ export class ComputerService {
     check(bots);
     if (input.action !== "remove-folder" && folders.some((f) => f.path === input.folder))
       throw new Error("[conflict] This folder is already in the list.");
-    if (target) {
-      const index = folders.findIndex((f) => f.path === target);
+    if (input.action !== "add-folder") {
+      const index = folders.findIndex((f) => f.id === input.folderId && f.path === target);
       if (index === -1) throw new Error("[conflict] The folder changed. Refresh Computers.");
       if (input.action === "remove-folder") folders.splice(index, 1);
       else folders[index]!.path = input.folder;

@@ -45,7 +45,7 @@ import {
   type ExecutorOutput,
   type ExecutorSink,
 } from "./executors";
-import { computerFolder, isolatedOnComputer } from "../computer/computer-executor";
+import { computerFolder, isolatedOnComputer, safeComputerDir } from "../computer/computer-executor";
 import { vendorGate } from "./vendor-gate";
 
 type Db = DrizzleSqliteDODatabase<typeof schema>;
@@ -477,7 +477,7 @@ export class CodingRunManager implements ExecutorSink {
     }
 
     // Folder: Desktop allowlist (checked here and again on the Desktop), or the Bot directory on a Computer.
-    let projectDir: string | null = input.projectDir ?? null;
+    let projectDir: string | null = executor === "computer" ? safeComputerDir(input.projectDir ?? null) : null;
     if (executor === "desktop") {
       const folders = desktop?.folders ?? [];
       projectDir = this.desktopFolder(input);

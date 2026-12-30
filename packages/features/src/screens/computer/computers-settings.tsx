@@ -527,7 +527,20 @@ export function InstaboxSection({
                 disabled={action.isPending || !folderValid || folder === saved}
                 loading={running === "folder"}
                 loadingLabel="Saving…"
-                onClick={() => send({ action: "folder", account, folder }, () => setDraft(null))}
+                onClick={() =>
+                  send(
+                    {
+                      action: "folder",
+                      account,
+                      folder,
+                      computerId: view.computer!.id,
+                      folderRevision: view.folderRevision ?? 0,
+                      folderId: saved,
+                      previous: saved,
+                    },
+                    () => setDraft(null),
+                  )
+                }
               >
                 Save
               </Button>
