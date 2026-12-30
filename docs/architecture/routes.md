@@ -49,7 +49,9 @@ Use `/404` and `/500` to check the pages.
 
 ### Admin
 
-The Worker compares the signed-in User ID with `ADMIN_OWNER_ID` for each request to `/admin` and `/api/admin`. This check includes all child routes. An empty setting disables Admin. Each other visitor gets the standard `404` response ([ADR 0017](../adr/0017-admin-owner-only.md)).
+Desktop sends a CORS preflight before a GET with a bearer token. The Worker answers this preflight with an empty `204` for all API paths, including unknown paths. The GET still requires authorization.
+
+The Worker compares the signed-in User ID with `ADMIN_OWNER_ID` before it serves an Admin page or API response. This check includes all child routes. An empty setting disables Admin. Each other visitor gets the standard `404` response ([ADR 0017](../adr/0017-admin-owner-only.md)).
 
 Only the owner sees `Admin` in the User Menu and the Settings list on narrow screens. Web and Desktop have the sidebar and the six main pages. [M48](../roadmap/phase-3-admin.md) adds the data and catalog actions below.
 

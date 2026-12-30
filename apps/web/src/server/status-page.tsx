@@ -2,6 +2,7 @@ import { MCP_RETURN_PATH, THEME_COOKIE } from "@duckbot/data";
 import { matchRoute, StatusPage } from "@duckbot/features";
 import { renderToStaticMarkup } from "react-dom/server";
 import appCss from "#/styles.css?url";
+import { appOfRequest } from "./device-names";
 
 /** The theme that the application showed last in this browser. A first visit is light. */
 const isDark = (request: Request) =>
@@ -43,6 +44,28 @@ export async function servePage(
   checkOwner?: (request: Request) => Promise<boolean>,
 ) {
   const path = new URL(request.url).pathname;
+  // The WebView sends no bearer token on a preflight. Give the same answer even for a missing API path.
+  // Only the subsequent GET can reach a handler, after the normal access check.
+  if (
+    request.method === "OPTIONS" &&
+    path.startsWith("/api/") &&
+    appOfRequest(request.headers) === "desktop" &&
+    request.headers.get("access-control-request-method") === "GET" &&
+    request.headers
+      .get("access-control-request-headers")
+      ?.split(",")
+      .some((h) => h.trim().toLowerCase() === "authorization")
+  ) {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": request.headers.get("origin")!,
+        "Access-Control-Allow-Methods": "GET",
+        "Access-Control-Allow-Headers": "Authorization, Content-Type",
+        Vary: "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
+      },
+    });
+  }
   // Check the entire namespace before the router can select a handler or redirect.
   const segments = path
     .replace(/%([a-f0-9]{2})/gi, (_match, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
