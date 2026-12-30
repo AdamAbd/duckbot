@@ -179,6 +179,22 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
         checks: [{ name: "Snyk", result: "warn" }],
       },
     ]);
+    const source = { source: "github" as const, repo: "acme/skills", path: "skills/weekly-review" };
+    const review = await client.reviewSkill(source);
+    await client.installSkill({ reviewId: review.reviewId });
+    await click("Weekly Review");
+    await click("Turn off");
+    await until(page, 'document.querySelector("[role=dialog] input[type=radio]")?.checked');
+    await page.js('document.querySelectorAll("[role=dialog] input[type=radio]")[1].click()');
+    const reason = "Unsafe file access";
+    await until(page, '!!document.querySelector("[role=alertdialog] input[maxlength]")');
+    await page.type("[role=alertdialog] input[maxlength]", reason);
+    await capture("stop");
+    await click("Stop for everyone", "[role=alertdialog] ");
+    await until(page, 'document.body.innerText.includes("1 stopped")');
+    expect(await client.call("skillCatalog")).toEqual([]);
+    expect(await client.listSkills()).toMatchObject([{ ...source, stopReason: reason }]);
+    await expect(client.reviewSkill(source)).rejects.toMatchObject({ status: 400 });
     await page.js('[...document.querySelectorAll("button")].find(e=>e.innerText.trim()==="Back to chats").click()');
     await until(page, '!!document.querySelector("[contenteditable=true]")');
     if (!desktop && page.resize) {
