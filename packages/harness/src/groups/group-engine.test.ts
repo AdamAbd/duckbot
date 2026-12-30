@@ -302,6 +302,17 @@ describe("GroupEngine Responder Modes", () => {
     expect(engine.state()).toMatchObject({ working: [], next: [], round: { count: 0 } });
   });
 
+  it("keeps copied names and slugs out of every Group system prompt", async () => {
+    const { engine, bots } = setup("all", undefined, { members: [COS, { ...RESEARCH, isCopy: true }] });
+    await engine.userMessage("Plan the week");
+    await bots.drain();
+    expect(bots.started).toHaveLength(2);
+    for (const { input } of bots.started) {
+      expect(input.systemPrompt).not.toContain(RESEARCH.name);
+      expect(input.systemPrompt).not.toContain(RESEARCH.slug);
+    }
+  });
+
   it("Bots reply one at a time and each prompt holds the replies before it", async () => {
     const { engine, bots } = setup("all");
     await engine.userMessage("Plan the week");

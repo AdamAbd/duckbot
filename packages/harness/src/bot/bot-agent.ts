@@ -184,7 +184,7 @@ import {
 } from "../turn/messages";
 import { makePicturesTool, Pictures, type PaidCall } from "./pictures";
 import { ReactionStore } from "./reaction-store";
-import { COPY_RULE, QUOTE_PROMPT, quotedTexts } from "../turn/quotes";
+import { COPY_RULE, copyContext, outsideText, QUOTE_PROMPT, quotedTexts } from "../turn/quotes";
 import { oneEmoji, REACTION_PROMPT, reactionReply } from "../turn/reactions";
 import { BOT_TABLES, readExportPage, type BotTable, type ExportPage } from "../data-download/tables";
 import { modelDreamPlanner, recallPrompt, type DreamPlanner } from "../memory/dreaming";
@@ -1145,17 +1145,24 @@ export class BotAgent extends Agent<HarnessEnv> {
             input.resume && background ? input.parentRunId : undefined,
             emailContext(surface),
           );
-    const systemPrompts = [chiefOfStaffSystemPrompt(this.botName())];
+    const systemPrompts = [chiefOfStaffSystemPrompt(settings.copy ? "a shared Bot" : this.botName())];
     const direct = !background && active.threadId === DEFAULT_THREAD_ID;
     if (direct || surface?.kind === "group" || surface?.kind === "channel")
       systemPrompts.push(REACTION_PROMPT, QUOTE_PROMPT);
-    const copiedInstructions = settings.copy ? settings.instructions.trim() : "";
-    if (copiedInstructions) {
-      systemPrompts.push(COPY_RULE);
+    const sharedText: string[] = [];
+    if (settings.copy) {
+      sharedText.push("Shared Bot name: " + outsideText(this.botName()));
+      if (settings.instructions.trim()) sharedText.push(copyContext(settings.instructions.trim()));
     } else if (settings.instructions.trim()) {
       systemPrompts.push(`Instructions from the User for you: ${settings.instructions.trim()}`);
     }
-    const peers = await this.listPeers().catch((): PeerBot[] => []);
+    const allPeers = await this.listPeers().catch((): PeerBot[] => []);
+    const peers = allPeers.filter((peer) => !peer.isCopy);
+    for (const peer of allPeers) {
+      if (peer.isCopy)
+        sharedText.push("Other Shared Bot: " + outsideText(peer.name) + " (" + outsideText(peer.slug) + ")");
+    }
+    if (sharedText.length) systemPrompts.push(COPY_RULE);
     if (peers.length > 0) {
       systemPrompts.push(
         `Other Bots of the User: ${peers.map((b) => `${b.name} (${b.slug})${b.description ? `: ${b.description}` : ""}`).join("; ")}. Use delegate_task when one of them is clearly better at a task.`,
@@ -1252,7 +1259,7 @@ export class BotAgent extends Agent<HarnessEnv> {
             }
           : {}),
         systemPrompts,
-        copiedInstructions: codingAgent ? "" : copiedInstructions,
+        sharedBotContext: codingAgent ? "" : sharedText.join("\n"),
         abortController: active.abort,
         ledger: active.ledger,
         tools,
@@ -4057,6 +4064,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     return this.proactivity().routineDetail(id);
   }
 
+  async reviewRoutine(id: string, prompt: string) {
+    return rpc(() => this.proactivity().reviewRoutine(id, prompt));
+  }
+
   async runRoutineNow(id: string) {
     return rpc(async () => this.proactivity().runRoutineNow(id));
   }
@@ -4369,7 +4380,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.delegationEngine) return this.delegationEngine;
     this.delegationEngine = new Delegations(this.db, {
       selfId: this.ids.botId,
-      selfName: () => this.botName(),
+      selfName: () => (this.settings().copy ? "A shared Bot" : this.botName()),
       resolveBot: (ref) => this.peerBot(ref),
       startRemote: async (botId, input) => (await this.peerStub(botId)).startSurfaceRun(input),
       stopRemote: async (botId, runId, options) => (await this.peerStub(botId)).stopSurfaceRun(runId, options),
@@ -4405,9 +4416,11 @@ export class BotAgent extends Agent<HarnessEnv> {
     character: string;
     description: string;
     status: string;
+    copy_of?: string | null;
   }): PeerBot {
     return {
       id: r.id,
+      isCopy: r.copy_of != null,
       slug: r.slug,
       name: r.name,
       character: (r.character as BotCharacter) ?? "chief-of-staff",
@@ -4429,10 +4442,18 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private async listPeers(): Promise<PeerBot[]> {
     const rows = await this.env.DB.prepare(
-      "SELECT id, slug, name, character, description, status FROM bots WHERE user_id = ?1 AND id != ?2 AND deleting_at IS NULL ORDER BY created_at",
+      "SELECT id, slug, name, character, description, status, copy_of FROM bots WHERE user_id = ?1 AND id != ?2 AND deleting_at IS NULL ORDER BY created_at",
     )
       .bind(this.ids.userId, this.ids.botId)
-      .all<{ id: string; slug: string; name: string; character: string; description: string; status: string }>();
+      .all<{
+        id: string;
+        slug: string;
+        name: string;
+        character: string;
+        description: string;
+        status: string;
+        copy_of: string | null;
+      }>();
     const peers = (rows.results ?? []).map((r) => this.toPeer(r));
     this.peerNames = new Map(peers.map((b) => [b.slug, b.name]));
     return peers;

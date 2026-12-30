@@ -42,7 +42,7 @@ Use `/404` and `/500` to check the pages.
 | `/routines` | Read-only week-strip Routine agenda with one card for each day, and the sections `Paused` and `Triggers` | 1 (M2) |
 | `/routines?bot=<bot>` | Agenda, paused Routines, and Triggers of one Bot. The filter shows as a pill that the User can close | 1 (M2) |
 | `/routines?week=<date>&day=<date>` | The week of a date (`YYYY-MM-DD`), and one selected day. `day` without `week` shows its week. An invalid date shows the current week | 1 (M2) |
-| `/routines?routine=<id>&rbot=<bot>` | Routine details above the agenda. A removed Routine shows its own page | 3 (M22) |
+| `/routines?routine=<id>&rbot=<bot>` | Routine details above the agenda. The User must approve a copied prompt before activation or `Run now`. A removed Routine shows its own page | 3 (M22) |
 | `/groups/<id>` | Synchronous Group conversation with multiple Bots | 2 (M6) |
 | `/channels/<slug>` | Asynchronous Channel view. The path uses the Channel slug (the name without `#`) | 2 (M6) |
 | `/channels/<slug>?thread=<id>` | Channel with 400 px Thread Panel open (full-screen on mobile) | 2 (M6) |

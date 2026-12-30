@@ -614,7 +614,7 @@ export class GroupEngine {
     const before = [earlierReactionNotes(newReactions, all, reader)];
     const others = group.members.filter((m) => m.id !== bot.id);
     const system = [
-      `You are ${bot.name} in the Group "${group.name}" with the User and ${others.map((o) => `${o.name} (@${o.slug})`).join(", ")}.`,
+      `You are ${bot.isCopy ? "a shared Bot" : bot.name} in the Group "${group.name}" with the User and ${others.map((o) => (o.isCopy ? "a shared Bot" : `${o.name} (@${o.slug})`)).join(", ")}.`,
       group.leadBotId === bot.id ? "You lead this Group: you choose who speaks next." : "",
       "Reply with one short message. Mention another Bot with @slug only when you need it to answer.",
       `The Group stops after ${this.limit(config)} Bot replies in a row until the User answers.`,

@@ -1809,6 +1809,19 @@ export function useRoutine(bot: string, id: string) {
   });
 }
 
+export function useReviewRoutine(bot: string, id: string) {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (prompt: string) => api.reviewRoutine(bot, id, { prompt }),
+    networkMode: "always",
+    onSuccess: (data) => {
+      qc.setQueryData(queryKeys.routine(bot, id), data);
+      void qc.invalidateQueries({ queryKey: ["routines"] });
+    },
+  });
+}
+
 export function useRunRoutineNow(bot: string) {
   const api = useApiClient();
   const qc = useQueryClient();
