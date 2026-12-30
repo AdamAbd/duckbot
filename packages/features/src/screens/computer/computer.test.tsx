@@ -876,7 +876,7 @@ describe("Coding Agent Run card helpers (F4, F5, F7)", () => {
       }
     });
     expect(within(dialog).getAllByText("Working 1…")).toHaveLength(1);
-    expect(within(dialog).getByText("Row 4 unavailable")).toBeTruthy();
+    expect(within(dialog).queryByText("Row 4 unavailable")).toBeNull();
     expect(within(dialog).getAllByText("Next")).toHaveLength(1);
     // The socket missed the fourth row and final status. Reopen against the recovered snapshot.
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));

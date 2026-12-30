@@ -261,10 +261,15 @@ export class CodingRunManager implements ExecutorSink {
     return r ? this.toRun(r) : null;
   }
 
-  list(limit = 50): CodingRun[] {
+  list(limit = 50, computerId?: string): CodingRun[] {
     return this.d.db
       .select()
       .from(schema.codingRuns)
+      .where(
+        computerId
+          ? and(eq(schema.codingRuns.executor, "computer"), eq(schema.codingRuns.computerId, computerId))
+          : undefined,
+      )
       .orderBy(desc(schema.codingRuns.startedAt))
       .limit(Math.min(limit, 200))
       .all()
@@ -293,6 +298,7 @@ export class CodingRunManager implements ExecutorSink {
       .reverse()
       .map((o) => ({
         runId: o.runId,
+        ...(o.gapsBefore ? { gapsBefore: o.gapsBefore } : {}),
         seq: o.seq,
         type: o.type,
         text: o.text,
@@ -302,8 +308,15 @@ export class CodingRunManager implements ExecutorSink {
   }
 
   detail(runId: string): CodingRunDetail | null {
-    const run = this.get(runId);
-    return run ? { run, output: this.outputOf(runId) } : null;
+    const row = this.row(runId);
+    return row
+      ? {
+          run: this.toRun(row),
+          output: this.outputOf(runId),
+          ...(row.pendingGaps ? { pendingGaps: row.pendingGaps } : {}),
+          ...(row.removedRows ? { removedRows: row.removedRows } : {}),
+        }
+      : null;
   }
 
   private broadcastRun(runId: string): void {
@@ -684,13 +697,16 @@ export class CodingRunManager implements ExecutorSink {
   // ---------------------------------------------------------------- events (ExecutorSink)
 
   /** Next output seq; drops a duplicate daemon seq. */
-  private claimSeq(runId: string, seq: number | undefined): number | null {
+  private claimSeq(runId: string, seq: number | undefined, output = false) {
     const r = this.row(runId);
     if (!r || !isCodingRunActive(r.status)) return null;
     const next = seq ?? r.lastSeq + 1;
     if (next <= r.lastSeq) return null;
-    this.update(runId, { lastSeq: next });
-    return next;
+    // Metadata and permission requests use the same counter. Only a jump means a lost event.
+    const gaps =
+      next > r.lastSeq + 1 ? [...(r.pendingGaps ?? []), { from: r.lastSeq + 1, to: next - 1 }] : r.pendingGaps;
+    this.update(runId, { lastSeq: next, pendingGaps: output ? null : gaps });
+    return { seq: next, gapsBefore: gaps, removedRows: r.removedRows };
   }
 
   private redact(runId: string, text: string | undefined): string | null {
@@ -702,14 +718,15 @@ export class CodingRunManager implements ExecutorSink {
   }
 
   async output(runId: string, event: ExecutorOutput): Promise<void> {
-    const seq = this.claimSeq(runId, event.seq);
-    if (seq === null) return;
+    const claimed = this.claimSeq(runId, event.seq, true);
+    if (!claimed) return;
+    const { seq, gapsBefore, removedRows } = claimed;
     const text = this.redact(runId, event.text)?.slice(0, 16_384) ?? null;
     const tool = this.redact(runId, event.tool)?.slice(0, 16_384) ?? null;
     const at = this.d.now();
     this.d.db
       .insert(schema.codingRunOutput)
-      .values({ runId, seq, type: event.type, text, tool, at })
+      .values({ runId, seq, type: event.type, text, tool, at, gapsBefore })
       .onConflictDoNothing()
       .run();
     if (seq > MAX_OUTPUT_ROWS) {
@@ -723,17 +740,20 @@ export class CodingRunManager implements ExecutorSink {
         .limit(1)
         .offset(MAX_OUTPUT_ROWS)
         .get();
-      if (obsolete)
+      if (obsolete) {
+        this.update(runId, { removedRows: removedRows + 1 });
         this.d.db
           .delete(rows)
           .where(and(eq(rows.runId, runId), lte(rows.seq, obsolete.seq)))
           .run();
+      }
     }
     const r = this.row(runId);
     this.d.broadcast(CODING_EVENTS.output, {
       runId,
       threadId: r?.threadId ?? null,
       seq,
+      ...(gapsBefore ? { gapsBefore } : {}),
       type: event.type,
       text,
       tool,
@@ -802,8 +822,7 @@ export class CodingRunManager implements ExecutorSink {
   }
 
   async permission(runId: string, req: PermissionPrompt): Promise<void> {
-    const seq = this.claimSeq(runId, req.seq);
-    if (seq === null) return;
+    if (!this.claimSeq(runId, req.seq)) return;
     const run = this.get(runId)!;
     const { level: decided, actionClass } = this.decidePermission(run, req);
     const level = decided === "review" ? ((await this.review(run, req)) ? "allow" : "ask") : decided;
