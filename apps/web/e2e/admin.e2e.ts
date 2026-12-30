@@ -231,6 +231,8 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
       await page.resize!({ width, height: 844 });
       await until(page, width === 390 ? "innerWidth === 390" : "innerWidth >= 768 && innerWidth <= 900");
       await until(page, 'document.querySelectorAll("main pre").length === 3');
+      // The viewport can change before React removes the full-width navigation.
+      await until(page, `!!document.querySelector('nav[aria-label="Admin"]') === ${width !== 390}`);
       await capture("comparison-" + width);
       expect(
         await page.js(`(()=>{
@@ -256,7 +258,7 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     expect(await client.listSkills()).toMatchObject([{ commitSha: FAKE_SKILL_SHA, stopReason: reason }]);
     expect(await client.checkSkills()).toMatchObject({ updates: [{ commitSha: FAKE_SKILL_NEXT_SHA }] });
     await page.resize!(size);
-    await until(page, "innerWidth >= 1400");
+    await until(page, 'innerWidth >= 1400 && !!document.querySelector("nav")');
     await page.js('[...document.querySelectorAll("button")].find(e=>e.innerText.trim()==="Back to chats").click()');
     await until(page, '!!document.querySelector("[contenteditable=true]")');
     await page.go("/chat/chief-of-staff?settings=skills&skill=weekly-review");
