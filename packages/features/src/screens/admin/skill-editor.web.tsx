@@ -49,6 +49,9 @@ export function SkillEditor({ entry, close }: { entry: AdminSkill; close: () => 
   const change = useChangeCatalog();
   const failed = checks.find((item) => item.result === "fail");
   const missing = SKILL_CHECKS.filter((name) => !checks.some((item) => item.name === name));
+  const missingNotice = missing.length
+    ? "No result from " + missing.join(", ") + ". Users see the missing checks."
+    : "";
   const live = entry.status === "live";
   const { id, revision } = entry;
 
@@ -191,6 +194,11 @@ export function SkillEditor({ entry, close }: { entry: AdminSkill; close: () => 
               <h2 className="font-medium">Safety checks</h2>
               <p className="text-muted-foreground">Copy the results from skills.sh</p>
             </header>
+            {live && !failed && missingNotice ? (
+              <p role="alert" className="text-warning">
+                {missingNotice} Users can still install this Skill.
+              </p>
+            ) : null}
             {SKILL_CHECKS.map((name) => {
               const current = checks.find((item) => item.name === name);
               const other = checks.filter((item) => item.name !== name);
@@ -247,10 +255,7 @@ export function SkillEditor({ entry, close }: { entry: AdminSkill; close: () => 
           if (!open) setConfirm(undefined);
         }}
         title={"Publish " + (confirm?.name ?? entry.name) + "?"}
-        description={
-          "Users can add it now." +
-          (missing.length ? " No result from " + missing.join(", ") + ". Users see the missing checks." : "")
-        }
+        description={("Users can add it now. " + missingNotice).trim()}
         primaryAction={{
           label: "Publish",
           loading: change.isPending,
