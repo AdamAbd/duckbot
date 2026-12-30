@@ -549,42 +549,122 @@ function folderService() {
     userId: "user_1",
     baseUrl: INSTABOX,
     kv: { get: async () => null } as unknown as KVNamespace,
-    apiKey: async () => null,
+    apiKey: async () => KEY,
+    fetch: createFakeInstabox({ apiKey: KEY }).fetch,
   });
 }
+
+it("starts a replacement Computer without the previous Bot folders", async () => {
+  const service = folderService();
+  await service.remove("cmp_1");
+  const replacement = await service.create();
+  expect((await service.describe("shop"))?.folder).toBe("work");
+  expect(replacement.legacyBotFolders).toBe(false);
+  expect(replacement.folders?.[0]?.id).not.toBe("work");
+  const added = await service.editFolder(
+    {
+      action: "add-folder",
+      account: "PRIMARY",
+      folder: "docs",
+      computerId: replacement.computer!.id,
+      folderRevision: 0,
+    },
+    async () => [{ name: "Chief of Staff", legacy: "shop", paths: [] }],
+  );
+  expect(added.folders?.map((f) => f.path)).toEqual(["work", "docs"]);
+});
+
+it("refuses stale edits after a replacement, path reuse, or revision change", async () => {
+  const service = folderService();
+  const request = {
+    action: "remove-folder" as const,
+    account: "PRIMARY",
+    folder: "site",
+    computerId: "cmp_1",
+    folderId: "site",
+    folderRevision: 0,
+  };
+  const unused = async () => [];
+  await expect(service.editFolder({ ...request, computerId: "cmp_old" }, unused)).rejects.toThrow("Refresh");
+  await service.editFolder(request, unused);
+  await service.editFolder(
+    { action: "add-folder", account: "PRIMARY", folder: "site", computerId: "cmp_1", folderRevision: 1 },
+    unused,
+  );
+  await expect(service.editFolder({ ...request, folderRevision: 2 }, unused)).rejects.toThrow("Refresh");
+  const folderId = (await service.view(false)).folders![0]!.id;
+  await expect(service.editFolder({ ...request, folderId }, unused)).rejects.toThrow("Refresh");
+  expect((await service.describe())?.folder).toBe("site");
+});
 
 it("preserves a folder if a Run starts after the active list was read", async () => {
   const service = folderService();
   const before = await service.describe();
   let started = false;
   await expect(
-    service.editFolder({ action: "remove-folder", account: "PRIMARY", folder: "site" }, async () => {
-      if (started) return [{ name: "Chief of Staff", paths: ["site/docs"] }];
-      await before!.confirm();
-      started = true;
-      return [];
-    }),
+    service.editFolder(
+      {
+        action: "remove-folder",
+        account: "PRIMARY",
+        folder: "site",
+        computerId: "cmp_1",
+        folderRevision: 0,
+        folderId: "site",
+      },
+      async () => {
+        if (started) return [{ name: "Chief of Staff", paths: ["site/docs"] }];
+        await before!.confirm();
+        started = true;
+        return [];
+      },
+    ),
   ).rejects.toThrow("Chief of Staff");
   expect((await service.view(false)).folders).toMatchObject([{ path: "site" }]);
-  await service.editFolder({ action: "folder", account: "PRIMARY", folder: "new" }, async () => []);
+  await service.editFolder(
+    {
+      action: "folder",
+      account: "PRIMARY",
+      folder: "new",
+      previous: "site",
+      computerId: "cmp_1",
+      folderRevision: 1,
+      folderId: "site",
+    },
+    async () => [],
+  );
   await expect(before!.confirm()).rejects.toThrow();
 });
 
 it("keeps the original Working folders and follows a change by ID until removal", async () => {
   const service = folderService();
   const legacy = async () => [{ name: "Chief of Staff", legacy: "shop", paths: [] }];
-  const account = "PRIMARY";
-  const added = await service.editFolder({ action: "add-folder", account, folder: "docs" }, legacy);
-  expect(added.folders?.map((f) => f.path)).toEqual(["site", "shop", "docs"]);
-  await expect(service.editFolder({ action: "add-folder", account, folder: "site" }, legacy)).rejects.toThrow(
-    "already",
+  const target = { account: "PRIMARY", computerId: "cmp_1" };
+  const added = await service.editFolder(
+    { action: "add-folder", ...target, folderRevision: 0, folder: "docs" },
+    legacy,
   );
-  await service.editFolder({ action: "folder", account, folder: "shop/new", previous: "shop" }, legacy);
+  expect(added.folders?.map((f) => f.path)).toEqual(["site", "shop", "docs"]);
+  await expect(
+    service.editFolder({ action: "add-folder", ...target, folderRevision: 1, folder: "site" }, legacy),
+  ).rejects.toThrow("already");
+  await service.editFolder(
+    { action: "folder", ...target, folderRevision: 1, folderId: "shop", folder: "shop/new", previous: "shop" },
+    legacy,
+  );
   expect((await service.describe("shop"))?.folder).toBe("shop/new");
-  await service.editFolder({ action: "remove-folder", account, folder: "shop/new" }, legacy);
+  await service.editFolder(
+    { action: "remove-folder", ...target, folderRevision: 2, folderId: "shop", folder: "shop/new" },
+    legacy,
+  );
   expect((await service.describe("shop"))?.folder).toBe("site");
-  await service.editFolder({ action: "remove-folder", account, folder: "site" }, legacy);
+  await service.editFolder(
+    { action: "remove-folder", ...target, folderRevision: 3, folderId: "site", folder: "site" },
+    legacy,
+  );
   expect((await service.describe())?.folder).toBe("docs");
-  await service.editFolder({ action: "remove-folder", account, folder: "docs" }, legacy);
+  await service.editFolder(
+    { action: "remove-folder", ...target, folderRevision: 4, folderId: added.folders![2]!.id, folder: "docs" },
+    legacy,
+  );
   await expect(service.describe()).rejects.toMatchObject({ code: "folder_not_allowed" });
 });

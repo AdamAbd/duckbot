@@ -299,7 +299,13 @@ export function selectedComputerFolder(folders: ComputerFolders, legacy?: string
 
 export function computerRunPath(botId: string, folder: string | null) {
   const prefix = `~/duckbot/${botId.replace(/[^\w-]/g, "")}/`;
-  return folder?.startsWith(prefix) ? folder.slice(prefix.length) : null;
+  if (!folder?.startsWith(prefix)) return null;
+  // Older Runs can include a relative project path such as "./app".
+  return folder
+    .slice(prefix.length)
+    .split("/")
+    .filter((part) => part && part !== ".")
+    .join("/");
 }
 
 export const ComputerView = z.object({
@@ -307,6 +313,7 @@ export const ComputerView = z.object({
   account: SandboxAccount.optional(),
   folder: SandboxFolder.optional(),
   folders: ComputerFolders.optional(),
+  folderRevision: z.number().int().min(0).optional(),
   legacyBotFolders: z.boolean().optional(),
   /** True when the Instabox API key is in Vault. */
   hasKey: z.boolean(),
@@ -365,17 +372,22 @@ export const CodingRunsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
 
+const folderEdit = {
+  account: SandboxAccount,
+  computerId: Id,
+  folderRevision: z.number().int().min(0),
+  folder: SandboxFolder,
+};
+// A pre-migration folder can still have its original path as its ID.
+const folderId = z.string().min(1).max(200);
+
 export const ComputerAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("remove"), account: SandboxAccount, computerId: Id }),
   z.object({ action: z.literal("agent"), id: Id, agent: CodingAgent, enabled: z.boolean() }),
   z.object({ action: z.literal("desktop-folder"), desktopId: Id, folder: z.string().min(1).max(1024) }),
-  z.object({
-    action: z.literal("folder"),
-    account: SandboxAccount,
-    folder: SandboxFolder,
-    previous: SandboxFolder.optional(),
-  }),
-  z.object({ action: z.enum(["add-folder", "remove-folder"]), account: SandboxAccount, folder: SandboxFolder }),
+  z.object({ action: z.literal("folder"), ...folderEdit, folderId, previous: SandboxFolder }),
+  z.object({ action: z.literal("add-folder"), ...folderEdit }),
+  z.object({ action: z.literal("remove-folder"), ...folderEdit, folderId }),
   z.object({ account: SandboxAccount.optional(), action: z.enum(["create", "wake", "pause"]) }),
   /** `wake: false` checks only a Computer that runs: a start can cost money. */
   z.object({ account: SandboxAccount.optional(), action: z.literal("detect"), wake: z.boolean().optional() }),
