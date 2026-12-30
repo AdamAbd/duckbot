@@ -59,6 +59,22 @@ flowchart LR
 - **Browser Rendering:** Deferred to Phase 3+ (API over Browser).
 - **Workflows and Queues:** `Agent.queue()` covers Phase 1 workloads.
 
+## Server failures in Cloudflare Issues
+
+Cloudflare Issues detects failed invocations, exceptions, error logs, and Worker responses with status 500 to 599.
+The Worker uploads server source maps with the build. Public assets must contain no source maps.
+The log function creates a new stack at the reporting site. It discards the original message, stack, and cause.
+Use [Issues automations](https://developers.cloudflare.com/workers/observability/issues/automations/) for alerts.
+
+After release approval, the owner must complete these checks.
+
+1. Store the webhook destination as a deployment Secret. Keep the address out of logs and source files.
+2. Add a webhook automation for this Worker in Cloudflare Issues. Set the first occurrence threshold to 1.
+3. Use synthetic data for one test exception and one HTTP 503 response.
+4. Check both events in Issues. Confirm the original TypeScript file and line for the reporting site.
+5. Check the first alert at the destination. Check logs and traces for the synthetic values.
+6. Stop the release if any chat text, Memory entry, or Secret value appears.
+
 ## Memory search privacy
 
 The Worker removes query strings from URLs in logs and traces.

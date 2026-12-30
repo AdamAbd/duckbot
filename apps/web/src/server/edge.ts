@@ -49,6 +49,13 @@ export function apiNotFound(request: Request, response: Response): Response {
   const { pathname } = new URL(request.url);
   if (!pathname.startsWith("/api/") || HTML_API_PREFIXES.some((p) => pathname.startsWith(p))) return response;
   if (!(response.headers.get("content-type") ?? "").includes("text/html")) return response;
+  // Preserve a server failure for Issues, but never return a framework error page to an API caller.
+  if (response.status >= 500) {
+    return Response.json(
+      { error: { code: "internal", message: "Something went wrong" } },
+      { status: response.status, headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" } },
+    );
+  }
   return Response.json(
     { error: { code: "not_found", message: `No API route for ${request.method} ${pathname}` } },
     { status: 404, headers: { "Access-Control-Allow-Origin": "*" } },

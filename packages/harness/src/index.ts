@@ -44,6 +44,7 @@ export { computerStatusOf, InstaboxClient, InstaboxError, isKeyRejected } from "
 export type { HarnessEnv } from "./env";
 export { codedError, RPC_ERROR, type RpcErrorCode } from "./hub/errors";
 export { deleteStoredFiles } from "./surfaces/stored-files";
+export { failEvent } from "./observability/events";
 export { errorFields, logEvent, redactSecrets, scrubFields } from "./observability/log";
 export { ApprovalNotFoundError, ApprovalStateError, ApprovalStore, hashInput } from "./permissions/approval-store";
 export { buildGatedTools, toolLevel } from "./permissions/policy-gate";
