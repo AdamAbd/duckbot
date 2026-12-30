@@ -115,6 +115,7 @@ import {
   SkillReviewInput,
   SkillReviewRequest,
   AdminSkill,
+  SkillComparison,
   CatalogSkill,
   CatalogChange,
   SkillRepository,
@@ -532,6 +533,13 @@ export const API = {
     body: undefined,
     response: z.array(AdminSkill),
     summary: "Read all catalog entries as the owner.",
+  }),
+  compareSkill: route({
+    method: "GET",
+    path: "/api/admin/skills",
+    body: undefined,
+    response: SkillComparison.nullable(),
+    summary: "Compare a public Skill with a draft or the default branch (`?compare=id&target=id`).",
   }),
   changeCatalog: route({
     method: "POST",

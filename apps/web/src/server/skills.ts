@@ -31,11 +31,11 @@ import { and, eq, sql } from "drizzle-orm";
 import { botBySlug, botStub, chiefOfStaff, hubStub, NotFoundError } from "./bots";
 import { db, schema } from "./db";
 import { env } from "./env";
-import { catalogVersion, publishedSkill } from "./skill-catalog";
+import { catalogUpdate, catalogVersion, publishedSkill } from "./skill-catalog";
 
 /**
  * Skills: review (every file shown before install), install (pinned commit SHA, files in R2,
- * row in D1), update (review the newest commit of the same source first), remove. A different source
+ * row in D1), update (review a published pin or the original GitHub source), remove. A different source
  * needs a confirmation of the User. Each uploaded script needs Approval.
  */
 
@@ -154,9 +154,11 @@ interface UpdateCheck {
   missing: boolean;
 }
 
-async function checkUpdate(row: SkillRow): Promise<UpdateCheck> {
+async function checkUpdate(row: SkillRow): Promise<UpdateCheck | null> {
+  const entry = await catalogUpdate(row);
+  if (entry === null) return null;
   // Each installation has its own key. The same commit can come from another branch or repository.
-  const key = `skill-check:${row.id}:${row.installedAt.getTime()}`;
+  const key = `skill-check:${row.id}:${row.installedAt.getTime()}:${entry?.commitSha ?? "source"}`;
   const last = await env.KV.get<UpdateCheck>(key, "json");
   if (last && Date.now() < last.nextAt) return last;
   const next: UpdateCheck = {
@@ -167,16 +169,19 @@ async function checkUpdate(row: SkillRow): Promise<UpdateCheck> {
   };
   try {
     const known = [row.commitSha, ...(last?.seenSha ? [last.seenSha] : [])];
-    const newest = await readNewerSkill(inputOf(row), { ...sourceOptions(), known });
+    const input = inputOf(row);
+    if (entry) input.ref = input.expectedCommit = entry.commitSha;
+    const newest = await readNewerSkill(input, { ...sourceOptions(), known });
     if (newest) {
       // Other files of the repository can change without a change in this Skill.
       const changes = skillFileChanges(await installedFiles(row), newest.files);
       const manifest = newest.review.files.find((f) => f.path === "SKILL.md")?.content ?? "";
       const { commitSha } = newest.review;
       next.seenSha = commitSha;
-      next.update = changes.length
-        ? { slug: row.slug, fromCommitSha: row.commitSha, commitSha, version: skillVersion(manifest), changes }
-        : null;
+      next.update =
+        entry || changes.length
+          ? { slug: row.slug, fromCommitSha: row.commitSha, commitSha, version: skillVersion(manifest), changes }
+          : null;
     }
   } catch (error) {
     // Keep what the last check found. The installed Skill does not change.
@@ -249,7 +254,7 @@ async function prepareReview(userId: string, input: SkillReviewRequest): Promise
       { source: "github", repo, path, ref: commitSha, expectedCommit: commitSha },
       { ...sourceOptions(), exactPath: true },
     );
-    // Install the exact reviewed files. Check the default branch only for a later update review.
+    // The commit identifies the version. The source remains the default branch.
     payload.review.ref = null;
     payload.review.catalog = entry;
     return payload;
@@ -300,7 +305,15 @@ export async function reviewSkill(userId: string, input: SkillReviewRequest): Pr
 export async function reviewSkillUpdate(userId: string, slug: string): Promise<SkillReview> {
   const existing = await findSkill(userId, slug);
   if (!existing) throw new NotFoundError("Skill not found");
-  const payload = await buildSkillReview(inputOf(existing), { ...sourceOptions(), exactPath: true });
+  const input = inputOf(existing);
+  const entry = await catalogUpdate(existing);
+  if (entry === null) throw new SkillSourceError("The catalog has no update for this Skill.", 409);
+  if (entry) input.ref = input.expectedCommit = entry.commitSha;
+  const payload = await buildSkillReview(input, { ...sourceOptions(), exactPath: true });
+  if (entry) {
+    payload.review.catalog = entry;
+    payload.review.ref = existing.ref;
+  }
   payload.review.slug = existing.slug;
   payload.review.checks = await safetyChecks(payload.review);
   await compare(payload, existing);

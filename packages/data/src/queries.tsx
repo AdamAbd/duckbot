@@ -2959,6 +2959,18 @@ export function useAdminSkills() {
   });
 }
 
+export function useSkillComparison(compare: string | undefined, target?: string) {
+  const api = useApiClient();
+  return useAuthQuery({
+    queryKey: ["admin", "skill-comparison", compare, target],
+    queryFn: () => api.call("compareSkill", { query: { compare, target } }),
+    enabled: !!compare,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
 export function useChangeCatalog() {
   const api = useApiClient();
   const qc = useQueryClient();

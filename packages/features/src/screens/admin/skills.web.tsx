@@ -134,7 +134,18 @@ export function AdminSkills() {
         .includes(search.trim().toLowerCase()),
   );
   const count = (status: AdminSkill["status"]) => entries.filter((item) => item.status === status).length;
-  if (editing) return <SkillEditor entry={editing} close={() => edit(undefined)} />;
+  if (editing) {
+    const previous = entries.find(
+      (item) =>
+        item.id !== editing.id &&
+        item.repo === editing.repo &&
+        item.path === editing.path &&
+        (item.status === "live" || item.status === "stopped"),
+    );
+    return (
+      <SkillEditor key={editing.id} entry={editing} previous={previous} open={edit} close={() => edit(undefined)} />
+    );
+  }
   return (
     <div className="grid gap-6">
       <header>

@@ -70,6 +70,11 @@ No open decision is left in this document.
 | New version | Show each changed line. The check results start empty. Users keep their version until they select `Update` |
 | Turn off | For new Users only. The owner can turn the Skill on again |
 
+Open a live Skill and select `Review` when a new version is available.
+Read the added and removed lines. Admin identifies binary files by name.
+Enter new safety results. Select `Publish` to offer the version to Users.
+A User must select `Update` to install it.
+
 ### Stop for everyone
 
 - The dialog `Turn off` has two choices. `Turn off for new Users` is the default. `Stop for everyone` needs a reason, and Users read that reason.

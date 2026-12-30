@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useChangeCatalog } from "@duckbot/data";
+import { useChangeCatalog, useSkillComparison } from "@duckbot/data";
 import {
   ACTION_CLASS_LABELS,
   CatalogEdit,
@@ -11,6 +11,7 @@ import {
 import { ActionDialog, Button, Card, Input } from "@duckbot/ui";
 import { ChevronLeft, TriangleAlert } from "lucide-react";
 
+import { SkillChanges } from "./skill-changes.web";
 import { TurnOff } from "./turn-off.web";
 
 const select = "h-10 rounded-full border bg-card px-3 font-normal";
@@ -44,7 +45,17 @@ function Source({ entry }: { entry: AdminSkill }) {
 
 type Result = CatalogEdit["checks"][number];
 
-export function SkillEditor({ entry, close }: { entry: AdminSkill; close: () => void }) {
+export function SkillEditor({
+  entry,
+  previous,
+  open,
+  close,
+}: {
+  entry: AdminSkill;
+  previous: AdminSkill | undefined;
+  open: (draft: AdminSkill) => void;
+  close: () => void;
+}) {
   const [checks, setChecks] = useState<Result[]>(entry.checks);
   const [confirm, setConfirm] = useState<CatalogEdit>();
   const [error, setError] = useState("");
@@ -56,6 +67,15 @@ export function SkillEditor({ entry, close }: { entry: AdminSkill; close: () => 
     : "";
   const live = entry.status === "live";
   const { id, revision } = entry;
+  const stopped = entry.status === "stopped";
+  const restoring = stopped || entry.status === "off";
+  const action = restoring ? "Turn on" : "Publish";
+  const current = live || stopped;
+  const comparison = useSkillComparison(current ? id : previous?.id, current ? undefined : id);
+  const changes = comparison.data;
+  const requiresPass = stopped || previous?.status === "stopped";
+  const blocked = !!failed || (requiresPass && (missing.length > 0 || checks.some((check) => check.result !== "pass")));
+  const newVersion = entry.status === "draft" && previous;
 
   async function save(fields: CatalogEdit, publish = false) {
     if (change.isPending) return;
@@ -88,7 +108,7 @@ export function SkillEditor({ entry, close }: { entry: AdminSkill; close: () => 
           return;
         }
         if ((event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "publish") {
-          if (!failed) setConfirm(parsed.data);
+          if (!blocked) setConfirm(parsed.data);
         } else void save(parsed.data);
       }}
     >
@@ -104,9 +124,14 @@ export function SkillEditor({ entry, close }: { entry: AdminSkill; close: () => 
           <ChevronLeft />
         </Button>
         <div className="mr-auto min-w-0 wrap-anywhere">
-          <h1 className="text-2xl font-semibold">{entry.name}</h1>
+          <h1 className="text-2xl font-semibold">
+            {newVersion ? "New version of " : ""}
+            {entry.name}
+          </h1>
           <span className="text-muted-foreground">
-            {live ? "Live" : entry.status === "off" ? "Off" : "Draft"} · By {entry.publisher}
+            {newVersion
+              ? previous.commitSha.slice(0, 7) + " to " + entry.commitSha.slice(0, 7)
+              : (live ? "Live" : stopped ? "Stopped" : restoring ? "Off" : "Draft") + " · By " + entry.publisher}
           </span>
         </div>
         {live || entry.status === "off" ? <TurnOff entry={entry} close={close} /> : null}
@@ -114,8 +139,8 @@ export function SkillEditor({ entry, close }: { entry: AdminSkill; close: () => 
           Save
         </Button>
         {!live ? (
-          <Button type="submit" name="publish" size="sm" disabled={!!failed || change.isPending}>
-            Publish
+          <Button type="submit" name="publish" size="sm" disabled={blocked || change.isPending}>
+            {action}
           </Button>
         ) : null}
       </header>
@@ -124,6 +149,50 @@ export function SkillEditor({ entry, close }: { entry: AdminSkill; close: () => 
           {error}
         </p>
       ) : null}
+      {requiresPass ? (
+        <Card className="gap-1 p-4">
+          <strong>Stopped by Duck Bot</strong>
+          <p className="wrap-anywhere">{entry.stopReason ?? previous?.stopReason}</p>
+          <p>
+            All checks must pass.{" "}
+            {stopped ? "Turn on allows Users to use the Skill again." : "Only the new version can run."}
+          </p>
+        </Card>
+      ) : null}
+      {comparison.isError ? <p className="text-warning">Could not compare the files. Open this Skill again.</p> : null}
+      {current && changes?.files && (changes.files.length > 0 || stopped) ? (
+        <Card className="flex-row items-center gap-3 px-4 py-3">
+          <TriangleAlert size={16} className="text-warning" />
+          <div className="mr-auto">
+            <strong className="font-medium text-warning">A new version is out</strong>
+            <p>
+              {!changes.files.length
+                ? "No file changed"
+                : changes.files.length === 1
+                  ? "1 file changed"
+                  : changes.files.length + " files changed"}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            loading={change.isPending}
+            onClick={() =>
+              change.mutate(
+                { action: "create", repo: entry.repo, path: entry.path, commitSha: changes.commitSha },
+                { onSuccess: open, onError: (err) => setError(err.message) },
+              )
+            }
+          >
+            Review
+          </Button>
+        </Card>
+      ) : null}
+      {newVersion ? (
+        <p className="text-warning">The old checks do not count. Add the results for this version.</p>
+      ) : null}
+      {!current && changes?.files ? <SkillChanges comparison={changes} /> : null}
       {failed ? (
         <Card role="alert" className="flex-row items-center gap-3 px-4 py-3">
           <TriangleAlert size={16} className="text-warning" />
@@ -241,10 +310,10 @@ export function SkillEditor({ entry, close }: { entry: AdminSkill; close: () => 
         onOpenChange={(open) => {
           if (!open) setConfirm(undefined);
         }}
-        title={"Publish " + (confirm?.name ?? entry.name) + "?"}
+        title={action + " " + (confirm?.name ?? entry.name) + "?"}
         description={("Users can add it now. " + missingNotice).trim()}
         primaryAction={{
-          label: "Publish",
+          label: action,
           loading: change.isPending,
           onAction: () => {
             if (confirm) void save(confirm, true);

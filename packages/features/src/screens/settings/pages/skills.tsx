@@ -423,6 +423,7 @@ export function SkillsPage({
 
 /** `Changes one script`, `Changes 2 scripts and 1 more file`. */
 function changeSummary(changes: readonly SkillFileChange[]): string {
+  if (!changes.length) return "New version with the same files";
   const scripts = changes.filter((c) => isSkillScript(c.path)).length;
   const others = changes.length - scripts;
   const count = (n: number, one: string) => (n === 1 ? `one ${one}` : `${n} ${one}s`);

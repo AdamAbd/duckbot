@@ -1,4 +1,4 @@
-import { SkillReviewRequest } from "@duckbot/domain";
+import { SkillChecks, SkillReviewRequest } from "@duckbot/domain";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { reviewUpload } from "../../../../packages/harness/src/skills/upload";
 import * as github from "../../../../packages/harness/src/skills/github";
@@ -200,6 +200,13 @@ describe("installed Skills", () => {
     catalogUpdate.mockResolvedValue(null);
     expect(await listSkillUpdates("user_1")).toEqual([]);
     await expect(reviewSkillUpdate("user_1", "demo")).rejects.toThrow(/catalog/i);
+  });
+
+  it("can offer a safe commit with the same files as the stopped commit", async () => {
+    catalogUpdate.mockResolvedValue({ commitSha: NEW });
+    upstream(NEW, { "SKILL.md": manifest("one"), "run.sh": "echo 1" });
+    const response = SkillChecks.parse(await checkSkills("user_1"));
+    expect(response.updates).toMatchObject([{ commitSha: NEW, changes: [] }]);
   });
 
   it("stops an update when the fixed version fails a check after review", async () => {

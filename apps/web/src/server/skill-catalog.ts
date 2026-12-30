@@ -1,4 +1,4 @@
-import { AdminSkill, CatalogSkill, type CatalogEdit, type SkillReview } from "@duckbot/domain";
+import { AdminSkill, CatalogSkill, SKILL_CHECKS, type CatalogEdit, type SkillReview } from "@duckbot/domain";
 import { env } from "./env";
 
 type Pin = Pick<CatalogSkill, "repo" | "path" | "commitSha">;
@@ -27,6 +27,24 @@ export async function catalogVersion(pin: Pin) {
   const row = await byPin(pin);
   return row ? CatalogSkill.parse(row) : null;
 }
+/** Undefined keeps direct sources on GitHub. Null means there is no published update. */
+export async function catalogUpdate(pin: Pin & { ref?: string | null }) {
+  const repo = pin.repo.toLowerCase();
+  const managed = await env.DB.prepare(`SELECT 1 WHERE EXISTS (
+    SELECT 1 FROM skill_stops WHERE repo=? AND path=?
+  ) OR EXISTS (
+    SELECT 1 FROM skill_catalog WHERE repo=? AND path=? AND commit_sha=? AND status!='draft' AND ? IS NULL
+  )`)
+    .bind(repo, pin.path, repo, pin.path, pin.commitSha, pin.ref ?? null)
+    .first();
+  if (!managed) return undefined;
+  const live = await find("repo=? AND path=? AND status='live'", repo, pin.path);
+  return live && live.commitSha !== pin.commitSha ? CatalogSkill.parse(live) : null;
+}
+export function adminSkill(id: string) {
+  return find("id=?", id);
+}
+
 export async function publishedSkill(id: string) {
   const row = await find("id=? AND status='live'", id);
   return row ? CatalogSkill.parse(row) : null;
@@ -45,6 +63,7 @@ export async function createDraft(
   review: Pin & Pick<SkillReview, "slug" | "name" | "description" | "files" | "actionClasses">,
 ) {
   const { repo, path, commitSha, slug, files, actionClasses } = review;
+  const previous = await find("repo=? AND path=? AND status IN ('live','stopped')", repo.toLowerCase(), path);
   const draft = AdminSkill.parse({
     id: crypto.randomUUID(),
     repo: repo.toLowerCase(),
@@ -66,6 +85,16 @@ export async function createDraft(
     fileCount: files.length,
     bytes: files.reduce((sum, file) => sum + file.size, 0),
     actions: actionClasses,
+    ...(previous && {
+      name: previous.name,
+      description: previous.description,
+      topic: previous.topic,
+      rank: previous.rank,
+      installs: previous.installs,
+      installsAt: previous.installsAt,
+      stars: previous.stars,
+      starsAt: previous.starsAt,
+    }),
   });
   await env.DB.prepare(
     "INSERT INTO skill_catalog(id,repo,path,commit_sha,status,revision,metadata) VALUES(?,?,?,?,'draft',1,?) ON CONFLICT(repo,path,commit_sha) DO NOTHING",
@@ -92,14 +121,36 @@ async function change(id: string, revision: number, apply: (entry: AdminSkill) =
 export async function publishSkill(id: string, revision: number): Promise<AdminSkill | null> {
   const entry = await find("id=?", id);
   if (!entry || entry.revision !== revision || entry.checks.some((check) => check.result === "fail")) return null;
-  // Change both rows in one statement. The revision guard also protects the old listing from stale requests.
-  const result = await env.DB.prepare(`UPDATE skill_catalog
- SET status=CASE WHEN id=? THEN 'live' ELSE 'off' END, revision=revision+1
- WHERE repo=? AND path=? AND (id=? OR status='live')
- AND EXISTS(SELECT 1 FROM skill_catalog AS target WHERE target.id=? AND target.revision=?)`)
-    .bind(id, entry.repo, entry.path, id, id, revision)
-    .run();
-  return result.meta.changes ? { ...entry, status: "live", revision: revision + 1 } : null;
+  const passed = SKILL_CHECKS.every((name) =>
+    entry.checks.some((check) => check.name === name && check.result === "pass"),
+  );
+  const { repo, path, commitSha } = entry;
+  // A stop invalidates every draft revision. Both writes test the same revision in one transaction.
+  const guard = "EXISTS(SELECT 1 FROM skill_catalog AS target WHERE target.id=? AND target.revision=?)";
+  const restore = entry.status === "stopped";
+  if (restore && !passed) return null;
+  const rule = restore
+    ? env.DB.prepare(`DELETE FROM skill_stops WHERE repo=? AND path=? AND ${guard}`).bind(repo, path, id, revision)
+    : env.DB.prepare(`UPDATE skill_stops SET safe_commit=? WHERE repo=? AND path=? AND ?=1 AND ${guard}`).bind(
+        commitSha,
+        repo,
+        path,
+        Number(passed),
+        id,
+        revision,
+      );
+  const [, result] = await env.DB.batch([
+    rule,
+    env.DB.prepare(`UPDATE skill_catalog
+      SET status=CASE WHEN id=? THEN 'live' ELSE 'off' END,
+          metadata=json_remove(metadata,'$.stopReason'), revision=revision+1
+      WHERE repo=? AND path=? AND (id=? OR status IN ('live','stopped'))
+      AND ${guard}
+      AND (?=1 OR NOT EXISTS(SELECT 1 FROM skill_stops WHERE repo=? AND path=?))
+      RETURNING id`).bind(id, repo, path, id, id, revision, Number(passed), repo, path),
+  ]);
+  if (!result?.results.length) return null;
+  return { ...entry, stopReason: undefined, status: "live", revision: revision + 1 };
 }
 export function hideSkill(id: string, revision: number) {
   return change(id, revision, (entry) => (entry.status === "live" ? { ...entry, status: "off" } : null));

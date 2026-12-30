@@ -1,5 +1,6 @@
 import { SKILL_CHECKS, type AdminSkill } from "@duckbot/domain";
 import { expect, it, vi } from "vite-plus/test";
+import { skillStopReason } from "../../../../packages/harness/src/skills/stop";
 import { testD1 } from "./test-d1";
 import {
   adminSkills,
@@ -48,6 +49,7 @@ it("requires every result to pass to turn a stopped Skill back on", async () => 
   const passed = await check(warned, "pass");
   const live = (await publishSkill(passed.id, passed.revision))!;
   expect(live.status).toBe("live");
+  expect(await skillStopReason(env.DB, source)).toBeNull();
   expect((await adminSkills())[0]?.stopReason).toBeUndefined();
   expect(await catalogUpdate({ ...source, commitSha: "c".repeat(40) })).toBeUndefined();
   const hidden = (await hideSkill(live.id, live.revision))!;
@@ -63,6 +65,8 @@ it("offers a safe replacement to all stopped pins and keeps old commits blocked"
   const safe = await check(next, "pass");
   expect(await publishSkill(next.id, safe.revision)).toMatchObject({ status: "live" });
   expect(await publishSkill(stopped.id, stopped.revision)).toBeNull();
+  expect(await skillStopReason(env.DB, source)).toBe("Unsafe script");
+  expect(await skillStopReason(env.DB, next)).toBeNull();
   expect(await catalogUpdate(source)).toMatchObject({ id: next.id });
   expect(await catalogUpdate({ ...source, commitSha: "c".repeat(40) })).toMatchObject({ id: next.id });
   expect(await catalogUpdate(next)).toBeNull();

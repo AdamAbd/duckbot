@@ -78,3 +78,15 @@ export const CatalogChange = z.discriminatedUnion("action", [
   version.extend({ action: z.literal("stop"), reason: AdminSkill.shape.stopReason.unwrap() }),
 ]);
 export type CatalogChange = z.infer<typeof CatalogChange>;
+
+export const SkillComparison = z.object({
+  commitSha: CatalogSkill.shape.commitSha,
+  files: z.array(
+    z.object({
+      path: z.string(),
+      kind: z.enum(["added", "changed", "removed"]),
+      chunks: z.array(z.object({ added: z.boolean(), text: z.string() })).nullable(),
+    }),
+  ),
+});
+export type SkillComparison = z.infer<typeof SkillComparison>;
