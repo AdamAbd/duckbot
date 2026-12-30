@@ -113,6 +113,13 @@
       "when": 1798622791211,
       "tag": "0015_run_output_gaps",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1798635913652,
+      "tag": "0016_skill_pins",
+      "breakpoints": true
     }
   ]
 }

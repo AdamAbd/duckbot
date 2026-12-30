@@ -62,6 +62,8 @@ export interface ToolRuntime {
   /** Background Run (Routine, Trigger, Heartbeat, Dreaming): Approvals go to Desk. */
   background: boolean;
   signal: AbortSignal;
+  /** Check again after a Computer wakes and before the executor starts. */
+  checkSkill?: () => Promise<void>;
   ledger: SecretLedger;
   /**
    * Plaintext of one Secret for one outbound URL (binding-checked by Vault). The value is added

@@ -39,7 +39,6 @@ export type GateErrorCode =
   | "account_chosen";
 
 export interface GateDeps {
-  beforeExecute?: () => Promise<void>;
   policy: Policy;
   tools: ReadonlyArray<HarnessTool>;
   runtime: Omit<ToolRuntime, "toolCallId">;
@@ -158,7 +157,7 @@ export function buildGatedTools(deps: GateDeps): GatedTools {
       needsApproval: level === "ask" && !tool.classify ? true : tool.alwaysAsk === true && !tool.account,
     });
     const serverTool = def.server(async (args: unknown, context?: { toolCallId?: string }) => {
-      await deps.beforeExecute?.();
+      await deps.runtime.checkSkill?.();
       return tool.execute(approved.get(context?.toolCallId ?? "") ?? args, {
         ...deps.runtime,
         toolCallId: context?.toolCallId ?? "",

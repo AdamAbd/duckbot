@@ -1002,7 +1002,11 @@ export class BotAgent extends Agent<HarnessEnv> {
     origin: RunOrigin;
     originConnectionId: string | null;
     parentRunId?: string;
-    resume?: { items: ResumeItem[]; pendingToolCallIds: ReadonlySet<string> };
+    resume?: {
+      skillPins: ReturnType<SkillGuard["snapshot"]>;
+      items: ResumeItem[];
+      pendingToolCallIds: ReadonlySet<string>;
+    };
     project?: { desktopId: string; folder: string; readOnly: boolean };
     backgroundPrompt?: string;
     /** Server text for the Model after an answer to a Secret request. Not shown and not stored as a User message. */
@@ -1137,7 +1141,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
     const hub = await this.hub();
     await this.refreshVaultRedaction();
-    const skillGuard = new SkillGuard(this.env.DB);
+    const skillGuard = new SkillGuard(this.env.DB, input.resume?.skillPins);
     const tools = (
       await this.buildTools(settings, background, active.ledger, {
         skillGuard,
@@ -1373,7 +1377,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
 
     if (result.status === "waiting") {
-      await this.openApprovals(active, result, background);
+      await this.openApprovals(active, result, background, skillGuard);
       return;
     }
     this.finishTurn(active, { ...result, status: result.status as "done" | "stopped" | "failed" });
@@ -1721,7 +1725,12 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   // -------------------------------------------------------------- Approvals
 
-  private async openApprovals(active: ActiveTurn, result: TurnResult, background: boolean): Promise<void> {
+  private async openApprovals(
+    active: ActiveTurn,
+    result: TurnResult,
+    background: boolean,
+    skillGuard: SkillGuard,
+  ): Promise<void> {
     const store = this.approvals();
     const created: Approval[] = [];
     for (const i of result.interrupts) {
@@ -1771,7 +1780,12 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
     this.db
       .update(schema.turns)
-      .set({ status: "waiting", step: "Waiting for your approval", failedSteps: result.failedSteps })
+      .set({
+        status: "waiting",
+        step: "Waiting for your approval",
+        failedSteps: result.failedSteps,
+        skillPins: skillGuard.snapshot(),
+      })
       .where(eq(schema.turns.runId, active.runId))
       .run();
     this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, active.runId)).run();
@@ -2096,7 +2110,11 @@ export class BotAgent extends Agent<HarnessEnv> {
       origin: turn.origin,
       originConnectionId,
       parentRunId: runId,
-      resume: { items, pendingToolCallIds: new Set(rows.map((r) => r.toolCallId).filter((x): x is string => !!x)) },
+      resume: {
+        skillPins: (turn.skillPins ?? []) as ReturnType<SkillGuard["snapshot"]>,
+        items,
+        pendingToolCallIds: new Set(rows.map((r) => r.toolCallId).filter((x): x is string => !!x)),
+      },
     });
     return true;
   }
@@ -2692,11 +2710,15 @@ export class BotAgent extends Agent<HarnessEnv> {
         runExecution: (turnRunId) => this.runExecution.get(this.rootRunId(turnRunId)) ?? null,
         uploadVersion: async (slug) => {
           const row = await this.env.DB.prepare(
-            "SELECT source, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
+            "SELECT source, repo, path, commit_sha FROM skills WHERE user_id = ?1 AND slug = ?2",
           )
             .bind(this.ids.userId, slug)
-            .first<{ source: string; commit_sha: string }>();
-          return row?.source === "upload" ? row.commit_sha : null;
+            .first<{ source: string; repo: string; path: string; commit_sha: string }>();
+          if (!row) return null;
+          if (row.source === "upload") return row.commit_sha;
+          // A direct script call can wait for Approval before the Bot reads its first file.
+          options.skillGuard.remember({ repo: row.repo, path: row.path, commitSha: row.commit_sha });
+          return null;
         },
         skillScript: (slug, path, version) => this.skillScript(slug, path, ledger, options.skillGuard, version),
       }),

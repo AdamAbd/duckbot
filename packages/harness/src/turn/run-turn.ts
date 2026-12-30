@@ -257,7 +257,6 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
   };
   const gateBlocks = new Map<string, GateErrorCode>();
   const gated = buildGatedTools({
-    beforeExecute: checkSkill,
     policy: deps.policy ?? {
       preset: "read-only",
       levels: {} as Policy["levels"],
@@ -266,6 +265,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     },
     tools,
     runtime: {
+      checkSkill,
       userId: ctx.userId,
       botId: ctx.botId,
       threadId: ctx.threadId,

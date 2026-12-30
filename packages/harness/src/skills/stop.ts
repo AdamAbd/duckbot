@@ -22,10 +22,23 @@ export class SkillGuard {
   private readonly pins = new Map<string, Pin>();
   private reason: string | null = null;
 
-  constructor(private readonly db: D1Database) {}
+  constructor(
+    private readonly db: D1Database,
+    previous: Pin[] = [],
+  ) {
+    for (const pin of previous) this.remember(pin);
+  }
+
+  remember(pin: Pin) {
+    if (pin.source !== "upload") this.pins.set(JSON.stringify([pin.repo, pin.path, pin.commitSha]), pin);
+  }
+
+  snapshot() {
+    return [...this.pins.values()];
+  }
 
   async load(pin: Pin) {
-    this.pins.set(JSON.stringify([pin.repo, pin.path, pin.commitSha]), pin);
+    this.remember(pin);
     return !(await this.check());
   }
 

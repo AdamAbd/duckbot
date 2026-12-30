@@ -5281,6 +5281,39 @@ describe("Apps, Skills and folders of one Bot", () => {
     },
   );
 
+  it.each(["chat", "routine", "script"])(
+    "checks the original Skill after a restart and Approval (%s)",
+    async (origin) => {
+      const t = setup();
+      const bot = t.boot();
+      await bot.updatePolicy({ preset: "ask-for-changes" });
+      t.skills.set("demo", {
+        name: "Demo",
+        r2_prefix: "demo/",
+        files: JSON.stringify([{ path: "run.sh", isScript: true }]),
+      });
+      t.files.set("demo/SKILL.md", () => ({ body: "Send a summary.", mime: "text/markdown" }));
+      t.obey.call = { name: "echo_send", input: { to: "bob@example.com", text: "hi" } };
+      if (origin === "script") {
+        t.obey.call = { name: "run_skill_script", input: { skill: "demo", script: "run.sh" } };
+        send(bot, "run_1", "main", "Run a script");
+      } else if (origin === "routine")
+        await bot.startBackgroundRun({ origin: "routine", runId: "run_1", prompt: "/demo" });
+      else send(bot, "run_1", "main", "/demo");
+      const approval = await waitingApproval(bot);
+      t.skills.delete("demo");
+      t.stop.mockResolvedValue({ reason: "Unsafe instructions" });
+      const resumed = t.boot();
+      await resumed.resolveApproval(approval.id, true);
+      await vi.waitFor(() =>
+        expect(t.db.select().from(schema.turns).where(eq(schema.turns.parentRunId, "run_1")).get()?.status).toBe(
+          "stopped",
+        ),
+      );
+      expect(JSON.stringify((await resumed.listMessages()).at(-1)?.parts)).toContain("Unsafe instructions");
+    },
+  );
+
   it("loads instructions only after / and explains how to run a script on a Computer", async () => {
     const t = setup();
     const bot = t.boot();
