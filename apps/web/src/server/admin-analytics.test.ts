@@ -4,6 +4,7 @@ import {
   deliverActivity,
   type PendingActivity,
 } from "../../../../packages/harness/src/observability/activity";
+import { measureService } from "../../../../packages/harness/src/observability/health";
 import { adminAnalytics } from "./admin-analytics";
 import { testD1 } from "./test-d1";
 
@@ -66,7 +67,7 @@ it("counts distinct active Users, retries and returns without collecting content
   expect(report).toMatchObject({ total: 2, active: 2, today: 2, week: 2, joined: 2, runs: 1, failed: 1 });
   expect(report.starts).toEqual([{ label: "A Routine", count: 1 }]);
   expect(report.days).toHaveLength(30);
-  expect(report.days.at(-1)).toEqual({ date: "2026-12-30", active: 2, joined: 1 });
+  expect(report.days.at(-1)).toEqual({ date: "2026-12-30", active: 2, joined: 1, failed: 1 });
   expect(report.cohorts[0]?.weeks[0]).toBe(100);
   expect(JSON.stringify(report)).not.toContain("user-");
   const rows = d1.prepare("SELECT * FROM admin_activity").all();
@@ -154,4 +155,48 @@ it("retries a longer outage with a content-free alarm and respects account remov
   expect(retry).not.toHaveBeenCalled();
   expect(d1.prepare("SELECT * FROM admin_activity").all()).toEqual([]);
   expect(d1.prepare("SELECT * FROM admin_runs").all()).toEqual([]);
+});
+
+it("counts each failed Run once by day and fixed reason without disclosing unknown codes", async () => {
+  const { d1, binding } = analyticsD1();
+  const db = binding as unknown as D1Database;
+  const now = Date.parse("2026-12-30T12:00Z");
+  d1.exec("INSERT INTO user(id,name,email,created_at) VALUES('owner','Name','owner@example.test',0)");
+  for (const code of ["model_rate_limit", "private-chat", "model_rate_limit"]) {
+    const run = { botId: "bot", runId: code, failed: true, code };
+    const event = activity(now, run);
+    expect(JSON.stringify(event)).not.toContain("private-chat");
+    await deliverActivity(db, "owner", event, noRetry);
+  }
+  const report = await adminAnalytics(db, 7, now);
+  expect(report.days.map((day) => day.failed)).toEqual([0, 0, 0, 0, 0, 0, 2]);
+  expect(report.reasons).toEqual([
+    { label: "Model limit reached", count: 1 },
+    { label: "Other", count: 1 },
+  ]);
+  expect(JSON.stringify(d1.prepare("SELECT * FROM admin_runs").all())).not.toContain("private-chat");
+});
+
+it("ranks the biggest relative delay first and ignores expired and missing samples", async () => {
+  const { d1, binding } = analyticsD1();
+  const db = binding as unknown as D1Database;
+  const now = Date.parse("2026-12-30T12:00Z");
+  await measureService(db, "Chat", now - 12000, now);
+  await measureService(db, "Routines", now - 500, now);
+  await measureService(db, "Email", now - 360000, now);
+  await measureService(db, "Email", now - 2, now - 1);
+  await measureService(db, "Notifications", now - 86455001, now - 86400001);
+  const report = await adminAnalytics(db, 7, now);
+  expect(report.services).toEqual([
+    { label: "Email", state: "Slow", duration: 360000 },
+    { label: "Chat", state: "Slow", duration: 12000 },
+    { label: "Routines", state: "Working", duration: 500 },
+    { label: "Notifications", state: "No data yet", duration: null },
+  ]);
+  await measureService(db, "Email", now - 100, now + 1);
+  const recovered = await adminAnalytics(db, 30, now + 1);
+  expect(recovered.services[0]?.label).toBe("Chat");
+  expect(recovered.services.find((s) => s.label === "Email")?.state).toBe("Working");
+  d1.exec("DELETE FROM admin_health");
+  expect((await adminAnalytics(db, 7, now)).services.every((s) => s.state === "No data yet")).toBe(true);
 });

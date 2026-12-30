@@ -81,7 +81,7 @@ export interface ProactivityPorts {
   scheduler: SchedulerPort;
   timezone: () => Promise<string>;
   settings: () => BotSettings;
-  countRun?: (runId: string, startedAt: number, failed: boolean, origin: RunRecord["origin"]) => void;
+  countRun?: (runId: string, startedAt: number, failed: boolean, origin: RunRecord["origin"], code?: string) => void;
   /** Start the work turn of a Run that the engine already recorded. */
   startTurn: (runId: string, request: BackgroundRunRequest) => void;
   /** UserHub Desk write. */
@@ -310,7 +310,7 @@ export class Proactivity {
   }
 
   /** Mark a Run row finished (the root Run of a turn chain). */
-  finishRun(runId: string, status: "done" | "failed" | "stopped", failedSteps = 0): RunRecord | null {
+  finishRun(runId: string, status: "done" | "failed" | "stopped", failedSteps = 0, code?: string): RunRecord | null {
     const row = this.db.select().from(schema.runs).where(eq(schema.runs.id, runId)).get();
     if (!row) return null;
     this.db
@@ -318,7 +318,7 @@ export class Proactivity {
       .set({ status, endedAt: this.now().getTime(), failedSteps })
       .where(eq(schema.runs.id, runId))
       .run();
-    if (status === "failed") this.p.countRun?.(runId, row.startedAt, true, row.origin);
+    if (status === "failed") this.p.countRun?.(runId, row.startedAt, true, row.origin, code);
     return this.toRun(this.db.select().from(schema.runs).where(eq(schema.runs.id, runId)).get()!);
   }
 
@@ -339,10 +339,11 @@ export class Proactivity {
     runId: string;
     status: "done" | "failed" | "stopped";
     failedSteps?: number;
+    code?: string | undefined;
     reply: string;
     threadId: string;
   }): Promise<void> {
-    const run = this.finishRun(input.runId, input.status, input.failedSteps ?? 0);
+    const run = this.finishRun(input.runId, input.status, input.failedSteps ?? 0, input.code);
     if (!run) return;
     // Surface Runs (delegation, Group, Channel) report to their Surface, not to Desk.
     if (run.origin === "delegation" || run.origin === "group" || run.origin === "channel") return;

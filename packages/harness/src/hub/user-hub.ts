@@ -1,3 +1,4 @@
+import { measureService } from "../observability/health";
 import { blocksComputerRun, screenStep, type ScreenState } from "../computer/screen";
 import { createHash } from "node:crypto";
 import {
@@ -2890,6 +2891,7 @@ export class UserHub extends Agent<HarnessEnv> {
   private async pushTo(on: Awaited<ReturnType<UserHub["devicesOn"]>>, payload: PushPayload): Promise<number> {
     const { kind } = payload;
     if (kind !== "test" && this.isQuietNow()) return 0;
+    const started = Date.now();
     let sent = 0;
     const done = (device: (typeof on)[number], outcome: PushOutcome) => {
       if (outcome === "gone") this.forgetDevice(device);
@@ -2914,6 +2916,7 @@ export class UserHub extends Agent<HarnessEnv> {
       );
     };
     await Promise.all([phones(), ...on.filter((d) => d.surface === "web").map(browser)]);
+    if (sent) this.ctx.waitUntil(measureService(this.env.DB, "Notifications", started));
     return sent;
   }
 

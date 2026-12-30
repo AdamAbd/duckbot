@@ -1,3 +1,4 @@
+import { measureService } from "../observability/health";
 import { activity, deliverActivity, type Feature, type PendingActivity } from "../observability/activity";
 import { changesForCopy, type CopySource } from "./copy-update";
 import {
@@ -256,6 +257,8 @@ type ApprovalAnswer = Pick<ResolveApprovalInput, "editedArgs" | "choice" | "acco
  */
 
 interface ActiveTurn {
+  chatStart?: number;
+  failureCode?: string;
   features: Set<Feature>;
   runId: string;
   threadId: string;
@@ -522,9 +525,11 @@ export class BotAgent extends Agent<HarnessEnv> {
       settings: () => this.settings(),
       resolveExecution: (target) => this.resolveExecution(target),
 
-      countRun: (runId, startedAt, failed, origin) => {
+      countRun: (runId, startedAt, failed, origin, code) => {
         void this.keepAliveWhile(() =>
-          this.syncActivity(activity(startedAt, { botId: this.ids.botId, runId, failed, origin })),
+          this.syncActivity(
+            activity(startedAt, { botId: this.ids.botId, runId, failed, origin, ...(code ? { code } : {}) }),
+          ),
         );
       },
       startTurn: (runId, request) => {
@@ -1033,6 +1038,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .onConflictDoNothing()
       .run();
     const active: ActiveTurn = {
+      ...(input.origin === "user" && !input.parentRunId ? { chatStart: now } : {}),
       features: new Set(),
       runId: input.runId,
       threadId: input.threadId,
@@ -1069,7 +1075,13 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** Send one chunk: raw to the origin Surface, mirrored to the others, buffered for replay. */
   private emit(active: ActiveTurn, chunk: StreamChunk): void {
+    if (chunk.type === EventType.RUN_ERROR && chunk.code) active.failureCode = chunk.code;
     if (active.origin === "heartbeat") return;
+    if (chunk.type === EventType.TEXT_MESSAGE_CONTENT && chunk.delta && active.chatStart !== undefined) {
+      const started = active.chatStart;
+      delete active.chatStart;
+      void this.keepAliveWhile(() => measureService(this.env.DB, "Chat", started));
+    }
     if (chunk.type === EventType.TEXT_MESSAGE_START) active.replyId ??= chunk.messageId;
     active.seq += 1;
     const redacted = active.ledger.redact(JSON.stringify(chunk));
@@ -1442,6 +1454,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     void this.proactivity()
       .onRunEnded({
         runId: rootRunId,
+        code: active.failureCode ?? active.problem?.code,
         status: result.status,
         failedSteps: result.failedSteps,
         reply: result.reply,
@@ -1486,6 +1499,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       void this.proactivity()
         .onRunEnded({
           runId: rootRunId,
+          code: active.failureCode ?? active.problem?.code,
           status: result.status,
           failedSteps: result.failedSteps,
           reply,
@@ -2794,6 +2808,7 @@ export class BotAgent extends Agent<HarnessEnv> {
                 kv: this.env.KV,
                 domain: email.domain,
                 sender: emailSenderFor(this.env, ctx.resolveSecret),
+                sent: (start) => void this.keepAliveWhile(() => measureService(this.env.DB, "Email", start)),
               },
               {
                 userId: this.ids.userId,
@@ -3987,7 +4002,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     // An alarm from before `Keep account` that comes late. The Routine has its next alarm already.
     const { scheduledFor } = payload;
     if (scheduledFor && Date.parse(scheduledFor) <= (this.accountKept()?.at ?? 0)) return;
+    const firedAt = this.clock.now().getTime();
     const outcome = await this.proactivity().fireRoutine(payload);
+    if (scheduledFor && outcome !== "skipped")
+      void this.keepAliveWhile(() => measureService(this.env.DB, "Routines", Date.parse(scheduledFor), firedAt));
     logEvent("info", "routine.fired", { botId: this.ids.botId, routineId: payload.routineId, outcome });
   }
 

@@ -4,6 +4,22 @@ import type { RouteResponse } from "@duckbot/data";
 type Report = RouteResponse<"adminAnalytics">;
 type Summary = Report["previous"];
 
+// Provisional defaults for NEW-13. The duration is in milliseconds.
+const slowAfter = { Chat: 10_000, Routines: 60_000, Email: 60_000, Notifications: 10_000 };
+type Service = Report["services"][number];
+
+function serviceStates(samples: { service: string; duration: number }[]) {
+  const labels = Object.keys(slowAfter) as Service["label"][];
+  const severity = (s: Service) => (s.state === "Slow" ? s.duration! / slowAfter[s.label] : 0);
+  return labels
+    .map<Service>((label) => {
+      const duration = samples.find((s) => s.service === label)?.duration ?? null;
+      const state = duration === null ? "No data yet" : duration >= slowAfter[label] ? "Slow" : "Working";
+      return { label, state, duration };
+    })
+    .sort((a, b) => severity(b) - severity(a));
+}
+
 // No User identifier leaves D1. Include the current UTC day and the preceding period of equal length.
 const totals = `SELECT
  (SELECT COUNT(DISTINCT user_id) FROM admin_activity WHERE date BETWEEN ?1 AND ?2) AS active,
@@ -18,6 +34,7 @@ const daily = `WITH RECURSIVE dates(date) AS (
  WHERE created_at >= unixepoch(?1)*1000 GROUP BY 1
 )
 SELECT d.date,COALESCE(s.joined,0) AS joined,
+ (SELECT COUNT(*) FROM admin_runs r WHERE r.date=d.date AND failed=1) AS failed,
  (SELECT COUNT(*) FROM admin_activity a WHERE a.date=d.date) AS active
  FROM dates d LEFT JOIN signups s ON s.date=d.date ORDER BY d.date`;
 
@@ -95,6 +112,23 @@ export async function adminAnalytics(db: D1Database, period: 7 | 30 | 90, now = 
       .bind(start, end),
     db.prepare("SELECT toolkit,count(*) AS count FROM admin_apps GROUP BY toolkit ORDER BY count DESC,toolkit LIMIT 4"),
     db.prepare(mostAdded).bind(start, end),
+    db
+      .prepare(`SELECT CASE reason
+      WHEN 'model_rate_limit' THEN 'Model limit reached'
+      WHEN 'app_sign_in' THEN 'App sign-in ended'
+      WHEN 'agent_computer' THEN 'Computer unavailable'
+      WHEN 'model_server' THEN 'Model server unavailable'
+      WHEN 'model_key_missing' THEN 'Model key missing or refused'
+      WHEN 'model_access' THEN 'Model access refused'
+      WHEN 'model_stopped' THEN 'Model stopped'
+      WHEN 'model_request' THEN 'Model request refused'
+      WHEN 'model_error' THEN 'Model error'
+      ELSE 'Other' END AS label, count(*) AS count FROM admin_runs
+      WHERE failed=1 AND date BETWEEN ? AND ? GROUP BY 1 ORDER BY count DESC,label`)
+      .bind(start, end),
+    db
+      .prepare("SELECT service,duration FROM admin_health WHERE measured_at BETWEEN ? AND ? AND duration>=0")
+      .bind(now - 86400000, now),
   ]);
   const current = results[0]!.results[0] as Summary;
   const previous = results[1]!.results[0] as Summary;
@@ -127,6 +161,8 @@ export async function adminAnalytics(db: D1Database, period: 7 | 30 | 90, now = 
   const connected = results[7]!.results as { toolkit: string; count: number }[];
   return {
     ...current,
+    services: serviceStates(results[10]!.results as { service: string; duration: number }[]),
+    reasons: results[9]!.results as Report["reasons"],
     features: featureNames
       .map((label) => ({ label, count: features.find((row) => row.feature === label)?.count ?? 0 }))
       .sort((a, b) => b.count - a.count),

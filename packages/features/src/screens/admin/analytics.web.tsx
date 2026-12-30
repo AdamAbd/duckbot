@@ -1,4 +1,4 @@
-import { useAdminAnalytics, type RouteResponse } from "@duckbot/data";
+import { useAdminAnalytics, usePlatform, type RouteResponse } from "@duckbot/data";
 import { Button, Skeleton } from "@duckbot/ui";
 import { ChevronRight, TriangleAlert, Users } from "lucide-react";
 import { useState } from "react";
@@ -68,14 +68,14 @@ function Stats({ data, users }: { data: Report; users: boolean }) {
   );
 }
 
-function Chart({ data, users }: { data: Report; users: boolean }) {
+function Chart({ data, users, health = false }: { data: Report; users: boolean; health?: boolean }) {
   const nav = useNavigation();
   const days = users ? data.days : data.days.filter((day) => day.date >= data.activitySince);
-  const values = days.map((day) => (users ? day.joined : day.active));
+  const values = days.map((day) => (health ? day.failed : users ? day.joined : day.active));
   const max = Math.max(3, Math.ceil(Math.max(...values) / 3) * 3);
   const labels = days.length <= 4 ? days : [0, 1, 2, 3].map((n) => days[Math.round((n * (days.length - 1)) / 3)]!);
-  const bars = users || days.length === 1;
-  const title = users ? "New Users each day" : "Active Users each day";
+  const bars = health || users || days.length === 1;
+  const title = health ? "Failed Runs each day" : users ? "New Users each day" : "Active Users each day";
   const points = bars
     ? ""
     : values.map((v, i) => (1000 * i) / (values.length - 1) + "," + (150 - (150 * v) / max)).join(" ");
@@ -83,7 +83,7 @@ function Chart({ data, users }: { data: Report; users: boolean }) {
     <section className={card}>
       <div className="flex items-center justify-between">
         <h2 className="font-medium">{title}</h2>
-        {!users ? (
+        {!users && !health ? (
           <button
             type="button"
             className="flex items-center gap-2 text-muted-foreground hover:text-foreground"
@@ -93,6 +93,11 @@ function Chart({ data, users }: { data: Report; users: boolean }) {
           </button>
         ) : null}
       </div>
+      {health ? (
+        <p className="text-muted-foreground">
+          {number(data.failed)} of {number(data.runs)} Runs failed
+        </p>
+      ) : null}
       <div className="mt-3 flex gap-3 text-xs text-muted-foreground">
         <div className="flex h-[166px] flex-col justify-between">
           {[3, 2, 1, 0].map((n) => (
@@ -151,10 +156,10 @@ function Chart({ data, users }: { data: Report; users: boolean }) {
       <table className="sr-only">
         <caption>{title}</caption>
         <tbody>
-          {days.map((day) => (
+          {days.map((day, i) => (
             <tr key={day.date}>
               <th>{day.date}</th>
-              <td>{users ? day.joined : day.active}</td>
+              <td>{values[i]}</td>
             </tr>
           ))}
         </tbody>
@@ -273,7 +278,75 @@ function Ranking({
   );
 }
 
-export function Analytics({ users, features }: { users: boolean; features: boolean }) {
+function Problem({ data, health }: { data: Report; health: boolean }) {
+  const nav = useNavigation();
+  const platform = usePlatform();
+  const problem = data.services?.find((s) => s.state === "Slow");
+  if (!health && !problem) return null;
+  const seconds = (problem?.duration ?? 0) / 1000;
+  const delay =
+    seconds >= 60 && seconds % 60 === 0
+      ? seconds / 60 + (seconds === 60 ? " minute" : " minutes")
+      : number(seconds) + " seconds";
+  const logs = (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() =>
+        void platform.openExternal("https://dash.cloudflare.com/?to=/:account/workers-and-pages/observability")
+      }
+    >
+      Open logs
+    </Button>
+  );
+  if (!problem) return <div className="flex justify-end">{logs}</div>;
+  return (
+    <div className={card + " flex flex-wrap items-center gap-3"}>
+      <TriangleAlert size={16} className="text-orange-600" />
+      <div className="mr-auto">
+        <p className="font-medium text-orange-700 dark:text-orange-400">{problem.label} is slow</p>
+        <p className="text-muted-foreground">Last delay · {delay}</p>
+      </div>
+      {health ? (
+        logs
+      ) : (
+        <Button size="sm" variant="outline" onClick={() => nav.navigate("/admin/health")}>
+          Open
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function Services({ services }: { services: Report["services"] }) {
+  return (
+    <section className={card}>
+      <h2 className="mb-3 font-medium">Services</h2>
+      <dl className="grid gap-3">
+        {services.map(({ label, state, duration }) => (
+          <div key={label} className="flex flex-wrap items-center justify-between gap-1">
+            <dt>{label}</dt>
+            <dd className="flex items-center gap-2">
+              {duration !== null ? (
+                <span className="text-xs text-muted-foreground">{number(duration / 1000)} s</span>
+              ) : null}
+              <span
+                aria-hidden
+                className={
+                  "size-2 rounded-full " +
+                  (state === "Slow" ? "bg-orange-600" : state === "Working" ? "bg-green-500" : "bg-muted-foreground")
+                }
+              />
+              {state}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+export function Analytics({ users, features, health }: { users: boolean; features: boolean; health: boolean }) {
   const [period, setPeriod] = useState<(typeof periods)[number]>(30);
   const query = useAdminAnalytics(period);
   const data = query.data;
@@ -282,7 +355,9 @@ export function Analytics({ users, features }: { users: boolean; features: boole
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">{features ? "Features" : users ? "Users" : "Overview"}</h1>
+          <h1 className="text-2xl font-semibold">
+            {health ? "Health" : features ? "Features" : users ? "Users" : "Overview"}
+          </h1>
           {query.isPending ? (
             <p role="status" className="mt-1 text-muted-foreground">
               Loading the numbers
@@ -339,7 +414,21 @@ export function Analytics({ users, features }: { users: boolean; features: boole
         </div>
       ) : (
         <>
-          {features ? (
+          {!features && !users ? <Problem data={data} health={health} /> : null}
+          {health ? (
+            <>
+              <Chart users={false} data={data} health />
+              <div className="grid gap-3 lg:grid-cols-2">
+                <Ranking
+                  title="Why Runs failed"
+                  note={data.failed ? "Share of failed Runs" : "No failed Runs"}
+                  rows={data.reasons}
+                  total={data.failed}
+                />
+                <Services services={data.services} />
+              </div>
+            </>
+          ) : features ? (
             <>
               <Ranking
                 title="Users who used it"

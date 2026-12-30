@@ -6,12 +6,12 @@ import { logEvent } from "./log";
 export type Feature = "Chat" | "Apps" | "Skills" | "Coding Agents" | "Computers" | "Shared Bots";
 export type PendingActivity =
   | { date: string }
-  | { date: string; digest: string; failed: boolean; origin?: RunOrigin }
+  | { date: string; digest: string; failed: boolean; origin?: RunOrigin; code?: string }
   | { date: string; digest: string; failed: boolean; features: Feature[]; catalogs: string[] };
 
 export function activity(
   at = Date.now(),
-  run?: { botId: string; runId: string; failed: boolean; origin?: RunOrigin },
+  run?: { botId: string; runId: string; failed: boolean; origin?: RunOrigin; code?: string },
 ): PendingActivity {
   const date = new Date(at).toISOString().slice(0, 10);
   if (!run) return { date };
@@ -19,7 +19,32 @@ export function activity(
     .update(JSON.stringify([run.botId, run.runId]))
     .digest("hex");
   const origin = RunOrigin.safeParse(run.origin);
-  return { date, digest, failed: run.failed, ...(origin.success ? { origin: origin.data } : {}) };
+  const code = run.failed ? failureCode(run.code) : undefined;
+  return {
+    date,
+    digest,
+    failed: run.failed,
+    ...(code ? { code } : {}),
+    ...(origin.success ? { origin: origin.data } : {}),
+  };
+}
+
+// Only these server codes can leave the Bot. Never queue or bind the error message.
+function failureCode(code?: string) {
+  switch (code) {
+    case "model_rate_limit":
+    case "app_sign_in":
+    case "agent_computer":
+    case "model_server":
+    case "model_key_missing":
+    case "model_access":
+    case "model_stopped":
+    case "model_request":
+    case "model_error":
+      return code;
+    default:
+      return "other";
+  }
 }
 
 async function writeActivity(db: D1Database, userId: string, event: PendingActivity) {
@@ -50,9 +75,16 @@ async function writeActivity(db: D1Database, userId: string, event: PendingActiv
     return;
   }
   const run = db
-    .prepare(`INSERT INTO admin_runs(user_id,digest,date,failed,origin) SELECT id,?,?,?,? FROM user WHERE id=?
- ON CONFLICT(user_id,digest) DO UPDATE SET failed=1 WHERE excluded.failed=1`)
-    .bind(event.digest, event.date, Number(event.failed), event.origin ?? null, userId);
+    .prepare(`INSERT INTO admin_runs(user_id,digest,date,failed,origin,reason) SELECT id,?,?,?,?,? FROM user WHERE id=?
+ ON CONFLICT(user_id,digest) DO UPDATE SET failed=1,reason=excluded.reason WHERE excluded.failed=1 AND admin_runs.failed=0`)
+    .bind(
+      event.digest,
+      event.date,
+      Number(event.failed),
+      event.origin ?? null,
+      event.failed ? failureCode(event.code) : null,
+      userId,
+    );
   const day = db
     .prepare(`INSERT OR IGNORE INTO admin_activity(user_id,date)
  SELECT user_id,date FROM admin_runs WHERE user_id=? AND digest=?`)

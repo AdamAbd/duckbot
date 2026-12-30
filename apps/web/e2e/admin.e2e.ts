@@ -12,7 +12,7 @@ import { startServers } from "./servers";
 
 async function hidden(baseUrl: string, token?: string | null) {
   const headers = token ? { authorization: "Bearer " + token } : undefined;
-  for (const path of ["/admin", "/admin/skills", "/api/admin/skills", "/api/admin/analytics/30"]) {
+  for (const path of ["/admin", "/admin/health", "/admin/skills", "/api/admin/skills", "/api/admin/analytics/30"]) {
     const missing = path.startsWith("/api/") ? "/api/missing" : "/missing";
     const normal = await fetch(baseUrl + missing, { headers });
     const response = await fetch(baseUrl + path, { headers });
@@ -79,6 +79,7 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     const analytics = await client.call("adminAnalytics", { params: { period: "30" } });
     expect(analytics.total).toBe(2);
     expect(analytics.active).toBe(1);
+    expect(analytics.services.find((s) => s.label === "Chat")?.duration).toEqual(expect.any(Number));
     const response = await fetch(servers.webUrl + "/api/admin/analytics/30", {
       headers: { authorization: "Bearer " + token },
     });
@@ -139,6 +140,12 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
       'document.body.innerText.includes("Most connected Apps") && document.body.innerText.includes("What starts a Run")',
     );
     await capture("features");
+    await click("Health", "nav ");
+    await until(
+      page,
+      'document.body.innerText.includes("Failed Runs each day") && document.body.innerText.includes("Open logs") && document.body.innerText.includes("Notifications")',
+    );
+    await capture("health");
     await click("Skills", "nav ");
     await click("Add a Skill");
     await until(page, `!!document.querySelector("input[aria-label='GitHub link']")`);

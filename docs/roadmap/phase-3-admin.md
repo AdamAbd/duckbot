@@ -66,6 +66,26 @@ No open decision is left in this document.
 - Failed Runs counts Runs that use the Skill. Overview lists live Skills by new Users in the period.
 - The owner can select Duck Bot counts for all public installs. The default uses the numbers the owner enters.
 
+### Health
+
+D1 migration `0027_admin_health` adds a fixed failure code and one measurement per service.
+The Bot selects a code before it queues a failed Run. Unknown codes and earlier failures appear as `Other`.
+Each reason shows its share of all failed Runs in the selected period.
+
+The latest measurement within 24 hours sets the service state. Otherwise, Health shows `No data yet`.
+The period selector changes the Run counts only.
+A service shows `Slow` at or above its limit. The largest ratio of delay to limit appears first.
+These provisional limits for NEW-13 are in `slowAfter` in `apps/web/src/server/admin-analytics.ts`.
+
+| Service | Measurement | Limit |
+|---|---|---|
+| Chat | Start of a direct Turn to the first text | 10 seconds |
+| Routines | Scheduled time to the alarm callback | 60 seconds |
+| Email | Start of an approved send to acceptance by the provider | 60 seconds |
+| Notifications | Start of a push batch to completion with at least one accepted push | 10 seconds |
+
+These measurements exclude delivery to the device or inbox. The service times contain no User ID or content.
+
 ### Skills
 
 | Step | Work |

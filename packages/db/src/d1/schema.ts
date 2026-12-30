@@ -376,6 +376,7 @@ export const adminRuns = sqliteTable(
     userId: userId(),
     digest: text("digest").notNull(),
     origin: text("origin"),
+    reason: text("reason"),
     date: text("date").notNull(),
     failed: integer("failed", { mode: "boolean" }).notNull(),
   },
@@ -449,4 +450,11 @@ export const adminSkillEvents = sqliteTable(
 export const catalogSettings = sqliteTable("catalog_settings", {
   id: integer("id").primaryKey(),
   counted: integer("counted", { mode: "boolean" }).notNull(),
+});
+
+/** One latest timing per service. No account or content (ADR 0017). */
+export const adminHealth = sqliteTable("admin_health", {
+  service: text("service").primaryKey(),
+  measuredAt: integer("measured_at").notNull(),
+  duration: integer("duration").notNull(),
 });
