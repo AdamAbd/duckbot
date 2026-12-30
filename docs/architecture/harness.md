@@ -129,6 +129,9 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 - A repository Skill has a fixed commit SHA. An upload uses the first 160 bits of a SHA-256 digest of sorted paths and file contents.
 - The User can upload a folder or a ZIP file with `SKILL.md`. Duck Bot accepts up to 50 files and 1 MB after extraction. Each file can have up to 256 KB.
 - Duck Bot rejects links and paths outside the folder. The User must review the files before installation. The review expires after one hour.
+- `Make with a Bot` opens a new chat in Settings. The Chief of Staff uses the Main Model without tools or previous messages.
+- Duck Bot checks the task and generated files for Secret values. The same upload limits and path rules apply.
+- The review and installed list show the Bot name. Only the User can install the Skill after review.
 - Uploads have no safety results. Each uploaded script needs Approval for its version, even with `Act freely`. A Policy denial still blocks it.
 - Only the User and their Bots can use an upload. Shared Bots must exclude uploaded Skills. Duck Bot skips GitHub update checks for uploads.
 - A GitHub repository link lists each folder with a `SKILL.md` file. A folder link opens that Skill directly.

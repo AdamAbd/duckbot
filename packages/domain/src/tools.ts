@@ -560,7 +560,11 @@ export const SkillUpload = z.union([
   }),
 ]);
 export type SkillUpload = z.infer<typeof SkillUpload>;
-export const SkillReviewRequest = z.union([SkillReviewInput, SkillUpload]);
+export const SkillReviewRequest = z.union([
+  SkillReviewInput,
+  SkillUpload,
+  z.strictObject({ source: z.literal("bot"), bot: Slug, task: z.string().trim().min(1).max(4000) }),
+]);
 export type SkillReviewRequest = z.infer<typeof SkillReviewRequest>;
 
 /** Where a Skill comes from. Updates come from the same place. */
@@ -575,7 +579,7 @@ export type SkillOrigin = z.infer<typeof SkillOrigin>;
 
 /** `skills.sh` lists GitHub repositories, and GitHub ignores the case of a repository name. */
 export function sameSkillOrigin(a: SkillOrigin, b: SkillOrigin): boolean {
-  if (a.source === "upload" || b.source === "upload") return a.source === b.source;
+  if (a.source === "upload" || b.source === "upload") return a.source === b.source && a.repo === b.repo;
   return a.repo.toLowerCase() === b.repo.toLowerCase() && a.path === b.path && a.ref === b.ref;
 }
 

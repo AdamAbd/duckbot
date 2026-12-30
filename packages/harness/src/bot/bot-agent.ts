@@ -130,6 +130,7 @@ import { ApprovalStateError, ApprovalStore } from "../permissions/approval-store
 import { modelAutoReviewer, type AutoReviewer, type ReviewAction } from "../permissions/auto-review";
 import { SecretLedger } from "../permissions/redaction";
 import { proactivityHooks, type BackgroundRunRequest, type BackgroundRunResult, type BotHandle } from "../seams";
+import { draftSkill } from "../skills/draft";
 import { skillInvocation } from "../skills/github";
 import { APPROVAL_LINE, Conversation, CONVERSATION_RETRY_SECONDS, SECRET_LINE } from "../surfaces/conversation";
 import {
@@ -4799,6 +4800,33 @@ export class BotAgent extends Agent<HarnessEnv> {
         return { audio: result.audio, cut };
       });
     return rpc(() => this.track(this.keepAliveWhile(read)));
+  }
+
+  /** A Skill chat can only return a review. It has no Computer or tool access. */
+  async makeSkill(task: string, name: string) {
+    return this.track(
+      this.keepAliveWhile(async () => {
+        if (this.deletion || this.accountStopped) return null;
+        try {
+          const hub = await this.hub();
+          const brain = resolveBrain(await hub.getModelSlots(), this.settings().brain);
+          const ledger = new SecretLedger();
+          ledger.addAll(await hub.secretValuesForRedaction({ complete: true }));
+          if (ledger.redact(name) !== name || redactLikelySecrets(name) !== name) return null;
+          const model = await this.modelFor(brain.main, ledger);
+          const timezone = await hub.getTimezone().catch(() => "UTC");
+          const payload = await draftSkill(model.adapter, task, ledger, (u) =>
+            this.recordUsage(timezone, turnProvider(model), u.promptTokens, u.completionTokens),
+          );
+          if (!payload || this.deletion || this.accountStopped) return null;
+          payload.review.repo = `Bot:${name}`;
+          return payload;
+        } catch {
+          // Vendor and parser errors can contain the entire response.
+          return null;
+        }
+      }),
+    );
   }
 
   private async routeInBackground(
