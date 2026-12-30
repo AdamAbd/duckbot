@@ -54,7 +54,7 @@ it("requires every result to pass to turn a stopped Skill back on", async () => 
   expect(await catalogUpdate({ ...source, commitSha: "c".repeat(40) })).toBeUndefined();
   const hidden = (await hideSkill(live.id, live.revision))!;
   expect(await listCatalog()).toEqual([]);
-  expect(await catalogUpdate(source)).toBeNull();
+  expect(await catalogUpdate({ ...source, catalogId: live.id })).toBeNull();
   expect(await publishSkill(hidden.id, hidden.revision)).toMatchObject({ status: "live" });
 });
 
@@ -71,4 +71,28 @@ it("offers a safe replacement to all stopped pins and keeps old commits blocked"
   expect(await catalogUpdate({ ...source, commitSha: "c".repeat(40) })).toMatchObject({ id: next.id });
   expect(await catalogUpdate(next)).toBeNull();
   expect(await listCatalog()).toMatchObject([{ id: next.id }]);
+});
+
+it("keeps safe versions usable until another stop", async () => {
+  await stop();
+  const versions: AdminSkill[] = [];
+  for (const letter of ["b", "c"]) {
+    const draft = await createDraft({ ...source, commitSha: letter.repeat(40) });
+    const checked = await check(draft, "pass");
+    versions.push((await publishSkill(checked.id, checked.revision))!);
+  }
+  expect(await skillStopReason(env.DB, source)).toBe("Unsafe script");
+  for (const version of versions) expect(await skillStopReason(env.DB, version)).toBeNull();
+  const latest = versions[1]!;
+  await stopSkill(latest.id, latest.revision, "New problem");
+  for (const version of versions) expect(await skillStopReason(env.DB, version)).toBe("New problem");
+});
+
+it("keeps direct GitHub updates separate from a catalog installation of the same commit", async () => {
+  env.DB = testD1().binding as unknown as D1Database;
+  const draft = await createDraft(source);
+  await publishSkill(draft.id, draft.revision);
+  const direct = { ...source, ref: null, catalogId: null };
+  expect(await catalogUpdate(direct)).toBeUndefined();
+  expect(await catalogUpdate({ ...direct, catalogId: draft.id })).toBeNull();
 });
