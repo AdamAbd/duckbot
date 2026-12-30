@@ -216,7 +216,15 @@ function setup() {
   /** Installed Skills. The files are in `files`. */
   const skills = new Map<
     string,
-    { name: string; r2_prefix: string; files: string; source?: string; commit_sha?: string }
+    {
+      name: string;
+      r2_prefix: string;
+      files: string;
+      source?: string;
+      repo?: string;
+      path?: string;
+      commit_sha?: string;
+    }
   >();
   const skillStatement = {
     bind: (_user: string, slug: string) => ({ first: async () => skills.get(slug) ?? null }),
@@ -5200,6 +5208,47 @@ describe("Apps, Skills and folders of one Bot", () => {
       name: "run_skill_script",
       input: { skill: "weekly-report", script: "run.sh" },
     });
+    expect(JSON.stringify(t.seen.at(-1)!.at(-1))).toContain("no such script");
+  });
+
+  it.each([
+    { repo: "another/source" },
+    { path: "another/path" },
+    { source: "skills.sh" },
+    { commit_sha: "b".repeat(40) },
+  ])("rejects a replacement for an approved copied Skill (%o)", async (replacement) => {
+    const t = setup();
+    const bot = t.boot();
+    const skill = {
+      name: "Weekly report",
+      slug: "weekly-report",
+      repo: "fixture/report",
+      path: "weekly",
+      source: "github" as const,
+      commitSha: "a".repeat(40),
+    };
+    await bot.configureCopy({ name: "Copy", instructions: "", apps: [], skills: [skill], routines: [] });
+    await bot.allowCopiedSkill(skill);
+    const installed = {
+      ...skill,
+      commit_sha: skill.commitSha,
+      r2_prefix: "skill/",
+      files: JSON.stringify([{ path: "run.sh", isScript: true }]),
+    };
+    t.skills.set(skill.slug, installed);
+    t.files.set("skill/SKILL.md", () => ({ body: "Write five lines.", mime: "text/markdown" }));
+    t.files.set("skill/run.sh", () => ({ body: "echo hi", mime: "text/plain" }));
+    await bot.updatePolicy({ preset: "act-freely" });
+    const script = { name: "run_skill_script", input: { skill: skill.slug, script: "run.sh" } };
+    await runOf(t, bot, "/weekly-report now");
+    expect(t.prompts.at(-1)).toContain("Write five lines.");
+    await runOf(t, bot, "Run the script", script);
+    expect(JSON.stringify(t.seen.at(-1)!.at(-1))).not.toContain("no such script");
+
+    t.skills.set(skill.slug, { ...installed, ...replacement });
+    await runOf(t, bot, "/weekly-report now");
+    expect(t.prompts.at(-1)).not.toContain("Write five lines.");
+    await runOf(t, bot, "Run the script", script);
     expect(JSON.stringify(t.seen.at(-1)!.at(-1))).toContain("no such script");
   });
 

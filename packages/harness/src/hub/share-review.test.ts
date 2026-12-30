@@ -10,6 +10,7 @@ const source = {
     {
       source: "upload" as const,
       manifest: null,
+      additionalText: null,
       name: "private",
       slug: "private",
       repo: "Upload",
@@ -24,7 +25,7 @@ const source = {
       path: "/Users/me/project",
       commitSha: "b".repeat(40),
       manifest: "Review the changes.",
-      files: ["private"],
+      additionalText: ["private"],
     },
   ],
   routines: [
@@ -122,4 +123,19 @@ it("requires removal even when a Vault match looks like the replacement text", (
   const checked = reviewShare(bot, ["[removed]"], []);
   expect(checked.snapshot.skills).toEqual([]);
   expect(checked.revision).not.toBe(reviewShare(bot, [], []).revision);
+});
+
+it("omits a Skill if another file contains a Vault value or cannot be read", () => {
+  const skill = { ...source.skills[1]!, path: "review" };
+  for (const additionalText of [["echo private-value"], null]) {
+    const bot = { ...source, skills: [{ ...skill, additionalText }] };
+    const result = reviewShare(bot, ["private-value"], []);
+    expect(result.snapshot.skills).toEqual([]);
+    expect(result.issues).toContainEqual({
+      section: "Skill 1",
+      kind: additionalText ? "Vault value" : "Missing Skill file",
+      required: true,
+    });
+    expect(JSON.stringify(result)).not.toContain("private-value");
+  }
 });

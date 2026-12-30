@@ -2,11 +2,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { SharedBot, ShareId, type RouteBody } from "@duckbot/data";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import { botBySlug, botStub, findBot, hubStub, leastUsedTint, toBot } from "./bots";
-import { slugify } from "@duckbot/domain";
+import { allowsSkillVersion, slugify } from "@duckbot/domain";
 import { publicOrigin } from "./control-plane-config";
 import { db, schema } from "./db";
 import { json, apiError } from "./http";
-import { env } from "./env";
+import { readSkillForShare } from "./skills";
 
 const { bots, botShares } = schema;
 const versionOf = (snapshot: string) => createHash("sha256").update(snapshot).digest("hex");
@@ -53,11 +53,13 @@ export async function changeShare(userId: string, slug: string, input: RouteBody
       instructions: settings.instructions,
       skills: await Promise.all(
         skills
-          .filter((skill) => !settings.disabledSkills.includes(skill.slug))
-          .map(async ({ source, name, slug, repo, path, commitSha, r2Prefix }) => {
-            // Read the full manifest from the same installation as the pinned reference.
-            const file = source === "upload" ? null : await env.R2.get(`${r2Prefix}SKILL.md`);
-            return { source, name, slug, repo, path, commitSha, manifest: file ? await file.text() : null };
+          .filter((skill) => allowsSkillVersion(settings, skill))
+          .map(async ({ source, name, slug, repo, path, commitSha, r2Prefix, files }) => {
+            const scan =
+              source === "upload"
+                ? { manifest: null, additionalText: null }
+                : await readSkillForShare({ r2Prefix, files });
+            return { source, name, slug, repo, path, commitSha, ...scan };
           }),
       ),
       routines: routines.map(({ title, prompt, schedule, timezone }) => ({ title, prompt, schedule, timezone })),
