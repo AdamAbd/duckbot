@@ -1,8 +1,10 @@
 import {
   useComputerAction,
+  usePlatform,
   useRefreshAgentAssignments,
   useRevokeDesktop,
   useActiveCodingRuns,
+  useCodingRunLists,
   useBots,
   useComputers,
   useModelSlots,
@@ -33,8 +35,9 @@ import {
   Text,
   useRetry,
 } from "@duckbot/ui";
+import { ComputerWindow, RunOutputDialog } from "../../computer/run-output";
 import { ComputerIcon, NameColorDialog } from "../../computer/name-color";
-import { Ellipsis, Pencil, RefreshCw } from "lucide-react";
+import { Ellipsis, Monitor, Pencil, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
 import { AgentSwitches, Stop } from "../../computer/agent-switches";
@@ -130,6 +133,37 @@ type DetailsProps = {
   retry: () => Promise<unknown>;
 };
 
+function RecentOutput({
+  bots,
+  computerId,
+  open,
+}: {
+  bots: string[];
+  computerId: string;
+  open: (selection: { bot: string; runId: string }) => void;
+}) {
+  const lists = useCodingRunLists(bots, computerId);
+  const last = lists
+    .flatMap((list, i) =>
+      (list.data ?? [])
+        .filter((run) => run.executor === "computer" && run.computerId === computerId)
+        .map((run) => ({ run, bot: bots[i]! })),
+    )
+    .sort((a, b) => Date.parse(b.run.startedAt) - Date.parse(a.run.startedAt))[0];
+  const failed = lists.find((list) => list.isError);
+  if (failed) return <ErrorState error={failed.error} onRetry={() => failed.refetch()} />;
+  return (
+    <Button
+      size="action"
+      className="rounded-full px-5"
+      disabled={!last || lists.some((list) => list.isPending)}
+      onClick={() => last && open({ bot: last.bot, runId: last.run.id })}
+    >
+      See output
+    </Button>
+  );
+}
+
 function Details({
   open,
   desktop,
@@ -151,6 +185,9 @@ function Details({
   const settings = useSettingsOfBots(slugs);
   const local = useBridge();
   const zone = useTimezone();
+  const showOutput = usePlatform().kind !== "mobile";
+  const [screenOpen, setScreenOpen] = useState(false);
+  const [output, setOutput] = useState<{ bot: string; runId: string } | null>(null);
   const [fix, setFix] = useState(false);
   const unavailable = removing && lists.find((list) => list.isError || list.isPaused);
   if (unavailable) return <ErrorState error={unavailable.error} onRetry={() => unavailable.refetch()} />;
@@ -169,6 +206,22 @@ function Details({
       )
       .map((run) => ({ bot: bots.data![i]!, run })),
   );
+  const headless = showOutput && box && !box.capabilities?.screenView;
+  const single = headless && runs.length === 1 ? runs[0] : undefined;
+  const outputAction = headless ? (
+    <>
+      {single ? (
+        <Button
+          size="action"
+          className="rounded-full px-5"
+          onClick={() => setOutput({ bot: single.bot.slug, runId: single.run.id })}
+        >
+          See output
+        </Button>
+      ) : null}
+      {!runs.length ? <RecentOutput bots={slugs} computerId={machine.id} open={setOutput} /> : null}
+    </>
+  ) : null;
   const assignments = bots.data.map((bot, i) => {
     const s = settings[i]?.data;
     const { runsHere, agent } = s
@@ -266,6 +319,54 @@ function Details({
       {editing ? <NameColorDialog view={view} id={machine.id} onClose={() => onEdit(false)} /> : null}
       {box ? <InstaboxSection view={box} checks={0} retry={retry} onAddKey={() => setFix(true)} detail /> : null}
       {fix ? <InstaboxKeyDialog account={account} onClose={() => setFix(false)} /> : null}
+      {headless ? (
+        <InlineEmpty
+          title="This Computer has no screen"
+          description="Your Bots can still run commands and use files."
+          icon={<Icon as={Monitor} className="size-6" />}
+        >
+          <Box className="flex flex-row flex-wrap items-center justify-center gap-2">
+            <Button variant="outline" onClick={() => setScreenOpen(true)}>
+              View screen
+            </Button>
+            {outputAction}
+          </Box>
+        </InlineEmpty>
+      ) : null}
+      {headless && screenOpen && !output ? (
+        <ComputerWindow
+          title="Computer"
+          owner={single?.bot}
+          label={machine.name}
+          description={single ? "Working" : "Cloud computer"}
+          onClose={() => setScreenOpen(false)}
+          actions={
+            <>
+              <Box />
+              <Box>{outputAction}</Box>
+            </>
+          }
+        >
+          <Box className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto bg-popover p-6 text-center">
+            <Icon as={Monitor} className="size-6" />
+            <Text className="text-2xl font-semibold">This Computer has no screen</Text>
+            <Text className="text-sm text-muted-foreground">Your Bots can still run commands and use files.</Text>
+            {runs.length > 1 ? (
+              <Box className="flex max-h-1/2 w-full max-w-md flex-col gap-2 overflow-auto">
+                {runs.map(({ bot, run }) => (
+                  <Box key={run.id} className="flex flex-row items-center justify-between gap-2">
+                    <Text className="truncate text-sm">
+                      {bot.name} · {run.title || run.id}
+                    </Text>
+                    <Button onClick={() => setOutput({ bot: bot.slug, runId: run.id })}>See output</Button>
+                  </Box>
+                ))}
+              </Box>
+            ) : null}
+          </Box>
+        </ComputerWindow>
+      ) : null}
+      {output ? <RunOutputDialog {...output} store={null} onClose={() => setOutput(null)} /> : null}
       <ListSection
         legend="Running now"
         items={
@@ -275,7 +376,20 @@ function Details({
                 media: <DuckAvatar character={botCharacter(bot)} size={32} />,
                 title: run.title || bot.name,
                 description: bot.name,
-                actions: <Stop key={run.id} bot={bot} run={run} />,
+                actions: (
+                  <Box className="flex flex-row flex-wrap items-center gap-2">
+                    {showOutput && !single ? (
+                      <Button
+                        size="sm"
+                        variant={headless ? "default" : "outline"}
+                        onClick={() => setOutput({ bot: bot.slug, runId: run.id })}
+                      >
+                        See output
+                      </Button>
+                    ) : null}
+                    <Stop key={run.id} bot={bot} run={run} />
+                  </Box>
+                ),
               }))
             : [{ id: "none", title: "No active Runs" }]
         }

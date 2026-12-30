@@ -374,7 +374,10 @@ describe("buildThread", () => {
         codingRuns: [terminal as unknown as CodingRun],
       }),
     );
-    expect(items[1]).toMatchObject({ trace: { steps: [{ label: "Running a command on Cloud box" }] } });
+    expect(items[1]).toMatchObject({
+      outputRuns: [terminal],
+      trace: { steps: [{ label: "Running a command on Cloud box" }] },
+    });
   });
 
   it("puts a Coding Agent Run and its permission Approval under the turn that started it", () => {

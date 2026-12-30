@@ -658,10 +658,11 @@ export function createApiClient(options: ApiClientOptions) {
     startDesktopPairing: (body: RouteBody<"startDesktopPairing">) => call("startDesktopPairing", { body }),
     pollDesktopPairing: (pairingId: string) => call("pollDesktopPairing", { params: { pairingId } }),
     autoPairDesktop: (body: RouteBody<"autoPairDesktop">) => call("autoPairDesktop", { body }),
-    listCodingRuns: (bot: string, limit?: number | "active") =>
+    listCodingRuns: (bot: string, limit?: number | "active", computerId?: string) =>
       call("listCodingRuns", {
         params: { bot },
-        query: limit === "active" ? { active: "1" } : { limit: limit === undefined ? undefined : String(limit) },
+        query:
+          limit === "active" ? { active: "1" } : { computerId, limit: limit === undefined ? undefined : String(limit) },
       }),
     startCodingRun: (bot: string, body: RouteBody<"startCodingRun">) =>
       call("startCodingRun", { params: { bot }, body }),

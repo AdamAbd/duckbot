@@ -70,7 +70,7 @@ These facts come from `main` at commit `9a850a7`.
 | Bridge privacy | The cloud can read Bridge payloads. The Bridge has no end-to-end encryption. | M16 needs a separate encrypted channel for video and input. |
 | Bridge loss | The daemon waits 90 seconds for a `pong` before it reconnects. | OD-9.4 sets the limit for a remote session. |
 | Run output | The [executor](../../packages/harness/src/computer/computer-executor.ts) reads the Instabox log about once each second. A Computer Run takes no input. | A terminal needs a different stream. |
-| Output history | Duck Bot keeps the last 2,000 output rows of each Run. Chat shows no output card for a Run without a Coding Agent. | M14 adds the output view and shows gaps. |
+| Output history | Duck Bot keeps the last 2,000 output rows of each Run. Web and Desktop show output with or without a Coding Agent. | The M14 output view marks gaps. |
 | Sleep state | The daemon sends `online` after wake. It never sends `asleep`. The relay shows `asleep` for 10 minutes at most after the connection closes. | M17 adds the `asleep` event. Protocol version 1 already accepts it. A long sleep needs a new display rule. |
 | Platform name | Windows and Linux Desktops register as `macos`. | M13 sends the correct name and repairs saved records. |
 | Launch at login | `Open at login` is in Settings → General ([M23](./phase-3-ui.md)). | Nothing more in M16. |

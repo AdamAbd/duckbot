@@ -79,7 +79,10 @@ export const CodingRun = z.object({
 });
 export type CodingRun = z.infer<typeof CodingRun>;
 
+const OutputGaps = z.array(z.object({ from: z.number().int().positive(), to: z.number().int().positive() }));
+
 export const CodingOutputChunk = z.object({
+  gapsBefore: OutputGaps.optional(),
   runId: Id,
   seq: z.number().int().min(1),
   type: SessionEventType,
@@ -90,7 +93,12 @@ export const CodingOutputChunk = z.object({
 });
 export type CodingOutputChunk = z.infer<typeof CodingOutputChunk>;
 
-export const CodingRunDetail = z.object({ run: CodingRun, output: z.array(CodingOutputChunk) });
+export const CodingRunDetail = z.object({
+  run: CodingRun,
+  output: z.array(CodingOutputChunk),
+  pendingGaps: OutputGaps.optional(),
+  removedRows: z.number().int().nonnegative().optional(),
+});
 export type CodingRunDetail = z.infer<typeof CodingRunDetail>;
 
 /** Folder value for the private folder of a Bot. It is not a project, and it has no branch. */
@@ -370,6 +378,7 @@ export const StartCodingRunInput = z.object({
 export type StartCodingRunInput = z.infer<typeof StartCodingRunInput>;
 
 export const CodingRunsQuery = z.object({
+  computerId: Id.optional(),
   active: z.literal("1").optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });

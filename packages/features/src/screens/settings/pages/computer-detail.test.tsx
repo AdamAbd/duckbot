@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import { SettingsHost } from "../settings-host";
 import { BOT, MemoryNavigation, NOW, Providers, fakeClient, stubDom } from "../test-utils";
@@ -59,6 +59,23 @@ function open(search: string, presence = "online", waking = false, installed = f
       ],
     }),
     stopCodingRun,
+    getCodingRun: async () => ({
+      run: {
+        id: "run_2",
+        kind: "terminal",
+        agent: null,
+        title: "Check tests",
+        startedAt: NOW,
+        status: stopCodingRun.mock.calls.length ? "cancelled" : "running",
+        exitCode: stopCodingRun.mock.calls.length ? 130 : null,
+      },
+      removedRows: 5,
+      pendingGaps: [{ from: 13, to: 13 }],
+      output: [
+        { seq: 8, text: "key=[secret]", at: NOW },
+        { seq: 11, gapsBefore: [{ from: 9, to: 10 }], text: "<b>literal</b>", at: NOW },
+      ],
+    }),
     getComputers: async () => ({
       desktops: [desktop],
       computer: {
@@ -95,6 +112,33 @@ it("shows only this Desktop’s active Runs and releases a folder after Stop", a
   fireEvent.click(screen.getByRole("button", { name: "Stop" }));
   await waitFor(() => expect(stopCodingRun).toHaveBeenCalledWith(BOT.slug, "run_1"));
   await waitFor(() => expect(screen.queryByText("In use by Chief of Staff")).toBeNull());
+});
+
+it("opens headless terminal output, marks gaps and keeps the final result after Stop", async () => {
+  const { stopCodingRun } = open("&computer=cmp_1", "online", true);
+  expect(await screen.findByText("This Computer has no screen")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "See output" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Output" }));
+  expect(await dialog.findByText("key=[secret]")).toBeTruthy();
+  expect(dialog.getByText("5 earlier rows removed")).toBeTruthy();
+  expect(dialog.getByText("Row 13 unavailable")).toBeTruthy();
+  expect(dialog.queryByText("Rows 1–7 unavailable")).toBeNull();
+  expect(dialog.getByText("Rows 9–10 unavailable")).toBeTruthy();
+  expect(dialog.getByText("<b>literal</b>")).toBeTruthy();
+  expect(dialog.getByText(/Last update/)).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Stop" }));
+  expect(await dialog.findByText(/Stopped · Exit 130/)).toBeTruthy();
+  expect(stopCodingRun).toHaveBeenCalledExactlyOnceWith(BOT.slug, "run_2");
+  expect(dialog.queryByRole("button", { name: "Stop" })).toBeNull();
+});
+
+it("opens the Computer window and goes from the no-screen message to its Run", async () => {
+  open("&computer=cmp_1", "online", true);
+  fireEvent.click(await screen.findByRole("button", { name: "View screen" }));
+  const window = within(await screen.findByRole("dialog", { name: "Computer" }));
+  expect(window.getByText("This Computer has no screen")).toBeTruthy();
+  fireEvent.click(window.getByRole("button", { name: "See output" }));
+  expect(await screen.findByText("key=[secret]")).toBeTruthy();
 });
 
 it("lets the User stop a Run while the Computer wakes", async () => {

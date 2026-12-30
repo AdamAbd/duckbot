@@ -111,7 +111,7 @@ export function redactSecrets(text: string, secretValues: ReadonlyArray<string>)
   return out;
 }
 
-function secretForms(value: string): string[] {
+export function secretForms(value: string): string[] {
   const forms = new Set([value, encodeURIComponent(value), JSON.stringify(value).slice(1, -1)]);
   try {
     forms.add(btoa(value));
