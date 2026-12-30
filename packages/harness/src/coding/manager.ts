@@ -208,7 +208,11 @@ class RunLedger extends SecretLedger {
       if (line.length >= 4) {
         super.add(line);
         if (line !== value) for (const form of secretForms(line)) this.forms.add(form);
-      } else if (line) this.shortLines.add(line);
+      } else if (line) {
+        // secretForms skips short values. Match them across deltas and inside a single event.
+        this.forms.add(line);
+        this.shortLines.add(line);
+      }
     }
   }
 

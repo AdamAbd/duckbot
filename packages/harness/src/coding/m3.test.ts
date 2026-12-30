@@ -621,9 +621,10 @@ describe("M3 Coding Agents on a paired Desktop", () => {
 
   it.each([
     ["two", ["delta-left", "-middle-right"]],
+    ["two (three characters)", ["Ω", "ΞΨ"]],
     ["three", ["delta-left", "-middle", "-right"]],
   ] as const)("masks a Secret across %s short Desktop text events before each broadcast", async (_, parts) => {
-    const t = setup({ vault: async () => ["delta-left-middle-right"] });
+    const t = setup({ vault: async () => [parts.join("")] });
     const d = newDaemon(repo());
     await t.pair(d);
     await t.connect(d);
