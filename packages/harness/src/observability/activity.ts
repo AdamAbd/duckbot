@@ -1,31 +1,58 @@
+import { RunOrigin } from "@duckbot/domain";
 import { createHash } from "node:crypto";
 import { logEvent } from "./log";
 
-/** Keep only the original UTC date and the same Run fields as D1 in an alarm. */
-export type PendingActivity = { date: string } | { date: string; digest: string; failed: boolean };
+/** These labels are fixed. A queued event must contain no private name or tool input. */
+export type Feature = "Chat" | "Apps" | "Skills" | "Coding Agents" | "Computers" | "Shared Bots";
+export type PendingActivity =
+  | { date: string }
+  | { date: string; digest: string; failed: boolean; origin?: RunOrigin }
+  | { date: string; digest: string; failed: boolean; features: Feature[]; catalogs: string[] };
 
-export function activity(at = Date.now(), run?: { botId: string; runId: string; failed: boolean }): PendingActivity {
+export function activity(
+  at = Date.now(),
+  run?: { botId: string; runId: string; failed: boolean; origin?: RunOrigin },
+): PendingActivity {
   const date = new Date(at).toISOString().slice(0, 10);
   if (!run) return { date };
   const digest = createHash("sha256")
     .update(JSON.stringify([run.botId, run.runId]))
     .digest("hex");
-  return { date, digest, failed: run.failed };
+  const origin = RunOrigin.safeParse(run.origin);
+  return { date, digest, failed: run.failed, ...(origin.success ? { origin: origin.data } : {}) };
 }
 
 async function writeActivity(db: D1Database, userId: string, event: PendingActivity) {
   // A delayed write for a removed account must do nothing.
+  const feature = (name: Feature) =>
+    db
+      .prepare("INSERT OR IGNORE INTO admin_features(user_id,date,feature) SELECT id,?,? FROM user WHERE id=?")
+      .bind(event.date, name, userId);
+  if ("catalogs" in event) {
+    const writes = event.features.map(feature);
+    if (event.catalogs.length)
+      writes.push(
+        db
+          .prepare(`INSERT INTO admin_skill_events(user_id,catalog_id,action,date,digest,failed)
+ SELECT u.id,c.id,'used',?,?,? FROM user u,skill_catalog c
+ WHERE u.id=? AND c.id IN (SELECT value FROM json_each(?)) AND c.status<>'draft'
+ ON CONFLICT(user_id,catalog_id,action,digest) DO UPDATE SET failed=1 WHERE excluded.failed=1`)
+          .bind(event.date, event.digest, Number(event.failed), userId, JSON.stringify(event.catalogs)),
+      );
+    if (writes.length) await db.batch(writes);
+    return;
+  }
   if (!("digest" in event)) {
-    await db
+    const day = db
       .prepare("INSERT OR IGNORE INTO admin_activity(user_id,date) SELECT id,? FROM user WHERE id=?")
-      .bind(event.date, userId)
-      .run();
+      .bind(event.date, userId);
+    await db.batch([day, feature("Chat")]);
     return;
   }
   const run = db
-    .prepare(`INSERT INTO admin_runs(user_id,digest,date,failed) SELECT id,?,?,? FROM user WHERE id=?
+    .prepare(`INSERT INTO admin_runs(user_id,digest,date,failed,origin) SELECT id,?,?,?,? FROM user WHERE id=?
  ON CONFLICT(user_id,digest) DO UPDATE SET failed=1 WHERE excluded.failed=1`)
-    .bind(event.digest, event.date, Number(event.failed), userId);
+    .bind(event.digest, event.date, Number(event.failed), event.origin ?? null, userId);
   const day = db
     .prepare(`INSERT OR IGNORE INTO admin_activity(user_id,date)
  SELECT user_id,date FROM admin_runs WHERE user_id=? AND digest=?`)

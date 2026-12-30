@@ -70,8 +70,8 @@ function AdminPage() {
           <div className="mx-auto max-w-[960px]">
             {current.path === "/admin/skills" ? (
               <AdminSkills />
-            ) : current.path === "/admin" || current.path === "/admin/users" ? (
-              <Analytics users={current.path === "/admin/users"} />
+            ) : current.path === "/admin" || current.path === "/admin/users" || current.path === "/admin/features" ? (
+              <Analytics features={current.path === "/admin/features"} users={current.path === "/admin/users"} />
             ) : (
               <>
                 <h1 className="text-2xl font-semibold">{current.label}</h1>

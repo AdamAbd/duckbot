@@ -1,3 +1,4 @@
+import { APP_CATALOG, type RunOrigin } from "@duckbot/domain";
 import type { RouteResponse } from "@duckbot/data";
 
 type Report = RouteResponse<"adminAnalytics">;
@@ -42,6 +43,37 @@ SELECT c.cohort AS date,c.users,MIN(c.complete,4) AS complete,v.week,v.visitors
  FROM cohorts c LEFT JOIN visits v ON c.cohort=v.cohort AND v.week<=c.complete
  WHERE c.complete>0 ORDER BY c.cohort`;
 
+const starts: Record<RunOrigin, string> = {
+  user: "A message",
+  routine: "A Routine",
+  trigger: "A Trigger",
+  heartbeat: "Heartbeat",
+  dreaming: "Dreaming",
+  delegation: "Another Bot",
+  group: "A Group",
+  channel: "A Channel",
+  email: "An email",
+};
+const featureNames = [
+  "Chat",
+  "Apps",
+  "Routines",
+  "Skills",
+  "Coding Agents",
+  "Computers",
+  "Email for Bots",
+  "Shared Bots",
+];
+const featureCounts = `WITH uses AS (
+ SELECT feature,user_id FROM admin_features WHERE date BETWEEN ?1 AND ?2
+ UNION ALL SELECT CASE origin WHEN 'routine' THEN 'Routines' WHEN 'email' THEN 'Email for Bots' WHEN 'trigger' THEN 'Apps' END,user_id
+ FROM admin_runs WHERE date BETWEEN ?1 AND ?2 AND origin IN ('routine','email','trigger')
+) SELECT feature,count(DISTINCT user_id) AS count FROM uses GROUP BY feature`;
+const mostAdded = `SELECT json_extract(c.metadata,'$.name') AS label,count(DISTINCT e.user_id) AS count
+ FROM skill_catalog c JOIN skill_catalog v ON v.repo=c.repo AND v.path=c.path
+ JOIN admin_skill_events e ON e.catalog_id=v.id WHERE c.status='live' AND e.action='added' AND e.date BETWEEN ? AND ?
+ GROUP BY c.id ORDER BY count DESC,label LIMIT 5`;
+
 export async function adminAnalytics(db: D1Database, period: 7 | 30 | 90, now = Date.now()): Promise<Report> {
   const date = (ago: number) => new Date(now - ago * 86400000).toISOString().slice(0, 10);
   const start = date(period - 1);
@@ -55,6 +87,14 @@ export async function adminAnalytics(db: D1Database, period: 7 | 30 | 90, now = 
       .prepare(`SELECT ${coverage} AS activitySince,(SELECT COUNT(*) FROM user) AS total,COUNT(DISTINCT user_id) AS week
  FROM admin_activity WHERE date BETWEEN ? AND ?`)
       .bind(date(6), end),
+    db.prepare(featureCounts).bind(start, end),
+    db
+      .prepare(
+        "SELECT origin,count(*) AS count FROM admin_runs WHERE date BETWEEN ? AND ? GROUP BY origin ORDER BY count DESC,origin",
+      )
+      .bind(start, end),
+    db.prepare("SELECT toolkit,count(*) AS count FROM admin_apps GROUP BY toolkit ORDER BY count DESC,toolkit LIMIT 4"),
+    db.prepare(mostAdded).bind(start, end),
   ]);
   const current = results[0]!.results[0] as Summary;
   const previous = results[1]!.results[0] as Summary;
@@ -82,8 +122,23 @@ export async function adminAnalytics(db: D1Database, period: 7 | 30 | 90, now = 
     if (row.week && row.visitors) group.weeks[row.week - 1] = (100 * row.visitors) / row.users;
     cohorts.set(row.date, group);
   }
+  const features = results[5]!.results as { feature: string; count: number }[];
+  const origins = results[6]!.results as { origin: RunOrigin | null; count: number }[];
+  const connected = results[7]!.results as { toolkit: string; count: number }[];
   return {
     ...current,
+    features: featureNames
+      .map((label) => ({ label, count: features.find((row) => row.feature === label)?.count ?? 0 }))
+      .sort((a, b) => b.count - a.count),
+    starts: origins.map((row) => ({
+      label: row.origin ? starts[row.origin] : "Unknown",
+      count: row.count,
+    })),
+    apps: connected.flatMap((row) => {
+      const app = APP_CATALOG.find((item) => item.toolkit === row.toolkit);
+      return app ? [{ label: app.name, count: row.count }] : [];
+    }),
+    topSkills: results[8]!.results as Report["topSkills"],
     previous,
     activitySince,
     updatedAt: new Date(now).toISOString(),

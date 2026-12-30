@@ -23,6 +23,14 @@ export async function skillStopReason(db: D1Database, pin: Pin): Promise<string 
 /** Keep the pins that supplied instructions to this Run. Never reuse a positive decision. */
 export class SkillGuard {
   private readonly pins = new Map<string, Pin>();
+  readonly catalogs = new Set<string>();
+  used = false;
+
+  recordUse(catalogId: string | null) {
+    this.used = true;
+    if (catalogId) this.catalogs.add(catalogId);
+  }
+
   private reason: string | null = null;
 
   constructor(

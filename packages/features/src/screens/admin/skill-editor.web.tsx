@@ -208,6 +208,21 @@ export function SkillEditor({
           </div>
         </Card>
       ) : null}
+      {live && entry.counts ? (
+        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {Object.entries({
+            Added: entry.counts.added.toLocaleString(),
+            "Used this week": entry.counts.used.toLocaleString(),
+            Removed: entry.counts.removed.toLocaleString(),
+            "Failed Runs": entry.counts.failed.toLocaleString() + " of " + entry.counts.runs.toLocaleString(),
+          }).map(([label, value]) => (
+            <div key={label} className="rounded-xl border p-4 shadow-xs">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="mt-1 text-2xl font-semibold">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       <div className="grid items-start gap-3 lg:grid-cols-2">
         <Card className="p-4">
           <h2 className="font-medium">What Users see</h2>
