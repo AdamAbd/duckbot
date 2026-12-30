@@ -40,9 +40,29 @@ Run these steps only when you are told to deploy. `cf` must be logged in.
 
 1. Set secrets: `cf workers secrets update` for `BETTER_AUTH_SECRET` (32+ random characters) and `VAULT_MASTER_KEY` (base64 of 32 random bytes).
 2. Set `DUCKBOT_PUBLIC_URL` to the public origin. Set `DUCKBOT_AUTH_PROVIDERS=google,github` only for providers with secrets.
-3. Deploy: `vp run web#deploy`. The first deploy provisions D1 `duckbot`, KV, and R2 from `cloudflare.config.ts`.
-4. Set `DUCKBOT_D1_ID` to the new D1 id (`cf d1 list`). Apply migrations: `vp run web#db:migrate:remote`.
-5. Keep `DUCKBOT_D1_ID` set for every later deploy.
+3. Select the installation and its optional bindings as described below. Keep these settings for each command.
+4. Run `vp run web#deploy`. The first deploy provisions D1, KV and R2.
+5. Check the installation name and D1 ID in `cf d1 list`. Set the matching variable below.
+6. Run `vp run web#db:migrate:remote`. Keep the D1 ID for each later deployment.
+
+### Installation settings
+
+An upgrade of the original server must leave `DUCKBOT_INSTALLATION` unset.
+It keeps `duckbot-web`, D1 `duckbot`, `DUCKBOT_D1_ID`, the existing KV and R2 bindings and the `duckbot-memory` index.
+
+For another server, set `DUCKBOT_INSTALLATION` before setup, build, migrations and each update.
+Use 3 to 32 lowercase letters, digits or hyphens. Start with a letter and end with a letter or digit.
+The name `duckbot` selects the original server. Never reuse an installation name or a D1 ID.
+
+For example, `north-1` selects Worker `north-1-web`, D1 `north-1` and R2 `north-1-web-r2`.
+The Worker owns its KV namespace and all five Durable Object classes.
+Set `DUCKBOT_D1_ID_NORTH_1` for this installation. Use uppercase letters and replace each hyphen with an underscore.
+Use separate Secrets and a separate public origin for each server.
+
+New installations use the SQLite Memory index in each BotAgent.
+To enable Vectorize, first create `<name>-memory` with 384 dimensions and cosine distance.
+Then set `DUCKBOT_VECTORIZE=on`. The original server defaults to `on`. Set `off` to omit the binding.
+A change of index does not copy existing embeddings.
 
 AI Gateway (optional, #265):
 
@@ -187,7 +207,13 @@ Account email go-live (owner steps, not from an agent):
 
 ## Android push
 
-The production Worker uses Google Workload Identity Federation for FCM.
+Only the original Worker can use Google Workload Identity Federation for FCM.
+To keep Android push on an upgrade, set both variables before the build and deployment.
+Set `DUCKBOT_FCM_PROJECT_ID` to the project ID from the setup script.
+Set `DUCKBOT_FCM_PROVIDER` to `//iam.googleapis.com/<resource>/providers/<provider>` with the resource and provider from that script.
+To disable Android push, remove both variables and set `DUCKBOT_FCM=off`.
+An upgrade with `DUCKBOT_D1_ID` must select one of these configurations.
+Web Push works independently. Other installations never get the operator identity.
 Use the dedicated `duckbot-production` pool in `duck-bot-a2a70`. Do not add other providers to this pool.
 The service account must have `cloudmessaging.messages.create` on the Firebase project.
 

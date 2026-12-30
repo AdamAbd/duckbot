@@ -242,7 +242,11 @@ export async function startServers({
   const migrate = spawnSync(process.execPath, ["scripts/db-migrate.ts"], {
     cwd: webDir,
     encoding: "utf8",
-    env: { ...process.env, DUCKBOT_E2E_STATE: state },
+    env: {
+      ...process.env,
+      DUCKBOT_INSTALLATION: env.DUCKBOT_INSTALLATION ?? process.env.DUCKBOT_INSTALLATION,
+      DUCKBOT_E2E_STATE: env.DUCKBOT_E2E_STATE ?? state,
+    },
   });
   if (migrate.status !== 0) throw new Error(`D1 migrate failed: ${migrate.stderr}`);
 

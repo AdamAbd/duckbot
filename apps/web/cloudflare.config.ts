@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { installation } from "./installation.ts";
 import webPackage from "./package.json" with { type: "json" };
 import { authProviders, devVar } from "./auth-providers.ts";
 import { bindings, defineConfig, exports, triggers } from "cf/config";
@@ -8,19 +9,12 @@ import { bindings, defineConfig, exports, triggers } from "cf/config";
  * (D1 migrations, deploy). Local dev simulates every binding: no Cloudflare login needed.
  *
  * Modes: `development` (`vp dev`), `e2e` (`vp dev --mode e2e`, smoke test), `production`
- * (`vp build`, `cf deploy`). Production resources: D1 `duckbot` (id below), KV, R2 are
+ * (`vp build`, `cf deploy`). Production resources D1, KV and R2 are
  * provisioned by `cf deploy` from these declarations; secrets are set with
  * `cf workers secrets update` (see apps/web/AGENTS.md "Deploy").
+ * The local D1 ID only identifies the simulator inside each installation directory.
  */
-export const WORKER_NAME = "duckbot-web";
-export const D1_NAME = "duckbot";
-/** Id of the simulated local database (any UUID; local only). */
 export const LOCAL_D1_ID = "00000000-0000-4000-8000-000000000001";
-/**
- * Production D1 id. Unset on the first deploy: `cf deploy` then provisions `duckbot` by name.
- * Afterwards set DUCKBOT_D1_ID so deploys and `db:migrate:remote` target that database.
- */
-export const REMOTE_D1_ID = process.env.DUCKBOT_D1_ID;
 export const D1_MIGRATIONS_DIR = "../../packages/db/migrations/d1";
 /** Release builds supply a public version. Source builds identify the checkout when Git is available. */
 function releaseVersion() {
@@ -70,11 +64,40 @@ const DEV_ORIGINS = [
 /** Non-production text value: process env, then `.dev.vars`, then the fallback. */
 const local = (name: string, fallback = "") => process.env[name] ?? devVar(name) ?? fallback;
 
-// Keep configuration imports out of the Worker module graph. Both audiences use the same provider.
-const fcmProvider =
-  "//iam.googleapis.com/projects/1079429075659/locations/global/workloadIdentityPools/duckbot-production/providers/cloudflare";
+// Only the operator Worker can use its Android app identity.
+function operatorPush(upgrade: boolean) {
+  const project = process.env.DUCKBOT_FCM_PROJECT_ID;
+  const provider = process.env.DUCKBOT_FCM_PROVIDER;
+  const setting = process.env.DUCKBOT_FCM;
+  if (setting === "off") {
+    if (project || provider) throw new Error("Remove both FCM identifiers before setting DUCKBOT_FCM=off.");
+    return {};
+  }
+  if (setting && setting !== "on") throw new Error("DUCKBOT_FCM must be on or off.");
+  if (!project && !provider && !setting) {
+    if (upgrade)
+      throw new Error("Set DUCKBOT_FCM_PROJECT_ID and DUCKBOT_FCM_PROVIDER or explicitly set DUCKBOT_FCM=off.");
+    return {};
+  }
+  if (!project || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project)) throw new Error("Invalid DUCKBOT_FCM_PROJECT_ID");
+  if (
+    !provider ||
+    !/^\/\/iam\.googleapis\.com\/projects\/\d+\/locations\/global\/workloadIdentityPools\/[a-z0-9-]+\/providers\/[a-z0-9-]+$/.test(
+      provider,
+    )
+  )
+    throw new Error("Invalid DUCKBOT_FCM_PROVIDER");
+  return {
+    FCM_PROJECT_ID: bindings.text(project),
+    FCM_PROVIDER: bindings.text(provider),
+    FCM_OIDC: bindings.oidcToken({ audience: "https:" + provider, alg: "RS256" }),
+  };
+}
 
 export default defineConfig(({ mode }) => {
+  const { name, worker, legacy, remoteId } = installation();
+  const vectorize = process.env.DUCKBOT_VECTORIZE ?? (legacy ? "on" : "off");
+  if (vectorize !== "on" && vectorize !== "off") throw new Error("DUCKBOT_VECTORIZE must be on or off.");
   const providers = authProviders(mode ?? "development");
   const isProduction = mode === "production";
   const publicUrl = (process.env.DUCKBOT_PUBLIC_URL ?? PUBLIC_URL).trim();
@@ -87,7 +110,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     worker: {
-      name: WORKER_NAME,
+      name: worker,
       compatibilityDate: "2026-12-01",
       compatibilityFlags: ["nodejs_compat"],
       // Custom entry so the Worker can export its Durable Object classes.
@@ -115,22 +138,17 @@ export default defineConfig(({ mode }) => {
         ChannelDO: exports.durableObject({ storage: "sqlite" }),
       },
       env: {
-        DB: bindings.d1(
-          isProduction
-            ? { name: D1_NAME, ...(REMOTE_D1_ID ? { id: REMOTE_D1_ID } : {}) }
-            : { name: D1_NAME, id: LOCAL_D1_ID },
-        ),
+        DB: bindings.d1(isProduction ? { name, ...(remoteId ? { id: remoteId } : {}) } : { name, id: LOCAL_D1_ID }),
+        // cf provisions KV per Worker. Keep the original R2 binding on upgrades.
         KV: bindings.kv(),
-        R2: bindings.r2(),
-        BotAgent: bindings.durableObject({ worker: WORKER_NAME, exportName: "BotAgent" }),
-        UserHub: bindings.durableObject({ worker: WORKER_NAME, exportName: "UserHub" }),
-        DesktopRelay: bindings.durableObject({ worker: WORKER_NAME, exportName: "DesktopRelay" }),
-        GroupDO: bindings.durableObject({ worker: WORKER_NAME, exportName: "GroupDO" }),
-        ChannelDO: bindings.durableObject({ worker: WORKER_NAME, exportName: "ChannelDO" }),
-        // Long-term Memory index (M2). Production only: Vectorize has no local simulator, so dev
-        // and E2E use the deterministic SQLite index inside each BotAgent. Create the index once
-        // before deploy: `cf vectorize create duckbot-memory --dimensions 384 --metric cosine`.
-        ...(isProduction ? { VECTORIZE: bindings.vectorize({ name: "duckbot-memory" }) } : {}),
+        R2: legacy ? bindings.r2() : bindings.r2({ name: `${worker}-r2` }),
+        BotAgent: bindings.durableObject({ worker, exportName: "BotAgent" }),
+        UserHub: bindings.durableObject({ worker, exportName: "UserHub" }),
+        DesktopRelay: bindings.durableObject({ worker, exportName: "DesktopRelay" }),
+        GroupDO: bindings.durableObject({ worker, exportName: "GroupDO" }),
+        ChannelDO: bindings.durableObject({ worker, exportName: "ChannelDO" }),
+        // Without Vectorize each BotAgent uses its own SQLite index.
+        ...(isProduction && vectorize === "on" ? { VECTORIZE: bindings.vectorize({ name: `${name}-memory` }) } : {}),
 
         RELEASE_VERSION: bindings.text(releaseVersion()),
         ENVIRONMENT: bindings.text(isProduction ? "production" : "development"),
@@ -198,12 +216,7 @@ export default defineConfig(({ mode }) => {
         // Required in production (dev falls back to dev-only keys).
         BETTER_AUTH_SECRET: bindings.secret(),
         VAULT_MASTER_KEY: bindings.secret(),
-        ...(isProduction
-          ? {
-              FCM_PROVIDER: bindings.text(fcmProvider),
-              FCM_OIDC: bindings.oidcToken({ audience: "https:" + fcmProvider, alg: "RS256" }),
-            }
-          : {}),
+        ...(isProduction && legacy ? operatorPush(Boolean(remoteId)) : {}),
         ...(mode === "development" && local("FCM_DEV_PROJECT_ID")
           ? { FCM_DEV_PROJECT_ID: bindings.text(local("FCM_DEV_PROJECT_ID")), FCM_DEV_ACCESS_TOKEN: bindings.secret() }
           : {}),
