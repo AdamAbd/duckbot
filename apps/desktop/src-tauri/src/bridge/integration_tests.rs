@@ -194,6 +194,17 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     assert!(until(Duration::from_secs(5), || relay.auth_ok() >= 2).await, "no reconnect");
     assert!(until(T, || bridge.status().connection == Connection::Relay(ConnState::Online)).await);
 
+    #[cfg(target_os = "linux")]
+    {
+        // Simulate PrepareForSleep without touching the system bus.
+        bridge.prepare_for_sleep(true).await;
+        let sleep = relay.wait_event(T, |e| e["name"] == "presence.update").await.unwrap();
+        assert_eq!(sleep["payload"]["state"], "asleep");
+        bridge.prepare_for_sleep(false).await;
+        assert!(until(T, || relay.auth_ok() >= 3).await);
+        assert!(relay.wait_event(T, |e| e["name"] == "presence.update" && e["payload"]["state"] == "online").await.is_some());
+    }
+
     // --- revoke: stop, wipe the key and the folder list, show Pair again ---
     assert!(!bridge.status().folders.is_empty());
     relay.revoke();

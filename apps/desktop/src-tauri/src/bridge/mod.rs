@@ -29,6 +29,8 @@ pub mod protocol;
 pub mod relay;
 pub mod runner;
 pub mod service;
+#[cfg(target_os = "linux")]
+mod sleep;
 pub mod vendors;
 pub mod worktree;
 
@@ -115,6 +117,8 @@ pub fn install<R: Runtime>(app: &tauri::App<R>, api_override: Option<&str>) -> t
     let keys = DeviceKeyStore::new(Box::new(crate::server::store(&cfg.api_origin, pairing::DEVICE_KEY_ACCOUNT)));
     let bridge = Bridge::new(cfg, keys, token, ui);
     app.manage(BridgeState(bridge.clone()));
+    #[cfg(target_os = "linux")]
+    tauri::async_runtime::spawn(sleep::watch(bridge.clone()));
     tauri::async_runtime::spawn(async move { bridge.resume().await });
     Ok(())
 }

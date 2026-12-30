@@ -747,6 +747,38 @@ describe("M3 Coding Agents on a paired Desktop", () => {
     expect((await t.manager.waitFor(run.id, AbortSignal.abort())).status).toBe("cancelled");
   });
 
+  it("keeps the sleep time through a long disconnect until a signed reconnect", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    const id = await t.pair(d);
+    const socket = await t.connect(d);
+    d.presence("asleep");
+    await until(() => t.relay.presenceOf(id) === "asleep");
+    const since = t.relay.getDesktop(id)!.lastSeenAt;
+    t.silentFor(30_000);
+    socket.open = false;
+    await t.relay.onClose(socket);
+    t.silentFor(12 * 60 * 60_000);
+    expect(t.relay.getDesktop(id)).toMatchObject({ presence: "asleep", lastSeenAt: since });
+    await t.connect(d);
+    expect(t.relay.presenceOf(id)).toBe("online");
+  });
+
+  it("ignores a delayed sleep report from a replaced socket", async () => {
+    const t = setup();
+    const d = newDaemon(repo());
+    const id = await t.pair(d);
+    const old = await t.connect(d);
+    await t.connect(d);
+    await t.relay.onMessage(
+      old,
+      JSON.stringify({ v: 1, kind: "event", name: "presence.update", payload: { state: "asleep" }, at: Date.now() }),
+    );
+    expect(t.relay.presenceOf(id)).toBe("online");
+    t.silentFor(90_000);
+    expect(t.relay.presenceOf(id)).toBe("offline");
+  });
+
   it("a lost connection keeps the time of the last ping, also when the close comes later", async () => {
     const t = setup();
     const d = newDaemon(repo());

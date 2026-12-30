@@ -353,6 +353,23 @@ impl Bridge {
         *self.outbox.lock().unwrap() = None;
     }
 
+    #[cfg(target_os = "linux")]
+    pub(super) async fn prepare_for_sleep(&self, sleeping: bool) {
+        if !sleeping {
+            return self.reconnect_now();
+        }
+        let (done, sent) = oneshot::channel();
+        {
+            let relay = self.relay.lock().unwrap();
+            let Some(handle) = relay.as_ref() else { return };
+            if handle.control.send(Control::Sleep(done)).is_err() {
+                return;
+            }
+        }
+        // The relay acknowledges the flush. Never hold up logind for a slow connection.
+        let _ = tokio::time::timeout(Duration::from_secs(1), sent).await;
+    }
+
     /// Drop the socket and dial again now (system wake).
     pub fn reconnect_now(&self) {
         if let Some(h) = self.relay.lock().unwrap().as_ref() {

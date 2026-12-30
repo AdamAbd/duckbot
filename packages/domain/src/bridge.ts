@@ -15,8 +15,6 @@ export const BRIDGE_MAX_FRAME_BYTES = 262_144;
 export const BRIDGE_HELLO_TIMEOUT_MS = 10_000;
 /** Presence: no ping for this long = offline. */
 export const BRIDGE_PRESENCE_STALE_MS = 90_000;
-/** `asleep` stays valid this long after the socket closes. */
-export const BRIDGE_ASLEEP_GRACE_MS = 10 * 60_000;
 /** Exact heartbeat frames (hibernation auto-response matches the text exactly). */
 export const BRIDGE_PING_FRAME = '{"v":1,"kind":"ping"}';
 export const BRIDGE_PONG_FRAME = '{"v":1,"kind":"pong"}';

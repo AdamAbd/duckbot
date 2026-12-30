@@ -7,7 +7,8 @@
 //! - Closed command list (`protocol::RelayCommand`); anything else gets `unknown_command`.
 //! - Heartbeat `{"v":1,"kind":"ping"}` every `heartbeatMs`; no `pong` for 90 s -> reconnect.
 //! - Backoff 1 s doubling to 60 s with ±20% jitter, reset after `hello.ok`.
-//! - Sleep/wake: a wall-clock jump larger than the monotonic clock means the Mac slept; the
+//! - Linux reports sleep before suspension. For other systems or missed signals, a wall-clock
+//!   jump larger than the monotonic clock means the Desktop slept. The
 //!   socket is dropped, reconnected at once, and `presence.update` `online` is sent.
 
 use std::sync::Arc;
@@ -116,8 +117,10 @@ impl Default for Backoff {
 }
 
 /// Control messages from the Bridge service to the relay task.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Control {
+    #[cfg(target_os = "linux")]
+    Sleep(tokio::sync::oneshot::Sender<()>),
     /// Close and stop for good (unpair, quit).
     Stop,
     /// Drop the socket and dial again now (wake, network change).
@@ -198,6 +201,8 @@ pub async fn run<H: CommandHandler>(
         tokio::select! {
             _ = tokio::time::sleep(delay) => {}
             c = control.recv() => match c {
+                #[cfg(target_os = "linux")]
+                Some(Control::Sleep(_)) => {}
                 Some(Control::Reconnect) => { backoff.reset(); }
                 Some(Control::Stop) | None => { let _ = status.send(ConnState::Stopped); return ConnState::Stopped; }
             }
@@ -341,6 +346,16 @@ async fn connect_once<H: CommandHandler>(
                 }
             }
             c = control.recv() => match c {
+                #[cfg(target_os = "linux")]
+                Some(Control::Sleep(done)) => {
+                    // Never replay a sleep event from a previous connection on wake.
+                    if !done.is_closed() {
+                        let frame = protocol::event_frame(events::PRESENCE_UPDATE, json!({ "state": "asleep" }), now_ms());
+                        let sent = tokio::time::timeout(Duration::from_millis(900), send_text(&mut ws, frame)).await;
+                        let _ = done.send(());
+                        if !matches!(sent, Ok(true)) { return Outcome::Failed; }
+                    }
+                }
                 Some(Control::Reconnect) => { let _ = ws.close(None).await; return Outcome::Reconnect; }
                 Some(Control::Stop) | None => {
                     let _ = ws.close(Some(CloseFrame { code: CloseCode::Normal, reason: "stop".into() })).await;

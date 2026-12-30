@@ -39,6 +39,10 @@ Signing in on Desktop already proves User identity. Steps 2 and 3 can complete a
 
 ## Computer capabilities
 
+On Linux, the Bridge listens for `PrepareForSleep` from systemd-logind. It requests a delay lock to send the sleep report.
+The Bridge releases the lock after the send or after one second. It reconnects on wake.
+Without a report, the relay uses the [normal presence timeout](./bridge-protocol.md#8-heartbeat-and-presence).
+
 The Desktop reports its platform during Pairing and on each connection. The relay keeps capabilities with the authenticated connection.
 A Computer reports all four capabilities as unavailable until a release adds support.
 Settings and the Bot Panel keep `Open` hidden until a release adds a supported function.

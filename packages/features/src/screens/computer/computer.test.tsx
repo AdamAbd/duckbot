@@ -182,7 +182,7 @@ describe("ComputersSettings (G6, F1)", () => {
     expect(document.body.textContent).not.toMatch(/disconnect/i);
   });
 
-  it("keeps the state, the access mode and Remove in view, and says since when a Desktop is offline", async () => {
+  it("keeps the state, the access mode and Remove in view, and shows the last contact time", async () => {
     const seen = new Date(Date.now() - 60_000).toISOString();
     const off = { ...DESKTOP, presence: "offline" as const, lastSeenAt: seen };
     const closed = { ...off, id: "dsk_1123456789abcdefghijklmnop", name: "Mac mini", folders: [], lastSeenAt: null };
@@ -191,7 +191,7 @@ describe("ComputersSettings (G6, F1)", () => {
         <ComputersSettings onPair={() => undefined} />
       </Providers>,
     );
-    expect(await screen.findByText(/^Offline since \d/)).toBeTruthy();
+    expect(await screen.findByText(/^Last seen \d/)).toBeTruthy();
     expect(screen.getByText("Offline · Not connected yet")).toBeTruthy();
     expect(screen.getByText("Read and write")).toBeTruthy();
     expect(screen.getByText("No access")).toBeTruthy();
@@ -199,12 +199,15 @@ describe("ComputersSettings (G6, F1)", () => {
     expect(screen.getByRole("button", { name: "Remove Mac mini" })).toBeTruthy();
   });
 
-  it("presenceText shows the time today, and the date before", () => {
+  it("shows the time in the User time zone and adds the date for earlier days", () => {
     const now = new Date("2026-12-27T10:00:00Z");
+    expect(presenceText({ presence: "asleep", lastSeenAt: "2026-12-26T01:15:00Z" }, "Asia/Jakarta", now)).toBe(
+      "Asleep since 26 Dec · 08:15",
+    );
     const at = (lastSeenAt: string) => presenceText({ presence: "offline", lastSeenAt }, "Asia/Jakarta", now);
-    expect(at("2026-12-27T01:15:00Z")).toBe("Offline since 08:15");
-    expect(at("2026-12-26T01:15:00Z")).toBe("Offline since 26 Dec");
-    expect(at("2025-12-27T01:15:00Z")).toBe("Offline since 27 Dec 2025");
+    expect(at("2026-12-27T01:15:00Z")).toBe("Last seen 08:15");
+    expect(at("2026-12-26T01:15:00Z")).toBe("Last seen 26 Dec · 08:15");
+    expect(at("2025-12-27T01:15:00Z")).toBe("Last seen 27 Dec 2025 · 08:15");
   });
 
   it("a full Instabox plan has one action: link a Computer that exists. Refresh offers Create again", async () => {
