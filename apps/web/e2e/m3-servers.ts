@@ -13,6 +13,7 @@ export interface M3Servers extends Servers {
 }
 
 export async function startM3Servers({
+  syntheticScreen = false,
   webPort = 3103,
   emulatePort = 4117,
   fakePort = 4196,
@@ -25,7 +26,7 @@ export async function startM3Servers({
     webPort,
     emulatePort,
     fakePort,
-    env: { INSTABOX_API_URL: instaboxUrl },
+    env: { INSTABOX_API_URL: instaboxUrl, SYNTHETIC_SCREEN: syntheticScreen ? "on" : "" },
     extraServers: [{ port: instaboxPort, handle: (r) => instabox.handle(r) }],
   });
   return { ...servers, instaboxUrl, instabox };

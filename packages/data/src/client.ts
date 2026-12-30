@@ -90,6 +90,7 @@ export const isSignedOut = (error: unknown): boolean =>
   error instanceof ApiError && (error.status === 401 || error.details.reason === ACCOUNT_STOPPED);
 
 type CallArgs<N extends RouteName> = {
+  signal?: AbortSignal;
   params?: Record<string, string>;
   query?: Record<string, string | undefined>;
 } & (RouteBody<N> extends undefined ? { body?: undefined } : { body: RouteBody<N> });
@@ -209,6 +210,7 @@ export function createApiClient(options: ApiClientOptions) {
     if (query.length > 0) path += `?${new URLSearchParams(query).toString()}`;
     const res = await raw(path, {
       method: def.method,
+      ...(args.signal ? { signal: args.signal } : {}),
       body: args.body === undefined ? undefined : JSON.stringify(args.body),
     });
     if (!res.ok) throw await parseError(res);
@@ -631,6 +633,8 @@ export function createApiClient(options: ApiClientOptions) {
     removeSkill: (slug: string) => call("removeSkill", { params: { slug } }),
 
     // ---- M3: Desktops, Computer, Coding Agent Runs ----
+    screen: (body: RouteBody<"screen">, signal?: AbortSignal) =>
+      call("screen", { body, ...(signal ? { signal } : {}) }),
     getComputers: (refresh = false) => call("getComputers", { query: { refresh: refresh ? "1" : undefined } }),
     editComputer: (body: RouteBody<"editComputer">) => call("editComputer", { body }),
     computerAction: (

@@ -483,7 +483,7 @@ export function SkillPage({
         </SourceAlert>
       ) : null}
       {start.error ? <ReviewError error={start.error} /> : null}
-      <Capabilities actionClasses={skill.actionClasses} />
+      <Capabilities actionClasses={skill.actionClasses} upload={skill.source === "upload"} />
       <Box className="flex flex-col gap-1.5">
         <SectionHeader title="Files" count={files.length} />
         <FileList>
@@ -756,14 +756,14 @@ const CAPABILITY_COPY: Record<ActionClass, string> = {
   read: "Looks things up in your Apps and files.",
   write: "Creates and edits. Your Policy decides if it asks.",
   send: "Email, chat and posts. Your Policy decides if it asks.",
-  execute: "Runs a script. Needs a Desktop or Computer.",
+  execute: "Can run a script on a Computer even without a slash command. Your Policy controls Approval.",
   spend: "Requires your Approval unless your Policy blocks spending.",
   destructive: `${DELETE_DESCRIPTION} Requires your Approval.`,
 };
 
 function fileNote(f: { path: string; isScript: boolean; content?: string | null }): string {
   if (f.path.toLowerCase().endsWith("skill.md")) return "Steps the Bot follows";
-  if (f.isScript) return "Script. Runs only on a Desktop or Computer.";
+  if (f.isScript) return "Script. Runs only on a Computer.";
   if (f.content === null) return "Binary file";
   return "Text file";
 }
@@ -797,7 +797,15 @@ const SourceAlert = ({ title, children }: { title: string; children: string }) =
 );
 
 /** `added`: the Action Classes that the installed version does not have. */
-function Capabilities({ actionClasses, added = [] }: { actionClasses: ActionClass[]; added?: ActionClass[] }) {
+function Capabilities({
+  actionClasses,
+  added = [],
+  upload = false,
+}: {
+  actionClasses: ActionClass[];
+  added?: ActionClass[];
+  upload?: boolean;
+}) {
   return (
     <ListSection
       legend="What it can do"
@@ -806,7 +814,10 @@ function Capabilities({ actionClasses, added = [] }: { actionClasses: ActionClas
           ? actionClasses.map((c) => ({
               id: c,
               title: ACTION_CLASS_LABELS[c],
-              description: CAPABILITY_COPY[c],
+              description:
+                upload && c === "execute"
+                  ? "Can run a script on a Computer even without a slash command. Always requires your Approval."
+                  : CAPABILITY_COPY[c],
               ...(added.includes(c) ? { value: "New", valueTone: "warning" as const } : {}),
             }))
           : [{ id: "none", title: "Only instructions", description: "No tools or scripts." }]
@@ -981,7 +992,7 @@ export function SkillReviewPage({
               </Box>
             }
           />
-          <Capabilities actionClasses={review.actionClasses} added={added} />
+          <Capabilities actionClasses={review.actionClasses} added={added} upload />
         </>
       ) : (
         <ListSection

@@ -1,3 +1,4 @@
+import { ScreenView } from "../computer/screen-view";
 import {
   CHAT_MUTATION,
   useApiClient,
@@ -141,6 +142,7 @@ export function ChatScreen() {
   const { bot = "" } = useRouteParams();
   const session = useSession();
   const { search } = useNavigation();
+  const platform = usePlatform();
   const found = session.me?.bots.find((b) => b.slug === bot);
   const [last, setLast] = useState(found);
   if (found && found !== last) setLast(found);
@@ -150,6 +152,7 @@ export function ChatScreen() {
   if (gone && search["delete"] === undefined) return <Redirect to={homePath(session.me)} />;
   const row = found ?? (gone ? last : undefined);
   if (!row) return <NotFoundScreen />;
+  if (platform.kind !== "mobile" && search["view"] === "screen") return <ScreenView key={bot} bot={bot} />;
   return <ChatThread key={bot} bot={bot} botName={row.name} character={row.character ?? "chief-of-staff"} />;
 }
 

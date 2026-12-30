@@ -307,6 +307,7 @@ export const auth = {
 };
 
 export interface SessionInfo {
+  app?: string | null;
   userId: string;
   /** One sign-in of the User: one browser, or one app. It is not the token. */
   sessionId: string;
@@ -353,6 +354,7 @@ export async function findSession(
     session: {
       userId: user.id,
       sessionId: session.id,
+      app: session.app ?? null,
       signedInAt: new Date(session.createdAt),
       user: user as SessionInfo["user"],
     },

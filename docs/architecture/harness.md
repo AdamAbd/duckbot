@@ -44,7 +44,7 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 |---|---|---|---|
 | 1 | **HTTPS MCP** | An App with an MCP server in the catalog, or an MCP server that the User adds | Worker |
 | 2 | **App through Composio** (BYOK) | Gmail, Calendar, GitHub | Worker to Composio API |
-| 3 | **Skill** | `/weekly-review`, `/deploy` | Instructions in DO; scripts on Computer or Desktop only |
+| 3 | **Skill** | `/weekly-review`, `/deploy` | Instructions in the Durable Object. Scripts run only on a Computer. |
 | 4 | **Terminal** | `git`, `pnpm test` | Computer (Instabox) |
 | 5 | **Coding Agent** | Claude Code, Codex, Antigravity (`agy`) via Bot delegation | Desktop or Computer |
 | 6 | Browser | Sites without APIs | Deferred to Phase 3+ |
@@ -141,8 +141,11 @@ Duck Bot follows **API over Browser**. A Bot always selects the most structured 
 - The User must refresh the list if the repository or commit changes before review. Each nested Skill has a separate review.
 - Duck Bot saves the branch or tag of the link, and updates come only from it. The User must confirm a different source.
 - Before install or update, the UI shows every file, script, and requested Action Class for review. M45 adds safety checks. One failed check blocks the installation. A warning shows an orange notice and permits it.
-- The harness loads Skill instructions when the User invokes `/` or when the Bot selects the Skill.
-- Skill scripts **never** run on a Worker. They run only on a Computer or Desktop under Action Class `execute`.
+- The harness loads Skill instructions only when the User starts a message with `/slug`.
+- The Bot can request a script from an active Skill even when the message has no slash command.
+- The Bot uses `run_skill_script` with the Skill slug and the reviewed script path. The Action Class is `execute`.
+- The Policy controls Approval. An uploaded script always needs Approval for its version.
+- Skill scripts run only on a Computer. If no Computer is available, the Bot tells the User.
 
 **Coding Agents** can handle direct chat or delegated coding tasks. The same Policy gate checks both paths. See [ADR 0012](../adr/0012-interactive-agent-brain.md).
 
@@ -460,7 +463,7 @@ These four cognitive-science terms serve as a reference mapping only. They are n
 | `Working` | Work turn state (not a Memory layer) | Current chat messages and loaded state during one work turn |
 | `Episodic` | **Activity Log** | Chronological record of daily messages, Runs, tool outputs, and Approvals |
 | `Semantic` | **Profile** and **Long-term Memory** | Profile always loads; Long-term Memory loads by recall in each work turn |
-| `Procedural` | **Skills** | Installed instruction packages (`SKILL.md`) invoked with `/` or selected by a Bot |
+| `Procedural` | **Skills** | The harness loads `SKILL.md` only for a `/slug` command |
 
 Skills and work turn state are not Memory layers. Memory has three layers: Profile, Activity Log, and Long-term Memory.
 
@@ -727,7 +730,7 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 
 ### Execution Isolation
 
-- Skill scripts and Coding Agents run only on a Computer or Desktop inside a per-Bot working directory with clean environment variables.
+- Skill scripts run only on a Computer. Coding Agents can also run on a Desktop. Both use a separate working directory for each Bot and clean environment variables.
 - Coding Agents run in native sandbox mode. Output is always a branch or pull request, never a push to the default branch.
 - The Desktop tray always provides a local kill switch to stop all running processes within 5 seconds.
 

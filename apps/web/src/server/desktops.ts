@@ -28,6 +28,7 @@ import { isAccountStopped } from "./account-deletion";
 import { hubStub } from "./bots";
 import { db, schema } from "./db";
 import { env } from "./env";
+import { syntheticScreen } from "./screen";
 import { sha256Hex } from "./hash";
 import { apiError, json } from "./http";
 
@@ -244,5 +245,11 @@ export async function computersView(userId: string, refresh = false): Promise<Co
     .map((k) => k.name.slice(INSTABOX_KEY_SECRET.length + 1))
     .filter((a) => a !== "PRIMARY" && SandboxAccount.safeParse(a).success);
   const extras = await Promise.all(accounts.map((a) => computerService(userId, a).view(refresh)));
-  return { desktops, computer, sandboxes: [computer, ...extras] };
+  const sandboxes = [computer, ...extras];
+  if (syntheticScreen())
+    for (const box of sandboxes) {
+      if (box.hasKey && box.computer && box.status === "running")
+        box.capabilities = { ...box.capabilities, screenView: true };
+    }
+  return { desktops, computer, sandboxes };
 }

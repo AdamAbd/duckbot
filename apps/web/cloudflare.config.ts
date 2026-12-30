@@ -165,6 +165,7 @@ export default defineConfig(({ mode }) => {
         // Dev/E2E only: a fake OAuth provider (`fake`) for the Desktop sign-in test.
         DESKTOP_FAKE_OAUTH_URL: bindings.text(isProduction ? "" : local("DESKTOP_FAKE_OAUTH_URL")),
         // Computer (Instabox, BYOK). Empty = https://api.instabox.sh. Dev/E2E point it at the fake.
+        SYNTHETIC_SCREEN: bindings.text(isProduction ? "" : local("SYNTHETIC_SCREEN")),
         INSTABOX_API_URL: bindings.text(isProduction ? "" : local("INSTABOX_API_URL")),
 
         // M8 Email Surface. Dev/E2E: domain `duckbot.test`, fake KV outbox, no real mail.
