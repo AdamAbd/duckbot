@@ -45,7 +45,7 @@ import { DESKTOP_SYSTEM, InstaboxSection, presenceText } from "../../computer/co
 import { DesktopFolders, folderRow } from "../../computer/desktop-folders";
 import { useOneClick } from "../../computer/one-click";
 import { useTimezone } from "../../desk/shared";
-import { NotReady, errorMessage } from "../parts";
+import { ErrorState, NotReady, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { InstaboxKeyDialog } from "./vault";
 
@@ -107,7 +107,7 @@ export function ComputerDetail({ params, open }: SettingsPageProps) {
           ? removeDesktop(desktop.id, back)
           : removeCloud({ action: "remove", computerId: box!.computer!.id, account: box!.account ?? "PRIMARY" }, back)
       }
-      key={desktop?.id ?? box?.computer?.id}
+      key={`${desktop?.id ?? box?.computer?.id}-${params["remove"] === "1"}`}
       desktop={desktop}
       box={box}
       view={view}
@@ -164,7 +164,10 @@ function Details({
   const local = useBridge();
   const zone = useTimezone();
   const [fix, setFix] = useState(false);
-  if (!bots.data || lists.some((list) => !list.data)) return <NotReady queries={[bots, ...lists]} />;
+  const unavailable = removing && lists.find((list) => list.isError || list.isPaused);
+  if (unavailable) return <ErrorState error={unavailable.error} onRetry={() => unavailable.refetch()} />;
+  if (!bots.data || lists.some((list) => !list.data || (removing && !list.isFetchedAfterMount)))
+    return <NotReady queries={[bots, ...lists]} />;
   const account = box?.account ?? "PRIMARY";
   const machine = desktop ?? box!.computer!;
   const runs = lists.flatMap((list, i) =>

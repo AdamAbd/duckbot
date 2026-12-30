@@ -138,6 +138,7 @@ it("removes a Desktop waiting for Approval and a cloud Computer with a Run", asy
     });
     await surface.go(go + "computer=" + computerId + "&remove=1");
     await until(surface, 'document.body.innerText.includes("files stay at Instabox")', 15000);
+    await until(surface, 'document.body.innerText.includes("Stops: Review")');
     await capture(surface, "cloud");
     await confirm();
     expect((await api.getComputers()).computer.computer).toBeNull();
