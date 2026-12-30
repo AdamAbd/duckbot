@@ -120,7 +120,7 @@ pub struct Bridge {
     pub folders: Arc<FolderAllowlist>,
     runner: Mutex<Option<Arc<Runner>>>,
     ui: UiSink,
-    outbox: Mutex<Option<mpsc::Sender<String>>>,
+    outbox: Mutex<Option<mpsc::Sender<relay::QueuedEvent>>>,
     relay: Mutex<Option<RelayHandle>>,
     conn: Mutex<Connection>,
     pairing: Mutex<Option<PairingTask>>,
@@ -215,7 +215,7 @@ impl Bridge {
     /// Queue a daemon event for the relay. Dropped when not paired, or when the queue is full.
     pub fn send_event(&self, name: &str, payload: Value) {
         if let Some(tx) = self.outbox.lock().unwrap().as_ref() {
-            let _ = tx.try_send(protocol::event_frame(name, payload, now_ms()));
+            let _ = tx.try_send(relay::QueuedEvent { name: name.into(), payload, at: now_ms() });
         }
     }
 

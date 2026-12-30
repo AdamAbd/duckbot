@@ -15,6 +15,7 @@ function open(search: string, presence = "online", waking = false, installed = f
     name: "Office",
     color: "violet",
     platform: "linux",
+    protocol: 1,
     pairedAt: NOW,
     lastSeenAt: NOW,
     presence,
@@ -167,6 +168,7 @@ it("returns from an unknown address to Computers and opens an offline Desktop", 
   fireEvent.click(await screen.findByRole("button", { name: "Office" }));
   expect(await screen.findByText(/Last seen .*09:00/)).toBeTruthy();
   expect(href.current).toContain("desktop=dsk_1");
+  expect(screen.getByText("Update Desktop for remote access.")).toBeTruthy();
   expect(screen.getByText("Paired")).toBeTruthy();
   expect(screen.getByText("Linux")).toBeTruthy();
 });

@@ -529,3 +529,34 @@ OpenCode uses `opencode acp` with an isolated configuration on Linux and macOS.
 The Desktop checks version 2.7.0 before launch and during ACP initialization.
 Only direct chat with `api_key` can start a Run. The only environment Secret is `ANTHROPIC_API_KEY`.
 The Desktop accepts only `once` or `reject` for each permission. Other options cancel the action.
+
+## 2026-12-31 — Bridge versions 1 and 2
+
+The Rust mirror is in `packages/bridge/src/protocol.rs`. The server schemas are in `packages/domain/src/bridge.ts`.
+
+The relay sends a version 1 challenge with `protocols: [1, 2]`.
+Desktop selects the highest common version. An older Desktop can select version 1.
+The signature input is `duckbot-relay-vN\n<desktopId>\n<nonce>` with the selected number in place of N.
+The Desktop sets both `hello.auth.v` and `hello.auth.protocol` to that number.
+An unsupported protocol closes with 4426. A mismatch closes with 4400.
+The relay keeps the selected version on the authenticated socket. A previous socket without a version uses version 1.
+
+Both sides use the selected version for all subsequent application frames.
+The fixed transport ping and pong keep version 1 for hibernation.
+The five commands in section 6 work on both versions. Their payloads and results stay the same.
+Version 1 does not provide remote access. Settings shows an update message for a connected version 1 Desktop.
+
+Version 2 reserves these command names.
+
+| Function | Commands |
+| --- | --- |
+| Remote access | `view.start`, `view.control`, `view.end`, `trust.revoke` |
+| Wake | `desktop.wake` |
+| Folders | `folders.request`, `folders.remove` |
+| Coding Agents | `agents.install`, `agents.update`, `agents.signIn` |
+
+The relay and Desktop refuse each reserved command with `command_disabled` on version 2.
+On version 1 these names return `unknown_command`. Other unknown names return `unknown_command` on both versions.
+The relay sends no refused command to Desktop. Desktop starts no action for a refused command.
+Before the first remote access release, version 2 can add media setup messages and an optional session heartbeat.
+These messages require the media decision and matching schemas. This change enables neither media nor remote access.

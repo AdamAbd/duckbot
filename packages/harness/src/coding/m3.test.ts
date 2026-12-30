@@ -309,7 +309,11 @@ describe("M3 Bridge: Pairing and device auth", () => {
     "repairs the platform and replaces capabilities on reconnect (%s)",
     async (platform) => {
       const t = setup();
-      const options: FakeDaemonOptions = { platform, capabilities: { screenInput: true, runOutput: true } };
+      const options: FakeDaemonOptions = {
+        protocol: 2,
+        platform,
+        capabilities: { screenInput: true, runOutput: true },
+      };
       const d = new FakeDaemon(options);
       daemons.push(d);
       expect(d.pairingBody().platform).toBe(platform);
@@ -322,6 +326,11 @@ describe("M3 Bridge: Pairing and device auth", () => {
       await t.connect(d);
       expect(t.relay.getDesktop(id)).toMatchObject({ platform, capabilities: options.capabilities });
       expect(t.devices).toContainEqual({ id, name: "MacBook Pro", platform });
+      options.protocol = 1;
+      await t.connect(d);
+      expect(t.relay.getDesktop(id)?.protocol).toBe(1);
+      expect(t.relay.getDesktop(id)?.capabilities).toBeUndefined();
+      options.protocol = 2;
       options.capabilities = undefined;
       options.platform = undefined;
       await t.connect(d);

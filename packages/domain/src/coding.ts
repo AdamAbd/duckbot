@@ -270,6 +270,7 @@ export const DesktopView = z.object({
   color: computerColor,
   platform: DesktopPlatform,
   capabilities: ComputerCapabilities.optional(),
+  protocol: z.union([z.literal(1), z.literal(2)]).optional(),
   appVersion: z.string().nullable(),
   presence: DesktopPresence,
   pairedAt: Timestamp,

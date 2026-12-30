@@ -17,7 +17,7 @@ import {
  * `preserve_order` writes object keys in sorted order (`protocol.rs` `hello_auth`, `result_ok`,
  * `result_err`, `event_frame`; `runner.rs` payloads; `agents.rs` `DetectedAgent` with
  * `skip_serializing_if` on `version`). The Ed25519 signature is 64 raw bytes, base64url without
- * padding, over `duckbot-relay-v1\n<desktopId>\n<nonce>` (`pairing.rs` `sign_b64url`).
+ * padding, over `duckbot-relay-vN\n<desktopId>\n<nonce>` (`pairing.rs` `sign_b64url`).
  *
  * Relay frames are checked with the daemon's own parse rules (`protocol.rs` `parse_relay_frame`,
  * `SessionStart::parse`, `is_safe_ref`, the `secretEnv` key rules), so a server change that the
@@ -73,7 +73,7 @@ type RustRelayFrame =
 
 function rustParseRelayFrame(text: string): RustRelayFrame {
   const v = JSON.parse(text) as Record<string, unknown>;
-  if (v.v !== 1) throw new Error("WrongVersion");
+  if (v.v !== 1 && v.v !== 2) throw new Error("WrongVersion");
   const str = (k: string) => {
     if (typeof v[k] !== "string") throw new Error(`Malformed(${k})`);
     return v[k] as string;
@@ -140,14 +140,14 @@ function rustParseSessionStart(p: Record<string, unknown>): void {
 // ---- Rust daemon frame builders (sorted keys, as serde_json writes them) -------------------------
 
 const rust = {
-  helloAuth: (desktopId: string, signature: string, activeRuns: string[] = []) =>
-    `{"activeRuns":${JSON.stringify(activeRuns)},"appVersion":"0.1.0","desktopId":"${desktopId}","kind":"hello.auth","name":"MacBook Pro","protocol":1,"signature":"${signature}","v":1}`,
-  resultOk: (id: string, payloadJson: string) =>
-    `{"id":"${id}","kind":"result","ok":true,"payload":${payloadJson},"v":1}`,
+  helloAuth: (desktopId: string, signature: string, activeRuns: string[] = [], protocol = 1) =>
+    `{"activeRuns":${JSON.stringify(activeRuns)},"appVersion":"0.1.0","desktopId":"${desktopId}","kind":"hello.auth","name":"MacBook Pro","protocol":${protocol},"signature":"${signature}","v":${protocol}}`,
+  resultOk: (id: string, payloadJson: string, version = 1) =>
+    `{"id":"${id}","kind":"result","ok":true,"payload":${payloadJson},"v":${version}}`,
   resultErr: (id: string, code: string, message: string) =>
     `{"error":{"code":"${code}","message":"${message}"},"id":"${id}","kind":"result","ok":false,"v":1}`,
-  event: (name: string, payloadJson: string, at = 1765440000000) =>
-    `{"at":${at},"kind":"event","name":"${name}","payload":${payloadJson},"v":1}`,
+  event: (name: string, payloadJson: string, at = 1765440000000, version = 1) =>
+    `{"at":${at},"kind":"event","name":"${name}","payload":${payloadJson},"v":${version}}`,
   ping: '{"v":1,"kind":"ping"}',
 };
 
@@ -178,6 +178,9 @@ class CaptureSocket implements RelaySocket {
     for (;;) {
       for (; seen < this.frames.length; seen += 1) {
         const f = rustParseRelayFrame(this.frames[seen]!);
+        if (f.kind === "command" || f.kind === "ok") {
+          expect(JSON.parse(this.frames[seen]!).v).toBe(this.att?.protocol ?? 1);
+        }
         if (pred(f)) {
           this.frames.splice(seen, 1);
           return f;
@@ -228,7 +231,10 @@ function setup() {
   return { relay, sockets, delivered, usage };
 }
 
-async function handshake(t: ReturnType<typeof setup>, opts: { forge?: boolean; activeRuns?: string[] } = {}) {
+async function handshake(
+  t: ReturnType<typeof setup>,
+  opts: { protocol?: number; forge?: boolean; activeRuns?: string[] } = {},
+) {
   const key = await rustDeviceKey();
   const desktopId = newDesktopId();
   expect(isDesktopId(desktopId)).toBe(true);
@@ -245,22 +251,76 @@ async function handshake(t: ReturnType<typeof setup>, opts: { forge?: boolean; a
   t.relay.onOpen(socket, desktopId);
   const challenge = await socket.next((f) => f.kind === "challenge");
   if (challenge.kind !== "challenge") throw new Error("no challenge");
-  expect(challenge.protocols).toContain(1);
+  expect(challenge.protocols).toEqual([1, 2]);
   const signer = opts.forge ? await rustDeviceKey() : key;
-  const signature = await signer.sign(`duckbot-relay-v1\n${desktopId}\n${challenge.nonce}`);
+  const signature = await signer.sign(`duckbot-relay-v${opts.protocol ?? 1}\n${desktopId}\n${challenge.nonce}`);
   expect(signature).toMatch(/^[A-Za-z0-9_-]{86}$/);
-  await t.relay.onMessage(socket, rust.helloAuth(desktopId, signature, opts.activeRuns));
+  await t.relay.onMessage(socket, rust.helloAuth(desktopId, signature, opts.activeRuns, opts.protocol));
   return { socket, desktopId, key };
 }
 
 async function answer(socket: CaptureSocket, t: ReturnType<typeof setup>, name: string, payloadJson: string) {
   const cmd = await socket.next((f) => f.kind === "command" && f.name === name);
   if (cmd.kind !== "command") throw new Error("no command");
-  await t.relay.onMessage(socket, rust.resultOk(cmd.id, payloadJson));
+  await t.relay.onMessage(socket, rust.resultOk(cmd.id, payloadJson, socket.att?.protocol));
   return cmd;
 }
 
 describe("Rust daemon interoperability (frames exactly as the daemon emits them)", () => {
+  it("runs both protocol versions on one relay without sending unreleased commands", async () => {
+    const t = setup();
+    for (const protocol of [1, 2]) {
+      const { socket, desktopId } = await handshake(t, { protocol });
+      expect(t.relay.getDesktop(desktopId)?.protocol).toBe(protocol);
+      await answer(socket, t, "projects.list", '{"folders":[],"updatedAt":0}');
+      const count = socket.frames.length;
+      for (const name of [
+        "view.start",
+        "view.control",
+        "view.end",
+        "trust.revoke",
+        "desktop.wake",
+        "folders.request",
+        "folders.remove",
+        "agents.install",
+        "agents.update",
+        "agents.signIn",
+      ] as const) {
+        expect(await t.relay.command(desktopId, name, {})).toMatchObject({
+          ok: false,
+          error: { code: protocol === 1 ? "unknown_command" : "command_disabled" },
+        });
+      }
+      expect(socket.frames).toHaveLength(count);
+      const runId = "run_version" + protocol;
+      const begun = t.relay.startSession("user:bot", desktopId, { runId });
+      await answer(socket, t, "session.start", JSON.stringify({ branch: "b", runId, worktree: "/w" }));
+      expect(await begun).toMatchObject({ ok: true });
+      await t.relay.onMessage(
+        socket,
+        rust.event(
+          "session.done",
+          JSON.stringify({
+            runId,
+            seq: 1,
+            status: "succeeded",
+            durationMs: 100,
+            summary: "Done",
+            branch: "b",
+            exitCode: 0,
+          }),
+          undefined,
+          protocol,
+        ),
+      );
+      expect(t.delivered.at(-1)).toMatchObject({
+        desktopId,
+        name: "session.done",
+        payload: { runId, status: "succeeded" },
+      });
+    }
+  });
+
   it("handshake: challenge, signed hello.auth, hello.ok, projects.list with updatedAt 0, ping/pong", async () => {
     const t = setup();
     const { socket, desktopId } = await handshake(t);
@@ -307,7 +367,7 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
     expect(Date.parse((t.usage[1] as { checkedAt: string }).checkedAt)).toBeLessThanOrEqual(Date.now());
   });
 
-  it("a signature from another key closes 4401; protocol 2 closes 4426", async () => {
+  it("a signature from another key closes 4401; protocol 3 closes 4426", async () => {
     const t = setup();
     const { socket } = await handshake(t, { forge: true });
     expect(socket.closed?.code).toBe(4401);
@@ -327,7 +387,7 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
     t2.relay.onOpen(s2, id);
     const c = await s2.next((f) => f.kind === "challenge");
     const sig = await key.sign(`duckbot-relay-v1\n${id}\n${(c as { nonce: string }).nonce}`);
-    await t2.relay.onMessage(s2, rust.helloAuth(id, sig).replace('"protocol":1', '"protocol":2'));
+    await t2.relay.onMessage(s2, rust.helloAuth(id, sig, [], 3));
     expect(s2.closed?.code).toBe(4426);
   });
 
@@ -530,11 +590,7 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
     const t = setup();
     const { socket, desktopId } = await handshake(t);
     const r = t.relay.command(desktopId, "shell.exec" as never, {});
-    const cmd = await socket.next((f) => f.kind === "command" && f.name === "shell.exec");
-    await t.relay.onMessage(
-      socket,
-      rust.resultErr((cmd as { id: string }).id, "unknown_command", "command not in the closed list"),
-    );
+    expect(socket.frames.some((f) => f.includes("shell.exec"))).toBe(false);
     expect(await r).toMatchObject({ ok: false, error: { code: "unknown_command" } });
 
     await t.relay.revoke(desktopId);

@@ -1,5 +1,5 @@
 //! Local fake of the server side of the Bridge (tests and the manual proof only; feature
-//! `fake-relay`). Speaks protocol v1: Pairing HTTP routes (§3), the relay WebSocket with the
+//! `fake-relay`). Speaks protocol v2: Pairing HTTP routes (§3), the relay WebSocket with the
 //! Ed25519 challenge (§4), commands, results, events, ping/pong, revoke. Plain HTTP on
 //! 127.0.0.1, which the daemon accepts only for a loopback API origin.
 //!
@@ -146,7 +146,7 @@ impl FakeRelay {
         let id = format!("c{}", self.inner.next.fetch_add(1, Ordering::SeqCst));
         let (tx, rx) = oneshot::channel();
         self.inner.results.lock().unwrap().insert(id.clone(), tx);
-        let frame = json!({ "v": 1, "kind": "command", "id": id, "name": name, "payload": payload, "deadlineMs": timeout.as_millis() as u64 });
+        let frame = json!({ "v": 2, "kind": "command", "id": id, "name": name, "payload": payload, "deadlineMs": timeout.as_millis() as u64 });
         self.send(Message::text(frame.to_string()))?;
         tokio::time::timeout(timeout, rx).await.ok()?.ok()
     }
@@ -158,7 +158,7 @@ impl FakeRelay {
     /// `revoked` then close 4403 (the User removed this Desktop).
     pub fn revoke(&self) {
         self.inner.desktops.lock().unwrap().clear();
-        let _ = self.send(Message::text(r#"{"v":1,"kind":"revoked"}"#));
+        let _ = self.send(Message::text(r#"{"v":2,"kind":"revoked"}"#));
         let _ = self.send(Message::Close(Some(CloseFrame { code: CloseCode::from(4403), reason: "revoked".into() })));
     }
 
@@ -291,7 +291,7 @@ impl FakeRelay {
         let Ok(ws) = tokio_tungstenite::accept_async(stream).await else { return };
         let (mut sink, mut source) = ws.split();
         let n = nonce();
-        let challenge = json!({ "v": 1, "kind": "hello.challenge", "nonce": n, "serverTime": super::protocol::now_ms(), "protocols": [1] });
+        let challenge = json!({ "v": 1, "kind": "hello.challenge", "nonce": n, "serverTime": super::protocol::now_ms(), "protocols": [1, 2] });
         if sink.send(Message::text(challenge.to_string())).await.is_err() {
             return;
         }
@@ -314,18 +314,18 @@ impl FakeRelay {
             return;
         };
         let sig = auth["signature"].as_str().unwrap_or("");
-        if auth["desktopId"] != desktop_id.as_str() || !verify_b64url(&public_key, challenge_message(&desktop_id, &n).as_bytes(), sig) {
+        if auth["desktopId"] != desktop_id.as_str() || !verify_b64url(&public_key, challenge_message(2, &desktop_id, &n).as_bytes(), sig) {
             self.inner.auth_failed.fetch_add(1, Ordering::SeqCst);
             let _ = sink.send(Message::Close(Some(CloseFrame { code: CloseCode::from(4401), reason: "bad_signature".into() }))).await;
             return;
         }
-        if auth["protocol"] != 1 {
+        if auth["protocol"] != 2 || auth["v"] != 2 {
             let _ = sink.send(Message::Close(Some(CloseFrame { code: CloseCode::from(4426), reason: "unsupported_protocol".into() }))).await;
             return;
         }
         self.inner.auth_ok.fetch_add(1, Ordering::SeqCst);
         *self.inner.hello.lock().unwrap() = Some(auth);
-        let ok = json!({ "v": 1, "kind": "hello.ok", "desktopId": desktop_id, "heartbeatMs": self.inner.heartbeat_ms.load(Ordering::SeqCst), "maxFrameBytes": 262144 });
+        let ok = json!({ "v": 2, "kind": "hello.ok", "desktopId": desktop_id, "heartbeatMs": self.inner.heartbeat_ms.load(Ordering::SeqCst), "maxFrameBytes": 262144 });
         if sink.send(Message::text(ok.to_string())).await.is_err() {
             return;
         }

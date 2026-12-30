@@ -3,13 +3,15 @@ import { ComputerCapabilities, DesktopPlatform, PAIRING_ALPHABET } from "./capab
 import { CodingAgent } from "./vendor-policy";
 
 /**
- * Bridge relay protocol v1: the Zod mirror of docs/architecture/bridge-protocol.md (frozen).
+ * Bridge relay protocols v1 and v2: the Zod mirror of docs/architecture/bridge-protocol.md (frozen).
  * The document wins on any disagreement. `DesktopRelay` (packages/harness) parses every daemon
  * frame with these schemas; the fake daemon (`@duckbot/harness/testing`) speaks them too.
  */
 
-export const BRIDGE_PROTOCOL_VERSION = 1 as const;
-export const BRIDGE_SUPPORTED_PROTOCOLS = [1] as const;
+export const BRIDGE_PROTOCOL_VERSION = 2 as const;
+export const BRIDGE_SUPPORTED_PROTOCOLS = [1, 2] as const;
+export const BridgeVersion = z.union([z.literal(1), z.literal(2)]);
+export type BridgeVersion = z.infer<typeof BridgeVersion>;
 export const BRIDGE_HEARTBEAT_MS = 30_000;
 export const BRIDGE_MAX_FRAME_BYTES = 262_144;
 export const BRIDGE_HELLO_TIMEOUT_MS = 10_000;
@@ -35,6 +37,20 @@ export const BRIDGE_COMMANDS = [
   "session.cancel",
   "projects.list",
 ] as const;
+/** Reserved names have no executable payload schema until their feature ships. */
+export const BridgeReservedCommand = z.enum([
+  "view.start",
+  "view.control",
+  "view.end",
+  "trust.revoke",
+  "desktop.wake",
+  "folders.request",
+  "folders.remove",
+  "agents.install",
+  "agents.update",
+  "agents.signIn",
+]);
+export type BridgeReservedCommand = z.infer<typeof BridgeReservedCommand>;
 export const BridgeCommandName = z.enum(BRIDGE_COMMANDS);
 export type BridgeCommandName = z.infer<typeof BridgeCommandName>;
 
@@ -49,6 +65,7 @@ export const BRIDGE_COMMAND_DEADLINE_MS: Record<BridgeCommandName, number> = {
 
 export const BridgeErrorCode = z.enum([
   "unknown_command",
+  "command_disabled",
   "invalid_payload",
   "folder_not_allowed",
   "not_a_git_repo",
@@ -85,13 +102,13 @@ export const HelloChallenge = z.object({
 export type HelloChallenge = z.infer<typeof HelloChallenge>;
 
 export const HelloAuth = z.object({
-  v: z.literal(1),
+  v: BridgeVersion,
   kind: z.literal("hello.auth"),
   platform: DesktopPlatform.optional(),
   capabilities: ComputerCapabilities.optional(),
   desktopId: DesktopId,
   signature: DeviceSignature,
-  protocol: z.number().int(),
+  protocol: BridgeVersion,
   appVersion: z.string().max(40),
   name: z.string().min(1).max(80).optional(),
   activeRuns: z.array(BridgeRunId).max(50).default([]),
@@ -99,7 +116,7 @@ export const HelloAuth = z.object({
 export type HelloAuth = z.infer<typeof HelloAuth>;
 
 export const HelloOk = z.object({
-  v: z.literal(1),
+  v: BridgeVersion,
   kind: z.literal("hello.ok"),
   desktopId: DesktopId,
   heartbeatMs: z.number().int(),
@@ -108,8 +125,8 @@ export const HelloOk = z.object({
 export type HelloOk = z.infer<typeof HelloOk>;
 
 /** The exact bytes the daemon signs (protocol §4.2). */
-export function bridgeChallengeMessage(desktopId: string, nonce: string): string {
-  return `duckbot-relay-v1\n${desktopId}\n${nonce}`;
+export function bridgeChallengeMessage(desktopId: string, nonce: string, version: BridgeVersion = 1): string {
+  return `duckbot-relay-v${version}\n${desktopId}\n${nonce}`;
 }
 
 // --- Command payloads ------------------------------------------------------------------------
@@ -305,27 +322,29 @@ export const BRIDGE_EVENT_NAMES = Object.keys(BridgeEventPayloads) as BridgeEven
 
 // --- Envelope ----------------------------------------------------------------------------------
 
-export const BridgeCommandFrame = z.object({
-  v: z.literal(1),
+const commandFields = {
   kind: z.literal("command"),
   id: z.string().min(1).max(64),
-  name: z.string(),
   payload: z.unknown(),
   deadlineMs: z.number().int(),
-});
+};
+export const BridgeCommandFrame = z.discriminatedUnion("v", [
+  z.object({ ...commandFields, v: z.literal(1), name: BridgeCommandName }),
+  z.object({ ...commandFields, v: z.literal(2), name: z.union([BridgeCommandName, BridgeReservedCommand]) }),
+]);
 export type BridgeCommandFrame = z.infer<typeof BridgeCommandFrame>;
 
 export const BridgeError = z.object({ code: z.string(), message: z.string().max(500) });
 export type BridgeError = z.infer<typeof BridgeError>;
 
 export const BridgeResultFrame = z.union([
-  z.object({ v: z.literal(1), kind: z.literal("result"), id: z.string(), ok: z.literal(true), payload: z.unknown() }),
-  z.object({ v: z.literal(1), kind: z.literal("result"), id: z.string(), ok: z.literal(false), error: BridgeError }),
+  z.object({ v: BridgeVersion, kind: z.literal("result"), id: z.string(), ok: z.literal(true), payload: z.unknown() }),
+  z.object({ v: BridgeVersion, kind: z.literal("result"), id: z.string(), ok: z.literal(false), error: BridgeError }),
 ]);
 export type BridgeResultFrame = z.infer<typeof BridgeResultFrame>;
 
 export const BridgeEventFrame = z.object({
-  v: z.literal(1),
+  v: BridgeVersion,
   kind: z.literal("event"),
   name: z.string(),
   payload: z.unknown(),

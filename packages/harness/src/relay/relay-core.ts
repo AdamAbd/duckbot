@@ -20,7 +20,9 @@ import {
   SessionEventPayload,
   SessionPermissionPayload,
   UsageSnapshotPayload,
-  type BridgeCommandName,
+  BridgeCommandName,
+  BridgeReservedCommand,
+  type BridgeVersion,
   type BridgeError,
   type CodingAgentUsageSnapshot,
   type DesktopPresence,
@@ -40,6 +42,7 @@ export interface RelaySocketAttachment {
   desktopId: string;
   nonce: string;
   authed: boolean;
+  protocol?: BridgeVersion;
   capabilities?: DesktopView["capabilities"];
   connectedAt: number;
 }
@@ -268,11 +271,14 @@ export class RelayCore {
         return fallback;
       }
     };
+    const connection = sockets[0]?.attachment();
+    const protocol = connection ? (connection.protocol ?? 1) : undefined;
     return {
       id: d.desktop_id,
       name: d.name,
       platform: d.platform as DesktopView["platform"],
-      capabilities: sockets[0]?.attachment()?.capabilities,
+      protocol,
+      capabilities: protocol === 2 ? connection?.capabilities : undefined,
       appVersion: d.app_version,
       presence: this.presenceOf(d.desktop_id),
       pairedAt: new Date(d.paired_at).toISOString(),
@@ -311,7 +317,7 @@ export class RelayCore {
     this.p.sql.exec("UPDATE devices SET revoked_at = ? WHERE desktop_id = ?", this.p.now(), desktopId);
     for (const s of this.socketsOf(desktopId, false)) {
       try {
-        s.send(JSON.stringify({ v: 1, kind: "revoked" }));
+        s.send(JSON.stringify({ v: s.attachment()?.protocol ?? 1, kind: "revoked" }));
         s.close(BridgeCloseCode.revoked, "revoked");
       } catch {
         // already closed
@@ -364,16 +370,17 @@ export class RelayCore {
     if (this.isRevoked(att.desktopId) !== false) return socket.close(BridgeCloseCode.revoked, "revoked");
 
     const kind = (raw as { kind?: unknown })?.kind;
-    if (kind === "ping") {
+    if (kind === "ping" && (raw as { v?: unknown }).v === 1) {
       socket.send(JSON.stringify({ v: 1, kind: "pong" }));
       this.touch(att.desktopId);
       return;
     }
+    if ((raw as { v?: unknown })?.v !== (att.protocol ?? 1)) return;
     if (kind === "result") {
       const parsed = BridgeResultFrame.safeParse(raw);
       if (!parsed.success) return;
       const pending = this.pending.get(parsed.data.id);
-      if (!pending) return;
+      if (!pending || pending.desktopId !== att.desktopId) return;
       clearTimeout(pending.timer);
       this.pending.delete(parsed.data.id);
       pending.resolve(
@@ -397,16 +404,17 @@ export class RelayCore {
       return;
     }
     if ((raw as { kind?: unknown })?.kind !== "hello.auth") return;
+    const offered = (raw as { protocol?: unknown }).protocol;
+    if (typeof offered === "number" && !(BRIDGE_SUPPORTED_PROTOCOLS as readonly number[]).includes(offered)) {
+      return socket.close(BridgeCloseCode.unsupportedProtocol, "unsupported_protocol");
+    }
     const parsed = HelloAuth.safeParse(raw);
     if (!parsed.success || parsed.data.desktopId !== att.desktopId) {
       socket.close(BridgeCloseCode.badHello, "bad_hello");
       return;
     }
     const hello = parsed.data;
-    if (!(BRIDGE_SUPPORTED_PROTOCOLS as readonly number[]).includes(hello.protocol)) {
-      socket.close(BridgeCloseCode.unsupportedProtocol, "unsupported_protocol");
-      return;
-    }
+    if (hello.v !== hello.protocol) return socket.close(BridgeCloseCode.badHello, "bad_hello");
     const device = this.device(att.desktopId);
     if (!device || device.revoked_at !== null) {
       socket.close(BridgeCloseCode.revoked, "revoked");
@@ -417,7 +425,7 @@ export class RelayCore {
     socket.setAttachment({ ...att, nonce: "" });
     if (
       !nonce ||
-      !(await this.p.verify(device.public_key, bridgeChallengeMessage(att.desktopId, nonce), hello.signature))
+      !(await this.p.verify(device.public_key, bridgeChallengeMessage(att.desktopId, nonce, hello.v), hello.signature))
     ) {
       logEvent("warn", "relay.bad_signature", {});
       socket.close(BridgeCloseCode.badSignature, "bad_signature");
@@ -432,7 +440,7 @@ export class RelayCore {
         other.close(BridgeCloseCode.replaced, "replaced");
       }
     }
-    socket.setAttachment({ ...att, nonce: "", authed: true, capabilities: hello.capabilities });
+    socket.setAttachment({ ...att, nonce: "", authed: true, protocol: hello.v, capabilities: hello.capabilities });
     const now = this.p.now();
     this.p.sql.exec(
       "UPDATE devices SET last_seen_at = ?, presence = 'online', presence_at = ?, app_version = ?, name = COALESCE(?, name), platform = COALESCE(?, platform) WHERE desktop_id = ?",
@@ -445,7 +453,7 @@ export class RelayCore {
     );
     socket.send(
       JSON.stringify({
-        v: 1,
+        v: hello.v,
         kind: "hello.ok",
         desktopId: att.desktopId,
         heartbeatMs: BRIDGE_HEARTBEAT_MS,
@@ -613,14 +621,31 @@ export class RelayCore {
   // ------------------------------------------------------------------ commands
 
   /** Send one closed-list command and wait for its `result` (or `timeout` / `offline`). */
-  command(desktopId: string, name: BridgeCommandName, payload: unknown): Promise<RelayResult> {
+  command(desktopId: string, name: BridgeCommandName | BridgeReservedCommand, payload: unknown): Promise<RelayResult> {
     const socket = this.socketsOf(desktopId)[0];
     if (!socket || this.isRevoked(desktopId) !== false) {
       return Promise.resolve({ ok: false, error: { code: "offline", message: "The Desktop is offline" } });
     }
+    const v = socket.attachment()?.protocol ?? 1;
+    const active = BridgeCommandName.safeParse(name);
+    if (!active.success) {
+      const reserved = BridgeReservedCommand.safeParse(name).success;
+      if (reserved && v === 2)
+        return Promise.resolve({
+          ok: false,
+          error: { code: "command_disabled", message: "This command is not available yet." },
+        });
+      return Promise.resolve({
+        ok: false,
+        error: {
+          code: "unknown_command",
+          message: reserved ? "Update Desktop for this command." : "Unknown Bridge command.",
+        },
+      });
+    }
     this.seq += 1;
     const id = `c${this.p.now().toString(36)}${this.seq}`;
-    const deadlineMs = BRIDGE_COMMAND_DEADLINE_MS[name];
+    const deadlineMs = BRIDGE_COMMAND_DEADLINE_MS[active.data];
     return new Promise<RelayResult>((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
@@ -628,7 +653,7 @@ export class RelayCore {
       }, deadlineMs);
       this.pending.set(id, { resolve, timer, desktopId });
       try {
-        socket.send(JSON.stringify({ v: 1, kind: "command", id, name, payload, deadlineMs }));
+        socket.send(JSON.stringify({ v, kind: "command", id, name, payload, deadlineMs }));
       } catch {
         clearTimeout(timer);
         this.pending.delete(id);
@@ -636,7 +661,7 @@ export class RelayCore {
       }
     }).then((r) => {
       if (!r.ok) return r;
-      const parsed = BridgeCommandResults[name].safeParse(r.payload);
+      const parsed = BridgeCommandResults[active.data].safeParse(r.payload);
       return parsed.success
         ? { ok: true as const, payload: parsed.data }
         : { ok: false as const, error: { code: "invalid_payload", message: "The Desktop sent an invalid answer" } };

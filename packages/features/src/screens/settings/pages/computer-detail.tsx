@@ -467,6 +467,9 @@ function Details({
           <Text className="w-1/4 text-sm text-muted-foreground">System</Text>
           <Text className="text-sm">{desktop ? DESKTOP_SYSTEM[desktop.platform] : "Linux · Instabox"}</Text>
         </Box>
+        {desktop?.protocol === 1 ? (
+          <Text className="py-2 text-sm text-muted-foreground">Update Desktop for remote access.</Text>
+        ) : null}
         <Box className="flex min-h-11 flex-row items-center">
           <Text className="w-1/4 text-sm text-muted-foreground">{desktop ? "Paired" : "Created"}</Text>
           <Text className="text-sm">{date.toLocaleDateString("en-GB", { dateStyle: "long", timeZone: zone })}</Text>
