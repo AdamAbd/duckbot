@@ -144,3 +144,53 @@ it("drops control on frame loss and reconnects with a fresh View only grant", as
   expect(screen.getByText("Take control")).toBeTruthy();
   expect(actions).toEqual(["issue", "connect", "frame", "disconnect", "issue", "connect"]);
 });
+
+it.each(["view", "other"])("closes a %s confirmation if a frame identifies a new controller", async (initial) => {
+  vi.useFakeTimers();
+  const requests: ScreenRequest[] = [];
+  const client = fakeClient({
+    getBotSettings: async () => ({ execution: "computer" }),
+    getComputers: async () => ({
+      computer: { computer: { id: "c", name: "Studio" }, capabilities: { screenView: true, screenInput: true } },
+    }),
+    screen: async (input: ScreenRequest) => {
+      requests.push(input);
+      if (input.action === "issue") return { kind: "grant", key: "grant" };
+      return {
+        kind: "picture",
+        picture: "data:image/svg+xml,frame",
+        key: "session",
+        remaining: 900000,
+        control:
+          input.action === "frame"
+            ? { kind: "other", id: "new", device: "Browser" }
+            : initial === "view"
+              ? { kind: "view" }
+              : { kind: "other", id: "original", device: "Browser" },
+      };
+    },
+  });
+  await act(async () => {
+    render(
+      <Providers client={client}>
+        <NavigationProvider
+          value={{
+            pathname: "/chat/chief-of-staff",
+            hash: "",
+            search: { view: "screen" },
+            navigate: vi.fn(),
+            back: vi.fn(),
+          }}
+        >
+          <ScreenView bot="chief-of-staff" />
+        </NavigationProvider>
+      </Providers>,
+    );
+  });
+  await act(async () => screen.getByText(initial === "view" ? "Take control" : "Use it here").click());
+  expect(screen.getByText("Take control?")).toBeTruthy();
+  await act(async () => vi.advanceTimersByTimeAsync(1900));
+  expect(screen.queryByText("Take control?")).toBeNull();
+  expect(screen.getByText("Use it here")).toBeTruthy();
+  expect(requests.every((request) => request.mode === "view")).toBe(true);
+});

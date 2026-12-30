@@ -205,7 +205,7 @@ function ViewSession({
         <div className="flex min-w-0 max-w-full items-center gap-3 justify-self-start rounded-full bg-popover px-4 py-2 shadow-sm">
           <Icon as={Monitor} className="size-5 shrink-0" />
           <div className="min-w-0">
-            <DialogTitle className="truncate text-sm">{name}</DialogTitle>
+            <DialogTitle className="truncate">{name}</DialogTitle>
             <div className="flex flex-wrap gap-x-1 text-xs text-muted-foreground">
               {!lost ? (
                 <DialogDescription role="status" className="text-xs">
@@ -283,7 +283,7 @@ type ControlSession = {
 
 function ControlBar({ session }: { session: ControlSession }) {
   const api = useApiClient();
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<Extract<ScreenControl, { kind: "view" | "other" }>>();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const lifetime = useRef<AbortController | null>(null);
@@ -294,19 +294,27 @@ function ControlBar({ session }: { session: ControlSession }) {
   }, []);
   const { state, scope } = session;
   const mine = state.kind === "mine" || state.kind === "idle";
+  // A new frame can change the action or the controller while the dialog is open.
+  const current =
+    confirm?.kind === "view"
+      ? state.kind === "view"
+      : confirm?.kind === "other" && state.kind === "other" && state.id === confirm.id;
+  useEffect(() => {
+    if (confirm && !current) setConfirm(undefined);
+  }, [confirm, current]);
   async function act(keep = false) {
     const signal = lifetime.current?.signal;
-    if (!signal || signal.aborted || pending) return;
-    setConfirm(false);
+    if (!signal || signal.aborted || pending || (!mine && !current)) return;
+    setConfirm(undefined);
     setPending(true);
     setMessage("");
     try {
       if (state.kind === "mine" || state.kind === "idle") {
         await api.screen({ ...scope, action: keep ? "keep" : "release", id: state.id }, signal);
         if (!keep) setMessage("The Bot can continue.");
-      } else {
+      } else if (confirm) {
         const grant = await api.screen(
-          state.kind === "other" ? { ...scope, action: "move", from: state.id } : { ...scope, action: "take" },
+          confirm.kind === "other" ? { ...scope, action: "move", from: confirm.id } : { ...scope, action: "take" },
           signal,
         );
         if (grant.kind === "busy") {
@@ -338,25 +346,32 @@ function ControlBar({ session }: { session: ControlSession }) {
         <Button
           variant={state.kind === "idle" ? "ghost" : "default"}
           disabled={pending}
-          onClick={() => (mine ? void act() : setConfirm(true))}
+          onClick={() => (mine ? void act() : setConfirm(state))}
         >
           {mine ? "Give back" : state.kind === "other" ? "Use it here" : "Take control"}
         </Button>
       </div>
-      <Dialog open={confirm && !mine} onOpenChange={setConfirm}>
+      <Dialog
+        open={current}
+        onOpenChange={(open) => {
+          if (!open) setConfirm(undefined);
+        }}
+      >
         <DialogContent className="sm:max-w-[440px]">
           <div className="grid gap-1 pr-7">
             <DialogTitle>Take control?</DialogTitle>
             <DialogDescription>
-              {state.kind === "other" ? "Control ends on " + state.device + ". " : ""}
+              {confirm?.kind === "other" ? "Control ends on " + confirm.device + ". " : ""}
               The Bot pauses on this Computer. You can give control back at any time.
             </DialogDescription>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" onClick={() => setConfirm(false)}>
+            <Button variant="outline" onClick={() => setConfirm(undefined)}>
               Cancel
             </Button>
-            <Button onClick={() => void act()}>Take control</Button>
+            <Button disabled={!current} onClick={() => void act()}>
+              Take control
+            </Button>
           </div>
         </DialogContent>
       </Dialog>
