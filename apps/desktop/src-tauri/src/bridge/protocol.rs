@@ -207,6 +207,8 @@ pub fn hello_auth(desktop_id: &str, signature: &str, app_version: &str, name: Op
     let mut frame = json!({
         "v": 1,
         "kind": "hello.auth",
+        "platform": std::env::consts::OS,
+        "capabilities": { "screenView": false, "screenInput": false, "terminal": false, "runOutput": false },
         "desktopId": desktop_id,
         "signature": signature,
         "protocol": PROTOCOL_VERSION,
@@ -583,6 +585,8 @@ mod tests {
     fn builds_daemon_frames() {
         let auth: Value = serde_json::from_str(&hello_auth("dsk_a", "sig", "0.1.0", Some("Mac"), &["run_1".into()])).unwrap();
         assert_eq!(auth["kind"], "hello.auth");
+        assert_eq!(auth["platform"], std::env::consts::OS);
+        assert_eq!(auth["capabilities"], json!({ "screenView": false, "screenInput": false, "terminal": false, "runOutput": false }));
         assert_eq!(auth["protocol"], 1);
         assert_eq!(auth["activeRuns"][0], "run_1");
         let err: Value = serde_json::from_str(&result_err("c1", &BridgeError::new(ErrorCode::UnknownCommand, "nope"))).unwrap();

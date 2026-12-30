@@ -6,6 +6,7 @@ import {
   bridgeChallengeMessage,
   type AllowedFolder,
   type CodingAgent,
+  type DesktopView,
   type DetectedAgent,
   type PairingStartResponse,
 } from "@duckbot/domain";
@@ -38,6 +39,8 @@ export interface FakeTransport {
 }
 
 export interface FakeDaemonOptions {
+  platform?: DesktopView["platform"];
+  capabilities?: DesktopView["capabilities"];
   name?: string;
   folders?: AllowedFolder[];
   agents?: DetectedAgent[];
@@ -130,7 +133,7 @@ export class FakeDaemon {
     return {
       publicKey: this.publicKey,
       name: this.o.name ?? "MacBook Pro",
-      platform: "macos",
+      platform: this.o.platform ?? "macos",
       appVersion: this.o.appVersion ?? "0.3.0",
     };
   }
@@ -277,6 +280,8 @@ export class FakeDaemon {
       this.send({
         v: 1,
         kind: "hello.auth",
+        platform: this.o.platform,
+        capabilities: this.o.capabilities,
         desktopId: this.desktopId,
         signature: bytesToBase64Url(sig),
         protocol: 1,
