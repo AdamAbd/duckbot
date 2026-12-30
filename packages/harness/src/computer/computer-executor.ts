@@ -211,7 +211,7 @@ export class ComputerExecutor implements CodingExecutor {
   private emitLine(runId: string, a: Active, line: string): Promise<void>[] {
     const out: Promise<void>[] = [];
     if (!a.agent) {
-      if (line) out.push(this.o.sink.output(runId, { type: "text", text: line.slice(0, 16_000) }));
+      if (line) out.push(this.o.sink.output(runId, { type: "text", text: line }));
       return out;
     }
     if (line.includes("responses_websocket")) return out;

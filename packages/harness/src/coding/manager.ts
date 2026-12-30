@@ -33,6 +33,7 @@ import {
 import * as schema from "@duckbot/db/bot-agent";
 import { and, desc, eq, inArray, isNull, lte } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
+import { redactLikelySecrets } from "../memory/memory-store";
 import { errorFields, logEvent } from "../observability/log";
 import type { ApprovalStore } from "../permissions/approval-store";
 import { needsAutoReview, type ReviewAction } from "../permissions/auto-review";
@@ -100,8 +101,7 @@ export interface CodingDeps {
   relay: () => Promise<RelayPort>;
   computer: ComputerPort;
   /** Vault and pattern redaction also apply to Runs without a Coding Agent. */
-  redact: (text: string) => string;
-  refreshRedaction?: () => Promise<void>;
+  redactionValues: () => Promise<string[]>;
   /** BYOK value for a Desktop Run (Vault, host-bound). Throws when missing. */
   secretValue: (name: string, url: string) => Promise<string>;
   /** Computer env for a Coding Agent: Agent Vault proxy settings or nothing (Instabox Secret placeholders). */
@@ -182,8 +182,29 @@ export function insideAllowedFolder(path: string, folders: ReadonlyArray<Allowed
   });
 }
 
+/** A Computer can send each line of one Secret in a separate output event. */
+class RunLedger extends SecretLedger {
+  private readonly shortLines = new Set<string>();
+
+  override add(value: string | null | undefined): void {
+    super.add(value);
+    if (!value) return;
+    for (const line of value.split(/[\r\n]+/)) {
+      if (line.length >= 4) super.add(line);
+      else if (line) this.shortLines.add(line);
+    }
+  }
+
+  output(text: string): string {
+    const safe = redactLikelySecrets(this.redact(text));
+    // The standard ledger skips values shorter than four characters.
+    for (const line of this.shortLines) if (safe.includes(line)) return "[redacted]";
+    return safe;
+  }
+}
+
 export class CodingRunManager implements ExecutorSink {
-  private readonly ledgers = new Map<string, SecretLedger>();
+  private readonly ledgers = new Map<string, RunLedger>();
   /** Task text of each active Run, for Auto-Review. */
   private readonly prompts = new Map<string, string>();
   private readonly waiters = new Map<string, Array<(run: CodingRun) => void>>();
@@ -219,13 +240,13 @@ export class CodingRunManager implements ExecutorSink {
       turnRunId: r.turnRunId,
       threadId: r.threadId,
       routineId: r.routineId,
-      title: r.title,
+      title: r.outputRedacted ? r.title : "[redacted]",
       projectDir: r.projectDir,
       worktree: r.worktree,
       branch: r.branch,
       commit: r.commitSha,
       pullRequestUrl: r.pullRequestUrl,
-      summary: r.summary,
+      summary: r.outputRedacted ? r.summary : null,
       status: r.status,
       exitCode: r.exitCode,
       errorCode: r.errorCode,
@@ -260,6 +281,7 @@ export class CodingRunManager implements ExecutorSink {
   }
 
   outputOf(runId: string, afterSeq = 0): CodingOutputChunk[] {
+    if (!this.row(runId)?.outputRedacted) return [];
     return this.d.db
       .select()
       .from(schema.codingRunOutput)
@@ -426,8 +448,6 @@ export class CodingRunManager implements ExecutorSink {
     if (input.kind === "coding-agent" && input.mode === "scheduled")
       throw new ExecutorError("auth_not_allowed", "Scheduled Runs use BYOK Models only.");
     const stops = this.stops;
-    // Direct API requests have no Turn to refresh the Vault values.
-    if (!input.turnRunId) await this.d.refreshRedaction?.();
     const { executor, desktop } = await this.place(input);
     const agent = input.kind === "coding-agent" ? input.agent : null;
     if (input.kind === "coding-agent" && !agent) throw new ExecutorError("invalid_payload", "Choose a Coding Agent");
@@ -440,7 +460,13 @@ export class CodingRunManager implements ExecutorSink {
     let authSource: CodingAuthSource | null = null;
     const secretEnv: Record<string, string> = {};
     let env: Record<string, string> = {};
-    const ledger = new SecretLedger();
+    // Keep the original values until this Run ends, even if another Turn refreshes Vault.
+    const ledger = new RunLedger();
+    try {
+      ledger.addAll(await this.d.redactionValues());
+    } catch {
+      throw new ExecutorError("auth_not_allowed", "Cannot check all Secret values. Check Vault and try again.");
+    }
     if (
       agent === "opencode" &&
       (!desktop?.agents.some(
@@ -497,7 +523,7 @@ export class CodingRunManager implements ExecutorSink {
       }
     }
 
-    const title = this.d.redact(ledger.redact(input.prompt.split("\n")[0] ?? "")).slice(0, 120) || "Run";
+    const title = ledger.output(input.prompt).split("\n")[0]?.slice(0, 120) || "Run";
     let branch = agent ? codingRunBranch(runId) : null;
     if (
       agent &&
@@ -552,6 +578,7 @@ export class CodingRunManager implements ExecutorSink {
         exitCode: null,
         errorCode: null,
         budgetSeconds,
+        outputRedacted: true,
         lastSeq: 0,
         startedAt: this.d.now(),
         endedAt: null,
@@ -671,7 +698,7 @@ export class CodingRunManager implements ExecutorSink {
     const ledger = this.ledgers.get(runId);
     // A restarted host has no ledger of the values that this Run received.
     if (!ledger) return "[redacted]";
-    return this.d.redact(ledger.redact(text));
+    return ledger.output(text);
   }
 
   async output(runId: string, event: ExecutorOutput): Promise<void> {
@@ -818,7 +845,7 @@ export class CodingRunManager implements ExecutorSink {
         requestId: req.requestId,
         tool: req.tool,
         ...(text ? { detail: this.redact(runId, text) } : {}),
-        ...(req.input ? { values: this.ledgers.get(runId)?.redactValue(req.input) ?? req.input } : {}),
+        ...(req.input ? { values: this.ledgers.get(runId)?.redactValue(req.input) ?? "[redacted]" } : {}),
         complete,
         place,
       },

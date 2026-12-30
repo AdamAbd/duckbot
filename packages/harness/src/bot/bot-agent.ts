@@ -686,8 +686,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           };
         },
       },
-      redact: (text) => redactLikelySecrets(redactSecrets(text, this.vaultValues)),
-      refreshRedaction: () => this.refreshVaultRedaction(),
+      redactionValues: async () => (await this.hub()).secretValuesForRedaction({ complete: true }),
       secretValue: async (name, url) => {
         const hub = await this.hub();
         return name === "ANTHROPIC_API_KEY" && (await hub.hasModelKey("anthropic"))
