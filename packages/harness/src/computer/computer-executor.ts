@@ -54,12 +54,22 @@ export function safeComputerDir(dir: string | null): string | null {
   if (dir.startsWith("/") || clean.split("/").some((p) => p === ".." || p === "") || !/^[\w./-]{1,200}$/.test(clean)) {
     throw new ExecutorError("folder_not_allowed", "Use a folder inside the Bot's working directory");
   }
-  return clean;
+  return (
+    clean
+      .split("/")
+      .filter((part) => part !== ".")
+      .join("/") || null
+  );
+}
+
+function computerProject(folder: string | null, projectDir: string | null) {
+  const subfolder = safeComputerDir(projectDir);
+  return safeComputerDir([folder, subfolder].filter(Boolean).join("/")) ?? "work";
 }
 
 /** The project folder of a Run, for display. It is the folder that `start()` uses. */
 export function computerFolder(botId: string, folder: string | null, projectDir: string | null): string {
-  return `~/duckbot/${botId.replace(/[^\w-]/g, "")}/${[folder, projectDir].filter(Boolean).join("/") || "work"}`;
+  return `~/duckbot/${botId.replace(/[^\w-]/g, "")}/${computerProject(folder, projectDir)}`;
 }
 
 /** Does a Coding Agent Run get its own worktree and branch? Private chat in the default folder does not. */
@@ -67,8 +77,7 @@ export function isolatedOnComputer(
   run: { privateChat?: boolean; projectDir?: string | null },
   folder: string | null,
 ): boolean {
-  const project = [folder, run.projectDir].filter(Boolean).join("/");
-  return !run.privateChat || (project !== "" && project !== "work");
+  return !run.privateChat || computerProject(folder, run.projectDir ?? null) !== "work";
 }
 
 export class ComputerExecutor implements CodingExecutor {
@@ -88,9 +97,8 @@ export class ComputerExecutor implements CodingExecutor {
   async start(req: ExecutorStart): Promise<{ worktree: string | null; branch: string | null }> {
     const B = this.base();
     const run = req.runId.replace(/[^\w-]/g, "");
-    const subfolder = safeComputerDir(req.projectDir);
-    const project = safeComputerDir([this.o.folder, subfolder].filter(Boolean).join("/"));
-    const P = project ? `${B}/${project}` : `${B}/work`;
+    const project = computerProject(this.o.folder ?? null, req.projectDir);
+    const P = `${B}/${project}`;
     const git = "git -c user.name='Duck Bot' -c user.email=bot@duckbot.local";
     const isAgent = req.kind === "coding-agent" && req.agent;
     const isolate = isAgent && isolatedOnComputer(req, this.o.folder ?? null);
@@ -106,7 +114,7 @@ export class ComputerExecutor implements CodingExecutor {
       `for D in "$HOME/duckbot" "$B" "$B/runs" "$B/scripts"; do [ ! -L "$D" ] || exit 78; done`,
       `mkdir -p "$B/runs"`,
       `cd -P "$B"`,
-      `for D in ${(project ?? "work").split("/").map(shQuote).join(" ")}; do`,
+      `for D in ${project.split("/").map(shQuote).join(" ")}; do`,
       `  [ ! -L "$D" ] || exit 78`,
       `  mkdir -p -- "$D"`,
       `  cd -P "./$D"`,

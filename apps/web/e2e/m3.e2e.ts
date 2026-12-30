@@ -439,8 +439,16 @@ describe("M3 Computer (Instabox, BYOK) fallback", () => {
       binding: { host: new URL(servers.instaboxUrl).host, header: "x-api-key", scheme: "" },
       value: INSTABOX_KEY,
     });
-    await api.computerAction({ action: "create", account: "SECOND" });
-    await api.computerAction({ action: "folder", account: "SECOND", folder: "projects/sample" });
+    const second = await api.computerAction({ action: "create", account: "SECOND" });
+    await api.computerAction({
+      action: "folder",
+      account: "SECOND",
+      folder: "projects/sample",
+      computerId: second.computer!.id,
+      folderRevision: second.folderRevision!,
+      folderId: second.folders![0]!.id,
+      previous: "work",
+    });
     const boxes = (await api.getComputers()).sandboxes!;
     expect(boxes.map((b) => [b.account, b.folder])).toEqual([
       ["PRIMARY", "work"],

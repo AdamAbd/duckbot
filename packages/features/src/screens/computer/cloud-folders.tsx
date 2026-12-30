@@ -30,17 +30,24 @@ export function CloudFolders({
 }) {
   const action = useComputerAction();
   const send = useOneClick(action);
-  const account = view.account ?? "PRIMARY";
-  const [previous, setPrevious] = useState<string | null>(null);
+  const target = {
+    account: view.account ?? "PRIMARY",
+    computerId: view.computer!.id,
+    folderRevision: view.folderRevision ?? 0,
+  };
+  const folderId = (path: string) => view.folders?.find((f) => f.path === path)?.id ?? path;
+  // A refresh while the dialog is open must not retarget an edit.
+  const [edit, setEdit] = useState<{ target: typeof target; previous: string; id: string } | null>(null);
+  const previous = edit?.previous ?? null;
   const [folder, setFolder] = useState("");
   const open = (path: string) => {
     action.reset();
-    setPrevious(path);
+    setEdit({ target, previous: path, id: folderId(path) });
     setFolder(path);
   };
   const close = () => {
     action.reset();
-    setPrevious(null);
+    setEdit(null);
   };
   const paths = [
     ...new Set([
@@ -58,8 +65,13 @@ export function CloudFolders({
           : null;
   const disabled = !folder || folder === previous || !!error || action.isPending;
   const save = () => {
-    if (disabled) return;
-    send(previous ? { action: "folder", account, folder, previous } : { action: "add-folder", account, folder }, close);
+    if (disabled || !edit) return;
+    send(
+      previous
+        ? { action: "folder", ...edit.target, folder, previous, folderId: edit.id }
+        : { action: "add-folder", ...edit.target, folder },
+      close,
+    );
   };
   return (
     <Box className="flex flex-col gap-2">
@@ -84,7 +96,7 @@ export function CloudFolders({
                 return {
                   ...folderRow({ path, name: path }, users, i === 0 ? "Working folder" : ""),
                   actions: users.length ? undefined : (
-                    <DropdownMenu>
+                    <DropdownMenu key={JSON.stringify([target.computerId, target.folderRevision, folderId(path)])}>
                       <DropdownMenuTrigger
                         render={
                           <Button
@@ -101,7 +113,9 @@ export function CloudFolders({
                         <DropdownMenuItem onSelect={() => open(path)}>Change folder</DropdownMenuItem>
                         <DropdownMenuItem
                           variant="destructive"
-                          onSelect={() => send({ action: "remove-folder", account, folder: path })}
+                          onSelect={() =>
+                            send({ action: "remove-folder", ...target, folder: path, folderId: folderId(path) })
+                          }
                         >
                           Remove folder
                         </DropdownMenuItem>
