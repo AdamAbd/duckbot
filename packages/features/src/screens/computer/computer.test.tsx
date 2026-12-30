@@ -684,7 +684,8 @@ describe("BotComputer (J8)", () => {
     );
   });
   it("selects a folder for the Coding Agent without changing Runs on", async () => {
-    const update = vi.fn(async () => ({}));
+    const settings = { execution: "desktop", desktopId: DESKTOP.id, brain: {} };
+    const update = vi.fn(async () => ({ ...settings, sandboxFolderIds: { SECOND: "b" } }));
     const box = {
       ...NO_COMPUTER,
       hasKey: true,
@@ -700,7 +701,7 @@ describe("BotComputer (J8)", () => {
       <Providers
         client={fakeClient({
           getComputers: async () => view([DESKTOP], box),
-          getBotSettings: async () => ({ execution: "desktop", desktopId: DESKTOP.id, brain: {} }),
+          getBotSettings: async () => settings,
           getModelSlots: async () => ({
             main: null,
             backup: null,
@@ -722,6 +723,7 @@ describe("BotComputer (J8)", () => {
         computerFolder: { account: "SECOND", folderId: "b", folder: "projects/shop" },
       }),
     );
+    expect(await screen.findByRole("radio", { name: "projects/shop", checked: true })).toBeTruthy();
   });
 
   it("shows Runs on and the folders from the Desktop allowlist", async () => {
