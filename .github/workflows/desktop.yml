@@ -63,7 +63,7 @@ jobs:
 
       # Unix-only Bridge tests (shell scripts, symlinks, process groups) are skipped on Windows.
       - name: Rust tests
-        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+        run: vp run desktop#rust:test
 
       - name: Windows code signing certificate (optional)
         if: runner.os == 'Windows' && env.HAS_WINDOWS_CERT == 'true'

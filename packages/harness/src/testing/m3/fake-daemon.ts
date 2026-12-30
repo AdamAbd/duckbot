@@ -16,7 +16,7 @@ import { FAKE_CLI_DIR } from "./fake-instabox";
 
 /**
  * Fake Desktop daemon (Node) speaking bridge-protocol.md v1, for unit tests and E2E. It is a
- * stand-in for the Rust daemon in `apps/desktop/src-tauri/src/bridge`, not a copy of it, but it
+ * stand-in for the Rust daemon in `packages/bridge/src`, not a copy of it, but it
  * follows that daemon's observable behavior (protocol Changes 2026-12-11):
  * - vendor invocations of `vendors.rs` (Claude stream-json in and out with `can_use_tool`
  *   control requests, Codex `exec --json ... -` with the prompt on stdin, `agy` stream-json);
@@ -545,7 +545,7 @@ export class FakeDaemon {
   }
 }
 
-/** Vendor invocation exactly as `apps/desktop/src-tauri/src/bridge/vendors.rs` builds it. */
+/** Vendor invocation exactly as `packages/bridge/src/vendors.rs` builds it. */
 export function desktopInvocation(
   agent: CodingAgent,
   prompt: string,

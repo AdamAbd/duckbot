@@ -290,10 +290,13 @@ async fn connects_again_after_a_login_with_a_locked_keychain() {
     assert!(desktop_id.is_some());
     assert!(until(T, || first.status().connection == Connection::Relay(ConnState::Online)).await);
 
+    let folder = first.folder_added(&fx.repo).unwrap();
+
     // The Desktop restarts. The first read of the Keychain fails.
     let second = start(1);
     second.resume().await;
     assert_eq!(second.status().desktop_id, desktop_id, "the Pairing stays");
+    assert_eq!(second.status().folders, vec![folder]);
     assert!(until(T, || second.status().connection == Connection::Relay(ConnState::Online)).await);
 }
 
@@ -302,7 +305,7 @@ async fn connects_again_after_a_login_with_a_locked_keychain() {
 async fn linux_upgrade_ignores_legacy_and_other_server_pairings() {
     let data = tempfile::tempdir().unwrap();
     let relay = FakeRelay::start(0).await.unwrap();
-    let other = data.path().join(crate::server::scope("https://other.example"));
+    let other = data.path().join(crate::server_scope("https://other.example"));
     std::fs::create_dir_all(&other).unwrap();
     for dir in [data.path(), other.as_path()] {
         std::fs::write(dir.join("bridge.json"), r#"{"desktopId":"dsk_0123456789abcdefghijklmnop"}"#).unwrap();

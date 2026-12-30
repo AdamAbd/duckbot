@@ -10,7 +10,7 @@ use base64::Engine;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use zeroize_shim::Zeroizing;
 
-use crate::token_store::{StoreError, TokenStore, KEYCHAIN_SERVICE};
+use crate::token_store::{StoreError, TokenStore};
 
 /// Keychain account for the device private key (same service as the session token).
 pub const DEVICE_KEY_ACCOUNT: &str = "device-key";
@@ -118,10 +118,6 @@ pub struct DeviceKeyStore {
 impl DeviceKeyStore {
     pub fn new(store: Box<dyn TokenStore>) -> Self {
         Self { store }
-    }
-
-    pub fn keychain() -> Self {
-        Self::new(Box::new(crate::token_store::KeyringTokenStore::new(KEYCHAIN_SERVICE, DEVICE_KEY_ACCOUNT)))
     }
 
     pub fn load(&self) -> Result<Option<DeviceKey>, KeyError> {

@@ -10,9 +10,10 @@ duckbot/
 │   ├── web/            TanStack Start on Cloudflare Workers
 │   │                   (SSR UI, HTTP/WebSocket API, Durable Object exports)
 │   ├── desktop/        Tauri 2 bundling the SPA build of apps/web (macOS first)
-│   │   └── src-tauri/  Embedded Rust daemon (tray, autostart, keyring, Coding Agent runner)
+│   │   └── src-tauri/  Tauri adapter, tray, autostart, and Keychain
 │   └── mobile/         Expo and Expo Router (Phase 2, Android first)
 ├── packages/
+│   ├── bridge/         Shared Rust crate for Pairing, folders, relay, and Coding Agent Runs
 │   ├── features/       Platform-neutral screens and flows (chat, desk, tasks, routines, settings)
 │   ├── ui/             One prop contract: name.web.tsx (shadcn) and name.native.tsx (RNR + Uniwind)
 │   ├── tokens/         theme.css: single source of colors, shadows, radii, and fonts
@@ -30,6 +31,7 @@ duckbot/
 ```mermaid
 flowchart TD
   web[apps/web] & desktop[apps/desktop] & mobile[apps/mobile] --> features
+  desktop --> bridge[packages/bridge]
   web --> harness
   features --> ui & data
   ui --> tokens

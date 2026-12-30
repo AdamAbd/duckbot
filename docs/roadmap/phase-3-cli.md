@@ -73,7 +73,7 @@ The rule for Desktops is in [bridge.md](../architecture/bridge.md) and [ADR 0012
 
 **Scope**
 
-- Move the Bridge daemon from `apps/desktop/src-tauri/src/bridge` to a shared Rust crate. Today only `mod.rs` uses Tauri. The Desktop app and the command line tool then use the same crate.
+- Use the shared Rust crate in `packages/bridge` for Desktop and the command line tool. The Desktop app keeps the Tauri adapter.
 - Keep the same Pairing code, Ed25519 key, closed command list, and relay. M38 adds no new relay command.
 - Read the computer name on each system. The current code reads it only on macOS.
 - Run as a service that starts with the system and connects again after a restart.

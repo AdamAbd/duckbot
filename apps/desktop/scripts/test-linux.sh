@@ -10,8 +10,8 @@ vp check apps/desktop
 echo "==> 2/6: vp test run apps/desktop"
 vp test run apps/desktop
 
-echo "==> 3/6: cargo test (apps/desktop/src-tauri)"
-cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+echo "==> 3/6: Rust tests (Bridge and Desktop)"
+vp run desktop#rust:test
 
 echo "==> 4/6: vp run desktop#build"
 vp run desktop#build

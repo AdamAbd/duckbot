@@ -557,6 +557,10 @@ mod tests {
 
     #[test]
     fn allowlist_round_trips_and_rejects_unknown() {
+        assert_eq!(
+            RelayCommand::ALL.map(RelayCommand::name),
+            ["agents.detect", "session.start", "session.input", "session.cancel", "projects.list"]
+        );
         for c in RelayCommand::ALL {
             assert_eq!(RelayCommand::parse(c.name()), Some(c));
         }
@@ -640,7 +644,7 @@ mod tests {
                 payload[k] = v.clone();
             }
             let s = SessionStart::parse(payload).unwrap();
-            crate::bridge::vendors::invocation(s.agent, &s).args
+            crate::vendors::invocation(s.agent, &s).args
         };
         let effort = |extra: Value| {
             let args = args("claude-code", extra);
@@ -673,7 +677,7 @@ mod tests {
         assert!(!s("claude-code", "interactive", "local_login")); // Injected credential.
         let local=SessionStart::parse(start(json!({"agent":"claude-code","mode":"interactive","auth":"local_login","secretEnv":{}}))).unwrap();
         assert!(local.auth_allowed());
-        let inv=crate::bridge::vendors::invocation(Agent::ClaudeCode,&local);
+        let inv=crate::vendors::invocation(Agent::ClaudeCode,&local);
         assert!(!inv.args.iter().any(|a|a=="--bare"));
         assert!(inv.args.iter().any(|a|a=="--permission-prompt-tool"));
         assert!(!s("codex", "scheduled", "local_login"));

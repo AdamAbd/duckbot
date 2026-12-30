@@ -14,7 +14,7 @@
     "app:build:windows": "tauri build --bundles nsis,msi",
     "app:build:linux": "tauri build --bundles deb,rpm,appimage",
     "rust:check": "cargo check --manifest-path src-tauri/Cargo.toml",
-    "rust:test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "rust:test": "cargo test --locked --manifest-path src-tauri/Cargo.toml -p duckbot-bridge -p duckbot-desktop",
     "e2e:linux": "vp test run --config vitest.e2e.config.ts",
     "test:linux": "bash scripts/test-linux.sh",
     "typecheck": "tsc --noEmit -p ."

@@ -201,7 +201,7 @@ impl Runner {
 
     pub fn for_server(locator: AgentLocator, folders: Arc<FolderAllowlist>, sink: Sink, origin: &str) -> Arc<Self> {
         Arc::new(Self {
-            server_scope: crate::server::scope(origin),
+            server_scope: crate::server_scope(origin),
             locator,
             folders,
             sink,
@@ -907,8 +907,8 @@ impl Runner {
 #[cfg(all(test, unix))]
 pub(crate) mod tests {
     use super::*;
-    use crate::bridge::agents::tests::write_script;
-    use crate::bridge::worktree::tests::init_repo;
+    use crate::agents::tests::write_script;
+    use crate::worktree::tests::init_repo;
 
     /// Fake `claude`: answers `--version`/`auth status`, then speaks stream-json: one text line,
     /// one permission request, waits for the decision on stdin, reports it, ends the turn and
@@ -1208,8 +1208,8 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"canary-rep
     async fn private_chat_rejects_links_to_another_server_and_keeps_the_allowlist_empty() {
         let fx = fixture();
         let servers = fx.repo.join(".duckbot/bots/servers");
-        let first = servers.join(crate::server::scope("https://first.example"));
-        let second = servers.join(crate::server::scope("https://second.example"));
+        let first = servers.join(crate::server_scope("https://first.example"));
+        let second = servers.join(crate::server_scope("https://second.example"));
         std::fs::create_dir_all(&first).unwrap();
         std::os::unix::fs::symlink(&first, &second).unwrap();
         let (sink, _) = collect();
@@ -1278,7 +1278,7 @@ cat >/dev/null
         );
         assert!(!format!("{seen:?}").contains("private-account"));
         let bots = fx.repo.join(".duckbot/bots");
-        let scope = crate::server::scope("https://first.example");
+        let scope = crate::server_scope("https://first.example");
         let root = if cfg!(target_os = "linux") { bots.join("servers").join(scope) } else { bots };
         assert!(root.join("a".repeat(64)).is_dir());
     }

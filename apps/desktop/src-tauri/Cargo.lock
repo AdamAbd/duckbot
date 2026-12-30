@@ -1023,15 +1023,32 @@ dependencies = [
 ]
 
 [[package]]
-name = "duckbot-desktop"
+name = "duckbot-bridge"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
  "futures-util",
  "getrandom 0.3.4",
- "keyring",
  "libc",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "url",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "duckbot-desktop"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "duckbot-bridge",
+ "keyring",
  "mac-notification-sys",
  "objc2",
  "objc2-foundation",
@@ -1039,7 +1056,6 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
@@ -1050,10 +1066,8 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tempfile",
  "tokio",
- "tokio-tungstenite",
  "url",
  "windows-registry",
- "zbus 5.19.0",
 ]
 
 [[package]]
