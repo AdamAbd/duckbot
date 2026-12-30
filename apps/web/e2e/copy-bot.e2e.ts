@@ -197,7 +197,11 @@ it("copies only the reviewed version and asks before using the recipient's App A
     expect(secondCopy.id).toBe(first.id);
     const literalName = "![picture](/copy-fixture.png)";
     await api.updateBot(first.slug, { name: literalName });
-    await page.go("/chat/" + first.slug);
+    // Desktop keeps the list from before the two API requests. Reopen the copy through its link.
+    await page.go("/share/" + again.link.id);
+    await click("Add Bot");
+    await wait("Add Invoice Helper?");
+    await click("Add Bot");
     await wait("Hi! I’m " + literalName);
     expect(await page.js(`document.querySelectorAll('img[src$="copy-fixture.png"]').length`)).toBe(0);
     expect((await maker.api.getShare(bot))?.copies).toBe(1);
