@@ -295,6 +295,9 @@ export const auth = {
   get api() {
     return getAuth().api;
   },
+  get options() {
+    return getAuth().options;
+  },
   get handler() {
     return getAuth().handler;
   },
