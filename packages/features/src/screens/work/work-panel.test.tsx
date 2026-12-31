@@ -265,6 +265,7 @@ it("shows today in the zone of the User, and loads one earlier day at a time", a
   open(`${CHAT}?panel=work`, { activityLog });
   const view = within(await panel());
   expect((await view.findByText("Needs your Approval")).className).toContain("text-warning");
+  expect(view.getByText("Worked with Codex").className).toContain("font-semibold");
   expect(view.getByText("Done").className).not.toContain("text-warning");
   expect(view.getByText("01:05")).toBeTruthy();
   expect(new Set(activityLog.mock.calls.map(([, q]) => q.day))).toEqual(new Set([TODAY]));

@@ -311,7 +311,11 @@ function Activity({ bot, botName }: Pick<WorkPanelProps, "bot" | "botName">) {
                 key={e.id}
                 kind={e.kind}
                 time={hm(e.createdAt, timeZone)}
-                title={e.summary}
+                title={
+                  <Text as="span" className="font-semibold">
+                    {e.summary}
+                  </Text>
+                }
                 detail={e.detail}
                 waiting={e.waiting}
               />

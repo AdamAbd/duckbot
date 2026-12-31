@@ -14,7 +14,7 @@ export type ActivityLogKind =
 export interface ActivityLogRowProps {
   kind: ActivityLogKind;
   time: string;
-  title: string;
+  title: React.ReactNode;
   /** For example `Approved`. */
   detail?: string;
   /** The entry needs the User: the detail is orange. */
