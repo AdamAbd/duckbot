@@ -242,12 +242,13 @@ Spawn rules for the daemon:
 
 - Official, unmodified binaries only. Child processes get a clean environment (`PATH`, `HOME`, `LANG`, `TMPDIR`, plus `secretEnv`). They do not inherit the User shell environment.
 - Vendor sandbox on: Claude Code `claude -p --bare --output-format stream-json --verbose --permission-mode default` (prompts go to `session.permission`); Codex uses `codex app-server`. Antigravity uses `agy acp --sandbox`.
+- On Linux and macOS, each server has separate worktrees and Git hooks. The repository still shares branch names.
 - One active Run for each worktree. Maximum 3 active Runs for each Desktop; more gives `session_busy`.
 
 Result payload:
 
 ```json
-{ "runId": "run_…", "worktree": "/Users/me/code/app/.duckbot/worktrees/run_…", "branch": "duckbot/run_…" }
+{ "runId": "run_…", "worktree": "/Users/me/code/app/.duckbot/servers/…/worktrees/run_…", "branch": "duckbot/run_…" }
 ```
 
 Errors: `invalid_payload`, `folder_not_allowed`, `agent_not_installed`, `agent_not_signed_in`, `auth_not_allowed`, `not_a_git_repo`, `session_busy`, `internal`.

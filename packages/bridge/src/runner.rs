@@ -369,7 +369,7 @@ impl Runner {
                 .map_err(|_| BridgeError::new(ErrorCode::NotAGitRepo, "Choose a Git repository to edit code."))?;
             self.folders.resolve(&root.to_string_lossy()).map_err(|_| not_allowed())?;
             let wt = git
-                .create(&root, &start.run_id, &start.branch, &start.base_ref)
+                .create(&root, &self.server_scope, &start.run_id, &start.branch, &start.base_ref)
                 .await
                 .map_err(|e| match e {
                     super::worktree::GitError::Failed("branch is the default branch") => {
@@ -1027,7 +1027,9 @@ while true; do sleep 1; done
         let runner = Runner::new(fx.locator.clone(), fx.folders.clone(), sink);
         let result = runner.start(start_payload("run_s1", "claude-code", &fx.repo)).await.unwrap();
         assert_eq!(result["branch"], "duckbot/run_s1");
-        assert!(result["worktree"].as_str().unwrap().contains(".duckbot/worktrees/run_s1"));
+        let tree = PathBuf::from(result["worktree"].as_str().unwrap());
+        assert!(tree.ends_with("worktrees/run_s1"));
+        assert!(tree.is_dir());
         assert_eq!(runner.list().len(), 1);
 
         let perm = wait_for(&seen, |(n, _)| n == "session.permission").await;
@@ -1073,7 +1075,7 @@ while true; do sleep 1; done
         assert!(!serde_json::to_string(&events).unwrap().contains("sk-test-secret"));
         assert!(runner.list().is_empty());
         // Clean worktree removed after the Run; the branch stays.
-        assert!(!fx.repo.join(".duckbot/worktrees/run_s1").exists());
+        assert!(!tree.exists());
     }
 
     /// Fake `claude` that answers one prompt, then runs `$on_usage` for `/usage`. It writes each
@@ -1203,7 +1205,35 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"canary-rep
         assert!(!seen.lock().unwrap().iter().any(|(n, _)| n == "usage.snapshot"));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[tokio::test]
+    async fn same_run_id_on_two_servers_keeps_project_worktrees_and_hooks_separate() {
+        let fx = fixture();
+        write_script(&fx.bin, "claude", &format!("git config core.hooksPath > hook-path\n{FAKE_CLAUDE}"));
+        let start = |origin, branch: &str| {
+            let (sink, seen) = collect();
+            let runner = Runner::for_server(fx.locator.clone(), fx.folders.clone(), sink, origin);
+            let mut req = start_payload("run_shared", "claude-code", &fx.repo);
+            req.branch = branch.to_string();
+            async move {
+                let result = runner.start(req).await.unwrap();
+                wait_for(&seen, |(name, _)| name == "session.permission").await;
+                let tree = PathBuf::from(result["worktree"].as_str().unwrap());
+                let hooks = std::fs::read_to_string(tree.join("hook-path")).unwrap();
+                (runner, tree, PathBuf::from(hooks.trim()))
+            }
+        };
+        let (first, a, hook_a) = start("https://first.example", "duckbot/first").await;
+        let (second, b, hook_b) = start("https://second.example", "duckbot/second").await;
+        assert_ne!(a, b);
+        assert_ne!(hook_a, hook_b);
+        assert!(hook_a.join("pre-push").is_file());
+        assert!(hook_b.join("pre-push").is_file());
+        first.stop_all(CancelReason::PauseAll).await;
+        second.stop_all(CancelReason::PauseAll).await;
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tokio::test]
     async fn private_chat_rejects_links_to_another_server_and_keeps_the_allowlist_empty() {
         let fx = fixture();
@@ -1279,7 +1309,7 @@ cat >/dev/null
         assert!(!format!("{seen:?}").contains("private-account"));
         let bots = fx.repo.join(".duckbot/bots");
         let scope = crate::server_scope("https://first.example");
-        let root = if cfg!(target_os = "linux") { bots.join("servers").join(scope) } else { bots };
+        let root = if cfg!(any(target_os = "linux", target_os = "macos")) { bots.join("servers").join(scope) } else { bots };
         assert!(root.join("a".repeat(64)).is_dir());
     }
 
@@ -1365,7 +1395,11 @@ sleep 600
         assert_eq!(runner.remove_folder(&folder.id), Ok(true));
         assert!(runner.stoppable_run_ids().is_empty());
         assert!(!started.exists(), "the Coding Agent started after Stop");
-        assert!(!fx.repo.join(".duckbot/worktrees/run_early").exists());
+        let mut base = fx.repo.join(".duckbot");
+        if !runner.server_scope.is_empty() {
+            base = base.join("servers").join(&runner.server_scope);
+        }
+        assert!(!base.join("worktrees/run_early").exists());
     }
 
     /// EG-09: Stop between the spawn and the registration kills the new process.

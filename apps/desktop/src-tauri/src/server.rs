@@ -10,7 +10,14 @@ pub fn store(origin: &str, account: &str) -> KeyringTokenStore {
     KeyringTokenStore::new(crate::token_store::KEYCHAIN_SERVICE, format!("{account}{}", scope(origin)))
 }
 
+fn mac_config_file(home: PathBuf) -> Option<PathBuf> {
+    home.is_absolute().then(|| home.join("Library/Application Support/app.duckbot.desktop/server"))
+}
+
 fn config_file() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        return mac_config_file(std::env::home_dir()?);
+    }
     if !cfg!(target_os = "linux") {
         return None;
     }
@@ -28,8 +35,7 @@ pub fn saved() -> Option<String> {
 
 fn checked_origin(value: &str) -> Option<String> {
     let origin = urls::normalize_api_url(value)?;
-    // URL permits wildcards and semicolons in hosts. Neither belongs in a CSP origin.
-    (value == origin && origin.bytes().all(|c| c.is_ascii_alphanumeric() || b":/.-[]".contains(&c))).then_some(origin)
+    (value == origin).then_some(origin)
 }
 
 pub fn restrict(csp: &mut tauri::utils::config::Csp, origin: &str) {
@@ -147,7 +153,18 @@ pub async fn use_server<R: Runtime>(
 mod tests {
     use super::*;
 
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
+    #[test]
+    fn mac_server_settings_stay_in_the_current_account() {
+        let home = PathBuf::from("/Users/test");
+        assert_eq!(
+            mac_config_file(home.clone()),
+            Some(home.join("Library/Application Support/app.duckbot.desktop/server"))
+        );
+        assert_eq!(mac_config_file(PathBuf::from("relative")), None);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn isolate_pairing_and_credentials_by_origin() {
         assert_ne!(scope("https://a.example"), scope("https://b.example"));

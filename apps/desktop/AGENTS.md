@@ -12,8 +12,8 @@ Tauri 2 Desktop for macOS, Windows, and Linux (M8). It bundles the static SPA of
 | `src/desktop-effects.tsx` | OAuth deep links (`duckbot://auth/callback`, `duckbot://mcp/callback`) and tray `Pause all Runs` result toast |
 | `src/platform/` | Tauri implementation of `Platform` (types from `@duckbot/data`): Keychain token store, notifications, deep links, open external, app info, launch at login, `bridge` |
 | `src/auth/desktop-oauth.ts` | OAuth callback parser and `OAuthStates` (accept a callback only for a state this app opened, once, 10 minutes) |
-| `src/server-picker.tsx`, `src-tauri/src/server.rs` | Linux checks the server without credentials. A confirmed server takes priority over launch settings. |
-| `src/config.ts` | API origin: `DUCKBOT_API_URL` (runtime) > `VITE_DUCKBOT_API_URL` (build) > default |
+| `src/server-picker.tsx`, `src-tauri/src/server.rs` | Linux and macOS check the server without credentials. A confirmed server takes priority over launch settings. |
+| `src/config.ts` | The saved server on Linux and macOS takes priority over `DUCKBOT_API_URL`, then `VITE_DUCKBOT_API_URL`, then the default. |
 | `src-tauri/src/commands.rs` | Every Tauri command the WebView can call |
 | `src-tauri/src/autostart.rs` | `Open at login`: the real state in the system (`on`, `off`, or `blocked`) and its settings page |
 | `src-tauri/src/microphone.rs` | Speak to type: permits only the microphone in the WebView, and its settings page |
@@ -32,7 +32,7 @@ Desktop screens come from `@duckbot/features`: Settings > Computers (`ComputersS
 ## Rules
 
 - Bundle the static SPA. Never load a remote URL into the WebView. Remote content must never get IPC.
-- Get data only through `@duckbot/data` with bearer auth. Store the token only in the OS Keychain (service `app.duckbot.desktop`, account `session-token`). Never use cookies.
+- Get data only through `@duckbot/data` with bearer auth. Store the token only in the OS Keychain under `app.duckbot.desktop`. Use `server::store` to scope the account to the server. Never use cookies.
 - Open the chat WebSocket with a single-use ticket (`POST /api/bots/:bot/ws-ticket`).
 - Never import `@duckbot/harness`, `@duckbot/db`, or `cloudflare:*`. `scripts/dependency-rules.test.ts` enforces this.
 - Allow only an explicit list of commands. A new command must go in four places: `src-tauri/build.rs`, `src-tauri/capabilities/main.json`, `generate_handler!` in `src-tauri/src/lib.rs`, and `src/platform/commands.ts`. `src/platform/commands.test.ts` checks this.
@@ -70,7 +70,7 @@ Build flags (test only, never in the default build): `VITE_DUCKBOT_AUTH_PROVIDER
 Real relay proof: run a dev server with fakes (`apps/web/e2e/servers.ts` `startServers`, own port), launch with `DUCKBOT_API_URL=http://localhost:<port> DUCKBOT_BRIDGE_AGENT_PATH=packages/harness/src/testing/fake-cli`, sign in, Settings > Computers > `Pair a Desktop` > `Pair`, then `Add folder` (temp git repo only). `Use a code` on the same screen shows the 8-character fallback code to enter on web (`?settings=computers&pair=desktop`).
 
 - A succeeded Run commits work the agent left uncommitted (`Duck Bot Run <runId>`, user git identity, else `Duck Bot`) on its `duckbot/run_*` branch; the worktree is removed only when clean.
-- Keychain commands are `async` (off the main thread). Each unsigned rebuild gets a new signature, so macOS asks again for the old Keychain items: delete the app's own items (`security delete-generic-password -s app.duckbot.desktop -a session-token|device-key`) before launching a new local build. Never read them with `security -w` (it prompts too).
+- Keychain commands must run off the main thread. Use a separate test account for unsigned macOS builds. Never read or delete User credentials.
 
 Bridge proof with the fake relay: start the fake relay, build with `VITE_DUCKBOT_BRIDGE_DEBUG=1`, launch with `DUCKBOT_API_URL=http://127.0.0.1:8787 DUCKBOT_BRIDGE_AGENT_PATH=<folder with fake claude/codex/agy>`, pair with the code (`curl -d '{"code":"…"}' 127.0.0.1:8787/fake/confirm`), add a temp git repo with the picker, then `POST /fake/command {"name":"session.start","payload":{…}}`. `DUCKBOT_BRIDGE_AGENT_PATH` folders are searched before `PATH`.
 

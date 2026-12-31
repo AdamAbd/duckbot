@@ -75,7 +75,7 @@ export function ServerPicker({ current, disabled }: { current: string; disabled:
     }
   }
 
-  if (/Macintosh|Windows/.test(navigator.userAgent)) return null;
+  if (/Windows/.test(navigator.userAgent)) return null;
   return (
     <>
       <button

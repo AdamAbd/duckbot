@@ -16,7 +16,9 @@ pub fn normalize_api_url(value: &str) -> Option<String> {
         return None;
     }
     let ok = url.scheme() == "https" || (url.scheme() == "http" && is_loopback(&url));
-    ok.then(|| url.origin().ascii_serialization())
+    // Every launch or saved origin must also be a single literal CSP source.
+    let origin = url.origin().ascii_serialization();
+    (ok && origin.bytes().all(|c| c.is_ascii_alphanumeric() || b":/.-[]".contains(&c))).then_some(origin)
 }
 
 /// Links the app may open in the system browser: `https:`, or `http:` on loopback (local OAuth).
@@ -41,6 +43,13 @@ pub fn is_allowed_deep_link(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_origin_must_be_safe_for_the_desktop_policy() {
+        for value in ["https://*.example", "https://a;foo"] {
+            assert!(normalize_api_url(value).is_none());
+        }
+    }
 
     #[test]
     fn api_url_rules() {
