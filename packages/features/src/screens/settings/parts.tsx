@@ -324,6 +324,7 @@ export function TextField({
 
 /** Confirm an action that deletes, removes or disconnects something. Its button is red. */
 export function ConfirmDialog({
+  wide = false,
   open,
   onOpenChange,
   title,
@@ -335,6 +336,7 @@ export function ConfirmDialog({
   error,
   onConfirm,
 }: {
+  wide?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
@@ -350,6 +352,7 @@ export function ConfirmDialog({
 }) {
   return (
     <ActionDialog
+      wide={wide}
       danger
       open={open}
       onOpenChange={onOpenChange}

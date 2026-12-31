@@ -111,6 +111,7 @@ export function NewDialog({ kind }: { kind: NewKind }) {
 
   return (
     <ActionDialog
+      wide={kind !== "bot"}
       open
       onOpenChange={(open) => (open ? undefined : close())}
       title={text.title}

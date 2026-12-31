@@ -123,6 +123,7 @@ export function SurfaceMenu({
         </Field>
       </ActionDialog>
       <ConfirmDialog
+        wide
         open={deleting}
         onOpenChange={setDeleting}
         title={`Delete ${kind === "Channel" ? "#" : ""}${name}?`}

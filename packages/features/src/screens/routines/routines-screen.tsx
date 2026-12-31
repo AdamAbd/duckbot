@@ -30,7 +30,6 @@ import {
   EmptyMedia,
   EmptyTitle,
   Icon,
-  ListSection,
   NowLine,
   PageContent,
   Spinner,
@@ -485,6 +484,7 @@ function RoutineDetails({ id, bot, detail }: { id: string; bot: string; detail: 
       : null;
   return (
     <ActionDialog
+      wide
       open
       onOpenChange={(open) => (!open ? close() : undefined)}
       title={r?.title ?? "Routine"}
@@ -530,20 +530,11 @@ function RoutineDetails({ id, bot, detail }: { id: string; bot: string; detail: 
               ) : null}
             </Box>
           ) : null}
-          <ListSection
-            items={[
-              {
-                id: "next",
-                title: "Next Run",
-                description: r.status === "paused" ? "Paused" : r.nextRunAt ? local(r.nextRunAt) : "None",
-              },
-              {
-                id: "last",
-                title: "Last Run",
-                description: last ? `${local(last.at)} · ${RUN_RESULTS[last.status]}` : "None yet",
-              },
-            ]}
+          <RunTime
+            label="Next Run"
+            value={r.status === "paused" ? "Paused" : r.nextRunAt ? local(r.nextRunAt) : "None"}
           />
+          <RunTime label="Last Run" value={last ? `${local(last.at)} · ${RUN_RESULTS[last.status]}` : "None yet"} />
           {problem ? (
             <Alert>
               <AlertDescription>{problem}</AlertDescription>
@@ -552,5 +543,14 @@ function RoutineDetails({ id, bot, detail }: { id: string; bot: string; detail: 
         </>
       )}
     </ActionDialog>
+  );
+}
+
+function RunTime({ label, value }: { label: string; value: string }) {
+  return (
+    <Box className="flex flex-row items-start justify-between gap-3">
+      <Text className="shrink-0 text-sm text-muted-foreground">{label}</Text>
+      <Text className="min-w-0 shrink text-right text-sm">{value}</Text>
+    </Box>
   );
 }
