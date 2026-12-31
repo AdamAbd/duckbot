@@ -1,14 +1,21 @@
-import { View } from "react-native";
-import { RightPanel } from "../shell/app-shell.native";
+import { ScrollView, View } from "react-native";
+import { cn } from "../../lib/rn";
+import { TopBar } from "../shell/top-bar.native";
 import type { ThreadPanelProps } from "./thread-panel.types";
 
 /** Mobile: the Thread opens as a full screen (L7) with the reply Composer at the bottom. */
-export function ThreadPanel({ channel, onClose, children, composer, className }: ThreadPanelProps) {
+export function ThreadPanel({ channel, onClose, actions, children, composer, className }: ThreadPanelProps) {
   return (
-    <RightPanel title="Thread" description={channel} onClose={onClose} footer={composer} className={className}>
-      <View className="px-4 py-2">
-        <View className="w-full max-w-mobile-content flex-col gap-4 self-center">{children}</View>
-      </View>
-    </RightPanel>
+    <View className={cn("flex-1 bg-background", className)}>
+      <TopBar identity={{ name: "Thread", detail: channel.replace(/^#/, "") }} onBack={onClose} actions={actions} />
+      <ScrollView
+        className="min-h-0 flex-1"
+        contentContainerClassName="grow px-4 py-4"
+        keyboardShouldPersistTaps="handled"
+      >
+        <View className="w-full max-w-mobile-content grow justify-end gap-4 self-center">{children}</View>
+      </ScrollView>
+      {composer ? <View className="px-4 pt-2 pb-4">{composer}</View> : null}
+    </View>
   );
 }
