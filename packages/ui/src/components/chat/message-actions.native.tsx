@@ -250,7 +250,8 @@ export function MessageActions({
               ) : (
                 <View
                   className="overflow-hidden rounded-bubble"
-                  style={{ width: rect.width, maxHeight: LIFTED_HEIGHT }}
+                  // The modal rounds text bounds again. Leave one dp so the last word stays on its line.
+                  style={{ width: Math.ceil(rect.width) + 1, maxHeight: LIFTED_HEIGHT }}
                 >
                   {children}
                 </View>
