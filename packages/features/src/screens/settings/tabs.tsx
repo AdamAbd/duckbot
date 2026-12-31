@@ -9,10 +9,8 @@ import {
   type ModelVendor,
   type SecretMetadata,
   type Skill,
-  type SkillReview,
   UNPROVEN_SLOTS,
 } from "@duckbot/domain";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
   Blocks,
@@ -43,15 +41,7 @@ import { AddMcpPage, McpReviewPage } from "./pages/mcp";
 import { ModelsBar, ModelsPage } from "./pages/models";
 import { NotificationsPage } from "./pages/notifications";
 import { ProviderBar, ProviderPage } from "./pages/provider";
-import {
-  MakeSkillPage,
-  UploadSkillPage,
-  AddSkillPage,
-  SkillPage,
-  SkillReviewPage,
-  SkillsPage,
-  skillReviewKey,
-} from "./pages/skills";
+import { MakeSkillPage, UploadSkillPage, AddSkillPage, SkillPage, SkillReviewPage, SkillsPage } from "./pages/skills";
 import { SignInMethodsPage } from "./pages/sign-in-methods";
 import { UsagePage } from "./pages/usage";
 import { VaultPage } from "./pages/vault";
@@ -152,11 +142,6 @@ function SkillsList({ params, open }: SettingsPageProps) {
       onReviewUpdate={(skill) => open({ skill, review: "update" })}
     />
   );
-}
-
-function SkillReviewTitle({ params }: { params: SettingsParams }) {
-  const slug = params["skill"] ?? params["review"]!;
-  return useQueryClient().getQueryData<SkillReview>(skillReviewKey(slug))?.name ?? "Review";
 }
 
 const PairDescription = () =>
@@ -315,13 +300,14 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     icon: Bot,
     description: "Find your Bots and open a chat.",
     pages: [
-      { title: "Your Bots", reads: ["q"], Page: YourBotsPage, BottomBar: BotsBar },
-      { when: { sharedBot: true }, title: "Bots", Page: SharedBotPreview },
+      { title: "Your Bots", narrowTitle: "below", reads: ["q"], Page: YourBotsPage, BottomBar: BotsBar },
+      { when: { sharedBot: true }, title: "Bots", narrowTitle: "content", Page: SharedBotPreview },
       {
         when: { bot: true },
         title: "Your Bots",
         reads: ["q", "delete", "share"],
         back: ({ q }) => ({ q: q ?? "" }),
+        narrowTitle: "content",
         Page: YourBotPage,
       },
     ],
@@ -491,9 +477,10 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     icon: BookOpen,
     useStatus: useSkillsStatus,
     pages: [
-      { reads: ["q"], fill: true, Page: SkillsList },
+      { reads: ["q"], narrowTitle: "below", fill: true, Page: SkillsList },
       {
         when: { add: "catalog", review: true },
+        narrowTitle: "content",
         reads: ["show", "q"],
         back: ({ show, q }) => ({ show: show ?? "", q: q ?? "" }),
         Page: ({ params, open }) => (
@@ -505,15 +492,22 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         ),
       },
       {
+        when: { show: "installed" },
+        narrowTitle: "below",
+        reads: ["q"],
+        fill: true,
+        Page: SkillsList,
+      },
+      {
         when: { show: true },
+        narrowTitle: "content",
         reads: ["q"],
         fill: true,
         Page: SkillsList,
       },
       {
         when: { skill: true, review: "update" },
-        title: SkillReviewTitle,
-        description: "Check what changed before you update it.",
+        narrowTitle: "content",
         back: ({ skill }) => ({ skill: skill! }),
         Page: ({ params, open }) => (
           <SkillReviewPage
@@ -525,6 +519,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       },
       {
         when: { skill: true },
+        narrowTitle: "content",
         Page: ({ params, open }) => (
           <SkillPage
             key={params["skill"]}
@@ -536,8 +531,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       },
       {
         when: { add: "skill", review: true },
-        title: SkillReviewTitle,
-        description: "Check what it reads, changes and runs before you install it.",
+        narrowTitle: "content",
         back: { add: "skill" },
         Page: ({ params, open }) => (
           <SkillReviewPage
@@ -549,7 +543,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       },
       {
         when: { add: "make", review: true },
-        title: SkillReviewTitle,
+        narrowTitle: "content",
         back: { add: "make" },
         Page: ({ params, open }) => (
           <SkillReviewPage
@@ -568,6 +562,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       },
       {
         when: { add: "upload", review: true },
+        narrowTitle: "content",
         back: { add: "upload" },
         Page: ({ params, open }) => (
           <SkillReviewPage
@@ -580,6 +575,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       },
       {
         when: { add: "upload" },
+        narrowTitle: "content",
         Page: ({ open }) => <UploadSkillPage onReview={(review) => open({ add: "upload", review })} />,
       },
       {

@@ -254,6 +254,7 @@ export function SettingsModal({
   tab,
   onTabChange,
   title,
+  narrowTitle,
   description,
   pageKey = tab,
   onBack,
@@ -380,14 +381,29 @@ export function SettingsModal({
                   <ChevronLeft />
                 </Button>
               ) : null}
-              <DialogTitle className="min-w-0 flex-1 truncate font-semibold max-md:text-center">
-                {title ?? current?.label ?? "Settings"}
-              </DialogTitle>
+              {narrow && narrowTitle ? <span className="flex-1" /> : null}
+              {narrow && narrowTitle === "below" ? null : (
+                <DialogTitle
+                  className={
+                    narrow && narrowTitle === "content"
+                      ? "sr-only"
+                      : "min-w-0 flex-1 truncate font-semibold max-md:text-center"
+                  }
+                  role={narrow && narrowTitle === "content" ? "presentation" : undefined}
+                >
+                  {title ?? current?.label ?? "Settings"}
+                </DialogTitle>
+              )}
               {action ? (
                 <Button
                   variant={actionVariant === "icon" ? "ghost" : actionVariant}
                   size={actionVariant === "icon" ? "icon-sm" : "sm"}
                   {...(actionVariant === "icon" ? { "aria-label": action.label } : {})}
+                  className={
+                    narrow
+                      ? "relative after:absolute after:-inset-y-2 after:inset-x-0 after:min-w-11 after:justify-self-center"
+                      : undefined
+                  }
                   onClick={action.onAction}
                   disabled={action.disabled}
                   loading={action.loading}
@@ -405,6 +421,9 @@ export function SettingsModal({
                 </DialogClose>
               )}
             </header>
+            {narrow && narrowTitle === "below" ? (
+              <DialogTitle className="px-4 pb-4 text-2xl! font-semibold">{title ?? current?.label}</DialogTitle>
+            ) : null}
             {/* `relative` keeps hidden inputs and screen reader text in this scroll area. Else a link to a section scrolls the window. */}
             <div
               key={pageKey}

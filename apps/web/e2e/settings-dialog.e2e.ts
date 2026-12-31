@@ -250,6 +250,15 @@ it("fills a narrow window with the list or one page, and moves the focus with th
   seen("Add a skill", "Back");
   b.press("Enter");
   b.waitFor(`${heading} === "Skills"`);
+  expect(
+    b.js(`(() => {
+    const page = ${SETTINGS};
+    const title = page.querySelector("h2");
+    const back = page.querySelector("button[aria-label=Back]").getBoundingClientRect();
+    return [page.querySelectorAll("h2").length, getComputedStyle(title).fontSize,
+      title.getBoundingClientRect().top >= back.bottom, back.width, back.height];
+  })()`),
+  ).toEqual([1, "24px", true, 44, 44]);
   b.clickButton("Back");
   b.waitFor(`${heading} === "Settings"`);
   b.viewport(1440, 900);
