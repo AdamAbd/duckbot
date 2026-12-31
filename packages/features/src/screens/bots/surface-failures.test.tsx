@@ -468,6 +468,7 @@ describe.each(ALL)("load states (%s)", (place) => {
       load().mockRejectedValueOnce(error);
       open(place);
       const retry = await screen.findByRole("button", { name: "Retry" });
+      expect(screen.getByText(/^Could not load this /).classList.contains("font-semibold")).toBe(true);
       expect(screen.queryByText(gone)).toBeNull();
       fireEvent.click(retry);
       expect(await screen.findByText(saved)).toBeTruthy();
