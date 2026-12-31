@@ -250,6 +250,8 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     await click("Weekly Review");
     await until(page, 'document.body.innerText.includes("A new version is out")');
     expect(await page.js('document.querySelector("button[name=publish]").disabled')).toBe(true);
+    expect(await page.js('document.body.innerText.includes("Stopped for everyone")')).toBe(true);
+    expect(await page.js('document.body.innerText.includes("Unsafe file access")')).toBe(true);
     await capture("version-ready");
     await click("Review");
     await until(page, 'document.body.innerText.includes("What changed")');

@@ -168,13 +168,17 @@ export function SkillEditor({
         </p>
       ) : null}
       {requiresPass ? (
-        <Card className="gap-1 p-4">
-          <strong>Stopped by Duck Bot</strong>
-          <p className="wrap-anywhere">{entry.stopReason ?? previous?.stopReason}</p>
-          <p>
-            All checks must pass.{" "}
-            {stopped ? "Turn on allows Users to use the Skill again." : "Only the new version can run."}
-          </p>
+        <Card className="flex-row items-center gap-3 px-4 py-3">
+          <TriangleAlert size={16} className="shrink-0 text-warning" />
+          <div>
+            <strong className="font-medium text-warning">Stopped for everyone</strong>
+            <p className="wrap-anywhere">{entry.stopReason ?? previous?.stopReason}</p>
+            <p>
+              {stopped
+                ? "You can turn it on after all checks pass."
+                : "All checks must pass. Only the new version can run."}
+            </p>
+          </div>
         </Card>
       ) : null}
       {comparison.isError ? <p className="text-warning">Could not compare the files. Open this Skill again.</p> : null}
