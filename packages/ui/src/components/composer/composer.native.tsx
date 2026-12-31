@@ -89,6 +89,7 @@ export function Composer({
   className,
 }: ComposerProps) {
   const editor = React.useRef<ComposerEditorRef>(null);
+  const fallbackInput = React.useRef<React.ComponentRef<typeof TextInput>>(null);
   const [adding, setAdding] = React.useState(false);
   const [ready, setReady] = React.useState(false);
   const readyOnce = React.useRef(false);
@@ -219,7 +220,7 @@ export function Composer({
   React.useEffect(() => {
     if (shownQuote.current === quote) return;
     shownQuote.current = quote;
-    if (quote) editor.current?.focus();
+    if (quote) (fallbackInput.current ?? editor.current)?.focus();
   }, [quote]);
   return (
     <View
@@ -294,6 +295,7 @@ export function Composer({
             <View className="min-w-0 flex-1 justify-center" style={useFallback ? undefined : { height }}>
               {useFallback ? (
                 <TextInput
+                  ref={fallbackInput}
                   value={text}
                   onChangeText={(value) => {
                     onePress.edited();
