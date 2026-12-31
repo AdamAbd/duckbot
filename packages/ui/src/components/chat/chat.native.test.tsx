@@ -472,5 +472,5 @@ it("frames the request and puts the status beside the title before the input val
   );
   const frame = container.querySelector(".bg-subtle");
   expect(frame?.textContent).toContain("Send replyNeeds your Approval");
-  expect(frame?.querySelector(".bg-card")?.textContent).toBe("Subject: Launch");
+  expect(frame?.querySelector(".bg-raised")?.textContent).toBe("Subject: Launch");
 });

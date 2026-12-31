@@ -37,7 +37,7 @@ export function ApprovalPending({ detail, className }: ApprovalPendingProps) {
 export function ApprovalDetails({ details }: ApprovalDetailsProps) {
   if (details.length === 0) return null;
   return (
-    <div className="flex flex-col gap-1 rounded-surface border border-border bg-card p-3 shadow-solid-raised">
+    <div className="flex flex-col gap-1 rounded-surface border border-border bg-raised p-3 shadow-solid-raised">
       {details.map((d, i) =>
         d.code ? (
           <div key={`${i}:${d.label}`} className="flex flex-col gap-1">
