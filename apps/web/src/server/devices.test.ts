@@ -287,7 +287,7 @@ describe("the browser that signs in an app", () => {
     const names = async () => (await list("s_mine")).map((d) => d.name).sort();
     expect(await names()).toEqual(["Chrome on Windows", "Mac", "Pixel 9"]);
     expect(row(app)).toMatchObject({ app: "desktop", app_session_id: null });
-    // `/desktop/signed-in` reads only `/api/me`.
+    // An earlier confirmation page can read `/api/me` without using the web app.
     expect((await send(me, "GET", "s_browser")).status).toBe(200);
     expect(await names()).toHaveLength(3);
     await send(one, "DELETE", "s_mine", { id: app });
