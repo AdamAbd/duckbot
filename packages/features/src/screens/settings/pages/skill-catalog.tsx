@@ -1,3 +1,4 @@
+import { skillDate } from "../../skill-date";
 import { useSkillCatalog } from "@duckbot/data";
 import { SKILL_TOPICS, type CatalogSkill, type Skill } from "@duckbot/domain";
 import { Box, Button, DetailHeader, Icon, InlineEmpty, Text, useIsMobile } from "@duckbot/ui";
@@ -46,13 +47,15 @@ function sameCatalogSource(skill: Skill, entry: CatalogSkill) {
 export function SkillCounts({ entry }: { entry: CatalogSkill }) {
   return (
     <Box className="flex flex-row flex-wrap gap-6 rounded-xl border bg-card p-4 text-sm">
-      <Text>
-        {entry.installs.toLocaleString("en-US")} installs · {entry.installsAt}
-      </Text>
+      <Box className="flex flex-col gap-0.5">
+        <Text className="font-semibold">{entry.installs.toLocaleString("en-US")}</Text>
+        <Text className="text-muted-foreground">Installs · {skillDate(entry.installsAt)}</Text>
+      </Box>
       {entry.stars !== null && entry.starsAt ? (
-        <Text>
-          {entry.stars.toLocaleString("en-US")} GitHub stars · {entry.starsAt}
-        </Text>
+        <Box className="flex flex-col gap-0.5">
+          <Text className="font-semibold">{entry.stars.toLocaleString("en-US")}</Text>
+          <Text className="text-muted-foreground">GitHub stars · {skillDate(entry.starsAt)}</Text>
+        </Box>
       ) : null}
     </Box>
   );

@@ -1,13 +1,15 @@
+import { skillDate } from "../../skill-date";
 import { SKILL_CHECKS, type SkillReview } from "@duckbot/domain";
 import { ActionDialog, Box, Button, Icon, ListSection, Text, useIsMobile } from "@duckbot/ui";
 import { useState } from "react";
 import { TriangleAlert } from "lucide-react";
 
-export const failedCheck = (review: SkillReview) => review.checks?.find((check) => check.result === "fail");
+export const failedCheck = (review: Pick<SkillReview, "checks">) =>
+  review.checks?.find((check) => check.result === "fail");
 
 const labels = { pass: "Passed", warn: "Warning", fail: "Failed" };
 
-export function SkillSafety({ review }: { review: SkillReview }) {
+export function SkillSafety({ review, stopped = false }: { review: Pick<SkillReview, "checks">; stopped?: boolean }) {
   const narrow = useIsMobile();
   const [details, setDetails] = useState(false);
   const checks = review.checks;
@@ -18,13 +20,15 @@ export function SkillSafety({ review }: { review: SkillReview }) {
           {
             id: "checks",
             title: "Safety checks",
-            description: "No results. Read the files before you install this Skill.",
+            description: stopped
+              ? "No results for this version."
+              : "No results. Read the files before you install this Skill.",
           },
         ]}
       />
     );
   const failed = failedCheck(review);
-  const notice = failed ?? checks.find((check) => check.result === "warn");
+  const notice = stopped ? undefined : (failed ?? checks.find((check) => check.result === "warn"));
   const action = (
     <Button size="sm" variant="outline" onClick={() => setDetails(true)}>
       {failed ? "See problem" : "See warning"}
@@ -56,7 +60,7 @@ export function SkillSafety({ review }: { review: SkillReview }) {
             open={details}
             onOpenChange={setDetails}
             title={notice.name}
-            description={`${labels[notice.result]} · ${notice.date}`}
+            description={`${labels[notice.result]} · ${skillDate(notice.date)}`}
             primaryAction={{ label: "Close", onAction: () => setDetails(false) }}
             secondaryAction={null}
           >
@@ -67,7 +71,7 @@ export function SkillSafety({ review }: { review: SkillReview }) {
       <ListSection
         legend="Safety checks"
         items={[...SKILL_CHECKS]
-          .sort((a, b) => Number(b === notice?.name) - Number(a === notice?.name))
+          .sort((a, b) => Number(b === (notice ?? failed)?.name) - Number(a === (notice ?? failed)?.name))
           .map((name) => {
             const check = checks.find((row) => row.name === name);
             return {
@@ -79,7 +83,9 @@ export function SkillSafety({ review }: { review: SkillReview }) {
               ),
               className: "min-h-11 py-3",
               description:
-                check && check !== notice ? [check.reason, check.date].filter(Boolean).join(" · ") : undefined,
+                check && check !== notice
+                  ? [check.reason, skillDate(check.date)].filter(Boolean).join(" · ")
+                  : undefined,
               actions: (
                 <Text
                   className={
