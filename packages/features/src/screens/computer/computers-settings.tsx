@@ -271,6 +271,8 @@ export function ComputersSettings({
 function isListedCloud(view: ComputerView): view is ComputerView & { computer: NonNullable<ComputerView["computer"]> } {
   return (
     !!view.computer &&
+    // Older servers use the inline working folder editor.
+    !!view.folders &&
     view.hasKey &&
     view.status !== "error" &&
     view.status !== "none" &&

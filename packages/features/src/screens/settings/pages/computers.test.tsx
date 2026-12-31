@@ -193,6 +193,7 @@ it("opens Pairing from Add a desktop and keeps paired computers compact (#370)",
     hasKey: true,
     status: "running",
     computer: { id: "cmp_1", name: "Build", color: "cyan" },
+    folders: [],
   };
   const getComputers = async () => ({ desktops: [desktop], computer });
   render(
