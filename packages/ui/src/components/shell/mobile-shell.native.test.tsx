@@ -150,7 +150,17 @@ it("each control has a touch area of 48 or more", async () => {
   }
   fireEvent.click(screen.getByLabelText("New"));
   const item = (await screen.findByText("New group")).closest("button")!;
-  expect(px(item.className, "h")).toBeGreaterThanOrEqual(48);
+  expect(px(item.className, "h|min-h")).toBeGreaterThanOrEqual(48);
+});
+
+it("lets the raised create menu grow when Connect apps wraps at a large font size", async () => {
+  render(<MobileCreateMenu />);
+  fireEvent.click(screen.getByLabelText("New"));
+  const label = await screen.findByText("Connect apps");
+  const row = label.closest("button")!;
+  expect(row.classList.contains("min-h-13")).toBe(true);
+  expect(row.classList.contains("h-13")).toBe(false);
+  expect(label.closest(".bg-raised")).toBeTruthy();
 });
 
 it("the account picture shows in place of the initials", () => {
