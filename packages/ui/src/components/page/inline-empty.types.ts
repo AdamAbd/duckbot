@@ -9,8 +9,8 @@ export interface InlineEmptyProps {
   description?: string;
   /** For example an `Icon` with `size-6`. */
   icon?: ReactNode;
-  /** Puts the icon in a raised circle. */
-  tile?: boolean;
+  /** Puts the icon in a raised circle, or in a small grey one (`muted`). */
+  tile?: boolean | "muted";
   /** One action, for example `Try again`. */
   children?: ReactNode;
   className?: string;

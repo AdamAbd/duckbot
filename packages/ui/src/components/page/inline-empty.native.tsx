@@ -5,7 +5,7 @@ export function InlineEmpty({ title, description, icon, tile = false, children, 
   return (
     <Empty className={className}>
       <EmptyHeader>
-        {icon ? <EmptyMedia variant={tile ? "tile" : "default"}>{icon}</EmptyMedia> : null}
+        {icon ? <EmptyMedia variant={tile === "muted" ? "icon" : tile ? "tile" : "default"}>{icon}</EmptyMedia> : null}
         <EmptyTitle>{title}</EmptyTitle>
         {description ? <EmptyDescription>{description}</EmptyDescription> : null}
       </EmptyHeader>

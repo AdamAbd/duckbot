@@ -260,7 +260,7 @@ function GroupThread({
     <GroupBar
       characters={group.members.map((m) => m.character)}
       members={memberLine}
-      round={`Round ${state.round.count} of ${state.round.limit}`}
+      {...(state.round.count > 0 ? { round: `Round ${state.round.count} of ${state.round.limit}` } : {})}
     />
   );
   items.unshift({ id: "group-members", node: groupBar });

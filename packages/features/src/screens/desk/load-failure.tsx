@@ -19,7 +19,7 @@ export function LoadFailure({
       title={`Could not load ${subject}`}
       {...(description ? { description } : {})}
       icon={icon}
-      tile={Boolean(icon)}
+      tile={icon ? "muted" : false}
     >
       <RetryButton variant={icon ? "default" : "outline"} onRetry={onRetry} />
     </InlineEmpty>

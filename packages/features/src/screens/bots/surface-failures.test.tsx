@@ -317,8 +317,14 @@ it("keeps the Group members with the first message on mobile", async () => {
   platform.value = "native";
   try {
     open("group");
-    const round = await screen.findByText("Round 0 of 6");
-    expect(round.closest('[data-slot="message-scroller-item"]')).toBeTruthy();
+    const members = await waitFor(() => {
+      const bar = document.querySelector('[data-slot="group-bar"]');
+      expect(bar).toBeTruthy();
+      return bar!;
+    });
+    expect(members.closest('[data-slot="message-scroller-item"]')).toBeTruthy();
+    // A Group that has not started a round shows no counter (Figma D0704B).
+    expect(screen.queryByText(/^Round 0/)).toBeNull();
     expect(screen.getByText("1 Bot").closest('[data-slot="bot-identity"]')).toBeTruthy();
   } finally {
     platform.value = "web";

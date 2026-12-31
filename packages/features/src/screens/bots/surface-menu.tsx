@@ -50,6 +50,8 @@ export function SurfaceMenu({
   remove: Request;
   onDelete: () => void;
 }) {
+  const native = (PLATFORM as string) === "native";
+  const row = native ? undefined : "h-9 px-2.5";
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [draft, setDraft] = useState(name);
@@ -64,15 +66,16 @@ export function SurfaceMenu({
             <Button
               variant="ghost"
               size="icon-sm"
-              className={(PLATFORM as string) === "native" ? "size-10" : "size-9"}
+              className={native ? "size-10" : "size-9"}
               aria-label={`${kind} options`}
             >
-              <Icon as={Ellipsis} className={(PLATFORM as string) === "native" ? "size-5" : "size-4.5"} />
+              <Icon as={Ellipsis} className={native ? "size-5" : "size-4.5"} />
             </Button>
           }
         />
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="end" className={native ? undefined : "flex w-52 flex-col gap-0.5 p-1.5"}>
           <DropdownMenuItem
+            className={row}
             onSelect={() => {
               setDraft(name);
               rename.reset();
@@ -81,11 +84,16 @@ export function SurfaceMenu({
           >
             Rename
           </DropdownMenuItem>
-          {onWhoReplies ? <DropdownMenuItem onSelect={onWhoReplies}>Who replies</DropdownMenuItem> : null}
-          <DropdownMenuItem onSelect={() => onArchive(!archived)}>
+          {onWhoReplies ? (
+            <DropdownMenuItem className={row} onSelect={onWhoReplies}>
+              Who replies
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem className={row} onSelect={() => onArchive(!archived)}>
             {archived ? "Unarchive" : "Archive"}
           </DropdownMenuItem>
           <DropdownMenuItem
+            className={row}
             variant="destructive"
             onSelect={() => {
               remove.reset();

@@ -225,6 +225,7 @@ export function PickerButton({
   phone,
   align,
   className,
+  short = false,
   open,
   onOpenChange,
   picker,
@@ -234,6 +235,8 @@ export function PickerButton({
   phone: boolean;
   align: "start" | "center" | "end";
   className: string;
+  /** A picker with few choices. */
+  short?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   picker: ReactNode;
@@ -257,7 +260,7 @@ export function PickerButton({
         aria-label={title}
         align={align}
         sideOffset={8}
-        className="h-[488px] max-h-(--available-height) w-[600px] max-w-(--available-width) flex-row gap-0 overflow-hidden rounded-2xl p-0"
+        className={`${short ? "h-[300px]" : "h-[488px]"} max-h-(--available-height) w-[600px] max-w-(--available-width) flex-row gap-0 overflow-hidden rounded-2xl p-0`}
       >
         {picker}
       </PopoverContent>

@@ -336,7 +336,11 @@ export function SlotPicker({
             const note = modelStopText(ref, catalog)?.note;
             return (
               <Box key={key} className="relative">
-                <ToggleGroupItem value={key} disabled={!v.hasKey} className={`${line} ${phone ? "pr-12" : "pr-10"}`}>
+                <ToggleGroupItem
+                  value={key}
+                  disabled={!v.hasKey}
+                  className={`${line} data-pressed:bg-track ${phone ? "pr-12" : "pr-10"}`}
+                >
                   <Logo app={MODEL_LOGOS[v.vendor] ?? null} name={v.label} />
                   <Text as="span" className="min-w-0 flex-1 truncate text-left text-sm font-medium">
                     {modelLabel(ref.model)}
