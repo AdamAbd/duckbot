@@ -135,8 +135,8 @@ export function AdvancedModels({ open, onOpenChange, slot, onSlot, ...picker }: 
       onOpenChange={onOpenChange}
       className="w-full overflow-hidden rounded-surface border border-border bg-card shadow-solid-card"
     >
-      <CollapsibleTrigger className="focus-line flex min-h-16 w-full flex-row items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50 focus-visible:ring-inset">
-        <Icon as={SlidersHorizontal} className="size-4 shrink-0" />
+      <CollapsibleTrigger className="focus-line flex min-h-16 w-full flex-row items-center gap-3 md:gap-3.5 px-4 py-3 text-left text-sm hover:bg-muted/50 focus-visible:ring-inset">
+        <Icon as={SlidersHorizontal} className="size-4 shrink-0 md:size-5" />
         <Box className="flex min-w-0 flex-1 flex-col">
           <Text as="span" className="text-sm font-medium">
             Advanced
