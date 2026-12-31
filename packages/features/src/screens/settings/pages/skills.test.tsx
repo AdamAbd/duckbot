@@ -582,6 +582,23 @@ it("opens installed details when the Catalog cannot load", async () => {
   expect(screen.queryByText(/installs ·|GitHub stars|Can't load Skills/)).toBeNull();
 });
 
+it("filters installed Skills by topic and restores stopped Skills with All", async () => {
+  open(
+    {
+      listSkills: async () => [NOTES, { ...REPORT, stopReason: "Unsafe script" }],
+      call: async () => [{ ...ENTRY, path: NOTES.path, topic: "Meetings" }],
+    },
+    "&show=installed",
+  );
+  const topic = await screen.findByRole("button", { name: "Meetings" });
+  expect(screen.getByText("Weekly report")).toBeTruthy();
+  fireEvent.click(topic);
+  expect(screen.getByText("Meeting notes")).toBeTruthy();
+  expect(screen.queryByText("Weekly report")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "All" }));
+  expect(screen.getByText("Weekly report")).toBeTruthy();
+});
+
 it("shows stopped Skills first and keeps Remove available", async () => {
   open({ listSkills: async () => [NOTES, { ...REPORT, stopReason: "Unsafe script" }] }, "");
   const stopped = (await screen.findByRole("heading", { name: "Stopped by Duck Bot" })).closest("section")!;

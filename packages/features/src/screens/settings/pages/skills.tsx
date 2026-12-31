@@ -282,6 +282,16 @@ export function SkillsPage({
   const selection = useReviewSkill();
   const qc = useQueryClient();
   const installed = show === "installed";
+  const [topic, setTopic] = useState<string | null>(null);
+  const topics = new Map<string, string>();
+  if (installed) {
+    for (const skill of skills.data ?? []) {
+      const entry = catalog.data?.find((item) => item.repo === skill.repo && item.path === skill.path);
+      if (entry) topics.set(skill.slug, entry.topic);
+    }
+  }
+  const categories = [...new Set(topics.values())].map((id) => ({ id, label: id }));
+  const selected = !q && categories.some(({ id }) => id === topic) ? topic : null;
   const repositoryTitle = useIsMobile() && !show && !!start.repository;
   const browse = !installed && !!catalog.data?.length;
   useHeaderAction(
@@ -317,7 +327,10 @@ export function SkillsPage({
   };
   const query = q.trim().toLowerCase();
   const shown = (skills.data ?? []).filter(
-    (s) => !isLink && (!query || `${s.name} ${s.description} ${s.repo}`.toLowerCase().includes(query)),
+    (s) =>
+      !isLink &&
+      (!selected || topics.get(s.slug) === selected) &&
+      (!query || `${s.name} ${s.description} ${s.repo}`.toLowerCase().includes(query)),
   );
   const stopped = shown.filter((skill) => skill.stopReason);
   const ready = shown
@@ -330,7 +343,10 @@ export function SkillsPage({
   const error = start.error ?? update.error ?? selection.error;
   return (
     <Catalog
-      showSearch
+      showSearch={!installed}
+      categories={categories}
+      category={selected}
+      onCategoryChange={setTopic}
       hideWideSearch={browse && !!show && !q}
       search={q}
       onSearchChange={(value) => {

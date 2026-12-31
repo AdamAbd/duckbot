@@ -501,6 +501,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       },
       {
         when: { show: "installed" },
+        title: "Installed skills",
         narrowTitle: "below",
         reads: ["q"],
         fill: true,
