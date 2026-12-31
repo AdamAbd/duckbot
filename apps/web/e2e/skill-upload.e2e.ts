@@ -109,7 +109,11 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])(
         if (folder && out) {
           await surface.go("/chat/" + COS + "?settings=skills&q=github.com%2Facme%2Fskills%2Ftree%2Fmain");
           await click("Find Skills");
-          await until(surface, 'document.body.innerText.includes("Skills in acme/skills")');
+          await until(surface, `!!document.querySelector("button[aria-label^='Review skills/']")`);
+          if (width === 390) {
+            expect(await surface.js('document.querySelector("[data-testid=settings] h2")?.textContent')).toBe("acme/skills");
+            expect(await surface.js('document.body.innerText.includes("Skills in acme/skills")')).toBe(false);
+          } else await until(surface, 'document.body.innerText.includes("Skills in acme/skills")');
           await capture("repository-search");
         }
         await api.removeSkill("local-report");

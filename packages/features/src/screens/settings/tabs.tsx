@@ -23,6 +23,8 @@ import {
   SlidersHorizontal,
   UserRound,
 } from "lucide-react";
+import { useIsMobile } from "@duckbot/ui";
+import { parseSkillLink } from "./skill-link";
 import { PairDesktop } from "../computer";
 import { providerProblem, vendorLabel } from "./catalog";
 import { AccountPage } from "./pages/account";
@@ -124,6 +126,11 @@ function McpTitle({ params }: { params: SettingsParams }) {
   // Each account of an App has its own review.
   const isOneOfMore = server.app && server.account && servers.some((s) => s.app === server.app && s.id !== server.id);
   return isOneOfMore ? `${server.name} · ${appAccountLabel(server.account!, server.name)}` : server.name;
+}
+
+function SkillsTitle({ params }: { params: SettingsParams }) {
+  const source = useIsMobile() ? parseSkillLink(params["q"] ?? "") : null;
+  return source?.source === "github" && !source.path ? source.repo : "Skills";
 }
 
 function SkillsList({ params, open }: SettingsPageProps) {
@@ -478,7 +485,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     icon: BookOpen,
     useStatus: useSkillsStatus,
     pages: [
-      { reads: ["q"], narrowTitle: "below", fill: true, Page: SkillsList },
+      { reads: ["q"], title: SkillsTitle, narrowTitle: "below", fill: true, Page: SkillsList },
       {
         when: { add: "catalog", review: true },
         narrowTitle: "content",

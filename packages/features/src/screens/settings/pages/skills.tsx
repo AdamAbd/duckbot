@@ -165,7 +165,9 @@ function RepositorySkills({
   start,
   installed = [],
   catalog = [],
+  showTitle = true,
 }: {
+  showTitle?: boolean;
   start: ReturnType<typeof useStartReview>;
   installed?: Skill[] | undefined;
   catalog?: CatalogSkill[] | undefined;
@@ -180,7 +182,7 @@ function RepositorySkills({
     );
   return (
     <ListSection
-      legend={`Skills in ${source.repo}`}
+      legend={showTitle ? `Skills in ${source.repo}` : ""}
       items={source.paths.map((path) => {
         const matches = (item: Skill | CatalogSkill) =>
           item.repo.toLowerCase() === source.repo.toLowerCase() && item.path === path;
@@ -280,9 +282,10 @@ export function SkillsPage({
   const selection = useReviewSkill();
   const qc = useQueryClient();
   const installed = show === "installed";
+  const repositoryTitle = useIsMobile() && !show && !!start.repository;
   const browse = !installed && !!catalog.data?.length;
   useHeaderAction(
-    !installed && skills.data?.length
+    !installed && !repositoryTitle && skills.data?.length
       ? {
           label: `${skills.data.length} installed`,
           onAction: () => onShow("installed"),
@@ -363,7 +366,7 @@ export function SkillsPage({
           ]}
         />
       ) : null}
-      <RepositorySkills start={start} installed={skills.data} catalog={catalog.data} />
+      <RepositorySkills start={start} installed={skills.data} catalog={catalog.data} showTitle={!repositoryTitle} />
       {error ? <ReviewError error={error} /> : null}
       {!isLink && !installed && catalog.isPending ? <LoadingRows rows={4} /> : null}
       {!isLink && !installed && failedToLoad(catalog) ? (
