@@ -297,6 +297,7 @@ it("native ChoiceListCard shows its values, and stops while the server works", (
     </ChoiceListCard>
   );
   const { rerender } = render(card());
+  expect(screen.getByLabelText("Morning brief").textContent).toContain("Every day at 07:00");
   expect(document.body.textContent).toContain("Next Run");
   fireEvent.click(screen.getByText("Every day at 07:00"));
   expect(onValueChange).toHaveBeenCalledTimes(1);

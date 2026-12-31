@@ -3,11 +3,20 @@ import { useState } from "react";
 import { call, isInvalid, cn } from "../../lib/rn";
 import type { RadioGroupItemProps, RadioGroupProps } from "./radio-group.types";
 
-function RadioGroup({ className, value, defaultValue, onValueChange, disabled, children }: RadioGroupProps) {
+function RadioGroup({
+  className,
+  value,
+  defaultValue,
+  onValueChange,
+  disabled,
+  children,
+  "aria-label": label,
+}: RadioGroupProps) {
   const [inner, setInner] = useState(typeof defaultValue === "string" ? defaultValue : "");
   const current = typeof value === "string" ? value : inner;
   return (
     <RadioGroupPrimitive.Root
+      accessibilityLabel={typeof label === "string" ? label : undefined}
       value={current}
       disabled={Boolean(disabled)}
       onValueChange={(next) => {

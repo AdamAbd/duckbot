@@ -143,7 +143,13 @@ export function ChoiceListCard({
         ) : undefined
       }
     >
-      <RadioGroup value={value} onValueChange={onValueChange} disabled={Boolean(busyLabel)} className="flex-col gap-2">
+      <RadioGroup
+        aria-label={title}
+        value={value}
+        onValueChange={onValueChange}
+        disabled={Boolean(busyLabel)}
+        className="flex-col gap-2"
+      >
         {choices.map((choice) => (
           <ChoiceRow
             key={choice.id}
