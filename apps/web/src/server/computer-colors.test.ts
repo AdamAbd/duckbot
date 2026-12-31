@@ -28,7 +28,13 @@ vi.mock("@duckbot/harness", async () => ({
 const { d1, binding } = testD1();
 h.env["DB"] = binding;
 /** Each relay has only the devices of its User, and it does not know a color. */
-const devices: Array<{ user: string; id: string; name: string; agents?: DesktopView["agents"] }> = [];
+const devices: Array<{
+  user: string;
+  id: string;
+  name: string;
+  capabilities?: DesktopView["capabilities"];
+  agents?: DesktopView["agents"];
+}> = [];
 h.env["DesktopRelay"] = {
   idFromName: (user: string) => user,
   get: (user: string) => ({
@@ -42,10 +48,11 @@ h.env["DesktopRelay"] = {
     listDesktops: async (): Promise<DesktopView[]> =>
       devices
         .filter((d) => d.user === user)
-        .map(({ id, name, agents = [] }) => ({
+        .map(({ id, name, agents = [], capabilities }) => ({
           id,
           name,
           platform: "linux",
+          capabilities,
           appVersion: null,
           presence: "offline",
           pairedAt: "2026-12-29T09:00:00.000Z",
@@ -210,4 +217,24 @@ it("keeps installed Coding Agents from before the removal setting, including one
   expect(before?.agents.map((item) => item.agent)).toEqual(["codex", "claude-code"]);
   expect(before?.disabledAgents).toEqual(["codex"]);
   expect(before?.availableAgents).toEqual([]);
+});
+
+it("masks each operator-disabled function without changing the paired Desktop", async () => {
+  const id = await pair("user_1", "Office Linux");
+  const capabilities = { screenInput: true, screenView: true, terminal: true, runOutput: true };
+  devices[0]!.capabilities = capabilities;
+  const initial = await desktopView("user_1", id);
+  expect(initial).toMatchObject({ id, name: "Office Linux", capabilities });
+  for (const key of Object.keys(capabilities)) {
+    h.env["DISABLED_COMPUTER_CAPABILITIES"] = key;
+    try {
+      expect(await desktopView("user_1", id)).toEqual({
+        ...initial,
+        capabilities: { ...capabilities, [key]: false },
+      });
+    } finally {
+      delete h.env["DISABLED_COMPUTER_CAPABILITIES"];
+    }
+    expect(await desktopView("user_1", id)).toEqual(initial);
+  }
 });
