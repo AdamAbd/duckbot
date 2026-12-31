@@ -1,12 +1,11 @@
-import { Fragment } from "react";
 import { View } from "react-native";
 import { cn } from "../../lib/rn";
 import { FieldError } from "../ui/field.native";
-import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "../ui/input-otp.native";
+import { InputOTP, InputOTPSlot } from "../ui/input-otp.native";
 import { Label } from "../ui/label.native";
 import { PAIRING_CODE_LENGTH, type PairingCodeProps } from "./pairing-code.types";
 
-/** Eight slots in two groups. */
+/** Each character uses one slot. */
 export function PairingCode({
   value,
   onChange,
@@ -22,6 +21,7 @@ export function PairingCode({
     <View className={cn("w-full flex-col gap-2", className)}>
       <Label>Pairing code</Label>
       <InputOTP
+        containerClassName="w-full justify-between gap-1"
         maxLength={PAIRING_CODE_LENGTH}
         autoFocus={autoFocus}
         onSubmitEditing={onSubmit}
@@ -33,15 +33,13 @@ export function PairingCode({
         autoCapitalize="characters"
         aria-invalid={invalid || undefined}
       >
-        {[0, 4].map((start, g) => (
-          <Fragment key={start}>
-            {g > 0 ? <InputOTPSeparator /> : null}
-            <InputOTPGroup>
-              {[0, 1, 2, 3].map((o) => (
-                <InputOTPSlot key={o} index={start + o} aria-invalid={invalid || undefined} className="h-10 w-[30px]" />
-              ))}
-            </InputOTPGroup>
-          </Fragment>
+        {Array.from({ length: PAIRING_CODE_LENGTH }, (_, index) => (
+          <InputOTPSlot
+            key={index}
+            index={index}
+            aria-invalid={invalid || undefined}
+            className={cn("h-10 w-9 shrink rounded-surface border-l", invalid && "border-destructive")}
+          />
         ))}
       </InputOTP>
       {error ? <FieldError>{error}</FieldError> : null}

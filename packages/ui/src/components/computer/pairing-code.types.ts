@@ -1,6 +1,6 @@
 export const PAIRING_CODE_LENGTH = 8;
 
-/** Desktop pairing code input: 2 groups of 4, label `Pairing code`. */
+/** Desktop pairing code input: 8 slots, label `Pairing code`. */
 export interface PairingCodeProps {
   value?: string;
   onChange?: (value: string) => void;
