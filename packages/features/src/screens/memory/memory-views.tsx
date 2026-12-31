@@ -298,7 +298,7 @@ export function ChangesView({ bot }: { bot: string }) {
                         actions: (
                           <Button
                             variant="outline"
-                            size="sm"
+                            size={(PLATFORM as string) === "web" ? "sm" : "default"}
                             disabled={undo.isPending}
                             loading={undo.isPending && undo.variables === c.id}
                             loadingLabel="Undoing…"
