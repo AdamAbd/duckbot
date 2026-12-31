@@ -66,7 +66,7 @@ function OutputRows({
       role="region"
       aria-label="Run output"
       tabIndex={0}
-      className="min-h-0 flex-1 overflow-auto overscroll-contain bg-[#1b1b1b] p-6 text-white select-text"
+      className="min-h-0 flex-1 overflow-auto overscroll-contain bg-primary px-6 py-5 text-primary-foreground select-text dark:bg-background dark:text-foreground"
     >
       {removedRows ? (
         <Text className="mb-2 text-xs text-white/70">
@@ -78,7 +78,7 @@ function OutputRows({
         return (
           <Fragment key={row.seq}>
             <GapMarkers gaps={row.gapsBefore} />
-            <Text as="pre" className="min-h-7.5 text-sm leading-7.5 [overflow-wrap:anywhere]">
+            <Text as="pre" className="mb-2 min-h-5.5 text-sm leading-5.5 last:mb-0 [overflow-wrap:anywhere]">
               {row.text ?? row.tool}
             </Text>
           </Fragment>
@@ -190,16 +190,16 @@ export function ComputerWindow({
         className="flex h-dvh w-screen max-w-none flex-col gap-4 rounded-none bg-[#d4d3ce] p-3 sm:max-w-none sm:gap-5 sm:px-6 sm:py-5 dark:bg-background short-landscape:gap-3 short-landscape:pt-4 short-landscape:pb-5 short-landscape:px-4"
       >
         <Box className="flex shrink-0 flex-row items-center justify-between gap-3 short-landscape:absolute short-landscape:bottom-3 short-landscape:left-4 short-landscape:max-w-[35%]">
-          <Box className="flex h-12 min-w-0 max-w-[60%] short-landscape:sr-only flex-row items-center gap-2 rounded-full bg-popover pr-4 pl-2 shadow-sm">
+          <Box className="flex h-12 min-w-0 max-w-[60%] short-landscape:sr-only flex-row items-center gap-2 rounded-full bg-popover pr-4 pl-2 shadow-sm ring-1 ring-border">
             <DuckAvatar character={botCharacter(owner)} size={36} />
             <Box className="min-w-0">
-              <Text className="truncate text-sm font-medium">{owner?.name ?? label}</Text>
+              <Text className="truncate text-sm font-semibold">{owner?.name ?? label}</Text>
               <DialogDescription className="truncate text-xs">{description}</DialogDescription>
             </Box>
           </Box>
           {status}
         </Box>
-        <Box className="flex min-h-0 w-full max-w-[960px] short-landscape:max-w-[620px] flex-1 flex-col self-center overflow-hidden rounded-xl bg-muted shadow-xl">
+        <Box className="flex min-h-0 w-full max-w-[960px] short-landscape:max-w-[620px] flex-1 flex-col self-center overflow-hidden rounded-xl bg-muted shadow-xl ring-1 ring-border">
           <Box className="relative flex h-9 short-landscape:h-6.5 shrink-0 flex-row items-center justify-center">
             <Box className="absolute left-3.5 flex flex-row gap-1.5">
               <Box className="size-2.5 rounded-full bg-foreground/20" />
@@ -219,7 +219,7 @@ export function ComputerWindow({
             aria-label="Close"
             onClick={onClose}
           >
-            <Icon as={Minimize2} />
+            <Icon as={Minimize2} className="size-4.5" />
             <Text as="span" className="sr-only">
               Close
             </Text>
