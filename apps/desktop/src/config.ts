@@ -1,5 +1,5 @@
 /** Production API origin (the `apps/web` Worker). */
-export const PRODUCTION_API_URL = "https://duckbot-web.adam2802002.workers.dev";
+export const PRODUCTION_API_URL = "https://duckbot.adamabd.id";
 /** Local `vp run dev` (apps/web). */
 export const DEV_API_URL = "http://localhost:3000";
 

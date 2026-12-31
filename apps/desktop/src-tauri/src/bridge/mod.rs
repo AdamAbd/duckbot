@@ -39,11 +39,15 @@ pub struct BridgeState(pub Arc<Bridge>);
 /// API origin for the daemon: launch override, then the build value, then the mode default
 /// (same order as `src/config.ts`).
 pub fn api_origin(override_url: Option<&str>) -> String {
+    resolve_origin(override_url, option_env!("VITE_DUCKBOT_API_URL"), cfg!(debug_assertions))
+}
+
+fn resolve_origin(override_url: Option<&str>, build: Option<&str>, dev: bool) -> String {
     override_url
         .map(str::to_string)
-        .or_else(|| option_env!("VITE_DUCKBOT_API_URL").and_then(crate::urls::normalize_api_url))
+        .or_else(|| build.and_then(crate::urls::normalize_api_url))
         .unwrap_or_else(|| {
-            if cfg!(debug_assertions) { "http://localhost:3000" } else { "https://duckbot-web.adam2802002.workers.dev" }.to_string()
+            if dev { "http://localhost:3000" } else { "https://duckbot.adamabd.id" }.to_string()
         })
 }
 
@@ -174,6 +178,9 @@ mod tests {
 
     #[test]
     fn api_origin_order() {
+        assert_eq!(resolve_origin(None, None, false), "https://duckbot.adamabd.id");
+        assert_eq!(resolve_origin(None, None, true), "http://localhost:3000");
+        assert_eq!(resolve_origin(None, Some("https://build.example/"), false), "https://build.example");
         assert_eq!(api_origin(Some("http://127.0.0.1:8787")), "http://127.0.0.1:8787");
         assert!(api_origin(None).starts_with("http"));
     }

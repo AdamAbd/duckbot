@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { DEV_API_URL, enabledSocialProviders, normalizeApiUrl, PRODUCTION_API_URL, resolveApiUrl } from "./config";
 
@@ -25,4 +26,14 @@ describe("API base URL", () => {
     expect(enabledSocialProviders(undefined)).toEqual([]);
     expect(enabledSocialProviders("google, github,apple")).toEqual(["google", "github"]);
   });
+});
+
+it("permits the official API and relay in a release webview (#369)", () => {
+  const origin = resolveApiUrl({ dev: false });
+  expect(origin).toBe("https://duckbot.adamabd.id");
+  const config = JSON.parse(readFileSync(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8"));
+  const sources = config.app.security.csp["connect-src"].split(" ");
+  expect(sources).toContain(origin);
+  expect(sources).toContain(origin.replace("https:", "wss:"));
+  expect(sources.some((source: string) => source.endsWith(".workers.dev"))).toBe(false);
 });
