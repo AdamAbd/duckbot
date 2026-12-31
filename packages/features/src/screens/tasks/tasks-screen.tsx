@@ -143,13 +143,9 @@ export function TasksScreen() {
         key={t.id}
         media={<Icon as={STATUS_ICONS[t.status]} className="text-muted-foreground" />}
         title={
-          t.status === "done" ? (
-            <Text as="span" className="text-muted-foreground">
-              {t.title}
-            </Text>
-          ) : (
-            t.title
-          )
+          <Text as="span" className={t.status === "done" ? "font-semibold text-muted-foreground" : "font-semibold"}>
+            {t.title}
+          </Text>
         }
         description={
           t.approval ? (
@@ -165,8 +161,8 @@ export function TasksScreen() {
             lines.join(" · ")
           )
         }
-        value={<DuckAvatar character={characterOf(bot)} size={28} label={bot?.name ?? "Your Bot"} />}
-        {...(t.id === selected ? { className: "bg-muted" } : {})}
+        value={<DuckAvatar character={characterOf(bot)} size={26} label={bot?.name ?? "Your Bot"} />}
+        className={t.id === selected ? "bg-muted py-2.5" : "py-2.5"}
         onSelect={() => setSearch({ task: t.id })}
       />
     );
@@ -324,7 +320,7 @@ export function TasksScreen() {
               STATUSES.map((s) => {
                 const items = list.filter((t) => t.status === s);
                 return items.length > 0 ? (
-                  <Box key={s} role="region" aria-label={STATUS_LABELS[s]} className="flex flex-col gap-2.5">
+                  <Box key={s} role="region" aria-label={STATUS_LABELS[s]} className="flex flex-col gap-2">
                     <GroupHeader size="lg" label={STATUS_LABELS[s]} count={items.length} />
                     <ListCard>{items.map(row)}</ListCard>
                   </Box>

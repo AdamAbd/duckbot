@@ -45,12 +45,14 @@ export function TaskCard({
 }: TaskCardProps) {
   const body = (
     <>
-      <Text className={cn("font-medium", state === "done" && "font-normal text-muted-foreground")}>{title}</Text>
-      {attention ? (
-        <Text className="text-warning">{attention}</Text>
-      ) : detail ? (
-        <Text className="text-muted-foreground">{detail}</Text>
-      ) : null}
+      <View className="flex flex-col gap-1">
+        <Text className={cn("font-semibold", state === "done" && "text-muted-foreground")}>{title}</Text>
+        {attention ? (
+          <Text className="text-warning">{attention}</Text>
+        ) : detail ? (
+          <Text className="text-muted-foreground">{detail}</Text>
+        ) : null}
+      </View>
       {meta.length > 0 ? <Text className="text-muted-foreground">{meta.join(" · ")}</Text> : null}
       {lease ? <Text className="text-muted-foreground">{lease}</Text> : null}
       {labels.length > 0 ? (
@@ -62,7 +64,7 @@ export function TaskCard({
           ))}
         </View>
       ) : null}
-      <View className="flex-row items-center gap-2">
+      <View className="flex-row items-center gap-1.5">
         <DuckAvatar character={character} size={16} />
         <Text className="text-muted-foreground">{bot}</Text>
       </View>
