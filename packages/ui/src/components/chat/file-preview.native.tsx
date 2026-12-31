@@ -71,18 +71,24 @@ export function FilePreview({
   return (
     <Modal visible={open} animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
       <View className="flex-1 bg-background" style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>
-        <View className="h-16 flex-row items-center gap-2 px-4">
-          <Button variant="outline" size="icon" aria-label="Close" onPress={close} className="rounded-full">
+        <View className="flex-row items-center gap-2 px-4 pt-1.5">
+          <Button variant="outline" size="icon" aria-label="Close" onPress={close} className="size-11 rounded-full">
             <Icon as={X} />
           </Button>
-          <View className={cn("min-w-0 flex-1 items-center", !onDownload && !onCopy && "pr-10")}>
-            <Text numberOfLines={1} ellipsizeMode="middle" className="font-medium">
+          <View className={cn("min-w-0 flex-1 items-center", !onDownload && !onCopy && "pr-11")}>
+            <Text numberOfLines={1} ellipsizeMode="middle" className="font-semibold">
               {name}
             </Text>
             <Text className="text-xs text-muted-foreground">{meta}</Text>
           </View>
           {onCopy ? (
-            <Button variant="outline" size="icon" aria-label={`Copy ${name}`} onPress={onCopy} className="rounded-full">
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label={`Copy ${name}`}
+              onPress={onCopy}
+              className="size-11 rounded-full"
+            >
               <Icon as={Copy} />
             </Button>
           ) : null}
@@ -92,7 +98,7 @@ export function FilePreview({
               size="icon"
               aria-label={`Download ${name}`}
               onPress={onDownload}
-              className="rounded-full"
+              className="size-11 rounded-full"
             >
               <Icon as={Download} />
             </Button>

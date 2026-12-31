@@ -42,8 +42,12 @@ export function AttachmentTile({ attachment, onOpen, onRetry, onRemove, onShow, 
   return (
     <View
       className={cn(
-        "relative size-24 overflow-hidden rounded-surface border",
-        failed ? "border-alpha-destructive-30 bg-alpha-destructive-10" : "border-border bg-muted",
+        "relative size-24 overflow-hidden rounded-2xl border",
+        failed
+          ? "border-alpha-destructive-30 bg-alpha-destructive-10"
+          : picture
+            ? "border-border bg-muted"
+            : "border-border bg-subtle",
         className,
       )}
     >
@@ -107,5 +111,5 @@ export function AttachmentTile({ attachment, onOpen, onRetry, onRemove, onShow, 
 }
 
 export function AttachmentTiles({ align = "start", children }: AttachmentTilesProps) {
-  return <View className={cn("flex-row flex-wrap gap-2", align === "end" && "justify-end")}>{children}</View>;
+  return <View className={cn("flex-row flex-wrap gap-2", align === "end" && "mb-1 justify-end")}>{children}</View>;
 }
