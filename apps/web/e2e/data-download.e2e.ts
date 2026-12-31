@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { createApiClient, type ApiClient } from "@duckbot/data";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
@@ -11,7 +10,7 @@ import { changeD1, startServers, type Servers } from "./servers";
  * `Download your data` (#227) in the real Worker, the real Durable Objects with their alarms, D1, and R2 of the dev
  * server. The harness tests have the failures and all stores.
  */
-const SHOTS = process.env["DATA_DOWNLOAD_SHOTS"] ?? join(homedir(), ".cache/duckbot/proof/data-download");
+const SHOTS = process.env["DATA_DOWNLOAD_SHOTS"];
 const BOT = "chief-of-staff";
 const EMAIL = `download-${crypto.randomUUID()}@example.test`;
 const PASSWORD = "password-e2e-1";
@@ -35,7 +34,7 @@ const file = (id: string, bearer = token) =>
   fetch(user.dataDownloadUrl(id), { headers: { authorization: `Bearer ${bearer}` } });
 
 beforeAll(async () => {
-  mkdirSync(SHOTS, { recursive: true });
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   servers = await startServers({ webPort: 3188, emulatePort: 4188, fakePort: 4288 });
   user = client(
     () => token,
@@ -67,16 +66,16 @@ afterAll(() => {
 it("prepares the file in the background, and tells it in a Toast and in Desk", async () => {
   b.open(`${servers.webUrl}/chat/${BOT}?settings=account`);
   b.waitText("Chats, Memory, Tasks and files");
-  b.screenshot(join(SHOTS, "account.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "account.png"));
   b.js(`[...document.querySelectorAll("button")].find((x) => x.textContent.startsWith("Download your data")).click()`);
   b.waitText("Secrets are never in the file.");
-  b.screenshot(join(SHOTS, "form.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "form.png"));
   b.clickButton("Prepare file");
   // A small account can be ready before the next picture.
   b.waitFor(`/Preparing your file|You can download it for 7 days/.test(document.body.innerText)`);
-  b.screenshot(join(SHOTS, "preparing.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "preparing.png"));
   b.waitText("You can download it for 7 days.");
-  b.screenshot(join(SHOTS, "ready.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "ready.png"));
 
   const state = await user.getDataDownload();
   if (state.status !== "ready") throw new Error(`The file is ${state.status}`);
@@ -104,7 +103,7 @@ it("prepares the file in the background, and tells it in a Toast and in Desk", a
   b.open(`${servers.webUrl}/desk`);
   b.waitText("Your file is ready");
   expect(b.js(`[...document.querySelectorAll("button")].filter((x) => x.textContent === "Download").length`)).toBe(1);
-  b.screenshot(join(SHOTS, "desk.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "desk.png"));
 });
 
 it("gives the file to nobody else, and asks `Confirm it's you` after one day", async () => {
@@ -126,7 +125,7 @@ it("gives the file to nobody else, and asks `Confirm it's you` after one day", a
   b.waitText("You can download it until");
   b.clickButton("Prepare a new file");
   b.fill("#confirm-password", PASSWORD);
-  b.screenshot(join(SHOTS, "confirm.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "confirm.png"));
   // The chat behind the dialog can have the same button.
   b.clickButton("Continue", { last: true });
   b.waitText("You can download it for 7 days.");

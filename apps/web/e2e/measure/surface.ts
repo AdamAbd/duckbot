@@ -31,9 +31,11 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const focus = (selector: string) =>
   `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.focus(); return document.activeElement === e; })()`;
 
+let chromeSeq = 0;
+
 /** Chrome through the DevTools protocol. `agent-browser` finds and starts the browser. */
 export async function openChrome(origin: string, size: typeof WINDOW, initScript?: string): Promise<SurfaceDriver> {
-  const session = `measure-${process.pid}`;
+  const session = `measure-${process.pid}-${++chromeSeq}`;
   const agent = (...args: string[]) =>
     execFileSync("agent-browser", ["--session", session, ...args], { encoding: "utf8", timeout: 60_000 }).trim();
   agent("open", "about:blank");

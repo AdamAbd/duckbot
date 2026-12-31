@@ -5,12 +5,16 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
 
 jobs:
   check:
-    runs-on: instabox-medium
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -24,6 +28,18 @@ jobs:
       - run: vp test
       # `cf` needs Node. This runs the same migration script as `vp run dev`.
       - run: vp run web#db:migrate
+
+  e2e:
+    runs-on: instabox-medium
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - uses: voidzero-dev/setup-vp@v1.21.2
+        with:
+          node-version: "26"
+          cache: true
       - name: Install agent-browser and Chromium
         run: |
           npm install -g agent-browser@0.41.0
@@ -32,9 +48,10 @@ jobs:
           export PATH="$BIN_DIR:$PATH"
           agent-browser --version
           agent-browser install --with-deps
-      # Headless E2E: real workerd + local `emulate` Model + headless Chromium (`agent-browser`).
+      # Headless E2E: prebuilt `vp preview --mode e2e` + local `emulate` + headless Chromium (`agent-browser`).
       # No paid API calls, no Cloudflare login.
       - name: Run web E2E
         env:
           AGENT_BROWSER_ARGS: --no-sandbox,--disable-dev-shm-usage
+          E2E_WORKERS: "4"
         run: vp run web#e2e

@@ -11,7 +11,13 @@ const out = process.env["SKILLS_SHOTS"];
 const app = process.env["SKILLS_DESKTOP_APP"];
 let studio: Studio;
 beforeAll(async () => {
-  const servers = await startM3Servers({ webPort: 3699, emulatePort: 4710, fakePort: 4711, instaboxPort: 4712 });
+  const servers = await startM3Servers({
+    webPort: 3699,
+    emulatePort: 4710,
+    fakePort: 4711,
+    instaboxPort: 4712,
+    emulate: true,
+  });
   studio = new Studio(servers, []);
   await studio.signUp();
   await studio.seedBots();

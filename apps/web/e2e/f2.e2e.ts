@@ -314,7 +314,7 @@ describe("Settings (lanes G, H)", () => {
     fill("Search models", "scout");
     await until(() => !ab("get", "text", "body").includes("In use"));
     waitText("All 1");
-    ab("press", "Control+a");
+    ab("press", process.platform === "darwin" ? "Meta+a" : "Control+a");
     ab("press", "Backspace");
     await until(() => evalJs<boolean>('document.querySelector(\'input[placeholder="Search models"]\').value === ""'));
     waitText("In use");
@@ -580,7 +580,7 @@ describe("Settings (lanes G, H)", () => {
   });
 
   it("saves what to hear about for the User without a question for the browser permission", async () => {
-    const chosen = `document.querySelector('[role="radio"][aria-checked="true"]')?.ariaLabel`;
+    const chosen = `document.querySelector('[role="radio"][aria-checked="true"]')?.ariaLabel ?? null`;
     open(`/chat/${BOT}?settings=notifications`);
     await until(() => evalJs(chosen) === "Needs you");
     const permission = evalJs("Notification.permission");

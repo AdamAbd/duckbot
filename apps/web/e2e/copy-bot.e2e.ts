@@ -246,6 +246,7 @@ it("copies only the reviewed version and asks before using the recipient's App A
     });
   } finally {
     await surface?.close();
+    maker.close();
     recipient.close();
   }
 }, 240000);

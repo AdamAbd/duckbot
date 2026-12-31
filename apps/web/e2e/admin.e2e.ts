@@ -27,15 +27,17 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
   const first = await startServers({ ...ports, env: { ADMIN_OWNER_ID: "" } });
   const owner = new Studio(first, []);
   let token: string | null = null;
-  const client = createApiClient({
-    baseUrl: first.webUrl,
-    auth: { kind: "bearer", getToken: () => token, onToken: (value) => void (token = value) },
-    fetch: (input, init) => {
-      const headers = new Headers(init?.headers);
-      headers.set("origin", first.webUrl);
-      return fetch(input, { ...init, headers });
-    },
-  });
+  const makeClient = (baseUrl: string) =>
+    createApiClient({
+      baseUrl,
+      auth: { kind: "bearer", getToken: () => token, onToken: (value) => void (token = value) },
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("origin", baseUrl);
+        return fetch(input, { ...init, headers });
+      },
+    });
+  let client = makeClient(first.webUrl);
   let ownerId: string;
   try {
     await owner.signUp();
@@ -53,6 +55,7 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
 
   // Start a new local Worker with the same test accounts.
   const servers = await startServers({ ...ports, env: { DUCKBOT_E2E_STATE: first.stateDir, ADMIN_OWNER_ID: ownerId } });
+  client = makeClient(servers.webUrl);
   const desktop = process.env["ADMIN_DESKTOP_APP"];
   const out = process.env["ADMIN_SHOTS"];
   let surface: SurfaceDriver | undefined;

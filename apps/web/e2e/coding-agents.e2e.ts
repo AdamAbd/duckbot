@@ -11,7 +11,7 @@ import { startServers, type Servers } from "./servers";
  * Models › Coding agents (#197) with two fake Desktops. The fakes run in this process, and a browser
  * call blocks it. So each wait is a poll that gives the process free time.
  */
-const SHOTS = join(import.meta.dirname, ".output/coding-agents");
+const SHOTS = process.env["CODING_AGENTS_SHOTS"];
 const LONG = "Studio computer with a very long name that does not fit on a phone screen";
 const email = `coding-agents-${crypto.randomUUID()}@example.test`;
 const password = "password-e2e-1";
@@ -48,10 +48,12 @@ const expectRowsFit = (height = 80) =>
       })`,
     ),
   ).not.toContain(false);
-const shot = (name: string) => b.screenshot(join(SHOTS, `${name}.png`));
+const shot = (name: string) => {
+  if (SHOTS) b.screenshot(join(SHOTS, `${name}.png`));
+};
 
 beforeAll(async () => {
-  mkdirSync(SHOTS, { recursive: true });
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   servers = await startServers({ webPort: 3231, emulatePort: 4233, fakePort: 4331 });
   b = openBrowser(`coding-agents-${process.pid}`);
   b.open(`${servers.webUrl}/sign-in`);

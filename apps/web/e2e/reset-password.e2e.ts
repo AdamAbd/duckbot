@@ -1,5 +1,4 @@
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { createApiClient, type ApiClient } from "@duckbot/data";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
@@ -11,7 +10,7 @@ import { startServers, type Servers } from "./servers";
  * A lost password (#218) in the real Worker, D1 and a browser. A local server gets the emails. `password-reset.test.ts`
  * has the limits and the failures.
  */
-const SHOTS = process.env["RESET_SHOTS"] ?? join(homedir(), ".cache/duckbot/proof/reset-password");
+const SHOTS = process.env["RESET_SHOTS"];
 const MAIL_PORT = 4384;
 const EMAIL = `reset-${crypto.randomUUID()}@example.test`;
 const OLD = "password-e2e-old";
@@ -26,7 +25,9 @@ let phoneToken: string | null = null;
 
 const HEADING = `document.querySelector("h1")?.textContent`;
 const waitHeading = (text: string) => b.waitFor(`${HEADING} === ${JSON.stringify(text)}`);
-const shot = (name: string) => b.screenshot(join(SHOTS, `${name}.png`));
+const shot = (name: string) => {
+  if (SHOTS) b.screenshot(join(SHOTS, `${name}.png`));
+};
 
 async function linkFrom(count: number) {
   await expect.poll(() => mails.length, { timeout: 15_000 }).toBe(count);
@@ -43,7 +44,7 @@ const put = (token: string, newPassword: string) =>
   });
 
 beforeAll(async () => {
-  mkdirSync(SHOTS, { recursive: true });
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   servers = await startServers({
     webPort: 3184,
     emulatePort: 4184,

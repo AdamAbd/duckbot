@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { closeSync, cpSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -37,16 +37,18 @@ export function changeD1(stateDir: string, statement: string, ...values: string[
   if (changed === 0) throw new Error("No row in D1 changed");
 }
 
-async function waitFor(url: string, timeoutMs: number): Promise<void> {
+async function waitFor(url: string, timeoutMs: number, intervalMs = 500, exited?: () => string | null): Promise<void> {
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
+    const dead = exited?.();
+    if (dead) throw new Error(`Server exited while waiting for ${url}: ${dead}`);
     try {
       const res = await fetch(url);
       if (res.ok) return;
     } catch {
       // not up yet
     }
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, intervalMs));
   }
   throw new Error(`Timed out waiting for ${url}`);
 }
@@ -55,11 +57,20 @@ async function waitFor(url: string, timeoutMs: number): Promise<void> {
  * Wait until the dev server answers twice in a row, the second time on an API route. The Vite
  * dependency optimizer can reload the Worker right after the first `/api/health` (D12); the
  * first real API call of a suite then lost its socket.
+ * Prebuilt `vp preview` has no optimizer reload, so one successful pass suffices.
  */
-async function waitForStable(webUrl: string, timeoutMs: number): Promise<void> {
+async function waitForStable(
+  webUrl: string,
+  timeoutMs: number,
+  passes = 2,
+  exited?: () => string | null,
+): Promise<void> {
   const until = Date.now() + timeoutMs;
+  const intervalMs = passes === 1 ? 100 : 1_000;
   let ok = 0;
   while (Date.now() < until) {
+    const dead = exited?.();
+    if (dead) throw new Error(`Server exited while waiting for stable ${webUrl}: ${dead}`);
     try {
       // Browser commands block the event loop. Close probe sockets before the first test.
       const probe = { headers: { connection: "close" } };
@@ -67,13 +78,26 @@ async function waitForStable(webUrl: string, timeoutMs: number): Promise<void> {
       // An unauthenticated API route loads the route modules (and their dependencies) once.
       const me = await fetch(`${webUrl}/api/me`, probe);
       ok = health.ok && me.status < 500 ? ok + 1 : 0;
-      if (ok >= 2) return;
+      if (ok >= passes) return;
     } catch {
       ok = 0;
     }
-    await new Promise((r) => setTimeout(r, 1_000));
+    await new Promise((r) => setTimeout(r, intervalMs));
   }
   throw new Error(`Timed out waiting for a stable ${webUrl}`);
+}
+
+/** Reserve an ephemeral local port from the OS so parallel suites never collide. */
+export async function allocatePort(): Promise<number> {
+  return new Promise<number>((resolve, reject) => {
+    const server = createNetServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+      server.close((err) => (err ? reject(err) : resolve(port)));
+    });
+  });
 }
 
 /** Serve a fetch-style handler over HTTP (the Worker reaches it like a real service). */
@@ -171,24 +195,46 @@ function trackGroup(pid: number): void {
  * dev server, workerd, and `emulate`). Otherwise they outlive the suite and hold the port.
  */
 export function processGroup(cwd: string) {
-  let output = "";
+  const logDir = mkdtempSync(join(tmpdir(), "duckbot-e2e-log-"));
+  const logFile = join(logDir, "server.log");
+  testStates.add(logDir);
+  let extraOutput = "";
+  let exitedMessage: string | null = null;
   const children: ChildProcess[] = [];
-  serverLogs.add(() => output);
+  const logs = () => {
+    try {
+      return readFileSync(logFile, "utf8") + extraOutput;
+    } catch {
+      return extraOutput;
+    }
+  };
+  serverLogs.add(logs);
   return {
     run(cmd: string, args: string[], env: Record<string, string> = {}) {
-      const child = spawn(cmd, args, {
-        cwd,
-        env: { ...process.env, ...env },
-        stdio: ["ignore", "pipe", "pipe"],
-        detached: true,
+      // Redirect stdio to a file instead of a 64 KB OS pipe: synchronous `execFileSync` browser
+      // loops block Node's event loop and otherwise deadlock child servers when the pipe fills.
+      const fd = openSync(logFile, "a");
+      let child: ChildProcess;
+      try {
+        child = spawn(cmd, args, {
+          cwd,
+          env: { ...process.env, ...env },
+          stdio: ["ignore", fd, fd],
+          detached: true,
+        });
+      } finally {
+        closeSync(fd);
+      }
+      child.on("exit", (code, signal) => {
+        const msg = `${cmd} ${args.join(" ")}: exit ${signal ?? code}`;
+        if (!exitedMessage) exitedMessage = msg;
+        extraOutput += `\n[${msg}]\n`;
       });
-      child.stdout?.on("data", (d: Buffer) => (output += d.toString()));
-      child.stderr?.on("data", (d: Buffer) => (output += d.toString()));
-      child.on("exit", (code, signal) => (output += `\n[${cmd} ${args.join(" ")}: exit ${signal ?? code}]\n`));
       if (child.pid !== undefined) trackGroup(child.pid);
       children.push(child);
     },
-    logs: () => output,
+    exited: () => exitedMessage,
+    logs,
     stop() {
       for (const child of children.splice(0)) {
         const pid = child.pid;
@@ -219,38 +265,56 @@ export interface StartServersOptions {
   webPort?: number;
   emulatePort?: number;
   fakePort?: number;
-  /** More env for the web dev server (for example `INSTABOX_API_URL`). */
+  /** Start the local `@emulators/ai` server. Off by default because most suites use Echo or local fakes. */
+  emulate?: boolean;
+  /** More env for the web server (for example `INSTABOX_API_URL`). */
   env?: Record<string, string>;
   /** More local fakes to serve, each on its own port. */
   extraServers?: Array<{ port: number; handle: (request: Request) => Promise<Response> }>;
 }
 
+/** Nothing listens here, so a non-emulate test that unexpectedly calls a Model fails fast. */
+const NO_MODEL_SERVICE = "http://127.0.0.1:9/v1";
+
 /**
- * Start `emulate` (AI), the fake services, and the web dev server in `e2e` mode pointed at
+ * Start the fake services, optional `emulate` (AI), and the web server in `e2e` mode pointed at
  * them. The Echo Model (`duckbot-echo`) is on; http://localhost services are allowed.
- * Waits for the ports to be free first and retries the start once.
+ * Uses the prebuilt `vp preview` bundle and golden D1 template when `globalSetup` prepared them.
  */
 export async function startServers({
-  webPort = 3100,
-  emulatePort = 4114,
-  fakePort = 4199,
+  webPort: requestedWebPort = 3100,
+  emulatePort: requestedEmulatePort = 4114,
+  fakePort: requestedFakePort = 4199,
+  emulate = false,
   env = {},
   extraServers = [],
 }: StartServersOptions = {}): Promise<Servers> {
-  const state = mkdtempSync(join(tmpdir(), "duckbot-e2e-"));
-  testStates.add(state);
-  const migrate = spawnSync(process.execPath, ["scripts/db-migrate.ts"], {
-    cwd: webDir,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      DUCKBOT_INSTALLATION: env.DUCKBOT_INSTALLATION ?? process.env.DUCKBOT_INSTALLATION,
-      DUCKBOT_E2E_STATE: env.DUCKBOT_E2E_STATE ?? state,
-    },
-  });
-  if (migrate.status !== 0) throw new Error(`D1 migrate failed: ${migrate.stderr}`);
+  const dynamicPorts = process.env["DUCKBOT_E2E_DYNAMIC_PORTS"] !== "0";
+  const webPort = dynamicPorts ? await allocatePort() : requestedWebPort;
+  const fakePort = dynamicPorts ? await allocatePort() : requestedFakePort;
+  const emulatePort = emulate ? (dynamicPorts ? await allocatePort() : requestedEmulatePort) : requestedEmulatePort;
 
-  await Promise.all([webPort, emulatePort, fakePort, ...extraServers.map((x) => x.port)].map((p) => portFree(p)));
+  const state = env.DUCKBOT_E2E_STATE ?? mkdtempSync(join(tmpdir(), "duckbot-e2e-"));
+  if (!env.DUCKBOT_E2E_STATE) testStates.add(state);
+
+  const goldenState = process.env["DUCKBOT_E2E_GOLDEN_STATE"];
+  if (!env.DUCKBOT_E2E_STATE && !env.DUCKBOT_INSTALLATION && goldenState) {
+    cpSync(goldenState, state, { recursive: true });
+  } else if (!env.DUCKBOT_E2E_STATE || env.DUCKBOT_INSTALLATION) {
+    const migrate = spawnSync(process.execPath, ["scripts/db-migrate.ts"], {
+      cwd: webDir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        DUCKBOT_INSTALLATION: env.DUCKBOT_INSTALLATION ?? process.env.DUCKBOT_INSTALLATION,
+        DUCKBOT_E2E_STATE: state,
+      },
+    });
+    if (migrate.status !== 0) throw new Error(`D1 migrate failed: ${migrate.stderr}`);
+  }
+
+  const portsToCheck = [webPort, fakePort, ...(emulate ? [emulatePort] : []), ...extraServers.map((x) => x.port)];
+  await Promise.all(portsToCheck.map((p) => portFree(p)));
   const fake = createFakeServices({ mcpToken: "mcp-e2e-token-0001" });
   const fakeServer = await serveHandler((r) => fake.handle(r), fakePort);
   const extras = await Promise.all(extraServers.map((x) => serveHandler(x.handle, x.port)));
@@ -259,19 +323,43 @@ export async function startServers({
     for (const x of extras) x.close();
   };
   const fakeUrl = `http://localhost:${fakePort}`;
-  const emulateUrl = `http://localhost:${emulatePort}`;
+  const emulateUrl = emulate ? `http://localhost:${emulatePort}` : "http://127.0.0.1:9";
   const webUrl = `http://localhost:${webPort}`;
-  const dev = e2eDevCommand(webPort);
+  const usePreview = process.env["DUCKBOT_E2E_PREVIEW"] === "1" && !env.DUCKBOT_INSTALLATION;
+  const serverCmd = usePreview
+    ? {
+        args: ["vp", "preview", "--mode", "e2e", "--bypass-lock", "--strictPort", "--port", String(webPort)],
+        env: { DUCKBOT_E2E_PREVIEW: "1" } as Record<string, string>,
+      }
+    : e2eDevCommand(webPort);
+  const trustedOrigins = `${webUrl},tauri://localhost,duckbot://`;
+  const previewDefaults: Record<string, string> = usePreview
+    ? {
+        AI_GATEWAY_URL: "",
+        AI_GATEWAY_TOKEN: "",
+        MODEL_CATALOG_URL: "",
+        SYNTHETIC_SCREEN: "",
+        INSTABOX_API_URL: "",
+        ACCOUNT_EMAIL_FROM: "",
+        ACCOUNT_EMAIL_FAKE_URL: "",
+        ADMIN_OWNER_ID: "",
+        ACCOUNT_DELETION: "on",
+        E2E_SHORT_REMOVAL: "",
+      }
+    : {};
 
   let group = processGroup(webDir);
   for (let attempt = 1; ; attempt++) {
     group = processGroup(webDir);
-    group.run("bunx", ["emulate", "start", "--service", "ai", "--port", String(emulatePort)]);
-    group.run("bunx", dev.args, {
-      ...dev.env,
+    if (emulate) {
+      group.run("bunx", ["emulate", "start", "--service", "ai", "--port", String(emulatePort)]);
+    }
+    group.run("bunx", serverCmd.args, {
+      ...previewDefaults,
+      ...serverCmd.env,
       DUCKBOT_E2E_STATE: state,
-      MODEL_BASE_URL: `${emulateUrl}/v1`,
-      TRUSTED_ORIGINS: webUrl,
+      MODEL_BASE_URL: emulate ? `${emulateUrl}/v1` : NO_MODEL_SERVICE,
+      TRUSTED_ORIGINS: trustedOrigins,
       ECHO_MODEL: "on",
       ALLOW_INSECURE_LOCALHOST: "on",
       COMPOSIO_API_URL: fakeUrl,
@@ -283,9 +371,10 @@ export async function startServers({
       ...env,
     });
     try {
-      await waitFor(`${emulateUrl}/_ai/rules`, 60_000);
-      await waitFor(`${webUrl}/api/health`, 120_000);
-      await waitForStable(webUrl, 30_000);
+      const pollMs = usePreview ? 100 : 500;
+      if (emulate) await waitFor(`${emulateUrl}/_ai/rules`, 60_000, pollMs, group.exited);
+      await waitFor(`${webUrl}/api/health`, 120_000, pollMs, group.exited);
+      await waitForStable(webUrl, 30_000, usePreview ? 1 : 2, group.exited);
       break;
     } catch (error) {
       const logs = group.logs();
@@ -294,7 +383,7 @@ export async function startServers({
         closeFakes();
         throw new Error(`${(error as Error).message}\n${logs}`);
       }
-      await Promise.all([portFree(webPort), portFree(emulatePort)]);
+      await Promise.all([portFree(webPort), ...(emulate ? [portFree(emulatePort)] : [])]);
     }
   }
   const running = group;
