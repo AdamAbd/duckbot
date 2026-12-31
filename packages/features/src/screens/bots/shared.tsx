@@ -1,4 +1,4 @@
-import { ApiError, ShareId, useAddCopy, useSharedBot, type RouteResponse } from "@duckbot/data";
+import { ApiError, ShareId, useAddCopy, usePlatform, useSharedBot, type RouteResponse } from "@duckbot/data";
 import { appName, type SharedSkill } from "@duckbot/domain";
 import {
   ActionDialog,
@@ -6,6 +6,9 @@ import {
   Button,
   DetailHeader,
   DuckAvatar,
+  Empty,
+  EmptyTitle,
+  EmptyDescription,
   Icon,
   InlineEmpty,
   Input,
@@ -19,6 +22,7 @@ import { Clock, Pencil, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Redirect, useRouteParams } from "../../app/route-frame";
 import { homePath, useSession } from "../../app/session";
+import { useHeaderAction } from "../settings/header";
 import { useOverlayNavigation } from "../settings/navigation";
 import type { SettingsPageProps } from "../settings/settings-tab";
 import { appLogo } from "../settings/catalog";
@@ -39,15 +43,19 @@ export function SharedBotPreview({ params, open }: SettingsPageProps) {
 function Preview({ id, back }: { id: string; back: () => void }) {
   const query = useSharedBot(id);
   const closed = query.error instanceof ApiError && query.error.status === 404;
+  if (closed) {
+    return (
+      <Empty className="min-h-full gap-3">
+        <EmptyTitle className="text-2xl font-semibold">This Bot is no longer shared</EmptyTitle>
+        <EmptyDescription>Ask the maker for a new link, or pick another Bot.</EmptyDescription>
+        <Button onClick={back}>See all Bots</Button>
+      </Empty>
+    );
+  }
   if (query.isError) {
     return (
-      <InlineEmpty
-        title={closed ? "This Bot is no longer shared" : "This link is unavailable"}
-        description={
-          closed ? "Ask the maker for a new link or pick another Bot." : "Check your connection and try again."
-        }
-      >
-        <Button onClick={closed ? back : () => void query.refetch()}>{closed ? "See all Bots" : "Try again"}</Button>
+      <InlineEmpty title="This link is unavailable" description="Check your connection and try again.">
+        <Button onClick={() => void query.refetch()}>Try again</Button>
       </InlineEmpty>
     );
   }
@@ -66,6 +74,11 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
   const nav = useOverlayNavigation();
   const [editing, setEditing] = useState(false);
   const add = useAddCopy(id);
+  const platform = usePlatform();
+  const bottom = narrow && platform.kind === "web";
+  useHeaderAction(
+    bottom ? { label: "Add Bot", variant: "default", narrowBottom: true, onAction: () => setOpen(true) } : null,
+  );
   const button = (
     <Button size={narrow ? "default" : "sm"} onClick={() => setOpen(true)}>
       Add Bot
@@ -129,7 +142,7 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
       <Text className="text-sm text-muted-foreground">
         Another person made this Bot. Check its instructions before you allow access.
       </Text>
-      {narrow ? button : null}
+      {narrow && !bottom ? button : null}
       <ActionDialog
         open={open}
         onOpenChange={setOpen}

@@ -321,3 +321,34 @@ it("publishes the checked version without removals after Share anyway", async ()
   fireEvent.click(await screen.findByRole("button", { name: "Share anyway" }));
   expect(changeShare).toHaveBeenLastCalledWith("writer", { action: "publish", revision, remove: [] });
 });
+
+it("keeps the confirmation open and offers a retry when Add Bot fails", async () => {
+  const path = "/chat/chief-of-staff?settings=bots&sharedBot=" + "a".repeat(64);
+  const addCopy = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ slug: "helper" });
+  const href = open(path, {
+    readShare: async () => ({ name: "Helper", version: "b".repeat(64), instructions: "", skills: [], routines: [] }),
+    addCopy,
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Add Bot" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Add Helper?" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Add Bot" }));
+  await dialog.findByText("Could not add this Bot. Try again.");
+  expect(href.current).toBe(path);
+  fireEvent.click(dialog.getByRole("button", { name: "Add Bot" }));
+  await waitFor(() => expect(href.current).toBe("/chat/helper"));
+});
+
+it("keeps Add Bot below the preview in a narrow browser", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+  try {
+    open("/desk?settings=bots&sharedBot=" + "a".repeat(64), {
+      readShare: async () => ({ name: "Helper", version: "b".repeat(64), instructions: "", skills: [], routines: [] }),
+    });
+    const add = await screen.findByRole("button", { name: "Add Bot" });
+    expect(add.closest('[data-slot="action-bar"]')).toBeTruthy();
+    fireEvent.click(add);
+    await screen.findByText("Add Helper?");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
