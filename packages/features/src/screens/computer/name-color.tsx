@@ -1,3 +1,4 @@
+import { InstaboxMark } from "./computer-art";
 import { useEditComputer } from "@duckbot/data";
 import { ComputerColor, ComputerName, type ComputersView } from "@duckbot/domain";
 import { ActionDialog, Box, Button, COMPUTER_COLOR, Icon, Text } from "@duckbot/ui";
@@ -26,20 +27,26 @@ export function ComputerIcon({
   color,
   cloud = false,
   large = false,
+  instabox = false,
 }: {
   color: ComputerColor | undefined;
   cloud?: boolean;
   large?: boolean;
+  instabox?: boolean;
 }) {
   return (
     <Box
       className={`relative flex shrink-0 items-center justify-center rounded-full ${large ? "size-[60px]" : "size-10"} ${color ? "" : "bg-muted"}`}
     >
       {color ? <Box className={`absolute inset-0 rounded-full opacity-15 ${COMPUTER_COLOR[color]}`} /> : null}
-      <Icon
-        as={cloud ? Cloud : Laptop}
-        className={`${large ? "size-7" : "size-5"} ${color ? glyphColor[color] : ""}`}
-      />
+      {instabox ? (
+        <InstaboxMark />
+      ) : (
+        <Icon
+          as={cloud ? Cloud : Laptop}
+          className={`${large ? "size-7" : "size-5"} ${color ? glyphColor[color] : ""}`}
+        />
+      )}
     </Box>
   );
 }

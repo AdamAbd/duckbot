@@ -55,7 +55,7 @@ export function showPauseResult(result: PauseResult | undefined): void {
  * `Pause all Runs` on each Surface. The Desktop app uses its tray command: it stops the local Runs also
  * without a connection, and `DesktopEffects` shows the result.
  */
-export function PauseAllRuns() {
+export function PauseAllRuns({ compact = false }: { compact?: boolean } = {}) {
   const bridge = useBridge()?.bridge ?? null;
   const local = useBridgeSessions(bridge).length;
   const cloud = usePauseAll(showPauseResult);
@@ -66,33 +66,48 @@ export function PauseAllRuns() {
   const sendDesktop = useOneClick<void, PauseResult>(desktop);
   return (
     <>
-      <ListSection
-        items={[
-          {
-            id: "pause-all",
-            media: <Icon as={CirclePause} className="size-4" />,
-            title: "Active Runs",
-            description:
-              local > 0
-                ? local === 1
-                  ? "1 Run on this Desktop"
-                  : `${local} Runs on this Desktop`
-                : "In the cloud and on your computers",
-            actions: (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  pause.reset();
-                  setOpen(true);
-                }}
-              >
-                Pause all Runs
-              </Button>
-            ),
-          },
-        ]}
-      />
+      {compact && !local ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="self-start text-muted-foreground"
+          onClick={() => {
+            pause.reset();
+            setOpen(true);
+          }}
+        >
+          <Icon as={CirclePause} className="size-4" />
+          Pause all Runs
+        </Button>
+      ) : (
+        <ListSection
+          items={[
+            {
+              id: "pause-all",
+              media: <Icon as={CirclePause} className="size-4" />,
+              title: "Active Runs",
+              description:
+                local > 0
+                  ? local === 1
+                    ? "1 Run on this Desktop"
+                    : `${local} Runs on this Desktop`
+                  : "In the cloud and on your computers",
+              actions: (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    pause.reset();
+                    setOpen(true);
+                  }}
+                >
+                  Pause all Runs
+                </Button>
+              ),
+            },
+          ]}
+        />
+      )}
       <ActionDialog
         open={open}
         onOpenChange={setOpen}
