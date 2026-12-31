@@ -10,6 +10,12 @@
 
 @source "./";
 
+@custom-variant short-landscape {
+  @media (orientation: landscape) and (max-height: 500px) {
+    @slot;
+  }
+}
+
 /* Chat preset (Figma text styles typeset/chat/*): 14 px at every width, leading 1.6, flow 1em. */
 .typeset-chat {
   --typeset-size: 14px;
