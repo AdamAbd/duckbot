@@ -643,6 +643,9 @@ export function UploadSkillPage({ onReview }: { onReview: (slug: string) => void
   const review = useReviewSkill();
   const [reading, setReading] = useState(false);
   const [problem, setProblem] = useState("");
+  const [archive, setArchive] = useState("");
+  const message = problem || (review.error ? errorMessage(review.error) : "");
+  const missing = message.startsWith("No SKILL.md. ");
   const choose: UploadFilesProps["onChoose"] = async (selection, folder) => {
     setProblem("");
     review.reset();
@@ -656,6 +659,7 @@ export function UploadSkillPage({ onReview }: { onReview: (slug: string) => void
         return setProblem("Choose a Skill up to 1 MB.");
       if (!folder && (files.length !== 1 || !files[0]!.path.toLowerCase().endsWith(".zip")))
         return setProblem("Choose one .zip file.");
+      setArchive(folder ? "" : files[0]!.path);
       const input = folder
         ? { files: await Promise.all(files.map(async (f) => ({ path: f.path, data: await f.read() }))) }
         : { zip: await files[0]!.read() };
@@ -679,9 +683,14 @@ export function UploadSkillPage({ onReview }: { onReview: (slug: string) => void
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader title="Upload a Skill" description="Only your Bots can use it." />
-      {problem || review.error ? (
-        <Box role="alert" className="rounded-surface border border-border px-3.5 py-3">
-          <Text className="text-sm text-destructive">{problem || errorMessage(review.error)}</Text>
+      {message ? (
+        <Box role="alert" className="flex flex-col gap-0.5 rounded-surface border border-border p-3.5">
+          <Text className="text-sm font-medium text-destructive [overflow-wrap:anywhere]">
+            {missing ? (archive ? `No SKILL.md in ${archive}` : "No SKILL.md") : message}
+          </Text>
+          {missing ? (
+            <Text className="text-sm text-muted-foreground">{message.slice("No SKILL.md. ".length)}</Text>
+          ) : null}
         </Box>
       ) : null}
       <UploadFiles onChoose={choose} pending={reading || review.isPending} />

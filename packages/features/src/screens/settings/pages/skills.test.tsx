@@ -362,7 +362,7 @@ it("refuses a dropped special entry before reading its bytes", async () => {
   const reviewSkill = vi.fn();
   open({ reviewSkill }, "&add=upload");
   const read = vi.fn(async () => new ArrayBuffer(0));
-  fireEvent.drop(await screen.findByText("Choose folder"), {
+  fireEvent.drop(await screen.findByText("Choose files"), {
     dataTransfer: {
       items: [{ webkitGetAsEntry: () => ({ isFile: false, isDirectory: false }) }],
       files: [{ name: "link.zip", size: 0, arrayBuffer: read }],
@@ -375,7 +375,7 @@ it("refuses a dropped special entry before reading its bytes", async () => {
 
 it("returns an expired upload review to the upload page", async () => {
   const href = open({}, "&add=upload&review=weekly-report");
-  expect(await screen.findByText("Choose folder")).toBeTruthy();
+  expect(await screen.findByText("Choose files")).toBeTruthy();
   expect(href.current).toBe("/tasks?settings=skills&add=upload");
 });
 
@@ -649,4 +649,15 @@ it.each([false, true])("offers all three ways to add a Skill from the catalog (n
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("offers folder and ZIP pickers under Choose files", async () => {
+  open({}, "&add=upload");
+  const choose = await screen.findByRole("button", { name: "Choose files" });
+  fireEvent.pointerDown(choose, { button: 0, pointerType: "mouse" });
+  fireEvent.mouseDown(choose, { button: 0 });
+  fireEvent.click(choose);
+  const menu = within(await screen.findByRole("menu"));
+  expect(menu.getByText("Choose folder")).toBeTruthy();
+  expect(menu.getByText("Choose .zip file")).toBeTruthy();
 });

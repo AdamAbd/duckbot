@@ -53,7 +53,7 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])(
       await surface.js(
         `[...document.querySelectorAll("button")].find(b=>b.innerText.includes("Upload files")).click()`,
       );
-      await until(surface, 'document.body.innerText.includes("Choose folder")');
+      await until(surface, 'document.body.innerText.includes("Choose file")');
       await capture("upload");
       const manifest = "---\nname: local-report\ndescription: Write a short report.\n---\nWrite five lines.";
       const bytes = Buffer.from(manifest);
@@ -83,11 +83,16 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])(
       };
       await choose(true, false);
       await until(surface, 'document.body.innerText.includes("No SKILL.md")');
+      await until(
+        surface,
+        'document.querySelector("[role=alert]")?.innerText.includes("Add a SKILL.md file with the steps")',
+      );
+      expect(await api.listSkills()).toEqual([]);
       await capture("missing");
       for (const folder of [true, false]) {
         if (!folder) {
           await surface.go("/chat/" + COS + "?settings=skills&add=upload");
-          await until(surface, 'document.body.innerText.includes("Choose folder")');
+          await until(surface, 'document.body.innerText.includes("Choose file")');
         }
         await choose(folder);
         await until(surface, 'document.body.innerText.includes("Read the files before")');
