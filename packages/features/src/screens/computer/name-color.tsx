@@ -13,14 +13,14 @@ import { useOneClick } from "./one-click";
 const label = (color: ComputerColor) => color.charAt(0).toUpperCase() + color.slice(1);
 
 const glyphColor: Record<ComputerColor, string> = {
-  violet: "text-violet-500",
-  cyan: "text-cyan-600",
-  orange: "text-orange-600",
-  green: "text-green-600",
-  pink: "text-pink-600",
-  yellow: "text-yellow-700",
-  blue: "text-blue-500",
-  gray: "text-gray-500",
+  violet: "text-[#7d5cd6]",
+  cyan: "text-[#218fbf]",
+  orange: "text-[#cc7321]",
+  green: "text-[#33945c]",
+  pink: "text-[#cc4d8f]",
+  yellow: "text-[#b38c0d]",
+  blue: "text-[#3d6be0]",
+  gray: "text-[#6b7078]",
 };
 
 export function ComputerIcon({
@@ -93,10 +93,12 @@ export function NameColorDialog({ id, view, onClose }: { id: string; view: Compu
       }}
     >
       <Box className="flex flex-row items-center gap-3 rounded-xl border border-border p-3 shadow-solid-raised">
-        <ComputerIcon cloud={cloud} color={color} />
+        <ComputerIcon instabox={cloud} cloud={cloud} color={color} />
         <Box className="flex min-w-0 flex-1 flex-col">
           <Text className="truncate text-sm font-medium">{name.trim() || machine.name}</Text>
-          <Text className="text-sm text-muted-foreground">{machine.state ?? (cloud ? "Instabox" : "Online now")}</Text>
+          <Text className="text-sm text-muted-foreground">
+            {machine.state ?? (cloud ? "Cloud computer" : "Online now")}
+          </Text>
         </Box>
         {agent ? (
           <Box className="relative flex size-8 items-center justify-center rounded-full border border-border">
@@ -118,7 +120,7 @@ export function NameColorDialog({ id, view, onClose }: { id: string; view: Compu
       <Box className="flex flex-col gap-2">
         <Box className="flex flex-row justify-between">
           <Text className="text-sm font-medium">Color</Text>
-          <Text className="text-sm text-muted-foreground">{label(color)}</Text>
+          <Text className="text-sm text-muted-foreground">{"cyan" === color ? "Sky" : label(color)}</Text>
         </Box>
         <Box className="flex flex-row justify-between" role="group" aria-label="Color">
           {ComputerColor.options.map((c) => (
@@ -141,11 +143,9 @@ export function NameColorDialog({ id, view, onClose }: { id: string; view: Compu
           ))}
         </Box>
         <Box role="status">
-          {other ? (
-            <Text className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
-              {other.name} uses this color too.
-            </Text>
-          ) : null}
+          <Text className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            {other ? other.name + " uses this color too." : "No other computer uses this color."}
+          </Text>
         </Box>
       </Box>
       {question}

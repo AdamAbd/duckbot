@@ -14,16 +14,16 @@ export interface ComputerLabelProps {
   className?: string;
 }
 
-/** Colors of the Tailwind theme with a contrast of 3:1 or more on the page and on a card, in light and dark. */
+/** Computer swatches from F27. The same fills apply in both themes. */
 export const COMPUTER_COLOR: Record<ComputerColor, string> = {
-  violet: "bg-violet-500",
-  cyan: "bg-cyan-600",
-  orange: "bg-orange-600",
-  green: "bg-green-600",
-  pink: "bg-pink-600",
-  yellow: "bg-yellow-700",
-  blue: "bg-blue-500",
-  gray: "bg-gray-500",
+  violet: "bg-[#7d5cd6]",
+  cyan: "bg-[#218fbf]",
+  orange: "bg-[#cc7321]",
+  green: "bg-[#33945c]",
+  pink: "bg-[#cc4d8f]",
+  yellow: "bg-[#b38c0d]",
+  blue: "bg-[#3d6be0]",
+  gray: "bg-[#6b7078]",
 };
 
 export interface ComputerDotProps {
