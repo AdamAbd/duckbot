@@ -154,6 +154,7 @@ pub async fn use_server<R: Runtime>(
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn mac_server_settings_stay_in_the_current_account() {
         let home = PathBuf::from("/Users/test");
