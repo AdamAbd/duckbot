@@ -193,38 +193,45 @@ it("keeps the focused draft and saved theme through M19 style rollback", async (
   expect((await studio.api.me()).user.theme).toBe(theme);
 });
 
-it.each(["forced","more"] as const)("shows a solid outline on every sidebar control with %s contrast", async (mode) => {
-  if (!surface.emulateContrast) return;
-  const chat = RELEASE_PAGES[1];
-  await surface.go(chat.path);
-  await until(surface, chat.ready);
-  await surface.emulateContrast(mode);
-  try {
-    expect(await surface.js<boolean>(`matchMedia("(${mode==="forced"?"forced-colors: active":"prefers-contrast: more"})").matches`)).toBe(true);
-    const bodyBg = await surface.js<string>("getComputedStyle(document.body).backgroundColor");
-    const selectors = [
-      'button[aria-label="Hide sidebar"]',
-      '[data-slot="sidebar-destination"][aria-current="page"]',
-      '[data-slot="sidebar-destination"][aria-label^="Desk"]',
-      '[data-slot="sidebar-search"]',
-      'button[aria-label="New Bot, Group or Channel"]',
-      '[data-slot="sidebar-row"][aria-current="page"]',
-      '[data-slot="sidebar-row"]:not([aria-current="page"])',
-      '[data-slot="connect-apps"]',
-      'button[aria-label="Account menu"]',
-      'button[aria-label="Usage"]',
-      'button[aria-label="Settings"]',
-    ];
-    for (const selector of selectors) {
-      const focus = await tabTo(`e.matches(${JSON.stringify(selector)})`);
-      expect.soft(focus, selector).toMatchObject({ ...VISIBLE, indicator: "outline" });
-      expect.soft(focus.outlineWidth, selector).toBeGreaterThanOrEqual(2);
-      expect.soft(focus.outlineColor, selector).not.toBe(bodyBg);
+it.each(["forced", "more"] as const)(
+  "shows a solid outline on every sidebar control with %s contrast",
+  async (mode) => {
+    if (!surface.emulateContrast) return;
+    const chat = RELEASE_PAGES[1];
+    await surface.go(chat.path);
+    await until(surface, chat.ready);
+    await surface.emulateContrast(mode);
+    try {
+      expect(
+        await surface.js<boolean>(
+          `matchMedia("(${mode === "forced" ? "forced-colors: active" : "prefers-contrast: more"})").matches`,
+        ),
+      ).toBe(true);
+      const bodyBg = await surface.js<string>("getComputedStyle(document.body).backgroundColor");
+      const selectors = [
+        'button[aria-label="Hide sidebar"]',
+        '[data-slot="sidebar-destination"][aria-current="page"]',
+        '[data-slot="sidebar-destination"][aria-label^="Desk"]',
+        '[data-slot="sidebar-search"]',
+        'button[aria-label="New Bot, Group or Channel"]',
+        '[data-slot="sidebar-row"][aria-current="page"]',
+        '[data-slot="sidebar-row"]:not([aria-current="page"])',
+        '[data-slot="connect-apps"]',
+        'button[aria-label="Account menu"]',
+        'button[aria-label="Usage"]',
+        'button[aria-label="Settings"]',
+      ];
+      for (const selector of selectors) {
+        const focus = await tabTo(`e.matches(${JSON.stringify(selector)})`);
+        expect.soft(focus, selector).toMatchObject({ ...VISIBLE, indicator: "outline" });
+        expect.soft(focus.outlineWidth, selector).toBeGreaterThanOrEqual(2);
+        expect.soft(focus.outlineColor, selector).not.toBe(bodyBg);
+      }
+    } finally {
+      await surface.emulateContrast("default");
     }
-  } finally {
-    await surface.emulateContrast("default");
-  }
-});
+  },
+);
 
 it("uses the foreground and semibold text for the active destination", async () => {
   const chat = RELEASE_PAGES[1];
@@ -238,11 +245,20 @@ it("uses the foreground and semibold text for the active destination", async () 
       await surface.js(`document.documentElement.classList.toggle("dark", ${theme === "dark"})`);
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect.soft(await surface.js(`getComputedStyle(${target}).fontWeight`), theme).toBe("600");
-      expect.soft(await surface.js(`getComputedStyle(${target}).color`), theme).toBe(
-        await surface.js("getComputedStyle(document.body).color"),
-      );
+      expect
+        .soft(await surface.js(`getComputedStyle(${target}).color`), theme)
+        .toBe(await surface.js("getComputedStyle(document.body).color"));
     }
   } finally {
     await surface.js(`document.documentElement.classList.toggle("dark", ${dark})`);
   }
+});
+
+it("keeps read conversation titles semibold", async () => {
+  const chat = RELEASE_PAGES[1];
+  await surface.go(chat.path);
+  await until(surface, chat.ready);
+  const row = '[data-slot="sidebar-row"][aria-current="page"]:not([aria-label])';
+  await until(surface, `!!document.querySelector('${row}')`);
+  expect(await surface.js(`getComputedStyle(document.querySelector('${row} .truncate')).fontWeight`)).toBe("600");
 });

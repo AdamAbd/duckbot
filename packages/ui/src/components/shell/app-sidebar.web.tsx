@@ -72,9 +72,7 @@ export function SidebarRow({
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-baseline gap-2">
-          <span className={cn("min-w-0 flex-1 truncate font-medium text-foreground", unread > 0 && "font-semibold")}>
-            {name}
-          </span>
+          <span className="min-w-0 flex-1 truncate font-semibold text-foreground">{name}</span>
           {time ? <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{time}</span> : null}
         </span>
         {preview || unread > 0 ? (

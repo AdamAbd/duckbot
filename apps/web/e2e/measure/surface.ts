@@ -96,7 +96,14 @@ export async function openChrome(origin: string, size: typeof WINDOW, initScript
     },
     async emulateContrast(mode) {
       await send("Emulation.setEmulatedMedia", {
-        features: mode === "default" ? [] : [mode === "forced" ? { name: "forced-colors", value: "active" } : {name:"prefers-contrast",value:"more"}],
+        features:
+          mode === "default"
+            ? []
+            : [
+                mode === "forced"
+                  ? { name: "forced-colors", value: "active" }
+                  : { name: "prefers-contrast", value: "more" },
+              ],
       });
     },
     async signOut() {
