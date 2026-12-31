@@ -8,6 +8,7 @@ import { InlineEmpty } from "../page/inline-empty";
 import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
+import { Kbd } from "../ui/kbd";
 import { currentTab, SETTINGS_SEARCH, type SettingsModalProps, type SettingsModalSearch } from "./settings-modal.types";
 
 /** Close and Back of a narrow window. */
@@ -42,6 +43,11 @@ function SearchField({
         value={search.query}
         onChange={(e) => search.onQueryChange(e.target.value)}
       />
+      {wide && !search.query ? (
+        <InputGroupAddon align="inline-end">
+          <Kbd aria-hidden>/</Kbd>
+        </InputGroupAddon>
+      ) : null}
     </InputGroup>
   );
 }

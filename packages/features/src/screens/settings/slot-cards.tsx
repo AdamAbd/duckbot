@@ -159,7 +159,7 @@ export function CardBody({
       </Text>
       {choice.fast ? (
         <Box className="flex shrink-0 flex-row items-center gap-1">
-          <Icon as={Zap} filled />
+          <Icon as={Zap} filled className="size-3" />
           <Text as="span" className="text-sm font-normal">
             Fast
           </Text>

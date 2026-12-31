@@ -19,7 +19,6 @@ import { ShellCoverContext } from "../../lib/shell-cover";
 import { AppLogo } from "../brand/app-logo";
 import { BrandMark } from "../brand/brand";
 import { DuckAvatar, DuckAvatarPair } from "../brand/duck-avatar";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { CountBadge } from "../ui/count-badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
@@ -95,7 +94,7 @@ export function ConnectAppsButton({ apps = ["gmail", "google-calendar", "github"
       onClick={onSelect}
       className={cn(ITEM, "flex h-11 w-full shrink-0 items-center gap-2.75 px-2.75 font-semibold")}
     >
-      <Blocks className="size-4.5" aria-hidden />
+      <Blocks className="size-4.5 text-muted-foreground" aria-hidden />
       Connect apps
       <span className="ml-auto flex items-center gap-2">
         {apps.map((app) => (
@@ -140,18 +139,13 @@ function Destination({
         className={cn(
           ITEM,
           "relative flex h-9 items-center justify-center gap-2 font-medium [&_svg]:size-4.5",
-          active ? "min-w-0 flex-1 justify-start gap-2.5 px-3.25 font-semibold" : "w-12 shrink-0",
+          active ? "min-w-0 flex-1 justify-start gap-2.5 px-3.25 font-semibold" : "w-12 shrink-0 [&_svg]:text-muted-foreground",
         )}
       >
         {icon}
         {active ? <span className="truncate">{label}</span> : null}
         {count ? (
-          <Badge
-            variant="secondary"
-            className={cn("h-4 min-w-4 px-1 tabular-nums", !active && "absolute top-0.5 left-6.5")}
-          >
-            {count > 99 ? "99+" : count}
-          </Badge>
+          <CountBadge count={count} className={cn("h-4 min-w-4 px-1", !active && "absolute top-0.5 left-6.5")} />
         ) : null}
       </Tooltip.Trigger>
       <Tooltip.Portal>
@@ -300,7 +294,7 @@ export function AppSidebar({
             className={cn("transition-colors", !shown && "order-first")}
             onClick={() => (narrow ? setOver(!over) : onOpenChange?.(!open))}
           >
-            <PanelLeft />
+            <PanelLeft className="text-muted-foreground" />
           </Button>
         </div>
         {shown ? (
@@ -364,7 +358,7 @@ export function AppSidebar({
                 onClick={onOpenSettings}
                 className={cn(ITEM, "-mr-1.5 flex size-9 shrink-0 items-center justify-center")}
               >
-                <Settings className="size-4.5" aria-hidden />
+                <Settings className="size-4.5 text-muted-foreground" aria-hidden />
               </button>
             </div>
           </>
