@@ -104,7 +104,7 @@ export function SecretRequestBlock({
   return (
     <>
       {service ? (
-        <Box className="min-h-12 items-start justify-center">
+        <Box className="flex min-h-12 flex-col items-start justify-center md:min-h-0">
           <KeyHelp service={service} />
         </Box>
       ) : null}
