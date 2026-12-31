@@ -158,7 +158,7 @@ export function MessageActions({
                 picker.onPick(emoji);
                 setAllEmojis(false);
               }}
-              className="h-[60vh] px-4 pt-3 pb-2"
+              className="h-[60vh] px-6 pt-5 pb-2"
             />
           </DrawerContent>
         </Drawer>
