@@ -1,5 +1,4 @@
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { ACCOUNT_STOPPED, createApiClient, type ApiClient, type ApiError } from "@duckbot/data";
 import { afterAll, beforeAll, expect, it, vi } from "vite-plus/test";
@@ -10,7 +9,7 @@ import { startServers, type Servers } from "./servers";
  * `Delete account` (#231) and `Keep account` (#236) in the real Worker, the real Durable Objects, D1 and a browser. A local server gets the email.
  * `account-deletion.test.ts` in the harness and in `src/server` has the failures and each entry point.
  */
-const SHOTS = process.env["DELETE_ACCOUNT_SHOTS"] ?? join(homedir(), ".cache/duckbot/proof/delete-account");
+const SHOTS = process.env["DELETE_ACCOUNT_SHOTS"];
 const MAIL_PORT = 4394;
 const BOT = "chief-of-staff";
 const EMAIL = `delete-${crypto.randomUUID()}@example.test`;
@@ -23,7 +22,9 @@ let phone: ApiClient;
 let token: string | null = null;
 let file: Awaited<ReturnType<ApiClient["getDataDownload"]>>;
 
-const shot = (name: string) => b.screenshot(join(SHOTS, `${name}.png`));
+const shot = (name: string) => {
+  if (SHOTS) b.screenshot(join(SHOTS, `${name}.png`));
+};
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long" }).format(Date.now() + 7 * 86_400_000);
 const signIn = () => {
   b.fill("input[name=email]", EMAIL);
@@ -32,7 +33,7 @@ const signIn = () => {
 };
 
 beforeAll(async () => {
-  mkdirSync(SHOTS, { recursive: true });
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   servers = await startServers({
     webPort: 3194,
     emulatePort: 4194,

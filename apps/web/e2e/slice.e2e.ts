@@ -12,7 +12,7 @@ import { startServers, type Servers } from "./servers";
 let servers: Servers;
 
 beforeAll(async () => {
-  servers = await startServers();
+  servers = await startServers({ emulate: true });
 });
 afterAll(() => servers?.stop());
 

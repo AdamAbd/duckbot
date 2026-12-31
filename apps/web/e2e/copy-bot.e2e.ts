@@ -17,6 +17,7 @@ it("copies only the reviewed version and asks before using the recipient's App A
     webPort: 3772,
     emulatePort: 4773,
     fakePort: 4774,
+    emulate: true,
     env: { MODEL_BASE_URL: "http://localhost:4775/v1" },
     extraServers: [
       {
@@ -26,7 +27,7 @@ it("copies only the reviewed version and asks before using the recipient's App A
           callers.push(
             auth === "Bearer " + keys.maker ? "maker" : auth === "Bearer " + keys.recipient ? "recipient" : "unknown",
           );
-          return fetch("http://localhost:4773" + new URL(request.url).pathname, {
+          return fetch(servers.emulateUrl + new URL(request.url).pathname, {
             method: "POST",
             headers: { "content-type": "application/json", authorization: "Bearer fixture" },
             body: await request.text(),

@@ -70,7 +70,9 @@ const BAD_CONTROLS = `(() => {
 const go = (path: string, ready: string) => {
   a.open(servers.webUrl + path);
   a.waitFor(ready, 60_000);
-  a.js(`new Promise((r) => setTimeout(() => r(true), 700))`);
+  a.js(
+    `document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => r(true)))).then(() => Promise.race([Promise.all(document.getAnimations().filter((anim) => anim.effect?.getComputedTiming().iterations !== Infinity).map((anim) => anim.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 700))])).then(() => new Promise((r) => requestAnimationFrame(() => r(true))))`,
+  );
 };
 /** Desk has no text that is always there. */
 const DESK_READY = `!!document.querySelector('button[aria-label="Filter Desk"]')`;
@@ -344,7 +346,7 @@ describe("the sidebar", () => {
     // Last: after a stopped turn the Echo Model runs the unanswered `/slowstep` again on the next message.
     a.js(`(${viewport}.scrollTop = ${viewport}.scrollHeight, true)`);
     a.click('[contenteditable="true"]');
-    a.press("Control+a");
+    a.press(process.platform === "darwin" ? "Meta+a" : "Control+a");
     a.press("Backspace");
     a.waitFor(`${draft} === ""`);
     a.typeInComposer("/slowstep 60");

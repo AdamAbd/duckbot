@@ -88,9 +88,12 @@ const freeze = (keepClock: boolean) => `(() => {
   return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));
 })()`;
 
+let studioSeq = 0;
+
 /** One User on one set of servers: sample data through the API, pictures through the browser. */
 export class Studio {
-  readonly browser: Browser;
+  private _browser?: Browser;
+  private readonly browserSession: string;
   readonly api: ApiClient;
   private token: string | null = null;
   private readonly sockets = new Map<string, WebSocket>();
@@ -99,7 +102,7 @@ export class Studio {
     readonly servers: Servers,
     private readonly groups: readonly GroupId[],
   ) {
-    this.browser = openBrowser(`screens-${process.pid}-${groups[0]}`);
+    this.browserSession = `screens-${process.pid}-${++studioSeq}-${groups[0] ?? "web"}`;
     this.api = createApiClient({
       baseUrl: servers.webUrl,
       auth: { kind: "bearer", getToken: () => this.token, onToken: (t) => void (this.token = t) },
@@ -111,6 +114,10 @@ export class Studio {
     });
     // Old pictures of these groups must not hide a missing one.
     for (const id of groups) rmSync(join(OUT, id), { recursive: true, force: true });
+  }
+
+  get browser(): Browser {
+    return (this._browser ??= openBrowser(this.browserSession));
   }
 
   async signUp(): Promise<void> {
@@ -249,7 +256,7 @@ export class Studio {
 
   close(): void {
     for (const socket of this.sockets.values()) socket.close();
-    this.browser.close();
+    this._browser?.close();
     this.servers.stop();
   }
 }

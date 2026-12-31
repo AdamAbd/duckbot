@@ -13,13 +13,13 @@ import { startServers, type Servers } from "./servers";
  * `P2A_SHOTS` (default: a temp folder) at 1440×900.
  */
 
-const SHOTS = process.env["P2A_SHOTS"] ?? join(process.env["TMPDIR"] ?? "/tmp", "duckbot-p2a-shots");
+const SHOTS = process.env["P2A_SHOTS"];
 let servers: Servers;
 let a: Browser;
 const email = `p2a-ui-${crypto.randomUUID()}@example.test`;
 
 function shot(name: string) {
-  a.screenshot(join(SHOTS, `${name}.png`));
+  if (SHOTS) a.screenshot(join(SHOTS, `${name}.png`));
 }
 
 const post = (path: string, method: string, body: unknown) =>
@@ -50,7 +50,7 @@ function sendComposer(text: string) {
 }
 
 beforeAll(async () => {
-  mkdirSync(SHOTS, { recursive: true });
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   servers = await startServers({ webPort: 3106, emulatePort: 4120, fakePort: 4195 });
   a = openBrowser(`p2a-${process.pid}`);
 }, 240_000);

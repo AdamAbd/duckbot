@@ -115,14 +115,13 @@ async function createAuthedApiClient(webUrl: string) {
 beforeAll(async () => {
   const desktopPort = await findFreePort();
   desktopUrl = `http://localhost:${desktopPort}`;
-  const webUrl = `http://localhost:${WEB_PORT}`;
 
   servers = await startServers({
     webPort: WEB_PORT,
     emulatePort: EMULATE_PORT,
     fakePort: FAKE_PORT,
     env: {
-      TRUSTED_ORIGINS: `${webUrl},${desktopUrl}`,
+      TRUSTED_ORIGINS: desktopUrl,
     },
   });
 

@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 import { openBrowser, type Browser } from "./f1-browser";
@@ -12,7 +11,7 @@ import { changeD1, startServers, type Servers } from "./servers";
  * no `inert`.
  */
 const SESSION = `settings-dialog-${process.pid}`;
-const SHOTS = process.env["DIALOG_SHOTS"] ?? join(homedir(), ".cache/duckbot/proof/dialogs");
+const SHOTS = process.env["DIALOG_SHOTS"];
 const CHAT = "/chat/chief-of-staff";
 let servers: Servers;
 let b: Browser;
@@ -57,7 +56,7 @@ const openSettings = (query: string, ready: string) => {
 };
 
 beforeAll(async () => {
-  mkdirSync(SHOTS, { recursive: true });
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   servers = await startServers({ webPort: 3107, emulatePort: 4121, fakePort: 4194 });
   b = openBrowser(SESSION);
   b.open(`${servers.webUrl}/sign-in`);
@@ -149,7 +148,7 @@ it("closes only the dialog that is open above Settings", () => {
   // `clickButton` clicks from a script, which does not move the focus.
   b.js(`document.querySelector('button[aria-label="Add secret"]').focus()`);
   openNested();
-  b.screenshot(join(SHOTS, "add-secret.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "add-secret.png"));
   b.press("Escape");
   b.waitFor(`!${nested}`);
   settle();
@@ -176,7 +175,7 @@ it("asks before Delete, starts at Cancel, and gives the focus back to the menu b
   b.waitFor(`!!${ask} && !${MENU}`);
   settle();
   expect(focusName()).toBe("Cancel");
-  b.screenshot(join(SHOTS, "delete.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "delete.png"));
   b.press("Escape");
   b.waitFor(`!${ask}`);
   settle();
@@ -195,7 +194,7 @@ it("opens New Bot as a drawer in a narrow window, with the focus inside", () => 
     const list = [...d.querySelectorAll('[data-slot="drawer-footer"] button')];
     return [d.getBoundingClientRect().bottom, list.map((e) => [e.textContent, e.offsetHeight, e.offsetWidth])];
   })()`);
-  b.screenshot(join(SHOTS, "new-bot-drawer.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "new-bot-drawer.png"));
   expect(bottom).toBe(844);
   expect(buttons).toEqual([
     ["Create", 44, 358],
@@ -237,7 +236,7 @@ it("fills a narrow window with the list or one page, and moves the focus with th
   expect(
     b.js(`(() => { const r = ${SETTINGS}.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()`),
   ).toEqual([0, 0, 390, 844]);
-  b.screenshot(join(SHOTS, "settings-list.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "settings-list.png"));
   clickOn('[data-tab="vault"] button');
   seen("Vault", "Back");
   b.waitText("SAMPLE_TOKEN");
@@ -291,7 +290,7 @@ it.each([
       ];
     })()`),
   ).toEqual([0, true, true, false]);
-  b.screenshot(join(SHOTS, `notifications-${width}.png`));
+  if (SHOTS) b.screenshot(join(SHOTS, `notifications-${width}.png`));
   b.viewport(1440, 900);
 });
 
@@ -332,7 +331,7 @@ it("finds a setting with `/`, and clears the search before it closes Settings", 
   b.waitFor(`document.activeElement === ${field} && ${field}.value === ""`);
   typeText("theme");
   b.waitFor(`${field}.value === "theme"`);
-  b.screenshot(join(SHOTS, "settings-search.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "settings-search.png"));
   clickOn('nav[aria-label="Search settings"] button');
   b.waitFor(
     `location.search.includes("settings=general") && ${SETTINGS}.querySelector("h2").textContent === "General"`,
@@ -351,7 +350,7 @@ it("finds a setting with `/`, and clears the search before it closes Settings", 
   typeText("theme");
   b.waitFor(`${field}.value === "theme" && ${SETTINGS}.querySelectorAll('[role="listitem"]').length === 1`);
   expect(b.js<number>(`${field}.getBoundingClientRect().bottom`)).toBeGreaterThan(780);
-  b.screenshot(join(SHOTS, "settings-search-narrow.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "settings-search-narrow.png"));
   b.clickButton("Back");
   b.waitFor(`${SETTINGS}.querySelector("h2").textContent === "Settings" && !!document.querySelector("[data-search]")`);
   b.viewport(1440, 900);
@@ -425,7 +424,7 @@ it.each([
   const asked = `!!document.activeElement?.closest('[role="dialog"]')?.querySelector("#confirm-password")`;
   b.fill("#current-password", "wrong-password");
   b.fill("#new-password", next);
-  b.screenshot(join(SHOTS, `change-password-${name}.png`));
+  if (SHOTS) b.screenshot(join(SHOTS, `change-password-${name}.png`));
   press("Change password");
   b.waitText("This password is not correct.");
   expect([valueOf("current-password"), valueOf("new-password")]).toEqual(["wrong-password", next]);
@@ -436,7 +435,7 @@ it.each([
   press("Change password");
   b.waitFor(asked);
   settle();
-  b.screenshot(join(SHOTS, `confirm-identity-${name}.png`));
+  if (SHOTS) b.screenshot(join(SHOTS, `confirm-identity-${name}.png`));
   b.press("Escape");
   b.waitFor(`!document.querySelector("#confirm-password")`);
   expect([valueOf("current-password"), valueOf("new-password")]).toEqual([current, next]);

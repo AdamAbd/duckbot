@@ -51,7 +51,7 @@ async function vendorProxy(request: Request): Promise<Response> {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  const res = await fetch(`http://localhost:${EMULATE}${pathname}${search}`, { method: request.method, headers, body });
+  const res = await fetch(`${servers.emulateUrl}${pathname}${search}`, { method: request.method, headers, body });
   return new Response(await res.arrayBuffer(), {
     status: res.status,
     headers: { "content-type": res.headers.get("content-type") ?? "application/json" },
@@ -94,6 +94,7 @@ beforeAll(async () => {
     webPort: WEB,
     emulatePort: EMULATE,
     fakePort: FAKE,
+    emulate: true,
     env: { MODEL_BASE_URL: `http://localhost:${PROXY}/v1` },
     extraServers: [{ port: PROXY!, handle: vendorProxy }],
   });
