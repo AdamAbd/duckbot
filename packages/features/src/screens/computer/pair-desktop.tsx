@@ -1,9 +1,9 @@
 import { ApiError, queryKeys, useApiClient, useConfirmPairing } from "@duckbot/data";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatPairingCode, isPairingCode, normalizePairingCode } from "@duckbot/domain";
-import { Box, Button, Field, FieldError, FieldLabel, Input, Text } from "@duckbot/ui";
-import { useEffect, useId, useState } from "react";
-import { ConfirmDialog, ErrorState, LoadingRows, submitOnEnter } from "../settings/parts";
+import { ActionDialog, Box, Button, PairingCode, Text } from "@duckbot/ui";
+import { useEffect, useState } from "react";
+import { ConfirmDialog, ErrorState, LoadingRows } from "../settings/parts";
 import { useUnsaved } from "../settings/unsaved";
 import { useBridge } from "./bridge";
 import { useOneClick } from "./one-click";
@@ -11,6 +11,7 @@ import { useOneClick } from "./one-click";
 export interface PairDesktopProps {
   /** Open Name and color for this Desktop. */
   onDone: (desktopId: string) => void;
+  onClose?: (() => void) | undefined;
 }
 
 /** Milliseconds until `until`, updated while the User waits. */
@@ -42,22 +43,20 @@ function pairingError(error: unknown): string {
  * `Enter the 8-character code shown in the Duck Bot Desktop app.` are the Settings header.
  *
  * - Web and mobile: the User types the code that the Desktop app shows (`POST
- *   /api/desktops/pairing/confirm`). The code is 8 characters (`ABCD-2345`); the `PairingCode`
- *   component in `@duckbot/ui` has 9 slots, so this screen uses a plain input.
+ *   /api/desktops/pairing/confirm`). The code has 8 characters (`ABCD-2345`).
  * - Desktop app: `Pair` calls `platform.bridge.pairStart()`. The daemon pairs with the signed-in
  *   session, or shows a code to enter on another device.
  */
-export function PairDesktop({ onDone }: PairDesktopProps) {
+export function PairDesktop({ onDone, onClose }: PairDesktopProps) {
   const local = useBridge();
   return local ? (
     <PairThisDesktop bridge={local.bridge} status={local.status} onDone={onDone} />
   ) : (
-    <PairWithCode onDone={onDone} />
+    <PairWithCode onDone={onDone} onClose={onClose} />
   );
 }
 
-function PairWithCode({ onDone }: PairDesktopProps) {
-  const id = useId();
+function PairWithCode({ onDone, onClose }: PairDesktopProps) {
   const [code, setCode] = useState("");
   const confirm = useConfirmPairing();
   const pair = useOneClick(confirm);
@@ -80,34 +79,53 @@ function PairWithCode({ onDone }: PairDesktopProps) {
       onDone(desktop.id);
     });
   };
-  return (
+  const fields = (
     <Box className="flex flex-col gap-4">
-      <Field data-invalid={problem ? true : undefined}>
-        <FieldLabel htmlFor={id}>Pairing code</FieldLabel>
-        <Input
-          id={id}
-          value={code}
-          autoFocus
-          autoComplete="off"
-          autoCapitalize="characters"
-          placeholder="ABCD-2345"
-          maxLength={9}
-          aria-invalid={problem ? true : undefined}
-          aria-describedby={problem ? `${id}-error` : undefined}
-          onChange={(e: { target: { value: string } }) => setCode(e.target.value.toUpperCase())}
-          {...submitOnEnter(submit)}
-        />
-        {problem ? <FieldError id={`${id}-error`}>{problem}</FieldError> : null}
-      </Field>
+      <PairingCode
+        value={code}
+        autoFocus
+        invalid={Boolean(problem)}
+        error={problem ?? undefined}
+        onChange={(value) => setCode(normalizePairingCode(value))}
+        onSubmit={submit}
+      />
       <Text className="text-sm text-muted-foreground">
         Your Desktop opens only the folders you allow in the Desktop app.
       </Text>
+      {question}
+    </Box>
+  );
+  if (onClose) {
+    return (
+      <ActionDialog
+        open
+        wide
+        title="Pair a Desktop"
+        description="Enter the 8-character code shown in the Duck Bot Desktop app."
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+        primaryAction={{
+          label: "Pair",
+          disabled: !valid,
+          loading: confirm.isPending,
+          loadingLabel: "Pairing…",
+          onAction: submit,
+        }}
+        secondaryAction={null}
+      >
+        {fields}
+      </ActionDialog>
+    );
+  }
+  return (
+    <Box className="flex flex-col gap-4">
+      {fields}
       <Box className="flex flex-row justify-end">
         <Button disabled={!valid} loading={confirm.isPending} loadingLabel="Pairing…" onClick={submit}>
           Pair
         </Button>
       </Box>
-      {question}
     </Box>
   );
 }
@@ -120,6 +138,7 @@ function PairThisDesktop({
   bridge: NonNullable<ReturnType<typeof useBridge>>["bridge"];
   status: NonNullable<ReturnType<typeof useBridge>>["status"];
   onDone: (desktopId: string) => void;
+  onClose?: (() => void) | undefined;
 }) {
   const [pending, setPending] = useState(false);
   const [byCode, setByCode] = useState(false);

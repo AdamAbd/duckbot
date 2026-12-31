@@ -219,6 +219,7 @@ describe("Paused", () => {
       ],
     }));
     const paused = await section("Paused");
+    expect(paused.querySelector('[data-slot="count-badge"]')?.textContent).toBe("2");
     expect(card(paused)).toHaveLength(1);
     expect(within(paused).getByText("Chief of Staff · Every Friday at 16:00")).toBeTruthy();
     expect(within(paused).getByText("Chief of Staff · Every Friday at 16:00 · Europe/Berlin")).toBeTruthy();
@@ -247,6 +248,7 @@ describe("Triggers", () => {
       ],
     }));
     const triggers = await section("Triggers");
+    expect(triggers.querySelector('[data-slot="count-badge"]')?.textContent).toBe("2");
     expect(card(triggers)).toHaveLength(1);
     expect(lines(triggers)).toHaveLength(1);
     expect(within(triggers).getByText("Chief of Staff · Gmail")).toBeTruthy();

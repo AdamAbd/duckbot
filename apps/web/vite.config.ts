@@ -17,7 +17,10 @@ export default defineConfig(({ mode }) => ({
   },
   // E2E servers each get their own dependency cache (see e2e/servers.ts).
   ...(process.env["DUCKBOT_VITE_CACHE_DIR"] ? { cacheDir: process.env["DUCKBOT_VITE_CACHE_DIR"] } : {}),
+  // Preview E2E injects bindings through process.env; ignore any local .dev.vars file.
+  ...(process.env["DUCKBOT_E2E_PREVIEW"] === "1" ? { envDir: false } : {}),
   server: { strictPort: true, cors: { origin: DEV_CORS_ORIGINS, exposedHeaders: ["set-auth-token"] } },
+  preview: { strictPort: true, cors: { origin: DEV_CORS_ORIGINS, exposedHeaders: ["set-auth-token"] } },
   environments: {
     // workerd imports the SSR entry at startup to discover its exports; do not wait for the crawl.
     // cf uploads the server maps for Issues. No map belongs in the public assets.
@@ -31,6 +34,7 @@ export default defineConfig(({ mode }) => ({
   },
   plugins: [
     cloudflare({
+      ...(mode === "e2e" ? { inspectorPort: false } : {}),
       persistState: { path: localState(mode === "e2e" ? process.env.DUCKBOT_E2E_STATE : undefined) },
       viteEnvironment: { name: "ssr" },
     }),

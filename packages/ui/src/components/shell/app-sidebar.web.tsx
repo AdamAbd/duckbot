@@ -140,8 +140,8 @@ function Destination({
           ITEM,
           "relative flex h-9 items-center justify-center gap-2 font-medium [&_svg]:size-4.5",
           active
-            ? "min-w-0 flex-1 justify-start gap-2.5 px-3.25 font-semibold"
-            : "w-12 shrink-0 [&_svg]:text-muted-foreground",
+            ? "shrink-0 grow justify-start gap-2.5 px-3.25 font-semibold"
+            : "w-12 min-w-9 [&_svg]:text-muted-foreground",
         )}
       >
         {icon}

@@ -116,6 +116,7 @@ describe("with MODEL_BASE_URL", () => {
       webPort: WEB,
       emulatePort: EMULATE,
       fakePort: FAKE,
+      emulate: true,
       env: { MODEL_BASE_URL: `http://localhost:${PROXY}/v1` },
       extraServers: [
         {
@@ -123,7 +124,7 @@ describe("with MODEL_BASE_URL", () => {
           handle: async (request) => {
             const { pathname } = new URL(request.url);
             const body = await request.text();
-            const res = await fetch(`http://localhost:${EMULATE}${pathname}`, {
+            const res = await fetch(`${s.servers.emulateUrl}${pathname}`, {
               method: request.method,
               headers: {
                 "content-type": "application/json",

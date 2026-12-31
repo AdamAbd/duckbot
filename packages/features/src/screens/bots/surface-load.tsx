@@ -26,7 +26,7 @@ export function SurfaceLoadError({ subject, onRetry }: { subject: string; onRetr
   return (
     <Empty role="alert" className="h-full">
       <EmptyHeader>
-        <EmptyTitle>{`Could not load this ${subject}`}</EmptyTitle>
+        <EmptyTitle className="font-semibold">{`Could not load this ${subject}`}</EmptyTitle>
         <EmptyDescription>{CHECK}</EmptyDescription>
       </EmptyHeader>
       <RetryButton label="Retry" onRetry={onRetry} />

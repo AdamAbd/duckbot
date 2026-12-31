@@ -41,6 +41,7 @@ function ViewReporter({ onViewChange, handleRef }: Pick<MessageListProps, "onVie
 
 export function MessageList({
   items,
+  compact,
   label,
   startAt = "end",
   footer,
@@ -54,7 +55,7 @@ export function MessageList({
       <MessageScroller className={cn("min-h-0 flex-1", className)}>
         <MessageScrollerViewport aria-label={label}>
           {/* The 640 px column, and 16 px on each side of them in a narrow window. */}
-          <MessageScrollerContent className="mx-auto w-full max-w-[672px] gap-6 px-4 py-4">
+          <MessageScrollerContent className={cn("mx-auto w-full max-w-[672px] px-4 py-4", compact ? "gap-4" : "gap-6")}>
             {items.map((item) => (
               <MessageScrollerItem
                 key={item.id}

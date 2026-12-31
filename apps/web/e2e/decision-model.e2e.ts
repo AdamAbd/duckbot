@@ -57,7 +57,7 @@ const decisionCalls = async () =>
   ).length;
 
 beforeAll(async () => {
-  servers = await startServers({ webPort: 3211, emulatePort: 4211, fakePort: 4311 });
+  servers = await startServers({ webPort: 3211, emulatePort: 4211, fakePort: 4311, emulate: true });
   b = openBrowser(`decision-model-${process.pid}`);
   let token: string | null = null;
   api = createApiClient({

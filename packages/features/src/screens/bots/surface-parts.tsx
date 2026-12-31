@@ -179,6 +179,7 @@ export function SurfaceMessage({
       ) : null}
       {pictures?.length && !text ? null : (
         <ChatMessage
+          compact={place.startsWith("group:")}
           sender="bot"
           text={text}
           tint={tintOf(botId)}
@@ -258,6 +259,7 @@ function UserMessage({
       {text ? tiles : null}
       {text ? (
         <ChatMessage
+          compact={place.startsWith("group:")}
           sender="user"
           text={text}
           fileNames={files.map(({ id, name, at = [] }) => ({ id, name, at }))}

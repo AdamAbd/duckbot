@@ -7,5 +7,5 @@ import { startServers, type Servers } from "./servers";
 export type F2Servers = Servers;
 
 export function startF2Servers({ webPort = 3102, emulatePort = 4116, fakePort = 4198 } = {}): Promise<F2Servers> {
-  return startServers({ webPort, emulatePort, fakePort });
+  return startServers({ webPort, emulatePort, fakePort, emulate: true });
 }

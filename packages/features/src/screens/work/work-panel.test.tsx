@@ -171,6 +171,7 @@ it("Work opens and closes one panel, the Bot name opens the other, and the Compo
   fireEvent.click(button);
   const work = within(await panel());
   expect(await work.findByText("Not working right now")).toBeTruthy();
+  expect(work.getByTestId("current-work").querySelector("img")?.getAttribute("width")).toBe("56");
   expect(await work.findByText("Cloud box")).toBeTruthy();
   expect(await work.findByText("Nothing yet")).toBeTruthy();
   expect(work.queryByRole("button", { name: /Stop|Take control|Open computer/ })).toBeNull();
@@ -264,6 +265,7 @@ it("shows today in the zone of the User, and loads one earlier day at a time", a
   open(`${CHAT}?panel=work`, { activityLog });
   const view = within(await panel());
   expect((await view.findByText("Needs your Approval")).className).toContain("text-warning");
+  expect(view.getByText("Worked with Codex").className).toContain("font-semibold");
   expect(view.getByText("Done").className).not.toContain("text-warning");
   expect(view.getByText("01:05")).toBeTruthy();
   expect(new Set(activityLog.mock.calls.map(([, q]) => q.day))).toEqual(new Set([TODAY]));

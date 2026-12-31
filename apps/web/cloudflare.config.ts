@@ -100,6 +100,9 @@ export default defineConfig(({ mode }) => {
   if (vectorize !== "on" && vectorize !== "off") throw new Error("DUCKBOT_VECTORIZE must be on or off.");
   const providers = authProviders(mode ?? "development");
   const isProduction = mode === "production";
+  const e2ePreview = mode === "e2e" && process.env.DUCKBOT_E2E_PREVIEW === "1";
+  /** Preview E2E shares one build across tests; secret bindings let Miniflare read each server's process.env. */
+  const e2eVar = (value: string) => (e2ePreview ? bindings.secret() : bindings.text(value));
   const publicUrl = (process.env.DUCKBOT_PUBLIC_URL ?? PUBLIC_URL).trim();
   const customDomain = (process.env.DUCKBOT_CUSTOM_DOMAIN ?? "").trim().toLowerCase();
   if (isProduction && !publicUrl) {
@@ -154,14 +157,14 @@ export default defineConfig(({ mode }) => {
 
         RELEASE_VERSION: bindings.text(releaseVersion()),
         ENVIRONMENT: bindings.text(isProduction ? "production" : "development"),
-        MODEL_BASE_URL: bindings.text(modelBaseUrl),
+        MODEL_BASE_URL: e2eVar(modelBaseUrl),
         // `https://gateway.ai.cloudflare.com/v1/<account>/<gateway>`; empty = not used.
-        AI_GATEWAY_URL: bindings.text(process.env.AI_GATEWAY_URL ?? ""),
+        AI_GATEWAY_URL: e2eVar(process.env.AI_GATEWAY_URL ?? ""),
         // Dev and E2E: empty = only the snapshot, so a test never needs the network.
-        MODEL_CATALOG_URL: bindings.text(isProduction ? MODEL_CATALOG_URL.trim() : local("MODEL_CATALOG_URL")),
+        MODEL_CATALOG_URL: e2eVar(isProduction ? MODEL_CATALOG_URL.trim() : local("MODEL_CATALOG_URL")),
         BETTER_AUTH_URL: bindings.text(isProduction ? publicUrl : ""),
         // Comma separated. Dev: override with TRUSTED_ORIGINS in the shell or `.dev.vars`.
-        TRUSTED_ORIGINS: bindings.text(
+        TRUSTED_ORIGINS: e2eVar(
           [
             ...(isProduction ? [publicUrl] : local("TRUSTED_ORIGINS", DEV_ORIGINS.join(",")).split(",")),
             ...NATIVE_ORIGINS,
@@ -171,22 +174,22 @@ export default defineConfig(({ mode }) => {
             .join(","),
         ),
         // Public origin for links (Composio webhook URL). Empty = the request origin.
-        PUBLIC_URL: bindings.text(isProduction ? publicUrl : local("PUBLIC_URL")),
+        PUBLIC_URL: e2eVar(isProduction ? publicUrl : local("PUBLIC_URL")),
         // Dev/E2E only: the echo Model (`duckbot-echo`, probes) and http://localhost for MCP,
         // Infisical, and the local fakes. Always off in production.
         ECHO_MODEL: bindings.text(isProduction ? "" : local("ECHO_MODEL", "on")),
         ALLOW_INSECURE_LOCALHOST: bindings.text(isProduction ? "" : local("ALLOW_INSECURE_LOCALHOST", "on")),
         // External API bases. Empty = the real service. Dev/E2E point them at local fakes.
-        COMPOSIO_API_URL: bindings.text(isProduction ? "" : local("COMPOSIO_API_URL")),
+        COMPOSIO_API_URL: e2eVar(isProduction ? "" : local("COMPOSIO_API_URL")),
         // Dev/E2E only: the MCP servers of the App catalog at one local fake.
-        APP_MCP_BASE_URL: bindings.text(isProduction ? "" : local("APP_MCP_BASE_URL")),
-        GITHUB_API_URL: bindings.text(isProduction ? "" : local("GITHUB_API_URL")),
-        GITHUB_RAW_URL: bindings.text(isProduction ? "" : local("GITHUB_RAW_URL")),
+        APP_MCP_BASE_URL: e2eVar(isProduction ? "" : local("APP_MCP_BASE_URL")),
+        GITHUB_API_URL: e2eVar(isProduction ? "" : local("GITHUB_API_URL")),
+        GITHUB_RAW_URL: e2eVar(isProduction ? "" : local("GITHUB_RAW_URL")),
         // Dev/E2E only: a fake OAuth provider (`fake`) for the Desktop sign-in test.
-        DESKTOP_FAKE_OAUTH_URL: bindings.text(isProduction ? "" : local("DESKTOP_FAKE_OAUTH_URL")),
+        DESKTOP_FAKE_OAUTH_URL: e2eVar(isProduction ? "" : local("DESKTOP_FAKE_OAUTH_URL")),
         // Computer (Instabox, BYOK). Empty = https://api.instabox.sh. Dev/E2E point it at the fake.
-        SYNTHETIC_SCREEN: bindings.text(isProduction ? "" : local("SYNTHETIC_SCREEN")),
-        INSTABOX_API_URL: bindings.text(isProduction ? "" : local("INSTABOX_API_URL")),
+        SYNTHETIC_SCREEN: e2eVar(isProduction ? "" : local("SYNTHETIC_SCREEN")),
+        INSTABOX_API_URL: e2eVar(isProduction ? "" : local("INSTABOX_API_URL")),
 
         // M8 Email Surface. Dev/E2E: domain `duckbot.test`, fake KV outbox, no real mail.
         EMAIL_DOMAIN: bindings.text(isProduction ? EMAIL_DOMAIN : local("EMAIL_DOMAIN", "duckbot.test")),
@@ -197,22 +200,22 @@ export default defineConfig(({ mode }) => {
         ...(isProduction && EMAIL_DOMAIN && EMAIL_PROVIDER === "cloudflare" ? { EMAIL: bindings.sendEmail() } : {}),
 
         // Email about the account (#218). A separate binding that can send only from this address. Bots cannot use it.
-        ACCOUNT_EMAIL_FROM: bindings.text(isProduction ? ACCOUNT_EMAIL_FROM : local("ACCOUNT_EMAIL_FROM")),
-        ACCOUNT_EMAIL_FAKE_URL: bindings.text(isProduction ? "" : local("ACCOUNT_EMAIL_FAKE_URL")),
+        ACCOUNT_EMAIL_FROM: e2eVar(isProduction ? ACCOUNT_EMAIL_FROM : local("ACCOUNT_EMAIL_FROM")),
+        ACCOUNT_EMAIL_FAKE_URL: e2eVar(isProduction ? "" : local("ACCOUNT_EMAIL_FAKE_URL")),
         ...(isProduction && ACCOUNT_EMAIL_FROM
           ? { ACCOUNT_EMAIL: bindings.sendEmail({ allowedSenderAddresses: [ACCOUNT_EMAIL_FROM] }) }
           : {}),
 
-        ADMIN_OWNER_ID: bindings.text(isProduction ? (process.env.ADMIN_OWNER_ID ?? "") : local("ADMIN_OWNER_ID")),
+        ADMIN_OWNER_ID: e2eVar(isProduction ? (process.env.ADMIN_OWNER_ID ?? "") : local("ADMIN_OWNER_ID")),
         DISABLED_COMPUTER_CAPABILITIES: bindings.text(
           isProduction ? (process.env.DISABLED_COMPUTER_CAPABILITIES ?? "") : local("DISABLED_COMPUTER_CAPABILITIES"),
         ),
 
         // Only new requests use this switch. A saved decision stays in effect.
-        ACCOUNT_DELETION: bindings.text(
+        ACCOUNT_DELETION: e2eVar(
           isProduction ? (process.env.ACCOUNT_DELETION ?? "on") : local("ACCOUNT_DELETION", "on"),
         ),
-        E2E_SHORT_REMOVAL: bindings.text(mode === "e2e" ? local("E2E_SHORT_REMOVAL") : ""),
+        E2E_SHORT_REMOVAL: e2eVar(mode === "e2e" ? local("E2E_SHORT_REMOVAL") : ""),
 
         // Secrets: `.dev.vars` locally (see `.dev.vars.example`), Secrets Store in production.
         // Required in production (dev falls back to dev-only keys).
@@ -232,7 +235,7 @@ export default defineConfig(({ mode }) => {
             }
           : {}),
         // Optional: the token of an AI Gateway that needs authentication. A declared Secret must exist at the deploy.
-        ...((isProduction ? process.env.DUCKBOT_AI_GATEWAY_AUTH === "on" : local("AI_GATEWAY_TOKEN"))
+        ...(e2ePreview || (isProduction ? process.env.DUCKBOT_AI_GATEWAY_AUTH === "on" : local("AI_GATEWAY_TOKEN"))
           ? { AI_GATEWAY_TOKEN: bindings.secret() }
           : {}),
         // Optional: social sign-in, declare only the enabled providers.

@@ -53,13 +53,6 @@ export function RoundLimit({ onContinue, onSummary, pending, className }: RoundL
   return (
     <ThreadCard
       className={className}
-      title={
-        <span className="flex items-center gap-2">
-          <TriangleAlert className="size-4" aria-hidden />
-          Round limit reached
-        </span>
-      }
-      description="Bots stopped replying. Ask for a summary or let them continue."
       secondaryAction={{
         label: "Continue 3 rounds",
         onAction: onContinue,
@@ -74,7 +67,15 @@ export function RoundLimit({ onContinue, onSummary, pending, className }: RoundL
         loading: pending === "summary",
         loadingLabel: "Requesting…",
       }}
-    />
+    >
+      <div className="flex gap-2">
+        <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+        <div className="flex flex-col gap-0.5">
+          <div className="font-medium">Round limit reached</div>
+          <div className="text-muted-foreground">Bots stopped replying. Ask for a summary or let them continue.</div>
+        </div>
+      </div>
+    </ThreadCard>
   );
 }
 

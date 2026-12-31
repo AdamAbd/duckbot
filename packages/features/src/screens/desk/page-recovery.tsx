@@ -27,7 +27,12 @@ export function ItemRemoved({
   onBack: () => void;
 }) {
   return (
-    <InlineEmpty title={`${item} no longer available`} description={description} icon={<Icon as={CircleAlert} />} tile>
+    <InlineEmpty
+      title={`${item} no longer available`}
+      description={description}
+      icon={<Icon as={CircleAlert} />}
+      tile="muted"
+    >
       <Button onClick={onBack}>{backLabel}</Button>
     </InlineEmpty>
   );

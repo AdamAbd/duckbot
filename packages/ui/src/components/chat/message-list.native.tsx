@@ -22,6 +22,7 @@ export function MessageList(props: MessageListProps) {
 
 function ThreadViewport({
   items,
+  compact,
   label,
   footer,
   className,
@@ -70,7 +71,7 @@ function ThreadViewport({
           report();
         }}
       >
-        <MessageScrollerContent className="w-full items-center gap-6 px-4 py-4">
+        <MessageScrollerContent className={cn("w-full items-center px-4 py-4", compact ? "gap-4" : "gap-6")}>
           {items.map((item, index) => (
             <MessageScrollerItem
               key={item.id}

@@ -8,7 +8,7 @@ import { startServers, type Servers } from "./servers";
 
 /** The User sees a sent picture, opens it large, copies it, and downloads it (#214). */
 
-const SHOTS = process.env["PICTURES_SHOTS"] ?? join(process.env["TMPDIR"] ?? "/tmp", "duckbot-pictures-shots");
+const SHOTS = process.env["PICTURES_SHOTS"];
 const BOT = "research-bot";
 const THREAD = '[data-slot="message-scroller-viewport"]';
 const TILES = `${THREAD} [data-slot="attachment-tile"]`;
@@ -49,7 +49,7 @@ const layout = () => ({
 });
 
 beforeAll(async () => {
-  mkdirSync(SHOTS, { recursive: true });
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   servers = await startServers({ webPort: 3162, emulatePort: 4162, fakePort: 4262 });
   studio = new Studio(servers, []);
   await studio.signUp();
@@ -111,7 +111,7 @@ describe("pictures in the chat", { timeout: 240_000 }, () => {
     a.js("window.release()");
     a.waitFor(`document.querySelectorAll('${TILES} img').length === 2`, 30_000);
     expect(layout()).toEqual(before);
-    a.screenshot(join(SHOTS, "tiles.png"));
+    if (SHOTS) a.screenshot(join(SHOTS, "tiles.png"));
   });
 
   it("opens a picture large with the keyboard, copies and downloads it, and gives the focus back", () => {
@@ -126,7 +126,7 @@ describe("pictures in the chat", { timeout: 240_000 }, () => {
     expect(a.js(`document.querySelector('[role="dialog"]').getAttribute("aria-labelledby") !== null`)).toBe(true);
     expect(box(LARGE)).toEqual([[270, 150, 900, 600]]);
     expect(box(`${LARGE} img`)).toEqual([[270, 150, 900, 600]]);
-    a.screenshot(join(SHOTS, "large.png"));
+    if (SHOTS) a.screenshot(join(SHOTS, "large.png"));
     // Watch the real copy and the real link.
     a.js(`(() => {
       const write = navigator.clipboard.write.bind(navigator.clipboard);
@@ -172,6 +172,6 @@ describe("pictures in the chat", { timeout: 240_000 }, () => {
     expect(layout()).toEqual(before);
     a.clickButton("Open cover.png");
     a.waitText("This file isn't available anymore.");
-    a.screenshot(join(SHOTS, "gone.png"));
+    if (SHOTS) a.screenshot(join(SHOTS, "gone.png"));
   });
 });

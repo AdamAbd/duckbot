@@ -1,5 +1,4 @@
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { createApiClient, type ApiClient } from "@duckbot/data";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
@@ -11,7 +10,7 @@ import { startServers, type Servers } from "./servers";
  * The account picture (#222) in the real Worker, D1, R2 and two browsers. Chrome makes the pictures, so each one is a
  * real file. `account-picture.test.ts` has the failures and the race conditions.
  */
-const SHOTS = process.env["PICTURE_SHOTS"] ?? join(homedir(), ".cache/duckbot/proof/account-picture");
+const SHOTS = process.env["PICTURE_SHOTS"];
 const BOT = "chief-of-staff";
 const EMAIL = `picture-${crypto.randomUUID()}@example.test`;
 const PASSWORD = "password-e2e-1";
@@ -82,7 +81,7 @@ const NO_PICTURE = `!!document.querySelector('[aria-label="Account menu"]') && !
 const DIALOG_CLOSED = `location.search === "?settings=account"`;
 
 beforeAll(async () => {
-  mkdirSync(SHOTS, { recursive: true });
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   servers = await startServers({ webPort: 3187, emulatePort: 4187, fakePort: 4287 });
   desktop = bearer();
   stranger = bearer();
@@ -108,11 +107,11 @@ it("saves a JPEG without its place, and shows it upright after a reload and on t
   expect(hasPlace(picture)).toBe(true);
   select(mine, picture, "me.jpg", "image/jpeg");
   mine.waitFor(`document.querySelector('[data-slot="picture-field"] img')?.naturalWidth > 0`);
-  mine.screenshot(join(SHOTS, "dialog.png"));
+  if (SHOTS) mine.screenshot(join(SHOTS, "dialog.png"));
   mine.clickButton("Save");
   mine.waitFor(DIALOG_CLOSED);
   mine.waitFor(HAS_PICTURE);
-  mine.screenshot(join(SHOTS, "account.png"));
+  if (SHOTS) mine.screenshot(join(SHOTS, "account.png"));
   mine.open(servers.webUrl + ACCOUNT);
   mine.waitFor(HAS_PICTURE);
   expect(inSidebar(mine)).toEqual({ width: 40, height: 60, color: "red" });

@@ -2,7 +2,7 @@ import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { Pressable, View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import { DuckAvatar } from "../brand/duck-avatar.native";
-import { Badge } from "../ui/badge.native";
+import { CountBadge } from "../ui/count-badge.native";
 import { Button } from "../ui/button.native";
 import { Calendar } from "../ui/calendar.native";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.native";
@@ -16,17 +16,13 @@ import type {
 
 export function AgendaSection({ label, meta, count, children, hint, className }: AgendaSectionProps) {
   return (
-    <View className={cn("w-full flex-col gap-2.5", className)}>
+    <View className={cn("w-full flex-col gap-2", className)}>
       <View className="flex-row items-center gap-2">
         <Text role="heading" className="text-lg font-semibold">
           {label}
         </Text>
         {meta ? <Text className="text-muted-foreground">{meta}</Text> : null}
-        {count === undefined ? null : (
-          <Badge variant="secondary" className="min-w-5 px-1.5">
-            {String(count)}
-          </Badge>
-        )}
+        {count === undefined ? null : <CountBadge count={count} />}
       </View>
       {children ? (
         <View
@@ -55,18 +51,18 @@ export function AgendaRow({
 }: AgendaRowProps) {
   const body = (
     <>
-      {time ? <Text className="w-12 shrink-0 text-muted-foreground">{time}</Text> : null}
+      {time ? <Text className="mr-0.5 w-12 shrink-0 text-muted-foreground">{time}</Text> : null}
       <View className="shrink-0 self-center">
         <DuckAvatar character={character} size={16} />
       </View>
       <View className="min-w-0 flex-1 flex-col">
-        <Text className={cn("font-medium", state === "done" && "text-muted-foreground")}>{title}</Text>
+        <Text className={cn("font-semibold", state === "done" && "text-muted-foreground")}>{title}</Text>
         <Text className="text-muted-foreground">{[bot, detail].filter(Boolean).join(" · ")}</Text>
       </View>
       {status ? <View className="shrink-0 self-center">{status}</View> : null}
     </>
   );
-  const rowClass = cn("w-full flex-row items-start gap-3 px-3.5 py-2.5", className);
+  const rowClass = cn("w-full flex-row items-start gap-2.5 py-2.5", time ? "px-3.5" : "px-3", className);
   return (
     <>
       {separator ? <View data-slot="agenda-separator" className="mx-3.5 h-px bg-border" /> : null}

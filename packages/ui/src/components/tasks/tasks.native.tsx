@@ -45,7 +45,7 @@ export function TaskCard({
 }: TaskCardProps) {
   const body = (
     <>
-      <View className="gap-1">
+      <View className="flex flex-col gap-1">
         <Text className={cn("font-semibold", state === "done" && "text-muted-foreground")}>{title}</Text>
         {attention ? (
           <Text className="text-warning">{attention}</Text>

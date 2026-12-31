@@ -93,7 +93,7 @@ export function WorkPanel({ bot, botName, character, store }: WorkPanelProps) {
       onClose={close}
       {...(settings ? { onBack: back } : {})}
     >
-      <Box data-testid="work-panel" className="flex flex-col gap-6 px-4 pt-2 pb-4">
+      <Box data-testid="work-panel" className="flex flex-col gap-6 px-6 pt-2 pb-4">
         {body}
       </Box>
     </RightPanel>
@@ -191,12 +191,14 @@ function CurrentWork({
       <>
         <DuckAvatar
           character={character}
-          size={48}
+          size={56}
           state={current ? (current.status === "waiting" ? "waiting" : "working") : "idle"}
         />
         <Box className="flex flex-col items-center gap-0.5">
           <Box role="status">
-            <Text className={`text-center text-sm font-medium ${current?.status === "waiting" ? "text-warning" : ""}`}>
+            <Text
+              className={`text-center text-sm font-semibold ${current?.status === "waiting" ? "text-warning" : ""}`}
+            >
               {workTitle(current) ?? (stopped ? "Stopped" : "Not working right now")}
             </Text>
           </Box>
@@ -210,14 +212,22 @@ function CurrentWork({
   return (
     <Box className="flex flex-col gap-3">
       <ListCard>
-        <Box data-testid="current-work" className="flex min-h-44 flex-col items-center justify-center gap-3 p-4">
+        <Box
+          data-testid="current-work"
+          className="flex min-h-59 flex-col items-center justify-center gap-3 bg-input-fill p-4 dark:bg-track"
+        >
           {state}
         </Box>
         <ListRow
           media={<Icon as={Monitor} className="size-4" />}
-          title={computer}
+          title={
+            <Text as="span" className="font-semibold">
+              {computer}
+            </Text>
+          }
+          className="gap-2.5 px-3.5 py-0.5"
           actions={
-            <Button variant="ghost" size="icon-sm" aria-label="Computer settings" onClick={onComputerSettings}>
+            <Button variant="ghost" size="icon" aria-label="Computer settings" onClick={onComputerSettings}>
               <Icon as={SlidersHorizontal} className="size-4" />
             </Button>
           }
@@ -259,7 +269,11 @@ function Activity({ bot, botName }: Pick<WorkPanelProps, "bot" | "botName">) {
   return (
     <Box className="flex flex-col gap-3">
       <SectionHeader
-        title={day === today ? "Activity today" : `Activity on ${shortDay(day)}`}
+        title={
+          <Text as="span" className="font-semibold">
+            {day === today ? "Activity today" : `Activity on ${shortDay(day)}`}
+          </Text>
+        }
         action={
           earlier.length > 0 ? (
             <DropdownMenu>
@@ -297,7 +311,11 @@ function Activity({ bot, botName }: Pick<WorkPanelProps, "bot" | "botName">) {
                 key={e.id}
                 kind={e.kind}
                 time={hm(e.createdAt, timeZone)}
-                title={e.summary}
+                title={
+                  <Text as="span" className="font-semibold">
+                    {e.summary}
+                  </Text>
+                }
                 detail={e.detail}
                 waiting={e.waiting}
               />

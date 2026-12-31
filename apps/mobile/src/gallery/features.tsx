@@ -575,7 +575,7 @@ export const featureSections: GallerySection[] = [
           primaryAction={{ label: "Open" }}
         />
         <PairingCode value="AB3" onChange={() => undefined} />
-        <PairingCode value="AB3XY7Q2Z" invalid error="That code expired. Get a new one on your Desktop." />
+        <PairingCode value="AB3XY7Q2" invalid error="That code expired. Get a new one on your Desktop." />
       </>
     ),
   },

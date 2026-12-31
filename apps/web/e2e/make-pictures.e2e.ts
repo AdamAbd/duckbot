@@ -17,7 +17,7 @@ const KEYS = {
   google: "sample-google-key-0220",
   openrouter: "sample-openrouter-key-0220",
 };
-const SHOTS = process.env["PICTURES_SHOTS"] ?? join(process.env["TMPDIR"] ?? "/tmp", "duckbot-made-pictures-shots");
+const SHOTS = process.env["PICTURES_SHOTS"];
 const PROMPT = "A yellow duck on a lake";
 const email = `make-pictures-${Date.now()}@example.com`;
 const password = "password-e2e-1234";
@@ -78,7 +78,7 @@ async function vendorProxy(request: Request): Promise<Response> {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  const res = await fetch(`http://localhost:${EMULATE}${pathname}${search}`, { method: request.method, headers, body });
+  const res = await fetch(`${servers.emulateUrl}${pathname}${search}`, { method: request.method, headers, body });
   return new Response(await res.arrayBuffer(), {
     status: res.status,
     headers: { "content-type": res.headers.get("content-type") ?? "application/json" },
@@ -118,11 +118,12 @@ const openChat = async () => {
 };
 
 beforeAll(async () => {
-  mkdirSync(SHOTS, { recursive: true });
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   servers = await startServers({
     webPort: WEB,
     emulatePort: EMULATE,
     fakePort: FAKE,
+    emulate: true,
     env: { MODEL_BASE_URL: `http://localhost:${PROXY}/v1` },
     extraServers: [{ port: PROXY!, handle: vendorProxy }],
   });
@@ -169,7 +170,7 @@ it("asks for an Image Model without a request, and saves its quality and shape",
   await openChat();
   ask({ prompt: PROMPT });
   await says("Choose an image Model first");
-  b.screenshot(join(SHOTS, "no-model.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "no-model.png"));
   await click(button("Choose Model"));
   await until(`new URLSearchParams(location.search).get("settings") === "models"`);
   await openChat();
@@ -186,7 +187,7 @@ it("asks for an Image Model without a request, and saves its quality and shape",
   );
   await click(radio("Quality", "High"));
   await click(radio("Shape", "3:2"));
-  b.screenshot(join(SHOTS, "settings.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "settings.png"));
   await expect
     .poll(async () => (await api.getModelSlots()).advanced, { timeout: 15_000 })
     .toEqual({
@@ -209,12 +210,12 @@ it("makes a picture in a frame that keeps its size, and saves it", async () => {
   await calls(1);
   const empty = box();
   expect(empty.slice(0, 2)).toEqual([360, 240]);
-  b.screenshot(join(SHOTS, "making.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "making.png"));
   hold = false;
   release();
   await until(`${ANSWER}?.querySelector("img")?.naturalWidth > 0`);
   expect(box()).toEqual(empty);
-  b.screenshot(join(SHOTS, "ready.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "ready.png"));
   expect(vendorCalls[0]).toMatchObject({ path: "/v1/images/generations", key: `Bearer ${KEYS.openai}` });
   expect(JSON.parse(vendorCalls[0]!.body)).toMatchObject({
     model: "gpt-image-2.6-sunburst",
@@ -279,7 +280,7 @@ it("offers `Try again` after a failure, and not after a refusal", async () => {
   ask({ prompt: "A red boat" });
   await says("The image was not made");
   await says("The service did not answer.");
-  b.screenshot(join(SHOTS, "failed.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "failed.png"));
   expect(vendorCalls).toHaveLength(4);
   await click(button("Try again"));
   await states("ready");
@@ -300,7 +301,7 @@ it("offers `Try again` after a failure, and not after a refusal", async () => {
   ask({ prompt: "A bad picture" });
   await says("This image can’t be made");
   await says("OpenAI declined it: violence. Change the description and send it again.");
-  b.screenshot(join(SHOTS, "refused.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "refused.png"));
   expect(b.js(`!!${button("Try again")}`)).toBe(false);
   expect(b.js<string>(`document.querySelector("main").innerText`)).not.toContain("Private text of the vendor");
   expect(vendorCalls).toHaveLength(6);
@@ -311,7 +312,7 @@ it("makes four pictures with Google, and one with OpenRouter, for the Bot that h
   await api.setBotBrain(COS, { advanced: { image: google } });
   ask({ prompt: PROMPT, count: 4 });
   await until(`${ANSWER}?.querySelectorAll("img").length === 4`);
-  b.screenshot(join(SHOTS, "four.png"));
+  if (SHOTS) b.screenshot(join(SHOTS, "four.png"));
   expect(vendorCalls).toHaveLength(10);
   expect(vendorCalls[9]).toMatchObject({ path: "/v1/interactions", key: KEYS.google });
   expect(JSON.parse(vendorCalls[9]!.body)).toMatchObject({

@@ -15,6 +15,8 @@ export interface RepliesDividerProps {
 }
 
 export interface ReplySummaryProps {
+  /** Align the summary with the bubble beside the Bot avatar. */
+  botOpening?: boolean;
   characters: readonly DuckCharacter[];
   /** For example `2 replies`. */
   replies: string;

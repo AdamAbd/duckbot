@@ -37,6 +37,7 @@ export function DiscussTaskDialog({
 
   return (
     <ActionDialog
+      wide
       open
       onOpenChange={(next) => (next ? undefined : onClose())}
       title="Discuss Task"
