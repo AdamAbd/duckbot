@@ -146,8 +146,15 @@ describe("M5 Multi-Bot", () => {
   });
 
   it("the Chief of Staff delegates to a specialist; the Handoff shows the actor and the result", async () => {
-    send(tool("delegate_task", { bot: "research-bot", task: "Compare pricing for our top three competitors." }));
+    const run = send(
+      tool("delegate_task", { bot: "research-bot", task: "Compare pricing for our top three competitors." }),
+    );
     const trace = await handoff(COS, "research-bot", ["done"]);
+    await until(
+      async () => (await api.listTurns(COS)).find((t) => t.runId === run && t.status === "done"),
+      30_000,
+      "delegation parent turn",
+    );
     expect(trace.origin).toBe("delegation");
     expect(trace.actor).toMatchObject({ name: "Research Bot", character: "research-bot" });
     const messages = await api.listMessages(COS);
@@ -158,29 +165,42 @@ describe("M5 Multi-Bot", () => {
 
   it("one Bot's exhausted Run budget does not block another Bot", async () => {
     await api.updateBotSettings("code-bot", { runLimit: { runsPerDay: 1, codingAgentMinutes: 30 } });
-    send(tool("delegate_task", { bot: "code-bot", task: "Run the price check." }));
-    await handoff(COS, "code-bot", ["done"]);
-    const run = send(tool("delegate_task", { bot: "code-bot", task: "Run it again." }));
-    await until(
-      async () => (await api.listTurns(COS)).find((t) => t.runId === run && t.status === "done"),
-      30_000,
-      "refused turn",
-    );
-    expect(JSON.stringify(await api.listMessages(COS))).toContain("Code Bot reached its daily Run limit.");
-    send(tool("delegate_task", { bot: "research-bot", task: "Still working?" }));
-    await until(
-      async () => (await api.listMessages(COS)).some((m) => text(m) === "Echo: Still working?"),
-      40_000,
-      "research reply",
-    );
-    await api.updateBotSettings("code-bot", { runLimit: { runsPerDay: 50, codingAgentMinutes: 30 } });
+    try {
+      const first = send(tool("delegate_task", { bot: "code-bot", task: "Run the price check." }));
+      await handoff(COS, "code-bot", ["done"]);
+      await until(
+        async () => (await api.listTurns(COS)).find((t) => t.runId === first && t.status === "done"),
+        30_000,
+        "first delegation turn",
+      );
+      const run = send(tool("delegate_task", { bot: "code-bot", task: "Run it again." }));
+      await until(
+        async () => (await api.listTurns(COS)).find((t) => t.runId === run && t.status === "done"),
+        30_000,
+        "refused turn",
+      );
+      expect(JSON.stringify(await api.listMessages(COS))).toContain("Code Bot reached its daily Run limit.");
+      const third = send(tool("delegate_task", { bot: "research-bot", task: "Still working?" }));
+      await until(
+        async () => (await api.listMessages(COS)).some((m) => text(m) === "Echo: Still working?"),
+        40_000,
+        "research reply",
+      );
+      await until(
+        async () => (await api.listTurns(COS)).find((t) => t.runId === third && t.status === "done"),
+        30_000,
+        "research parent turn",
+      );
+    } finally {
+      await api.updateBotSettings("code-bot", { runLimit: { runsPerDay: 50, codingAgentMinutes: 30 } });
+    }
   });
 
   it("the hop limit stops a delegation chain", async () => {
     // CoS → Research (hop 1) → Writer (hop 2) → Code (hop 3: refused).
     const third = tool("delegate_task", { bot: "code-bot", task: "Third hop" });
     const second = tool("delegate_task", { bot: "writer-bot", task: third });
-    send(tool("delegate_task", { bot: "research-bot", task: second }));
+    const run = send(tool("delegate_task", { bot: "research-bot", task: second }));
     const writer = await until(
       async () => {
         const list = await api.listDelegations("research-bot");
@@ -188,6 +208,11 @@ describe("M5 Multi-Bot", () => {
       },
       60_000,
       "research → writer handoff",
+    );
+    await until(
+      async () => (await api.listTurns(COS)).find((t) => t.runId === run && t.status === "done"),
+      30_000,
+      "hop limit parent turn",
     );
     expect(writer.hop).toBe(2);
     expect(writer.chain).toHaveLength(2);
