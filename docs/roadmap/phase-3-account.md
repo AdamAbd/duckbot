@@ -2,7 +2,7 @@
 
 [Account settings flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2253-180807) · Code check 24 December 2026
 
-**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. Six parts of M41 and three parts of M42 are in the code. #217: the short list, `Ways to sign in`, and `Agents with access`. #221: `Change password` and `Confirm it's you`. #218: the password reset by email. #226: `Where you're logged in`. #266: a password reset ends the access of Coding Agents. #222: `Name and picture`. #227: `Download your data`. #231: the stop of the account at `Delete account`. #236: `Keep account`. A server switch keeps `Delete account` off until #239 is ready.
+**Status:** The owner approved the layout and the four new functions on 24 December 2026. The layout is in the Figma library and in lanes 09.01, 09.04, and 09.08 to 09.12. The password reset and `Keep account` are in lanes 01.05 to 01.07. The milestones are still a proposal. No Development Plan board exists yet. Six parts of M41 and three parts of M42 are in the code. #217: the short list, `Ways to sign in`, and `Agents with access`. #221: `Change password` and `Confirm it's you`. #218: the password reset by email. #226: `Where you're logged in`. #266: a password reset ends the access of Coding Agents. #222: `Name and picture`. #227: `Download your data`. #231: the stop of the account at `Delete account`. #236: `Keep account`. The server removes account data after seven days (#239).
 
 **Goal:** The User sees who can enter the account, and can take the data or remove it.
 
@@ -256,8 +256,10 @@ The code is from #227. The route is `/api/me/data-download`: `POST` starts the w
 
 The code is from #231 and #236. The route is `/api/me/deletion`: `GET` gives the counts and the final date, and `POST` with the email of the account starts the deletion. `POST /api/me/deletion/keep` keeps the account. [Account Deletion](../architecture/cloudflare.md#account-deletion) has the steps, the saved state, and the list of all entry points.
 
-- **Off by default:** The binding `ACCOUNT_DELETION` is empty in production. The row then says `Not available yet`, and the route answers 404. #239 turns it on. `Keep account` works also when the switch is off.
-- **No data goes away:** #231 stops the account. `Keep account` (#236) makes it work again, and #239 removes the data.
+- The production default for `ACCOUNT_DELETION` is `on`. An operator can disable new deletion requests.
+- With deletion disabled, the row shows `Not available yet`. The route returns 404.
+- A deletion request stops the account immediately (#231). The User can select `Keep account` during the next seven days (#236).
+- Recovery remains available if the operator disables new requests. After seven days, the server starts permanent removal (#239).
 
 The owner made these decisions on 28 December 2026 ([#231](https://github.com/AdamAbd/duckbot/issues/231)).
 

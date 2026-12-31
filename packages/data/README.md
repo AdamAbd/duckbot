@@ -125,11 +125,12 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `getProfile` / `setProfileEntry` | `GET` / `PUT /api/bots/:bot/memory/profile` | Profile facts. `value: null` removes one. |
 | `listProposals` | `GET /api/bots/:bot/memory/proposals` | Profile Proposals from Dreaming (`?status=`). |
 | `resolveProposal` | `POST /api/bots/:bot/memory/proposals/:id` | Approve or deny. Deny blocks the same proposal for 30 days. |
-| `listLongTerm` / `addLongTerm` | `GET` / `POST /api/bots/:bot/memory/long-term` | Long-term Memory (`?q=`). |
+| `listLongTerm` | `POST /api/bots/:bot/memory/search` | Send optional search text in the JSON field `q`. |
+| `addLongTerm` | `POST /api/bots/:bot/memory/long-term` | Add a long-term Memory entry. |
 | `updateLongTerm` / `deleteLongTerm` | `PATCH` / `DELETE /api/bots/:bot/memory/long-term/:id` | Edit or forget one memory. |
 | `memoryChangelog` | `GET /api/bots/:bot/memory/changelog` | Every Memory change, newest first (`?run=&limit=`). |
 | `undoMemoryChange` | `POST /api/bots/:bot/memory/changelog/:id/undo` | One-click undo (newest open change of a memory first; else 409). |
-| `activityLog` | `GET /api/bots/:bot/memory/activity` | Activity Log of one local day (`?day=`) or a search (`?q=`). |
+| `activityLog` | `POST /api/bots/:bot/memory/activity` | Send optional `day` and `q` fields in the JSON body. |
 | `exportMemory` | `GET /api/bots/:bot/memory/export` | `{ filename, mimeType, content }` (`?format=markdown|json`). |
 | `dreamNow` | `POST /api/bots/:bot/memory/dream` | Development and E2E only (403 in production). |
 | `listRoutines` | `GET /api/routines` | Routines, Triggers, and the agenda of all Bots (`?bot=&from=&to=`). Read-only: changes go through chat. |
@@ -149,6 +150,9 @@ All paths are relative to the API origin. `:bot` is a Bot slug. The server resol
 | `listNotificationDevices` | `GET /api/notifications/devices` | Settings > Notifications > `Devices`: this one first. No push address and no token. |
 | `reportNotificationDevice` | `PUT /api/notifications/devices/current` | This device reports its state: the switch of a Desktop, or that it blocks notifications. The server keeps its own state, unless `changed` is set. |
 | `switchNotificationDevice` | `PUT /api/notifications/devices/:id` | Turn one device on or off. `404` when it left the list, `409` when it blocks notifications. |
+
+Keep search text out of URLs. Earlier clients use GET for `/memory/long-term` and `/memory/activity`.
+The [compatibility period](../../docs/architecture/cloudflare.md#memory-search-privacy) ends on 1 July 2027.
 
 M3 (Desktops, Computer, Coding Agents). Wire protocol of the Desktop daemon: `docs/architecture/bridge-protocol.md`.
 
