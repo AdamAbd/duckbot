@@ -39,7 +39,7 @@ The web Surface and the only Cloudflare Worker. Follow the root [AGENTS.md](../.
 Run these steps only when you are told to deploy. `cf` must be logged in.
 
 1. Set secrets: `cf workers secrets update` for `BETTER_AUTH_SECRET` (32+ random characters) and `VAULT_MASTER_KEY` (base64 of 32 random bytes).
-2. Set `DUCKBOT_PUBLIC_URL` to the public origin. Set `DUCKBOT_AUTH_PROVIDERS=google,github` only for providers with secrets.
+2. Set `DUCKBOT_PUBLIC_URL` to the public origin. Set `DUCKBOT_CUSTOM_DOMAIN` to attach a custom domain on deploy. Set `DUCKBOT_AUTH_PROVIDERS=google,github` only for providers with secrets.
 3. Select the installation and its optional bindings as described below. Keep these settings for each command.
 4. Run `vp run web#deploy`. The first deploy provisions D1, KV and R2.
 5. Check the installation name and D1 ID in `cf d1 list`. Set the matching variable below.
