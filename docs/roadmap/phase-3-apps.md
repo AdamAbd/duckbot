@@ -146,7 +146,7 @@ Direct MCP does not replace Composio Triggers. A User who needs an App Trigger s
 - Done in #230: The User connects up to five accounts of one App, gives each one a name, and signs in again to one of them.
 - Done in #230: Each account after the first one is off for every Bot. A Bot with more than one account gets no result for a call that names no account.
 - Done in #233: The Bot asks which account to use when the request is not clear. The Approval stores and shows the account.
-- Done in #234: The User selects the accounts of each Bot in Bot Panel, and on the App page in Settings. The first chat of a copy does not ask yet: it needs M28 or M46.
+- Done in #234 and M28: The User selects the accounts of each Bot in Bot Panel, and on the App page in Settings. A Bot Copy starts with all accounts off and asks in the first chat. Ready-made Bots (M46) reuse this flow.
 - Done in #235: `Disconnect` is available for one account. It pauses the Routines and Triggers of that account.
 - Done in #235: Each Trigger stores its account. An event of a different account does not wake it.
 - Done in #238: An App can have more than one account through its MCP server. Both paths use one list, one limit, and the same names, switches, question, Approval card, and `Disconnect`. The live check with two real accounts of one MCP App is an open owner step.

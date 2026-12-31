@@ -19,6 +19,8 @@ export interface SurfaceDriver {
   key(key: "Tab" | "Escape"): Promise<void>;
   screenshot(): Promise<string>;
   resize?(size: typeof WINDOW): Promise<void>;
+  /** Turn browser forced-colors emulation on or off. */
+  emulateForcedColors?(active: boolean): Promise<void>;
   /** Ask the browser for the names it exposes to assistive technology. */
   controls(): Promise<{ count: number; unnamed: string[] }>;
   browser: string;
@@ -87,6 +89,11 @@ export async function openChrome(origin: string, size: typeof WINDOW): Promise<S
     go,
     async resize(size) {
       await send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
+    },
+    async emulateForcedColors(active) {
+      await send("Emulation.setEmulatedMedia", {
+        features: [{ name: "forced-colors", value: active ? "active" : "none" }],
+      });
     },
     async signOut() {
       await send("Network.clearBrowserCookies");

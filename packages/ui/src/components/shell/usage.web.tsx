@@ -26,6 +26,7 @@ export function UsageRing({ limits, size = 24, className }: UsageRingProps) {
         return (
           <g key={i} fill="none" strokeWidth={3} strokeLinecap="butt">
             <circle
+              data-slot="usage-ring-track"
               cx={12}
               cy={12}
               r={r}
@@ -34,6 +35,7 @@ export function UsageRing({ limits, size = 24, className }: UsageRingProps) {
               strokeDashoffset={offset}
             />
             <circle
+              data-slot="usage-ring-fill"
               cx={12}
               cy={12}
               r={r}
