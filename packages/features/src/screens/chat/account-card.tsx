@@ -58,7 +58,7 @@ export function AccountCard({
           <Text>{approval.summary}</Text>
         </ChatMessage>
       )}
-      <ThreadCard className="gap-0 rounded-2xl bg-subtle p-1 shadow-none">
+      <ThreadCard framed>
         <Box className="flex flex-col gap-1 px-3 py-2.5">
           {meta}
           {title}

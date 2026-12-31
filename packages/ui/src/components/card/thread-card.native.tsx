@@ -32,6 +32,7 @@ export function CardActions({ primaryAction, secondaryAction, quiet = false, cla
 
 /** In-thread card frame shared by Approval, Request Secret, Plan, Error, Choice List and Form cards. */
 export function ThreadCard({
+  framed = false,
   title,
   description,
   meta,
@@ -48,7 +49,8 @@ export function ThreadCard({
   return (
     <View
       className={cn(
-        "w-full flex-col gap-3 rounded-surface border border-border bg-card p-4 shadow-solid-card",
+        "w-full flex-col border border-border",
+        framed ? "gap-0 rounded-2xl bg-subtle p-1 shadow-none" : "gap-3 rounded-surface bg-card p-4 shadow-solid-card",
         className,
       )}
     >

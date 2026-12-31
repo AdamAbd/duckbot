@@ -77,7 +77,7 @@ export function ApprovalCard({
   const expired = status === "expired";
   const busy = status === "approving" || status === "denying";
   return (
-    <ThreadCard className={cn("gap-0 rounded-2xl bg-subtle p-1 shadow-none", className)}>
+    <ThreadCard framed className={className}>
       <View className="flex flex-col gap-1 px-3 pt-2.5 pb-3">
         <View className="flex flex-row items-center gap-2">
           {icon}

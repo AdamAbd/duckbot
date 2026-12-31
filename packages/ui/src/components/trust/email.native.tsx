@@ -25,7 +25,7 @@ function EmailFrame({
   className?: string | undefined;
 }) {
   return (
-    <ThreadCard className={cn("gap-0 rounded-2xl bg-subtle p-1 shadow-none", className)}>
+    <ThreadCard framed className={className}>
       <View className="gap-0.5 px-3 pt-2.5 pb-3">
         {typeof meta === "string" ? <Text className="text-xs text-muted-foreground">{meta}</Text> : meta}
         <View className="flex-row items-center gap-2">
