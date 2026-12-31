@@ -106,7 +106,7 @@ function InputOTPSlot({ className, index, edge = "middle" }: BoxProps & { index:
         className,
       )}
     >
-      {char ? <Text>{char}</Text> : active ? <View className="h-4 w-px bg-foreground" /> : null}
+      {char ? <Text className="font-medium">{char}</Text> : active ? <View className="h-4 w-px bg-foreground" /> : null}
     </View>
   );
 }

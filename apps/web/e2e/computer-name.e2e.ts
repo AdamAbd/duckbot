@@ -77,6 +77,9 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])(
         await surface.go(settings + "computers&pair=desktop");
         const field = '[data-slot="pairing-code"] input';
         await until(surface, `!!document.querySelector('${field}')`);
+        expect(
+          await surface.js(`getComputedStyle(document.querySelector('[data-slot="input-otp-slot"]')).fontWeight`),
+        ).toBe("500");
         await surface.type(field, code);
         await click("Pair");
       }
