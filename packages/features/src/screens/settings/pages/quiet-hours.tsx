@@ -7,6 +7,7 @@ import {
   FieldLabel,
   Icon,
   ListSection,
+  PLATFORM,
   SectionHeader,
   Select,
   SelectContent,
@@ -50,7 +51,11 @@ export function QuietHoursSection({
     return (
       <Box className="flex flex-col gap-2">
         <SectionHeader title="Quiet hours" action={<Box className="h-7" />} />
-        <Skeleton className="h-16 w-full rounded-surface" />
+        <Skeleton
+          className={
+            (PLATFORM as string) === "web" ? "h-[63px] w-full rounded-2xl bg-track" : "h-16 w-full rounded-surface"
+          }
+        />
       </Box>
     );
   // The switch shows its new state at once. After a failed save, the last state comes back.

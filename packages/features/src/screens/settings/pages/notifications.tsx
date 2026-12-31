@@ -129,9 +129,20 @@ export function NotificationsPage({ params, open }: Pick<SettingsPageProps, "par
             <RetryButton onRetry={() => settings.refetch()} />
           </InlineEmpty>
         ) : (
-          <Box className="flex flex-row gap-3 md:gap-4" role="progressbar" aria-label="Loading">
+          <Box
+            className={device.kind === "web" ? "flex flex-row gap-2 md:gap-3" : "flex flex-row gap-3 md:gap-4"}
+            role="progressbar"
+            aria-label="Loading"
+          >
             {NOTIFICATION_OPTIONS.map(({ value }) => (
-              <Skeleton key={value} className="h-26 flex-1 rounded-surface md:h-31" />
+              <Skeleton
+                key={value}
+                className={
+                  device.kind === "web"
+                    ? "h-26 flex-1 rounded-2xl bg-track md:h-31"
+                    : "h-26 flex-1 rounded-surface md:h-31"
+                }
+              />
             ))}
           </Box>
         )}
@@ -281,7 +292,9 @@ function DeviceSection({
     return (
       <Box className="flex flex-col gap-2">
         <SectionHeader title="Devices" action={action} />
-        <Skeleton className="h-16 w-full rounded-surface" />
+        <Skeleton
+          className={device.kind === "web" ? "h-[189px] w-full rounded-2xl bg-track" : "h-16 w-full rounded-surface"}
+        />
       </Box>
     );
   const problem = failure ? FAILED[failure] : state === "blocked" ? "Blocked" : null;

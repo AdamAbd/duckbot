@@ -260,7 +260,7 @@ export function PickerButton({
         aria-label={title}
         align={align}
         sideOffset={8}
-        className={`${short ? "h-[300px]" : "h-[488px]"} max-h-(--available-height) w-[600px] max-w-(--available-width) flex-row gap-0 overflow-hidden rounded-2xl p-0`}
+        className={`${short ? "h-[300px]" : "h-[488px]"} max-h-(--available-height) w-[600px] max-w-(--available-width) flex-row gap-0 overflow-hidden rounded-3xl! border border-border p-0`}
       >
         {picker}
       </PopoverContent>

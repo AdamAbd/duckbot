@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
   Icon,
   ListSection,
+  PLATFORM,
   Text,
   toast,
 } from "@duckbot/ui";
@@ -204,7 +205,7 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
   if (!accounts.data || email === undefined) return <NotReady queries={[me, accounts]} rows={3} />;
 
   return (
-    <Box className="flex flex-col gap-3">
+    <Box className={(PLATFORM as string) === "web" ? "flex flex-col gap-6" : "flex flex-col gap-3"}>
       <ListSection
         items={methods.map(({ id, title, linked, available }) => {
           const canUnlink = usable.some((m) => m.id !== id);

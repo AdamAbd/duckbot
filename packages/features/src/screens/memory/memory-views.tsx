@@ -206,6 +206,7 @@ export function LongTermView({ bot }: { bot: string }) {
     <Box className="flex flex-col gap-4">
       <Intro>{`What ${name} keeps about your work.`}</Intro>
       <Input
+        className={(PLATFORM as string) === "web" ? "rounded-full border-0 bg-track px-3.5 text-sm" : undefined}
         value={q}
         onChange={(e: { target: { value: string } }) => setQ(e.target.value)}
         placeholder="Search memory"
@@ -354,7 +355,14 @@ export function ActivityView({ bot }: { bot: string }) {
     const on = dayKey(createdAt, tz);
     return search && on !== today ? `${shortDay(on)} ${hm(createdAt, tz)}` : hm(createdAt, tz);
   };
-  const field = <SearchField value={q} onChange={setQ} placeholder="Search past days" />;
+  const field = (
+    <SearchField
+      className={(PLATFORM as string) === "web" ? "rounded-full bg-track" : undefined}
+      value={q}
+      onChange={setQ}
+      placeholder="Search past days"
+    />
+  );
   return (
     <Box className="flex flex-col gap-4">
       <Intro>{`What ${name} did and saw.`}</Intro>

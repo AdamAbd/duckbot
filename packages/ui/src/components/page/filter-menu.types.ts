@@ -13,4 +13,6 @@ export interface FilterMenuProps {
   /** Accessible name of the button. */
   label: string;
   groups: readonly FilterMenuGroup[];
+  /** Use the wide web menu for long filter names. */
+  wide?: boolean;
 }
