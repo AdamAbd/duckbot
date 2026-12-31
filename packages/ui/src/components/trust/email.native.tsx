@@ -28,8 +28,8 @@ function EmailFrame({
     <ThreadCard className={cn("gap-0 rounded-2xl bg-subtle p-1 shadow-none", className)}>
       <View className="gap-0.5 px-3 pt-2.5 pb-3">
         {typeof meta === "string" ? <Text className="text-xs text-muted-foreground">{meta}</Text> : meta}
-        <View className="flex-row flex-wrap items-center justify-between gap-x-2">
-          <Text className="min-w-0 shrink font-semibold">{title}</Text>
+        <View className="flex-row items-center gap-2">
+          <Text className="min-w-0 flex-1 font-semibold">{title}</Text>
           {pending ? <ApprovalPending className="font-medium" /> : null}
         </View>
         <Text className="text-muted-foreground">{description}</Text>

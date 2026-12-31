@@ -57,8 +57,8 @@ export function EmailSendPreview({
     <ThreadCard className={cn("gap-0 rounded-2xl bg-subtle p-1 wrap-anywhere shadow-none", className)}>
       <div className="flex flex-col gap-0.5 px-3 pt-2.5 pb-3">
         {typeof meta === "string" ? <div className="text-xs text-muted-foreground">{meta}</div> : meta}
-        <div className="flex flex-wrap items-center justify-between gap-x-2">
-          <div className="min-w-0 font-semibold">{title}</div>
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1 font-semibold">{title}</div>
           {busy ? null : <ApprovalPending className="font-medium" />}
         </div>
         <div className="text-muted-foreground">{description}</div>

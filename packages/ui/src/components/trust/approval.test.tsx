@@ -86,6 +86,8 @@ it("frames the request and puts the status beside the title before the input val
     />,
   );
   const frame = container.querySelector(".bg-subtle");
+  expect(frame?.classList.contains("rounded-2xl")).toBe(true);
+  expect(frame?.classList.contains("rounded-surface")).toBe(false);
   expect(frame?.textContent).toContain("Send replyNeeds your Approval");
   expect(frame?.querySelector(".bg-raised")?.textContent).toBe("Subject: Launch");
 });

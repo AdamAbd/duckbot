@@ -48,7 +48,7 @@ export function ThreadCard({
     <div
       data-slot="thread-card"
       className={cn(
-        "flex w-full flex-col gap-3 rounded-surface border border-border bg-card p-4 shadow-solid-card text-sm text-card-foreground",
+        "flex w-full flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-solid-card text-sm text-card-foreground",
         className,
       )}
     >
