@@ -23,7 +23,7 @@ vi.mock("../../lib/emojis.gen", () => ({
   ],
 }));
 
-const { ChatMessage } = await import("./chat-message.native");
+const { ChatMessage, ChatTurn } = await import("./chat-message.native");
 const { Toaster, toast } = await import("../ui/sonner.native");
 const { AttachmentTile } = await import("./attachment-tile.native");
 const { ChatPicture } = await import("./chat-picture.native");
@@ -356,6 +356,24 @@ describe("native WorkedTrace", () => {
     { id: "a", label: "Checked Gmail", status: "done" as const },
     { id: "b", label: "Couldn't reach Notion", status: "error" as const },
   ];
+
+  it("separates the Worked Trace from the result and groups adjacent bubbles", () => {
+    const result = <ChatMessage sender="bot" text="Done" />;
+    const { container, rerender } = render(
+      <ChatTurn>
+        <WorkedTrace state="done" steps={steps} elapsedMs={30_000} />
+        {result}
+      </ChatTurn>,
+    );
+    expect(container.firstElementChild?.classList.contains("gap-3")).toBe(true);
+    rerender(
+      <ChatTurn>
+        {result}
+        {result}
+      </ChatTurn>,
+    );
+    expect(container.firstElementChild?.classList.contains("gap-1")).toBe(true);
+  });
 
   it("keeps failed steps visible while folded and opens on tap", () => {
     render(<WorkedTrace state="done" steps={steps} elapsedMs={30_000} />);
