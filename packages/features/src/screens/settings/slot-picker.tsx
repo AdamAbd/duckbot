@@ -338,7 +338,7 @@ export function SlotPicker({
               <Box key={key} className="relative">
                 <ToggleGroupItem value={key} disabled={!v.hasKey} className={`${line} ${phone ? "pr-12" : "pr-10"}`}>
                   <Logo app={MODEL_LOGOS[v.vendor] ?? null} name={v.label} />
-                  <Text as="span" className="min-w-0 flex-1 truncate text-left text-sm">
+                  <Text as="span" className="min-w-0 flex-1 truncate text-left text-sm font-medium">
                     {modelLabel(ref.model)}
                   </Text>
                   {note ? (
