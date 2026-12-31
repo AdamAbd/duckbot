@@ -253,7 +253,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     label: "Notifications",
     description: "What Duck Bot tells you about, and on which device.",
     icon: Bell,
-    pages: [{ reads: ["edit"], Page: NotificationsPage }],
+    pages: [{ reads: ["edit"], narrowTitle: "below", Page: NotificationsPage }],
     settings: [
       {
         label: "Tell me about",
@@ -323,6 +323,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     pages: [
       {
         reads: ["slot", "q", "show"],
+        narrowTitle: "below",
         BottomBar: ModelsBar,
         Page: ({ params, open }) => (
           <ModelsPage

@@ -261,6 +261,11 @@ it("fills a narrow window with the list or one page, and moves the focus with th
   ).toEqual([1, "24px", true, 44, 44]);
   b.clickButton("Back");
   b.waitFor(`${heading} === "Settings"`);
+  for (const title of ["Models", "Notifications"]) {
+    b.open(servers.webUrl + CHAT + "?settings=" + title.toLowerCase());
+    seen(title, "Back");
+    expect(b.js(`getComputedStyle(${SETTINGS}.querySelector("h2")).fontSize`)).toBe("24px");
+  }
   b.viewport(1440, 900);
 });
 
