@@ -71,6 +71,8 @@ export interface SettingsModalProps {
   onTabChange: (tab: string) => void;
   /** Page title. Default: the label of the tab. */
   title?: ReactNode;
+  /** Narrow pages can put the title below Back or supply a heading in the content. */
+  narrowTitle?: "below" | "content" | undefined;
   /** Text below the title of a detail page. */
   description?: ReactNode;
   /** A new value starts the page at its top. Default: the tab. */

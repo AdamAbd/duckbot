@@ -326,6 +326,7 @@ On 24 December 2026, the owner replaced Workspaces with copies. [ADR 0006](../ad
 |---|---|
 | List | The Bots of the User, then the copies from other people, with a search |
 | Bot details | What the Bot does, the Apps that it needs, its Skills and Routines, and the name of the maker |
+| Maker name, owner decision on 31 December 2026 | Show the display name of the maker on a Shared Bot and its copies. Show a generic label if the name is missing or looks like an email address. A closed link shows no name. The Share dialog tells the maker who can see the name. |
 | Page of your own Bot | `Share this Bot`, `Copy link`, `Update the shared version`, and `Stop sharing` |
 
 ### Rules

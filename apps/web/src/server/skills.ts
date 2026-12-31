@@ -84,7 +84,12 @@ export async function listSkills(userId: string): Promise<Skill[]> {
     rows.map(async (row) => {
       const skill = toSkill(row);
       const reason = await skillStopReason(env.DB, skill);
-      if (reason) skill.stopReason = reason;
+      if (reason) {
+        skill.stopReason = reason;
+        // Only the exact installed version can supply the displayed checks.
+        const version = await catalogVersion(skill).catch(() => null);
+        if (version) skill.checks = version.checks;
+      }
       return skill;
     }),
   );

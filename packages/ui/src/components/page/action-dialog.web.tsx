@@ -67,7 +67,7 @@ export function ActionDialog({
     <Drawer open={open} onOpenChange={change} dismissible={!locked}>
       <DrawerContent {...content}>
         <DrawerHeader className="gap-1 group-data-[vaul-drawer-direction=bottom]/drawer-content:text-left">
-          <DrawerTitle className="flex items-center gap-2">{heading}</DrawerTitle>
+          <DrawerTitle className="flex items-center gap-2 font-semibold">{heading}</DrawerTitle>
           {description ? <DrawerDescription>{description}</DrawerDescription> : null}
         </DrawerHeader>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-1">
@@ -90,7 +90,7 @@ export function ActionDialog({
         closeDisabled={locked}
       >
         <DialogHeader className="shrink-0 pr-8">
-          <DialogTitle className="flex items-center gap-2">{heading}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2 font-semibold">{heading}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : null}
         </DialogHeader>
         {children || problem ? (

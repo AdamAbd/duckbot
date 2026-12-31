@@ -178,9 +178,20 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     await click("Weekly Review");
     await until(page, 'document.body.innerText.includes("Snyk failed")');
     await capture("failed");
-    await page.js(
-      `(()=>{const s=document.querySelector("select[aria-label='Snyk']");s.value="warn";s.dispatchEvent(new Event("change",{bubbles:true}));return true})()`,
-    );
+    const chooseResult = async (name: string, label: string) => {
+      const control = `document.querySelector('[role=combobox][aria-label="'+${JSON.stringify(name)}+'"]')`;
+      await page.js(`${control}.click()`);
+      await until(page, `${control}.getAttribute("aria-expanded")==="true"`);
+      // A closing popup can remain in the portal while the next Select opens.
+      const option = `[...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find(e=>e.textContent.trim()===${JSON.stringify(label)})`;
+      await until(page, `!!${option}`);
+      await page.js(`(${option}.click(),true)`);
+      await until(
+        page,
+        `${control}.getAttribute("aria-expanded")!=="true" && ${control}.textContent.includes(${JSON.stringify(label)})`,
+      );
+    };
+    await chooseResult("Snyk", "Warning");
     await click("Publish");
     await until(page, '!!document.querySelector("[role=dialog]")');
     await capture("confirm");
@@ -239,6 +250,8 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     await click("Weekly Review");
     await until(page, 'document.body.innerText.includes("A new version is out")');
     expect(await page.js('document.querySelector("button[name=publish]").disabled')).toBe(true);
+    expect(await page.js('document.body.innerText.includes("Stopped for everyone")')).toBe(true);
+    expect(await page.js('document.body.innerText.includes("Unsafe file access")')).toBe(true);
     await capture("version-ready");
     await click("Review");
     await until(page, 'document.body.innerText.includes("What changed")');
@@ -247,11 +260,11 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
       "− echo collect",
       "+ echo collect more",
     ]);
-    expect(await page.js('[...document.querySelectorAll("main select[aria-label]")].map(e=>e.value)')).toEqual([
-      "",
-      "",
-      "",
-    ]);
+    expect(
+      await page.js(
+        '[...document.querySelectorAll("main [role=combobox]")].filter(e=>e.textContent.includes("Select result")).length',
+      ),
+    ).toBe(3);
     await capture("comparison-1440");
     for (const width of desktop ? [900] : [900, 390]) {
       await page.resize!({ width, height: 844 });
@@ -271,9 +284,7 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     }
     expect(await page.js('document.querySelector("button[name=publish]").disabled')).toBe(true);
     for (const name of ["Gen Agent Trust Hub", "Socket", "Snyk"]) {
-      await page.js(
-        `(()=>{const s=document.querySelector("select[aria-label='${name}']");s.value="pass";s.dispatchEvent(new Event("change",{bubbles:true}));return true})()`,
-      );
+      await chooseResult(name, "Passed");
     }
     await click("Publish");
     await click("Publish", "[role=dialog] ");

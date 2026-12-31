@@ -1,4 +1,14 @@
-import { Button, Icon } from "@duckbot/ui";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Icon,
+  ListSection,
+  useIsMobile,
+} from "@duckbot/ui";
+import { useHeaderAction } from "../header";
 import { Upload } from "lucide-react";
 import { useRef } from "react";
 import { SkillSelectionError, type UploadFilesProps } from "./upload-files.types";
@@ -56,8 +66,20 @@ async function directory(root: FileSystemEntry) {
   return files;
 }
 export function UploadFiles({ pending, onChoose }: UploadFilesProps) {
+  const narrow = useIsMobile();
   const folder = useRef<HTMLInputElement>(null);
   const zip = useRef<HTMLInputElement>(null);
+  useHeaderAction(
+    narrow
+      ? {
+          label: "Choose file",
+          variant: "default",
+          narrowBottom: true,
+          disabled: pending,
+          onAction: () => zip.current?.click(),
+        }
+      : null,
+  );
   const choose = (input: HTMLInputElement, isFolder: boolean) => {
     const files = Array.from(input.files ?? []);
     input.value = "";
@@ -65,7 +87,11 @@ export function UploadFiles({ pending, onChoose }: UploadFilesProps) {
   };
   return (
     <div
-      className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-muted-foreground px-4 py-8 text-center text-sm"
+      className={
+        narrow
+          ? ""
+          : "flex flex-col items-center gap-3 rounded-xl border border-dashed border-muted-foreground px-5 py-9 text-center text-sm"
+      }
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault();
@@ -77,19 +103,43 @@ export function UploadFiles({ pending, onChoose }: UploadFilesProps) {
         else onChoose(Promise.resolve(Array.from(event.dataTransfer.files, (file) => selected(file))), false);
       }}
     >
-      <Icon as={Upload} className="mb-1 size-5" />
-      <span className="font-medium">Drop a folder or a .zip file here</span>
-      <span className="text-muted-foreground">
-        Include SKILL.md. Remove symbolic links. Up to 50 files and 1 MB. Each file can be up to 256 KB.
-      </span>
-      <div className="mt-2 flex flex-wrap justify-center gap-2">
-        <Button variant="outline" size="sm" disabled={pending} onClick={() => folder.current?.click()}>
-          Choose folder
-        </Button>
-        <Button variant="outline" size="sm" disabled={pending} onClick={() => zip.current?.click()}>
-          Choose .zip file
-        </Button>
-      </div>
+      {narrow ? (
+        <ListSection
+          items={[
+            {
+              id: "archive",
+              title: "A .zip file with a SKILL.md",
+              description: "Up to 50 files and 1 MB.",
+              actions: (
+                <Button variant="outline" size="sm" disabled={pending} onClick={() => folder.current?.click()}>
+                  Choose folder
+                </Button>
+              ),
+            },
+          ]}
+        />
+      ) : (
+        <>
+          <Icon as={Upload} className="size-5" />
+          <div className="flex flex-col gap-0.5">
+            <span className="font-medium">Drop a folder or a .zip file here</span>
+            <span className="text-muted-foreground">It needs a SKILL.md file. Up to 50 files and 1 MB.</span>
+          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button variant="outline" size="sm" disabled={pending}>
+                  Choose files
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="center">
+              <DropdownMenuItem onSelect={() => folder.current?.click()}>Choose folder</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => zip.current?.click()}>Choose .zip file</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      )}
       <input
         ref={folder}
         aria-label="Skill folder"

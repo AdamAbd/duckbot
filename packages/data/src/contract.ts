@@ -444,7 +444,7 @@ export const API = {
     method: "GET",
     path: "/api/share/:id",
     body: undefined,
-    response: SharedBot.extend({ version: ShareId }),
+    response: SharedBot.extend({ version: ShareId, makerName: Bot.shape.makerName }),
     summary: "Read the shared version after sign-in.",
   }),
   // Generative UI (M4): a submitted OpenUI form passes server Zod before the chat uses it.

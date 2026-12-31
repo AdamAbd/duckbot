@@ -4,6 +4,7 @@ import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import { botBySlug, botStub, findBot, hubStub, leastUsedTint, toBot } from "./bots";
 import { allowsSkillVersion, slugify } from "@duckbot/domain";
 import { publicOrigin } from "./control-plane-config";
+import { activeShares, makerLabel } from "./share-source";
 import { db, schema } from "./db";
 import { json, apiError } from "./http";
 import { readSkillForShare } from "./skills";
@@ -109,27 +110,28 @@ export async function changeShare(userId: string, slug: string, input: RouteBody
 }
 
 function liveShare(id: string) {
-  return db
-    .select({ snapshot: botShares.snapshot })
-    .from(botShares)
-    .innerJoin(bots, eq(bots.id, botShares.botId))
-    .innerJoin(schema.user, eq(schema.user.id, bots.userId))
-    .where(
-      and(
-        eq(botShares.id, id),
-        isNull(bots.deletingAt),
-        isNull(schema.user.deletionAt),
-        isNull(schema.user.deletionStartedAt),
-      ),
-    );
+  const source = activeShares();
+  return db.select({ snapshot: source.snapshot }).from(source).where(eq(source.id, id));
 }
 
 const closed = () => noStore(apiError("not_found", "This link is closed."));
 
 export async function readShare(id: string) {
-  const row = ShareId.safeParse(id).success ? await liveShare(id).get() : null;
+  if (!ShareId.safeParse(id).success) return closed();
+  const source = activeShares();
+  const row = await db
+    .select({ snapshot: source.snapshot, makerName: source.makerName })
+    .from(source)
+    .where(eq(source.id, id))
+    .get();
   return row
-    ? noStore(json({ ...SharedBot.parse(JSON.parse(row.snapshot)), version: versionOf(row.snapshot) }))
+    ? noStore(
+        json({
+          ...SharedBot.parse(JSON.parse(row.snapshot)),
+          ...makerLabel(row.makerName),
+          version: versionOf(row.snapshot),
+        }),
+      )
     : closed();
 }
 

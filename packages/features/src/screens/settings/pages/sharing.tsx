@@ -1,4 +1,5 @@
 import {
+  queryKeys,
   useApiClient,
   useBotShare,
   useBotSettings,
@@ -7,8 +8,9 @@ import {
   type RouteBody,
   type RouteResponse,
 } from "@duckbot/data";
+import { useQueryClient } from "@tanstack/react-query";
 import { APP_CATALOG, allowsSkillVersion, appName, type Bot } from "@duckbot/domain";
-import { ActionDialog, Box, Button, Icon, ListCard, ListRow, SectionHeader, copyText, toast } from "@duckbot/ui";
+import { ActionDialog, Box, Text, Button, Icon, ListCard, ListRow, SectionHeader, copyText, toast } from "@duckbot/ui";
 import { BookOpen, RefreshCw, Link, ShieldCheck, Share, UserRound, X, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { NotReady, SearchField } from "../parts";
@@ -103,6 +105,7 @@ function ShareDialog({
   refresh: () => void;
 }) {
   const api = useApiClient();
+  const qc = useQueryClient();
   const skills = useSkills();
   const settings = useBotSettings(bot.slug);
   const routines = useRoutines({ bot: bot.slug });
@@ -139,6 +142,7 @@ function ShareDialog({
       const result = await api.changeShare(bot.slug, body.action !== "stop" && apps.length ? { ...body, apps } : body);
       if (cancelled.current) return;
       if (result.action === "saved") {
+        void qc.invalidateQueries({ queryKey: queryKeys.bots });
         if (update) toast.success("Shared version updated", { id: "sharing-" + bot.id });
         refresh();
         close();
@@ -169,6 +173,7 @@ function ShareDialog({
   };
   return (
     <ActionDialog
+      wide
       open
       onOpenChange={(next) => {
         if (!next) cancel();
@@ -184,7 +189,11 @@ function ShareDialog({
       }
       description={
         link
-          ? "The link stops working. Existing copies stay with the people who added them."
+          ? link.copies === 0
+            ? "The link stops working. Existing copies stay with the people who added them."
+            : link.copies === 1
+              ? "The link stops working. The person who added a copy keeps it."
+              : `The link stops working. The ${link.copies} copies that people already have stay with them.`
           : review
             ? "Remove private text from this copy only. Your Bot stays the same."
             : update
@@ -247,6 +256,7 @@ function ShareDialog({
       ) : (
         <>
           <Box className="flex flex-col gap-2">
+            <Text className="text-sm text-muted-foreground">People with the link can see your display name.</Text>
             <SectionHeader title="They get" />
             <ListCard>
               <ListRow media={<Icon as={UserRound} className="size-4" />} title="Name, picture and instructions" />
