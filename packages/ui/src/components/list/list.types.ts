@@ -24,6 +24,11 @@ export interface ListRowProps {
   chevron?: boolean;
   /** Makes the full row one button. */
   onSelect?: () => void;
+  /** Accessible name for a row action with a separate description. */
+  actionLabel?: string;
+  /** Disable the row action and show its progress. */
+  loading?: boolean;
+  loadingLabel?: string;
   className?: string;
 }
 

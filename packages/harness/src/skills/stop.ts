@@ -47,7 +47,11 @@ export class SkillGuard {
   }
 
   remember(pin: Pin) {
-    if (pin.source !== "upload") this.pins.set(JSON.stringify([pin.repo, pin.path, pin.commitSha]), pin);
+    if (pin.source === "upload") return;
+    const key = JSON.stringify([pin.repo, pin.path, pin.commitSha]);
+    // A script Approval can check the same version again without its catalog ID.
+    if (!pin.usedCatalogId && this.pins.get(key)?.usedCatalogId) return;
+    this.pins.set(key, pin);
   }
 
   snapshot() {
