@@ -28,7 +28,7 @@ vi.mock("@duckbot/harness", async () => ({
 const { d1, binding } = testD1();
 h.env["DB"] = binding;
 /** Each relay has only the devices of its User, and it does not know a color. */
-const devices: Array<{ user: string; id: string; name: string }> = [];
+const devices: Array<{ user: string; id: string; name: string; agents?: DesktopView["agents"] }> = [];
 h.env["DesktopRelay"] = {
   idFromName: (user: string) => user,
   get: (user: string) => ({
@@ -42,7 +42,7 @@ h.env["DesktopRelay"] = {
     listDesktops: async (): Promise<DesktopView[]> =>
       devices
         .filter((d) => d.user === user)
-        .map(({ id, name }) => ({
+        .map(({ id, name, agents = [] }) => ({
           id,
           name,
           platform: "linux",
@@ -52,7 +52,7 @@ h.env["DesktopRelay"] = {
           lastSeenAt: null,
           folders: [],
           foldersUpdatedAt: null,
-          agents: [],
+          agents,
           agentsCheckedAt: null,
           activeRuns: 0,
         })),
@@ -197,4 +197,17 @@ it("removes an offline Desktop without changing a second account", async () => {
   await revokeDesktop("user_1", lost);
   expect((await computersView("user_1")).desktops).toEqual([]);
   expect((await computersView("user_2")).desktops).toMatchObject([{ id: other, name: "Studio" }]);
+});
+
+it("keeps installed Coding Agents from before the removal setting, including one that was off", async () => {
+  const id = await pair("user_1", "Studio");
+  devices[0]!.agents = [
+    { agent: "codex", installed: true, login: "signed_in", authMethods: ["local_login"] },
+    { agent: "claude-code", installed: true, login: "signed_out", authMethods: ["api_key"] },
+  ];
+  d1.prepare("UPDATE desktops SET disabled_agents = ? WHERE id = ?").run(JSON.stringify({ codex: 1 }), id);
+  const before = await desktopView("user_1", id);
+  expect(before?.agents.map((item) => item.agent)).toEqual(["codex", "claude-code"]);
+  expect(before?.disabledAgents).toEqual(["codex"]);
+  expect(before?.availableAgents).toEqual([]);
 });
