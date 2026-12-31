@@ -71,7 +71,7 @@ function PasswordInput({
 }) {
   const [visible, setVisible] = useState(false);
   return (
-    <View className="relative justify-center">
+    <View className="relative -my-1 min-h-12 justify-center">
       <Input
         type={visible ? "text" : "password"}
         value={value}
@@ -80,7 +80,7 @@ function PasswordInput({
         autoCapitalize="none"
         placeholder={signUp ? "At least 8 characters" : "••••••••"}
         aria-invalid={invalid || undefined}
-        className="h-12 pr-12"
+        className="pr-12"
       />
       <Pressable
         role="button"

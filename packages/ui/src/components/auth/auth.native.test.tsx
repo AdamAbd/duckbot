@@ -101,7 +101,9 @@ it("keeps white text on the blue panel and a 48 dp password control", () => {
   );
   expect(screen.getByText("Duck Bot welcome").style.color).toBe("rgb(255, 255, 255)");
   expect(button("Show password").classList.contains("size-12")).toBe(true);
-  expect(screen.getByPlaceholderText("••••••••").classList.contains("h-12")).toBe(true);
+  const password = screen.getByPlaceholderText("••••••••");
+  expect(password.classList.contains("h-10")).toBe(true);
+  expect(password.closest(".min-h-12")).toBeTruthy();
   fireEvent.click(button("Show password"));
   expect(button("Hide password")).toBeTruthy();
 });
