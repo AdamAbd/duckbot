@@ -163,6 +163,15 @@ describe("the sidebar", () => {
     expect.soft(styles("[role=dialog] h2")).toEqual(["16px", "600"]);
     expect.soft(styles("[role=dialog] [aria-current=page]")).toEqual(["14px", "600"]);
     expect.soft(styles("[role=dialog] [data-slot=avatar-fallback]")).toEqual(["24px", "500"]);
+    // Figma: the icon of a row is in the middle, also beside two lines of text.
+    const offsets = a.js<
+      number[]
+    >(`[...document.querySelectorAll('[role=dialog] [data-slot=list-card] [data-slot=item]')]
+      .filter(row => row.querySelector(':scope > [data-slot=item-media]'))
+      .map(row => { const r = row.getBoundingClientRect(), i = row.querySelector('[data-slot=item-media]').getBoundingClientRect();
+        return Math.round(Math.abs(r.top + r.height / 2 - i.top - i.height / 2)); })`);
+    expect.soft(offsets.length).toBeGreaterThan(3);
+    expect.soft(Math.max(...offsets)).toBeLessThanOrEqual(1);
     go("/chat/research-bot?panel=profile", `!!document.querySelector("#bot-instructions")`);
     expect.soft(styles("[data-testid=bot-panel] h2")).toEqual(["16px", "600"]);
   });

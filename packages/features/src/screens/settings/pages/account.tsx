@@ -121,7 +121,6 @@ export function AccountPage({ params, open, onSignedOut }: Pick<SettingsPageProp
           title: "Log out",
           description: "Only on this device",
           actionLabel: "Log out",
-          chevron: true,
           onSelect: logOut,
           loading: loggingOut,
           loadingLabel: "Logging out…",

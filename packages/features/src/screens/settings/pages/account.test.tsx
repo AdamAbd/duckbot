@@ -125,7 +125,8 @@ describe("Account", () => {
     open(ACCOUNT, { signOut });
     const row = await button("Log out");
     expect(row.querySelector(".lucide-log-out")).toBeTruthy();
-    expect(row.querySelector(".lucide-chevron-right")).toBeTruthy();
+    // Figma 2253:184865: the row acts here, it opens no page.
+    expect(row.querySelector(".lucide-chevron-right")).toBeNull();
     const description = within(row).getByText("Only on this device");
     fireEvent.click(description);
     fireEvent.click(description);

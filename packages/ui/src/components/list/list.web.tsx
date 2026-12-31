@@ -29,7 +29,12 @@ export function ListRow({
   const cut = !value && !actions;
   const inner = (
     <>
-      {loading || media ? <ItemMedia>{loading ? <Spinner aria-hidden /> : media}</ItemMedia> : null}
+      {loading || media ? (
+        // Item puts the icon beside the first line. Figma has it in the middle of the row, as on native.
+        <ItemMedia className="group-has-data-[slot=item-description]/item:translate-y-0 group-has-data-[slot=item-description]/item:self-center">
+          {loading ? <Spinner aria-hidden /> : media}
+        </ItemMedia>
+      ) : null}
       <ItemContent className={cn("gap-0", cut && "min-w-0")}>
         <ItemTitle className={cut ? "max-w-full" : undefined}>{loading ? loadingLabel : title}</ItemTitle>
         {description ? <ItemDescription>{description}</ItemDescription> : null}
