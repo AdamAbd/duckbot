@@ -144,11 +144,13 @@ export function TasksScreen() {
         media={<Icon as={STATUS_ICONS[t.status]} className="text-muted-foreground" />}
         title={
           t.status === "done" ? (
-            <Text as="span" className="text-muted-foreground">
+            <Text as="span" className="font-semibold text-muted-foreground">
               {t.title}
             </Text>
           ) : (
-            t.title
+            <Text as="span" className="font-semibold">
+              {t.title}
+            </Text>
           )
         }
         description={
