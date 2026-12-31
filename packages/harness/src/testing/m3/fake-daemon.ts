@@ -40,6 +40,7 @@ export interface FakeTransport {
 
 export interface FakeDaemonOptions {
   platform?: DesktopView["platform"];
+  protocol?: 1 | 2;
   capabilities?: DesktopView["capabilities"];
   name?: string;
   folders?: AllowedFolder[];
@@ -229,7 +230,7 @@ export class FakeDaemon {
   }
 
   event(name: string, payload: Record<string, unknown>): void {
-    this.send({ v: 1, kind: "event", name, payload, at: Date.now() });
+    this.send({ v: this.o.protocol ?? 1, kind: "event", name, payload, at: Date.now() });
   }
 
   /** Mac goes to sleep / wakes. */
@@ -270,7 +271,7 @@ export class FakeDaemon {
     const frame = JSON.parse(text) as Record<string, unknown>;
     this.received.push(frame);
     if (frame.kind === "hello.challenge") {
-      const message = bridgeChallengeMessage(this.desktopId!, String(frame.nonce));
+      const message = bridgeChallengeMessage(this.desktopId!, String(frame.nonce), this.o.protocol);
       let key = this.privateKey!;
       if (this.forgeSignature) {
         key = ((await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair)
@@ -278,13 +279,13 @@ export class FakeDaemon {
       }
       const sig = new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, key, new TextEncoder().encode(message)));
       this.send({
-        v: 1,
+        v: this.o.protocol ?? 1,
         kind: "hello.auth",
         platform: this.o.platform,
         capabilities: this.o.capabilities,
         desktopId: this.desktopId,
         signature: bytesToBase64Url(sig),
-        protocol: 1,
+        protocol: this.o.protocol ?? 1,
         appVersion: this.o.appVersion ?? "0.3.0",
         name: this.o.name ?? "MacBook Pro",
         activeRuns: this.activeRuns(),
@@ -300,10 +301,16 @@ export class FakeDaemon {
       const id = String(frame.id);
       try {
         const payload = await this.command(String(frame.name), (frame.payload ?? {}) as Record<string, unknown>);
-        this.send({ v: 1, kind: "result", id, ok: true, payload });
+        this.send({ v: this.o.protocol ?? 1, kind: "result", id, ok: true, payload });
       } catch (error) {
         const e = error as Error & { code?: string };
-        this.send({ v: 1, kind: "result", id, ok: false, error: { code: e.code ?? "internal", message: e.message } });
+        this.send({
+          v: this.o.protocol ?? 1,
+          kind: "result",
+          id,
+          ok: false,
+          error: { code: e.code ?? "internal", message: e.message },
+        });
       }
     }
   }

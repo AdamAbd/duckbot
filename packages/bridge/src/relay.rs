@@ -2,9 +2,9 @@
 //!
 //! - The daemon always dials out (`wss://<api>/api/desktops/<desktopId>/relay`; `ws://` only for a
 //!   loopback API origin). It never listens on a port.
-//! - Authentication: sign `duckbot-relay-v1\n<desktopId>\n<nonce>` with the device key. No cookie
+//! - Authentication: sign `duckbot-relay-vN\n<desktopId>\n<nonce>` with the device key. No cookie
 //!   and no bearer token on this socket.
-//! - Closed command list (`protocol::RelayCommand`); anything else gets `unknown_command`.
+//! - Closed command list (`protocol::RelayCommand`); reserved v2 commands stay disabled.
 //! - Heartbeat `{"v":1,"kind":"ping"}` every `heartbeatMs`; no `pong` for 90 s -> reconnect.
 //! - Backoff 1 s doubling to 60 s with ±20% jitter, reset after `hello.ok`.
 //! - Linux reports sleep before suspension. For other systems or missed signals, a wall-clock
@@ -24,7 +24,7 @@ use tokio_tungstenite::tungstenite::{self, Message};
 use super::pairing::DeviceKey;
 use super::protocol::{
     self, challenge_message, close, events, hello_auth, now_ms, parse_relay_frame, result_err, result_ok, BridgeError,
-    ErrorCode, RelayCommand, RelayFrame, HELLO_TIMEOUT_MS, PING_FRAME, PONG_STALE_MS, PROTOCOL_VERSION,
+    RelayCommand, RelayFrame, HELLO_TIMEOUT_MS, PING_FRAME, PONG_STALE_MS, PROTOCOL_VERSION,
 };
 
 /// Connection state shown in the Desktop UI.
@@ -159,13 +159,20 @@ impl WakeDetector {
     }
 }
 
+/// Select the envelope version after each handshake, including on reconnect.
+pub struct QueuedEvent {
+    pub name: String,
+    pub payload: Value,
+    pub at: u64,
+}
+
 /// Run the relay connection until a terminal state. `outbox` carries daemon frames (events)
 /// produced elsewhere; `status` reports the connection state.
 pub async fn run<H: CommandHandler>(
     cfg: RelayConfig,
     key: Arc<DeviceKey>,
     handler: Arc<H>,
-    mut outbox: mpsc::Receiver<String>,
+    mut outbox: mpsc::Receiver<QueuedEvent>,
     mut control: mpsc::UnboundedReceiver<Control>,
     status: watch::Sender<ConnState>,
 ) -> ConnState {
@@ -214,7 +221,7 @@ async fn send_text(ws: &mut Ws, text: String) -> bool {
     ws.send(Message::text(text)).await.is_ok()
 }
 
-async fn recv_frame(ws: &mut Ws, timeout_ms: u64) -> Result<RelayFrame, Outcome> {
+async fn recv_frame(ws: &mut Ws, timeout_ms: u64, version: u32) -> Result<RelayFrame, Outcome> {
     let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -223,7 +230,7 @@ async fn recv_frame(ws: &mut Ws, timeout_ms: u64) -> Result<RelayFrame, Outcome>
             Ok(None) => return Err(Outcome::Closed(None)),
             Ok(Some(Err(_))) => return Err(Outcome::Failed),
             Ok(Some(Ok(Message::Close(frame)))) => return Err(Outcome::Closed(frame.map(|f| u16::from(f.code)))),
-            Ok(Some(Ok(Message::Text(t)))) => match parse_relay_frame(t.as_str()) {
+            Ok(Some(Ok(Message::Text(t)))) => match parse_relay_frame(t.as_str(), version) {
                 Ok(RelayFrame::Ignored) | Err(_) => continue,
                 Ok(frame) => return Ok(frame),
             },
@@ -237,7 +244,7 @@ async fn connect_once<H: CommandHandler>(
     cfg: &RelayConfig,
     key: &Arc<DeviceKey>,
     handler: &Arc<H>,
-    outbox: &mut mpsc::Receiver<String>,
+    outbox: &mut mpsc::Receiver<QueuedEvent>,
     control: &mut mpsc::UnboundedReceiver<Control>,
     status: &watch::Sender<ConnState>,
     backoff: &mut Backoff,
@@ -254,18 +261,21 @@ async fn connect_once<H: CommandHandler>(
     };
 
     // §4.2 handshake
-    let nonce = match recv_frame(&mut ws, HELLO_TIMEOUT_MS).await {
-        Ok(RelayFrame::Challenge { nonce, .. }) => nonce,
+    let (nonce, version) = match recv_frame(&mut ws, HELLO_TIMEOUT_MS, 1).await {
+        Ok(RelayFrame::Challenge { nonce, protocols }) => match protocol::negotiate(&protocols) {
+            Some(version) => (nonce, version),
+            None => return Outcome::Closed(Some(close::UNSUPPORTED_PROTOCOL)),
+        },
         Ok(_) => return Outcome::Failed,
         Err(o) => return o,
     };
-    let signature = key.sign_b64url(challenge_message(&cfg.desktop_id, &nonce).as_bytes());
-    let auth = hello_auth(&cfg.desktop_id, &signature, &cfg.app_version, cfg.name.as_deref(), &handler.active_runs());
+    let signature = key.sign_b64url(challenge_message(version, &cfg.desktop_id, &nonce).as_bytes());
+    let auth = hello_auth(version, &cfg.desktop_id, &signature, &cfg.app_version, cfg.name.as_deref(), &handler.active_runs());
     if !send_text(&mut ws, auth).await {
         return Outcome::Failed;
     }
     let (heartbeat_ms, max_frame) = loop {
-        match recv_frame(&mut ws, HELLO_TIMEOUT_MS).await {
+        match recv_frame(&mut ws, HELLO_TIMEOUT_MS, version).await {
             Ok(RelayFrame::Ok { desktop_id, heartbeat_ms, max_frame_bytes }) if desktop_id == cfg.desktop_id => {
                 break (heartbeat_ms, max_frame_bytes)
             }
@@ -277,7 +287,7 @@ async fn connect_once<H: CommandHandler>(
     backoff.reset();
     let _ = status.send(ConnState::Online);
     if after_wake {
-        let _ = send_text(&mut ws, protocol::event_frame(events::PRESENCE_UPDATE, json!({ "state": "online" }), now_ms())).await;
+        let _ = send_text(&mut ws, protocol::event_frame(version, events::PRESENCE_UPDATE, json!({ "state": "online" }), now_ms())).await;
     }
 
     let (result_tx, mut result_rx) = mpsc::unbounded_channel::<String>();
@@ -293,7 +303,7 @@ async fn connect_once<H: CommandHandler>(
                 None => return Outcome::Closed(None),
                 Some(Err(_)) => return Outcome::Failed,
                 Some(Ok(Message::Close(frame))) => return Outcome::Closed(frame.map(|f| u16::from(f.code))),
-                Some(Ok(Message::Text(t))) => match parse_relay_frame(t.as_str()) {
+                Some(Ok(Message::Text(t))) => match parse_relay_frame(t.as_str(), version) {
                     Ok(RelayFrame::Pong) => last_pong = Instant::now(),
                     Ok(RelayFrame::Revoked) => {
                         // The relay closes with 4403 next; treat it as revoked even if the close is lost.
@@ -304,15 +314,15 @@ async fn connect_once<H: CommandHandler>(
                         let tx = result_tx.clone();
                         match RelayCommand::parse(&name) {
                             None => {
-                                let err = BridgeError::new(ErrorCode::UnknownCommand, "command not in the closed list");
-                                let _ = tx.send(result_err(&id, &err));
+                                let err = protocol::refused_command(version, &name);
+                                let _ = tx.send(result_err(version, &id, &err));
                             }
                             Some(cmd) => {
                                 let h = handler.clone();
                                 tokio::spawn(async move {
                                     let frame = match h.handle(cmd, payload).await {
-                                        Ok(v) => result_ok(&id, v),
-                                        Err(e) => result_err(&id, &e),
+                                        Ok(v) => result_ok(version, &id, v),
+                                        Err(e) => result_err(version, &id, &e),
                                     };
                                     let _ = tx.send(frame);
                                 });
@@ -328,7 +338,8 @@ async fn connect_once<H: CommandHandler>(
             Some(frame) = result_rx.recv() => {
                 if !send_text(&mut ws, frame).await { return Outcome::Failed; }
             }
-            Some(frame) = outbox.recv() => {
+            Some(event) = outbox.recv() => {
+                let frame = protocol::event_frame(version, &event.name, event.payload, event.at);
                 if frame.len() > max_frame { continue; } // never happens: events are chunked to 16 KiB
                 if !send_text(&mut ws, frame).await { return Outcome::Failed; }
             }
@@ -350,7 +361,7 @@ async fn connect_once<H: CommandHandler>(
                 Some(Control::Sleep(done)) => {
                     // Never replay a sleep event from a previous connection on wake.
                     if !done.is_closed() {
-                        let frame = protocol::event_frame(events::PRESENCE_UPDATE, json!({ "state": "asleep" }), now_ms());
+                        let frame = protocol::event_frame(version, events::PRESENCE_UPDATE, json!({ "state": "asleep" }), now_ms());
                         let sent = tokio::time::timeout(Duration::from_millis(900), send_text(&mut ws, frame)).await;
                         let _ = done.send(());
                         if !matches!(sent, Ok(true)) { return Outcome::Failed; }

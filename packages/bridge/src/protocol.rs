@@ -1,4 +1,4 @@
-//! Bridge relay protocol v1 (docs/architecture/bridge-protocol.md). Rust mirror of the frozen
+//! Bridge relay protocol v1 and v2 (docs/architecture/bridge-protocol.md). Rust mirror of the frozen
 //! document and of `packages/domain/src/bridge.ts`. The document wins on any disagreement.
 //!
 //! Closed command list: no arbitrary shell execution exists. Unknown commands are answered
@@ -9,7 +9,26 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
+
+pub fn negotiate(versions: &[u32]) -> Option<u32> {
+    [PROTOCOL_VERSION, 1].into_iter().find(|v| versions.contains(v))
+}
+
+/// Reserved for v2. No payload can reach a handler until the feature ships.
+pub const RESERVED_V2: [&str; 10] = [
+    "view.start", "view.control", "view.end", "trust.revoke", "desktop.wake",
+    "folders.request", "folders.remove", "agents.install", "agents.update", "agents.signIn",
+];
+
+pub fn refused_command(version: u32, name: &str) -> BridgeError {
+    if version == 2 && RESERVED_V2.contains(&name) {
+        BridgeError::new(ErrorCode::CommandDisabled, "This command is not available yet.")
+    } else {
+        BridgeError::new(ErrorCode::UnknownCommand, "Unknown Bridge command.")
+    }
+}
+
 pub const PING_FRAME: &str = r#"{"v":1,"kind":"ping"}"#;
 pub const DEFAULT_HEARTBEAT_MS: u64 = 30_000;
 pub const DEFAULT_MAX_FRAME_BYTES: usize = 262_144;
@@ -30,8 +49,8 @@ pub mod close {
 }
 
 /// The exact bytes the daemon signs (§4.2).
-pub fn challenge_message(desktop_id: &str, nonce: &str) -> String {
-    format!("duckbot-relay-v1\n{desktop_id}\n{nonce}")
+pub fn challenge_message(version: u32, desktop_id: &str, nonce: &str) -> String {
+    format!("duckbot-relay-v{version}\n{desktop_id}\n{nonce}")
 }
 
 /// Commands the daemon accepts from the relay (§6).
@@ -85,6 +104,7 @@ pub mod events {
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
     UnknownCommand,
+    CommandDisabled,
     InvalidPayload,
     FolderNotAllowed,
     NotAGitRepo,
@@ -101,6 +121,7 @@ pub enum ErrorCode {
 impl ErrorCode {
     pub fn as_str(self) -> &'static str {
         match self {
+            ErrorCode::CommandDisabled => "command_disabled",
             ErrorCode::UnknownCommand => "unknown_command",
             ErrorCode::InvalidPayload => "invalid_payload",
             ErrorCode::FolderNotAllowed => "folder_not_allowed",
@@ -154,10 +175,12 @@ pub enum FrameError {
     Malformed(&'static str),
 }
 
-pub fn parse_relay_frame(text: &str) -> Result<RelayFrame, FrameError> {
+pub fn parse_relay_frame(text: &str, version: u32) -> Result<RelayFrame, FrameError> {
     let value: Value = serde_json::from_str(text).map_err(|_| FrameError::NotJson)?;
     let obj = value.as_object().ok_or(FrameError::Malformed("not an object"))?;
-    if obj.get("v").and_then(Value::as_u64) != Some(PROTOCOL_VERSION as u64) {
+    // The runtime answers the fixed transport heartbeat even while the relay sleeps.
+    let expected = if obj.get("kind").and_then(Value::as_str) == Some("pong") { 1 } else { version };
+    if obj.get("v").and_then(Value::as_u64) != Some(expected as u64) {
         return Err(FrameError::WrongVersion);
     }
     let kind = obj.get("kind").and_then(Value::as_str).ok_or(FrameError::Malformed("kind"))?;
@@ -171,7 +194,7 @@ pub fn parse_relay_frame(text: &str) -> Result<RelayFrame, FrameError> {
             let protocols = obj
                 .get("protocols")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(Value::as_u64).map(|n| n as u32).collect())
+                .map(|a| a.iter().filter_map(Value::as_u64).filter_map(|n| u32::try_from(n).ok()).collect())
                 .unwrap_or_default();
             RelayFrame::Challenge { nonce, protocols }
         }
@@ -203,15 +226,15 @@ pub fn parse_relay_frame(text: &str) -> Result<RelayFrame, FrameError> {
     })
 }
 
-pub fn hello_auth(desktop_id: &str, signature: &str, app_version: &str, name: Option<&str>, active_runs: &[String]) -> String {
+pub fn hello_auth(version: u32, desktop_id: &str, signature: &str, app_version: &str, name: Option<&str>, active_runs: &[String]) -> String {
     let mut frame = json!({
-        "v": 1,
+        "v": version,
         "kind": "hello.auth",
         "platform": std::env::consts::OS,
         "capabilities": { "screenView": false, "screenInput": false, "terminal": false, "runOutput": false },
         "desktopId": desktop_id,
         "signature": signature,
-        "protocol": PROTOCOL_VERSION,
+        "protocol": version,
         "appVersion": truncate(app_version, 40),
         "activeRuns": active_runs.iter().take(50).collect::<Vec<_>>(),
     });
@@ -221,17 +244,17 @@ pub fn hello_auth(desktop_id: &str, signature: &str, app_version: &str, name: Op
     frame.to_string()
 }
 
-pub fn result_ok(id: &str, payload: Value) -> String {
-    json!({ "v": 1, "kind": "result", "id": id, "ok": true, "payload": payload }).to_string()
+pub fn result_ok(version: u32, id: &str, payload: Value) -> String {
+    json!({ "v": version, "kind": "result", "id": id, "ok": true, "payload": payload }).to_string()
 }
 
-pub fn result_err(id: &str, err: &BridgeError) -> String {
-    json!({ "v": 1, "kind": "result", "id": id, "ok": false, "error": { "code": err.code.as_str(), "message": err.message } })
+pub fn result_err(version: u32, id: &str, err: &BridgeError) -> String {
+    json!({ "v": version, "kind": "result", "id": id, "ok": false, "error": { "code": err.code.as_str(), "message": err.message } })
         .to_string()
 }
 
-pub fn event_frame(name: &str, payload: Value, at: u64) -> String {
-    json!({ "v": 1, "kind": "event", "name": name, "payload": payload, "at": at }).to_string()
+pub fn event_frame(version: u32, name: &str, payload: Value, at: u64) -> String {
+    json!({ "v": version, "kind": "event", "name": name, "payload": payload, "at": at }).to_string()
 }
 
 pub fn now_ms() -> u64 {
@@ -569,36 +592,51 @@ mod tests {
     }
 
     #[test]
+    fn negotiates_before_dispatch() {
+        assert_eq!(negotiate(&[1]), Some(1));
+        assert_eq!(negotiate(&[1, 2]), Some(2));
+        assert_eq!(negotiate(&[3]), None);
+        assert_eq!(challenge_message(2, "dsk_a", "n"), "duckbot-relay-v2\ndsk_a\nn");
+        for name in RESERVED_V2 {
+            assert_eq!(RelayCommand::parse(name), None);
+            assert_eq!(refused_command(1, name).code, ErrorCode::UnknownCommand);
+            assert_eq!(refused_command(2, name).code, ErrorCode::CommandDisabled);
+        }
+        let frame = r#"{"v":1,"kind":"command","name":"session.start","id":"c"}"#;
+        assert_eq!(parse_relay_frame(frame, 2), Err(FrameError::WrongVersion));
+    }
+
+    #[test]
     fn parses_relay_frames() {
-        let c = parse_relay_frame(&format!(r#"{{"v":1,"kind":"hello.challenge","nonce":"{NONCE}","serverTime":1,"protocols":[1]}}"#)).unwrap();
+        let c = parse_relay_frame(&format!(r#"{{"v":1,"kind":"hello.challenge","nonce":"{NONCE}","serverTime":1,"protocols":[1]}}"#), 1).unwrap();
         assert_eq!(c, RelayFrame::Challenge { nonce: NONCE.into(), protocols: vec![1] });
-        let ok = parse_relay_frame(r#"{"v":1,"kind":"hello.ok","desktopId":"dsk_x","heartbeatMs":30000,"maxFrameBytes":262144,"extra":1}"#).unwrap();
+        let ok = parse_relay_frame(r#"{"v":1,"kind":"hello.ok","desktopId":"dsk_x","heartbeatMs":30000,"maxFrameBytes":262144,"extra":1}"#, 1).unwrap();
         assert_eq!(ok, RelayFrame::Ok { desktop_id: "dsk_x".into(), heartbeat_ms: 30000, max_frame_bytes: 262144 });
-        let cmd = parse_relay_frame(r#"{"v":1,"kind":"command","id":"c1","name":"agents.detect","payload":{},"deadlineMs":10000}"#).unwrap();
+        let cmd = parse_relay_frame(r#"{"v":1,"kind":"command","id":"c1","name":"agents.detect","payload":{},"deadlineMs":10000}"#, 1).unwrap();
         assert!(matches!(cmd, RelayFrame::Command { ref name, deadline_ms: Some(10000), .. } if name == "agents.detect"));
-        assert_eq!(parse_relay_frame(r#"{"v":1,"kind":"pong"}"#).unwrap(), RelayFrame::Pong);
-        assert_eq!(parse_relay_frame(r#"{"v":1,"kind":"revoked"}"#).unwrap(), RelayFrame::Revoked);
-        assert_eq!(parse_relay_frame(r#"{"v":1,"kind":"future.thing"}"#).unwrap(), RelayFrame::Ignored);
-        assert_eq!(parse_relay_frame(r#"{"v":2,"kind":"pong"}"#), Err(FrameError::WrongVersion));
-        assert_eq!(parse_relay_frame("nope"), Err(FrameError::NotJson));
-        assert!(parse_relay_frame(r#"{"v":1,"kind":"hello.challenge","nonce":"short"}"#).is_err());
-        assert!(parse_relay_frame(&format!(r#"{{"v":1,"kind":"command","id":"{}","name":"x"}}"#, "a".repeat(65))).is_err());
+        assert_eq!(parse_relay_frame(r#"{"v":1,"kind":"pong"}"#, 1).unwrap(), RelayFrame::Pong);
+        assert_eq!(parse_relay_frame(r#"{"v":1,"kind":"revoked"}"#, 1).unwrap(), RelayFrame::Revoked);
+        assert_eq!(parse_relay_frame(r#"{"v":1,"kind":"future.thing"}"#, 1).unwrap(), RelayFrame::Ignored);
+        assert_eq!(parse_relay_frame(r#"{"v":2,"kind":"pong"}"#, 1), Err(FrameError::WrongVersion));
+        assert_eq!(parse_relay_frame("nope", 1), Err(FrameError::NotJson));
+        assert!(parse_relay_frame(r#"{"v":1,"kind":"hello.challenge","nonce":"short"}"#, 1).is_err());
+        assert!(parse_relay_frame(&format!(r#"{{"v":1,"kind":"command","id":"{}","name":"x"}}"#, "a".repeat(65)), 1).is_err());
     }
 
     #[test]
     fn builds_daemon_frames() {
-        let auth: Value = serde_json::from_str(&hello_auth("dsk_a", "sig", "0.1.0", Some("Mac"), &["run_1".into()])).unwrap();
+        let auth: Value = serde_json::from_str(&hello_auth(1, "dsk_a", "sig", "0.1.0", Some("Mac"), &["run_1".into()])).unwrap();
         assert_eq!(auth["kind"], "hello.auth");
         assert_eq!(auth["platform"], std::env::consts::OS);
         assert_eq!(auth["capabilities"], json!({ "screenView": false, "screenInput": false, "terminal": false, "runOutput": false }));
         assert_eq!(auth["protocol"], 1);
         assert_eq!(auth["activeRuns"][0], "run_1");
-        let err: Value = serde_json::from_str(&result_err("c1", &BridgeError::new(ErrorCode::UnknownCommand, "nope"))).unwrap();
+        let err: Value = serde_json::from_str(&result_err(1, "c1", &BridgeError::new(ErrorCode::UnknownCommand, "nope"))).unwrap();
         assert_eq!(err["ok"], false);
         assert_eq!(err["error"]["code"], "unknown_command");
-        let ev: Value = serde_json::from_str(&event_frame("session.event", json!({"seq":1}), 5)).unwrap();
+        let ev: Value = serde_json::from_str(&event_frame(1, "session.event", json!({"seq":1}), 5)).unwrap();
         assert_eq!((ev["kind"].as_str(), ev["at"].as_u64()), (Some("event"), Some(5)));
-        assert_eq!(challenge_message("dsk_a", "n"), "duckbot-relay-v1\ndsk_a\nn");
+        assert_eq!(challenge_message(1, "dsk_a", "n"), "duckbot-relay-v1\ndsk_a\nn");
         assert_eq!(PING_FRAME, r#"{"v":1,"kind":"ping"}"#);
     }
 

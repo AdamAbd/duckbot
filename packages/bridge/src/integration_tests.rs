@@ -79,6 +79,13 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     assert!(until(T, || bridge.status().connection == Connection::Relay(ConnState::Online)).await);
     assert_eq!(relay.auth_ok(), 1);
     let hello = relay.last_hello().unwrap();
+    assert_eq!(hello["protocol"], 2);
+    for name in super::protocol::RESERVED_V2 {
+        let result = relay.command(name, json!({}), T).await.unwrap();
+        assert_eq!(result["error"]["code"], "command_disabled", "{name}");
+    }
+    assert!(bridge.status().folders.is_empty());
+    assert_eq!(bridge.status().active_runs, 0);
     assert_eq!(hello["name"], "Test Mac");
     assert_eq!(hello["activeRuns"], json!([]));
     // The relay asks projects.list after hello.ok: empty list = No access.
@@ -141,7 +148,7 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     assert!(usage["at"].take().as_u64().is_some());
     assert_eq!(
         usage,
-        json!({"v": 1, "kind": "event", "name": "usage.snapshot", "at": null, "payload": {
+        json!({"v": 2, "kind": "event", "name": "usage.snapshot", "at": null, "payload": {
             "agent": "claude-code", "source": "cli", "limits": [
                 {"name": "5h", "usedPercent": 42.0, "resetsAt": 1_798_394_400_000u64}, {"name": "7d", "usedPercent": 10.0}
             ]
@@ -215,7 +222,7 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     assert!(statuses.lock().unwrap().iter().any(|s| s.connection == Connection::Relay(ConnState::Online)));
     // Every event the daemon sent matches the envelope.
     for e in relay.events().iter().filter(|e| e["kind"] == "event") {
-        assert_eq!(e["v"], 1);
+        assert_eq!(e["v"], 2);
         assert!(e["at"].as_u64().is_some());
     }
 }

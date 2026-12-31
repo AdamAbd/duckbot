@@ -1,5 +1,11 @@
 import { guardEvents } from "../observability/events";
-import { BRIDGE_PING_FRAME, BRIDGE_PONG_FRAME, userHubName, type BridgeCommandName } from "@duckbot/domain";
+import {
+  BRIDGE_PING_FRAME,
+  BRIDGE_PONG_FRAME,
+  userHubName,
+  type BridgeCommandName,
+  type BridgeReservedCommand,
+} from "@duckbot/domain";
 import { getAgentByName } from "agents";
 import { DurableObject } from "cloudflare:workers";
 import type { BotAgent } from "../bot/bot-agent";
@@ -227,7 +233,7 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
     return this.core.cancelAll(botName, reason);
   }
 
-  async command(desktopId: string, name: BridgeCommandName, payload: unknown) {
+  async command(desktopId: string, name: BridgeCommandName | BridgeReservedCommand, payload: unknown) {
     return this.core.command(desktopId, name, payload);
   }
 }
