@@ -309,6 +309,7 @@ function ChannelThreads({
           <Labels labels={t.labels} />
           {t.replies.replyCount > 0 ? (
             <ReplySummary
+              botOpening={t.opening.author.kind === "bot"}
               characters={repliers(t, members)}
               replies={`${t.replies.replyCount} ${t.replies.replyCount === 1 ? "reply" : "replies"}`}
               lastReply={t.replies.lastReplyAt ? `Last reply ${time.hm(t.replies.lastReplyAt)}` : ""}

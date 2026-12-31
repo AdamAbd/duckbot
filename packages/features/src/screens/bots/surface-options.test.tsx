@@ -283,6 +283,7 @@ describe("Who replies", () => {
 it("keeps the Group members and round counter in the conversation scroll area", async () => {
   await openMenu("Group");
   const conversation = screen.getByLabelText(`Launch team, led by ${BOT.name}`);
+  expect(conversation.querySelector('[data-slot="group-bar"] img')?.getAttribute("width")).toBe("16");
   expect(within(conversation).getByText("Round 6 of 6")).toBeTruthy();
   expect(within(conversation).getByText(`You, ${BOT.name} (lead)`)).toBeTruthy();
 });
