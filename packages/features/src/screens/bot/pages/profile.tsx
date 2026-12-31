@@ -51,7 +51,6 @@ function Identity({ profile }: { profile: ReturnType<typeof useBotProfile> }) {
         <FieldLabel htmlFor="bot-name">Name</FieldLabel>
         <Input
           id="bot-name"
-          className="text-sm"
           aria-label="Name"
           value={name}
           readOnly={saving}
@@ -71,7 +70,7 @@ function Identity({ profile }: { profile: ReturnType<typeof useBotProfile> }) {
             value={instructions}
             readOnly={saving}
             placeholder="No instructions yet"
-            className="max-h-80 min-h-16 resize-none text-sm"
+            className="max-h-80 min-h-16 resize-none"
             aria-invalid={instructionsError ? true : undefined}
             aria-describedby={instructionsError ? "bot-instructions-error" : undefined}
             onChange={(e: Change) => profile.edit("instructions", e.target.value)}

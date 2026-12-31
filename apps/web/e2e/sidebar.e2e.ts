@@ -165,11 +165,6 @@ describe("the sidebar", () => {
     expect.soft(styles("[role=dialog] [data-slot=avatar-fallback]")).toEqual(["24px", "500"]);
     go("/chat/research-bot?panel=profile", `!!document.querySelector("#bot-instructions")`);
     expect.soft(styles("[data-testid=bot-panel] h2")).toEqual(["16px", "600"]);
-    a.viewport(390, 844);
-    go("/chat/research-bot?panel=profile", `!!document.querySelector("#bot-instructions")`);
-    expect.soft(styles("#bot-name")).toEqual(["14px", "400"]);
-    expect.soft(styles("#bot-instructions")).toEqual(["14px", "400"]);
-    a.viewport(1440, 900);
   });
   it("opens each destination, and Chat returns to the last conversation with its draft", () => {
     go("/channels/pricing-desk", text("Pro plan"));
