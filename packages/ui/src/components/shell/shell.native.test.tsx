@@ -44,6 +44,9 @@ describe("native AppShell", () => {
     render(<SidebarRow kind="bot" name="A" preview="Needs your Approval" status="approval" time="Mon" unread={120} />);
     for (const text of ["Needs your Approval", "Mon", "99+"]) expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getByLabelText("More than 99 unread messages")).toBeTruthy();
+    expect(screen.getByText("A").closest("button")?.querySelector(".size-9")).toBeTruthy();
+    expect(screen.getByText("Mon").className).toContain("leading-4");
+    expect(screen.getByText("Needs your Approval").className).toContain("leading-[18px]");
   });
   it("Work and More share one pill", () => {
     const work = vi.fn(),

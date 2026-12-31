@@ -19,8 +19,8 @@ export function FilterMenu({ label, groups }: FilterMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger>
-        <Button variant="ghost" size="icon" aria-label={label}>
-          <Icon as={ListFilter} />
+        <Button variant="ghost" size="icon" className="size-10" aria-label={label}>
+          <Icon as={ListFilter} className="size-5" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-[240px]">
