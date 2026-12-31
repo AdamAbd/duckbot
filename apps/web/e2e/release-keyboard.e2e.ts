@@ -262,3 +262,12 @@ it("keeps read conversation titles semibold", async () => {
   await until(surface, `!!document.querySelector('${row}')`);
   expect(await surface.js(`getComputedStyle(document.querySelector('${row} .truncate')).fontWeight`)).toBe("600");
 });
+
+it("uses surface corners on the active conversation", async () => {
+  const chat = RELEASE_PAGES[1];
+  await surface.go(chat.path);
+  await until(surface, chat.ready);
+  const row = '[data-slot="sidebar-row"][aria-current="page"]';
+  await until(surface, `!!document.querySelector('${row}')`);
+  expect(await surface.js(`getComputedStyle(document.querySelector('${row}')).borderRadius`)).toBe("12px");
+});

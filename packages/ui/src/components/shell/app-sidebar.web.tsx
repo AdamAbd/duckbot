@@ -59,7 +59,7 @@ export function SidebarRow({
       data-active={active || undefined}
       aria-current={active ? "page" : undefined}
       onClick={onSelect}
-      className={cn(ITEM, "flex h-15 w-full shrink-0 items-center gap-2.5 px-2 text-left")}
+      className={cn(ITEM, "rounded-surface flex h-15 w-full shrink-0 items-center gap-2.5 px-2 text-left")}
     >
       <span className="flex size-9 shrink-0 items-center justify-center">
         {kind === "channel" ? (
