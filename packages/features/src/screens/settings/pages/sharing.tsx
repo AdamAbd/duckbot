@@ -190,7 +190,7 @@ function ShareDialog({
       description={
         link
           ? link.copies === 0
-            ? "The link stops working. No one has added a copy."
+            ? "The link stops working. Existing copies stay with the people who added them."
             : link.copies === 1
               ? "The link stops working. The person who added a copy keeps it."
               : `The link stops working. The ${link.copies} copies that people already have stay with them.`
