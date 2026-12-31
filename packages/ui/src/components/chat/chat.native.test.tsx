@@ -97,6 +97,17 @@ it("names the author of a Quote", () => {
 });
 
 describe("native Toast", () => {
+  it("keeps the 56 dp Top Bar clear and leaves Settings Toasts at the bottom", () => {
+    const view = render(<Toaster />);
+    act(() => void toast("Launch.txt removed"));
+    const host = view.container.firstElementChild as HTMLElement;
+    expect(parseFloat(host.style.paddingTop)).toBeGreaterThanOrEqual(56);
+    view.rerender(<Toaster position="bottom-right" />);
+    expect(host.style.paddingTop).toBe("");
+    expect(host.style.paddingBottom).toBe("8px");
+    act(() => toast.dismiss());
+  });
+
   it("runs its action one time and closes", () => {
     const onClick = vi.fn();
     render(<Toaster />);

@@ -25,7 +25,7 @@ function Toaster({ className, position }: BoxProps & { position?: string }) {
     <View
       pointerEvents="box-none"
       className={cn("absolute inset-x-0 items-center gap-2 px-4", bottom ? "bottom-0" : "top-0", className)}
-      style={bottom ? { paddingBottom: insets.bottom + 8 } : { paddingTop: insets.top + 8 }}
+      style={bottom ? { paddingBottom: insets.bottom + 8 } : { paddingTop: insets.top + 56 + 8 }}
     >
       {list.map((t) => (
         <Pressable
