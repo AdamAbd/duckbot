@@ -31,6 +31,7 @@ export function ActionDialog({
   secondaryAction,
   danger = false,
 }: ActionDialogProps) {
+  const hasBody = Boolean(children || error);
   const locked = primaryAction?.loading ?? false;
   const change = (next: boolean) => {
     if (next || !locked) onOpenChange(next);
@@ -47,24 +48,26 @@ export function ActionDialog({
         <DrawerHeader className="items-start gap-1">
           <View className="flex-row items-center gap-2">
             {media}
-            <DrawerTitle className="shrink text-left">{title}</DrawerTitle>
+            <DrawerTitle className="shrink text-left font-semibold">{title}</DrawerTitle>
           </View>
           {description ? <DrawerDescription className="text-left">{description}</DrawerDescription> : null}
         </DrawerHeader>
-        <ScrollView
-          className="shrink grow-0"
-          contentContainerClassName="gap-4 px-4 py-1"
-          keyboardShouldPersistTaps="handled"
-        >
-          {children}
-          {error ? (
-            <Text role="alert" className="text-destructive">
-              {error}
-            </Text>
-          ) : null}
-        </ScrollView>
+        {hasBody ? (
+          <ScrollView
+            className="shrink grow-0"
+            contentContainerClassName="gap-4 px-4 py-1"
+            keyboardShouldPersistTaps="handled"
+          >
+            {children}
+            {error ? (
+              <Text role="alert" className="text-destructive">
+                {error}
+              </Text>
+            ) : null}
+          </ScrollView>
+        ) : null}
         {primaryAction || second ? (
-          <DrawerFooter>
+          <DrawerFooter className={hasBody ? undefined : "pt-0"}>
             {primaryAction ? <ActionButton action={primaryAction} tone={danger ? "danger" : "primary"} /> : null}
             {second ? <ActionButton action={second} tone="secondary" /> : null}
           </DrawerFooter>
