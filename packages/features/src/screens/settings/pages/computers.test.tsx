@@ -175,3 +175,41 @@ it.each(["create", "attach"])("opens Name and color after %s", async (action) =>
   );
   await waitFor(() => expect(onOpen).toHaveBeenCalledWith({ computer: "cmp_cloud", edit: "name" }));
 });
+
+it("opens Pairing from Add a desktop and keeps paired computers compact (#370)", async () => {
+  const onPair = vi.fn();
+  const onOpen = vi.fn();
+  const onAddCloud = vi.fn();
+  const desktop = {
+    id: "dsk_primary",
+    platform: "macos",
+    name: "Studio",
+    presence: "online",
+    agents: [{ agent: "codex", installed: true, login: "signed_in" }],
+    folders: [],
+  };
+  const computer = {
+    ...EMPTY.computer,
+    hasKey: true,
+    status: "running",
+    computer: { id: "cmp_1", name: "Build", color: "cyan" },
+  };
+  const getComputers = async () => ({ desktops: [desktop], computer });
+  render(
+    <Providers client={fakeClient({ getComputers })}>
+      <ComputersPage onPair={onPair} onOpen={onOpen} onAddCloud={onAddCloud} />
+    </Providers>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /Add a desktop/ }));
+  expect(onPair).toHaveBeenCalledOnce();
+  expect(screen.getByText("Install Duck Bot Desktop or the command line.")).toBeTruthy();
+  expect(screen.queryByText("Folder access")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Remove Studio" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Studio" }));
+  expect(onOpen).toHaveBeenCalledWith({ desktop: "dsk_primary" });
+  fireEvent.click(screen.getByRole("button", { name: "Instabox · Build" }));
+  expect(onOpen).toHaveBeenCalledWith({ computer: "cmp_1" });
+  fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+  expect(onAddCloud).toHaveBeenCalledWith(true);
+  expect(screen.getByRole("button", { name: "Pause all Runs" })).toBeTruthy();
+});

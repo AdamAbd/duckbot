@@ -4,6 +4,7 @@ import {
   useComputers,
   useDetectDesktopAgents,
   useMe,
+  usePlatform,
   useRevokeDesktop,
 } from "@duckbot/data";
 import { SandboxFolder } from "@duckbot/domain";
@@ -25,7 +26,7 @@ import {
   useRetry,
   type ListSectionItem,
 } from "@duckbot/ui";
-import { Clock, Folder, Laptop, Monitor, TriangleAlert } from "lucide-react";
+import { Clock, Plus, Folder, Laptop, Monitor, TriangleAlert } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { hm } from "../desk/shared";
 import { useHeaderAction } from "../settings/header";
@@ -34,6 +35,7 @@ import { useUnsaved } from "../settings/unsaved";
 import { AGENT_LOGOS, FOLDER_ERROR, AGENT_NAMES, AGENT_ORDER, needsPairAgain, useBridge } from "./bridge";
 import { useOneClick } from "./one-click";
 import { ComputerIcon } from "./name-color";
+import { AddDesktop, ComputerTile, tileGrid } from "./computer-tiles";
 import { PauseAllRuns } from "./pause-all";
 
 export const DESKTOP_SYSTEM = { macos: "macOS", windows: "Windows", linux: "Linux" };
@@ -81,6 +83,8 @@ export function ComputersSettings({
   onFixKey,
 }: ComputersSettingsProps) {
   const computers = useComputers();
+  const openDetails = usePlatform().kind !== "mobile" && onOpen;
+  const zone = useMe().data?.user.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const local = useBridge();
   const { waiting, retry } = useRetry(() => computers.refetch());
   /** `Refresh` also forgets a failed action, for example a full Instabox plan. */
@@ -117,6 +121,8 @@ export function ComputersSettings({
   }
   const desktops = data.desktops;
   const boxes = data.sandboxes ?? [data.computer];
+  const listed = openDetails ? boxes.filter(isListedCloud) : [];
+  const setup = openDetails ? boxes.filter((box) => !isListedCloud(box)) : boxes;
   const pairButton = (
     <Button variant="outline" size="sm" onClick={onPair}>
       Pair a Desktop
@@ -169,35 +175,80 @@ export function ComputersSettings({
           ]}
         />
       ) : null}
-      <PauseAllRuns key="pause-all" />
-      <Box className="flex flex-col gap-3">
-        <SectionHeader title="Desktops" action={desktops.length > 0 ? pairButton : undefined} />
-        {desktops.length === 0 ? (
-          <>
-            {local && !local.status?.desktopId ? <DesktopFolders /> : null}
-            <InlineEmpty
-              title="No Desktop yet"
-              description="Install the Duck Bot Desktop app on your computer and sign in. Then pair it here."
-            >
-              {pairButton}
-            </InlineEmpty>
-          </>
-        ) : (
-          desktops.map((d) => <DesktopSection key={d.id} desktop={d} onOpen={onOpen} />)
-        )}
-      </Box>
-      <Box className="flex flex-col gap-3">
+      {!openDetails ? <PauseAllRuns key="pause-all" /> : null}
+      {openDetails ? (
+        <Box className="flex flex-col gap-2">
+          <SectionHeader title="Desktops" />
+          {desktops.length ? (
+            <Box className={tileGrid}>
+              {desktops.map((d) => (
+                <ComputerTile
+                  key={d.id}
+                  name={d.name}
+                  color={d.color}
+                  agents={d.agents}
+                  disabled={d.disabledAgents}
+                  state={
+                    d.presence === "online" ? null : presenceText(d, zone).replace(/^Last seen /, "Offline since ")
+                  }
+                  onOpen={() => openDetails({ desktop: d.id })}
+                />
+              ))}
+            </Box>
+          ) : null}
+          <AddDesktop empty={desktops.length === 0} onPair={onPair} />
+          {!desktops.length && local && !local.status?.desktopId ? <DesktopFolders /> : null}
+        </Box>
+      ) : (
+        <Box className="flex flex-col gap-3">
+          <SectionHeader title="Desktops" action={desktops.length > 0 ? pairButton : undefined} />
+          {desktops.length === 0 ? (
+            <>
+              {local && !local.status?.desktopId ? <DesktopFolders /> : null}
+              <InlineEmpty
+                title="No Desktop yet"
+                description="Install the Duck Bot Desktop app on your computer and sign in. Then pair it here."
+              >
+                {pairButton}
+              </InlineEmpty>
+            </>
+          ) : (
+            desktops.map((d) => <DesktopSection key={d.id} desktop={d} onOpen={onOpen} />)
+          )}
+        </Box>
+      )}
+      <Box className={openDetails ? "flex flex-col gap-1" : "flex flex-col gap-3"}>
         <SectionHeader
           title="Cloud computers"
           action={
-            data.computer.hasKey || data.computer.computer ? (
+            openDetails && onAddCloud ? (
+              <Button variant="outline" size="icon" aria-label="Add account" onClick={onAddCloud}>
+                <Icon as={Plus} className="size-4" />
+              </Button>
+            ) : data.computer.hasKey || data.computer.computer ? (
               <Button variant="outline" size="sm" onClick={onAddCloud}>
                 Add account
               </Button>
             ) : undefined
           }
         />
-        {boxes.map((view) => (
+        {openDetails && listed.length ? (
+          <Box className={tileGrid}>
+            {listed.map((box) => (
+              <ComputerTile
+                key={box.computer.id}
+                name={box.computer.name}
+                cloud
+                color={box.computer.color}
+                agents={box.agents}
+                disabled={box.disabledAgents}
+                state={box.status === "running" ? null : COMPUTER_STATUS[box.status]}
+                onOpen={() => openDetails({ computer: box.computer.id })}
+              />
+            ))}
+          </Box>
+        ) : null}
+        {setup.map((view) => (
           <InstaboxSection
             key={view.account ?? "PRIMARY"}
             checks={checks}
@@ -208,7 +259,18 @@ export function ComputersSettings({
           />
         ))}
       </Box>
+      {openDetails ? <PauseAllRuns key="pause-all" compact /> : null}
     </Box>
+  );
+}
+
+function isListedCloud(view: ComputerView): view is ComputerView & { computer: NonNullable<ComputerView["computer"]> } {
+  return (
+    !!view.computer &&
+    view.hasKey &&
+    view.status !== "error" &&
+    view.status !== "none" &&
+    view.problem !== "key_rejected"
   );
 }
 
