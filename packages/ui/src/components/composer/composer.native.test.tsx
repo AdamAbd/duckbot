@@ -116,6 +116,22 @@ describe("native Composer", () => {
     expect(editor.props?.fileIds).toEqual([]);
   });
 
+  it("centers a single line with Add and Send below a Quote", () => {
+    editor.ready = false;
+    render(<Composer quote={{ text: "Sam is free" }} />);
+    const row = screen.getByTestId("dom-editor").parentElement?.parentElement;
+    expect(row?.classList.contains("items-center")).toBe(true);
+    expect(screen.getByLabelText("Add files").classList.contains("size-7")).toBe(true);
+    expect(screen.getByText("Message").classList.contains("left-0")).toBe(true);
+  });
+
+  it("keeps one enlarged line centered when the editor grows", async () => {
+    render(<Composer />);
+    await act(() => editor.props!.onHeight(50));
+    const row = screen.getByTestId("dom-editor").parentElement?.parentElement;
+    expect(row?.classList.contains("items-center")).toBe(true);
+  });
+
   it("shows the Quote, opens the text for it, and removes it with its button or Esc", async () => {
     const onRemoveQuote = vi.fn();
     const view = render(<Composer onRemoveQuote={onRemoveQuote} />);
@@ -139,6 +155,7 @@ describe("native Composer", () => {
     const field = screen.getByLabelText<HTMLTextAreaElement>("Message");
     fireEvent.change(field, { target: { value: "Keep this draft" } });
     view.rerender(<Composer quote={{ text: "Sam is free" }} />);
+    expect(field.classList.contains("px-0")).toBe(true);
     expect(document.activeElement).toBe(field);
     expect(field.value).toBe("Keep this draft");
   });

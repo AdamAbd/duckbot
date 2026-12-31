@@ -185,27 +185,32 @@ function ChannelPage({ slug }: { slug: string }) {
 }
 
 function ChannelTopBar({ channel }: { channel: ChannelView }) {
+  const nav = useNavigation();
+  return (
+    <TopBar
+      identity={{ name: channel.name, detail: (PLATFORM as string) === "native" ? "Channel" : undefined }}
+      onBack={() => nav.navigate("/chat")}
+      actions={<ChannelMenu channel={channel} />}
+    />
+  );
+}
+
+function ChannelMenu({ channel }: { channel: ChannelView }) {
   const { slug } = channel;
   const nav = useNavigation();
   const rename = useUpdateChannel(slug);
   const archive = useUpdateChannel(slug);
   const remove = useDeleteChannel();
   return (
-    <TopBar
-      identity={{ name: channel.name }}
-      onBack={() => nav.navigate("/chat")}
-      actions={
-        <SurfaceMenu
-          kind="Channel"
-          name={channel.name}
-          archived={channel.archived}
-          rename={rename}
-          onRename={(name, done) => rename.mutate({ name }, { onSuccess: done })}
-          remove={remove}
-          onDelete={() => remove.mutate(slug, { onSuccess: () => nav.navigate("/chat", { replace: true }) })}
-          onArchive={(archived) => archive.mutate({ archived }, { onError: showError })}
-        />
-      }
+    <SurfaceMenu
+      kind="Channel"
+      name={channel.name}
+      archived={channel.archived}
+      rename={rename}
+      onRename={(name, done) => rename.mutate({ name }, { onSuccess: done })}
+      remove={remove}
+      onDelete={() => remove.mutate(slug, { onSuccess: () => nav.navigate("/chat", { replace: true }) })}
+      onArchive={(archived) => archive.mutate({ archived }, { onError: showError })}
     />
   );
 }
@@ -400,6 +405,7 @@ function ThreadPanelHost({
     <ThreadPanel
       channel={`#${channel.name}`}
       onClose={onClose}
+      actions={<ChannelMenu channel={channel} />}
       composer={
         !d ? undefined : channel.archived ? (
           <ArchivedComposer draftKey={draftKey} />
@@ -407,7 +413,7 @@ function ThreadPanelHost({
           <SurfaceComposer
             place={placeOf(slug)}
             draftKey={draftKey}
-            placeholder="Reply…"
+            placeholder={(PLATFORM as string) === "native" ? "Reply" : "Reply…"}
             voiceBots={channel.members.map((m) => m.slug)}
             deliver={deliver}
             authorOf={(quote) => quoteAuthor(quote, members)}
@@ -426,7 +432,7 @@ function ThreadPanelHost({
         )
       ) : (
         <MessageSelection actions={SELECTION_ACTIONS} className="flex-none">
-          <Box className="flex flex-col gap-6">
+          <Box className={(PLATFORM as string) === "native" ? "flex flex-col gap-4" : "flex flex-col gap-6"}>
             {load === "failed" ? <SurfaceRefreshError onRetry={retry} /> : null}
             <Box id={postElementId(d.thread.opening.id)}>
               <ChatTurn>

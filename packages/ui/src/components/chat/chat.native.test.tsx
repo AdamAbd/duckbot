@@ -413,3 +413,49 @@ describe("native trust and desk cards", () => {
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Run now", "Skip"]);
   });
 });
+
+it("keeps the handoff destination and time together when the progress wraps", () => {
+  render(
+    <WorkedTrace
+      state="working"
+      actor={{ kind: "bot", character: "research-bot", name: "Chief of Staff → Research Bot" }}
+      steps={[{ id: "prices", label: "Compare prices", status: "running" }]}
+      elapsedMs={64000}
+    />,
+  );
+  expect(screen.getByText(/Chief of Staff → Research Bot · Compare prices · 1m 4s/)).toBeTruthy();
+});
+
+it("uses the small Bot name and a separate time above a tinted message", () => {
+  render(
+    <ChatMessage
+      sender="bot"
+      text="Two plans"
+      tint="blue"
+      header={{ name: "Research Bot", character: "research-bot", meta: "09:12" }}
+    />,
+  );
+  expect(screen.getByText("Research Bot").classList.contains("text-xs")).toBe(true);
+  expect(screen.getByText("· 09:12")).toBeTruthy();
+});
+
+it("lets the round, replies and reactions grow at large text sizes", async () => {
+  const { GroupBar, RepliesDivider, ReplySummary } = await import("./chat-notices.native");
+  render(
+    <>
+      <GroupBar characters={["research-bot"]} members="You and Research Bot" round="Round 1 of 6" />
+      <RepliesDivider label="2 replies" />
+      <ReplySummary characters={[]} replies="3 replies" lastReply="Last reply 10:00" />
+      <ChatMessage
+        sender="bot"
+        text="Plans"
+        actions={[]}
+        reactions={[{ emoji: "👍", label: "Two votes", mine: true, count: 2 }]}
+      />
+    </>,
+  );
+  expect(screen.getByText("Round 1 of 6").parentElement?.className).toContain("min-h-5");
+  expect(screen.getByText("2 replies").parentElement?.className).toContain("min-h-5");
+  expect(screen.getByText("3 replies").closest("button")?.className).toContain("min-h-5");
+  expect(screen.getByLabelText("Two votes").className).toContain("min-h-5.75");
+});

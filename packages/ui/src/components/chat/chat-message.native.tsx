@@ -82,12 +82,12 @@ export function ChatMessage({
   );
   return (
     <Message align={bot ? "start" : "end"} className={className}>
-      <MessageContent className="gap-2">
+      {header ? <DuckAvatar character={header.character} size={32} className="self-end" /> : null}
+      <MessageContent className={header ? "gap-1" : "gap-2"}>
         {header ? (
-          <MessageHeader className="gap-1.5 px-0">
-            <DuckAvatar character={header.character} size={20} />
-            <Text className="font-medium text-foreground">{header.name}</Text>
-            {header.meta ? <Text className="font-normal text-muted-foreground">{header.meta}</Text> : null}
+          <MessageHeader className="gap-2">
+            <Text className="shrink text-xs font-medium text-muted-foreground">{header.name}</Text>
+            {header.meta ? <Text className="font-normal text-muted-foreground">· {header.meta}</Text> : null}
           </MessageHeader>
         ) : null}
         {bubble && actions ? (
