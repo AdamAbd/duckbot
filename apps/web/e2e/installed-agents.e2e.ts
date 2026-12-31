@@ -80,7 +80,7 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])(
       await until(surface, "!!document.querySelector('[contenteditable=true]')");
       await surface.go("/chat/" + COS + "?settings=computers&desktop=" + id);
       await click("Claude Code details");
-      await click("Remove from Duck Bot");
+      await click("Remove");
       await until(surface, 'document.body.innerText.includes("Choose another Main model")');
       const dialog = '[...document.querySelectorAll("[role=dialog]")].at(-1).innerText';
       expect(await surface.js(dialog)).toEqual(expect.stringMatching(/(?=.*Chief of Staff)(?=.*Code Bot)/s));
@@ -92,7 +92,7 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])(
       await until(surface, "!document.querySelector('[role=dialog]')");
       await surface.go("/chat/" + COS + "?settings=computers&desktop=" + id);
       await click("Claude Code details");
-      await click("Remove from Duck Bot");
+      await click("Remove");
       await until(surface, 'document.body.innerText.includes("The app stays on the computer.")');
       await capture("remove");
       const run = await api.startCodingRun(COS, { agent: "claude-code", projectDir: repo, prompt: "Review [ask]" });

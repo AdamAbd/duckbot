@@ -26,6 +26,7 @@ export function TurnOff({ entry, close }: { entry: AdminSkill; close: () => void
         {off ? "Stop for everyone" : "Turn off"}
       </Button>
       <ActionDialog
+        wide
         open={open}
         onOpenChange={setOpen}
         title={`Turn off ${entry.name}?`}
@@ -53,10 +54,10 @@ export function TurnOff({ entry, close }: { entry: AdminSkill; close: () => void
                 checked={!stop}
                 onChange={() => setStop(false)}
               />
-              <span>
+              <span className="font-medium">
                 Turn off for new Users
-                <span className="block text-xs text-muted-foreground">
-                  New Users cannot add it. Users who have it keep it.
+                <span className="block text-sm font-normal text-muted-foreground">
+                  New Users can’t add it. Users who have it keep it.
                 </span>
               </span>
             </label>
@@ -70,9 +71,9 @@ export function TurnOff({ entry, close }: { entry: AdminSkill; close: () => void
               checked={stop}
               onChange={() => setStop(true)}
             />
-            <span>
+            <span className="font-medium">
               Stop for everyone
-              <span className="block text-xs text-muted-foreground">
+              <span className="block text-sm font-normal text-muted-foreground">
                 For a dangerous Skill. No Bot can use it from now on.
               </span>
             </span>

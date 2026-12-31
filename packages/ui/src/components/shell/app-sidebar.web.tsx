@@ -59,7 +59,7 @@ export function SidebarRow({
       data-active={active || undefined}
       aria-current={active ? "page" : undefined}
       onClick={onSelect}
-      className={cn(ITEM, "flex h-15 w-full shrink-0 items-center gap-2.5 px-2 text-left")}
+      className={cn(ITEM, "rounded-surface flex h-15 w-full shrink-0 items-center gap-2.5 px-2 text-left")}
     >
       <span className="flex size-9 shrink-0 items-center justify-center">
         {kind === "channel" ? (
@@ -72,9 +72,7 @@ export function SidebarRow({
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-baseline gap-2">
-          <span className={cn("min-w-0 flex-1 truncate font-medium text-foreground", unread > 0 && "font-semibold")}>
-            {name}
-          </span>
+          <span className="min-w-0 flex-1 truncate font-semibold text-foreground">{name}</span>
           {time ? <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{time}</span> : null}
         </span>
         {preview || unread > 0 ? (
@@ -142,7 +140,7 @@ function Destination({
         className={cn(
           ITEM,
           "relative flex h-9 items-center justify-center gap-2 font-medium [&_svg]:size-4.5",
-          active ? "min-w-0 flex-1 px-3" : "w-12 shrink-0",
+          active ? "min-w-0 flex-1 px-3 font-semibold" : "w-12 shrink-0",
         )}
       >
         {icon}

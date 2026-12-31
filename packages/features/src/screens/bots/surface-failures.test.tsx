@@ -319,7 +319,7 @@ it("keeps the Group members with the first message on mobile", async () => {
     open("group");
     const round = await screen.findByText("Round 0 of 6");
     expect(round.closest('[data-slot="message-scroller-item"]')).toBeTruthy();
-    expect(screen.getByText("2 members").closest('[data-slot="bot-identity"]')).toBeTruthy();
+    expect(screen.getByText("1 Bot").closest('[data-slot="bot-identity"]')).toBeTruthy();
   } finally {
     platform.value = "web";
   }

@@ -176,6 +176,9 @@ The Sidebar shows the last message, its time, the unread count, and an open Appr
 
 Only a signed-in User can read a Shared Bot.
 The Worker reads a fixed version from `bot_shares`.
+The Worker reads the display name of the maker only while the link is active.
+The response must exclude the account ID, email address and account picture.
+The snapshot and the Bot Copy do not store the display name.
 It prepares a new `BotAgent` for the User who adds the Bot Copy.
 The `BotAgent` schedules `expireStagedCopy` before it saves the instructions or Routines.
 The Worker has ten minutes to add the Bot Copy to `bots`.

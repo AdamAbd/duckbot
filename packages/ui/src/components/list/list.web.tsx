@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { Children } from "react";
 import { cn } from "../../lib/cn";
+import { Spinner } from "../ui/spinner";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../ui/item";
 import type { ListCardProps, ListRowProps, ListValueTone, SectionHeaderProps } from "./list.types";
 
@@ -19,15 +20,23 @@ export function ListRow({
   actions,
   chevron = false,
   onSelect,
+  actionLabel,
+  loading = false,
+  loadingLabel = "Loading…",
   className,
 }: ListRowProps) {
   // With nothing but the arrow at the right, a long name is cut and the arrow stays on its line.
   const cut = !value && !actions;
   const inner = (
     <>
-      {media ? <ItemMedia>{media}</ItemMedia> : null}
+      {loading || media ? (
+        // Item puts the icon beside the first line. Figma has it in the middle of the row, as on native.
+        <ItemMedia className="group-has-data-[slot=item-description]/item:translate-y-0 group-has-data-[slot=item-description]/item:self-center">
+          {loading ? <Spinner aria-hidden /> : media}
+        </ItemMedia>
+      ) : null}
       <ItemContent className={cn("gap-0", cut && "min-w-0")}>
-        <ItemTitle className={cut ? "max-w-full" : undefined}>{title}</ItemTitle>
+        <ItemTitle className={cut ? "max-w-full" : undefined}>{loading ? loadingLabel : title}</ItemTitle>
         {description ? <ItemDescription>{description}</ItemDescription> : null}
       </ItemContent>
       {value || actions || chevron ? (
@@ -51,6 +60,9 @@ export function ListRow({
       render={
         <button
           type="button"
+          disabled={loading}
+          aria-busy={loading || undefined}
+          aria-label={loading ? loadingLabel : actionLabel}
           onClick={onSelect}
           className="focus-line text-left hover:bg-muted/50 focus-visible:ring-inset active:bg-muted"
         />

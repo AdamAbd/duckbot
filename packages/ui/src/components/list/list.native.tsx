@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react-native";
 import { Children } from "react";
 import { View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
+import { Spinner } from "../ui/spinner.native";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../ui/item.native";
 import type { ListCardProps, ListRowProps, ListValueTone, SectionHeaderProps } from "./list.types";
 
@@ -21,18 +22,23 @@ export function ListRow({
   stackActionsOnMobile = false,
   chevron = false,
   onSelect,
+  actionLabel,
+  loading = false,
+  loadingLabel = "Loading…",
   className,
 }: ListRowProps) {
   const control = stackActionsOnMobile ? null : actions;
   return (
     <Item
       onPress={onSelect}
+      disabled={loading}
+      accessibilityLabel={loading ? loadingLabel : actionLabel}
       // `border-0`: the border of Item would take the color of the line between two rows.
       className={cn("min-h-12 gap-3 rounded-none border-0 px-3.5 py-[11px]", className)}
     >
-      {media ? <ItemMedia>{media}</ItemMedia> : null}
+      {loading || media ? <ItemMedia>{loading ? <Spinner /> : media}</ItemMedia> : null}
       <ItemContent className="gap-0">
-        <ItemTitle>{title}</ItemTitle>
+        <ItemTitle>{loading ? loadingLabel : title}</ItemTitle>
         {description ? <ItemDescription>{description}</ItemDescription> : null}
         {stackActionsOnMobile && actions ? <View className="mt-2">{actions}</View> : null}
       </ItemContent>

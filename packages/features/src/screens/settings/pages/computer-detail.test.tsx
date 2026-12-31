@@ -19,7 +19,10 @@ function open(search: string, presence = "online", waking = false, installed = f
     pairedAt: NOW,
     lastSeenAt: NOW,
     presence,
-    folders: [{ name: "Site", path: "/home/projects/site" }],
+    folders: [
+      { name: "Site", path: "/home/projects/site" },
+      { name: "~/Documents/Reports", path: "/Users/adam/Documents/Reports" },
+    ],
     agents: installed ? [{ agent: "codex", login: "signed_in", installed: true }] : [],
   };
   const run = {
@@ -28,6 +31,7 @@ function open(search: string, presence = "online", waking = false, installed = f
     executor: "desktop",
     desktopId: desktop.id,
     title: "Check links",
+    startedAt: new Date(Date.now() - 245_000).toISOString(),
     status: "running",
     folder: "/home/projects/site/src",
   };
@@ -106,6 +110,8 @@ it("shows only this Desktop’s active Runs and releases a folder after Stop", a
   const { stopCodingRun } = open("&desktop=dsk_1");
   expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
   expect(screen.getByText("Check links")).toBeTruthy();
+  expect(screen.getAllByText("~/Documents/Reports")).toHaveLength(1);
+  expect(screen.getByText("Chief of Staff · 4 minutes")).toBeTruthy();
   expect(screen.getByText("Used by")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
   expect(screen.queryByText("Other")).toBeNull();
@@ -153,12 +159,17 @@ it("lets the User stop a Run while the Computer wakes", async () => {
 
 it("opens the cloud Computer from its name and keeps Desktop Runs separate", async () => {
   const { href } = open("");
-  fireEvent.click(await screen.findByRole("button", { name: "Instabox · Remote" }));
+  const tile = await screen.findByRole("button", { name: "Instabox · Remote" });
+  const logo = tile.querySelector("img")?.src;
+  expect(logo).toBeTruthy();
+  fireEvent.click(tile);
   expect(await screen.findByText("Linux · Instabox")).toBeTruthy();
   expect(href.current).toContain("computer=cmp_1");
   expect(screen.getByText("No active Runs")).toBeTruthy();
   expect(screen.getByText("Created")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+  const edit = screen.getByRole("button", { name: "Name and color" });
+  expect(edit.querySelector("img")?.src).toBe(logo);
 });
 
 it("returns from an unknown address to Computers and opens an offline Desktop", async () => {
@@ -188,10 +199,11 @@ it("previews all eight named colors and allows a shared color", async () => {
   const { href, editComputer } = open("&desktop=dsk_1");
   fireEvent.click(await screen.findByRole("button", { name: "Name and color" }));
   expect(href.current).toContain("edit=name");
-  for (const name of ["Violet", "Cyan", "Orange", "Green", "Pink", "Yellow", "Blue", "Gray"]) {
+  expect(screen.getByText("No other computer uses this color.")).toBeTruthy();
+  for (const name of ["Violet", "Sky", "Orange", "Green", "Pink", "Yellow", "Blue", "Gray"]) {
     expect(screen.getByRole("button", { name, pressed: name === "Violet" })).toBeTruthy();
   }
-  fireEvent.click(screen.getByRole("button", { name: "Cyan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sky" }));
   expect(screen.getByText("Remote uses this color too.")).toBeTruthy();
   const input = screen.getByRole("textbox", { name: "Name" });
   fireEvent.change(input, { target: { value: " " } });
@@ -211,13 +223,14 @@ it("opens Name and color from the Computer menu", async () => {
   fireEvent.mouseDown(menu, { button: 0 });
   fireEvent.click(menu);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Name and color" }));
-  expect(await screen.findByRole("button", { name: "Cyan", pressed: true })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Sky", pressed: true })).toBeTruthy();
   expect(href.current).toContain("computer=cmp_1&edit=name");
 });
 
 it("lists the Runs of this computer and returns to details on Cancel", async () => {
   const { href } = open("&desktop=dsk_1&remove=1");
   expect(await screen.findByRole("button", { name: "Stop Runs and remove" })).toBeTruthy();
+  expect(screen.getByText("It loses access now. Files stay on it.")).toBeTruthy();
   expect(screen.getByText("Stops: Check links")).toBeTruthy();
   expect(screen.queryByText(/Other|Failed/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -277,11 +290,16 @@ it("adds only installed Coding Agents that a cloud Computer supports", async () 
 it("keeps an inherited Main model after Stop until the User selects a replacement", async () => {
   const { computerAction, href } = open("&desktop=dsk_1", "online", false, true);
   fireEvent.click(await screen.findByRole("button", { name: "Codex details" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Remove from Duck Bot" }));
-  expect(await screen.findByText("A Run started. Stop it first, then remove Codex.")).toBeTruthy();
-  const stop = screen.getByRole("button", { name: "Stop the Run" });
-  expect(stop.dataset["variant"]).toBe("default");
+  expect((await screen.findByRole("button", { name: "Stop the Run to remove it" })).hasAttribute("disabled")).toBe(
+    true,
+  );
+  expect(screen.getByText("Signed in on this computer")).toBeTruthy();
+  expect(screen.getByText("If you turn it off, this Run finishes.")).toBeTruthy();
+  expect(within(screen.getAllByRole("dialog").at(-1)!).getByText(/ · (Less than a minute|\d+ minutes?)$/)).toBeTruthy();
+  const stop = within(screen.getAllByRole("dialog").at(-1)!).getByRole("button", { name: "Stop" });
+
   fireEvent.click(stop);
+  fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
   expect(await screen.findByText("Choose another Main model for each Bot first.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   fireEvent.click(screen.getByText("Uses it as Main model"));
@@ -292,10 +310,77 @@ it("keeps an inherited Main model after Stop until the User selects a replacemen
 it("keeps a separate Stop action for each Run when removal is blocked", async () => {
   const { stopCodingRun, computerAction } = open("&desktop=dsk_1", "online", false, true, true);
   fireEvent.click(await screen.findByRole("button", { name: "Codex details" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Remove from Duck Bot" }));
-  const buttons = await screen.findAllByRole("button", { name: "Stop the Run" });
+  expect((await screen.findByRole("button", { name: "Stop the Run to remove it" })).hasAttribute("disabled")).toBe(
+    true,
+  );
+  const buttons = within(screen.getAllByRole("dialog").at(-1)!).getAllByRole("button", { name: "Stop" });
   expect(buttons).toHaveLength(2);
   fireEvent.click(buttons[1]!);
   await waitFor(() => expect(stopCodingRun).toHaveBeenCalledExactlyOnceWith(BOT.slug, "run_3"));
   expect(computerAction).not.toHaveBeenCalled();
+});
+
+it("uses the machine name as the only visible heading on narrow details", async () => {
+  const wide = window.matchMedia;
+  window.matchMedia = (() => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as unknown as typeof window.matchMedia;
+  try {
+    open("&desktop=dsk_1");
+    expect(await screen.findByRole("heading", { name: "Office" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Computers" })).toBeNull();
+  } finally {
+    window.matchMedia = wide;
+  }
+});
+
+it("announces Loading until the selected Desktop arrives", async () => {
+  open("&desktop=dsk_1");
+  expect(screen.getByRole("progressbar", { name: "Loading" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Office" })).toBeTruthy();
+  expect(screen.queryByRole("progressbar", { name: "Loading" })).toBeNull();
+});
+
+it("distinguishes active, signed in, signed out and disabled Coding Agents on one Desktop", async () => {
+  const agents = [
+    { agent: "codex", login: "signed_in", installed: true },
+    { agent: "claude-code", login: "signed_in", installed: true },
+    { agent: "agy", login: "signed_out", installed: true },
+    { agent: "opencode", login: "signed_in", installed: true },
+  ];
+  const desktop = {
+    id: "dsk_1",
+    name: "Office",
+    platform: "linux",
+    pairedAt: NOW,
+    presence: "online",
+    folders: [],
+    disabledAgents: ["opencode"],
+    agents,
+  };
+  const client = fakeClient({
+    getComputers: async () => ({ desktops: [desktop], computer: { computer: null } }),
+    listBots: async () => [BOT],
+    getModelSlots: async () => ({ main: null, backup: null, background: null }),
+    getBotSettings: async () => ({
+      brain: { agent: "codex", agentComputer: desktop.id },
+      execution: "desktop",
+      desktopId: desktop.id,
+    }),
+    listCodingRuns: async () => ({ runs: [] }),
+  });
+  render(
+    <Providers client={client}>
+      <MemoryNavigation initial="/desk?settings=computers&desktop=dsk_1" hrefRef={{ current: "" }}>
+        <SettingsHost />
+      </MemoryNavigation>
+    </Providers>,
+  );
+  expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
+  expect(screen.getByText("Signed in")).toBeTruthy();
+  expect(screen.getByText("Not signed in")).toBeTruthy();
+  expect(screen.getByText("Off")).toBeTruthy();
+  expect(screen.getByRole("switch", { name: "OpenCode", checked: false })).toBeTruthy();
 });

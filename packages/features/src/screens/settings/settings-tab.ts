@@ -35,6 +35,7 @@ export interface SettingsPage {
   reads?: readonly string[];
   /** Default: the label of the tab. */
   title?: SettingsText;
+  narrowTitle?: "below" | "content";
   description?: SettingsText;
   /** The page fills the modal and scrolls by itself. A page with `Catalog` needs it. */
   fill?: true;

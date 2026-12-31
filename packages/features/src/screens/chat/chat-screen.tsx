@@ -692,7 +692,9 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
                   <Text className="text-sm [overflow-wrap:anywhere]">{introText}</Text>
                 </ChatMessage>
                 {settings.data?.copy ? (
-                  <CopySetup bot={bot} settings={settings.data} />
+                  <Box className="w-full pt-3">
+                    <CopySetup bot={bot} settings={settings.data} />
+                  </Box>
                 ) : (
                   <SuggestionChips suggestions={B1_CHIPS} onPick={sendText} />
                 )}

@@ -158,7 +158,7 @@ it("shows what the Skill can do, its files, Bots, source, version and date", asy
   expect(
     screen.getByText("Can run a script on a Computer even without a slash command. Your Policy controls Approval."),
   ).toBeTruthy();
-  expect(screen.getByText("3 December 2026")).toBeTruthy();
+  expect(screen.getByText("3 Dec 2026")).toBeTruthy();
   expect(screen.getByText("Update 1.3 is ready")).toBeTruthy();
   expect(screen.getByText("Changes one script")).toBeTruthy();
   expect(screen.queryByText("Research Bot")).toBeNull();
@@ -171,6 +171,7 @@ it("shows a file only as text", async () => {
     readSkillFile: async (_slug: string, path: string) =>
       path === "SKILL.md" ? { path, content: MANIFEST, truncated: true } : { path, content: null, truncated: false },
   });
+  expect((await screen.findByRole("button", { name: /SKILL.md/ })).getAttribute("aria-expanded")).toBe("true");
   const text = await screen.findByText(/onerror=alert/);
   expect(text.textContent).toBe(MANIFEST);
   expect(text.children).toHaveLength(0);
@@ -362,7 +363,7 @@ it("refuses a dropped special entry before reading its bytes", async () => {
   const reviewSkill = vi.fn();
   open({ reviewSkill }, "&add=upload");
   const read = vi.fn(async () => new ArrayBuffer(0));
-  fireEvent.drop(await screen.findByText("Choose folder"), {
+  fireEvent.drop(await screen.findByText("Choose files"), {
     dataTransfer: {
       items: [{ webkitGetAsEntry: () => ({ isFile: false, isDirectory: false }) }],
       files: [{ name: "link.zip", size: 0, arrayBuffer: read }],
@@ -375,7 +376,7 @@ it("refuses a dropped special entry before reading its bytes", async () => {
 
 it("returns an expired upload review to the upload page", async () => {
   const href = open({}, "&add=upload&review=weekly-report");
-  expect(await screen.findByText("Choose folder")).toBeTruthy();
+  expect(await screen.findByText("Choose files")).toBeTruthy();
   expect(href.current).toBe("/tasks?settings=skills&add=upload");
 });
 
@@ -430,8 +431,10 @@ it("browses topics, searches locally and opens the fixed version before installa
   open({ call, reviewSkill, installSkill }, "");
   fireEvent.click(await screen.findByText("All topics"));
   expect(await screen.findByText("Databases")).toBeTruthy();
+  expect(screen.queryByRole("searchbox", { name: /Search Skills/ })).toBeNull();
   fireEvent.click(screen.getByText("Writing"));
   expect(await screen.findByText("Meeting notes")).toBeTruthy();
+  expect(screen.queryByRole("searchbox", { name: /Search Skills/ })).toBeNull();
   expect(screen.queryByText("Add")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   const search = await screen.findByRole("searchbox", { name: "Search Skills or paste a GitHub link" });
@@ -440,8 +443,8 @@ it("browses topics, searches locally and opens the fixed version before installa
   await screen.findByTestId("skill-review");
   expect(call.mock.calls.every((args: unknown[]) => args.length === 1 && args[0] === "skillCatalog")).toBe(true);
   expect(reviewSkill).toHaveBeenCalledExactlyOnceWith({ source: "catalog", id: ENTRY.id, expectedCommit: NEW });
-  expect(screen.getByText(/2026-12-24/)).toBeTruthy();
-  expect(screen.getByText(/2026-12-25/)).toBeTruthy();
+  expect(screen.getByText(/24 Dec 2026/)).toBeTruthy();
+  expect(screen.getByText(/25 Dec 2026/)).toBeTruthy();
   expect(screen.getByText(/Read the files before/)).toBeTruthy();
   const install = await screen.findByRole("button", { name: "Install" });
   fireEvent.click(install);
@@ -468,6 +471,10 @@ it.each(["fail", "warn"])("shows a %s result and only permits a warning on updat
   await screen.findByText(/Reads outside the folder/);
   expect(screen.getByText(result === "fail" ? "Failed" : "Warning")).toBeTruthy();
   expect(!!screen.queryByRole("button", { name: "Update" })).toBe(result === "warn");
+  fireEvent.click(screen.getByRole("button", { name: result === "fail" ? "See problem" : "See warning" }));
+  const details = await screen.findByRole("dialog", { name: "Socket" });
+  expect(details.textContent).toContain("Reads outside the folder.");
+  expect(details.textContent).toContain("22 Dec 2026");
 });
 
 it("offers a review when the published commit differs from the installed one", async () => {
@@ -548,8 +555,10 @@ it("opens the installed version from the Catalog with the dates of its installs 
   const href = open({ call: async () => [PUBLISHED_REPORT] }, "");
   await screen.findByText("Most installed");
   fireEvent.click(screen.getByText(REPORT.name));
-  expect(await screen.findByText("300 installs · 2026-12-24")).toBeTruthy();
-  expect(screen.getByText("42 GitHub stars · 2026-12-25")).toBeTruthy();
+  expect(await screen.findByText("Installs · 24 Dec 2026")).toBeTruthy();
+  expect(screen.getByText("GitHub stars · 25 Dec 2026")).toBeTruthy();
+  expect(screen.getByText("300")).toBeTruthy();
+  expect(screen.getByText("42")).toBeTruthy();
   expect(href.current).toBe("/tasks?settings=skills&skill=weekly-report");
 });
 
@@ -573,11 +582,127 @@ it("opens installed details when the Catalog cannot load", async () => {
   expect(screen.queryByText(/installs ·|GitHub stars|Can't load Skills/)).toBeNull();
 });
 
+it("filters installed Skills by topic and restores stopped Skills with All", async () => {
+  open(
+    {
+      listSkills: async () => [NOTES, { ...REPORT, stopReason: "Unsafe script" }],
+      call: async () => [{ ...ENTRY, path: NOTES.path, topic: "Meetings" }],
+    },
+    "&show=installed",
+  );
+  const topic = await screen.findByRole("button", { name: "Meetings" });
+  expect(screen.getByText("Weekly report")).toBeTruthy();
+  fireEvent.click(topic);
+  expect(screen.getByText("Meeting notes")).toBeTruthy();
+  expect(screen.queryByText("Weekly report")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "All" }));
+  expect(screen.getByText("Weekly report")).toBeTruthy();
+});
+
 it("shows stopped Skills first and keeps Remove available", async () => {
   open({ listSkills: async () => [NOTES, { ...REPORT, stopReason: "Unsafe script" }] }, "");
   const stopped = (await screen.findByRole("heading", { name: "Stopped by Duck Bot" })).closest("section")!;
   fireEvent.click(within(stopped).getByText("Weekly report"));
-  expect(await screen.findByText("Unsafe script")).toBeTruthy();
+  expect(await screen.findByText("Unsafe script. Your Bots no longer use it.")).toBeTruthy();
+  expect(screen.getByText("Safety checks")).toBeTruthy();
+  expect(screen.queryByText(/before you install this Skill/)).toBeNull();
+  expect(screen.getByRole("button", { name: /SKILL.md/ }).getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByText("Try in chat")).toBeNull();
   expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+});
+
+it("opens a direct GitHub folder link without a repository selection", async () => {
+  const listRepositorySkills = vi.fn();
+  const reviewSkill = vi.fn(async () => REVIEW);
+  open({ listRepositorySkills, reviewSkill }, "");
+  fireEvent.change(await screen.findByRole("searchbox", { name: /Search Skills/ }), {
+    target: { value: "https://github.com/acme/skills/tree/main/weekly-report" },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+  await screen.findByTestId("skill-review");
+  expect(listRepositorySkills).not.toHaveBeenCalled();
+  expect(reviewSkill).toHaveBeenCalledExactlyOnceWith({
+    source: "github",
+    repo: "acme/skills",
+    ref: "main",
+    path: "weekly-report",
+  });
+});
+
+it("shows progress until the catalog returns and lists the rank, publisher and installs", async () => {
+  let finish!: () => void;
+  const catalog = new Promise<(typeof ENTRY)[]>((resolve) => {
+    finish = () => resolve([ENTRY]);
+  });
+  open({ call: () => catalog, listSkills: async () => [] }, "");
+  await screen.findByRole("searchbox", { name: /Search Skills/ });
+  await screen.findByRole("progressbar", { name: "Loading" });
+  finish();
+  await screen.findByRole("button", { name: "Add Summarize PDF" });
+  expect(screen.queryByRole("progressbar", { name: "Loading" })).toBeNull();
+  const row = screen.getByRole("button", { name: /Summarize PDF By acme Extract key facts/ });
+  expect(row.querySelector("img")).toBeNull();
+  expect(screen.getByText("1")).toBeTruthy();
+  expect(screen.getByText("300")).toBeTruthy();
+});
+
+it("withholds Install on a first review when a safety check fails", async () => {
+  const checks = [{ name: "Socket", date: "2026-12-22", result: "fail", reason: "Reads outside the folder." }];
+  const reviewSkill = async () => ({ ...REVIEW, ...ENTRY, updatesCommitSha: null, checks });
+  open({ call: async () => [ENTRY], reviewSkill, listSkills: async () => [] }, "");
+  fireEvent.click(await screen.findByRole("button", { name: "Add Summarize PDF" }));
+  await screen.findByText(/Reads outside the folder/);
+  expect(screen.getByText("Failed")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+});
+
+it.each([false, true])("offers all three ways to add a Skill from the catalog (narrow %s)", async (narrow) => {
+  vi.stubGlobal("matchMedia", () => ({ matches: narrow, addEventListener() {}, removeEventListener() {} }));
+  try {
+    const href = open({ call: async () => [ENTRY] }, "");
+    const add = await screen.findByRole("button", { name: "Add a Skill" });
+    fireEvent.pointerDown(add, { button: 0, pointerType: "mouse" });
+    fireEvent.mouseDown(add, { button: 0 });
+    fireEvent.click(add);
+    const options = within(await screen.findByRole(narrow ? "dialog" : "menu"));
+    expect(options.getByText("From GitHub")).toBeTruthy();
+    expect(options.getByText("Make with a Bot")).toBeTruthy();
+    fireEvent.click(options.getByText("Upload files"));
+    await waitFor(() => expect(href.current).toBe("/tasks?settings=skills&add=upload"));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("offers folder and ZIP pickers under Choose files", async () => {
+  open({}, "&add=upload");
+  const choose = await screen.findByRole("button", { name: "Choose files" });
+  fireEvent.pointerDown(choose, { button: 0, pointerType: "mouse" });
+  fireEvent.mouseDown(choose, { button: 0 });
+  fireEvent.click(choose);
+  const menu = within(await screen.findByRole("menu"));
+  expect(menu.getByText("Choose folder")).toBeTruthy();
+  expect(menu.getByText("Choose .zip file")).toBeTruthy();
+});
+
+it("distinguishes installed, catalog and unlisted folders at the repository commit", async () => {
+  open(
+    {
+      listSkills: async () => [REPORT],
+      listRepositorySkills: async () => ({
+        repo: ENTRY.repo,
+        commitSha: NEW,
+        paths: [REPORT.path, ENTRY.path, "other"],
+      }),
+      call: async () => [ENTRY],
+    },
+    "",
+  );
+  const search = await screen.findByRole("searchbox", { name: /Search Skills/ });
+  fireEvent.change(search, { target: { value: "github.com/acme/skills" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Find Skills" }));
+  expect(await screen.findByText("Installed")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Review summary" }).textContent).toBe("Add");
+  expect(screen.getByText("300")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Review other" }).textContent).toBe("Review");
 });

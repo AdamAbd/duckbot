@@ -64,6 +64,7 @@ export function SettingsModal({
   tab,
   onTabChange,
   title,
+  narrowTitle,
   description,
   pageKey = tab,
   onBack,
@@ -107,7 +108,6 @@ export function SettingsModal({
   ) : undefined;
   const close = () => onOpenChange(false);
   const back = searchPage ? leaveSearch : (onBack ?? onShowIndex ?? (() => setPage(false)));
-  const modelsPage = page && tab === "models" && !onBack && !fill;
   const hasBack = page || Boolean(searchPage);
   return (
     <Modal
@@ -134,7 +134,7 @@ export function SettingsModal({
           >
             <Icon as={hasBack ? ChevronLeft : X} className="size-5" />
           </Button>
-          {modelsPage ? (
+          {page && narrowTitle ? (
             <View className="flex-1" />
           ) : (
             <Text role="heading" numberOfLines={1} className="min-w-0 flex-1 text-center text-base font-semibold">
@@ -158,6 +158,11 @@ export function SettingsModal({
             <View className="size-11" />
           )}
         </View>
+        {page && narrowTitle === "below" ? (
+          <Text role="heading" className="px-4 pb-4 text-2xl font-semibold">
+            {title ?? currentTab(groups, tab)?.label}
+          </Text>
+        ) : null}
         {page && fill ? (
           <View key={pageKey} className="min-h-0 flex-1">
             {children}
@@ -171,11 +176,6 @@ export function SettingsModal({
           >
             {page ? (
               <>
-                {modelsPage ? (
-                  <Text role="heading" className="text-2xl font-semibold">
-                    {title ?? currentTab(groups, tab)?.label ?? "Models"}
-                  </Text>
-                ) : null}
                 {description ? <Text className="text-muted-foreground">{description}</Text> : null}
                 {children}
               </>

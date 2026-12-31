@@ -149,20 +149,26 @@ export function CloudFolders({
         >
           <TextField
             id="computer-folder"
-            leading={<Icon as={Folder} />}
+            leading={
+              <Box className="pl-2 pr-1">
+                <Icon as={Folder} />
+              </Box>
+            }
             label="Folder"
             placeholder="projects/app"
             autoFocus
             value={folder}
             error={error}
-            hint={
-              previous
-                ? "New Runs use this folder. Files in the old folder stay."
-                : "Use a relative path inside the Bot folder."
-            }
             onChange={setFolder}
             onEnter={save}
           />
+          {!error ? (
+            <Text className="text-sm text-muted-foreground">
+              {previous
+                ? "New Runs use this folder. Files in the old folder stay."
+                : "Use a relative path inside the Bot folder."}
+            </Text>
+          ) : null}
         </FormDialog>
       ) : action.error ? (
         <Box role="alert">

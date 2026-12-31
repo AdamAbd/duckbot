@@ -1,6 +1,7 @@
 import {
   CHOOSE_ACCOUNT_TOOL,
   LOOP_GUARDS,
+  SKILL_SCRIPT_TOOL,
   modelKey,
   providerModelId,
   providerOf,
@@ -249,6 +250,7 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
     }
   }
 
+  let unavailableScript = false;
   let stopReason: string | null = null;
   const checkSkill = async () => {
     const reason = await deps.skillGuard?.check();
@@ -426,9 +428,15 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
             errorCode: status === "error" ? (gate ?? "tool_error") : status === "denied" ? (gate ?? "denied") : null,
           });
         }
-        // `request_secret` result carries the card id: add the masked card part.
-        // Only that tool: the output of another tool must not put a card in the chat.
         const call = builder.parts.find((p) => p.type === "tool-call" && p.id === part.toolCallId) ?? resumed;
+        if (call && "name" in call && call.name === SKILL_SCRIPT_TOOL && part.state === "error") {
+          try {
+            unavailableScript ||= JSON.parse(part.content)?.code === "no_executor";
+          } catch {
+            // A plain error message does not identify the executor.
+          }
+        }
+        // Only `request_secret` can put a card in the chat.
         const asked = call !== undefined && "name" in call && call.name === "request_secret";
         const requestId = asked ? secretRequestIdOf(part.content) : undefined;
         if (requestId) {
@@ -614,6 +622,13 @@ export async function runTurn(ctx: TurnContext, deps: TurnDeps): Promise<TurnRes
   if (stopReason) {
     interrupts.length = 0;
     builder.parts.push({ type: "text", content: "Duck Bot stopped this Skill. " + stopReason });
+  } else if (
+    unavailableScript &&
+    !stopped &&
+    !interrupts.length &&
+    !builder.text.includes("This Computer is unavailable")
+  ) {
+    builder.parts.push({ type: "text", content: "This Computer is unavailable. The Skill script did not run." });
   }
   const parts = ledger.redactValue(builder.parts);
   for (const i of interrupts) {

@@ -36,6 +36,15 @@ function show(props: Partial<ActionDialogProps> = {}) {
 }
 
 describe("on a wide screen", () => {
+  it("uses a raised circular Close button on a wide action dialog", () => {
+    show({ wide: true });
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(close.dataset["variant"]).toBe("outline");
+    expect(close.dataset["size"]).toBe("icon");
+    expect(close.classList.contains("rounded-full")).toBe(true);
+    expect(screen.getByRole("dialog").classList.contains("gap-4")).toBe(true);
+  });
+
   it("is a dialog with Cancel, then the main action, then ×", () => {
     const onOpenChange = show({ description: "Only you see it.", error: "Could not save." });
     expect(screen.getByRole("dialog", { name: "Rename", description: "Only you see it." })).toBeTruthy();

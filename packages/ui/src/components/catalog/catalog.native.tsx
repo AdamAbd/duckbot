@@ -1,5 +1,5 @@
 import { ChevronRight, Plus, Search } from "lucide-react-native";
-import { Children, useEffect, useRef, useState } from "react";
+import { Children, isValidElement, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Animated, Easing, KeyboardAvoidingView, Pressable, ScrollView, View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import type { ListValueTone } from "../list/list.types";
@@ -203,7 +203,9 @@ export function Catalog({
             onChange={(e: { target: { value: string } }) => onSearchChange(e.target.value)}
           />
         </InputGroup>
-        {add ? (
+        {isValidElement(add) ? (
+          add
+        ) : add ? (
           <Button
             variant="outline"
             size="icon"

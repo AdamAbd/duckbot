@@ -144,10 +144,7 @@ function GroupTopBar({ group }: { group: GroupView }) {
       identity={{
         name: group.name,
         characters: pairOf(group.members),
-        detail:
-          (PLATFORM as string) === "native"
-            ? `${group.members.length + 1} members`
-            : `${group.members.length} ${group.members.length === 1 ? "Bot" : "Bots"}`,
+        detail: `${group.members.length} ${group.members.length === 1 ? "Bot" : "Bots"}`,
       }}
       onBack={() => nav.navigate("/chat")}
       actions={

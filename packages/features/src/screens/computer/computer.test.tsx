@@ -927,3 +927,29 @@ describe("Coding Agent Run card helpers (F4, F5, F7)", () => {
     expect(d?.lines.map((l) => l.kind)).toEqual(["removed", "added", "context"]);
   });
 });
+
+it.each([
+  { screenView: true, read: "allow", open: true },
+  { screenView: false, read: "allow", open: false },
+  { screenView: true, read: "deny", open: false },
+])("gates Open in the Bot Panel on screen view $screenView and read $read", async ({ screenView, read, open }) => {
+  const box = {
+    ...NO_COMPUTER,
+    hasKey: true,
+    status: "running" as const,
+    computer: { id: "cmp_1", name: "Studio", autoPauseMinutes: 30, createdAt: NOW },
+    capabilities: { screenView, screenInput: true, runOutput: true, terminal: true },
+  };
+  render(
+    <Providers
+      client={fakeClient({
+        getComputers: async () => view([], box),
+        getBotSettings: async () => ({ execution: "computer", policy: { levels: { read } } }),
+      })}
+    >
+      <BotComputer bot="chief-of-staff" botName="Chief of Staff" />
+    </Providers>,
+  );
+  expect(await screen.findByText("Instabox · Studio")).toBeTruthy();
+  expect(Boolean(screen.queryByRole("button", { name: "Open" }))).toBe(open);
+});

@@ -5302,29 +5302,40 @@ describe("Apps, Skills and folders of one Bot", () => {
     },
   );
 
-  it("counts a failed Skill Run when the Model is unavailable after Approval", async () => {
-    const t = setup();
-    const bot = t.boot();
-    const first = vi.spyOn(bot, "syncActivity");
-    await bot.updatePolicy({ preset: "ask-for-changes" });
-    t.skills.set("demo", { name: "Demo", public_id: "public-demo", r2_prefix: "demo/", files: "[]" });
-    t.files.set("demo/SKILL.md", () => ({ body: "Send a summary.", mime: "text/markdown" }));
-    t.obey.call = { name: "echo_send", input: { to: "bob@example.com", text: "hi" } };
-    send(bot, "run_1", "main", "/demo");
-    const approval = await waitingApproval(bot);
-    const use = first.mock.calls.map(([event]) => event).find((event) => "catalogs" in event);
-    expect(use).toMatchObject({ catalogs: ["public-demo"], failed: false });
-    t.skills.delete("demo");
-    const resumed = t.boot();
-    const final = vi.spyOn(resumed, "syncActivity");
-    Object.defineProperty(t.chat, "models", {
-      get() {
-        throw new Error("No Model");
-      },
-    });
-    await resumed.resolveApproval(approval.id, true);
-    await vi.waitFor(() => expect(final).toHaveBeenCalledWith(expect.objectContaining({ ...use, failed: true })));
-  });
+  it.each(["send", "script"])(
+    "counts a failed Skill Run when the Model is unavailable after Approval (%s)",
+    async (action) => {
+      const t = setup();
+      const bot = t.boot();
+      const first = vi.spyOn(bot, "syncActivity");
+      await bot.updatePolicy({ preset: "ask-for-changes" });
+      t.skills.set("demo", {
+        name: "Demo",
+        public_id: "public-demo",
+        r2_prefix: "demo/",
+        files: JSON.stringify([{ path: "run.sh", isScript: true }]),
+      });
+      t.files.set("demo/SKILL.md", () => ({ body: "Send a summary.", mime: "text/markdown" }));
+      t.obey.call =
+        action === "script"
+          ? { name: "run_skill_script", input: { skill: "demo", script: "run.sh" } }
+          : { name: "echo_send", input: { to: "bob@example.com", text: "hi" } };
+      send(bot, "run_1", "main", "/demo");
+      const approval = await waitingApproval(bot);
+      const use = first.mock.calls.map(([event]) => event).find((event) => "catalogs" in event);
+      expect(use).toMatchObject({ catalogs: ["public-demo"], failed: false });
+      t.skills.delete("demo");
+      const resumed = t.boot();
+      const final = vi.spyOn(resumed, "syncActivity");
+      Object.defineProperty(t.chat, "models", {
+        get() {
+          throw new Error("No Model");
+        },
+      });
+      await resumed.resolveApproval(approval.id, true);
+      await vi.waitFor(() => expect(final).toHaveBeenCalledWith(expect.objectContaining({ ...use, failed: true })));
+    },
+  );
 
   it.each(["chat", "routine", "script"])(
     "checks the original Skill after a restart and Approval (%s)",
@@ -5403,6 +5414,14 @@ describe("Apps, Skills and folders of one Bot", () => {
     await bot.resolveApproval(approval.id, true);
     await continued(t);
     expect(JSON.stringify(t.seen.at(-1)!.at(-1))).toContain("This Computer is unavailable");
+    const last = (await bot.listMessages()).at(-1)!;
+    expect(last.role).toBe("assistant");
+    expect(
+      last.parts
+        .filter((part) => part.type === "text")
+        .map((part) => part.content)
+        .join(" "),
+    ).toContain("This Computer is unavailable");
   });
 
   it.each(["deny", "replace"])("requires Approval for the exact upload under Act freely (%s)", async (choice) => {
