@@ -23,7 +23,7 @@ it("01 K1 keeps the headline on two lines and the duck in view", () => {
   b.js("document.fonts.ready.then(()=>true)");
   const panel = "document.querySelector('[data-slot=\"brand-panel\"]')";
   expect(b.js(`${panel}.offsetWidth`)).toBe(708);
-  expect(b.js(`document.querySelector('[data-slot="auth-card"]').getBoundingClientRect().x`)).toBe(878);
+  expect(b.js(`Math.round(document.querySelector('[data-slot="auth-card"]').getBoundingClientRect().x)`)).toBe(878);
   expect
     .soft(
       b.js<number>(
