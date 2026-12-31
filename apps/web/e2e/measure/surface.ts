@@ -19,8 +19,8 @@ export interface SurfaceDriver {
   key(key: "Tab" | "Escape"): Promise<void>;
   screenshot(): Promise<string>;
   resize?(size: typeof WINDOW): Promise<void>;
-  /** Turn browser forced-colors emulation on or off. */
-  emulateForcedColors?(active: boolean): Promise<void>;
+  /** Select a browser contrast preference. */
+  emulateContrast?(mode: "forced" | "more" | "default"): Promise<void>;
   /** Ask the browser for the names it exposes to assistive technology. */
   controls(): Promise<{ count: number; unnamed: string[] }>;
   browser: string;
@@ -94,9 +94,9 @@ export async function openChrome(origin: string, size: typeof WINDOW, initScript
     async resize(size) {
       await send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
     },
-    async emulateForcedColors(active) {
+    async emulateContrast(mode) {
       await send("Emulation.setEmulatedMedia", {
-        features: [{ name: "forced-colors", value: active ? "active" : "none" }],
+        features: mode === "default" ? [] : [mode === "forced" ? { name: "forced-colors", value: "active" } : {name:"prefers-contrast",value:"more"}],
       });
     },
     async signOut() {

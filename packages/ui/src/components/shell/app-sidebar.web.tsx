@@ -142,7 +142,7 @@ function Destination({
         className={cn(
           ITEM,
           "relative flex h-9 items-center justify-center gap-2 font-medium [&_svg]:size-4.5",
-          active ? "min-w-0 flex-1 px-3" : "w-12 shrink-0",
+          active ? "min-w-0 flex-1 px-3 font-semibold" : "w-12 shrink-0",
         )}
       >
         {icon}

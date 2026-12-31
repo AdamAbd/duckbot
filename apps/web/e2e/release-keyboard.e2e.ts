@@ -193,14 +193,14 @@ it("keeps the focused draft and saved theme through M19 style rollback", async (
   expect((await studio.api.me()).user.theme).toBe(theme);
 });
 
-it("shows a solid outline on every sidebar control in forced colors", async () => {
-  if (!surface.emulateForcedColors) return;
+it.each(["forced","more"] as const)("shows a solid outline on every sidebar control with %s contrast", async (mode) => {
+  if (!surface.emulateContrast) return;
   const chat = RELEASE_PAGES[1];
   await surface.go(chat.path);
   await until(surface, chat.ready);
-  await surface.emulateForcedColors(true);
+  await surface.emulateContrast(mode);
   try {
-    expect(await surface.js<boolean>('matchMedia("(forced-colors: active)").matches')).toBe(true);
+    expect(await surface.js<boolean>(`matchMedia("(${mode==="forced"?"forced-colors: active":"prefers-contrast: more"})").matches`)).toBe(true);
     const bodyBg = await surface.js<string>("getComputedStyle(document.body).backgroundColor");
     const selectors = [
       'button[aria-label="Hide sidebar"]',
@@ -222,6 +222,27 @@ it("shows a solid outline on every sidebar control in forced colors", async () =
       expect.soft(focus.outlineColor, selector).not.toBe(bodyBg);
     }
   } finally {
-    await surface.emulateForcedColors(false);
+    await surface.emulateContrast("default");
+  }
+});
+
+it("uses the foreground and semibold text for the active destination", async () => {
+  const chat = RELEASE_PAGES[1];
+  await surface.go(chat.path);
+  await until(surface, chat.ready);
+  const target = 'document.querySelector(\'[data-slot="sidebar-destination"][aria-current="page"]\')';
+  await until(surface, "!!" + target);
+  const dark = await surface.js<boolean>('document.documentElement.classList.contains("dark")');
+  try {
+    for (const theme of ["light", "dark"]) {
+      await surface.js(`document.documentElement.classList.toggle("dark", ${theme === "dark"})`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect.soft(await surface.js(`getComputedStyle(${target}).fontWeight`), theme).toBe("600");
+      expect.soft(await surface.js(`getComputedStyle(${target}).color`), theme).toBe(
+        await surface.js("getComputedStyle(document.body).color"),
+      );
+    }
+  } finally {
+    await surface.js(`document.documentElement.classList.toggle("dark", ${dark})`);
   }
 });
