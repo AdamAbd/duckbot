@@ -82,6 +82,7 @@ it("shares a fixed version after sign-in and closes the link", async () => {
     const link = await api.getShare(bot);
     if (!link) throw new Error("Missing link.");
     expect(link.id).not.toBe(id);
+    expect(link.id).toMatch(/^[a-f0-9]{64}$/);
     expect(link.url.endsWith("/share/" + link.id)).toBe(true);
     expect(Object.keys(link).sort()).toEqual(["apps", "copies", "id", "url", "version"]);
     expect((await api.getBotSettings(bot)).instructions).toBe(instructions);

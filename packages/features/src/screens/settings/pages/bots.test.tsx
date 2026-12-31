@@ -307,3 +307,17 @@ it("puts Bots made by the User before copies even when a copy arrives first", as
   expect(screen.getByText("Made by you")).toBeTruthy();
   expect(screen.getByText("Added from others")).toBeTruthy();
 });
+
+it("publishes the checked version without removals after Share anyway", async () => {
+  const revision = "a".repeat(64);
+  const issues = [{ section: "Instructions", kind: "Email address", required: false }];
+  const changeShare = vi
+    .fn()
+    .mockResolvedValueOnce({ action: "check", revision, issues })
+    .mockResolvedValueOnce({ action: "saved" });
+  open("/desk?settings=bots&bot=writer", { changeShare });
+  fireEvent.click(await screen.findByText("Share this Bot"));
+  fireEvent.click(await screen.findByText("Create link"));
+  fireEvent.click(await screen.findByRole("button", { name: "Share anyway" }));
+  expect(changeShare).toHaveBeenLastCalledWith("writer", { action: "publish", revision, remove: [] });
+});
