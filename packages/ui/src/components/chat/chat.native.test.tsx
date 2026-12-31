@@ -438,3 +438,24 @@ it("uses the small Bot name and a separate time above a tinted message", () => {
   expect(screen.getByText("Research Bot").classList.contains("text-xs")).toBe(true);
   expect(screen.getByText("· 09:12")).toBeTruthy();
 });
+
+it("lets the round, replies and reactions grow at large text sizes", async () => {
+  const { GroupBar, RepliesDivider, ReplySummary } = await import("./chat-notices.native");
+  render(
+    <>
+      <GroupBar characters={["research-bot"]} members="You and Research Bot" round="Round 1 of 6" />
+      <RepliesDivider label="2 replies" />
+      <ReplySummary characters={[]} replies="3 replies" lastReply="Last reply 10:00" />
+      <ChatMessage
+        sender="bot"
+        text="Plans"
+        actions={[]}
+        reactions={[{ emoji: "👍", label: "Two votes", mine: true, count: 2 }]}
+      />
+    </>,
+  );
+  expect(screen.getByText("Round 1 of 6").parentElement?.className).toContain("min-h-5");
+  expect(screen.getByText("2 replies").parentElement?.className).toContain("min-h-5");
+  expect(screen.getByText("3 replies").closest("button")?.className).toContain("min-h-5");
+  expect(screen.getByLabelText("Two votes").className).toContain("min-h-5.75");
+});

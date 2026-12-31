@@ -31,7 +31,7 @@ export function ChatDivider({ kind = "system", label, className }: ChatDividerPr
 /** Inside a Thread, between the opening post and its replies. Line, label, nothing on the right. */
 export function RepliesDivider({ label, className }: RepliesDividerProps) {
   return (
-    <View className={cn("h-5 w-full flex-row items-center gap-3", className)}>
+    <View className={cn("min-h-5 w-full flex-row items-center gap-3", className)}>
       <Text className="text-muted-foreground">{label}</Text>
       <View className="h-px flex-1 bg-border" />
     </View>
@@ -44,7 +44,7 @@ export function ReplySummary({ characters, replies, lastReply, onOpen }: ReplySu
     <Pressable
       role="button"
       onPress={onOpen}
-      className="h-5 flex-row items-center gap-2 self-start rounded-control pl-3 active:opacity-70"
+      className="min-h-5 flex-row flex-wrap items-center gap-2 self-start rounded-control pl-3 active:opacity-70"
     >
       <View className="flex-row">
         {characters.map((c, i) => (
@@ -124,7 +124,11 @@ export function GroupBar({ characters, members, round, className }: GroupBarProp
         ))}
       </View>
       <Text className="min-w-0 flex-1 text-muted-foreground">{members}</Text>
-      {round ? <Badge variant="outline">{round}</Badge> : null}
+      {round ? (
+        <Badge className="h-auto min-h-5" variant="outline">
+          {round}
+        </Badge>
+      ) : null}
     </View>
   );
 }
