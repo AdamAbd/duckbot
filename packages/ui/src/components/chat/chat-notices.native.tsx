@@ -117,15 +117,13 @@ export function SuggestionChips({ suggestions, onPick, className }: SuggestionCh
 /** Group conversation header: member ducks, names and round counter. */
 export function GroupBar({ characters, members, round, className }: GroupBarProps) {
   return (
-    <View className={cn("h-5 w-full flex-row items-center gap-2", className)}>
+    <View className={cn("min-h-5 w-full flex-row items-center gap-2", className)}>
       <View className="flex-row">
         {characters.map((c, i) => (
           <DuckAvatar key={`${c}-${i}`} character={c} size={20} className={i > 0 ? "-ml-1" : undefined} />
         ))}
       </View>
-      <Text numberOfLines={1} className="min-w-0 flex-1 text-muted-foreground">
-        {members}
-      </Text>
+      <Text className="min-w-0 flex-1 text-muted-foreground">{members}</Text>
       {round ? <Badge variant="outline">{round}</Badge> : null}
     </View>
   );

@@ -413,3 +413,28 @@ describe("native trust and desk cards", () => {
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Run now", "Skip"]);
   });
 });
+
+it("keeps the handoff destination and time together when the progress wraps", () => {
+  render(
+    <WorkedTrace
+      state="working"
+      actor={{ kind: "bot", character: "research-bot", name: "Chief of Staff → Research Bot" }}
+      steps={[{ id: "prices", label: "Compare prices", status: "running" }]}
+      elapsedMs={64000}
+    />,
+  );
+  expect(screen.getByText(/Chief of Staff → Research Bot · Compare prices · 1m 4s/)).toBeTruthy();
+});
+
+it("uses the small Bot name and a separate time above a tinted message", () => {
+  render(
+    <ChatMessage
+      sender="bot"
+      text="Two plans"
+      tint="blue"
+      header={{ name: "Research Bot", character: "research-bot", meta: "09:12" }}
+    />,
+  );
+  expect(screen.getByText("Research Bot").classList.contains("text-xs")).toBe(true);
+  expect(screen.getByText("· 09:12")).toBeTruthy();
+});

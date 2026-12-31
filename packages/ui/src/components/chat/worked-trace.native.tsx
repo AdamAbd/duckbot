@@ -117,10 +117,8 @@ export function WorkedTrace({
     return (
       <View role="status" className={cn("flex-row items-center gap-2", className)}>
         <Spinner className="size-4" />
-        {actor ? <Actor actor={actor} /> : null}
-        <Text numberOfLines={1} className="min-w-0 shrink text-muted-foreground">
-          {text}
-        </Text>
+        {actor ? <DuckAvatar character={actor.character} size={16} /> : null}
+        <Text className="min-w-0 shrink text-muted-foreground">{actor ? `${actor.name} · ${text}` : text}</Text>
       </View>
     );
   }
