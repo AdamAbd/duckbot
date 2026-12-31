@@ -225,5 +225,6 @@ it("the Approval card shows the one account that the call uses, and hidden chara
   show({ toolName: "use_app_tool_with_approval", actionClass: "send", input });
   expect(await screen.findByText("From Work · alex@example.com\\u{202e}")).toBeTruthy();
   expect(screen.queryByText(/acc_1/)).toBeNull();
+  expect(screen.getByText("Send email").parentElement?.querySelector('[data-slot="app-logo"]')).toBeTruthy();
   expect(labels()).toEqual(["Approve", "Deny"]);
 });

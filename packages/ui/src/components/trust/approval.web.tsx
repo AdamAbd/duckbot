@@ -72,6 +72,7 @@ export function ApprovalDetails({ details }: ApprovalDetailsProps) {
  */
 export function ApprovalCard({
   title,
+  icon,
   description,
   details,
   status,
@@ -87,6 +88,7 @@ export function ApprovalCard({
     <ThreadCard className={cn("gap-0 rounded-2xl bg-subtle p-1 shadow-none", className)}>
       <div className="flex flex-col gap-1 px-3 pt-2.5 pb-3">
         <div className="flex flex-row items-center gap-2">
+          {icon}
           <p className="min-w-0 flex-1 font-semibold wrap-anywhere">{title}</p>
           {status === "pending" ? <ApprovalPending /> : null}
           {expired ? <Badge variant="secondary">Expired</Badge> : null}
