@@ -84,7 +84,7 @@ export function TaskCard({
 }
 
 export function TaskBoard({ children }: TaskBoardProps) {
-  return <div className="flex flex-1 flex-row gap-3 overflow-x-auto pb-2">{children}</div>;
+  return <div className="flex flex-1 flex-row gap-3 overflow-x-auto pb-2 xl:-mx-1 xl:pb-0">{children}</div>;
 }
 
 export function BoardColumn({ label, count, onDropTask, children, className }: BoardColumnProps) {
