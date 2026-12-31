@@ -141,7 +141,7 @@ fn pair_body(key: &DeviceKey, cfg: &BridgeConfig) -> Value {
 
 impl Bridge {
     pub fn new(mut cfg: BridgeConfig, keys: DeviceKeyStore, token: TokenFn, ui: UiSink) -> Arc<Self> {
-        if cfg!(target_os = "linux") {
+        if cfg!(any(target_os = "linux", target_os = "macos")) {
             cfg.data_dir.push(crate::server_scope(&cfg.api_origin));
         }
         let folders = Arc::new(FolderAllowlist::load(cfg.data_dir.join("bridge-folders.json")));

@@ -307,9 +307,9 @@ async fn connects_again_after_a_login_with_a_locked_keychain() {
     assert!(until(T, || second.status().connection == Connection::Relay(ConnState::Online)).await);
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[tokio::test]
-async fn linux_upgrade_ignores_legacy_and_other_server_pairings() {
+async fn desktop_upgrade_ignores_legacy_and_other_server_pairings() {
     let data = tempfile::tempdir().unwrap();
     let relay = FakeRelay::start(0).await.unwrap();
     let other = data.path().join(crate::server_scope("https://other.example"));

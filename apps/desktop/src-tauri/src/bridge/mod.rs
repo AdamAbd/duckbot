@@ -141,9 +141,9 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
-    fn shared_bridge_reads_existing_linux_pairing_and_folders() {
+    fn shared_bridge_reads_existing_scoped_pairing_and_folders() {
         use crate::token_store::MemoryTokenStore;
 
         let data = tempfile::tempdir().unwrap();

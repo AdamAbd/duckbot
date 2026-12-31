@@ -2,22 +2,24 @@
 
 Status: M8. This page tells how Duck Bot Desktop builds on each OS, what the code does differently per OS, and what the owner must do to ship signed builds.
 
-## Server selection on Linux
+## Server selection on Linux and macOS
 
 The User can choose `Use your own server` on the sign-in page.
 Desktop checks `/api/health` without credentials or redirects.
 Desktop permits HTTPS and local HTTP on the loopback interface.
 The User must verify the full address before Desktop changes the server.
 
-Desktop saves the confirmed origin in `$XDG_CONFIG_HOME/app.duckbot.desktop/server`.
-The default configuration directory is `~/.config`.
+The official server is `https://duckbot.adamabd.id`.
+On macOS, Desktop saves the origin in `~/Library/Application Support/app.duckbot.desktop/server`.
+On Linux, Desktop saves the confirmed origin in `$XDG_CONFIG_HOME/app.duckbot.desktop/server`.
+The default Linux configuration directory is `~/.config`.
 The saved origin takes priority over `DUCKBOT_API_URL` and the build setting.
 
 Desktop removes the current Pairing, session token and WebView data on a switch.
 A restart closes connections and clears pending sign-in requests.
 The WebView and Bridge use the same origin.
 Each server has separate Keychain entries and a separate folder list.
-Earlier Linux builds did not record the origin of the token or Pairing.
+Earlier Linux and macOS builds did not record the origin of the token or Pairing.
 After an upgrade, the User must sign in and pair again.
 Desktop does not reconnect the old Pairing.
 The old server can still show an offline Desktop.

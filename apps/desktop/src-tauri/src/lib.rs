@@ -38,7 +38,7 @@ fn handle_links<R: tauri::Runtime>(app: &tauri::AppHandle<R>, links: Vec<String>
 pub fn run() {
     let runtime = std::env::var("DUCKBOT_API_URL").ok().and_then(|v| urls::normalize_api_url(&v));
     let mut context = tauri::generate_context!();
-    let api_url_override = if cfg!(target_os = "linux") {
+    let api_url_override = if cfg!(any(target_os = "linux", target_os = "macos")) {
         let origin = server::saved().unwrap_or_else(|| bridge::api_origin(runtime.as_deref()));
         server::restrict(context.config_mut().app.security.csp.as_mut().expect("Desktop CSP"), &origin);
         Some(origin)

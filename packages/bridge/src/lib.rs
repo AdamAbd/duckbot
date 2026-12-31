@@ -37,8 +37,8 @@ use sha2::{Digest, Sha256};
 
 /// The suffix for credentials and local data of one server.
 pub fn server_scope(origin: &str) -> String {
-    // The legacy Linux Keychain account and Pairing have no trusted origin.
-    if !cfg!(target_os = "linux") {
+    // The legacy Linux and macOS Keychain account and Pairing have no trusted origin.
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
         String::new()
     } else {
         format!("{:x}", Sha256::digest(origin.as_bytes()))

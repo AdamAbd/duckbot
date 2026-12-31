@@ -1203,7 +1203,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"canary-rep
         assert!(!seen.lock().unwrap().iter().any(|(n, _)| n == "usage.snapshot"));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[tokio::test]
     async fn private_chat_rejects_links_to_another_server_and_keeps_the_allowlist_empty() {
         let fx = fixture();
@@ -1279,7 +1279,7 @@ cat >/dev/null
         assert!(!format!("{seen:?}").contains("private-account"));
         let bots = fx.repo.join(".duckbot/bots");
         let scope = crate::server_scope("https://first.example");
-        let root = if cfg!(target_os = "linux") { bots.join("servers").join(scope) } else { bots };
+        let root = if cfg!(any(target_os = "linux", target_os = "macos")) { bots.join("servers").join(scope) } else { bots };
         assert!(root.join("a".repeat(64)).is_dir());
     }
 
