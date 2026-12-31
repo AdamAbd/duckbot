@@ -82,8 +82,8 @@ function ChoiceRow({ choice, control, checked }: { choice: Choice; control: Reac
   return (
     <label
       className={cn(
-        "flex cursor-pointer items-start gap-3 rounded-surface border border-border px-3 py-3 transition-colors hover:bg-muted/50",
-        checked && "border-primary/30 bg-alpha-primary-5",
+        "flex cursor-pointer items-start gap-2.5 rounded-surface border border-border px-3 py-2.5 transition-colors hover:bg-muted/50",
+        checked && "border-primary/30 bg-muted",
       )}
     >
       <span className="pt-0.5">{control}</span>

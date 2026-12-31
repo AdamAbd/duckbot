@@ -34,7 +34,7 @@ function MessageScrollerViewport({
       // The parent sets both dimensions. Keep a long thread out of the page size calculation.
       // While the thread follows a reply, show the last line without repainting the fade on each chunk.
       className={cn(
-        "size-full min-h-0 min-w-0 scroll-fade-b data-autoscrolling:mask-none scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-strict data-autoscrolling:scrollbar-thumb-transparent data-autoscrolling:scrollbar-track-transparent data-pending-scroll:invisible",
+        "size-full min-h-0 min-w-0 scroll-fade-b data-autoscrolling:mask-none scrollbar-thin md:[scrollbar-gutter:stable_both-edges] max-md:scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-strict data-autoscrolling:scrollbar-thumb-transparent data-autoscrolling:scrollbar-track-transparent data-pending-scroll:invisible",
         className,
       )}
       {...props}

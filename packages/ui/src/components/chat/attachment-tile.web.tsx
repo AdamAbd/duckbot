@@ -72,8 +72,8 @@ export function AttachmentTile({
       }
       onDragEnd={onDrag && (() => onDrag(false))}
       className={cn(
-        "h-16 flex-nowrap overflow-hidden bg-muted",
-        picture || lost ? "w-16 min-w-0" : "min-w-0 gap-2.5 px-2",
+        "h-16 flex-nowrap overflow-hidden bg-subtle",
+        picture || lost ? "w-16 min-w-0" : "min-w-0 gap-2.5 has-data-[slot=attachment-content]:pl-2",
         failed && "bg-destructive/10",
         className,
       )}

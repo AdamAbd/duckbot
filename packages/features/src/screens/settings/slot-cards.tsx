@@ -159,7 +159,7 @@ export function CardBody({
       </Text>
       {choice.fast ? (
         <Box className="flex shrink-0 flex-row items-center gap-1">
-          <Icon as={Zap} filled />
+          <Icon as={Zap} filled className="size-3" />
           <Text as="span" className="text-sm font-normal">
             Fast
           </Text>
@@ -188,10 +188,10 @@ export function CardBody({
   return (
     <>
       <Box className="flex w-full flex-row items-center justify-between">
-        <Icon as={card.icon} />
+        <Icon as={card.icon} className="size-5" />
         <Icon as={ChevronDown} />
       </Box>
-      <Box className="mt-2 flex w-full min-w-0 flex-col">{head}</Box>
+      <Box className="mt-3 flex w-full min-w-0 flex-col">{head}</Box>
       <Box className="my-3 h-px w-full bg-divider" />
       <Box className="flex w-full min-w-0 flex-row items-center gap-2.5">
         {logo}
