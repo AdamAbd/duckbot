@@ -21,7 +21,7 @@ Use `/404` and `/500` to check the pages.
 | Route | Surface / View | Phase |
 |---|---|---|
 | `/` | The [last conversation](#start-of-the-application) of a signed-in User. A guest goes to `/sign-in`; on mobile, to the Welcome entry screen | 1 (M1) |
-| `/desktop/signed-in` | The browser opens Desktop after social sign-in. The User can select `Open Duck Bot` to retry. | 1 (M1) |
+| `/desktop/signed-in` | The browser opens Desktop after social sign-in. This page does not count as a web device. Select `Open Duck Bot` to retry. | 1 (M1) |
 | `/mcp/signed-in` | The browser returns here after the sign-in to an MCP server. It opens Desktop or mobile, or shows that the sign-in did not finish. | 3 (M34) |
 | `/sign-up` | Sign up with Google, GitHub, or email | 1 (M1) |
 | `/share/<id>` | A guest signs in first. The link opens the fixed version of a Bot. | 3 (M28) |

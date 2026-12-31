@@ -5,6 +5,9 @@ import { createApiClient, type ApiClient } from "@duckbot/data";
 import WebSocket from "ws";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 import { openBrowser, type Browser } from "./f1-browser";
+import { WINDOW } from "./measure/data";
+import { openChrome } from "./measure/surface";
+import { until } from "./measure/tasks";
 import { startServers, type Servers } from "./servers";
 
 /**
@@ -193,4 +196,43 @@ it("logs no token and no session ID", () => {
   expect(lastToken).not.toBe("");
   expect(logs).not.toContain(lastToken.split(".")[0]);
   expect(logs).not.toContain("sessionId");
+});
+
+it("counts only Desktop until the User opens the web app, then lets the browser log out alone", async () => {
+  // Simulate the OS handoff before the confirmation page removes the fragment from history.
+  const browser = await openChrome(
+    servers.webUrl,
+    WINDOW,
+    `if (location.pathname === "/desktop/signed-in") window.testCallback = location.hash;`,
+  );
+  let token: string | null = null;
+  const desktop = createApiClient({
+    baseUrl: servers.webUrl,
+    auth: { kind: "bearer", getToken: () => token, onToken: (t) => void (token = t) },
+    fetch: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("origin", "tauri://localhost");
+      return fetch(input, { ...init, headers });
+    },
+  });
+  try {
+    const state = crypto.randomUUID();
+    await browser.go(`/api/auth/desktop/start?provider=fake&surface=desktop&state=${state}`);
+    await until(browser, 'document.body.innerText.includes("Open Duck Bot") && !location.hash');
+    const callback = new URLSearchParams(await browser.js<string>("window.testCallback.slice(1)"));
+    expect(callback.get("state")).toBe(state);
+    await desktop.desktopExchange(callback.get("code")!);
+    await desktop.nameDevice({ app: "desktop", name: "Linux" });
+    const oneDesktop = [{ name: "Linux", app: "desktop", current: true }];
+    expect(await desktop.listDevices()).toMatchObject(oneDesktop);
+
+    await browser.go(DEVICES);
+    await until(browser, "!!document.querySelector('button[aria-label=\"Log out Linux\"]')");
+    expect(await desktop.listDevices()).toMatchObject([...oneDesktop, { app: "web", current: false }]);
+    await browser.js(`document.querySelector('button[aria-label="Log out this device"]').click()`);
+    await until(browser, '!!document.querySelector("input[type=password]")');
+    expect(await desktop.listDevices()).toMatchObject(oneDesktop);
+  } finally {
+    await browser.close();
+  }
 });

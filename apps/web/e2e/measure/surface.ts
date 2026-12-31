@@ -32,7 +32,7 @@ const focus = (selector: string) =>
   `(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.focus(); return document.activeElement === e; })()`;
 
 /** Chrome through the DevTools protocol. `agent-browser` finds and starts the browser. */
-export async function openChrome(origin: string, size: typeof WINDOW): Promise<SurfaceDriver> {
+export async function openChrome(origin: string, size: typeof WINDOW, initScript?: string): Promise<SurfaceDriver> {
   const session = `measure-${process.pid}`;
   const agent = (...args: string[]) =>
     execFileSync("agent-browser", ["--session", session, ...args], { encoding: "utf8", timeout: 60_000 }).trim();
@@ -69,6 +69,10 @@ export async function openChrome(origin: string, size: typeof WINDOW): Promise<S
     flatten: true,
   });
   sessionId = attached.sessionId;
+  if (initScript) {
+    await send("Page.enable");
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: initScript });
+  }
   await send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
 
   // Chrome ends the call itself when the page loads again.

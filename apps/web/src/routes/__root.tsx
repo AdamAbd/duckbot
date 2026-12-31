@@ -1,5 +1,5 @@
 import { StatusPage } from "@duckbot/features";
-import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
+import { HeadContent, Outlet, Scripts, createRootRoute, useMatchRoute } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { AppProviders } from "#/providers";
 import appCss from "#/styles.css?url";
@@ -22,6 +22,9 @@ export const Route = createRootRoute({
 });
 
 function RootComponent() {
+  // Device synchronization counts as web use. A Desktop sign-in only returns the User to Desktop.
+  const matchRoute = useMatchRoute();
+  if (matchRoute({ to: "/desktop/signed-in" })) return <Outlet />;
   return (
     <AppProviders>
       <Outlet />
