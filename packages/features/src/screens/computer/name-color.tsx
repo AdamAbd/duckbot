@@ -1,7 +1,7 @@
 import { InstaboxMark } from "./computer-art";
 import { useEditComputer } from "@duckbot/data";
 import { ComputerColor, ComputerName, type ComputersView } from "@duckbot/domain";
-import { ActionDialog, Box, Button, COMPUTER_COLOR, Icon, Text } from "@duckbot/ui";
+import { ActionDialog, Box, Button, COMPUTER_COLOR, COMPUTER_GLYPH_COLOR, Icon, Text } from "@duckbot/ui";
 import { Check, Cloud, Laptop } from "lucide-react";
 import { useState } from "react";
 import { errorMessage, Logo, TextField } from "../settings/parts";
@@ -10,18 +10,7 @@ import { agentComputers } from "./agent-computers";
 import { AGENT_LOGOS, AGENT_NAMES } from "./bridge";
 import { useOneClick } from "./one-click";
 
-const label = (color: ComputerColor) => color.charAt(0).toUpperCase() + color.slice(1);
-
-const glyphColor: Record<ComputerColor, string> = {
-  violet: "text-[#7d5cd6]",
-  cyan: "text-[#218fbf]",
-  orange: "text-[#cc7321]",
-  green: "text-[#33945c]",
-  pink: "text-[#cc4d8f]",
-  yellow: "text-[#b38c0d]",
-  blue: "text-[#3d6be0]",
-  gray: "text-[#6b7078]",
-};
+const label = (color: ComputerColor) => (color === "cyan" ? "Sky" : color.charAt(0).toUpperCase() + color.slice(1));
 
 export function ComputerIcon({
   color,
@@ -44,7 +33,7 @@ export function ComputerIcon({
       ) : (
         <Icon
           as={cloud ? Cloud : Laptop}
-          className={`${large ? "size-7" : "size-5"} ${color ? glyphColor[color] : ""}`}
+          className={`${large ? "size-7" : "size-5"} ${color ? COMPUTER_GLYPH_COLOR[color] : ""}`}
         />
       )}
     </Box>
@@ -92,9 +81,9 @@ export function NameColorDialog({ id, view, onClose }: { id: string; view: Compu
         onAction: save,
       }}
     >
-      <Box className="flex flex-row items-center gap-3 rounded-xl border border-border p-3 shadow-solid-raised">
+      <Box className="flex flex-row items-center gap-3 rounded-xl border border-border px-3 py-3.5 shadow-solid-raised">
         <ComputerIcon instabox={cloud} cloud={cloud} color={color} />
-        <Box className="flex min-w-0 flex-1 flex-col">
+        <Box className="flex min-w-0 flex-1 flex-col gap-0.5">
           <Text className="truncate text-sm font-medium">{name.trim() || machine.name}</Text>
           <Text className="text-sm text-muted-foreground">
             {machine.state ?? (cloud ? "Cloud computer" : "Online now")}
@@ -120,7 +109,7 @@ export function NameColorDialog({ id, view, onClose }: { id: string; view: Compu
       <Box className="flex flex-col gap-2">
         <Box className="flex flex-row justify-between">
           <Text className="text-sm font-medium">Color</Text>
-          <Text className="text-sm text-muted-foreground">{"cyan" === color ? "Sky" : label(color)}</Text>
+          <Text className="text-sm text-muted-foreground">{label(color)}</Text>
         </Box>
         <Box className="flex flex-row justify-between" role="group" aria-label="Color">
           {ComputerColor.options.map((c) => (

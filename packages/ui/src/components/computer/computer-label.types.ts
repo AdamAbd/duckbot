@@ -29,3 +29,14 @@ export const COMPUTER_COLOR: Record<ComputerColor, string> = {
 export interface ComputerDotProps {
   color: ComputerColor | undefined;
 }
+
+export const COMPUTER_GLYPH_COLOR: Record<ComputerColor, string> = {
+  violet: "text-[#7d5cd6]",
+  cyan: "text-[#218fbf]",
+  orange: "text-[#cc7321]",
+  green: "text-[#33945c]",
+  pink: "text-[#cc4d8f]",
+  yellow: "text-[#b38c0d]",
+  blue: "text-[#3d6be0]",
+  gray: "text-[#6b7078]",
+};

@@ -200,10 +200,10 @@ it("previews all eight named colors and allows a shared color", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Name and color" }));
   expect(href.current).toContain("edit=name");
   expect(screen.getByText("No other computer uses this color.")).toBeTruthy();
-  for (const name of ["Violet", "Cyan", "Orange", "Green", "Pink", "Yellow", "Blue", "Gray"]) {
+  for (const name of ["Violet", "Sky", "Orange", "Green", "Pink", "Yellow", "Blue", "Gray"]) {
     expect(screen.getByRole("button", { name, pressed: name === "Violet" })).toBeTruthy();
   }
-  fireEvent.click(screen.getByRole("button", { name: "Cyan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sky" }));
   expect(screen.getByText("Remote uses this color too.")).toBeTruthy();
   const input = screen.getByRole("textbox", { name: "Name" });
   fireEvent.change(input, { target: { value: " " } });
@@ -223,7 +223,7 @@ it("opens Name and color from the Computer menu", async () => {
   fireEvent.mouseDown(menu, { button: 0 });
   fireEvent.click(menu);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Name and color" }));
-  expect(await screen.findByRole("button", { name: "Cyan", pressed: true })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Sky", pressed: true })).toBeTruthy();
   expect(href.current).toContain("computer=cmp_1&edit=name");
 });
 
@@ -293,6 +293,7 @@ it("keeps an inherited Main model after Stop until the User selects a replacemen
   expect((await screen.findByRole("button", { name: "Stop the Run to remove it" })).hasAttribute("disabled")).toBe(
     true,
   );
+  expect(screen.getByText("Signed in on this computer")).toBeTruthy();
   expect(screen.getByText("If you turn it off, this Run finishes.")).toBeTruthy();
   const stop = within(screen.getAllByRole("dialog").at(-1)!).getByRole("button", { name: "Stop" });
 
