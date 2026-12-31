@@ -45,10 +45,15 @@ function Preview({ id, back }: { id: string; back: () => void }) {
   const closed = query.error instanceof ApiError && query.error.status === 404;
   if (closed) {
     return (
-      <Empty className="min-h-full gap-3 md:pb-52">
-        <EmptyTitle className="text-2xl font-semibold">This Bot is no longer shared</EmptyTitle>
-        <EmptyDescription>Ask the maker for a new link, or pick another Bot.</EmptyDescription>
-        <Button onClick={back}>See all Bots</Button>
+      <Empty className="min-h-full gap-3 md:min-h-0 md:flex-none md:pt-31">
+        <DuckAvatar character="chief-of-staff" size={72} />
+        <EmptyTitle role="heading" aria-level={2} className="text-2xl font-semibold tracking-normal">
+          This Bot is no longer shared
+        </EmptyTitle>
+        <EmptyDescription className="leading-5">Ask the maker for a new link, or pick another Bot.</EmptyDescription>
+        <Button size="sm" onClick={back}>
+          See all Bots
+        </Button>
       </Empty>
     );
   }

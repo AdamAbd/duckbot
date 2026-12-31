@@ -342,6 +342,7 @@ it("copies only the reviewed version and asks before using the recipient's App A
     await wait("This Bot is no longer shared");
     expect(await page.js('document.body.innerText.includes("Sam Rivera")')).toBe(false);
     expect((await api.listBots()).find((item) => item.id === copy.id)).not.toHaveProperty("makerName");
+    expect(await page.js('document.querySelector("[data-slot=empty] [data-slot=duck-avatar]")?.width')).toBe(72);
     await recipient.ask(copy.slug, "Still working?");
     expect(JSON.stringify(await api.listMessages(copy.slug))).toContain("Echo: Still working?");
     expect(JSON.stringify(await maker.api.listMessages(bot))).not.toContain("Still working?");
