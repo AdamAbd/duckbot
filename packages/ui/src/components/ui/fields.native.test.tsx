@@ -117,3 +117,17 @@ it("shows an invalid field in the line of its Input Group", () => {
   rerender(view(false));
   expect(screen.getByRole("group").className).toContain("border-input");
 });
+
+it("leaves a 48 dp target around the 40 dp input and input group", () => {
+  render(
+    <>
+      <Input placeholder="Name" />
+      <InputGroup>
+        <InputGroupInput placeholder="Search" />
+      </InputGroup>
+    </>,
+  );
+  for (const label of ["Name", "Search"]) {
+    expect(screen.getByPlaceholderText(label).closest(".min-h-12")).toBeTruthy();
+  }
+});
