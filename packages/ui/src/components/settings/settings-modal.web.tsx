@@ -28,7 +28,7 @@ function SearchField({
   wide?: boolean;
 }) {
   return (
-    <InputGroup className={wide ? "h-9 rounded-control border-transparent bg-sidebar-accent" : "h-11"}>
+    <InputGroup className={wide ? "h-9 rounded-control! bg-track" : "h-11"}>
       <InputGroupAddon>
         <Search aria-hidden />
       </InputGroupAddon>
@@ -148,7 +148,7 @@ function Tabs({
   openTab,
 }: Pick<SettingsModalProps, "groups" | "tab" | "onTabChange"> & { openTab: RefObject<HTMLButtonElement | null> }) {
   return (
-    <nav aria-label="Settings" className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+    <nav aria-label="Settings" className="relative flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-3 pt-3 pb-3">
       {groups.map((group) => (
         <div key={group.label} role="group" aria-label={group.label} className="flex flex-col gap-1">
           <p className="px-2 pt-1 pb-1 text-xs font-medium text-muted-foreground">{group.label}</p>
@@ -162,7 +162,7 @@ function Tabs({
                 aria-current={active ? "page" : undefined}
                 onClick={() => onTabChange(t.value)}
                 className={cn(
-                  "flex h-9 shrink-0 items-center gap-2 focus-line rounded-control border border-transparent px-2 text-left text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent",
+                  "flex h-9 shrink-0 items-center gap-2 focus-line rounded-full border border-transparent px-2 text-left text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent",
                   active &&
                     "border-border bg-raised font-semibold text-sidebar-accent-foreground shadow-solid-raised hover:bg-raised",
                 )}
@@ -327,16 +327,16 @@ export function SettingsModal({
       <DialogContent
         ref={popup}
         data-testid="settings"
-        className="flex h-[min(828px,calc(100vh-2rem))] w-[880px] max-w-[calc(100%-2rem)] gap-0 overflow-clip bg-sidebar p-0 max-md:top-0 max-md:left-0 max-md:h-dvh max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:bg-background sm:max-md:max-w-none md:max-w-[min(880px,calc(100%-2rem))] md:rounded-3xl"
+        className="flex h-[min(828px,calc(100vh-2rem))] w-[880px] max-w-[calc(100%-2rem)] gap-0 overflow-clip bg-sidebar p-0 max-md:top-0 max-md:left-0 max-md:h-dvh max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:bg-background sm:max-md:max-w-none md:max-w-[min(880px,calc(100%-2rem))] md:rounded-4xl md:border md:border-transparent"
         showCloseButton={false}
         onEscapeKeyDown={clearSearch}
         onKeyDown={onKeyDown}
         initialFocus={() => openTab.current ?? backButton.current ?? true}
       >
         {!narrow ? (
-          <div className="flex w-55 shrink-0 flex-col">
+          <div className="my-2 flex w-55 shrink-0 flex-col">
             {search ? (
-              <div className="shrink-0 px-3 pt-3">
+              <div className="shrink-0 px-3 pt-2.5">
                 <SearchField search={search} field={field} wide />
                 <ResultCount search={search} />
               </div>
@@ -367,8 +367,8 @@ export function SettingsModal({
           />
         ) : null}
         {narrow && showIndex ? null : (
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background md:my-2 md:mr-2 md:rounded-2xl md:border">
-            <header className="flex shrink-0 items-center gap-2 px-4 py-2 md:px-6 md:pt-4 md:pb-3">
+          <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background md:my-2 md:mr-2 md:rounded-2xl md:ring-1 md:ring-border">
+            <header className="flex shrink-0 items-center gap-2 px-4 py-2 md:px-6 md:pt-4 md:pb-4">
               {back ? (
                 <Button
                   ref={backButton}

@@ -1,5 +1,6 @@
 import {
   useSetBotBrain,
+  useBots,
   useApps,
   useComputers,
   useMcpServers,
@@ -18,9 +19,9 @@ import {
   type ModelSlot,
   type ModelSlots,
 } from "@duckbot/domain";
-import { Box, Button, Text, ErrorCard } from "@duckbot/ui";
+import { Text, ThreadCard, ErrorCard } from "@duckbot/ui";
 import { useEffect } from "react";
-import { chatAgents, slotComputer } from "../computer/agent-computers";
+import { agentComputers, chatAgents, slotComputer } from "../computer/agent-computers";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { dayKey, hm, shortDay, useTimezone } from "../desk/shared";
 import { modelLabel, providerLabel, providerProblem } from "../settings/catalog";
@@ -208,40 +209,37 @@ function AgentChoiceCard({ bot, name, id }: { bot: string; name: string; id: str
       a.agent !== "opencode" &&
       (a.agent !== "claude-code" || (a.computer.kind === "desktop" && a.found.authMethods.includes("local_login"))),
   );
-  const where = other ? " on " + other.computer.name : "";
+  const owner = useBots().data?.find((item) => item.slug === bot);
+  const machine = computers.data && agentComputers(computers.data).find((item) => item.id === id);
+  const where = machine ? " on " + machine.name : "";
   return (
-    <Box className="flex flex-col gap-2 rounded-xl border bg-muted p-3">
-      <Text className="text-sm font-medium">Choose a coding agent</Text>
-      <Text className="text-sm text-muted-foreground">
-        {name} is off{where}. Choose a coding agent for this Bot, then send your message again.
-      </Text>
-      <Box className="flex flex-row flex-wrap gap-2">
-        {other ? (
-          <Button
-            size="sm"
-            disabled={change.isPending}
-            onClick={() =>
-              change.mutate(({ advanced: _advanced, ...saved }) => ({
-                ...saved,
-                agent: other.agent,
-                agentComputer: other.computer.id,
-                ...(other.agent === "claude-code"
-                  ? { claude: { model: "sonnet", desktopAuth: "local_login", effort: "medium" } }
-                  : {}),
-              }))
+    <ThreadCard
+      className="rounded-2xl bg-subtle"
+      title={<Text className="text-sm font-semibold">Choose a coding agent</Text>}
+      description={`${owner?.name ?? "This Bot"} used ${name}. You turned it off${where}.`}
+      primaryAction={
+        other
+          ? {
+              label: "Use " + CODING_AGENT_LABELS[other.agent],
+              disabled: change.isPending,
+              onAction: () =>
+                change.mutate(({ advanced: _advanced, ...saved }) => ({
+                  ...saved,
+                  agent: other.agent,
+                  agentComputer: other.computer.id,
+                  ...(other.agent === "claude-code"
+                    ? { claude: { model: "sonnet", desktopAuth: "local_login", effort: "medium" } }
+                    : {}),
+                })),
             }
-          >
-            Use {CODING_AGENT_LABELS[other.agent]}
-          </Button>
-        ) : null}
-        <Button size="sm" variant="outline" disabled={change.isPending} onClick={() => choose("main", bot)}>
-          Choose another
-        </Button>
-      </Box>
+          : undefined
+      }
+      secondaryAction={{ label: "Choose another", disabled: change.isPending, onAction: () => choose("main", bot) }}
+    >
       {change.error ? (
         <Text className="text-sm text-destructive">Could not save this choice. Choose another coding agent.</Text>
       ) : null}
-    </Box>
+    </ThreadCard>
   );
 }
 

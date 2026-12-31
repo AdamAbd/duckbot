@@ -427,11 +427,11 @@ export function AuthLayout({ children, brand, server, viewport = "desktop", clas
   return (
     <div data-slot="auth-layout" className={cn("flex h-svh w-full gap-2 bg-sidebar p-2", className)}>
       {/* A narrow window has no space for the two sides. */}
-      <div className="max-w-[720px] min-w-0 flex-1 overflow-hidden rounded-2xl max-md:hidden">
+      <div className="max-w-[720px] min-w-0 basis-1/2 overflow-hidden rounded-2xl max-md:hidden">
         {brand ?? <BrandPanel />}
       </div>
-      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto rounded-2xl bg-raised p-6 shadow-solid-card">
-        <div className="flex items-center gap-2 text-sm font-medium">
+      <div className="flex min-w-0 grow basis-1/2 flex-col overflow-y-auto rounded-2xl bg-raised p-6 shadow-solid-card">
+        <div className="flex items-center gap-2 text-sm font-semibold">
           <BrandMark size={32} />
           Duck Bot
           {server}

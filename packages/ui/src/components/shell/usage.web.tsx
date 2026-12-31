@@ -97,7 +97,7 @@ export function UsageRingButton({ ringLimits, ...popover }: UsageRingButtonProps
             aria-label="Usage"
             className="focus-line flex size-9 shrink-0 items-center justify-center rounded-control outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50"
           >
-            <UsageRing limits={ringLimits} />
+            <UsageRing limits={ringLimits} size={18} />
           </button>
         }
       />

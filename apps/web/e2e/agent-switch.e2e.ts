@@ -87,6 +87,10 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])(
       await surface.type(COMPOSER, "Check this change " + width);
       await surface.enter();
       await until(surface, 'document.body.innerText.includes("Choose a coding agent")', 15000);
+      await until(
+        surface,
+        'document.body.innerText.includes("Chief of Staff used Claude Code. You turned it off on MacBook Pro.")',
+      );
       await capture("choose");
       await click("Use Codex");
       await poll(async () => (await api.getBotSettings(COS)).brain.agent === "codex");

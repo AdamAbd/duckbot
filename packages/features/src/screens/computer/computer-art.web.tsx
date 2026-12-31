@@ -6,6 +6,6 @@ export function DesktopIllustration() {
   return <img src={desktop} alt="" className="hidden w-[36%] self-stretch object-cover md:block" />;
 }
 
-export function InstaboxMark() {
-  return <img src={logo} alt="" className="size-5 dark:invert" />;
+export function InstaboxMark({ large }: { large: boolean }) {
+  return <img src={logo} alt="" className={large ? "size-7 dark:invert" : "size-5 dark:invert"} />;
 }

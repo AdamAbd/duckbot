@@ -24,12 +24,13 @@ export function folderRow(
   description = displayPath(folder.path),
 ) {
   const first = users[0];
+  const detail = description === folder.name ? undefined : description;
   return {
     id: folder.path,
     title: folder.name,
     media: <Icon as={Folder} className="size-4" />,
     actions: first ? <DuckAvatar character={botCharacter(first)} size={24} /> : undefined,
-    description: first ? "In use by " + [...new Set(users.map((bot) => bot.name))].join(", ") : description,
+    description: first ? "In use by " + [...new Set(users.map((bot) => bot.name))].join(", ") : detail,
   };
 }
 

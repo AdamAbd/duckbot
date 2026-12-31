@@ -281,7 +281,7 @@ export function MessageActions({ sender, actions, reactions = [], children, clas
               role="toolbar"
               aria-label="Message actions"
               // Sticky: a message can be higher than the window.
-              className="sticky top-2 bottom-2 my-auto flex h-9 items-center gap-0.5 rounded-surface border border-border bg-popover p-1 shadow-solid-raised"
+              className="sticky top-2 bottom-2 my-auto flex h-9 items-center gap-0.5 rounded-surface border border-border bg-popover p-0.75 shadow-solid-raised"
             >
               {bar.map((action) => {
                 const Icon = ICONS[action.id];
@@ -296,7 +296,14 @@ export function MessageActions({ sender, actions, reactions = [], children, clas
                         <TooltipTrigger
                           render={
                             <PopoverTrigger
-                              render={<Button variant="ghost" size="icon-sm" aria-label={action.label} />}
+                              render={
+                                <Button
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  className="rounded-lg"
+                                  aria-label={action.label}
+                                />
+                              }
                               onClick={() => (reactByKey.current = false)}
                             />
                           }
@@ -309,13 +316,15 @@ export function MessageActions({ sender, actions, reactions = [], children, clas
                         aria-label={action.label}
                         side="top"
                         align="start"
-                        sideOffset={9}
-                        alignOffset={-5}
+                        sideOffset={10}
+                        alignOffset={-4}
                         // The emoji that is on, or the first one. The full list focuses its search.
                         initialFocus={(type) => type !== "touch"}
                         finalFocus={() => (reactByKey.current ? root.current : true)}
                         className={
-                          reacting === "all" ? "h-90 max-h-(--available-height) w-73 p-2" : "w-auto rounded-full p-1"
+                          reacting === "all"
+                            ? "h-90 max-h-(--available-height) w-73 p-2"
+                            : "w-auto rounded-full! border border-border p-1 ring-0"
                         }
                       >
                         {reacting === "all" ? (
@@ -330,7 +339,13 @@ export function MessageActions({ sender, actions, reactions = [], children, clas
                   <Tooltip key={action.id}>
                     <TooltipTrigger
                       render={
-                        <Button variant="ghost" size="icon-sm" aria-label={action.label} onClick={() => run(action)} />
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          className="rounded-lg"
+                          aria-label={action.label}
+                          onClick={() => run(action)}
+                        />
                       }
                     >
                       <Icon />
@@ -341,7 +356,9 @@ export function MessageActions({ sender, actions, reactions = [], children, clas
               })}
               {more.length > 0 ? (
                 <DropdownMenu open={menu} onOpenChange={openMenu}>
-                  <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="More actions" />}>
+                  <DropdownMenuTrigger
+                    render={<Button variant="ghost" size="icon-sm" className="rounded-lg" aria-label="More actions" />}
+                  >
                     <Ellipsis />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent
@@ -421,7 +438,7 @@ function QuickEmojis({
     <div
       role="toolbar"
       aria-label="Quick reactions"
-      className="flex"
+      className={touch ? "flex" : "flex gap-0.5"}
       onKeyDown={(event) => moveFocus(event, QUICK_KEYS)}
     >
       {quick.map((emoji, index) => (
@@ -717,7 +734,7 @@ export function MessageSelection({ actions, children, className }: MessageSelect
           role="toolbar"
           aria-label="Selected text"
           style={{ top: bar.top, left: bar.left }}
-          className="absolute z-20 flex h-9 -translate-x-1/2 items-center gap-0.5 rounded-surface border border-border bg-popover p-1 shadow-solid-menu select-none"
+          className="absolute z-20 flex h-9 -translate-x-1/2 items-center gap-0.5 rounded-surface border border-border bg-popover p-0.75 shadow-solid-menu select-none"
         >
           {shown.map((action) => {
             const Icon = ICONS[action.id];

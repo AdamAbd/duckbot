@@ -64,7 +64,10 @@ export function TopBar({
   className,
 }: TopBarProps) {
   return (
-    <header data-slot="top-bar" className={cn("flex h-header shrink-0 items-center gap-2 px-4", className)}>
+    <header
+      data-slot="top-bar"
+      className={cn("flex h-header shrink-0 items-center gap-2 px-4", identity && "md:pr-2 md:pl-6", className)}
+    >
       {/* As wide as `Show sidebar`, which is here when the sidebar is hidden. */}
       {leading ? (
         <div className="flex flex-1 basis-0 items-center group-has-[[data-collapsed=web]]/shell:pl-10">{leading}</div>
@@ -81,12 +84,12 @@ export function TopBar({
           <>
             {onWork ? (
               <Button variant="ghost" size="icon" aria-label="Work" aria-expanded={workOpen} onClick={onWork}>
-                <Monitor />
+                <Monitor className="size-4.5" />
               </Button>
             ) : null}
             {onMore ? (
               <Button variant="ghost" size="icon" aria-label="More" onClick={onMore}>
-                <Ellipsis />
+                <Ellipsis className="size-4.5" />
               </Button>
             ) : null}
           </>

@@ -24,6 +24,10 @@ import {
   Box,
   Button,
   DetailHeader,
+  Drawer,
+  DrawerContent,
+  DrawerTitle,
+  useIsMobile,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
@@ -38,16 +42,16 @@ import {
 } from "@duckbot/ui";
 import { ComputerWindow, RunOutputDialog } from "../../computer/run-output";
 import { ComputerIcon, NameColorDialog } from "../../computer/name-color";
-import { Ellipsis, Monitor, Pencil, RefreshCw } from "lucide-react";
+import { Ellipsis, Monitor, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
-import { AgentSwitches, Stop } from "../../computer/agent-switches";
+import { AgentSwitches, Stop, runDescription } from "../../computer/agent-switches";
 import { useBridge } from "../../computer/bridge";
 import { CloudFolders } from "../../computer/cloud-folders";
 import { DESKTOP_SYSTEM, InstaboxSection, presenceText } from "../../computer/computers-settings";
 import { DesktopFolders, folderRow } from "../../computer/desktop-folders";
 import { useOneClick } from "../../computer/one-click";
-import { useTimezone } from "../../desk/shared";
+import { useNow, useTimezone } from "../../desk/shared";
 import { useHeaderAction } from "../header";
 import { ErrorState, NotReady, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
@@ -183,10 +187,13 @@ function Details({
   const slots = useModelSlots();
   const slugs = bots.data?.map((b) => b.slug) ?? [];
   const lists = useActiveCodingRuns(slugs);
+  const now = useNow(lists.some((list) => list.data?.length) ? 30_000 : null);
   const settings = useSettingsOfBots(slugs);
   const local = useBridge();
   const zone = useTimezone();
-  const showOutput = usePlatform().kind !== "mobile";
+  const mobile = usePlatform().kind === "mobile";
+  const narrow = useIsMobile();
+  const [menu, setMenu] = useState(false);
   const [screenOpen, setScreenOpen] = useState(false);
   const [output, setOutput] = useState<{ bot: string; runId: string } | null>(null);
   const [fix, setFix] = useState(false);
@@ -217,7 +224,26 @@ function Details({
         );
       })
     : undefined;
-  const headless = showOutput && box && !box.capabilities?.screenView;
+  const headless = !mobile && box && !box.capabilities?.screenView;
+  const editLabel = (
+    <>
+      <Icon as={Pencil} />
+      Name and color
+    </>
+  );
+  const removeLabel = (
+    <>
+      <Icon as={Trash2} />
+      <Box className="flex flex-col items-start">
+        <Text className={runs.length ? "text-sm" : "text-sm text-destructive"}>Remove</Text>
+        {runs.length ? (
+          <Text className="text-sm text-muted-foreground">
+            {"Stops " + runs.length + (runs.length === 1 ? " Run" : " Runs")}
+          </Text>
+        ) : null}
+      </Box>
+    </>
+  );
   const single = headless && runs.length === 1 ? runs[0] : undefined;
   const outputAction = headless ? (
     <>
@@ -271,28 +297,75 @@ function Details({
             aria-label="Name and color"
             onClick={() => onEdit(true)}
           >
-            <ComputerIcon large cloud={!!box} color={machine.color} />
+            <ComputerIcon large cloud={!!box} instabox={!!box && !mobile} color={machine.color} />
             <Box className="absolute right-0 bottom-0 flex size-5 items-center justify-center rounded-full border border-border bg-background">
               <Icon as={Pencil} className="size-3" />
             </Box>
           </Button>
         }
         action={
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button variant="ghost" size="icon-sm" aria-label={`${machine.name} options`}>
-                  <Icon as={Ellipsis} />
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => onEdit(true)}>Name and color</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onRemove(true)}>
-                Remove{runs.length ? " · Stops " + runs.length + (runs.length === 1 ? " Run" : " Runs") : ""}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          narrow && !mobile ? (
+            <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={machine.name + " options"}
+                onClick={() => setMenu(true)}
+              >
+                <Icon as={Ellipsis} />
+              </Button>
+              <Drawer open={menu} onOpenChange={setMenu}>
+                <DrawerContent aria-describedby={undefined}>
+                  <DrawerTitle className="sr-only">{machine.name} options</DrawerTitle>
+                  <Box className="flex flex-col p-4" role="menu">
+                    <Button
+                      variant="ghost"
+                      role="menuitem"
+                      className="h-12 justify-start gap-3"
+                      onClick={() => {
+                        setMenu(false);
+                        onEdit(true);
+                      }}
+                    >
+                      {editLabel}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      role="menuitem"
+                      className="h-17 justify-start gap-3"
+                      onClick={() => {
+                        setMenu(false);
+                        onRemove(true);
+                      }}
+                    >
+                      {removeLabel}
+                    </Button>
+                  </Box>
+                </DrawerContent>
+              </Drawer>
+            </>
+          ) : (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="ghost" size="icon-sm" aria-label={`${machine.name} options`}>
+                    <Icon as={Ellipsis} />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end" sideOffset={30} className="w-70 border border-border p-1.5 ring-0">
+                <DropdownMenuItem className="h-9 gap-3 px-2.5" onSelect={() => onEdit(true)}>
+                  {editLabel}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className={runs.length ? "h-14 gap-3 px-2.5" : "h-9 gap-3 px-2.5"}
+                  onSelect={() => onRemove(true)}
+                >
+                  {removeLabel}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
         }
       />
       {removing ? (
@@ -304,7 +377,7 @@ function Details({
           title={`Remove ${machine.name}?`}
           description={
             desktop
-              ? "It loses access now. Files stay on it. You can pair it again."
+              ? "It loses access now. Files stay on it."
               : "Duck Bot loses access now. The Computer and its files stay at Instabox. Your key stays in Vault."
           }
           primaryAction={{
@@ -359,7 +432,7 @@ function Details({
             </>
           }
         >
-          <Box className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto bg-popover p-6 text-center">
+          <Box className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 overflow-auto bg-popover px-6 pb-9 text-center">
             <Icon as={Monitor} className="size-6" />
             <Text className="text-2xl font-semibold">This Computer has no screen</Text>
             <Text className="text-sm text-muted-foreground">Your Bots can still run commands and use files.</Text>
@@ -387,10 +460,10 @@ function Details({
                 id: run.id,
                 media: <DuckAvatar character={botCharacter(bot)} size={32} />,
                 title: run.title || bot.name,
-                description: bot.name,
+                description: runDescription(bot.name, run.startedAt, now),
                 actions: (
                   <Box className="flex flex-row flex-wrap items-center gap-2">
-                    {showOutput && !single ? (
+                    {!mobile && !single ? (
                       <Button
                         size="sm"
                         variant={headless ? "default" : "outline"}
