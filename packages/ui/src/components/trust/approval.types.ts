@@ -30,6 +30,7 @@ export interface ApprovalCardProps {
 }
 
 export interface ApprovalPendingProps {
+  className?: string;
   /** After the label, for example `1 of 2`. */
   detail?: string;
 }

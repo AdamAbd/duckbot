@@ -26,9 +26,9 @@ function Sending({ status }: { status: ApprovalStatus }) {
 }
 
 /** Status line of an Approval that waits for the User. The same words on each screen. */
-export function ApprovalPending({ detail }: ApprovalPendingProps) {
+export function ApprovalPending({ detail, className }: ApprovalPendingProps) {
   return (
-    <Text className="text-xs font-semibold text-warning">
+    <Text className={cn("text-xs font-semibold text-warning", className)}>
       {["Needs your Approval", detail].filter(Boolean).join(" · ")}
     </Text>
   );

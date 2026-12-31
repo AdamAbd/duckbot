@@ -143,6 +143,9 @@ it("sends the edited email only", async () => {
   const input = { to: "a@b.c", subject: "Hi", body: "Old", emailThreadId: "t1" };
   const { server, resolveApproval } = show({ toolName: "send_email", actionClass: "send", input });
   resolveApproval.mockImplementation(async () => ({ ...server.row, status: "approved" }));
+  const edit = await screen.findByRole("button", { name: "Edit" });
+  expect(edit.closest(".bg-subtle")?.querySelector(".bg-raised")?.textContent).toContain("Subject: Hi");
+  expect(edit.className).toContain("ml-auto");
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Email body" }), { target: { value: "New" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));

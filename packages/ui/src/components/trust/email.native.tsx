@@ -7,7 +7,7 @@ import { Button } from "../ui/button.native";
 import { Spinner } from "../ui/spinner.native";
 import type { EmailCardProps, EmailSendPreviewProps } from "./email.types";
 
-const previewSurface = "gap-1 rounded-surface border border-border bg-card p-3 shadow-solid-raised";
+const previewSurface = "gap-1 rounded-surface border border-border bg-raised p-3 shadow-solid-raised";
 
 function EmailFrame({
   meta,
@@ -26,11 +26,11 @@ function EmailFrame({
 }) {
   return (
     <ThreadCard className={cn("gap-0 rounded-2xl bg-subtle p-1 shadow-none", className)}>
-      <View className="gap-0.5 px-3 py-2.5">
+      <View className="gap-0.5 px-3 pt-2.5 pb-3">
         {typeof meta === "string" ? <Text className="text-xs text-muted-foreground">{meta}</Text> : meta}
         <View className="flex-row flex-wrap items-center justify-between gap-x-2">
           <Text className="min-w-0 shrink font-semibold">{title}</Text>
-          {pending ? <ApprovalPending /> : null}
+          {pending ? <ApprovalPending className="font-medium" /> : null}
         </View>
         <Text className="text-muted-foreground">{description}</Text>
       </View>
@@ -117,7 +117,7 @@ export function EmailSendPreview({
           {edited ? <Text className="text-muted-foreground">Edited by you</Text> : null}
         </View>
       ) : busy ? (
-        <View role="status" className="flex-row items-center gap-2">
+        <View role="status" className="flex-row items-center gap-2 p-2">
           <Spinner className="size-4" />
           <Text className="text-muted-foreground">{status === "denying" ? "Denying…" : "Sending…"}</Text>
         </View>

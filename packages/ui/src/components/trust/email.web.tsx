@@ -54,23 +54,20 @@ export function EmailSendPreview({
   const editing = state === "edit";
   const busy = status !== "pending";
   return (
-    <ThreadCard
-      className={className}
-      meta={
-        <>
-          {meta}
-          {busy ? null : <ApprovalPending />}
-        </>
-      }
-      title={title}
-      description={description}
-    >
+    <ThreadCard className={cn("gap-0 rounded-2xl bg-subtle p-1 wrap-anywhere shadow-none", className)}>
+      <div className="flex flex-col gap-0.5 px-3 pt-2.5 pb-3">
+        {typeof meta === "string" ? <div className="text-xs text-muted-foreground">{meta}</div> : meta}
+        <div className="flex flex-wrap items-center justify-between gap-x-2">
+          <div className="min-w-0 font-semibold">{title}</div>
+          {busy ? null : <ApprovalPending className="font-medium" />}
+        </div>
+        <div className="text-muted-foreground">{description}</div>
+      </div>
       <div
-        className={
-          editing
-            ? "flex flex-col gap-1 rounded-surface border border-ring bg-muted px-3 py-3"
-            : "flex flex-col gap-1 rounded-surface bg-muted px-3 py-3"
-        }
+        className={cn(
+          "flex flex-col gap-1 rounded-surface border border-border bg-raised p-3 shadow-solid-raised",
+          editing && "border-ring",
+        )}
       >
         <p>To: {to}</p>
         <p className="text-muted-foreground">Subject: {subject}</p>
@@ -93,7 +90,7 @@ export function EmailSendPreview({
         </p>
       ) : null}
       {editing ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 p-2">
           <Button onClick={onSave}>Save</Button>
           <Button variant="outline" onClick={onCancel}>
             Cancel
@@ -101,19 +98,19 @@ export function EmailSendPreview({
           {edited ? <span className="text-muted-foreground">Edited by you</span> : null}
         </div>
       ) : busy ? (
-        <div role="status" className="flex items-center gap-2 text-muted-foreground">
+        <div role="status" className="flex items-center gap-2 p-2 text-muted-foreground">
           <Spinner className="size-4" aria-hidden />
           {status === "denying" ? "Denying…" : "Sending…"}
         </div>
       ) : (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 p-2">
           <Button onClick={onSend} disabled={state === "limit"}>
             Send
           </Button>
           <Button variant="outline" onClick={onDeny}>
             Deny
           </Button>
-          <Button variant="ghost" onClick={onEdit}>
+          <Button className="ml-auto" variant="ghost" onClick={onEdit}>
             Edit
           </Button>
         </div>
