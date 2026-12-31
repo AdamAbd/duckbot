@@ -580,7 +580,12 @@ export function SlotPicker({
   ) : null;
 
   const searchField = (
-    <SearchField value={q} onChange={search} placeholder="Search models" className="shrink-0 grow-0" />
+    <SearchField
+      value={q}
+      onChange={search}
+      placeholder="Search models"
+      className="h-9 shrink-0 grow-0 rounded-full bg-track"
+    />
   );
   const problem = error ? <Text className="text-sm text-destructive">{errorMessage(error)}</Text> : null;
 
