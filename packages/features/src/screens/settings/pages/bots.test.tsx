@@ -295,3 +295,15 @@ it("shows the fixed Skill source before adding a copy and clears the link on Bac
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(href.current).toBe("/chat/chief-of-staff?settings=bots");
 });
+
+it("puts Bots made by the User before copies even when a copy arrives first", async () => {
+  open("/desk?settings=bots", {
+    listBots: async () => [{ ...writer, isCopy: true }, BOT],
+    copyUpdate: async () => null,
+  });
+  const own = await screen.findByText("Chief of Staff");
+  const copy = await screen.findByText("Writer");
+  expect(own.compareDocumentPosition(copy)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(screen.getByText("Made by you")).toBeTruthy();
+  expect(screen.getByText("Added from others")).toBeTruthy();
+});
