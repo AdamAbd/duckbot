@@ -24,6 +24,10 @@ import {
   Box,
   Button,
   DetailHeader,
+  Drawer,
+  DrawerContent,
+  DrawerTitle,
+  useIsMobile,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
@@ -38,7 +42,7 @@ import {
 } from "@duckbot/ui";
 import { ComputerWindow, RunOutputDialog } from "../../computer/run-output";
 import { ComputerIcon, NameColorDialog } from "../../computer/name-color";
-import { Ellipsis, Monitor, Pencil, RefreshCw } from "lucide-react";
+import { Ellipsis, Monitor, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
 import { AgentSwitches, Stop } from "../../computer/agent-switches";
@@ -195,6 +199,8 @@ function Details({
   const local = useBridge();
   const zone = useTimezone();
   const mobile = usePlatform().kind === "mobile";
+  const narrow = useIsMobile();
+  const [menu, setMenu] = useState(false);
   const [screenOpen, setScreenOpen] = useState(false);
   const [output, setOutput] = useState<{ bot: string; runId: string } | null>(null);
   const [fix, setFix] = useState(false);
@@ -226,6 +232,25 @@ function Details({
       })
     : undefined;
   const headless = !mobile && box && !box.capabilities?.screenView;
+  const editLabel = (
+    <>
+      <Icon as={Pencil} />
+      Name and color
+    </>
+  );
+  const removeLabel = (
+    <>
+      <Icon as={Trash2} />
+      <Box className="flex flex-col items-start">
+        <Text className={runs.length ? "text-sm" : "text-sm text-destructive"}>Remove</Text>
+        {runs.length ? (
+          <Text className="text-sm text-muted-foreground">
+            {"Stops " + runs.length + (runs.length === 1 ? " Run" : " Runs")}
+          </Text>
+        ) : null}
+      </Box>
+    </>
+  );
   const single = headless && runs.length === 1 ? runs[0] : undefined;
   const outputAction = headless ? (
     <>
@@ -286,21 +311,68 @@ function Details({
           </Button>
         }
         action={
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button variant="ghost" size="icon-sm" aria-label={`${machine.name} options`}>
-                  <Icon as={Ellipsis} />
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => onEdit(true)}>Name and color</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onRemove(true)}>
-                Remove{runs.length ? " · Stops " + runs.length + (runs.length === 1 ? " Run" : " Runs") : ""}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          narrow && !mobile ? (
+            <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={machine.name + " options"}
+                onClick={() => setMenu(true)}
+              >
+                <Icon as={Ellipsis} />
+              </Button>
+              <Drawer open={menu} onOpenChange={setMenu}>
+                <DrawerContent aria-describedby={undefined}>
+                  <DrawerTitle className="sr-only">{machine.name} options</DrawerTitle>
+                  <Box className="flex flex-col p-4" role="menu">
+                    <Button
+                      variant="ghost"
+                      role="menuitem"
+                      className="h-11 justify-start gap-3"
+                      onClick={() => {
+                        setMenu(false);
+                        onEdit(true);
+                      }}
+                    >
+                      {editLabel}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      role="menuitem"
+                      className="h-14 justify-start gap-3"
+                      onClick={() => {
+                        setMenu(false);
+                        onRemove(true);
+                      }}
+                    >
+                      {removeLabel}
+                    </Button>
+                  </Box>
+                </DrawerContent>
+              </Drawer>
+            </>
+          ) : (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="ghost" size="icon-sm" aria-label={`${machine.name} options`}>
+                    <Icon as={Ellipsis} />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end" className="w-70 p-1.5">
+                <DropdownMenuItem className="h-9 gap-3 px-2.5" onSelect={() => onEdit(true)}>
+                  {editLabel}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className={runs.length ? "h-14 gap-3 px-2.5" : "h-9 gap-3 px-2.5"}
+                  onSelect={() => onRemove(true)}
+                >
+                  {removeLabel}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
         }
       />
       {removing ? (
@@ -367,7 +439,7 @@ function Details({
             </>
           }
         >
-          <Box className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto bg-popover p-6 text-center">
+          <Box className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 overflow-auto bg-popover px-6 pb-9 text-center">
             <Icon as={Monitor} className="size-6" />
             <Text className="text-2xl font-semibold">This Computer has no screen</Text>
             <Text className="text-sm text-muted-foreground">Your Bots can still run commands and use files.</Text>
