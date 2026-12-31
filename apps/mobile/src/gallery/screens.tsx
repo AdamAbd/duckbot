@@ -277,8 +277,8 @@ function WelcomeScreen() {
       <WelcomeActions onGoogle={() => undefined} onGitHub={() => undefined} onEmail={() => setEmail(true)} />
       <Drawer open={email} onOpenChange={setEmail}>
         <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle>Sign in to Duck Bot</DrawerTitle>
+          <DrawerHeader className="items-start">
+            <DrawerTitle className="text-left font-semibold">Sign in to Duck Bot</DrawerTitle>
           </DrawerHeader>
           <AuthEmailForm mode="sign-in" onSubmit={() => undefined} onSwitch={() => undefined} />
         </DrawerContent>

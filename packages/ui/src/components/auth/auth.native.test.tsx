@@ -24,7 +24,8 @@ it("keeps the form and the email after a wrong password", async () => {
   const { rerender } = render(form({}));
   fireEvent.change(email(), { target: { value: "alex@example.com" } });
   fireEvent.click(button("Sign in"));
-  expect(screen.getByText("Enter your password.")).toBeTruthy();
+  expect(screen.getByLabelText("Password. Enter your password.")).toBe(screen.getByPlaceholderText("••••••••"));
+  expect(screen.getByLabelText("Email")).toBe(email());
   expect(onSubmit).not.toHaveBeenCalled();
   // `Button` ignores a second click in the same task.
   await new Promise((resolve) => setTimeout(resolve, 0));
