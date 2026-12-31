@@ -194,6 +194,7 @@ it("asks which account, sends the ID of the selected one, and shows the saved an
   const { server, resolveApproval } = show(question);
   expect(await screen.findByText("Send from")).toBeTruthy();
   expect(screen.getByText("Which Gmail should I use?")).toBeTruthy();
+  expect(screen.getByText("Work").closest(".bg-subtle")?.textContent).toContain("Send from");
   expect(labels()).toEqual(["Workalex@example.com", "alex.adams@example.com", "Gmail accountThrough its MCP server"]);
   resolveApproval.mockRejectedValueOnce(new ApiError(400, "bad_request", "This account is not available."));
   fireEvent.click(screen.getByRole("button", { name: /Work/ }));

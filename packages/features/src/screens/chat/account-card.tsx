@@ -1,5 +1,5 @@
 import { appAccountLabel, type AccountQuestion, type ActionClass } from "@duckbot/domain";
-import { AppLogo, Badge, Box, ListCard, ListRow, Spinner, Text, ThreadCard } from "@duckbot/ui";
+import { AppLogo, Badge, Box, ChatMessage, ListCard, ListRow, Spinner, Text, ThreadCard } from "@duckbot/ui";
 import type { ReactNode } from "react";
 import { appLogo } from "../settings/catalog";
 import { approvalResult, visibleText } from "./thread-model";
@@ -52,36 +52,49 @@ export function AccountCard({
       />
     );
   return (
-    <ThreadCard meta={meta} title={title} description={approval.summary}>
-      <ListCard>
-        {question.accounts.map((account) => {
-          const label = visibleText(appAccountLabel(account, question.app));
-          // Without a name and an address, the connection is the only difference between two accounts.
-          const noName = account.path === "mcp" ? "Through its MCP server" : "Through Composio";
-          const address = account.name
-            ? account.identity && visibleText(account.identity)
-            : !account.identity && noName;
-          return (
-            <ListRow
-              key={account.id}
-              title={label}
-              {...(address ? { description: address } : {})}
-              {...(busy ? {} : { chevron: true, onSelect: () => onChoose(account.id) })}
-            />
-          );
-        })}
-      </ListCard>
-      {busy ? (
-        <Box role="status" className="flex flex-row items-center gap-2">
-          <Spinner className="size-4" />
-          <Text className="text-muted-foreground">Sending your answer…</Text>
+    <Box className="flex flex-col gap-4">
+      {meta ? null : (
+        <ChatMessage sender="bot">
+          <Text>{approval.summary}</Text>
+        </ChatMessage>
+      )}
+      <ThreadCard className="gap-0 rounded-2xl bg-subtle p-1 shadow-none">
+        <Box className="flex flex-col gap-1 px-3 py-2.5">
+          {meta}
+          {title}
+          {meta ? <Text className="text-muted-foreground">{approval.summary}</Text> : null}
         </Box>
-      ) : null}
-      {error && !busy ? (
-        <Box role="alert">
-          <Text className="text-destructive">{error}</Text>
-        </Box>
-      ) : null}
-    </ThreadCard>
+        <ListCard className="py-2 shadow-none">
+          {question.accounts.map((account) => {
+            const label = visibleText(appAccountLabel(account, question.app));
+            // Without a name and an address, the connection is the only difference between two accounts.
+            const noName = account.path === "mcp" ? "Through its MCP server" : "Through Composio";
+            const address = account.name
+              ? account.identity && visibleText(account.identity)
+              : !account.identity && noName;
+            return (
+              <ListRow
+                key={account.id}
+                className="px-3 py-2"
+                title={label}
+                {...(address ? { description: address } : {})}
+                {...(busy ? {} : { chevron: true, onSelect: () => onChoose(account.id) })}
+              />
+            );
+          })}
+        </ListCard>
+        {busy ? (
+          <Box role="status" className="flex flex-row items-center gap-2 p-2">
+            <Spinner className="size-4" />
+            <Text className="text-muted-foreground">Sending your answer…</Text>
+          </Box>
+        ) : null}
+        {error && !busy ? (
+          <Box role="alert" className="p-2">
+            <Text className="text-destructive">{error}</Text>
+          </Box>
+        ) : null}
+      </ThreadCard>
+    </Box>
   );
 }
