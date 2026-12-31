@@ -43,6 +43,7 @@ it("shows a second field, its error, and keeps both values when one is wrong", a
   fireEvent.change(field("API token"), { target: { value: "fake-value-for-tests-only" } });
   fireEvent.click(screen.getByText("Save"));
   expect(document.body.textContent).toContain("Wrong account ID.");
+  expect(field("Account ID").getAttribute("aria-label")).toBe("Account ID. Wrong account ID.");
   expect(document.body.textContent).not.toContain("Paste the API token.");
   expect(field("API token").value).toBe("fake-value-for-tests-only");
   expect(onSave).not.toHaveBeenCalled();
