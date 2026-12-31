@@ -66,6 +66,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { botCharacter } from "../../bots/contacts";
 import { BrowseSkills, SkillCounts, InstalledSkillCounts } from "./skill-catalog";
 import { SkillSafety, failedCheck } from "./skill-safety";
+import { AddSkillMenu, type SkillSourcePage } from "./add-skill-menu";
 import { UploadFiles } from "./upload-files";
 import { SkillSelectionError, type UploadFilesProps } from "./upload-files.types";
 import { useHeaderAction } from "../header";
@@ -232,7 +233,7 @@ export function SkillsPage({
   onCatalog: (slug: string) => void;
   q: string;
   onQueryChange: (q: string) => void;
-  onAdd: () => void;
+  onAdd: (page: SkillSourcePage) => void;
   onOpen: (slug: string) => void;
   onReview: (slug: string) => void;
   onReviewUpdate: (slug: string) => void;
@@ -267,7 +268,7 @@ export function SkillsPage({
         title="No Skills yet"
         description="A Skill teaches your Bots how to do a task."
       >
-        <Button variant="outline" size="sm" onClick={onAdd}>
+        <Button variant="outline" size="sm" onClick={() => onAdd("skill")}>
           Add Skill
         </Button>
       </InlineEmpty>
@@ -303,7 +304,7 @@ export function SkillsPage({
         onQueryChange(value);
       }}
       searchLabel="Search Skills or paste a GitHub link"
-      add={{ label: "Add a skill", onAction: onAdd }}
+      add={<AddSkillMenu onSelect={onAdd} />}
       loading={skills.isPending}
     >
       {isLink && !start.repository?.paths.length ? (

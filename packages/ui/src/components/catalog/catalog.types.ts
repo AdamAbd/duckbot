@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { ListValueTone } from "../list/list.types";
 
 export interface CatalogCategory {
@@ -34,8 +34,8 @@ export interface CatalogProps {
   /** `null` is `All`. */
   category?: string | null;
   onCategoryChange?: (category: string | null) => void;
-  /** The `+` button beside the search. */
-  add?: { label: string; onAction: () => void };
+  /** The `+` button or a menu trigger beside the search. */
+  add?: { label: string; onAction: () => void } | ReactElement;
   /** Shows gray shapes in place of everything else. */
   loading?: boolean;
   children?: ReactNode;

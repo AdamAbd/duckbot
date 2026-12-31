@@ -145,7 +145,7 @@ function SkillsList({ params, open }: SettingsPageProps) {
       show={show}
       onShow={(next) => open({ show: next })}
       onQueryChange={(value) => open({ show, q: value }, { replace: true })}
-      onAdd={() => open({ add: "skill" })}
+      onAdd={(add) => open({ add })}
       onOpen={(skill) => open({ skill })}
       onReview={(review) => open({ add: "skill", review })}
       onCatalog={(review) => open({ add: "catalog", review, show, q })}

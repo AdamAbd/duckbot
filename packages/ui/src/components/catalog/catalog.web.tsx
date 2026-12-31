@@ -1,5 +1,5 @@
 import { ChevronRight, Plus, Search, X } from "lucide-react";
-import { Children, useEffect, useRef, useState } from "react";
+import { Children, isValidElement, useEffect, useRef, useState } from "react";
 import { useIsMobile } from "../../hooks/use-mobile";
 import { cn } from "../../lib/cn";
 import type { ListValueTone } from "../list/list.types";
@@ -152,7 +152,9 @@ export function Catalog({
       />
     </InputGroup>
   );
-  const plus = add ? (
+  const plus = isValidElement(add) ? (
+    add
+  ) : add ? (
     <Button
       variant="outline"
       size="icon"

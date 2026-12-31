@@ -632,3 +632,21 @@ it("withholds Install on a first review when a safety check fails", async () => 
   expect(screen.getByText("Failed")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
 });
+
+it.each([false, true])("offers all three ways to add a Skill from the catalog (narrow %s)", async (narrow) => {
+  vi.stubGlobal("matchMedia", () => ({ matches: narrow, addEventListener() {}, removeEventListener() {} }));
+  try {
+    const href = open({ call: async () => [ENTRY] }, "");
+    const add = await screen.findByRole("button", { name: "Add a Skill" });
+    fireEvent.pointerDown(add, { button: 0, pointerType: "mouse" });
+    fireEvent.mouseDown(add, { button: 0 });
+    fireEvent.click(add);
+    const options = within(await screen.findByRole(narrow ? "dialog" : "menu"));
+    expect(options.getByText("From GitHub")).toBeTruthy();
+    expect(options.getByText("Make with a Bot")).toBeTruthy();
+    fireEvent.click(options.getByText("Upload files"));
+    await waitFor(() => expect(href.current).toBe("/tasks?settings=skills&add=upload"));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
