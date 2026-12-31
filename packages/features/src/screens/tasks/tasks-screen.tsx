@@ -155,14 +155,14 @@ export function TasksScreen() {
         }
         description={
           t.approval ? (
-            <>
+            <Text as="span">
               <Text as="span" className="text-warning">
                 {NEEDS_APPROVAL}
               </Text>
               {lines.length > 0 ? (
                 <Text as="span" className="text-muted-foreground">{` · ${lines.join(" · ")}`}</Text>
               ) : null}
-            </>
+            </Text>
           ) : (
             lines.join(" · ")
           )
