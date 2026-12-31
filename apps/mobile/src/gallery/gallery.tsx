@@ -24,7 +24,7 @@ export function Gallery() {
   }
   if (current) {
     return (
-      <SafeAreaView className="flex-1 bg-background">
+      <SafeAreaView edges={current.footer ? ["top"] : ["top", "bottom"]} className="flex-1 bg-background">
         <View className="h-header flex-row items-center gap-2 px-2">
           <Pressable
             aria-label="Back"
@@ -41,6 +41,7 @@ export function Gallery() {
           <ScrollView contentContainerClassName="px-4 pb-10" keyboardShouldPersistTaps="handled">
             <View className="w-full max-w-mobile-content gap-6 self-center">{current.render()}</View>
           </ScrollView>
+          {current.footer}
         </KeyboardAvoidingView>
       </SafeAreaView>
     );
