@@ -628,6 +628,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     pages: [
       {
         reads: ["add"],
+        narrowTitle: "below",
         Page: ({ params, open }) => (
           <ComputersPage
             onOpen={open}
@@ -641,12 +642,14 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         when: { desktop: true },
         reads: ["edit", "remove"],
         title: "Computers",
+        narrowTitle: "content",
         Page: ComputerDetail,
       },
       {
         when: { computer: true },
         reads: ["edit", "remove"],
         title: "Computers",
+        narrowTitle: "content",
         Page: ComputerDetail,
       },
       {

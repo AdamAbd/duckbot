@@ -19,7 +19,10 @@ function open(search: string, presence = "online", waking = false, installed = f
     pairedAt: NOW,
     lastSeenAt: NOW,
     presence,
-    folders: [{ name: "Site", path: "/home/projects/site" }],
+    folders: [
+      { name: "Site", path: "/home/projects/site" },
+      { name: "~/Documents/Reports", path: "/Users/adam/Documents/Reports" },
+    ],
     agents: installed ? [{ agent: "codex", login: "signed_in", installed: true }] : [],
   };
   const run = {
@@ -28,6 +31,7 @@ function open(search: string, presence = "online", waking = false, installed = f
     executor: "desktop",
     desktopId: desktop.id,
     title: "Check links",
+    startedAt: new Date(Date.now() - 245_000).toISOString(),
     status: "running",
     folder: "/home/projects/site/src",
   };
@@ -106,6 +110,8 @@ it("shows only this Desktop’s active Runs and releases a folder after Stop", a
   const { stopCodingRun } = open("&desktop=dsk_1");
   expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
   expect(screen.getByText("Check links")).toBeTruthy();
+  expect(screen.getAllByText("~/Documents/Reports")).toHaveLength(1);
+  expect(screen.getByText("Chief of Staff · 4 minutes")).toBeTruthy();
   expect(screen.getByText("Used by")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
   expect(screen.queryByText("Other")).toBeNull();
@@ -298,4 +304,27 @@ it("keeps a separate Stop action for each Run when removal is blocked", async ()
   fireEvent.click(buttons[1]!);
   await waitFor(() => expect(stopCodingRun).toHaveBeenCalledExactlyOnceWith(BOT.slug, "run_3"));
   expect(computerAction).not.toHaveBeenCalled();
+});
+
+it("uses the machine name as the only visible heading on narrow details", async () => {
+  const wide = window.matchMedia;
+  window.matchMedia = (() => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as unknown as typeof window.matchMedia;
+  try {
+    open("&desktop=dsk_1");
+    expect(await screen.findByRole("heading", { name: "Office" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Computers" })).toBeNull();
+  } finally {
+    window.matchMedia = wide;
+  }
+});
+
+it("announces Loading until the selected Desktop arrives", async () => {
+  open("&desktop=dsk_1");
+  expect(screen.getByRole("progressbar", { name: "Loading" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Office" })).toBeTruthy();
+  expect(screen.queryByRole("progressbar", { name: "Loading" })).toBeNull();
 });

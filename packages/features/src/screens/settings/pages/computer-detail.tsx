@@ -47,11 +47,18 @@ import { CloudFolders } from "../../computer/cloud-folders";
 import { DESKTOP_SYSTEM, InstaboxSection, presenceText } from "../../computer/computers-settings";
 import { DesktopFolders, folderRow } from "../../computer/desktop-folders";
 import { useOneClick } from "../../computer/one-click";
-import { useTimezone } from "../../desk/shared";
+import { useNow, useTimezone } from "../../desk/shared";
 import { useHeaderAction } from "../header";
 import { ErrorState, NotReady, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { InstaboxKeyDialog } from "./vault";
+
+function runDescription(name: string, startedAt: string, now: number) {
+  const minutes = Math.floor((now - Date.parse(startedAt)) / 60_000);
+  if (!Number.isFinite(minutes)) return name;
+  if (minutes < 1) return name + " · Less than a minute";
+  return name + " · " + minutes + (minutes === 1 ? " minute" : " minutes");
+}
 
 const refreshIcon = <Icon as={RefreshCw} />;
 
@@ -183,6 +190,7 @@ function Details({
   const slots = useModelSlots();
   const slugs = bots.data?.map((b) => b.slug) ?? [];
   const lists = useActiveCodingRuns(slugs);
+  const now = useNow(lists.some((list) => list.data?.length) ? 30_000 : null);
   const settings = useSettingsOfBots(slugs);
   const local = useBridge();
   const zone = useTimezone();
@@ -387,7 +395,7 @@ function Details({
                 id: run.id,
                 media: <DuckAvatar character={botCharacter(bot)} size={32} />,
                 title: run.title || bot.name,
-                description: bot.name,
+                description: runDescription(bot.name, run.startedAt, now),
                 actions: (
                   <Box className="flex flex-row flex-wrap items-center gap-2">
                     {showOutput && !single ? (
