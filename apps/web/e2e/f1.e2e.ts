@@ -226,6 +226,16 @@ describe("F1 web app", () => {
     expect(a.js<boolean>(`!${bar}`)).toBe(true);
     a.hover("[data-e2e-message]");
     a.waitFor(`!!${bar}`);
+    expect(a.js(`${bar}.offsetWidth`)).toBe(126);
+    expect(
+      a.js(`(() => {
+      const center = slot => {
+        const box = document.querySelector('[data-slot="' + slot + '"]').getBoundingClientRect();
+        return box.x + box.width / 2;
+      };
+      return center("message-scroller-content") - center("composer");
+    })()`),
+    ).toBe(0);
     // The bar is on the right of the bubble, inside the window, and no message moves.
     expect(
       a.js<boolean>(
@@ -303,6 +313,7 @@ describe("F1 web app", () => {
     a.js(`document.querySelector("[data-e2e-message]").focus() ?? true`);
     a.press("e");
     a.waitFor(`document.activeElement?.getAttribute("aria-label") === "React 👍"`);
+    expect(a.js(`document.querySelector('[aria-label="Quick reactions"]').offsetWidth`)).toBe(236);
     shot(a, "B36-quick-reactions");
     a.press("ArrowRight");
     a.waitFor(`document.activeElement?.getAttribute("aria-label") === "React 👎"`);
