@@ -271,3 +271,17 @@ it("uses surface corners on the active conversation", async () => {
   await until(surface, `!!document.querySelector('${row}')`);
   expect(await surface.js(`getComputedStyle(document.querySelector('${row}')).borderRadius`)).toBe("12px");
 });
+
+it("aligns the web Sidebar search, first conversation and account controls", async () => {
+  const chat = RELEASE_PAGES[1];
+  await surface.go(chat.path);
+  await until(surface, chat.ready);
+  const layout = await surface.js<number[]>(`(() => {
+    const rect = selector => document.querySelector(selector).getBoundingClientRect();
+    const search = rect('[data-slot="sidebar-search"]');
+    const row = rect('[data-slot="sidebar-row"]');
+    return [search.y, search.width, row.y, row.width, row.height,
+      innerHeight - rect('[data-slot="connect-apps"]').bottom];
+  })()`);
+  expect(layout).toEqual([108, 232, 194, 282, 60, 66]);
+});

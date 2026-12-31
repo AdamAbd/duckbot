@@ -59,7 +59,7 @@ export function SidebarRow({
       data-active={active || undefined}
       aria-current={active ? "page" : undefined}
       onClick={onSelect}
-      className={cn(ITEM, "rounded-surface flex h-15 w-full shrink-0 items-center gap-2.5 px-2 text-left")}
+      className={cn(ITEM, "rounded-surface flex h-15 w-full shrink-0 items-center gap-2.5 pr-2.75 pl-2 text-left")}
     >
       <span className="flex size-9 shrink-0 items-center justify-center">
         {kind === "channel" ? (
@@ -93,7 +93,7 @@ export function ConnectAppsButton({ apps = ["gmail", "google-calendar", "github"
       type="button"
       data-slot="connect-apps"
       onClick={onSelect}
-      className={cn(ITEM, "flex h-11 w-full shrink-0 items-center gap-2.5 px-2.5 font-medium")}
+      className={cn(ITEM, "flex h-11 w-full shrink-0 items-center gap-2.75 px-2.75 font-semibold")}
     >
       <Blocks className="size-4.5" aria-hidden />
       Connect apps
@@ -101,7 +101,7 @@ export function ConnectAppsButton({ apps = ["gmail", "google-calendar", "github"
         {apps.map((app) => (
           <AppLogo key={app} app={app} />
         ))}
-        <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />
+        <ChevronRight className="ml-1.5 size-3.5 text-muted-foreground" aria-hidden />
       </span>
     </button>
   );
@@ -140,7 +140,7 @@ function Destination({
         className={cn(
           ITEM,
           "relative flex h-9 items-center justify-center gap-2 font-medium [&_svg]:size-4.5",
-          active ? "min-w-0 flex-1 px-3 font-semibold" : "w-12 shrink-0",
+          active ? "min-w-0 flex-1 justify-start gap-2.5 px-3.25 font-semibold" : "w-12 shrink-0",
         )}
       >
         {icon}
@@ -305,7 +305,7 @@ export function AppSidebar({
         </div>
         {shown ? (
           <>
-            <nav aria-label="Main" className="flex shrink-0 gap-2 px-3 py-1">
+            <nav aria-label="Main" className="flex shrink-0 gap-2.75 px-3 py-1">
               {DESTINATIONS.map((item) => (
                 <Destination
                   key={item.id}
@@ -320,7 +320,7 @@ export function AppSidebar({
                 />
               ))}
             </nav>
-            <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-2">
+            <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-4">
               {/* No decision exists for Search on web, so the control says that it is not available. */}
               <button
                 type="button"
@@ -335,7 +335,7 @@ export function AppSidebar({
                 <DropdownMenuTrigger
                   render={
                     <Button variant="outline" size="icon-lg" aria-label="New Bot, Group or Channel">
-                      <Plus />
+                      <Plus className="size-4.5" />
                     </Button>
                   }
                 />
@@ -348,21 +348,21 @@ export function AppSidebar({
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-2">
+            <div className="flex min-h-0 flex-1 flex-col gap-4.25 overflow-y-auto px-2.25 pb-2">
               <RowSection label="Pinned" rows={pinned} onPick={closeOver} />
               <RowSection label="Recent" rows={recent} onPick={closeOver} />
             </div>
-            <div className="shrink-0 px-2">
+            <div className="shrink-0 px-2.25 pb-2.5">
               <ConnectAppsButton onSelect={onConnectApps} />
             </div>
-            <div className="mx-4 flex shrink-0 items-center gap-1 border-t border-sidebar-border py-2">
+            <div className="mx-4 flex h-14 shrink-0 items-center gap-1.5 border-t border-sidebar-border">
               <div className="flex min-w-0 flex-1">{user}</div>
               {usage}
               <button
                 type="button"
                 aria-label="Settings"
                 onClick={onOpenSettings}
-                className={cn(ITEM, "flex size-9 shrink-0 items-center justify-center")}
+                className={cn(ITEM, "-mr-1.5 flex size-9 shrink-0 items-center justify-center")}
               >
                 <Settings className="size-4.5" aria-hidden />
               </button>
