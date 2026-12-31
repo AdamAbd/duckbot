@@ -17,6 +17,7 @@ function InputOTP({
   containerClassName,
   children,
   maxLength = 6,
+  stripSeparators = false,
   value,
   defaultValue,
   onChange,
@@ -26,6 +27,7 @@ function InputOTP({
 }: BoxProps & {
   containerClassName?: string;
   maxLength?: number;
+  stripSeparators?: boolean;
   value?: string;
   defaultValue?: string;
   onChange?: unknown;
@@ -54,12 +56,15 @@ function InputOTP({
           ref={ref}
           value={current}
           editable={!disabled}
-          maxLength={maxLength}
+          maxLength={stripSeparators ? maxLength + 1 : maxLength}
+          autoFocus={Boolean(props.autoFocus)}
+          onSubmitEditing={() => call(props.onSubmitEditing)}
           autoCapitalize="characters"
           autoCorrect={false}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          onChangeText={(text) => {
+          onChangeText={(raw) => {
+            const text = stripSeparators ? raw.replace(/[\s-]/g, "").slice(0, maxLength) : raw;
             const next = pattern ? Array.from(text, (c) => (pattern.test(c) ? c : "")).join("") : text;
             setInner(next);
             call(onChange, next);
