@@ -45,7 +45,7 @@ import { ComputerIcon, NameColorDialog } from "../../computer/name-color";
 import { Ellipsis, Monitor, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
-import { AgentSwitches, Stop } from "../../computer/agent-switches";
+import { AgentSwitches, Stop, runDescription } from "../../computer/agent-switches";
 import { useBridge } from "../../computer/bridge";
 import { CloudFolders } from "../../computer/cloud-folders";
 import { DESKTOP_SYSTEM, InstaboxSection, presenceText } from "../../computer/computers-settings";
@@ -56,13 +56,6 @@ import { useHeaderAction } from "../header";
 import { ErrorState, NotReady, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { InstaboxKeyDialog } from "./vault";
-
-function runDescription(name: string, startedAt: string, now: number) {
-  const minutes = Math.floor((now - Date.parse(startedAt)) / 60_000);
-  if (!Number.isFinite(minutes)) return name;
-  if (minutes < 1) return name + " · Less than a minute";
-  return name + " · " + minutes + (minutes === 1 ? " minute" : " minutes");
-}
 
 const refreshIcon = <Icon as={RefreshCw} />;
 

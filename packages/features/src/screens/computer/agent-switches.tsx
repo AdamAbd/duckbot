@@ -7,6 +7,7 @@ import { useOverlayNavigation } from "../settings/navigation";
 import { botCharacter } from "../bots/contacts";
 import { Logo, errorMessage } from "../settings/parts";
 import { AGENT_NAMES, AGENT_LOGOS, AGENT_ORDER } from "./bridge";
+import { useNow } from "../desk/shared";
 import { useOneClick } from "./one-click";
 
 export function Stop({
@@ -42,6 +43,13 @@ export function Stop({
   );
 }
 
+export function runDescription(name: string, startedAt: string, now: number) {
+  const minutes = Math.floor((now - Date.parse(startedAt)) / 60_000);
+  if (!Number.isFinite(minutes)) return name;
+  if (minutes < 1) return name + " · Less than a minute";
+  return name + " · " + minutes + (minutes === 1 ? " minute" : " minutes");
+}
+
 interface Props {
   machine: { id: string; name: string };
   source: DesktopView | ComputerView;
@@ -58,6 +66,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
   const [dialog, setDialog] = useState<{ agent: CodingAgent; step: "details" | "off" | "remove" } | null>(null);
   const [checking, setChecking] = useState(false);
   const [adding, setAdding] = useState(false);
+  const now = useNow(dialog?.step === "details" ? 30_000 : null);
   const choices = AGENT_ORDER.filter((agent) => "presence" in source || (agent !== "agy" && agent !== "opencode"));
   const agents = source.agents.filter((a) => a.installed && choices.includes(a.agent));
   const available = choices.filter((agent) => source.availableAgents?.includes(agent));
@@ -246,7 +255,6 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
         >
           {active.length || main.length ? (
             <>
-              {" "}
               {active.length ? (
                 <ListSection
                   items={active.map(({ bot, run }) => ({
@@ -311,7 +319,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
               items={active.map(({ bot, run }) => ({
                 id: run.id,
                 title: run.title || run.id,
-                description: bot.name,
+                description: runDescription(bot.name, run.startedAt, now),
                 media: <DuckAvatar character={botCharacter(bot)} size={32} />,
                 actions: <Stop bot={bot} run={run} />,
               }))}

@@ -295,6 +295,7 @@ it("keeps an inherited Main model after Stop until the User selects a replacemen
   );
   expect(screen.getByText("Signed in on this computer")).toBeTruthy();
   expect(screen.getByText("If you turn it off, this Run finishes.")).toBeTruthy();
+  expect(within(screen.getAllByRole("dialog").at(-1)!).getByText(/ · (Less than a minute|\d+ minutes?)$/)).toBeTruthy();
   const stop = within(screen.getAllByRole("dialog").at(-1)!).getByRole("button", { name: "Stop" });
 
   fireEvent.click(stop);
