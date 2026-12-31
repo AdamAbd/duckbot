@@ -61,6 +61,9 @@ it("opens the search page from the bar below the list, and Back returns to the l
     );
   }
   render(<Phone />);
+  const trigger = screen.getByRole("button", { name: "Search settings" });
+  expect(trigger.className).toContain("bg-track");
+  expect(trigger.className).not.toContain("border-input");
   const openSearch = () => fireEvent.click(screen.getByRole("button", { name: "Search settings" }));
   const type = (value: string) =>
     fireEvent.change(screen.getByRole("textbox", { name: "Search settings" }), { target: { value } });

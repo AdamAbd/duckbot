@@ -51,7 +51,7 @@ export function BotIdentity({ name, characters, detail, logo, onSelect, state }:
 }
 
 /**
- * Mobile Top Bar (64): Back with the pill beside it, or the avatar with a centred title. The
+ * Mobile Top Bar (56): Back with the pill beside it, or the avatar with a centred title. The
  * actions are on the right. The pill gets shorter before it reaches them.
  */
 export function TopBar({
@@ -68,7 +68,7 @@ export function TopBar({
   const account = React.useContext(ShellContext)?.account;
 
   return (
-    <View className={cn("relative h-header shrink-0 flex-row items-center gap-2 px-4", className)}>
+    <View className={cn("relative h-14 shrink-0 flex-row items-center gap-2 px-4", className)}>
       {title && !identity && !leading ? (
         <View pointerEvents="none" className="absolute inset-x-20 inset-y-0 items-center justify-center">
           <Text role="heading" numberOfLines={1} className="text-base font-semibold">
@@ -97,7 +97,7 @@ export function TopBar({
       <View
         className={cn(
           "shrink-0 flex-row items-center gap-1",
-          (actions || onWork || onMore) && "rounded-control border border-border bg-raised p-0.5 shadow-solid-raised",
+          (actions || onWork || onMore) && "rounded-control border border-border bg-raised p-px shadow-solid-raised",
         )}
       >
         {actions ?? (

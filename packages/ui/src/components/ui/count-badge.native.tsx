@@ -6,7 +6,7 @@ export function CountBadge({ count, label, className }: CountBadgeProps) {
   return (
     <View
       className={cn(
-        "h-5 min-w-5 shrink-0 flex-row items-center justify-center rounded-control bg-count px-1.5",
+        "min-h-5 min-w-5 shrink-0 flex-row items-center justify-center rounded-control bg-count px-1.5",
         className,
       )}
     >

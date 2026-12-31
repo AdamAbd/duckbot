@@ -5,8 +5,9 @@
  */
 import { CheckIcon } from "lucide-react-native";
 import * as React from "react";
-import { Pressable, TextInput, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { COLOR, Icon, Text, TextClassContext, call, cn, textChildren, type BoxProps } from "../../lib/rn";
+import { FieldInput, FieldTarget } from "./field-target.native";
 import { Button } from "./button.native";
 
 type Values = Record<string, string | string[]>;
@@ -168,17 +169,19 @@ function QuestionnaireInput({ className, placeholder }: BoxProps & { placeholder
   const name = React.useContext(ItemContext)?.name ?? "";
   const value = root.values[name];
   return (
-    <TextInput
-      className={cn(
-        "min-h-10 w-full rounded-surface border border-input bg-card px-2.5 py-2 font-sans text-sm text-foreground focus:border-ring",
-        className,
-      )}
-      hitSlop={4}
-      placeholder={placeholder}
-      placeholderTextColor={COLOR.mutedForeground}
-      value={typeof value === "string" ? value : ""}
-      onChangeText={(text) => root.setValue(name, text)}
-    />
+    <FieldTarget className={className}>
+      <FieldInput
+        className={cn(
+          "min-h-10 w-full rounded-surface border border-input bg-card px-2.5 py-2 font-sans text-sm text-foreground focus:border-ring",
+          className,
+        )}
+        hitSlop={4}
+        placeholder={placeholder}
+        placeholderTextColor={COLOR.mutedForeground}
+        value={typeof value === "string" ? value : ""}
+        onChangeText={(text) => root.setValue(name, text)}
+      />
+    </FieldTarget>
   );
 }
 

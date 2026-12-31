@@ -6,7 +6,7 @@ import { ChevronLeft, X } from "lucide-react-native";
 import * as React from "react";
 import { KeyboardAvoidingView, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Icon, SafeAreaView, Text, cn } from "../../lib/rn";
+import { Icon, Text, cn } from "../../lib/rn";
 import { ShellContext, type ShellState } from "../../lib/rn-shell";
 import { Button } from "../ui/button.native";
 import type { AppShellProps, ColumnProps, PageContentProps, RightPanelProps } from "./app-shell.types";
@@ -25,7 +25,7 @@ export function TabBarSpace() {
 }
 
 export function AppShell({ topBar, children, composer, rightPanel, tabBar, account, className }: AppShellProps) {
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   // The keyboard moves the Composer, so the two are never on one page.
   const hasTabBar = Boolean(tabBar) && !composer;
   const shell = React.useMemo<ShellState>(() => ({ account, hasTabBar }), [account, hasTabBar]);
@@ -33,14 +33,18 @@ export function AppShell({ topBar, children, composer, rightPanel, tabBar, accou
     <ShellContext.Provider value={shell}>
       <View className="flex-1">
         {/* With a tab bar, the page also scrolls behind the system bar (`TabBarSpace`). */}
-        <SafeAreaView edges={hasTabBar ? ["top"] : ["top", "bottom"]} className={cn("flex-1 bg-background", className)}>
+        {/* Use the mounted provider on the first frame. A new native safe area view starts with zero insets. */}
+        <View
+          style={{ paddingTop: top, paddingBottom: hasTabBar ? 0 : bottom }}
+          className={cn("flex-1 bg-background", className)}
+        >
           {/* Expo is edge to edge on Android: the window no longer resizes, so `padding` on both platforms. */}
           <KeyboardAvoidingView behavior="padding" className="flex-1">
             {topBar ?? <TopBar />}
             <View className="min-h-0 flex-1 flex-col">{children}</View>
             {composer ? <View className="shrink-0 px-4 pt-2 pb-2">{composer}</View> : null}
           </KeyboardAvoidingView>
-        </SafeAreaView>
+        </View>
         {/* Not in the KeyboardAvoidingView: the keyboard covers the tab bar and does not lift it. */}
         {hasTabBar ? (
           <View
@@ -54,11 +58,11 @@ export function AppShell({ topBar, children, composer, rightPanel, tabBar, accou
         {/* Covers the whole screen, so it needs its own insets and keyboard padding (an absolute child of the
           padded shell would sit under the status bar). */}
         {rightPanel ? (
-          <SafeAreaView edges={["top", "bottom"]} className="absolute inset-0 bg-background">
+          <View style={{ paddingTop: top, paddingBottom: bottom }} className="absolute inset-0 bg-background">
             <KeyboardAvoidingView behavior="padding" className="flex-1">
               {rightPanel}
             </KeyboardAvoidingView>
-          </SafeAreaView>
+          </View>
         ) : null}
       </View>
     </ShellContext.Provider>

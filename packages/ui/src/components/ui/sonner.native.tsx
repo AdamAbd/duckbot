@@ -46,14 +46,14 @@ function Toaster({ className, position }: BoxProps & { position?: string }) {
           </View>
           {t.action ? (
             <Button
-              size="sm"
-              className="self-center"
+              size="xs"
+              className="self-center px-2"
               onPress={() => {
                 t.action?.onClick();
                 toast.dismiss(t.id);
               }}
             >
-              <Text>{t.action.label}</Text>
+              <Text className="text-xs">{t.action.label}</Text>
             </Button>
           ) : null}
         </Pressable>

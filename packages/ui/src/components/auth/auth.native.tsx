@@ -61,17 +61,17 @@ export function BrandPanel({ promise = BRAND_PROMISE, viewport = "mobile", class
 function PasswordInput({
   value,
   onChange,
-  invalid,
+  error,
   signUp,
 }: {
   value: string;
   onChange: (v: string) => void;
-  invalid: boolean;
+  error?: string;
   signUp: boolean;
 }) {
   const [visible, setVisible] = useState(false);
   return (
-    <View className="relative justify-center">
+    <View className="relative -my-1 min-h-12 justify-center">
       <Input
         type={visible ? "text" : "password"}
         value={value}
@@ -79,8 +79,9 @@ function PasswordInput({
         autoComplete={signUp ? "new-password" : "current-password"}
         autoCapitalize="none"
         placeholder={signUp ? "At least 8 characters" : "••••••••"}
-        aria-invalid={invalid || undefined}
-        className="h-12 pr-12"
+        aria-label={error ? `Password. ${error}` : "Password"}
+        aria-invalid={Boolean(error) || undefined}
+        className="pr-12"
       />
       <Pressable
         role="button"
@@ -142,6 +143,7 @@ function EmailForm({
               onValueChange={setName}
               autoComplete="name"
               placeholder="Full name"
+              aria-label={errors.name ? `Name. ${errors.name}` : "Name"}
               aria-invalid={Boolean(errors.name) || undefined}
             />
             {errors.name ? <FieldError>{errors.name}</FieldError> : null}
@@ -155,19 +157,20 @@ function EmailForm({
             type="email"
             autoComplete="email"
             placeholder="name@email.com"
+            aria-label={errors.email ? `Email. ${errors.email}` : "Email"}
             aria-invalid={Boolean(errors.email) || undefined}
           />
           {errors.email ? <FieldError>{errors.email}</FieldError> : null}
         </Field>
         <Field data-invalid={Boolean(errors.password) || undefined}>
           <FieldLabel>Password</FieldLabel>
-          <PasswordInput value={password} onChange={setPassword} invalid={Boolean(errors.password)} signUp={signUp} />
+          <PasswordInput value={password} onChange={setPassword} error={errors.password} signUp={signUp} />
           {errors.password ? <FieldError>{errors.password}</FieldError> : null}
         </Field>
       </FieldGroup>
       <View className="flex-col gap-3">
         {error ? (
-          <Text role="alert" className="text-destructive">
+          <Text role="alert" accessibilityLiveRegion="polite" className="text-destructive">
             {error}
           </Text>
         ) : null}
@@ -303,13 +306,13 @@ export function ResetPasswordForm({
       {view === "new-password" ? (
         <Field data-invalid={Boolean(fieldError) || undefined}>
           <FieldLabel>New password</FieldLabel>
-          <PasswordInput value={password} onChange={setPassword} invalid={Boolean(fieldError)} signUp />
+          <PasswordInput value={password} onChange={setPassword} error={fieldError} signUp />
           {fieldError ? <FieldError>{fieldError}</FieldError> : null}
         </Field>
       ) : null}
       <View className="flex-col gap-3">
         {error ? (
-          <Text role="alert" className="text-destructive">
+          <Text role="alert" accessibilityLiveRegion="polite" className="text-destructive">
             {error}
           </Text>
         ) : null}

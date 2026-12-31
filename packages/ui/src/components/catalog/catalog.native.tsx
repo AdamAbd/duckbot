@@ -192,7 +192,7 @@ export function Catalog({
         )}
       </ScrollView>
       <View className="flex-row items-center gap-2 px-4 pt-2 pb-4">
-        <InputGroup className="h-11 flex-1 rounded-full">
+        <InputGroup className="h-11 flex-1 rounded-full bg-track">
           <InputGroupAddon>
             <Icon as={Search} className="text-muted-foreground" />
           </InputGroupAddon>

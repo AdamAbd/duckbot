@@ -6,6 +6,7 @@ export interface GallerySection {
   title: string;
   /** Full-screen demos (shell, settings, auth) render without the padded column. */
   bare?: boolean;
+  footer?: ReactNode;
   render: () => ReactNode;
 }
 

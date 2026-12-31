@@ -48,6 +48,8 @@ it("shows Desk, Chats, Tasks, and Routines, and only the active tab has a name",
   const tabs = () => screen.getAllByRole("tab");
   expect(tabs().map((t) => t.getAttribute("aria-label"))).toEqual(["Desk", "Chats", "Tasks", "Routines"]);
   expect(tabs().map((t) => t.textContent)).toEqual(["", "Chats", "", ""]);
+  expect(screen.getByText("Chats").className).toContain("text-sm");
+  expect(screen.getByText("Chats").className).toContain("font-semibold");
   expect(tabs().map((t) => t.getAttribute("aria-selected"))).toEqual(["false", "true", "false", "false"]);
   for (const tab of tabs()) fireEvent.click(tab);
   expect(go.mock.calls.flat()).toEqual(["desk", "chats", "tasks", "routines"]);
@@ -99,6 +101,7 @@ it.each([
       </PageContent>
     </AppShell>,
   );
+  expect(screen.getByTestId("keyboard").parentElement!.style.paddingBottom).toBe("0px");
   const place = screen.getByRole("tablist").parentElement!.parentElement!;
   expect(parseInt(place.style.paddingBottom)).toBe(bottom + 6);
   // The space after the last item: the tab bar (52) and all below it.
@@ -118,6 +121,9 @@ it("the keyboard does not move the tab bar, and a page with a Composer has no ta
   rerender(page(<textarea aria-label="Message" />));
   expect(within(screen.getByTestId("keyboard")).getByLabelText("Message")).toBeTruthy();
   expect(screen.queryByRole("tablist")).toBeNull();
+  const frame = screen.getByTestId("keyboard").parentElement!;
+  expect(frame.style.paddingTop).toBe("24px");
+  expect(frame.style.paddingBottom).toBe("24px");
 });
 
 /** The number of a Tailwind size class (`h-11` is 44). */

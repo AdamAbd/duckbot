@@ -19,7 +19,7 @@ export function AppLogo({ app, size = 16, label, className }: AppLogoProps) {
       className={cn("shrink-0", className)}
       style={{ width: size, height: size }}
     >
-      {app === "github" ? (
+      {app === "github" || app === "openai" ? (
         <ThemedLogo
           className="text-foreground"
           xml={svgXml(LOGO_SRC[app]).replace('fill="black"', 'fill="currentColor"')}

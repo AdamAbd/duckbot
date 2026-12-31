@@ -28,7 +28,7 @@ function DrawerContent({ className, children, dismissable = true }: BoxProps & {
 }
 // Bottom drawer header is centred (web: `group-data-[vaul-drawer-direction=bottom]:text-center`).
 const DrawerHeader = createBox("items-center gap-0.5 p-4", "text-center");
-const DrawerFooter = createBox("mt-auto gap-2 p-4");
+const DrawerFooter = createBox("mt-auto gap-2 px-4 pt-4 pb-4");
 const Title = createText("text-base font-medium");
 function DrawerTitle(props: BoxProps) {
   return <Title role="heading" {...props} />;

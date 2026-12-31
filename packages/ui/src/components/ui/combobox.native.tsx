@@ -3,6 +3,7 @@ import * as React from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { AnchorContent, AnchorRoot, useAnchor, type AnchorContentProps } from "../../lib/rn-popover";
 import { COLOR, Text, call, isInvalid, cn, createBox, textChildren, type BoxProps } from "../../lib/rn";
+import { FieldInput, FieldTarget, fieldFace } from "./field-target.native";
 
 interface ComboState {
   items: readonly unknown[];
@@ -107,43 +108,45 @@ function ComboboxInput({
   const invalid = isInvalid(props);
   const current = !ctx.multiple && ctx.selected[0] !== undefined ? ctx.label(ctx.selected[0]) : "";
   return (
-    <View
-      ref={inContent ? undefined : anchor.triggerRef}
-      collapsable={false}
-      className={cn(
-        "h-10 flex-row items-center rounded-surface border border-input bg-card pl-2.5 pr-1",
-        anchor.open && "border-ring",
-        invalid && "border-destructive",
-        disabled && "opacity-50",
-        className,
-      )}
-    >
-      <TextInput
-        editable={!disabled}
-        value={anchor.open ? ctx.query : current || ctx.query}
-        placeholder={placeholder}
-        placeholderTextColor={COLOR.mutedForeground}
-        aria-label={typeof props["aria-label"] === "string" ? props["aria-label"] : undefined}
-        onFocus={inContent ? undefined : () => anchor.setOpen(true)}
-        onChangeText={(q) => {
-          ctx.setQuery(q);
-          if (!anchor.open) anchor.setOpen(true);
-        }}
-        hitSlop={5}
-        className="h-full flex-1 py-0 font-sans text-[14px] text-foreground"
-      />
-      {showTrigger ? (
-        <Pressable
-          disabled={Boolean(disabled)}
-          hitSlop={12}
-          onPress={() => anchor.setOpen(!anchor.open)}
-          className="size-6 items-center justify-center active:opacity-50"
-        >
-          <ChevronDown size={16} color={COLOR.mutedForeground} />
-        </Pressable>
-      ) : null}
-      {children}
-    </View>
+    <FieldTarget className={className} disabled={Boolean(disabled)}>
+      <View
+        ref={inContent ? undefined : anchor.triggerRef}
+        collapsable={false}
+        className={cn(
+          "h-10 flex-row items-center rounded-surface border border-input bg-card pl-2.5 pr-1",
+          anchor.open && "border-ring",
+          invalid && "border-destructive",
+          disabled && "opacity-50",
+          fieldFace(className),
+        )}
+      >
+        <FieldInput
+          editable={!disabled}
+          value={anchor.open ? ctx.query : current || ctx.query}
+          placeholder={placeholder}
+          placeholderTextColor={COLOR.mutedForeground}
+          aria-label={typeof props["aria-label"] === "string" ? props["aria-label"] : undefined}
+          onFocus={inContent ? undefined : () => anchor.setOpen(true)}
+          onChangeText={(q) => {
+            ctx.setQuery(q);
+            if (!anchor.open) anchor.setOpen(true);
+          }}
+          hitSlop={5}
+          className="h-full flex-1 py-0 font-sans text-[14px] text-foreground"
+        />
+        {showTrigger ? (
+          <Pressable
+            disabled={Boolean(disabled)}
+            hitSlop={12}
+            onPress={() => anchor.setOpen(!anchor.open)}
+            className="size-6 items-center justify-center active:opacity-50"
+          >
+            <ChevronDown size={16} color={COLOR.mutedForeground} />
+          </Pressable>
+        ) : null}
+        {children}
+      </View>
+    </FieldTarget>
   );
 }
 
@@ -227,7 +230,7 @@ function ComboboxItem({ className, children, value, disabled }: BoxProps & { val
         if (!ctx.multiple) anchor.setOpen(false);
       }}
       className={cn(
-        "min-h-9 w-full flex-row items-center gap-2 rounded-control py-1 pl-1.5 pr-8 active:bg-accent",
+        "min-h-12 w-full flex-row items-center gap-2 rounded-control py-1 pl-1.5 pr-8 active:bg-accent",
         className,
       )}
     >

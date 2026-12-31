@@ -38,8 +38,8 @@ export function WelcomeScreen({ auth }: { auth: AuthController }) {
       />
       <Drawer open={open} onOpenChange={setOpen}>
         <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle>
+          <DrawerHeader className="items-start">
+            <DrawerTitle className="text-left font-semibold">
               {auth.mode === "sign-up" ? "Create your Duck Bot account" : "Sign in to Duck Bot"}
             </DrawerTitle>
           </DrawerHeader>

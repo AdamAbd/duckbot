@@ -26,6 +26,7 @@ export function RequestSecretCard({
   className,
 }: RequestSecretCardProps) {
   const form = useRequestSecret({ onSave, onCancel, check, status, message });
+  const valueLabel = extraField ? placeholder : title;
   if (status === "saved") {
     return (
       <ThreadCard
@@ -64,14 +65,18 @@ export function RequestSecretCard({
               autoComplete="off"
               autoCorrect={false}
               autoCapitalize="none"
-              aria-label={extraField.label}
+              aria-label={form.extraError ? `${extraField.label}. ${form.extraError}` : extraField.label}
               placeholder={extraField.label}
               value={form.extra}
               onValueChange={form.changeExtra}
               disabled={form.busy}
               aria-invalid={form.extraError ? true : undefined}
             />
-            {form.extraError ? <Text className="text-destructive">{form.extraError}</Text> : null}
+            {form.extraError ? (
+              <Text role="alert" className="text-destructive">
+                {form.extraError}
+              </Text>
+            ) : null}
           </View>
         ) : null}
         <View className="min-w-48 flex-1 flex-col gap-1.5">
@@ -79,7 +84,7 @@ export function RequestSecretCard({
             type="password"
             autoComplete="off"
             autoCorrect={false}
-            aria-label={extraField ? placeholder : title}
+            aria-label={form.valueError ? `${valueLabel}. ${form.valueError}` : valueLabel}
             placeholder={placeholder}
             value={form.value}
             onValueChange={form.changeValue}
@@ -87,7 +92,11 @@ export function RequestSecretCard({
             disabled={form.busy}
             aria-invalid={form.valueInvalid ? true : undefined}
           />
-          {form.valueError ? <Text className="text-destructive">{form.valueError}</Text> : null}
+          {form.valueError ? (
+            <Text role="alert" className="text-destructive">
+              {form.valueError}
+            </Text>
+          ) : null}
         </View>
         <Button
           onPress={form.submit}
