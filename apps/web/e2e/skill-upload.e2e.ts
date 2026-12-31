@@ -111,7 +111,9 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])(
           await click("Find Skills");
           await until(surface, `!!document.querySelector("button[aria-label^='Review skills/']")`);
           if (width === 390) {
-            expect(await surface.js('document.querySelector("[data-testid=settings] h2")?.textContent')).toBe("acme/skills");
+            expect(await surface.js('document.querySelector("[data-testid=settings] h2")?.textContent')).toBe(
+              "acme/skills",
+            );
             expect(await surface.js('document.body.innerText.includes("Skills in acme/skills")')).toBe(false);
           } else await until(surface, 'document.body.innerText.includes("Skills in acme/skills")');
           await capture("repository-search");
