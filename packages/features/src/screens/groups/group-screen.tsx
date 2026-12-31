@@ -13,7 +13,6 @@ import {
   ChatTurn,
   GroupBar,
   MessageList,
-  PLATFORM,
   MessageSelection,
   RoundLimit,
   Spinner,
@@ -250,7 +249,6 @@ function GroupThread({
     id: m.id,
     node: <ChatTurn>{renderMessage(m)}</ChatTurn>,
   }));
-  const mobile = (PLATFORM as string) === "native";
   const groupBar = (
     <GroupBar
       characters={group.members.map((m) => m.character)}
@@ -258,7 +256,7 @@ function GroupThread({
       round={`Round ${state.round.count} of ${state.round.limit}`}
     />
   );
-  if (mobile) items.unshift({ id: "group-members", node: groupBar });
+  items.unshift({ id: "group-members", node: groupBar });
   if (state.roundLimitReached && !group.archived)
     items.push({
       id: "round-limit",
@@ -293,7 +291,6 @@ function GroupThread({
   return (
     <Box className="flex min-h-0 flex-1 flex-col">
       {notice}
-      {!mobile ? <Box className="mx-auto w-full max-w-chat-column px-4 pt-3">{groupBar}</Box> : null}
       <MessageSelection actions={SELECTION_ACTIONS}>
         <MessageList items={items} label={lead ? `${group.name}, led by ${lead.name}` : group.name} handleRef={list} />
       </MessageSelection>

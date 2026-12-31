@@ -255,3 +255,10 @@ describe("Who replies", () => {
     expect(screen.queryByText("The server refused it")).toBeNull();
   });
 });
+
+it("keeps the Group members and round counter in the conversation scroll area", async () => {
+  await openMenu("Group");
+  const conversation = screen.getByLabelText(`Launch team, led by ${BOT.name}`);
+  expect(within(conversation).getByText("Round 6 of 6")).toBeTruthy();
+  expect(within(conversation).getByText(`You, ${BOT.name} (lead)`)).toBeTruthy();
+});
