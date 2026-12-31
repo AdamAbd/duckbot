@@ -2,6 +2,7 @@ import { KeyHelp } from "../settings/key-guide";
 import { ACCOUNT_ID_ERROR, CloudflareAccountId, SaveSecretInput } from "@duckbot/domain";
 import { ApiError, useCancelSecretRequest, useSaveSecret, useSecretRequest } from "@duckbot/data";
 import {
+  Box,
   Item,
   ItemContent,
   ItemDescription,
@@ -102,7 +103,11 @@ export function SecretRequestBlock({
   const failed = save.isError ? save.error : cancel.isError ? cancel.error : null;
   return (
     <>
-      {service ? <KeyHelp service={service} /> : null}
+      {service ? (
+        <Box className="min-h-12 items-start justify-center">
+          <KeyHelp service={service} />
+        </Box>
+      ) : null}
       <RequestSecretCard
         meta={meta}
         title={title ?? `Add ${req.name}`}
