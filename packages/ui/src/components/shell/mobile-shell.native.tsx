@@ -51,15 +51,15 @@ export function MobileTabBar({ active, onNavigate, deskCount = 0, onSearch }: Mo
               onPress={() => onNavigate?.(id)}
               className={cn(
                 "h-11 min-w-12 flex-row items-center justify-center gap-2 rounded-full active:bg-accent",
-                selected ? "w-27 shrink bg-accent px-2" : "flex-1",
+                selected ? "min-w-27 shrink bg-accent px-2" : "flex-1",
               )}
             >
               <View>
                 <Icon as={icon} className={cn("size-5", !selected && "text-muted-foreground")} />
-                {count ? <CountBadge count={count} className="absolute -top-2 left-2.75 h-4 min-w-4 px-1" /> : null}
+                {count ? <CountBadge count={count} className="absolute -top-2 left-2.75 min-h-4 min-w-4 px-1" /> : null}
               </View>
               {selected ? (
-                <Text numberOfLines={1} adjustsFontSizeToFit className="shrink font-semibold">
+                <Text numberOfLines={1} className="shrink text-sm leading-[18px] font-semibold">
                   {label}
                 </Text>
               ) : null}
@@ -110,7 +110,9 @@ export function MobileCreateMenu({ onNew, onConnectApps }: MobileCreateMenuProps
         <View className="h-px bg-border" />
         <DropdownMenuItem className={CREATE_ROW} onSelect={onConnectApps}>
           <Icon as={Blocks} className="size-5" />
-          <Text className="min-w-0 flex-1 font-semibold">Connect apps</Text>
+          <View className="min-w-0 flex-1 items-start">
+            <Text className="font-semibold">Connect apps</Text>
+          </View>
           <View className="flex-row items-center gap-2.25">
             {APPS.map((app) => (
               <AppLogo key={app} app={app} />

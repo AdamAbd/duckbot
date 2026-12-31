@@ -48,6 +48,8 @@ it("shows Desk, Chats, Tasks, and Routines, and only the active tab has a name",
   const tabs = () => screen.getAllByRole("tab");
   expect(tabs().map((t) => t.getAttribute("aria-label"))).toEqual(["Desk", "Chats", "Tasks", "Routines"]);
   expect(tabs().map((t) => t.textContent)).toEqual(["", "Chats", "", ""]);
+  expect(screen.getByText("Chats").className).toContain("text-sm");
+  expect(screen.getByText("Chats").className).toContain("font-semibold");
   expect(tabs().map((t) => t.getAttribute("aria-selected"))).toEqual(["false", "true", "false", "false"]);
   for (const tab of tabs()) fireEvent.click(tab);
   expect(go.mock.calls.flat()).toEqual(["desk", "chats", "tasks", "routines"]);
