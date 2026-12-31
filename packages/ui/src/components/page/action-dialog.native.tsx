@@ -47,7 +47,7 @@ export function ActionDialog({
         <DrawerHeader className="items-start gap-1">
           <View className="flex-row items-center gap-2">
             {media}
-            <DrawerTitle className="shrink text-left">{title}</DrawerTitle>
+            <DrawerTitle className="shrink text-left font-semibold">{title}</DrawerTitle>
           </View>
           {description ? <DrawerDescription className="text-left">{description}</DrawerDescription> : null}
         </DrawerHeader>

@@ -169,6 +169,7 @@ function ShareDialog({
   };
   return (
     <ActionDialog
+      wide
       open
       onOpenChange={(next) => {
         if (!next) cancel();

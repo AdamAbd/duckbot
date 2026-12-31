@@ -33,6 +33,7 @@ export function CopyRow({ bot, open }: { bot: Bot; open: () => void }) {
       </Box>
       {review ? (
         <ActionDialog
+          wide
           open
           onOpenChange={(next) => {
             if (!next) close();

@@ -144,6 +144,7 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
       </Text>
       {narrow && !bottom ? button : null}
       <ActionDialog
+        wide
         open={open}
         onOpenChange={setOpen}
         title={"Add " + bot.name + "?"}
