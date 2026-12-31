@@ -32,7 +32,7 @@ export function BotPanel({
             ) : (
               <DuckAvatar character={character} size={32} />
             )}
-            <h2 className="min-w-0 flex-1 truncate text-base font-medium">{drillIn ? drillIn.title : bot}</h2>
+            <h2 className="min-w-0 flex-1 truncate text-base font-semibold">{drillIn ? drillIn.title : bot}</h2>
             {onClose ? (
               <Button variant="ghost" size="icon-sm" aria-label="Close" className="-mr-1.5" onClick={onClose}>
                 <X />

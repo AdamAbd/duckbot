@@ -154,6 +154,23 @@ afterAll(() => {
 });
 
 describe("the sidebar", () => {
+  it("checks the Account and Bot Panel typography", () => {
+    const styles = (selector: string) =>
+      a.js(
+        `(() => {const s=getComputedStyle(document.querySelector('${selector}'));return [s.fontSize,s.fontWeight]})()`,
+      );
+    go("/desk?settings=account", text("Add sender"));
+    expect.soft(styles("[role=dialog] h2")).toEqual(["16px", "600"]);
+    expect.soft(styles("[role=dialog] [aria-current=page]")).toEqual(["14px", "600"]);
+    expect.soft(styles("[role=dialog] [data-slot=avatar-fallback]")).toEqual(["24px", "500"]);
+    go("/chat/research-bot?panel=profile", `!!document.querySelector("#bot-instructions")`);
+    expect.soft(styles("[data-testid=bot-panel] h2")).toEqual(["16px", "600"]);
+    a.viewport(390, 844);
+    go("/chat/research-bot?panel=profile", `!!document.querySelector("#bot-instructions")`);
+    expect.soft(styles("#bot-name")).toEqual(["14px", "400"]);
+    expect.soft(styles("#bot-instructions")).toEqual(["14px", "400"]);
+    a.viewport(1440, 900);
+  });
   it("opens each destination, and Chat returns to the last conversation with its draft", () => {
     go("/channels/pricing-desk", text("Pro plan"));
     expect(a.js<number>(`document.querySelector('[data-slot="app-sidebar"]').getBoundingClientRect().width`)).toBe(300);

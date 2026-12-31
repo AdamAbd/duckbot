@@ -163,7 +163,8 @@ function Tabs({
                 onClick={() => onTabChange(t.value)}
                 className={cn(
                   "flex h-9 shrink-0 items-center gap-2 focus-line rounded-control border border-transparent px-2 text-left text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent",
-                  active && "border-border bg-raised shadow-solid-raised hover:bg-raised",
+                  active &&
+                    "border-border bg-raised font-semibold text-sidebar-accent-foreground shadow-solid-raised hover:bg-raised",
                 )}
               >
                 {t.icon}
@@ -379,7 +380,7 @@ export function SettingsModal({
                   <ChevronLeft />
                 </Button>
               ) : null}
-              <DialogTitle className="min-w-0 flex-1 truncate max-md:text-center">
+              <DialogTitle className="min-w-0 flex-1 truncate font-semibold max-md:text-center">
                 {title ?? current?.label ?? "Settings"}
               </DialogTitle>
               {action ? (
