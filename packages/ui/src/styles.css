@@ -294,3 +294,8 @@
     background-color: ButtonText;
   }
 }
+
+/* Search tracks keep the keyboard focus ring without the Input border. */
+[data-slot="input-group"].bg-track:has(> input[type="search"]) {
+  border-width: 0;
+}

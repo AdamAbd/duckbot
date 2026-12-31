@@ -273,3 +273,14 @@ it("phone: the picker is a sheet, and the User can scroll to the last Model and 
   b.js(`(${last}.click(), true)`);
   await expect.poll(async () => (await main())?.model.model, { timeout: 15_000 }).toBe(MANY.at(-1));
 });
+
+it("keeps both narrow Model searches on a borderless gray track", () => {
+  b.viewport(390, 844);
+  for (const page of ["", "&provider=google"]) {
+    b.open(`${servers.webUrl}/chat/${BOT}?settings=models${page}`);
+    b.waitFor(`!!document.querySelector('${SEARCH}')`, 60_000);
+    const field = `document.querySelector('${SEARCH}').closest('[data-slot="input-group"]')`;
+    expect.soft(b.js(`getComputedStyle(${field}).borderTopWidth`), page).toBe("0px");
+    expect.soft(b.js(`getComputedStyle(${field}).backgroundColor`), page).toBe("rgb(231, 231, 228)");
+  }
+});
