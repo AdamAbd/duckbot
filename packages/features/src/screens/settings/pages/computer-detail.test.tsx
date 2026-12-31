@@ -199,6 +199,7 @@ it("previews all eight named colors and allows a shared color", async () => {
   const { href, editComputer } = open("&desktop=dsk_1");
   fireEvent.click(await screen.findByRole("button", { name: "Name and color" }));
   expect(href.current).toContain("edit=name");
+  expect(screen.getByText("No other computer uses this color.")).toBeTruthy();
   for (const name of ["Violet", "Cyan", "Orange", "Green", "Pink", "Yellow", "Blue", "Gray"]) {
     expect(screen.getByRole("button", { name, pressed: name === "Violet" })).toBeTruthy();
   }
@@ -289,11 +290,14 @@ it("adds only installed Coding Agents that a cloud Computer supports", async () 
 it("keeps an inherited Main model after Stop until the User selects a replacement", async () => {
   const { computerAction, href } = open("&desktop=dsk_1", "online", false, true);
   fireEvent.click(await screen.findByRole("button", { name: "Codex details" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Remove from Duck Bot" }));
-  expect(await screen.findByText("A Run started. Stop it first, then remove Codex.")).toBeTruthy();
-  const stop = screen.getByRole("button", { name: "Stop the Run" });
-  expect(stop.dataset["variant"]).toBe("default");
+  expect((await screen.findByRole("button", { name: "Stop the Run to remove it" })).hasAttribute("disabled")).toBe(
+    true,
+  );
+  expect(screen.getByText("If you turn it off, this Run finishes.")).toBeTruthy();
+  const stop = within(screen.getAllByRole("dialog").at(-1)!).getByRole("button", { name: "Stop" });
+
   fireEvent.click(stop);
+  fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
   expect(await screen.findByText("Choose another Main model for each Bot first.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   fireEvent.click(screen.getByText("Uses it as Main model"));
@@ -304,8 +308,10 @@ it("keeps an inherited Main model after Stop until the User selects a replacemen
 it("keeps a separate Stop action for each Run when removal is blocked", async () => {
   const { stopCodingRun, computerAction } = open("&desktop=dsk_1", "online", false, true, true);
   fireEvent.click(await screen.findByRole("button", { name: "Codex details" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Remove from Duck Bot" }));
-  const buttons = await screen.findAllByRole("button", { name: "Stop the Run" });
+  expect((await screen.findByRole("button", { name: "Stop the Run to remove it" })).hasAttribute("disabled")).toBe(
+    true,
+  );
+  const buttons = within(screen.getAllByRole("dialog").at(-1)!).getAllByRole("button", { name: "Stop" });
   expect(buttons).toHaveLength(2);
   fireEvent.click(buttons[1]!);
   await waitFor(() => expect(stopCodingRun).toHaveBeenCalledExactlyOnceWith(BOT.slug, "run_3"));
