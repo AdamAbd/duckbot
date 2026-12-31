@@ -8,13 +8,29 @@ import {
   type AdminSkill,
   type ActionClass,
 } from "@duckbot/domain";
-import { ActionDialog, Button, Card, Input } from "@duckbot/ui";
+import { skillDate } from "../skill-date";
+import {
+  ActionDialog,
+  Button,
+  Card,
+  Input,
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@duckbot/ui";
 import { ChevronLeft, TriangleAlert } from "lucide-react";
 
 import { SkillChanges } from "./skill-changes.web";
 import { TurnOff } from "./turn-off.web";
 
-const select = "h-10 rounded-full border bg-card px-3 font-normal";
+const results = [
+  ["none", "Select result", "bg-muted-foreground"],
+  ["pass", "Passed", "bg-green-500"],
+  ["warn", "Warning", "bg-warning"],
+  ["fail", "Failed", "bg-destructive"],
+] as const;
 const field = "grid gap-1.5 font-medium";
 const input = "rounded-full font-normal";
 
@@ -237,11 +253,18 @@ export function SkillEditor({
           <div className="grid grid-cols-2 gap-3">
             <label className={field}>
               Topic
-              <select className={select} name="topic" defaultValue={entry.topic}>
-                {SKILL_TOPICS.map((topic) => (
-                  <option key={topic}>{topic}</option>
-                ))}
-              </select>
+              <Select name="topic" defaultValue={entry.topic}>
+                <SelectTrigger aria-label="Topic" className="w-full font-normal">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SKILL_TOPICS.map((topic) => (
+                    <SelectItem key={topic} value={topic}>
+                      {topic}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             <label className={field}>
               Place
@@ -251,13 +274,15 @@ export function SkillEditor({
           <label className={field}>
             Installs on skills.sh
             <Input className={input} name="installs" type="number" min={0} required defaultValue={entry.installs} />
-            <span className="text-xs font-normal text-muted-foreground">Last entry · {entry.installsAt}</span>
+            <span className="text-xs font-normal text-muted-foreground">
+              Last entry · {skillDate(entry.installsAt)}
+            </span>
           </label>
           <label className={field}>
             GitHub stars
             <Input className={input} name="stars" type="number" min={0} defaultValue={entry.stars ?? ""} />
             {entry.starsAt ? (
-              <span className="text-xs font-normal text-muted-foreground">Last entry · {entry.starsAt}</span>
+              <span className="text-xs font-normal text-muted-foreground">Last entry · {skillDate(entry.starsAt)}</span>
             ) : null}
           </label>
         </Card>
@@ -281,30 +306,31 @@ export function SkillEditor({
                   <label className="flex items-center justify-between gap-2">
                     <span>
                       {name}
-                      {saved ? <span className="block text-xs text-muted-foreground">{saved.date}</span> : null}
+                      {saved ? (
+                        <span className="block text-xs text-muted-foreground">{skillDate(saved.date)}</span>
+                      ) : null}
                     </span>
-                    <select
-                      aria-label={name}
-                      className={
-                        select +
-                        " h-9 " +
-                        (current?.result === "fail"
-                          ? "text-destructive"
-                          : current?.result === "warn"
-                            ? "text-warning"
-                            : "")
-                      }
-                      value={current?.result ?? ""}
-                      onChange={(event) => {
-                        const result = event.target.value as Result["result"] | "";
-                        setChecks(result ? [...other, { name, result }] : other);
+                    <Select
+                      value={current?.result ?? "none"}
+                      onValueChange={(value) => {
+                        const result = results.find(([id]) => id === value)?.[0];
+                        setChecks(result && result !== "none" ? [...other, { name, result }] : other);
                       }}
                     >
-                      <option value="">Select result</option>
-                      <option value="pass">Passed</option>
-                      <option value="warn">Warning</option>
-                      <option value="fail">Failed</option>
-                    </select>
+                      <SelectTrigger size="sm" aria-label={name} className="font-normal">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {results.map(([id, label, color]) => (
+                          <SelectItem key={id} value={id}>
+                            <span className="flex items-center gap-2">
+                              {id !== "none" ? <span aria-hidden className={"size-2 rounded-full " + color} /> : null}
+                              {label}
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </label>
                   {current && current.result !== "pass" ? (
                     <Input

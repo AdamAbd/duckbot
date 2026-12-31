@@ -88,8 +88,15 @@ it("warns when a live Skill loses a result and still saves the remaining checks"
   );
   fireEvent.click(await screen.findByRole("button", { name: "Demo" }));
   expect(screen.queryByRole("alert")).toBeNull();
-  fireEvent.change(screen.getByRole("combobox", { name: "Snyk" }), { target: { value: "" } });
-  expect(screen.getByRole("alert").textContent).toContain("No result from Snyk");
+  expect(screen.getAllByText("30 Dec 2026")).toHaveLength(3);
+  const control = screen.getByRole("combobox", { name: "Snyk" });
+  fireEvent.mouseDown(control);
+  fireEvent.click(control);
+  const option = await screen.findByRole("option", { name: "Select result" });
+  fireEvent.pointerMove(option);
+  fireEvent.mouseMove(option);
+  fireEvent.click(option);
+  expect((await screen.findByRole("alert")).textContent).toContain("No result from Snyk");
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() =>
     expect(call).toHaveBeenCalledWith("changeCatalog", {
@@ -201,7 +208,7 @@ it("shows changed lines and clears old checks for a new Skill version", async ()
   await screen.findByText("What changed");
   expect(screen.getByText(/Remove me/)).toBeTruthy();
   expect(screen.getByText(/Read me/)).toBeTruthy();
-  expect((screen.getByRole("combobox", { name: "Socket" }) as HTMLSelectElement).value).toBe("");
+  expect(screen.getByRole("combobox", { name: "Socket" }).textContent).toContain("Select result");
   expect(call).toHaveBeenCalledWith("changeCatalog", {
     body: { action: "create", repo: live.repo, path: live.path, commitSha: draft.commitSha },
   });
