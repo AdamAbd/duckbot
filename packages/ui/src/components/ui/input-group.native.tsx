@@ -17,6 +17,7 @@ import { FieldInput, FieldTarget, fieldFace } from "./field-target.native";
 import { Button } from "./button.native";
 
 interface GroupState {
+  search: boolean;
   focused: boolean;
   invalid: boolean;
   disabled: boolean;
@@ -26,9 +27,10 @@ const GroupContext = createContext<Dispatch<SetStateAction<GroupState>> | null>(
 /** The line of the group shows the state of the field inside. */
 function useGroupField(props: BoxProps) {
   const set = useContext(GroupContext);
+  const search = props.type === "search";
   const invalid = isInvalid(props);
   const disabled = props.disabled === true;
-  useEffect(() => set?.((s) => ({ ...s, invalid, disabled })), [set, invalid, disabled]);
+  useEffect(() => set?.((s) => ({ ...s, invalid, disabled, search })), [set, invalid, disabled, search]);
   return (focused: boolean, handler: unknown) => (event: unknown) => {
     set?.((s) => ({ ...s, focused }));
     call(handler, event);
@@ -37,7 +39,7 @@ function useGroupField(props: BoxProps) {
 
 /** 40 px input with addons (icons, buttons, text) inside the border. */
 function InputGroup({ className, children }: BoxProps) {
-  const [state, setState] = useState<GroupState>({ focused: false, invalid: false, disabled: false });
+  const [state, setState] = useState<GroupState>({ search: false, focused: false, invalid: false, disabled: false });
   return (
     <FieldTarget className={className} disabled={state.disabled}>
       <GroupContext.Provider value={setState}>
@@ -48,6 +50,7 @@ function InputGroup({ className, children }: BoxProps) {
             state.focused && "border-ring",
             state.invalid && "border-destructive",
             state.disabled && "opacity-50",
+            state.search && !state.invalid && "h-9 rounded-full border-0 bg-track",
             fieldFace(className),
           )}
         >
@@ -114,7 +117,7 @@ function InputGroupInput({
   onChangeText?: unknown;
   type?: string;
 }) {
-  const track = useGroupField({ ...props, disabled });
+  const track = useGroupField({ ...props, type, disabled });
   return (
     <FieldInput
       importantForAutofill={AUTOFILL}

@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 export interface ThreadPanelProps {
   /** Channel name with `#`, for example `#pricing-desk`. */
   channel: string;
+  /** Channel options in the mobile header. */
+  actions?: ReactNode;
   onClose?: () => void;
   /** Opening post, Replies Divider, replies. */
   children: ReactNode;

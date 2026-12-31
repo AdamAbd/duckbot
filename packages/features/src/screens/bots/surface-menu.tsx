@@ -10,6 +10,7 @@ import {
   FieldLabel,
   Icon,
   Input,
+  PLATFORM,
 } from "@duckbot/ui";
 import { Ellipsis } from "lucide-react";
 import { useState } from "react";
@@ -60,8 +61,13 @@ export function SurfaceMenu({
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
-            <Button variant="ghost" size="icon-sm" aria-label={`${kind} options`}>
-              <Icon as={Ellipsis} />
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={(PLATFORM as string) === "native" ? "size-10" : undefined}
+              aria-label={`${kind} options`}
+            >
+              <Icon as={Ellipsis} className={(PLATFORM as string) === "native" ? "size-5" : undefined} />
             </Button>
           }
         />

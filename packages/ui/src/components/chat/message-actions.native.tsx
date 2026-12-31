@@ -112,23 +112,21 @@ export function MessageActions({
   );
 
   return (
-    <View
-      ref={bubble}
-      collapsable={false}
-      className={cn("max-w-full", bot ? "self-start" : "self-end", reactions.length > 0 && "mb-3.25", className)}
-    >
-      <Animated.View {...handlers} style={{ transform: [{ translateX: x }] }}>
-        <Pressable
-          className={rect ? "opacity-0" : undefined}
-          onLongPress={lift}
-          accessibilityActions={[{ name: "longpress", label: "Message actions" }]}
-          onAccessibilityAction={lift}
-        >
-          {children}
-        </Pressable>
-      </Animated.View>
+    <View className={cn("max-w-full", bot ? "self-start" : "self-end", className)}>
+      <View ref={bubble} collapsable={false}>
+        <Animated.View {...handlers} style={{ transform: [{ translateX: x }] }}>
+          <Pressable
+            className={rect ? "opacity-0" : undefined}
+            onLongPress={lift}
+            accessibilityActions={[{ name: "longpress", label: "Message actions" }]}
+            onAccessibilityAction={lift}
+          >
+            {children}
+          </Pressable>
+        </Animated.View>
+      </View>
       {reactions.length > 0 ? (
-        <View className={cn("absolute -bottom-3.25 flex-row gap-1", bot ? "left-3" : "right-3.5")}>
+        <View className={cn("-mt-2.5 flex-row flex-wrap gap-1", bot ? "ml-3 self-start" : "mr-3.5 self-end")}>
           {reactions.map(({ emoji, label, mine, waiting, count }) => (
             <Pressable
               key={mine ? "mine" : emoji}
@@ -138,7 +136,7 @@ export function MessageActions({
               role={mine && picker ? "button" : "img"}
               aria-label={mine && picker ? `${label}. Remove` : label}
               className={cn(
-                "h-5.75 flex-row items-center justify-center gap-1 rounded-full border border-border bg-popover px-2 shadow-solid-raised",
+                "min-h-5.75 flex-row items-center justify-center gap-1 rounded-full border border-border bg-popover px-2 shadow-solid-raised",
                 mine && count && "border-foreground",
                 waiting && "opacity-50",
               )}

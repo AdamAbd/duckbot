@@ -124,10 +124,10 @@ async function pickPictures(from: "photos" | "camera"): Promise<PickedAsset[]> {
           allowsMultipleSelection: true,
         });
   if (picked.canceled) return [];
-  return picked.assets.map(({ uri, fileName, fileSize, mimeType }, i) => ({
+  // Android can report the original size. Measure the exported file after compression.
+  return picked.assets.map(({ uri, fileName, mimeType }, i) => ({
     uri,
     name: fileName ?? `photo-${i + 1}.${uri.split(".").pop() ?? "jpg"}`,
-    size: fileSize,
     mimeType,
   }));
 }

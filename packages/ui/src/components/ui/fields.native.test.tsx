@@ -135,11 +135,22 @@ it("leaves a 48 dp target around the 40 dp input and input group", () => {
 it("keeps the editable search at 44 dp inside a flexible 48 dp target", () => {
   render(
     <InputGroup className="flex-1 h-11">
-      <InputGroupInput placeholder="Search" />
+      <InputGroupInput type="search" placeholder="Search" />
     </InputGroup>,
   );
   const face = screen.getByRole("group");
   expect(face.classList.contains("h-11")).toBe(true);
   expect(face.classList.contains("flex-1")).toBe(false);
   expect(face.closest(".min-h-12")?.classList.contains("flex-1")).toBe(true);
+});
+
+it("renders a search group as a grey pill without an input border", () => {
+  render(
+    <InputGroup>
+      <InputGroupInput type="search" placeholder="Search models" />
+    </InputGroup>,
+  );
+  const group = screen.getByRole("group");
+  expect(group.classList.contains("bg-track")).toBe(true);
+  expect(group.classList.contains("border")).toBe(false);
 });

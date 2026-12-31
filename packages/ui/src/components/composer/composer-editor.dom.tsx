@@ -132,12 +132,12 @@ html, body { margin: 0; padding: 0; background: transparent; width: 100%; overfl
 * { box-sizing: border-box; }
 #db-root { width: 100%; min-height: ${MIN_HEIGHT}px; display: flex; align-items: center; }
 #db-root > div { width: 100%; }
-.tiptap { position: relative; outline: none; max-height: ${MAX_HEIGHT}px; overflow-y: auto; padding: 10px 4px;
+.tiptap { position: relative; outline: none; max-height: ${MAX_HEIGHT}px; overflow-y: auto; padding: 10px 0;
   font: 400 14px/20px "Geist Variable", Geist, system-ui, sans-serif; color: ${t.foreground}; word-break: break-word; caret-color: ${t.foreground}; }
 .tiptap p { margin: 0; }
 /* One-line placeholder. Absolute (not float + height 0): with overflow hidden for the ellipsis, a 0 px
    float clips the text away (seen on device). */
-.tiptap p.is-editor-empty:first-child::before { content: attr(data-placeholder); position: absolute; left: 4px; right: 4px;
+.tiptap p.is-editor-empty:first-child::before { content: attr(data-placeholder); position: absolute; left: 0; right: 0;
   pointer-events: none; color: ${t.mutedForeground}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tiptap code { font-family: "Geist Mono Variable", GeistMono, ui-monospace, monospace; font-size: 0.875em; border-radius: 4px; background: ${t.muted}; padding: 0 0.25em; }
 .tiptap pre { font-family: "Geist Mono Variable", GeistMono, ui-monospace, monospace; border-radius: 12px; background: ${t.muted}; padding: 8px 12px; margin: 4px 0; white-space: pre-wrap; }
