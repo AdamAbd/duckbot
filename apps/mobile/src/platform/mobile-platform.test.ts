@@ -70,6 +70,8 @@ describe("createMobilePlatform.pickChatFiles", () => {
 
   beforeEach(() => {
     mocks.getDocumentAsync.mockReset();
+    mocks.launchCameraAsync.mockReset();
+    mocks.requestCameraPermissionsAsync.mockReset();
     mocks.getInfoAsync.mockReset();
   });
 
@@ -161,12 +163,27 @@ describe("createMobilePlatform.pickChatFiles", () => {
         { uri: "file:///cache/b.png", fileName: null, fileSize: 20, mimeType: "image/png" },
       ],
     });
+    mocks.getInfoAsync
+      .mockResolvedValueOnce({ exists: true, size: 10 })
+      .mockResolvedValueOnce({ exists: true, size: 20 });
     const files = await createMobilePlatform().pickChatFiles!("photos");
     expect(files).toMatchObject([
       { name: "beach.jpg", size: 10, type: "image/jpeg", previewUri: "file:///cache/a.jpg" },
       { name: "photo-2.png", size: 20, type: "image/png" },
     ]);
     expect(mocks.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+  });
+
+  it.each(["camera", "photos"] as const)("uses the exported image size for %s", async (from) => {
+    mocks.requestCameraPermissionsAsync.mockResolvedValue({ granted: true });
+    const pick = from === "camera" ? mocks.launchCameraAsync : mocks.launchImageLibraryAsync;
+    pick.mockResolvedValue({
+      canceled: false,
+      assets: [{ uri: "file:///cache/export.png", fileName: "duck.png", fileSize: 67083, mimeType: "image/png" }],
+    });
+    mocks.getInfoAsync.mockResolvedValue({ exists: true, size: 67185 });
+    const files = await createMobilePlatform().pickChatFiles!(from);
+    expect(files[0]?.size).toBe(67185);
   });
 
   it("tells when the User refuses the camera, and does not open it", async () => {
