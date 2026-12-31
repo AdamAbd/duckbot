@@ -420,3 +420,14 @@ describe("the start of Desktop", () => {
     expect(window.location.hash).toBe("#/desk?type=usage-warning#top");
   });
 });
+
+it.each(["Macintosh", "Linux", "Windows"])("offers only supported server choices on %s", async (os) => {
+  const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (" + os + ")");
+  try {
+    start(null);
+    await screen.findByRole("button", { name: "Sign in" });
+    expect(!!screen.queryByText("Use your own server")).toBe(os !== "Windows");
+  } finally {
+    agent.mockRestore();
+  }
+});
