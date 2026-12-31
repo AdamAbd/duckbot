@@ -76,3 +76,21 @@ it("tells an iOS screen reader about the new label", async () => {
   platform.OS = "android";
   expect(announce).toHaveBeenCalledWith("Saving…");
 });
+
+it("fades a still Loading icon when the User reduces motion", async () => {
+  const { Animated } = await import("react-native");
+  const timing = vi.spyOn(Animated, "timing");
+  try {
+    await act(async () => {
+      render(
+        <Button loading loadingLabel="Saving…">
+          Save
+        </Button>,
+      );
+    });
+    expect(screen.getByRole("progressbar").querySelector("svg")).toBeTruthy();
+    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 1 }));
+  } finally {
+    timing.mockRestore();
+  }
+});

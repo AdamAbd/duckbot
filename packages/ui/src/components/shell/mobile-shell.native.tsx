@@ -51,15 +51,15 @@ export function MobileTabBar({ active, onNavigate, deskCount = 0, onSearch }: Mo
               onPress={() => onNavigate?.(id)}
               className={cn(
                 "h-11 min-w-12 flex-row items-center justify-center gap-2 rounded-full active:bg-accent",
-                selected ? "w-27 shrink bg-accent px-2" : "flex-1",
+                selected ? "min-w-27 shrink bg-accent px-2" : "flex-1",
               )}
             >
               <View>
                 <Icon as={icon} className={cn("size-5", !selected && "text-muted-foreground")} />
-                {count ? <CountBadge count={count} className="absolute -top-2 left-2.75 h-4 min-w-4 px-1" /> : null}
+                {count ? <CountBadge count={count} className="absolute -top-2 left-2.75 min-h-4 min-w-4 px-1" /> : null}
               </View>
               {selected ? (
-                <Text numberOfLines={1} adjustsFontSizeToFit className="shrink font-semibold">
+                <Text numberOfLines={1} className="shrink text-sm leading-[18px] font-semibold">
                   {label}
                 </Text>
               ) : null}
@@ -87,7 +87,7 @@ const CREATE: ReadonlyArray<{ kind: SidebarRowKind; label: string; icon: LucideI
 
 const APPS = ["gmail", "google-calendar", "github"] as const;
 
-const CREATE_ROW = "h-13 gap-3 rounded-none px-0";
+const CREATE_ROW = "min-h-13 gap-3 rounded-none px-0";
 
 /** Android Back and a tap outside close the menu, because it is a `Modal`. */
 export function MobileCreateMenu({ onNew, onConnectApps }: MobileCreateMenuProps) {
@@ -100,17 +100,19 @@ export function MobileCreateMenu({ onNew, onConnectApps }: MobileCreateMenuProps
           </Button>
         }
       />
-      <DropdownMenuContent align="end" sideOffset={8} className="w-66 rounded-[20px] px-4 py-1.5">
+      <DropdownMenuContent align="end" sideOffset={8} className="w-66 rounded-[20px] bg-raised px-4 py-1">
         {CREATE.map(({ kind, label, icon }) => (
           <DropdownMenuItem key={kind} className={CREATE_ROW} onSelect={() => onNew?.(kind)}>
             <Icon as={icon} className="size-5" />
-            <Text className="font-semibold">{label}</Text>
+            <Text className="shrink font-semibold">{label}</Text>
           </DropdownMenuItem>
         ))}
         <View className="h-px bg-border" />
         <DropdownMenuItem className={CREATE_ROW} onSelect={onConnectApps}>
           <Icon as={Blocks} className="size-5" />
-          <Text className="min-w-0 flex-1 font-semibold">Connect apps</Text>
+          <View className="min-w-0 flex-1 items-start">
+            <Text className="font-semibold">Connect apps</Text>
+          </View>
           <View className="flex-row items-center gap-2.25">
             {APPS.map((app) => (
               <AppLogo key={app} app={app} />

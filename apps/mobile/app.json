@@ -98,6 +98,7 @@
           }
         }
       ],
+      ["expo-navigation-bar", { "enforceContrast": false }],
       "./plugins/with-gradle-limits"
     ],
     "experiments": {

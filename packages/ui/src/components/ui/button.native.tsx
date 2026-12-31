@@ -1,9 +1,11 @@
+import { tokens } from "@duckbot/tokens";
+import { useUniwind } from "uniwind";
 import { cva } from "class-variance-authority";
 import { LucideProvider } from "lucide-react-native";
 import { useEffect, type ReactNode } from "react";
 import { AccessibilityInfo, Platform, Pressable, View, type PressableProps } from "react-native";
 import { useButtonLoading } from "../../hooks/use-button-loading";
-import { COLOR, TextClassContext, cn, pressHandler, textChildren } from "../../lib/rn";
+import { TextClassContext, cn, pressHandler, textChildren } from "../../lib/rn";
 import {
   ACTION_VARIANT,
   type ButtonActionProps,
@@ -54,15 +56,15 @@ const buttonTextVariants = cva("text-sm font-medium", {
   defaultVariants: { variant: "default" },
 });
 
-const ICON_COLOR: Record<ButtonVariant, string> = {
-  default: COLOR.primaryForeground,
-  outline: COLOR.foreground,
-  secondary: COLOR.secondaryForeground,
-  ghost: COLOR.foreground,
-  destructive: COLOR.destructive,
-  danger: COLOR.destructiveForeground,
-  link: COLOR.primary,
-};
+const ICON_TOKEN = {
+  default: "primaryForeground",
+  outline: "foreground",
+  secondary: "secondaryForeground",
+  ghost: "foreground",
+  destructive: "destructive",
+  danger: "destructiveForeground",
+  link: "primary",
+} as const satisfies Record<ButtonVariant, keyof typeof tokens.color.light>;
 const ICON_SIZE: Partial<Record<ButtonSize, number>> = { xs: 12, "icon-xs": 12, sm: 14, "icon-sm": 14 };
 
 const RAISED = new Set<ButtonVariant>(["outline", "secondary", "destructive"]);
@@ -81,7 +83,8 @@ const HEIGHT: Record<ButtonSize, number> = {
 };
 function touchArea(size: ButtonSize) {
   const extra = (48 - HEIGHT[size]) / 2;
-  const side = size.startsWith("icon") ? extra : 0;
+  // Short labels such as Undo also need space at the sides.
+  const side = size.startsWith("icon") ? extra : 8;
   return { top: extra, bottom: extra, left: side, right: side };
 }
 
@@ -122,7 +125,17 @@ function Button({
     // A live region works only on Android.
     if (announced && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(announced);
   }, [announced]);
-  const spinner = <Spinner color={ICON_COLOR[variant]} />;
+  const { theme } = useUniwind();
+  const colors = theme === "dark" ? tokens.color.dark : tokens.color.light;
+  const iconColor = colors[ICON_TOKEN[variant]];
+  // The fill stays behind Loading. Disabled actions use the flat track instead.
+  const backgroundImage =
+    variant === "default"
+      ? `linear-gradient(to bottom, ${colors.primaryTop}, ${colors.primary})`
+      : variant === "danger"
+        ? "linear-gradient(to bottom, rgba(255,255,255,0.14), rgba(255,255,255,0))"
+        : undefined;
+  const spinner = <Spinner color={iconColor} />;
   let content = textChildren(children);
   if (icon) content = showing ? spinner : content;
   else if (showing && loadingLabel)
@@ -152,12 +165,13 @@ function Button({
         grey && "text-muted-foreground",
       )}
     >
-      <LucideProvider size={ICON_SIZE[size] ?? 16} color={ICON_COLOR[variant]} strokeWidth={2}>
+      <LucideProvider size={ICON_SIZE[size] ?? 16} color={iconColor} strokeWidth={2}>
         <Pressable
           role="button"
           disabled={disabled || loading}
           onPress={run ? (event) => void press(() => run(event)) : undefined}
           hitSlop={touchArea(size)}
+          style={backgroundImage && !grey ? { backgroundImage } : undefined}
           className={cn(
             buttonVariants({ variant, size }),
             props["aria-pressed"] === true && RAISED.has(variant) && "bg-accent shadow-none",

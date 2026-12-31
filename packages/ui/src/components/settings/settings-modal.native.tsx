@@ -35,7 +35,7 @@ function Results({ search, onSelect }: { search: SettingsModalSearch; onSelect: 
 
 function SearchField({ search }: { search: SettingsModalSearch }) {
   return (
-    <InputGroup className="h-11 flex-1">
+    <InputGroup className="h-11 flex-1 rounded-full bg-track">
       <InputGroupAddon>
         <Icon as={Search} />
       </InputGroupAddon>
@@ -100,7 +100,7 @@ export function SettingsModal({
       role="button"
       aria-label={SETTINGS_SEARCH.label}
       onPress={() => setSearching(true)}
-      className="h-11 flex-1 flex-row items-center gap-2 rounded-surface border border-input bg-card px-2.5"
+      className="h-11 flex-1 flex-row items-center gap-2 rounded-full bg-track px-2.5"
     >
       <Icon as={Search} />
       <Text className="text-muted-foreground">{SETTINGS_SEARCH.label}</Text>
@@ -124,7 +124,7 @@ export function SettingsModal({
         className="flex-1 bg-background"
         style={{ paddingTop: insets.top }}
       >
-        <View className="flex-row items-center gap-2 px-4 py-2">
+        <View className="flex-row items-center gap-2 px-4 py-1.5">
           <Button
             variant="outline"
             size="icon"
@@ -132,12 +132,12 @@ export function SettingsModal({
             onPress={hasBack ? back : close}
             className={ROUND}
           >
-            <Icon as={hasBack ? ChevronLeft : X} />
+            <Icon as={hasBack ? ChevronLeft : X} className="size-5" />
           </Button>
           {page && narrowTitle ? (
             <View className="flex-1" />
           ) : (
-            <Text role="heading" numberOfLines={1} className="min-w-0 flex-1 text-center font-semibold">
+            <Text role="heading" numberOfLines={1} className="min-w-0 flex-1 text-center text-base font-semibold">
               {page ? (title ?? currentTab(groups, tab)?.label ?? "Settings") : searchPage ? "Search" : "Settings"}
             </Text>
           )}

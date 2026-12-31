@@ -46,7 +46,7 @@ function InputOTP({
       <Pressable
         disabled={Boolean(disabled)}
         onPress={state.focus}
-        className={cn("flex-row items-center gap-2", containerClassName, Boolean(disabled) && "opacity-50")}
+        className={cn("min-h-12 flex-row items-center gap-2", containerClassName, Boolean(disabled) && "opacity-50")}
       >
         {children}
         <TextInput

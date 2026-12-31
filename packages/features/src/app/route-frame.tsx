@@ -1,5 +1,5 @@
 import { StatusPage } from "./status-page";
-import { ApiError, queryKeys, stoppedUntil } from "@duckbot/data";
+import { ApiError, queryKeys, stoppedUntil, useOnSignOut } from "@duckbot/data";
 import { Box, Empty, Spinner } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -142,6 +142,12 @@ function Guard({ route, children }: { route: FeatureRoute; children: ReactNode }
   const nav = useNavigation();
   const access = route.access ?? "user";
   const session = useSession(access === "owner");
+  // An explicit Log out must not give the next User the previous User's return address.
+  const [signedOut, setSignedOut] = useState(false);
+  useOnSignOut(() => setSignedOut(true));
+  useEffect(() => {
+    if (session.status === "user") setSignedOut(false);
+  }, [session.status]);
   const failure = useSessionFailure(session);
   const finalDate = useStoppedAccount(session);
   // Also a public page: this account has only one page.
@@ -154,6 +160,7 @@ function Guard({ route, children }: { route: FeatureRoute; children: ReactNode }
   if (failure) return failure;
   if (session.status === "loading") return <CenterSpinner />;
   if (access === "user" && session.status === "guest") {
+    if (signedOut) return <Redirect to="/sign-in" />;
     const here = buildHref({ pathname: nav.pathname, search: nav.search, hash: nav.hash });
     return <Redirect to={`/sign-in?redirect=${encodeURIComponent(here)}`} />;
   }

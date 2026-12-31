@@ -3,7 +3,9 @@ import { PortalHost } from "@rn-primitives/portal";
 import { useUniwind } from "uniwind";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { LogBox } from "react-native";
+import { useEffect } from "react";
+import { LogBox, Platform } from "react-native";
+import * as NavigationBar from "expo-navigation-bar";
 import { tokens } from "@duckbot/tokens";
 import { AppProviders } from "../providers";
 
@@ -13,6 +15,10 @@ LogBox.ignoreLogs(["DomWebView.injectJavaScript", "[genui]"]);
 export default function RootLayout() {
   const { theme } = useUniwind();
   const dark = theme === "dark";
+  // The canvas extends behind the three Android buttons. Match the icons to the app theme.
+  useEffect(() => {
+    if (Platform.OS === "android") NavigationBar.setStyle(dark ? "light" : "dark");
+  }, [dark]);
   return (
     <AppProviders>
       <StatusBar style={dark ? "light" : "dark"} />

@@ -95,6 +95,9 @@ export function ModalSurface({
           role="button"
           disabled={!dismissable}
           accessibilityLabel="Close"
+          accessible={false}
+          focusable={false}
+          importantForAccessibility="no"
           className="absolute inset-0"
           onPress={close}
         />

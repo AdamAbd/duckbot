@@ -48,11 +48,17 @@ function TabsList({ className, children, variant = "default" }: BoxProps & { var
       <View
         role="tablist"
         className={cn(
-          "h-8 flex-row items-center self-start rounded-control p-[3px]",
-          variant === "default" ? "bg-track shadow-solid-inset" : "gap-1",
+          "min-h-12 flex-row items-center self-start px-[3px] py-[11px]",
+          variant === "line" && "gap-1",
           className,
         )}
       >
+        {variant === "default" ? (
+          <View
+            pointerEvents="none"
+            className="absolute inset-x-0 inset-y-2 rounded-control bg-track shadow-solid-inset"
+          />
+        ) : null}
         {children}
       </View>
     </TabsContext.Provider>
@@ -72,7 +78,7 @@ function TabsTrigger({ className, children, value, disabled }: BoxProps & { valu
         // 26 px in the track, 48 dp for the finger.
         hitSlop={{ top: 11, bottom: 11 }}
         className={cn(
-          "h-full flex-row items-center justify-center gap-1.5 rounded-control border border-transparent px-2.5",
+          "min-h-[26px] min-w-12 flex-row items-center justify-center gap-1.5 rounded-control border border-transparent px-2.5",
           active && variant === "default" && "border-border bg-raised-active shadow-solid-raised",
           active && variant === "line" && "border-b-foreground",
           Boolean(disabled) && "opacity-50",

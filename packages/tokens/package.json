@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./editor-fonts": "./src/editor-fonts.ts",
     "./theme.css": "./src/theme.css"
   },
   "scripts": {

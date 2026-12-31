@@ -56,8 +56,8 @@ function ToggleGroup({
         role="group"
         aria-label={label}
         className={cn(
-          "flex-row items-center gap-1 self-start rounded-control",
-          variant === "track" && "min-h-12 items-stretch gap-0 px-[3px] py-[11px]",
+          "min-h-12 flex-row items-center gap-1 self-start rounded-control",
+          variant === "track" && "items-stretch gap-0 px-[3px] py-[11px]",
           className,
         )}
       >
@@ -85,25 +85,39 @@ function ToggleGroupItem({
   const on = group.isOn(value);
   const track = group.variant === "track";
   const slop = track ? 11 : TOGGLE_SLOP[group.size ?? "default"];
+  const item = (
+    <Pressable
+      role="button"
+      aria-selected={on}
+      aria-label={label}
+      disabled={Boolean(disabled)}
+      hitSlop={track ? { top: slop, bottom: slop } : { top: slop, bottom: slop, left: 12, right: 12 }}
+      onPress={() => group.toggle(value)}
+      className={cn(
+        toggleVariants({ variant: group.variant, size: group.size }),
+        track && "h-auto min-h-[26px] min-w-12 px-3 active:bg-transparent",
+        on && (track ? "border-border bg-raised-active shadow-solid-raised" : "bg-muted"),
+        Boolean(disabled) && "opacity-50",
+        className,
+      )}
+    >
+      {textChildren(children)}
+    </Pressable>
+  );
   return (
     <TextClassContext.Provider value={cn("text-sm font-medium", track && !on && "text-muted-foreground")}>
-      <Pressable
-        role="button"
-        aria-selected={on}
-        aria-label={label}
-        disabled={Boolean(disabled)}
-        hitSlop={{ top: slop, bottom: slop }}
-        onPress={() => group.toggle(value)}
-        className={cn(
-          toggleVariants({ variant: group.variant, size: group.size }),
-          track && "h-auto min-h-[26px] min-w-12 px-3 active:bg-transparent",
-          on && (track ? "border-border bg-raised-active shadow-solid-raised" : "bg-muted"),
-          Boolean(disabled) && "opacity-50",
-          className,
-        )}
-      >
-        {textChildren(children)}
-      </Pressable>
+      {track ? (
+        item
+      ) : (
+        <View
+          className={cn(
+            "min-h-12 min-w-12 items-center justify-center",
+            className?.split(" ").includes("flex-1") && "flex-1",
+          )}
+        >
+          {item}
+        </View>
+      )}
     </TextClassContext.Provider>
   );
 }

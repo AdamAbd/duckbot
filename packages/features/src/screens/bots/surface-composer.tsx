@@ -12,6 +12,7 @@ import {
   type ComposerSubmit,
 } from "@duckbot/ui";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { useNavigation } from "../../navigation";
 import { useSendWith } from "../../app/send-with";
 import { composerText } from "../chat/composer-text";
 import { ChatFilePreview, draftPreview, filePickerItem, type PreviewFile } from "../chat/file-tiles";
@@ -147,7 +148,7 @@ export function SurfaceComposer({
   authorOf?: ((quote: SurfaceQuote) => string) | undefined;
   handleRef?: Ref<SurfaceComposerHandle> | undefined;
 }) {
-  const draft = useComposerDraft(draftKey);
+  const draft = useComposerDraft(draftKey, useNavigation().focused);
   const [draftQuote, setDraftQuote] = useQuoteDraft(draftKey);
   const draftQuoteRef = useRef(draftQuote);
   const dictation = useDictation(draftKey, voiceBots);
@@ -298,7 +299,7 @@ export function SurfaceComposer({
   return (
     <Box ref={area} className="flex w-full flex-row justify-center">
       <Composer
-        key={slot.mount}
+        key={`${slot.mount}-${draft.revision}`}
         placeholder={placeholder}
         state="idle"
         sendWith={sendWith}

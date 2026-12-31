@@ -24,7 +24,8 @@ it("keeps the form and the email after a wrong password", async () => {
   const { rerender } = render(form({}));
   fireEvent.change(email(), { target: { value: "alex@example.com" } });
   fireEvent.click(button("Sign in"));
-  expect(screen.getByText("Enter your password.")).toBeTruthy();
+  expect(screen.getByLabelText("Password. Enter your password.")).toBe(screen.getByPlaceholderText("••••••••"));
+  expect(screen.getByLabelText("Email")).toBe(email());
   expect(onSubmit).not.toHaveBeenCalled();
   // `Button` ignores a second click in the same task.
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -101,7 +102,9 @@ it("keeps white text on the blue panel and a 48 dp password control", () => {
   );
   expect(screen.getByText("Duck Bot welcome").style.color).toBe("rgb(255, 255, 255)");
   expect(button("Show password").classList.contains("size-12")).toBe(true);
-  expect(screen.getByPlaceholderText("••••••••").classList.contains("h-12")).toBe(true);
+  const password = screen.getByPlaceholderText("••••••••");
+  expect(password.classList.contains("h-10")).toBe(true);
+  expect(password.closest(".min-h-12")).toBeTruthy();
   fireEvent.click(button("Show password"));
   expect(button("Hide password")).toBeTruthy();
 });

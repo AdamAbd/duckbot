@@ -163,7 +163,7 @@ function SelectItem({
         anchor.setOpen(false);
       }}
       className={cn(
-        "min-h-9 w-full flex-row items-center gap-1.5 rounded-control py-1 pl-1.5 pr-8 active:bg-accent",
+        "min-h-12 w-full flex-row items-center gap-1.5 rounded-control py-1 pl-1.5 pr-8 active:bg-accent",
         className,
       )}
     >

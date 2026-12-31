@@ -204,7 +204,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   } | null>(null);
   const [outputId, setOutputId] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewFile | null>(null);
-  const draftStore = useComposerDraft(draftKey);
+  const draftStore = useComposerDraft(draftKey, nav.focused);
   const [quote, setQuote] = useQuoteDraft(draftKey);
   const dictation = useDictation(draftKey, [bot]);
   const player = useSpeechPlayer(draftKey, isRecording(dictation.dictation));
@@ -782,13 +782,13 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       }
       composer={
         <Composer
-          key={composerKey}
+          key={editing ? composerKey : `${composerKey}-${draftStore.revision}`}
           placeholder={placeholder}
           state={working ? "running" : "idle"}
           sendWith={sendWith}
           onSubmit={onSubmit}
           onStop={chat.stop}
-          defaultValue={original ? original.text : (draft ?? draftStore.getCurrent()) || undefined}
+          defaultValue={original ? original.text : draftStore.getCurrent() || undefined}
           sending={uploads.sending ? { progress: uploads.progress } : undefined}
           onCancelSend={uploads.cancel}
           clearKey={editing ? undefined : uploads.clears}
