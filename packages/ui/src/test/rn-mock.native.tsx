@@ -14,6 +14,7 @@ function dom(tag: string, map?: (props: Props) => Props) {
     const out: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(p)) {
       if (
+        (tag === "textarea" && key === "ref") ||
         key === "className" ||
         key === "role" ||
         key === "id" ||
@@ -120,9 +121,9 @@ export const KeyboardAvoidingView = View;
 export const Image = dom("img", (p) => ({ ...p, "aria-label": p.accessibilityLabel }));
 export const ActivityIndicator = dom("span", (p) => ({ ...p, role: "progressbar" }));
 export const TextInput = React.forwardRef(function TextInput(props: Props, ref) {
-  React.useImperativeHandle(ref, () => ({ focus: () => {}, blur: () => {} }));
   return dom("textarea", (p) => ({
     ...p,
+    ref,
     disabled: p.editable === false,
     onSelect: (e: { target: { selectionStart: number; selectionEnd: number } }) =>
       (p.onSelectionChange as ((event: unknown) => void) | undefined)?.({

@@ -89,6 +89,7 @@ export function Composer({
   className,
 }: ComposerProps) {
   const editor = React.useRef<ComposerEditorRef>(null);
+  const fallbackInput = React.useRef<React.ComponentRef<typeof TextInput>>(null);
   const [adding, setAdding] = React.useState(false);
   const [ready, setReady] = React.useState(false);
   const readyOnce = React.useRef(false);
@@ -219,7 +220,7 @@ export function Composer({
   React.useEffect(() => {
     if (shownQuote.current === quote) return;
     shownQuote.current = quote;
-    if (quote) editor.current?.focus();
+    if (quote) (fallbackInput.current ?? editor.current)?.focus();
   }, [quote]);
   return (
     <View
@@ -243,7 +244,11 @@ export function Composer({
           className={cn(
             "w-full flex-col gap-2 border border-input bg-background shadow-md",
             // Figma L2: a 48 px pill = 40 px editor + 3 px + 1 px border each side; 8 px when expanded (web p-2).
-            expanded ? "rounded-surface p-2" : "rounded-control px-2 py-[3px]",
+            expanded
+              ? attachments.length
+                ? "rounded-bubble p-2"
+                : "rounded-3xl p-2"
+              : "rounded-control px-2 py-[3px]",
           )}
         >
           {quote ? (
@@ -294,6 +299,7 @@ export function Composer({
             <View className="min-w-0 flex-1 justify-center" style={useFallback ? undefined : { height }}>
               {useFallback ? (
                 <TextInput
+                  ref={fallbackInput}
                   value={text}
                   onChangeText={(value) => {
                     onePress.edited();

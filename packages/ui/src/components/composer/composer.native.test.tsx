@@ -129,6 +129,20 @@ describe("native Composer", () => {
     expect(onRemoveQuote).toHaveBeenCalledTimes(2);
   });
 
+  it("focuses the fallback field and keeps the draft when a Quote arrives", () => {
+    vi.useFakeTimers();
+    editor.ready = false;
+    const view = render(<Composer />);
+    act(() => {
+      vi.advanceTimersByTime(8_000);
+    });
+    const field = screen.getByLabelText<HTMLTextAreaElement>("Message");
+    fireEvent.change(field, { target: { value: "Keep this draft" } });
+    view.rerender(<Composer quote={{ text: "Sam is free" }} />);
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe("Keep this draft");
+  });
+
   it("shows the exit-code-block button only inside code", async () => {
     render(<Composer />);
     expect(screen.queryByLabelText("Exit code block")).toBeNull();

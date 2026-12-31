@@ -158,7 +158,7 @@ export function MessageActions({
                 picker.onPick(emoji);
                 setAllEmojis(false);
               }}
-              className="h-[60vh] px-4 pt-3 pb-2"
+              className="h-[60vh] px-6 pt-5 pb-2"
             />
           </DrawerContent>
         </Drawer>
@@ -195,7 +195,7 @@ export function MessageActions({
                 <View
                   role="toolbar"
                   aria-label="Quick reactions"
-                  className="flex-row rounded-full border border-border bg-popover p-1 shadow-solid-menu"
+                  className="max-w-full flex-row gap-1 rounded-full border border-border bg-popover p-1 shadow-solid-menu"
                 >
                   {quick.quick.map((emoji) => (
                     <Pressable
@@ -208,7 +208,7 @@ export function MessageActions({
                         close();
                       }}
                       className={cn(
-                        "size-11 items-center justify-center rounded-full active:bg-accent",
+                        "size-11 shrink items-center justify-center rounded-full active:bg-accent",
                         emoji === quick.selected && "bg-accent",
                       )}
                     >
@@ -222,7 +222,7 @@ export function MessageActions({
                       close();
                       setAllEmojis(true);
                     }}
-                    className="size-11 items-center justify-center rounded-full active:bg-accent"
+                    className="size-11 shrink items-center justify-center rounded-full active:bg-accent"
                   >
                     <Icon as={SmilePlus} className="size-5 text-muted-foreground" />
                   </Pressable>
@@ -250,7 +250,8 @@ export function MessageActions({
               ) : (
                 <View
                   className="overflow-hidden rounded-bubble"
-                  style={{ width: rect.width, maxHeight: LIFTED_HEIGHT }}
+                  // The modal rounds text bounds again. Leave one dp so the last word stays on its line.
+                  style={{ width: Math.ceil(rect.width) + 1, maxHeight: LIFTED_HEIGHT }}
                 >
                   {children}
                 </View>

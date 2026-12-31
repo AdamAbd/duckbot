@@ -30,6 +30,7 @@ export function EmojiPicker({ recent, selected, onPick, autoFocus, className }: 
         value={query}
         onValueChange={setQuery}
         placeholder="Search emojis"
+        className="h-11 border-0 bg-muted px-3.5"
         aria-label="Search emojis"
       />
       <FlatList
@@ -39,7 +40,7 @@ export function EmojiPicker({ recent, selected, onPick, autoFocus, className }: 
         className="flex-1"
         renderItem={({ item: row }) =>
           "label" in row ? (
-            <Text className="px-1.5 pt-2 pb-1 text-muted-foreground">{row.label}</Text>
+            <Text className="pt-2 pb-1 text-xs font-medium text-muted-foreground">{row.label}</Text>
           ) : (
             <View className="flex-row">
               {row.emojis.map(({ emoji, name }) => (
