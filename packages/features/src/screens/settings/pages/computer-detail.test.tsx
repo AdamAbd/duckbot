@@ -329,3 +329,45 @@ it("announces Loading until the selected Desktop arrives", async () => {
   expect(await screen.findByRole("heading", { name: "Office" })).toBeTruthy();
   expect(screen.queryByRole("progressbar", { name: "Loading" })).toBeNull();
 });
+
+it("distinguishes active, signed in, signed out and disabled Coding Agents on one Desktop", async () => {
+  const agents = [
+    { agent: "codex", login: "signed_in", installed: true },
+    { agent: "claude-code", login: "signed_in", installed: true },
+    { agent: "agy", login: "signed_out", installed: true },
+    { agent: "opencode", login: "signed_in", installed: true },
+  ];
+  const desktop = {
+    id: "dsk_1",
+    name: "Office",
+    platform: "linux",
+    pairedAt: NOW,
+    presence: "online",
+    folders: [],
+    disabledAgents: ["opencode"],
+    agents,
+  };
+  const client = fakeClient({
+    getComputers: async () => ({ desktops: [desktop], computer: { computer: null } }),
+    listBots: async () => [BOT],
+    getModelSlots: async () => ({ main: null, backup: null, background: null }),
+    getBotSettings: async () => ({
+      brain: { agent: "codex", agentComputer: desktop.id },
+      execution: "desktop",
+      desktopId: desktop.id,
+    }),
+    listCodingRuns: async () => ({ runs: [] }),
+  });
+  render(
+    <Providers client={client}>
+      <MemoryNavigation initial="/desk?settings=computers&desktop=dsk_1" hrefRef={{ current: "" }}>
+        <SettingsHost />
+      </MemoryNavigation>
+    </Providers>,
+  );
+  expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
+  expect(screen.getByText("Signed in")).toBeTruthy();
+  expect(screen.getByText("Not signed in")).toBeTruthy();
+  expect(screen.getByText("Off")).toBeTruthy();
+  expect(screen.getByRole("switch", { name: "OpenCode", checked: false })).toBeTruthy();
+});
