@@ -44,6 +44,10 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Empty,
+  EmptyTitle,
+  EmptyHeader,
+  EmptyDescription,
   Field,
   FieldError,
   Icon,
@@ -1051,14 +1055,17 @@ export function SkillReviewPage({
 
   if (!review || expired) {
     return (
-      <InlineEmpty
-        title={isConflict(install.error) ? "This Skill changed" : "Skill review expired"}
-        description="Add the Skill again to start a new review."
-      >
+      <Empty className="min-h-full md:pb-28">
+        <EmptyHeader className="gap-1">
+          <EmptyTitle className="font-semibold">
+            {isConflict(install.error) ? "This Skill changed" : "Skill review expired"}
+          </EmptyTitle>
+          <EmptyDescription className="leading-5">Add the Skill again to start a new review.</EmptyDescription>
+        </EmptyHeader>
         <Button variant="outline" onClick={onRestart}>
           Add Skill
         </Button>
-      </InlineEmpty>
+      </Empty>
     );
   }
   const kinds = new Map(review.changes?.map((c) => [c.path, c.kind]));

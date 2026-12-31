@@ -581,3 +581,21 @@ it("shows stopped Skills first and keeps Remove available", async () => {
   expect(screen.queryByText("Try in chat")).toBeNull();
   expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
 });
+
+it("opens a direct GitHub folder link without a repository selection", async () => {
+  const listRepositorySkills = vi.fn();
+  const reviewSkill = vi.fn(async () => REVIEW);
+  open({ listRepositorySkills, reviewSkill }, "");
+  fireEvent.change(await screen.findByRole("searchbox", { name: /Search Skills/ }), {
+    target: { value: "https://github.com/acme/skills/tree/main/weekly-report" },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+  await screen.findByTestId("skill-review");
+  expect(listRepositorySkills).not.toHaveBeenCalled();
+  expect(reviewSkill).toHaveBeenCalledExactlyOnceWith({
+    source: "github",
+    repo: "acme/skills",
+    ref: "main",
+    path: "weekly-report",
+  });
+});
