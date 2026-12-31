@@ -326,7 +326,7 @@ export function AppSidebar({
                 type="button"
                 data-slot="sidebar-search"
                 aria-disabled="true"
-                className="focus-line flex h-9 min-w-0 flex-1 cursor-default items-center gap-2 rounded-control bg-sidebar-accent px-3 text-sm text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="focus-line flex h-9 min-w-0 flex-1 cursor-default items-center gap-2 rounded-control bg-track px-3 text-sm text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
               >
                 <Search className="size-4" aria-hidden />
                 Search or ask

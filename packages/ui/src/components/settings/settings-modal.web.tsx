@@ -27,7 +27,7 @@ function SearchField({
   wide?: boolean;
 }) {
   return (
-    <InputGroup className={wide ? "h-9 rounded-full bg-track" : "h-11"}>
+    <InputGroup className={wide ? "h-9 rounded-control! bg-track" : "h-11"}>
       <InputGroupAddon>
         <Search aria-hidden />
       </InputGroupAddon>
@@ -321,7 +321,7 @@ export function SettingsModal({
       <DialogContent
         ref={popup}
         data-testid="settings"
-        className="flex h-[min(828px,calc(100vh-2rem))] w-[880px] max-w-[calc(100%-2rem)] gap-0 overflow-clip bg-sidebar p-0 max-md:top-0 max-md:left-0 max-md:h-dvh max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:bg-background sm:max-md:max-w-none md:max-w-[min(880px,calc(100%-2rem))] md:rounded-3xl md:border md:border-transparent"
+        className="flex h-[min(828px,calc(100vh-2rem))] w-[880px] max-w-[calc(100%-2rem)] gap-0 overflow-clip bg-sidebar p-0 max-md:top-0 max-md:left-0 max-md:h-dvh max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:bg-background sm:max-md:max-w-none md:max-w-[min(880px,calc(100%-2rem))] md:rounded-4xl md:border md:border-transparent"
         showCloseButton={false}
         onEscapeKeyDown={clearSearch}
         onKeyDown={onKeyDown}
