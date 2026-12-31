@@ -332,7 +332,8 @@ export async function startServers({
         env: { DUCKBOT_E2E_PREVIEW: "1" } as Record<string, string>,
       }
     : e2eDevCommand(webPort);
-  const trustedOrigins = `${webUrl},tauri://localhost,duckbot://`;
+  // The caller does not know the dynamic web port, so its own origins are added to this one.
+  const trustedOrigins = [webUrl, "tauri://localhost", "duckbot://", env.TRUSTED_ORIGINS].filter(Boolean).join(",");
   const previewDefaults: Record<string, string> = usePreview
     ? {
         AI_GATEWAY_URL: "",
@@ -359,7 +360,6 @@ export async function startServers({
       ...serverCmd.env,
       DUCKBOT_E2E_STATE: state,
       MODEL_BASE_URL: emulate ? `${emulateUrl}/v1` : NO_MODEL_SERVICE,
-      TRUSTED_ORIGINS: trustedOrigins,
       ECHO_MODEL: "on",
       ALLOW_INSECURE_LOCALHOST: "on",
       COMPOSIO_API_URL: fakeUrl,
@@ -369,6 +369,7 @@ export async function startServers({
       DESKTOP_FAKE_OAUTH_URL: fakeUrl,
       PUBLIC_URL: webUrl,
       ...env,
+      TRUSTED_ORIGINS: trustedOrigins,
     });
     try {
       const pollMs = usePreview ? 100 : 500;
