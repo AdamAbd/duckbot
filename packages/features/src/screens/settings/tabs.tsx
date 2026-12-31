@@ -151,10 +151,29 @@ function SkillsList({ params, open }: SettingsPageProps) {
   );
 }
 
-const PairDescription = () =>
-  usePlatform().kind === "desktop"
+function PairPage({ open }: SettingsPageProps) {
+  const web = usePlatform().kind === "web";
+  const done = (desktop: string) => open({ desktop, edit: "name" }, { replace: true });
+  if (!web) return <PairDesktop onDone={done} />;
+  return (
+    <>
+      <ComputersPage onOpen={open} onPair={() => open({ pair: "desktop" })} />
+      <PairDesktop onDone={done} onClose={() => open({}, { replace: true })} />
+    </>
+  );
+}
+
+function PairTitle() {
+  return usePlatform().kind === "web" ? "Computers" : "Pair a Desktop";
+}
+
+function PairDescription() {
+  const { kind } = usePlatform();
+  if (kind === "web") return null;
+  return kind === "desktop"
     ? "Connect this Desktop to your account."
     : "Enter the 8-character code shown in the Duck Bot Desktop app.";
+}
 
 /** Not `view`: the Bot Panel and Tasks have a parameter with that name on the page below Settings. */
 const CONNECTED_APPS = { show: "connected" };
@@ -654,9 +673,9 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       },
       {
         when: { pair: "desktop" },
-        title: "Pair a Desktop",
+        title: PairTitle,
         description: PairDescription,
-        Page: ({ open }) => <PairDesktop onDone={(desktop) => open({ desktop, edit: "name" }, { replace: true })} />,
+        Page: PairPage,
       },
     ],
     settings: [

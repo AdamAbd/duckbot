@@ -13,7 +13,6 @@ import {
   ChatTurn,
   GroupBar,
   MessageList,
-  PLATFORM,
   MessageSelection,
   RoundLimit,
   Spinner,
@@ -208,7 +207,14 @@ function GroupThread({
     "You",
     ...group.members.map((m) => (m.id === group.leadBotId ? `${m.name} (lead)` : m.name)),
   ].join(", ");
-  const visibleMessages = state.messages.filter((m) => !isEmptyBotMessage(m, m.cards.length));
+  // The active card already shows the latest limit notice. Keep notices from earlier rounds.
+  const showLimit = state.roundLimitReached && !group.archived;
+  const activeNotice = showLimit
+    ? [...state.messages]
+        .reverse()
+        .find((m) => m.kind === "notice" && m.cards.some((card) => card.type === "round-limit"))
+    : undefined;
+  const visibleMessages = state.messages.filter((m) => m !== activeNotice && !isEmptyBotMessage(m, m.cards.length));
   const userSent = visibleMessages.some((m) => m.author.kind === "user");
   const lastIntro = [...visibleMessages].reverse().find((m) => m.kind === "intro");
   const busy = state.working.length + handoffs.length > 0;
@@ -250,16 +256,15 @@ function GroupThread({
     id: m.id,
     node: <ChatTurn>{renderMessage(m)}</ChatTurn>,
   }));
-  const mobile = (PLATFORM as string) === "native";
   const groupBar = (
     <GroupBar
       characters={group.members.map((m) => m.character)}
       members={memberLine}
-      round={`Round ${state.round.count} of ${state.round.limit}`}
+      {...(state.round.count > 0 ? { round: `Round ${state.round.count} of ${state.round.limit}` } : {})}
     />
   );
-  if (mobile) items.unshift({ id: "group-members", node: groupBar });
-  if (state.roundLimitReached && !group.archived)
+  items.unshift({ id: "group-members", node: groupBar });
+  if (showLimit)
     items.push({
       id: "round-limit",
       node: (
@@ -293,9 +298,13 @@ function GroupThread({
   return (
     <Box className="flex min-h-0 flex-1 flex-col">
       {notice}
-      {!mobile ? <Box className="mx-auto w-full max-w-chat-column px-4 pt-3">{groupBar}</Box> : null}
       <MessageSelection actions={SELECTION_ACTIONS}>
-        <MessageList items={items} label={lead ? `${group.name}, led by ${lead.name}` : group.name} handleRef={list} />
+        <MessageList
+          compact
+          items={items}
+          label={lead ? `${group.name}, led by ${lead.name}` : group.name}
+          handleRef={list}
+        />
       </MessageSelection>
     </Box>
   );

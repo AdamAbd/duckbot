@@ -66,15 +66,18 @@ export function RepliesDivider({ label, className }: RepliesDividerProps) {
 }
 
 /** Under a Channel post: who replied, count, last reply time. Opens the Thread. */
-export function ReplySummary({ characters, replies, lastReply, onOpen }: ReplySummaryProps) {
+export function ReplySummary({ botOpening, characters, replies, lastReply, onOpen }: ReplySummaryProps) {
   return (
     <button
       type="button"
       data-slot="reply-summary"
       onClick={onOpen}
-      className="flex h-5 w-fit items-center gap-2 rounded-control pl-3 text-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+      className={cn(
+        "flex min-h-5 flex-wrap w-fit items-center gap-2 rounded-control text-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50",
+        botOpening ? "pl-10" : "pl-3",
+      )}
     >
-      <span className="flex -space-x-1">
+      <span className="flex gap-0.5">
         {characters.map((c, i) => (
           <DuckAvatar key={`${c}-${i}`} character={c} size={16} />
         ))}
@@ -155,13 +158,17 @@ export function SuggestionChips({ suggestions, onPick, className }: SuggestionCh
 export function GroupBar({ characters, members, round, className }: GroupBarProps) {
   return (
     <div data-slot="group-bar" className={cn("flex h-5 w-full items-center gap-2 text-sm", className)}>
-      <span className="flex -space-x-1">
+      <span className="flex gap-1">
         {characters.map((c, i) => (
-          <DuckAvatar key={`${c}-${i}`} character={c} size={20} />
+          <DuckAvatar key={`${c}-${i}`} character={c} size={16} />
         ))}
       </span>
       <span className="min-w-0 flex-1 truncate text-muted-foreground">{members}</span>
-      {round ? <Badge variant="outline">{round}</Badge> : null}
+      {round ? (
+        <Badge variant="outline" className="px-2">
+          {round}
+        </Badge>
+      ) : null}
     </div>
   );
 }

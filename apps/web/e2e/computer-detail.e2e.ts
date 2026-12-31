@@ -86,6 +86,8 @@ it.each(out ? (app ? [1440, 900] : [1440, 900, 390]) : [1440])("stops a Run on i
       '([...document.querySelectorAll("[role=dialog] button")].find(b=>b.innerText.trim()==="See output").click(),true)',
     );
     await until(surface, `${output}?.innerText.includes("Planning the change")`, 10000);
+    expect(await surface.js(`getComputedStyle(${output}).paddingTop`)).toBe("20px");
+    expect(await surface.js(`getComputedStyle(${output}).paddingLeft`)).toBe("24px");
     const first = await surface.js(`${output}.innerText`);
     await until(surface, `${output}?.innerText !== ${JSON.stringify(first)}`, 10000);
     await capture(surface, "output-" + width);

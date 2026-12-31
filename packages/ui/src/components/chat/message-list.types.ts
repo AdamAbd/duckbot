@@ -26,6 +26,8 @@ export interface MessageListHandle {
  * shows a round jump button when the reader scrolled up.
  */
 export interface MessageListProps {
+  /** Group replies use the compact spacing of I3. */
+  compact?: boolean;
   items: MessageListItem[];
   /** Accessible name of the log, for example the Bot name. */
   label: string;

@@ -47,6 +47,7 @@ export function NewTaskDialog({
 
   return (
     <ActionDialog
+      wide
       open={open}
       onOpenChange={onOpenChange}
       title="New task"

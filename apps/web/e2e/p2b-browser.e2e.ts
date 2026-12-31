@@ -193,6 +193,14 @@ describe("M7 screens", () => {
     expect(page).toContain("Code Bot");
     expect(page).not.toMatch(/\$|USD|cost/i);
     expect(a.js<boolean>(cardIn("Blocked", "Weekly summary"))).toBe(true);
+    const bounds = a.js<number[]>(`(() => {
+      const column = document.querySelector('[data-slot="board-column"]').getBoundingClientRect();
+      return [innerWidth, innerHeight, column.x, column.bottom];
+    })()`);
+    if (bounds[0] === 1440 && bounds[1] === 900) {
+      expect(Math.abs(bounds[2]! - 338)).toBeLessThanOrEqual(2);
+      expect(Math.abs(bounds[3]! - 876)).toBeLessThanOrEqual(2);
+    }
     shot("M7-01-board");
   });
 

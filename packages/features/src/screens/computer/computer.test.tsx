@@ -413,10 +413,12 @@ describe("PairDesktop (F2)", () => {
       </Providers>,
     );
     const input = screen.getByLabelText("Pairing code");
+    expect(document.querySelectorAll('[data-slot="input-otp-slot"]')).toHaveLength(8);
     const pair = screen.getByRole("button", { name: "Pair" }) as HTMLButtonElement;
     fireEvent.change(input, { target: { value: "abc" } });
     expect(pair.disabled).toBe(true);
-    fireEvent.change(input, { target: { value: "7q2k-xm4p" } });
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.paste(input, { clipboardData: { getData: () => "7q2k-xm4p" } });
     fireEvent.click(pair);
     expect(await screen.findByText("That code does not match. Check the Desktop app and try again.")).toBeTruthy();
     expect(confirm).toHaveBeenLastCalledWith("7Q2KXM4P");
@@ -435,7 +437,7 @@ describe("PairDesktop (F2)", () => {
       </Providers>,
     );
     const input = screen.getByLabelText("Pairing code");
-    fireEvent.change(input, { target: { value: "7q2k-xm4p" } });
+    fireEvent.change(input, { target: { value: "7q2kxm4p" } });
     const pair = screen.getByRole("button", { name: "Pair" });
     act(() => {
       pair.click();
@@ -461,7 +463,7 @@ describe("PairDesktop (F2)", () => {
     );
     const { unmount } = render(page());
     const click = () => {
-      fireEvent.change(screen.getByLabelText("Pairing code"), { target: { value: "7q2k-xm4p" } });
+      fireEvent.change(screen.getByLabelText("Pairing code"), { target: { value: "7q2kxm4p" } });
       fireEvent.click(screen.getByRole("button", { name: "Pair" }));
     };
     const disabled = () => (screen.getByRole("button", { name: "Pair" }) as HTMLButtonElement).disabled;

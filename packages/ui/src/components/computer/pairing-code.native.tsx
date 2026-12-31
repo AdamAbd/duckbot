@@ -1,18 +1,31 @@
-import { Fragment } from "react";
 import { View } from "react-native";
 import { cn } from "../../lib/rn";
 import { FieldError } from "../ui/field.native";
-import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "../ui/input-otp.native";
+import { InputOTP, InputOTPSlot } from "../ui/input-otp.native";
 import { Label } from "../ui/label.native";
 import { PAIRING_CODE_LENGTH, type PairingCodeProps } from "./pairing-code.types";
 
-/** Nine slots in three groups. Mobile: 30 px slots so all nine fit the 358 column. */
-export function PairingCode({ value, onChange, onComplete, invalid, error, disabled, className }: PairingCodeProps) {
+/** Each character uses one slot. */
+export function PairingCode({
+  value,
+  onChange,
+  onComplete,
+  invalid,
+  error,
+  disabled,
+  autoFocus,
+  onSubmit,
+  className,
+}: PairingCodeProps) {
   return (
     <View className={cn("w-full flex-col gap-2", className)}>
       <Label>Pairing code</Label>
       <InputOTP
+        containerClassName="w-full justify-between gap-1"
         maxLength={PAIRING_CODE_LENGTH}
+        autoFocus={autoFocus}
+        onSubmitEditing={onSubmit}
+        stripSeparators
         value={value}
         onChange={(v: string) => onChange?.(v.toUpperCase())}
         onComplete={(v: string) => onComplete?.(v.toUpperCase())}
@@ -20,15 +33,13 @@ export function PairingCode({ value, onChange, onComplete, invalid, error, disab
         autoCapitalize="characters"
         aria-invalid={invalid || undefined}
       >
-        {[0, 3, 6].map((start, g) => (
-          <Fragment key={start}>
-            {g > 0 ? <InputOTPSeparator /> : null}
-            <InputOTPGroup>
-              {[0, 1, 2].map((o) => (
-                <InputOTPSlot key={o} index={start + o} aria-invalid={invalid || undefined} className="w-[30px]" />
-              ))}
-            </InputOTPGroup>
-          </Fragment>
+        {Array.from({ length: PAIRING_CODE_LENGTH }, (_, index) => (
+          <InputOTPSlot
+            key={index}
+            index={index}
+            aria-invalid={invalid || undefined}
+            className={cn("h-10 w-9 shrink rounded-surface border-l", invalid && "border-destructive")}
+          />
         ))}
       </InputOTP>
       {error ? <FieldError>{error}</FieldError> : null}

@@ -84,3 +84,12 @@ it("keeps older text and renders new Markdown as the reply changes", () => {
   expect(screen.getByText("Complete")).toBeTruthy();
   expect(screen.getByText("Earlier").tagName).toBe("STRONG");
 });
+
+it("places the Bot avatar beside the reply and separates the name from the time", () => {
+  const header = { name: "Research Bot", character: "research-bot" as const, meta: "09:12" };
+  const { container } = render(<ChatMessage sender="bot" header={header} text="Prices changed." />);
+  expect(screen.getByText("· 09:12")).toBeTruthy();
+  const avatar = container.querySelector('[data-slot="duck-avatar"]');
+  expect(avatar?.getAttribute("width")).toBe("32");
+  expect(avatar?.parentElement?.getAttribute("data-slot")).toBe("chat-message");
+});

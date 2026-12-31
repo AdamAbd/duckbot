@@ -317,15 +317,21 @@ it("keeps the Group members with the first message on mobile", async () => {
   platform.value = "native";
   try {
     open("group");
-    const round = await screen.findByText("Round 0 of 6");
-    expect(round.closest('[data-slot="message-scroller-item"]')).toBeTruthy();
+    const members = await waitFor(() => {
+      const bar = document.querySelector('[data-slot="group-bar"]');
+      expect(bar).toBeTruthy();
+      return bar!;
+    });
+    expect(members.closest('[data-slot="message-scroller-item"]')).toBeTruthy();
+    // A Group that has not started a round shows no counter (Figma D0704B).
+    expect(screen.queryByText(/^Round 0/)).toBeNull();
     expect(screen.getByText("1 Bot").closest('[data-slot="bot-identity"]')).toBeTruthy();
   } finally {
     platform.value = "web";
   }
 });
 
-it("the Top Bar shows a Group with its number of Bots, and a Channel with its name", async () => {
+it("the Top Bar shows a Group with its number of Bots, and a Channel with its name and type", async () => {
   open("group");
   const bar = await screen.findByRole("banner");
   await waitFor(() => expect(bar.querySelector('[data-slot="bot-identity"]')?.textContent).toBe("Launch team 1 Bot"));
@@ -333,7 +339,9 @@ it("the Top Bar shows a Group with its number of Bots, and a Channel with its na
   cleanup();
   open("channel");
   await waitFor(() =>
-    expect(document.querySelector('header [data-slot="bot-identity"]')?.textContent?.trim()).toBe("pricing-desk"),
+    expect(document.querySelector('header [data-slot="bot-identity"]')?.textContent?.trim()).toBe(
+      "pricing-desk Channel",
+    ),
   );
 });
 
@@ -466,6 +474,7 @@ describe.each(ALL)("load states (%s)", (place) => {
       load().mockRejectedValueOnce(error);
       open(place);
       const retry = await screen.findByRole("button", { name: "Retry" });
+      expect(screen.getByText(/^Could not load this /).classList.contains("font-semibold")).toBe(true);
       expect(screen.queryByText(gone)).toBeNull();
       fireEvent.click(retry);
       expect(await screen.findByText(saved)).toBeTruthy();

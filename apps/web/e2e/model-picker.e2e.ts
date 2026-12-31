@@ -107,6 +107,10 @@ it("Settings: search and a star change no Model, and the favorite is first after
   const page = `${servers.webUrl}/chat/${BOT}?settings=models&slot=main`;
   b.open(page);
   b.waitFor(`${rows("Main model")}[0]?.includes("GPT-5.5")`, 60_000);
+  const field = `document.querySelector('${SEARCH}').closest('[data-slot="input-group"]')`;
+  expect(b.js(`getComputedStyle(${field}).borderTopWidth`)).toBe("0px");
+  expect(b.js(`getComputedStyle(${field}).backgroundColor`)).toBe("rgb(231, 231, 228)");
+  expect(b.js(`${field}.offsetHeight`)).toBe(36);
   b.fill(SEARCH, "gpt 4.1");
   b.waitFor(`${rows("Main model")}.length === 1`);
   press("Add OpenAI gpt-4.1 to favorites");

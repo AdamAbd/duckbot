@@ -56,12 +56,14 @@ export function TaskCard({
         className,
       )}
     >
-      <span className={cn("font-medium", state === "done" && "font-normal text-muted-foreground")}>{title}</span>
-      {attention ? (
-        <span className="text-warning">{attention}</span>
-      ) : detail ? (
-        <span className="text-muted-foreground">{detail}</span>
-      ) : null}
+      <span className="flex flex-col gap-1">
+        <span className={cn("font-semibold", state === "done" && "text-muted-foreground")}>{title}</span>
+        {attention ? (
+          <span className="text-warning">{attention}</span>
+        ) : detail ? (
+          <span className="text-muted-foreground">{detail}</span>
+        ) : null}
+      </span>
       {meta.length > 0 ? <span className="text-muted-foreground">{meta.join(" · ")}</span> : null}
       {lease ? <span className="text-muted-foreground">{lease}</span> : null}
       {labels.length > 0 ? (
@@ -73,7 +75,7 @@ export function TaskCard({
           ))}
         </span>
       ) : null}
-      <span className="flex items-center gap-2 text-muted-foreground">
+      <span className="flex items-center gap-1.5 text-muted-foreground">
         <DuckAvatar character={character} size={16} />
         {bot}
       </span>
@@ -82,7 +84,7 @@ export function TaskCard({
 }
 
 export function TaskBoard({ children }: TaskBoardProps) {
-  return <div className="flex flex-1 flex-row gap-3 overflow-x-auto pb-2">{children}</div>;
+  return <div className="flex flex-1 flex-row gap-3 overflow-x-auto pb-2 xl:-mx-1 xl:pb-0">{children}</div>;
 }
 
 export function BoardColumn({ label, count, onDropTask, children, className }: BoardColumnProps) {

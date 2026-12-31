@@ -336,9 +336,13 @@ export function SlotPicker({
             const note = modelStopText(ref, catalog)?.note;
             return (
               <Box key={key} className="relative">
-                <ToggleGroupItem value={key} disabled={!v.hasKey} className={`${line} ${phone ? "pr-12" : "pr-10"}`}>
+                <ToggleGroupItem
+                  value={key}
+                  disabled={!v.hasKey}
+                  className={`${line} data-pressed:bg-track ${phone ? "pr-12" : "pr-10"}`}
+                >
                   <Logo app={MODEL_LOGOS[v.vendor] ?? null} name={v.label} />
-                  <Text as="span" className="min-w-0 flex-1 truncate text-left text-sm">
+                  <Text as="span" className="min-w-0 flex-1 truncate text-left text-sm font-medium">
                     {modelLabel(ref.model)}
                   </Text>
                   {note ? (
@@ -580,7 +584,12 @@ export function SlotPicker({
   ) : null;
 
   const searchField = (
-    <SearchField value={q} onChange={search} placeholder="Search models" className="shrink-0 grow-0" />
+    <SearchField
+      value={q}
+      onChange={search}
+      placeholder="Search models"
+      className="h-9 shrink-0 grow-0 rounded-full bg-track"
+    />
   );
   const problem = error ? <Text className="text-sm text-destructive">{errorMessage(error)}</Text> : null;
 

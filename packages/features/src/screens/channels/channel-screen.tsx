@@ -188,7 +188,7 @@ function ChannelTopBar({ channel }: { channel: ChannelView }) {
   const nav = useNavigation();
   return (
     <TopBar
-      identity={{ name: channel.name, detail: (PLATFORM as string) === "native" ? "Channel" : undefined }}
+      identity={{ name: channel.name, detail: "Channel" }}
       onBack={() => nav.navigate("/chat")}
       actions={<ChannelMenu channel={channel} />}
     />
@@ -309,6 +309,7 @@ function ChannelThreads({
           <Labels labels={t.labels} />
           {t.replies.replyCount > 0 ? (
             <ReplySummary
+              botOpening={t.opening.author.kind === "bot"}
               characters={repliers(t, members)}
               replies={`${t.replies.replyCount} ${t.replies.replyCount === 1 ? "reply" : "replies"}`}
               lastReply={t.replies.lastReplyAt ? `Last reply ${time.hm(t.replies.lastReplyAt)}` : ""}
@@ -413,7 +414,7 @@ function ThreadPanelHost({
           <SurfaceComposer
             place={placeOf(slug)}
             draftKey={draftKey}
-            placeholder={(PLATFORM as string) === "native" ? "Reply" : "Reply…"}
+            placeholder="Reply"
             voiceBots={channel.members.map((m) => m.slug)}
             deliver={deliver}
             authorOf={(quote) => quoteAuthor(quote, members)}
@@ -432,7 +433,7 @@ function ThreadPanelHost({
         )
       ) : (
         <MessageSelection actions={SELECTION_ACTIONS} className="flex-none">
-          <Box className={(PLATFORM as string) === "native" ? "flex flex-col gap-4" : "flex flex-col gap-6"}>
+          <Box className="flex flex-col gap-4">
             {load === "failed" ? <SurfaceRefreshError onRetry={retry} /> : null}
             <Box id={postElementId(d.thread.opening.id)}>
               <ChatTurn>
