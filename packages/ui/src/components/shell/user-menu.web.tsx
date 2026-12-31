@@ -31,14 +31,14 @@ export function UserMenu({
           <button
             type="button"
             aria-label="Account menu"
-            className="focus-line -ml-1 flex h-9 min-w-0 items-center gap-2 rounded-control px-1 text-sm font-medium text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="focus-line -ml-0.5 flex h-9 min-w-0 items-center gap-2.5 rounded-control px-1 text-sm font-semibold text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50"
           >
-            <Avatar className="size-7">
+            <Avatar className="size-6.5">
               {picture ? <AvatarImage src={picture} alt="" /> : null}
               <AvatarFallback className="text-xs text-foreground">{initials}</AvatarFallback>
             </Avatar>
             <span className="truncate">{name}</span>
-            <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            <ChevronDown className="-ml-1 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           </button>
         }
       />

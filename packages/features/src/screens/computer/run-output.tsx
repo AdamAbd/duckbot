@@ -187,11 +187,11 @@ export function ComputerWindow({
     >
       <DialogContent
         showCloseButton={false}
-        className="flex h-dvh w-screen max-w-none flex-col gap-4 rounded-none bg-[#d4d3ce] p-3 sm:max-w-none sm:gap-5 sm:px-6 sm:py-5 dark:bg-background"
+        className="flex h-dvh w-screen max-w-none flex-col gap-4 rounded-none bg-[#d4d3ce] p-3 sm:max-w-none sm:gap-5 sm:px-6 sm:py-5 dark:bg-background short-landscape:gap-3 short-landscape:pt-4 short-landscape:pb-5 short-landscape:px-4"
       >
-        <Box className="flex shrink-0 flex-row items-center justify-between gap-3">
-          <Box className="flex h-12 min-w-0 max-w-[60%] flex-row items-center gap-2 rounded-full bg-popover pr-4 pl-2 shadow-sm">
-            <DuckAvatar character={botCharacter(owner)} size={32} />
+        <Box className="flex shrink-0 flex-row items-center justify-between gap-3 short-landscape:absolute short-landscape:bottom-3 short-landscape:left-4 short-landscape:max-w-[35%]">
+          <Box className="flex h-12 min-w-0 max-w-[60%] short-landscape:sr-only flex-row items-center gap-2 rounded-full bg-popover pr-4 pl-2 shadow-sm">
+            <DuckAvatar character={botCharacter(owner)} size={36} />
             <Box className="min-w-0">
               <Text className="truncate text-sm font-medium">{owner?.name ?? label}</Text>
               <DialogDescription className="truncate text-xs">{description}</DialogDescription>
@@ -199,9 +199,9 @@ export function ComputerWindow({
           </Box>
           {status}
         </Box>
-        <Box className="flex min-h-0 w-full max-w-[960px] flex-1 flex-col self-center overflow-hidden rounded-xl bg-muted shadow-xl">
-          <Box className="relative flex h-9 shrink-0 flex-row items-center justify-center">
-            <Box className="absolute left-3.5 flex flex-row gap-1">
+        <Box className="flex min-h-0 w-full max-w-[960px] short-landscape:max-w-[620px] flex-1 flex-col self-center overflow-hidden rounded-xl bg-muted shadow-xl">
+          <Box className="relative flex h-9 short-landscape:h-6.5 shrink-0 flex-row items-center justify-center">
+            <Box className="absolute left-3.5 flex flex-row gap-1.5">
               <Box className="size-2.5 rounded-full bg-foreground/20" />
               <Box className="size-2.5 rounded-full bg-foreground/20" />
               <Box className="size-2.5 rounded-full bg-foreground/20" />
@@ -210,7 +210,7 @@ export function ComputerWindow({
           </Box>
           {children}
         </Box>
-        <Box className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 sm:pt-2 sm:pb-1">
+        <Box className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 sm:pt-2 sm:pb-1 short-landscape:py-0">
           {actions}
           <Button
             variant="outline"

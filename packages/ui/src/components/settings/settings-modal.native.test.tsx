@@ -22,6 +22,7 @@ it("shows the bottom bar with a page, and not with the list of tabs", () => {
       onOpenChange={() => {}}
       groups={[{ label: "Bots", tabs: [{ value: "models", label: "Models", icon: null }] }]}
       tab="models"
+      narrowTitle="below"
       onTabChange={() => {}}
       showIndex={showIndex}
       bottomBar={<span>Search and add</span>}
@@ -31,6 +32,7 @@ it("shows the bottom bar with a page, and not with the list of tabs", () => {
   );
   const { rerender } = render(modal(false));
   const page = screen.getByText("Page");
+  expect(screen.getByRole("heading", { name: "Models" }).classList.contains("text-2xl")).toBe(true);
   expect(
     page.compareDocumentPosition(screen.getByText("Search and add")) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();

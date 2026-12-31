@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CatalogCheck } from "./skill-catalog";
 import { MINUTE_MS } from "./clock";
 import { Id, Slug, Timestamp } from "./ids";
 import { ActionClass } from "./policy";
@@ -27,6 +28,7 @@ export const Skill = z.object({
   /** Requested Action Classes, reviewed before install. Scripts always request `execute`. */
   actionClasses: z.array(ActionClass),
   stopReason: z.string().optional(),
+  checks: z.array(CatalogCheck).optional(),
   installedAt: Timestamp,
 });
 export type Skill = z.infer<typeof Skill>;

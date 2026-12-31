@@ -1,5 +1,5 @@
 import { ChevronRight, Plus, Search, X } from "lucide-react";
-import { Children, useEffect, useRef, useState } from "react";
+import { Children, isValidElement, useEffect, useRef, useState } from "react";
 import { useIsMobile } from "../../hooks/use-mobile";
 import { cn } from "../../lib/cn";
 import type { ListValueTone } from "../list/list.types";
@@ -96,6 +96,7 @@ export function Catalog({
   onSearchChange,
   searchLabel,
   showSearch = false,
+  hideWideSearch = false,
   names = [],
   categories = [],
   category = null,
@@ -151,7 +152,9 @@ export function Catalog({
       />
     </InputGroup>
   );
-  const plus = add ? (
+  const plus = isValidElement(add) ? (
+    add
+  ) : add ? (
     <Button
       variant="outline"
       size="icon"
@@ -171,7 +174,7 @@ export function Catalog({
         ) : (
           <>
             {searching || names.length === 0 ? null : <Names names={names} onPick={openSearch} />}
-            {searching && !narrow ? (
+            {searching && !narrow && !hideWideSearch ? (
               <div className="flex items-center gap-2 px-6">
                 {input}
                 {showSearch ? (

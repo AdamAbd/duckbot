@@ -32,7 +32,7 @@ export function StatusLayout({ status, title, description, onHome, onRetry }: St
       </div>
       <div className="m-auto flex w-full max-w-chat-column flex-col items-center gap-6 text-center">
         <div className="relative flex h-36 w-80 max-w-full items-center justify-center" aria-hidden>
-          <span className="text-[min(36vw,128px)] leading-none font-bold tracking-[-0.06em]">{status}</span>
+          <span className="text-[min(36vw,128px)] leading-36 font-bold tracking-[-0.03em]">{status}</span>
           <DuckAvatar
             character={missing ? "research-bot" : "code-bot"}
             size={88}

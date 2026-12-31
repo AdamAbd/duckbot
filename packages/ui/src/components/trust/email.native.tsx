@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { TextInput, View } from "react-native";
 import { AUTOFILL, COLOR, Text, cn } from "../../lib/rn";
 import { ThreadCard } from "../card/thread-card.native";
@@ -6,21 +7,53 @@ import { Button } from "../ui/button.native";
 import { Spinner } from "../ui/spinner.native";
 import type { EmailCardProps, EmailSendPreviewProps } from "./email.types";
 
+const previewSurface = "gap-1 rounded-surface border border-border bg-card p-3 shadow-solid-raised";
+
+function EmailFrame({
+  meta,
+  title,
+  description,
+  pending,
+  children,
+  className,
+}: {
+  meta?: ReactNode;
+  title: string;
+  description: string;
+  pending?: boolean;
+  children: ReactNode;
+  className?: string | undefined;
+}) {
+  return (
+    <ThreadCard className={cn("gap-0 rounded-2xl bg-subtle p-1 shadow-none", className)}>
+      <View className="gap-0.5 px-3 py-2.5">
+        {typeof meta === "string" ? <Text className="text-xs text-muted-foreground">{meta}</Text> : meta}
+        <View className="flex-row flex-wrap items-center justify-between gap-x-2">
+          <Text className="min-w-0 shrink font-semibold">{title}</Text>
+          {pending ? <ApprovalPending /> : null}
+        </View>
+        <Text className="text-muted-foreground">{description}</Text>
+      </View>
+      {children}
+    </ThreadCard>
+  );
+}
+
 /** Inbound email in a Bot chat. Read-only: no Approve or Deny. */
 export function EmailCard({ meta, subject, route, preview, onShowEmail, className }: EmailCardProps) {
   return (
-    <ThreadCard className={className} meta={meta} title={subject} description={route}>
-      <View className="rounded-surface bg-muted px-3 py-3">
+    <EmailFrame className={className} meta={meta} title={subject} description={route}>
+      <View className={previewSurface}>
         <Text numberOfLines={4}>{preview}</Text>
       </View>
       {onShowEmail ? (
-        <View className="flex-row">
+        <View className="flex-row p-2">
           <Button variant="ghost" onPress={onShowEmail}>
             Show email
           </Button>
         </View>
       ) : null}
-    </ThreadCard>
+    </EmailFrame>
   );
 }
 
@@ -48,18 +81,8 @@ export function EmailSendPreview({
   const editing = state === "edit";
   const busy = status !== "pending";
   return (
-    <ThreadCard
-      className={className}
-      meta={
-        <>
-          {meta}
-          {busy ? null : <ApprovalPending />}
-        </>
-      }
-      title={title}
-      description={description}
-    >
-      <View className={cn("flex-col gap-1 rounded-surface bg-muted px-3 py-3", editing && "border border-ring")}>
+    <EmailFrame className={className} meta={meta} title={title} description={description} pending={!busy}>
+      <View className={cn(previewSurface, editing && "border border-ring")}>
         <Text>To: {to}</Text>
         <Text className="text-muted-foreground">Subject: {subject}</Text>
         {editing ? (
@@ -86,7 +109,7 @@ export function EmailSendPreview({
         </Text>
       ) : null}
       {editing ? (
-        <View className="flex-row flex-wrap items-center gap-2">
+        <View className="flex-row flex-wrap items-center gap-2 p-2">
           <Button onPress={onSave}>Save</Button>
           <Button variant="outline" onPress={onCancel}>
             Cancel
@@ -99,18 +122,18 @@ export function EmailSendPreview({
           <Text className="text-muted-foreground">{status === "denying" ? "Denying…" : "Sending…"}</Text>
         </View>
       ) : (
-        <View className="flex-row flex-wrap items-center gap-2">
+        <View className="flex-row flex-wrap items-center gap-2 p-2">
           <Button onPress={onSend} disabled={state === "limit"}>
             Send
           </Button>
           <Button variant="outline" onPress={onDeny}>
             Deny
           </Button>
-          <Button variant="ghost" onPress={onEdit}>
+          <Button className="ml-auto" variant="ghost" onPress={onEdit}>
             Edit
           </Button>
         </View>
       )}
-    </ThreadCard>
+    </EmailFrame>
   );
 }

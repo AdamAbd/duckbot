@@ -131,8 +131,13 @@ it("lists root and nested Skills without reading files and reviews only the sele
   const input = { source: "github" as const, repo: "acme/skills", path: "", ref: "dev" };
   const urls: string[] = [];
   const options = {
-    fetch: async (url: RequestInfo | URL) => {
+    fetch: async (url: RequestInfo | URL, init?: RequestInit) => {
       if (typeof url !== "string") throw new Error("Expected a URL string");
+      expect(init?.body).toBeUndefined();
+      expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
+        accept: "application/vnd.github+json",
+        "user-agent": "duckbot",
+      });
       urls.push(url);
       if (url.includes("/commits/")) return Response.json({ sha });
       if (url.includes("/git/trees/"))

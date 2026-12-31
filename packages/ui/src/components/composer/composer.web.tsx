@@ -373,8 +373,8 @@ export function Composer({
           data-slot="composer"
           data-state={running ? "running" : attachments.length > 0 ? "attachments" : "idle"}
           className={cn(
-            "db-composer flex w-full flex-col gap-2 border border-input bg-background p-2 shadow-md transition-[border-radius]",
-            expanded ? "rounded-surface" : "rounded-control",
+            "db-composer flex w-full flex-col gap-2 border border-input bg-card p-2 shadow-md transition-[border-radius]",
+            expanded ? "rounded-3xl" : "rounded-control",
           )}
           onClick={(e) => {
             if (e.target === e.currentTarget) editor?.commands.focus("end");

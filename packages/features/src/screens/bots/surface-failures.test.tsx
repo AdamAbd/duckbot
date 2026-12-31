@@ -12,6 +12,14 @@ import { ChannelScreen } from "../channels/channel-screen";
 import { GroupScreen } from "../groups/group-screen";
 import { BOT, NOW, Providers, USER, fakeClient, fakeStorage, stubDom } from "../settings/test-utils";
 
+const platform = vi.hoisted(() => ({ value: "web" }));
+vi.mock("@duckbot/ui", async (original) => ({
+  ...(await original<typeof import("@duckbot/ui")>()),
+  get PLATFORM() {
+    return platform.value;
+  },
+}));
+
 vi.mock("../../app/app-page", () => ({
   AppPage: ({
     topBar,
@@ -303,6 +311,18 @@ describe.each(ALL)("a failed message (%s)", (place) => {
     await press(place, "Send");
     expect(await within(area(place)).findByText("Could not send your message")).toBeTruthy();
   });
+});
+
+it("keeps the Group members with the first message on mobile", async () => {
+  platform.value = "native";
+  try {
+    open("group");
+    const round = await screen.findByText("Round 0 of 6");
+    expect(round.closest('[data-slot="message-scroller-item"]')).toBeTruthy();
+    expect(screen.getByText("1 Bot").closest('[data-slot="bot-identity"]')).toBeTruthy();
+  } finally {
+    platform.value = "web";
+  }
 });
 
 it("the Top Bar shows a Group with its number of Bots, and a Channel with its name", async () => {

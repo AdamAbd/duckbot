@@ -1,4 +1,4 @@
-import { ApiError, ShareId, useAddCopy, useSharedBot, type RouteResponse } from "@duckbot/data";
+import { ApiError, ShareId, useAddCopy, usePlatform, useSharedBot, type RouteResponse } from "@duckbot/data";
 import { appName, type SharedSkill } from "@duckbot/domain";
 import {
   ActionDialog,
@@ -6,6 +6,9 @@ import {
   Button,
   DetailHeader,
   DuckAvatar,
+  Empty,
+  EmptyTitle,
+  EmptyDescription,
   Icon,
   InlineEmpty,
   Input,
@@ -19,6 +22,8 @@ import { Clock, Pencil, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Redirect, useRouteParams } from "../../app/route-frame";
 import { homePath, useSession } from "../../app/session";
+import { scheduleText } from "../chat/thread-model";
+import { useHeaderAction } from "../settings/header";
 import { useOverlayNavigation } from "../settings/navigation";
 import type { SettingsPageProps } from "../settings/settings-tab";
 import { appLogo } from "../settings/catalog";
@@ -39,15 +44,24 @@ export function SharedBotPreview({ params, open }: SettingsPageProps) {
 function Preview({ id, back }: { id: string; back: () => void }) {
   const query = useSharedBot(id);
   const closed = query.error instanceof ApiError && query.error.status === 404;
+  if (closed) {
+    return (
+      <Empty className="min-h-full gap-3 md:min-h-0 md:flex-none md:pt-31">
+        <DuckAvatar character="chief-of-staff" size={72} />
+        <EmptyTitle role="heading" aria-level={2} className="text-2xl font-semibold tracking-normal">
+          This Bot is no longer shared
+        </EmptyTitle>
+        <EmptyDescription className="leading-5">Ask the maker for a new link, or pick another Bot.</EmptyDescription>
+        <Button size="sm" onClick={back}>
+          See all Bots
+        </Button>
+      </Empty>
+    );
+  }
   if (query.isError) {
     return (
-      <InlineEmpty
-        title={closed ? "This Bot is no longer shared" : "This link is unavailable"}
-        description={
-          closed ? "Ask the maker for a new link or pick another Bot." : "Check your connection and try again."
-        }
-      >
-        <Button onClick={closed ? back : () => void query.refetch()}>{closed ? "See all Bots" : "Try again"}</Button>
+      <InlineEmpty title="This link is unavailable" description="Check your connection and try again.">
+        <Button onClick={() => void query.refetch()}>Try again</Button>
       </InlineEmpty>
     );
   }
@@ -66,6 +80,11 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
   const nav = useOverlayNavigation();
   const [editing, setEditing] = useState(false);
   const add = useAddCopy(id);
+  const platform = usePlatform();
+  const bottom = narrow && platform.kind === "web";
+  useHeaderAction(
+    bottom ? { label: "Add Bot", variant: "default", narrowBottom: true, onAction: () => setOpen(true) } : null,
+  );
   const button = (
     <Button size={narrow ? "default" : "sm"} onClick={() => setOpen(true)}>
       Add Bot
@@ -75,7 +94,7 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
     <>
       <DetailHeader
         title={bot.name}
-        description="Shared Bot"
+        description={bot.makerName ? "Made by " + bot.makerName : "Shared Bot"}
         className="[overflow-wrap:anywhere]"
         media={<DuckAvatar character={bot.character} size={60} />}
         action={narrow ? null : button}
@@ -120,7 +139,7 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
                 key={routine.title + i}
                 media={<Icon as={Clock} />}
                 title={routine.title}
-                description={routine.schedule + " · " + routine.timezone}
+                description={scheduleText(routine.schedule) + " · " + routine.timezone}
               />
             ))}
           </ListCard>
@@ -129,12 +148,17 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
       <Text className="text-sm text-muted-foreground">
         Another person made this Bot. Check its instructions before you allow access.
       </Text>
-      {narrow ? button : null}
+      {narrow && !bottom ? button : null}
       <ActionDialog
+        wide
         open={open}
         onOpenChange={setOpen}
         title={"Add " + bot.name + "?"}
-        description="You get your own copy. The maker cannot see your chats or data."
+        description={
+          bot.makerName
+            ? `You get your own copy. ${bot.makerName.split(/\s+/)[0]} can’t see your chats or data.`
+            : "You get your own copy. The maker cannot see your chats or data."
+        }
         error={add.isError ? "Could not add this Bot. Try again." : undefined}
         primaryAction={{
           label: "Add Bot",

@@ -94,6 +94,8 @@ it("shows the name of the active destination only", () => {
 it("counts the Desk items that need the User, without a badge at zero", () => {
   const { rerender } = render(<AppSidebar deskCount={3} />);
   expect(button("Desk, 3 items need you").textContent).toBe("3");
+  // The dark count of the rows, not a quiet label.
+  expect(button("Desk, 3 items need you").querySelector("[data-slot=count-badge]")).toBeTruthy();
   rerender(<AppSidebar deskCount={1} />);
   expect(button("Desk, 1 item needs you")).toBeTruthy();
   rerender(<AppSidebar deskCount={0} />);

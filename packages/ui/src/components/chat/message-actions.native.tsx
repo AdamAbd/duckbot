@@ -112,23 +112,21 @@ export function MessageActions({
   );
 
   return (
-    <View
-      ref={bubble}
-      collapsable={false}
-      className={cn("max-w-full", bot ? "self-start" : "self-end", reactions.length > 0 && "mb-3.25", className)}
-    >
-      <Animated.View {...handlers} style={{ transform: [{ translateX: x }] }}>
-        <Pressable
-          className={rect ? "opacity-0" : undefined}
-          onLongPress={lift}
-          accessibilityActions={[{ name: "longpress", label: "Message actions" }]}
-          onAccessibilityAction={lift}
-        >
-          {children}
-        </Pressable>
-      </Animated.View>
+    <View className={cn("max-w-full", bot ? "self-start" : "self-end", className)}>
+      <View ref={bubble} collapsable={false}>
+        <Animated.View {...handlers} style={{ transform: [{ translateX: x }] }}>
+          <Pressable
+            className={rect ? "opacity-0" : undefined}
+            onLongPress={lift}
+            accessibilityActions={[{ name: "longpress", label: "Message actions" }]}
+            onAccessibilityAction={lift}
+          >
+            {children}
+          </Pressable>
+        </Animated.View>
+      </View>
       {reactions.length > 0 ? (
-        <View className={cn("absolute -bottom-3.25 flex-row gap-1", bot ? "left-3" : "right-3.5")}>
+        <View className={cn("-mt-2.5 flex-row flex-wrap gap-1", bot ? "ml-3 self-start" : "mr-3.5 self-end")}>
           {reactions.map(({ emoji, label, mine, waiting, count }) => (
             <Pressable
               key={mine ? "mine" : emoji}
@@ -138,7 +136,7 @@ export function MessageActions({
               role={mine && picker ? "button" : "img"}
               aria-label={mine && picker ? `${label}. Remove` : label}
               className={cn(
-                "h-5.75 flex-row items-center justify-center gap-1 rounded-full border border-border bg-popover px-2 shadow-solid-raised",
+                "min-h-5.75 flex-row items-center justify-center gap-1 rounded-full border border-border bg-popover px-2 shadow-solid-raised",
                 mine && count && "border-foreground",
                 waiting && "opacity-50",
               )}
@@ -158,7 +156,7 @@ export function MessageActions({
                 picker.onPick(emoji);
                 setAllEmojis(false);
               }}
-              className="h-[60vh] px-4 pt-3 pb-2"
+              className="h-[60vh] px-6 pt-5 pb-2"
             />
           </DrawerContent>
         </Drawer>
@@ -195,7 +193,7 @@ export function MessageActions({
                 <View
                   role="toolbar"
                   aria-label="Quick reactions"
-                  className="flex-row rounded-full border border-border bg-popover p-1 shadow-solid-menu"
+                  className="max-w-full flex-row gap-1 rounded-full border border-border bg-popover p-1 shadow-solid-menu"
                 >
                   {quick.quick.map((emoji) => (
                     <Pressable
@@ -208,7 +206,7 @@ export function MessageActions({
                         close();
                       }}
                       className={cn(
-                        "size-11 items-center justify-center rounded-full active:bg-accent",
+                        "size-11 shrink items-center justify-center rounded-full active:bg-accent",
                         emoji === quick.selected && "bg-accent",
                       )}
                     >
@@ -222,7 +220,7 @@ export function MessageActions({
                       close();
                       setAllEmojis(true);
                     }}
-                    className="size-11 items-center justify-center rounded-full active:bg-accent"
+                    className="size-11 shrink items-center justify-center rounded-full active:bg-accent"
                   >
                     <Icon as={SmilePlus} className="size-5 text-muted-foreground" />
                   </Pressable>
@@ -250,7 +248,8 @@ export function MessageActions({
               ) : (
                 <View
                   className="overflow-hidden rounded-bubble"
-                  style={{ width: rect.width, maxHeight: LIFTED_HEIGHT }}
+                  // The modal rounds text bounds again. Leave one dp so the last word stays on its line.
+                  style={{ width: Math.ceil(rect.width) + 1, maxHeight: LIFTED_HEIGHT }}
                 >
                   {children}
                 </View>

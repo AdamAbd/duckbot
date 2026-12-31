@@ -23,7 +23,7 @@ vi.mock("../../lib/emojis.gen", () => ({
   ],
 }));
 
-const { ChatMessage } = await import("./chat-message.native");
+const { ChatMessage, ChatTurn } = await import("./chat-message.native");
 const { Toaster, toast } = await import("../ui/sonner.native");
 const { AttachmentTile } = await import("./attachment-tile.native");
 const { ChatPicture } = await import("./chat-picture.native");
@@ -97,6 +97,17 @@ it("names the author of a Quote", () => {
 });
 
 describe("native Toast", () => {
+  it("keeps the 56 dp Top Bar clear and leaves Settings Toasts at the bottom", () => {
+    const view = render(<Toaster />);
+    act(() => void toast("Launch.txt removed"));
+    const host = view.container.firstElementChild as HTMLElement;
+    expect(parseFloat(host.style.paddingTop)).toBeGreaterThanOrEqual(56);
+    view.rerender(<Toaster position="bottom-right" />);
+    expect(host.style.paddingTop).toBe("");
+    expect(host.style.paddingBottom).toBe("8px");
+    act(() => toast.dismiss());
+  });
+
   it("runs its action one time and closes", () => {
     const onClick = vi.fn();
     render(<Toaster />);
@@ -161,6 +172,15 @@ describe("native ChatMessage", () => {
     expect(container.querySelector(".italic,.underline")).toBeNull();
     fireEvent.click(screen.getByText(name));
     expect(onOpenFile).toHaveBeenCalledExactlyOnceWith("a");
+  });
+
+  it("exposes a link inside a Bot message and opens its destination", async () => {
+    const { Linking } = await import("react-native");
+    const open = vi.spyOn(Linking, "openURL");
+    render(<ChatMessage sender="bot" text="See [Notes](https://example.test/notes)" actions={[]} />);
+    fireEvent.click(screen.getByRole("link", { name: "Notes" }));
+    expect(open).toHaveBeenCalledWith("https://example.test/notes");
+    open.mockRestore();
   });
 
   it("renders Bot Markdown with the same parser as web", () => {
@@ -337,6 +357,24 @@ describe("native WorkedTrace", () => {
     { id: "b", label: "Couldn't reach Notion", status: "error" as const },
   ];
 
+  it("separates the Worked Trace from the result and groups adjacent bubbles", () => {
+    const result = <ChatMessage sender="bot" text="Done" />;
+    const { container, rerender } = render(
+      <ChatTurn>
+        <WorkedTrace state="done" steps={steps} elapsedMs={30_000} />
+        {result}
+      </ChatTurn>,
+    );
+    expect(container.firstElementChild?.classList.contains("gap-3")).toBe(true);
+    rerender(
+      <ChatTurn>
+        {result}
+        {result}
+      </ChatTurn>,
+    );
+    expect(container.firstElementChild?.classList.contains("gap-1")).toBe(true);
+  });
+
   it("keeps failed steps visible while folded and opens on tap", () => {
     render(<WorkedTrace state="done" steps={steps} elapsedMs={30_000} />);
     expect(screen.queryByText("Checked Gmail")).toBeNull();
@@ -374,4 +412,50 @@ describe("native trust and desk cards", () => {
     );
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Run now", "Skip"]);
   });
+});
+
+it("keeps the handoff destination and time together when the progress wraps", () => {
+  render(
+    <WorkedTrace
+      state="working"
+      actor={{ kind: "bot", character: "research-bot", name: "Chief of Staff → Research Bot" }}
+      steps={[{ id: "prices", label: "Compare prices", status: "running" }]}
+      elapsedMs={64000}
+    />,
+  );
+  expect(screen.getByText(/Chief of Staff → Research Bot · Compare prices · 1m 4s/)).toBeTruthy();
+});
+
+it("uses the small Bot name and a separate time above a tinted message", () => {
+  render(
+    <ChatMessage
+      sender="bot"
+      text="Two plans"
+      tint="blue"
+      header={{ name: "Research Bot", character: "research-bot", meta: "09:12" }}
+    />,
+  );
+  expect(screen.getByText("Research Bot").classList.contains("text-xs")).toBe(true);
+  expect(screen.getByText("· 09:12")).toBeTruthy();
+});
+
+it("lets the round, replies and reactions grow at large text sizes", async () => {
+  const { GroupBar, RepliesDivider, ReplySummary } = await import("./chat-notices.native");
+  render(
+    <>
+      <GroupBar characters={["research-bot"]} members="You and Research Bot" round="Round 1 of 6" />
+      <RepliesDivider label="2 replies" />
+      <ReplySummary characters={[]} replies="3 replies" lastReply="Last reply 10:00" />
+      <ChatMessage
+        sender="bot"
+        text="Plans"
+        actions={[]}
+        reactions={[{ emoji: "👍", label: "Two votes", mine: true, count: 2 }]}
+      />
+    </>,
+  );
+  expect(screen.getByText("Round 1 of 6").parentElement?.className).toContain("min-h-5");
+  expect(screen.getByText("2 replies").parentElement?.className).toContain("min-h-5");
+  expect(screen.getByText("3 replies").closest("button")?.className).toContain("min-h-5");
+  expect(screen.getByLabelText("Two votes").className).toContain("min-h-5.75");
 });

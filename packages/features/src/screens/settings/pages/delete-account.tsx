@@ -105,7 +105,7 @@ export function DeleteAccountDialog({
       title: "Delete your account?",
       description: "You have 7 days to change your mind.",
       children: (
-        <>
+        <Box className="flex flex-col gap-4 md:py-0.5">
           <Box className="flex flex-col gap-2">
             <SectionHeader title="What goes away" />
             <ListCard>
@@ -127,7 +127,7 @@ export function DeleteAccountDialog({
               Your file isn’t ready yet. Wait for it, because you can’t download it after you delete your account.
             </Text>
           ) : null}
-        </>
+        </Box>
       ),
       primaryAction: {
         label: "Continue",

@@ -175,3 +175,17 @@ it("the account picture shows in place of the initials", () => {
   rerender(<MobileAccountButton initials="AA" picture="data:image/png;base64,AA" />);
   expect(container.innerHTML).toContain("data:image/png;base64,AA");
 });
+
+it("opens the Thread above its Composer and returns to the Channel with Back", async () => {
+  const { ThreadPanel } = await import("../chat/thread-panel.native");
+  const close = vi.fn();
+  render(
+    <ThreadPanel channel="#pricing-desk" onClose={close} composer="Reply">
+      <span>Last reply</span>
+    </ThreadPanel>,
+  );
+  expect(screen.getByText("pricing-desk")).toBeTruthy();
+  expect(screen.getByText("Last reply").closest(".justify-end")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(close).toHaveBeenCalledOnce();
+});

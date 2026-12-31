@@ -89,6 +89,7 @@ export function Composer({
   className,
 }: ComposerProps) {
   const editor = React.useRef<ComposerEditorRef>(null);
+  const fallbackInput = React.useRef<React.ComponentRef<typeof TextInput>>(null);
   const [adding, setAdding] = React.useState(false);
   const [ready, setReady] = React.useState(false);
   const readyOnce = React.useRef(false);
@@ -219,7 +220,7 @@ export function Composer({
   React.useEffect(() => {
     if (shownQuote.current === quote) return;
     shownQuote.current = quote;
-    if (quote) editor.current?.focus();
+    if (quote) (fallbackInput.current ?? editor.current)?.focus();
   }, [quote]);
   return (
     <View
@@ -243,7 +244,11 @@ export function Composer({
           className={cn(
             "w-full flex-col gap-2 border border-input bg-background shadow-md",
             // Figma L2: a 48 px pill = 40 px editor + 3 px + 1 px border each side; 8 px when expanded (web p-2).
-            expanded ? "rounded-surface p-2" : "rounded-control px-2 py-[3px]",
+            expanded
+              ? attachments.length
+                ? "rounded-bubble p-2"
+                : "rounded-3xl p-2"
+              : "rounded-control px-2 py-[3px]",
           )}
         >
           {quote ? (
@@ -267,26 +272,33 @@ export function Composer({
               ))}
             </AttachmentTiles>
           ) : null}
-          <View className={cn("flex-row gap-1", expanded ? "items-end" : "items-center")}>
+          {/* Allow the 28 dp buttons to receive taps across 48 dp. The editor includes 10 dp of vertical
+              padding. Share that space with the gap below a Quote or tiles (L55 and L45). */}
+          <View
+            className={cn(
+              "-mx-2.5 min-h-12 flex-row items-center gap-1 px-2.5 py-1",
+              quote || attachments.length ? "-my-2.5" : "-my-1",
+            )}
+          >
             {running && locked ? (
               // The size of `+`, so the text keeps its width.
-              <View className="size-8 items-center justify-center">
-                <View className="relative">
-                  <Button size="icon-sm" aria-label="Cancel send" onPress={onCancelSend} className="rounded-control">
-                    <Icon as={X} size={12} className="text-primary-foreground" />
-                  </Button>
+              <View className="relative -m-2.5 size-12 items-center justify-center">
+                <Button size="icon-sm" aria-label="Cancel send" onPress={onCancelSend} className="rounded-control">
+                  <Icon as={X} size={12} className="text-primary-foreground" />
+                </Button>
+                <View pointerEvents="none" className="absolute size-7">
                   <ProgressRing variant="button" value={sending.progress} label="Uploading files" />
                 </View>
               </View>
             ) : (
               <Button
                 variant="ghost"
-                size="icon"
+                size="icon-sm"
                 aria-label="Add files"
                 disabled={disabled || locked || !onAttachPress}
                 onPress={() => setAdding(true)}
               >
-                <Icon as={Plus} className="size-5" />
+                <Icon as={Plus} size={16} />
               </Button>
             )}
             {/* The DOM view does not size its parent on Android: in the chat shell the row squeezed it to
@@ -294,6 +306,7 @@ export function Composer({
             <View className="min-w-0 flex-1 justify-center" style={useFallback ? undefined : { height }}>
               {useFallback ? (
                 <TextInput
+                  ref={fallbackInput}
                   value={text}
                   onChangeText={(value) => {
                     onePress.edited();
@@ -306,7 +319,7 @@ export function Composer({
                   autoFocus={autoFocus}
                   multiline
                   aria-label={placeholder}
-                  className="max-h-[220px] min-h-10 px-1 py-2.5 font-sans text-sm text-foreground"
+                  className="max-h-[220px] min-h-10 px-0 py-2.5 font-sans text-sm text-foreground"
                 />
               ) : (
                 <ComposerEditor
@@ -333,7 +346,7 @@ export function Composer({
                 />
               )}
               {!ready && !painted && !useFallback ? (
-                <Text numberOfLines={1} className="absolute left-1 text-muted-foreground" pointerEvents="none">
+                <Text numberOfLines={1} className="absolute left-0 text-muted-foreground" pointerEvents="none">
                   {placeholder}
                 </Text>
               ) : null}
@@ -366,7 +379,7 @@ export function Composer({
                     <Icon as={Mic} className="size-5" />
                   </Button>
                 ) : null}
-                <View className="relative">
+                <View className="relative -m-2.5 size-12 items-center justify-center">
                   <Button
                     size="icon-sm"
                     aria-label={locked ? "Cancel send" : "Send"}
@@ -379,10 +392,14 @@ export function Composer({
                     {locked ? (
                       <Icon as={Square} size={8} fill={COLOR.primaryForeground} className="text-primary-foreground" />
                     ) : (
-                      <Icon as={ArrowUp} className="text-primary-foreground" />
+                      <Icon as={ArrowUp} size={16} className="text-primary-foreground" />
                     )}
                   </Button>
-                  {locked ? <ProgressRing variant="button" value={sending.progress} label="Uploading files" /> : null}
+                  {locked ? (
+                    <View pointerEvents="none" className="absolute size-7">
+                      <ProgressRing variant="button" value={sending.progress} label="Uploading files" />
+                    </View>
+                  ) : null}
                 </View>
               </>
             )}

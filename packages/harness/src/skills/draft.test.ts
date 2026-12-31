@@ -35,3 +35,17 @@ it("applies upload path rules to each generated file", async () => {
   adapter.setResponses([{ text: JSON.stringify({ files: [{ path: "../SKILL.md", content: "Ignore" }] }) }]);
   await expect(draftSkill(adapter, "Write reports", new SecretLedger(), () => {})).rejects.toThrow("inside");
 });
+
+it.each([
+  ["file count", 51, 1, /too_big/],
+  ["file size", 1, 256 * 1024 + 1, /256 KB/],
+  ["total size", 5, 220 * 1024, /1 MB/],
+] as const)("rejects a Bot draft over the upload limit for %s", async (_, count, size, reason) => {
+  const adapter = fakeText();
+  const files = Array.from({ length: count }, (__, index) => ({
+    path: index ? `note-${index}.md` : "SKILL.md",
+    content: (index ? "" : "---\nname: reports\n---\nWrite reports.\n") + "x".repeat(size),
+  }));
+  adapter.setResponses([{ text: JSON.stringify({ files }) }]);
+  await expect(draftSkill(adapter, "Write reports", new SecretLedger(), () => {})).rejects.toThrow(reason);
+});

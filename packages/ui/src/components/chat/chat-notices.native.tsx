@@ -31,7 +31,7 @@ export function ChatDivider({ kind = "system", label, className }: ChatDividerPr
 /** Inside a Thread, between the opening post and its replies. Line, label, nothing on the right. */
 export function RepliesDivider({ label, className }: RepliesDividerProps) {
   return (
-    <View className={cn("h-5 w-full flex-row items-center gap-3", className)}>
+    <View className={cn("min-h-5 w-full flex-row items-center gap-3", className)}>
       <Text className="text-muted-foreground">{label}</Text>
       <View className="h-px flex-1 bg-border" />
     </View>
@@ -44,7 +44,7 @@ export function ReplySummary({ characters, replies, lastReply, onOpen }: ReplySu
     <Pressable
       role="button"
       onPress={onOpen}
-      className="h-5 flex-row items-center gap-2 self-start rounded-control pl-3 active:opacity-70"
+      className="min-h-5 flex-row flex-wrap items-center gap-2 self-start rounded-control pl-3 active:opacity-70"
     >
       <View className="flex-row">
         {characters.map((c, i) => (
@@ -117,16 +117,18 @@ export function SuggestionChips({ suggestions, onPick, className }: SuggestionCh
 /** Group conversation header: member ducks, names and round counter. */
 export function GroupBar({ characters, members, round, className }: GroupBarProps) {
   return (
-    <View className={cn("h-5 w-full flex-row items-center gap-2", className)}>
+    <View className={cn("min-h-5 w-full flex-row items-center gap-2", className)}>
       <View className="flex-row">
         {characters.map((c, i) => (
           <DuckAvatar key={`${c}-${i}`} character={c} size={20} className={i > 0 ? "-ml-1" : undefined} />
         ))}
       </View>
-      <Text numberOfLines={1} className="min-w-0 flex-1 text-muted-foreground">
-        {members}
-      </Text>
-      {round ? <Badge variant="outline">{round}</Badge> : null}
+      <Text className="min-w-0 flex-1 text-muted-foreground">{members}</Text>
+      {round ? (
+        <Badge className="h-auto min-h-5" variant="outline">
+          {round}
+        </Badge>
+      ) : null}
     </View>
   );
 }

@@ -27,7 +27,7 @@ const shot = (name: string) => {
   b.screenshot(join(SHOTS, `${name}.png`));
 };
 const waitAt = (path: string) => b.waitFor(`location.pathname + location.search === ${JSON.stringify(path)}`);
-const QUESTION = `[...document.querySelectorAll('[role="alertdialog"][data-open]')].find((d) => d.textContent.includes("Discard your changes?"))`;
+const QUESTION = `[...document.querySelectorAll('[role="alertdialog"]:is([data-open],[data-state="open"])')].find((d) => d.textContent.includes("Discard your changes?"))`;
 /** Answers the question in the page: it moves while it opens. */
 const answer = (label: "Keep editing" | "Discard", way: string) => {
   try {
@@ -148,4 +148,18 @@ it("without a network, a save returns to the old choice and says so one time", a
   b.js(`(${SWITCH("Heartbeat")}.click(), true)`);
   b.waitFor(`!(${isOn("Heartbeat")})`);
   b.waitFor(`!document.body.innerText.includes("Could not save.")`);
+});
+
+it("keeps a narrow Settings draft on Back until the User confirms", () => {
+  b.viewport(390, 844);
+  b.open(servers.webUrl + CHAT + "?settings=apps&add=mcp");
+  b.waitFor('!!document.querySelector("#mcp-name")');
+  b.fill("#mcp-name", "Draft");
+  b.clickButton("Back");
+  answer("Keep editing", "narrow Back");
+  expect(value("mcp-name")).toBe("Draft");
+  b.clickButton("Back");
+  answer("Discard", "narrow Back");
+  b.waitFor('!document.querySelector("#mcp-name")');
+  b.viewport(1440, 900);
 });

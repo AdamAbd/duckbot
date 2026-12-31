@@ -5414,6 +5414,14 @@ describe("Apps, Skills and folders of one Bot", () => {
     await bot.resolveApproval(approval.id, true);
     await continued(t);
     expect(JSON.stringify(t.seen.at(-1)!.at(-1))).toContain("This Computer is unavailable");
+    const last = (await bot.listMessages()).at(-1)!;
+    expect(last.role).toBe("assistant");
+    expect(
+      last.parts
+        .filter((part) => part.type === "text")
+        .map((part) => part.content)
+        .join(" "),
+    ).toContain("This Computer is unavailable");
   });
 
   it.each(["deny", "replace"])("requires Approval for the exact upload under Act freely (%s)", async (choice) => {

@@ -8,12 +8,17 @@ import type { EmailCardProps, EmailSendPreviewProps } from "./email.types";
 /** Inbound email in a Bot chat. Read-only: no Approve or Deny. */
 export function EmailCard({ meta, subject, route, preview, onShowEmail, className }: EmailCardProps) {
   return (
-    <ThreadCard className={cn("wrap-anywhere", className)} meta={meta} title={subject} description={route}>
-      <div className="rounded-surface bg-muted px-3 py-3">
+    <ThreadCard className={cn("gap-0 rounded-2xl bg-subtle p-1 wrap-anywhere shadow-none", className)}>
+      <div className="flex flex-col gap-0.5 px-3 pt-2.5 pb-3">
+        <div className="text-xs text-muted-foreground">{meta}</div>
+        <div className="font-semibold">{subject}</div>
+        <div className="text-muted-foreground">{route}</div>
+      </div>
+      <div className="rounded-surface border border-border bg-raised p-3 shadow-solid-raised">
         <p className="line-clamp-4 whitespace-pre-wrap">{preview}</p>
       </div>
       {onShowEmail ? (
-        <div>
+        <div className="p-2">
           <Button variant="ghost" onClick={onShowEmail}>
             Show email
           </Button>

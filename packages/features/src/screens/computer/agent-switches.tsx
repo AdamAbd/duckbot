@@ -7,6 +7,7 @@ import { useOverlayNavigation } from "../settings/navigation";
 import { botCharacter } from "../bots/contacts";
 import { Logo, errorMessage } from "../settings/parts";
 import { AGENT_NAMES, AGENT_LOGOS, AGENT_ORDER } from "./bridge";
+import { useNow } from "../desk/shared";
 import { useOneClick } from "./one-click";
 
 export function Stop({
@@ -42,6 +43,13 @@ export function Stop({
   );
 }
 
+export function runDescription(name: string, startedAt: string, now: number) {
+  const minutes = Math.floor((now - Date.parse(startedAt)) / 60_000);
+  if (!Number.isFinite(minutes)) return name;
+  if (minutes < 1) return name + " · Less than a minute";
+  return name + " · " + minutes + (minutes === 1 ? " minute" : " minutes");
+}
+
 interface Props {
   machine: { id: string; name: string };
   source: DesktopView | ComputerView;
@@ -58,6 +66,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
   const [dialog, setDialog] = useState<{ agent: CodingAgent; step: "details" | "off" | "remove" } | null>(null);
   const [checking, setChecking] = useState(false);
   const [adding, setAdding] = useState(false);
+  const now = useNow(dialog?.step === "details" ? 30_000 : null);
   const choices = AGENT_ORDER.filter((agent) => "presence" in source || (agent !== "agy" && agent !== "opencode"));
   const agents = source.agents.filter((a) => a.installed && choices.includes(a.agent));
   const available = choices.filter((agent) => source.availableAgents?.includes(agent));
@@ -190,9 +199,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
           {missing.length ? (
             <>
               <ListSection legend="Not installed yet" items={candidates(missing, false)} />
-              <Text className="text-sm text-muted-foreground">
-                Only coding agents already installed on {machine.name} can be added.
-              </Text>
+              <Text className="text-sm text-muted-foreground">You can only add coding agents installed here.</Text>
             </>
           ) : null}
         </ActionDialog>
@@ -246,30 +253,34 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
             onAction: close,
           }}
         >
-          {active.length ? (
-            <ListSection
-              items={active.map(({ bot, run }) => ({
-                id: run.id,
-                title: bot.name,
-                description: run.title || run.id,
-                media: <DuckAvatar character={botCharacter(bot)} size={32} />,
-                actions: single ? undefined : (
-                  <Stop bot={bot} run={run} label="Stop the Run" onStopped={() => action.reset()} />
-                ),
-              }))}
-            />
-          ) : null}
-          {main.length ? (
-            <ListSection
-              items={main.map(({ bot }) => ({
-                id: bot.id,
-                title: bot.name,
-                description: "Uses it as Main model",
-                chevron: true,
-                onSelect: () => nav.navigate("/chat/" + bot.slug + "?panel=profile&view=models"),
-                media: <DuckAvatar character={botCharacter(bot)} size={32} />,
-              }))}
-            />
+          {active.length || main.length ? (
+            <>
+              {active.length ? (
+                <ListSection
+                  items={active.map(({ bot, run }) => ({
+                    id: run.id,
+                    title: bot.name,
+                    description: run.title || run.id,
+                    media: <DuckAvatar character={botCharacter(bot)} size={32} />,
+                    actions: single ? undefined : (
+                      <Stop bot={bot} run={run} label="Stop the Run" onStopped={() => action.reset()} />
+                    ),
+                  }))}
+                />
+              ) : null}
+              {main.length ? (
+                <ListSection
+                  items={main.map(({ bot }) => ({
+                    id: bot.id,
+                    title: bot.name,
+                    description: "Uses it as Main model",
+                    chevron: true,
+                    onSelect: () => nav.navigate("/chat/" + bot.slug + "?panel=profile&view=models"),
+                    media: <DuckAvatar character={botCharacter(bot)} size={32} />,
+                  }))}
+                />
+              ) : null}
+            </>
           ) : null}
         </ActionDialog>
       ) : selected && name && dialog ? (
@@ -281,7 +292,13 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
           }}
           title={dialog.step === "off" ? "Turn off " + name + "?" : name}
           description={dialog.step === "off" ? "New Runs can’t use it on " + machine.name + "." : "On " + machine.name}
-          media={dialog.step === "off" ? undefined : <Logo app={AGENT_LOGOS[selected.agent]} name={name} />}
+          media={
+            dialog.step === "off" ? undefined : (
+              <Box className="flex size-10 items-center justify-center rounded-full border border-border bg-raised shadow-solid-raised">
+                <Logo app={AGENT_LOGOS[selected.agent]} name={name} size={24} />
+              </Box>
+            )
+          }
           error={error}
           primaryAction={
             dialog.step === "off"
@@ -297,6 +314,17 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
             dialog.step === "off" ? { label: "Keep on", disabled: action.isPending, onAction: close } : undefined
           }
         >
+          {dialog.step === "details" && active.length ? (
+            <ListSection
+              items={active.map(({ bot, run }) => ({
+                id: run.id,
+                title: run.title || run.id,
+                description: runDescription(bot.name, run.startedAt, now),
+                media: <DuckAvatar character={botCharacter(bot)} size={32} />,
+                actions: <Stop bot={bot} run={run} />,
+              }))}
+            />
+          ) : null}
           <ListSection
             items={
               dialog.step === "off"
@@ -311,14 +339,15 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                       id: "switch",
                       title: "Bots can use it",
                       media: <Icon as={MessageSquare} />,
-                      description: "For new Runs",
+                      description: active.length ? "If you turn it off, this Run finishes." : "For new Runs",
                       actions: control(selected.agent, "Bots can use it"),
                     },
                     {
                       id: "account",
                       title: "Account",
                       media: <Icon as={KeyRound} />,
-                      description: login(selected.login),
+                      description:
+                        selected.login === "signed_in" ? "Signed in on this computer" : login(selected.login),
                     },
                     ...(selected.version
                       ? [
@@ -346,7 +375,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
               variant="ghost"
               size="action"
               className="w-full rounded-full bg-muted text-destructive"
-              disabled={!ready || action.isPending || checking}
+              disabled={!!active.length || !ready || action.isPending || checking}
               loading={checking}
               loadingLabel="Checking…"
               onClick={async () => {
@@ -360,7 +389,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                 }
               }}
             >
-              Remove from Duck Bot
+              {active.length ? "Stop the Run to remove it" : "Remove"}
             </Button>
           ) : null}
         </ActionDialog>

@@ -273,3 +273,32 @@ it("phone: the picker is a sheet, and the User can scroll to the last Model and 
   b.js(`(${last}.click(), true)`);
   await expect.poll(async () => (await main())?.model.model, { timeout: 15_000 }).toBe(MANY.at(-1));
 });
+
+it("keeps both narrow Model searches on a borderless gray track", () => {
+  b.viewport(390, 844);
+  for (const page of ["", "&provider=google"]) {
+    b.open(`${servers.webUrl}/chat/${BOT}?settings=models${page}`);
+    b.waitFor(`!!document.querySelector('${SEARCH}')`, 60_000);
+    const field = `document.querySelector('${SEARCH}').closest('[data-slot="input-group"]')`;
+    expect.soft(b.js(`getComputedStyle(${field}).borderTopWidth`), page).toBe("0px");
+    expect.soft(b.js(`getComputedStyle(${field}).backgroundColor`), page).toBe("rgb(231, 231, 228)");
+  }
+});
+
+it("G2 aligns Settings navigation, Model Slots and provider rows at 1440 px", () => {
+  b.viewport(1440, 900);
+  b.open(`${servers.webUrl}/chat/${BOT}?settings=models`);
+  b.waitText("Main model");
+  b.waitFor(`document.querySelector('[data-testid="settings"]')?.getAnimations().length === 0`);
+  const layout = b.js<number[]>(`(() => {
+    const modal = document.querySelector('[data-testid="settings"]');
+    const search = modal.querySelector('input[type="search"]').closest('[data-slot="input-group"]');
+    const tab = modal.querySelector('nav button');
+    const slot = [...modal.querySelectorAll("button")].find(e => e.innerText.includes("Main model"));
+    const providers = modal.querySelectorAll('[role="listitem"]');
+    return [search.getBoundingClientRect().y, search.offsetWidth, tab.getBoundingClientRect().y,
+      slot.offsetHeight, slot.querySelector("svg").getBoundingClientRect().width,
+      providers[2].getBoundingClientRect().y - providers[0].getBoundingClientRect().y];
+  })()`);
+  expect(layout).toEqual([55, 196, 131, 171, 20, 69]);
+});

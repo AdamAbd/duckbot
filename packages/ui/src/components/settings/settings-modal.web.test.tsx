@@ -253,7 +253,10 @@ describe("Search settings", () => {
     const onClose = vi.fn();
     render(<Searchable onClose={onClose} />);
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Account"));
+    // The field shows its key while it is empty.
+    expect(screen.getByText("/")).toBeTruthy();
     type("secret");
+    expect(screen.queryByText("/")).toBeNull();
     expect(screen.queryByRole("button", { name: "Models" })).toBeNull();
     expect(screen.getByRole("status").textContent).toBe("1 setting found");
     const result = screen.getByRole("button", { name: /Secrets\s*Vault/ });

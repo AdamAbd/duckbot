@@ -1,3 +1,4 @@
+import { skillDate } from "../../skill-date";
 import {
   ApiError,
   queryKeys,
@@ -19,6 +20,7 @@ import {
   isSkillScript,
   skillVersion,
   type ActionClass,
+  type CatalogSkill,
   type Skill,
   type SkillFileChange,
   type SkillOrigin,
@@ -27,6 +29,7 @@ import {
 } from "@duckbot/domain";
 import {
   ActionDialog,
+  useIsMobile,
   Alert,
   AlertDescription,
   AlertTitle,
@@ -44,6 +47,10 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Empty,
+  EmptyTitle,
+  EmptyHeader,
+  EmptyDescription,
   Field,
   FieldError,
   Icon,
@@ -57,11 +64,22 @@ import {
 } from "@duckbot/ui";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot as BotIcon, BookOpen, ChevronDown, Ellipsis, TriangleAlert } from "lucide-react";
+import {
+  Bot as BotIcon,
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  File,
+  BadgeCheck,
+  Check,
+  Ellipsis,
+  TriangleAlert,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { botCharacter } from "../../bots/contacts";
 import { BrowseSkills, SkillCounts, InstalledSkillCounts } from "./skill-catalog";
 import { SkillSafety, failedCheck } from "./skill-safety";
+import { AddSkillMenu, type SkillSourcePage } from "./add-skill-menu";
 import { UploadFiles } from "./upload-files";
 import { SkillSelectionError, type UploadFilesProps } from "./upload-files.types";
 import { useHeaderAction } from "../header";
@@ -143,7 +161,17 @@ function useStartReview(onReady: (slug: string) => void) {
   };
 }
 
-function RepositorySkills({ start }: { start: ReturnType<typeof useStartReview> }) {
+function RepositorySkills({
+  start,
+  installed = [],
+  catalog = [],
+  showTitle = true,
+}: {
+  showTitle?: boolean;
+  start: ReturnType<typeof useStartReview>;
+  installed?: Skill[] | undefined;
+  catalog?: CatalogSkill[] | undefined;
+}) {
   const source = start.repository;
   if (!source) return null;
   if (!source.paths.length)
@@ -154,32 +182,44 @@ function RepositorySkills({ start }: { start: ReturnType<typeof useStartReview> 
     );
   return (
     <ListSection
-      legend={`Skills in ${source.repo}`}
-      items={source.paths.map((path) => ({
-        id: path || "/",
-        title: (
-          <Text as="span" className="text-sm font-medium [overflow-wrap:anywhere]">
-            {(path || source.repo).split("/").at(-1)!}{" "}
-            <Text as="span" className="text-sm font-normal text-muted-foreground">
-              {publisher(source)}
+      legend={showTitle ? `Skills in ${source.repo}` : ""}
+      items={source.paths.map((path) => {
+        const matches = (item: Skill | CatalogSkill) =>
+          item.repo.toLowerCase() === source.repo.toLowerCase() && item.path === path;
+        const entry = catalog.find((item) => matches(item) && item.commitSha === source.commitSha);
+        const added = installed.some(matches);
+        return {
+          id: path || "/",
+          title: (
+            <Text as="span" className="text-sm font-medium [overflow-wrap:anywhere]">
+              {entry?.name ?? (path || source.repo).split("/").at(-1)!}{" "}
+              <Text as="span" className="text-sm font-normal text-muted-foreground">
+                {publisher(source)}
+              </Text>
             </Text>
-          </Text>
-        ),
-        description: path || "Repository root",
-        actions: (
-          <Button
-            size="sm"
-            variant="outline"
-            aria-label={`Review ${path || "repository root"}`}
-            disabled={start.pending}
-            loading={start.selected === path}
-            loadingLabel="Checking…"
-            onClick={() => start.choose(path)}
-          >
-            Review
-          </Button>
-        ),
-      }))}
+          ),
+          description: entry ? entry.description : path || "Repository root",
+          value: entry ? entry.installs.toLocaleString("en-US") : undefined,
+          actions: added ? (
+            <>
+              <Icon as={Check} className="size-4" />
+              <Text className="sr-only">Installed</Text>
+            </>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label={`Review ${path || "repository root"}`}
+              disabled={start.pending}
+              loading={start.selected === path}
+              loadingLabel="Checking…"
+              onClick={() => start.choose(path)}
+            >
+              {entry ? "Add" : "Review"}
+            </Button>
+          ),
+        };
+      })}
     />
   );
 }
@@ -228,7 +268,7 @@ export function SkillsPage({
   onCatalog: (slug: string) => void;
   q: string;
   onQueryChange: (q: string) => void;
-  onAdd: () => void;
+  onAdd: (page: SkillSourcePage) => void;
   onOpen: (slug: string) => void;
   onReview: (slug: string) => void;
   onReviewUpdate: (slug: string) => void;
@@ -242,9 +282,20 @@ export function SkillsPage({
   const selection = useReviewSkill();
   const qc = useQueryClient();
   const installed = show === "installed";
+  const [topic, setTopic] = useState<string | null>(null);
+  const topics = new Map<string, string>();
+  if (installed) {
+    for (const skill of skills.data ?? []) {
+      const entry = catalog.data?.find((item) => item.repo === skill.repo && item.path === skill.path);
+      if (entry) topics.set(skill.slug, entry.topic);
+    }
+  }
+  const categories = [...new Set(topics.values())].map((id) => ({ id, label: id }));
+  const selected = !q && categories.some(({ id }) => id === topic) ? topic : null;
+  const repositoryTitle = useIsMobile() && !show && !!start.repository;
   const browse = !installed && !!catalog.data?.length;
   useHeaderAction(
-    !installed && skills.data?.length
+    !installed && !repositoryTitle && skills.data?.length
       ? {
           label: `${skills.data.length} installed`,
           onAction: () => onShow("installed"),
@@ -263,7 +314,7 @@ export function SkillsPage({
         title="No Skills yet"
         description="A Skill teaches your Bots how to do a task."
       >
-        <Button variant="outline" size="sm" onClick={onAdd}>
+        <Button variant="outline" size="sm" onClick={() => onAdd("skill")}>
           Add Skill
         </Button>
       </InlineEmpty>
@@ -276,7 +327,10 @@ export function SkillsPage({
   };
   const query = q.trim().toLowerCase();
   const shown = (skills.data ?? []).filter(
-    (s) => !isLink && (!query || `${s.name} ${s.description} ${s.repo}`.toLowerCase().includes(query)),
+    (s) =>
+      !isLink &&
+      (!selected || topics.get(s.slug) === selected) &&
+      (!query || `${s.name} ${s.description} ${s.repo}`.toLowerCase().includes(query)),
   );
   const stopped = shown.filter((skill) => skill.stopReason);
   const ready = shown
@@ -289,7 +343,11 @@ export function SkillsPage({
   const error = start.error ?? update.error ?? selection.error;
   return (
     <Catalog
-      showSearch
+      showSearch={!installed}
+      categories={categories}
+      category={selected}
+      onCategoryChange={setTopic}
+      hideWideSearch={browse && !!show && !q}
       search={q}
       onSearchChange={(value) => {
         start.reset();
@@ -298,7 +356,7 @@ export function SkillsPage({
         onQueryChange(value);
       }}
       searchLabel="Search Skills or paste a GitHub link"
-      add={{ label: "Add a skill", onAction: onAdd }}
+      add={<AddSkillMenu onSelect={onAdd} />}
       loading={skills.isPending}
     >
       {isLink && !start.repository?.paths.length ? (
@@ -324,11 +382,15 @@ export function SkillsPage({
           ]}
         />
       ) : null}
-      <RepositorySkills start={start} />
+      <RepositorySkills start={start} installed={skills.data} catalog={catalog.data} showTitle={!repositoryTitle} />
       {error ? <ReviewError error={error} /> : null}
       {!isLink && !installed && catalog.isPending ? <LoadingRows rows={4} /> : null}
       {!isLink && !installed && failedToLoad(catalog) ? (
-        <InlineEmpty title="Can't load Skills" description="Installed Skills and GitHub links still work.">
+        <InlineEmpty
+          className="md:pt-40"
+          title="Can't load Skills"
+          description="Installed Skills and GitHub links still work."
+        >
           <RetryButton onRetry={() => catalog.refetch()} />
         </InlineEmpty>
       ) : null}
@@ -457,9 +519,6 @@ function InstalledFile({ skill, path }: { skill: Skill; path: string }) {
   return <FileText content={file.data.content} truncated={file.data.truncated} />;
 }
 
-const day = (at: string) =>
-  new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-
 /** One installed Skill (Figma G34, G35, M31). */
 export function SkillPage({
   slug,
@@ -474,6 +533,7 @@ export function SkillPage({
   const skills = useSkills();
   const checks = useSkillChecks();
   const skill = skills.data?.find((s) => s.slug === slug);
+  const narrow = useIsMobile();
   const used = useBotsWith((settings) => !!skill && allowsSkillVersion(settings, skill));
   const chat = usePromptChat(used);
   const { bot, openChat } = chat;
@@ -537,17 +597,29 @@ export function SkillPage({
       />
       {skill.source !== "upload" ? <InstalledSkillCounts skill={skill} /> : null}
       {skill.stopReason ? (
-        <ListCard>
-          <ListRow
-            title="Duck Bot stopped this Skill"
-            description={skill.stopReason}
-            actions={
+        <>
+          <Box role="alert" className="flex flex-row items-start gap-3 rounded-xl border bg-card p-3.5 md:items-center">
+            <Icon as={TriangleAlert} className="size-4 shrink-0 text-warning" />
+            <Box className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <Text className="font-medium text-warning">Duck Bot stopped this Skill</Text>
+              <Text className="text-muted-foreground [overflow-wrap:anywhere]">
+                {skill.stopReason}
+                {/[.!?]$/.test(skill.stopReason) ? "" : "."} Your Bots no longer use it.
+              </Text>
+              {narrow ? (
+                <Button className="mt-2 self-start" size="sm" variant="outline" onClick={() => setRemoving(true)}>
+                  Remove
+                </Button>
+              ) : null}
+            </Box>
+            {narrow ? null : (
               <Button size="sm" variant="outline" onClick={() => setRemoving(true)}>
                 Remove
               </Button>
-            }
-          />
-        </ListCard>
+            )}
+          </Box>
+          <SkillSafety review={skill} stopped />
+        </>
       ) : (
         <Prompts prompts={skillPrompts(slug)} chat={chat} />
       )}
@@ -576,12 +648,19 @@ export function SkillPage({
         </SourceAlert>
       ) : null}
       {start.error ? <ReviewError error={start.error} /> : null}
-      <Capabilities actionClasses={skill.actionClasses} upload={skill.source === "upload"} />
+      {!skill.stopReason ? (
+        <Capabilities actionClasses={skill.actionClasses} upload={skill.source === "upload"} />
+      ) : null}
       <Box className="flex flex-col gap-1.5">
         <SectionHeader title="Files" count={files.length} />
         <FileList>
           {files.map((f) => (
-            <FileRow key={f.path} path={f.path} note={fileNote(f)} defaultOpen={isManifest(f.path)}>
+            <FileRow
+              key={f.path}
+              path={f.path}
+              note={fileNote(f)}
+              defaultOpen={!skill.stopReason && isManifest(f.path)}
+            >
               <InstalledFile skill={skill} path={f.path} />
             </FileRow>
           ))}
@@ -608,7 +687,7 @@ export function SkillPage({
                   ? `${version}, ${commit}`
                   : `Commit ${commit.slice(7)}`,
           },
-          { id: "installed", title: "Installed", value: day(skill.installedAt) },
+          { id: "installed", title: "Installed", value: skillDate(skill.installedAt) },
         ]}
       />
       <ConfirmDialog
@@ -633,6 +712,9 @@ export function UploadSkillPage({ onReview }: { onReview: (slug: string) => void
   const review = useReviewSkill();
   const [reading, setReading] = useState(false);
   const [problem, setProblem] = useState("");
+  const [archive, setArchive] = useState("");
+  const message = problem || (review.error ? errorMessage(review.error) : "");
+  const missing = message.startsWith("No SKILL.md. ");
   const choose: UploadFilesProps["onChoose"] = async (selection, folder) => {
     setProblem("");
     review.reset();
@@ -646,6 +728,7 @@ export function UploadSkillPage({ onReview }: { onReview: (slug: string) => void
         return setProblem("Choose a Skill up to 1 MB.");
       if (!folder && (files.length !== 1 || !files[0]!.path.toLowerCase().endsWith(".zip")))
         return setProblem("Choose one .zip file.");
+      setArchive(folder ? "" : files[0]!.path);
       const input = folder
         ? { files: await Promise.all(files.map(async (f) => ({ path: f.path, data: await f.read() }))) }
         : { zip: await files[0]!.read() };
@@ -669,9 +752,14 @@ export function UploadSkillPage({ onReview }: { onReview: (slug: string) => void
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader title="Upload a Skill" description="Only your Bots can use it." />
-      {problem || review.error ? (
-        <Box role="alert" className="rounded-surface border border-border px-3.5 py-3">
-          <Text className="text-sm text-destructive">{problem || errorMessage(review.error)}</Text>
+      {message ? (
+        <Box role="alert" className="flex flex-col gap-0.5 rounded-surface border border-border p-3.5">
+          <Text className="text-sm font-medium text-destructive [overflow-wrap:anywhere]">
+            {missing ? (archive ? `No SKILL.md in ${archive}` : "No SKILL.md") : message}
+          </Text>
+          {missing ? (
+            <Text className="text-sm text-muted-foreground">{message.slice("No SKILL.md. ".length)}</Text>
+          ) : null}
         </Box>
       ) : null}
       <UploadFiles onChoose={choose} pending={reading || review.isPending} />
@@ -968,8 +1056,9 @@ function FileRow({
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50">
+        <Icon as={File} className="size-4 shrink-0" />
         {label}
-        <Icon as={ChevronDown} className="size-4 shrink-0" />
+        <Icon as={open ? ChevronDown : ChevronRight} className="size-4 shrink-0" />
       </CollapsibleTrigger>
       <CollapsibleContent>{open ? children : null}</CollapsibleContent>
     </Collapsible>
@@ -1036,8 +1125,9 @@ export function SkillReviewPage({
       },
     });
   }, [review, blocked, expiresAt, confirming, install, qc, slug, onInstalled]);
+  const narrow = useIsMobile();
   useHeaderAction(
-    review && !expired && !blocked
+    narrow && review && !expired && !blocked
       ? {
           label: review.updatesCommitSha ? "Update" : "Install",
           narrowBottom: true,
@@ -1051,16 +1141,30 @@ export function SkillReviewPage({
 
   if (!review || expired) {
     return (
-      <InlineEmpty
-        title={isConflict(install.error) ? "This Skill changed" : "Skill review expired"}
-        description="Add the Skill again to start a new review."
-      >
+      <Empty className="min-h-full md:pb-28">
+        <EmptyHeader className="gap-1">
+          <EmptyTitle className="font-semibold">
+            {isConflict(install.error) ? "This Skill changed" : "Skill review expired"}
+          </EmptyTitle>
+          <EmptyDescription className="leading-5">Add the Skill again to start a new review.</EmptyDescription>
+        </EmptyHeader>
         <Button variant="outline" onClick={onRestart}>
           Add Skill
         </Button>
-      </InlineEmpty>
+      </Empty>
     );
   }
+  const installAction =
+    !narrow && !blocked ? (
+      <Button
+        size="sm"
+        loading={install.isPending}
+        loadingLabel={review.updatesCommitSha ? "Updating…" : "Installing…"}
+        onClick={submit}
+      >
+        {review.updatesCommitSha ? "Update" : "Install"}
+      </Button>
+    ) : null;
   const kinds = new Map(review.changes?.map((c) => [c.path, c.kind]));
   // The changes are first, and a removed file has no text.
   const files = [...review.files].sort((a, b) => Number(kinds.has(b.path)) - Number(kinds.has(a.path)));
@@ -1080,6 +1184,7 @@ export function SkillReviewPage({
         <>
           <DetailHeader
             title={review.name}
+            action={installAction}
             description={
               <Box className="flex flex-col gap-0.5">
                 {review.description ? (
@@ -1097,27 +1202,37 @@ export function SkillReviewPage({
             <>
               <DetailHeader
                 title={review.catalog.name}
+                action={installAction}
                 description={
                   <Box className="flex flex-col gap-0.5">
                     <Text>{review.catalog.description}</Text>
-                    <Text>By {review.catalog.publisher}</Text>
+                    <Box className="flex flex-row items-center gap-1">
+                      <Text>By {review.catalog.publisher}</Text>
+                      {review.catalog.topic === "Official" ? (
+                        <>
+                          <Icon as={BadgeCheck} className="size-4" />
+                          <Text className="sr-only">Official</Text>
+                        </>
+                      ) : null}
+                    </Box>
                   </Box>
                 }
               />
               <SkillCounts entry={review.catalog} />
             </>
-          ) : null}
+          ) : (
+            <DetailHeader
+              title={review.name}
+              action={installAction}
+              description={
+                <Box className="flex flex-col gap-0.5">
+                  {review.description ? <Text>{review.description}</Text> : null}
+                  <Text>{publisher(review)}</Text>
+                </Box>
+              }
+            />
+          )}
           <SkillSafety review={review} />
-          <ListSection
-            legend="Source"
-            items={[
-              {
-                id: "source",
-                title: review.name,
-                description: `${originText(review)} · pinned to commit ${review.commitSha.slice(0, 7)}`,
-              },
-            ]}
-          />
           <Capabilities actionClasses={review.actionClasses} added={added} />
         </>
       )}
@@ -1146,7 +1261,17 @@ export function SkillReviewPage({
           })}
         </FileList>
       </Box>
-      {review.source === "upload" ? (
+      {review.source !== "upload" ? (
+        <ListSection
+          items={[
+            {
+              id: "source",
+              title: "Source",
+              description: `${originText(review)} · pinned to commit ${review.commitSha.slice(0, 7)}`,
+            },
+          ]}
+        />
+      ) : (
         <ListSection
           items={[
             {
@@ -1156,7 +1281,7 @@ export function SkillReviewPage({
             },
           ]}
         />
-      ) : null}
+      )}
       {install.error ? <Text className="text-sm text-destructive">{errorMessage(install.error)}</Text> : null}
       {review.replacesSource && !blocked ? (
         <ActionDialog

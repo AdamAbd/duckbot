@@ -65,3 +65,58 @@ it("gives different tints to Bots that the User makes at the same time", async (
   const bots = await Promise.all(["A", "B", "C"].map((name) => add("user_1", name)));
   expect(new Set(bots.map((b) => b.tint)).size).toBe(3);
 });
+
+it("returns only the share marker to the owner in the Bot list", async () => {
+  const bot = await add("user_1", "Reports");
+  await add("user_2", "Reports");
+  d1.prepare("INSERT INTO bot_shares(id, bot_id, snapshot, copies) VALUES (?, ?, ?, 1)").run(
+    "private-link",
+    bot.id,
+    "private-snapshot",
+  );
+  const owned = await listBots("user_1");
+  expect(owned).toEqual([expect.objectContaining({ id: bot.id, isShared: true })]);
+  expect(JSON.stringify(owned)).not.toContain("private-");
+  expect((await listBots("user_2")).some((item) => item.isShared)).toBe(false);
+  d1.exec("DELETE FROM bot_shares");
+  expect((await listBots("user_1")).some((item) => item.isShared)).toBe(false);
+});
+
+vi.mock("./auth", () => ({ getSession: vi.fn() }));
+vi.mock("./skills", () => ({ readSkillForShare: vi.fn() }));
+vi.mock("./control-plane-config", () => ({ publicOrigin: () => "https://example.test" }));
+
+it("shows only a live maker display name and never keeps it in a copy", async () => {
+  const { readShare } = await import("./sharing");
+  const original = await add("user_1", "Report");
+  const copy = await add("user_2", "Copy");
+  const id = "c".repeat(64);
+  const snapshot = { name: "Report", character: "code-bot", instructions: "Check reports.", skills: [], routines: [] };
+  d1.prepare("INSERT INTO bot_shares(id,bot_id,snapshot,copies) VALUES (?,?,?,1)").run(
+    id,
+    original.id,
+    JSON.stringify(snapshot),
+  );
+  d1.prepare("UPDATE bots SET copy_of=? WHERE id=?").run(id, copy.id);
+  const readCopy = async () => (await listBots("user_2")).find((item) => item.id === copy.id);
+  const name = d1.prepare("UPDATE user SET name=? WHERE id='user_1'");
+  name.run(" Sam Rivera ");
+  const response = await (await readShare(id)).json();
+  expect(response).toEqual({ ...snapshot, version: expect.any(String), makerName: "Sam Rivera" });
+  expect(await readCopy()).toMatchObject({ isCopy: true, makerName: "Sam Rivera" });
+  for (const unsafe of [" ", "person@example.test", "Contact person@example.test"]) {
+    name.run(unsafe);
+    expect(await (await readShare(id)).json()).toEqual({ ...snapshot, version: expect.any(String) });
+    expect(await readCopy()).not.toHaveProperty("makerName");
+  }
+  name.run("Sam Rivera");
+  d1.exec("UPDATE user SET deletion_at=1 WHERE id='user_1'");
+  expect((await readShare(id)).status).toBe(404);
+  expect(await readCopy()).not.toHaveProperty("makerName");
+  d1.exec("DELETE FROM user WHERE id='user_1'");
+  const closed = await readShare(id);
+  expect(closed.status).toBe(404);
+  expect(await closed.text()).not.toContain("Sam Rivera");
+  expect(await readCopy()).toMatchObject({ isCopy: true });
+  expect(await readCopy()).not.toHaveProperty("makerName");
+});

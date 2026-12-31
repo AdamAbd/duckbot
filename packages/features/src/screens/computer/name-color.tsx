@@ -1,7 +1,7 @@
 import { InstaboxMark } from "./computer-art";
 import { useEditComputer } from "@duckbot/data";
 import { ComputerColor, ComputerName, type ComputersView } from "@duckbot/domain";
-import { ActionDialog, Box, Button, COMPUTER_COLOR, Icon, Text } from "@duckbot/ui";
+import { ActionDialog, Box, Button, COMPUTER_COLOR, COMPUTER_GLYPH_COLOR, Icon, Text } from "@duckbot/ui";
 import { Check, Cloud, Laptop } from "lucide-react";
 import { useState } from "react";
 import { errorMessage, Logo, TextField } from "../settings/parts";
@@ -10,18 +10,7 @@ import { agentComputers } from "./agent-computers";
 import { AGENT_LOGOS, AGENT_NAMES } from "./bridge";
 import { useOneClick } from "./one-click";
 
-const label = (color: ComputerColor) => color.charAt(0).toUpperCase() + color.slice(1);
-
-const glyphColor: Record<ComputerColor, string> = {
-  violet: "text-violet-500",
-  cyan: "text-cyan-600",
-  orange: "text-orange-600",
-  green: "text-green-600",
-  pink: "text-pink-600",
-  yellow: "text-yellow-700",
-  blue: "text-blue-500",
-  gray: "text-gray-500",
-};
+const label = (color: ComputerColor) => (color === "cyan" ? "Sky" : color.charAt(0).toUpperCase() + color.slice(1));
 
 export function ComputerIcon({
   color,
@@ -40,11 +29,11 @@ export function ComputerIcon({
     >
       {color ? <Box className={`absolute inset-0 rounded-full opacity-15 ${COMPUTER_COLOR[color]}`} /> : null}
       {instabox ? (
-        <InstaboxMark />
+        <InstaboxMark large={large} />
       ) : (
         <Icon
           as={cloud ? Cloud : Laptop}
-          className={`${large ? "size-7" : "size-5"} ${color ? glyphColor[color] : ""}`}
+          className={`${large ? "size-7" : "size-5"} ${color ? COMPUTER_GLYPH_COLOR[color] : ""}`}
         />
       )}
     </Box>
@@ -92,11 +81,13 @@ export function NameColorDialog({ id, view, onClose }: { id: string; view: Compu
         onAction: save,
       }}
     >
-      <Box className="flex flex-row items-center gap-3 rounded-xl border border-border p-3 shadow-solid-raised">
-        <ComputerIcon cloud={cloud} color={color} />
-        <Box className="flex min-w-0 flex-1 flex-col">
+      <Box className="flex flex-row items-center gap-3 rounded-xl border border-border px-3 py-3.5 shadow-solid-raised">
+        <ComputerIcon instabox={cloud} cloud={cloud} color={color} />
+        <Box className="flex min-w-0 flex-1 flex-col gap-0.5">
           <Text className="truncate text-sm font-medium">{name.trim() || machine.name}</Text>
-          <Text className="text-sm text-muted-foreground">{machine.state ?? (cloud ? "Instabox" : "Online now")}</Text>
+          <Text className="text-sm text-muted-foreground">
+            {machine.state ?? (cloud ? "Cloud computer" : "Online now")}
+          </Text>
         </Box>
         {agent ? (
           <Box className="relative flex size-8 items-center justify-center rounded-full border border-border">
@@ -141,11 +132,9 @@ export function NameColorDialog({ id, view, onClose }: { id: string; view: Compu
           ))}
         </Box>
         <Box role="status">
-          {other ? (
-            <Text className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
-              {other.name} uses this color too.
-            </Text>
-          ) : null}
+          <Text className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            {other ? other.name + " uses this color too." : "No other computer uses this color."}
+          </Text>
         </Box>
       </Box>
       {question}
