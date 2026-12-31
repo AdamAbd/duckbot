@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 /**
  * Approval UI state always comes from the server `ApprovalStore` (ADR 0011). A click only calls
  * `onApprove`/`onDeny`; the parent passes the next `status` when the server answers.
@@ -15,6 +17,7 @@ export interface ApprovalDetail {
 export interface ApprovalCardProps {
   /** For example `Send an email to the product team`. */
   title: string;
+  icon?: ReactNode;
   /** For example `Chief of Staff wants to send this from your Gmail.` Expired uses the fixed expired copy. */
   description: string;
   /** What exactly will happen (the exact call inputs, redacted of Secrets). */
@@ -30,6 +33,7 @@ export interface ApprovalCardProps {
 }
 
 export interface ApprovalPendingProps {
+  className?: string;
   /** After the label, for example `1 of 2`. */
   detail?: string;
 }

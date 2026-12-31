@@ -143,6 +143,9 @@ it("sends the edited email only", async () => {
   const input = { to: "a@b.c", subject: "Hi", body: "Old", emailThreadId: "t1" };
   const { server, resolveApproval } = show({ toolName: "send_email", actionClass: "send", input });
   resolveApproval.mockImplementation(async () => ({ ...server.row, status: "approved" }));
+  const edit = await screen.findByRole("button", { name: "Edit" });
+  expect(edit.closest(".bg-subtle")?.querySelector(".bg-raised")?.textContent).toContain("Subject: Hi");
+  expect(edit.className).toContain("ml-auto");
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Email body" }), { target: { value: "New" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -194,6 +197,7 @@ it("asks which account, sends the ID of the selected one, and shows the saved an
   const { server, resolveApproval } = show(question);
   expect(await screen.findByText("Send from")).toBeTruthy();
   expect(screen.getByText("Which Gmail should I use?")).toBeTruthy();
+  expect(screen.getByText("Work").closest(".bg-subtle")?.textContent).toContain("Send from");
   expect(labels()).toEqual(["Workalex@example.com", "alex.adams@example.com", "Gmail accountThrough its MCP server"]);
   resolveApproval.mockRejectedValueOnce(new ApiError(400, "bad_request", "This account is not available."));
   fireEvent.click(screen.getByRole("button", { name: /Work/ }));
@@ -221,5 +225,6 @@ it("the Approval card shows the one account that the call uses, and hidden chara
   show({ toolName: "use_app_tool_with_approval", actionClass: "send", input });
   expect(await screen.findByText("From Work · alex@example.com\\u{202e}")).toBeTruthy();
   expect(screen.queryByText(/acc_1/)).toBeNull();
+  expect(screen.getByText("Send email").parentElement?.querySelector('[data-slot="app-logo"]')).toBeTruthy();
   expect(labels()).toEqual(["Approve", "Deny"]);
 });

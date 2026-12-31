@@ -140,7 +140,7 @@ it("stops the notifications of a phone when its session is gone, and the other p
   expect(await w.notified()).toEqual(["phone-a-token-0123", "phone-b-token-0123"]);
 });
 
-it("sends no buttons for a command or a Skill script, and a click opens the Approval (#267)", async () => {
+it("opens each full request in Desk without notification buttons (#267)", async () => {
   const w = world();
   w.state.sessions = [{ id: "s_a", ...PHONE }];
   await w.register("phone-a-token-0123", "s_a");
@@ -152,8 +152,21 @@ it("sends no buttons for a command or a Skill script, and a click opens the Appr
     expect(sent.payloads).toMatchObject([{ kind: "approval-needed", url: `/desk?item=${item.id}` }]);
     return sent.payloads[0];
   };
-  expect(await push("terminal")).not.toHaveProperty("approval");
-  expect(await push("run_skill_script")).not.toHaveProperty("approval");
+  for (const tool of [
+    "terminal",
+    "run_skill_script",
+    "publish_report",
+    "send_email",
+    "use_app_tool",
+    "use_app_tool_with_approval",
+    "choose_app_account",
+    "use_mcp_tool",
+    "create_trigger",
+    "pause_trigger",
+    "create_routine",
+  ]) {
+    expect(await push(tool), tool).not.toHaveProperty("approval");
+  }
   expect(await push("echo_send")).toHaveProperty("approval.id", "apr_echo_send");
 });
 

@@ -1,6 +1,6 @@
 import { cn } from "../../lib/cn";
 import { Check, X } from "lucide-react";
-import { ThreadCard } from "../card/thread-card";
+import { CardActions, ThreadCard } from "../card/thread-card";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
@@ -25,15 +25,19 @@ function Sending({ status }: { status: ApprovalStatus }) {
 }
 
 /** Status line of an Approval that waits for the User. The same words on each screen. */
-export function ApprovalPending({ detail }: ApprovalPendingProps) {
-  return <span className="block text-warning">{["Needs your Approval", detail].filter(Boolean).join(" · ")}</span>;
+export function ApprovalPending({ detail, className }: ApprovalPendingProps) {
+  return (
+    <span className={cn("block text-xs font-semibold text-warning", className)}>
+      {["Needs your Approval", detail].filter(Boolean).join(" · ")}
+    </span>
+  );
 }
 
 /** Every value of a request, never cut. The same rows in chat and on Desk. */
 export function ApprovalDetails({ details }: ApprovalDetailsProps) {
   if (details.length === 0) return null;
   return (
-    <div className="flex flex-col gap-1 rounded-surface bg-muted px-3 py-3">
+    <div className="flex flex-col gap-1 rounded-surface border border-border bg-raised p-3 shadow-solid-raised">
       {details.map((d, i) =>
         d.code ? (
           <div key={`${i}:${d.label}`} className="flex flex-col gap-1">
@@ -68,6 +72,7 @@ export function ApprovalDetails({ details }: ApprovalDetailsProps) {
  */
 export function ApprovalCard({
   title,
+  icon,
   description,
   details,
   status,
@@ -80,21 +85,33 @@ export function ApprovalCard({
   const expired = status === "expired";
   const busy = status === "approving" || status === "denying";
   return (
-    <ThreadCard
-      className={className}
-      meta={status === "pending" ? <ApprovalPending /> : undefined}
-      title={title}
-      description={expired ? expiredDescription : description}
-      headerAside={expired ? <Badge variant="secondary">Expired</Badge> : undefined}
-      secondaryAction={!expired && !busy ? { label: "Deny", onAction: onDeny } : undefined}
-      primaryAction={!expired && !busy ? { label: "Approve", onAction: onApprove } : undefined}
-      footer={busy ? <Sending status={status} /> : undefined}
-    >
+    <ThreadCard framed className={className}>
+      <div className="flex flex-col gap-1 px-3 pt-2.5 pb-3">
+        <div className="flex flex-row items-center gap-2">
+          {icon}
+          <p className="min-w-0 flex-1 font-semibold wrap-anywhere">{title}</p>
+          {status === "pending" ? <ApprovalPending /> : null}
+          {expired ? <Badge variant="secondary">Expired</Badge> : null}
+        </div>
+        <p className="text-muted-foreground">{expired ? expiredDescription : description}</p>
+      </div>
       {details ? <ApprovalDetails details={details} /> : null}
       {error && !expired ? (
-        <p role="alert" className="text-destructive">
+        <p role="alert" className="px-3 pt-2 text-destructive">
           {error}
         </p>
+      ) : null}
+      {busy ? (
+        <div className="p-2">
+          <Sending status={status} />
+        </div>
+      ) : null}
+      {!expired && !busy ? (
+        <CardActions
+          className="p-2"
+          primaryAction={{ label: "Approve", onAction: onApprove }}
+          secondaryAction={{ label: "Deny", onAction: onDeny }}
+        />
       ) : null}
     </ThreadCard>
   );
