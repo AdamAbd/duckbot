@@ -684,7 +684,7 @@ it("distinguishes installed, catalog and unlisted folders at the repository comm
   const search = await screen.findByRole("searchbox", { name: /Search Skills/ });
   fireEvent.change(search, { target: { value: "github.com/acme/skills" } });
   fireEvent.click(await screen.findByRole("button", { name: "Find Skills" }));
-  expect(await screen.findByLabelText("Installed")).toBeTruthy();
+  expect(await screen.findByText("Installed")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Review summary" }).textContent).toBe("Add");
   expect(screen.getByText("300")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Review other" }).textContent).toBe("Review");

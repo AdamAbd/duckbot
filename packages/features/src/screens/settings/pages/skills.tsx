@@ -199,7 +199,10 @@ function RepositorySkills({
           description: entry ? entry.description : path || "Repository root",
           value: entry ? entry.installs.toLocaleString("en-US") : undefined,
           actions: added ? (
-            <Icon as={Check} aria-label="Installed" className="size-4" />
+            <>
+              <Icon as={Check} className="size-4" />
+              <Text className="sr-only">Installed</Text>
+            </>
           ) : (
             <Button
               size="sm"
@@ -1187,7 +1190,10 @@ export function SkillReviewPage({
                     <Box className="flex flex-row items-center gap-1">
                       <Text>By {review.catalog.publisher}</Text>
                       {review.catalog.topic === "Official" ? (
-                        <Icon as={BadgeCheck} aria-label="Official" className="size-4" />
+                        <>
+                          <Icon as={BadgeCheck} className="size-4" />
+                          <Text className="sr-only">Official</Text>
+                        </>
                       ) : null}
                     </Box>
                   </Box>
@@ -1208,16 +1214,6 @@ export function SkillReviewPage({
             />
           )}
           <SkillSafety review={review} />
-          <ListSection
-            legend="Source"
-            items={[
-              {
-                id: "source",
-                title: originText(review),
-                description: `Version pinned to commit ${review.commitSha.slice(0, 7)}`,
-              },
-            ]}
-          />
           <Capabilities actionClasses={review.actionClasses} added={added} />
         </>
       )}
@@ -1246,7 +1242,17 @@ export function SkillReviewPage({
           })}
         </FileList>
       </Box>
-      {review.source === "upload" ? (
+      {review.source !== "upload" ? (
+        <ListSection
+          items={[
+            {
+              id: "source",
+              title: "Source",
+              description: `${originText(review)} · pinned to commit ${review.commitSha.slice(0, 7)}`,
+            },
+          ]}
+        />
+      ) : (
         <ListSection
           items={[
             {
@@ -1256,7 +1262,7 @@ export function SkillReviewPage({
             },
           ]}
         />
-      ) : null}
+      )}
       {install.error ? <Text className="text-sm text-destructive">{errorMessage(install.error)}</Text> : null}
       {review.replacesSource && !blocked ? (
         <ActionDialog
