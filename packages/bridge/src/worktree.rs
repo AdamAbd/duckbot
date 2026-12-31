@@ -1,8 +1,9 @@
-//! One git worktree per Run (§6.2): `<repo>/.duckbot/worktrees/<runId>` on a new branch from
+//! One git worktree per server and Run (§6.2), on a new branch from
 //! `baseRef`. `.duckbot/` is added to the repository's `info/exclude`, so it never shows in
 //! `git status`. A per-Run `pre-push` hook (via `core.hooksPath` in the child environment)
 //! blocks pushes to the default branch.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -91,7 +92,14 @@ impl<'a> Git<'a> {
         out
     }
 
-    pub async fn create(&self, root: &Path, run_id: &str, branch: &str, base_ref: &str) -> Result<Worktree, GitError> {
+    pub async fn create(
+        &self,
+        root: &Path,
+        scope: &str,
+        run_id: &str,
+        branch: &str,
+        base_ref: &str,
+    ) -> Result<Worktree, GitError> {
         let protected = self.protected_branches(root).await;
         if protected.iter().any(|p| p == branch) {
             return Err(GitError::Failed("branch is the default branch"));
@@ -104,10 +112,14 @@ impl<'a> Git<'a> {
         };
         ensure_excluded(&common.join("info").join("exclude")).map_err(|_| GitError::Failed("cannot update info/exclude"))?;
 
-        let base = root.join(".duckbot");
-        let path = base.join("worktrees").join(run_id);
-        let hooks_dir = base.join("hooks").join(run_id);
-        std::fs::create_dir_all(path.parent().unwrap()).map_err(|_| GitError::Failed("cannot create worktree folder"))?;
+        // Different servers can issue the same Run ID for a shared project.
+        let base = child_dir(root, ".duckbot")?;
+        let base = if scope.is_empty() { base } else { child_dir(&child_dir(&base, "servers")?, scope)? };
+        let path = child_dir(&base, "worktrees")?.join(run_id);
+        if path.symlink_metadata().is_ok() {
+            return Err(GitError::Failed("Run folder already exists"));
+        }
+        let hooks_dir = child_dir(&child_dir(&base, "hooks")?, run_id)?;
         write_pre_push_hook(&hooks_dir, &protected).map_err(|_| GitError::Failed("cannot write hook"))?;
         // `--` keeps every value positional; branch and baseRef were validated by the protocol layer.
         let path_s = path.to_string_lossy().into_owned();
@@ -182,6 +194,21 @@ pub fn git_env(wt: &Worktree) -> Vec<(String, String)> {
     ]
 }
 
+// Reject links that redirect a Run to another server's storage.
+fn child_dir(parent: &Path, name: &str) -> Result<PathBuf, GitError> {
+    let dir = parent.join(name);
+    let invalid = GitError::Failed("cannot create Run folder");
+    if dir.parent() != Some(parent) || dir.file_name() != Some(name.as_ref()) {
+        return Err(invalid);
+    }
+    if let Err(e) = std::fs::create_dir(&dir) {
+        if e.kind() != std::io::ErrorKind::AlreadyExists || !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            return Err(invalid);
+        }
+    }
+    Ok(dir)
+}
+
 fn ensure_excluded(exclude: &Path) -> std::io::Result<()> {
     let current = std::fs::read_to_string(exclude).unwrap_or_default();
     if current.lines().any(|l| l.trim() == ".duckbot/") {
@@ -199,20 +226,21 @@ fn ensure_excluded(exclude: &Path) -> std::io::Result<()> {
 }
 
 fn write_pre_push_hook(dir: &Path, protected: &[String]) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)?;
     let refs: Vec<String> = protected.iter().map(|b| format!("refs/heads/{b}")).collect();
     let script = format!(
         "#!/bin/sh\n# Duck Bot: a Run may push only its own branch, never the default branch.\nwhile read local_ref local_sha remote_ref remote_sha; do\n  for p in {}; do\n    if [ \"$remote_ref\" = \"$p\" ]; then\n      echo \"duckbot: push_blocked ($remote_ref)\" >&2\n      exit 1\n    fi\n  done\ndone\nexit 0\n",
         refs.join(" ")
     );
-    let hook = dir.join("pre-push");
-    std::fs::write(&hook, script)?;
+    // Publish a new file without following a link left by a previous Run.
+    let mut hook = tempfile::NamedTempFile::new_in(dir)?;
+    hook.write_all(script.as_bytes())?;
     // Git for Windows runs hooks through its own `sh`: no exec bit there.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755))?;
+        hook.as_file().set_permissions(std::fs::Permissions::from_mode(0o755))?;
     }
+    hook.persist(dir.join("pre-push"))?;
     Ok(())
 }
 
@@ -252,9 +280,9 @@ pub(crate) mod tests {
         let loc = locator();
         let git = Git::new(&loc).unwrap();
         assert_eq!(git.repo_root(&repo).await.unwrap(), repo);
-        let wt = git.create(&repo, "run_t1", "duckbot/run_t1", "HEAD").await.unwrap();
+        let wt = git.create(&repo, "test", "run_t1", "duckbot/run_t1", "HEAD").await.unwrap();
         assert!(wt.path.join("README.md").exists());
-        assert!(wt.path.starts_with(repo.join(".duckbot/worktrees")));
+        assert!(wt.path.starts_with(repo.join(".duckbot/servers/test/worktrees")));
         assert!(wt.protected.contains(&"main".to_string()));
         let exclude = std::fs::read_to_string(repo.join(".git/info/exclude")).unwrap();
         assert!(exclude.contains(".duckbot/"));
@@ -262,9 +290,9 @@ pub(crate) mod tests {
         assert!(git.is_clean(&repo).await);
         assert!(git.head_commit(&wt.path).await.is_some());
         // Same branch twice fails.
-        assert!(git.create(&repo, "run_t2", "duckbot/run_t1", "HEAD").await.is_err());
+        assert!(git.create(&repo, "test", "run_t2", "duckbot/run_t1", "HEAD").await.is_err());
         // Default branch is refused.
-        assert!(git.create(&repo, "run_t3", "main", "HEAD").await.is_err());
+        assert!(git.create(&repo, "test", "run_t3", "main", "HEAD").await.is_err());
         // Dirty worktree stays.
         std::fs::write(wt.path.join("new.txt"), "x").unwrap();
         assert!(!git.remove_if_clean(&wt).await);
@@ -274,13 +302,31 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_linked_hook_cannot_replace_another_servers_hook() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().canonicalize().unwrap();
+        init_repo(&repo);
+        let loc = locator();
+        let git = Git::new(&loc).unwrap();
+        let first = git.create(&repo, "one", "run_same", "duckbot/one", "HEAD").await.unwrap();
+        let original = first.hooks_dir.join("pre-push");
+        std::fs::write(&original, "original").unwrap();
+        let other = repo.join(".duckbot/servers/two/hooks/run_same");
+        std::fs::create_dir_all(&other).unwrap();
+        std::os::unix::fs::symlink(&original, other.join("pre-push")).unwrap();
+        let second = git.create(&repo, "two", "run_same", "duckbot/two", "HEAD").await.unwrap();
+        assert_eq!(std::fs::read_to_string(original).unwrap(), "original");
+        assert!(!second.hooks_dir.join("pre-push").is_symlink());
+    }
+
+    #[tokio::test]
     async fn commits_leftover_work_on_the_run_branch() {
         let dir = tempfile::tempdir().unwrap();
         let repo = std::fs::canonicalize(dir.path()).unwrap();
         init_repo(&repo);
         let loc = locator();
         let git = Git::new(&loc).unwrap();
-        let wt = git.create(&repo, "run_c1", "duckbot/run_c1", "HEAD").await.unwrap();
+        let wt = git.create(&repo, "test", "run_c1", "duckbot/run_c1", "HEAD").await.unwrap();
         let base = git.head_commit(&wt.path).await.unwrap();
         // Nothing to commit: no commit.
         assert!(!git.commit_all(&wt.path, "Duck Bot Run run_c1").await);
@@ -301,11 +347,11 @@ pub(crate) mod tests {
         let loc = locator();
         let git = Git::new(&loc).unwrap();
         let branch = "duckbot/task_abcd";
-        let a = git.create(&repo, "run_first", branch, "HEAD").await.unwrap();
+        let a = git.create(&repo, "test", "run_first", branch, "HEAD").await.unwrap();
         std::fs::write(a.path.join("note"), "draft").unwrap();
         assert!(git.commit_all(&a.path, "test").await);
         assert!(git.remove_if_clean(&a).await);
-        let b = git.create(&repo, "run_next", branch, "HEAD").await.unwrap();
+        let b = git.create(&repo, "test", "run_next", branch, "HEAD").await.unwrap();
         assert_eq!(std::fs::read_to_string(b.path.join("note")).unwrap(), "draft");
         assert!(!repo.join("note").exists());
     }
@@ -336,7 +382,7 @@ pub(crate) mod tests {
             .unwrap();
         let loc = locator();
         let git = Git::new(&loc).unwrap();
-        let wt = git.create(&repo, "run_p1", "duckbot/run_p1", "HEAD").await.unwrap();
+        let wt = git.create(&repo, "test", "run_p1", "duckbot/run_p1", "HEAD").await.unwrap();
         let push = |refspec: &str| {
             std::process::Command::new("git")
                 .args(["push", "-q", "origin", refspec])
