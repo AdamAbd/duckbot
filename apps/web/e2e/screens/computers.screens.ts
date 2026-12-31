@@ -69,7 +69,7 @@ describe("Computers and Coding Agents", () => {
     await s.api.computerAction("create");
     await s.shoot("06-computers-and-coding-agents", "computers", {
       path: settings("computers"),
-      ready: `${hasText("MacBook Pro")} && ${hasText("Instabox · duckbot-")}`,
+      ready: `${hasText("MacBook Pro")} && !!document.querySelector('button[aria-label^="Instabox · duckbot-"]')`,
     });
 
     // Before the Codex chat: after it, this page cannot load at the baseline.
@@ -96,7 +96,7 @@ describe("Computers and Coding Agents", () => {
     await until(async () => (await s.api.getComputers()).desktops.every((d) => d.presence === "offline"));
     await s.shoot("06-computers-and-coding-agents", "computers-problems", {
       path: settings("computers"),
-      ready: `${hasText("Last seen")} && ${hasText("Key was rejected")}`,
+      ready: `${hasText("Offline since")} && ${hasText("Key was rejected")}`,
     });
     s.expectComplete();
   });

@@ -205,7 +205,7 @@ it("opens Pairing from Add a desktop and keeps paired computers compact (#370)",
   expect(screen.getByText("Install Duck Bot Desktop or the command line.")).toBeTruthy();
   expect(screen.queryByText("Folder access")).toBeNull();
   expect(screen.queryByRole("button", { name: "Remove Studio" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Studio" }));
+  fireEvent.click(screen.getByRole("button", { name: "Studio", description: "Online now, Codex" }));
   expect(onOpen).toHaveBeenCalledWith({ desktop: "dsk_primary" });
   fireEvent.click(screen.getByRole("button", { name: "Instabox · Build" }));
   expect(onOpen).toHaveBeenCalledWith({ computer: "cmp_1" });

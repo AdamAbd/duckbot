@@ -26,7 +26,7 @@ import {
   useRetry,
   type ListSectionItem,
 } from "@duckbot/ui";
-import { Clock, Plus, Folder, Laptop, Monitor, TriangleAlert } from "lucide-react";
+import { Clock, Plus, Folder, Laptop, Monitor, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { hm } from "../desk/shared";
 import { useHeaderAction } from "../settings/header";
@@ -37,6 +37,8 @@ import { useOneClick } from "./one-click";
 import { ComputerIcon } from "./name-color";
 import { AddDesktop, ComputerTile, tileGrid } from "./computer-tiles";
 import { PauseAllRuns } from "./pause-all";
+
+const refreshIcon = <Icon as={RefreshCw} />;
 
 export const DESKTOP_SYSTEM = { macos: "macOS", windows: "Windows", linux: "Linux" };
 
@@ -58,9 +60,10 @@ export function presenceText(
   desktop: Pick<DesktopView, "presence" | "lastSeenAt">,
   timeZone: string,
   now = new Date(),
+  offline = "Last seen",
 ) {
   if (desktop.presence === "online") return "Online now";
-  const label = desktop.presence === "asleep" ? "Asleep since" : "Last seen";
+  const label = desktop.presence === "asleep" ? "Asleep since" : offline;
   if (!desktop.lastSeenAt) return "Offline · Not connected yet";
   const seen = new Date(desktop.lastSeenAt);
   const day = (at: Date, year?: "numeric") =>
@@ -94,6 +97,7 @@ export function ComputersSettings({
     data
       ? {
           label: "Refresh",
+          ...(openDetails ? { variant: "icon" as const, media: refreshIcon } : {}),
           loading: waiting,
           loadingLabel: "Checking…",
           onAction: () => {
@@ -177,7 +181,7 @@ export function ComputersSettings({
       ) : null}
       {!openDetails ? <PauseAllRuns key="pause-all" /> : null}
       {openDetails ? (
-        <Box className="flex flex-col gap-2">
+        <Box className="flex flex-col gap-2 md:pt-1">
           <SectionHeader title="Desktops" />
           {desktops.length ? (
             <Box className={tileGrid}>
@@ -188,9 +192,7 @@ export function ComputersSettings({
                   color={d.color}
                   agents={d.agents}
                   disabled={d.disabledAgents}
-                  state={
-                    d.presence === "online" ? null : presenceText(d, zone).replace(/^Last seen /, "Offline since ")
-                  }
+                  state={d.presence === "online" ? null : presenceText(d, zone, undefined, "Offline since")}
                   onOpen={() => openDetails({ desktop: d.id })}
                 />
               ))}
@@ -217,7 +219,9 @@ export function ComputersSettings({
           )}
         </Box>
       )}
-      <Box className={openDetails ? "flex flex-col gap-1" : "flex flex-col gap-3"}>
+      <Box
+        className={!openDetails ? "flex flex-col gap-3" : listed.length ? "flex flex-col gap-1" : "flex flex-col gap-2"}
+      >
         <SectionHeader
           title="Cloud computers"
           action={
@@ -519,7 +523,7 @@ export function InstaboxSection({
   const state = !view.hasKey
     ? view.computer
       ? "Add your Instabox key to use it again"
-      : "Works when your Desktops are off"
+      : "It works when your Desktops are off."
     : full && view.status === "none"
       ? "Your Instabox plan is full. Link a Computer that you already have."
       : full && view.status === "paused"
@@ -533,8 +537,8 @@ export function InstaboxSection({
           {
             id: "instabox",
             media:
-              view.computer && !detail ? (
-                <ComputerIcon color={view.computer.color} cloud />
+              !detail && (view.computer || onOpen) ? (
+                <ComputerIcon color={view.computer?.color ?? "cyan"} cloud />
               ) : (
                 <Icon as={Monitor} className="size-4" />
               ),

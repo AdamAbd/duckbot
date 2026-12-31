@@ -26,12 +26,14 @@ export function ComputerTile({
   const installed = AGENT_ORDER.filter(
     (a) => !disabled?.includes(a) && agents.some((x) => x.installed && x.agent === a),
   );
-  const summary = state ?? (installed.length ? installed.map((a) => AGENT_NAMES[a]).join(", ") : "Online now");
+  const status = state ?? (cloud ? "Running" : "Online now");
+  const summary = state || !installed.length ? status : [status, ...installed.map((a) => AGENT_NAMES[a])].join(", ");
   return (
     <Button
       variant="ghost"
       className="h-auto min-h-16 w-full min-w-0 justify-start gap-3 rounded-none border-0 px-0 py-3 text-left focus-visible:ring-inset"
       aria-label={cloud ? "Instabox · " + name : name}
+      aria-description={summary}
       title={summary}
       onClick={onOpen}
     >
