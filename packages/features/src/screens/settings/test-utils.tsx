@@ -67,6 +67,7 @@ export function Providers({ client, children }: { client: ApiClient; children: R
 
 /** Dialogs, menus and lists need these in jsdom. */
 export function stubDom(): void {
+  document.elementFromPoint ??= () => null;
   const proto = window.HTMLElement.prototype as unknown as Record<string, unknown>;
   proto["hasPointerCapture"] ??= () => false;
   proto["releasePointerCapture"] ??= () => {};

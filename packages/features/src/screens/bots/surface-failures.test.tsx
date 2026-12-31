@@ -325,7 +325,7 @@ it("keeps the Group members with the first message on mobile", async () => {
   }
 });
 
-it("the Top Bar shows a Group with its number of Bots, and a Channel with its name", async () => {
+it("the Top Bar shows a Group with its number of Bots, and a Channel with its name and type", async () => {
   open("group");
   const bar = await screen.findByRole("banner");
   await waitFor(() => expect(bar.querySelector('[data-slot="bot-identity"]')?.textContent).toBe("Launch team 1 Bot"));
@@ -333,7 +333,9 @@ it("the Top Bar shows a Group with its number of Bots, and a Channel with its na
   cleanup();
   open("channel");
   await waitFor(() =>
-    expect(document.querySelector('header [data-slot="bot-identity"]')?.textContent?.trim()).toBe("pricing-desk"),
+    expect(document.querySelector('header [data-slot="bot-identity"]')?.textContent?.trim()).toBe(
+      "pricing-desk Channel",
+    ),
   );
 });
 

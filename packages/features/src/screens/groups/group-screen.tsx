@@ -210,7 +210,9 @@ function GroupThread({
   // The active card already shows the latest limit notice. Keep notices from earlier rounds.
   const showLimit = state.roundLimitReached && !group.archived;
   const activeNotice = showLimit
-    ? state.messages.findLast((m) => m.kind === "notice" && m.cards.some((card) => card.type === "round-limit"))
+    ? [...state.messages]
+        .reverse()
+        .find((m) => m.kind === "notice" && m.cards.some((card) => card.type === "round-limit"))
     : undefined;
   const visibleMessages = state.messages.filter((m) => m !== activeNotice && !isEmptyBotMessage(m, m.cards.length));
   const userSent = visibleMessages.some((m) => m.author.kind === "user");
