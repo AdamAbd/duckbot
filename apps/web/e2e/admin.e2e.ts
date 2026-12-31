@@ -178,18 +178,19 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     await click("Weekly Review");
     await until(page, 'document.body.innerText.includes("Snyk failed")');
     await capture("failed");
-    async function chooseResult(name: string, label: string) {
-      await until(page!, '!document.querySelector("[role=listbox]")');
-      await page!.js(`document.querySelector('[role=combobox][aria-label="'+${JSON.stringify(name)}+'"]').click()`);
+    const chooseResult = async (name: string, label: string) => {
+      const control = `document.querySelector('[role=combobox][aria-label="'+${JSON.stringify(name)}+'"]')`;
+      await page.js(`${control}.click()`);
+      await until(page, `${control}.getAttribute("aria-expanded")==="true"`);
+      // A closing popup can remain in the portal while the next Select opens.
+      const option = `[...document.querySelectorAll('[data-slot=select-content][data-open] [role=option]')].find(e=>e.textContent.trim()===${JSON.stringify(label)})`;
+      await until(page, `!!${option}`);
+      await page.js(`(${option}.click(),true)`);
       await until(
-        page!,
-        `(()=>{const option=[...document.querySelectorAll('[role=listbox]:not([data-ending-style]) [role=option]')].find(e=>e.textContent.trim()===${JSON.stringify(label)});if(!option)return false;option.dispatchEvent(new MouseEvent("mousemove",{bubbles:true}));option.click();return true})()`,
+        page,
+        `${control}.getAttribute("aria-expanded")!=="true" && ${control}.textContent.includes(${JSON.stringify(label)})`,
       );
-      await until(
-        page!,
-        `document.querySelector('[role=combobox][aria-label="'+${JSON.stringify(name)}+'"]').textContent.includes(${JSON.stringify(label)})`,
-      );
-    }
+    };
     await chooseResult("Snyk", "Warning");
     await click("Publish");
     await until(page, '!!document.querySelector("[role=dialog]")');
