@@ -89,13 +89,21 @@ function ListsDemo() {
           Try again
         </Button>
       </InlineEmpty>
-      <ActionBar>
-        <Button className="h-11 flex-1">Try in chat</Button>
-      </ActionBar>
     </>
   );
 }
 
 export const listSections: GallerySection[] = [
-  { id: "lists", title: "Cards, list rows, badges, empty states", render: () => <ListsDemo /> },
+  {
+    id: "lists",
+    title: "Cards, list rows, badges, empty states",
+    render: () => <ListsDemo />,
+    footer: (
+      <ActionBar>
+        <Button size="action" className="flex-1">
+          Try in chat
+        </Button>
+      </ActionBar>
+    ),
+  },
 ];

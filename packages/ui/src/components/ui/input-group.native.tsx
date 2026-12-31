@@ -13,6 +13,7 @@ import {
   textChildren,
   type BoxProps,
 } from "../../lib/rn";
+import { FieldInput, FieldTarget, fieldFace } from "./field-target.native";
 import { Button } from "./button.native";
 
 interface GroupState {
@@ -38,20 +39,22 @@ function useGroupField(props: BoxProps) {
 function InputGroup({ className, children }: BoxProps) {
   const [state, setState] = useState<GroupState>({ focused: false, invalid: false, disabled: false });
   return (
-    <GroupContext.Provider value={setState}>
-      <View
-        role="group"
-        className={cn(
-          "h-10 w-full min-w-0 flex-row items-center rounded-surface border border-input bg-card",
-          state.focused && "border-ring",
-          state.invalid && "border-destructive",
-          state.disabled && "opacity-50",
-          className,
-        )}
-      >
-        {children}
-      </View>
-    </GroupContext.Provider>
+    <FieldTarget className={className} disabled={state.disabled}>
+      <GroupContext.Provider value={setState}>
+        <View
+          role="group"
+          className={cn(
+            "h-10 w-full min-w-0 flex-row items-center rounded-surface border border-input bg-card",
+            state.focused && "border-ring",
+            state.invalid && "border-destructive",
+            state.disabled && "opacity-50",
+            fieldFace(className),
+          )}
+        >
+          {children}
+        </View>
+      </GroupContext.Provider>
+    </FieldTarget>
   );
 }
 
@@ -113,7 +116,7 @@ function InputGroupInput({
 }) {
   const track = useGroupField({ ...props, disabled });
   return (
-    <TextInput
+    <FieldInput
       importantForAutofill={AUTOFILL}
       editable={!disabled}
       autoCorrect={

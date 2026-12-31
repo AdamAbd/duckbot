@@ -108,19 +108,20 @@ async function openChat(messages: object[] = HISTORY, { user = {}, turns = [] as
     back: () => {},
   };
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  const view = render(
+  const page = (focused: boolean) => (
     <QueryClientProvider client={qc}>
       <ApiClientProvider client={client}>
         <PlatformProvider platform={createBrowserPlatform()}>
-          <NavigationProvider value={nav}>
+          <NavigationProvider value={{ ...nav, focused }}>
             <FeaturesRoot config={{ storage }}>
               <RegistryOutlet />
             </FeaturesRoot>
           </NavigationProvider>
         </PlatformProvider>
       </ApiClientProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(page(true));
   const editor = () => view.container.querySelector<HTMLElement & { editor?: Editor }>(".tiptap")!;
   await waitFor(() => expect(editor()?.editor).toBeTruthy());
   await waitFor(() => expect(view.container.querySelectorAll('[data-slot="message-actions"]').length).toBeTruthy());
@@ -128,6 +129,7 @@ async function openChat(messages: object[] = HISTORY, { user = {}, turns = [] as
     act(async () => void fireEvent.keyDown(target, { key, ...init }));
   return {
     view,
+    focus: (focused: boolean) => view.rerender(page(focused)),
     uploads,
     editor,
     text: () => editor().textContent,
@@ -160,6 +162,21 @@ async function openChat(messages: object[] = HISTORY, { user = {}, turns = [] as
         .map((f) => ({ text: splitChatFiles(f.messages[0]!.content).text, quote: f.forwardedProps.duckbotQuote })),
   };
 }
+
+it("shows the latest draft when Back reveals an earlier screen for the same conversation", async () => {
+  const earlier = await openChat();
+  earlier.type("First draft");
+  await waitFor(() => expect(storage.keys().some((key) => storage.get(key) === "First draft")).toBe(true));
+  earlier.focus(false);
+  const newer = await openChat();
+  await waitFor(() => expect(newer.text()).toBe("First draft"));
+  newer.type(" revised");
+  const latest = newer.text();
+  expect(latest).toContain("revised");
+  newer.view.unmount();
+  earlier.focus(true);
+  await waitFor(() => expect(earlier.text()).toBe(latest));
+});
 
 it("replies with the keyboard only: R, Esc, a second Reply, and Enter", async () => {
   const c = await openChat();

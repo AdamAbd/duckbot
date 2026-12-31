@@ -101,7 +101,7 @@ describe("P2A screens", () => {
     const panel = `document.querySelector('[data-testid="bot-panel"]')`;
     const value = (id: string) => `document.querySelector("#${id}")?.value`;
     a.open(`${servers.webUrl}/chat/code-bot?panel=profile`);
-    a.waitFor(`${value("bot-instructions")} === ""`);
+    a.waitFor(`${value("bot-name")} === "Code Bot" && ${value("bot-instructions")} === ""`);
     // Beside the chat: 400 px, no layer on the page, and the Composer works.
     expect(a.js<number>(`${panel}.getBoundingClientRect().width`)).toBe(400);
     expect(
@@ -109,14 +109,21 @@ describe("P2A screens", () => {
         `document.querySelector("main").getBoundingClientRect().right <= ${panel}.getBoundingClientRect().left && !document.querySelector('[data-slot$="-overlay"]')`,
       ),
     ).toBe(true);
+    // Clear the existing name first. A fill can append to the controlled input.
+    a.click("#bot-name");
+    a.press("Control+a");
+    a.press("Backspace");
+    a.waitFor(`${value("bot-name")} === ""`);
     a.fill("#bot-name", "Build Bot");
     a.fill("#bot-instructions", "Write short answers.");
+    const edited = `${value("bot-name")} === "Build Bot" && ${value("bot-instructions")} === "Write short answers."`;
+    expect(a.js<boolean>(edited)).toBe(true);
     shot("J1-profile-changed");
     a.clickButton("Save");
     a.waitFor(`![...${panel}.querySelectorAll("button")].some((b) => /^(Save|Saving…|Cancel)$/.test(b.textContent))`);
-    a.waitFor(`document.querySelector('[data-slot="bot-identity"]').innerText.includes("Build Bot")`);
+    a.waitFor(`document.querySelector('[data-slot="bot-identity"] [data-slot="bot-name"]')?.innerText === "Build Bot"`);
     a.open(`${servers.webUrl}/chat/code-bot?panel=profile`);
-    a.waitFor(`${value("bot-name")} === "Build Bot" && ${value("bot-instructions")} === "Write short answers."`);
+    a.waitFor(edited);
 
     // On a phone: a drawer without ×. An old link opens the page with its new name.
     a.viewport(390, 844);

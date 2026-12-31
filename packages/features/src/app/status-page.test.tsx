@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { ApiError } from "@duckbot/data";
+import { ApiError, useSignOut } from "@duckbot/data";
 import { onlineManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -142,6 +142,23 @@ describe("Try again", () => {
 });
 
 describe("The return address", () => {
+  it("does not send the next User back to Settings after Log out", async () => {
+    const navigate = vi.fn();
+    function Account() {
+      const signOut = useSignOut();
+      return <button onClick={() => signOut.mutate()}>Log out</button>;
+    }
+    render(
+      <Providers client={fakeClient({ me: async () => ({ user: USER, bots: [BOT] }), signOut: async () => undefined })}>
+        <NavigationProvider value={{ pathname: "/desk", search: { settings: "" }, hash: "", navigate, back: vi.fn() }}>
+          <RouteFrame route={{ path: "/desk", component: Account }} />
+        </NavigationProvider>
+      </Providers>,
+    );
+    fireEvent.click(await screen.findByText("Log out"));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/sign-in", { replace: true }));
+  });
+
   it("keeps the query and the hash of the link", async () => {
     const navigate = vi.fn();
     render(

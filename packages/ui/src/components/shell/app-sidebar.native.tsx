@@ -44,38 +44,33 @@ export function SidebarRow({
       aria-selected={active}
       onPress={onSelect}
       className={cn(
-        "w-full shrink-0 flex-row items-center gap-3 rounded-control px-2 active:bg-sidebar-accent",
+        "w-full shrink-0 flex-row items-center gap-2.5 rounded-control px-2 active:bg-sidebar-accent",
         "h-15",
         active && "bg-background shadow-sm ring-1 ring-border",
       )}
     >
-      <View className="size-8 shrink-0 items-center justify-center">
+      <View className="size-9 shrink-0 items-center justify-center">
         {kind === "channel" ? (
-          <Icon as={Hash} className="text-muted-foreground" />
+          <Icon as={Hash} className="size-5 text-muted-foreground" />
         ) : characters ? (
-          <Ducks characters={characters} size={32} />
+          <Ducks characters={characters} size={36} />
         ) : null}
       </View>
-      <View className="min-w-0 flex-1 flex-col">
+      <View className="min-w-0 flex-1 flex-col gap-1">
         <View className="flex-row items-baseline gap-2">
-          <Text
-            numberOfLines={1}
-            className={cn(
-              "min-w-0 flex-1",
-              unread > 0 && "font-medium",
-              kind === "channel" && !unread && "text-muted-foreground",
-            )}
-          >
+          <Text numberOfLines={1} className="min-w-0 flex-1 leading-[18px] font-semibold">
             {name}
           </Text>
-          {time ? <Text className="shrink-0 text-xs text-muted-foreground">{time}</Text> : null}
+          {time ? <Text className="shrink-0 text-xs leading-4 text-muted-foreground">{time}</Text> : null}
         </View>
         {preview || unread > 0 ? (
           <View className="flex-row items-center gap-2">
-            <Text numberOfLines={1} className={cn("min-w-0 flex-1", PREVIEW_COLOR[status])}>
+            <Text numberOfLines={1} className={cn("min-w-0 flex-1 leading-[18px]", PREVIEW_COLOR[status])}>
               {preview}
             </Text>
-            {unread > 0 ? <CountBadge count={unread} label={unreadLabel(unread)} /> : null}
+            {unread > 0 ? (
+              <CountBadge count={unread} className="min-h-4.5 min-w-4.5 px-1" label={unreadLabel(unread)} />
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -143,7 +138,7 @@ export function AppSidebar({ pinned = [], recent = [], searching = false, onClos
       <ScrollView
         keyboardShouldPersistTaps="handled"
         className="min-h-0 flex-1"
-        contentContainerClassName="flex-col gap-3 px-2 pb-2"
+        contentContainerClassName="flex-col gap-4 px-2 pt-2 pb-2"
       >
         {filter && !tops.length && !others.length ? (
           <Text className="p-4 text-muted-foreground">No matching chats</Text>

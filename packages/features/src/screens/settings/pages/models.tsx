@@ -77,7 +77,7 @@ export function ModelsBar({ params, open }: Pick<SettingsPageProps, "params" | "
   return (
     <>
       <SearchField
-        className="h-11"
+        className="h-11 rounded-full bg-track"
         value={params["q"] ?? ""}
         onChange={(q) => open({ q }, { replace: true })}
         placeholder="Search models"

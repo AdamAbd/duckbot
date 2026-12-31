@@ -24,7 +24,13 @@ function Item({ className, variant = "default", size = "default", children, onCl
   const classes = cn(itemVariants({ variant, size }), className);
   if (press) {
     return (
-      <Pressable role="button" onPress={press} className={cn(classes, "active:bg-muted")}>
+      <Pressable
+        role="button"
+        onPress={press}
+        disabled={props.disabled === true}
+        accessibilityLabel={typeof props.accessibilityLabel === "string" ? props.accessibilityLabel : undefined}
+        className={cn(classes, "active:bg-muted")}
+      >
         {textChildren(children)}
       </Pressable>
     );
