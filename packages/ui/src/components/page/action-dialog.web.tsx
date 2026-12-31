@@ -45,7 +45,6 @@ export function ActionDialog({
   };
   const heading = (
     <>
-      {media}
       <span className="min-w-0 wrap-break-word">{title}</span>
     </>
   );
@@ -63,17 +62,36 @@ export function ActionDialog({
         : null;
   const other = second ? <ActionButton action={second} tone="secondary" /> : null;
 
+  const header = (phoneLayout: boolean) => {
+    const Title = phoneLayout ? DrawerTitle : DialogTitle;
+    const Description = phoneLayout ? DrawerDescription : DialogDescription;
+    const copy = (
+      <>
+        <Title className="flex min-w-0 items-center gap-2 font-semibold">{heading}</Title>
+        {description ? <Description>{description}</Description> : null}
+      </>
+    );
+    return media ? (
+      <div className="flex items-center gap-3">
+        {media}
+        <div className="flex min-w-0 flex-col gap-1">{copy}</div>
+      </div>
+    ) : (
+      copy
+    );
+  };
   const layer = phone ? (
     <Drawer open={open} onOpenChange={change} dismissible={!locked}>
       <DrawerContent {...content}>
         <DrawerHeader className="gap-1 group-data-[vaul-drawer-direction=bottom]/drawer-content:text-left">
-          <DrawerTitle className="flex items-center gap-2 font-semibold">{heading}</DrawerTitle>
-          {description ? <DrawerDescription>{description}</DrawerDescription> : null}
+          {header(true)}
         </DrawerHeader>
-        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-1">
-          {children}
-          {problem}
-        </div>
+        {children || problem ? (
+          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-1">
+            {children}
+            {problem}
+          </div>
+        ) : null}
         {main || other ? (
           <DrawerFooter>
             {main}
@@ -90,10 +108,7 @@ export function ActionDialog({
         raisedClose={wide}
         closeDisabled={locked}
       >
-        <DialogHeader className="shrink-0 pr-8">
-          <DialogTitle className="flex items-center gap-2 font-semibold">{heading}</DialogTitle>
-          {description ? <DialogDescription>{description}</DialogDescription> : null}
-        </DialogHeader>
+        <DialogHeader className="shrink-0 pr-8">{header(false)}</DialogHeader>
         {children || problem ? (
           // The padding leaves room for the focus rings, which a scroll area cuts off.
           <div className="-mx-6 -my-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-6 py-1">

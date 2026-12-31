@@ -77,7 +77,7 @@ function Results({ results, onSelect }: SettingsModalSearch) {
           aria-current={r.active ? "page" : undefined}
           onClick={() => onSelect(r.id)}
           className={cn(
-            "flex shrink-0 items-center gap-2 focus-line rounded-control border border-transparent px-2 py-2 text-left text-sm text-sidebar-foreground hover:bg-sidebar-accent",
+            "flex shrink-0 items-center gap-2 focus-line rounded-full border border-transparent px-2 py-2 text-left text-sm text-sidebar-foreground hover:bg-sidebar-accent",
             r.active && "border-border bg-raised shadow-solid-raised hover:bg-raised",
           )}
         >
@@ -148,7 +148,10 @@ function Tabs({
   openTab,
 }: Pick<SettingsModalProps, "groups" | "tab" | "onTabChange"> & { openTab: RefObject<HTMLButtonElement | null> }) {
   return (
-    <nav aria-label="Settings" className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+    <nav
+      aria-label="Settings"
+      className="relative flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-3 pt-2.5 pb-3"
+    >
       {groups.map((group) => (
         <div key={group.label} role="group" aria-label={group.label} className="flex flex-col gap-1">
           <p className="px-2 pt-1 pb-1 text-xs font-medium text-muted-foreground">{group.label}</p>
@@ -162,9 +165,9 @@ function Tabs({
                 aria-current={active ? "page" : undefined}
                 onClick={() => onTabChange(t.value)}
                 className={cn(
-                  "flex h-9 shrink-0 items-center gap-2 focus-line rounded-control border border-transparent px-2 text-left text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent",
+                  "flex h-9 shrink-0 items-center gap-2 focus-line rounded-full border border-transparent px-2 text-left text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent",
                   active &&
-                    "border-border bg-raised font-semibold text-sidebar-accent-foreground shadow-solid-raised hover:bg-raised",
+                    "border-transparent bg-raised font-semibold text-sidebar-accent-foreground shadow-solid-raised hover:bg-raised",
                 )}
               >
                 {t.icon}
@@ -368,7 +371,7 @@ export function SettingsModal({
         ) : null}
         {narrow && showIndex ? null : (
           <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background md:my-2 md:mr-2 md:rounded-2xl md:border">
-            <header className="flex shrink-0 items-center gap-2 px-4 py-2 md:px-6 md:pt-4 md:pb-3">
+            <header className="flex shrink-0 items-center gap-2 px-4 py-2 md:px-6 md:pt-4 md:pb-4">
               {back ? (
                 <Button
                   ref={backButton}
