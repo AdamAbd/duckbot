@@ -15,7 +15,7 @@ import type {
 
 export function AgendaSection({ label, meta, count, children, hint, className }: AgendaSectionProps) {
   return (
-    <section data-slot="agenda-section" aria-label={label} className={cn("flex w-full flex-col gap-2.5", className)}>
+    <section data-slot="agenda-section" aria-label={label} className={cn("flex w-full flex-col gap-2", className)}>
       <div className="flex items-center gap-2">
         <h2 className="text-lg font-semibold text-foreground">{label}</h2>
         {meta ? <span className="text-sm text-muted-foreground">{meta}</span> : null}
@@ -59,18 +59,18 @@ export function AgendaRow({
         data-state={state}
         {...(onSelect ? { type: "button" as const, onClick: onSelect } : {})}
         className={cn(
-          "flex w-full items-start gap-3 px-3.5 py-2.5 text-left text-sm outline-none",
+          "flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left text-sm outline-none",
           onSelect && "hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset",
           className,
         )}
       >
-        {time ? <span className="w-12 shrink-0 text-muted-foreground tabular-nums">{time}</span> : null}
+        {time ? <span className="mr-0.5 w-12 shrink-0 text-muted-foreground tabular-nums">{time}</span> : null}
         <span className="flex shrink-0 self-center">
           <DuckAvatar character={character} size={16} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
           <span
-            className={cn("font-medium break-words", state === "done" ? "text-muted-foreground" : "text-foreground")}
+            className={cn("font-semibold break-words", state === "done" ? "text-muted-foreground" : "text-foreground")}
           >
             {title}
           </span>

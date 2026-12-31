@@ -16,7 +16,7 @@ import type {
 
 export function AgendaSection({ label, meta, count, children, hint, className }: AgendaSectionProps) {
   return (
-    <View className={cn("w-full flex-col gap-2.5", className)}>
+    <View className={cn("w-full flex-col gap-2", className)}>
       <View className="flex-row items-center gap-2">
         <Text role="heading" className="text-lg font-semibold">
           {label}
@@ -55,18 +55,18 @@ export function AgendaRow({
 }: AgendaRowProps) {
   const body = (
     <>
-      {time ? <Text className="w-12 shrink-0 text-muted-foreground">{time}</Text> : null}
+      {time ? <Text className="mr-0.5 w-12 shrink-0 text-muted-foreground">{time}</Text> : null}
       <View className="shrink-0 self-center">
         <DuckAvatar character={character} size={16} />
       </View>
       <View className="min-w-0 flex-1 flex-col">
-        <Text className={cn("font-medium", state === "done" && "text-muted-foreground")}>{title}</Text>
+        <Text className={cn("font-semibold", state === "done" && "text-muted-foreground")}>{title}</Text>
         <Text className="text-muted-foreground">{[bot, detail].filter(Boolean).join(" · ")}</Text>
       </View>
       {status ? <View className="shrink-0 self-center">{status}</View> : null}
     </>
   );
-  const rowClass = cn("w-full flex-row items-start gap-3 px-3.5 py-2.5", className);
+  const rowClass = cn("w-full flex-row items-start gap-2.5 px-3.5 py-2.5", className);
   return (
     <>
       {separator ? <View data-slot="agenda-separator" className="mx-3.5 h-px bg-border" /> : null}
