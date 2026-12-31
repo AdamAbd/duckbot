@@ -10,7 +10,7 @@ import {
 } from "@duckbot/data";
 import { useQueryClient } from "@tanstack/react-query";
 import { APP_CATALOG, allowsSkillVersion, appName, type Bot } from "@duckbot/domain";
-import { ActionDialog, Box, Button, Icon, ListCard, ListRow, SectionHeader, copyText, toast } from "@duckbot/ui";
+import { ActionDialog, Box, Text, Button, Icon, ListCard, ListRow, SectionHeader, copyText, toast } from "@duckbot/ui";
 import { BookOpen, RefreshCw, Link, ShieldCheck, Share, UserRound, X, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { NotReady, SearchField } from "../parts";
@@ -252,6 +252,7 @@ function ShareDialog({
       ) : (
         <>
           <Box className="flex flex-col gap-2">
+            <Text className="text-sm text-muted-foreground">People with the link can see your display name.</Text>
             <SectionHeader title="They get" />
             <ListCard>
               <ListRow media={<Icon as={UserRound} className="size-4" />} title="Name, picture and instructions" />

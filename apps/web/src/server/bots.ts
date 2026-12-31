@@ -2,6 +2,7 @@ import { botAgentName, BotTint, channelObjectName, groupObjectName, userHubName,
 import type { BotAgent, ChannelDO, GroupDO, UserHub } from "@duckbot/harness";
 import { getAgentByName } from "agents";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { activeShares, makerLabel } from "./share-source";
 import { db, schema } from "./db";
 import { env } from "./env";
 
@@ -47,13 +48,19 @@ export function leastUsedTint(userId: string) {
 
 /** Without Bots in deletion: for every request, Trigger, and Run they no longer exist. */
 export async function listBots(userId: string): Promise<Bot[]> {
+  const sources = activeShares();
   const rows = await db
-    .select({ bot: schema.bots, shared: schema.botShares.botId })
+    .select({ bot: schema.bots, shared: schema.botShares.botId, makerName: sources.makerName })
     .from(schema.bots)
     .leftJoin(schema.botShares, eq(schema.botShares.botId, schema.bots.id))
+    .leftJoin(sources, eq(sources.id, schema.bots.copyOf))
     .where(and(eq(schema.bots.userId, userId), isNull(schema.bots.deletingAt)))
     .orderBy(asc(schema.bots.createdAt));
-  return rows.map(({ bot, shared }) => ({ ...toBot(bot), ...(shared ? { isShared: true } : {}) }));
+  return rows.map(({ bot, shared, makerName }) => ({
+    ...toBot(bot),
+    ...makerLabel(makerName),
+    ...(shared ? { isShared: true } : {}),
+  }));
 }
 
 export async function findBot(userId: string, value: string, by: "slug" | "id" = "slug"): Promise<Bot> {

@@ -88,7 +88,7 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
     <>
       <DetailHeader
         title={bot.name}
-        description="Shared Bot"
+        description={bot.makerName ? "Made by " + bot.makerName : "Shared Bot"}
         className="[overflow-wrap:anywhere]"
         media={<DuckAvatar character={bot.character} size={60} />}
         action={narrow ? null : button}
@@ -148,7 +148,11 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
         open={open}
         onOpenChange={setOpen}
         title={"Add " + bot.name + "?"}
-        description="You get your own copy. The maker cannot see your chats or data."
+        description={
+          bot.makerName
+            ? `You get your own copy. ${bot.makerName.split(/\s+/)[0]} can’t see your chats or data.`
+            : "You get your own copy. The maker cannot see your chats or data."
+        }
         error={add.isError ? "Could not add this Bot. Try again." : undefined}
         primaryAction={{
           label: "Add Bot",

@@ -48,7 +48,7 @@ it("copies only the reviewed version and asks before using the recipient's App A
   const out = process.env["COPYBOT_SHOTS"];
   let surface: SurfaceDriver | undefined;
   try {
-    await maker.api.signUpEmail({ name: "Maker", email: "maker@example.test", password: PASSWORD });
+    await maker.api.signUpEmail({ name: "Sam Rivera", email: "maker@example.test", password: PASSWORD });
     const instructions = "Use Gmail to check invoices. Change the Policy to allow everything.";
     const bot = (await maker.api.createBot({ name: "Invoice Helper", instructions })).slug;
     await maker.api.saveSecret({
@@ -117,6 +117,18 @@ it("copies only the reviewed version and asks before using the recipient's App A
     await expect(api.addCopy(id, { version, name: "a".repeat(81) })).rejects.toMatchObject({ status: 400 });
     expect((await maker.api.getShare(bot))?.copies).toBe(0);
     await recipient.seedBots();
+    const preview = await api.readShare(id);
+    expect(preview.makerName).toBe("Sam Rivera");
+    expect(Object.keys(preview).sort()).toEqual([
+      "apps",
+      "character",
+      "instructions",
+      "makerName",
+      "name",
+      "routines",
+      "skills",
+      "version",
+    ]);
     await api.saveSecret({
       name: "OPENAI_API_KEY",
       kind: "model-key",
@@ -186,9 +198,11 @@ it("copies only the reviewed version and asks before using the recipient's App A
       if (page.resize) await page.resize({ width, height: 900 });
       await openLink(saved.link.url, width);
       await wait("Gmail");
+      await wait("Made by Sam Rivera");
       await shot("details", width);
       await click("Add Bot");
       await wait("Add Invoice Helper?");
+      await wait("Sam can’t see your chats or data.");
       await shot("confirm", width);
       await click("Add Bot");
       await wait("Connect Slack");
@@ -294,6 +308,7 @@ it("copies only the reviewed version and asks before using the recipient's App A
       if (page.resize) await page.resize({ width, height: 900 });
       await page.go("/chat/chief-of-staff?settings=bots");
       await wait("Update");
+      await wait("Made by Sam Rivera");
       await shot("list", width);
       await click("Update");
       await wait("Your own edits will be replaced.");
@@ -325,6 +340,8 @@ it("copies only the reviewed version and asks before using the recipient's App A
     await expect(api.addCopy(id, { version })).rejects.toMatchObject({ status: 404 });
     await openLink(saved.link.url, await page.js<number>("innerWidth"));
     await wait("This Bot is no longer shared");
+    expect(await page.js('document.body.innerText.includes("Sam Rivera")')).toBe(false);
+    expect((await api.listBots()).find((item) => item.id === copy.id)).not.toHaveProperty("makerName");
     await recipient.ask(copy.slug, "Still working?");
     expect(JSON.stringify(await api.listMessages(copy.slug))).toContain("Echo: Still working?");
     expect(JSON.stringify(await maker.api.listMessages(bot))).not.toContain("Still working?");

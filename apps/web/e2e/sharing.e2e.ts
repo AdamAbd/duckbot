@@ -67,11 +67,12 @@ it("shares a fixed version after sign-in and closes the link", async () => {
       writeFileSync(join(out, name + ".png"), Buffer.from(await page.screenshot(), "base64"));
       expect(await page.js("document.documentElement.scrollWidth-innerWidth")).toBe(0);
     }
-    await wait("Shared Bot");
+    await wait("Made by " + SAMPLE.user);
     await api.changeShare(bot, { action: "stop", id });
     await page.go("/chat/chief-of-staff?settings=bots&bot=code-bot");
     await click("Share this Bot");
     await wait("Never shared");
+    await wait("People with the link can see your display name.");
     await shot("share");
     await click("Create link");
     await wait("Check this before you share");
@@ -90,6 +91,7 @@ it("shares a fixed version after sign-in and closes the link", async () => {
     expect(await api.readShare(link.id)).toEqual({
       version: link.version,
       name: "Code Bot",
+      makerName: SAMPLE.user,
       character: "code-bot",
       instructions: "Contact [removed] in [removed]",
       skills: [],

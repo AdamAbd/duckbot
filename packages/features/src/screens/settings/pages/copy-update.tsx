@@ -9,6 +9,13 @@ export function CopyRow({ bot, open }: { bot: Bot; open: () => void }) {
   const { preview, accept } = useCopyUpdate(bot.slug, bot.id);
   const [review, setReview] = useState<RouteResponse<"copyUpdate">>(null);
   const [expanded, setExpanded] = useState(false);
+  const changes = review
+    ? Number(review.instructions !== null) +
+      review.skills.length +
+      review.apps.length +
+      review.routines.length +
+      review.removed.length
+    : 0;
   function close() {
     setReview(null);
     setExpanded(false);
@@ -21,7 +28,7 @@ export function CopyRow({ bot, open }: { bot: Bot; open: () => void }) {
           className="min-w-0 flex-1"
           media={<DuckAvatar character={botCharacter(bot)} size={40} />}
           title={bot.name}
-          description={bot.description}
+          description={bot.makerName ? "Made by " + bot.makerName : "Shared Bot"}
           onSelect={open}
           chevron={!preview.data}
         />
@@ -44,7 +51,11 @@ export function CopyRow({ bot, open }: { bot: Bot; open: () => void }) {
             if (!next) close();
           }}
           title={"Update " + bot.name + "?"}
-          description="Your chats, Memory and Policy stay the same."
+          description={
+            bot.makerName
+              ? `${bot.makerName.split(/\s+/)[0]} changed ${changes} ${changes === 1 ? "thing" : "things"}. Your chats and Memory stay.`
+              : "Your chats, Memory and Policy stay the same."
+          }
           error={accept.isError ? "Could not update. Close this window and check for changes again." : undefined}
           primaryAction={{
             label: "Update",

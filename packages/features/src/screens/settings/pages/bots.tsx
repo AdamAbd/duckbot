@@ -170,7 +170,7 @@ export function YourBotPage({ params, open }: SettingsPageProps) {
         <Box className="flex flex-col gap-6 md:pt-1">
           <DetailHeader
             title={bot.name}
-            description={bot.description}
+            description={bot.isCopy ? (bot.makerName ? "Made by " + bot.makerName : "Shared Bot") : bot.description}
             className="[overflow-wrap:anywhere]"
             media={<DuckAvatar character={botCharacter(bot)} size={60} />}
             action={

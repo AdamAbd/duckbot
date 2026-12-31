@@ -143,6 +143,7 @@ it("Cancel while checking does not create a link", async () => {
   );
   open("/desk?settings=bots&bot=writer", { changeShare, getShare: async () => null });
   fireEvent.click(await screen.findByText("Share this Bot"));
+  expect(await screen.findByText("People with the link can see your display name.")).toBeTruthy();
   fireEvent.click(await screen.findByText("Create link"));
   await screen.findByText("Checking…");
   fireEvent.click(screen.getByText("Cancel"));
@@ -167,9 +168,13 @@ it("keeps the reviewed version in the dialog until the User accepts it", async (
     if (input.action === "accept") accepted = true;
     return accepted ? null : update;
   });
-  open("/desk?settings=bots", { listBots: async () => [{ ...writer, isCopy: true }], copyUpdate });
+  open("/desk?settings=bots", {
+    listBots: async () => [{ ...writer, isCopy: true, makerName: "Sam Rivera" }],
+    copyUpdate,
+  });
   fireEvent.click(await screen.findByRole("button", { name: "Update" }));
   const dialog = await screen.findByRole("dialog", { name: "Update Writer?" });
+  expect(within(dialog).getByText("Sam changed 4 things. Your chats and Memory stay.")).toBeTruthy();
   expect(within(dialog).getByText("Your own edits will be replaced.")).toBeTruthy();
   fireEvent.click(within(dialog).getByText("New instructions"));
   expect(within(dialog).getByText("Read the invoice.")).toBeTruthy();
@@ -229,6 +234,7 @@ it("previews a Shared Bot in Settings and confirms a renamed copy of that versio
   const href = open("/chat/chief-of-staff?settings=bots&sharedBot=" + id, {
     readShare: async () => ({
       name: "Invoice Helper",
+      makerName: "Sam Rivera",
       version,
       instructions: "Check invoices.",
       apps: ["gmail"],
@@ -240,6 +246,9 @@ it("previews a Shared Bot in Settings and confirms a renamed copy of that versio
   expect(await screen.findByText("Gmail")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Add Bot" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Add Invoice Helper?" }));
+  expect(screen.getByText("Made by Sam Rivera")).toBeTruthy();
+  expect(screen.getByText(/Check its instructions before you allow access/)).toBeTruthy();
+  expect(dialog.getByText("You get your own copy. Sam can’t see your chats or data.")).toBeTruthy();
   expect(dialog.getByText("Ask for changes")).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Edit Bot name" }));
   fireEvent.change(dialog.getByLabelText("Bot name"), { target: { value: "My Helper" } });
@@ -290,6 +299,7 @@ it("shows the fixed Skill source before adding a copy and clears the link on Bac
     }),
   });
   fireEvent.click(await screen.findByRole("button", { name: /Find invoices/ }));
+  expect(screen.getByText("Shared Bot")).toBeTruthy();
   expect(screen.getByText(commitSha)).toBeTruthy();
   expect(screen.getByText("skills/find")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -298,7 +308,7 @@ it("shows the fixed Skill source before adding a copy and clears the link on Bac
 
 it("puts Bots made by the User before copies even when a copy arrives first", async () => {
   open("/desk?settings=bots", {
-    listBots: async () => [{ ...writer, isCopy: true }, BOT],
+    listBots: async () => [{ ...writer, isCopy: true, makerName: "Sam Rivera" }, BOT],
     copyUpdate: async () => null,
   });
   const own = await screen.findByText("Chief of Staff");
@@ -306,6 +316,7 @@ it("puts Bots made by the User before copies even when a copy arrives first", as
   expect(own.compareDocumentPosition(copy)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(screen.getByText("Made by you")).toBeTruthy();
   expect(screen.getByText("Added from others")).toBeTruthy();
+  expect(screen.getByText("Made by Sam Rivera")).toBeTruthy();
 });
 
 it("publishes the checked version without removals after Share anyway", async () => {
