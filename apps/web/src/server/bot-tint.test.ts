@@ -65,3 +65,19 @@ it("gives different tints to Bots that the User makes at the same time", async (
   const bots = await Promise.all(["A", "B", "C"].map((name) => add("user_1", name)));
   expect(new Set(bots.map((b) => b.tint)).size).toBe(3);
 });
+
+it("returns only the share marker to the owner in the Bot list", async () => {
+  const bot = await add("user_1", "Reports");
+  await add("user_2", "Reports");
+  d1.prepare("INSERT INTO bot_shares(id, bot_id, snapshot, copies) VALUES (?, ?, ?, 1)").run(
+    "private-link",
+    bot.id,
+    "private-snapshot",
+  );
+  const owned = await listBots("user_1");
+  expect(owned).toEqual([expect.objectContaining({ id: bot.id, isShared: true })]);
+  expect(JSON.stringify(owned)).not.toContain("private-");
+  expect((await listBots("user_2")).some((item) => item.isShared)).toBe(false);
+  d1.exec("DELETE FROM bot_shares");
+  expect((await listBots("user_1")).some((item) => item.isShared)).toBe(false);
+});

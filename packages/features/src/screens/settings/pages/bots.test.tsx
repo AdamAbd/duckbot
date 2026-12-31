@@ -352,3 +352,10 @@ it("keeps Add Bot below the preview in a narrow browser", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("marks a Bot with an active link as Shared", async () => {
+  open("/desk?settings=bots", {
+    listBots: async () => [{ ...writer, isShared: true }],
+  });
+  expect(await screen.findByText("Shared")).toBeTruthy();
+});

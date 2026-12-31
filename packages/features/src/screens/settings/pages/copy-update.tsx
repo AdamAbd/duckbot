@@ -1,7 +1,7 @@
 import { useCopyUpdate, type RouteResponse } from "@duckbot/data";
 import { appName, type Bot } from "@duckbot/domain";
 import { ActionDialog, Box, Button, DuckAvatar, Icon, ListCard, ListRow, Text, toast } from "@duckbot/ui";
-import { BookOpen, Clock, Pencil, Plug } from "lucide-react";
+import { BookOpen, ChevronRight, Clock, Pencil, Plug } from "lucide-react";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
 
@@ -26,8 +26,13 @@ export function CopyRow({ bot, open }: { bot: Bot; open: () => void }) {
           chevron={!preview.data}
         />
         {preview.data ? (
-          <Button variant="outline" className="mr-3" size="sm" onClick={() => setReview(preview.data ?? null)}>
-            Update
+          <Button
+            variant="ghost"
+            className="mr-3 gap-2 font-normal text-muted-foreground"
+            size="sm"
+            onClick={() => setReview(preview.data ?? null)}
+          >
+            Update <Icon as={ChevronRight} className="size-4" />
           </Button>
         ) : null}
       </Box>

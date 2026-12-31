@@ -21,6 +21,7 @@ export const Bot = z.object({
   name: z.string().min(1).max(80),
   role: BotRole,
   isCopy: z.boolean().optional(),
+  isShared: z.boolean().optional(),
   description: z.string().max(500).default(""),
   status: z.enum(["active", "paused"]).default("active"),
   /** M5: `duckvatar` character (one of the three exported ducks). */

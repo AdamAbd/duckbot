@@ -96,6 +96,19 @@ function SharedBotLink({ origin }: { origin: string }) {
   );
 }
 
+function OwnBot({ bot, open }: { bot: Bot; open: () => void }) {
+  return (
+    <ListRow
+      media={<DuckAvatar character={botCharacter(bot)} size={40} />}
+      title={bot.name}
+      description={bot.description}
+      value={bot.isShared ? "Shared" : undefined}
+      chevron
+      onSelect={open}
+    />
+  );
+}
+
 export function YourBotsPage({ params, open }: SettingsPageProps) {
   const narrow = useIsMobile();
   const platform = usePlatform();
@@ -125,14 +138,7 @@ export function YourBotsPage({ params, open }: SettingsPageProps) {
                     bot.isCopy ? (
                       <CopyRow key={bot.id} bot={bot} open={() => open({ bot: bot.slug, q })} />
                     ) : (
-                      <ListRow
-                        key={bot.id}
-                        media={<DuckAvatar character={botCharacter(bot)} size={40} />}
-                        title={bot.name}
-                        description={bot.description}
-                        chevron
-                        onSelect={() => open({ bot: bot.slug, q })}
-                      />
+                      <OwnBot key={bot.id} bot={bot} open={() => open({ bot: bot.slug, q })} />
                     ),
                   )}
                 </ListCard>

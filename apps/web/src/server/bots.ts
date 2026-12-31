@@ -48,11 +48,12 @@ export function leastUsedTint(userId: string) {
 /** Without Bots in deletion: for every request, Trigger, and Run they no longer exist. */
 export async function listBots(userId: string): Promise<Bot[]> {
   const rows = await db
-    .select()
+    .select({ bot: schema.bots, shared: schema.botShares.botId })
     .from(schema.bots)
+    .leftJoin(schema.botShares, eq(schema.botShares.botId, schema.bots.id))
     .where(and(eq(schema.bots.userId, userId), isNull(schema.bots.deletingAt)))
     .orderBy(asc(schema.bots.createdAt));
-  return rows.map(toBot);
+  return rows.map(({ bot, shared }) => ({ ...toBot(bot), ...(shared ? { isShared: true } : {}) }));
 }
 
 export async function findBot(userId: string, value: string, by: "slug" | "id" = "slug"): Promise<Bot> {
