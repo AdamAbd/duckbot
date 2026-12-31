@@ -35,8 +35,7 @@ pub fn saved() -> Option<String> {
 
 fn checked_origin(value: &str) -> Option<String> {
     let origin = urls::normalize_api_url(value)?;
-    // URL permits wildcards and semicolons in hosts. Neither belongs in a CSP origin.
-    (value == origin && origin.bytes().all(|c| c.is_ascii_alphanumeric() || b":/.-[]".contains(&c))).then_some(origin)
+    (value == origin).then_some(origin)
 }
 
 pub fn restrict(csp: &mut tauri::utils::config::Csp, origin: &str) {

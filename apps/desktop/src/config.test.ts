@@ -11,6 +11,9 @@ describe("API base URL", () => {
     expect(normalizeApiUrl("https://u:p@example.com")).toBeNull();
     expect(normalizeApiUrl("javascript:alert(1)")).toBeNull();
     expect(normalizeApiUrl("")).toBeNull();
+    expect(normalizeApiUrl("https://*.example")).toBeNull();
+    expect(normalizeApiUrl("https://a;foo")).toBeNull();
+    expect(normalizeApiUrl("http://[::1]:3000")).toBe("http://[::1]:3000");
   });
 
   it("prefers runtime, then build, then the mode default", () => {

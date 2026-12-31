@@ -17,7 +17,7 @@ export function normalizeApiUrl(value: string | null | undefined): string | null
   } catch {
     return null;
   }
-  if (url.username || url.password) return null;
+  if (url.username || url.password || !/^[a-z0-9:/.[\]-]+$/i.test(url.origin)) return null;
   if (url.protocol === "https:") return url.origin;
   if (url.protocol === "http:" && LOOPBACK.has(url.hostname)) return url.origin;
   return null;
