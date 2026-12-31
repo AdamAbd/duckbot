@@ -74,7 +74,7 @@ export function ActionDialog({
     return media ? (
       <div className="flex items-center gap-3">
         {media}
-        <div className="flex min-w-0 flex-col gap-1">{copy}</div>
+        <div className="flex min-w-0 flex-col">{copy}</div>
       </div>
     ) : (
       copy

@@ -190,9 +190,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
           {missing.length ? (
             <>
               <ListSection legend="Not installed yet" items={candidates(missing, false)} />
-              <Text className="text-sm text-muted-foreground">
-                Only coding agents already installed on {machine.name} can be added.
-              </Text>
+              <Text className="text-sm text-muted-foreground">You can only add coding agents installed here.</Text>
             </>
           ) : null}
         </ActionDialog>

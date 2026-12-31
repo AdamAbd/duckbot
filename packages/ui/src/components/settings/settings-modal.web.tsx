@@ -77,7 +77,7 @@ function Results({ results, onSelect }: SettingsModalSearch) {
           aria-current={r.active ? "page" : undefined}
           onClick={() => onSelect(r.id)}
           className={cn(
-            "flex shrink-0 items-center gap-2 focus-line rounded-full border border-transparent px-2 py-2 text-left text-sm text-sidebar-foreground hover:bg-sidebar-accent",
+            "flex shrink-0 items-center gap-2 focus-line rounded-control border border-transparent px-2 py-2 text-left text-sm text-sidebar-foreground hover:bg-sidebar-accent",
             r.active && "border-border bg-raised shadow-solid-raised hover:bg-raised",
           )}
         >
@@ -167,7 +167,7 @@ function Tabs({
                 className={cn(
                   "flex h-9 shrink-0 items-center gap-2 focus-line rounded-full border border-transparent px-2 text-left text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent",
                   active &&
-                    "border-transparent bg-raised font-semibold text-sidebar-accent-foreground shadow-solid-raised hover:bg-raised",
+                    "border-border bg-raised font-semibold text-sidebar-accent-foreground shadow-solid-raised hover:bg-raised",
                 )}
               >
                 {t.icon}

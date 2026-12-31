@@ -328,7 +328,7 @@ function Details({
                     <Button
                       variant="ghost"
                       role="menuitem"
-                      className="h-11 justify-start gap-3"
+                      className="h-12 justify-start gap-3"
                       onClick={() => {
                         setMenu(false);
                         onEdit(true);
@@ -339,7 +339,7 @@ function Details({
                     <Button
                       variant="ghost"
                       role="menuitem"
-                      className="h-14 justify-start gap-3"
+                      className="h-17 justify-start gap-3"
                       onClick={() => {
                         setMenu(false);
                         onRemove(true);
@@ -360,7 +360,7 @@ function Details({
                   </Button>
                 }
               />
-              <DropdownMenuContent align="end" className="w-70 p-1.5">
+              <DropdownMenuContent align="end" sideOffset={30} className="w-70 border border-border p-1.5 ring-0">
                 <DropdownMenuItem className="h-9 gap-3 px-2.5" onSelect={() => onEdit(true)}>
                   {editLabel}
                 </DropdownMenuItem>
