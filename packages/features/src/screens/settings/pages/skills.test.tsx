@@ -470,6 +470,10 @@ it.each(["fail", "warn"])("shows a %s result and only permits a warning on updat
   await screen.findByText(/Reads outside the folder/);
   expect(screen.getByText(result === "fail" ? "Failed" : "Warning")).toBeTruthy();
   expect(!!screen.queryByRole("button", { name: "Update" })).toBe(result === "warn");
+  fireEvent.click(screen.getByRole("button", { name: result === "fail" ? "See problem" : "See warning" }));
+  const details = await screen.findByRole("dialog", { name: "Socket" });
+  expect(details.textContent).toContain("Reads outside the folder.");
+  expect(details.textContent).toContain("2026-12-22");
 });
 
 it("offers a review when the published commit differs from the installed one", async () => {
@@ -617,4 +621,14 @@ it("shows progress until the catalog returns and lists the rank, publisher and i
   expect(row.querySelector("img")).toBeNull();
   expect(screen.getByText("1")).toBeTruthy();
   expect(screen.getByText("300")).toBeTruthy();
+});
+
+it("withholds Install on a first review when a safety check fails", async () => {
+  const checks = [{ name: "Socket", date: "2026-12-22", result: "fail", reason: "Reads outside the folder." }];
+  const reviewSkill = async () => ({ ...REVIEW, ...ENTRY, updatesCommitSha: null, checks });
+  open({ call: async () => [ENTRY], reviewSkill, listSkills: async () => [] }, "");
+  fireEvent.click(await screen.findByRole("button", { name: "Add Summarize PDF" }));
+  await screen.findByText(/Reads outside the folder/);
+  expect(screen.getByText("Failed")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
 });
