@@ -14,7 +14,7 @@ import { startServers, type Servers } from "./servers";
  * Screenshots go to `P2B_SHOTS` (default: ~/.cache/duckbot/proof/p2b) at 1440×900.
  */
 
-const SHOTS = process.env["P2B_SHOTS"] ?? join(process.env["HOME"] ?? "/tmp", ".cache", "duckbot", "proof", "p2b");
+const SHOTS = process.env["P2B_SHOTS"];
 /**
  * The agent's loopback redirect. It is on the app's own origin (a 404 page is fine): a page eval
  * during a cross-origin swap stalls the browser CLI's tab.
@@ -27,7 +27,7 @@ const email = `p2b-ui-${crypto.randomUUID()}@example.test`;
 const password = "password-e2e-1";
 
 function shot(name: string) {
-  a.screenshot(join(SHOTS, `${name}.png`));
+  if (SHOTS) a.screenshot(join(SHOTS, `${name}.png`));
 }
 
 /** A same-origin JSON call from the page (cookie session). Returns `{ status, body }`. */
@@ -127,7 +127,7 @@ const cardIn = (column: string, title: string) =>
   `[...document.querySelectorAll('section[aria-label="${column}"] [data-slot="task-card"]')].some((c) => c.innerText.includes(${JSON.stringify(title)}))`;
 
 beforeAll(async () => {
-  mkdirSync(SHOTS, { recursive: true });
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   servers = await startServers({
     webPort: 3118,
     emulatePort: 4128,

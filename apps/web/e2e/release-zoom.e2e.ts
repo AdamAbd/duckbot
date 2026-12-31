@@ -67,7 +67,9 @@ it.each([
         const label = `${id}-${width}-${zoom}x`;
         b.open(studio.servers.webUrl + path);
         b.waitFor(ready, 60_000);
-        b.js("document.fonts.ready.then(() => new Promise(resolve => setTimeout(() => resolve(true), 500)))");
+        b.js(
+          "document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => r(true)))).then(() => Promise.race([Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))), new Promise(r => setTimeout(r, 500))])).then(() => new Promise(r => requestAnimationFrame(() => r(true))))",
+        );
         // Page zoom changes the layout viewport and pixel ratio. Pinch zoom only changes the visual viewport.
         expect(b.js("[innerWidth,innerHeight,devicePixelRatio,visualViewport.scale]"), label).toEqual([
           width / zoom,

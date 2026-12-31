@@ -1,5 +1,4 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { openBrowser, type Browser } from "./f1-browser";
@@ -13,7 +12,7 @@ import { startServers, type Servers } from "./servers";
  * Own ports so it runs next to one other suite.
  */
 
-const SHOTS = join(homedir(), ".cache/duckbot/proof/p2c");
+const SHOTS = process.env["P2C_SHOTS"];
 const COS = "chief-of-staff";
 let servers: Servers;
 let a: Browser;
@@ -41,7 +40,7 @@ interface OutboxJson {
 }
 
 function shot(name: string) {
-  a.screenshot(join(SHOTS, `${name}.png`));
+  if (SHOTS) a.screenshot(join(SHOTS, `${name}.png`));
 }
 
 /** A same-origin JSON call from the page (cookie session). */
@@ -95,7 +94,7 @@ const pending = () => call<ApprovalJson[]>(`/api/bots/${COS}/approvals?status=pe
 const outbox = () => call<OutboxJson>("/api/dev/email").body;
 
 beforeAll(async () => {
-  mkdirSync(SHOTS, { recursive: true });
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   servers = await startServers({ webPort: 3160, emulatePort: 4160, fakePort: 4161 });
   a = openBrowser(`p2c-${process.pid}`);
 }, 240_000);

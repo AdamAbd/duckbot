@@ -81,7 +81,7 @@ it("shows what is left, removes it at the reset time, and asks only Duck Bot on 
     source: "app_server",
     limits: [{ name: "5h", usedPercent: 100, resetsAt: Date.now() + 2 * HOUR }],
   });
-  const reset = Date.now() + 60_000;
+  const reset = Date.now() + 10_000;
   report(37, reset);
   await saved(37);
 

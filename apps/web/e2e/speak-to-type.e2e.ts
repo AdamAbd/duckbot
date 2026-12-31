@@ -75,7 +75,7 @@ const speak = () => {
 };
 
 beforeAll(async () => {
-  servers = await startServers({ webPort: 3221, emulatePort: 4221, fakePort: 4321 });
+  servers = await startServers({ webPort: 3221, emulatePort: 4221, fakePort: 4321, emulate: true });
   // The first command of the session starts the browser with these arguments.
   process.env.AGENT_BROWSER_ARGS = [process.env.AGENT_BROWSER_ARGS, FAKE_MICROPHONE].filter(Boolean).join(",");
   b = openBrowser(`speak-to-type-${process.pid}`);

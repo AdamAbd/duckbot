@@ -1,5 +1,4 @@
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { createApiClient, type ApiClient } from "@duckbot/data";
 import WebSocket from "ws";
@@ -14,7 +13,7 @@ import { startServers, type Servers } from "./servers";
  * `Where you're logged in` (#226) in the real Worker, D1, the real Durable Objects and two browsers.
  * `devices.test.ts` has the other ways to end a session.
  */
-const SHOTS = process.env["DEVICES_SHOTS"] ?? join(homedir(), ".cache/duckbot/proof/devices");
+const SHOTS = process.env["DEVICES_SHOTS"];
 const BOT = "chief-of-staff";
 const EMAIL = `devices-${crypto.randomUUID()}@example.test`;
 const PASSWORD = "password-e2e-1";
@@ -48,7 +47,7 @@ async function openPhoneSocket() {
 }
 
 beforeAll(async () => {
-  mkdirSync(SHOTS, { recursive: true });
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   servers = await startServers({ webPort: 3186, emulatePort: 4186, fakePort: 4286 });
   phone = createApiClient({
     baseUrl: servers.webUrl,
@@ -135,13 +134,13 @@ it("shows the sign-in page on the other browser after `Log out all`, without a c
   mine.open(`${servers.webUrl}${DEVICES}`);
   mine.waitText("Pixel 9");
   mine.waitText("Log out all");
-  mine.screenshot(join(SHOTS, "devices.png"));
+  if (SHOTS) mine.screenshot(join(SHOTS, "devices.png"));
   mine.resize(390, 844);
-  mine.screenshot(join(SHOTS, "devices-mobile.png"));
+  if (SHOTS) mine.screenshot(join(SHOTS, "devices-mobile.png"));
   mine.resize(1440, 900);
   mine.clickButton("Log out all");
   mine.waitText("Log out 2 devices?");
-  mine.screenshot(join(SHOTS, "log-out-all.png"));
+  if (SHOTS) mine.screenshot(join(SHOTS, "log-out-all.png"));
   mine.clickButton("Log out", { last: true });
   mine.waitText("You are not logged in on another device.");
 
@@ -166,7 +165,7 @@ it("turns a phone off and on from Settings > Notifications, and a log out remove
   mine.waitFor(`${pixel}?.getAttribute("aria-checked") === "true"`);
   mine.waitText("Android app");
   expect(mine.js<string>("document.documentElement.outerHTML")).not.toContain(token);
-  mine.screenshot(join(SHOTS, "notification-devices.png"));
+  if (SHOTS) mine.screenshot(join(SHOTS, "notification-devices.png"));
 
   mine.js(`(${pixel}.click(), true)`);
   await expect.poll(state, { timeout: 15_000 }).toBe("off");
@@ -174,7 +173,7 @@ it("turns a phone off and on from Settings > Notifications, and a log out remove
   expect(await save()).toEqual({ ok: true, enabled: false });
   mine.waitFor(`${pixel}?.getAttribute("aria-checked") === "false" && !${pixel}.disabled`);
   mine.resize(390, 844);
-  mine.screenshot(join(SHOTS, "notification-devices-mobile.png"));
+  if (SHOTS) mine.screenshot(join(SHOTS, "notification-devices-mobile.png"));
   mine.resize(1440, 900);
   mine.waitFor(`!!${pixel}`);
   mine.js(`(${pixel}.click(), true)`);
