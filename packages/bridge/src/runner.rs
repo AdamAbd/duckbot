@@ -1281,7 +1281,8 @@ case "$limits" in *account/rateLimits/read*) ;; *) exit 1;; esac
 echo '{"id":5,"result":{"accountId":"private-account","rateLimits":{"limitId":"codex","planType":"pro","primary":{"usedPercent":25,"windowDurationMins":300,"resetsAt":1798394400},"secondary":null}}}'
 read -r turn
 echo '{"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":26,"windowDurationMins":300,"resetsAt":1798394400}}}}'
-echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"hello"}}}'
+echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","phase":"commentary","text":"Checking"}}}'
+echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","phase":"final_answer","text":"hello"}}}'
 echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
 cat >/dev/null
 "#,
@@ -1296,8 +1297,13 @@ cat >/dev/null
         assert_eq!(result["worktree"], "");
         let done = wait_for(&seen, |(n, _)| n == "session.done").await;
         assert_eq!(done["status"], "succeeded");
-        assert!(seen.lock().unwrap().iter().any(|(_, p)| p["text"] == "hello"));
         let seen = seen.lock().unwrap();
+        let messages: Vec<_> = seen
+            .iter()
+            .filter(|(name, p)| name == "session.event" && p["text"].is_string())
+            .map(|(_, p)| (p["type"].as_str().unwrap(), p["text"].as_str().unwrap()))
+            .collect();
+        assert_eq!(messages, [("status", "started"), ("status", "Checking"), ("text", "hello")]);
         let usage: Vec<&Value> = seen.iter().filter(|(n, _)| n == "usage.snapshot").map(|(_, p)| p).collect();
         assert_eq!(usage.len(), 2);
         assert_eq!(

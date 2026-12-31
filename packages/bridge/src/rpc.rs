@@ -195,7 +195,7 @@ pub fn receive(
     };
     text.map(|s| {
         Event(Parsed::Event {
-            kind: "text",
+            kind: if codex && p["item"]["phase"] == "commentary" { "status" } else { "text" },
             text: Some(s.to_owned()),
             tool: None,
             data: None,
@@ -208,6 +208,13 @@ pub fn receive(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn codex_without_a_phase_still_returns_reply_text() {
+        let line = r#"{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"hello"}}}"#;
+        let actions = receive(Agent::Codex, line, "/work", "private", None, None, false);
+        assert!(matches!(&actions[..], [Event(Parsed::Event { kind: "text", text: Some(s), .. })] if s == "hello"));
+    }
+
     #[test]
     fn no_account_stops_before_prompt() {
         let a = receive(
