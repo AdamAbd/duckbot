@@ -174,6 +174,15 @@ describe("native ChatMessage", () => {
     expect(onOpenFile).toHaveBeenCalledExactlyOnceWith("a");
   });
 
+  it("exposes a link inside a Bot message and opens its destination", async () => {
+    const { Linking } = await import("react-native");
+    const open = vi.spyOn(Linking, "openURL");
+    render(<ChatMessage sender="bot" text="See [Notes](https://example.test/notes)" actions={[]} />);
+    fireEvent.click(screen.getByRole("link", { name: "Notes" }));
+    expect(open).toHaveBeenCalledWith("https://example.test/notes");
+    open.mockRestore();
+  });
+
   it("renders Bot Markdown with the same parser as web", () => {
     render(<ChatMessage sender="bot" text={"## Plan\n\nMove **Thursday**.\n\n- One\n- Two\n\n`pnpm test`"} />);
     expect(screen.getByRole("heading").textContent).toBe("Plan");
