@@ -45,7 +45,7 @@ function Preview({ id, back }: { id: string; back: () => void }) {
   const closed = query.error instanceof ApiError && query.error.status === 404;
   if (closed) {
     return (
-      <Empty className="min-h-full gap-3">
+      <Empty className="min-h-full gap-3 md:pb-52">
         <EmptyTitle className="text-2xl font-semibold">This Bot is no longer shared</EmptyTitle>
         <EmptyDescription>Ask the maker for a new link, or pick another Bot.</EmptyDescription>
         <Button onClick={back}>See all Bots</Button>
