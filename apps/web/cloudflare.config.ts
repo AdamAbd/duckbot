@@ -101,6 +101,7 @@ export default defineConfig(({ mode }) => {
   const providers = authProviders(mode ?? "development");
   const isProduction = mode === "production";
   const publicUrl = (process.env.DUCKBOT_PUBLIC_URL ?? PUBLIC_URL).trim();
+  const customDomain = (process.env.DUCKBOT_CUSTOM_DOMAIN ?? "").trim().toLowerCase();
   if (isProduction && !publicUrl) {
     throw new Error("DUCKBOT_PUBLIC_URL must be set when mode is production (for example https://duckbot.example.com)");
   }
@@ -111,6 +112,7 @@ export default defineConfig(({ mode }) => {
   return {
     worker: {
       name: worker,
+      ...(isProduction && customDomain ? { domains: [customDomain] } : {}),
       compatibilityDate: "2026-12-01",
       compatibilityFlags: ["nodejs_compat"],
       // Custom entry so the Worker can export its Durable Object classes.
