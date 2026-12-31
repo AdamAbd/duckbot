@@ -115,7 +115,7 @@ export function ChatMessage({
       {/* Long unbroken text (ids, JSON) wraps inside the bubble instead of being cut off. */}
       <BubbleContent
         style={{ borderRadius: "var(--radius-bubble, 24px)" }}
-        className="min-w-0 rounded-bubble px-3 py-2.5 text-sm leading-[22.75px] [overflow-wrap:anywhere]"
+        className="min-w-0 rounded-bubble px-3.25 py-2.5 text-sm leading-[22.75px] [overflow-wrap:anywhere] [&_p]:whitespace-pre-line [&_p+p]:mt-2.5"
       >
         {children ??
           (bot ? (

@@ -229,6 +229,13 @@ describe("F1 web app", () => {
     expect(a.js(`${bar}.offsetWidth`)).toBe(126);
     expect(
       a.js(`(() => {
+        const bubble = document.querySelector("[data-e2e-message] [data-slot=bubble-content]");
+        const text = bubble.querySelector("p");
+        return [text.getBoundingClientRect().left - bubble.getBoundingClientRect().left, getComputedStyle(text).whiteSpace];
+      })()`),
+    ).toEqual([14, "pre-line"]);
+    expect(
+      a.js(`(() => {
       const center = slot => {
         const box = document.querySelector('[data-slot="' + slot + '"]').getBoundingClientRect();
         return box.x + box.width / 2;
