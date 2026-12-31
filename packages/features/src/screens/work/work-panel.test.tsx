@@ -171,6 +171,7 @@ it("Work opens and closes one panel, the Bot name opens the other, and the Compo
   fireEvent.click(button);
   const work = within(await panel());
   expect(await work.findByText("Not working right now")).toBeTruthy();
+  expect(work.getByTestId("current-work").querySelector("img")?.getAttribute("width")).toBe("56");
   expect(await work.findByText("Cloud box")).toBeTruthy();
   expect(await work.findByText("Nothing yet")).toBeTruthy();
   expect(work.queryByRole("button", { name: /Stop|Take control|Open computer/ })).toBeNull();
