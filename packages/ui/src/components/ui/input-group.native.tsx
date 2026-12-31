@@ -13,7 +13,7 @@ import {
   textChildren,
   type BoxProps,
 } from "../../lib/rn";
-import { FieldInput, FieldTarget } from "./field-target.native";
+import { FieldInput, FieldTarget, fieldFace } from "./field-target.native";
 import { Button } from "./button.native";
 
 interface GroupState {
@@ -48,7 +48,7 @@ function InputGroup({ className, children }: BoxProps) {
             state.focused && "border-ring",
             state.invalid && "border-destructive",
             state.disabled && "opacity-50",
-            className,
+            fieldFace(className),
           )}
         >
           {children}

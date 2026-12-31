@@ -1,6 +1,6 @@
 import type { TextInputProps } from "react-native";
 import { AUTOFILL, COLOR, NO_AUTOFILL, call, isInvalid, changeEvent, cn } from "../../lib/rn";
-import { FieldInput, FieldTarget } from "./field-target.native";
+import { FieldInput, FieldTarget, fieldFace } from "./field-target.native";
 import type { InputProps } from "./input.types";
 
 const KEYBOARD: Record<string, TextInputProps["keyboardType"]> = {
@@ -36,7 +36,7 @@ function Input({ className, type, onBlur, onChange, onValueChange, onChangeText,
           "h-10 w-full min-w-0 rounded-surface border border-input bg-card px-2.5 py-0 font-sans text-[14px] text-foreground focus:border-ring",
           invalid && "border-destructive",
           disabled && "opacity-50",
-          className,
+          fieldFace(className),
         )}
         {...(props as TextInputProps)}
         {...NO_AUTOFILL}

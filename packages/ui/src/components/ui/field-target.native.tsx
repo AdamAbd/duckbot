@@ -4,6 +4,13 @@ import { cn } from "../../lib/rn";
 
 type InputHandle = React.ComponentRef<typeof TextInput>;
 
+/** The outer target fills the row. A flexible child would stretch vertically inside it. */
+export function fieldFace(className?: string) {
+  const classes = className?.split(" ");
+  if (Platform.OS !== "android" || classes?.includes("h-12")) return className;
+  return classes?.filter((name) => name !== "flex-1").join(" ");
+}
+
 const Target = createContext<RefObject<InputHandle | null> | null>(null);
 
 /** Android ignores TextInput hitSlop. Only the exposed edges of this backing control receive taps. */
@@ -23,7 +30,11 @@ export function FieldTarget({
   return (
     <Target.Provider value={input}>
       <View
-        className={cn("min-h-12 justify-center", compact ? "-my-2" : "-my-1", classes?.includes("flex-1") && "flex-1")}
+        className={cn(
+          "min-h-12 justify-center",
+          compact ? "-my-2" : classes?.includes("h-11") ? "-my-0.5" : "-my-1",
+          classes?.includes("flex-1") && "flex-1",
+        )}
       >
         <Pressable
           accessible={false}

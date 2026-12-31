@@ -3,7 +3,7 @@ import * as React from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { AnchorContent, AnchorRoot, useAnchor, type AnchorContentProps } from "../../lib/rn-popover";
 import { COLOR, Text, call, isInvalid, cn, createBox, textChildren, type BoxProps } from "../../lib/rn";
-import { FieldInput, FieldTarget } from "./field-target.native";
+import { FieldInput, FieldTarget, fieldFace } from "./field-target.native";
 
 interface ComboState {
   items: readonly unknown[];
@@ -117,7 +117,7 @@ function ComboboxInput({
           anchor.open && "border-ring",
           invalid && "border-destructive",
           disabled && "opacity-50",
-          className,
+          fieldFace(className),
         )}
       >
         <FieldInput
@@ -230,7 +230,7 @@ function ComboboxItem({ className, children, value, disabled }: BoxProps & { val
         if (!ctx.multiple) anchor.setOpen(false);
       }}
       className={cn(
-        "min-h-9 w-full flex-row items-center gap-2 rounded-control py-1 pl-1.5 pr-8 active:bg-accent",
+        "min-h-12 w-full flex-row items-center gap-2 rounded-control py-1 pl-1.5 pr-8 active:bg-accent",
         className,
       )}
     >
