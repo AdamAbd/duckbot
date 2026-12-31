@@ -194,7 +194,7 @@ function Details({
   const settings = useSettingsOfBots(slugs);
   const local = useBridge();
   const zone = useTimezone();
-  const showOutput = usePlatform().kind !== "mobile";
+  const mobile = usePlatform().kind === "mobile";
   const [screenOpen, setScreenOpen] = useState(false);
   const [output, setOutput] = useState<{ bot: string; runId: string } | null>(null);
   const [fix, setFix] = useState(false);
@@ -225,7 +225,7 @@ function Details({
         );
       })
     : undefined;
-  const headless = showOutput && box && !box.capabilities?.screenView;
+  const headless = !mobile && box && !box.capabilities?.screenView;
   const single = headless && runs.length === 1 ? runs[0] : undefined;
   const outputAction = headless ? (
     <>
@@ -279,7 +279,7 @@ function Details({
             aria-label="Name and color"
             onClick={() => onEdit(true)}
           >
-            <ComputerIcon large cloud={!!box} color={machine.color} />
+            <ComputerIcon large cloud={!!box} instabox={!!box && !mobile} color={machine.color} />
             <Box className="absolute right-0 bottom-0 flex size-5 items-center justify-center rounded-full border border-border bg-background">
               <Icon as={Pencil} className="size-3" />
             </Box>
@@ -398,7 +398,7 @@ function Details({
                 description: runDescription(bot.name, run.startedAt, now),
                 actions: (
                   <Box className="flex flex-row flex-wrap items-center gap-2">
-                    {showOutput && !single ? (
+                    {!mobile && !single ? (
                       <Button
                         size="sm"
                         variant={headless ? "default" : "outline"}

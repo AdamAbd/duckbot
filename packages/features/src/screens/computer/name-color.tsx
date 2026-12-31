@@ -40,7 +40,7 @@ export function ComputerIcon({
     >
       {color ? <Box className={`absolute inset-0 rounded-full opacity-15 ${COMPUTER_COLOR[color]}`} /> : null}
       {instabox ? (
-        <InstaboxMark />
+        <InstaboxMark large={large} />
       ) : (
         <Icon
           as={cloud ? Cloud : Laptop}

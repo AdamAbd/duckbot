@@ -3,6 +3,6 @@ export function DesktopIllustration() {
   return null;
 }
 
-export function InstaboxMark() {
+export function InstaboxMark(_props: { large: boolean }) {
   return null;
 }

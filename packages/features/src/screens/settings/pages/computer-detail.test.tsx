@@ -159,12 +159,17 @@ it("lets the User stop a Run while the Computer wakes", async () => {
 
 it("opens the cloud Computer from its name and keeps Desktop Runs separate", async () => {
   const { href } = open("");
-  fireEvent.click(await screen.findByRole("button", { name: "Instabox · Remote" }));
+  const tile = await screen.findByRole("button", { name: "Instabox · Remote" });
+  const logo = tile.querySelector("img")?.src;
+  expect(logo).toBeTruthy();
+  fireEvent.click(tile);
   expect(await screen.findByText("Linux · Instabox")).toBeTruthy();
   expect(href.current).toContain("computer=cmp_1");
   expect(screen.getByText("No active Runs")).toBeTruthy();
   expect(screen.getByText("Created")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
+  const edit = screen.getByRole("button", { name: "Name and color" });
+  expect(edit.querySelector("img")?.src).toBe(logo);
 });
 
 it("returns from an unknown address to Computers and opens an offline Desktop", async () => {
