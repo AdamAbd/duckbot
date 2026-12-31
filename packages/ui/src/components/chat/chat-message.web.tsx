@@ -95,6 +95,7 @@ export function ChatMessage({
   children,
   streaming,
   header,
+  compact,
   tint,
   viewport = "desktop",
   actions,
@@ -115,7 +116,10 @@ export function ChatMessage({
       {/* Long unbroken text (ids, JSON) wraps inside the bubble instead of being cut off. */}
       <BubbleContent
         style={{ borderRadius: "var(--radius-bubble, 24px)" }}
-        className="min-w-0 rounded-bubble px-3.25 py-2.5 text-sm leading-[22.75px] [overflow-wrap:anywhere] [&_p]:whitespace-pre-line [&_p+p]:mt-2.5"
+        className={cn(
+          "min-w-0 rounded-bubble px-3.25 text-sm leading-[22.75px] [overflow-wrap:anywhere] [&_p]:whitespace-pre-line [&_p+p]:mt-2.5",
+          compact ? "py-2" : "py-2.5",
+        )}
       >
         {children ??
           (bot ? (
@@ -131,7 +135,7 @@ export function ChatMessage({
   return (
     <Message data-slot="chat-message" data-sender={sender} align={bot ? "start" : "end"} className={className}>
       {header ? <DuckAvatar character={header.character} size={32} className="self-end" /> : null}
-      <MessageContent className={cn(header ? "gap-1" : "gap-2", actions && "@container")}>
+      <MessageContent className={cn(compact ? "gap-0" : header ? "gap-1" : "gap-2", actions && "@container")}>
         {header ? (
           <MessageHeader className="gap-2 font-normal">
             <span className="min-w-0 truncate text-xs font-medium">{header.name}</span>

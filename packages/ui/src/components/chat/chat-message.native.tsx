@@ -46,6 +46,7 @@ export function ChatMessage({
   children,
   streaming,
   header,
+  compact,
   tint,
   viewport = "mobile",
   actions,
@@ -64,7 +65,7 @@ export function ChatMessage({
       align={bot ? "start" : "end"}
       className={actions ? "max-w-full" : width}
     >
-      <BubbleContent className={cn("rounded-bubble px-3 py-2.5", bot && tint && TINT[tint])}>
+      <BubbleContent className={cn("rounded-bubble px-3", compact ? "py-2" : "py-2.5", bot && tint && TINT[tint])}>
         {children ??
           (bot ? (
             <NativeMarkdown source={text ?? ""} streaming={streaming} selectable={selectable} />
@@ -83,7 +84,7 @@ export function ChatMessage({
   return (
     <Message align={bot ? "start" : "end"} className={className}>
       {header ? <DuckAvatar character={header.character} size={32} className="self-end" /> : null}
-      <MessageContent className={header ? "gap-1" : "gap-2"}>
+      <MessageContent className={compact ? "gap-0" : header ? "gap-1" : "gap-2"}>
         {header ? (
           <MessageHeader className="gap-2">
             <Text className="shrink text-xs font-medium text-muted-foreground">{header.name}</Text>

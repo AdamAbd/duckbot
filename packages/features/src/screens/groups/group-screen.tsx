@@ -299,7 +299,12 @@ function GroupThread({
     <Box className="flex min-h-0 flex-1 flex-col">
       {notice}
       <MessageSelection actions={SELECTION_ACTIONS}>
-        <MessageList items={items} label={lead ? `${group.name}, led by ${lead.name}` : group.name} handleRef={list} />
+        <MessageList
+          compact
+          items={items}
+          label={lead ? `${group.name}, led by ${lead.name}` : group.name}
+          handleRef={list}
+        />
       </MessageSelection>
     </Box>
   );

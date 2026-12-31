@@ -23,6 +23,8 @@ export interface BotMarkdownProps {
 }
 
 export interface ChatMessageProps {
+  /** Group replies use the compact spacing of I3. */
+  compact?: boolean;
   sender: MessageSender;
   /** Bot: Markdown. User: plain text. */
   text?: string;
