@@ -312,7 +312,7 @@ function Details({
           title={`Remove ${machine.name}?`}
           description={
             desktop
-              ? "It loses access now. Files stay on it. You can pair it again."
+              ? "It loses access now. Files stay on it."
               : "Duck Bot loses access now. The Computer and its files stay at Instabox. Your key stays in Vault."
           }
           primaryAction={{

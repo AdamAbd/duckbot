@@ -189,3 +189,12 @@ it("unlinks only the selected Computer without contacting Instabox or unlinking 
   expect(await service.remove(id)).toBe(false);
   expect((await service.view(false)).computer?.id).toBe(next.id);
 });
+
+it("removes an offline Desktop without changing a second account", async () => {
+  const lost = await pair("user_1", "Lost");
+  const other = await pair("user_2", "Studio");
+  expect(await desktopView("user_1", lost)).toMatchObject({ name: "Lost", presence: "offline" });
+  await revokeDesktop("user_1", lost);
+  expect((await computersView("user_1")).desktops).toEqual([]);
+  expect((await computersView("user_2")).desktops).toMatchObject([{ id: other, name: "Studio" }]);
+});

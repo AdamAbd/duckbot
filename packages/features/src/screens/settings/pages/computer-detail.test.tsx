@@ -224,6 +224,7 @@ it("opens Name and color from the Computer menu", async () => {
 it("lists the Runs of this computer and returns to details on Cancel", async () => {
   const { href } = open("&desktop=dsk_1&remove=1");
   expect(await screen.findByRole("button", { name: "Stop Runs and remove" })).toBeTruthy();
+  expect(screen.getByText("It loses access now. Files stay on it.")).toBeTruthy();
   expect(screen.getByText("Stops: Check links")).toBeTruthy();
   expect(screen.queryByText(/Other|Failed/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
