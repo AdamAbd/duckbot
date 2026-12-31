@@ -62,7 +62,7 @@ function inline(nodes: readonly InlineNode[], key = "i", inverted = false): Reac
         );
       case "link":
         return (
-          <Text key={k} className={cn("font-medium underline", fg)} onPress={() => safeOpen(node.href)}>
+          <Text key={k} role="link" className={cn("font-medium underline", fg)} onPress={() => safeOpen(node.href)}>
             {inline(node.children, k, inverted)}
           </Text>
         );

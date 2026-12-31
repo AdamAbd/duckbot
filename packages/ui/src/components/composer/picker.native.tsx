@@ -19,7 +19,7 @@ export function Picker({ items, activeIndex, onPick, onHover, emptyLabel = "No m
     <View
       role="list"
       className={cn(
-        "max-h-72 w-full overflow-hidden rounded-surface border border-alpha-foreground-10 bg-popover shadow-md",
+        "max-h-52 w-full overflow-hidden rounded-surface border border-alpha-foreground-10 bg-popover shadow-md",
         className,
       )}
     >
@@ -36,8 +36,8 @@ export function Picker({ items, activeIndex, onPick, onHover, emptyLabel = "No m
                 onPressIn={() => onHover?.(index)}
                 onPress={() => onPick(item)}
                 className={cn(
-                  "h-10 w-full flex-row items-center gap-2 rounded-control px-2 active:bg-accent",
-                  index === activeIndex && "bg-accent",
+                  "min-h-8 w-full flex-row items-center gap-2 rounded-control px-2 active:bg-accent",
+                  index === activeIndex && "bg-muted",
                 )}
               >
                 {item.character ? <DuckAvatar character={item.character} size={16} /> : null}

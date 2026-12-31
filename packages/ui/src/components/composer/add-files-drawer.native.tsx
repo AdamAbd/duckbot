@@ -24,13 +24,13 @@ export function AddFilesDrawer({
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent>
         <View className="gap-4 p-6">
-          <DrawerTitle>Add files</DrawerTitle>
+          <DrawerTitle className="font-semibold">Add files</DrawerTitle>
           <View className="flex-row gap-2">
             {SOURCES.map(({ from, label, icon }) => (
               <Pressable
                 key={from}
                 aria-label={label}
-                className="h-24 flex-1 items-center justify-center gap-2 rounded-surface border border-border bg-muted"
+                className="h-24 flex-1 items-center justify-center gap-2 rounded-2xl border border-border bg-subtle"
                 onPress={() => {
                   onOpenChange(false);
                   onPick(from);

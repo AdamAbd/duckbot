@@ -23,7 +23,7 @@ vi.mock("../../lib/emojis.gen", () => ({
   ],
 }));
 
-const { ChatMessage } = await import("./chat-message.native");
+const { ChatMessage, ChatTurn } = await import("./chat-message.native");
 const { Toaster, toast } = await import("../ui/sonner.native");
 const { AttachmentTile } = await import("./attachment-tile.native");
 const { ChatPicture } = await import("./chat-picture.native");
@@ -97,6 +97,17 @@ it("names the author of a Quote", () => {
 });
 
 describe("native Toast", () => {
+  it("keeps the 56 dp Top Bar clear and leaves Settings Toasts at the bottom", () => {
+    const view = render(<Toaster />);
+    act(() => void toast("Launch.txt removed"));
+    const host = view.container.firstElementChild as HTMLElement;
+    expect(parseFloat(host.style.paddingTop)).toBeGreaterThanOrEqual(56);
+    view.rerender(<Toaster position="bottom-right" />);
+    expect(host.style.paddingTop).toBe("");
+    expect(host.style.paddingBottom).toBe("8px");
+    act(() => toast.dismiss());
+  });
+
   it("runs its action one time and closes", () => {
     const onClick = vi.fn();
     render(<Toaster />);
@@ -161,6 +172,15 @@ describe("native ChatMessage", () => {
     expect(container.querySelector(".italic,.underline")).toBeNull();
     fireEvent.click(screen.getByText(name));
     expect(onOpenFile).toHaveBeenCalledExactlyOnceWith("a");
+  });
+
+  it("exposes a link inside a Bot message and opens its destination", async () => {
+    const { Linking } = await import("react-native");
+    const open = vi.spyOn(Linking, "openURL");
+    render(<ChatMessage sender="bot" text="See [Notes](https://example.test/notes)" actions={[]} />);
+    fireEvent.click(screen.getByRole("link", { name: "Notes" }));
+    expect(open).toHaveBeenCalledWith("https://example.test/notes");
+    open.mockRestore();
   });
 
   it("renders Bot Markdown with the same parser as web", () => {
@@ -336,6 +356,24 @@ describe("native WorkedTrace", () => {
     { id: "a", label: "Checked Gmail", status: "done" as const },
     { id: "b", label: "Couldn't reach Notion", status: "error" as const },
   ];
+
+  it("separates the Worked Trace from the result and groups adjacent bubbles", () => {
+    const result = <ChatMessage sender="bot" text="Done" />;
+    const { container, rerender } = render(
+      <ChatTurn>
+        <WorkedTrace state="done" steps={steps} elapsedMs={30_000} />
+        {result}
+      </ChatTurn>,
+    );
+    expect(container.firstElementChild?.classList.contains("gap-3")).toBe(true);
+    rerender(
+      <ChatTurn>
+        {result}
+        {result}
+      </ChatTurn>,
+    );
+    expect(container.firstElementChild?.classList.contains("gap-1")).toBe(true);
+  });
 
   it("keeps failed steps visible while folded and opens on tap", () => {
     render(<WorkedTrace state="done" steps={steps} elapsedMs={30_000} />);
