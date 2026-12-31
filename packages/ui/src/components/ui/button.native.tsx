@@ -83,7 +83,8 @@ const HEIGHT: Record<ButtonSize, number> = {
 };
 function touchArea(size: ButtonSize) {
   const extra = (48 - HEIGHT[size]) / 2;
-  const side = size.startsWith("icon") ? extra : 0;
+  // Short labels such as Undo also need space at the sides.
+  const side = size.startsWith("icon") ? extra : 8;
   return { top: extra, bottom: extra, left: side, right: side };
 }
 

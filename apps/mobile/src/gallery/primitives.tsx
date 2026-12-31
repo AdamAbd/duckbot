@@ -129,6 +129,22 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { Block, type GallerySection } from "./frame";
 
+function LoadingDemo() {
+  const [loading, setLoading] = useState(false);
+  return (
+    <Button
+      loading={loading}
+      loadingLabel="Connecting…"
+      onPress={() => {
+        setLoading(true);
+        setTimeout(() => setLoading(false), 6000);
+      }}
+    >
+      Connect
+    </Button>
+  );
+}
+
 function ActionDialogDemo() {
   const [open, setOpen] = useState(false);
   return (
@@ -227,12 +243,12 @@ function Controls() {
   return (
     <>
       <Block label="Switch, Checkbox, Radio">
-        <View className="flex-row items-center gap-6">
-          <Switch checked={on} onCheckedChange={setOn} />
-          <Checkbox checked={checked} onCheckedChange={(v: boolean) => setChecked(v)} />
-          <RadioGroup value={radio} onValueChange={setRadio} className="flex-row gap-4">
-            <RadioGroupItem value="a" />
-            <RadioGroupItem value="b" />
+        <View className="min-h-12 flex-row items-center gap-8">
+          <Switch aria-label="Notifications" checked={on} onCheckedChange={setOn} />
+          <Checkbox aria-label="Use default" checked={checked} onCheckedChange={(v: boolean) => setChecked(v)} />
+          <RadioGroup value={radio} onValueChange={setRadio} className="min-h-12 flex-row items-center gap-8">
+            <RadioGroupItem aria-label="First" value="a" />
+            <RadioGroupItem aria-label="Second" value="b" />
           </RadioGroup>
         </View>
       </Block>
@@ -314,9 +330,7 @@ export const primitiveSections: GallerySection[] = [
         </Block>
         <Block label="Loading and the 44 dialog button">
           <View className="gap-2">
-            <Button loading loadingLabel="Connecting…">
-              Connect
-            </Button>
+            <LoadingDemo />
             <ButtonAction loading loadingLabel="Saving…">
               Save
             </ButtonAction>
@@ -558,7 +572,15 @@ export const primitiveSections: GallerySection[] = [
                 <Text className="font-sans text-xs text-primary-foreground">Settings</Text>
               </TooltipContent>
             </Tooltip>
-            <Button variant="outline" onPress={() => toast("Saved to your Vault.")}>
+            <Button
+              variant="outline"
+              onPress={() =>
+                toast("Chat moved to archive", {
+                  description: "Today at 9:00 AM",
+                  action: { label: "Undo", onClick: () => toast("Chat restored") },
+                })
+              }
+            >
               Toast
             </Button>
           </View>
