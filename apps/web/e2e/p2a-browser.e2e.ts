@@ -356,6 +356,13 @@ describe("P2A screens", () => {
     a.js(`window.dispatchEvent(new Event("online"))`);
     a.waitFor(`${tile("idle")} === 1`, 30_000);
     expect(a.js<number>("window.uploads")).toBe(1);
+    expect(
+      a.js(`(() => {
+        const composer = document.querySelector('[data-slot="composer"]');
+        const tile = composer.querySelector('[data-slot="attachment-tile"]');
+        return [getComputedStyle(composer).borderRadius, tile.offsetHeight];
+      })()`),
+    ).toEqual(["20px", 64]);
 
     a.click('button[aria-label="Open plain.txt"]');
     a.waitFor(`document.querySelector('[data-slot="file-preview"][data-open] pre')?.textContent === "<b>plain</b>"`);
