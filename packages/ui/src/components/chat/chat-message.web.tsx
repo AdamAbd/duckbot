@@ -130,12 +130,12 @@ export function ChatMessage({
   );
   return (
     <Message data-slot="chat-message" data-sender={sender} align={bot ? "start" : "end"} className={className}>
-      <MessageContent className={cn("gap-2", actions && "@container")}>
+      {header ? <DuckAvatar character={header.character} size={32} className="self-end" /> : null}
+      <MessageContent className={cn(header ? "gap-1" : "gap-2", actions && "@container")}>
         {header ? (
-          <MessageHeader className="gap-1.5 px-0 text-sm font-normal">
-            <DuckAvatar character={header.character} size={20} />
-            <span className="font-medium text-foreground">{header.name}</span>
-            {header.meta ? <span className="text-muted-foreground">{header.meta}</span> : null}
+          <MessageHeader className="gap-2 font-normal">
+            <span className="min-w-0 truncate text-xs font-medium">{header.name}</span>
+            {header.meta ? <span className="shrink-0">· {header.meta}</span> : null}
           </MessageHeader>
         ) : null}
         {bubble && actions ? (

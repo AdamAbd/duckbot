@@ -207,7 +207,12 @@ function GroupThread({
     "You",
     ...group.members.map((m) => (m.id === group.leadBotId ? `${m.name} (lead)` : m.name)),
   ].join(", ");
-  const visibleMessages = state.messages.filter((m) => !isEmptyBotMessage(m, m.cards.length));
+  // The active card already shows the latest limit notice. Keep notices from earlier rounds.
+  const showLimit = state.roundLimitReached && !group.archived;
+  const activeNotice = showLimit
+    ? state.messages.findLast((m) => m.kind === "notice" && m.cards.some((card) => card.type === "round-limit"))
+    : undefined;
+  const visibleMessages = state.messages.filter((m) => m !== activeNotice && !isEmptyBotMessage(m, m.cards.length));
   const userSent = visibleMessages.some((m) => m.author.kind === "user");
   const lastIntro = [...visibleMessages].reverse().find((m) => m.kind === "intro");
   const busy = state.working.length + handoffs.length > 0;
@@ -257,7 +262,7 @@ function GroupThread({
     />
   );
   items.unshift({ id: "group-members", node: groupBar });
-  if (state.roundLimitReached && !group.archived)
+  if (showLimit)
     items.push({
       id: "round-limit",
       node: (

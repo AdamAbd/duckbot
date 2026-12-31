@@ -64,10 +64,10 @@ export function SurfaceMenu({
             <Button
               variant="ghost"
               size="icon-sm"
-              className={(PLATFORM as string) === "native" ? "size-10" : undefined}
+              className={(PLATFORM as string) === "native" ? "size-10" : "size-9"}
               aria-label={`${kind} options`}
             >
-              <Icon as={Ellipsis} className={(PLATFORM as string) === "native" ? "size-5" : undefined} />
+              <Icon as={Ellipsis} className={(PLATFORM as string) === "native" ? "size-5" : "size-4.5"} />
             </Button>
           }
         />

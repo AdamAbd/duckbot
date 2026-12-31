@@ -190,6 +190,30 @@ describe.each(KINDS)("Rename and Delete (%s)", (kind) => {
   });
 });
 
+it("keeps earlier round notices and shows the active limit only on its card", async () => {
+  const state = await server.groupState();
+  const notice = {
+    groupId: "grp_1",
+    author: { kind: "system" as const },
+    text: "Round limit reached",
+    attachments: [],
+    kind: "notice" as const,
+    cards: [{ type: "round-limit" as const }],
+    chips: [],
+    createdAt: NOW,
+  };
+  server.groupState.mockResolvedValue({
+    ...state,
+    messages: [
+      { ...notice, id: "gmsg_old", text: "Earlier limit" },
+      { ...notice, id: "gmsg_latest" },
+    ],
+  });
+  await openMenu("Group");
+  expect(screen.getByText("Earlier limit")).toBeTruthy();
+  expect(screen.getAllByText("Round limit reached")).toHaveLength(1);
+});
+
 it("an archived Group offers no suggestions, because each one sends a message", async () => {
   const state = await server.groupState();
   const intro = {
