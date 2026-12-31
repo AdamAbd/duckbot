@@ -58,14 +58,7 @@ export function SidebarRow({
       </View>
       <View className="min-w-0 flex-1 flex-col">
         <View className="flex-row items-baseline gap-2">
-          <Text
-            numberOfLines={1}
-            className={cn(
-              "min-w-0 flex-1",
-              unread > 0 && "font-medium",
-              kind === "channel" && !unread && "text-muted-foreground",
-            )}
-          >
+          <Text numberOfLines={1} className="min-w-0 flex-1 font-semibold">
             {name}
           </Text>
           {time ? <Text className="shrink-0 text-xs text-muted-foreground">{time}</Text> : null}

@@ -36,6 +36,10 @@ describe("native AppShell", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.getByText("Updates")).toBeTruthy();
   });
+  it.each([0, 2])("keeps the Chats title semibold with %i unread messages", (unread) => {
+    render(<SidebarRow kind="bot" name="Research Bot" unread={unread} />);
+    expect(screen.getByText("Research Bot").classList.contains("font-semibold")).toBe(true);
+  });
   it("a row shows its status, time, and unread count", () => {
     render(<SidebarRow kind="bot" name="A" preview="Needs your Approval" status="approval" time="Mon" unread={120} />);
     for (const text of ["Needs your Approval", "Mon", "99+"]) expect(screen.getByText(text)).toBeTruthy();
