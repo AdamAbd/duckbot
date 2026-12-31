@@ -86,7 +86,8 @@ export function ActionDialog({
     <Dialog open={open} onOpenChange={change}>
       <DialogContent
         {...content}
-        className={wide ? "flex max-h-[85dvh] flex-col gap-[18px] sm:max-w-[440px]" : "flex max-h-[85dvh] flex-col"}
+        className={wide ? "flex max-h-[85dvh] flex-col sm:max-w-[440px]" : "flex max-h-[85dvh] flex-col"}
+        raisedClose={wide}
         closeDisabled={locked}
       >
         <DialogHeader className="shrink-0 pr-8">

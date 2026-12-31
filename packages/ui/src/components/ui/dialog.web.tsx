@@ -46,10 +46,12 @@ function DialogContent({
   children,
   showCloseButton = true,
   closeDisabled = false,
+  raisedClose = false,
   onEscapeKeyDown,
   ...props
 }: Styled<DialogPrimitive.Popup.Props> & {
   showCloseButton?: boolean;
+  raisedClose?: boolean;
   /** × waits, because a request cannot stop. */
   closeDisabled?: boolean;
   /** `preventDefault()` keeps the dialog open. */
@@ -72,7 +74,12 @@ function DialogContent({
         {showCloseButton && (
           <DialogClose
             render={
-              <Button variant="ghost" className="absolute top-5.5 right-4.5" size="icon-sm" disabled={closeDisabled} />
+              <Button
+                variant={raisedClose ? "outline" : "ghost"}
+                className={raisedClose ? "absolute top-5 right-5 rounded-full" : "absolute top-5.5 right-4.5"}
+                size={raisedClose ? "icon" : "icon-sm"}
+                disabled={closeDisabled}
+              />
             }
           >
             <XIcon />
