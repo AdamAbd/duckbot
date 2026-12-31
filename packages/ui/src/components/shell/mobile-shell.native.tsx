@@ -87,7 +87,7 @@ const CREATE: ReadonlyArray<{ kind: SidebarRowKind; label: string; icon: LucideI
 
 const APPS = ["gmail", "google-calendar", "github"] as const;
 
-const CREATE_ROW = "h-13 gap-3 rounded-none px-0";
+const CREATE_ROW = "min-h-13 gap-3 rounded-none px-0";
 
 /** Android Back and a tap outside close the menu, because it is a `Modal`. */
 export function MobileCreateMenu({ onNew, onConnectApps }: MobileCreateMenuProps) {
@@ -100,11 +100,11 @@ export function MobileCreateMenu({ onNew, onConnectApps }: MobileCreateMenuProps
           </Button>
         }
       />
-      <DropdownMenuContent align="end" sideOffset={8} className="w-66 rounded-[20px] px-4 py-1.5">
+      <DropdownMenuContent align="end" sideOffset={8} className="w-66 rounded-[20px] bg-raised px-4 py-1">
         {CREATE.map(({ kind, label, icon }) => (
           <DropdownMenuItem key={kind} className={CREATE_ROW} onSelect={() => onNew?.(kind)}>
             <Icon as={icon} className="size-5" />
-            <Text className="font-semibold">{label}</Text>
+            <Text className="shrink font-semibold">{label}</Text>
           </DropdownMenuItem>
         ))}
         <View className="h-px bg-border" />
