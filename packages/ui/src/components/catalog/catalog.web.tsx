@@ -96,6 +96,7 @@ export function Catalog({
   onSearchChange,
   searchLabel,
   showSearch = false,
+  hideWideSearch = false,
   names = [],
   categories = [],
   category = null,
@@ -171,7 +172,7 @@ export function Catalog({
         ) : (
           <>
             {searching || names.length === 0 ? null : <Names names={names} onPick={openSearch} />}
-            {searching && !narrow ? (
+            {searching && !narrow && !hideWideSearch ? (
               <div className="flex items-center gap-2 px-6">
                 {input}
                 {showSearch ? (

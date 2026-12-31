@@ -27,6 +27,8 @@ export interface CatalogProps {
   searchLabel: string;
   /** Keep the search field and add button together on wide screens. */
   showSearch?: boolean;
+  /** Keep the narrow search bar on a topic page without a wide toolbar. */
+  hideWideSearch?: boolean;
   names?: readonly CatalogName[];
   categories?: readonly CatalogCategory[];
   /** `null` is `All`. */

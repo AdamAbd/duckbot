@@ -294,6 +294,7 @@ export function SkillsPage({
   return (
     <Catalog
       showSearch
+      hideWideSearch={browse && !!show && !q}
       search={q}
       onSearchChange={(value) => {
         start.reset();
@@ -332,7 +333,11 @@ export function SkillsPage({
       {error ? <ReviewError error={error} /> : null}
       {!isLink && !installed && catalog.isPending ? <LoadingRows rows={4} /> : null}
       {!isLink && !installed && failedToLoad(catalog) ? (
-        <InlineEmpty title="Can't load Skills" description="Installed Skills and GitHub links still work.">
+        <InlineEmpty
+          className="md:pt-40"
+          title="Can't load Skills"
+          description="Installed Skills and GitHub links still work."
+        >
           <RetryButton onRetry={() => catalog.refetch()} />
         </InlineEmpty>
       ) : null}

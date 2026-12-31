@@ -430,8 +430,10 @@ it("browses topics, searches locally and opens the fixed version before installa
   open({ call, reviewSkill, installSkill }, "");
   fireEvent.click(await screen.findByText("All topics"));
   expect(await screen.findByText("Databases")).toBeTruthy();
+  expect(screen.queryByRole("searchbox", { name: /Search Skills/ })).toBeNull();
   fireEvent.click(screen.getByText("Writing"));
   expect(await screen.findByText("Meeting notes")).toBeTruthy();
+  expect(screen.queryByRole("searchbox", { name: /Search Skills/ })).toBeNull();
   expect(screen.queryByText("Add")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   const search = await screen.findByRole("searchbox", { name: "Search Skills or paste a GitHub link" });
@@ -598,4 +600,21 @@ it("opens a direct GitHub folder link without a repository selection", async () 
     ref: "main",
     path: "weekly-report",
   });
+});
+
+it("shows progress until the catalog returns and lists the rank, publisher and installs", async () => {
+  let finish!: () => void;
+  const catalog = new Promise<(typeof ENTRY)[]>((resolve) => {
+    finish = () => resolve([ENTRY]);
+  });
+  open({ call: () => catalog, listSkills: async () => [] }, "");
+  await screen.findByRole("searchbox", { name: /Search Skills/ });
+  await screen.findByRole("progressbar", { name: "Loading" });
+  finish();
+  await screen.findByRole("button", { name: "Add Summarize PDF" });
+  expect(screen.queryByRole("progressbar", { name: "Loading" })).toBeNull();
+  const row = screen.getByRole("button", { name: /Summarize PDF By acme Extract key facts/ });
+  expect(row.querySelector("img")).toBeNull();
+  expect(screen.getByText("1")).toBeTruthy();
+  expect(screen.getByText("300")).toBeTruthy();
 });

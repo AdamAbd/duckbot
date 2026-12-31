@@ -111,7 +111,7 @@ export function BrowseSkills({
                 className="h-auto min-h-25 flex-col items-start gap-0 rounded-xl p-3.5 text-left whitespace-normal"
                 onClick={() => onShow(name)}
               >
-                <Icon as={icon} className="mb-2 size-4.5" />
+                <Icon as={icon} className="mb-2.5 size-5" />
                 <Text as="span" className="text-sm font-medium">
                   {name}
                 </Text>
@@ -144,6 +144,7 @@ export function BrowseSkills({
                 <Button
                   variant="ghost"
                   className="h-auto min-w-0 flex-1 flex-col items-start gap-0 rounded-md p-0 text-left font-normal whitespace-normal [overflow-wrap:anywhere]"
+                  aria-label={`${entry.name} By ${entry.publisher} ${entry.description}${narrow ? " · " + counts.format(entry.installs) : ""}`}
                   disabled={busy}
                   onClick={open}
                 >
