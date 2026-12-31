@@ -22,6 +22,7 @@ import { Clock, Pencil, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Redirect, useRouteParams } from "../../app/route-frame";
 import { homePath, useSession } from "../../app/session";
+import { scheduleText } from "../chat/thread-model";
 import { useHeaderAction } from "../settings/header";
 import { useOverlayNavigation } from "../settings/navigation";
 import type { SettingsPageProps } from "../settings/settings-tab";
@@ -138,7 +139,7 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
                 key={routine.title + i}
                 media={<Icon as={Clock} />}
                 title={routine.title}
-                description={routine.schedule + " · " + routine.timezone}
+                description={scheduleText(routine.schedule) + " · " + routine.timezone}
               />
             ))}
           </ListCard>

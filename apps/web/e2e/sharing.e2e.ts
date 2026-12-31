@@ -110,7 +110,7 @@ it("shares a fixed version after sign-in and closes the link", async () => {
     expect(updated.version).not.toBe(link.version);
     expect(updated.instructions).not.toContain("sample-openai-key-0001");
     await click("Stop sharing");
-    await wait("Existing copies");
+    await wait("The link stops working.");
     await shot("stop");
     await click("Stop sharing");
     await wait("Share this Bot");

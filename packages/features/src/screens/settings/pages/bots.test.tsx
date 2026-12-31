@@ -239,7 +239,7 @@ it("previews a Shared Bot in Settings and confirms a renamed copy of that versio
       instructions: "Check invoices.",
       apps: ["gmail"],
       skills: [],
-      routines: [],
+      routines: [{ title: "Weekly invoice check", schedule: "0 9 * * 1", timezone: "UTC" }],
     }),
     addCopy,
   });
@@ -247,6 +247,7 @@ it("previews a Shared Bot in Settings and confirms a renamed copy of that versio
   fireEvent.click(screen.getByRole("button", { name: "Add Bot" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Add Invoice Helper?" }));
   expect(screen.getByText("Made by Sam Rivera")).toBeTruthy();
+  expect(screen.getByText("Every Monday at 09:00 · UTC")).toBeTruthy();
   expect(screen.getByText(/Check its instructions before you allow access/)).toBeTruthy();
   expect(dialog.getByText("You get your own copy. Sam can’t see your chats or data.")).toBeTruthy();
   expect(dialog.getByText("Ask for changes")).toBeTruthy();
@@ -282,6 +283,7 @@ it("keeps selected Apps on update and clears the update notice when Stop sharing
   });
   fireEvent.click(screen.getByText("Stop sharing"));
   await screen.findByText("Stop sharing Writer?");
+  expect(screen.getByText(/The person who added a copy keeps it/)).toBeTruthy();
   await waitFor(() => expect(screen.queryByText("Shared version updated")).toBeNull());
 });
 
