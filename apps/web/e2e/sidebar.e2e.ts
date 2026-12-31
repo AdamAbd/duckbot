@@ -32,21 +32,36 @@ const BAD_CONTROLS = `(() => {
   const dialog = document.querySelector('[role="dialog"]');
   const bad = [];
   for (const el of (dialog ?? document).querySelectorAll('button, a[href], input, [role="combobox"], [contenteditable="true"]')) {
-    const box = el.getBoundingClientRect();
+    let box = el.getBoundingClientRect();
     const style = getComputedStyle(el);
     if (!box.width || !box.height || style.visibility !== "visible" || el.closest("[inert]") || el.closest('[aria-hidden="true"]')) continue;
     const x = box.left + box.width / 2;
-    const y = box.top + box.height / 2;
+    let y = box.top + box.height / 2;
     let scrolled = false;
+    let viewport;
     for (let up = el.parentElement; up; up = up.parentElement) {
       const s = getComputedStyle(up);
       const r = up.getBoundingClientRect();
-      if (/auto|scroll/.test(s.overflowY) && (y < r.top || y > r.bottom)) scrolled = true;
+      if (/auto|scroll/.test(s.overflowY)) {
+        if (y < r.top || y > r.bottom) scrolled = true;
+        if (up.scrollHeight > up.clientHeight && (box.top < r.top || box.bottom > r.bottom)) viewport = up;
+      }
       if (/auto|scroll/.test(s.overflowX) && up.scrollWidth > up.clientWidth && (box.left < r.left || box.right > r.right)) scrolled = true;
     }
     if (scrolled) continue;
+    // A row can straddle the scroll boundary. Check the whole control after scrolling it into view.
+    const start = viewport?.scrollTop;
+    if (viewport) {
+      const r = viewport.getBoundingClientRect();
+      viewport.scrollTop += y - (r.top + r.bottom) / 2;
+      box = el.getBoundingClientRect();
+      y = box.top + box.height / 2;
+    }
     const top = document.elementFromPoint(x, y);
-    const cut = box.left < -1 || box.right > innerWidth + 1 || box.top < -1 || box.bottom > innerHeight + 1;
+    const bounds = viewport?.getBoundingClientRect();
+    const cut = box.left < -1 || box.right > innerWidth + 1 ||
+      box.top < Math.max(0, bounds?.top ?? 0) - 1 || box.bottom > Math.min(innerHeight, bounds?.bottom ?? innerHeight) + 1;
+    if (viewport) viewport.scrollTop = start;
     if (cut || !top || !(el.contains(top) || top.contains(el))) bad.push((cut ? "cut: " : "covered: ") + (__name(el) || el.outerHTML.slice(0, 120)));
   }
   return bad;
@@ -126,7 +141,7 @@ beforeAll(async () => {
       ready: `!!document.querySelector('[data-slot="task-panel"]')`,
     },
     { name: "routines", path: "/routines", ready: `document.querySelector("h1")?.textContent === "Routines"` },
-    { name: "settings", path: "/desk?settings=account", ready: `!!document.querySelector('[role="dialog"]')` },
+    { name: "settings", path: "/desk?settings=account", ready: text("Add sender") },
   ];
   a.open(`${servers.webUrl}/sign-in`);
   signIn();
@@ -230,6 +245,12 @@ describe("the sidebar", () => {
       const bad = a.js<string[]>(BAD_CONTROLS);
       if (bad.length) found[page.name] = bad;
       if (width !== 768 && width !== 1024) shot(`${page.name}-${width}`);
+      if (page.name === "settings" && width === 390) {
+        // Test the sender action even when the email addresses wrap and push it below the fold.
+        a.js(`[...document.querySelectorAll("button")].find(b => __name(b) === "Add sender")
+          .scrollIntoView({ block: "center", behavior: "instant" }) ?? true`);
+        expect(a.js<string[]>(BAD_CONTROLS)).toEqual([]);
+      }
     }
     a.viewport(1440, 900);
     expect(found).toEqual({});
