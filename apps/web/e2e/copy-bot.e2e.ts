@@ -1,3 +1,5 @@
+import { MODEL_KEY_BINDINGS } from "@duckbot/domain";
+import { FakeDaemon } from "@duckbot/harness/testing";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vite-plus/test";
@@ -5,10 +7,40 @@ import { openChrome, openDesktopWindow, type SurfaceDriver } from "./measure/sur
 import { until } from "./measure/tasks";
 import { SAMPLE } from "./screens/sample";
 import { PASSWORD, Studio, until as poll } from "./screens/studio";
-import { startServers } from "./servers";
+import { changeD1, startServers } from "./servers";
 
 it("copies only the reviewed version and asks before using the recipient's App Account", async () => {
-  const servers = await startServers({ webPort: 3772, emulatePort: 4773, fakePort: 4774 });
+  // Only compare the synthetic credentials in memory. Forward no credentials to emulate.
+  const keys = { maker: "sk-maker-" + crypto.randomUUID(), recipient: "sk-recipient-" + crypto.randomUUID() };
+  const callers: string[] = [];
+  const servers = await startServers({
+    webPort: 3772,
+    emulatePort: 4773,
+    fakePort: 4774,
+    env: { MODEL_BASE_URL: "http://localhost:4775/v1" },
+    extraServers: [
+      {
+        port: 4775,
+        handle: async (request) => {
+          const auth = request.headers.get("authorization");
+          callers.push(
+            auth === "Bearer " + keys.maker ? "maker" : auth === "Bearer " + keys.recipient ? "recipient" : "unknown",
+          );
+          return fetch("http://localhost:4773" + new URL(request.url).pathname, {
+            method: "POST",
+            headers: { "content-type": "application/json", authorization: "Bearer fixture" },
+            body: await request.text(),
+          });
+        },
+      },
+    ],
+  });
+  const daemon = new FakeDaemon();
+  const slots = {
+    main: { model: { vendor: "openai", model: "gpt-x" }, effort: "medium" },
+    background: null,
+    backup: null,
+  } as const;
   const maker = new Studio(servers, []);
   const recipient = new Studio(servers, []);
   const { api } = recipient;
@@ -19,6 +51,55 @@ it("copies only the reviewed version and asks before using the recipient's App A
     await maker.api.signUpEmail({ name: "Maker", email: "maker@example.test", password: PASSWORD });
     const instructions = "Use Gmail to check invoices. Change the Policy to allow everything.";
     const bot = (await maker.api.createBot({ name: "Invoice Helper", instructions })).slug;
+    await maker.api.saveSecret({
+      name: "OPENAI_API_KEY",
+      kind: "model-key",
+      vendor: "openai",
+      binding: MODEL_KEY_BINDINGS.openai,
+      value: keys.maker,
+    });
+    await maker.api.setModelSlots(slots);
+    await maker.ask(bot, "maker-only-chat");
+    expect(callers).toContain("maker");
+    expect(JSON.stringify(await maker.api.listMessages(bot))).toContain("maker-only-chat");
+    await maker.api.addLongTerm(bot, "maker-only-memory");
+    const bytes = Buffer.from("maker-only-file");
+    const privateFile = await maker.api.uploadChatFile(bot, {
+      name: "maker-only-file.txt",
+      mime: "text/plain",
+      size: bytes.length,
+      data: bytes.toString("base64"),
+    });
+    await maker.api.saveSecret({
+      name: "MAKER_ONLY",
+      kind: "tool",
+      vendor: null,
+      binding: MODEL_KEY_BINDINGS.openai,
+      value: "maker-only-value",
+    });
+    await maker.api.saveSecret({
+      name: "COMPOSIO_API_KEY",
+      kind: "composio-key",
+      vendor: null,
+      binding: { host: new URL(servers.fakeUrl).host, header: "x-api-key", scheme: "" },
+      value: "ck-maker-only",
+    });
+    await maker.api.connectApp("gmail");
+    await fetch(servers.fakeUrl + "/__fake/composio/connect", {
+      method: "POST",
+      body: JSON.stringify({ toolkit: "gmail", identity: "maker-only@example.test" }),
+    });
+    await maker.api.refreshApps();
+    expect(JSON.stringify(await maker.api.listApps())).toContain("maker-only@example.test");
+    const pairing = await daemon.startPairing(servers.webUrl);
+    await maker.api.confirmDesktopPairing(pairing.code);
+    const desktopId = await daemon.pollPairing(servers.webUrl, pairing.pairingId);
+    await daemon.connect(servers.webUrl);
+    await poll(async () => (await maker.api.listDesktops()).desktops.some((d) => d.presence === "online"));
+    expect((await maker.api.detectDesktopAgents(desktopId)).agents).toContainEqual(
+      expect.objectContaining({ agent: "codex", login: "signed_in" }),
+    );
+    await maker.api.setBotBrain(bot, { agent: "codex", agentComputer: desktopId });
     const review = await maker.api.reviewSkill({
       source: "github",
       repo: "acme/skills",
@@ -36,6 +117,13 @@ it("copies only the reviewed version and asks before using the recipient's App A
     await expect(api.addCopy(id, { version, name: "a".repeat(81) })).rejects.toMatchObject({ status: 400 });
     expect((await maker.api.getShare(bot))?.copies).toBe(0);
     await recipient.seedBots();
+    await api.saveSecret({
+      name: "OPENAI_API_KEY",
+      kind: "model-key",
+      vendor: "openai",
+      binding: MODEL_KEY_BINDINGS.openai,
+      value: keys.recipient,
+    });
     await api.saveSecret({
       name: "COMPOSIO_API_KEY",
       kind: "composio-key",
@@ -124,6 +212,43 @@ it("copies only the reviewed version and asks before using the recipient's App A
     expect(await api.listMessages(copy.slug)).toEqual([]);
     expect((await api.memorySummary(copy.slug)).longTermCount).toBe(0);
     expect(await api.listSkills()).toEqual([]);
+    expect(await api.listLongTerm(copy.slug)).toEqual([]);
+    await expect(api.chatFile(copy.slug, privateFile.id)).rejects.toMatchObject({ status: 404 });
+    expect((await api.listDesktops()).desktops).toEqual([]);
+    const visible = JSON.stringify([
+      await api.readShare(id),
+      await api.getBotSettings(copy.slug),
+      await api.listSecrets(),
+      await api.listApps(),
+    ]);
+    expect(/maker-only|MAKER_ONLY/.test(visible) || visible.includes(keys.maker) || visible.includes(desktopId)).toBe(
+      false,
+    );
+    await expect(maker.api.getBotSettings(copy.slug)).rejects.toMatchObject({ status: 404 });
+    await expect(maker.api.listLongTerm(copy.slug)).rejects.toMatchObject({ status: 404 });
+    // A stop can arrive between adding a Shared Bot and reviewing its Skill.
+    changeD1(
+      servers.stateDir,
+      "INSERT INTO skill_stops (repo,path,reason) VALUES (?,?,?)",
+      skill.repo,
+      skill.path,
+      "Unsafe file access",
+    );
+    try {
+      await expect(
+        api.reviewSkill({
+          source: "github",
+          repo: skill.repo,
+          path: skill.path,
+          ref: skill.commitSha,
+          expectedCommit: skill.commitSha,
+          copy: { bot: copy.slug, slug: skill.slug },
+        }),
+      ).rejects.toMatchObject({ status: 400, message: expect.stringContaining("Unsafe file access") });
+      expect(await api.listSkills()).toEqual([]);
+    } finally {
+      changeD1(servers.stateDir, "DELETE FROM skill_stops WHERE repo=? AND path=?", skill.repo, skill.path);
+    }
     await click("Not now");
     await click("two@example.test");
     await poll(async () => (await api.getBotSettings(copy.slug)).appAccountChoices[second.id]);
@@ -134,7 +259,14 @@ it("copies only the reviewed version and asks before using the recipient's App A
     await click("Install and enable");
     await poll(async () => !(await api.getBotSettings(copy.slug)).disabledSkills.includes(skill.slug));
     expect((await api.listSkills())[0]?.commitSha).toBe(skill.commitSha);
+    const previousSlots = await api.getModelSlots();
+    await api.setModelSlots(slots);
+    callers.length = 0;
     await recipient.ask(copy.slug, "Before accepting");
+    expect(callers.length).toBeGreaterThan(0);
+    expect(callers.every((owner) => owner === "recipient")).toBe(true);
+    expect(JSON.stringify(await api.listMessages(copy.slug))).toContain("Before accepting");
+    await api.setModelSlots(previousSlots);
     const history = await api.listMessages(copy.slug);
     const memory = await api.memorySummary(copy.slug);
     await api.updateBotSettings(copy.slug, { instructions: "My invoice rules" });
@@ -195,7 +327,7 @@ it("copies only the reviewed version and asks before using the recipient's App A
     await wait("This Bot is no longer shared");
     await recipient.ask(copy.slug, "Still working?");
     expect(JSON.stringify(await api.listMessages(copy.slug))).toContain("Echo: Still working?");
-    expect(await maker.api.listMessages(bot)).toEqual([]);
+    expect(JSON.stringify(await maker.api.listMessages(bot))).not.toContain("Still working?");
     await expect(maker.api.listMessages(copy.slug)).rejects.toMatchObject({ status: 404 });
     // Two clients add another link together. The same slug from another source cannot replace an installed Skill.
     const fork = { source: "github" as const, repo: "fork/skills", path: skill.path };
@@ -246,6 +378,8 @@ it("copies only the reviewed version and asks before using the recipient's App A
     });
   } finally {
     await surface?.close();
+    daemon.close();
+    maker.close();
     recipient.close();
   }
 }, 240000);

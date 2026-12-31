@@ -93,5 +93,9 @@ it("blocks a GitHub update during staging and keeps the installed files until re
   expect(await listSkills("w")).toMatchObject([{ commitSha: old, stopReason: "Unsafe script" }]);
   expect(await readSkillFile("w", "demo", "SKILL.md")).toMatchObject({ content: old });
   await expect(installSkill("w", next)).rejects.toThrow("Unsafe script");
+  const fromCatalog = payload(live.commitSha, null);
+  fromCatalog.review.catalog = live;
+  await expect(installSkill("w", fromCatalog)).rejects.toThrow("Unsafe script");
+  await expect(installSkill("w", payload(live.commitSha, null))).rejects.toThrow("Unsafe script");
   await expect(installSkill("w", payload(old, null), false, true)).rejects.toThrow("Unsafe script");
 });
