@@ -140,7 +140,7 @@ function ModelGroup({
 export function ProviderBar({ params, open }: Pick<SettingsPageProps, "params" | "open">) {
   return (
     <SearchField
-      className="h-11"
+      className="h-11 rounded-full bg-track"
       value={params["q"] ?? ""}
       onChange={(q) => open({ ...params, q }, { replace: true })}
       placeholder="Search models"
