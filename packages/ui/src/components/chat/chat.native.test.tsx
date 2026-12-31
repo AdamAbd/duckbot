@@ -459,3 +459,17 @@ it("lets the round, replies and reactions grow at large text sizes", async () =>
   expect(screen.getByText("3 replies").closest("button")?.className).toContain("min-h-5");
   expect(screen.getByLabelText("Two votes").className).toContain("min-h-5.75");
 });
+
+it("frames the request and puts the status beside the title before the input values", () => {
+  const { container } = render(
+    <ApprovalCard
+      title="Send reply"
+      description="From Gmail"
+      status="pending"
+      details={[{ label: "Subject", value: "Launch" }]}
+    />,
+  );
+  const frame = container.querySelector(".bg-subtle");
+  expect(frame?.textContent).toContain("Send replyNeeds your Approval");
+  expect(frame?.querySelector(".bg-card")?.textContent).toBe("Subject: Launch");
+});
