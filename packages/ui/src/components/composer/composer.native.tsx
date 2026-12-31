@@ -244,7 +244,11 @@ export function Composer({
           className={cn(
             "w-full flex-col gap-2 border border-input bg-background shadow-md",
             // Figma L2: a 48 px pill = 40 px editor + 3 px + 1 px border each side; 8 px when expanded (web p-2).
-            expanded ? "rounded-surface p-2" : "rounded-control px-2 py-[3px]",
+            expanded
+              ? attachments.length
+                ? "rounded-bubble p-2"
+                : "rounded-3xl p-2"
+              : "rounded-control px-2 py-[3px]",
           )}
         >
           {quote ? (
