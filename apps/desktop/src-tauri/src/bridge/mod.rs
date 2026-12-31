@@ -51,6 +51,12 @@ fn resolve_origin(override_url: Option<&str>, build: Option<&str>, dev: bool) ->
         })
 }
 
+#[cfg(target_os = "linux")]
+fn device_name() -> String {
+    "Linux".to_string()
+}
+
+#[cfg(not(target_os = "linux"))]
 fn device_name() -> String {
     std::process::Command::new("/usr/sbin/scutil")
         .args(["--get", "ComputerName"])
@@ -174,6 +180,12 @@ mod tests {
         assert_eq!(status.folders.len(), 1);
         assert_eq!(status.folders[0].path, "/tmp/repo");
         assert_eq!(status.folders[0].id, "0123456789abcdef");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_session_label_does_not_claim_to_be_a_mac() {
+        assert_eq!(device_name(), "Linux");
     }
 
     #[test]
