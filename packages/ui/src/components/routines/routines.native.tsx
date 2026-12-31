@@ -2,7 +2,7 @@ import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { Pressable, View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import { DuckAvatar } from "../brand/duck-avatar.native";
-import { Badge } from "../ui/badge.native";
+import { CountBadge } from "../ui/count-badge.native";
 import { Button } from "../ui/button.native";
 import { Calendar } from "../ui/calendar.native";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.native";
@@ -22,11 +22,7 @@ export function AgendaSection({ label, meta, count, children, hint, className }:
           {label}
         </Text>
         {meta ? <Text className="text-muted-foreground">{meta}</Text> : null}
-        {count === undefined ? null : (
-          <Badge variant="secondary" className="min-w-5 px-1.5">
-            {String(count)}
-          </Badge>
-        )}
+        {count === undefined ? null : <CountBadge count={count} />}
       </View>
       {children ? (
         <View
@@ -66,7 +62,7 @@ export function AgendaRow({
       {status ? <View className="shrink-0 self-center">{status}</View> : null}
     </>
   );
-  const rowClass = cn("w-full flex-row items-start gap-2.5 px-3.5 py-2.5", className);
+  const rowClass = cn("w-full flex-row items-start gap-2.5 py-2.5", time ? "px-3.5" : "px-3", className);
   return (
     <>
       {separator ? <View data-slot="agenda-separator" className="mx-3.5 h-px bg-border" /> : null}

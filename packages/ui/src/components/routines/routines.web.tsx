@@ -1,7 +1,7 @@
 import { cn } from "../../lib/cn";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { DuckAvatar } from "../brand/duck-avatar";
-import { Badge } from "../ui/badge";
+import { CountBadge } from "../ui/count-badge";
 import { Button } from "../ui/button";
 import { Calendar } from "../ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -19,11 +19,7 @@ export function AgendaSection({ label, meta, count, children, hint, className }:
       <div className="flex items-center gap-2">
         <h2 className="text-lg font-semibold text-foreground">{label}</h2>
         {meta ? <span className="text-sm text-muted-foreground">{meta}</span> : null}
-        {count === undefined ? null : (
-          <Badge variant="secondary" className="min-w-5 px-1.5 tabular-nums">
-            {count}
-          </Badge>
-        )}
+        {count === undefined ? null : <CountBadge count={count} />}
       </div>
       {children ? (
         <div
@@ -59,7 +55,8 @@ export function AgendaRow({
         data-state={state}
         {...(onSelect ? { type: "button" as const, onClick: onSelect } : {})}
         className={cn(
-          "flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left text-sm outline-none",
+          "flex w-full items-start gap-2.5 py-2.5 text-left text-sm outline-none",
+          time ? "px-3.5" : "px-3",
           onSelect && "hover:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset",
           className,
         )}
