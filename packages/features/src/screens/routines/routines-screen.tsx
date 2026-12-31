@@ -154,7 +154,7 @@ export function RoutinesScreen() {
   if (isMissing(detail.error))
     return (
       <AppPage active="routines" topBar={<TopBar title="Routines" />}>
-        <PageContent>
+        <PageContent className="min-h-full">
           <RoutineRemoved />
         </PageContent>
       </AppPage>
@@ -170,7 +170,7 @@ export function RoutinesScreen() {
         />
       }
     >
-      <PageContent className={!showStrip && !botSlug && !failed && data.data ? "min-h-full pb-10" : undefined}>
+      <PageContent className={!showStrip && !botSlug && data.data && !failed ? "min-h-full pb-10" : "min-h-full"}>
         {botSlug ? (
           <FilterPill slug={botSlug} bot={bots.bySlug.get(botSlug)} onRemove={() => setSearch({ bot: undefined })} />
         ) : null}

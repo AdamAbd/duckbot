@@ -90,3 +90,20 @@ it("05 E1 centers the empty agenda and 09 G64 keeps the confirmation size", asyn
   b.waitFor(`!(${dialog})`);
   b.waitFor(`document.activeElement === ${trigger}`);
 });
+
+it("05 X5 and 08 X4 center recovery actions below the Top Bar", async () => {
+  const b = studio.browser;
+  b.viewport(1440, 900);
+  if (b.js('location.pathname === "/sign-in"')) studio.signIn();
+  for (const [path, label] of [
+    [`/routines?routine=rtn_missing&rbot=${COS}`, "Back to routines"],
+    ["/tasks?task=task_missing", "Back to tasks"],
+  ] as const) {
+    b.open(studio.servers.webUrl + path);
+    await studio.see(hasText(label));
+    const center = b.js<number>(
+      `(() => { const r = document.querySelector('[data-slot="empty"]').getBoundingClientRect(); return r.y + r.height / 2 })()`,
+    );
+    expect.soft(Math.abs(center - 481), label).toBeLessThanOrEqual(2);
+  }
+});

@@ -240,7 +240,7 @@ export function TasksScreen() {
       }
     >
       <PageContent
-        className={view === "board" && !removed ? "min-h-full max-w-none" : undefined}
+        className={view === "board" && !removed ? "min-h-full max-w-none" : "min-h-full"}
         fill={view === "board" && !removed && loaded && list.length > 0}
       >
         {filtered ? (
