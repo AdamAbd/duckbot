@@ -162,11 +162,17 @@ export function FormDialog({
 export function useLogOut(onSignedOut: () => void) {
   const qc = useQueryClient();
   const signOut = useSignOut();
+  const inFlight = useRef(false);
   const [asking, setAsking] = useState(false);
   const run = () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     // The new page must not ask again.
     for (const text of openTexts) text.setReleased(true);
     signOut.mutate(undefined, {
+      onSettled: () => {
+        inFlight.current = false;
+      },
       onSuccess: onSignedOut,
       onError: () => {
         for (const text of openTexts) text.setReleased(false);

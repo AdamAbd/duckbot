@@ -98,6 +98,23 @@ export function sharedPartsSuite(platform: string, p: SharedParts) {
       expect(document.querySelector(".text-warning")?.textContent).toBe("Needs your Approval");
     });
 
+    it("locks the full row and announces its action while it waits", () => {
+      const onSelect = vi.fn();
+      render(
+        <p.ListRow
+          title="Log out"
+          description="Only on this device"
+          loading
+          loadingLabel="Logging out…"
+          onSelect={onSelect}
+        />,
+      );
+      const row = screen.getByRole("button", { name: "Logging out…" });
+      expect(row.textContent).toContain("Logging out…");
+      fireEvent.click(row);
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
     it("colors only the status text of an error", () => {
       render(
         <>

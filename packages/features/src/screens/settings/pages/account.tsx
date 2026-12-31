@@ -3,6 +3,7 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
+  AppLogo,
   Avatar,
   AvatarFallback,
   AvatarImage,
@@ -13,11 +14,12 @@ import {
   Skeleton,
   Text,
 } from "@duckbot/ui";
-import { Download, KeyRound, MonitorSmartphone, Pencil, Terminal, Trash2, TriangleAlert } from "lucide-react";
+import { Download, KeyRound, LogOut, Mail, Monitor, Pencil, Terminal, Trash2, TriangleAlert } from "lucide-react";
 import { useAccountPictureUrl } from "../../../app/account-picture";
 import { useFeaturesConfig } from "../../../app/config";
 import { initials } from "../../../app/initials";
 import { useConfirmIdentity } from "../confirm-identity";
+import { APPS, SOME_APP } from "../device-apps";
 import { RetryButton, failedToLoad, showError } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 import { useLogOut } from "../unsaved";
@@ -109,19 +111,20 @@ export function AccountPage({ params, open, onSignedOut }: Pick<SettingsPageProp
   const user = me.data?.user;
   const failed = [me, accounts, devices, agents].filter(failedToLoad);
   const retry = <LoadFailed onRetry={() => Promise.all(failed.map((q) => q.refetch()))} />;
-  const linked = methods.filter((m) => m.linked).map((m) => m.title);
+  const linked = methods.filter((m) => m.linked);
   const logOutCard = (
     <ListSection
       items={[
         {
           id: "logout",
+          media: <Icon as={LogOut} className="size-4" />,
           title: "Log out",
           description: "Only on this device",
-          actions: (
-            <Button variant="outline" size="sm" loading={loggingOut} loadingLabel="Logging out…" onClick={logOut}>
-              Log out
-            </Button>
-          ),
+          actionLabel: "Log out",
+          chevron: true,
+          onSelect: logOut,
+          loading: loggingOut,
+          loadingLabel: "Logging out…",
         },
       ]}
     />
@@ -141,15 +144,29 @@ export function AccountPage({ params, open, onSignedOut }: Pick<SettingsPageProp
       id: "sign-in",
       media: <Icon as={KeyRound} className="size-4" />,
       title: "Ways to sign in",
-      description: accounts.data ? methodNames(linked) : "Loading…",
+      description: accounts.data ? methodNames(linked.map((m) => m.title)) : "Loading…",
+      value: linked.length ? (
+        <Box className="flex flex-row items-center gap-2 text-foreground">
+          {linked.map(({ id }) =>
+            id === "credential" ? <Icon key={id} as={Mail} className="size-4" /> : <AppLogo key={id} app={id} />,
+          )}
+        </Box>
+      ) : null,
       chevron: true,
       onSelect: () => open({ show: "sign-in" }),
     },
     {
       id: "devices",
-      media: <Icon as={MonitorSmartphone} className="size-4" />,
+      media: <Icon as={Monitor} className="size-4" />,
       title: "Where you're logged in",
       description: devices.data ? deviceCount(devices.data.length - 1) : "Loading…",
+      value: devices.data?.length ? (
+        <Box className="flex flex-row items-center gap-2 text-foreground">
+          {devices.data.slice(0, 3).map(({ id, app }) => (
+            <Icon key={id} as={(app ? APPS[app] : SOME_APP).icon} className="size-4" />
+          ))}
+        </Box>
+      ) : null,
       chevron: true,
       onSelect: () => open({ show: "devices" }),
     },

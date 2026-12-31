@@ -74,6 +74,13 @@ describe("Account", () => {
     expect(await screen.findByText("Release helper")).toBeTruthy();
     expect(screen.getByText(USER.email)).toBeTruthy();
     expect(await screen.findByText("This device and 1 more")).toBeTruthy();
+    const ways = await button(/^Ways to sign in/);
+    expect(ways.querySelector('[data-slot="app-logo"]')).toBeTruthy();
+    expect(ways.querySelector(".lucide-mail")).toBeTruthy();
+    const devices = await button(/^Where you're logged in/);
+    expect(devices.querySelector(".lucide-globe")).toBeTruthy();
+    expect(devices.querySelector(".lucide-smartphone")).toBeTruthy();
+    expect(within(await button(/^Agents with access/)).getByText("1")).toBeTruthy();
     expect(screen.getByText("Chats, Memory, Tasks and files")).toBeTruthy();
     expect((await button("Delete")).disabled).toBe(true);
     expect(screen.queryByText("Add a second way to sign in")).toBeNull();
@@ -111,6 +118,21 @@ describe("Account", () => {
     expect(screen.queryByText("Ways to sign in")).toBeNull();
     await press("Try again");
     expect(await screen.findByText("Google, email and password")).toBeTruthy();
+  });
+
+  it("locks the entire Log out row while the request waits", async () => {
+    const signOut = vi.fn(never);
+    open(ACCOUNT, { signOut });
+    const row = await button("Log out");
+    expect(row.querySelector(".lucide-log-out")).toBeTruthy();
+    expect(row.querySelector(".lucide-chevron-right")).toBeTruthy();
+    const description = within(row).getByText("Only on this device");
+    fireEvent.click(description);
+    fireEvent.click(description);
+    const busy = await button("Logging out…");
+    expect(busy.disabled).toBe(true);
+    fireEvent.click(busy);
+    expect(signOut).toHaveBeenCalledOnce();
   });
 
   it("logs out while the account does not load", async () => {
