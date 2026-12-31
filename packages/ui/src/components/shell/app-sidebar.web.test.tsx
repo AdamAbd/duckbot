@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { AppShell, RightPanel } from "./app-shell.web";
 import type { AppSidebarProps } from "./app-sidebar.types";
 import { AppSidebar } from "./app-sidebar.web";
+import { UsageRingButton } from "./usage.web";
 import { UserMenu } from "./user-menu.web";
 
 let narrow = false;
@@ -47,7 +48,13 @@ const button = (name: string) => screen.getByRole("button", { name });
 const work = () => screen.getByText("Page control").closest('[data-slot="app-shell"] > div')!;
 
 it("has the order of the feature pages, and Tab goes through it", async () => {
-  render(<Shell active="chats" user={<UserMenu name="Alex Adams" email="a@example.com" initials="AA" />} />);
+  render(
+    <Shell
+      active="chats"
+      user={<UserMenu name="Alex Adams" email="a@example.com" initials="AA" />}
+      usage={<UsageRingButton ringLimits={[0.5]} botLines={["1 run today"]} />}
+    />,
+  );
   const order = [
     "Hide sidebar",
     "Chat",
@@ -62,6 +69,7 @@ it("has the order of the feature pages, and Tab goes through it", async () => {
     "pricing-desk",
     "Connect apps",
     "Account menu",
+    "Usage",
     "Settings",
     "Page control",
   ];

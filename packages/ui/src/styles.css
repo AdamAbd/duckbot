@@ -221,6 +221,7 @@
 /* Forced colors also remove fills, so a choice that is on needs a system color. */
 @media (forced-colors: active) {
   .focus-line:focus-visible,
+  [data-slot="app-sidebar"] [aria-current="page"]:focus-visible,
   .focus-line-within:has(:is(input, textarea):focus-visible),
   .db-composer:has([contenteditable="true"]:focus-visible),
   [data-slot="input-otp-slot"][data-active="true"] {
@@ -235,6 +236,57 @@
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
+  }
+  [data-slot="app-sidebar"] [aria-current="page"] *,
+  [data-slot="dropdown-menu-item"]:is(:focus, [data-highlighted]) * {
+    color: inherit;
+  }
+  [data-slot="app-sidebar"] [aria-current="page"] :is([data-slot="badge"], [data-slot="count-badge"]) {
+    background: transparent;
+    color: HighlightText;
+    border: 1px solid HighlightText;
+  }
+  [data-slot="dropdown-menu-content"],
+  [data-slot="popover-content"],
+  [data-slot="sidebar-tooltip"] {
+    border: 1px solid CanvasText;
+  }
+  [data-slot="dropdown-menu-item"]:is(:focus, [data-highlighted]) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  [data-slot="sidebar-search"] {
+    border: 1px solid GrayText;
+  }
+  [data-slot="badge"],
+  [data-slot="count-badge"] {
+    border: 1px solid CanvasText;
+  }
+  [data-slot="usage-ring"] {
+    forced-color-adjust: none;
+  }
+  [data-slot="usage-ring-track"] {
+    stroke: GrayText;
+  }
+  [data-slot="usage-ring-fill"] {
+    stroke: Highlight;
+  }
+  [data-slot="progress"] {
+    border: 1px solid CanvasText;
+  }
+  [data-slot="progress-indicator"] {
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
+  [data-slot="separator"][data-orientation="horizontal"],
+  [data-slot="dropdown-menu-separator"] {
+    border-top: 1px solid CanvasText;
+  }
+  [data-slot="separator"][data-orientation="vertical"] {
+    border-left: 1px solid CanvasText;
   }
   [data-slot="switch-thumb"],
   [data-slot="radio-group-indicator"] > span {

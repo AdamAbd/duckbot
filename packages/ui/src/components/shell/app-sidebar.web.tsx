@@ -158,7 +158,10 @@ function Destination({
       </Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner side="bottom" sideOffset={6} className="z-50">
-          <Tooltip.Popup className="rounded-control bg-foreground px-3 py-1.5 text-xs text-background">
+          <Tooltip.Popup
+            data-slot="sidebar-tooltip"
+            className="rounded-control bg-foreground px-3 py-1.5 text-xs text-background"
+          >
             {label}
           </Tooltip.Popup>
         </Tooltip.Positioner>
