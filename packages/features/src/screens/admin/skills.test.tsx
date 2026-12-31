@@ -35,6 +35,7 @@ it("filters the catalog by status and searches publisher names locally", async (
       checks: [],
       rank: 1,
       installs: 0,
+      installsAt: "2026-12-18",
     })),
   );
   render(
@@ -77,6 +78,7 @@ it("warns when a live Skill loses a result and still saves the remaining checks"
     topic: "Files",
     rank: 1,
     installs: 23,
+    installsAt: "2026-12-18",
     stars: null,
     checks,
   };
@@ -135,6 +137,7 @@ it("defaults to hiding and requires a reason before a global stop", async () => 
     topic: "Files",
     rank: 1,
     installs: 23,
+    installsAt: "2026-12-18",
     stars: null,
     checks,
   };
@@ -178,6 +181,7 @@ it("shows changed lines and clears old checks for a new Skill version", async ()
     topic: "Files",
     rank: 1,
     installs: 23,
+    installsAt: "2026-12-18",
     stars: null,
     checks: [{ name: "Socket", result: "pass", date: "2026-12-30" }],
   };
