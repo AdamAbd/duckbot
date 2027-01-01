@@ -42,17 +42,17 @@ export function SharedBotPreview({ params, open }: SettingsPageProps) {
 }
 
 function Preview({ id, back }: { id: string; back: () => void }) {
-  const web = usePlatform().kind === "web";
+  const desktop = usePlatform().kind === "desktop";
   const query = useSharedBot(id);
   const closed = query.error instanceof ApiError && query.error.status === 404;
   if (closed) {
     return (
       <Empty className="min-h-full gap-3 md:min-h-0 md:flex-none md:pt-31">
-        <DuckAvatar character={web ? "research-bot" : "chief-of-staff"} size={72} />
+        <DuckAvatar character={!desktop ? "research-bot" : "chief-of-staff"} size={72} />
         <EmptyTitle role="heading" aria-level={2} className="text-2xl font-semibold tracking-normal">
           This Bot is no longer shared
         </EmptyTitle>
-        <EmptyDescription className={web ? "leading-5 text-foreground" : "leading-5"}>
+        <EmptyDescription className={!desktop ? "leading-5 text-foreground" : "leading-5"}>
           Ask the maker for a new link, or pick another Bot.
         </EmptyDescription>
         <Button size="sm" onClick={back}>
@@ -84,7 +84,7 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
   const [editing, setEditing] = useState(false);
   const add = useAddCopy(id);
   const platform = usePlatform();
-  const bottom = narrow && platform.kind === "web";
+  const bottom = narrow && platform.kind !== "desktop";
   useHeaderAction(
     bottom ? { label: "Add Bot", variant: "default", narrowBottom: true, onAction: () => setOpen(true) } : null,
   );
@@ -215,7 +215,7 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
           <ListRow title="Ask for changes" description="You approve changes first." media={<Icon as={ShieldCheck} />} />
           <ListRow
             title="Routines are off"
-            description={platform.kind === "web" ? "Turn them on later" : "Turn them on later."}
+            description={platform.kind !== "desktop" ? "Turn them on later" : "Turn them on later."}
             media={<Icon as={Clock} />}
           />
         </ListCard>
