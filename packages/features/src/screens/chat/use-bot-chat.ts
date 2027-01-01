@@ -73,10 +73,10 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
       if (s === "open") {
         // After a reconnect, refetch what may have changed while the socket was down.
         if (wasOpen.current) {
-          for (const queryKey of [queryKeys.conversations, ["desk"], ["tasks"]])
+          for (const queryKey of [queryKeys.conversations, queryKeys.allDesk, queryKeys.allTasks])
             void qc.invalidateQueries({ queryKey });
           void qc.invalidateQueries({
-            queryKey: ["bots", bot],
+            queryKey: queryKeys.bot(bot),
             predicate: ({ queryKey: [, , kind] }) => kind !== "messages" && kind !== "turns" && kind !== "suggestions",
           });
           void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
@@ -290,14 +290,11 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
 
   return {
     status,
-    load:
-      messages.data && turns.data
-        ? "ready"
-        : surfaceLoad(messages) === "failed" || surfaceLoad(turns) === "failed"
-          ? "failed"
-          : "loading",
-    /** The messages on the screen can be old. */
-    refreshFailed: Boolean(messages.error ?? turns.error),
+    load: messages.data ? "ready" : surfaceLoad(messages) === "loading" ? "loading" : "failed",
+    turnsReady: turns.data !== undefined,
+    turnsFailed: Boolean(turns.error) || turns.fetchStatus === "paused",
+    retryTurns: () => void turns.refetch(),
+    refreshFailed: Boolean(messages.error),
     refetchAll,
     input: {
       messages: messages.data ?? [],

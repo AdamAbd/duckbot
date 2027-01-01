@@ -498,6 +498,22 @@ const NOTIFICATION_BUTTONS: Record<string, boolean> = {
   use_app_tool: false,
 };
 
+it.each([5, 50])("reads %i turns with their steps and pictures in three queries", async (size) => {
+  const t = setup();
+  const bot = t.boot();
+  await bot.listTurns();
+  for (let i = 0; i < size; i++) {
+    t.storage.sql.exec(
+      "INSERT INTO turns(run_id,thread_id,origin,status,started_at) VALUES (?, 'main', 'user', 'done', ?)",
+      "run_" + i,
+      i,
+    );
+  }
+  const reads = vi.spyOn(t.storage.sql, "exec");
+  expect(await bot.listTurns()).toHaveLength(size);
+  expect(reads).toHaveBeenCalledTimes(3);
+});
+
 describe("Approvals from a notification (#267)", () => {
   it("has an entry for each type of Approval that says if its notification has buttons", async () => {
     const t = setup();

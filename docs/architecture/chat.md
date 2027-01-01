@@ -6,6 +6,10 @@ Decided on 2026-12-10. Figma reference: page `02 · Chat and replies`. Group and
 
 ## Messages
 
+A direct chat shows messages as soon as they arrive. The Worked Trace can load later.
+The User can write a draft while the turn details load. Send waits for the first answer with turn details.
+If this request fails, the messages stay visible. Select `Try again` to load only the turn details.
+
 - Bot replies are grey bubbles in a 1:1 chat. In Groups and Channels, each Bot has its own **Bot Tint**. User messages are dark bubbles.
 - A tool call separates the progress update and the result into two Bot bubbles. Both share one Worked Trace.
 - Groups and Channels add a small header (Bot avatar, name, and time) above a Bot bubble. The name always shows, because color alone cannot identify a Bot. A deleted Bot keeps its name and has a grey bubble.

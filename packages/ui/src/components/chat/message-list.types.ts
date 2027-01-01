@@ -28,6 +28,8 @@ export interface MessageListHandle {
 export interface MessageListProps {
   /** Group replies use the compact spacing of I3. */
   compact?: boolean;
+  /** Keep the first visible message in place when delayed turn details arrive. */
+  waitingForDetails?: boolean;
   items: MessageListItem[];
   /** Accessible name of the log, for example the Bot name. */
   label: string;

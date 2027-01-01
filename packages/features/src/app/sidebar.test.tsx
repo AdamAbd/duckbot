@@ -140,6 +140,7 @@ function openApp(href: string, methods: Parameters<typeof fakeClient>[0] = {}) {
   const view = render(<App />);
   return {
     close: () => view.unmount(),
+    refresh: () => act(() => qc.invalidateQueries()),
     path: () => nav.current.pathname,
     /** Every address since the start, in order. */
     visited: () => visited,
@@ -582,4 +583,39 @@ it("the User Menu opens the tab Notifications", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Account menu" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Notifications" }));
   await waitFor(() => expect(app.search()).toEqual({ settings: "notifications" }));
+});
+
+it("keeps other rows while Bots load and retries only Bots after a failure", async () => {
+  let fail!: () => void;
+  const pending = new Promise<never>((_, reject) => {
+    fail = () => reject(new Error("Offline"));
+  });
+  const listBots = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(server.bots);
+  const listGroups = vi.fn(async () => [GROUP]);
+  const listChannels = vi.fn(async () => [CHANNEL]);
+  const listConversations = vi.fn(async () => server.bots.map((b) => summary("bot", b.id)));
+  openApp("/desk", { listBots, listGroups, listChannels, listConversations });
+  await screen.findByText("Launch team");
+  expect(screen.getByText("pricing-desk")).toBeTruthy();
+  expect(screen.getByLabelText("Loading Bots").querySelector('[data-slot="skeleton"]')).toBeTruthy();
+  fail();
+  const alert = await screen.findByText("Couldn’t load Bots.");
+  expect(alert.closest('[role="alert"]')).toBeTruthy();
+  expect(screen.getByText("Launch team")).toBeTruthy();
+  expect(screen.getByText("pricing-desk")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Try again for Bots" }));
+  await screen.findByText("Research Bot");
+  expect(listBots).toHaveBeenCalledTimes(2);
+  for (const request of [listGroups, listChannels, listConversations]) expect(request).toHaveBeenCalledOnce();
+});
+
+it("keeps saved Groups when the next refresh fails", async () => {
+  const app = openApp("/desk");
+  await screen.findByText("Launch team");
+  server.groups = async () => {
+    throw new Error("Offline");
+  };
+  await app.refresh();
+  expect(screen.getByText("Launch team")).toBeTruthy();
+  expect(screen.queryByText("Couldn’t load Groups.")).toBeNull();
 });

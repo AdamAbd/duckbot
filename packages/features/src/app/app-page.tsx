@@ -118,6 +118,7 @@ const Sidebar = memo(function Sidebar({ active }: { active?: SidebarDestination 
       }}
       deskCount={desk.data?.needsYou.length}
       pinned={rows.pinned}
+      pending={rows.pending}
       recent={rows.recent}
       onNew={(kind) => setSearch({ new: kind })}
       onConnectApps={() => setSearch({ settings: "apps" })}
@@ -194,6 +195,7 @@ export function ChatListScreen() {
       >
         <AppSidebar
           pinned={rows.pinned}
+          pending={rows.pending}
           recent={rows.recent}
           searching={nav.search["search"] !== undefined}
           onCloseSearch={() => setSearch({ search: undefined })}

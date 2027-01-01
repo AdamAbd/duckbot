@@ -249,7 +249,7 @@ export function useSurfaceReactions(place: SurfacePlace, connected: boolean, nam
             (s) => s && { ...s, threads: s.threads.map((t) => ({ ...t, opening: change(t.opening) })) },
           );
           qc.setQueriesData<ThreadDetail>(
-            { queryKey: [...queryKey, "threads"] },
+            { queryKey: queryKeys.threads(address) },
             (d) =>
               d && { ...d, thread: { ...d.thread, opening: change(d.thread.opening) }, replies: d.replies.map(change) },
           );

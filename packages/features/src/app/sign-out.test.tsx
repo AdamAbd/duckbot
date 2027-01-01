@@ -95,6 +95,10 @@ function fakeBrowser() {
       listBots: signedIn(() => [BOT]),
       listGroups: signedIn(() => []),
       listChannels: signedIn(() => [channel]),
+      listConversations: signedIn(() => [
+        { kind: "bot", id: BOT.id, lastMessage: null, readAt: null, unread: 0, needsApproval: false },
+        { kind: "channel", id: channel.id, lastMessage: null, readAt: null, unread: 0, needsApproval: false },
+      ]),
       channelState: signedIn(() => ({ channel, threads: [], working: [] })),
       chatSocketUrl: () => "ws://test",
       postThread: async (_c: string, body: { markdown: string }) => {

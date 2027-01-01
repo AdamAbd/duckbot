@@ -11,3 +11,6 @@ export * from "./notification-actions";
 export * from "./platform";
 export * from "./queries";
 export * from "./ws";
+export { createQueryClient } from "./query-client";
+export * from "./sidebar-options";
+export * from "./chat-options";

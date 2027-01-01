@@ -3,12 +3,13 @@ import {
   PlatformProvider,
   createApiClient,
   createBearerAuth,
+  createQueryClient,
   shouldRetryQuery,
   useApiClient,
 } from "@duckbot/data";
 import { FeaturesRoot, type FeaturesConfig } from "@duckbot/features";
 import { tokens } from "@duckbot/tokens";
-import { focusManager, QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { focusManager, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { LucideProvider } from "lucide-react-native";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
@@ -96,17 +97,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
       XMLHttpRequestImpl: XMLHttpRequest,
     }),
   );
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            retry: (failureCount, error) => shouldRetryQuery(failureCount, error) && failureCount < 1,
-            refetchOnWindowFocus: false,
-          },
-        },
-      }),
-  );
+  const [queryClient] = useState(() => createQueryClient());
   // React Native has no `visibilitychange`: an app in the background reads no messages and does not poll.
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => focusManager.setFocused(state === "active"));

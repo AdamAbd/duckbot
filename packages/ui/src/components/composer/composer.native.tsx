@@ -87,6 +87,7 @@ export function Composer({
   viewport = "mobile",
   autoFocus = false,
   disabled = false,
+  sendDisabled = false,
   className,
 }: ComposerProps) {
   const editor = React.useRef<ComposerEditorRef>(null);
@@ -176,7 +177,12 @@ export function Composer({
   const removeQuote = React.useRef(onRemoveQuote);
   removeQuote.current = quote && !locked ? onRemoveQuote : undefined;
   const canSend =
-    (!dictation || dictation.state === "line") && !disabled && !failed && !locked && (!empty || attachments.length > 0);
+    (!dictation || dictation.state === "line") &&
+    !sendDisabled &&
+    !disabled &&
+    !failed &&
+    !locked &&
+    (!empty || attachments.length > 0);
   const running = state === "running";
   const multiline = useFallback ? text.includes("\n") || text.length > 40 : height > 44 || status.multiline;
   const expanded = attachments.length > 0 || quote !== undefined || multiline;

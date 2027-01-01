@@ -3,13 +3,13 @@ import {
   PlatformProvider,
   createApiClient,
   createBrowserPlatform,
-  shouldRetryQuery,
+  createQueryClient,
   useApiClient,
   useWindowFocus,
 } from "@duckbot/data";
 import { FeaturesRoot, browserStorage, type FeaturesConfig } from "@duckbot/features";
 import { TanstackNavigation } from "@duckbot/features/tanstack";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
 
 /** Initial social providers from build-time `VITE_DUCKBOT_AUTH_PROVIDERS=google,github`. */
@@ -54,12 +54,7 @@ function WebFeaturesRoot({ children }: { children: ReactNode }) {
 /** Web app providers: Query, API client (session cookie), browser Platform, navigation, toasts. */
 export function AppProviders({ children }: { children: ReactNode }) {
   useWindowFocus();
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false, retry: shouldRetryQuery } },
-      }),
-  );
+  const [queryClient] = useState(() => createQueryClient());
   const [api] = useState(() => createApiClient({ baseUrl: "", auth: { kind: "cookie" } }));
   const [platform] = useState(() => createBrowserPlatform());
   return (

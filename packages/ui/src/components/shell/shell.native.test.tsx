@@ -180,3 +180,20 @@ describe("native Settings Sheet", () => {
     expect(screen.getByText("Computers body")).toBeTruthy();
   });
 });
+
+it("announces a failed list and keeps other chats available on mobile", () => {
+  const retry = vi.fn();
+  render(
+    <AppSidebar
+      pending={[{ label: "Bots", retry }]}
+      recent={[{ id: "one", kind: "channel", name: "Design" }]}
+      searching
+    />,
+  );
+  expect(screen.getByRole("alert").textContent).toBe("Couldn’t load Bots.");
+  expect(screen.getByText("Design")).toBeTruthy();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "missing" } });
+  expect(screen.queryByText("No matching chats")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Try again for Bots" }));
+  expect(retry).toHaveBeenCalledOnce();
+});
