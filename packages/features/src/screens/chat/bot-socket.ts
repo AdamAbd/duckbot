@@ -4,6 +4,7 @@ import {
   DUCKBOT_EVENTS,
   editForwardedProps,
   retryForwardedProps,
+  startChatPings,
   syncFrame,
   type ApiClient,
 } from "@duckbot/data";
@@ -110,6 +111,7 @@ function lastUserText(messages: ReadonlyArray<unknown>): string {
 
 export class BotSocket {
   private ws: WebSocket | null = null;
+  private stopPings?: () => void;
   private running = false;
   /** Only the newest `connect` can open a socket. */
   private connectId = 0;
@@ -161,6 +163,8 @@ export class BotSocket {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     const ws = this.ws;
+    this.stopPings?.();
+    this.stopPings = undefined;
     this.ws = null;
     ws?.close();
     this.setStatus("closed");
@@ -351,6 +355,8 @@ export class BotSocket {
     };
     ws.onclose = (event: CloseEvent | undefined) => {
       if (ws !== this.ws) return;
+      this.stopPings?.();
+      this.stopPings = undefined;
       this.ws = null;
       this.options.onClosed?.(event);
       this.scheduleReconnect();
@@ -394,7 +400,9 @@ export class BotSocket {
       return;
     }
     if (chunk.type === "CUSTOM" && chunk.name === DUCKBOT_EVENTS.hello) {
-      const turns = (chunk.value as { activeTurns?: Array<{ runId: string; status: string }> })?.activeTurns ?? [];
+      const hello = chunk.value as { activeTurns?: Array<{ runId: string; status: string }>; presence?: boolean };
+      if (hello?.presence && this.ws) this.stopPings ??= startChatPings(this.ws);
+      const turns = hello?.activeTurns ?? [];
       for (const t of turns) {
         if (t.status === "working") this.sendRaw(syncFrame(t.runId, this.seen.get(t.runId) ?? 0));
       }

@@ -1,4 +1,6 @@
 import {
+  CHAT_PING,
+  CHAT_PING_MS,
   CodingOutputChunk,
   CodingRun,
   ConversationKind,
@@ -160,7 +162,15 @@ export const RunChunkValue = z.object({
   seq: z.number().int(),
   chunk: z.record(z.string(), z.unknown()),
 });
-export const HelloValue = z.object({ activeTurns: z.array(TurnState) });
+export const HelloValue = z.object({ activeTurns: z.array(TurnState), presence: z.boolean().optional() });
+
+/** Only a server that advertises presence in hello understands these frames. */
+export function startChatPings(socket: WebSocket): () => void {
+  const timer = setInterval(() => {
+    if (socket.readyState === 1) socket.send(CHAT_PING);
+  }, CHAT_PING_MS);
+  return () => clearInterval(timer);
+}
 export const ReactionUpdatedValue = MessageReactions.extend({ threadId: z.string() });
 export const SteerValue = z.object({
   threadId: z.string(),

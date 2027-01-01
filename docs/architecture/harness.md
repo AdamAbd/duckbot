@@ -692,6 +692,15 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 - **During a background Run:** Approval enters Desk (`Needs you`) and sends a push notification. The Bot can continue other work while the Run stays in `waiting` state until resolved.
 - **Desk copy:** `ApprovalDesk` (`permissions/approval-desk.ts`) copies the saved status of each Approval to Desk. It never decides. If Desk does not answer, chat continues and an alarm tries again after 30 seconds. The store keeps the last status that Desk got, so the next start of the Bot finishes a copy that a restart stopped.
   - An Approval from chat sends no push while a Surface has the chat of this Bot open. On web and Desktop, a hidden tab or window still counts as open. A phone has no open chat when the app is in the background or the phone is locked. An Approval from background work always sends one.
+  - A Bot or Channel chat counts as open only with an open socket and a connection or ping in the last 150 seconds.
+    The server saves the connection time in the socket attachment. A closing socket stops counting immediately.
+    The server advertises `presence: true` in `duckbot.hello`. Only then does the client send `duckbot.ping` every 30 seconds.
+    Cloudflare answers `duckbot.pong` without waking the Durable Object. The server reads the last automatic response time when it makes the decision.
+    The limit allows two one-minute timer intervals in a hidden tab and 30 seconds of delay.
+    A lost connection can still suppress an alert during this interval. An older client can receive extra alerts after the interval.
+    A socket that predates this change has no connection time. It cannot suppress alerts without a recent ping.
+    Routine and Channel results use the same test. Group Approvals and background Secret Requests keep their background rules.
+    Desktop alerts use the notification decision on the Desk item.
   - Chat and Desk use one presenter (`approvalRows` and `approvalResult`). It shows every field with the same labels, and the same result text for each Action Class. Vault values stay redacted.
   - An App tool shows its account, for example `From Work · alex@example.com`, its App, its action, and each value. Known fields have clear labels, for example `To`. All other fields show their own name.
   - Groups and Channels use the same card. They look for an answer from a different Surface each 10 seconds.
