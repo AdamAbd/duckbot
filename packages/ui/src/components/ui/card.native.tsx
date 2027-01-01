@@ -37,7 +37,7 @@ function CardButton({ className, ...props }: React.ComponentProps<typeof Button>
     <Button
       variant="outline"
       className={cn(
-        "h-auto min-w-0 items-start justify-start rounded-surface bg-card p-4 shadow-solid-card",
+        "h-auto min-w-0 items-start justify-start rounded-surface bg-card p-3.5 shadow-solid-card",
         className,
       )}
       {...props}

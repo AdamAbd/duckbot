@@ -83,3 +83,42 @@ it("opens the search page from the bar below the list, and Back returns to the l
   fireEvent.click(screen.getByText("Theme"));
   expect(onSelect).toHaveBeenCalledWith("general/Theme");
 });
+
+it("keeps Refresh in a round button opposite Back", () => {
+  const refresh = vi.fn();
+  render(
+    <SettingsModal
+      open
+      onOpenChange={vi.fn()}
+      groups={[]}
+      tab="usage"
+      onTabChange={vi.fn()}
+      actionVariant="icon"
+      action={{ label: "Refresh", media: <span>Rotate</span>, onAction: refresh }}
+    >
+      <span>Limits</span>
+    </SettingsModal>,
+  );
+  const button = screen.getByRole("button", { name: "Refresh" });
+  expect(button.className).toContain("rounded-full");
+  expect(screen.queryByText("Refresh")).toBeNull();
+  fireEvent.click(button);
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it.each(["account", "general", "vault"])("puts the %s page title below Back", (tab) => {
+  render(
+    <SettingsModal
+      open
+      groups={[]}
+      onOpenChange={vi.fn()}
+      tab={tab}
+      title={tab}
+      showIndex={false}
+      onTabChange={vi.fn()}
+    >
+      <span>Content</span>
+    </SettingsModal>,
+  );
+  expect(screen.getByRole("heading", { name: tab }).className).toContain("text-2xl");
+});

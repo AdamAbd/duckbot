@@ -1,8 +1,9 @@
-import { Check, ChevronDown, X } from "lucide-react-native";
+import { Check, ChevronDown, Search, X } from "lucide-react-native";
 import * as React from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { AnchorContent, AnchorRoot, useAnchor, type AnchorContentProps } from "../../lib/rn-popover";
 import { COLOR, Text, call, isInvalid, cn, createBox, textChildren, type BoxProps } from "../../lib/rn";
+import { Drawer, DrawerContent, DrawerTitle } from "./drawer.native";
 import { FieldInput, FieldTarget, fieldFace } from "./field-target.native";
 
 interface ComboState {
@@ -114,12 +115,14 @@ function ComboboxInput({
         collapsable={false}
         className={cn(
           "h-10 flex-row items-center rounded-surface border border-input bg-card pl-2.5 pr-1",
-          anchor.open && "border-ring",
+          inContent && "rounded-full bg-track",
+          anchor.open && !inContent && "border-ring",
           invalid && "border-destructive",
           disabled && "opacity-50",
           fieldFace(className),
         )}
       >
+        {inContent ? <Search size={16} color={COLOR.mutedForeground} /> : null}
         <FieldInput
           editable={!disabled}
           value={anchor.open ? ctx.query : current || ctx.query}
@@ -132,7 +135,7 @@ function ComboboxInput({
             if (!anchor.open) anchor.setOpen(true);
           }}
           hitSlop={5}
-          className="h-full flex-1 py-0 font-sans text-[14px] text-foreground"
+          className={cn("h-full flex-1 py-0 font-sans text-[14px] text-foreground", inContent && "pl-2")}
         />
         {showTrigger ? (
           <Pressable
@@ -177,6 +180,23 @@ function ComboboxValue({ children, placeholder }: BoxProps & { placeholder?: str
 }
 
 function ComboboxContent({ className, children, ...props }: AnchorContentProps) {
+  const anchor = useAnchor();
+  const title = props["drawerTitle"];
+  if (typeof title === "string") {
+    const parts = React.Children.toArray(children);
+    const search = parts.find((part) => React.isValidElement(part) && part.type === ComboboxInput);
+    return (
+      <Drawer open={anchor.open} onOpenChange={anchor.setOpen}>
+        <DrawerContent className="px-4">
+          <DrawerTitle className="pt-4 pb-2 font-semibold">{title}</DrawerTitle>
+          <InContentContext.Provider value>
+            <View className="max-h-72 shrink">{parts.filter((part) => part !== search)}</View>
+            <View className="py-3">{search}</View>
+          </InContentContext.Provider>
+        </DrawerContent>
+      </Drawer>
+    );
+  }
   return (
     <AnchorContent
       align="start"

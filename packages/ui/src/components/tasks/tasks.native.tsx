@@ -12,7 +12,7 @@ import { Icon, Text, cn } from "../../lib/rn";
 import { DuckAvatar } from "../brand/duck-avatar.native";
 import { ListCard } from "../list/list.native";
 import { ActionDialog } from "../page/action-dialog.native";
-import { RightPanel, TabBarSpace } from "../shell/app-shell.native";
+import { RightPanel } from "../shell/app-shell.native";
 import { Badge } from "../ui/badge.native";
 import { Button } from "../ui/button.native";
 import { CountBadge } from "../ui/count-badge.native";
@@ -170,7 +170,6 @@ export function TaskBoard({ children, column = 0, onColumnChange }: TaskBoardPro
             <ScrollView nestedScrollEnabled contentContainerClassName="gap-4 px-4 pt-1 pb-4">
               {page}
               {total > 1 ? <Text className="text-muted-foreground">Swipe to see another column.</Text> : null}
-              <TabBarSpace />
             </ScrollView>
           </View>
         ))}

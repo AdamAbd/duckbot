@@ -564,6 +564,17 @@ describe("Models of one provider", () => {
   const search = (value: string) =>
     fireEvent.change(screen.getByRole("searchbox", { name: "Search models" }), { target: { value } });
 
+  it("keeps Refresh in the header and Key above the model filters on a phone", async () => {
+    width.phone = true;
+    open("&provider=openai", { vendors });
+    const filter = await screen.findByRole("tab", { name: "All 7" });
+    const key = screen.getByText("Key");
+    const refresh = screen.getByRole("button", { name: "Refresh models" });
+    expect(refresh.compareDocumentPosition(key) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(key.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "OpenAI key options" })).toHaveLength(1);
+  });
+
   it("are in groups by type, with `Chat` open and without `Realtime`", async () => {
     open("&provider=openai", { vendors });
     await screen.findByRole("tab", { name: "All 7" });

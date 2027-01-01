@@ -7,7 +7,6 @@ import { DuckAvatar, DuckAvatarPair } from "../brand/duck-avatar.native";
 import { Input } from "../ui/input.native";
 import { Button } from "../ui/button.native";
 import { CountBadge } from "../ui/count-badge.native";
-import { TabBarSpace } from "./app-shell.native";
 import {
   unreadLabel,
   type AppSidebarProps,
@@ -145,7 +144,6 @@ export function AppSidebar({ pinned = [], recent = [], searching = false, onClos
         ) : null}
         <RowSection label="Pinned" rows={tops} />
         <RowSection label="Recent" rows={others} />
-        <TabBarSpace />
       </ScrollView>
     </View>
   );

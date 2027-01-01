@@ -2,7 +2,7 @@ import { View } from "react-native";
 import { cn, createBox, createText, type BoxProps } from "../../lib/rn";
 
 const Empty = createBox("w-full min-w-0 flex-1 items-center justify-center gap-4 rounded-surface p-6");
-const EmptyHeader = createBox("max-w-sm items-center gap-2");
+const EmptyHeader = createBox("max-w-sm items-center gap-0.5");
 function EmptyMedia({
   className,
   variant = "default",
@@ -22,7 +22,7 @@ function EmptyMedia({
   );
 }
 const EmptyTitle = createText("text-center text-sm font-medium");
-const EmptyDescription = createText("text-center text-sm leading-relaxed text-muted-foreground");
+const EmptyDescription = createText("text-center text-sm text-muted-foreground");
 const EmptyContent = createBox("w-full max-w-sm min-w-0 items-center gap-2.5");
 
 export { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyContent, EmptyMedia };
