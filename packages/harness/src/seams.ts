@@ -1,4 +1,5 @@
 import type { CodingAgent, IncomingEmail, TriggerEventInput } from "@duckbot/domain";
+import type { SurfaceKind } from "./team/surface";
 
 /**
  * Seams for the Proactivity component (Routines, Triggers, Heartbeat, Dreaming, Desk). The
@@ -23,7 +24,7 @@ export interface BackgroundRunRequest {
    * message in `threadId`, the extra system prompt is added, and progress goes back to the caller.
    */
   surface?: {
-    kind: "delegation" | "group" | "channel" | "email";
+    kind: SurfaceKind;
     targetId: string;
     systemPrompt: string;
     meta: Record<string, unknown>;

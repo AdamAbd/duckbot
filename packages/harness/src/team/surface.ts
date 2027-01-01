@@ -21,11 +21,12 @@ import { reactionNote } from "../turn/reactions";
 import type { StoredReaction } from "./surface-reactions";
 
 /**
- * Surface Runs (M5, M6): a Bot works for a Surface other than its own 1:1 chat. Three kinds:
+ * Surface Runs (M5, M6): a Bot works for a Surface other than its own 1:1 chat.
  *
  * - `delegation`: another Bot handed work over (`delegate_task`, `message_bot`).
  * - `group`: a reply in a Group (`GroupDO`).
  * - `channel`: a reply in a Channel Thread, or a Channel Trigger (`ChannelDO`).
+ * - `messaging`: an external message in its own thread. Its Run counts as a Trigger.
  * - `email` (M8): an inbound email from an allowed sender (Worker `email()` handler). Its card and its answer show
  *   in the 1:1 chat, but the Run reads only its own emails.
  *
@@ -35,12 +36,12 @@ import type { StoredReaction } from "./surface-reactions";
  * `SurfaceRunEvent`s. Durable Object names come from session-resolved ids only.
  */
 
-export type SurfaceKind = "delegation" | "group" | "channel" | "email";
+export type SurfaceKind = "delegation" | "group" | "channel" | "email" | "messaging";
 
 export interface StartSurfaceRunInput {
   kind: SurfaceKind;
   /**
-   * Run id chosen by the caller, so it can record the work before the Run starts. An `email` Run with the same
+   * Run id chosen by the caller, so it can record the work before the Run starts. A messaging Run with the same
    * id starts one time only.
    */
   runId?: string;
@@ -64,7 +65,7 @@ export interface StartSurfaceRunInput {
 export interface StartSurfaceRunResult {
   status: "started" | "run-limit" | "paused";
   runId: string;
-  /** An earlier delivery of the same email started this Run. This call started nothing. */
+  /** An earlier delivery of the same message started this Run. This call started nothing. */
   repeated?: true;
 }
 

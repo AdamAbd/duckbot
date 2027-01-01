@@ -530,7 +530,7 @@ export const delegatedApprovals = sqliteTable("delegated_approvals", {
  */
 export const surfaceRuns = sqliteTable("surface_runs", {
   rootRunId: text("root_run_id").primaryKey(),
-  kind: text("kind", { enum: ["delegation", "group", "channel", "email"] }).notNull(),
+  kind: text("kind", { enum: ["delegation", "group", "channel", "email", "messaging"] }).notNull(),
   /** Delegation id, Group id, or Channel id. */
   targetId: text("target_id").notNull(),
   /** JSON: Channel `threadId`, delegation chain, and so on. */

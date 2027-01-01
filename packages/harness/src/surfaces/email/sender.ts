@@ -1,3 +1,4 @@
+import { TemporaryRefusal } from "../messaging";
 import { EMAIL_DAILY_LIMIT_CODE, secondsUntilUtcMidnight } from "@duckbot/domain";
 
 /**
@@ -85,6 +86,10 @@ export function resendSender(opts: { apiKey: string; baseUrl?: string; fetch?: t
       const body = (await res.json().catch(() => ({}))) as { name?: string };
       if (res.status === 429 && /daily/i.test(body.name ?? "")) {
         throw new EmailSendError(EMAIL_DAILY_LIMIT_CODE, "Daily email limit reached");
+      }
+      if (res.status === 429 && body.name === "rate_limit_exceeded") {
+        const seconds = Number(res.headers.get("retry-after"));
+        throw new TemporaryRefusal(Number.isFinite(seconds) ? seconds * 1000 : 0);
       }
       throw new EmailSendError(`RESEND_${res.status}`, "The email service refused the email");
     },
