@@ -54,7 +54,7 @@ export function CopyRow({ bot, open }: { bot: Bot; open: () => void }) {
           }}
           title={"Update " + bot.name + "?"}
           description={
-            bot.makerName
+            bot.makerName && !bot.readyId
               ? `${bot.makerName.split(/\s+/)[0]} changed ${changes} ${changes === 1 ? "thing" : "things"}. Your chats and Memory stay.`
               : "Your chats, Memory and Policy stay the same."
           }
@@ -74,6 +74,9 @@ export function CopyRow({ bot, open }: { bot: Bot; open: () => void }) {
           }}
           secondaryAction={{ label: "Not now", disabled: accept.isPending, onAction: close }}
         >
+          {review.changes ? (
+            <Text className="block whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{review.changes}</Text>
+          ) : null}
           <ListCard>
             {review.instructions !== null ? (
               <Box>

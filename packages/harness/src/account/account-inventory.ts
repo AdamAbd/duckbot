@@ -43,6 +43,7 @@ export const D1_PLACES: Record<string, D1Place> = {
   reports: own,
   skills: own,
   admin_skill_events: own,
+  admin_bot_counts: own,
   admin_features: own,
   admin_apps: own,
   catalog_settings: { stays: "The service owns the catalog settings." },
