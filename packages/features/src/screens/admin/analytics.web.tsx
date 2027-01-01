@@ -471,8 +471,15 @@ export function Analytics({ users, features, health }: { users: boolean; feature
               <Chart users={users} data={data} />
               {users ? (
                 <Returns cohorts={data.cohorts} />
-              ) : data.topSkills?.length ? (
-                <Ranking title="Most added Skills" note="Users who added each Skill" rows={data.topSkills} />
+              ) : data.topSkills?.length || data.topBots?.length ? (
+                <div className="grid gap-3 lg:grid-cols-2">
+                  {data.topBots?.length ? (
+                    <Ranking title="Most added Bots" note="Users who added each Bot" rows={data.topBots} />
+                  ) : null}
+                  {data.topSkills?.length ? (
+                    <Ranking title="Most added Skills" note="Users who added each Skill" rows={data.topSkills} />
+                  ) : null}
+                </div>
               ) : null}
             </>
           )}

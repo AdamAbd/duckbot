@@ -154,18 +154,18 @@ export async function addCopy(userId: string, id: string, input: RouteBody<"addC
 const conflict = () => apiError("conflict", "Could not add this Bot. Check the latest version and try again.");
 
 export async function addReadyBot(userId: string, input: RouteBody<"addReadyBot">) {
-  const snapshot = await readyForCopy(input.id, input.version);
-  if (!snapshot) return conflict();
+  const ready = await readyForCopy(input.id, input.version);
+  if (!ready) return conflict();
   // The previous copy is the confirmation and the retry key. Two requests for it share one result.
   const prefix = "ready:" + input.id + ":";
   const previous = sql`(SELECT id FROM bots WHERE user_id=${userId} AND deleting_at IS NULL
     AND copy_of LIKE ${prefix + "%"} ORDER BY created_at DESC, rowid DESC LIMIT 1)`;
-  const current = sql`(SELECT max(version) FROM ready_bots WHERE id=${input.id} AND publication IS NOT NULL)`;
+  const current = sql`(SELECT version FROM live_ready_bots WHERE id=${input.id})`;
   return createCopy(
     userId,
     prefix + (input.after ?? ""),
     input.name,
-    snapshot,
+    ready.snapshot,
     sql`${current} = ${input.version} AND ${previous} IS ${input.after ?? null}`,
     input,
   );
@@ -239,6 +239,16 @@ async function createCopy(
   return ready || (await liveShare(id).get()) ? conflict() : closed();
 }
 
+async function updateSource(id: string) {
+  if (id.startsWith("ready:")) {
+    const ready = await readyForCopy(id.split(":")[1]!);
+    // The review token covers the release notes as well as the fixed snapshot.
+    return ready && { source: ready.snapshot, changes: ready.changes, version: versionOf(JSON.stringify(ready)) };
+  }
+  const row = await liveShare(id).get();
+  return row && { source: SharedBot.parse(JSON.parse(row.snapshot)), version: versionOf(row.snapshot) };
+}
+
 /** Resolve the source through the signed-in User's copy. The caller cannot provide a snapshot or a link. */
 export async function copyUpdate(userId: string, slug: string, input: RouteBody<"copyUpdate">) {
   const copy = await db
@@ -247,15 +257,14 @@ export async function copyUpdate(userId: string, slug: string, input: RouteBody<
     .where(and(eq(bots.userId, userId), eq(bots.slug, slug), isNull(bots.deletingAt)))
     .get();
   if (!copy?.source) return closed();
-  const row = await liveShare(copy.source).get();
+  const row = await updateSource(copy.source);
   if (!row) return input.action === "preview" ? noStore(json(null)) : closed();
-  const version = versionOf(row.snapshot);
+  const { version, source } = row;
   if (input.action === "accept" && input.version !== version) return apiError("conflict", "Review the new version.");
-  const source = SharedBot.parse(JSON.parse(row.snapshot));
   const stub = await botStub(userId, copy.id);
   const changes = await stub.copyUpdate(
     { instructions: source.instructions, skills: source.skills, routines: source.routines, apps: source.apps ?? [] },
     input.action === "accept" ? { edited: input.edited } : undefined,
   );
-  return noStore(json(changes ? { ...changes, version } : null));
+  return noStore(json(changes ? { ...changes, version, ...("changes" in row ? { changes: row.changes } : {}) } : null));
 }

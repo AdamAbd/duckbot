@@ -35,3 +35,17 @@ export function seedReadyBots(state: string) {
     return id;
   });
 }
+
+export function seedReadyUpdate(state: string, id: string, version: number) {
+  changeD1(
+    state,
+    `INSERT INTO ready_bots(revision,id,version,draft,publication)
+    SELECT ?,id,?,draft,json_set(publication,'$.changes',?,'$.snapshot.instructions',?,'$.snapshot.apps[#]','github')
+    FROM ready_bots WHERE id=? AND version=1`,
+    crypto.randomUUID(),
+    String(version),
+    version === 3 ? "Checks the invoice date first." : "Checks invoices.",
+    "Read the invoice date before you draft a reply.",
+    id,
+  );
+}

@@ -137,6 +137,16 @@ export async function adminAnalytics(db: D1Database, period: 7 | 30 | 90, now = 
     db
       .prepare("SELECT service,duration FROM admin_health WHERE measured_at BETWEEN ? AND ? AND duration>=0")
       .bind(now - 86400000, now),
+    db
+      .prepare(`WITH ranked AS (
+      SELECT catalog_id,count(*) AS count FROM admin_bot_counts
+      WHERE added BETWEEN ? AND ? GROUP BY catalog_id
+    )
+    SELECT json_extract(b.publication,'$.snapshot.name') AS label,r.count
+    FROM ranked r JOIN ready_bots b ON b.id=r.catalog_id
+    WHERE b.version=(SELECT max(version) FROM ready_bots WHERE id=r.catalog_id AND publication IS NOT NULL)
+    ORDER BY r.count DESC,label LIMIT 5`)
+      .bind(start, end),
   ]);
   const current = results[0]!.results[0] as Summary;
   const previous = results[1]!.results[0] as Summary;
@@ -182,6 +192,7 @@ export async function adminAnalytics(db: D1Database, period: 7 | 30 | 90, now = 
       const app = APP_CATALOG.find((item) => item.toolkit === row.toolkit);
       return app ? [{ label: app.name, count: row.count }] : [];
     }),
+    topBots: results[11]!.results as Report["topBots"],
     topSkills: results[8]!.results as Report["topSkills"],
     previous,
     activitySince,
