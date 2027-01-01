@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import { Button, PLATFORM, type ActionProps } from "@duckbot/ui";
 import { useHeaderAction } from "../header";
 
 interface DetailActionProps extends ActionProps {
   accessibleName?: string;
+  headerMenu?: ReactNode;
 }
 
 /** Keep the primary App or Skill action in reach when the User scrolls. */

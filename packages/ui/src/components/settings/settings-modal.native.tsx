@@ -67,6 +67,7 @@ export function SettingsModal({
   pageKey = tab,
   onBack,
   action,
+  headerMenu,
   actionVariant,
   children,
   bottomBar,
@@ -75,6 +76,7 @@ export function SettingsModal({
   onLogOut,
 }: SettingsModalProps) {
   const insets = useSafeAreaInsets();
+  const lead = tab === "apps" && narrowTitle === "below" && !!description;
   // A link to a page other than the default Account (`?settings=computers`) opens that page.
   const [localPage, setPage] = React.useState(tab !== "account");
   React.useEffect(() => {
@@ -138,7 +140,9 @@ export function SettingsModal({
               {page ? (title ?? currentTab(groups, tab)?.label ?? "Settings") : searchPage ? "Search" : "Settings"}
             </Text>
           )}
-          {page && action ? (
+          {page && headerMenu ? (
+            headerMenu
+          ) : page && action ? (
             <Button
               variant={actionVariant === "icon" ? "outline" : (actionVariant ?? "outline")}
               size={actionVariant === "icon" ? "icon" : "sm"}
@@ -162,7 +166,10 @@ export function SettingsModal({
           )}
         </View>
         {page && narrowTitle === "below" ? (
-          <Text role="heading" className="px-4 pt-2 pb-4 text-2xl font-semibold">
+          <Text
+            role="heading"
+            className={lead ? "px-4 pt-2 text-2xl font-semibold" : "px-4 pt-2 pb-4 text-2xl font-semibold"}
+          >
             {title ?? currentTab(groups, tab)?.label}
           </Text>
         ) : null}
@@ -174,7 +181,7 @@ export function SettingsModal({
           <ScrollView
             key={page ? pageKey : searchPage ? "search" : "index"}
             className="min-h-0 flex-1"
-            contentContainerClassName="flex-col gap-6 px-4 pt-2 pb-6"
+            contentContainerClassName={lead ? "flex-col gap-6 px-4 pt-1 pb-6" : "flex-col gap-6 px-4 pt-2 pb-6"}
             keyboardShouldPersistTaps="handled"
           >
             {page ? (

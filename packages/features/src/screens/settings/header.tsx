@@ -9,6 +9,8 @@ export interface PageHeaderAction extends ActionProps {
   variant?: "outline" | "default" | "icon";
   /** Small pictures before the label. Keep the same node between renders (`useMemo`). */
   media?: ReactNode;
+  /** A stable menu next to Back when the action is below the page. */
+  headerMenu?: ReactNode;
 }
 
 type SetAction = (action: PageHeaderAction | null) => void;
@@ -27,6 +29,7 @@ export function useHeaderAction(action: PageHeaderAction | null): void {
   const accessibleName = action?.accessibleName;
   const disabled = action?.disabled;
   const variant = action?.variant;
+  const headerMenu = action?.headerMenu;
   const media = action?.media;
   const loading = action?.loading;
   const loadingLabel = action?.loadingLabel;
@@ -37,8 +40,10 @@ export function useHeaderAction(action: PageHeaderAction | null): void {
   const onAction = useCallback(() => latest.current?.(), []);
   useEffect(() => {
     set(
-      label ? { label, narrowBottom, accessibleName, disabled, variant, media, loading, loadingLabel, onAction } : null,
+      label
+        ? { label, narrowBottom, accessibleName, disabled, variant, media, headerMenu, loading, loadingLabel, onAction }
+        : null,
     );
-  }, [set, label, narrowBottom, accessibleName, disabled, variant, media, loading, loadingLabel, onAction]);
+  }, [set, label, narrowBottom, accessibleName, disabled, variant, media, headerMenu, loading, loadingLabel, onAction]);
   useEffect(() => () => set(null), [set]);
 }

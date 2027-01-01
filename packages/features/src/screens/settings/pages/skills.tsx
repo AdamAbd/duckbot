@@ -77,7 +77,7 @@ import {
   Ellipsis,
   TriangleAlert,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { botCharacter } from "../../bots/contacts";
 import { BrowseSkills, SkillCounts, InstalledSkillCounts } from "./skill-catalog";
 import { SkillSafety, failedCheck } from "./skill-safety";
@@ -548,6 +548,32 @@ export function SkillPage({
   const start = useStartReview(onReview);
   const remove = useRemoveSkill();
   const [removing, setRemoving] = useState(false);
+  const native = (PLATFORM as string) === "native";
+  const skillName = skill?.name;
+  const menu = useMemo(
+    () => (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              {...(native
+                ? { variant: "outline" as const, size: "icon" as const, roundIcon: true }
+                : { variant: "ghost" as const, size: "icon-sm" as const })}
+              aria-label={`${skillName} options`}
+            >
+              <Icon as={Ellipsis} />
+            </Button>
+          }
+        />
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>
+            Remove
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ),
+    [native, skillName],
+  );
   const manifest = skill?.files.find((f) => isManifest(f.path));
   const text = useSkillFile(slug, skill?.installedAt ?? "", manifest?.path ?? "", { enabled: !!manifest }).data
     ?.content;
@@ -582,21 +608,13 @@ export function SkillPage({
         action={
           skill.stopReason ? null : (
             <Box className="flex flex-row items-center gap-2">
-              <DetailAction label="Try in chat" disabled={!bot} onAction={() => openChat()} />
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button variant="ghost" size="icon-sm" aria-label={`${skill.name} options`}>
-                      <Icon as={Ellipsis} />
-                    </Button>
-                  }
-                />
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>
-                    Remove
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <DetailAction
+                headerMenu={native ? menu : null}
+                label="Try in chat"
+                disabled={!bot}
+                onAction={() => openChat()}
+              />
+              {!native ? menu : null}
             </Box>
           )
         }

@@ -475,6 +475,7 @@ it("keeps Connect below the App information", async () => {
   });
   const section = await screen.findByText("What it can do");
   const button = await screen.findByRole("button", { name: "Connect Gmail" });
+  expect(screen.queryByRole("heading", { name: "Apps" })).toBeNull();
   expect(section.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
@@ -500,5 +501,94 @@ it("keeps Try in chat below the installed Skill", async () => {
   });
   const section = await screen.findByText("What it can do");
   const button = await screen.findByRole("button", { name: "Try in chat" });
+  const prompt = await screen.findByRole("button", { name: "/report" });
+  expect(prompt.className).toContain("min-h-13");
+  const options = screen.getByRole("button", { name: "Report options" });
+  expect(
+    options.compareDocumentPosition(screen.getByRole("heading", { name: "Report" })) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect(section.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("puts the first four Skill topics in two rows on a phone", async () => {
+  openApp("/desk?settings=skills", {
+    listSkills: async () => [],
+    call: async () => [
+      {
+        id: "one",
+        slug: "review",
+        name: "Review",
+        publisher: "acme",
+        topic: "Writing",
+        description: "Read a draft.",
+        installs: 10,
+      },
+    ],
+  });
+  const first = (await screen.findByText("Official")).closest("button")!;
+  expect(first.parentElement?.children).toHaveLength(2);
+  expect(first.parentElement?.textContent).toContain("Writing");
+  expect(first.parentElement?.nextElementSibling?.textContent).toContain("All topics");
+});
+
+it("identifies the selected account above Rename and Disconnect", async () => {
+  const app = { toolkit: "gmail", name: "Gmail", description: "Email", connected: true, category: "email" };
+  const accounts = ["Work", "Personal"].map((name) => ({
+    id: name,
+    name,
+    identity: name + "@example.com",
+    status: "connected",
+    connectedAt: NOW,
+    onForBots: true,
+  }));
+  openApp("/desk?settings=apps&app=gmail", {
+    listApps: async () => ({
+      configured: true,
+      catalog: [app],
+      connections: [{ ...app, status: "connected", accounts }],
+    }),
+    getApp: async () => ({ ...app, tools: null }),
+    getBotSettings: async () => ({ disabledApps: [], disabledAppAccounts: [] }),
+  });
+  const accountsTitle = await screen.findByText("Accounts");
+  const botsTitle = await screen.findByText("Bots that can use it");
+  expect(accountsTitle.compareDocumentPosition(botsTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    botsTitle.compareDocumentPosition(screen.getByText("What it can do")) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Personal options" }));
+  expect(await screen.findByRole("heading", { name: "Personal" })).toBeTruthy();
+  expect(screen.getAllByText("Personal@example.com")).toHaveLength(2);
+  expect(screen.getByText("Rename")).toBeTruthy();
+  expect(screen.getByText("Disconnect")).toBeTruthy();
+});
+
+it("keeps the custom MCP action after the fields", async () => {
+  openApp("/desk?settings=apps&add=mcp", { listSecrets: async () => [] });
+  const field = await screen.findByText("Server URL");
+  const button = await screen.findByRole("button", { name: "Connect" });
+  expect(field.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Add custom MCP" }).className).toContain("text-2xl");
+});
+
+it("reserves height for the Vault error above Retry", async () => {
+  openApp("/desk?settings=vault", {
+    listSecrets: async () => {
+      throw new Error("Offline");
+    },
+    getVaultStatus: async () => ({ defaultBackend: "built-in", infisical: null }),
+  });
+  const title = await screen.findByText("Could not load this page");
+  expect(title.parentElement?.parentElement?.parentElement?.className).toContain("flex-1");
+});
+
+it("distinguishes Disconnect from the MCP server description", async () => {
+  openApp("/desk?settings=apps&mcp=m1", {
+    listApps: async () => ({ configured: false, catalog: [], connections: [] }),
+    listMcpServers: async () => [
+      { id: "m1", name: "Acme CRM", url: "https://acme.test/mcp", status: "connected", tools: [] },
+    ],
+  });
+  const disconnect = await screen.findByRole("button", { name: "Disconnect" });
+  expect(disconnect.getAttribute("data-variant")).toBe("outline");
 });

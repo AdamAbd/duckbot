@@ -116,6 +116,7 @@ function OpenSettings({
   const { logOut, question } = useLogOut(signedOut);
   const place = useMemo(settingsParamNames, []);
   const providerDetail = platform !== "web" && tab.id === "models" && page.when?.["provider"];
+  const mcpPage = platform === "mobile" && tab.id === "apps" && (page.when?.["mcp"] || page.when?.["add"] === "mcp");
   const appDetail = platform === "mobile" && tab.id === "apps" && page.when?.["app"];
   const largeTitle = platform === "web" && (tab.id === "account" || tab.id === "general");
   const bottomAction =
@@ -149,8 +150,18 @@ function OpenSettings({
         }}
         tab={tab.id}
         onTabChange={(id) => (id === "admin" ? nav.navigate("/admin") : open({}, { tab: id }))}
-        title={text(page.title, params)}
-        narrowTitle={providerDetail || appDetail ? "content" : (page.narrowTitle ?? (largeTitle ? "below" : undefined))}
+        title={
+          platform === "mobile" && tab.id === "apps" && page.fill && page.when?.["show"] === "connected"
+            ? "Connected apps"
+            : text(page.title, params)
+        }
+        narrowTitle={
+          mcpPage
+            ? "below"
+            : providerDetail || appDetail
+              ? "content"
+              : (page.narrowTitle ?? (largeTitle ? "below" : undefined))
+        }
         description={providerDetail ? undefined : text(page.description, params)}
         pageKey={`${tab.id}/${tab.pages.indexOf(page)}`}
         onBack={
@@ -158,6 +169,7 @@ function OpenSettings({
             ? undefined
             : () => open((typeof page.back === "function" ? page.back(params) : page.back) ?? {})
         }
+        headerMenu={bottomAction?.headerMenu}
         action={bottomAction ? undefined : (action ?? undefined)}
         actionVariant={platform === "web" && tab.id === "usage" ? "icon" : action?.variant}
         bottomBar={

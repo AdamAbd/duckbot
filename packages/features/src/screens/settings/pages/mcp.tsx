@@ -125,6 +125,7 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
   }, [form, waiting]);
   useHeaderAction({
     label: "Connect",
+    narrowBottom: platform.kind === "mobile",
     variant: "default",
     disabled: !canSubmit || waiting || clientId.state !== null,
     loading: connecting,
@@ -279,6 +280,7 @@ export function McpReviewPage({
   useHeaderAction(
     server
       ? {
+          narrowBottom: platform.kind === "mobile",
           label: needsConfirm ? "Add" : "Save",
           variant: "default",
           disabled: !needsConfirm && !dirty,
@@ -347,7 +349,12 @@ export function McpReviewPage({
                     Try again
                   </Button>
                 ) : null}
-                <Button variant="ghost" size="sm" loading={disconnect.loading !== null} onClick={askDisconnect}>
+                <Button
+                  variant={platform.kind === "mobile" ? "outline" : "ghost"}
+                  size="sm"
+                  loading={disconnect.loading !== null}
+                  onClick={askDisconnect}
+                >
                   Disconnect
                 </Button>
               </>
