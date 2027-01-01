@@ -328,7 +328,7 @@ export function useResolveApproval(bot: string, { heard }: { heard?: (id: string
       void qc.invalidateQueries({ queryKey: queryKeys.allTasks });
       void qc.invalidateQueries({ queryKey: queryKeys.conversations });
       void qc.invalidateQueries({ queryKey: queryKeys.allDesk });
-      return qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
+      return qc.invalidateQueries({ queryKey: queryKeys.allApprovals(bot) });
     },
   });
 }
@@ -803,7 +803,7 @@ export function useActiveWork(bot: string, store: LiveStore, refreshMs: number) 
     if (before.changes === changes) return;
     seen.current = { changes, statuses };
     refreshLive(qc, { queryKey: queryKeys.work(bot) });
-    if (before.statuses === statuses) refreshLive(qc, { queryKey: ["bots", bot, "memory", "activity"] });
+    if (before.statuses === statuses) refreshLive(qc, { queryKey: queryKeys.allActivity(bot) });
   }, [qc, bot, changes, statuses]);
   return useAuthQuery({
     queryKey: queryKeys.work(bot),
@@ -838,7 +838,7 @@ export function usePauseAll(onDone?: (result: PauseAllResponse) => void) {
     onSuccess: (result) => {
       onDone?.(result);
       return Promise.all([
-        qc.invalidateQueries({ queryKey: ["bots"] }),
+        qc.invalidateQueries({ queryKey: queryKeys.bots }),
         qc.invalidateQueries({ queryKey: queryKeys.computers }),
       ]);
     },
@@ -1127,7 +1127,7 @@ export function usePictureAction(bot: string) {
     // A press that waits for the network must not cost money later.
     networkMode: "always",
     onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ["bots", bot, "turns"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.allTurns(bot) });
       void qc.invalidateQueries({ queryKey: queryKeys.groups });
       void qc.invalidateQueries({ queryKey: queryKeys.channels });
     },
@@ -1532,9 +1532,9 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
   }, [qc, bot, threadId, version]);
   useEffect(() => {
     if (approvalVersion === 0) return;
-    refreshLive(qc, { queryKey: ["bots", bot, "approvals"] });
+    refreshLive(qc, { queryKey: queryKeys.allApprovals(bot) });
     // An event of the Activity Log shows if its Approval still waits.
-    refreshLive(qc, { queryKey: ["bots", bot, "memory", "activity"] });
+    refreshLive(qc, { queryKey: queryKeys.allActivity(bot) });
     // A Task shows the open Approval of the Run that works on it.
     refreshLive(qc, { queryKey: queryKeys.allTasks });
   }, [qc, bot, approvalVersion]);
@@ -1551,7 +1551,7 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     void qc.invalidateQueries({ queryKey: queryKeys.turns(bot, threadId), refetchType: "none" });
     // Bot tools change Routines, Tasks, and Memory during turns.
     refreshLive(qc, { queryKey: ["routines"] });
-    refreshLive(qc, { queryKey: ["bots", bot, "routines"] });
+    refreshLive(qc, { queryKey: queryKeys.botRoutines(bot) });
     refreshLive(qc, { queryKey: queryKeys.allTasks });
     refreshLive(qc, { queryKey: queryKeys.memory(bot) });
   }, [qc, bot, threadId, statuses]);
@@ -1823,7 +1823,7 @@ export function useRunRoutineNow(bot: string) {
     // Not awaited: the dialog closes when the Run started, not when the lists are fresh.
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["routines"] });
-      void qc.invalidateQueries({ queryKey: ["bots", bot, "routines"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.botRoutines(bot) });
     },
   });
 }
@@ -2562,7 +2562,7 @@ export function useDelegationAction(bot: string) {
     // Also after an error: the Handoff can have a new state.
     onSettled: async () => {
       await qc.invalidateQueries({ queryKey: queryKeys.delegations(bot) });
-      await qc.invalidateQueries({ queryKey: ["bots", bot, "turns"] });
+      await qc.invalidateQueries({ queryKey: queryKeys.allTurns(bot) });
     },
   });
 }

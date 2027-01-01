@@ -9,6 +9,7 @@ export const queryKeys = {
   conversations: ["conversations"] as const,
   bot: (bot: string) => ["bots", bot] as const,
   messages: (bot: string, thread = "main") => ["bots", bot, "messages", thread] as const,
+  allApprovals: (bot: string) => ["bots", bot, "approvals"] as const,
   approvals: (bot: string, status?: string) => ["bots", bot, "approvals", status ?? "all"] as const,
   secrets: ["vault", "secrets"] as const,
   secretRequest: (id: string) => ["vault", "requests", id] as const,
@@ -16,6 +17,7 @@ export const queryKeys = {
   modelCatalog: ["settings", "model-catalog"] as const,
   modelFavorites: ["settings", "model-favorites"] as const,
   runTurns: (bot: string, run: string) => ["bots", bot, "turns", "run", run] as const,
+  allTurns: (bot: string) => ["bots", bot, "turns"] as const,
   turns: (bot: string, thread = "main") => ["bots", bot, "turns", thread] as const,
   work: (bot: string) => ["bots", bot, "work"] as const,
   botSettings: (bot: string) => ["bots", bot, "settings"] as const,
@@ -38,9 +40,11 @@ export const queryKeys = {
   proposals: (bot: string, status?: string) => ["bots", bot, "memory", "proposals", status ?? "all"] as const,
   longTerm: (bot: string, q = "") => ["bots", bot, "memory", "long-term", q] as const,
   changelog: (bot: string, run?: string) => ["bots", bot, "memory", "changelog", run ?? "all"] as const,
+  allActivity: (bot: string) => ["bots", bot, "memory", "activity"] as const,
   activity: (bot: string, day?: string, q?: string) =>
     ["bots", bot, "memory", "activity", day ?? "today", q ?? ""] as const,
   routines: (bot?: string, from?: string, to?: string) => ["routines", bot ?? "all", from ?? "", to ?? ""] as const,
+  botRoutines: (bot: string) => ["bots", bot, "routines"] as const,
   routine: (bot: string, id: string) => ["bots", bot, "routines", id] as const,
   runs: (bot: string, routine?: string) => ["bots", bot, "runs", routine ?? "all"] as const,
   tasks: (bot?: string, status?: string, label?: string) =>
