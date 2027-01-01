@@ -414,6 +414,11 @@ export const AdminBot = z.object({
   revision: z.string(),
   version: z.number(),
   live: z.boolean(),
+  off: z.boolean(),
+  added: z.number().default(0),
+  used: z.number().default(0),
+  removed: z.number().default(0),
+  holders: z.number().default(0),
   draft: ReadyDraft,
   test: z
     .object({ at: z.string(), results: z.array(z.object({ answer: z.string(), passed: z.boolean() })) })
@@ -424,6 +429,7 @@ const readyVersion = z.strictObject({ id: z.uuid(), revision: z.uuid() });
 export const ReadyChange = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("create"), draft: ReadyDraft }),
   readyVersion.extend({ action: z.literal("save"), draft: ReadyDraft }),
+  readyVersion.extend({ action: z.literal("off") }),
   readyVersion.extend({ action: z.literal("test") }),
   readyVersion.extend({ action: z.literal("publish"), changes: requiredText(500) }),
 ]);
@@ -484,6 +490,7 @@ export const API = {
     response: z
       .object({
         version: ShareId,
+        changes: z.string().optional(),
         edited: z.boolean(),
         instructions: z.string().nullable(),
         skills: SharedBot.shape.skills,
@@ -660,6 +667,7 @@ export const API = {
       features: z.array(z.object({ label: z.string(), count: z.number() })),
       starts: z.array(z.object({ label: z.string(), count: z.number() })),
       apps: z.array(z.object({ label: z.string(), count: z.number() })),
+      topBots: z.array(z.object({ label: z.string(), count: z.number() })),
       topSkills: z.array(z.object({ label: z.string(), count: z.number() })),
       total: z.number(),
       active: z.number(),

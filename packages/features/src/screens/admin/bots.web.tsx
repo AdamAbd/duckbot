@@ -1,7 +1,7 @@
 import { BotStatus, useTestTime } from "./bot-status.web";
 import { useState } from "react";
 import { type AdminBot, useAdminBots, useChangeReadyBot } from "@duckbot/data";
-import { Button, Card, DuckAvatar, Input, Tabs, TabsList, TabsTrigger } from "@duckbot/ui";
+import { ActionDialog, Button, Card, DuckAvatar, Input, Tabs, TabsList, TabsTrigger } from "@duckbot/ui";
 import { ChevronRight, Plus, Search } from "lucide-react";
 import { useNavigation } from "../../navigation";
 import { BotEditor, BotHeader } from "./bot-editor.web";
@@ -50,11 +50,13 @@ function Results({ bot }: { bot: AdminBot }) {
   );
 }
 
+const live = (bot: AdminBot) => !bot.off && (bot.live || bot.version > 1);
 const columns =
   "grid grid-cols-[1fr_auto_auto] items-center gap-3 md:grid-cols-[1fr_128px_108px_16px] xl:grid-cols-[1fr_80px_120px_88px_128px_108px_16px]";
 export function AdminBots() {
   const nav = useNavigation();
   const catalog = useAdminBots();
+  const change = useChangeReadyBot();
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
   const [, , , id, test] = nav.pathname.split("/");
@@ -65,23 +67,51 @@ export function AdminBots() {
   if (id === "new") return <BotEditor />;
   if (id && !bot) return <p>Bot not found.</p>;
   if (bot) return test ? <Results bot={bot} /> : <BotEditor key={bot.revision} bot={bot} />;
+  const selected = bots.find((b) => b.id === nav.search["off"] && live(b));
   const visible = bots.filter(
     (b) =>
-      (filter === "All" || (filter === "Live" ? b.live || b.version > 1 : !b.live)) &&
+      (filter === "All" || (filter === "Live" ? live(b) : filter === "Off" ? b.off : !b.live)) &&
       (b.draft.name + " " + b.draft.topic).toLowerCase().includes(query.trim().toLowerCase()),
   );
   return (
     <div className="grid gap-6">
+      {selected && (
+        <ActionDialog
+          open
+          wide
+          title={`Turn off ${selected.draft.name}?`}
+          description={
+            selected.holders === 0
+              ? "New Users can’t add it."
+              : selected.holders === 1
+                ? "New Users can’t add it. The User who has it keeps their copy."
+                : `New Users can’t add it. The ${selected.holders} Users who have it keep their copy.`
+          }
+          onOpenChange={(open) => {
+            if (!open) nav.navigate("/admin/bots");
+          }}
+          error={change.error?.message}
+          primaryAction={{
+            label: "Turn off",
+            loading: change.isPending,
+            onAction: () =>
+              change.mutate(
+                { action: "off", id: selected.id, revision: selected.revision },
+                { onSuccess: () => nav.navigate("/admin/bots") },
+              ),
+          }}
+        />
+      )}
       <header>
         <h1 className="text-2xl font-semibold">Bots</h1>
         <p className="mt-0.5 text-muted-foreground">
-          {bots.filter((b) => b.live || b.version > 1).length} live, {bots.filter((b) => !b.live).length} draft
+          {bots.filter(live).length} live, {bots.filter((b) => !b.live).length} draft
         </p>
       </header>
       <div className="flex flex-wrap items-center gap-2">
         <Tabs value={filter} onValueChange={setFilter}>
           <TabsList aria-label="Status" className="h-9!">
-            {["All", "Live", "Drafts"].map((f) => (
+            {["All", "Live", "Drafts", "Off"].map((f) => (
               <TabsTrigger className="h-[30px]! px-3! border-0" key={f} value={f}>
                 {f}
               </TabsTrigger>
@@ -136,20 +166,21 @@ export function AdminBots() {
                   <span className="block text-muted-foreground">{b.draft.topic}</span>
                 </span>
               </span>
-              {["Added", "Used this week", "Removed"].map((label) => (
-                <span key={label} className="hidden text-right text-muted-foreground xl:block">
-                  –
-                </span>
-              ))}
+              <span className="hidden text-right xl:block">{b.version === 1 && !b.live ? "–" : b.added}</span>
+              <span className="hidden text-right xl:block">{b.version === 1 && !b.live ? "–" : b.used}</span>
+              <span className="hidden text-right xl:block">{b.version === 1 && !b.live ? "–" : b.removed}</span>
               <span className="hidden md:block">
                 <BotStatus tone={!b.test ? "idle" : b.test.results.every((r) => r.passed) ? "passed" : "failed"}>
                   {testCount(b)}
                 </BotStatus>
               </span>
-              <BotStatus tone={b.live ? "passed" : b.version > 1 ? "draft" : "idle"}>
-                {b.live ? "Live" : b.version > 1 ? "Draft v" + b.version : "Draft"}
+              <BotStatus tone={b.off ? "idle" : b.live ? "passed" : b.version > 1 ? "draft" : "idle"}>
+                {b.off ? "Off" : b.live ? "Live" : b.version > 1 ? "Draft v" + b.version : "Draft"}
               </BotStatus>
               <ChevronRight size={16} />
+              <span className="col-span-full text-xs text-muted-foreground xl:hidden">
+                Added {b.added} · Used this week {b.used} · Removed {b.removed}
+              </span>
             </button>
           ))}
         </Card>

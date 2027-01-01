@@ -1,5 +1,5 @@
 import {
-  ADVANCED_SLOT_VENDORS,
+  supportsAdvancedModel,
   canonicalModelId,
   effortForModel,
   effortOf,
@@ -159,10 +159,26 @@ export function resolveAdvancedEndpoint(
   config: RouterConfig,
   slot: AdvancedSlot,
   ref: ModelRef,
+  vendorBaseUrl?: string | null,
 ): Omit<ModelEndpoint, "protocol"> {
-  if (!ADVANCED_SLOT_VENDORS[slot].includes(ref.vendor))
-    throw new ModelRoutingError(`No ${slot} endpoint for vendor ${ref.vendor}.`);
-  const { protocol: _, ...endpoint } = resolveModelEndpoint(config, ref, null, slot);
+  if (!supportsAdvancedModel(slot, ref)) throw new ModelRoutingError(`No ${slot} endpoint for vendor ${ref.vendor}.`);
+  const { protocol: _, ...endpoint } = resolveModelEndpoint(config, ref, vendorBaseUrl, slot);
+  if (ref.vendor === "workers-ai") {
+    const base = endpoint.baseURL.replace(/\/v1$/, "");
+    return { ...endpoint, baseURL: `${base}/run/${endpoint.model}` };
+  }
+  if (ref.vendor === "vercel-ai-gateway" && (slot === "speech" || slot === "transcription")) {
+    const base = endpoint.baseURL.replace(/\/v1$/, "");
+    return {
+      ...endpoint,
+      baseURL: `${base}/v4/ai/${slot}-model`,
+      headers: {
+        "ai-model-id": ref.model,
+        "ai-gateway-protocol-version": "0.0.1",
+        [`ai-${slot}-model-specification-version`]: "4",
+      },
+    };
+  }
   return { ...endpoint, model: ref.model };
 }
 

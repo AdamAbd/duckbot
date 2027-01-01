@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { VoiceId, type ModelRef } from "./brain";
+import { supportsAdvancedModel, VoiceId, type ModelRef } from "./brain";
 import { plainMarkdown } from "./markdown";
 
 /** One voice of a Speech Model. */
@@ -8,6 +8,11 @@ export const SpeechVoice = z.object({ id: VoiceId, name: z.string().min(1).max(2
 export type SpeechVoice = z.infer<typeof SpeechVoice>;
 
 const voice = (id: string): SpeechVoice => ({ id, name: id[0]!.toUpperCase() + id.slice(1) });
+// https://developers.cloudflare.com/workers-ai/models/aura-2-en/
+const AURA_SPEAKERS =
+  "amalthea andromeda apollo arcas aries asteria athena atlas aurora callista cora cordelia delia draco electra harmonia helena hera hermes hyperion iris janus juno jupiter luna mars minerva neptune odysseus ophelia orion orpheus pandora phoebe pluto saturn thalia theia vesta zeus".split(
+    " ",
+  );
 const TTS_1 = ["alloy", "ash", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer"];
 const ALL_OPENAI = [...TTS_1, "ballad", "cedar", "marin", "verse"].sort();
 
@@ -16,7 +21,11 @@ const ALL_OPENAI = [...TTS_1, "ballad", "cedar", "marin", "verse"].sort();
  * Checked on 29 December 2026 against https://developers.openai.com/api/docs/guides/text-to-speech
  */
 export function fixedVoices(ref: ModelRef): SpeechVoice[] | null {
-  if (ref.vendor !== "openai") return null;
+  if (ref.vendor === "elevenlabs") return null;
+  if (!supportsAdvancedModel("speech", ref)) return [];
+  if (ref.vendor === "workers-ai") return AURA_SPEAKERS.map(voice);
+  // The English voices of Deepgram include Selene. Cloudflare does not list this speaker.
+  if (ref.vendor === "vercel-ai-gateway") return [...AURA_SPEAKERS, "selene"].sort().map(voice);
   // Each Speech Model of OpenAI has the voices of `tts-1`.
   return (ref.model.startsWith("gpt-4o-mini-tts") ? ALL_OPENAI : TTS_1).map(voice);
 }
@@ -32,11 +41,11 @@ export const MAX_SPEECH_CHARS = 4_000;
 export const SPEECH_CUT_HEADER = "x-duckbot-speech-cut";
 
 /** The end of the last full sentence or line, or of the last word. */
-function endOfPart(text: string): number {
-  const part = text.slice(0, MAX_SPEECH_CHARS);
+function endOfPart(text: string, limit: number): number {
+  const part = text.slice(0, limit);
   const ends = [...part.matchAll(/[.!?…](?=["'”’)\]]*\s)["'”’)\]]*|[。！？]|\n/g)];
   const last = ends.at(-1);
-  if (last && last.index > MAX_SPEECH_CHARS / 2) return last.index + last[0].length;
+  if (last && last.index > limit / 2) return last.index + last[0].length;
   const space = part.lastIndexOf(" ");
   if (space > 0) return space;
   // Never half of an emoji.
@@ -47,7 +56,7 @@ function endOfPart(text: string): number {
  * The words of a reply for a Speech Model: no Markdown, code blocks, or addresses. The label of a link stays.
  * `cut`: the reply is above the limit, and the text stops at the end of a sentence.
  */
-export function speechText(markdown: string): { text: string; cut: boolean } {
+export function speechText(markdown: string, ref?: ModelRef): { text: string; cut: boolean } {
   const text = plainMarkdown(
     markdown
       .replace(/^[ \t>]*(```+|~~~+)[^\n]*\n[\s\S]*?(?:^[ \t>]*\1[`~]*[ \t]*$|(?![\s\S]))/gm, "\n")
@@ -73,6 +82,8 @@ export function speechText(markdown: string): { text: string; cut: boolean } {
     .trim();
   // Only symbols are left, for example after a code block.
   if (!/[\p{L}\p{N}]/u.test(text)) return { text: "", cut: false };
-  if (text.length <= MAX_SPEECH_CHARS) return { text, cut: false };
-  return { text: text.slice(0, endOfPart(text)).trim(), cut: true };
+  // https://developers.deepgram.com/reference/text-to-speech/speak-request
+  const limit = ref?.vendor === "vercel-ai-gateway" && ref.model === "deepgram/aura-2" ? 2000 : MAX_SPEECH_CHARS;
+  if (text.length <= limit) return { text, cut: false };
+  return { text: text.slice(0, endOfPart(text, limit)).trim(), cut: true };
 }

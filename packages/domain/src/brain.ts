@@ -162,9 +162,9 @@ export const UNPROVEN_SLOTS: readonly AdvancedSlot[] = ["decision"];
 /** The vendors that Duck Bot can call for each slot. */
 export const ADVANCED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]> = {
   decision: ["openrouter"],
-  image: ["openai", "google", "openrouter"],
-  speech: ["openai", "elevenlabs"],
-  transcription: ["openai"],
+  image: ["openai", "google", "openrouter", "workers-ai", "vercel-ai-gateway"],
+  speech: ["openai", "elevenlabs", "workers-ai", "vercel-ai-gateway"],
+  transcription: ["openai", "workers-ai", "vercel-ai-gateway"],
 };
 
 /**
@@ -173,8 +173,39 @@ export const ADVANCED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]>
  */
 export const OFFERED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]> = {
   ...ADVANCED_SLOT_VENDORS,
-  speech: ["elevenlabs"],
+  speech: ["elevenlabs", "workers-ai", "vercel-ai-gateway"],
 };
+
+/** Each Workers AI Model has its own input and output schema. Only these adapters exist. */
+const WORKERS_MEDIA: Partial<Record<AdvancedSlot, string>> = {
+  image: "@cf/black-forest-labs/flux-1-schnell",
+  speech: "@cf/deepgram/aura-2-en",
+  transcription: "@cf/openai/whisper-large-v3-turbo",
+};
+
+/** Vercel serves GPT Image through Images and Gemini through Chat Completions. */
+export const VERCEL_CHAT_IMAGE = "google/gemini-3.1-flash-image-preview";
+const VERCEL_MEDIA = new Map<string, AdvancedSlot>([
+  ["openai/gpt-image-2", "image"],
+  [VERCEL_CHAT_IMAGE, "image"],
+  ["deepgram/aura-2", "speech"],
+  ["openai/gpt-transcribe", "transcription"],
+]);
+
+/** An ID from a saved list can lack the type from discovery. */
+export function mediaModelType(ref: ModelRef): AdvancedSlot | undefined {
+  if (ref.vendor === "vercel-ai-gateway") return VERCEL_MEDIA.get(ref.model);
+  if (ref.vendor !== "workers-ai") return undefined;
+  const id = canonicalModelId(ref.vendor, ref.model);
+  return AdvancedSlot.options.find((slot) => WORKERS_MEDIA[slot] === id);
+}
+
+/** Use the same check in the picker, on save and before a paid request. */
+export function supportsAdvancedModel(slot: AdvancedSlot, ref: ModelRef): boolean {
+  if (!ADVANCED_SLOT_VENDORS[slot].includes(ref.vendor)) return false;
+  if (ref.vendor === "workers-ai" || ref.vendor === "vercel-ai-gateway") return mediaModelType(ref) === slot;
+  return true;
+}
 
 export const isAdvancedSlot = (slot: string | undefined): slot is AdvancedSlot => AdvancedSlot.safeParse(slot).success;
 

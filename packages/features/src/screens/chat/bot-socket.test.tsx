@@ -65,6 +65,28 @@ afterEach(() => {
 });
 
 describe("BotSocket", () => {
+  it("pings only after server support and stops when the chat closes", async () => {
+    const s = socket();
+    s.start();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const ws = FakeWebSocket.instances[0]!;
+    vi.useFakeTimers();
+    try {
+      ws.open();
+      ws.push({ type: "CUSTOM", name: "duckbot.hello", value: { activeTurns: [] } });
+      vi.advanceTimersByTime(60_000);
+      expect(ws.sent).toEqual([]);
+      ws.push({ type: "CUSTOM", name: "duckbot.hello", value: { activeTurns: [], presence: true } });
+      vi.advanceTimersByTime(60_000);
+      expect(ws.sent).toEqual(["duckbot.ping", "duckbot.ping"]);
+      s.stop();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      s.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("closes an Android socket that finishes opening after the phone goes to the background", async () => {
     const chat = socket(true);
     chat.start();

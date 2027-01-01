@@ -16,6 +16,7 @@ import {
   slotEffort,
   SPEECH_ONLY_VENDORS,
   supportedEfforts,
+  supportsAdvancedModel,
   supportsFast,
   type AdvancedAssignment,
   type AdvancedSlot,
@@ -211,6 +212,7 @@ export function SlotPicker({
   const found = (searching || favoritesPane ? vendors : vendor ? [vendor] : []).flatMap((v) =>
     pickerModels(v, current, catalog, advanced ?? "chat")
       .filter((id) => {
+        if (advanced && !supportsAdvancedModel(advanced, { vendor: v.vendor, model: id })) return false;
         if (!offers(v.vendor) && id !== current?.model) return false;
         const text = `${id} ${modelLabel(id)} ${v.label}`.toLowerCase();
         return words.every((word) => text.includes(word));
@@ -364,7 +366,10 @@ export function SlotPicker({
                   className={`${line} data-pressed:bg-track ${phone ? "pr-12" : "pr-10"}`}
                 >
                   <Logo app={MODEL_LOGOS[v.vendor] ?? null} name={v.label} />
-                  <Text as="span" className="min-w-0 flex-1 truncate text-left text-sm font-medium">
+                  <Text
+                    as="span"
+                    className={`min-w-0 flex-1 truncate text-left text-sm ${advanced && selected !== key ? "font-normal" : "font-medium"}`}
+                  >
                     {modelLabel(ref.model)}
                   </Text>
                   {note ? (

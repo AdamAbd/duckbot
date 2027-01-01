@@ -244,11 +244,40 @@ Decisions for [#211](https://github.com/AdamAbd/duckbot/issues/211) (28 December
 - When Settings has no Model, a Bot on `Default` shows `Not set`.
 - Each later slot uses the same saved data and the same list. Its ticket adds the slot to `AdvancedSlot` and adds its options, for example a voice, to `AdvancedAssignment`.
 
+### Workers AI Advanced Models
+
+Settings and the Bot Panel offer these enabled Models ([#423](https://github.com/AdamAbd/duckbot/issues/423)).
+Duck Bot uses the [Run API](https://developers.cloudflare.com/api/resources/ai/methods/run/) in the account of the User.
+
+| Slot | Model | Request and result |
+|---|---|---|
+| Image | [FLUX.1 Schnell](https://developers.cloudflare.com/workers-ai/models/flux-1-schnell/) | A prompt gives a Base64 picture in `result.image`. This Model cannot edit a picture. |
+| Speech | [Aura-2 EN](https://developers.cloudflare.com/workers-ai/models/aura-2-en/) | Text and a speaker from the Model schema give MP3 audio. |
+| Transcription | [Whisper Large V3 Turbo](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/) | A [Base64 recording](https://developers.cloudflare.com/workers-ai/guides/tutorials/build-a-workers-ai-whisper-with-chunking/) gives words in `result.text`. |
+
+Other Models can have different schemas. They stay on the provider page until Duck Bot supports them.
+
+### Vercel AI Gateway Advanced Models
+
+The picker offers these enabled Models ([#422](https://github.com/AdamAbd/duckbot/issues/422)).
+The BYOK Key goes directly to Vercel AI Gateway.
+
+| Slot | Model | Request and result |
+|---|---|---|
+| Image | `openai/gpt-image-2` | [Images](https://vercel.com/docs/ai-gateway/modalities/image-generation/openai#image-only-models) makes and edits pictures. Duck Bot reads `data[].b64_json`. |
+| Image | `google/gemini-3.1-flash-image-preview` | [Chat Completions](https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-chat-completions/image-generation) makes pictures. Duck Bot reads the inline picture from `message.images`. |
+| Speech | `deepgram/aura-2` | [Speech](https://vercel.com/docs/ai-gateway/modalities/text-to-speech) returns Base64 MP3 audio. Duck Bot lists the [English voices](https://developers.deepgram.com/docs/tts-models). |
+| Transcription | `openai/gpt-transcribe` | [Transcription](https://vercel.com/docs/ai-gateway/modalities/speech-to-text) takes a Base64 recording and its media type. Duck Bot reads `text`. |
+
+Speech and Transcription use version 4 of the REST API. The Model ID goes in the `ai-model-id` header.
+Duck Bot reads only the first [2,000 characters](https://developers.deepgram.com/reference/text-to-speech/speak-request) with Aura-2 at Vercel.
+Other Models stay out of these pickers. A type in the list alone does not confirm the request format.
+
 ### Rules for the Transcription Model
 
 Decisions for [#213](https://github.com/AdamAbd/duckbot/issues/213) (28 December 2026). The owner can change them.
 
-- OpenAI is the only provider for now. The server refuses a Transcription Model of a different provider.
+- The providers are OpenAI, Workers AI, and Vercel AI Gateway.
 - In a Group, the first Bot that has a Transcription Model and is not paused writes the words. The lead Bot is the first one. In a Channel and a Thread, the order is the order of the members. The call counts in the Usage of that Bot.
 - A paused Bot has no microphone button. Pause also stops a request that is in progress, and the recording stays on the device.
 - OpenAI stops `whisper-1` and the `gpt-4o` transcription models on 2027-02-26. It recommends `gpt-transcribe`, which the catalog already has ([OpenAI](https://developers.openai.com/api/docs/guides/speech-to-text), read on 2026-12-29).
@@ -263,7 +292,7 @@ Decisions for [#213](https://github.com/AdamAbd/duckbot/issues/213) (28 December
 
 Decisions for [#216](https://github.com/AdamAbd/duckbot/issues/216) (29 December 2026). The owner can change them.
 
-- The providers are ElevenLabs and, only for a saved choice, OpenAI. ElevenLabs has its own BYOK Key, and the key goes only to `api.elevenlabs.io`, or through AI Gateway when the server uses it. It has only Speech Models, so onboarding and the chat pickers do not offer it.
+- The providers are Workers AI, Vercel AI Gateway, and ElevenLabs. OpenAI works only for a saved choice. ElevenLabs has its own BYOK Key, and the key goes only to `api.elevenlabs.io`, or through AI Gateway when the server uses it. It has only Speech Models, so onboarding and the chat pickers do not offer it.
 - The voice is part of the choice. Without a saved voice, or when the Model does not have it, the first voice in the list speaks.
 - OpenAI has no voice list, so its voices are in `packages/domain/src/speech.ts`. ElevenLabs gives the voices of the User. A professional voice shows only when the vendor trained it for the Model.
 - When the key cannot read the voice list, a call uses the saved voice. The picker then shows that it cannot load the voices.
@@ -273,13 +302,13 @@ Decisions for [#216](https://github.com/AdamAbd/duckbot/issues/216) (29 December
 - `tts-1` and ElevenLabs send no token count. Their rows in Usage show 0 tokens.
 - Figma does not show the text about the vendor or the long text. It has a button that plays a sample of a voice. This button is not in the code, because each sample costs money.
 - **OpenAI stops all its Speech Models on 2027-01-06.** These are `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`, `gpt-4o-mini-tts-2025-03-20`, and `gpt-4o-mini-tts-2025-12-15`. The replacement `gpt-realtime-2.1-mini` cannot use this API ([OpenAI](https://developers.openai.com/api/docs/deprecations), read again on 2026-12-29).
-- **Owner decision (29 December 2026, [#268](https://github.com/AdamAbd/duckbot/issues/268)):** only ElevenLabs stays. Duck Bot does not use the Realtime API for `Read aloud`.
-  - The picker offers only ElevenLabs. A User with only an OpenAI key reads the reason.
+- **Owner decision (29 December 2026, [#268](https://github.com/AdamAbd/duckbot/issues/268)):** ElevenLabs stays available after OpenAI stops its Speech Models. Duck Bot does not use the Realtime API for `Read aloud`.
+  - The picker offers ElevenLabs, Workers AI, and Vercel AI Gateway. A User with only an OpenAI key reads the reason.
   - The page of the OpenAI provider still lists its Speech Models, as it lists the Speech Models of Google. The picker does not offer them.
   - A saved OpenAI Model stays, for all Bots and for one Bot. Its row and its picker show the date. The server still accepts a new choice of OpenAI, because an earlier app can send it.
   - OpenAI gives no time zone. So Duck Bot sends requests until the end of 6 January 2027 in UTC. On that day, a request can fail with the usual `Try again`.
   - After that day, Duck Bot sends no request to OpenAI. `Read aloud` tells that the Models stopped, and `Choose Model` opens the choice.
-  - Duck Bot has no other vendor for Speech Models, so OpenAI Models at OpenRouter or Vercel AI Gateway are not in the picker.
+  - The picker also excludes OpenAI Speech Models at OpenRouter and Vercel AI Gateway.
   - Figma does not show these texts.
 - **The default voices of ElevenLabs end on 2026-12-31.** So the code has no voice ID of ElevenLabs.
 
@@ -287,7 +316,7 @@ Decisions for [#216](https://github.com/AdamAbd/duckbot/issues/216) (29 December
 
 Decisions for [#220](https://github.com/AdamAbd/duckbot/issues/220) (29 December 2026). The owner decided the limit of 20 MB. The owner can change the other decisions.
 
-- The providers are OpenAI, Google, and OpenRouter. The server refuses an Image Model of a different provider.
+- The providers are OpenAI, Google, OpenRouter, Workers AI, and Vercel AI Gateway.
 - A made picture has a maximum of 20 MB. Duck Bot does not save a larger one, and the chat shows a message. The limit of 5 MB for files that the User attaches does not change.
 - Quality and shape are part of the choice. `Auto` sends no option, so the vendor decides. Duck Bot does not send a saved option that the Model does not have.
 - OpenAI and Google have no list of options, so the options are in `packages/domain/src/pictures.ts`. OpenRouter gives a list for each Model. When this list does not load, Duck Bot sends no request, because the User could pay for a wrong one.

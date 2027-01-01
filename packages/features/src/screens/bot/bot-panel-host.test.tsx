@@ -639,6 +639,28 @@ describe("BotPanelHost · Models", () => {
       expect((await card(/^Decision model/)).textContent).toMatch(/None$/);
     });
 
+    it("overrides Workers AI with Vercel for one Bot and leaves the global Model first", async () => {
+      const cf = { vendor: "workers-ai", model: "@cf/black-forest-labs/flux-1-schnell" } as const;
+      const vercel = { vendor: "vercel-ai-gateway", model: "openai/gpt-image-2" } as const;
+      const { api } = open(
+        {},
+        {
+          getModelSlots: async () => ({ ...defaults, advanced: { image: { model: cf } } }),
+          listVendors: async () => [
+            { ...entry("openai", "Workers AI", cf.model), vendor: cf.vendor },
+            { ...entry("openai", "Vercel AI Gateway", vercel.model), vendor: vercel.vendor },
+          ],
+        },
+      );
+      const picker = await openPicker("Image model");
+      expect(models(picker, "Image model")[0]?.textContent).toBe("DefaultFLUX.1 Schnell");
+      fireEvent.click(picker.getByRole("radio", { name: "Vercel AI Gateway" }));
+      fireEvent.click(picker.getByRole("radio", { name: /GPT Image 2/ }));
+      await waitFor(() =>
+        expect(api.setBotBrain).toHaveBeenLastCalledWith(BOT.slug, { advanced: { image: { model: vercel } } }),
+      );
+    });
+
     it("selects a Model, `None` and `Default` for this Bot only", async () => {
       const { api } = openAdvanced({ main: OPUS });
       const picker = await openPicker(NAME);

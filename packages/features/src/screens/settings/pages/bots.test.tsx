@@ -188,6 +188,7 @@ it.each(["web", "mobile"] as const)("Cancel while checking on %s does not create
 
 it("keeps the reviewed version in the dialog until the User accepts it", async () => {
   const update = {
+    changes: "Checks the invoice date first.",
     version: "a".repeat(64),
     edited: true,
     instructions: "Read the invoice.",
@@ -207,6 +208,7 @@ it("keeps the reviewed version in the dialog until the User accepts it", async (
   });
   fireEvent.click(await screen.findByRole("button", { name: "Update" }));
   const dialog = await screen.findByRole("dialog", { name: "Update Writer?" });
+  expect(within(dialog).getByText("Checks the invoice date first.")).toBeTruthy();
   expect(within(dialog).getByText("Sam changed 4 things. Your chats and Memory stay.")).toBeTruthy();
   expect(within(dialog).getByText("Your own edits are replaced")).toBeTruthy();
   fireEvent.click(within(dialog).getByText("New instructions"));

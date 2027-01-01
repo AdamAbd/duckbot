@@ -83,6 +83,27 @@ describe("resolveModelEndpoint", () => {
     expect(at({ MODEL_BASE_URL: "http://localhost:4014/v1" }).baseURL).toBe("http://localhost:4014/v1");
     expect(() => resolveAdvancedEndpoint({}, "decision", ref)).toThrow(ModelRoutingError);
   });
+  it("checks the Workers AI account and the exact Model before a media request", () => {
+    const model = { vendor: "workers-ai", model: "deepgram/aura-2-en" } as const;
+    const account = "https://api.cloudflare.com/client/v4/accounts/" + "a".repeat(32) + "/ai/v1";
+    expect(() => resolveAdvancedEndpoint({}, "speech", model, "https://example.org/ai/v1")).toThrow(ModelRoutingError);
+    expect(() => resolveAdvancedEndpoint({}, "speech", { ...model, model: "@cf/deepgram/other" }, account)).toThrow(
+      ModelRoutingError,
+    );
+    expect(resolveAdvancedEndpoint({ MODEL_BASE_URL: "http://localhost:4014/v1" }, "speech", model).baseURL).toBe(
+      "http://localhost:4014/run/@cf/deepgram/aura-2-en",
+    );
+  });
+  it("uses the Vercel REST transcription endpoint, including on a local server", () => {
+    const ref = { vendor: "vercel-ai-gateway", model: "openai/gpt-transcribe" } as const;
+    expect(resolveAdvancedEndpoint({}, "transcription", ref).baseURL).toBe(
+      "https://ai-gateway.vercel.sh/v4/ai/transcription-model",
+    );
+    expect(resolveAdvancedEndpoint({ MODEL_BASE_URL: "http://localhost:4014/v1" }, "transcription", ref).baseURL).toBe(
+      "http://localhost:4014/v4/ai/transcription-model",
+    );
+    expect(() => resolveAdvancedEndpoint({}, "speech", { ...ref, model: "openai/tts-1" })).toThrow(ModelRoutingError);
+  });
   it("sends a recording to the path of OpenAI, and to no other vendor", () => {
     const whisper = { vendor: "openai", model: "whisper-1" } as const;
     const at = (config: Parameters<typeof resolveAdvancedEndpoint>[0]) =>

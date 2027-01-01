@@ -5,6 +5,7 @@ import {
   pictureInfo,
   pictureOptionsInUse,
   VENDOR_LABELS,
+  VERCEL_CHAT_IMAGE,
   type ModelRef,
   type ModelStop,
   type ModelVendor,
@@ -78,7 +79,12 @@ export async function pictureModel(
   resolveKey: (url: string) => Promise<string>,
 ): Promise<PictureModel | null> {
   const fixed = fixedPictureOptions(ref);
-  if (fixed) return { ...fixed, makes: true, edits: true };
+  if (fixed)
+    return {
+      ...fixed,
+      makes: true,
+      edits: ref.vendor !== "workers-ai" && !(ref.vendor === "vercel-ai-gateway" && ref.model === VERCEL_CHAT_IMAGE),
+    };
   const { MODEL_BASE_URL } = config;
   const { baseURL } = resolveAdvancedEndpoint(MODEL_BASE_URL ? { MODEL_BASE_URL } : {}, "image", ref);
   const res = await fetch(`${baseURL}/images/models`, {
@@ -150,6 +156,65 @@ const inputOf = (prompt: ImageGenerationOptions["prompt"]) => {
     ),
   };
 };
+
+/** FLUX.1 Schnell takes a prompt and returns a Base64 picture in the REST result. */
+class FluxPictures extends PictureAdapter {
+  readonly name = "workers-ai";
+
+  async generateImages({ prompt, abortSignal }: ImageGenerationOptions<PictureChoice>) {
+    const { text, images } = inputOf(prompt);
+    if (images.length) throw new Error("FLUX.1 Schnell cannot edit a picture");
+    const body = await this.post(
+      this.endpoint.baseURL,
+      { authorization: `Bearer ${this.access.apiKey}` },
+      { prompt: text },
+      abortSignal,
+    );
+    const { result } = z.object({ success: z.literal(true), result: z.object({ image: z.string() }) }).parse(body);
+    return this.answer(result.image, usageOf(0, 0));
+  }
+}
+
+/** Gemini returns inline images on the assistant message. Never fetch an address from a Model. */
+const VercelImageAnswer = z.object({
+  choices: z.array(
+    z.object({
+      message: z.object({
+        images: z.array(
+          z.object({
+            type: z.literal("image_url"),
+            image_url: z.object({ url: z.string() }),
+          }),
+        ),
+      }),
+    }),
+  ),
+  usage: z
+    .object({ prompt_tokens: tokens, completion_tokens: tokens })
+    .catch({ prompt_tokens: 0, completion_tokens: 0 }),
+});
+
+class VercelChatPictures extends PictureAdapter {
+  readonly name = "vercel-ai-gateway";
+
+  async generateImages({ prompt, abortSignal }: ImageGenerationOptions<PictureChoice>) {
+    const { text, images } = inputOf(prompt);
+    if (images.length) throw new Error("This Model only makes new pictures");
+    const body = await this.post(
+      `${this.endpoint.baseURL}/chat/completions`,
+      { authorization: `Bearer ${this.access.apiKey}` },
+      { model: this.model, messages: [{ role: "user", content: text }], modalities: ["text", "image"], stream: false },
+      abortSignal,
+    );
+    const { choices, usage } = VercelImageAnswer.parse(body);
+    const url = choices[0]?.message.images[0]?.image_url.url;
+    const prefix = /^data:image\/(?:png|jpeg|webp);base64,/i.exec(url ?? "");
+    return this.answer(
+      prefix ? url?.slice(prefix[0].length) : undefined,
+      usageOf(usage.prompt_tokens, usage.completion_tokens),
+    );
+  }
+}
 
 const OpenRouterAnswer = z.object({
   data: z.array(z.object({ b64_json: z.string().optional() })).catch([]),
@@ -256,6 +321,9 @@ class GooglePictures extends PictureAdapter {
 const OPENAI_SIZES: Record<string, string> = { "1:1": "1024x1024", "3:2": "1536x1024", "2:3": "1024x1536" };
 
 function requestFor(ref: ModelRef, endpoint: Endpoint, access: Access, { quality, shape }: PictureChoice) {
+  if (ref.vendor === "vercel-ai-gateway" && ref.model === VERCEL_CHAT_IMAGE)
+    return { adapter: new VercelChatPictures(endpoint, access), modelOptions: {} };
+  if (ref.vendor === "workers-ai") return { adapter: new FluxPictures(endpoint, access), modelOptions: {} };
   if (ref.vendor === "openrouter" || ref.vendor === "google") {
     const Adapter = ref.vendor === "google" ? GooglePictures : OpenRouterPictures;
     const adapter: AnyImageAdapter = new Adapter(endpoint, access);

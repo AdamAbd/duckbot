@@ -55,6 +55,26 @@ const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwA
 
 /** The answer of an API that is not a chat. `null`: this path is a chat. */
 function mediaAnswer(pathname: string, body: Json): Response | null {
+  if (pathname.endsWith("/v4/ai/speech-model")) return Response.json({ audio: "SUQz" });
+  if (pathname.endsWith("/v4/ai/transcription-model")) return Response.json({ text: "Hello duck" });
+  if (pathname.endsWith("/chat/completions") && body.model === "google/gemini-3.1-flash-image-preview")
+    return Response.json({
+      choices: [
+        {
+          message: {
+            role: "assistant",
+            images: [{ type: "image_url", image_url: { url: `data:image/png;base64,${PNG}` } }],
+          },
+        },
+      ],
+      usage: { prompt_tokens: 10, completion_tokens: 12 },
+    });
+  if (pathname.endsWith("/run/@cf/black-forest-labs/flux-1-schnell"))
+    return Response.json({ success: true, result: { image: PNG } });
+  if (pathname.endsWith("/run/@cf/openai/whisper-large-v3-turbo"))
+    return Response.json({ success: true, result: { text: "Hello duck" } });
+  if (pathname.endsWith("/run/@cf/deepgram/aura-2-en"))
+    return new Response(new Uint8Array([73, 68, 51]), { headers: { "content-type": "audio/mpeg" } });
   if (/\/(audio\/speech|text-to-speech\/[\w-]+)$/.test(pathname))
     return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "audio/mpeg" } });
   if (pathname.endsWith("/audio/transcriptions")) return Response.json({ text: "Hello duck" });

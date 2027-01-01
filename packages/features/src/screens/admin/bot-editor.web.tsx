@@ -201,6 +201,7 @@ export function BotEditor({ bot }: { bot?: AdminBot }) {
   const dirty = !bot || JSON.stringify(draft) !== JSON.stringify(bot.draft);
   const version = (bot?.version ?? 1) + Number(!!bot?.live);
   const live = version - 1;
+  const holders = bot?.holders === 1 ? "One User has this Bot and" : `The ${bot?.holders ?? 0} Users who have this Bot`;
   const test = dirty ? null : bot?.test;
   const when = useTestTime(test?.at);
   const failed = test?.results.filter((result) => !result.passed).length;
@@ -242,9 +243,25 @@ export function BotEditor({ bot }: { bot?: AdminBot }) {
     <div className="grid gap-6">
       <BotHeader
         title={draft.name || "New Bot"}
-        description={live ? `Version ${live} is live. You edit version ${version}.` : "Draft version 1"}
+        description={
+          bot?.off
+            ? `Off. You edit version ${version}.`
+            : live
+              ? `Version ${live} is live. You edit version ${version}.`
+              : "Draft version 1"
+        }
         back={() => nav.navigate(path)}
       >
+        {bot && live > 0 && !bot.off && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy || dirty}
+            onClick={() => nav.navigate(path + "?off=" + bot.id)}
+          >
+            Turn off
+          </Button>
+        )}
         {dirty && (
           <Button variant="outline" size="sm" disabled={busy} onClick={() => void save(false)}>
             Save
@@ -483,7 +500,11 @@ export function BotEditor({ bot }: { bot?: AdminBot }) {
           wide
           open
           title={`Publish version ${version}?`}
-          description={`New Users get version ${version}. Users who have this Bot keep their copy.`}
+          description={
+            bot.holders
+              ? `New Users get version ${version}. ${holders} can select Update.`
+              : `New Users get version ${version}.`
+          }
           onOpenChange={(open) => {
             if (!open) nav.navigate(current);
           }}

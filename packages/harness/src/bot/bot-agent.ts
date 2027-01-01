@@ -158,6 +158,8 @@ import {
   sessionTags,
   SYNC_EVENTS,
   type ResumeFrameItem,
+  hasLiveChat,
+  trackChat,
 } from "../surfaces/ws-hub";
 import { collectTools } from "../tools";
 import {
@@ -876,7 +878,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       .all()
       .filter((t) => t.origin !== "heartbeat" || t.status === "waiting")
       .map((t) => this.toTurnState(t, false));
-    connection.send(encodeSyncEvent(SYNC_EVENTS.hello, { activeTurns }));
+    trackChat(this.ctx, connection);
+    connection.send(encodeSyncEvent(SYNC_EVENTS.hello, { activeTurns, presence: true }));
   }
 
   override async onMessage(connection: Connection, message: WSMessage): Promise<void> {
@@ -3216,7 +3219,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** True while a Surface shows the chat of this Bot. */
   private chatOpen(): boolean {
-    return [...this.getConnections()].length > 0;
+    return hasLiveChat(this.ctx, this.getConnections());
   }
 
   /** Never throws. Not awaited before the Run continues or closes: chat works when Desk is slow. */
@@ -5013,7 +5016,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         "model_stopped",
         `${VENDOR_LABELS[ref.vendor]} stopped its speech models on ${stop.day}. Choose an ElevenLabs model.`,
       );
-    const endpoint = resolveAdvancedEndpoint(this.env, slot, ref);
+    const base = ref.vendor === "workers-ai" ? (await hub.modelProvider(ref)).baseUrl : null;
+    const endpoint = resolveAdvancedEndpoint(this.env, slot, ref, base);
     const access = await this.vendorAccess(ref.vendor, endpoint.baseURL, new SecretLedger());
     return { ref, vendor: ref.vendor, voice, quality, shape, endpoint, access, stop };
   }
@@ -5037,12 +5041,14 @@ export class BotAgent extends Agent<HarnessEnv> {
       if (!model) throw codedError("conflict", "Select a Transcription Model in Settings first.");
       const timezone = await hub.getTimezone().catch(() => "UTC");
       check();
-      const result = await transcribe(model.endpoint, model.access, audio, mime, signal).catch((error: unknown) => {
-        check();
-        // The error can have the text of the vendor, so only its name goes out of here.
-        logEvent("warn", "transcription.failed", { botId: this.ids.botId, ...errorFields(error) });
-        throw voiceError(model, error, "The Transcription Model did not answer.");
-      });
+      const result = await transcribe(model.ref, model.endpoint, model.access, audio, mime, signal).catch(
+        (error: unknown) => {
+          check();
+          // The error can have the text of the vendor, so only its name goes out of here.
+          logEvent("warn", "transcription.failed", { botId: this.ids.botId, ...errorFields(error) });
+          throw voiceError(model, error, "The Transcription Model did not answer.");
+        },
+      );
       // A Model that counts seconds has no tokens. The Bot still gets its row for the day.
       this.recordUsage(timezone, model.vendor, result.usage?.promptTokens ?? 0, result.usage?.completionTokens ?? 0);
       return { text: result.text };
@@ -5190,7 +5196,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         ]);
         if (!voice) throw codedError("conflict", "Select a voice in Settings first.");
         // Redact first: the text without Markdown can have a different form.
-        const { text, cut } = speechText(redactLikelySecrets(redactSecrets(markdown, this.vaultValues)));
+        const { text, cut } = speechText(redactLikelySecrets(redactSecrets(markdown, this.vaultValues)), model.ref);
         if (!text) throw codedError("bad_request", "This reply has no text to read.");
         check();
         const result = await speak(model.ref, model.endpoint, model.access, text, voice, signal).catch(

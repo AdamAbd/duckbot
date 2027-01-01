@@ -50,12 +50,12 @@ export async function sendTestCall(
     if (status !== "done") throw new Error(`The chat ended with the status ${status}`);
     return;
   }
-  const endpoint = resolveAdvancedEndpoint(config, call, ref);
+  const endpoint = resolveAdvancedEndpoint(config, call, ref, base);
   if (call === "decision") {
     const members = ["a", "b"].map((slug) => ({ slug, name: slug, description: "" }));
     await decideGroupBots(createDecisionAdapter(endpoint, access), "Hi", members, { signal, onUsage });
   } else if (call === "speech") await speak(ref, endpoint, access, "Hi", voice, signal);
-  else if (call === "transcription") await transcribe(endpoint, access, new ArrayBuffer(4), "audio/webm", signal);
+  else if (call === "transcription") await transcribe(ref, endpoint, access, new ArrayBuffer(4), "audio/webm", signal);
   else {
     const job = { prompt: "A duck", signal, onUsage, ...(source ? { source } : {}) };
     await makePicture(ref, endpoint, access, new PictureMemory(), job, async () => {});

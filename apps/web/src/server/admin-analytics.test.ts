@@ -222,3 +222,20 @@ it("counts the first addition across versions and only feature use by active Use
   expect(month.topSkills).toEqual([{ label: "Files", count: 2 }]);
   expect(month.features[0]).toEqual({ label: "Skills", count: 2 });
 });
+
+it("counts a ready-made Bot once per User across copies without exposing private names", async () => {
+  const { d1, binding } = analyticsD1();
+  const db = binding as unknown as D1Database;
+  d1.exec(`INSERT INTO user(id,name,email) VALUES('person','Private','person@example.test');
+    INSERT INTO ready_bots(revision,id,version,draft,publication) VALUES('rev','12345678-1234-4123-8123-123456789012',1,'{}','{"snapshot":{"name":"Reports"}}');
+    INSERT INTO bots(id,user_id,slug,name,role,copy_of) VALUES
+     ('a','person','one','Private','specialist','ready:12345678-1234-4123-8123-123456789012:'),
+     ('b','person','two','Private','specialist','ready:12345678-1234-4123-8123-123456789012:a');
+    UPDATE bots SET last_message_at=unixepoch()*1000 WHERE id='a';
+    DELETE FROM bots WHERE id='a';`);
+  const report = await adminAnalytics(db, 7);
+  expect(report.topBots).toEqual([{ label: "Reports", count: 1 }]);
+  expect(JSON.stringify(report)).not.toMatch(/Private|person/);
+  d1.exec("DELETE FROM user WHERE id='person'");
+  expect((await adminAnalytics(db, 7)).topBots).toEqual([]);
+});

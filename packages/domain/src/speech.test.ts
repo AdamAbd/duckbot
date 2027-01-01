@@ -40,6 +40,11 @@ it("cuts a long reply at the end of a sentence, and never sends more than the li
   expect(() => encodeURIComponent(emoji)).not.toThrow();
 });
 
+it("cuts the Vercel Aura request at the Deepgram REST limit", () => {
+  const ref = { vendor: "vercel-ai-gateway", model: "deepgram/aura-2" } as const;
+  expect(speechText("x".repeat(2001), ref)).toEqual({ text: "x".repeat(2000), cut: true });
+});
+
 it("has the voices of each OpenAI Model, and uses the first one for a voice that the Model does not have", () => {
   const mini = fixedVoices({ vendor: "openai", model: "gpt-4o-mini-tts" })!;
   const tts1 = fixedVoices({ vendor: "openai", model: "tts-1" })!;
