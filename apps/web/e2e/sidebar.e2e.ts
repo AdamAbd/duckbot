@@ -346,22 +346,6 @@ describe("the sidebar", () => {
       const bad = a.js<string[]>(BAD_CONTROLS);
       if (bad.length) found[page.name] = bad;
       if (width !== 768 && width !== 1024) shot(`${page.name}-${width}`);
-      if (SHOTS && (width === 390 || width === 1440) && ["group", "channel", "thread"].includes(page.name)) {
-        a.waitFor(`!!document.querySelector('[data-slot="chat-message"]')`);
-        for (const theme of ["light", "dark"]) {
-          a.js(`document.documentElement.classList.toggle("dark",${theme === "dark"})`);
-          a.js("(async()=>{await new Promise(r=>setTimeout(r,300));return true})()");
-          shot(`${page.name}-${width}-${theme}`);
-        }
-        console.info(
-          "Chat measurements",
-          page.name,
-          width,
-          a.js(
-            `[...document.querySelectorAll('[data-slot="composer"],[data-slot="chat-message"],[data-slot="right-panel"]')].slice(-6).map(e=>[e.dataset.slot,e.offsetWidth,e.offsetHeight,getComputedStyle(e).padding,getComputedStyle(e).fontSize,getComputedStyle(e).gap])`,
-          ),
-        );
-      }
       if (page.name === "settings" && width === 390) {
         // Test the sender action even when the email addresses wrap and push it below the fold.
         a.js(`[...document.querySelectorAll("button")].find(b => __name(b) === "Add sender")
@@ -531,7 +515,6 @@ describe("the sidebar", () => {
       const after = a.js<number>(
         `(async()=>{await new Promise(r=>setTimeout(r,500));return window.anchor.getBoundingClientRect().top})()`,
       );
-      console.info(kind, "anchor", before, after, a.js("window.offsets"));
       expect(Math.abs(after - before), kind).toBeLessThan(3);
       expect(a.js<number>("Math.max(...window.offsets.map(Math.abs))"), kind).toBeLessThan(3);
       expect(
