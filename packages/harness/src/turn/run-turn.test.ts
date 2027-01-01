@@ -29,7 +29,7 @@ import { SecretLedger } from "../permissions/redaction";
 import { appTools, devEchoTools, type HubPort } from "../tools/builtin";
 import type { HarnessTool } from "../tools/types";
 import { echoModel, echoResponse } from "./echo-model";
-import { runTurn, type TurnDeps, type TurnResult } from "./run-turn";
+import { chiefOfStaffSystemPrompt, runTurn, type TurnDeps, type TurnResult } from "./run-turn";
 
 const USER_TEXT = "my private plan is to buy the red house on Elm street";
 const REPLY = "Noted, I will keep your Elm street plan private";
@@ -102,6 +102,12 @@ function base(history: History, overrides: Partial<TurnDeps> = {}) {
 const user = (text: string): History[number] => ({ role: "user", parts: [{ type: "text", content: text }] });
 
 describe("runTurn: text", () => {
+  it("allows money amounts and requests replies in the User's language", () => {
+    const prompt = chiefOfStaffSystemPrompt("Research Bot");
+    expect(prompt).not.toMatch(/never show money amounts|plain-English/i);
+    expect(prompt).toContain("replies in the User's language");
+  });
+
   it.each([
     { vendor: "openai", model: "gpt-6-luna" },
     { vendor: "workers-ai", model: "deepseek-ai/deepseek-v4.1-flash-1017" },
