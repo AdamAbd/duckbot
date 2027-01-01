@@ -65,6 +65,19 @@ afterEach(() => {
 });
 
 describe("BotSocket", () => {
+  it("closes an Android socket that finishes opening after the phone goes to the background", async () => {
+    const chat = socket(true);
+    chat.start();
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const late = FakeWebSocket.instances[0]!;
+    chat.stop();
+    // React Native registers the native socket only at open. An earlier close can miss it.
+    late.open();
+    expect(late.readyState).toBe(3);
+    expect(late.sent).toEqual([]);
+    expect(chat.status).toBe("closed");
+  });
+
   it("queues frames until open and sends only the newest user message", async () => {
     const s = socket();
     s.start();

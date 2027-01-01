@@ -18,7 +18,7 @@ import {
 } from "@duckbot/data";
 import { MAX_USER_MESSAGE_CHARS, userMessageId, type CodingRun, type Quote, type TurnState } from "@duckbot/domain";
 import { useChat } from "@tanstack/ai-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { focusManager, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@duckbot/ui";
 import { useUserText } from "../../app/config";
@@ -101,13 +101,22 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
         toast.error(event.value.message);
       }
     });
-    socket.start();
+    // The server uses open chat sockets to suppress Approval alerts. Closing this
+    // socket keeps the Run alive. Reopening it refreshes the chat and pending sends.
+    const mobile = platform.kind === "mobile";
+    // Expo keeps earlier screens mounted. Only the top chat may reconnect on return.
+    // Leave after the server confirms any User message already on its way.
+    const activeRoute = !mobile || nav.focused !== false;
+    const sync = (visible: boolean) => (activeRoute && visible ? socket.start() : socket.leave());
+    const unsubscribe = mobile ? focusManager.subscribe(sync) : undefined;
+    sync(!mobile || focusManager.isFocused());
     return () => {
+      unsubscribe?.();
       offStatus();
       offChunk();
       socket.leave();
     };
-  }, [socket, store, qc, bot, threadId]);
+  }, [socket, store, qc, bot, threadId, platform.kind, nav.focused]);
 
   // Desk changes the Bot reports while this thread is open: a toast on web and mobile. The Desktop app has its
   // own alerts on every page (`DesktopAlerts`).
