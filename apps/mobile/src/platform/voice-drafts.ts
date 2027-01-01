@@ -3,6 +3,7 @@ import {
   deleteAsync,
   getInfoAsync,
   makeDirectoryAsync,
+  moveAsync,
   writeAsStringAsync,
 } from "expo-file-system/legacy";
 import { toBase64 } from "./save-file";
@@ -22,6 +23,17 @@ function location(user: string, name?: string) {
   const folder = cacheDirectory + "voice-" + encodeURIComponent(user) + "/";
   return name === undefined ? folder : folder + "draft-" + encodeURIComponent(name) + ".m4a";
 }
+// The upload uses a native Blob. Keep its source only while the recorder owns the file.
+const sources = new WeakMap<Blob, string>();
+export async function saveRecordedFile(audio: Blob, uri: string, save: (audio: Blob) => Promise<void>) {
+  sources.set(audio, uri);
+  try {
+    await save(audio);
+  } finally {
+    sources.delete(audio);
+  }
+}
+
 export const voiceDrafts = {
   readRecording: (user: string, name: string) =>
     next(async () => {
@@ -32,10 +44,21 @@ export const voiceDrafts = {
     }).catch(() => null),
   writeRecording: (user: string, name: string, audio: Blob, permitted: () => boolean) =>
     next(async () => {
-      const bytes = await toBase64(audio);
       if (!permitted()) return;
       await makeDirectoryAsync(location(user), { intermediates: true });
-      if (permitted()) await writeAsStringAsync(location(user, name), bytes, { encoding: "base64" });
+      const from = sources.get(audio);
+      const to = location(user, name);
+      if (!permitted()) return;
+      if (from) {
+        try {
+          await moveAsync({ from, to });
+          return;
+        } catch {
+          // Keep the upload available for Retry when the recorder file has gone away.
+        }
+      }
+      const bytes = await toBase64(audio);
+      if (permitted()) await writeAsStringAsync(to, bytes, { encoding: "base64" });
     }),
   deleteRecordings: (user: string, name?: string) =>
     next(() => deleteAsync(location(user, name), { idempotent: true })).catch(() => {}),

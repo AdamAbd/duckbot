@@ -2,6 +2,8 @@ import { expect, it, vi } from "vite-plus/test";
 
 const phone = vi.hoisted(() => ({
   call: false,
+  check: vi.fn(async () => ({ granted: false })),
+  move: vi.fn(),
   permission: vi.fn(async () => ({ granted: false })),
   listeners: new Map<string, (s: string) => void>(),
   record: vi.fn(),
@@ -12,6 +14,7 @@ const phone = vi.hoisted(() => ({
 vi.mock("./android-input", () => ({ androidInput: { inCall: () => phone.call } }));
 vi.mock("expo-audio", () => ({
   AudioModule: {
+    getRecordingPermissionsAsync: phone.check,
     requestRecordingPermissionsAsync: phone.permission,
     AudioRecorder: class {
       uri = "file:///test.m4a";
@@ -37,7 +40,13 @@ vi.mock("react-native", () => ({
     },
   },
 }));
-vi.mock("expo-file-system/legacy", () => ({ deleteAsync: phone.remove }));
+vi.mock("expo-file-system/legacy", () => ({
+  deleteAsync: phone.remove,
+  cacheDirectory: "file:///cache/",
+  makeDirectoryAsync: vi.fn(),
+  moveAsync: phone.move,
+}));
+import { voiceDrafts } from "./voice-drafts";
 import { recordAndroid } from "./microphone";
 
 it("asks on the first press and does not start after a refusal", async () => {
@@ -77,6 +86,34 @@ it("keeps the take when a call starts without a change of app focus", async () =
   } finally {
     phone.call = false;
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("moves a confirmed take into the private cache before removing the temporary file", async () => {
+  phone.permission.mockResolvedValueOnce({ granted: true });
+  vi.stubGlobal("fetch", async () => new Response("audio"));
+  phone.remove.mockClear();
+  try {
+    const take = await recordAndroid(vi.fn(), 1000);
+    const clip = await take.stop((audio) => voiceDrafts.writeRecording("a", "chat", audio, () => true));
+    expect(phone.move).toHaveBeenCalledWith({ from: "file:///test.m4a", to: "file:///cache/voice-a/draft-chat.m4a" });
+    expect(phone.move).toHaveBeenCalledBefore(phone.remove);
+    expect(clip?.type).toBe("audio/mp4");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("uses an existing grant without requesting permission again", async () => {
+  phone.permission.mockClear();
+  phone.check.mockResolvedValueOnce({ granted: true });
+  vi.stubGlobal("fetch", async () => new Response("audio"));
+  try {
+    const take = await recordAndroid(vi.fn(), 1000);
+    await take.stop();
+    expect(phone.permission).not.toHaveBeenCalled();
+  } finally {
     vi.unstubAllGlobals();
   }
 });
