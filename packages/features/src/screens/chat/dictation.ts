@@ -186,14 +186,17 @@ export class Dictation {
     if (this.native) {
       const active = this.native;
       this.native = null;
-      const audio = await active.stop().catch(() => null);
+      const audio = await active
+        .stop(async (clip) => {
+          if (discards === this.discards) await this.deps.save(clip).catch(() => {});
+        })
+        .catch(() => null);
       if (discards !== this.discards) return false;
       if (!audio?.size || audio.size > MAX_AUDIO_BYTES) {
         if (turn === this.turn) this.set({ step: "problem", problem: audio?.size ? "too-large" : "cannot-record" });
         return false;
       }
       if (turn === this.turn) this.audio = audio;
-      await this.deps.save(audio).catch(() => {});
       return turn === this.turn;
     }
     if (!take) return false;

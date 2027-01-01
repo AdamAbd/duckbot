@@ -2,11 +2,15 @@ import type { Microphone } from "@duckbot/data";
 import { AudioModule, RecordingPresets, setAudioModeAsync } from "expo-audio";
 import { deleteAsync } from "expo-file-system/legacy";
 import { AppState } from "react-native";
+import { saveRecordedFile } from "./voice-drafts";
 import { androidInput } from "./android-input";
 
 /** Android only. The first press asks for permission. No recording can continue in the background. */
 export const recordAndroid: Microphone = async (interrupt, maxBytes) => {
-  const permission = await AudioModule.requestRecordingPermissionsAsync();
+  const currentPermission = await AudioModule.getRecordingPermissionsAsync();
+  const permission = currentPermission.granted
+    ? currentPermission
+    : await AudioModule.requestRecordingPermissionsAsync();
   if (!permission.granted) throw Object.assign(new Error("Microphone permission denied"), { name: "NotAllowedError" });
   if (AppState.currentState === "background") throw new Error("App is in the background");
   await setAudioModeAsync({ allowsRecording: true, shouldPlayInBackground: false, interruptionMode: "doNotMix" });
@@ -35,7 +39,7 @@ export const recordAndroid: Microphone = async (interrupt, maxBytes) => {
   const blur = AppState.addEventListener("blur", () => interrupt("microphone"));
   let timer: ReturnType<typeof setInterval> | undefined;
   let level = 0;
-  const stop = () =>
+  const stop = (save?: (audio: Blob) => Promise<void>) =>
     (closing ??= Promise.resolve().then(async () => {
       clearInterval(timer);
       background.remove();
@@ -47,7 +51,9 @@ export const recordAndroid: Microphone = async (interrupt, maxBytes) => {
         uri = recorder.uri ?? uri;
         if (!uri) return null;
         const blob = await (await fetch(uri)).blob();
-        return blob.slice(0, blob.size, "audio/mp4");
+        const audio = blob.slice(0, blob.size, "audio/mp4");
+        if (save && audio.size && audio.size <= maxBytes) await saveRecordedFile(audio, uri, save);
+        return audio;
       } finally {
         recorder.release();
         if (uri) await deleteAsync(uri, { idempotent: true }).catch(() => {});
