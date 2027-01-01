@@ -167,6 +167,52 @@ Android reports these frame times with `dumpsys gfxinfo`. Each scroll direction 
 | Scroll | 4 | 2060 | 0 | 16 | 24 | 28 |
 | Scroll | 5 | 2022 | 0 | 17 | 26 | 29 |
 
+### Android emulator follow-up
+
+On 1 January 2027, the test uses pixel_play, Android emulator, API 36, at 60 Hz.
+The display uses 1024 × 2216 pixels at 420 dpi.
+The arm64 debug APK loads development JavaScript from Metro. The frame sample uses source `d9a00dfd` with local timing probes.
+The test uses Alex Adams and the local Echo Model. The server runs on Instabox through port 3377.
+
+The task sample uses the same stand with the Android input changes for #41 and #215.
+The script uses the round 1 text in [Steps for a person](#steps-for-a-person).
+It starts each timer before the first action. It stops at the accessibility result or a screenshot that shows the result.
+For the connection test, remove the port forward. Leave the app and return to it.
+Restore the port forward after the notice. Send the recovery message.
+
+| Task | Completed | Wrong actions in the recorded attempt | Total ms | Result |
+|---|---|---|---|---|
+| Sign-in | Yes | 0 | 26876 | The Chief of Staff Composer shows. |
+| Reply | Yes | 0 | 22102 | Echo answers the message. |
+| Approval | Yes | 0 | 18193 | You approved and Done show. |
+| Routine | Yes | 0 | 25496 | Morning brief 1 shows in Routines. |
+| Failed connection | Yes | 0 | 20667 | The notice shows. Echo answers after the connection returns. |
+
+Each task has one complete sample. The script includes waits for input, screenshots, the keyboard and the tunnel.
+These times include the wait between the first visible result and the next observation.
+Setup attempts include a missed button and a declined Routine. They do not count as completed samples.
+The script cannot measure wrong actions by a person. The physical device and the standalone build remain untested here.
+
+The test resets Android graphics counters before each round and reads them directly after it.
+A second session sends `longReply(1)` to Research Bot. The first three setup attempts do not show the full stream.
+The table uses the next five attempts with the chat open.
+Code Bot has 40 exchanges. Ten 400 ms swipes move 1200 pixels each way per swipe.
+The first scroll includes the cost of loading earlier messages.
+Compare only with the same emulator and build type. These values cannot predict phone performance.
+
+| Test | Round | Total frames rendered | Janky frames | 50th percentile (ms) | 95th percentile (ms) | 99th percentile (ms) |
+|---|---|---|---|---|---|---|
+| Streamed reply | 1 | 382 | 13 | 24 | 36 | 69 |
+| Streamed reply | 2 | 488 | 4 | 23 | 32 | 42 |
+| Streamed reply | 3 | 490 | 2 | 22 | 28 | 34 |
+| Streamed reply | 4 | 210 | 12 | 22 | 32 | 48 |
+| Streamed reply | 5 | 198 | 25 | 24 | 48 | 150 |
+| Scroll | 1 | 466 | 115 | 36 | 97 | 150 |
+| Scroll | 2 | 540 | 30 | 29 | 46 | 61 |
+| Scroll | 3 | 535 | 8 | 26 | 38 | 44 |
+| Scroll | 4 | 531 | 13 | 27 | 40 | 48 |
+| Scroll | 5 | 519 | 5 | 25 | 31 | 40 |
+
 ## Findings
 
 - Web and Desktop both showed the text of a reply while it arrived. The median of `Text steps` was 26 on web and 25 on Desktop. An earlier version of this record said that web did not. That measurement used development React by mistake. PR #143 repairs the development build.
