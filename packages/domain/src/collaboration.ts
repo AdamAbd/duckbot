@@ -192,6 +192,8 @@ export type SurfaceProblem = z.infer<typeof SurfaceProblem>;
 
 /** For the Message Actions. A value from a newer server must not break the list of messages. */
 const ActionFields = {
+  /** Match a User message to its outbox entry, also when the live event arrives first. */
+  idempotencyKey: z.string().optional(),
   /** What this message of the User replies to. */
   quote: SurfaceQuote.optional().catch(undefined),
   /** The oldest first. At most one for each author. */

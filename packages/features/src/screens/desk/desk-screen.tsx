@@ -236,6 +236,7 @@ function LinkedItem({
   // The lists can be older than the notification. Then the card shows there.
   const load = useEffectEvent(refresh);
   useEffect(() => void load(), []);
+  if (item.dismissing) return null;
   if (item.data)
     return (
       <PageTarget>
@@ -379,7 +380,7 @@ function DeskItemCard({ item, bot, onClose }: { item: DeskItem; bot: Bot | undef
   const nav = useNavigation();
   const setSearch = useSearchUpdater();
   const tz = useTimezone();
-  const dismiss = useDismissDeskItem();
+  const dismiss = useDismissDeskItem(item.id);
   const missed = useResolveMissedRun();
   const proposal = useResolveProposal(bot?.slug ?? "");
   const file = useDataDownloadActions();

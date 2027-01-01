@@ -89,7 +89,6 @@ import type {
   CustomProviderResult,
   ModelSlots,
   TaskStatus,
-  TaskView,
 } from "@duckbot/domain";
 import {
   DESKTOP_CHECK_MS,
@@ -99,6 +98,8 @@ import {
   MODEL_CATALOG,
   modelKey,
   SESSION_ENDED_CLOSE_CODE,
+  TaskView,
+  taskDetailLine,
   withCustomModels,
   withFavorite,
 } from "@duckbot/domain";
@@ -240,18 +241,49 @@ export function useSkillReview(slug: string) {
   return useAuthQuery(settings.skillReviewOptions(slug));
 }
 
+type Directory = "bot" | "group" | "channel";
+
+function directoryWrite(kind: Directory, id: string) {
+  const mutationKey = ["directory", kind, id];
+  return { mutationKey, scope: { id: mutationKey.join("/") }, networkMode: "always", retry: false } as const;
+}
+
+// Keep the server rows intact. A refresh or live event changes the value under the pending name.
+function useShownName(kind: Directory) {
+  const changes = useMutationState({
+    filters: { mutationKey: ["directory", kind], status: "pending" },
+    select: (m) => ({ id: m.options.mutationKey?.[2], name: (m.state.variables as { name?: string }).name }),
+  });
+  return useCallback(
+    <T extends { name: string }>(row: T, id: string): T => {
+      const name = changes.filter((c) => c.id === id && c.name !== undefined).at(-1)?.name;
+      return name === undefined ? row : { ...row, name };
+    },
+    [changes],
+  );
+}
+
 export function useMe(fresh = false) {
+  const shown = useShownName("bot");
   const api = useApiClient();
   return useQuery({
     ...meOptions(api, usePlatformKind() === "mobile"),
     subscribed: useContext(QueryScreen),
+    select: useCallback(
+      (me: MeResponse) => (me.bots ? { ...me, bots: me.bots.map((b) => shown(b, b.slug)) } : me),
+      [shown],
+    ),
     ...(fresh ? { refetchOnMount: "always" as const } : {}),
   });
 }
 
 export function useBots() {
   const api = useApiClient();
-  return useAuthQuery(botsOptions(api));
+  const shown = useShownName("bot");
+  return useAuthQuery({
+    ...botsOptions(api),
+    select: useCallback((rows: Bot[]) => rows.map((row) => shown(row, row.slug)), [shown]),
+  });
 }
 
 /** The open conversation gets live events on its socket. The others have no socket, so the list polls. */
@@ -1188,13 +1220,32 @@ export function useDesktopDesk(connection: string | null | undefined, online: bo
   return { data, dataUpdatedAt, refresh: () => refreshLive(qc, { queryKey: options.queryKey }) };
 }
 
+const DISMISS = ["desk", "dismiss"];
+
+function useDismissals() {
+  return useMutationState({
+    filters: { mutationKey: DISMISS, status: "pending" },
+    select: (m) => m.state.variables as string,
+  });
+}
+
 export function useDesk(filter: { bot?: string; type?: string } = {}, { live = false }: { live?: boolean } = {}) {
   const api = useApiClient();
+  const closing = useDismissals();
   const mobile = usePlatformKind() === "mobile";
   return useAuthQuery({
     ...deskOptions(api, filter),
     // The mobile tab count can reuse a fresh answer. Desk itself always checks.
     ...(!live && mobile ? { staleTime: DEFAULT_STALE_MS } : {}),
+    select: useCallback(
+      (desk: Awaited<ReturnType<ApiClient["listDesk"]>>) => {
+        const visible = (item: { id: string }) => !closing.includes(item.id);
+        return closing.length
+          ? { ...desk, needsYou: desk.needsYou.filter(visible), doneWhileAway: desk.doneWhileAway.filter(visible) }
+          : desk;
+      },
+      [closing],
+    ),
     ...(live
       ? {
           refetchInterval: DESK_REFRESH_MS,
@@ -1813,13 +1864,21 @@ export function useLiveNotifications(
 
 export function useDeskItem(id: string | undefined) {
   const api = useApiClient();
-  return useAuthQuery({ ...deskItemOptions(api, id ?? ""), enabled: !!id });
+  const closing = useDismissals();
+  const query = useAuthQuery({ ...deskItemOptions(api, id ?? ""), enabled: !!id });
+  return { ...query, dismissing: !!query.data && closing.includes(query.data.id) };
 }
 
-export function useDismissDeskItem() {
+export function useDismissDeskItem(item?: string) {
   const api = useApiClient();
   const qc = useQueryClient();
-  return useMutation({
+  // A pending dismissal unmounts the card. Its replacement must still see the refusal.
+  const last = useMutationState({
+    filters: { mutationKey: DISMISS, predicate: (m) => m.state.variables === item },
+    select: (m) => m.state.error,
+  }).at(-1);
+  const mutation = useMutation({
+    mutationKey: DISMISS,
     mutationFn: (id: string) => api.dismissDeskItem(id),
     // Offline, fail now. An answer that waits would run the action later without a click.
     networkMode: "always",
@@ -1830,6 +1889,7 @@ export function useDismissDeskItem() {
       return error ? undefined : loaded;
     },
   });
+  return { ...mutation, error: item ? (last ?? null) : mutation.error };
 }
 
 export function useResolveMissedRun() {
@@ -2052,9 +2112,33 @@ export function useTasks(
 ) {
   const api = useApiClient();
   const shown = useShownTask();
+  const creating = useMutationState({
+    filters: { mutationKey: TASK_CREATE, status: "pending" },
+    select: (m) => m.state.context as PendingTask | undefined,
+  });
+  const { bot, status, label } = query;
   return useAuthQuery({
     ...tasksOptions(api, query),
-    select: useCallback((tasks: TaskView[]) => tasks.map(shown), [shown]),
+    select: useCallback(
+      (tasks: TaskView[]) => {
+        const rows = tasks.map(shown);
+        for (const pending of creating) {
+          if (!pending) continue;
+          const { row, known } = pending;
+          if (
+            (bot && bot !== pending.bot) ||
+            (status && status !== row.status) ||
+            (label && !row.labels.includes(label))
+          )
+            continue;
+          // A poll can see the new Task before the POST returns its ID.
+          if (!tasks.some((t) => !known.has(t.id) && t.assignedBotId === row.assignedBotId && t.title === row.title))
+            rows.push(row);
+        }
+        return rows;
+      },
+      [shown, creating, bot, status, label],
+    ),
     refetchInterval: ({ state }) => (options.poll && !isSignedOut(state.error) ? taskRefreshMs(state.data) : false),
   });
 }
@@ -2065,23 +2149,34 @@ interface TaskMove {
   task: string;
   status: TaskStatus;
 }
-const TASK_MOVE = ["tasks", "move"];
+const TASK_CHANGE = ["tasks", "change"];
+const TASK_MOVE = [...TASK_CHANGE, "move"];
+const TASK_EDIT = [...TASK_CHANGE, "edit"];
+const TASK_CREATE = ["tasks", "create"];
+type TaskEdit = { task: string; body: RouteBody<"updateTask"> };
+type PendingTask = { row: TaskView; bot: string; known: Set<string> };
 
 /**
- * A Task with the newest move that waits for the server. The cache keeps only what the server said, so
- * a refused move goes back by itself, and an older answer or a refresh never hides a newer choice.
+ * Show pending edits and moves in order. A refusal removes only the change that failed.
  */
 function useShownTask(): (task: TaskView) => TaskView {
-  const moves = useMutationState({
-    filters: { mutationKey: TASK_MOVE, status: "pending" },
-    select: (mutation) => mutation.state.variables as TaskMove,
+  const changes = useMutationState({
+    filters: { mutationKey: TASK_CHANGE, status: "pending" },
+    select: (m) => m.state.variables as TaskMove | TaskEdit,
   });
   return useCallback(
     (task) => {
-      const move = moves.filter((m) => m.task === task.id).at(-1);
-      return move ? { ...task, status: move.status } : task;
+      let row = task;
+      for (const change of changes) {
+        if (change.task !== task.id) continue;
+        if ("body" in change) {
+          row = { ...row, ...change.body } as TaskView;
+          if (change.body.detail !== undefined) row.detailLine = taskDetailLine(row);
+        } else row = { ...row, status: change.status };
+      }
+      return row;
     },
-    [moves],
+    [changes],
   );
 }
 
@@ -2111,7 +2206,38 @@ function useTaskMutation<V>(fn: (api: ApiClient, vars: V) => Promise<unknown>) {
 }
 
 export function useCreateTask() {
-  return useTaskMutation((api, body: RouteBody<"createTask">) => api.createTask(body));
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: TASK_CREATE,
+    networkMode: "always",
+    retry: false,
+    mutationFn: (body: RouteBody<"createTask">) => api.createTask(body),
+    onMutate: ({ bot, ...input }): PendingTask | undefined => {
+      const bots = qc.getQueryData<Bot[]>(queryKeys.bots) ?? qc.getQueryData<MeResponse>(queryKeys.me)?.bots;
+      const assignedBotId = bots?.find((b) => b.slug === bot)?.id ?? bot;
+      const now = new Date().toISOString();
+      const draft = TaskView.safeParse({
+        ...input,
+        id: "pending:" + now,
+        assignedBotId,
+        status: input.status ?? "todo",
+        origin: { kind: "user" },
+        detailLine: input.detail || "From you",
+        createdAt: now,
+        updatedAt: now,
+      });
+      if (!draft.success) return;
+      const known = new Set(qc.getQueryData<TaskView[]>(queryKeys.tasks())?.map((t) => t.id));
+      return { bot, known, row: draft.data };
+    },
+    onSuccess: (saved) => {
+      qc.setQueryData<TaskView[]>(queryKeys.tasks(), (rows) =>
+        rows && !rows.some((t) => t.id === saved.id) ? [...rows, saved] : rows,
+      );
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: queryKeys.allTasks }),
+  });
 }
 
 /**
@@ -2124,17 +2250,12 @@ export function useMoveTask(onRefused?: (error: Error) => void) {
   return useMutation({
     mutationKey: TASK_MOVE,
     // One move at a time: the server gets the moves in the order of the User.
-    scope: { id: TASK_MOVE.join("/") },
+    scope: { id: TASK_CHANGE.join("/") },
     // Offline, fail now. A move that waits would run later without a click.
     networkMode: "always",
     retry: false,
     mutationFn: (vars: TaskMove) => api.moveTask(vars.task, { status: vars.status }),
-    onSuccess: (saved) => {
-      qc.setQueriesData<TaskView | TaskView[]>({ queryKey: queryKeys.allTasks }, (data) => {
-        if (Array.isArray(data)) return data.map((t) => (t.id === saved.id ? saved : t));
-        return data?.id === saved.id ? saved : data;
-      });
-    },
+    onSuccess: (saved) => saveTask(qc, saved),
     onError: (error, { task }) => {
       const waiting = qc.getMutationCache().findAll({
         mutationKey: TASK_MOVE,
@@ -2148,10 +2269,25 @@ export function useMoveTask(onRefused?: (error: Error) => void) {
   });
 }
 
+function saveTask(qc: QueryClient, saved: TaskView) {
+  qc.setQueriesData<TaskView | TaskView[]>({ queryKey: queryKeys.allTasks }, (data) => {
+    if (Array.isArray(data)) return data.map((t) => (t.id === saved.id ? saved : t));
+    return data?.id === saved.id ? saved : data;
+  });
+}
+
 export function useUpdateTask() {
-  return useTaskMutation((api, vars: { task: string; body: RouteBody<"updateTask"> }) =>
-    api.updateTask(vars.task, vars.body),
-  );
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: TASK_EDIT,
+    scope: { id: TASK_CHANGE.join("/") },
+    networkMode: "always",
+    retry: false,
+    mutationFn: ({ task, body }: TaskEdit) => api.updateTask(task, body),
+    onSuccess: (saved) => saveTask(qc, saved),
+    onSettled: () => void qc.invalidateQueries({ queryKey: queryKeys.allTasks }),
+  });
 }
 
 /**
@@ -2605,8 +2741,7 @@ export function useUpdateBot(bot: string) {
   const invalidate = useInvalidateBots();
   const qc = useQueryClient();
   return useMutation({
-    // Without a connection, the save must fail and not wait: the User then sees the error and can try again.
-    networkMode: "always",
+    ...directoryWrite("bot", bot),
     mutationFn: (body: RouteBody<"updateBot">) => api.updateBot(bot, body),
     // The server can save the name and then fail on the instructions.
     onError: () => {
@@ -2616,6 +2751,10 @@ export function useUpdateBot(bot: string) {
     onSuccess: async (saved, { instructions }) => {
       // The screens show the saved text also when the reads below fail.
       qc.setQueryData<Bot[]>(queryKeys.bots, (all) => all?.map((b) => (b.id === saved.id ? saved : b)));
+      qc.setQueryData<MeResponse>(
+        queryKeys.me,
+        (me) => me?.bots && { ...me, bots: me.bots.map((b) => (b.id === saved.id ? { ...b, name: saved.name } : b)) },
+      );
       if (instructions !== undefined)
         qc.setQueryData<BotSettings>(queryKeys.botSettings(bot), (s) => s && { ...s, instructions });
       await invalidate();
@@ -2774,13 +2913,19 @@ export function useShareLongTerm(bot: string) {
 
 export function useGroups() {
   const api = useApiClient();
-  return useAuthQuery(groupsOptions(api));
+  const shown = useShownName("group");
+  return useAuthQuery({
+    ...groupsOptions(api),
+    select: useCallback((rows: GroupView[]) => rows.map((row) => shown(row, row.id)), [shown]),
+  });
 }
 
 export function useGroupState(group: string, link?: string) {
   const api = useApiClient();
+  const shown = useShownName("group");
   const query = useAuthQuery({
     ...groupOptions(api, group),
+    select: useCallback((state: GroupState) => ({ ...state, group: shown(state.group, group) }), [shown, group]),
     enabled: !!group,
   });
   const history = useSurfaceHistory(
@@ -2813,8 +2958,15 @@ export function useUpdateGroup(group: string) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    ...directoryWrite("group", group),
     mutationFn: (body: RouteBody<"updateGroup">) => api.updateGroup(group, body),
-    onSuccess: (view) => {
+    onSuccess: (view, body) => {
+      if (body.name !== undefined) {
+        saveSurfaceName<GroupState>(qc, queryKeys.groupState(group), (state) => ({
+          ...state,
+          group: { ...state.group, name: view.name },
+        }));
+      }
       updateDirectory(qc, queryKeys.groups, view);
       return refreshOffline(qc, queryKeys.groupState(group));
     },
@@ -2869,13 +3021,22 @@ export function useGroupRoundActions(group: string) {
 
 export function useChannels() {
   const api = useApiClient();
-  return useAuthQuery(channelsOptions(api));
+  const shown = useShownName("channel");
+  return useAuthQuery({
+    ...channelsOptions(api),
+    select: useCallback((rows: ChannelView[]) => rows.map((row) => shown(row, row.slug)), [shown]),
+  });
 }
 
 export function useChannelState(channel: string, link?: string) {
   const api = useApiClient();
+  const shown = useShownName("channel");
   const query = useAuthQuery({
     ...channelOptions(api, channel),
+    select: useCallback(
+      (state: ChannelState) => ({ ...state, channel: shown(state.channel, channel) }),
+      [shown, channel],
+    ),
     enabled: !!channel,
   });
   const history = useSurfaceHistory(
@@ -2928,8 +3089,15 @@ export function useUpdateChannel(channel: string) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    ...directoryWrite("channel", channel),
     mutationFn: (body: RouteBody<"updateChannel">) => api.updateChannel(channel, body),
-    onSuccess: (view) => {
+    onSuccess: (view, body) => {
+      if (body.name !== undefined) {
+        saveSurfaceName<ChannelState>(qc, queryKeys.channelState(channel), (state) => ({
+          ...state,
+          channel: { ...state.channel, name: view.name },
+        }));
+      }
       updateDirectory(qc, queryKeys.channels, view);
       return refreshOffline(qc, queryKeys.channel(channel));
     },
@@ -3070,6 +3238,15 @@ export function saveSurfaceReactions(
       replies: d.replies.map(change),
     }));
   }
+}
+
+function saveSurfaceName<T extends object>(qc: QueryClient, key: QueryKey, rename: (state: T) => T) {
+  qc.setQueryData<T>(key, (state) => {
+    if (!state) return state;
+    const pos = chatPosition(state);
+    const next = rename(state);
+    return pos === undefined ? next : withChatPosition(next, pos);
+  });
 }
 
 function updateDirectory<T extends { id: string }>(qc: QueryClient, key: QueryKey, view: T) {

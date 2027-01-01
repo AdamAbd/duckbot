@@ -44,6 +44,13 @@ import {
   useModelFavorites,
   useModelSlots,
   useMoveTask,
+  useCreateTask,
+  useUpdateTask,
+  useGroups,
+  useChannels,
+  useUpdateGroup,
+  useUpdateChannel,
+  useUpdateBot,
   useOnboarding,
   useOpenHandoffs,
   useSetModelFavorite,
@@ -1907,4 +1914,134 @@ it("checks provider changes on mobile focus while the saved answer is fresh", as
   } finally {
     clock.mockRestore();
   }
+});
+
+it("shows a pending Task and edit across a refresh and keeps other changes on refusal", async () => {
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => (refuse = reject));
+  const rows = [{ id: "one", title: "First" }];
+  const listTasks = vi.fn(async () => [...rows]);
+  const client = makeClient({
+    listTasks,
+    getTask: async () => rows[0],
+    updateTask: () => pending,
+    createTask: () => pending,
+  });
+  const qc = createQueryClient();
+  qc.setQueryData(queryKeys.me, { user: { id: "u" }, bots: [{ slug: "bot", id: "b" }] });
+  function Board() {
+    const tasks = useTasks();
+    const detail = useTask("one");
+    const create = useCreateTask();
+    const edit = useUpdateTask();
+    return (
+      <>
+        <p>{tasks.data?.map((t) => t.title).join(",")}</p>
+        <span>{detail.data?.title}</span>
+        <button onClick={() => create.mutate({ bot: "bot", title: "New" })}>Create</button>
+        <button onClick={() => edit.mutate({ task: "one", body: { title: "Edited" } })}>Edit</button>
+      </>
+    );
+  }
+  render(
+    <Wrapper client={client} queryClient={qc}>
+      <Board />
+    </Wrapper>,
+  );
+  await screen.findAllByText("First");
+  fireEvent.click(screen.getByText("Create"));
+  fireEvent.click(screen.getByText("Edit"));
+  await screen.findByText("Edited,New");
+  expect(screen.getByText("Edited")).toBeTruthy();
+  expect(listTasks).toHaveBeenCalledOnce();
+  rows.push({ id: "two", title: "Other" });
+  await act(() => qc.refetchQueries({ type: "active" }));
+  await screen.findByText("Edited,Other,New");
+  await act(async () => refuse(new Error("no")));
+  await screen.findByText("First,Other");
+  expect(screen.getByText("First")).toBeTruthy();
+});
+
+it.each(["bot", "group", "channel"] as const)("keeps the second %s name in the list and header", async (kind) => {
+  const row = { id: "g", slug: "g", name: "Old", members: [] };
+  const reads = vi.fn(async () => [{ ...row }]);
+  let answer!: () => void;
+  const update = vi.fn(
+    (_id: string, body: { name: string }) =>
+      new Promise((resolve) => {
+        answer = () => {
+          row.name = body.name;
+          resolve({ ...row });
+        };
+      }),
+  );
+  const me = async () => ({ user: { id: "u" }, bots: [{ ...row }] });
+  const client = makeClient({
+    me,
+    listBots: reads,
+    listGroups: reads,
+    listChannels: reads,
+    groupState: async () => ({ group: { ...row }, messages: [] }),
+    channelState: async () => ({ channel: { ...row }, threads: [] }),
+    updateBot: update,
+    updateGroup: update,
+    updateChannel: update,
+  });
+  const qc = createQueryClient();
+  qc.setQueryData(queryKeys.me, await me());
+  function Page() {
+    const session = useMe();
+    const bots = useBots();
+    const groups = useGroups();
+    const channels = useChannels();
+    const group = useGroupState(kind === "group" ? "g" : "");
+    const channel = useChannelState(kind === "channel" ? "g" : "");
+    const botSave = useUpdateBot("g");
+    const groupSave = useUpdateGroup("g");
+    const channelSave = useUpdateChannel("g");
+    const save = { bot: botSave, group: groupSave, channel: channelSave }[kind];
+    const header = { bot: session.data?.bots[0], group: group.data?.group, channel: channel.data?.channel }[kind];
+    return (
+      <>
+        <p>
+          {{ bot: bots, group: groups, channel: channels }[kind].data?.[0]?.name} / {header?.name}
+        </p>
+        {["First", "Second"].map((name) => (
+          <button key={name} onClick={() => save.mutate({ name })}>
+            {name}
+          </button>
+        ))}
+      </>
+    );
+  }
+  render(
+    <Wrapper client={client} queryClient={qc}>
+      <Page />
+    </Wrapper>,
+  );
+  await screen.findByText("Old / Old");
+  fireEvent.click(screen.getByText("First"));
+  await screen.findByText("First / First");
+  fireEvent.click(screen.getByText("Second"));
+  await screen.findByText("Second / Second");
+  expect(reads).toHaveBeenCalledTimes(3);
+  expect(update).toHaveBeenCalledOnce();
+  await act(() => qc.refetchQueries());
+  await screen.findByText("Second / Second");
+  await act(async () => answer());
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+  expect(screen.getByText("Second / Second")).toBeTruthy();
+  await act(async () => answer());
+  await waitFor(() => expect(qc.isMutating()).toBe(0));
+  expect(screen.getByText("Second / Second")).toBeTruthy();
+
+  let refuse!: (error: Error) => void;
+  update.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+  fireEvent.click(screen.getByText("First"));
+  await screen.findByText("First / First");
+  row.name = "From another device";
+  await act(() => qc.refetchQueries({ type: "active" }));
+  expect(screen.getByText("First / First")).toBeTruthy();
+  await act(async () => refuse(new Error("No")));
+  await screen.findByText("From another device / From another device");
 });
