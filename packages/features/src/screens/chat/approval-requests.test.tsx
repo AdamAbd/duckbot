@@ -15,6 +15,18 @@ import { BOT, USER, fakeClient, fakeStorage, stubDom } from "../settings/test-ut
  * does not depend on the speed of the machine.
  */
 
+const sidebarRender = vi.hoisted(() => vi.fn());
+vi.mock("@duckbot/ui", async (original) => {
+  const ui = await original<typeof import("@duckbot/ui")>();
+  return {
+    ...ui,
+    AppSidebar(props: Parameters<typeof ui.AppSidebar>[0]) {
+      sidebarRender();
+      return <ui.AppSidebar {...props} />;
+    },
+  };
+});
+
 type Editor = {
   view: { dispatch(tr: unknown): void };
   state: { tr: { insertText(text: string): unknown } };
@@ -298,8 +310,12 @@ it("one message, its Approval, and the reply", async () => {
   await push(event("thread-updated", { threadId: "main", messageId: `a_${run}` }));
   server.turns = [turn(run, "waiting", 1)];
   await push(event("turn-status", turn(run, "waiting", 1)));
+  sidebarRender.mockClear();
   server.approvals = [approval(run)];
   await push(event("approval-updated", { approvalId: "apr_1", status: "pending", runId: run }));
+  // The card changes first. Only the next event changes the Sidebar.
+  expect(screen.getAllByRole("button", { name: "Approve" }).length).toBeGreaterThan(0);
+  expect(sidebarRender).not.toHaveBeenCalled();
   server.conversation = summary({
     ...server.conversation,
     lastMessage: { text: "Asked for your Approval", at: at(2) },
@@ -308,13 +324,16 @@ it("one message, its Approval, and the reply", async () => {
   });
   await push(conversation);
   expect(sidebar()).toContain("Needs your Approval");
+  expect(sidebarRender).toHaveBeenCalled();
   server.needsYou = [{ id: "desk_1" }];
   await push(event("desk-updated", { deskItemId: "desk_1" }));
   expect(deskButton("Desk, 1 item needs you")).toBeTruthy();
 
+  sidebarRender.mockClear();
   await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: "Approve" })[0]!));
   await settle();
   await waitFor(() => expect(screen.queryByRole("button", { name: "Approve" })).toBeNull());
+  expect(sidebarRender).not.toHaveBeenCalled();
   server.conversation = { ...server.conversation, needsApproval: false };
   await push(conversation);
   expect(sidebar()).not.toContain("Needs your Approval");

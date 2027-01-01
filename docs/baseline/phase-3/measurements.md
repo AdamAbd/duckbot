@@ -170,6 +170,8 @@ In four runs of `main`, each streamed reply showed 24 to 30 different text lengt
 
 ### Approval and Reply on Desktop
 
+See [Approval speed on Linux Desktop](approval-speed.md) for the later comparison and repair in issue #404.
+
 The complete measurement ran four times for each commit, in the order baseline, `main`, baseline, `main`. The table shows the median of five rounds, with the lowest and the highest value.
 
 | Pair | Commit | Stolen CPU time | Approval, wait ms | Request shows | Result shows | Reply, wait ms |
