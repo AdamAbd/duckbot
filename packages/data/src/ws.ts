@@ -5,6 +5,8 @@ import {
   CodingOutputChunk,
   CodingRun,
   ConversationKind,
+  ConversationSummary,
+  ChatMessage,
   MessageReactions,
   TurnState,
   TurnStatus,
@@ -125,13 +127,21 @@ export const DUCKBOT_EVENTS = {
 } as const;
 export type DuckbotEventName = (typeof DUCKBOT_EVENTS)[keyof typeof DUCKBOT_EVENTS];
 
+const ChatChange = z.object({
+  previous: z.number().int().nonnegative(),
+  position: z.number().int().nonnegative(),
+  message: ChatMessage.optional(),
+  turn: TurnState.optional(),
+});
 export const ThreadUpdatedValue = z.object({
+  change: ChatChange.extend({ message: ChatMessage }).optional(),
   threadId: z.string(),
   messageId: z.string(),
   /** Retry and Edit: the replies that the server deleted, and their Turns. An old server does not send it. */
   removed: z.object({ messageIds: z.array(z.string()), runIds: z.array(z.string()) }).optional(),
 });
 export const TurnStatusValue = z.object({
+  change: ChatChange.extend({ turn: TurnState }).optional(),
   runId: z.string(),
   threadId: z.string(),
   /** `waiting` = paused on an Approval until the User answers. */
@@ -203,6 +213,7 @@ export const CodingRunValue = z.object({ run: CodingRun });
 export const GroupUpdatedValue = z.object({ groupId: z.string() });
 export const ChannelUpdatedValue = z.object({ channelId: z.string(), threadId: z.string().nullable() });
 export const ConversationUpdatedValue = z.object({
+  summary: ConversationSummary.optional(),
   kind: ConversationKind,
   id: z.string(),
   /** The new read position, when nothing else changed. An old server does not send it. */

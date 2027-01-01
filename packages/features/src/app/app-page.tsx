@@ -1,4 +1,4 @@
-import { useDesk, useUsageRing } from "@duckbot/data";
+import { usePageIntent, useDesk, useUsageRing } from "@duckbot/data";
 import {
   AppShell,
   AppSidebar,
@@ -12,7 +12,7 @@ import {
   useIsMobile,
   type SidebarDestination,
 } from "@duckbot/ui";
-import { useFeaturesConfig } from "./config";
+import { useFeaturesConfig, useUserText } from "./config";
 import { useAccountPictureUrl } from "./account-picture";
 import { initials } from "./initials";
 import { memo, useMemo, useState, type ReactNode } from "react";
@@ -22,8 +22,8 @@ import { BotPanelOverlay, OverlayBridge, SettingsOverlay } from "./hosts";
 import { useLastConversation, useSidebarRows } from "../screens/bots/contacts";
 import { NewOverlay } from "../screens/bots/new-dialog";
 import { useLogOut } from "../screens/settings/unsaved";
-import { useOpenDesk } from "../screens/desk/desk-filter";
-import { useTimezone } from "../screens/desk/shared";
+import { savedDeskFilter, useOpenDesk } from "../screens/desk/desk-filter";
+import { dayKey, mondayOf, routineWeek, useTimezone } from "../screens/desk/shared";
 import { agentLimits, useUsageClock } from "../screens/settings/pages/usage-limits";
 import { useUsageDay } from "../screens/settings/pages/usage";
 import { useSession } from "./session";
@@ -90,6 +90,18 @@ function UserSlot() {
   );
 }
 
+function useDestinationIntent(mobile: boolean) {
+  const intent = usePageIntent();
+  const tz = useTimezone();
+  const user = useUserText();
+  return (to: SidebarDestination) => {
+    if (to === "desk") intent("/desk", savedDeskFilter(user, mobile));
+    if (to === "tasks") intent("/tasks");
+    if (to === "routines") intent("/routines", routineWeek(mondayOf(dayKey(new Date(), tz)), tz));
+    if (to === "chats" && mobile) intent("/chat");
+  };
+}
+
 /** The one sidebar of web and Desktop: main destinations, conversations, Apps, the User Menu, Usage and Settings. */
 const Sidebar = memo(function Sidebar({ active }: { active?: SidebarDestination }) {
   const nav = useNavigation();
@@ -97,7 +109,8 @@ const Sidebar = memo(function Sidebar({ active }: { active?: SidebarDestination 
   const [open, setOpen] = useState(() => storage.get("sidebar.collapsed") !== "1");
   const setSearch = useSearchUpdater();
   const rows = useSidebarRows();
-  const openLastConversation = useLastConversation();
+  const destination = useDestinationIntent(false);
+  const last = useLastConversation();
   const openDesk = useOpenDesk();
   const desk = useDesk();
   // A narrow web window has the same Settings list as the mobile app.
@@ -111,8 +124,9 @@ const Sidebar = memo(function Sidebar({ active }: { active?: SidebarDestination 
         storage.set("sidebar.collapsed", value ? "0" : "1");
       }}
       active={active}
+      onIntent={(to) => (to === "chats" ? last.preload() : destination(to))}
       onNavigate={(to) => {
-        if (to === "chats") void openLastConversation();
+        if (to === "chats") void last.open();
         else if (to === "desk") openDesk();
         else nav.navigate(`/${to}`);
       }}
@@ -134,10 +148,12 @@ const CHAT_SEARCH = "/chat?search=1";
 /** The mobile tab bar. Each press goes through the navigation, so text that is not saved asks first. */
 function Tabs({ active }: { active?: SidebarDestination }) {
   const nav = useNavigation();
+  const destination = useDestinationIntent(true);
   const openDesk = useOpenDesk({ mobile: true });
   const desk = useDesk();
   return (
     <MobileTabBar
+      onIntent={destination}
       active={active}
       onNavigate={(to) => {
         if (to === "desk") openDesk();

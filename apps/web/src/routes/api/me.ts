@@ -61,6 +61,7 @@ export const Route = createFileRoute("/api/me")({
               user: await toUser(s.user, row),
               bots,
               hasModelKey: state.hasModelKey,
+              onboardingDone: state.onboardingDone,
               ...(isOwner(s.userId) ? { canAdmin: true } : {}),
               canDeleteAccount: accountDeletionOn(),
             });

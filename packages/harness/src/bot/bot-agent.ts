@@ -1020,8 +1020,9 @@ export class BotAgent extends Agent<HarnessEnv> {
       )
       .get();
     if (working && this.active.has(working.runId)) {
+      const previous = readChatPosition(this.ctx.storage);
       const msg = this.appendMessage(threadId, "user", [userText(text, quote)], working.runId, id, "waiting");
-      this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: msg.id }));
+      this.broadcastMessage(threadId, msg.id, previous);
       this.broadcast(
         encodeSyncEvent(SYNC_EVENTS.steer, { threadId, runId: working.runId, messageId: msg.id, delivery: "waiting" }),
       );
@@ -1037,8 +1038,9 @@ export class BotAgent extends Agent<HarnessEnv> {
     for (const w of waiting)
       if (w.origin === "user" && !isTraceRun(w.runId)) this.closeWaitingTurn(w.runId, "stopped", "message");
 
+    const previous = readChatPosition(this.ctx.storage);
     const msg = this.appendMessage(threadId, "user", [userText(text, quote)], runId, id);
-    this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: msg.id }));
+    this.broadcastMessage(threadId, msg.id, previous);
     this.startTurn({ threadId, runId, project, origin: "user", originConnectionId: connectionId });
   }
 
@@ -1076,6 +1078,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }): void {
     if (this.deletion || this.accountStopped) return;
     const now = Date.now();
+    const previous = readChatPosition(this.ctx.storage);
     this.db
       .insert(schema.turns)
       .values({
@@ -1111,7 +1114,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     };
     this.active.set(input.runId, active);
     if (input.origin === "user" && !input.parentRunId) void this.keepAliveWhile(() => this.updateRing());
-    if (input.origin !== "heartbeat") this.broadcastTurnStatus(input.runId);
+    if (input.origin !== "heartbeat") this.broadcastTurnStatus(input.runId, previous);
     void this.keepAliveWhile(async () => {
       try {
         await this.executeTurn(active, input);
@@ -1503,9 +1506,10 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private saveReply(active: ActiveTurn, id: string, parts: MessagePart[]): void {
+    const previous = readChatPosition(this.ctx.storage);
     this.appendMessage(active.threadId, "assistant", parts, active.runId, id);
     this.db.update(schema.turns).set({ assistantMessageId: id }).where(eq(schema.turns.runId, active.runId)).run();
-    this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId: active.threadId, messageId: id }));
+    this.broadcastMessage(active.threadId, id, previous, undefined, active.runId);
   }
 
   /** Silent Heartbeat cleanup: remove turns/workSteps rows while keeping runs and activityLog. */
@@ -1552,6 +1556,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       status: "done" | "stopped" | "failed";
     },
   ): void {
+    const previous = readChatPosition(this.ctx.storage);
     this.db
       .update(schema.turns)
       .set({
@@ -1567,7 +1572,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const parent = this.parentOf(active.runId);
     this.markNotRun(parent, result.status === "stopped" ? "stop" : "ended");
     if (parent && result.status === "failed") this.failWaitingSkills(parent);
-    this.broadcastTurnStatus(active.runId);
+    this.broadcastTurnStatus(active.runId, previous);
     if (active.origin !== "user") {
       const rootRunId = this.rootRunId(active.runId);
       this.backgroundRequests.delete(rootRunId);
@@ -1818,6 +1823,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       startedAt: Date.parse(step.startedAt),
       endedAt: step.endedAt ? Date.parse(step.endedAt) : null,
     };
+    const previous = readChatPosition(this.ctx.storage);
     if (existing) {
       this.db.update(schema.workSteps).set(row).where(eq(schema.workSteps.id, step.id)).run();
     } else {
@@ -1845,7 +1851,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       .set({ step: label, failedSteps: failed?.n ?? 0 })
       .where(eq(schema.turns.runId, step.runId))
       .run();
-    if (active.origin !== "heartbeat") this.broadcastTurnStatus(step.runId);
+    if (active.origin !== "heartbeat") this.broadcastTurnStatus(step.runId, previous);
     if (active.origin !== "user" && label) {
       this.notifySurface(step.runId, { type: "step", runId: step.runId, botId: this.ids.botId, step: label });
     }
@@ -2504,8 +2510,9 @@ export class BotAgent extends Agent<HarnessEnv> {
     const lastUser = this.lastMessages(threadId).find((m) => m.role === "user");
     // An email Run can have sent something, so it never starts again.
     if (!lastUser || emailOf(lastUser.parts as MessagePart[])) return false;
+    const previous = readChatPosition(this.ctx.storage);
     const removed = this.deleteMessagesAfter(threadId, lastUser.seq, lastUser.id);
-    this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId: lastUser.id, removed }));
+    this.broadcastMessage(threadId, lastUser.id, previous, removed);
     return true;
   }
 
@@ -2514,13 +2521,14 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.isBusy(threadId) || !text) return false;
     const lastUser = this.lastMessages(threadId).find((m) => m.role === "user");
     if (!lastUser || lastUser.id !== messageId || emailOf(lastUser.parts as MessagePart[])) return false;
+    const previous = readChatPosition(this.ctx.storage);
     this.db
       .update(schema.messages)
       .set({ parts: [userText(text, quote)] })
       .where(eq(schema.messages.id, messageId))
       .run();
     const removed = this.deleteMessagesAfter(threadId, lastUser.seq, lastUser.id);
-    this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId, removed }));
+    this.broadcastMessage(threadId, messageId, previous, removed);
     return true;
   }
 
@@ -3265,9 +3273,43 @@ export class BotAgent extends Agent<HarnessEnv> {
     };
   }
 
-  private broadcastTurnStatus(runId: string): void {
+  private savedMessage(id: string): ChatMessage | undefined {
+    const row = this.db.select().from(schema.messages).where(eq(schema.messages.id, id)).get();
+    if (!row) return;
+    const reactions = this.reactions.of(id);
+    return this.toChatMessage(row, reactions.length ? reactions : undefined);
+  }
+
+  private broadcastMessage(
+    threadId: string,
+    messageId: string,
+    previous: number,
+    removed?: { messageIds: string[]; runIds: string[] },
+    runId?: string,
+  ) {
+    const row = runId && this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
+    const change = {
+      previous,
+      position: readChatPosition(this.ctx.storage),
+      message: this.savedMessage(messageId),
+      turn: row ? this.toTurnState(row) : undefined,
+    };
+    this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId, messageId, removed, change }));
+  }
+
+  private broadcastTurnStatus(runId: string, previous?: number): void {
     const row = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
-    if (row) this.broadcast(encodeSyncEvent(SYNC_EVENTS.turnStatus, this.turnStatusValue(row)));
+    if (!row) return;
+    const change =
+      previous === undefined
+        ? undefined
+        : {
+            previous,
+            position: readChatPosition(this.ctx.storage),
+            turn: this.toTurnState(row),
+            message: row.assistantMessageId && row.endedAt ? this.savedMessage(row.assistantMessageId) : undefined,
+          };
+    this.broadcast(encodeSyncEvent(SYNC_EVENTS.turnStatus, { ...this.turnStatusValue(row), change }));
   }
 
   private approvals(): ApprovalStore {
@@ -3470,8 +3512,10 @@ export class BotAgent extends Agent<HarnessEnv> {
           .open()
           .map((a) => ({ id: a.id, shownIn: this.approvalShownIn(a.threadId), expiresAt: a.expiresAt })),
       redact: async (text) => (await this.hub()).redactVaultValues(text),
-      announce: (read) =>
-        this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "bot", id: this.ids.botId, read })),
+      announce: (read, summary) =>
+        this.broadcast(
+          encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "bot", id: this.ids.botId, read, summary }),
+        ),
       retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
       active: () => !this.deletion,
     }));
@@ -3529,17 +3573,21 @@ export class BotAgent extends Agent<HarnessEnv> {
       .where(eq(schema.messages.threadId, threadId))
       .orderBy(asc(schema.messages.seq))
       .all()
-      .map((r) => ({
-        id: r.id,
-        threadId: r.threadId,
-        role: r.role,
-        parts: r.parts as MessagePart[],
-        kind: r.kind,
-        runId: r.runId,
-        delivery: r.delivery,
-        ...(reactions.has(r.id) ? { reactions: reactions.get(r.id)! } : {}),
-        createdAt: new Date(r.createdAt).toISOString(),
-      }));
+      .map((r) => this.toChatMessage(r, reactions.get(r.id)));
+  }
+
+  private toChatMessage(r: typeof schema.messages.$inferSelect, reactions: ChatMessage["reactions"]): ChatMessage {
+    return {
+      id: r.id,
+      threadId: r.threadId,
+      role: r.role,
+      parts: r.parts as MessagePart[],
+      kind: r.kind,
+      runId: r.runId,
+      delivery: r.delivery,
+      ...(reactions ? { reactions } : {}),
+      createdAt: new Date(r.createdAt).toISOString(),
+    };
   }
 
   /** Worked Traces of a thread, newest last (one per turn). */

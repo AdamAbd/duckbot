@@ -59,3 +59,16 @@ export function deskOptions(api: ApiClient, filter: { bot?: string; type?: strin
     staleTime: 0,
   });
 }
+
+export function tasksOptions(api: ApiClient, query: Parameters<ApiClient["listTasks"]>[0] = {}) {
+  return queryOptions({
+    queryKey: queryKeys.tasks(query.bot, query.status, query.label),
+    queryFn: () => api.listTasks(query),
+  });
+}
+export function routinesOptions(api: ApiClient, query: Parameters<ApiClient["listRoutines"]>[0]) {
+  return queryOptions({
+    queryKey: queryKeys.routines(query?.bot, query?.from, query?.to),
+    queryFn: () => api.listRoutines(query),
+  });
+}

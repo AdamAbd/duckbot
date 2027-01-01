@@ -619,3 +619,127 @@ it("keeps saved Groups when the next refresh fails", async () => {
   expect(screen.getByText("Launch team")).toBeTruthy();
   expect(screen.queryByText("Couldn’t load Groups.")).toBeNull();
 });
+
+describe("early page loads", () => {
+  it("ignores ten quick visits and shares one messages request with the opened chat", async () => {
+    server.bots = [
+      BOT,
+      ...Array.from({ length: 10 }, (_, i) => ({
+        ...SPECIALIST,
+        id: "bot_" + (i + 2),
+        slug: "bot-" + i,
+        name: "Bot " + i,
+      })),
+    ];
+    server.conversations = [summary("bot", "bot_2", { unread: 1 })];
+    let release!: () => void;
+    const listMessages = vi.fn(
+      () =>
+        new Promise<[]>((resolve) => {
+          release = () => resolve([]);
+        }),
+    );
+    const listTurns = vi.fn(async () => []);
+    const app = openApp("/desk", { listMessages, listTurns });
+    const recent = await screen.findByRole("region", { name: "Recent" });
+    await within(recent).findByText("Bot 9");
+    const bots = Array.from(recent.querySelectorAll('button[data-kind="bot"]'));
+    expect(bots).toHaveLength(10);
+    for (const bot of bots) {
+      fireEvent.pointerEnter(bot);
+      fireEvent.pointerLeave(bot);
+      fireEvent.focus(bot);
+      fireEvent.blur(bot);
+    }
+    await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+    expect(listMessages).not.toHaveBeenCalled();
+    const target = within(recent).getByText("Bot 0");
+    fireEvent.pointerDown(target, { button: 0 });
+    expect(listMessages).toHaveBeenCalledTimes(1);
+    expect(listTurns).not.toHaveBeenCalled();
+    expect(server.read).toEqual([]);
+    expect(app.path()).toBe("/desk");
+    fireEvent.click(target);
+    await waitFor(() => expect(listTurns).toHaveBeenCalledTimes(1));
+    expect(app.path()).toBe("/chat/bot-0");
+    await act(async () => release());
+    expect(listMessages).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["focus", "pointerEnter"] as const)("starts on sustained %s and reuses fresh data", async (action) => {
+    const listMessages = vi.fn(async () => []);
+    openApp("/desk", { listMessages });
+    const target = await screen.findByText("Research Bot");
+    fireEvent[action](target.closest("button")!);
+    await waitFor(() => expect(listMessages).toHaveBeenCalledTimes(1));
+    fireEvent.pointerDown(target);
+    expect(listMessages).toHaveBeenCalledTimes(1);
+    expect(server.read).toEqual([]);
+  });
+
+  it("does not load on a data-saving connection", async () => {
+    const listMessages = vi.fn(async () => []);
+    Object.defineProperty(navigator, "connection", { configurable: true, value: { saveData: true } });
+    try {
+      openApp("/desk", { listMessages });
+      fireEvent.pointerDown(await screen.findByText("Research Bot"));
+      expect(listMessages).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(navigator, "connection");
+    }
+  });
+
+  it("tries again on open after a failed early load", async () => {
+    const listMessages = vi.fn(async () => []).mockRejectedValueOnce(new Error("offline"));
+    openApp("/desk", { listMessages });
+    const target = await screen.findByText("Research Bot");
+    await act(async () => void fireEvent.pointerDown(target));
+    expect(listMessages).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("offline")).toBeNull();
+    fireEvent.click(target);
+    await waitFor(() => expect(listMessages).toHaveBeenCalledTimes(2));
+  });
+});
+
+it("uses at most six reads from Desk to a Bot and asks for suggestions only when needed", async () => {
+  const calls: string[] = [];
+  const read =
+    <T,>(name: string, result: T) =>
+    async () => {
+      calls.push(name);
+      return result;
+    };
+  openApp("/desk", {
+    me: async () => ({ user: USER, bots: server.bots, hasModelKey: true, onboardingDone: true }),
+    listMessages: read("messages", []),
+    listTurns: read("turns", []),
+    getBotSettings: read("settings", { brain: {} }),
+    listApprovals: read("approvals", []),
+    listCodingRuns: read("coding", { runs: [] }),
+    getModelSlots: read("models", { main: null, backup: null, background: null }),
+    getOnboarding: read("onboarding", { step: "done" }),
+    suggestions: read("suggestions", [{ kind: "bot", label: "Chief of Staff", id: "chief-of-staff", available: true }]),
+  });
+  const bot = await screen.findByText("Research Bot");
+  fireEvent.pointerDown(bot);
+  fireEvent.click(bot);
+  await waitFor(() => expect(document.querySelector(".tiptap")).toBeTruthy());
+  expect(calls.sort()).toEqual(["approvals", "coding", "messages", "models", "settings", "turns"]);
+  const editor = document.querySelector<HTMLElement & { editor: { commands: { insertContent(value: string): void } } }>(
+    ".tiptap",
+  )!;
+  await act(async () => editor.editor.commands.insertContent("@"));
+  expect(await screen.findByRole("option", { name: /Chief of Staff/ })).toBeTruthy();
+  expect(calls.filter((call) => call === "suggestions")).toHaveLength(1);
+});
+
+it.each(["Tasks", "Routines"] as const)("starts only the %s list on a press", async (page) => {
+  const listTasks = vi.fn(async () => []);
+  const listRoutines = vi.fn(async () => ({ routines: [], agenda: [], triggers: [] }));
+  const app = openApp("/desk", { listTasks, listRoutines });
+  const button = await row(page);
+  await act(async () => void fireEvent.pointerDown(button));
+  expect(app.path()).toBe("/desk");
+  expect(listTasks).toHaveBeenCalledTimes(page === "Tasks" ? 1 : 0);
+  expect(listRoutines).toHaveBeenCalledTimes(page === "Routines" ? 1 : 0);
+});

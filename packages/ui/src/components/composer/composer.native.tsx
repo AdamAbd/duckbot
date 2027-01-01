@@ -75,6 +75,7 @@ export function Composer({
   quote,
   onRemoveQuote,
   showKeyboard,
+  onPickerOpen,
   mentionItems = [],
   skillItems = [],
   onEditLast,
@@ -101,6 +102,10 @@ export function Composer({
   const [height, setHeight] = React.useState(40);
   const [status, setStatus] = React.useState<EditorStatus>({ empty: !defaultValue, multiline: false, inCode: false });
   const [suggest, setSuggest] = React.useState<{ trigger: EditorTrigger; query: string } | null>(null);
+  const trigger = suggest?.trigger;
+  React.useEffect(() => {
+    if (trigger) onPickerOpen?.(trigger);
+  }, [trigger, onPickerOpen]);
   const [text, setText] = React.useState(() =>
     // The fallback has no File Names, only text.
     splitFileNames(defaultValue ?? "")
@@ -246,7 +251,7 @@ export function Composer({
       {/* In flow above the pill, not `absolute bottom-full`: Android delivers no touches outside a
           parent's bounds, so a floating picker could be seen but not tapped. Docked at the bottom of
           the chat it still reads as a popover; the message list above just gets shorter. */}
-      {suggest && !useFallback ? (
+      {suggest && (suggest.trigger === "@" ? mentionItems : skillItems).length > 0 && !useFallback ? (
         <Picker items={items} activeIndex={0} onPick={(item) => editor.current?.pick(item.id, item.label)} />
       ) : null}
       <View className={dictation && dictation.state !== "line" ? "hidden" : "relative"}>
@@ -324,6 +329,8 @@ export function Composer({
                   ref={fallbackInput}
                   value={text}
                   onChangeText={(value) => {
+                    if (value.includes("@")) onPickerOpen?.("@");
+                    if (value.includes("/")) onPickerOpen?.("/");
                     onePress.edited();
                     setText(value);
                     onChange?.(value);
@@ -349,13 +356,13 @@ export function Composer({
                   defaultValue={defaultValue}
                   disabled={disabled}
                   autoFocus={autoFocus}
-                  hasMentions={mentionItems.length > 0}
+                  hasMentions={!!onPickerOpen || mentionItems.length > 0}
                   uploadsReady={uploadsReady}
                   hasFiles={attachments.length > 0}
                   uploadFailed={failed}
                   transcript={ready ? addText : undefined}
                   locked={locked || !!(dictation && dictation.state !== "line")}
-                  hasSkills={skillItems.length > 0}
+                  hasSkills={!!onPickerOpen || skillItems.length > 0}
                   fileIds={fileIds}
                   theme={theme}
                   {...actions}

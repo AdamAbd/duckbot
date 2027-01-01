@@ -2460,9 +2460,13 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   /** M1 compatibility: true once a Model BYOK Key exists and Main Model is set. */
-  async onboardingState(): Promise<{ hasModelKey: boolean }> {
+  async onboardingState(): Promise<{ hasModelKey: boolean; onboardingDone?: true }> {
     const slots = await this.getModelSlots();
-    return { hasModelKey: slots.main !== null && this.modelKeyRow(providerOf(slots.main.model), true) !== null };
+    const stored = this.getSetting<StoredOnboarding>(ONBOARDING_KEY);
+    return {
+      hasModelKey: slots.main !== null && this.modelKeyRow(providerOf(slots.main.model), true) !== null,
+      ...(stored?.step === "done" ? { onboardingDone: true } : {}),
+    };
   }
 
   async getOnboarding(): Promise<OnboardingState> {

@@ -39,6 +39,30 @@ const ITEM =
 
 const PREVIEW_COLOR = { default: "text-muted-foreground", approval: "text-warning", failed: "text-destructive" };
 
+/** Give the pointer and keyboard time to cross a row. A press starts the read immediately. */
+function useIntent(start?: () => void) {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancel = () => clearTimeout(timer.current);
+  useEffect(() => cancel, []);
+  const press = () => {
+    cancel();
+    start?.();
+  };
+  const dwell = () => {
+    cancel();
+    if (start) timer.current = setTimeout(press, 200);
+  };
+  return {
+    onPointerEnter: dwell,
+    onPointerLeave: cancel,
+    onPointerCancel: cancel,
+    onFocus: dwell,
+    onBlur: cancel,
+    onPointerDown: press,
+    onClickCapture: cancel,
+  };
+}
+
 /** One row of the list. Status lives in the preview line, never in a dot. */
 export function SidebarRow({
   kind,
@@ -49,6 +73,7 @@ export function SidebarRow({
   unread = 0,
   characters,
   active = false,
+  onIntent,
   onSelect,
 }: SidebarRowProps) {
   return (
@@ -59,6 +84,7 @@ export function SidebarRow({
       aria-label={unread > 0 ? [name, time, preview, unreadLabel(unread)].filter(Boolean).join(", ") : undefined}
       data-active={active || undefined}
       aria-current={active ? "page" : undefined}
+      {...useIntent(active ? undefined : onIntent)}
       onClick={onSelect}
       className={cn(ITEM, "rounded-surface flex h-15 w-full shrink-0 items-center gap-2.5 pr-2.75 pl-2 text-left")}
     >
@@ -121,12 +147,14 @@ function Destination({
   icon,
   active,
   count,
+  onIntent,
   onSelect,
 }: {
   label: string;
   icon: ReactNode;
   active: boolean;
   count: number;
+  onIntent: () => void;
   onSelect: () => void;
 }) {
   return (
@@ -137,6 +165,7 @@ function Destination({
         data-slot="sidebar-destination"
         aria-label={count ? `${label}, ${count} ${count === 1 ? "item needs" : "items need"} you` : label}
         aria-current={active ? "page" : undefined}
+        {...useIntent(active ? undefined : onIntent)}
         onClick={onSelect}
         className={cn(
           ITEM,
@@ -232,6 +261,7 @@ export function AppSidebar({
   open = true,
   onOpenChange,
   active,
+  onIntent,
   onNavigate,
   deskCount = 0,
   pending = [],
@@ -349,6 +379,7 @@ export function AppSidebar({
                   icon={item.icon}
                   active={active === item.id}
                   count={item.id === "desk" ? deskCount : 0}
+                  onIntent={() => onIntent?.(item.id)}
                   onSelect={() => {
                     closeOver();
                     onNavigate?.(item.id);

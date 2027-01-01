@@ -176,7 +176,9 @@ describe("the sidebar", () => {
     a.js(`(async () => { await new Promise(resolve => setTimeout(resolve, 6000)); window.sidebar = document.querySelector('[data-slot="app-sidebar"]');
       performance.clearResourceTimings();
       window.startChat = performance.now();
-      [...window.sidebar.querySelectorAll('[data-slot="sidebar-row"]')].find(r => r.querySelector(".truncate")?.textContent === "Research Bot").click();
+      const row = [...window.sidebar.querySelectorAll('[data-slot="sidebar-row"]')].find(r => r.querySelector(".truncate")?.textContent === "Research Bot");
+      row.dispatchEvent(new PointerEvent("pointerdown", {bubbles:true, button:0}));
+      row.click();
       return true; })()`);
     a.waitFor(
       `location.pathname === "/chat/research-bot" && !!document.querySelector('main [contenteditable="true"]')`,
@@ -187,6 +189,8 @@ describe("the sidebar", () => {
       `(async () => {await new Promise(resolve => setTimeout(resolve, 750)); return performance.getEntriesByType("resource").map(e => new URL(e.name).pathname).filter(p => p.startsWith("/api/")); })()`,
     );
     console.info("Desk to Bot", elapsed, requests.length, requests);
+    expect(requests.filter((path) => path.endsWith("/messages"))).toHaveLength(1);
+    expect(requests.length).toBeLessThanOrEqual(6);
     expect(
       requests.filter((p) => /^\/api\/(me|bots|groups|channels|conversations|desk|usage|usage\/ring)$/.test(p)),
     ).toEqual([]);

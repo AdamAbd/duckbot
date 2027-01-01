@@ -34,7 +34,7 @@ type Trigger = "@" | "/";
 
 interface PickerState {
   trigger: Trigger;
-  items: PickerItem[];
+  query: string;
   index: number;
 }
 
@@ -88,6 +88,7 @@ export function Composer({
   onRetryAttachment,
   quote,
   onRemoveQuote,
+  onPickerOpen,
   mentionItems = [],
   skillItems = [],
   onEditLast,
@@ -103,7 +104,10 @@ export function Composer({
   sendDisabled = false,
   className,
 }: ComposerProps) {
-  const [picker, setPicker] = useState<PickerState | null>(null);
+  const [suggest, setPicker] = useState<PickerState | null>(null);
+  const choices = suggest?.trigger === "@" ? mentionItems : skillItems;
+  // The list can arrive after the User types the trigger or changes the search.
+  const picker = suggest && choices.length ? { ...suggest, items: filterPickerItems(choices, suggest.query) } : null;
   const [empty, setEmpty] = useState(!defaultValue);
   const [multiline, setMultiline] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -117,7 +121,8 @@ export function Composer({
     placeholder,
     sendWith,
     items: { "@": mentionItems, "/": skillItems } as Record<Trigger, readonly PickerItem[]>,
-    picker: null as PickerState | null,
+    picker,
+    onPickerOpen,
     command: null as PickCommand | null,
     files: new Set<string>() as ReadonlySet<string>,
     /** The tile that the User drags. */
@@ -137,6 +142,7 @@ export function Composer({
   live.current.sendWith = sendWith;
   live.current.items = { "@": mentionItems, "/": skillItems };
   live.current.picker = picker;
+  live.current.onPickerOpen = onPickerOpen;
   live.current.onEditLast = onEditLast;
   live.current.onAttach = onAttach;
   live.current.onChange = onChange;
@@ -148,16 +154,17 @@ export function Composer({
   const suggestion = (trigger: Trigger) => ({
     char: trigger,
     allow: ({ state, range }: { state: EditorState; range: Range }) =>
-      live.current.items[trigger].length > 0 && canMention(state, range.from),
-    items: ({ query }: { query: string }) => filterPickerItems(live.current.items[trigger], query),
+      (!!live.current.onPickerOpen || live.current.items[trigger].length > 0) && canMention(state, range.from),
+    items: () => [],
     render: () => ({
       onStart: (props: SuggestionProps<PickerItem>) => {
         live.current.command = props.command as PickCommand;
-        setPicker({ trigger, items: props.items, index: 0 });
+        live.current.onPickerOpen?.(trigger);
+        setPicker({ trigger, query: props.query, index: 0 });
       },
       onUpdate: (props: SuggestionProps<PickerItem>) => {
         live.current.command = props.command as PickCommand;
-        setPicker({ trigger, items: props.items, index: 0 });
+        setPicker({ trigger, query: props.query, index: 0 });
       },
       onKeyDown: ({ event }: SuggestionKeyDownProps) => {
         const current = live.current.picker;

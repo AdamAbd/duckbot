@@ -217,6 +217,7 @@ export const MeResponse = z.object({
   bots: z.array(Bot),
   /** True once a Model BYOK Key exists in Vault and the Main Model slot is set. */
   hasModelKey: z.boolean(),
+  onboardingDone: z.literal(true).optional(),
   /** This server has `Delete account`. */
   canDeleteAccount: z.boolean().optional(),
   canAdmin: z.literal(true).optional(),
