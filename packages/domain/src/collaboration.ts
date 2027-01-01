@@ -123,6 +123,7 @@ export const MemberBot = z.object({
 export type MemberBot = z.infer<typeof MemberBot>;
 
 export const GroupView = z.object({
+  formerMembers: z.array(MemberBot).optional(),
   id: Id,
   name: z.string(),
   members: z.array(MemberBot),
@@ -203,7 +204,14 @@ const ActionFields = {
   problem: SurfaceProblem.optional().catch(undefined),
 };
 
+const historyFields = {
+  seq: z.number().int().optional(),
+  hasOlder: z.boolean().optional(),
+  hasNewer: z.boolean().optional(),
+};
+
 export const GroupMessage = z.object({
+  ...historyFields,
   id: Id,
   groupId: Id,
   author: SurfaceAuthor,
@@ -286,6 +294,7 @@ export const ChannelMember = MemberBot.extend({ subscriptions: z.array(ChannelTr
 export type ChannelMember = z.infer<typeof ChannelMember>;
 
 export const ChannelView = z.object({
+  formerMembers: z.array(MemberBot).optional(),
   id: Id,
   slug: Slug,
   name: z.string(),
@@ -331,6 +340,7 @@ export function parseLabels(text: string): ThreadLabels {
 }
 
 export const ChannelPost = z.object({
+  ...historyFields,
   id: Id,
   channelId: Id,
   threadId: Id,
@@ -346,6 +356,7 @@ export type ChannelPost = z.infer<typeof ChannelPost>;
 
 /** One Thread in the Channel view: only the opening message and its Reply Summary. */
 export const ThreadSummary = z.object({
+  ...historyFields,
   id: Id,
   labels: ThreadLabels,
   opening: ChannelPost,

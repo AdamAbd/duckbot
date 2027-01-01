@@ -6,10 +6,15 @@ Decided on 2026-12-10. Figma reference: page `02 · Chat and replies`. Group and
 
 ## Messages
 
-A direct chat opens with the newest 50 messages. Scroll up to load 50 more messages.
+A direct chat, Group, or Thread opens with the newest 50 messages.
+A Channel opens with the newest 50 opening messages. Each Reply Summary counts all replies.
+The Thread Panel keeps the opening message separate from its replies.
+The Surface gets members and settings separately from message pages.
+Scroll up to load 50 more messages.
 The first visible message stays in place. After the User loads older pages, the first page shows `Start of chat`.
 If a page fails, select `Try again`. The messages on the screen stay available.
 A Quote or a link with `?message=<id>` opens the page around that message.
+Use `?thread=<id>&message=<id>` for a reply in a Channel.
 Scroll in either direction or select `Return to latest`.
 Older clients can omit `page` to get all messages. This limit does not change the context of the Bot.
 

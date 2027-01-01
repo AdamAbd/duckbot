@@ -755,3 +755,23 @@ describe("a Model that the vendor stopped (#278)", () => {
     expect(engine.state().messages).toHaveLength(before);
   });
 });
+
+it("pages Group messages around a Quote without moving the cursor on a new message", () => {
+  const { engine } = setup("mention");
+  for (let i = 1; i <= 105; i++) engine.saveUserMessage("Note " + i);
+  const latest = engine.state("latest").messages;
+  expect(latest).toHaveLength(50);
+  expect(latest[0]?.text).toBe("Note 56");
+  engine.saveUserMessage("New");
+  const older = engine.state("before:" + latest[0]?.seq).messages;
+  expect(older.at(-1)?.text).toBe("Note 55");
+  expect(engine.state("around:" + older[29]?.id).messages[25]?.text).toBe("Note 35");
+  expect(engine.state("after:" + older.at(-1)?.seq).messages[0]?.text).toBe("Note 56");
+  expect(engine.state().messages).toHaveLength(108);
+});
+
+it("requests a reload above the SQL binding limit", () => {
+  const { engine } = setup("mention");
+  for (let i = 0; i < 105; i++) engine.saveUserMessage("Note " + i);
+  expect(engine.takeChange()).toBeUndefined();
+});

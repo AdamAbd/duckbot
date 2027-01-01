@@ -42,6 +42,7 @@ function ViewReporter({ onViewChange, handleRef }: Pick<MessageListProps, "onVie
 
 type ViewportProps = Pick<MessageListProps, "onStartReached" | "onEndReached"> & {
   first: string | undefined;
+  headerCount: number;
   waiting: boolean;
   label: string;
   children: ReactNode;
@@ -66,7 +67,10 @@ class ThreadViewport extends Component<ViewportProps> {
     )
       return null;
     const top = view.getBoundingClientRect().top;
-    for (const message of view.querySelectorAll('[data-slot="chat-message"]')) {
+    let skip = previous.headerCount;
+    const selector = previous.headerCount ? '[data-slot="message-scroller-item"]' : '[data-slot="chat-message"]';
+    for (const message of view.querySelectorAll(selector)) {
+      if (skip-- > 0) continue;
       const rect = message.getBoundingClientRect();
       if (rect.bottom > top) return { message, top: rect.top };
     }
@@ -101,6 +105,7 @@ class ThreadViewport extends Component<ViewportProps> {
 
 export function MessageList({
   items,
+  headerCount = 0,
   compact,
   waitingForDetails = false,
   onStartReached,
@@ -117,7 +122,8 @@ export function MessageList({
     <MessageScrollerProvider autoScroll={!onEndReached} defaultScrollPosition={startAt}>
       <MessageScroller className={cn("min-h-0 flex-1", className)}>
         <ThreadViewport
-          first={items[0]?.id}
+          headerCount={headerCount}
+          first={items[headerCount]?.id}
           onStartReached={onStartReached}
           onEndReached={onEndReached}
           waiting={waitingForDetails}
@@ -125,11 +131,11 @@ export function MessageList({
         >
           {/* The 640 px column, and 16 px on each side of them in a narrow window. */}
           <MessageScrollerContent className={cn("mx-auto w-full max-w-[672px] px-4 py-4", compact ? "gap-4" : "gap-6")}>
-            {items.map((item) => (
+            {items.map((item, index) => (
               <MessageScrollerItem
                 key={item.id}
                 messageId={item.id}
-                style={onEndReached ? { contentVisibility: "visible" } : undefined}
+                style={onEndReached || index < headerCount ? { contentVisibility: "visible" } : undefined}
                 className={startAt === "end" ? "first:mt-auto" : undefined}
               >
                 {item.node}

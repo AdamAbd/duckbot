@@ -1,3 +1,4 @@
+import { SurfaceHistoryList } from "../bots/surface-history";
 import {
   useChannelState,
   useChannels,
@@ -22,7 +23,7 @@ import {
   Badge,
   Box,
   ChatTurn,
-  MessageList,
+  type MessageListHandle,
   MessageSelection,
   PLATFORM,
   RepliesDivider,
@@ -85,22 +86,25 @@ export function ChannelScreen() {
 
 /** One page for all load states, so a Retry that works does not reset the Composer. */
 function ChannelPage({ slug }: { slug: string }) {
-  const state = useChannelState(slug);
+  const nav = useNavigation();
+  const state = useChannelState(slug, nav.search.thread ?? nav.search["message"] ?? nav.search["messageId"]);
   const load = surfaceLoad(state);
   const { connected } = useSurfaceLive("channel", slug && load !== "missing" ? slug : null);
   // Before the Threads load, the sidebar can already know the Channel.
   const known = useChannels().data?.find((c) => c.slug === slug);
-  const nav = useNavigation();
   const setSearch = useSearchUpdater();
   const { mutateAsync: postThread } = usePostThread(slug);
   // The Channel view shows the replies of a Thread as `Last reply`. That counts as read.
   useSeenMessages(
     "channel",
     state.data?.channel.id,
-    state.data?.threads.flatMap((t) => [t.opening.createdAt, t.replies.lastReplyAt]),
+    state.history.messages.flatMap((t) => [t.opening.createdAt, t.replies.lastReplyAt]),
   );
   const channel = state.data?.channel ?? known;
-  const members = useMemo(() => memberIndex(channel?.members ?? []), [channel?.members]);
+  const members = useMemo(
+    () => memberIndex(channel?.members ?? [], channel?.formerMembers),
+    [channel?.members, channel?.formerMembers],
+  );
   const nameOf = useCallback((botId: string) => members.byId.get(botId)?.name ?? "A Bot", [members]);
   const reactionsOf = useSurfaceReactions({ kind: "channel", slug }, connected, nameOf);
   const userText = useUserText();
@@ -157,7 +161,7 @@ function ChannelPage({ slug }: { slug: string }) {
             thread={openThread}
             composer={threadComposer}
             reactionsOf={reactionsOf}
-            onClose={() => setSearch({ thread: undefined })}
+            onClose={() => setSearch({ thread: undefined, message: undefined, messageId: undefined })}
           />
         ) : undefined
       }
@@ -165,6 +169,7 @@ function ChannelPage({ slug }: { slug: string }) {
       {state.data ? (
         <ChannelThreads
           state={state.data}
+          history={state.history}
           reactionsOf={reactionsOf}
           onReply={replyInThread}
           notice={
@@ -270,12 +275,14 @@ function Post({
 }
 
 function ChannelThreads({
+  history,
   state,
   reactionsOf,
   onReply,
   notice,
 }: {
   state: ChannelState;
+  history: ReturnType<typeof useChannelState>["history"];
   reactionsOf: SurfaceActions["reactionsOf"];
   onReply: (thread: string, quote: SurfaceQuote) => void;
   notice: ReactNode;
@@ -284,7 +291,10 @@ function ChannelThreads({
   useDocumentTitle(`#${channel.name}`);
   const setSearch = useSearchUpdater();
   const time = useSurfaceTime();
-  const members = useMemo(() => memberIndex(channel.members), [channel.members]);
+  const members = useMemo(
+    () => memberIndex(channel.members, channel.formerMembers),
+    [channel.members, channel.formerMembers],
+  );
   const handoffs = useHandoffRows(channel.members, state.working);
   const readAloud = useReadAloud(
     `channel.${channel.slug}`,
@@ -292,7 +302,8 @@ function ChannelThreads({
     channel.members.map((m) => m.slug),
   );
 
-  const visibleThreads = state.threads.filter((t) => !isHiddenChannelPost(t.opening));
+  const list = useRef<MessageListHandle>(null);
+  const visibleThreads = history.messages.filter((t) => !isHiddenChannelPost(t.opening));
   const items: MessageListItem[] = visibleThreads.map((t) => {
     const working = state.working.filter((w) => w.threadId === t.id);
     const surface: SurfaceActions = {
@@ -342,7 +353,13 @@ function ChannelThreads({
         </Text>
       ) : null}
       <MessageSelection actions={SELECTION_ACTIONS}>
-        <MessageList items={items} label={`#${channel.name}`} />
+        <SurfaceHistoryList
+          list={list}
+          history={history}
+          target={visibleThreads.find((t) => t.opening.id === history.target)?.id ?? history.target}
+          items={items}
+          label={`#${channel.name}`}
+        />
       </MessageSelection>
     </Box>
   );
@@ -366,14 +383,20 @@ function ThreadPanelHost({
   reactionsOf: SurfaceActions["reactionsOf"];
   onClose: () => void;
 }) {
-  const detail = useThread(slug, thread);
+  const { search } = useNavigation();
+  const list = useRef<MessageListHandle>(null);
+  const detail = useThread(slug, thread, search["message"] ?? search["messageId"]);
+  const { history } = detail;
   const load = surfaceLoad(detail);
   const { mutateAsync: postReply } = usePostReply(slug, thread);
   const more = useContinueThread(slug, thread);
   const draftKey = threadDraftKey(slug, thread);
   const { items: outbox, sendOnce } = useOutbox(draftKey);
   const summarySending = outbox.some((i) => i.status === "sending" && i.text === THREAD_SUMMARY_REQUEST);
-  const members = useMemo(() => memberIndex(channel.members), [channel.members]);
+  const members = useMemo(
+    () => memberIndex(channel.members, channel.formerMembers),
+    [channel.members, channel.formerMembers],
+  );
   const time = useSurfaceTime();
   const handoffs = useHandoffRows(channel.members, detail.data?.working ?? [])(`channel:${channel.id}:${thread}`);
   const readAloud = useReadAloud(
@@ -387,23 +410,25 @@ function ThreadPanelHost({
     const { text: markdown, files } = splitChatFiles(message);
     return postReply({ markdown, idempotencyKey, quote, ...(files.length > 0 ? { attachments: files } : {}) });
   };
-  const visibleReplies = (d?.replies ?? []).filter((r) => !isHiddenChannelPost(r));
-  const count = visibleReplies.length;
+  const visibleReplies = history.messages.filter((r) => !isHiddenChannelPost(r));
+  const count = d?.thread.replies.replyCount ?? 0;
   const surface: SurfaceActions = {
     archived: channel.archived,
     reactionsOf,
     readAloud,
     onReply: (quote) => composer.current?.reply(quote),
-    // The mobile app has no way to scroll the panel to a message.
-    linkTo: (messageId) =>
-      (PLATFORM as string) === "web" &&
-      (d?.thread.opening.id === messageId || visibleReplies.some((r) => r.id === messageId))
-        ? () =>
-            document.getElementById(postElementId(messageId))?.scrollIntoView({ block: "center", behavior: "smooth" })
-        : undefined,
+    linkTo: (messageId) => {
+      if (d?.thread.opening.id === messageId || visibleReplies.some((r) => r.id === messageId))
+        return () =>
+          (PLATFORM as string) === "web"
+            ? document.getElementById(postElementId(messageId))?.scrollIntoView({ block: "center", behavior: "smooth" })
+            : list.current?.scrollToItem(messageId);
+      return history.hasOlder || history.detached ? () => history.open(messageId) : undefined;
+    },
   };
   return (
     <ThreadPanel
+      paged={!!d}
       channel={`#${channel.name}`}
       onClose={onClose}
       actions={<ChannelMenu channel={channel} />}
@@ -432,43 +457,74 @@ function ThreadPanelHost({
           <Spinner />
         )
       ) : (
-        <MessageSelection actions={SELECTION_ACTIONS} className="flex-none">
-          <Box className="flex flex-col gap-4">
-            {load === "failed" ? <SurfaceRefreshError onRetry={retry} /> : null}
-            <Box id={postElementId(d.thread.opening.id)}>
-              <ChatTurn>
-                <Post
-                  slug={slug}
-                  post={d.thread.opening}
-                  members={members}
-                  timeZone={time.timeZone}
-                  surface={surface}
-                />
-                <Labels labels={d.thread.labels} />
-              </ChatTurn>
-            </Box>
-            {count > 0 ? <RepliesDivider label={`${count} ${count === 1 ? "reply" : "replies"}`} /> : null}
-            {visibleReplies.map((r) => (
-              <Box key={r.id} id={postElementId(r.id)}>
-                <ChatTurn>
-                  <Post slug={slug} post={r} members={members} timeZone={time.timeZone} surface={surface} />
-                </ChatTurn>
-              </Box>
-            ))}
-            {d.roundLimitReached && !channel.archived ? (
-              <RoundLimit
-                pending={more.isPending ? "continue" : summarySending ? "summary" : undefined}
-                onContinue={() => (more.isPending ? undefined : more.mutate(3, { onError: showError }))}
-                onSummary={() => sendOnce(THREAD_SUMMARY_REQUEST, deliver)}
-              />
-            ) : null}
-            {d.working.length + handoffs.length > 0 ? (
-              <ChatTurn>
-                <WorkingLines working={d.working} members={members} />
-                {handoffs}
-              </ChatTurn>
-            ) : null}
-          </Box>
+        <MessageSelection actions={SELECTION_ACTIONS}>
+          {load === "failed" ? <SurfaceRefreshError onRetry={retry} /> : null}
+          <SurfaceHistoryList
+            compact
+            label="Thread replies"
+            history={history}
+            list={list}
+            startAt={(PLATFORM as string) === "web" && !history.hasOlder && !history.paged ? "start" : "end"}
+            header={[
+              {
+                id: d.thread.opening.id,
+                node: (
+                  <Box className="flex flex-col gap-4">
+                    <Box id={postElementId(d.thread.opening.id)}>
+                      <ChatTurn>
+                        <Post
+                          slug={slug}
+                          post={d.thread.opening}
+                          members={members}
+                          timeZone={time.timeZone}
+                          surface={surface}
+                        />
+                        <Labels labels={d.thread.labels} />
+                      </ChatTurn>
+                    </Box>
+
+                    {count > 0 ? <RepliesDivider label={`${count} ${count === 1 ? "reply" : "replies"}`} /> : null}
+                  </Box>
+                ),
+              },
+            ]}
+            items={[
+              ...visibleReplies.map((r) => ({
+                id: r.id,
+                node: (
+                  <Box key={r.id} id={postElementId(r.id)}>
+                    <ChatTurn>
+                      <Post slug={slug} post={r} members={members} timeZone={time.timeZone} surface={surface} />
+                    </ChatTurn>
+                  </Box>
+                ),
+              })),
+              ...(!history.detached && (d.roundLimitReached || d.working.length + handoffs.length > 0)
+                ? [
+                    {
+                      id: "thread-status",
+                      node: (
+                        <Box className="flex flex-col gap-4">
+                          {d.roundLimitReached && !channel.archived ? (
+                            <RoundLimit
+                              pending={more.isPending ? "continue" : summarySending ? "summary" : undefined}
+                              onContinue={() => (more.isPending ? undefined : more.mutate(3, { onError: showError }))}
+                              onSummary={() => sendOnce(THREAD_SUMMARY_REQUEST, deliver)}
+                            />
+                          ) : null}
+                          {d.working.length + handoffs.length > 0 ? (
+                            <ChatTurn>
+                              <WorkingLines working={d.working} members={members} />
+                              {handoffs}
+                            </ChatTurn>
+                          ) : null}
+                        </Box>
+                      ),
+                    },
+                  ]
+                : []),
+            ]}
+          />
         </MessageSelection>
       )}
     </ThreadPanel>

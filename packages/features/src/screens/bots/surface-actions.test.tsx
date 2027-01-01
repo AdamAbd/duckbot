@@ -91,15 +91,21 @@ const PICTURE: PictureView = {
 };
 
 interface Setup {
+  removed?: boolean;
+  paged?: boolean;
   archived?: boolean;
   thread?: string;
   advancedMode?: boolean;
 }
-function setup(place: "group" | "channel", { archived = false, thread, advancedMode = false }: Setup = {}) {
+function setup(
+  place: "group" | "channel",
+  { archived = false, thread, advancedMode = false, paged = false, removed = false }: Setup = {},
+) {
   const group = {
     id: "grp_1",
     name: "Launch team",
-    members: [MEMBER],
+    members: removed ? [] : [MEMBER],
+    ...(removed ? { formerMembers: [MEMBER] } : {}),
     leadBotId: BOT.id,
     responderMode: "lead" as const,
     roundLimit: 6,
@@ -111,7 +117,8 @@ function setup(place: "group" | "channel", { archived = false, thread, advancedM
     slug: "prices",
     name: "prices",
     description: "",
-    members: [{ ...MEMBER, subscriptions: [] }],
+    members: removed ? [] : [{ ...MEMBER, subscriptions: [] }],
+    ...(removed ? { formerMembers: [MEMBER] } : {}),
     archived,
     createdAt: NOW,
   };
@@ -168,11 +175,14 @@ function setup(place: "group" | "channel", { archived = false, thread, advancedM
     listChannels: async () => [channel],
     groupState: async (): Promise<GroupState> => ({
       group,
-      messages: messages(),
+      messages: messages().map((m, i) => (paged ? { ...m, seq: i + 80, hasOlder: i === 0 } : m)),
       round: { count: 0, limit: 6 },
       roundLimitReached: false,
       working: [],
     }),
+    groupPage: vi.fn(async () => ({
+      messages: [message("gone", "Found the original", { seq: 10, hasOlder: true, hasNewer: true })],
+    })),
     channelState: async (): Promise<ChannelState> => ({ channel, threads: [threadView], working: [] }),
     getThread: async (): Promise<ThreadDetail> => ({
       thread: threadView,
@@ -259,6 +269,11 @@ const PLACES = [
 describe.each(PLACES)("Message Actions in a %s (#52)", (_name, place, thread) => {
   const open = (more: Setup = {}) => setup(place, { ...more, ...(thread ? { thread } : {}) });
 
+  it("shows the former author in a Quote after removal", async () => {
+    const t = open({ removed: true });
+    await t.key("The price is 12.", "r");
+    await waitFor(() => expect(t.quote()).toBe(BOT.name + ": The price is 12."));
+  });
   it("has the bar and the menu, without Retry and Edit", async () => {
     const t = open();
     await t.actionsOf("The price is 12.");
@@ -395,4 +410,14 @@ it("Reply on an opening message of a Channel opens its Thread with the Quote", a
   expect(t.quote()).toBeUndefined();
   await t.key("New prices", "r");
   expect(t.quote()).toBe("You: New prices");
+});
+
+it("opens an older Group Quote and returns to the latest page", async () => {
+  const t = setup("group", { paged: true });
+  await t.actionsOf("And this?");
+  fireEvent.click(within(t.area()).getByRole("button", { name: /An old line/ }));
+  await t.actionsOf("Found the original");
+  expect(t.methods.groupPage).toHaveBeenCalledExactlyOnceWith("grp_1", "around:gone");
+  fireEvent.click(screen.getByRole("button", { name: "Return to latest" }));
+  await t.actionsOf("And this?");
 });

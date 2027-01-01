@@ -1,12 +1,16 @@
 import {
   BotRuns,
   CHAT_PING,
+  CHAT_PONG,
   CHAT_PING_MS,
   CodingOutputChunk,
   CodingRun,
   ConversationKind,
   ConversationSummary,
   ChatMessage,
+  GroupState,
+  ChannelState,
+  ThreadDetail,
   MessageReactions,
   TurnState,
   TurnStatus,
@@ -210,8 +214,18 @@ export type NotificationValue = z.infer<typeof NotificationValue>;
 export const CodingOutputValue = CodingOutputChunk.extend({ threadId: z.string().nullable() });
 export type CodingOutputValue = z.infer<typeof CodingOutputValue>;
 export const CodingRunValue = z.object({ run: CodingRun });
-export const GroupUpdatedValue = z.object({ groupId: z.string() });
-export const ChannelUpdatedValue = z.object({ channelId: z.string(), threadId: z.string().nullable() });
+const positions = { ...ChatChange.pick({ previous: true, position: true }).shape, handoffBot: z.string().optional() };
+export const GroupUpdatedValue = z.object({
+  groupId: z.string(),
+  change: GroupState.extend(positions).optional().catch(undefined),
+});
+export const ChannelUpdatedValue = z.object({
+  channelId: z.string(),
+  threadId: z.string().nullable(),
+  change: ChannelState.extend({ ...positions, details: z.array(ThreadDetail) })
+    .optional()
+    .catch(undefined),
+});
 export const ConversationUpdatedValue = z.object({
   summary: ConversationSummary.optional(),
   kind: ConversationKind,
@@ -266,6 +280,17 @@ const EVENT_SCHEMAS: Record<string, z.ZodType> = {
   [DUCKBOT_EVENTS.channelUpdated]: ChannelUpdatedValue,
   [DUCKBOT_EVENTS.conversationUpdated]: ConversationUpdatedValue,
 };
+
+/** Only a Duck Bot CUSTOM frame can signal an unknown change. */
+export function isDuckbotFrame(frame: unknown): boolean {
+  if (typeof frame !== "string" || frame === CHAT_PONG) return false;
+  try {
+    const custom = DuckbotCustomFrame.pick({ type: true, name: true }).safeParse(JSON.parse(frame));
+    return custom.success && custom.data.name.startsWith("duckbot.");
+  } catch {
+    return false;
+  }
+}
 
 /** Parse a server frame (string or object) into a typed Duck Bot event, or null. */
 export function parseDuckbotEvent(frame: unknown): DuckbotEvent | null {
