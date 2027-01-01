@@ -37,6 +37,7 @@ import { Route as ApiUsageRouteImport } from './routes/api/usage'
 import { Route as DesktopSignedInRouteImport } from './routes/desktop.signed-in'
 import { Route as McpSignedInRouteImport } from './routes/mcp.signed-in'
 import { Route as ApiAdminSkillComparisonRouteImport } from './routes/api/admin.skill-comparison'
+import { Route as ApiAdminBotsRouteImport } from './routes/api/admin.bots'
 import { Route as ApiAdminSkillsRouteImport } from './routes/api/admin.skills'
 import { Route as ApiAppsToolkitRouteImport } from './routes/api/apps.$toolkit'
 import { Route as ApiAppsRefreshRouteImport } from './routes/api/apps.refresh'
@@ -324,6 +325,11 @@ const McpSignedInRoute = McpSignedInRouteImport.update({
 const ApiAdminSkillComparisonRoute = ApiAdminSkillComparisonRouteImport.update({
   id: '/api/admin/skill-comparison',
   path: '/api/admin/skill-comparison',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAdminBotsRoute = ApiAdminBotsRouteImport.update({
+  id: '/api/admin/bots',
+  path: '/api/admin/bots',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAdminSkillsRoute = ApiAdminSkillsRouteImport.update({
@@ -1146,6 +1152,7 @@ export interface FileRoutesByFullPath {
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/mcp/signed-in': typeof McpSignedInRoute
   '/api/admin/skill-comparison': typeof ApiAdminSkillComparisonRoute
+  '/api/admin/bots': typeof ApiAdminBotsRoute
   '/api/admin/skills': typeof ApiAdminSkillsRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
@@ -1324,6 +1331,7 @@ export interface FileRoutesByTo {
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/mcp/signed-in': typeof McpSignedInRoute
   '/api/admin/skill-comparison': typeof ApiAdminSkillComparisonRoute
+  '/api/admin/bots': typeof ApiAdminBotsRoute
   '/api/admin/skills': typeof ApiAdminSkillsRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
@@ -1503,6 +1511,7 @@ export interface FileRoutesById {
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/mcp/signed-in': typeof McpSignedInRoute
   '/api/admin/skill-comparison': typeof ApiAdminSkillComparisonRoute
+  '/api/admin/bots': typeof ApiAdminBotsRoute
   '/api/admin/skills': typeof ApiAdminSkillsRoute
   '/api/apps/$toolkit': typeof ApiAppsToolkitRouteWithChildren
   '/api/apps/refresh': typeof ApiAppsRefreshRoute
@@ -1683,6 +1692,7 @@ export interface FileRouteTypes {
     | '/desktop/signed-in'
     | '/mcp/signed-in'
     | '/api/admin/skill-comparison'
+    | '/api/admin/bots'
     | '/api/admin/skills'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
@@ -1861,6 +1871,7 @@ export interface FileRouteTypes {
     | '/desktop/signed-in'
     | '/mcp/signed-in'
     | '/api/admin/skill-comparison'
+    | '/api/admin/bots'
     | '/api/admin/skills'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
@@ -2039,6 +2050,7 @@ export interface FileRouteTypes {
     | '/desktop/signed-in'
     | '/mcp/signed-in'
     | '/api/admin/skill-comparison'
+    | '/api/admin/bots'
     | '/api/admin/skills'
     | '/api/apps/$toolkit'
     | '/api/apps/refresh'
@@ -2218,6 +2230,7 @@ export interface RootRouteChildren {
   DesktopSignedInRoute: typeof DesktopSignedInRoute
   McpSignedInRoute: typeof McpSignedInRoute
   ApiAdminSkillComparisonRoute: typeof ApiAdminSkillComparisonRoute
+  ApiAdminBotsRoute: typeof ApiAdminBotsRoute
   ApiAdminSkillsRoute: typeof ApiAdminSkillsRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiControlPlaneAgentsRoute: typeof ApiControlPlaneAgentsRouteWithChildren
@@ -2449,6 +2462,13 @@ declare module '@tanstack/react-router' {
       path: '/api/admin/skill-comparison'
       fullPath: '/api/admin/skill-comparison'
       preLoaderRoute: typeof ApiAdminSkillComparisonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/bots': {
+      id: '/api/admin/bots'
+      path: '/api/admin/bots'
+      fullPath: '/api/admin/bots'
+      preLoaderRoute: typeof ApiAdminBotsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/admin/skills': {
@@ -4271,6 +4291,7 @@ const rootRouteChildren: RootRouteChildren = {
   DesktopSignedInRoute: DesktopSignedInRoute,
   McpSignedInRoute: McpSignedInRoute,
   ApiAdminSkillComparisonRoute: ApiAdminSkillComparisonRoute,
+  ApiAdminBotsRoute: ApiAdminBotsRoute,
   ApiAdminSkillsRoute: ApiAdminSkillsRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiControlPlaneAgentsRoute: ApiControlPlaneAgentsRouteWithChildren,
