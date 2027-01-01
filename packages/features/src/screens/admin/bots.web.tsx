@@ -50,7 +50,7 @@ function Results({ bot }: { bot: AdminBot }) {
   );
 }
 
-const live = (bot: AdminBot) => !bot.off && (bot.live || bot.version > 1);
+export const isLiveBot = (bot: AdminBot) => !bot.off && (bot.live || bot.version > 1);
 const columns =
   "grid grid-cols-[1fr_auto_auto] items-center gap-3 md:grid-cols-[1fr_128px_108px_16px] xl:grid-cols-[1fr_80px_120px_88px_128px_108px_16px]";
 export function AdminBots() {
@@ -67,10 +67,10 @@ export function AdminBots() {
   if (id === "new") return <BotEditor />;
   if (id && !bot) return <p>Bot not found.</p>;
   if (bot) return test ? <Results bot={bot} /> : <BotEditor key={bot.revision} bot={bot} />;
-  const selected = bots.find((b) => b.id === nav.search["off"] && live(b));
+  const selected = bots.find((b) => b.id === nav.search["off"] && isLiveBot(b));
   const visible = bots.filter(
     (b) =>
-      (filter === "All" || (filter === "Live" ? live(b) : filter === "Off" ? b.off : !b.live)) &&
+      (filter === "All" || (filter === "Live" ? isLiveBot(b) : filter === "Off" ? b.off : !b.live)) &&
       (b.draft.name + " " + b.draft.topic).toLowerCase().includes(query.trim().toLowerCase()),
   );
   return (
@@ -105,7 +105,7 @@ export function AdminBots() {
       <header>
         <h1 className="text-2xl font-semibold">Bots</h1>
         <p className="mt-0.5 text-muted-foreground">
-          {bots.filter(live).length} live, {bots.filter((b) => !b.live).length} draft
+          {bots.filter(isLiveBot).length} live, {bots.filter((b) => !b.live).length} draft
         </p>
       </header>
       <div className="flex flex-wrap items-center gap-2">

@@ -137,7 +137,7 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     await page.js('[...document.querySelectorAll("button")].find(e=>e.innerText.trim()==="7 days").click()');
     await until(page, 'document.body.innerText.includes("joined in 7 days")');
     const click = async (label: string, scope = "") => {
-      const button = `[...document.querySelectorAll("${scope}button")].find(b=>!b.disabled && (b.getAttribute("aria-label") || b.innerText.trim())===${JSON.stringify(label)})`;
+      const button = `[...document.querySelectorAll("${scope}button")].find(b=>!b.disabled && (b.getAttribute("aria-label") || b.querySelector('[data-slot=item-title]')?.innerText || b.innerText.trim())===${JSON.stringify(label)})`;
       await until(page, `!!${button}`);
       await page.js(`(${button}.click(),true)`);
     };
@@ -184,8 +184,49 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
       client.call("changeCatalog", { body: { id: failed.id, revision: failed.revision, action: "publish" } }),
     ).rejects.toMatchObject({ status: 409 });
     expect(await client.call("skillCatalog")).toEqual([]);
-    await click("Users", "nav ");
-    await until(page, 'document.body.innerText.includes("Who comes back")');
+    const phoneFrame = async (name: string) => {
+      if (desktop) return;
+      expect(
+        await page.js(
+          "document.documentElement.scrollWidth <= 390 && [...document.querySelectorAll('main,nav,[role=dialog],[role=alertdialog]')].every(e=>e.scrollWidth<=e.clientWidth)",
+        ),
+        name,
+      ).toBe(true);
+      if (!out) return;
+      for (const theme of ["light", "dark"]) {
+        await page.js(`document.documentElement.classList.toggle("dark",${theme === "dark"})`);
+        await capture(name + "-" + theme);
+        writeFileSync(
+          join(out, name + "-" + theme + ".json"),
+          JSON.stringify(
+            await page.js(
+              `[...document.querySelectorAll('main *,nav *,[data-slot=drawer-content] *')].filter(e=>e.getBoundingClientRect().width).map(e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect(),t=document.createRange();t.selectNodeContents(e);return [e.innerText?.slice(0,48)||e.tagName,r.x,r.y,r.width,r.height,s.fontSize,s.fontWeight,s.color,s.backgroundColor,s.gap,s.padding,s.borderRadius,t.getBoundingClientRect().width]})`,
+            ),
+          ),
+        );
+      }
+      await page.js('document.documentElement.classList.remove("dark")');
+    };
+    if (!desktop) {
+      await page.resize!({ width: 390, height: 844 });
+      await page.go("/admin");
+      await until(page, 'document.querySelector("nav")?.innerText.includes("1 needs results")');
+      await phoneFrame("index");
+      for (const [title, content] of [
+        ["Overview", "Active Users each day"],
+        ["Users", "Who comes back"],
+        ["Features", "Most connected Apps"],
+        ["Health", "Open logs"],
+      ] as const) {
+        await click(title, "nav ");
+        await until(page, `document.querySelector("main")?.innerText.includes("${content}")`);
+        await phoneFrame(title);
+        await click("Admin");
+      }
+    } else {
+      await click("Users", "nav ");
+      await until(page, 'document.body.innerText.includes("Who comes back")');
+    }
     await click("Skills", "nav ");
     await click("Weekly Review");
     await until(page, 'document.body.innerText.includes("Snyk failed")');
@@ -221,21 +262,23 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     const pin = { source: "catalog" as const, id: draft!.id, expectedCommit: FAKE_SKILL_SHA };
     const review = await client.reviewSkill(pin);
     await client.installSkill({ reviewId: review.reviewId });
+    if (!desktop) await click("Admin");
     await click("Overview", "nav ");
     await until(page, 'document.body.innerText.includes("Most added Skills")');
+    if (!desktop) await click("Admin");
     await click("Skills", "nav ");
     await until(page, '!!document.querySelector("[role=switch]")');
     await page.js('document.querySelector("[role=switch]").click()');
     await until(page, 'document.querySelector("[role=switch]")?.getAttribute("aria-checked")==="true"');
     expect(await client.call("skillCatalog")).toMatchObject([{ installs: 1 }]);
+    await phoneFrame("skills");
     await click("Weekly Review");
-    await until(
-      page,
-      'document.body.innerText.includes("Used this week") && document.body.innerText.includes("Removed")',
-    );
+    await until(page, 'document.body.innerText.includes("Used") && document.body.innerText.includes("Removed")');
+    await phoneFrame("live");
     await capture("live-counts");
     await click("Turn off");
     await until(page, 'document.querySelector("[role=dialog] input[type=radio]")?.checked');
+    await phoneFrame("off");
     await click("Turn off", "[role=dialog] ");
     await until(page, 'document.body.innerText.includes("1 off")');
     expect(await client.call("skillCatalog")).toEqual([]);
@@ -251,13 +294,29 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     await page.js('document.querySelectorAll("[role=dialog] input[type=radio]")[1].click()');
     const reason = "Unsafe file access";
     await until(page, '!!document.querySelector("[role=alertdialog] input[maxlength]")');
+    expect(await page.js('document.querySelector("[role=alertdialog] button").disabled')).toBe(true);
+    const [liveSkill] = await client.call("adminSkills");
+    await expect(
+      client.call("changeCatalog", {
+        body: { action: "stop", id: liveSkill!.id, revision: liveSkill!.revision, reason: "  " },
+      }),
+    ).rejects.toMatchObject({ status: 400 });
     await page.type("[role=alertdialog] input[maxlength]", reason);
+    await phoneFrame("stop");
     await capture("stop");
     await click("Stop for everyone", "[role=alertdialog] ");
     await until(page, 'document.body.innerText.includes("1 stopped")');
     expect(await client.call("skillCatalog")).toEqual([]);
     expect(await client.listSkills()).toMatchObject([{ ...source, stopReason: reason }]);
     await expect(client.reviewSkill(source)).rejects.toMatchObject({ status: 400 });
+    if (!desktop) {
+      await click("Weekly Review");
+      await until(page, 'document.body.innerText.includes("Stopped for everyone")');
+      await phoneFrame("stopped");
+      await click("Back to Skills");
+      await page.resize!(size);
+      await until(page, '!!document.querySelector("nav")');
+    }
     await fetch(servers.fakeUrl + "/__fake/skills/release", { method: "POST" });
     await click("Weekly Review");
     await until(page, 'document.body.innerText.includes("A new version is out")');
