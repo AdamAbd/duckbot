@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { withChatPosition } from "@duckbot/data";
 import { useChat } from "@tanstack/ai-react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -444,4 +445,84 @@ describe("BotSocket", () => {
       vi.unstubAllGlobals();
     }
   });
+});
+
+it("requests one page per scroll and keeps old changes out of the newest page", async () => {
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+  const row = (seq: number) => ({
+    id: "m" + seq,
+    seq,
+    role: "user",
+    threadId: "main",
+    parts: [],
+    createdAt: "2026-12-01T00:00:00.000Z",
+  });
+  const listMessages = vi.fn(async (_bot: string, _thread: string, page: string) =>
+    withChatPosition(page === "latest" ? [{ ...row(51), hasOlder: true }] : [row(1), row(2)], 1),
+  );
+  const listTurns = vi.fn(async () => withChatPosition([], 1));
+  const client = fakeClient({
+    chatSocketUrl: api.chatSocketUrl,
+    listMessages,
+    listTurns,
+    listApprovals: async () => [],
+  });
+  const { result } = renderHook(() => useBotChat("chief-of-staff"), {
+    wrapper: ({ children }) => (
+      <Providers client={client}>
+        <NavigationProvider value={NAVIGATION}>{children}</NavigationProvider>
+      </Providers>
+    ),
+  });
+  await waitFor(() => expect(result.current.load).toBe("ready"));
+  const ws = FakeWebSocket.instances.at(-1)!;
+  act(() => ws.open());
+  const ids = () => result.current.input.messages.map((m) => m.id);
+  const change = (seq: number, position: number) =>
+    act(() =>
+      ws.push({
+        type: "CUSTOM",
+        name: "duckbot.thread-updated",
+        value: {
+          threadId: "main",
+          messageId: "m" + seq,
+          change: {
+            previous: position - 1,
+            position,
+            message: { ...row(seq), reactions: [{ author: "user", emoji: "👍" }] },
+          },
+        },
+      }),
+    );
+  change(1, 2);
+  expect(ids()).toEqual(["m51"]);
+  act(() => {
+    result.current.history.older();
+    result.current.history.older();
+  });
+  await waitFor(() => expect(ids()).toEqual(["m1", "m2", "m51"]));
+  change(2, 3);
+  await waitFor(() => expect(result.current.input.messages[1]?.reactions?.[0]?.emoji).toBe("👍"));
+  expect(listMessages.mock.calls.map((c) => c[2])).toEqual(["latest", "before:51"]);
+  expect(listTurns).toHaveBeenCalledTimes(2);
+  act(() => ws.push({ type: "CUSTOM", name: "duckbot.hello", value: { activeTurns: [], position: 3 } }));
+  act(() =>
+    ws.push({
+      type: "CUSTOM",
+      name: "duckbot.thread-updated",
+      value: {
+        threadId: "main",
+        messageId: "m1",
+        removed: { messageIds: ["m2"], runIds: [] },
+        change: { previous: 3, position: 4, message: { ...row(1), parts: [{ type: "text", content: "Edited" }] } },
+      },
+    }),
+  );
+  await waitFor(() => expect(ids()).toEqual(["m1", "m51"]));
+  expect(result.current.input.messages[0]?.parts).toEqual([{ type: "text", content: "Edited" }]);
+  expect(listMessages).toHaveBeenCalledTimes(2);
+  change(52, 6);
+  await waitFor(() => expect(listMessages).toHaveBeenCalledTimes(3));
+  expect(listMessages.mock.calls.at(-1)?.[2]).toBe("latest");
+  vi.unstubAllGlobals();
 });

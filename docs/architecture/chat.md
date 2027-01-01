@@ -6,6 +6,13 @@ Decided on 2026-12-10. Figma reference: page `02 · Chat and replies`. Group and
 
 ## Messages
 
+A direct chat opens with the newest 50 messages. Scroll up to load 50 more messages.
+The first visible message stays in place. The first page of the conversation shows `Start of chat`.
+If a page fails, select `Try again`. The messages on the screen stay available.
+A Quote or a link with `?message=<id>` opens the page around that message.
+Scroll in either direction or select `Return to latest`.
+Older clients can omit `page` to get all messages. This limit does not change the context of the Bot.
+
 A direct chat shows messages as soon as they arrive. The Worked Trace can load later.
 The User can write a draft while the turn details load. Send waits for the first answer with turn details.
 If this request fails, the messages stay visible. Select `Try again` to load only the turn details.

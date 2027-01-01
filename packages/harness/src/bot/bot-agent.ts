@@ -113,7 +113,7 @@ import { migrateDurableObject, readChatPosition } from "@duckbot/db";
 import * as schema from "@duckbot/db/bot-agent";
 import { EventType, type StreamChunk } from "@tanstack/ai";
 import { Agent, type Connection, type ConnectionContext, type WSMessage } from "agents";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import {
   codingActivity,
@@ -3494,13 +3494,58 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** Capture the position before the synchronous read, with no await between them. */
-  async chatSnapshot(kind: "messages" | "turns", threadId: string) {
+  async chatSnapshot(kind: "messages" | "turns", threadId: string, page?: string) {
     const position = readChatPosition(this.ctx.storage);
-    const data = kind === "messages" ? this.listMessages(threadId) : this.listTurns(threadId);
+    const data = kind === "messages" ? this.listMessages(threadId, page) : this.listTurns(threadId, 50, page);
     return { position, data: await data };
   }
 
-  async listMessages(threadId: string = DEFAULT_THREAD_ID): Promise<ChatMessage[]> {
+  private messagePage(threadId: string, page: string) {
+    const m = schema.messages;
+    const thread = eq(m.threadId, threadId);
+    const read = (forward: boolean, bound: number | undefined, count: number) =>
+      this.db
+        .select()
+        .from(m)
+        .where(and(thread, bound === undefined ? undefined : forward ? gt(m.seq, bound) : lt(m.seq, bound)))
+        .orderBy(forward ? asc(m.seq) : desc(m.seq))
+        .limit(count + 1)
+        .all();
+    if (page.startsWith("around:")) {
+      const target = this.db
+        .select({ seq: m.seq })
+        .from(m)
+        .where(and(thread, eq(m.id, page.slice(7))))
+        .get();
+      if (!target) return { rows: [], older: false, newer: false };
+      const left = read(false, target.seq, 25);
+      const right = read(true, target.seq - 1, 25);
+      return {
+        rows: [...left.slice(0, 25).reverse(), ...right.slice(0, 25)],
+        older: left.length > 25,
+        newer: right.length > 25,
+      };
+    }
+    const forward = page.startsWith("after:");
+    const result = read(forward, page === "latest" ? undefined : Number(page.split(":")[1]), 50);
+    const rows = result.slice(0, 50);
+    return {
+      rows: forward ? rows : rows.reverse(),
+      older: forward || result.length > 50,
+      newer: forward ? result.length > 50 : page !== "latest",
+    };
+  }
+
+  async listMessages(threadId: string = DEFAULT_THREAD_ID, page?: string): Promise<ChatMessage[]> {
+    if (page) {
+      const { rows, older, newer } = this.messagePage(threadId, page);
+      const reactions = this.reactions.all(rows.map((r) => r.id));
+      return rows.map((r, i) => ({
+        ...this.toChatMessage(r, reactions.get(r.id)),
+        ...(i === 0 ? { hasOlder: older } : {}),
+        ...(i === rows.length - 1 ? { hasNewer: newer } : {}),
+      }));
+    }
     const reactions = this.reactions.all();
     return this.db
       .select()
@@ -3513,6 +3558,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private toChatMessage(r: typeof schema.messages.$inferSelect, reactions: ChatMessage["reactions"]): ChatMessage {
     return {
+      seq: r.seq,
       id: r.id,
       threadId: r.threadId,
       role: r.role,
@@ -3526,12 +3572,13 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** Worked Traces of a thread, newest last (one per turn). */
-  async listTurns(threadId: string = DEFAULT_THREAD_ID, limit = 50): Promise<TurnState[]> {
+  async listTurns(threadId: string = DEFAULT_THREAD_ID, limit = 50, page?: string): Promise<TurnState[]> {
+    const runs = page ? this.messagePage(threadId, page).rows.flatMap((m) => (m.runId ? [m.runId] : [])) : undefined;
     const { turns, workSteps, pictures } = schema;
     const recent = this.db
       .select()
       .from(turns)
-      .where(eq(turns.threadId, threadId))
+      .where(and(eq(turns.threadId, threadId), runs ? inArray(turns.runId, runs) : undefined))
       .orderBy(desc(turns.startedAt), desc(turns.runId))
       .limit(Math.min(Math.max(limit, 1), 200))
       .as("recent");

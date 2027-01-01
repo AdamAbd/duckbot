@@ -5900,3 +5900,32 @@ describe("Live text (#439)", () => {
     ).toBe(true);
   });
 });
+
+it("pages 1,000 messages across a new arrival and opens an old message in both directions", async () => {
+  const t = setup();
+  const bot = t.boot();
+  await bot.listMessages();
+  const insert = (i: number) =>
+    t.storage.sql.exec(
+      "INSERT INTO messages(id, thread_id, role, parts, seq, created_at) VALUES (?, 'main', 'user', '[]', ?, ?)",
+      "msg_" + i,
+      i,
+      i,
+    );
+  for (let i = 1; i <= 1000; i++) insert(i);
+  const latest = await bot.listMessages("main", "latest");
+  expect(latest).toHaveLength(50);
+  expect(latest[0]?.id).toBe("msg_951");
+  insert(1001);
+  let all = latest;
+  while (all.length < 1000) {
+    const older = await bot.listMessages("main", "before:" + all[0]!.seq);
+    expect(older).toHaveLength(50);
+    all = [...older, ...all];
+  }
+  expect(all.map((m) => m.id)).toEqual(Array.from({ length: 1000 }, (_, i) => "msg_" + (i + 1)));
+  const middle = await bot.listMessages("main", "around:msg_300");
+  expect(middle[25]?.id).toBe("msg_300");
+  expect((await bot.listMessages("main", "after:" + middle.at(-1)!.seq))[0]?.id).toBe("msg_325");
+  expect(await bot.listMessages()).toHaveLength(1001);
+});

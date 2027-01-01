@@ -1,3 +1,4 @@
+import { useHistory, changeHistory, saveChatReactions } from "./history";
 import { queryKeys } from "./query-keys";
 import { shouldRetryQuery } from "./query-client";
 import {
@@ -301,11 +302,16 @@ function showConversationRead(qc: QueryClient, { kind, id, read, summary }: Conv
 
 /** Each list has its own HTTP position. A running read must finish before the change applies. */
 export function applyChatChange(qc: QueryClient, bot: string, event: DuckbotEvent) {
+  if (event.name === DUCKBOT_EVENTS.reactionUpdated && event.value.threadId === "main") {
+    saveChatReactions(qc, bot, event.value.messageId, event.value.reactions);
+    return;
+  }
   if (event.name !== DUCKBOT_EVENTS.threadUpdated && event.name !== DUCKBOT_EVENTS.turnStatus) return;
   const { change, threadId } = event.value;
   if (!change) return;
   const { previous, position, message, turn } = change;
   const removed = event.name === DUCKBOT_EVENTS.threadUpdated ? event.value.removed : undefined;
+  changeHistory(qc, bot, threadId, position, message, turn, removed);
   const savedTurnPosition = chatPosition(qc.getQueryData(queryKeys.turns(bot, threadId)));
 
   function update<T>(queryKey: QueryKey, patch: (rows: T[]) => T[]) {
@@ -320,6 +326,7 @@ export function applyChatChange(qc: QueryClient, bot: string, event: DuckbotEven
       const saved = chatPosition(query.state.data);
       if (saved !== undefined && saved >= position) return;
       if (saved !== previous || (message && message.threadId !== threadId) || (turn && turn.threadId !== threadId)) {
+        if (queryKey[2] === "messages") void qc.resetQueries({ queryKey: queryKeys.history(bot, threadId) });
         void qc.invalidateQueries({ queryKey, exact: true });
         return;
       }
@@ -331,8 +338,8 @@ export function applyChatChange(qc: QueryClient, bot: string, event: DuckbotEven
     const next = rows.filter((m) => !removed?.messageIds.includes(m.id));
     if (message) {
       const i = next.findIndex((m) => m.id === message.id);
-      if (i < 0) next.push(message);
-      else next[i] = message;
+      if (i >= 0) next[i] = { ...message, hasOlder: next[i]?.hasOlder, hasNewer: next[i]?.hasNewer };
+      else if (message.seq === undefined || !rows[0]?.seq || message.seq >= rows[0].seq) next.push(message);
     }
     return next;
   });
@@ -357,16 +364,18 @@ export function applyChatChange(qc: QueryClient, bot: string, event: DuckbotEven
   }
 }
 
-// Keep the exact HTTP answer so its position stays with it, even for an empty list.
-
 /** Wait for an earlier read before comparing. A missing position means the server needs the old second load. */
 export function checkChatPosition(qc: QueryClient, queryKey: QueryKey, position: number | undefined) {
   for (const query of qc.getQueryCache().findAll({ queryKey })) {
     const check = () => {
       if (qc.getQueryCache().get(query.queryHash) !== query) return;
       const saved = chatPosition(query.state.data);
-      if (position === undefined || saved === undefined || saved < position)
+      if (position === undefined || saved === undefined || saved < position) {
+        const [, bot, kind, thread] = query.queryKey;
+        if (kind === "messages" && typeof bot === "string" && typeof thread === "string")
+          void qc.resetQueries({ queryKey: queryKeys.history(bot, thread) });
         void qc.invalidateQueries({ queryKey: query.queryKey, exact: true });
+      }
     };
     if (query.state.fetchStatus === "fetching" && query.promise) void query.promise.then(check, check);
     else check();
@@ -409,6 +418,10 @@ export function usePageIntent() {
     const connection = (globalThis.navigator as { connection?: { saveData?: boolean } } | undefined)?.connection;
     if (!connection?.saveData) load();
   };
+}
+
+export function useChatHistory(bot: string, thread: string, latest: ChatMessage[], target?: string) {
+  return useHistory(useApiClient(), useAuthAllowed(), bot, thread, latest, target);
 }
 
 export function useMessages(bot: string, thread?: string) {

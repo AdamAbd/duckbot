@@ -24,6 +24,8 @@ function ThreadViewport({
   items,
   compact,
   waitingForDetails,
+  onStartReached,
+  onEndReached,
   label,
   footer,
   className,
@@ -37,16 +39,16 @@ function ThreadViewport({
   const viewport = useRef({ top: 0, height: 0 });
   const last = useRef("");
   const anchor = useRef<{ id: string; offset: number } | null>(null);
-  const report = () => {
+  const report = (scroll = false) => {
     const { top, height } = viewport.current;
     if (!height || !onViewChange) return;
     const visibleIds = items
       .filter(({ id }) => {
         const row = bounds.current.get(id);
-        return !row || (row.y < top + height && row.y + row.height > top);
+        return row && row.y < top + height && row.y + row.height > top;
       })
       .map((i) => i.id);
-    if (waitingForDetails) {
+    if (scroll || (waitingForDetails && !anchor.current)) {
       const id = visibleIds[0];
       const row = id && bounds.current.get(id);
       anchor.current = id && row && !scroller.atEnd ? { id, offset: row.y - top } : null;
@@ -65,7 +67,7 @@ function ThreadViewport({
     scrollToEnd: () => scroller.scrollToEnd(),
     scrollToItem(id) {
       const row = bounds.current.get(id);
-      if (row) scroller.ref.current?.scrollTo({ y: Math.max(0, row.y - 16), animated: true });
+      if (row) scroller.scrollToRow(row.y);
     },
   }));
 
@@ -75,7 +77,9 @@ function ThreadViewport({
         aria-label={label}
         onViewport={(top, height) => {
           viewport.current = { top: top ?? viewport.current.top, height };
-          report();
+          report(true);
+          if (top !== undefined && top <= 48 && !scroller.atEnd) onStartReached?.();
+          else if (top !== undefined && scroller.atEnd) onEndReached?.();
         }}
       >
         <MessageScrollerContent className={cn("w-full items-center px-4 py-4", compact ? "gap-4" : "gap-6")}>
@@ -83,12 +87,12 @@ function ThreadViewport({
             <MessageScrollerItem
               key={item.id}
               onLayout={({ nativeEvent }) => {
-                if (!waitingForDetails && anchor.current?.id === item.id) {
+                if (anchor.current?.id === item.id && bounds.current.has(item.id)) {
                   scroller.ref.current?.scrollTo({
                     y: Math.max(0, nativeEvent.layout.y - anchor.current.offset),
                     animated: false,
                   });
-                  anchor.current = null;
+                  if (!waitingForDetails) anchor.current = null;
                 }
                 bounds.current.set(item.id, nativeEvent.layout);
                 report();

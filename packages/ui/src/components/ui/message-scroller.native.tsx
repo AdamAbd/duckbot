@@ -22,6 +22,7 @@ interface ScrollerState {
   atEnd: boolean;
   autoScroll: boolean;
   scrollToEnd: (animated?: boolean) => void;
+  scrollToRow: (y: number) => void;
   scrollToStart: (animated?: boolean) => void;
   ref: React.RefObject<React.ComponentRef<typeof ScrollView> | null>;
   onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
@@ -66,6 +67,10 @@ function MessageScrollerProvider({
       scrollToEnd: (animated = true) => {
         pinned.current = true;
         ref.current?.scrollToEnd({ animated });
+      },
+      scrollToRow: (y) => {
+        pinned.current = false;
+        ref.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
       },
       scrollToStart: (animated = true) => {
         pinned.current = false;

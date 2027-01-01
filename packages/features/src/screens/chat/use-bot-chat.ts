@@ -15,6 +15,7 @@ import {
   useLiveNotifications,
   useLiveState,
   useMessages,
+  useChatHistory,
   usePlatform,
   useStopRun,
   useTurns,
@@ -78,7 +79,8 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
             void qc.invalidateQueries({ queryKey });
           void qc.invalidateQueries({
             queryKey: queryKeys.bot(bot),
-            predicate: ({ queryKey: [, , kind] }) => kind !== "messages" && kind !== "turns" && kind !== "suggestions",
+            predicate: ({ queryKey: [, , kind] }) =>
+              kind !== "history" && kind !== "messages" && kind !== "turns" && kind !== "suggestions",
           });
           void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
         }
@@ -149,6 +151,7 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
   useLiveInvalidation(bot, store, threadId);
   const live = useLiveState(store);
   const messages = useMessages(bot, threadId);
+  const history = useChatHistory(bot, threadId, messages.data ?? [], nav.search["message"] ?? nav.search["messageId"]);
   const turns = useTurns(bot, threadId);
   const approvals = useApprovals(bot);
   const codingRunsQuery = useCodingRuns(bot);
@@ -309,9 +312,10 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
     retryTurns: () => void turns.refetch(),
     refreshFailed: Boolean(messages.error),
     refetchAll,
+    history,
     input: {
-      messages: messages.data ?? [],
-      turns: mergedTurns,
+      messages: history.messages,
+      turns: history.detached ? history.turns : [...history.turns, ...mergedTurns],
       approvals: approvals.data ?? [],
       approvalStatus: live.approvals,
       overlay,

@@ -84,13 +84,16 @@ const HISTORY = [
 ];
 const SAM: Quote = { messageId: "m2", author: "bot", kind: "message", text: "Sam is free on Friday." };
 
-async function openChat(messages: object[] = HISTORY, { user = {}, turns = [] as object[] } = {}) {
+async function openChat(
+  messages: object[] = HISTORY,
+  { user = {}, turns = [] as object[], search = "", around = [] as object[] } = {},
+) {
   const uploads: (() => Promise<void>)[] = [];
   const client = fakeClient({
     me: async () => ({ user: { ...USER, ...user }, bots: [BOT] }),
     listBots: async () => [BOT],
     chatSocketUrl: () => "ws://test",
-    listMessages: async () => messages,
+    listMessages: async (_bot: string, _thread: string, page: string) => (page === "around:m2" ? around : messages),
     listTurns: async () => turns,
     listApprovals: async () => [],
     listCodingRuns: async () => [],
@@ -102,7 +105,7 @@ async function openChat(messages: object[] = HISTORY, { user = {}, turns = [] as
   } as never);
   const nav: Navigation = {
     pathname: "/chat/chief-of-staff",
-    search: parseSearch(""),
+    search: parseSearch(search),
     hash: "",
     navigate: () => {},
     back: () => {},
@@ -319,4 +322,14 @@ describe("Settings > General", () => {
     if (advancedMode) await screen.findByText(/^Worked for/);
     else expect(c.view.queryByText(/^Worked for/)).toBeNull();
   });
+});
+
+it.each(["Quote", "link"])("opens a message outside the latest page from a %s", async (source) => {
+  const latest = [{ ...message("m3", "user", "Yes", SAM), seq: 99, hasOlder: true }];
+  const around = [{ ...message("m2", "assistant", "Original answer"), seq: 2, hasNewer: true }];
+  await openChat(latest, { around, search: source === "link" ? "?message=m2" : "" });
+  if (source === "Quote") fireEvent.click(await screen.findByRole("button", { name: /Reply to\s*Sam is free/ }));
+  expect(await screen.findByText("Original answer")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Return to latest" }));
+  expect(await screen.findByText("Yes")).toBeTruthy();
 });

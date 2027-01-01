@@ -1,8 +1,7 @@
-import { ApiError, queryKeys, useApiClient } from "@duckbot/data";
+import { saveChatReactions, ApiError, queryKeys, useApiClient } from "@duckbot/data";
 import {
   QUICK_EMOJIS,
   type ChannelState,
-  type ChatMessage,
   type GroupState,
   type MessageReactions,
   type Reaction,
@@ -188,12 +187,7 @@ export function useReactions(bot: string, botName: string, connection: string) {
     () => ({
       send: (messageId: string, emoji: string | null) => api.setReaction(bot, messageId, emoji),
       onSaved: ({ messageId, reactions }: MessageReactions) => {
-        const queryKey = queryKeys.messages(bot);
-        qc.setQueryData<ChatMessage[]>(queryKey, (list) =>
-          list?.map((m) => (m.id === messageId ? { ...m, reactions } : m)),
-        );
-        // A refetch from before the save must not bring the old reaction back.
-        void qc.invalidateQueries({ queryKey });
+        saveChatReactions(qc, bot, messageId, reactions);
       },
     }),
     [api, bot, qc],

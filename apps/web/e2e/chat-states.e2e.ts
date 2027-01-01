@@ -98,3 +98,79 @@ it("keeps the visible message in place when turn details arrive five seconds lat
   );
   expect(Math.abs(after - top)).toBeLessThan(3);
 }, 90_000);
+
+it("keeps the reader in place across an older page, including a failed attempt", () => {
+  const b = t.browser;
+  const pictures = process.env["HISTORY_SHOTS"];
+  function capture(state: string) {
+    if (!pictures) return;
+    for (const width of [390, 1440]) {
+      b.resize(width, width === 390 ? 844 : 900);
+      for (const dark of [true, false]) {
+        b.js(
+          `(async()=>{document.documentElement.classList.toggle("dark",${dark});await new Promise(r=>setTimeout(r,300));return true})()`,
+        );
+        b.screenshot(`${pictures}/${state}-${width}-${dark ? "dark" : "light"}.png`);
+      }
+    }
+  }
+  b.open(servers.webUrl + "/desk");
+  b.waitFor("!!document.querySelector('button[aria-label=\"Filter Desk\"]')");
+  b.js(`(()=>{
+    const load=window.fetch;
+    window.olderReads=0;
+    window.fetch=async (...args)=>{
+      const url=new URL(args[0]?.url??args[0],location.href);
+      const answer=await load(...args);
+      if(!url.pathname.endsWith("/code-bot/messages"))return answer;
+      const page=url.searchParams.get("page");
+      const latest=page==="latest";
+      const around=page==="around:msg_25";
+      if(!latest && !around && page!=="before:51")return Response.json([], {status:400});
+      if(!latest && !around && ++window.olderReads===1){
+        await new Promise(resolve=>window.finishRead=resolve);
+        return Response.json({}, {status:503});
+      }
+      const rows=Array.from({length:50},(_,i)=>{
+        const seq=i+(latest?51:1);
+        return {id:"msg_"+seq,seq,threadId:"main",role:"user",hasOlder:latest && i===0,hasNewer:around && i===49,
+          parts:[{type:"text",content:"Project note "+seq}],createdAt:new Date(1700000000000+seq*1000).toISOString()};
+      });
+      return Response.json(rows,{headers:{"x-duckbot-position":answer.headers.get("x-duckbot-position")}});
+    };
+    return true;
+  })()`);
+  t.go("code-bot");
+  const view = "document.querySelector('main [data-slot=\"message-scroller-viewport\"]')";
+  const anchor = `[...${view}.querySelectorAll('[data-slot="chat-message"]')].find(m=>m.textContent.includes("Project note 51"))`;
+  b.waitFor(`${view}?.scrollTop>100 && !!${anchor}`);
+  const before = b.js<number>(
+    `(()=>{const v=${view};v.dispatchEvent(new WheelEvent("wheel",{deltaY:-500,bubbles:true}));v.scrollTop=0;return ${anchor}.getBoundingClientRect().top})()`,
+  );
+  b.waitFor("!!window.finishRead");
+  capture("loading");
+  b.js("(window.finishRead(),true)");
+  b.waitText("Couldn't load messages");
+  capture("failed");
+  expect(b.js("window.olderReads")).toBe(1);
+  b.clickButton("Try again");
+  b.waitFor(`${view}.textContent.includes("Start of chat")`);
+  const after = b.js<number>(
+    `(async()=>{await new Promise(r=>setTimeout(r,500));return ${anchor}.getBoundingClientRect().top})()`,
+  );
+  expect(Math.abs(after - before)).toBeLessThan(3);
+  expect(b.js("window.olderReads")).toBe(2);
+  expect(b.js(`${view}.querySelectorAll('[data-slot="chat-message"]').length`)).toBe(100);
+  b.js(`(${view}.scrollTop=0,true)`);
+  capture("start");
+  b.js('(history.pushState({},"","/chat/code-bot?message=msg_25"),true)');
+  b.waitText("Return to latest");
+  b.waitFor(
+    `[...${view}.querySelectorAll('[data-slot="chat-message"]')].some(m=>m.textContent.includes("Project note 25") && m.getBoundingClientRect().top>0 && m.getBoundingClientRect().bottom<innerHeight)`,
+  );
+  capture("return");
+  b.clickButton("Return to latest");
+  b.waitFor(
+    `${view}.textContent.includes("Project note 100") && ${view}.scrollTop+${view}.clientHeight>=${view}.scrollHeight-48`,
+  );
+});
