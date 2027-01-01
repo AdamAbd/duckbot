@@ -133,6 +133,7 @@ const STATE = {
   inactive: "proactivity.inactive",
   heartbeat: "proactivity.heartbeat",
   dream: "proactivity.dream",
+  reportedCleanup: "proactivity.reportedCleanupDay",
   usageWarned: "proactivity.usageWarnedDay",
   /** Each Trigger from before #235 got its account, or nobody knows it. */
   triggerAccounts: "proactivity.triggerAccounts",
@@ -1363,10 +1364,21 @@ export class Proactivity {
         .onConflictDoNothing()
         .run();
     }
+    if (items.length > 0) {
+      const day = Math.floor(now / DAY_MS);
+      try {
+        if (this.getState<number>(STATE.reportedCleanup) !== day) {
+          this.setState(STATE.reportedCleanup, day);
+          this.pruneReported();
+        }
+      } catch {
+        logEvent("warn", "reported.cleanup_failed", { botId: this.p.botId });
+      }
+    }
     return items.length;
   }
 
-  /** Which of `items` were already reported (so the Bot never repeats a finding). */
+  /** Which of `items` were already reported in the retention period. */
   reported(items: string[]): string[] {
     const keys = items.map(reportedKey);
     if (keys.length === 0) return [];
@@ -1385,7 +1397,7 @@ export class Proactivity {
   pruneReported(): void {
     this.db
       .delete(schema.reportedItems)
-      .where(lt(schema.reportedItems.reportedAt, this.now().getTime() - 90 * 86_400_000))
+      .where(lt(schema.reportedItems.reportedAt, this.now().getTime() - 90 * DAY_MS))
       .run();
   }
 

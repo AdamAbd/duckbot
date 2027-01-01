@@ -369,7 +369,7 @@ export function proactivityTools(
     {
       name: "mark_reported",
       description:
-        "Record findings you reported to the User, so later Runs never repeat them. Use check_reported before reporting.",
+        "Record findings you reported to the User, so Runs can skip them for 90 days. Use check_reported before reporting.",
       source: "builtin",
       inputSchema: Reported,
       actionClass: "read",

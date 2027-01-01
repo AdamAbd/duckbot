@@ -598,7 +598,7 @@ If the week does not load, or the User is offline, the page says that the Routin
 2. The harness computes the next Run time in that IANA timezone and schedules an absolute timestamp in `BotAgent` DO.
 3. After each Run, or whenever the User changes timezone, Duck Bot recomputes the next timestamp. DST transitions adjust automatically.
 
-**Watch-before-wake and anti-spam:** A Routine can run a lightweight deterministic check (such as a URL or App state hash) before waking the Model. The harness tracks `mark_reported` items so Bots never repeat reported findings. Activity Milestone Timelines log notable outcomes only.
+**Watch-before-wake and anti-spam:** A Routine can run a lightweight deterministic check (such as a URL or App state hash) before waking the Model. Each Bot saves `mark_reported` keys for 90 days. On the first save each UTC day, it deletes older keys with the report time index. A cleanup failure does not stop the report. Activity Milestone Timelines log notable outcomes only.
 
 **Watch-before-wake address:** The server requests this address, so it must be public.
 

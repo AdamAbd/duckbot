@@ -747,6 +747,26 @@ describe("Triggers and mark_reported", () => {
     expect(t.engine.reported(["email:42", "email:43"])).toEqual(["email:42"]);
   });
 
+  it("removes old reports once per day and keeps recent reports (#460)", () => {
+    const { engine, clock } = setup({ tz: "UTC", start: "2026-01-01T00:00:00Z" });
+    engine.markReported(["old"]);
+    clock.advance(2 * DAY_MS);
+    engine.markReported(["recent"]);
+    clock.advance(89 * DAY_MS);
+    const cleanup = vi.spyOn(engine, "pruneReported");
+    engine.markReported(["today"]);
+    engine.markReported(["another"]);
+    expect(engine.reported(["old", "recent", "today"])).toEqual(["recent", "today"]);
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    clock.advance(DAY_MS);
+    cleanup.mockImplementation(() => {
+      throw new Error("cleanup unavailable");
+    });
+    expect(engine.markReported(["saved"])).toBe(1);
+    expect(engine.reported(["saved"])).toEqual(["saved"]);
+    expect(cleanup).toHaveBeenCalledTimes(2);
+  });
+
   const values = { app: "gmail", event: "new_email", title: "Mail", prompt: "Triage it" };
   const mail = (account: string | null, eventId: string) =>
     ({ eventId, app: "gmail", account, event: "new_email", data: {} }) as never;
