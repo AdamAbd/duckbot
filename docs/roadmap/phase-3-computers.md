@@ -256,7 +256,7 @@ M16 excludes remote unlock, wake, access before login, audio, recording and file
 - Use a second paired Desktop on the same subnet as the Wake Relay. It must stay online.
 - Let the User select the permitted targets on the Wake Relay. Keep public ports closed.
 - Send `asleep` from the daemon before sleep. Keep the state `asleep` until the Desktop reconnects.
-- Show **Last seen** if the state is unknown.
+- Show **Offline since** if the state is unknown.
 - Offer **Wake and connect** only after a successful wake test during setup.
 
 1. Verify the User, the trusted device, the access mode and the assigned relay.
