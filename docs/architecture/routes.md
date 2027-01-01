@@ -114,6 +114,12 @@ Trigger and Heartbeat results and Policy Gate skip notices use the `routine` typ
 ## Sidebar
 
 Web and Desktop keep one 300 px Sidebar when the User changes main pages. Each page owns its Top Bar and panels.
+A press on a conversation starts its main read. On web and Desktop, hover or keyboard focus starts it after 200 ms.
+A press on Tasks, Routines, or Desk starts the list for that page.
+The page shares the request. Navigation does not wait for it.
+An early read does not open a socket, mark messages as read, or change Recent.
+Duck Bot skips early reads when the device reports data saving.
+
 The Sidebar and the mobile Chats page show a 60 px skeleton row while a list loads.
 If a refresh fails, the saved rows stay visible.
 If a list fails before its first answer, select `Try again` to load only that list.

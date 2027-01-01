@@ -4,6 +4,7 @@ import type { SidebarDestination, SidebarRowKind } from "./app-sidebar.types";
 export interface MobileTabBarProps {
   /** Only this tab shows its name. */
   active?: SidebarDestination;
+  onIntent?: (destination: SidebarDestination) => void;
   onNavigate?: (destination: SidebarDestination) => void;
   /** Number of Desk items that need the User. Zero shows no badge. */
   deskCount?: number;

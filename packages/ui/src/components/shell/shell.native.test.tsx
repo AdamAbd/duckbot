@@ -197,3 +197,15 @@ it("announces a failed list and keeps other chats available on mobile", () => {
   fireEvent.click(screen.getByRole("button", { name: "Try again for Bots" }));
   expect(retry).toHaveBeenCalledOnce();
 });
+
+it("starts the mobile chat load on press before navigation", () => {
+  const onIntent = vi.fn();
+  const onSelect = vi.fn();
+  render(<SidebarRow kind="bot" name="Research Bot" onIntent={onIntent} onSelect={onSelect} />);
+  const button = screen.getByRole("button");
+  fireEvent.pointerDown(button);
+  expect(onIntent).toHaveBeenCalledOnce();
+  expect(onSelect).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(onSelect).toHaveBeenCalledOnce();
+});

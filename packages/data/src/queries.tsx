@@ -1,7 +1,16 @@
 import { queryKeys } from "./query-keys";
 import { shouldRetryQuery } from "./query-client";
-import { meOptions, botsOptions, groupsOptions, channelsOptions, recentOptions, deskOptions } from "./sidebar-options";
-import { messagesOptions, turnsOptions, suggestionsOptions } from "./chat-options";
+import {
+  meOptions,
+  botsOptions,
+  groupsOptions,
+  channelsOptions,
+  recentOptions,
+  tasksOptions,
+  routinesOptions,
+  deskOptions,
+} from "./sidebar-options";
+import { messagesOptions, turnsOptions, suggestionsOptions, groupOptions, channelOptions } from "./chat-options";
 export { queryKeys } from "./query-keys";
 export { shouldRetryQuery } from "./query-client";
 import {
@@ -13,6 +22,7 @@ import {
   useQueries,
   useQuery,
   useQueryClient,
+  type FetchQueryOptions,
   type InvalidateQueryFilters,
   type QueryClient,
   type QueryKey,
@@ -350,6 +360,44 @@ export function checkChatPosition(qc: QueryClient, queryKey: QueryKey, position:
     if (query.state.fetchStatus === "fetching" && query.promise) void query.promise.then(check, check);
     else check();
   }
+}
+
+/** Only prefetch reads. No live connection, read receipt, or retry after the User moves away. */
+export function usePageIntent() {
+  const qc = useQueryClient();
+  const api = useApiClient();
+  const platform = usePlatform();
+  return (path: string, filter: { bot?: string; type?: string; from?: string; to?: string } = {}) => {
+    const [, page, id] = path.split("/");
+    const load = () => {
+      if (!isAuthAllowed(qc)) return;
+      const prefetch = <T, K extends QueryKey>(options: FetchQueryOptions<T, Error, T, K>) =>
+        void qc.prefetchQuery({
+          ...options,
+          // Once the page opens, this request belongs to the page and uses its retry policy.
+          retry: (count, error) =>
+            !!qc.getQueryCache().find({ queryKey: options.queryKey })?.isActive() && shouldRetryQuery(count, error),
+        });
+      if (page === "chat" && id) prefetch(messagesOptions(api, id));
+      if (page === "groups" && id) prefetch(groupOptions(api, id));
+      if (page === "channels" && id) prefetch(channelOptions(api, id));
+      if (page === "tasks") prefetch(tasksOptions(api));
+      if (page === "routines") prefetch(routinesOptions(api, filter));
+      if (page === "desk") prefetch(deskOptions(api, filter));
+      if (page === "chat" && !id) prefetch(recentOptions(api));
+    };
+    if (platform.saveData) {
+      void platform.saveData().then(
+        (save) => {
+          if (!save) load();
+        },
+        () => {},
+      );
+      return;
+    }
+    const connection = (globalThis.navigator as { connection?: { saveData?: boolean } } | undefined)?.connection;
+    if (!connection?.saveData) load();
+  };
 }
 
 export function useMessages(bot: string, thread?: string) {
@@ -1109,9 +1157,9 @@ export function useUsage(days = 7) {
   return useAuthQuery({ queryKey: queryKeys.usage(days), queryFn: () => api.getUsage(days) });
 }
 
-export function useOnboarding() {
+export function useOnboarding(enabled = true) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.onboarding, queryFn: () => api.getOnboarding() });
+  return useAuthQuery({ enabled, queryKey: queryKeys.onboarding, queryFn: () => api.getOnboarding() });
 }
 
 export function useApplyOnboarding() {
@@ -1867,8 +1915,7 @@ export function useRoutines(
   const api = useApiClient();
   return useAuthQuery({
     enabled,
-    queryKey: queryKeys.routines(query.bot, query.from, query.to),
-    queryFn: () => api.listRoutines(query),
+    ...routinesOptions(api, query),
   });
 }
 
@@ -1927,8 +1974,7 @@ export function useTasks(
   const api = useApiClient();
   const shown = useShownTask();
   return useAuthQuery({
-    queryKey: queryKeys.tasks(query.bot, query.status, query.label),
-    queryFn: () => api.listTasks(query),
+    ...tasksOptions(api, query),
     select: useCallback((tasks: TaskView[]) => tasks.map(shown), [shown]),
     ...(options.refetchInterval ? { refetchInterval: options.refetchInterval } : {}),
   });
@@ -2673,9 +2719,7 @@ export function useGroups() {
 export function useGroupState(group: string) {
   const api = useApiClient();
   return useAuthQuery({
-    ...chatOptions,
-    queryKey: queryKeys.groupState(group),
-    queryFn: () => api.groupState(group),
+    ...groupOptions(api, group),
     enabled: !!group,
   });
 }
@@ -2755,9 +2799,7 @@ export function useChannels() {
 export function useChannelState(channel: string) {
   const api = useApiClient();
   return useAuthQuery({
-    ...chatOptions,
-    queryKey: queryKeys.channelState(channel),
-    queryFn: () => api.channelState(channel),
+    ...channelOptions(api, channel),
     enabled: !!channel,
   });
 }

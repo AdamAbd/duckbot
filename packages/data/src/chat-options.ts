@@ -28,3 +28,20 @@ export function suggestionsOptions(api: ApiClient, bot: string, trigger: "@" | "
     enabled: trigger !== null,
   });
 }
+
+export function groupOptions(api: ApiClient, group: string) {
+  return queryOptions({
+    queryKey: queryKeys.groupState(group),
+    queryFn: () => api.groupState(group),
+    staleTime: 5 * 60_000,
+    structuralSharing: false,
+  });
+}
+export function channelOptions(api: ApiClient, channel: string) {
+  return queryOptions({
+    queryKey: queryKeys.channelState(channel),
+    queryFn: () => api.channelState(channel),
+    staleTime: 5 * 60_000,
+    structuralSharing: false,
+  });
+}

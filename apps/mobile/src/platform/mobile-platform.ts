@@ -143,6 +143,7 @@ export function createMobilePlatform(): Platform {
     kind: "mobile",
     ...(ReactNative.OS === "android"
       ? {
+          saveData: async () => (await import("./android-input")).androidInput?.saveData?.() ?? false,
           showKeyboard: () => {
             void import("./android-input").then(({ androidInput }) => androidInput?.showKeyboard()).catch(() => {});
           },

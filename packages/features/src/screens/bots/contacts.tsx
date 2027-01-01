@@ -5,6 +5,7 @@ import {
   useGroups,
   useMarkConversationRead,
   usePageVisible,
+  usePageIntent,
   useRefreshBots,
 } from "@duckbot/data";
 import {
@@ -63,6 +64,7 @@ export function useSidebarRows() {
   const channels = useChannels();
   const conversations = useConversations();
   const visible = usePageVisible();
+  const intent = usePageIntent();
   const refreshBots = useRefreshBots();
   // Only the conversations poll. A Bot that is not in a newer list was deleted on another Surface.
   const isGone =
@@ -81,6 +83,7 @@ export function useSidebarRows() {
     return {
       at: last?.at ?? item.createdAt,
       active,
+      onIntent: () => intent(path),
       onSelect: () => nav.navigate(path),
       ...(preview ? { preview } : {}),
       ...(summary?.needsApproval ? { status: "approval" as const } : {}),
@@ -197,7 +200,8 @@ export function useStartPath(): string | null {
  * Remembers the open Bot, Group or Channel of this User on this device, and returns the function that
  * opens it again. It is in `UserText`, so sign-out deletes it and no other User reads it.
  */
-export function useLastConversation(): () => Promise<void> {
+export function useLastConversation() {
+  const intent = usePageIntent();
   const nav = useNavigation();
   const conversation = useSavedConversation();
   const { text } = conversation;
@@ -218,7 +222,12 @@ export function useLastConversation(): () => Promise<void> {
     [here],
   );
 
-  return async () => {
+  const preload = () => {
+    const saved = conversation.saved();
+    const list = conversation.listOf(saved);
+    if (list.paths) intent(conversation.openable(saved, list.paths));
+  };
+  const open = async () => {
     const started = visit.current;
     const saved = conversation.saved();
     const list = conversation.listOf(saved);
@@ -226,4 +235,5 @@ export function useLastConversation(): () => Promise<void> {
     const target = conversation.openable(saved, list.paths ?? (await list.load()));
     if (visit.current === started) nav.navigate(target);
   };
+  return { open, preload };
 }

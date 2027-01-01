@@ -52,7 +52,7 @@ import {
   mondayOf,
   rangeLabel,
   shortDay,
-  startOfLocalDay,
+  routineWeek,
   useBotIndex,
   useTimezone,
 } from "../desk/shared";
@@ -102,8 +102,7 @@ export function RoutinesScreen() {
   const week = mondayOf(validDay(nav.search.week) ?? day ?? today);
   const weekEnd = addDays(week, 6);
   const selected = day && day >= week && day <= weekEnd ? day : undefined;
-  const from = startOfLocalDay(week, tz).toISOString();
-  const to = startOfLocalDay(addDays(week, 7), tz).toISOString();
+  const { from, to } = routineWeek(week, tz);
   const botSlug = nav.search.bot;
   const data = useRoutines({ ...(botSlug ? { bot: botSlug } : {}), from, to });
   const agenda = data.data?.agenda ?? [];

@@ -93,6 +93,8 @@ export interface ComposerProps {
    * `@` picker rows: the files of this message (`file`), then Bots and Apps. The text can have the name of a file
    * only while its row is here. When the row goes away, the name does too, and it returns with the row. Empty: `@` types a plain character. */
   mentionItems?: readonly PickerItem[];
+  /** Load the list when the User types its trigger. */
+  onPickerOpen?: (trigger: "@" | "/") => void;
   /** `/` picker rows (Skills). */
   skillItems?: readonly PickerItem[];
   /** `↑` in an empty Composer edits the last User message. */

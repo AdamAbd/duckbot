@@ -120,6 +120,7 @@ export interface Platform {
   /** Select one ZIP file for Skill review. A canceled selection returns null. */
   pickSkillArchive?: () => Promise<PickedChatFile | null>;
   kind: PlatformKind;
+  saveData?: () => Promise<boolean>;
   /** Desktop uses this selected server for the authenticated API client and Shared Bot links. */
   apiOrigin?: string;
   /**
