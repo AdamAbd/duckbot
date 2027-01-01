@@ -34,6 +34,9 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  DetailHeader,
+  LogoTile,
+  PLATFORM,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -60,13 +63,15 @@ import {
   ListChecks,
   MessageSquare,
   Mic,
+  RefreshCw,
   Server,
   TriangleAlert,
   Volume2,
   type LucideIcon,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
+  VENDOR_LOGOS,
   SUGGESTED_MODELS,
   lastingModels,
   modelLabel,
@@ -75,7 +80,9 @@ import {
   providerProblem,
   visibleModels,
 } from "../catalog";
+import { listNames } from "../../list-names";
 import { AddModelDialog, ConnectDialog } from "../custom-provider";
+import { useHeaderAction } from "../header";
 import { ConfirmDialog, NotReady, SearchField, errorMessage } from "../parts";
 import type { SettingsPageProps } from "../settings-tab";
 
@@ -210,6 +217,30 @@ export function ProviderPage({
   const entry = vendors.data?.find((v) => entryProvider(v) === vendor);
   const key = useSaveModelKey((entry?.vendor ?? "openai") as ModelVendor);
 
+  const web = (PLATFORM as string) === "web";
+  const canRefresh = entry?.hasKey && (entry.provider != null || entry.vendor !== "openai-compatible");
+  const refreshing = update.isPending && Boolean(update.variables?.refresh);
+  const refresh = () =>
+    update.mutate({ vendor, refresh: true }, { onSuccess: () => setFallback(false), onError: () => setFallback(true) });
+  const problem = entry && providerProblem(entry);
+  // A new key does not repair a provider that does not answer.
+  const retry = problem?.code === "unavailable" && canRefresh;
+
+  const media = useMemo(() => <Icon as={RefreshCw} />, []);
+  useHeaderAction(
+    web && canRefresh && !retry && slots.data
+      ? {
+          label: "Refresh models",
+          media,
+          variant: "icon",
+          disabled: update.isPending,
+          loading: refreshing,
+          loadingLabel: "Refreshing…",
+          onAction: refresh,
+        }
+      : null,
+  );
+
   // Without the Model Slots, a Model in use would have a switch.
   if (!vendors.data || !slots.data) return <NotReady queries={[vendors, slots]} rows={4} />;
   if (!entry)
@@ -299,16 +330,45 @@ export function ProviderPage({
     update.mutateAsync({ vendor, models }).catch(() => show(entry.models));
   };
 
-  const canRefresh = entry.hasKey && (custom !== null || entry.vendor !== "openai-compatible");
-  const refreshing = update.isPending && Boolean(update.variables?.refresh);
-  const refresh = () =>
-    update.mutate({ vendor, refresh: true }, { onSuccess: () => setFallback(false), onError: () => setFallback(true) });
-  const problem = providerProblem(entry);
-  // A new key does not repair a provider that does not answer.
-  const retry = problem?.code === "unavailable" && canRefresh;
+  const types = new Set(catalog.map((model) => model.type));
+  const capabilities = [
+    types.has("chat") && "chat",
+    types.has("image") && "image",
+    (types.has("speech") || types.has("transcription")) && "voice",
+    types.has("decision") && "decision",
+  ].filter((label): label is string => Boolean(label));
+  const names = listNames(capabilities);
+  const summary = names ? names.charAt(0).toUpperCase() + names.slice(1) + " models" : "No models yet";
 
   return (
-    <Box className="flex flex-col gap-4">
+    <Box className={web ? "flex flex-col gap-6" : "flex flex-col gap-4"}>
+      {web ? (
+        <DetailHeader
+          media={<LogoTile app={VENDOR_LOGOS[entry.vendor] ?? null} name={entry.label} />}
+          title={entry.label}
+          description={summary}
+          action={
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={custom ? entry.label + " options" : entry.label + " key options"}
+                  >
+                    <Icon as={Ellipsis} />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
+                  Remove provider
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          }
+        />
+      ) : null}
       {problem ? (
         <ListSection
           items={[
@@ -351,20 +411,22 @@ export function ProviderPage({
                   <Button size="sm" variant="outline" aria-label="Change address" onClick={() => setChanging(true)}>
                     Change
                   </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <Button variant="ghost" size="icon-sm" aria-label={`${entry.label} options`}>
-                          <Icon as={Ellipsis} />
-                        </Button>
-                      }
-                    />
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
-                        Remove provider
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  {web ? null : (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button variant="ghost" size="icon-sm" aria-label={`${entry.label} options`}>
+                            <Icon as={Ellipsis} />
+                          </Button>
+                        }
+                      />
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
+                          Remove provider
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
                 </Box>
               ),
             },
@@ -373,21 +435,46 @@ export function ProviderPage({
               media: <Icon as={KeyRound} className="size-4" />,
               title: entry.keyHint ?? "No key yet",
               description: entry.hasKey ? "Bots never see it." : "Bots can't use these models.",
-              actions: (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  aria-label={entry.hasKey ? "Replace key" : "Add key"}
-                  onClick={() => setReplacing(true)}
-                >
-                  {entry.hasKey ? "Replace" : "Add"}
-                </Button>
-              ),
+              actions:
+                web && problem && !retry ? null : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label={entry.hasKey ? "Replace key" : "Add key"}
+                    onClick={() => setReplacing(true)}
+                  >
+                    {entry.hasKey ? "Replace" : "Add"}
+                  </Button>
+                ),
             },
           ]}
         />
       ) : null}
-      {canRefresh ? (
+      {web && !custom ? (
+        <ListSection
+          legend="Key"
+          items={[
+            {
+              id: "key",
+              media: <Icon as={KeyRound} className="size-4" />,
+              title: key.saved ? "Saved in Vault" : entry.keyHint || (entry.hasKey ? "Saved in Vault" : "No key yet"),
+              description: entry.hasKey ? "Bots never see it." : "Bots can't use these models.",
+              actions:
+                problem && !retry ? null : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label={entry.hasKey ? "Replace key" : "Add key"}
+                    onClick={() => setReplacing(true)}
+                  >
+                    {entry.hasKey ? "Replace" : "Add"}
+                  </Button>
+                ),
+            },
+          ]}
+        />
+      ) : null}
+      {canRefresh && (!web || fallback) ? (
         <Box className="flex flex-row items-center justify-between gap-2">
           <Text className="text-sm text-muted-foreground">
             {fallback
@@ -397,7 +484,7 @@ export function ProviderPage({
               : "New models start off. Access depends on your provider."}
           </Text>
           {/* `Try again` above does the same. */}
-          {retry ? null : (
+          {web || retry ? null : (
             <Button
               size="sm"
               variant="outline"
@@ -419,7 +506,10 @@ export function ProviderPage({
             onValueChange={(next: string) => onView({ show: next === "all" ? undefined : next, q })}
             className={phone ? "w-full" : "shrink-0"}
           >
-            <TabsList aria-label="Models" className={phone ? "w-full" : undefined}>
+            <TabsList
+              aria-label="Models"
+              className={web ? "w-full group-data-horizontal/tabs:h-9 md:w-[222px]" : phone ? "w-full" : undefined}
+            >
               {LISTS.map(({ value, label }) => (
                 <TabsTrigger key={value} value={value} className={phone ? "flex-1" : "px-3"}>
                   {`${label} ${lists[value].length}`}
@@ -427,7 +517,14 @@ export function ProviderPage({
               ))}
             </TabsList>
           </Tabs>
-          {phone ? null : <SearchField value={q} onChange={setQ} placeholder="Search models" />}
+          {phone ? null : (
+            <SearchField
+              className={web ? "h-9 rounded-full bg-track" : undefined}
+              value={q}
+              onChange={setQ}
+              placeholder="Search models"
+            />
+          )}
         </Box>
         {groups.map(({ type, models }, i) => (
           <ModelGroup
@@ -525,7 +622,7 @@ export function ProviderPage({
         </Button>
       ) : null}
       {update.error ? <Text className="text-sm text-destructive">{errorMessage(update.error)}</Text> : null}
-      {custom ? null : (
+      {web || custom ? null : (
         <ListSection
           legend="Key"
           items={[

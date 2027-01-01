@@ -219,6 +219,7 @@ function ConfirmIdentityDialog({
 
   return (
     <ActionDialog
+      wide
       open
       onOpenChange={(open) => (open ? undefined : onAnswer(false))}
       title="Confirm it's you"

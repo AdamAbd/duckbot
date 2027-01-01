@@ -158,13 +158,13 @@ export function ChoiceSection({
   );
 }
 
-export function FilterSelect({ compact, options, value, onValueChange, label, className }: FilterSelectProps) {
+export function FilterSelect({ compactMenu, options, value, onValueChange, label, className }: FilterSelectProps) {
   return (
     <Select value={value} onValueChange={onValueChange}>
-      <SelectTrigger size="sm" aria-label={label} className={cn(compact ? "h-8" : "h-9 px-3", className)}>
+      <SelectTrigger size="sm" aria-label={label} className={cn(compactMenu ? "h-8" : "h-9 px-3", className)}>
         <SelectValue />
       </SelectTrigger>
-      <SelectContent align={compact ? "end" : "start"} className={compact ? "w-40" : "w-[200px] min-w-[200px]"}>
+      <SelectContent align={compactMenu ? "end" : "start"} className={compactMenu ? "w-40" : "w-[200px] min-w-[200px]"}>
         {options.map((o) => (
           <SelectItem key={o.value} value={o.value} label={o.label}>
             {o.character ? <DuckAvatar character={o.character} size={16} /> : null}

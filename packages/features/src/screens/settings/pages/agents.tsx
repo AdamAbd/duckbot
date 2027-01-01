@@ -1,6 +1,6 @@
 import { useAgents, useRevokeAgent } from "@duckbot/data";
 import { SCOPE_LABELS, type ControlPlaneClient } from "@duckbot/domain";
-import { Box, Button, Icon, InlineEmpty, ListSection, Text } from "@duckbot/ui";
+import { Box, Button, Icon, InlineEmpty, ListSection, PLATFORM, Text } from "@duckbot/ui";
 import { Terminal } from "lucide-react";
 import { useState } from "react";
 import { ConfirmDialog, NotReady, errorMessage } from "../parts";
@@ -15,7 +15,7 @@ export function AgentsPage() {
   const [confirm, setConfirm] = useState<ControlPlaneClient | null>(null);
   if (!agents.data) return <NotReady queries={[agents]} rows={2} />;
   return (
-    <Box className="flex flex-col gap-3">
+    <Box className={(PLATFORM as string) === "web" ? "flex flex-col gap-6" : "flex flex-col gap-3"}>
       {agents.data.length === 0 ? (
         <InlineEmpty
           tile
@@ -53,6 +53,7 @@ export function AgentsPage() {
         These coding agents work with your Tasks and Channels. They never see your Secrets.
       </Text>
       <ConfirmDialog
+        wide
         open={confirm !== null}
         onOpenChange={(o) => (o ? undefined : setConfirm(null))}
         title={`Remove ${confirm?.name ?? ""}?`}

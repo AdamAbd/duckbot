@@ -192,15 +192,28 @@ function TimeZoneNotice({ userId, zone }: { userId: string; zone: string }) {
   const { storage } = useFeaturesConfig();
   const save = useSave();
   const device = useDeviceTimeZone();
+  const web = usePlatform().kind === "web";
   const [, setKept] = useState("");
   const same = useMemo(() => !device || sameClock(device, zone), [device, zone]);
   if (!device || same || isTimeZoneKept(storage, userId, device)) return null;
   return (
-    <Alert>
+    <Alert
+      className={
+        web
+          ? "md:gap-y-0 md:px-3.5 md:py-3.5 md:has-[>svg]:grid-cols-[auto_1fr_auto] md:*:[svg]:self-center md:*:[svg]:translate-y-0"
+          : undefined
+      }
+    >
       <Icon as={Globe} />
       <AlertTitle>{`You are in ${cityOf(device)} now`}</AlertTitle>
       <AlertDescription>{`Routines still run on ${cityOf(zone)} time.`}</AlertDescription>
-      <Box className="col-start-2 mt-2 flex flex-row flex-wrap gap-2">
+      <Box
+        className={
+          web
+            ? "col-start-2 mt-2 flex flex-row flex-wrap gap-2 md:col-start-3 md:row-span-2 md:row-start-1 md:mt-0 md:max-w-72 md:self-center md:justify-end"
+            : "col-start-2 mt-2 flex flex-row flex-wrap gap-2"
+        }
+      >
         <Button
           variant="outline"
           size="sm"

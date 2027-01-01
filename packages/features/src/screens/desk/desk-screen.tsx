@@ -7,6 +7,7 @@ import {
   useDismissDeskItem,
   useMemoryChangelog,
   useNotificationPrompt,
+  usePlatform,
   useResolveMissedRun,
   useResolveProposal,
   useUndoMemoryChange,
@@ -79,6 +80,7 @@ const TYPE_OPTIONS = [
 ];
 
 export function DeskScreen() {
+  const mobile = usePlatform().kind === "mobile";
   useDocumentTitle("Desk");
   useRememberDeskFilter();
   const nav = useNavigation();
@@ -134,6 +136,7 @@ export function DeskScreen() {
           actions={
             <FilterMenu
               label="Filter Desk"
+              wide
               groups={[
                 {
                   label: "Bot",
@@ -151,7 +154,7 @@ export function DeskScreen() {
         />
       }
     >
-      <PageContent>
+      <PageContent className={!mobile && empty && !away ? "min-h-full" : undefined}>
         {botSlug || type ? (
           <Box className="flex flex-row flex-wrap gap-2">
             {botSlug ? (
@@ -169,7 +172,7 @@ export function DeskScreen() {
         ) : empty || noBot ? (
           failed || away ? null : botSlug || type ? (
             <InlineEmpty
-              tile
+              tile={mobile ? true : "muted"}
               icon={<Icon as={ListFilter} />}
               title="Nothing matches this filter"
               description="Other items can still wait on Desk."
@@ -180,7 +183,7 @@ export function DeskScreen() {
             </InlineEmpty>
           ) : (
             <InlineEmpty
-              tile
+              tile={mobile ? true : "muted"}
               icon={<Icon as={Inbox} />}
               title="All caught up"
               description="Your Bots post here when they finish something or need you."
@@ -376,6 +379,7 @@ function DeskItemCard({ item, bot, onClose }: { item: DeskItem; bot: Bot | undef
   const slug = bot?.slug ?? "";
   const open = item.state === "open";
   const at = hm(item.updatedAt, tz);
+  const web = usePlatform().kind === "web";
   const busy = dismiss.isPending || missed.isPending || proposal.isPending;
   const failure = dismiss.error
     ? answerError(dismiss.error, "Couldn't close this item. Try again.")
@@ -533,7 +537,7 @@ function DeskItemCard({ item, bot, onClose }: { item: DeskItem; bot: Bot | undef
       props = {
         ...common,
         kind: "done",
-        source: `${item.meta.source ?? "Channel"} · ${at}`,
+        source: web && item.meta.source ? item.meta.source : `${item.meta.source ?? "Channel"} · ${at}`,
         secondaryAction: gotIt,
         primaryAction: {
           label: "Open chat",

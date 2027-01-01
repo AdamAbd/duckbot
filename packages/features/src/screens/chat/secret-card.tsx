@@ -8,6 +8,7 @@ import {
   ItemDescription,
   ItemMedia,
   ItemTitle,
+  PLATFORM,
   RequestSecretCard,
   Skeleton,
   ThreadCard,
@@ -18,16 +19,24 @@ import { toast } from "@duckbot/ui";
 
 /** One quiet saved row (Figma A4 `Model key saved`, C6 `LINEAR_API_KEY · Saved to your Vault`). */
 export function SavedRow({ title, description }: { title: string; description?: string }) {
+  const web = (PLATFORM as string) === "web" && description;
   return (
-    <Item variant="outline" size={description ? "sm" : "xs"} data-testid="secret-saved">
+    <Item
+      className={web ? "shadow-solid-card" : undefined}
+      variant="outline"
+      size={description ? "sm" : "xs"}
+      data-testid="secret-saved"
+    >
       {description ? null : (
         <ItemMedia>
           <Check className="size-4 text-muted-foreground" aria-hidden />
         </ItemMedia>
       )}
-      <ItemContent>
-        <ItemTitle>{title}</ItemTitle>
-        {description ? <ItemDescription>{description}</ItemDescription> : null}
+      <ItemContent className={web ? "gap-0" : undefined}>
+        <ItemTitle className={web ? "leading-5 font-semibold" : undefined}>{title}</ItemTitle>
+        {description ? (
+          <ItemDescription className={web ? "leading-5" : undefined}>{description}</ItemDescription>
+        ) : null}
       </ItemContent>
     </Item>
   );

@@ -6,6 +6,7 @@ import {
   FilterSelect,
   Icon,
   InlineEmpty,
+  PLATFORM,
   ListSection,
   RunsChart,
   Tabs,
@@ -82,7 +83,17 @@ function BotsTab({
     }),
   );
   if (perBot.length === 0 && perVendor.length === 0)
-    return <InlineEmpty title="No runs yet" description={period.empty} />;
+    return (
+      <InlineEmpty
+        className={
+          (PLATFORM as string) === "web"
+            ? "pt-16 [&_[data-slot=empty-header]]:gap-0.5 [&_[data-slot=empty-description]]:leading-5"
+            : undefined
+        }
+        title="No runs yet"
+        description={period.empty}
+      />
+    );
   if (bots.isPending && !bots.isPaused) return <LoadingRows rows={4} />;
 
   const label = (day: string, i: number) => {
@@ -174,7 +185,11 @@ export function UsagePage({
   return (
     <Tabs value={tab} onValueChange={(next: string) => onTab(next === "bots" ? "bots" : "limits")} className="gap-6">
       <Box className="flex flex-row items-center justify-between gap-2">
-        <TabsList>
+        <TabsList
+          className={
+            (PLATFORM as string) === "web" ? "group-data-horizontal/tabs:h-[34px] [&_[role=tab]]:px-3" : undefined
+          }
+        >
           <TabsTrigger value="limits">Limits</TabsTrigger>
           <TabsTrigger value="bots">Bots</TabsTrigger>
         </TabsList>

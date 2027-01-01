@@ -130,6 +130,7 @@ function useComputersStatus() {
 function ProviderTitle({ params }: { params: SettingsParams }) {
   const vendor = params["provider"];
   const { data } = useVendors();
+  if (usePlatform().kind === "web") return "Models";
   if (!data) return vendorLabel(vendor as ModelVendor) ?? "Models";
   return data.find((v) => entryProvider(v) === vendor)?.label ?? "Models";
 }
@@ -138,8 +139,9 @@ function ProviderDescription({ params }: { params: SettingsParams }) {
   const vendor = params["provider"];
   const { data } = useVendors();
   const entry = data?.find((v) => entryProvider(v) === vendor);
-  if (data && !entry) return null;
+  const web = usePlatform().kind === "web";
   if (entry?.provider) return "Your own provider";
+  if (web || (data && !entry)) return null;
   return vendor === "openrouter"
     ? "Turn on only the models you want to see in pickers."
     : "Turn off models you don't use. They leave every model picker.";

@@ -64,7 +64,7 @@ export function DeskCard({
         <>
           {field && change ? (
             <div className="flex flex-col gap-1 rounded-surface bg-muted p-3">
-              <span className="text-muted-foreground">{field}</span>
+              <span className="text-xs text-muted-foreground">{field}</span>
               <span className="flex items-center gap-2 text-foreground">
                 {change.from}
                 <ArrowRight className="size-4" aria-label="to" />

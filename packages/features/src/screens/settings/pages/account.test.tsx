@@ -286,7 +286,7 @@ describe("Change password", () => {
   it("logs out the other devices by default, and keeps both texts after a wrong password", async () => {
     const changePassword = vi.fn(async (input: { currentPassword: string }) => {
       if (input.currentPassword === "wrong-password")
-        throw new ApiError(400, "bad_request", "This password is not correct.", { reason: "wrong_password" });
+        throw new ApiError(400, "bad_request", "The current password is incorrect.", { reason: "wrong_password" });
       return { ok: true };
     });
     open(SIGN_IN, { changePassword });

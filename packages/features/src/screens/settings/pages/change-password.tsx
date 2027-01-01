@@ -1,5 +1,5 @@
 import { ApiError, useApiClient } from "@duckbot/data";
-import { Box, Switch, Text, toast } from "@duckbot/ui";
+import { Box, PLATFORM, Switch, Text, toast } from "@duckbot/ui";
 import { useState } from "react";
 import type { ConfirmIdentity } from "../confirm-identity";
 import { MaskedField, errorMessage, useMaskedValue } from "../parts";
@@ -28,7 +28,10 @@ export function ChangePasswordDialog({ confirm, onClose }: { confirm: ConfirmIde
       }
     } catch (problem) {
       const wrong = problem instanceof ApiError && problem.details.reason === "wrong_password";
-      setError({ ...(wrong ? { field: "current" as const } : {}), text: errorMessage(problem) });
+      setError({
+        ...(wrong ? { field: "current" as const } : {}),
+        text: wrong && (PLATFORM as string) === "web" ? "This password is not correct." : errorMessage(problem),
+      });
     }
     setSaving(false);
   };
@@ -36,6 +39,7 @@ export function ChangePasswordDialog({ confirm, onClose }: { confirm: ConfirmIde
 
   return (
     <FormDialog
+      wide
       unsaved={current.typed || next.typed}
       onClose={onClose}
       title="Change password"

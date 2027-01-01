@@ -241,7 +241,12 @@ export function SlotPicker({
   const selected = agent ? "" : current ? encodeModel(current) : unset;
   // A phone needs 44 px for a finger. `hitSlop` makes an item only higher, not wider.
   const round = phone ? "size-11 rounded-full p-0" : "size-9 rounded-full p-0";
-  const line = `h-auto ${phone ? "min-h-11" : "min-h-9"} w-full justify-start gap-2.5 px-2.5 font-normal`;
+  const rowHeight = phone ? "min-h-11" : "min-h-[38px] rounded-surface!";
+  const line = `h-auto ${rowHeight} w-full justify-start gap-2.5 px-2.5 font-normal`;
+  const rowsClass = phone ? "w-full flex-col items-stretch gap-1" : "w-full flex-col items-stretch gap-0.5";
+  const effortRow = phone
+    ? "min-w-0 flex-1 px-1"
+    : "min-h-[34px] w-full justify-start gap-2 rounded-surface! px-2.5 font-normal";
 
   const sources = (
     <ToggleGroup
@@ -326,7 +331,7 @@ export function SlotPicker({
             // An empty value is a second press on the Model in use.
             if (next) setModel(next === DEFAULT_VALUE ? undefined : next === NONE_VALUE ? null : decodeModel(next));
           }}
-          className="w-full flex-col items-stretch gap-1"
+          className={rowsClass}
         >
           {searching ? null : firstItems}
           {rows.map(({ v, ref }) => {
@@ -455,7 +460,7 @@ export function SlotPicker({
           if (next === NONE_VALUE) setModel(null);
           else if (next && shown.computer) setAgent(shownAgent, shown.computer.id);
         }}
-        className="w-full flex-col items-stretch gap-1"
+        className={rowsClass}
       >
         {firstItems}
         <ToggleGroupItem value={shownAgent} className={line}>
@@ -538,7 +543,7 @@ export function SlotPicker({
           onValueChange={(next: string) => {
             if (next) setEffort(Effort.parse(next));
           }}
-          className={phone ? "w-full" : "w-full flex-col items-stretch gap-1"}
+          className={phone ? "w-full" : "w-full flex-col items-stretch gap-0.5"}
         >
           {levels.map(({ e, same }) => {
             const note = same ? `Same as ${EFFORT_LABELS[same]}` : e === "medium" && level !== e ? "Default" : null;
@@ -547,7 +552,7 @@ export function SlotPicker({
                 key={e}
                 value={e}
                 aria-label={same ? `${EFFORT_LABELS[e]}, same as ${EFFORT_LABELS[same]}` : EFFORT_LABELS[e]}
-                className={phone ? "min-w-0 flex-1 px-1" : line}
+                className={effortRow}
               >
                 <Text as="span" className={phone ? "text-sm" : "flex-1 text-left text-sm"}>
                   {EFFORT_LABELS[e]}
@@ -612,12 +617,12 @@ export function SlotPicker({
         {sources}
         {add}
       </Box>
-      <Box className="flex min-w-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
+      <Box className="flex min-w-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
         {searchField}
         {agentPane ?? models}
         {problem}
       </Box>
-      {options ? <Box className="w-52 shrink-0 overflow-y-auto border-l border-border p-3">{options}</Box> : null}
+      {options ? <Box className="w-53 shrink-0 overflow-y-auto border-l border-border p-3">{options}</Box> : null}
     </>
   );
 }
