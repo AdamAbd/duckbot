@@ -6,6 +6,11 @@ import { Quote } from "./quote";
 import { Reaction } from "./reaction";
 import { MessageDelivery } from "./work";
 
+/** Exact text for the Durable Object WebSocket auto-response. */
+export const CHAT_PING = "duckbot.ping";
+export const CHAT_PONG = "duckbot.pong";
+export const CHAT_PING_MS = 30_000;
+
 /**
  * Chat messages, shaped like TanStack AI `UIMessage` parts (chat.md "Rendering Parts"):
  * text parts use `content`, thinking parts use `type: "thinking"`, and each `tool-call` part

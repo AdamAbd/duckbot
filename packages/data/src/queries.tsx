@@ -49,7 +49,7 @@ import {
   withCustomModels,
   withFavorite,
 } from "@duckbot/domain";
-import { DUCKBOT_EVENTS, parseDuckbotEvent, type ConversationUpdatedValue } from "./ws";
+import { DUCKBOT_EVENTS, parseDuckbotEvent, startChatPings, type ConversationUpdatedValue } from "./ws";
 import {
   createContext,
   useCallback,
@@ -2818,6 +2818,7 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
   useEffect(() => {
     if (!key) return;
     let socket: WebSocket | null = null;
+    let stopPings: (() => void) | undefined;
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
     const refresh = (threadId: string | null) => {
@@ -2850,6 +2851,9 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
       socket.onmessage = (message: MessageEvent) => {
         const event = parseDuckbotEvent(typeof message.data === "string" ? message.data : "");
         if (!event) return;
+        if (event.name === DUCKBOT_EVENTS.hello && event.value.presence && socket && !closed) {
+          stopPings ??= startChatPings(socket);
+        }
         if (event.name === DUCKBOT_EVENTS.groupUpdated) refresh(null);
         if (event.name === DUCKBOT_EVENTS.channelUpdated) refresh(event.value.threadId);
         if (event.name === DUCKBOT_EVENTS.conversationUpdated) {
@@ -2858,6 +2862,8 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
         }
       };
       socket.onclose = (event: CloseEvent | undefined) => {
+        stopPings?.();
+        stopPings = undefined;
         setConnected(false);
         readSessionAgain(qc, event);
         if (!closed) retry = setTimeout(() => void open(), 2000);
@@ -2867,6 +2873,7 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
     return () => {
       closed = true;
       if (retry) clearTimeout(retry);
+      stopPings?.();
       socket?.close();
     };
   }, [api, qc, kind, key]);

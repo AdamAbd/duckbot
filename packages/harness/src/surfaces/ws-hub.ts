@@ -1,4 +1,12 @@
-import { ChatAction, MAX_USER_MESSAGE_CHARS, Quote, SESSION_ENDED_CLOSE_CODE } from "@duckbot/domain";
+import type { Connection } from "agents";
+import {
+  CHAT_PING,
+  CHAT_PONG,
+  ChatAction,
+  MAX_USER_MESSAGE_CHARS,
+  Quote,
+  SESSION_ENDED_CLOSE_CODE,
+} from "@duckbot/domain";
 import { chatParamsFromRequestBody, decodeWsFrame, encodeWsFrame, EventType, type StreamChunk } from "@tanstack/ai";
 
 /**
@@ -186,4 +194,24 @@ export function closeSessionSockets(host: SocketHost, sessionIds: readonly strin
   for (const id of sessionIds)
     for (const connection of host.getConnections(sessionTag(id)))
       connection.close(SESSION_ENDED_CLOSE_CODE, "Logged out");
+}
+
+/** Install the one response pair for this object before advertising it in hello. */
+export function trackChat(ctx: DurableObjectState, connection: Connection): void {
+  ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(CHAT_PING, CHAT_PONG));
+  connection.setState({ connectedAt: Date.now() });
+}
+
+/** Hidden tabs can run timers only once a minute. Allow two such ticks plus 30 seconds. */
+export function hasLiveChat(ctx: DurableObjectState, connections: Iterable<Connection>): boolean {
+  const cutoff = Date.now() - 150_000;
+  for (const socket of connections) {
+    // The close event can wait behind a Turn. A lost network can give no close event at all.
+    if (socket.readyState !== 1) continue;
+    const state = socket.state;
+    const connectedAt = state && typeof state === "object" && "connectedAt" in state ? state.connectedAt : null;
+    const last = ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? connectedAt;
+    if (typeof last === "number" && last > cutoff) return true;
+  }
+  return false;
 }
