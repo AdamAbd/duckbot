@@ -300,6 +300,7 @@ export class ChannelEngine {
     return {
       id: r.id,
       seq: r.seq,
+      ...(r.authorKind === "user" && r.idempotencyKey ? { idempotencyKey: r.idempotencyKey } : {}),
       channelId,
       threadId: r.threadId,
       author:

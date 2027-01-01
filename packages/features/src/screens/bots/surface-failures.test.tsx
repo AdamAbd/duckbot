@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { ApiError } from "@duckbot/data";
+import { ApiError, withChatPosition } from "@duckbot/data";
 import type { ChannelPost, ChannelState, GroupState, ThreadDetail } from "@duckbot/domain";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -592,5 +592,88 @@ describe("a Model that the vendor stopped (#278)", () => {
     open("group");
     expect(await screen.findByText(failed.text)).toBeTruthy();
     expect(screen.queryByText("Model not available")).toBeNull();
+  });
+});
+
+it.each(ALL)("shows the text and Sending before the %s answer", async (place) => {
+  let fail!: (error: Error) => void;
+  const method = { group: "postGroupMessage", channel: "postThread", reply: "postReply" } as const;
+  server.methods[method[place]].mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+  open(place);
+  await type(place, "Send this once");
+  await press(place, "Send");
+  expect(await within(area(place)).findByText(/Sending…/)).toBeTruthy();
+  expect(area(place).textContent).toContain("Send this once");
+  await act(async () => fail(new Error("network")));
+  expect(await within(area(place)).findByRole("button", { name: "Retry" })).toBeTruthy();
+  expect(composerText(place)).toBe("Send this once");
+});
+
+describe.each(["group", "channel"] as const)("live %s messages", (place) => {
+  it.each(["event", "answer"])("shows one copy when the %s arrives first", async (first) => {
+    const socket = { onopen: () => {}, onmessage: (_event: MessageEvent) => {}, close: vi.fn() };
+    const group = await server.methods.groupState();
+    const channel = await server.methods.channelState();
+    server.methods.groupState.mockClear().mockImplementation(async () => withChatPosition(group, 1));
+    server.methods.channelState.mockClear().mockImplementation(async () => withChatPosition(channel, 1));
+    Object.assign(server.methods, { openSurfaceSocket: async () => socket });
+    let answer!: () => void;
+    const pending = new Promise<void>((resolve) => (answer = resolve));
+    server.methods.postGroupMessage.mockImplementationOnce(() => pending);
+    server.methods.postThread.mockImplementationOnce(() => pending);
+    open(place);
+    await type(place, "One copy");
+    act(() => socket.onopen());
+    await press(place, "Send");
+    const once = () => expect(screen.getAllByText("One copy")).toHaveLength(1);
+    await within(area(place)).findByText("Sending…");
+    once();
+    const idempotencyKey =
+      server.methods.postGroupMessage.mock.calls[0]?.[2] ?? server.methods.postThread.mock.calls[0]?.[1].idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+    const change =
+      place === "group"
+        ? {
+            ...group,
+            messages: [{ ...group.messages[0], id: "msg_2", text: "One copy", idempotencyKey }],
+          }
+        : {
+            ...channel,
+            threads: [
+              {
+                ...channel.threads[0],
+                id: "cthr_2",
+                opening: { ...post("open_2", "One copy"), threadId: "cthr_2", idempotencyKey },
+              },
+            ],
+            details: [],
+          };
+    const event = () =>
+      socket.onmessage(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "CUSTOM",
+            name: "duckbot." + place + "-updated",
+            value: {
+              groupId: group.group.id,
+              channelId: channel.channel.id,
+              threadId: "cthr_2",
+              change: { ...change, previous: 1, position: 2 },
+            },
+          }),
+        }),
+      );
+    if (first === "answer") {
+      await act(async () => answer());
+      once();
+    }
+    act(event);
+    await within(screen.getByRole("main")).findByText("One copy");
+    once();
+    if (first === "event") await act(async () => answer());
+    act(event);
+    once();
+    expect(screen.queryByText("Sending…")).toBeNull();
+    expect(server.methods[PLACES[place].state]).toHaveBeenCalledOnce();
   });
 });
