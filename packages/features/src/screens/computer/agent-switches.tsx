@@ -59,7 +59,8 @@ interface Props {
 }
 
 export function AgentSwitches({ machine, source, ready, assignments, onModels }: Props) {
-  const desktop = usePlatform().kind === "desktop";
+  const { kind } = usePlatform();
+  const desktop = kind === "desktop";
   const action = useComputerAction();
   const refreshAssignments = useRefreshAgentAssignments();
   const nav = useOverlayNavigation();
@@ -399,7 +400,13 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                 }
               }}
             >
-              {active.length ? "Stop the Run to remove it" : "Remove"}
+              {active.length ? (
+                "Stop the Run to remove it"
+              ) : kind === "mobile" ? (
+                <Text className="text-destructive">Remove</Text>
+              ) : (
+                "Remove"
+              )}
             </Button>
           ) : null}
         </ActionDialog>

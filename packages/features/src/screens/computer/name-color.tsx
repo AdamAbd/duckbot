@@ -1,5 +1,5 @@
 import { InstaboxMark } from "./computer-art";
-import { useEditComputer } from "@duckbot/data";
+import { useEditComputer, usePlatform } from "@duckbot/data";
 import { ComputerColor, ComputerName, type ComputersView } from "@duckbot/domain";
 import { ActionDialog, Box, Button, COMPUTER_COLOR, COMPUTER_GLYPH_COLOR, Icon, Text } from "@duckbot/ui";
 import { Check, Cloud, Laptop } from "lucide-react";
@@ -44,6 +44,7 @@ export function ComputerIcon({
 }
 
 export function NameColorDialog({ id, view, onClose }: { id: string; view: ComputersView; onClose: () => void }) {
+  const Swatch = usePlatform().kind === "mobile" ? Box : Text;
   const choices = agentComputers(view);
   const machine = choices.find((c) => c.id === id)!;
   const [name, setName] = useState(machine.name);
@@ -125,12 +126,12 @@ export function NameColorDialog({ id, view, onClose }: { id: string; view: Compu
               className="shrink rounded-full"
               onClick={() => setColor(c)}
             >
-              <Text
+              <Swatch
                 as="span"
                 className={`flex size-7 items-center justify-center rounded-full ${COMPUTER_COLOR[c]} ${color === c ? "ring-2 ring-foreground ring-offset-2 ring-offset-background" : ""}`}
               >
                 {color === c ? <Icon as={Check} className="text-white" /> : null}
-              </Text>
+              </Swatch>
             </Button>
           ))}
         </Box>

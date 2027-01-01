@@ -115,7 +115,9 @@ function OpenSettings({
   }, [nav, onSignedOut]);
   const { logOut, question } = useLogOut(signedOut);
   const place = useMemo(settingsParamNames, []);
-  const detailTitle = tab.id === "models" && (platform === "web" ? page.when?.["agent"] : page.when?.["provider"]);
+  const detailTitle =
+    tab.id === "models" &&
+    ((platform !== "desktop" && page.when?.["agent"]) || (platform !== "web" && page.when?.["provider"]));
   const mcpPage =
     (platform === "mobile" || platform === "web") &&
     tab.id === "apps" &&

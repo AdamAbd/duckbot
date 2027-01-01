@@ -230,7 +230,7 @@ function Details({
   const editLabel = (
     <>
       <Icon as={Pencil} />
-      Name and color
+      {mobile ? <Text className="text-sm font-medium">Name and color</Text> : "Name and color"}
     </>
   );
   const removeLabel = (

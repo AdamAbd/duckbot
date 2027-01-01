@@ -167,7 +167,8 @@ export function CodingAgentPage({
   onBack: () => void;
   onOpenComputers: () => void;
 }) {
-  const desktop = usePlatform().kind === "desktop";
+  const { kind } = usePlatform();
+  const desktop = kind === "desktop";
   const narrow = useIsMobile();
   const computers = useComputers();
   const slots = useModelSlots();
@@ -231,6 +232,7 @@ export function CodingAgentPage({
           !desktop ? (
             <DropdownMenu>
               <DropdownMenuTrigger
+                className={kind === "mobile" ? "self-center" : undefined}
                 render={
                   <Button
                     variant={narrow ? "outline" : "ghost"}
