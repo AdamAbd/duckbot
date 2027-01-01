@@ -75,3 +75,14 @@ export function createPhonePush(): NonNullable<Platform["phonePush"]> {
     return result;
   };
 }
+
+/** Android settings can change permission even during a short absence. */
+export function phonePushRefresh(sync: () => Promise<unknown>) {
+  let last: { permission: string; at: number } | undefined;
+  return async () => {
+    const permission = await pushPermission();
+    if (last?.permission === permission && Date.now() - last.at < 60_000) return;
+    await sync();
+    last = { permission, at: Date.now() };
+  };
+}

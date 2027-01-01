@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
-import { createPhonePush } from "./phone-push";
+import { createPhonePush, phonePushRefresh } from "./phone-push";
 
 const state = vi.hoisted(() => ({
   stored: null as string | null,
@@ -119,4 +119,15 @@ it("says that a phone with a token is blocked when Android can ask again", async
   state.stored = "test-device-token";
   expect(await createPhonePush()(api, "sync")).toBe("off");
   expect(api.reportNotificationDevice).toHaveBeenCalledWith({ surface: "mobile", state: "blocked", enabled: true });
+});
+
+it("skips a quick return with the same permission but reports a changed permission", async () => {
+  const sync = vi.fn(async () => {});
+  const refresh = phonePushRefresh(sync);
+  await refresh();
+  await refresh();
+  expect(sync).toHaveBeenCalledOnce();
+  state.permission = "denied";
+  await refresh();
+  expect(sync).toHaveBeenCalledTimes(2);
 });

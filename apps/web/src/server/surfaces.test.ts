@@ -60,7 +60,8 @@ const statement = (query: string, values: unknown[] = []) => {
     },
   };
 };
-h.env.DB = { prepare: (query: string) => statement(query) };
+const prepare = vi.fn((query: string) => statement(query));
+h.env.DB = { prepare };
 
 Object.assign(h.env, {
   R2: {
@@ -272,4 +273,48 @@ it("shows other errors of a conversation as they are (#189)", async () => {
   await expect(surfaces.groupState("user_1", "grp_1")).rejects.toThrow("Not reachable");
   await expect(surfaces.channelState("user_1", "prices-1")).rejects.toThrow("Not reachable");
   await expect(surfaces.groupState("user_1", "grp_2")).rejects.toThrow("Group not found");
+});
+
+it.each(["Groups", "Channels"] as const)("lists 1 and 50 %s with the same D1 query count", async (kind) => {
+  const list = kind === "Groups" ? surfaces.listGroups : surfaces.listChannels;
+  expect(await list("unknown")).toEqual([]);
+  d1.exec(`
+    DELETE FROM channels WHERE id = 'chn_1b';
+    INSERT INTO group_members VALUES ('grp_1', 'bot_1');
+    INSERT INTO channel_members (channel_id, bot_id, subscriptions) VALUES ('chn_1', 'bot_1', '["mention"]');
+  `);
+  const first =
+    kind === "Groups" ? await surfaces.findGroup("user_1", "grp_1") : await surfaces.findChannel("user_1", "prices-1");
+  expect(first.members).toMatchObject([
+    { id: "bot_1", ...(kind === "Channels" ? { subscriptions: ["mention"] } : {}) },
+  ]);
+  d1.exec(`
+    INSERT INTO group_members VALUES ('grp_1', 'bot_2');
+    INSERT INTO channel_members (channel_id, bot_id) VALUES ('chn_1', 'bot_2');
+  `);
+  prepare.mockClear();
+  expect(await list("user_1")).toEqual([first]);
+  const count = prepare.mock.calls.length;
+  expect(count).toBe(2);
+  for (let i = 50; i >= 2; i--) {
+    d1.exec(`
+      INSERT INTO groups (id, user_id, name, lead_bot_id, responder_mode, round_limit, created_at, archived_at)
+        VALUES ('item_${i}', 'user_1', 'Team', 'bot_1', 'lead', 6, ${i}, 1);
+      INSERT INTO channels (id, user_id, slug, name, created_at, archived_at)
+        VALUES ('item_${i}', 'user_1', 'prices-${i}', 'Prices', ${i}, 1);
+    `);
+  }
+  prepare.mockClear();
+  const rows = await list("user_1");
+  expect(prepare).toHaveBeenCalledTimes(count);
+  expect(rows[0]).toEqual(first);
+  expect(rows.slice(1)).toEqual(
+    Array.from({ length: 49 }, (_, i) =>
+      expect.objectContaining({
+        id: `item_${i + 2}`,
+        archived: true,
+        members: [],
+      }),
+    ),
+  );
 });

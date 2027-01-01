@@ -33,7 +33,6 @@ import {
   linkLabel,
   NEEDS_APPROVAL,
   originLine,
-  REFRESH_MS,
   showMoveError,
   STATUS_LABELS,
   STATUSES,
@@ -47,24 +46,27 @@ import {
  */
 export function TaskPanelHost({
   taskId,
+  boardPolling = false,
   onClose,
   onMoved,
 }: {
   taskId: string;
+  boardPolling?: boolean;
   onClose: () => void;
   /** The server moved the Task. */
   onMoved: (status: TaskStatus) => void;
 }) {
-  const detail = useTask(taskId, { refetchInterval: REFRESH_MS });
-  const all = useTasks({});
+  const all = useTasks({}, { poll: !boardPolling });
+  const listed = all.data?.find((task) => task.id === taskId);
+  const detail = useTask(all.isPending || listed ? null : taskId);
   const bots = useBotIndex();
   const timeZone = useTimezone();
-  const t = detail.data;
+  const t = listed ?? detail.data;
   const bot = t ? bots.byId.get(t.assignedBotId) : undefined;
   return (
     <TaskPanel title={t?.title ?? "Task"} {...(bot ? { description: bot.name } : {})} onClose={onClose}>
       {!t ? (
-        detail.isLoading && detail.errorUpdateCount === 0 ? (
+        all.isPending || (detail.isLoading && detail.errorUpdateCount === 0) ? (
           <Spinner />
         ) : (
           <LoadFailure subject="this task" onRetry={() => detail.refetch()} />

@@ -22,7 +22,7 @@ import {
 } from "@duckbot/data";
 import { MAX_USER_MESSAGE_CHARS, userMessageId, type CodingRun, type Quote, type TurnState } from "@duckbot/domain";
 import { useChat } from "@tanstack/ai-react";
-import { focusManager, useQueryClient } from "@tanstack/react-query";
+import { focusManager, onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "@duckbot/ui";
 import { useUserText } from "../../app/config";
@@ -74,7 +74,7 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
       setStatus(s);
       if (s === "open") {
         // After a reconnect, refetch what may have changed while the socket was down.
-        if (wasOpen.current) {
+        if (wasOpen.current && platform.kind !== "mobile") {
           for (const queryKey of [queryKeys.conversations, queryKeys.allDesk, queryKeys.allTasks])
             void qc.invalidateQueries({ queryKey });
           void qc.invalidateQueries({
@@ -124,10 +124,18 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
     // Expo keeps earlier screens mounted. Only the top chat may reconnect on return.
     // Leave after the server confirms any User message already on its way.
     const activeRoute = !mobile || nav.focused !== false;
-    const sync = (visible: boolean) => (activeRoute && visible ? socket.start() : socket.leave());
+    const sync = () => {
+      if (!activeRoute || (mobile && !focusManager.isFocused())) socket.leave();
+      else if (mobile && !onlineManager.isOnline()) {
+        socket.stop();
+        setStatus("reconnecting");
+      } else socket.start();
+    };
     const unsubscribe = mobile ? focusManager.subscribe(sync) : undefined;
-    sync(!mobile || focusManager.isFocused());
+    const network = mobile ? onlineManager.subscribe(sync) : undefined;
+    sync();
     return () => {
+      network?.();
       unsubscribe?.();
       offStatus();
       offChunk();

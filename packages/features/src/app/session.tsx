@@ -7,7 +7,7 @@ export function useSession(fresh = false) {
   const me = useMe(fresh);
   const status: SessionStatus = me.data
     ? "user"
-    : me.isPending
+    : me.isPending && !me.isPaused
       ? "loading"
       : stoppedUntil(me.error)
         ? "stopped"

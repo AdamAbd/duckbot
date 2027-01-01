@@ -23,10 +23,13 @@ import type { TaskChange } from "./task-store";
  * `release_task`, `update_task` tools and the `expireLeases` schedule).
  */
 
+type OpenApproval = TaskApproval & { taskId: string };
+type TaskSnapshot = { tasks: TaskView[]; approvals: OpenApproval[] };
+
 export interface TaskOwner {
   /** Open Approvals of this Bot's Runs that work on a Task (of any Bot). */
-  taskApprovals(): Promise<Array<TaskApproval & { taskId: string }>>;
-  listTasks(status?: TaskStatus): Promise<TaskView[]>;
+  taskApprovals(): Promise<OpenApproval[]>;
+  listTasks(status?: TaskStatus, includeApprovals?: boolean): Promise<TaskView[] | TaskSnapshot>;
   getTask(id: string): Promise<TaskView | null>;
   createTask(raw: unknown, origin: TaskOrigin): Promise<TaskView>;
   updateTask(
@@ -88,8 +91,12 @@ export class TaskBoard {
     if (tasks.length === 0) return tasks;
     const bots = await this.bots();
     const open = await Promise.all(bots.map(async (b) => (await this.ports.owner(b.id)).taskApprovals()));
+    return this.attachApprovals(tasks, open.flat());
+  }
+
+  private attachApprovals(tasks: TaskView[], approvals: OpenApproval[]) {
     const byTask = new Map<string, TaskApproval>();
-    for (const { taskId, ...approval } of open.flat()) if (!byTask.has(taskId)) byTask.set(taskId, approval);
+    for (const { taskId, ...approval } of approvals) if (!byTask.has(taskId)) byTask.set(taskId, approval);
     return tasks.map((t) => {
       const approval = byTask.get(t.id);
       return approval ? { ...t, approval } : t;
@@ -102,7 +109,26 @@ export class TaskBoard {
 
   /** All Tasks of all Bots (or one Bot), newest change first, filtered. */
   async list(query: BoardQuery = {}): Promise<TaskView[]> {
-    return this.withApprovals(await this.stored(query));
+    const selected = query.bot ? await this.botBySlug(query.bot) : undefined;
+    const bots = await this.bots();
+    const results = await Promise.allSettled(
+      bots.map(async ({ id }) => {
+        const owner = await this.ports.owner(id);
+        const result = await owner.listTasks(undefined, true);
+        // Earlier Bots ignore the second argument and return only Tasks.
+        const snapshot = Array.isArray(result) ? { tasks: result, approvals: await owner.taskApprovals() } : result;
+        return { ...snapshot, tasks: !selected || selected.id === id ? snapshot.tasks : [] };
+      }),
+    );
+    const available = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+    if (!available.length && results[0]?.status === "rejected") throw results[0].reason;
+    return this.attachApprovals(
+      this.filtered(
+        available.flatMap((r) => r.tasks),
+        query,
+      ),
+      available.flatMap((r) => r.approvals),
+    );
   }
 
   /** One Task as the User sees it. */
@@ -112,7 +138,17 @@ export class TaskBoard {
 
   private async stored(query: BoardQuery = {}): Promise<TaskView[]> {
     const bots = query.bot ? [await this.botBySlug(query.bot)] : await this.bots();
-    const all = (await Promise.all(bots.map(async (b) => (await this.ports.owner(b.id)).listTasks()))).flat();
+    // Changes must check every dependency. A failed Bot must stop the change.
+    const all = await Promise.all(
+      bots.map(async (b) => {
+        const result = await (await this.ports.owner(b.id)).listTasks();
+        return Array.isArray(result) ? result : result.tasks;
+      }),
+    );
+    return this.filtered(all.flat(), query);
+  }
+
+  private filtered(all: TaskView[], query: BoardQuery) {
     return filterTasks(all, {
       ...(query.status ? { status: query.status } : {}),
       ...(query.label ? { label: query.label } : {}),

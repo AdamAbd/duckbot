@@ -2,7 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import type { ApiClient } from "./client";
 import { queryKeys } from "./query-keys";
 
-export function meOptions(api: ApiClient) {
+export function meOptions(api: ApiClient, mobile = false) {
   return queryOptions({
     queryKey: queryKeys.me,
     queryFn: async ({ client }) => {
@@ -16,7 +16,13 @@ export function meOptions(api: ApiClient) {
     },
     staleTime: 5 * 60_000,
     retry: false,
-    networkMode: "always",
+    ...(mobile
+      ? {}
+      : {
+          networkMode: "always" as const,
+          refetchOnWindowFocus: "always" as const,
+          refetchOnReconnect: "always" as const,
+        }),
   });
 }
 
@@ -60,10 +66,16 @@ export function deskOptions(api: ApiClient, filter: { bot?: string; type?: strin
   });
 }
 
+export function taskRefreshMs(tasks: readonly { status: string }[] | undefined) {
+  return tasks?.some((task) => task.status === "in_progress") ? 10_000 : 60_000;
+}
+
 export function tasksOptions(api: ApiClient, query: Parameters<ApiClient["listTasks"]>[0] = {}) {
   return queryOptions({
     queryKey: queryKeys.tasks(query.bot, query.status, query.label),
     queryFn: () => api.listTasks(query),
+    staleTime: ({ state }) => taskRefreshMs(state.data),
+    refetchOnWindowFocus: true,
   });
 }
 export function routinesOptions(api: ApiClient, query: Parameters<ApiClient["listRoutines"]>[0]) {

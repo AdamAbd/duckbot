@@ -1,6 +1,6 @@
 import * as schema from "@duckbot/db/bot-agent";
 import type { LeaseHolder, TaskThreadLink } from "@duckbot/domain";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { testDoDb } from "../testing/do-sqlite";
 import { TaskBoard, type TaskBoardPorts, type TaskOwner } from "./task-board";
 import { TaskStore } from "./task-store";
@@ -53,6 +53,7 @@ function setup() {
     deleteBot: (id: string) => {
       bots = bots.filter((b) => b.id !== id);
     },
+    ports,
     stores,
     ready,
     advance: (ms: number) => {
@@ -234,4 +235,22 @@ describe("TaskBoard and Leases (M7)", () => {
     await expect(board.find("task_nope")).rejects.toThrow("[not_found] Task not found");
     await expect(board.create("nobody", { title: "x" }, { kind: "user" })).rejects.toThrow("[not_found]");
   });
+});
+
+it("asks each Bot once and keeps the other Tasks when one Bot fails", async () => {
+  const { board, ports, stores } = setup();
+  const task = await board.create("code-bot", { title: "Ship" }, { kind: "user" });
+  const owner = ports.owner.bind(ports);
+  const approvals = vi.fn(async () => []);
+  const list = vi.fn(async (id: string) => ({
+    tasks: stores.get(id)!.list(),
+    approvals: id === cos.id ? [{ taskId: task.id, id: "apr_1", botId: cos.id, background: true }] : [],
+  }));
+  ports.owner = async (id) => ({ ...(await owner(id)), taskApprovals: approvals, listTasks: () => list(id) });
+  expect(await board.list()).toMatchObject([{ id: task.id, approval: { id: "apr_1" } }]);
+  expect(list.mock.calls).toEqual([[cos.id], [codeBot.id]]);
+  expect(approvals).not.toHaveBeenCalled();
+  list.mockRejectedValueOnce(new Error("Offline"));
+  expect(await board.list()).toEqual([task]);
+  expect(list).toHaveBeenCalledTimes(4);
 });
