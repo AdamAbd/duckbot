@@ -98,7 +98,19 @@ export type Microphone = (
   level: () => number;
 }>;
 
+export interface SpeechPlayback {
+  play(): void;
+  pause(): void;
+  setRate(speed: number): void;
+  position(): { at: number; length: number };
+  close(): void;
+}
+
 export interface Platform {
+  openSpeech?: (
+    audio: Blob,
+    notify: (state: "playing" | "paused" | "ended" | "failed") => void,
+  ) => Promise<SpeechPlayback>;
   microphone?: Microphone;
   /** Throws `PickPermissionError` after a refusal. No files: the User closed the picker. */
   pickChatFiles?: (from: ChatFileSource) => Promise<PickedChatFile[]>;

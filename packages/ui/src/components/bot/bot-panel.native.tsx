@@ -10,7 +10,7 @@ import type { BotPanelProps, BotPanelView } from "./bot-panel.types";
 export function BotPanel({ bot, character, view, onViewChange, drillIn, onClose, children, className }: BotPanelProps) {
   return (
     <View aria-label={drillIn ? drillIn.title : bot} className={cn("min-h-0 w-full flex-1 flex-col", className)}>
-      <View className="shrink-0 flex-col gap-4 px-6 pt-3 pb-5">
+      <View className="shrink-0 flex-col gap-3 px-6 pt-2.5 pb-4">
         <View className="min-h-10 flex-row items-center gap-3">
           {drillIn ? (
             <Button variant="ghost" size="icon-sm" aria-label="Back" className="-ml-2" onPress={drillIn.onBack}>
@@ -19,7 +19,7 @@ export function BotPanel({ bot, character, view, onViewChange, drillIn, onClose,
           ) : (
             <DuckAvatar character={character} size={32} />
           )}
-          <Text role="heading" numberOfLines={1} className="min-w-0 flex-1 text-base font-medium">
+          <Text role="heading" numberOfLines={1} className="min-w-0 flex-1 text-base font-semibold">
             {drillIn ? drillIn.title : bot}
           </Text>
           {onClose ? (
@@ -30,14 +30,14 @@ export function BotPanel({ bot, character, view, onViewChange, drillIn, onClose,
         </View>
         {drillIn ? null : (
           <Tabs value={view} onValueChange={(v: string) => onViewChange?.(v as BotPanelView)}>
-            <TabsList className="self-stretch">
-              <TabsTrigger value="profile" className="flex-1">
+            <TabsList className="self-stretch py-[9px]">
+              <TabsTrigger value="profile" className="min-h-[30px] flex-1">
                 Profile
               </TabsTrigger>
-              <TabsTrigger value="policy" className="flex-1">
+              <TabsTrigger value="policy" className="min-h-[30px] flex-1">
                 Policy
               </TabsTrigger>
-              <TabsTrigger value="memory" className="flex-1">
+              <TabsTrigger value="memory" className="min-h-[30px] flex-1">
                 Memory
               </TabsTrigger>
             </TabsList>

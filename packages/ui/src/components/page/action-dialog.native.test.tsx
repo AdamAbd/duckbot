@@ -57,3 +57,18 @@ it("waits for the answer while the main action shows Loading", () => {
   for (const button of screen.getAllByRole("button")) fireEvent.click(button);
   expect(onOpenChange).not.toHaveBeenCalled();
 });
+
+it("keeps the warning under the title beside a Bot avatar", () => {
+  render(
+    <ActionDialog
+      open
+      onOpenChange={vi.fn()}
+      media={<span>Bot</span>}
+      title="Delete Bot?"
+      description="You can't undo this."
+    />,
+  );
+  const title = screen.getByRole("heading", { name: "Delete Bot?" });
+  expect(title.parentElement).toBe(screen.getByText("You can't undo this.").parentElement);
+  expect(title.parentElement?.contains(screen.getByText("Bot"))).toBe(false);
+});

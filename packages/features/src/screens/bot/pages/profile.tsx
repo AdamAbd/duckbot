@@ -25,7 +25,7 @@ import {
   Textarea,
   useIsMobile,
 } from "@duckbot/ui";
-import { BookOpen, Brain, BrainCircuit, Calendar, Laptop, Link, Link2, Trash2 } from "lucide-react";
+import { BookOpen, Brain, Calendar, Laptop, Link, Trash2 } from "lucide-react";
 import { LoadFailure } from "../../desk/load-failure";
 import { appLogo } from "../../settings/catalog";
 import { Logo, submitOnEnter } from "../../settings/parts";
@@ -154,7 +154,7 @@ export function ProfileTab({
         <SectionHeader title="Works with" />
         <ListCard className={web ? "[&_[data-slot=item]]:min-h-[50px]" : undefined}>
           <ListRow
-            media={<Icon as={web ? Brain : BrainCircuit} className="size-4" />}
+            media={<Icon as={Brain} className="size-4" />}
             title="Models"
             value={
               settings
@@ -167,7 +167,7 @@ export function ProfileTab({
             onSelect={() => onDrill("models")}
           />
           <ListRow
-            media={<Icon as={web ? Link : Link2} className="size-4" />}
+            media={<Icon as={Link} className="size-4" />}
             title="Apps"
             value={
               onApps?.length ? (
@@ -186,13 +186,7 @@ export function ProfileTab({
           <ListRow
             media={<Icon as={BookOpen} className="size-4" />}
             title="Skills"
-            value={
-              onSkills === undefined
-                ? undefined
-                : web
-                  ? String(onSkills)
-                  : `${onSkills} ${onSkills === 1 ? "skill" : "skills"}`
-            }
+            value={onSkills === undefined ? undefined : String(onSkills)}
             chevron
             onSelect={() => onDrill("skills")}
           />

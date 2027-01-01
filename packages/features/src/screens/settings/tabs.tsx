@@ -125,10 +125,6 @@ function useComputersStatus() {
   return online ? { value: `${online} online` } : {};
 }
 
-function AddProviderDescription() {
-  return usePlatform().kind === "web" ? null : "Your key is saved to the Vault. Bots never see it.";
-}
-
 function McpTitle({ params }: { params: SettingsParams }) {
   const servers = useMcpServers().data ?? [];
   const server = servers.find((s) => s.id === params["mcp"]);
@@ -391,14 +387,14 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       {
         when: { add: "provider" },
         title: "Add provider",
-        description: AddProviderDescription,
+        narrowTitle: "below",
         Page: ({ open }) => <AddProviderPage {...addProvider(open)} />,
       },
       {
         // `Add your own provider` is open on the page.
         when: { add: "custom" },
         title: "Add provider",
-        description: AddProviderDescription,
+        narrowTitle: "below",
         Page: ({ open }) => <AddProviderPage {...addProvider(open)} custom />,
       },
       {

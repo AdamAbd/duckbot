@@ -63,3 +63,30 @@ it("groups Computer choices with a leading icon and a trailing selection mark", 
   fireEvent.click(desktop!);
   expect(choose).toHaveBeenCalledWith("desktop");
 });
+
+it("names the preset group without a duplicate heading and puts its mark after the label", () => {
+  const choose = vi.fn();
+  render(
+    <ChoiceSection
+      layout="preset"
+      legend="Preset"
+      value="ask"
+      onValueChange={choose}
+      options={[{ value: "ask", title: "Ask for changes", icon: <span>Shield</span> }]}
+    />,
+  );
+  expect(screen.queryByText("Preset")).toBeNull();
+  expect(screen.getByLabelText("Preset")).toBeTruthy();
+  const row = screen.getByRole("radio");
+  expect(row.firstElementChild?.textContent).toBe("Shield");
+  expect(row.lastElementChild?.textContent).toBe("");
+  fireEvent.click(row);
+  expect(choose).toHaveBeenCalledWith("ask");
+});
+
+it("shows the Memory format choices with the selection mark on the right", async () => {
+  const { ExportFormat } = await import("../memory/memory.native");
+  render(<ExportFormat value="json" />);
+  expect(screen.queryByText("Format")).toBeNull();
+  expect(screen.getByRole("radio", { checked: true }).firstElementChild?.textContent).toContain("JSON");
+});

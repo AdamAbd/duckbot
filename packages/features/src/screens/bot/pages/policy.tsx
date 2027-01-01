@@ -53,9 +53,6 @@ const CLASS_ICONS: Record<ActionClass, ReactNode> = {
 };
 
 const CLASS_DESCRIPTIONS: Partial<Record<ActionClass, string>> = {
-  ...((PLATFORM as string) !== "web"
-    ? { spend: "Ask requires your Approval. Deny blocks spending without a prompt." }
-    : {}),
   destructive: DELETE_DESCRIPTION,
 };
 

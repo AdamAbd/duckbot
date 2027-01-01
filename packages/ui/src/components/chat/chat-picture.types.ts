@@ -36,9 +36,11 @@ const SIDE = { large: 360, small: 236 };
 /** A very long shape must still have space for a press. */
 const MIN_SIDE = 64;
 
-/** The frame in pixels: the longest side is 360, or 236 for one of more pictures. */
-export function pictureFrame({ width, height, small }: Pick<ChatPictureProps, "width" | "height" | "small">) {
-  const side = small ? SIDE.small : SIDE.large;
+/** Fit a picture to the longest side of its frame. The defaults are for the web. */
+export function pictureFrame(
+  { width, height, small }: Pick<ChatPictureProps, "width" | "height" | "small">,
+  side = small ? SIDE.small : SIDE.large,
+) {
   const scale = side / Math.max(width, height);
   const fit = (value: number) => Math.max(MIN_SIDE, Math.round(value * scale));
   return { width: fit(width), height: fit(height) };

@@ -15,7 +15,6 @@ vi.mock("expo-clipboard", () => import("../../test/native-mocks").then((m) => m.
 const editor = {
   ready: true,
   props: null as ComposerEditorProps | null,
-  appendText: vi.fn(),
   submit: vi.fn(),
   clear: vi.fn(),
   pick: vi.fn(),
@@ -25,7 +24,6 @@ vi.mock("./composer-editor.dom", () => ({
   default: function FakeEditor(props: ComposerEditorProps) {
     editor.props = props;
     React.useImperativeHandle(props.ref, () => ({
-      appendText: editor.appendText,
       submit: editor.submit,
       clear: editor.clear,
       pick: editor.pick,
@@ -359,7 +357,7 @@ it("opens microphone settings and adds dictated text without sending", async () 
   fireEvent.click(screen.getByText("Settings"));
   expect(settings).toHaveBeenCalledOnce();
   view.rerender(<Composer onSubmit={submit} addText="Move the launch call to Thursday" onAdded={added} />);
-  expect(editor.appendText).toHaveBeenCalledWith("Move the launch call to Thursday");
+  expect(editor.props?.transcript).toBe("Move the launch call to Thursday");
   expect(added).not.toHaveBeenCalled();
   await act(() => editor.props!.onAppended!());
   expect(added).toHaveBeenCalledOnce();
@@ -385,4 +383,11 @@ it("confirms a recording without sending the draft", () => {
   fireEvent.click(screen.getByLabelText("Write words"));
   expect(done).toHaveBeenCalledOnce();
   expect(submit).not.toHaveBeenCalled();
+});
+
+it("delivers the transcript with the unlocked editor props after writing", () => {
+  const view = render(<Composer dictation={{ state: "writing", onCancel: vi.fn() }} />);
+  expect(editor.props?.locked).toBe(true);
+  view.rerender(<Composer addText="Move the meeting" />);
+  expect(editor.props).toMatchObject({ locked: false, transcript: "Move the meeting" });
 });

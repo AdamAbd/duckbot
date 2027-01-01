@@ -13,7 +13,7 @@ import {
   toast,
 } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { Hash, MessageSquare, Repeat, SquareTerminal, Terminal } from "lucide-react";
+import { Hash, MessageSquare, Repeat, Terminal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useUserText } from "../../app/config";
 import { tellSaved } from "../../app/saved";
@@ -122,9 +122,7 @@ export function DeleteBotDialog({
       wide
       open={open}
       onOpenChange={(next) => (next ? undefined : close())}
-      media={
-        <DuckAvatar character={last?.character ?? "chief-of-staff"} size={(PLATFORM as string) === "web" ? 48 : 40} />
-      }
+      media={<DuckAvatar character={last?.character ?? "chief-of-staff"} size={48} />}
       title={working ? `${name} is working` : `Delete ${name}?`}
       description={working ? "Deleting stops it. You can't undo this." : "You can't undo this."}
       error={deletion.isPending ? null : error}
@@ -154,7 +152,7 @@ export function DeleteBotDialog({
           {active.map((w) => (
             <ListRow
               key={w.runId}
-              media={<Icon as={(PLATFORM as string) === "web" ? Terminal : SquareTerminal} className="size-4" />}
+              media={<Icon as={Terminal} className="size-4" />}
               title={w.title}
               value="Stops now"
             />

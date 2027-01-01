@@ -16,12 +16,13 @@ function Position({ playing, position }: { playing: boolean; position: SpeechPla
   }, [playing]);
   const now = position();
   return (
-    <>
-      <Text className="text-muted-foreground">{`${speechClock(now.at)} / ${speechClock(now.length)}`}</Text>
-      <View className="flex-1">
-        <Progress value={speechPercent(now)} />
+    <View className="min-w-0 flex-1 gap-1.5">
+      <View className="flex-row items-center justify-between gap-2">
+        <Text className="font-medium">AI voice</Text>
+        <Text className="text-muted-foreground">{`${speechClock(now.at)} / ${speechClock(now.length)}`}</Text>
       </View>
-    </>
+      <Progress value={speechPercent(now)} />
+    </View>
   );
 }
 
@@ -44,7 +45,7 @@ export function SpeechPlayer({
       {note ? <Text className="px-4 text-center text-xs text-muted-foreground">{note}</Text> : null}
       <View
         aria-label="Read aloud"
-        className="min-h-12 w-full flex-row items-center gap-2 rounded-control border border-input bg-background p-2"
+        className="min-h-12 w-full flex-row items-center gap-2.5 rounded-full border border-input bg-background px-2"
       >
         {state === "failed" ? (
           <>
@@ -70,6 +71,7 @@ export function SpeechPlayer({
             ) : (
               <Button
                 size="icon"
+                className="rounded-full"
                 aria-label={state === "playing" ? "Pause" : "Play"}
                 disabled={disabled}
                 onPress={onToggle}
@@ -77,18 +79,23 @@ export function SpeechPlayer({
                 <Icon as={state === "playing" ? Pause : Play} className="text-primary-foreground" />
               </Button>
             )}
-            <Text>AI voice</Text>
             {state === "loading" ? (
-              <View className="flex-1" />
+              <Text className="flex-1 font-medium">AI voice</Text>
             ) : (
               <Position playing={state === "playing"} position={position} />
             )}
-            <Button variant="outline" size="sm" aria-label={`Speed ${speed}×`} onPress={onSpeed}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-full px-1.5"
+              aria-label={`Speed ${speed}×`}
+              onPress={onSpeed}
+            >
               {`${speed}×`}
             </Button>
           </>
         )}
-        <Button variant="ghost" size="icon" aria-label="Close" onPress={onClose}>
+        <Button variant="ghost" size="icon" className="rounded-full" aria-label="Close" onPress={onClose}>
           <Icon as={X} />
         </Button>
       </View>

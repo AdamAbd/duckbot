@@ -121,6 +121,7 @@ export function ExportFormat({ value = "markdown", onValueChange, className }: E
     <ChoiceSection
       className={className}
       legend="Format"
+      layout="preset"
       value={value}
       onValueChange={(v) => onValueChange?.(v as ExportFormatValue)}
       options={[

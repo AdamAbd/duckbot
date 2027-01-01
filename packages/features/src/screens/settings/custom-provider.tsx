@@ -224,10 +224,16 @@ export function AddModelDialog({
               className={
                 (PLATFORM as string) === "web"
                   ? "min-h-9 border border-border px-3 shadow-solid-raised data-pressed:bg-primary data-pressed:text-primary-foreground"
-                  : "min-h-9 px-3"
+                  : levels.includes(level)
+                    ? "min-h-9 border border-primary bg-primary px-3 shadow-solid-raised"
+                    : "min-h-9 border border-border px-3 shadow-solid-raised"
               }
             >
-              {EFFORT_LABELS[level]}
+              {(PLATFORM as string) !== "web" && levels.includes(level) ? (
+                <Text className="text-sm font-medium text-primary-foreground">{EFFORT_LABELS[level]}</Text>
+              ) : (
+                EFFORT_LABELS[level]
+              )}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>

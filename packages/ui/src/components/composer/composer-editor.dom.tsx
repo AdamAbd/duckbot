@@ -65,7 +65,6 @@ export interface EditorTheme {
 
 /** Native → editor commands. Arguments cross the bridge as JSON. */
 export interface ComposerEditorRef {
-  appendText(text: string): void;
   submit(): void;
   clear(): void;
   pick(id: string, label: string): void;
@@ -94,6 +93,7 @@ export interface ComposerEditorProps {
   locked?: boolean;
   theme: EditorTheme;
   onReady: () => Promise<void>;
+  transcript?: string | undefined;
   onAppended?: () => Promise<void>;
   onHeight: (height: number) => Promise<void>;
   onStatus: (status: EditorStatus) => Promise<void>;
@@ -166,6 +166,7 @@ export default function ComposerEditor({
   locked = false,
   theme,
   onReady,
+  transcript,
   onAppended,
   onHeight,
   onStatus,
@@ -335,16 +336,27 @@ export default function ComposerEditor({
     editor.commands.clearContent(true);
   }
 
+  // The words and the unlocked state must cross the bridge together. An earlier command can
+  // reach the editor while its transaction filter still blocks changes.
+  const appended = useRef(false);
+  useEffect(() => {
+    if (!transcript) {
+      appended.current = false;
+      return;
+    }
+    if (!editor || locked || appended.current) return;
+    const ok = editor
+      .chain()
+      .focus("end")
+      .insertContent({ type: "text", text: (editor.isEmpty ? "" : " ") + transcript })
+      .run();
+    if (ok) {
+      appended.current = true;
+      void onAppended?.();
+    }
+  }, [editor, locked, transcript, onAppended]);
+
   const commands: ComposerEditorRef = {
-    appendText: (text) => {
-      if (!editor) return;
-      const ok = editor
-        .chain()
-        .focus("end")
-        .insertContent({ type: "text", text: (editor.isEmpty ? "" : " ") + text })
-        .run();
-      if (ok) void onAppended?.();
-    },
     submit,
     clear: () => {
       files.current.locked = false;
