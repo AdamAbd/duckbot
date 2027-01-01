@@ -374,6 +374,7 @@ export const ReadyDraft = z.object({
   character: BotCharacter,
   name: requiredText(80),
   description: requiredText(320),
+  details: requiredText(600).optional(),
   instructions: requiredText(4000),
   topic: z.enum(readyTopics),
   place: z.number().int().positive().max(999),
@@ -383,6 +384,7 @@ export const ReadyDraft = z.object({
       z.object({
         toolkit: z.string().refine((id) => APP_CATALOG.some((app) => app.toolkit === id)),
         need: z.enum(["Needed", "Optional"]),
+        purpose: requiredText(160).optional(),
       }),
     )
     .max(20)
@@ -396,6 +398,7 @@ export const ReadyDraft = z.object({
 });
 export type ReadyDraft = z.infer<typeof ReadyDraft>;
 export const ReadyPublication = ReadyDraft.pick({
+  details: true,
   description: true,
   topic: true,
   place: true,

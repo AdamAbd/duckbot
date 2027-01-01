@@ -1,15 +1,37 @@
+import { readFileSync } from "node:fs";
+import inbox from "../../../../catalog/inbox-helper.json";
+import reviewer from "../../../../catalog/code-reviewer.json";
+import researcher from "../../../../catalog/researcher.json";
+import { makeReview } from "../../../../packages/harness/src/skills/github";
+import { scriptedCatalogTest } from "../../../../packages/harness/src/testing/scripted-catalog";
 import { expect, it, vi, beforeEach } from "vite-plus/test";
-import { SharedBot, type AdminBot, type ReadyDraft } from "@duckbot/data";
+import { SharedBot, type AdminBot, ReadyDraft } from "@duckbot/data";
 import { reviewShare, type ShareSource } from "../../../../packages/harness/src/hub/share-review";
 import { changeReadyBot, publishedBots, readyForCopy } from "./ready-bots";
 import { createDraft, publishSkill, saveSkill, stopSkill } from "./skill-catalog";
 import { env } from "./env";
 import { testD1 } from "./test-d1";
 
+function localSkill(path: string) {
+  const bytes = readFileSync(new URL("../../../../" + path + "/SKILL.md", import.meta.url));
+  return makeReview(
+    new Map([["SKILL.md", bytes]]),
+    {
+      source: "github",
+      repo: "adamabd/duckbot",
+      ref: null,
+      path,
+      commitSha: "a".repeat(40),
+    },
+    "missing-name",
+  );
+}
+
 vi.mock("./env", () => ({ env: {} }));
 vi.mock("@duckbot/harness", async () => ({
   ...(await import("../../../../packages/harness/src/skills/stop")),
-  buildSkillReview: async () => ({ files: { "SKILL.md": btoa("Read reports") } }),
+  buildSkillReview: async ({ repo, path }: { repo: string; path: string }) =>
+    repo === "adamabd/duckbot" ? localSkill(path) : { files: { "SKILL.md": btoa("Read reports") } },
 }));
 vi.mock("./bots", () => ({
   hubStub: async (owner: string) => ({
@@ -20,7 +42,7 @@ vi.mock("./bots", () => ({
   }),
   botBySlug: async (owner: string) => ({
     stub: {
-      testCatalogExample: async () => ({ answer: "Test answer", passed: owner === "owner" }),
+      testCatalogExample: owner === "owner" ? scriptedCatalogTest : undefined,
     },
   }),
 }));
@@ -103,3 +125,37 @@ it("requires a checked public Skill and checks the stop again at publication", a
   expect(await readyForCopy(published.id, published.version)).toBeNull();
   expect(await publish(another!)).toBeNull();
 });
+
+it.each([inbox, reviewer, researcher])(
+  "tests both $name examples in Admin with checked Catalog versions",
+  async (input) => {
+    const fields = ReadyDraft.parse(input);
+    const ids = [];
+    for (const slug of fields.skills) {
+      const { review } = localSkill("catalog/skills/" + slug);
+      expect(review).toMatchObject({ slug, actionClasses: ["read"], files: [{ path: "SKILL.md", isScript: false }] });
+      const skill = await createDraft(review);
+      const checked = await saveSkill(skill.id, skill.revision, {
+        name: slug,
+        description: slug,
+        topic: skill.topic,
+        installs: 0,
+        stars: null,
+        rank: skill.rank,
+        checks: [{ name: "Socket", result: "pass" }],
+      });
+      expect(await publishSkill(skill.id, checked!.revision)).toMatchObject({ status: "live" });
+      ids.push(skill.id);
+    }
+    const created = await create({ ...fields, skills: ids });
+    const tested = await run(created!);
+    expect(tested?.test?.results).toMatchObject([{ passed: true }, { passed: true }]);
+    expect(await publishedBots()).toEqual([]);
+    // Exercise the publication gate in the isolated test database only.
+    expect(await publish(tested!)).toMatchObject({ live: true });
+    const [card] = await publishedBots();
+    expect(card?.snapshot.skills.map((s) => s.slug)).toEqual(fields.skills);
+    expect(card?.details).toBe(fields.details);
+    expect(card?.questions).toEqual(fields.examples.map((e) => e.question));
+  },
+);

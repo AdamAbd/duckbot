@@ -1,3 +1,4 @@
+import { loadBot } from "./load-bot";
 import { BotStatus, useTestTime } from "./bot-status.web";
 import { useState, type ReactNode } from "react";
 import { ReadyDraft, readyTopics, type AdminBot, useAdminSkills, useChangeReadyBot } from "@duckbot/data";
@@ -281,11 +282,37 @@ export function BotEditor({ bot }: { bot?: AdminBot }) {
                 Change picture
               </Button>
             </div>
+            {!bot && draft === empty && (
+              <label className={field}>
+                Load a Duck Bot draft
+                <input
+                  type="file"
+                  accept=".json"
+                  disabled={!catalog.data}
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (!file) return;
+                    try {
+                      setDraft(loadBot(JSON.parse(await file.text()), skills));
+                      setError("");
+                    } catch {
+                      setError("Check the draft file. Each Skill must be live and pass its checks.");
+                    }
+                  }}
+                />
+              </label>
+            )}
             <Text label="Name" value={draft.name} update={(name) => update({ name })} />
             <Text
               label="Short description"
               value={draft.description}
               update={(description) => update({ description })}
+            />
+            <Text
+              label="Bot details"
+              value={draft.details ?? ""}
+              update={(details) => update({ details: details || undefined })}
             />
             <div className="grid grid-cols-2 gap-3">
               <Choice
@@ -388,6 +415,11 @@ export function BotEditor({ bot }: { bot?: AdminBot }) {
                   <option>Needed</option>
                   <option>Optional</option>
                 </Choice>
+                <Text
+                  label="What the App does"
+                  value={a.purpose ?? ""}
+                  update={(purpose) => set({ ...a, purpose: purpose || undefined })}
+                />
               </>
             )}
           />

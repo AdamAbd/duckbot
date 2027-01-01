@@ -1,12 +1,13 @@
-import { ReadyPublication } from "@duckbot/data";
+import inbox from "../../../../catalog/inbox-helper.json";
+import reviewer from "../../../../catalog/code-reviewer.json";
+import researcher from "../../../../catalog/researcher.json";
+import { ReadyDraft, ReadyPublication } from "@duckbot/data";
 import { FAKE_SKILL_SHA } from "@duckbot/harness/testing";
 import { changeD1 } from "../servers";
 
 export function seedReadyBots(state: string) {
-  const entries = [
-    ["Start here", "Inbox Helper", "Sorts your email and drafts replies", "chief-of-staff"],
-    ["Start here", "Code Reviewer", "Reads pull requests and finds bugs", "code-bot"],
-    ["Start here", "Researcher", "Finds sources and checks facts", "research-bot"],
+  const start = [inbox, reviewer, researcher].map((draft) => ReadyDraft.parse(draft));
+  const other = [
     ["Email and calendar", "Meeting Prep", "Sums up people and past emails", "research-bot"],
     ["Email and calendar", "Trip Planner", "Plans trips around your calendar", "chief-of-staff"],
     ["Code", "Bug Finder", "Repeats bugs and writes the steps", "code-bot"],
@@ -14,42 +15,38 @@ export function seedReadyBots(state: string) {
     ["Home and money", "Invoice Helper", "Finds invoices and lists due dates", "research-bot"],
     ["Home and money", "Meal Planner", "Plans meals and a shopping list", "chief-of-staff"],
   ] as const;
-  return entries.map(([topic, name, description, character], i) => {
-    const id = crypto.randomUUID();
-    const apps = i
-      ? []
-      : [
-          { toolkit: "gmail", need: "Needed" },
-          { toolkit: "slack", need: "Optional" },
-        ];
-    const publication = ReadyPublication.parse({
+  const entries = [
+    ...start,
+    ...other.map(([topic, name, description, character], i): ReadyDraft => ({
       topic,
-      place: i + 1,
+      name,
       description,
-      apps,
+      character,
+      place: i + 4,
+      apps: [],
+      skills: [],
+      routines: [],
+      instructions: "Use synthetic data only.",
+      limits: [],
+      examples: [{ question: "What can you do?", expected: "Echo", fixture: "" }],
+    })),
+  ];
+  return entries.map((draft) => {
+    const id = crypto.randomUUID();
+    const publication = ReadyPublication.parse({
+      ...draft,
       changes: "First version",
-      questions: ["What needs me today?", "Draft a reply to Dana"],
-      limits: ["Asks before it sends", "Never deletes email"],
+      questions: draft.examples.map((e) => e.question),
       snapshot: {
-        name,
-        character,
-        instructions: "Use synthetic data only.",
-        apps: apps.map((a) => a.toolkit),
-        skills: i
-          ? []
-          : ["summary", "draft", "triage", "follow-up"].map((slug) => ({
-              source: "github",
-              name: "Sample " + slug,
-              slug,
-              repo: "acme/skills",
-              path: "skills/" + slug,
-              commitSha: FAKE_SKILL_SHA,
-            })),
-        routines: ["Morning summary", "Check drafts"].map((title) => ({
-          title,
-          schedule: "0 9 * * *",
-          prompt: "Summarize",
-          timezone: "UTC",
+        ...draft,
+        apps: draft.apps.map((a) => a.toolkit),
+        skills: draft.skills.map((slug) => ({
+          source: "github",
+          name: slug,
+          slug,
+          repo: "adamabd/duckbot",
+          path: "catalog/skills/" + slug,
+          commitSha: FAKE_SKILL_SHA,
         })),
       },
     });
