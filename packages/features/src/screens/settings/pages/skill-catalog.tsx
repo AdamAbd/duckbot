@@ -107,10 +107,10 @@ export function BrowseSkills({
         }
         onClick={() => onShow(name)}
       >
-        {native && name === "All topics" ? (
+        {native ? (
           <Box className="mb-2.5 w-full flex-row items-center justify-between">
-            <Icon as={icon} className="size-5" />
-            <Icon as={ChevronRight} className="size-4 text-muted-foreground" />
+            <Icon as={icon} className="size-5" strokeWidth={1.6} />
+            {name === "All topics" ? <Icon as={ChevronRight} className="size-4 text-muted-foreground" /> : null}
           </Box>
         ) : (
           <Icon as={icon} className="mb-2.5 size-5" />
@@ -154,7 +154,7 @@ export function BrowseSkills({
       {all ? null : !matches.length ? (
         <InlineEmpty title="No Skills found" description="Try another topic or paste a GitHub link." />
       ) : (
-        <Box className="flex flex-col divide-y divide-divider text-sm">
+        <Box className={native ? "flex-col" : "flex flex-col divide-y divide-divider text-sm"}>
           {!topic ? (
             <Box className="flex flex-row justify-between pb-2">
               <Text className="font-medium">{query ? "Results" : "Most installed"}</Text>
@@ -167,7 +167,14 @@ export function BrowseSkills({
             const action = source ? "Review" : "Add";
             const open = () => (found ? onOpen(found.slug) : onAdd(entry));
             return (
-              <Box key={entry.id} className="flex flex-row items-center gap-3 py-2.5">
+              <Box
+                key={entry.id}
+                className={
+                  native
+                    ? "flex-row items-center gap-3 border-t border-divider py-3"
+                    : "flex flex-row items-center gap-3 py-2.5"
+                }
+              >
                 <Text className="min-w-5 text-muted-foreground">{entry.rank}</Text>
                 <Button
                   variant="ghost"
@@ -182,16 +189,16 @@ export function BrowseSkills({
                     </Text>
                     {entry.topic === "Official" ? <Icon as={BadgeCheck} className="size-4" /> : null}
                     {!narrow ? (
-                      <Text as="span" className="text-muted-foreground">
+                      <Text as="span" className="font-normal text-muted-foreground">
                         By {entry.publisher}
                       </Text>
                     ) : null}
                   </Text>
-                  <Text as="span" className="text-muted-foreground">
+                  <Text as="span" className="font-normal text-muted-foreground">
                     {entry.description}
                   </Text>
                   {narrow ? (
-                    <Text as="span" className="text-muted-foreground">
+                    <Text as="span" className="font-normal text-muted-foreground">
                       By {entry.publisher} · {counts.format(entry.installs)}
                     </Text>
                   ) : null}

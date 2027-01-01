@@ -490,7 +490,7 @@ it("keeps Try in chat below the installed Skill", async () => {
         source: "github",
         repo: "acme/skills",
         path: "report",
-        ref: null,
+        ref: "long-name-".repeat(12),
         commitSha: "a".repeat(40),
         files: [],
         actionClasses: ["read"],
@@ -503,6 +503,8 @@ it("keeps Try in chat below the installed Skill", async () => {
   const button = await screen.findByRole("button", { name: "Try in chat" });
   const prompt = await screen.findByRole("button", { name: "/report" });
   expect(prompt.className).toContain("min-h-13");
+  expect(screen.getByText("long-name-".repeat(12)).className).toContain("text-right");
+  expect(screen.getByText("Show me an example first.").className).toContain("font-normal");
   const options = screen.getByRole("button", { name: "Report options" });
   expect(
     options.compareDocumentPosition(screen.getByRole("heading", { name: "Report" })) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -526,6 +528,8 @@ it("puts the first four Skill topics in two rows on a phone", async () => {
     ],
   });
   const first = (await screen.findByText("Official")).closest("button")!;
+  expect(first.firstElementChild?.className).toContain("mb-2.5");
+  expect(screen.getByText("Read a draft.").className).toContain("font-normal");
   expect(first.parentElement?.children).toHaveLength(2);
   expect(first.parentElement?.textContent).toContain("Writing");
   expect(first.parentElement?.nextElementSibling?.textContent).toContain("All topics");
@@ -582,7 +586,7 @@ it("reserves height for the Vault error above Retry", async () => {
   expect(title.parentElement?.parentElement?.parentElement?.className).toContain("flex-1");
 });
 
-it("distinguishes Disconnect from the MCP server description", async () => {
+it("uses the transparent M14 action for MCP Disconnect", async () => {
   openApp("/desk?settings=apps&mcp=m1", {
     listApps: async () => ({ configured: false, catalog: [], connections: [] }),
     listMcpServers: async () => [
@@ -590,7 +594,7 @@ it("distinguishes Disconnect from the MCP server description", async () => {
     ],
   });
   const disconnect = await screen.findByRole("button", { name: "Disconnect" });
-  expect(disconnect.getAttribute("data-variant")).toBe("outline");
+  expect(disconnect.getAttribute("data-variant")).toBe("ghost");
 });
 
 it("leaves the All topics header clear of the installed count", async () => {

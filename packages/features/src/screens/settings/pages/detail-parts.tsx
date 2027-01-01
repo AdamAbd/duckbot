@@ -2,6 +2,7 @@ import { useBots, useSettingsOfBots } from "@duckbot/data";
 import type { Bot, BotSettings } from "@duckbot/domain";
 import {
   Box,
+  ExampleBackdrop,
   Button,
   PLATFORM,
   DuckAvatar,
@@ -76,7 +77,8 @@ export function Prompts({ prompts, chat }: { prompts: readonly string[]; chat: P
   if (!chat.bot && !chat.isPending) return null;
   if ((PLATFORM as string) === "native") {
     return (
-      <Box className="flex-col gap-2.5 rounded-surface bg-tint-blue p-4">
+      <Box className="relative flex-col gap-2.5 overflow-hidden rounded-surface p-4">
+        <ExampleBackdrop kind="skill" />
         {prompts.map((prompt) => (
           <Button
             key={prompt}
@@ -86,7 +88,16 @@ export function Prompts({ prompts, chat }: { prompts: readonly string[]; chat: P
             disabled={!chat.bot}
             onClick={() => chat.openChat(prompt)}
           >
-            <Text className="min-w-0 flex-1 font-medium">{prompt}</Text>
+            <Text className="min-w-0 flex-1 font-medium">
+              {prompt.startsWith("/") && prompt.includes(" ") ? (
+                <>
+                  {prompt.slice(0, prompt.indexOf(" "))}
+                  <Text className="font-normal">{prompt.slice(prompt.indexOf(" "))}</Text>
+                </>
+              ) : (
+                prompt
+              )}
+            </Text>
             <Box className="size-7 items-center justify-center rounded-full bg-track">
               <Icon as={ArrowRight} className="size-4" />
             </Box>
@@ -136,7 +147,12 @@ export function UsedBy({ legend, used, view }: { legend: string; used: BotsWith;
       legend={legend}
       items={used.bots.map((bot) => ({
         id: bot.id,
-        media: <DuckAvatar character={botCharacter(bot)} size={20} />,
+        media: (
+          <DuckAvatar
+            character={botCharacter(bot)}
+            size={(PLATFORM as string) === "native" ? (view === "skills" ? 16 : 36) : 20}
+          />
+        ),
         title: bot.name,
         chevron: true,
         onSelect: () => nav.navigate(`/chat/${bot.slug}?panel=profile&view=${view}`),

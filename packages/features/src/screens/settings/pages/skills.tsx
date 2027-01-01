@@ -174,6 +174,7 @@ function RepositorySkills({
   installed?: Skill[] | undefined;
   catalog?: CatalogSkill[] | undefined;
 }) {
+  const native = (PLATFORM as string) === "native";
   const source = start.repository;
   if (!source) return null;
   if (!source.paths.length)
@@ -182,47 +183,66 @@ function RepositorySkills({
         <Text className="text-sm text-muted-foreground">No SKILL.md in this repository.</Text>
       </Box>
     );
+  const legend = showTitle ? `Skills in ${source.repo}` : "";
+  const items = source.paths.map((path) => {
+    const matches = (item: Skill | CatalogSkill) =>
+      item.repo.toLowerCase() === source.repo.toLowerCase() && item.path === path;
+    const entry = catalog.find((item) => matches(item) && item.commitSha === source.commitSha);
+    const added = installed.some(matches);
+    return {
+      id: path || "/",
+      name: entry?.name ?? (path || source.repo).split("/").at(-1)!,
+      credit: publisher(source) + (entry ? " · " + entry.installs.toLocaleString("en-US") : ""),
+      title: (
+        <Text as="span" className="text-sm font-medium [overflow-wrap:anywhere]">
+          {entry?.name ?? (path || source.repo).split("/").at(-1)!}{" "}
+          <Text as="span" className="text-sm font-normal text-muted-foreground">
+            {publisher(source)}
+          </Text>
+        </Text>
+      ),
+      description: entry ? entry.description : path || "Repository root",
+      value: entry ? entry.installs.toLocaleString("en-US") : undefined,
+      actions: added ? (
+        <>
+          <Icon as={Check} className="size-4" />
+          <Text className="sr-only">Installed</Text>
+        </>
+      ) : (
+        <Button
+          size="sm"
+          variant="outline"
+          aria-label={`Review ${path || "repository root"}`}
+          disabled={start.pending}
+          loading={start.selected === path}
+          loadingLabel="Checking…"
+          onClick={() => start.choose(path)}
+        >
+          {entry && !native ? "Add" : "Review"}
+        </Button>
+      ),
+    };
+  });
+  if (!native) return <ListSection legend={legend} items={items} />;
   return (
-    <ListSection
-      legend={showTitle ? `Skills in ${source.repo}` : ""}
-      items={source.paths.map((path) => {
-        const matches = (item: Skill | CatalogSkill) =>
-          item.repo.toLowerCase() === source.repo.toLowerCase() && item.path === path;
-        const entry = catalog.find((item) => matches(item) && item.commitSha === source.commitSha);
-        const added = installed.some(matches);
-        return {
-          id: path || "/",
-          title: (
-            <Text as="span" className="text-sm font-medium [overflow-wrap:anywhere]">
-              {entry?.name ?? (path || source.repo).split("/").at(-1)!}{" "}
-              <Text as="span" className="text-sm font-normal text-muted-foreground">
-                {publisher(source)}
-              </Text>
-            </Text>
-          ),
-          description: entry ? entry.description : path || "Repository root",
-          value: entry ? entry.installs.toLocaleString("en-US") : undefined,
-          actions: added ? (
-            <>
-              <Icon as={Check} className="size-4" />
-              <Text className="sr-only">Installed</Text>
-            </>
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              aria-label={`Review ${path || "repository root"}`}
-              disabled={start.pending}
-              loading={start.selected === path}
-              loadingLabel="Checking…"
-              onClick={() => start.choose(path)}
-            >
-              {entry ? "Add" : "Review"}
-            </Button>
-          ),
-        };
-      })}
-    />
+    <Box>
+      {legend ? <Text className="font-medium">{legend}</Text> : null}
+      {items.map((item, i) => (
+        <Box
+          key={item.id}
+          className={
+            i ? "flex-row items-center gap-3 border-t border-divider py-3" : "flex-row items-center gap-3 py-3"
+          }
+        >
+          <Box className="min-w-0 flex-1">
+            <Text className="font-medium">{item.name}</Text>
+            <Text className="text-muted-foreground">{item.description}</Text>
+            <Text className="text-muted-foreground">{item.credit}</Text>
+          </Box>
+          {item.actions}
+        </Box>
+      ))}
+    </Box>
   );
 }
 
@@ -705,8 +725,10 @@ export function SkillPage({
             title: "Publisher",
             value: skill.source === "upload" ? (maker(skill.repo) ?? "You") : skill.repo.split("/")[0],
           },
-          { id: "source", title: "Source", value: sourceAddress(skill) },
-          ...(skill.source === "upload" ? [] : [{ id: "ref", title: "Branch or tag", value: refText(skill) }]),
+          { id: "source", title: "Source", value: sourceValue(sourceAddress(skill)) },
+          ...(skill.source === "upload"
+            ? []
+            : [{ id: "ref", title: "Branch or tag", value: sourceValue(refText(skill)) }]),
           {
             id: "version",
             title: "Version",
@@ -839,6 +861,7 @@ export function MakeSkillPage({ onReview }: { onReview: (slug: string) => void }
       ) : (
         <Box className="flex flex-row items-center gap-2">
           <Input
+            className={(PLATFORM as string) === "native" ? "min-w-0 flex-1" : undefined}
             aria-label="Describe the task"
             placeholder="Describe the task"
             value={task}
@@ -978,6 +1001,14 @@ function fileNote(f: { path: string; isScript: boolean; content?: string | null 
   if (f.content === null) return "Binary file";
   return "Text file";
 }
+
+/** ListRow truncates string values. A branch or path must be readable in full. */
+const sourceValue = (value: string) =>
+  (PLATFORM as string) === "native" ? (
+    <Text className="min-w-0 shrink text-right text-muted-foreground">{value}</Text>
+  ) : (
+    value
+  );
 
 const sourceAddress = ({ source, repo, path }: Pick<Skill, "source" | "repo" | "path">) =>
   source === "upload"
@@ -1243,9 +1274,17 @@ export function SkillReviewPage({
                 action={installAction}
                 description={
                   <Box className="flex flex-col gap-0.5">
-                    <Text>{review.catalog.description}</Text>
+                    <Text
+                      className={(PLATFORM as string) === "native" ? "font-normal text-muted-foreground" : undefined}
+                    >
+                      {review.catalog.description}
+                    </Text>
                     <Box className="flex flex-row items-center gap-1">
-                      <Text>By {review.catalog.publisher}</Text>
+                      <Text
+                        className={(PLATFORM as string) === "native" ? "font-normal text-muted-foreground" : undefined}
+                      >
+                        By {review.catalog.publisher}
+                      </Text>
                       {review.catalog.topic === "Official" ? (
                         <>
                           <Icon as={BadgeCheck} className="size-4" />
@@ -1264,8 +1303,16 @@ export function SkillReviewPage({
               action={installAction}
               description={
                 <Box className="flex flex-col gap-0.5">
-                  {review.description ? <Text>{review.description}</Text> : null}
-                  <Text>{publisher(review)}</Text>
+                  {review.description ? (
+                    <Text
+                      className={(PLATFORM as string) === "native" ? "font-normal text-muted-foreground" : undefined}
+                    >
+                      {review.description}
+                    </Text>
+                  ) : null}
+                  <Text className={(PLATFORM as string) === "native" ? "font-normal text-muted-foreground" : undefined}>
+                    {publisher(review)}
+                  </Text>
                 </Box>
               }
             />
