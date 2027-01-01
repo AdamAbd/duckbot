@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { tokens } from "@duckbot/tokens";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
@@ -10,9 +11,15 @@ vi.mock("react-native", async () => {
     slop = props.hitSlop as Slop;
     return rn.Pressable(props);
   };
-  return { ...rn, Pressable };
+  function TextInput(props: Record<string, unknown>) {
+    return <rn.TextInput {...props} data-placeholder-color={props.placeholderTextColor} />;
+  }
+  return { ...rn, Pressable, TextInput };
 });
-vi.mock("uniwind", () => import("../../test/native-mocks").then((m) => m.uniwind));
+let theme = "light";
+vi.mock("uniwind", () =>
+  import("../../test/native-mocks").then((m) => ({ ...m.uniwind, useUniwind: () => ({ theme }) })),
+);
 vi.mock("lucide-react-native", () => import("../../test/native-mocks").then((m) => m.lucide));
 vi.mock("react-native-svg", () => import("../../test/native-mocks").then((m) => m.svg));
 vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks").then((m) => m.safeArea));
@@ -25,6 +32,7 @@ const { Toggle } = await import("./toggle.native");
 const { ToggleGroup, ToggleGroupItem } = await import("./toggle-group.native");
 
 afterEach(() => {
+  theme = "light";
   cleanup();
 });
 const height = (visible: number, area: Slop) =>
@@ -153,4 +161,18 @@ it("renders a search group as a grey pill without an input border", () => {
   const group = screen.getByRole("group");
   expect(group.classList.contains("bg-track")).toBe(true);
   expect(group.classList.contains("border")).toBe(false);
+});
+
+it("changes the search placeholder with the phone theme", () => {
+  const field = () => (
+    <InputGroup>
+      <InputGroupInput type="search" placeholder="Search Bots" />
+    </InputGroup>
+  );
+  const { rerender } = render(field());
+  const color = () => screen.getByPlaceholderText("Search Bots").getAttribute("data-placeholder-color");
+  expect(color()).toBe(tokens.color.light.mutedForeground);
+  theme = "dark";
+  rerender(field());
+  expect(color()).toBe(tokens.color.dark.mutedForeground);
 });

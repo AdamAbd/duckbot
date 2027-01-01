@@ -38,7 +38,7 @@ export function DataDownloadDialog({
   onClose: () => void;
 }) {
   const api = useApiClient();
-  const web = usePlatform().kind === "web";
+  const desktop = usePlatform().kind === "desktop";
   const { openWebAccount } = useFeaturesConfig();
   const state = useDataDownload();
   const { start, stop } = useChangeDataDownload();
@@ -130,10 +130,10 @@ export function DataDownloadDialog({
       description: "You get one ZIP file.",
       ...(data.status === "failed" ? { error: "The last file could not be prepared. Try again." } : {}),
       children: (
-        <Box className={web ? "flex flex-col gap-4" : "flex flex-col gap-3"}>
+        <Box className={desktop ? "flex flex-col gap-3" : "flex flex-col gap-4"}>
           {CONTENT.map(({ icon, label }) => (
             <Box key={label} className="flex flex-row items-center gap-3">
-              <Icon as={icon} className={web ? "size-4" : "size-4 text-muted-foreground"} />
+              <Icon as={icon} className={desktop ? "size-4 text-muted-foreground" : "size-4"} />
               <Text className="text-sm">{label}</Text>
             </Box>
           ))}
@@ -147,7 +147,7 @@ export function DataDownloadDialog({
   return (
     <>
       <ActionDialog
-        wide={web}
+        wide={!desktop}
         open={!confirm.asking}
         onOpenChange={(open) => (open ? undefined : onClose())}
         {...dialog}

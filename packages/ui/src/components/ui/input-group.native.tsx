@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type Dispatch, type Set
 import { TextInput, View, type TextInputProps } from "react-native";
 import {
   AUTOFILL,
-  COLOR,
+  usePlaceholderColor,
   NO_AUTOFILL,
   TextClassContext,
   call,
@@ -132,7 +132,7 @@ function InputGroupInput({
       autoCapitalize={type === "password" ? "none" : undefined}
       secureTextEntry={type === "password"}
       hitSlop={5}
-      placeholderTextColor={COLOR.mutedForeground}
+      placeholderTextColor={usePlaceholderColor()}
       onChangeText={(v) => {
         call(onChangeText, v);
         call(onValueChange, v);
@@ -164,7 +164,7 @@ function InputGroupTextarea({
       importantForAutofill={AUTOFILL}
       multiline
       textAlignVertical="top"
-      placeholderTextColor={COLOR.mutedForeground}
+      placeholderTextColor={usePlaceholderColor()}
       onChangeText={(v) => {
         call(onChangeText, v);
         call(onValueChange, v);

@@ -14,7 +14,7 @@ import {
   type ViewProps,
 } from "react-native";
 import { SafeAreaView as RNSafeAreaView } from "react-native-safe-area-context";
-import { withUniwind } from "uniwind";
+import { useUniwind, withUniwind } from "uniwind";
 
 const ROUNDED = /^rounded(?:-(t|b|l|r|s|e|tl|tr|bl|br|ss|se|es|ee))?(?:-(.+))?$/;
 
@@ -150,6 +150,11 @@ export function svgFromDataUri(uri: string): string {
 /** Light theme colours from @duckbot/tokens (dark is M8). For props that need a value, not a class. */
 export { tokens };
 export const COLOR = tokens.color.light;
+
+export function usePlaceholderColor() {
+  const { theme } = useUniwind();
+  return theme === "dark" ? tokens.color.dark.mutedForeground : tokens.color.light.mutedForeground;
+}
 
 /** Props every simple native box accepts: contract props pass through to the `View`. */
 export interface BoxProps {

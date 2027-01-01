@@ -59,7 +59,8 @@ interface Props {
 }
 
 export function AgentSwitches({ machine, source, ready, assignments, onModels }: Props) {
-  const web = usePlatform().kind === "web";
+  const { kind } = usePlatform();
+  const desktop = kind === "desktop";
   const action = useComputerAction();
   const refreshAssignments = useRefreshAgentAssignments();
   const nav = useOverlayNavigation();
@@ -136,7 +137,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
           available.length || missing.length ? (
             <Button
               variant="outline"
-              size={web ? "icon" : "icon-sm"}
+              size={!desktop ? "icon" : "icon-sm"}
               className="rounded-full"
               aria-label="Add a coding agent"
               onClick={() => {
@@ -163,12 +164,14 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                       ? "In use by " + users.map(({ bot }) => bot.name).join(", ")
                       : login(state),
                   actions: (
-                    <Box className={web ? "flex flex-row items-center gap-1.5" : "flex flex-row items-center gap-3"}>
+                    <Box
+                      className={!desktop ? "flex flex-row items-center gap-1.5" : "flex flex-row items-center gap-3"}
+                    >
                       {control(agent, label)}
                       <Button
                         variant="ghost"
                         size="icon-sm"
-                        className={web ? "-mr-1.5" : undefined}
+                        className={!desktop ? "-mr-1.5" : undefined}
                         aria-label={label + " details"}
                         onClick={() => {
                           action.reset();
@@ -263,7 +266,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                     id: run.id,
                     title: bot.name,
                     description: run.title || run.id,
-                    media: <DuckAvatar character={botCharacter(bot)} size={web ? 36 : 32} />,
+                    media: <DuckAvatar character={botCharacter(bot)} size={!desktop ? 36 : 32} />,
                     actions: single ? undefined : (
                       <Stop bot={bot} run={run} label="Stop the Run" onStopped={() => action.reset()} />
                     ),
@@ -278,7 +281,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                     description: "Uses it as Main model",
                     chevron: true,
                     onSelect: () => nav.navigate("/chat/" + bot.slug + "?panel=profile&view=models"),
-                    media: <DuckAvatar character={botCharacter(bot)} size={web ? 36 : 32} />,
+                    media: <DuckAvatar character={botCharacter(bot)} size={!desktop ? 36 : 32} />,
                   }))}
                 />
               ) : null}
@@ -297,7 +300,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
           media={
             dialog.step === "off" ? undefined : (
               <Box
-                className={`flex ${web ? "size-11" : "size-10"} items-center justify-center rounded-full border border-border bg-raised shadow-solid-raised`}
+                className={`flex ${!desktop ? "size-11" : "size-10"} items-center justify-center rounded-full border border-border bg-raised shadow-solid-raised`}
               >
                 <Logo app={AGENT_LOGOS[selected.agent]} name={name} size={24} />
               </Box>
@@ -324,7 +327,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                 id: run.id,
                 title: run.title || run.id,
                 description: runDescription(bot.name, run.startedAt, now),
-                media: <DuckAvatar character={botCharacter(bot)} size={web ? 36 : 32} />,
+                media: <DuckAvatar character={botCharacter(bot)} size={!desktop ? 36 : 32} />,
                 actions: <Stop bot={bot} run={run} />,
               }))}
             />
@@ -335,7 +338,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                 ? using(selected.agent).map(({ bot, active }) => ({
                     id: bot.id,
                     title: bot.name,
-                    media: <DuckAvatar character={botCharacter(bot)} size={web ? 36 : 32} />,
+                    media: <DuckAvatar character={botCharacter(bot)} size={!desktop ? 36 : 32} />,
                     description: active ? "Finishes its Run first" : "Needs another coding agent",
                   }))
                 : [
@@ -379,7 +382,9 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
               variant="ghost"
               size="action"
               className={
-                web ? "w-full rounded-full bg-track text-destructive" : "w-full rounded-full bg-muted text-destructive"
+                !desktop
+                  ? "w-full rounded-full bg-track text-destructive"
+                  : "w-full rounded-full bg-muted text-destructive"
               }
               disabled={!!active.length || !ready || action.isPending || checking}
               loading={checking}
@@ -395,7 +400,13 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                 }
               }}
             >
-              {active.length ? "Stop the Run to remove it" : "Remove"}
+              {active.length ? (
+                "Stop the Run to remove it"
+              ) : kind === "mobile" ? (
+                <Text className="text-destructive">Remove</Text>
+              ) : (
+                "Remove"
+              )}
             </Button>
           ) : null}
         </ActionDialog>

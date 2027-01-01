@@ -43,7 +43,12 @@ const WATCH_KEY = "duckbot.dataDownload";
 /** One Toast with the result, on each device that saw the preparation. Desk has the same result for all devices. */
 export function DataDownloadWatch() {
   const { storage } = useFeaturesConfig();
-  const readyToast = usePlatform().kind === "web" ? toast.success : toast;
+  const platform = usePlatform().kind;
+  const readyToast = platform === "desktop" ? toast : toast.success;
+  // The native Toast store outlives the signed-in screen.
+  useEffect(() => {
+    if (platform === "mobile") return () => void toast.dismiss("data-download");
+  }, [platform]);
   const [id, setId] = useState(() => storage.get(WATCH_KEY));
   const seen = useCached<DataDownload>(queryKeys.dataDownload);
   const preparing = seen?.status === "preparing" ? seen.id : null;
