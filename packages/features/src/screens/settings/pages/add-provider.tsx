@@ -73,7 +73,7 @@ function ProviderSection({
 }) {
   if ((PLATFORM as string) !== "web") return <ListSection legend={legend} items={items} />;
   return (
-    <Box className="flex flex-col">
+    <Box role="group" aria-label={legend} data-slot="list-section" className="flex flex-col">
       <SectionHeader title={legend} />
       <Rows>
         {items.map(({ id, media, ...props }) => (
