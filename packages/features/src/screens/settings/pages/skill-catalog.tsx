@@ -94,6 +94,7 @@ export function BrowseSkills({
   const topic = SKILL_TOPICS.find((item) => item === show);
   const cards = all ? SKILL_TOPICS : [...SKILL_TOPICS.slice(0, narrow ? 3 : 5), "All topics" as const];
   const native = (PLATFORM as string) === "native";
+  const results = !!query && !native;
   const buttons = cards.map((name) => {
     const [icon, note] = topics[name];
     return (
@@ -107,14 +108,10 @@ export function BrowseSkills({
         }
         onClick={() => onShow(name)}
       >
-        {native ? (
-          <Box className="mb-2.5 w-full flex-row items-center justify-between">
-            <Icon as={icon} className="size-5" strokeWidth={1.6} />
-            {name === "All topics" ? <Icon as={ChevronRight} className="size-4 text-muted-foreground" /> : null}
-          </Box>
-        ) : (
-          <Icon as={icon} className="mb-2.5 size-5" />
-        )}
+        <Box className="mb-2.5 flex w-full flex-row items-center justify-between">
+          <Icon as={icon} className="size-5" strokeWidth={1.6} />
+          {name === "All topics" ? <Icon as={ChevronRight} className="size-4 text-muted-foreground" /> : null}
+        </Box>
         <Text as="span" className="text-sm font-medium">
           {name}
         </Text>
@@ -126,9 +123,73 @@ export function BrowseSkills({
   });
   const words = query.split(/\s+/);
   const matches = entries.filter((entry) => {
-    if (topic && topic !== entry.topic) return false;
+    if (all || (topic && topic !== entry.topic)) return false;
     const text = [entry.name, entry.description, entry.publisher, entry.topic, entry.slug].join(" ").toLowerCase();
     return words.every((word) => text.includes(word));
+  });
+  const rows = matches.map((entry) => {
+    const source = installed.find((skill) => sameCatalogSource(skill, entry));
+    const found = source?.commitSha === entry.commitSha ? source : undefined;
+    const action = source ? "Review" : "Add";
+    const open = () => (found ? onOpen(found.slug) : onAdd(entry));
+    return (
+      <Box
+        key={entry.id}
+        className={
+          native
+            ? "flex-row items-center gap-3 border-t border-divider py-3"
+            : "flex flex-row items-center gap-3 py-2.5"
+        }
+      >
+        <Text className={results ? "sr-only" : "min-w-5 text-muted-foreground"}>{entry.rank}</Text>
+        <Button
+          variant="ghost"
+          className="h-auto min-w-0 flex-1 flex-col items-start gap-0 rounded-md p-0 text-left font-normal whitespace-normal [overflow-wrap:anywhere]"
+          aria-label={`${entry.name} By ${entry.publisher} ${entry.description}${narrow ? " · " + counts.format(entry.installs) : ""}`}
+          disabled={busy}
+          onClick={open}
+        >
+          <Text as="span" className="flex flex-wrap items-center gap-x-1.5">
+            <Text as="span" className="font-medium">
+              {entry.name}
+            </Text>
+            {entry.topic === "Official" ? <Icon as={BadgeCheck} className="size-4" /> : null}
+            {!narrow ? (
+              <Text as="span" className="font-normal text-muted-foreground">
+                By {entry.publisher}
+              </Text>
+            ) : null}
+          </Text>
+          <Text as="span" className="font-normal text-muted-foreground">
+            {entry.description}
+          </Text>
+          {narrow ? (
+            <Text as="span" className="font-normal text-muted-foreground">
+              By {entry.publisher} · {counts.format(entry.installs)}
+            </Text>
+          ) : null}
+        </Button>
+        {!narrow ? <Text className="text-muted-foreground">{counts.format(entry.installs)}</Text> : null}
+        {found ? (
+          <Box className="flex w-12 items-end">
+            <Icon as={Check} className="size-4" />
+            <Text className="sr-only">Installed</Text>
+          </Box>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={`${action} ${entry.name}`}
+            disabled={busy}
+            loading={checking === entry.id}
+            loadingLabel="Checking…"
+            onClick={open}
+          >
+            {action}
+          </Button>
+        )}
+      </Box>
+    );
   });
   return (
     <>
@@ -154,77 +215,28 @@ export function BrowseSkills({
       {all ? null : !matches.length ? (
         <InlineEmpty title="No Skills found" description="Try another topic or paste a GitHub link." />
       ) : (
-        <Box className={native ? "flex-col" : "flex flex-col divide-y divide-divider text-sm"}>
+        <Box
+          className={
+            native
+              ? "flex-col"
+              : results
+                ? "flex flex-col gap-2 text-sm"
+                : "flex flex-col divide-y divide-divider text-sm"
+          }
+        >
           {!topic ? (
             <Box className="flex flex-row justify-between pb-2">
               <Text className="font-medium">{query ? "Results" : "Most installed"}</Text>
-              <Text className="hidden pr-14 text-xs text-muted-foreground md:block">Installs</Text>
+              {!results ? <Text className="hidden pr-14 text-xs text-muted-foreground md:block">Installs</Text> : null}
             </Box>
           ) : null}
-          {matches.map((entry) => {
-            const source = installed.find((skill) => sameCatalogSource(skill, entry));
-            const found = source?.commitSha === entry.commitSha ? source : undefined;
-            const action = source ? "Review" : "Add";
-            const open = () => (found ? onOpen(found.slug) : onAdd(entry));
-            return (
-              <Box
-                key={entry.id}
-                className={
-                  native
-                    ? "flex-row items-center gap-3 border-t border-divider py-3"
-                    : "flex flex-row items-center gap-3 py-2.5"
-                }
-              >
-                <Text className="min-w-5 text-muted-foreground">{entry.rank}</Text>
-                <Button
-                  variant="ghost"
-                  className="h-auto min-w-0 flex-1 flex-col items-start gap-0 rounded-md p-0 text-left font-normal whitespace-normal [overflow-wrap:anywhere]"
-                  aria-label={`${entry.name} By ${entry.publisher} ${entry.description}${narrow ? " · " + counts.format(entry.installs) : ""}`}
-                  disabled={busy}
-                  onClick={open}
-                >
-                  <Text as="span" className="flex flex-wrap items-center gap-x-1.5">
-                    <Text as="span" className="font-medium">
-                      {entry.name}
-                    </Text>
-                    {entry.topic === "Official" ? <Icon as={BadgeCheck} className="size-4" /> : null}
-                    {!narrow ? (
-                      <Text as="span" className="font-normal text-muted-foreground">
-                        By {entry.publisher}
-                      </Text>
-                    ) : null}
-                  </Text>
-                  <Text as="span" className="font-normal text-muted-foreground">
-                    {entry.description}
-                  </Text>
-                  {narrow ? (
-                    <Text as="span" className="font-normal text-muted-foreground">
-                      By {entry.publisher} · {counts.format(entry.installs)}
-                    </Text>
-                  ) : null}
-                </Button>
-                {!narrow ? <Text className="text-muted-foreground">{counts.format(entry.installs)}</Text> : null}
-                {found ? (
-                  <Box className="flex w-12 items-end">
-                    <Icon as={Check} className="size-4" />
-                    <Text className="sr-only">Installed</Text>
-                  </Box>
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    aria-label={`${action} ${entry.name}`}
-                    disabled={busy}
-                    loading={checking === entry.id}
-                    loadingLabel="Checking…"
-                    onClick={open}
-                  >
-                    {action}
-                  </Button>
-                )}
-              </Box>
-            );
-          })}
+          {results ? (
+            <Box className="flex flex-col divide-y divide-divider rounded-xl border border-border px-3.5 shadow-xs">
+              {rows}
+            </Box>
+          ) : (
+            rows
+          )}
         </Box>
       )}
     </>

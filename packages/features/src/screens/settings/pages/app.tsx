@@ -6,6 +6,7 @@ import {
   Button,
   DetailHeader,
   PLATFORM,
+  useIsMobile,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -94,6 +95,7 @@ export function AppDetailsPage(props: AppDetailsProps) {
 
 /** What it can do before `Connect`, then its account, its Bots and three prompts. */
 function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsProps) {
+  const narrow = useIsMobile();
   const apps = useApps();
   const details = useApp(toolkit);
   const connection = apps.data?.connections.find((c) => c.toolkit === toolkit);
@@ -127,22 +129,27 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
   const { bot, openChat } = chat;
   const waiting = flow.waiting;
   const only = connection ? onlyAccount(connection) : null;
-  const accountsFirst = (PLATFORM as string) === "native" && !!connection && hasAccountSwitches(connection);
+  const accountsFirst = !!connection && hasAccountSwitches(connection);
   const bots = hasAccountSwitches(connection) ? (
-    <BotsOfApp legend={accountsFirst ? "Bots that can use it" : "Bots"} app={connection} />
+    <BotsOfApp legend="Bots that can use it" app={connection} />
   ) : (
     <UsedBy legend={connection ? "Used by" : "Bots that can use it"} used={used} view="apps" />
   );
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader
-        layout={(PLATFORM as string) === "native" && !accountsFirst ? "stacked" : "row"}
-        media={<LogoTile app={appLogo(toolkit)} name={app.name} size={accountsFirst ? 60 : 56} />}
+        layout={((PLATFORM as string) === "native" || narrow) && !accountsFirst ? "stacked" : "row"}
+        media={
+          <LogoTile
+            app={appLogo(toolkit)}
+            name={app.name}
+            className={(PLATFORM as string) === "native" ? undefined : "rounded-full!"}
+            size={accountsFirst || (!narrow && (PLATFORM as string) !== "native") ? 60 : 56}
+          />
+        }
         title={app.name}
         description={
-          (PLATFORM as string) === "native" && app.toolkit === "notion" && !connection
-            ? "Read and update your pages from chat."
-            : app.description
+          app.toolkit === "notion" && !connection ? "Read and update your pages from chat." : app.description
         }
         action={
           <Box className="flex flex-row items-center gap-2">

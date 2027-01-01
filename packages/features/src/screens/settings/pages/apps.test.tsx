@@ -194,6 +194,7 @@ it.each(["", "&show=connected"])("shows loading, then `Apps did not load`, and t
   expect(await screen.findByRole("progressbar", { name: "Loading" })).toBeTruthy();
   fail(new Error("offline"));
   expect(await screen.findByText("Apps did not load")).toBeTruthy();
+  if (!query) expect(screen.getByRole("button", { name: "Add custom MCP" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await section(query ? "Connected" : "Start here")).toBeTruthy();
 });

@@ -1,6 +1,6 @@
 import { ApiError, useDisconnectAppAccount } from "@duckbot/data";
 import { appAccountLabel, appAccounts, type AccountPause, type AppAccount, type AppConnection } from "@duckbot/domain";
-import { ActionDialog, Icon, ListSection } from "@duckbot/ui";
+import { ActionDialog, Icon, ListSection, PLATFORM } from "@duckbot/ui";
 import { Clock } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { listNames } from "../../list-names";
@@ -100,6 +100,7 @@ export function useDisconnectAccount({ more, onDone }: { more?: MoreText; onDone
     loading,
     dialog: asked ? (
       <ActionDialog
+        wide={(PLATFORM as string) !== "native"}
         open
         danger
         onOpenChange={(open) => (open ? undefined : setAsked(null))}

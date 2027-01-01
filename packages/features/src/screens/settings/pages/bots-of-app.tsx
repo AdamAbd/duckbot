@@ -21,6 +21,7 @@ function BotAccountsDialog({
   const switches = useAppSwitches(bot.slug, settings);
   return (
     <ActionDialog
+      wide={(PLATFORM as string) !== "native"}
       open
       onOpenChange={(open) => (open ? undefined : onClose())}
       title={`${bot.name} and ${app.name}`}
@@ -65,7 +66,7 @@ export function BotsOfApp({ legend, app }: { legend: string; app: AppConnection 
         legend={legend}
         items={all.map(({ bot, settings }) => ({
           id: bot.id,
-          media: <DuckAvatar character={botCharacter(bot)} size={(PLATFORM as string) === "native" ? 36 : 20} />,
+          media: <DuckAvatar character={botCharacter(bot)} size={36} />,
           title: bot.name,
           description: !settings ? "Loading…" : isAppOnForBot(app, settings) ? accountNames(app, settings) : "Off",
           chevron: true,

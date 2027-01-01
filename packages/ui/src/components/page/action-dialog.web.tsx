@@ -25,6 +25,8 @@ export function ActionDialog({
   onOpenChange,
   title,
   media,
+  illustration,
+  footerLink,
   description,
   children,
   error,
@@ -83,6 +85,9 @@ export function ActionDialog({
   const layer = phone ? (
     <Drawer open={open} onOpenChange={change} dismissible={!locked}>
       <DrawerContent {...content}>
+        {illustration ? (
+          <div className="mx-4 mt-3 max-h-[24dvh] overflow-hidden rounded-2xl">{illustration}</div>
+        ) : null}
         <DrawerHeader className="gap-1 group-data-[vaul-drawer-direction=bottom]/drawer-content:text-left">
           {header(true)}
         </DrawerHeader>
@@ -96,6 +101,7 @@ export function ActionDialog({
           <DrawerFooter>
             {main}
             {other}
+            {footerLink}
           </DrawerFooter>
         ) : null}
       </DrawerContent>
@@ -108,6 +114,7 @@ export function ActionDialog({
         raisedClose={wide}
         closeDisabled={locked}
       >
+        {illustration}
         <DialogHeader className="shrink-0 pr-8">{header(false)}</DialogHeader>
         {children || problem ? (
           // The padding leaves room for the focus rings, which a scroll area cuts off.
@@ -122,6 +129,7 @@ export function ActionDialog({
             {main}
           </DialogFooter>
         ) : null}
+        {footerLink}
       </DialogContent>
     </Dialog>
   );

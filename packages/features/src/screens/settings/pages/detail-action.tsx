@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Button, PLATFORM, type ActionProps } from "@duckbot/ui";
+import { usePlatform } from "@duckbot/data";
+import { Button, useIsMobile, type ActionProps } from "@duckbot/ui";
 import { useHeaderAction } from "../header";
 
 interface DetailActionProps extends ActionProps {
@@ -14,7 +15,9 @@ function MobileAction(props: DetailActionProps) {
 }
 
 export function DetailAction(props: DetailActionProps) {
-  if ((PLATFORM as string) === "native") return <MobileAction {...props} />;
+  const narrow = useIsMobile();
+  const platform = usePlatform().kind;
+  if (platform === "mobile" || (narrow && platform === "web")) return <MobileAction {...props} />;
   return (
     <Button
       size="sm"

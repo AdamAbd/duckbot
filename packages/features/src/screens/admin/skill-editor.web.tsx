@@ -32,7 +32,37 @@ const results = [
   ["fail", "Failed", "bg-destructive"],
 ] as const;
 const field = "grid gap-1.5 font-medium";
-const input = "rounded-full font-normal";
+const input = "rounded-full! text-sm! font-normal";
+
+function SkillActivity({ counts }: { counts: NonNullable<AdminSkill["counts"]> }) {
+  const weekly = (value: number) => value.toLocaleString() + " this week";
+  const rate = (failed: number, runs: number) => ((100 * failed) / runs).toFixed(1) + "%";
+  const tiles = [
+    ["Added", counts.added.toLocaleString(), weekly(counts.addedWeek)],
+    [
+      "Used this week",
+      counts.used.toLocaleString(),
+      counts.added ? Math.round((100 * counts.used) / counts.added) + "% of the Users who added it" : null,
+    ],
+    ["Removed", counts.removed.toLocaleString(), weekly(counts.removedWeek)],
+    [
+      "Failed Runs",
+      counts.runsWeek ? rate(counts.failedWeek, counts.runsWeek) : "No Runs",
+      counts.runsWeek && counts.previousRuns ? "Was " + rate(counts.previousFailed, counts.previousRuns) : null,
+    ],
+  ] as const;
+  return (
+    <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {tiles.map(([label, value, note]) => (
+        <div key={label} className="grid content-start gap-0.5 rounded-xl border px-4 py-3.5 shadow-xs">
+          <dt className="text-muted-foreground">{label}</dt>
+          <dd className="text-2xl font-semibold">{value}</dd>
+          {note ? <dd className="text-xs text-muted-foreground">{note}</dd> : null}
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 function Source({ entry }: { entry: AdminSkill }) {
   const rows = {
@@ -150,7 +180,7 @@ export function SkillEditor({
               : (live ? "Live" : stopped ? "Stopped" : restoring ? "Off" : "Draft") + " · By " + entry.publisher}
           </span>
         </div>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
           {live || entry.status === "off" ? <TurnOff entry={entry} close={close} /> : null}
           <Button type="submit" variant={live ? "default" : "outline"} size="sm" loading={change.isPending && !confirm}>
             Save
@@ -212,9 +242,15 @@ export function SkillEditor({
         </Card>
       ) : null}
       {newVersion ? (
-        <p className="text-warning">The old checks do not count. Add the results for this version.</p>
+        <Card className="flex-row items-center gap-3 px-4 py-3">
+          <TriangleAlert size={16} className="shrink-0 text-warning" />
+          <div>
+            <strong className="font-medium text-warning">The old check results do not count</strong>
+            <p className="text-muted-foreground">Add the results for this version.</p>
+          </div>
+        </Card>
       ) : null}
-      {!current && changes?.files ? <SkillChanges comparison={changes} /> : null}
+      {!current && changes?.files ? <SkillChanges comparison={changes} fileCount={entry.fileCount} /> : null}
       {failed ? (
         <Card role="alert" className="flex-row items-center gap-3 px-4 py-3">
           <TriangleAlert size={16} className="text-warning" />
@@ -228,23 +264,25 @@ export function SkillEditor({
           </div>
         </Card>
       ) : null}
-      {live && entry.counts ? (
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {Object.entries({
-            Added: entry.counts.added.toLocaleString(),
-            "Used this week": entry.counts.used.toLocaleString(),
-            Removed: entry.counts.removed.toLocaleString(),
-            "Failed Runs": entry.counts.failed.toLocaleString() + " of " + entry.counts.runs.toLocaleString(),
-          }).map(([label, value]) => (
-            <div key={label} className="rounded-xl border p-4 shadow-xs">
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="mt-1 text-2xl font-semibold">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
+      {live && entry.counts ? <SkillActivity counts={entry.counts} /> : null}
       <div className="grid items-start gap-3 lg:grid-cols-2">
-        <Card className="p-4">
+        {newVersion ? (
+          <Card className="p-4 lg:col-start-2 lg:row-start-1">
+            <h2 className="font-medium">What happens next</h2>
+            <dl className="grid grid-cols-[auto_1fr] gap-3">
+              <dt className="text-muted-foreground">New Actions</dt>
+              <dd className="text-right wrap-anywhere">
+                {entry.actions
+                  .filter((action) => !newVersion.actions.includes(action))
+                  .map((action) => ACTION_CLASS_LABELS[action as ActionClass] ?? action)
+                  .join(", ") || "None"}
+              </dd>
+              <dt className="text-muted-foreground">How they get it</dt>
+              <dd className="text-right">They select Update</dd>
+            </dl>
+          </Card>
+        ) : null}
+        <Card className={newVersion ? "order-last p-4" : "p-4"}>
           <h2 className="font-medium">What Users see</h2>
           <label className={field}>
             Name
@@ -258,7 +296,7 @@ export function SkillEditor({
             <label className={field}>
               Topic
               <Select name="topic" defaultValue={entry.topic}>
-                <SelectTrigger aria-label="Topic" className="w-full font-normal">
+                <SelectTrigger aria-label="Topic" className="h-10! w-full font-normal">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -279,22 +317,26 @@ export function SkillEditor({
             Installs on skills.sh
             <Input className={input} name="installs" type="number" min={0} required defaultValue={entry.installs} />
             <span className="text-xs font-normal text-muted-foreground">
-              Last entry · {skillDate(entry.installsAt)}
+              You entered this number on {skillDate(entry.installsAt)}
             </span>
           </label>
           <label className={field}>
             GitHub stars
             <Input className={input} name="stars" type="number" min={0} defaultValue={entry.stars ?? ""} />
             {entry.starsAt ? (
-              <span className="text-xs font-normal text-muted-foreground">Last entry · {skillDate(entry.starsAt)}</span>
+              <span className="text-xs font-normal text-muted-foreground">
+                You entered this number on {skillDate(entry.starsAt)}
+              </span>
             ) : null}
           </label>
         </Card>
-        <div className="grid gap-3">
+        <div className={newVersion ? "order-first grid gap-3" : "grid gap-3"}>
           <Card className="gap-3 p-4">
             <header>
               <h2 className="font-medium">Safety checks</h2>
-              <p className="text-muted-foreground">Copy the results from skills.sh</p>
+              <p className="text-muted-foreground">
+                {live || newVersion ? "For version " + entry.commitSha.slice(0, 7) : "Copy the results from skills.sh"}
+              </p>
             </header>
             {live && !failed && missingNotice ? (
               <p role="alert" className="text-warning">
@@ -321,7 +363,7 @@ export function SkillEditor({
                         setChecks(result && result !== "none" ? [...other, { name, result }] : other);
                       }}
                     >
-                      <SelectTrigger size="sm" aria-label={name} className="font-normal">
+                      <SelectTrigger aria-label={name} className="h-9! font-normal">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -349,8 +391,13 @@ export function SkillEditor({
               );
             })}
           </Card>
-          <Source entry={entry} />
+          {newVersion ? null : <Source entry={entry} />}
         </div>
+        {newVersion ? (
+          <div className="order-last lg:col-start-2 lg:row-start-2">
+            <Source entry={entry} />
+          </div>
+        ) : null}
       </div>
       <ActionDialog
         open={!!confirm}

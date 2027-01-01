@@ -54,7 +54,20 @@ export const AdminSkill = CatalogSkill.extend({
   status: z.enum(["draft", "live", "off", "stopped"]),
   stopReason: z.string().trim().min(1).max(240).optional(),
   counts: z
-    .object({ added: count, used: count, removed: count, failed: count, runs: count, counted: z.boolean() })
+    .object({
+      added: count,
+      used: count,
+      removed: count,
+      failed: count,
+      runs: count,
+      addedWeek: count,
+      removedWeek: count,
+      runsWeek: count,
+      failedWeek: count,
+      previousRuns: count,
+      previousFailed: count,
+      counted: z.boolean(),
+    })
     .optional(),
   fileCount: count,
   bytes: count,
