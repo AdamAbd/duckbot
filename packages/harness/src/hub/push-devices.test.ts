@@ -63,11 +63,17 @@ const BROWSER = { app: null, user_agent: "Mozilla/5.0 (Windows NT 10.0) Chrome/1
 function world() {
   const storage = fakeDoStorage();
   const state = { timings: [] as unknown[][], failures: 0, sessions: [] as Session[], work: [] as Promise<unknown>[] };
+  const relay = {
+    watchDesk: vi.fn(async () => true),
+    sendDesk: vi.fn(async (_id: string, _kind: string) => {}),
+    deskSessions: vi.fn(async (): Promise<string[]> => []),
+  };
   const start = () => {
     const hub = new UserHub(
       { storage, waitUntil: (work: Promise<unknown>) => void state.work.push(work) } as never,
       {
         ENVIRONMENT: "test",
+        DesktopRelay: { idFromName: String, get: () => relay },
         DB: {
           prepare: (query: string) => ({
             bind: (userId: string, ...params: unknown[]) => ({
@@ -111,7 +117,7 @@ function world() {
   const records = () => storage.db.prepare("SELECT endpoint FROM push_subscriptions").all().length;
   const register = (token: string, sessionId: string) => hub.registerDevice({ platform: "android", token }, sessionId);
   /** `restart`: the object left the memory, and only its storage stays. */
-  return { hub, restart: start, state, notified, oldRecord, records, register };
+  return { hub, relay, restart: start, state, notified, oldRecord, records, register };
 }
 
 beforeEach(() => {
@@ -121,6 +127,19 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+it("sends only the ID and kind of a new Approval to the relay", async () => {
+  const w = world();
+  const item = await w.hub.putDeskItem({
+    type: "approval",
+    refId: "apr_1",
+    botId: "bot_1",
+    title: "Private",
+    state: "open",
+  });
+  await Promise.all(w.state.work);
+  expect(w.relay.sendDesk.mock.calls).toEqual([[item.id, "approval"]]);
 });
 
 it("stops the notifications of a phone when its session is gone, and the other phone keeps them", async () => {
@@ -518,6 +537,7 @@ describe("`Send a test` (#237)", () => {
     vi.setSystemTime(new Date("2026-12-11T17:30:00Z"));
     const w = {
       hub: put.hub,
+      relay: put.relay,
       restart: () => void (w.hub = put.restart()),
       test: () => {
         Object.assign(sent, { payloads: [], web: [], endpoints: [] });
@@ -528,6 +548,20 @@ describe("`Send a test` (#237)", () => {
     };
     return w;
   }
+
+  it("counts a connected Desktop after ten idle minutes and delivers its test through signed-in Desk", async () => {
+    const w = await withDesktop();
+    expect(await w.hub.listDesk({}, "s_d", "connection")).toMatchObject({ live: true });
+    expect(w.relay.watchDesk).toHaveBeenCalledWith("connection", "s_d");
+    vi.setSystemTime(Date.now() + 600_000);
+    w.relay.deskSessions.mockResolvedValue(["s_d"]);
+    expect(await w.test()).toEqual({ sent: 3, closed: 0, failed: 0 });
+    const [id] = (await w.hub.listDesk({}, "s_d", "connection")).tests!;
+    expect(w.relay.sendDesk).toHaveBeenCalledWith(id, "test");
+    expect(await w.hub.listDesk({}, "other")).not.toHaveProperty("tests");
+    w.relay.deskSessions.mockResolvedValue([]);
+    expect(await w.test()).toMatchObject({ closed: 1 });
+  });
 
   it("arrives on each device that is on, also in the quiet hours", async () => {
     const w = await withDesktop();

@@ -1,6 +1,6 @@
-import { useApiClient, useDesk, useMe, usePlatform } from "@duckbot/data";
+import { useApiClient, useDesktopDesk, useMe, usePlatform, type BridgeStatus } from "@duckbot/data";
 import { TEST_NOTIFICATION, desktopAlert, type DeskItem } from "@duckbot/domain";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useFeaturesConfig } from "./config";
 import { syncDesktop } from "./device-switch";
 import type { UiStorage } from "./user-text";
@@ -31,7 +31,49 @@ function DeskWatcher() {
   const api = useApiClient();
   const platform = usePlatform();
   const { storage } = useFeaturesConfig();
-  const { data, dataUpdatedAt } = useDesk({}, { background: true });
+  const { bridge } = platform;
+  const [connection, setConnection] = useState<string | null | undefined>(bridge?.onDesk ? undefined : null);
+  const [online, setOnline] = useState(false);
+  const { data, dataUpdatedAt, refetch } = useDesktopDesk(connection, online);
+  const refresh = useEffectEvent(() => {
+    void refetch();
+  });
+
+  useEffect(() => {
+    if (!bridge?.onDesk) return;
+    let stopped = false;
+    let changed = false;
+    const listeners: Array<() => void> = [];
+    const status = ({ connection: state }: BridgeStatus) => {
+      if (stopped) return;
+      const key = state.state === "online" ? state.deskConnection : null;
+      setOnline(!!key);
+      // Keep the query on disconnect. The fallback starts after 30 seconds.
+      setConnection((previous) => key ?? previous ?? null);
+    };
+    const listen = async () => {
+      const offDesk = await bridge.onDesk!(() => {
+        if (!stopped) refresh();
+      });
+      if (stopped) return offDesk();
+      listeners.push(offDesk);
+      const offStatus = await bridge.onStatus((value) => {
+        changed = true;
+        status(value);
+      });
+      if (stopped) return offStatus();
+      listeners.push(offStatus);
+      const initial = await bridge.status();
+      if (!changed) status(initial);
+    };
+    void listen().catch(() => {
+      if (!stopped && !changed) setConnection(null);
+    });
+    return () => {
+      stopped = true;
+      for (const off of listeners) off();
+    };
+  }, [bridge]);
   const startedAt = useRef(Date.now());
   /** `since`: the list has only the newest results, so an old one can come back into it. */
   const known = useRef<{ ids: Set<string>; quiet: Set<string>; since: string }>(null);

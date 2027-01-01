@@ -139,6 +139,18 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
     return { desktopId: input.desktopId };
   }
 
+  async watchDesk(connection: string, session: string) {
+    return this.core.watchDesk(connection, session);
+  }
+
+  async deskSessions() {
+    return this.core.deskSessions();
+  }
+
+  async sendDesk(deskItemId: string, itemKind: string) {
+    this.core.sendDesk(deskItemId, itemKind);
+  }
+
   async listDesktops() {
     return Promise.all(this.core.listDesktops().map((d) => this.withDefaultFolder(d)));
   }

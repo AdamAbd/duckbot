@@ -506,7 +506,7 @@ export function createApiClient(options: ApiClientOptions) {
       call("suggestions", { params: { bot }, query: { trigger, q } }),
 
     // ---- Desk, Usage, onboarding ----
-    listDesk: (filter: { bot?: string; type?: string; desktop?: "1" } = {}) =>
+    listDesk: (filter: { bot?: string; type?: string; desktop?: "1"; deskConnection?: string } = {}) =>
       call("listDesk", { query: { ...filter, [KNOWS_DATA_DOWNLOAD.name]: KNOWS_DATA_DOWNLOAD.value } }),
     getUsage: (days?: number) => call("getUsage", { query: { days: days === undefined ? undefined : String(days) } }),
     dismissDeskItem: (id: string) => call("dismissDeskItem", { params: { id } }),

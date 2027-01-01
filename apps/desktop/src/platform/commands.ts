@@ -36,6 +36,7 @@ export const EVENTS = {
   deepLink: "duckbot://deep-link",
   pauseAllRuns: "duckbot://pause-all-runs",
   bridgeStatus: "duckbot://bridge-status",
+  bridgeDesk: "duckbot://bridge-desk",
   bridgeSession: "duckbot://bridge-session",
   /** M8: a button on a native notification (`src-tauri/src/notify_actions.rs`). */
   notificationAction: "duckbot://notification-action",

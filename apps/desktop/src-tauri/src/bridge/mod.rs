@@ -29,9 +29,10 @@ pub const BRIDGE_COMMANDS: &[&str] = &[
 ];
 
 pub const STATUS_EVENT: &str = "duckbot://bridge-status";
+pub const DESK_EVENT: &str = "duckbot://bridge-desk";
 pub const SESSION_EVENT: &str = "duckbot://bridge-session";
 /// Events (Rust -> SPA).
-pub const BRIDGE_EVENTS: &[&str] = &[STATUS_EVENT, SESSION_EVENT];
+pub const BRIDGE_EVENTS: &[&str] = &[STATUS_EVENT, SESSION_EVENT, DESK_EVENT];
 
 /// Managed state: the Bridge service.
 pub struct BridgeState(pub Arc<Bridge>);
@@ -103,6 +104,9 @@ pub fn install<R: Runtime>(app: &tauri::App<R>, api_override: Option<&str>) -> t
 
 fn on_ui_event<R: Runtime>(app: &AppHandle<R>, event: UiEvent) {
     match event {
+        UiEvent::DeskChanged => {
+            let _ = app.emit_to(crate::tray::MAIN_WINDOW, DESK_EVENT, ());
+        }
         UiEvent::Status(status) => {
             let _ = app.emit(STATUS_EVENT, status);
         }

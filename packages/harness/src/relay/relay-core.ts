@@ -42,6 +42,8 @@ export interface RelaySocketAttachment {
   desktopId: string;
   nonce: string;
   authed: boolean;
+  deskConnection?: string;
+  deskSession?: string;
   protocol?: BridgeVersion;
   capabilities?: DesktopView["capabilities"];
   connectedAt: number;
@@ -238,6 +240,36 @@ export class RelayCore {
       const a = s.attachment();
       return a?.desktopId === desktopId && (!authedOnly || a.authed);
     });
+  }
+
+  /** The signed-in Desk request binds its session to this connection of the same User. */
+  watchDesk(connection: string, session: string): boolean {
+    for (const socket of this.p.sockets()) {
+      const a = socket.attachment();
+      if (!a?.authed || a.deskConnection !== connection || this.isRevoked(a.desktopId) !== false) continue;
+      if (a.deskSession !== session) socket.setAttachment({ ...a, deskSession: session });
+      return true;
+    }
+    return false;
+  }
+
+  deskSessions(): string[] {
+    return this.p.sockets().flatMap((socket) => {
+      const a = socket.attachment();
+      return a?.authed && a.deskSession && this.presenceOf(a.desktopId) === "online" ? [a.deskSession] : [];
+    });
+  }
+
+  sendDesk(deskItemId: string, itemKind: string): void {
+    for (const socket of this.p.sockets()) {
+      const a = socket.attachment();
+      if (!a?.authed || !a.deskSession || this.isRevoked(a.desktopId) !== false) continue;
+      try {
+        socket.send(JSON.stringify({ v: a.protocol, kind: "desk", deskItemId, itemKind }));
+      } catch {
+        // A closed Desktop checks Desk when it connects again. Continue with the other devices.
+      }
+    }
   }
 
   presenceOf(desktopId: string): DesktopPresence {
@@ -440,7 +472,15 @@ export class RelayCore {
         other.close(BridgeCloseCode.replaced, "replaced");
       }
     }
-    socket.setAttachment({ ...att, nonce: "", authed: true, protocol: hello.v, capabilities: hello.capabilities });
+    const deskConnection = crypto.randomUUID();
+    socket.setAttachment({
+      ...att,
+      nonce: "",
+      deskConnection,
+      authed: true,
+      protocol: hello.v,
+      capabilities: hello.capabilities,
+    });
     const now = this.p.now();
     this.p.sql.exec(
       "UPDATE devices SET last_seen_at = ?, presence = 'online', presence_at = ?, app_version = ?, name = COALESCE(?, name), platform = COALESCE(?, platform) WHERE desktop_id = ?",
@@ -455,6 +495,7 @@ export class RelayCore {
       JSON.stringify({
         v: hello.v,
         kind: "hello.ok",
+        deskConnection,
         desktopId: att.desktopId,
         heartbeatMs: BRIDGE_HEARTBEAT_MS,
         maxFrameBytes: BRIDGE_MAX_FRAME_BYTES,

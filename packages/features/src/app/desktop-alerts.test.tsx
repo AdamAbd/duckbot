@@ -62,11 +62,29 @@ const wait = (ms: number) =>
 const check = () => wait(31_000);
 
 /** One window of the app on a page without a chat. */
-async function openWindow(kind: Platform["kind"] = "desktop") {
+async function openWindow(kind: Platform["kind"] = "desktop", live?: boolean) {
+  let change = (_value: unknown) => {};
+  let hint = () => {};
+  const online = (deskConnection: string) => ({ connection: { state: "online", deskConnection } });
+  const bridge =
+    live === undefined
+      ? undefined
+      : ({
+          status: async () => online("first"),
+          onStatus: async (fn: typeof change) => {
+            change = fn;
+            return () => {};
+          },
+          onDesk: async (fn: typeof hint) => {
+            hint = fn;
+            return () => {};
+          },
+        } as unknown as Platform["bridge"]);
   const notify = vi.fn(async (_input: Parameters<Platform["notify"]>[0]) => undefined);
   const listDesk = vi.fn(async () => {
     if (server.offline) throw new Error("offline");
     return {
+      live,
       needsYou: server.items.filter((i) => i.state === "open"),
       doneWhileAway: server.items.filter((i) => i.state !== "open"),
       ...(server.tests ? { tests: server.tests } : {}),
@@ -90,7 +108,7 @@ async function openWindow(kind: Platform["kind"] = "desktop") {
   render(
     <QueryClientProvider client={qc}>
       <ApiClientProvider client={client}>
-        <PlatformProvider platform={{ ...createBrowserPlatform(), kind, notify }}>
+        <PlatformProvider platform={{ ...createBrowserPlatform(), kind, notify, bridge }}>
           <FeaturesRoot config={{ storage: fakeStorage(values) }}>
             <DesktopAlerts />
           </FeaturesRoot>
@@ -100,7 +118,14 @@ async function openWindow(kind: Platform["kind"] = "desktop") {
   );
   if (kind === "desktop") await waitFor(() => expect(listDesk).toHaveBeenCalled());
   await wait(100);
-  return { notify, listDesk, ids: () => notify.mock.calls.map(([n]) => n.deskItemId) };
+  return {
+    notify,
+    listDesk,
+    hint: () => hint(),
+    offline: () => change({ connection: { state: "offline" } }),
+    reconnect: () => change(online("second")),
+    ids: () => notify.mock.calls.map(([n]) => n.deskItemId),
+  };
 }
 
 it("shows one alert for a new item, and none for the items from before the start", async () => {
@@ -266,4 +291,37 @@ it("shows a test one time, also in the quiet hours and with two windows (#237)",
   server.tests = ["test_1", "test_2", "test_3"];
   await check();
   expect(a.notify.mock.calls.length + b.notify.mock.calls.length).toBe(3);
+});
+
+it("checks once in ten idle minutes and alerts within two seconds of the live event", async () => {
+  const app = await openWindow("desktop", true);
+  await wait(600_000);
+  expect(app.listDesk).toHaveBeenCalledTimes(1);
+  expect(app.listDesk).toHaveBeenCalledWith({ desktop: "1", deskConnection: "first" });
+  server.items = [item("new")];
+  act(app.hint);
+  await wait(1_900);
+  expect(app.ids()).toEqual(["new"]);
+  act(app.hint);
+  await wait(100);
+  expect(app.ids()).toEqual(["new"]);
+});
+
+it("checks once on return and skips answered and dismissed Approvals", async () => {
+  const app = await openWindow("desktop", true);
+  act(app.offline);
+  await wait(100);
+  server.items = [item("open"), item("answered", { state: "resolved" })];
+  act(app.reconnect);
+  await wait(500);
+  expect(app.ids()).toEqual(["open"]);
+  expect(app.listDesk).toHaveBeenCalledTimes(2);
+  expect(app.listDesk).toHaveBeenLastCalledWith({ desktop: "1", deskConnection: "second" });
+});
+
+it("keeps polling until the server confirms the connection", async () => {
+  const app = await openWindow("desktop", false);
+  server.items = [item("fallback")];
+  await check();
+  expect(app.ids()).toEqual(["fallback"]);
 });

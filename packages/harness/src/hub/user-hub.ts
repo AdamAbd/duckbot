@@ -2564,15 +2564,25 @@ export class UserHub extends Agent<HarnessEnv> {
     this.ctx.waitUntil(this.broadcastDesk(row.botId, { deskItemId: row.id, kind: null }).catch(() => undefined));
   }
 
-  /** `desktopSession`: the session of a Desktop app that asks. This saves that it is open, and gives it its tests. */
-  async listDesk(raw: unknown = {}, desktopSession?: string): Promise<DeskView> {
+  /** Bind before the read so that an item cannot fall between the check and the subscription. */
+  async listDesk(raw: unknown = {}, desktopSession?: string, deskConnection?: string): Promise<DeskView> {
     return rpc(async () => {
+      const live =
+        desktopSession && deskConnection
+          ? await this.relay()
+              .watchDesk(deskConnection, desktopSession)
+              .catch(() => false)
+          : false;
       const view = await this.listDeskImpl(raw);
       if (desktopSession === undefined) return view;
-      const { tests, next } = askedByDesktop(this.openDesktops(), desktopSession, Date.now());
+      const { tests, next } = askedByDesktop(this.openDesktops(), desktopSession, Date.now(), live);
       if (next) this.putSetting(OPEN_DESKTOPS_KEY, next);
-      return tests.length > 0 ? { ...view, tests } : view;
+      return { ...view, ...(live ? { live } : {}), ...(tests.length ? { tests } : {}) };
     });
+  }
+
+  private async liveDesktops() {
+    return this.relay().deskSessions();
   }
 
   private openDesktops(): OpenDesktops {
@@ -2867,7 +2877,12 @@ export class UserHub extends Agent<HarnessEnv> {
       .run();
   }
 
+  private async hintDesktop(id: string, kind: string) {
+    if (!this.accountDeletion.stopped) await this.relay().sendDesk(id, kind);
+  }
+
   private async notify(item: DeskItem): Promise<void> {
+    this.ctx.waitUntil(this.hintDesktop(item.id, item.type).catch(() => undefined));
     const settings = this.notificationSettings();
     const bot = await this.botRef(item.botId);
     const toast = deskToast(item, settings, bot.name);
@@ -2960,9 +2975,11 @@ export class UserHub extends Agent<HarnessEnv> {
         throw new Error("[conflict] Notifications are off. Select what to hear about first.");
       const on = await this.devicesOn();
       const desktops = on.filter((d) => d.surface === "desktop").map((d) => d.sessionId);
-      // A Desktop has no push address. An open one gets the test with its next check of Desk.
-      const open = testForDesktops(this.openDesktops(), desktops, `test_${crypto.randomUUID()}`, Date.now());
+      const live = desktops.length ? await this.liveDesktops().catch(() => []) : [];
+      const id = `test_${crypto.randomUUID()}`;
+      const open = testForDesktops(this.openDesktops(), desktops, id, Date.now(), live);
       this.putSetting(OPEN_DESKTOPS_KEY, open.next);
+      if (live.length) await this.hintDesktop(id, "test").catch(() => undefined);
       const sent = await this.pushTo(on, { kind: "test", ...TEST_NOTIFICATION, url: "/desk" });
       return {
         sent: sent + open.count,

@@ -76,7 +76,7 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     assert!(status.folders.is_empty(), "starts at No access");
     relay.confirm(&code).unwrap();
     assert!(relay.wait_connected(T).await, "relay never connected");
-    assert!(until(T, || bridge.status().connection == Connection::Relay(ConnState::Online)).await);
+    assert!(until(T, || bridge.status().connection == Connection::Relay(ConnState::Online { desk_connection: None })).await);
     assert_eq!(relay.auth_ok(), 1);
     let hello = relay.last_hello().unwrap();
     assert_eq!(hello["protocol"], 2);
@@ -199,7 +199,7 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     // --- reconnect after a normal close, with backoff ---
     relay.close(1000);
     assert!(until(Duration::from_secs(5), || relay.auth_ok() >= 2).await, "no reconnect");
-    assert!(until(T, || bridge.status().connection == Connection::Relay(ConnState::Online)).await);
+    assert!(until(T, || bridge.status().connection == Connection::Relay(ConnState::Online { desk_connection: None })).await);
 
     #[cfg(target_os = "linux")]
     {
@@ -219,7 +219,7 @@ async fn pair_detect_start_stream_permission_cancel_stop_all() {
     assert!(!bridge.status().paired);
     assert!(!bridge.has_device_key());
     assert!(until(T, || bridge.status().folders.is_empty()).await, "revoke returns to No access");
-    assert!(statuses.lock().unwrap().iter().any(|s| s.connection == Connection::Relay(ConnState::Online)));
+    assert!(statuses.lock().unwrap().iter().any(|s| s.connection == Connection::Relay(ConnState::Online { desk_connection: None })));
     // Every event the daemon sent matches the envelope.
     for e in relay.events().iter().filter(|e| e["kind"] == "event") {
         assert_eq!(e["v"], 2);
@@ -295,7 +295,7 @@ async fn connects_again_after_a_login_with_a_locked_keychain() {
     let first = start(0);
     let desktop_id = first.pair_start(PairMethod::Auto).await.unwrap().desktop_id;
     assert!(desktop_id.is_some());
-    assert!(until(T, || first.status().connection == Connection::Relay(ConnState::Online)).await);
+    assert!(until(T, || first.status().connection == Connection::Relay(ConnState::Online { desk_connection: None })).await);
 
     let folder = first.folder_added(&fx.repo).unwrap();
 
@@ -304,7 +304,7 @@ async fn connects_again_after_a_login_with_a_locked_keychain() {
     second.resume().await;
     assert_eq!(second.status().desktop_id, desktop_id, "the Pairing stays");
     assert_eq!(second.status().folders, vec![folder]);
-    assert!(until(T, || second.status().connection == Connection::Relay(ConnState::Online)).await);
+    assert!(until(T, || second.status().connection == Connection::Relay(ConnState::Online { desk_connection: None })).await);
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

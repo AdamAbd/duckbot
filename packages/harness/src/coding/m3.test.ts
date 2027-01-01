@@ -305,6 +305,34 @@ function repo(): string {
 }
 
 describe("M3 Bridge: Pairing and device auth", () => {
+  it("sends only an ID and kind to both live Desktops of this User", async () => {
+    const owner = setup();
+    const other = setup();
+    async function subscribe(t: typeof owner) {
+      const d = new FakeDaemon({});
+      daemons.push(d);
+      await t.pair(d);
+      const socket = await t.connect(d);
+      const key = socket.attachment()!.deskConnection!;
+      expect(key).toBeTruthy();
+      expect(t.relay.watchDesk(key, "session")).toBe(true);
+      return vi.spyOn(socket, "send");
+    }
+    const a = await subscribe(owner);
+    const b = await subscribe(owner);
+    const c = await subscribe(other);
+    owner.relay.sendDesk("desk_1", "approval");
+    for (const send of [a, b]) {
+      expect(JSON.parse(send.mock.calls.at(-1)![0])).toEqual({
+        v: expect.any(Number),
+        kind: "desk",
+        deskItemId: "desk_1",
+        itemKind: "approval",
+      });
+    }
+    expect(c).not.toHaveBeenCalled();
+  });
+
   it.each(["linux", "windows", "macos"] as const)(
     "repairs the platform and replaces capabilities on reconnect (%s)",
     async (platform) => {

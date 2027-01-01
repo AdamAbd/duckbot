@@ -211,7 +211,7 @@ export type BridgeConnection =
   | { state: "unpaired" }
   | { state: "pairing" }
   | { state: "connecting" }
-  | { state: "online" }
+  | { state: "online"; deskConnection?: string | null }
   | { state: "offline"; retry_in_ms: number }
   /** The User removed this Desktop on web; the device key is deleted. Show "Pair again". */
   | { state: "revoked" }
@@ -295,6 +295,7 @@ export interface DesktopBridge {
   listSessions(): Promise<BridgeSession[]>;
   /** Same as tray "Pause all Runs". */
   stopAll(): Promise<BridgePauseAllResult>;
+  onDesk?(handler: () => void): Promise<() => void>;
   onStatus(handler: (status: BridgeStatus) => void): Promise<() => void>;
   onSession(handler: (update: BridgeSessionUpdate) => void): Promise<() => void>;
 }
