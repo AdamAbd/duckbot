@@ -1,6 +1,17 @@
 import { useBots, useSettingsOfBots } from "@duckbot/data";
 import type { Bot, BotSettings } from "@duckbot/domain";
-import { Box, DuckAvatar, Icon, InlineEmpty, ListCard, ListRow, ListSection, Text } from "@duckbot/ui";
+import {
+  Box,
+  Button,
+  PLATFORM,
+  DuckAvatar,
+  Icon,
+  InlineEmpty,
+  ListCard,
+  ListRow,
+  ListSection,
+  Text,
+} from "@duckbot/ui";
 import { ArrowRight } from "lucide-react";
 import { useRef } from "react";
 import { botCharacter } from "../../bots/contacts";
@@ -63,6 +74,27 @@ export function usePromptChat(used: BotsWith): PromptChat {
  */
 export function Prompts({ prompts, chat }: { prompts: readonly string[]; chat: PromptChat }) {
   if (!chat.bot && !chat.isPending) return null;
+  if ((PLATFORM as string) === "native") {
+    return (
+      <Box className="flex-col gap-2.5 rounded-surface bg-tint-blue p-4">
+        {prompts.map((prompt) => (
+          <Button
+            key={prompt}
+            variant="ghost"
+            className="h-auto min-h-13 justify-between gap-3 rounded-xl bg-card py-3 pr-3 pl-4"
+            aria-label={prompt}
+            disabled={!chat.bot}
+            onClick={() => chat.openChat(prompt)}
+          >
+            <Text className="min-w-0 flex-1 font-medium">{prompt}</Text>
+            <Box className="size-7 items-center justify-center rounded-full bg-track">
+              <Icon as={ArrowRight} className="size-4" />
+            </Box>
+          </Button>
+        ))}
+      </Box>
+    );
+  }
   return (
     <Box className="rounded-surface bg-muted p-4">
       <ListCard>

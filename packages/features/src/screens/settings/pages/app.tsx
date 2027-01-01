@@ -127,11 +127,17 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
   const { bot, openChat } = chat;
   const waiting = flow.waiting;
   const only = connection ? onlyAccount(connection) : null;
+  const accountsFirst = (PLATFORM as string) === "native" && !!connection && hasAccountSwitches(connection);
+  const bots = hasAccountSwitches(connection) ? (
+    <BotsOfApp legend={accountsFirst ? "Bots that can use it" : "Bots"} app={connection} />
+  ) : (
+    <UsedBy legend={connection ? "Used by" : "Bots that can use it"} used={used} view="apps" />
+  );
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader
-        layout={(PLATFORM as string) === "native" ? "stacked" : "row"}
-        media={<LogoTile app={appLogo(toolkit)} name={app.name} size={56} />}
+        layout={(PLATFORM as string) === "native" && !accountsFirst ? "stacked" : "row"}
+        media={<LogoTile app={appLogo(toolkit)} name={app.name} size={accountsFirst ? 60 : 56} />}
         title={app.name}
         description={app.description}
         action={
@@ -185,7 +191,7 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
           </Button>
         </Box>
       ) : null}
-      {connected ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} />}
+      {!accountsFirst ? connected ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} /> : null}
       <AppAccounts
         legend="Accounts"
         toolkit={toolkit}
@@ -194,12 +200,10 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
         flow={flow}
         disconnect={disconnect}
       />
+      {accountsFirst ? bots : null}
+      {accountsFirst && connected ? <Prompts prompts={prompts} chat={chat} /> : null}
       <WhatItCanDo details={details} />
-      {hasAccountSwitches(connection) ? (
-        <BotsOfApp legend="Bots" app={connection} />
-      ) : (
-        <UsedBy legend={connection ? "Used by" : "Bots that can use it"} used={used} view="apps" />
-      )}
+      {!accountsFirst ? bots : null}
       <TriggerWebhook toolkit={toolkit} onOpenVault={onOpenVault} />
       <ListSection legend="Information" items={information(details.data)} />
       {flow.dialog}

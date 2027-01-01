@@ -5,6 +5,7 @@ import { Box, Button, DetailHeader, Icon, InlineEmpty, PLATFORM, Text, useIsMobi
 import {
   BadgeCheck,
   ChartPie,
+  ChevronRight,
   Check,
   Clapperboard,
   Code,
@@ -106,7 +107,14 @@ export function BrowseSkills({
         }
         onClick={() => onShow(name)}
       >
-        <Icon as={icon} className="mb-2.5 size-5" />
+        {native && name === "All topics" ? (
+          <Box className="mb-2.5 w-full flex-row items-center justify-between">
+            <Icon as={icon} className="size-5" />
+            <Icon as={ChevronRight} className="size-4 text-muted-foreground" />
+          </Box>
+        ) : (
+          <Icon as={icon} className="mb-2.5 size-5" />
+        )}
         <Text as="span" className="text-sm font-medium">
           {name}
         </Text>

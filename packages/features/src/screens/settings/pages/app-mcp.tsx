@@ -382,11 +382,17 @@ export function McpAppDetailsPage({
   const named = connection && naming ? appAccounts(connection).find((a) => a.server === naming) : undefined;
   const isFull = connection !== undefined && appAccounts(connection).length >= MAX_APP_ACCOUNTS;
   const error = connect.error ?? (refresh.error ? errorMessage(refresh.error) : null);
+  const accountsFirst = (PLATFORM as string) === "native" && !!connection && hasAccountSwitches(connection);
+  const bots = hasAccountSwitches(connection) ? (
+    <BotsOfApp legend={accountsFirst ? "Bots that can use it" : "Bots"} app={connection} />
+  ) : (
+    <UsedBy legend="Bots that can use it" used={used} view="apps" />
+  );
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader
-        layout={(PLATFORM as string) === "native" ? "stacked" : "row"}
-        media={<LogoTile app={appLogo(app.toolkit)} name={app.name} size={56} />}
+        layout={(PLATFORM as string) === "native" && !accountsFirst ? "stacked" : "row"}
+        media={<LogoTile app={appLogo(app.toolkit)} name={app.name} size={accountsFirst ? 60 : 56} />}
         title={app.name}
         description={app.description}
         action={action}
@@ -417,7 +423,7 @@ export function McpAppDetailsPage({
       {connection && named ? (
         <NameDialog app={connection} account={named} isNew onClose={() => onReview(naming!)} />
       ) : null}
-      {canChat ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} />}
+      {!accountsFirst ? canChat ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} /> : null}
       <AppAccounts
         legend="Accounts"
         toolkit={app.toolkit}
@@ -427,12 +433,10 @@ export function McpAppDetailsPage({
         disconnect={disconnect}
         mcp={accounts}
       />
+      {accountsFirst ? bots : null}
+      {accountsFirst && canChat ? <Prompts prompts={prompts} chat={chat} /> : null}
       <WhatItCanDo server={server} several={mine.length > 1} details={details} onReview={onReview} />
-      {hasAccountSwitches(connection) ? (
-        <BotsOfApp legend="Bots" app={connection} />
-      ) : (
-        <UsedBy legend="Bots that can use it" used={used} view="apps" />
-      )}
+      {!accountsFirst ? bots : null}
       {info?.inComposio !== false && !isFull ? (
         <TriggersThroughComposio app={app} connection={connection} flow={flow} />
       ) : null}
