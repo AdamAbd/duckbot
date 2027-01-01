@@ -986,6 +986,18 @@ describe("a kept account", () => {
     await w.bot.receiveTriggerEvent({ ...event, eventId: "e2" } as never);
     expect(received).toHaveBeenCalledTimes(1);
     await w.advanceTo("2027-01-02T16:00:01Z");
+    // An account without Model Slots keeps the alarm, but spends no Run.
+    expect(origins(w)).toEqual([]);
+    expect(next(w, "heartbeat")).toEqual(["2027-01-02T20:00:00.000Z"]);
+    await w.hub.setModelSlots(
+      {
+        main: { model: { vendor: "openai", model: "duckbot-echo" }, effort: "medium" },
+        background: null,
+        backup: null,
+      },
+      { echoModelId: "duckbot-echo" },
+    );
+    await w.advanceTo("2027-01-02T20:00:01Z");
     expect(origins(w)).toEqual(["heartbeat"]);
   });
 

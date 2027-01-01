@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { MODEL_KEY_BINDINGS, type SecretRequest } from "@duckbot/domain";
+import { DAY_MS, HOUR_MS, MODEL_KEY_BINDINGS, type SecretRequest } from "@duckbot/domain";
 import type { ModelMessage } from "@tanstack/ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { HarnessEnv } from "../env";
@@ -314,12 +314,34 @@ describe("Not now", () => {
     },
   );
 
+  it("keeps the one old Secret alarm during recovery", async () => {
+    const w = world();
+    const request = await asked(w);
+    w.link.down = true;
+    const schedule = vi.spyOn(w.hub, "schedule").mockImplementationOnce(() => new Promise<never>(() => {}));
+    void w.hub.cancelSecretRequest(request.id);
+    await vi.waitFor(() => expect(schedule).toHaveBeenCalledTimes(1));
+    const alarm = { id: "old", callback: "retrySecretAnswer", payload: { requestId: request.id } };
+    Object.assign(w.hub, { listSchedules: async () => [alarm] });
+    w.hub.onStart();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(schedule).toHaveBeenCalledTimes(1);
+    w.link.down = false;
+    await w.hub.retrySecretAnswer(alarm.payload);
+    await vi.waitFor(() => expect(w.turns()).toHaveLength(2));
+    await w.idle();
+  });
+
   it("tries again later when the Bot does not answer", async () => {
     const w = world();
     const request = await asked(w);
     w.link.down = true;
     expect(await w.hub.cancelSecretRequest(request.id)).toMatchObject({ status: "cancelled" });
     expect(w.hub.alarms).toEqual([{ callback: "retrySecretAnswer", payload: { requestId: request.id } }]);
+    const retry = vi.spyOn(w.hub, "schedule");
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    await w.hub.retrySecretAnswer({ requestId: request.id });
+    expect(retry).toHaveBeenCalledWith(60, "retrySecretAnswer", { requestId: request.id });
     w.link.down = false;
     await w.hub.retrySecretAnswer({ requestId: request.id });
     await w.hub.retrySecretAnswer({ requestId: request.id });
@@ -718,4 +740,73 @@ describe("Workers AI in the first run (#37)", () => {
     await w.hub.saveSecret({ ...saveBody(secretRequestId!), accountId: ACCOUNT });
     expect(await w.hub.listVendors()).toMatchObject([{ vendor: "anthropic", baseUrl: null, hasKey: true }]);
   });
+});
+
+it("starts a grace period for old accounts and posts one quiet notice before the pause", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-01T00:00:00Z") });
+  try {
+    const { hub } = world();
+    expect(await hub.backgroundActive("bot_1")).toBe(true);
+    vi.setSystemTime(new Date("2027-01-30T23:59:59Z"));
+    expect(await hub.backgroundActive("bot_1")).toBe(true);
+    expect(await hub.backgroundActive("bot_2")).toBe(true);
+    expect((await hub.listDesk()).doneWhileAway).toMatchObject([
+      {
+        meta: { quiet: "1" },
+        title: "Heartbeat and Dreaming pause while you're away",
+        body: "They stop after 30 days without a visit and start again when you return.",
+      },
+    ]);
+    vi.setSystemTime(new Date("2027-01-31T00:00:00Z"));
+    expect(await hub.backgroundActive("bot_1")).toBe(false);
+    await hub.userActivity();
+    expect(await hub.backgroundActive("bot_1")).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("writes User activity once per hour and never pauses before 30 days from a skipped visit", async () => {
+  const start = Date.parse("2027-01-01T00:00:00Z");
+  vi.useFakeTimers({ toFake: ["Date"], now: start });
+  try {
+    const { hub, hubDb, bot } = world();
+    const writes = () => hubDb.prepare("SELECT total_changes() AS n").get()!.n;
+    await hub.userActivity();
+    const count = writes();
+    vi.setSystemTime(start + HOUR_MS - 1);
+    await hub.userActivity();
+    expect(writes()).toBe(count);
+    vi.setSystemTime(start + 30 * DAY_MS + HOUR_MS - 2);
+    expect(await hub.backgroundActive("bot_1")).toBe(true);
+    vi.setSystemTime(start + 30 * DAY_MS + HOUR_MS);
+    expect(await hub.backgroundActive("bot_1")).toBe(false);
+    const resume = vi.spyOn(bot, "resumeBackground").mockRejectedValueOnce(new Error("offline"));
+    await hub.userActivity();
+    vi.setSystemTime(Date.now() + 1);
+    await hub.userActivity();
+    await hub.userActivity();
+    expect(resume).toHaveBeenCalledTimes(2);
+    expect(await hub.backgroundActive("bot_1")).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("does not stack the Surface and Hub hours when a second Surface opens", async () => {
+  const start = Date.parse("2027-01-01T00:00:00Z");
+  vi.useFakeTimers({ toFake: ["Date"], now: start });
+  try {
+    const { hub } = world();
+    await hub.userActivity();
+    vi.setSystemTime(start + 58 * 60000);
+    await hub.userActivity("hourly");
+    // The second Surface does not send its next visit just before 1 h 58 min.
+    vi.setSystemTime(start + 30 * DAY_MS + 118 * 60000 - 1);
+    expect(await hub.backgroundActive("bot_1")).toBe(true);
+    vi.setSystemTime(start + 30 * DAY_MS + 118 * 60000);
+    expect(await hub.backgroundActive("bot_1")).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -82,7 +82,7 @@ export async function runDreaming(deps: {
   onProposal?: (proposal: ProfileProposal) => Promise<void>;
 }): Promise<DreamResult> {
   const since = deps.clock.now().getTime() - DAY_MS;
-  const activity = deps.store.activitySince(since).filter((a) => a.kind !== "dreaming");
+  const activity = deps.store.dreamingActivity(since);
   if (activity.length === 0) return { status: "skipped-empty", changes: [], proposals: [], summary: "" };
 
   const related = await deps.store.recall(activity.map((a) => a.summary).join("\n"), 20);

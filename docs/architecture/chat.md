@@ -7,7 +7,7 @@ Decided on 2026-12-10. Figma reference: page `02 · Chat and replies`. Group and
 ## Messages
 
 A direct chat opens with the newest 50 messages. Scroll up to load 50 more messages.
-The first visible message stays in place. The first page of the conversation shows `Start of chat`.
+The first visible message stays in place. After the User loads older pages, the first page shows `Start of chat`.
 If a page fails, select `Try again`. The messages on the screen stay available.
 A Quote or a link with `?message=<id>` opens the page around that message.
 Scroll in either direction or select `Return to latest`.

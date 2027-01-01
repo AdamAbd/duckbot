@@ -377,8 +377,16 @@ export function McpAppDetailsPage({
         ? null
         : {
             busy: connect.isAdding,
-            start: () =>
-              connect.isBusy || !details.data ? undefined : sign(mine.length > 0 ? { add: true as const } : {}),
+            start: () => {
+              if (connect.isBusy) return;
+              const to: Target = mine.length > 0 ? { add: true } : {};
+              if (details.data) return sign(to);
+              // The accounts can show before the details, which say if the App needs a key.
+              void details.refetch({ cancelRefetch: false }).then(({ data }) => {
+                if (data?.mcp?.key) setKeyFor(to);
+                else if (data) connect.start(to);
+              });
+            },
           },
   };
   const named = connection && naming ? appAccounts(connection).find((a) => a.server === naming) : undefined;

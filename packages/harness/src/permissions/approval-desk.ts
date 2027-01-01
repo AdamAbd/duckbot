@@ -1,5 +1,4 @@
 import type { DeskItem, PutDeskItemInput } from "@duckbot/domain";
-import { errorFields, logEvent } from "../observability/log";
 import type { ApprovalStore } from "./approval-store";
 
 /**
@@ -17,31 +16,17 @@ export interface ApprovalDeskPorts {
   }>;
   /** True while a Surface shows the chat of this Bot. The User sees the card there, so no push. */
   chatOpen(): boolean;
-  /** Calls `sync()` for this Approval again later. */
-  retry(approvalId: string): Promise<unknown>;
 }
 
 export class ApprovalDesk {
   constructor(private readonly ports: ApprovalDeskPorts) {}
 
-  /** Never throws: an Approval in chat must work when Desk does not answer. */
   async sync(approvalId: string): Promise<void> {
-    try {
-      await this.copy(approvalId);
-    } catch (error) {
-      logEvent("warn", "desk.approval_sync_failed", { botId: this.ports.botId, approvalId, ...errorFields(error) });
-      await this.ports
-        .retry(approvalId)
-        .catch((e: unknown) => logEvent("warn", "desk.approval_retry_failed", { ...errorFields(e) }));
-    }
-  }
-
-  private async copy(approvalId: string): Promise<void> {
     const store = this.ports.store();
-    const hub = await this.ports.hub();
     const approval = store.get(approvalId);
     const row = store.getRow(approvalId);
-    if (!approval || !row) return;
+    if (!approval || !row || row.deskStatus === approval.status) return;
+    const hub = await this.ports.hub();
     if (approval.status === "pending") {
       await hub.putDeskItem({
         type: "approval",

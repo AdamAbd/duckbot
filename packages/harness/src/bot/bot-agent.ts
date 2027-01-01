@@ -1,3 +1,4 @@
+import { BackgroundRetry } from "../background-retry";
 import { agentStub } from "../rpc";
 import { failedExample, testExample, type Example } from "../hub/catalog-test";
 import { failEvent, guardEvents } from "../observability/events";
@@ -5,6 +6,7 @@ import { measureService } from "../observability/health";
 import { activity, deliverActivity, type Feature, type PendingActivity } from "../observability/activity";
 import { changesForCopy, type CopySource } from "./copy-update";
 import {
+  HOUR_MS,
   accountQuestion,
   allowsSkillVersion,
   sameSkillPin,
@@ -342,8 +344,6 @@ const DELETION_KEY = "deletion";
 const ACCOUNT_STOPPED_KEY = "account-stopped";
 /** The last deletion that the User ended with `Keep account`, and when this Bot continued. */
 const ACCOUNT_KEPT_KEY = "account-kept";
-/** Wait before Desk gets the state of an Approval again. */
-const APPROVAL_DESK_RETRY_SECONDS = 30;
 /** Set after the one-time repair of Approvals that expired without their side effects (#111). */
 const EXPIRY_REPAIRED_KEY = "approval-expiry-repaired";
 /** Wait before a failed expiry is tried again. */
@@ -457,7 +457,14 @@ export class BotAgent extends Agent<HarnessEnv> {
       void this.finishExpired().catch((error: unknown) =>
         logEvent("warn", "approval.expiry_failed", { botId: this.ids.botId, ...errorFields(error) }),
       );
-      for (const id of this.approvals().notOnDesk()) void this.syncDesk(id);
+      const pending = this.approvals().notOnDesk();
+      if (pending.length)
+        void this.listSchedules()
+          .then(async (alarms) => {
+            for (const id of pending)
+              if (!(await this.deskRetry(id).recover(alarms, "approvalId", id))) void this.syncDesk(id);
+          })
+          .catch(() => logEvent("warn", "desk.approval_retry_failed"));
     }
   }
 
@@ -586,6 +593,21 @@ export class BotAgent extends Agent<HarnessEnv> {
       resolveChannel: async (slug) => (await this.channelBySlug(slug))?.id ?? null,
       postToChannel: async (channelId, markdown) => {
         await (await this.channelStub(channelId)).postThread({ markdown, botId: this.ids.botId, wake: true });
+      },
+      backgroundActive: async () => (await this.hub()).backgroundActive(botId),
+      heartbeatReady: async () => {
+        const hub = await this.hub();
+        const slots = await hub.getModelSlots();
+        const settings = this.settings();
+        if (!slots.main && !settings.brain?.main) return false;
+        const brain = resolveBrain(slots, settings.brain);
+        const agent = interactiveBrain(slots, settings.brain).agent;
+        for (const slot of [brain.background, brain.backup, agent ? brain.main : null]) {
+          if (!slot) continue;
+          if (echoModelEnabled(this.env) && slot.model.model === ECHO_MODEL_ID) return true;
+          if (await hub.hasModelKey(providerOf(slot.model))) return true;
+        }
+        return false;
       },
       connectedApps: async () => {
         const hub = await this.hub();
@@ -890,6 +912,25 @@ export class BotAgent extends Agent<HarnessEnv> {
     );
   }
 
+  private activitySentAt?: number;
+  private reportingActivity = false;
+
+  private reportUserActivity(): void {
+    const now = this.clock.now().getTime();
+    if (this.reportingActivity || (this.activitySentAt !== undefined && now - this.activitySentAt < HOUR_MS)) return;
+    this.reportingActivity = true;
+    void this.keepAliveWhile(async () => {
+      try {
+        await (await this.hub()).userActivity("hourly");
+        this.activitySentAt = now;
+      } catch {
+        // The next User message can try again.
+      } finally {
+        this.reportingActivity = false;
+      }
+    });
+  }
+
   override async onMessage(connection: Connection, message: WSMessage): Promise<void> {
     // 2 = closing: the session ended, and the client did not answer yet.
     if (connection.readyState >= 2) return;
@@ -916,6 +957,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.replay(connection, frame.runId, frame.afterSeq);
       return;
     }
+    this.reportUserActivity();
     const threadId = frame.threadId || DEFAULT_THREAD_ID;
     if (frame.resume) {
       await this.answerInterrupts(frame.resume, connection.id);
@@ -2966,13 +3008,17 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   // ------------------------------------------------------------ persistence
 
-  private settings(): BotSettings {
+  private savedSettings(): BotSettings {
     const row =
       this.deletion === "deleted"
         ? undefined
         : this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get();
     const parsed = BotSettings.safeParse(row?.value ?? DEFAULT_SETTINGS_INPUT);
-    const settings = parsed.success ? parsed.data : BotSettings.parse(DEFAULT_SETTINGS_INPUT);
+    return parsed.success ? parsed.data : BotSettings.parse(DEFAULT_SETTINGS_INPUT);
+  }
+
+  private settings(): BotSettings {
+    const settings = this.savedSettings();
     if (!this.deletion && !this.accountStopped) return settings;
     // A Bot in deletion or in a stopped account is paused and has no Run budget, so every start path refuses. The
     // other settings stay: the stop of a Computer Run needs the sandbox account.
@@ -3273,21 +3319,38 @@ export class BotAgent extends Agent<HarnessEnv> {
     return hasLiveChat(this.ctx, this.getConnections());
   }
 
+  private deskRetry(id: string) {
+    return new BackgroundRetry(this.ctx.storage, "syncApprovalOnDesk", id, (alarm) => this.cancelSchedule(alarm));
+  }
+
   /** Never throws. Not awaited before the Run continues or closes: chat works when Desk is slow. */
-  private syncDesk(approvalId: string): Promise<void> {
+  private syncDesk(approvalId: string, alarm = false): Promise<void> {
     const desk = new ApprovalDesk({
       botId: this.ids.botId,
       store: () => this.approvals(),
       hub: () => this.hub(),
       chatOpen: () => this.chatOpen(),
-      retry: (id) => this.schedule(APPROVAL_DESK_RETRY_SECONDS, "syncApprovalOnDesk", { approvalId: id }),
     });
-    return this.track(this.keepAliveWhile(() => desk.sync(approvalId)));
+    const retry = this.deskRetry(approvalId);
+    return this.track(
+      this.keepAliveWhile(async () => {
+        try {
+          await desk.sync(approvalId);
+        } catch {
+          if (alarm || !retry.pending) {
+            await retry.next((seconds) => this.schedule(seconds, "syncApprovalOnDesk", { approvalId }));
+            retry.failed();
+          }
+          return;
+        }
+        await retry.finish();
+      }).catch(() => logEvent("warn", "desk.approval_retry_failed")),
+    );
   }
 
   /** Alarm after Desk did not answer. Never rename: stored alarms use this name. */
   async syncApprovalOnDesk(payload: { approvalId: string }): Promise<void> {
-    if (!this.deletion) await this.syncDesk(payload.approvalId);
+    if (!this.deletion) await this.syncDesk(payload.approvalId, true);
   }
 
   private handle(): BotHandle {
@@ -3789,7 +3852,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         ? await this.agentAssignment.save(saveTarget)
         : save();
     if (input.runLimit) await this.updateRing();
-    if (input.heartbeat !== undefined || input.dreaming !== undefined) await this.proactivity().onSettingsChanged();
+    if (input.heartbeat !== undefined || input.dreaming !== undefined)
+      await this.proactivity().onSettingsChanged(input);
     return saved;
   }
 
@@ -4199,6 +4263,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (scheduledFor && outcome !== "skipped")
       void this.keepAliveWhile(() => measureService(this.env.DB, "Routines", Date.parse(scheduledFor), firedAt));
     logEvent("info", "routine.fired", { botId: this.ids.botId, routineId: payload.routineId, outcome });
+  }
+
+  async resumeBackground(): Promise<void> {
+    if (!this.deletion) await this.proactivity().resumeBackground();
   }
 
   async heartbeat(): Promise<void> {
@@ -5114,6 +5182,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     return rpc(async () => {
       // First the setting, so that nothing starts while the work stops.
       this.saveSettings({ ...this.settings(), paused });
+      await this.proactivity().onSettingsChanged();
       logEvent("info", "bot.paused", { botId: this.ids.botId, paused });
       return { unanswered: paused ? (await this.stopOwnWork()).unanswered : [] };
     });
@@ -5508,7 +5577,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.coding().hasActive()) await this.coding().cancelAll("revoked");
     // Before the new times, so that each of them is later.
     const at = this.clock.now().getTime();
-    await this.proactivity().scheduleAll();
+    await this.proactivity().scheduleAll(this.savedSettings());
     if (newer()) return;
     kv.put(ACCOUNT_KEPT_KEY, { startedAt, at });
     kv.delete(ACCOUNT_STOPPED_KEY);
