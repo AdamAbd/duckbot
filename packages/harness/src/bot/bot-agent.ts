@@ -253,12 +253,16 @@ type ApprovalAnswer = Pick<ResolveApprovalInput, "editedArgs" | "choice" | "acco
  * Chat protocol (packages/data/src/ws.ts):
  * - The Surface that starts a turn gets the raw AG-UI chunks. Every other socket of the Bot gets
  *   each chunk wrapped as `duckbot.run-chunk` `{runId, seq, chunk}` (Multi-Surface sync).
- * - Chunks of the active turn are buffered in `turn_chunks`; a socket that reconnects gets
+ * - Chunks of the active turn are buffered in memory; a socket that reconnects gets
  *   `duckbot.hello` with the active turns and asks `{type:"duckbot.sync", runId, afterSeq}`.
  * - A message sent while a turn works is a steer: stored as `waiting`, injected before the next
  *   Model call (`duckbot.steer-read`), never queued as a new turn.
  * - Approvals: interrupts become `ApprovalStore` rows; the run continues once all are answered.
  */
+
+// At most 4 MiB of UTF-16 frame text per Turn, plus the array and string headers. This holds
+// about 12,000 short parts: a long answer must still replay. A Durable Object has 128 MB.
+const MAX_REPLAY_UNITS = 2 * 1024 * 1024;
 
 interface ActiveTurn {
   chatStart?: number;
@@ -270,6 +274,7 @@ interface ActiveTurn {
   abort: AbortController;
   originConnectionId: string | null;
   seq: number;
+  replay: { frames: string[]; remaining: number } | null;
   /** Id of the first streamed reply message. The saved message gets it too. */
   replyId: string | null;
   ledger: SecretLedger;
@@ -431,7 +436,6 @@ export class BotAgent extends Agent<HarnessEnv> {
           .set({ status: "failed", step: null, endedAt: Date.now() })
           .where(eq(schema.turns.runId, t.runId))
           .run();
-        this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, t.runId)).run();
         this.markNotRun(t.parentRunId, "ended");
         if (t.parentRunId) this.failWaitingSkills(t.parentRunId);
         this.reportStaleRun(t);
@@ -991,22 +995,16 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private replay(connection: Connection, runId: string, afterSeq: number): void {
-    const rows = this.db
-      .select()
-      .from(schema.turnChunks)
-      .where(and(eq(schema.turnChunks.runId, runId), gt(schema.turnChunks.seq, afterSeq)))
-      .orderBy(asc(schema.turnChunks.seq))
-      .all();
-    for (const r of rows) {
-      connection.send(
-        encodeSyncEvent(SYNC_EVENTS.runChunk, { runId, seq: r.seq, chunk: JSON.parse(r.chunk) as unknown }),
-      );
+    const active = this.active.get(runId);
+    const frames = active?.replay?.frames;
+    if (frames) {
+      for (let i = Math.max(0, afterSeq); i < frames.length; i++) connection.send(frames[i]!);
     }
     const turn = this.db.select().from(schema.turns).where(eq(schema.turns.runId, runId)).get();
     if (turn) connection.send(encodeSyncEvent(SYNC_EVENTS.turnStatus, this.turnStatusValue(turn)));
     // The list of messages does not have a reply that still streams, so its reaction comes here.
     // It also goes without a reaction, because another Surface can have removed it.
-    const replyId = this.active.get(runId)?.replyId;
+    const replyId = active?.replyId;
     if (turn && replyId) connection.send(this.reactionEvent(turn.threadId, replyId));
   }
 
@@ -1056,6 +1054,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       abort: new AbortController(),
       originConnectionId: input.originConnectionId,
       seq: 0,
+      replay: { frames: [], remaining: MAX_REPLAY_UNITS },
       replyId: null,
       ledger: new SecretLedger(),
       secretRequests: new Set(),
@@ -1075,6 +1074,7 @@ export class BotAgent extends Agent<HarnessEnv> {
           this.finishTurn(active, { status: "failed", failedSteps: 0, assistantMessageId: null });
         }
       } finally {
+        active.replay = null;
         this.active.delete(input.runId);
         // Stop means stop: an answer that this turn did not read starts no new turn.
         if (active.abort.signal.aborted) this.takeSecretAnswers(active);
@@ -1094,7 +1094,6 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (chunk.type === EventType.TEXT_MESSAGE_START) active.replyId ??= chunk.messageId;
     active.seq += 1;
     const redacted = active.ledger.redact(JSON.stringify(chunk));
-    this.db.insert(schema.turnChunks).values({ runId: active.runId, seq: active.seq, chunk: redacted }).run();
     const origin = this.openConnection(active.originConnectionId);
     if (origin) origin.send(redacted);
     const mirror = encodeSyncEvent(SYNC_EVENTS.runChunk, {
@@ -1102,6 +1101,13 @@ export class BotAgent extends Agent<HarnessEnv> {
       seq: active.seq,
       chunk: JSON.parse(redacted) as unknown,
     });
+    // A Surface reloads stored messages on open. After overflow it ignores any gap until
+    // the saved reply arrives. Keep the original sequence for Surfaces that are still current.
+    if (active.replay) {
+      active.replay.remaining -= mirror.length;
+      if (active.replay.remaining < 0) active.replay = null;
+      else active.replay.frames.push(mirror);
+    }
     this.broadcast(mirror, origin ? [origin.id] : []);
   }
 
@@ -1459,7 +1465,6 @@ export class BotAgent extends Agent<HarnessEnv> {
     result: { status: "done" | "stopped" | "failed"; failedSteps: number; reply: string },
   ): void {
     const rootRunId = this.rootRunId(active.runId);
-    this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, active.runId)).run();
     this.db.delete(schema.workSteps).where(eq(schema.workSteps.runId, active.runId)).run();
     this.db.delete(schema.turns).where(eq(schema.turns.runId, active.runId)).run();
     void this.proactivity()
@@ -1510,7 +1515,6 @@ export class BotAgent extends Agent<HarnessEnv> {
       })
       .where(eq(schema.turns.runId, active.runId))
       .run();
-    this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, active.runId)).run();
     const parent = this.parentOf(active.runId);
     this.markNotRun(parent, result.status === "stopped" ? "stop" : "ended");
     if (parent && result.status === "failed") this.failWaitingSkills(parent);
@@ -1849,7 +1853,6 @@ export class BotAgent extends Agent<HarnessEnv> {
     }
     if (active.abort.signal.aborted) {
       // Stop came while the Approvals were created: an answer must not continue this work.
-      this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, active.runId)).run();
       this.closeWaitingTurn(active.runId, "stopped");
       return;
     }
@@ -1863,7 +1866,6 @@ export class BotAgent extends Agent<HarnessEnv> {
       })
       .where(eq(schema.turns.runId, active.runId))
       .run();
-    this.db.delete(schema.turnChunks).where(eq(schema.turnChunks.runId, active.runId)).run();
     this.broadcastTurnStatus(active.runId);
     for (const a of created) this.broadcastApproval(a.id, "pending", active.runId);
     if (active.origin !== "user") this.proactivity().setRunWaiting(this.rootRunId(active.runId));
