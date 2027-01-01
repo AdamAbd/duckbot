@@ -1,3 +1,4 @@
+import { failedExample, testExample, type Example } from "../hub/catalog-test";
 import { failEvent, guardEvents } from "../observability/events";
 import { measureService } from "../observability/health";
 import { activity, deliverActivity, type Feature, type PendingActivity } from "../observability/activity";
@@ -5202,6 +5203,26 @@ export class BotAgent extends Agent<HarnessEnv> {
         return { audio: result.audio, cut };
       });
     return rpc(() => this.track(this.keepAliveWhile(read)));
+  }
+
+  async testCatalogExample(instructions: string, example: Example) {
+    return this.track(
+      this.keepAliveWhile(async () => {
+        if (this.deletion || this.accountStopped) return failedExample;
+        try {
+          const hub = await this.hub();
+          const brain = resolveBrain(await hub.getModelSlots());
+          const ledger = new SecretLedger();
+          const model = await this.modelFor(brain.main, ledger);
+          const values = await hub.secretValuesForRedaction({ complete: true });
+          return await testExample(model.adapter, instructions, example, values, (u) =>
+            this.recordUsage("UTC", turnProvider(model), u.promptTokens, u.completionTokens),
+          );
+        } catch {
+          return failedExample;
+        }
+      }),
+    );
   }
 
   /** A Skill chat can only return a review. It has no Computer or tool access. */

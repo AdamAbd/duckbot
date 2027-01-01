@@ -255,7 +255,7 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
   - **Your Bots:** The button at the top right, for example `Your 4 Bots`, opens the Bots and copies of the User. This page has Back.
   - **Catalog:** `Start here` has three picture cards. One section for each topic follows. On mobile, the cards scroll sideways and the search bar is at the bottom.
   - **Details:** Example questions, Apps, limits, Skills, and Routines. `Add Bot` makes a copy that belongs to the User. Routines, Apps, and custom MCP servers are off. The Bot asks for each App in the first chat ([App permission](../roadmap/phase-3-expansion.md#app-permission-for-copies)).
-  - **Planned:** [M46](../roadmap/phase-3-ready-made-bots.md). The current code does not have this tab.
+  - **Planned:** [M46](../roadmap/phase-3-ready-made-bots.md) adds the catalog to Settings. The owner manages the versions in Admin.
 - **Email tab:** Bots have no email until the User connects a service. One service sends and receives for all Bots ([ADR 0016](../adr/0016-email-for-bots-byok.md)).
   - **Connect:** `Cloudflare Email` is first and `Resend` is second. The token or key goes to Vault. Duck Bot offers a subdomain first and never replaces the inbox of the User.
   - **Connected:** The service, the address of each Bot, and `Who can email your Bots`. The account email is always allowed. The page of a Bot has its address and the switches `Receive email` and `Send email`. Each email still asks for Approval.
@@ -755,3 +755,20 @@ See [ADR 0008](../adr/0008-vault-secrets-never-in-context.md) for full details.
 - Workers AI needs a Cloudflare account ID and an API token. During onboarding, one card on `A3` asks for both, in chat. `UserHub` checks both values before it saves them. Built-in Vault saves both or none. With Infisical, the token goes there first. If Infisical refuses it, `UserHub` saves nothing. The token goes to Vault. The account ID goes to the settings of the provider. If one value has a wrong format, the other value stays in its field. If the save fails, the account ID stays, and the User pastes the token again.
 - `Not now` during onboarding goes back one step: from `A3` to `A2`, and from `A5` to the chips of `A4`.
 - M1 builds the masked `request_secret` card for the Model BYOK Key on `A3` only. In the flowchart, the "Connect email & calendar" Suggestion Chip on `A4` appears from M2 (hidden in M1). It opens an inline masked `request_secret` card in chat (`A5`) for the Composio BYOK Key. The value goes directly to Vault and never enters chat messages. After the key is saved, `A6` asks the User to sign in to Google. The App sign-in link expires in 10 minutes (Composio docs). Settings `Apps` manages Apps later.
+
+
+## Tests of ready-made Bots
+
+Only the owner can start a test in Admin. The harness uses the main BYOK Model of the owner.
+Each question starts a new conversation with the draft instructions, checked Skill text and sample data from the owner.
+The Model receives no chat history, Memory, Profile or App credentials.
+The harness supplies no tools and rejects tool calls. It cannot send, spend or delete through an App.
+The Model call can incur the usual BYOK cost. Each answer must contain the expected phrase, independent of letter case.
+The harness checks the text for Secrets before the call and before it returns the answer.
+A new test clears the previous result before the first Model call.
+Only the current draft revision can receive the result. Each edit clears the result.
+
+Publication requires a passed test for each question. Each Skill must be live and have at least one check.
+All recorded checks must pass. The server checks the stop list and the pinned files again before publication.
+The server stores a fixed Shared Bot snapshot with the public card. The card excludes sample data, expected phrases and answers.
+A later edit creates a new draft. The catalog continues to read the last published version.

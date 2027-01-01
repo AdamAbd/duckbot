@@ -35,6 +35,7 @@ import {
   Approval,
   ApprovalStatus,
   Bot,
+  BotCharacter,
   BotDeletion,
   BotSettings,
   SetBotBrainInput,
@@ -366,6 +367,63 @@ export const SharedBot = Bot.pick({ name: true, character: true }).extend({
   skills: z.array(SharedSkill),
   routines: z.array(Routine.pick({ title: true, prompt: true, schedule: true, timezone: true })),
 });
+export const readyTopics = ["Start here", "Email and calendar", "Code", "Home and money"] as const;
+const requiredText = (max: number) => z.string().trim().min(1).max(max);
+const uniqueIds = (ids: string[]) => new Set(ids).size === ids.length;
+export const ReadyDraft = z.object({
+  character: BotCharacter,
+  name: requiredText(80),
+  description: requiredText(320),
+  instructions: requiredText(4000),
+  topic: z.enum(readyTopics),
+  place: z.number().int().positive().max(999),
+  limits: z.array(requiredText(240)).max(12),
+  apps: z
+    .array(
+      z.object({
+        toolkit: z.string().refine((id) => APP_CATALOG.some((app) => app.toolkit === id)),
+        need: z.enum(["Needed", "Optional"]),
+      }),
+    )
+    .max(20)
+    .refine((rows) => uniqueIds(rows.map((row) => row.toolkit))),
+  skills: z.array(requiredText(100)).max(10).refine(uniqueIds),
+  routines: SharedBot.shape.routines.max(20),
+  examples: z
+    .array(z.object({ question: requiredText(500), expected: requiredText(500), fixture: z.string().trim().max(2000) }))
+    .min(1)
+    .max(10),
+});
+export type ReadyDraft = z.infer<typeof ReadyDraft>;
+export const ReadyPublication = ReadyDraft.pick({
+  description: true,
+  topic: true,
+  place: true,
+  limits: true,
+  apps: true,
+}).extend({
+  snapshot: SharedBot,
+  questions: z.array(z.string()),
+  changes: requiredText(500),
+});
+export const AdminBot = z.object({
+  id: z.string(),
+  revision: z.string(),
+  version: z.number(),
+  live: z.boolean(),
+  draft: ReadyDraft,
+  test: z
+    .object({ at: z.string(), results: z.array(z.object({ answer: z.string(), passed: z.boolean() })) })
+    .nullable(),
+});
+export type AdminBot = z.infer<typeof AdminBot>;
+const readyVersion = z.strictObject({ id: z.uuid(), revision: z.uuid() });
+export const ReadyChange = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("create"), draft: ReadyDraft }),
+  readyVersion.extend({ action: z.literal("save"), draft: ReadyDraft }),
+  readyVersion.extend({ action: z.literal("test") }),
+  readyVersion.extend({ action: z.literal("publish"), changes: requiredText(500) }),
+]);
 export const ShareId = z.string().regex(/^[a-f0-9]{64}$/);
 const ShareLink = z.object({
   id: ShareId,
@@ -527,6 +585,20 @@ export const API = {
     body: undefined,
     response: z.array(CatalogSkill),
     summary: "Read published Skills in rank order.",
+  }),
+  adminBots: route({
+    method: "GET",
+    path: "/api/admin/bots",
+    body: undefined,
+    response: z.array(AdminBot),
+    summary: "Read the latest drafts and tests as the owner.",
+  }),
+  changeReadyBot: route({
+    method: "POST",
+    path: "/api/admin/bots",
+    body: ReadyChange,
+    response: AdminBot,
+    summary: "Save, test or publish a ready-made Bot as the owner.",
   }),
   adminSkills: route({
     method: "GET",

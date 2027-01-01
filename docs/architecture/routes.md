@@ -67,8 +67,9 @@ Only the owner sees `Admin` in the User Menu and the Settings list on narrow scr
 | `/admin/skills` | The Skill catalog. `?add=1` opens the dialog for a GitHub link |
 | `/admin/skills/<skill>` | One Skill, live or draft. `?publish=1` publishes it, and `?off=1` opens `Turn off` and `Stop for everyone` |
 | `/admin/skills/<skill>?version=<sha>` | The changes in a new version |
-| `/admin/bots` | The ready-made Bots |
-| `/admin/bots/<bot>` | One ready-made Bot. `?publish=1` publishes a version, and `?off=1` turns it off |
+| `/admin/bots` | The ready-made Bots. Select `+` to open `/admin/bots/new`. |
+| `/api/admin/bots` | The owner reads the latest versions with GET. POST creates, saves, tests or publishes a version. |
+| `/admin/bots/<bot>` | One ready-made Bot. `?publish=1` opens the publication dialog. M48 adds `?off=1` later. |
 | `/admin/bots/<bot>/test` | The result of the example questions |
 
 ### Desk Type Filters

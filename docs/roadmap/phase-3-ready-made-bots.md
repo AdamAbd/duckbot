@@ -2,7 +2,7 @@
 
 [Ready-made Bots flowchart in Figma](https://www.figma.com/design/ACFt6HTke8lBkPzMUw17VG/Duck-Bot?node-id=2478-937053) · Research 25 December 2026
 
-**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section `Shared Bots` and in lanes 20.01 and 20.05. Case 20.01 shows the problems. The milestone is still a proposal. No Development Plan board exists yet. The work has not started.
+**Status:** The owner approved the layout on 25 December 2026. It is in the Figma library section `Shared Bots` and in lanes 20.01 and 20.05. Case 20.01 shows the problems. The milestone is still a proposal. No Development Plan board exists yet. Admin supports publication. The Settings catalog remains planned.
 
 **Goal:** The User finds a Bot for a task and adds it in less than one minute.
 
@@ -10,7 +10,7 @@
 
 ## Current behavior
 
-The User makes each Bot. The app has no catalog.
+The owner can publish fixed versions in Admin. Users still make each Bot in Settings.
 
 ## Decisions
 

@@ -24,6 +24,9 @@ The first and default Bot for each User. The Chief of Staff manages work proacti
 A fixed version of a Bot that the User shares with a link. It contains the name, picture, instructions, requested Apps, Skill sources, and Routines. See [Shared Bots](docs/roadmap/phase-3-expansion.md#m28-shared-bots).
 *Do not use*: Template, public Bot, marketplace Bot
 
+**Ready-made Bot**
+A Bot that the service owner tests and publishes in Admin. Each version contains a Shared Bot snapshot and a catalog card.
+
 **Bot Copy**
 A Bot that a User adds from a Shared Bot. The copy belongs to that User and uses the BYOK Keys of that User. Apps, custom MCP servers, copied Skills, and Routines start off.
 *Do not use*: Clone, install, fork

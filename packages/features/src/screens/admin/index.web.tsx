@@ -1,3 +1,4 @@
+import { AdminBots } from "./bots.web";
 import { AdminSkills } from "./skills.web";
 import { Analytics } from "./analytics.web";
 import { BrandMark, useIsMobile } from "@duckbot/ui";
@@ -19,7 +20,11 @@ const row =
 function AdminPage() {
   const nav = useNavigation();
   const narrow = useIsMobile();
-  const current = sections.find((item) => item.path === nav.pathname.replace(/\/$/, "")) ?? sections[0]!;
+  const current =
+    sections.find(
+      (item) =>
+        item.path === (nav.pathname.startsWith("/admin/bots/") ? "/admin/bots" : nav.pathname.replace(/\/$/, "")),
+    ) ?? sections[0]!;
   const index = narrow && current.path === "/admin" && nav.search["view"] !== "overview";
   useDocumentTitle(index ? "Admin" : current.label + " · Admin");
   return (
@@ -70,19 +75,14 @@ function AdminPage() {
           <div className="mx-auto max-w-[960px]">
             {current.path === "/admin/skills" ? (
               <AdminSkills />
-            ) : current.group === "Analytics" ? (
+            ) : current.path === "/admin/bots" ? (
+              <AdminBots />
+            ) : (
               <Analytics
                 health={current.path === "/admin/health"}
                 features={current.path === "/admin/features"}
                 users={current.path === "/admin/users"}
               />
-            ) : (
-              <>
-                <h1 className="text-2xl font-semibold">{current.label}</h1>
-                <p className="mt-1 text-muted-foreground">
-                  {current.group === "Analytics" ? "No data yet." : "No published " + current.label + " yet."}
-                </p>
-              </>
             )}
           </div>
         </main>
@@ -91,7 +91,11 @@ function AdminPage() {
   );
 }
 
-export const adminRoutes: FeatureRoute[] = sections.map(({ path }) => ({
+export const adminRoutes: FeatureRoute[] = [
+  ...sections,
+  { path: "/admin/bots/$bot" },
+  { path: "/admin/bots/$bot/test" },
+].map(({ path }) => ({
   path,
   access: "owner",
   component: AdminPage,

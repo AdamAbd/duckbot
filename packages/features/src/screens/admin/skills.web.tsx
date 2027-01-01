@@ -172,10 +172,10 @@ export function AdminSkills() {
       {source.isError ? <p role="alert">Could not change the install counts. Try again.</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Tabs value={filter} onValueChange={setFilter}>
-          <TabsList aria-label="Status">
+          <TabsList aria-label="Status" className="h-9!">
             {Object.entries({ All: "All", live: "Live", draft: "Drafts", off: "Off", stopped: "Stopped" }).map(
               ([value, label]) => (
-                <TabsTrigger value={value} key={value}>
+                <TabsTrigger className="h-[30px]! px-3! border-0" value={value} key={value}>
                   {label}
                 </TabsTrigger>
               ),

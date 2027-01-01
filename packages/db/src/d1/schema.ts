@@ -458,3 +458,17 @@ export const adminHealth = sqliteTable("admin_health", {
   measuredAt: integer("measured_at").notNull(),
   duration: integer("duration").notNull(),
 });
+
+/** Only drafts change. A published row contains the Shared Bot snapshot and public card. */
+export const readyBots = sqliteTable(
+  "ready_bots",
+  {
+    revision: text("revision").primaryKey(),
+    id: text("id").notNull(),
+    version: integer("version").notNull(),
+    draft: text("draft").notNull(),
+    test: text("test"),
+    publication: text("publication"),
+  },
+  (t) => [uniqueIndex("ready_bot_version").on(t.id, t.version)],
+);
