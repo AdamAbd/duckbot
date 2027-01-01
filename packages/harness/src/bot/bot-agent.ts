@@ -625,6 +625,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       isAccountOn: async (app, accountId) =>
         triggerAccounts(await this.findAppAccounts({ app }))?.accounts.some((a) => a.id === accountId) ?? false,
       hasTurn: (runId) => this.turnRowsOf(runId).length > 0,
+      invalidateTriggerRoutes: async () => (await this.hub()).invalidateTriggerRoutes(botId),
+      saveTriggerRoutes: async (version, rows) => (await this.hub()).saveTriggerRoutes(botId, version, rows),
       accountsOfOldTriggers: async (triggers) => (await this.hub()).accountsOfOldTriggers(triggers),
       putDesk: async (input) => {
         // A result is also a message in the chat. The User reads it there when the chat is open.
@@ -2081,7 +2083,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     await engine.matchTriggerAccounts();
     for (const { kind, id } of await this.pausesWithoutAccount(app, accountId)) {
       if (!shown.some((s) => s.kind === kind && s.id === id)) continue;
-      if (kind === "trigger") engine.setTriggerStatus(id, "paused");
+      if (kind === "trigger") await engine.setTriggerStatus(id, "paused");
       else await engine.updateRoutine(id, { status: "paused" });
     }
   }
@@ -2090,7 +2092,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   async pauseAppTriggers(app: string): Promise<void> {
     const engine = this.proactivity();
     for (const t of engine.listTriggers())
-      if (t.app === app && t.status === "active") engine.setTriggerStatus(t.id, "paused");
+      if (t.app === app && t.status === "active") await engine.setTriggerStatus(t.id, "paused");
   }
 
   /** The App call that an Approval asks about, or null when it has no App Account. */
@@ -4140,9 +4142,9 @@ export class BotAgent extends Agent<HarnessEnv> {
     return this.proactivity().startRun({ ...request, execution: this.settings().execution });
   }
 
-  async acceptsTrigger(app: string, event: string, account: string): Promise<boolean> {
+  async acceptsTrigger(app: string, event: string, account: string, rebuild?: string): Promise<boolean> {
     if (this.deletion || this.accountStopped) return false;
-    return this.proactivity().acceptsTrigger(app, event, account);
+    return this.proactivity().acceptsTrigger(app, event, account, rebuild);
   }
 
   /** Composio Trigger seam: a verified event for this Bot. Proactivity decides what happens. */
@@ -4151,7 +4153,6 @@ export class BotAgent extends Agent<HarnessEnv> {
     logEvent("info", "trigger.received", { botId: this.ids.botId });
     const started = await this.proactivity().onTriggerEvent(event);
     const hook = proactivityHooks().onTriggerEvent;
-    // Each Bot of the User is asked: one without a matching Trigger must not get the event.
     if (hook && started.length > 0) await hook(this.handle(), event);
   }
 

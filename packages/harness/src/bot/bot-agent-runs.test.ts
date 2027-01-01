@@ -2190,7 +2190,13 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
       "a Trigger whose event names an account",
       async ({ bot, work }) => {
         const engine = (bot as unknown as { proactivity(): Proactivity }).proactivity();
-        engine.createTrigger({ app: "gmail", event: "NEW_MAIL", title: "New mail", prompt: "Read it", account: work });
+        await engine.createTrigger({
+          app: "gmail",
+          event: "NEW_MAIL",
+          title: "New mail",
+          prompt: "Read it",
+          account: work,
+        });
         return bot.receiveTriggerEvent({
           app: "gmail",
           account: work,
@@ -2361,8 +2367,8 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
       await runWith(w, used.id, w.personal);
       const paused = await routine(w, "Already paused", "Read my Personal email");
       await engineOf(w).updateRoutine(paused.id, { status: "paused" });
-      trigger(w, w.personal, "Mail to Personal");
-      trigger(w, w.work, "Mail to Work");
+      await trigger(w, w.personal, "Mail to Personal");
+      await trigger(w, w.work, "Mail to Work");
       expect(await titles(w, w.personal)).toEqual(["Mail to Personal", "Personal by name", "Used Personal"]);
       expect(await titles(w, w.work)).toEqual(["Mail to Work", "Work by name"]);
       // The name in the instructions wins over an older Run.
@@ -2385,7 +2391,7 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
       const w = await two();
       const seen = await routine(w, "Seen", "Read my Personal email");
       const other = await routine(w, "Work", "Read my Work email");
-      const event = trigger(w, w.personal);
+      const event = await trigger(w, w.personal);
       const shown = await w.bot.pausesWithoutAccount("gmail", w.personal);
       const late = await routine(w, "Late", "Read my Personal email too");
       await w.hub.endAppAccount("gmail", w.personal);
@@ -2402,7 +2408,7 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
 
     it("changes no old Trigger when it only makes the list, and pauses one with an unknown account at Disconnect", async () => {
       const w = await two();
-      const old = trigger(w, null, "Old mail");
+      const old = await trigger(w, null, "Old mail");
       w.t.db
         .update(schema.triggers)
         .set({ createdAt: Date.now() + 1000 })
@@ -2447,7 +2453,7 @@ describe("Accounts of one App, with the real UserHub (#230, #233)", () => {
       const w = await two();
       w.t.obey.call = { name: "no_such_tool", input: {} };
       w.t.obey.next = () => null;
-      trigger(w, w.personal);
+      await trigger(w, w.personal);
       const turns = () => w.t.db.select().from(schema.turns).all().length;
       await w.bot.receiveTriggerEvent(mail(w.work, "e1"));
       await w.bot.receiveTriggerEvent(mail(null, "e2"));
@@ -3428,7 +3434,7 @@ describe("Routine changes need the User (#20)", () => {
       "trigger",
       async (bot, engine) => {
         const account = "acc_gmail";
-        engine.createTrigger({ app: "gmail", event: "NEW_MAIL", title: "New mail", prompt: "Read it", account });
+        await engine.createTrigger({ app: "gmail", event: "NEW_MAIL", title: "New mail", prompt: "Read it", account });
         return bot.receiveTriggerEvent({
           app: "gmail",
           account,
@@ -3784,9 +3790,9 @@ describe("Trigger changes need the User (#120)", () => {
     t.apps.set("github", "connected").set("gmail", "connected");
     const bot = t.boot();
     const engine = engineOf(bot);
-    const active = engine.createTrigger(saved);
-    const paused = engine.createTrigger({ ...saved, title: "Old mail" });
-    engine.setTriggerStatus(paused.id, "paused");
+    const active = await engine.createTrigger(saved);
+    const paused = await engine.createTrigger({ ...saved, title: "Old mail" });
+    await engine.setTriggerStatus(paused.id, "paused");
     const input = {
       create_trigger: wanted,
       pause_trigger: { triggerId: active.id },
@@ -3975,9 +3981,9 @@ describe("Trigger changes need the User (#120)", () => {
     const t = await withTriggers("resume_trigger");
     send(t.bot, "run_1", "main", "Do it");
     const { id } = await waitingApproval(t.bot);
-    t.engine.setTriggerStatus(t.paused.id, "active");
+    await t.engine.setTriggerStatus(t.paused.id, "active");
     await expect(t.bot.resolveApproval(id, true)).rejects.toThrow("changed after this request");
-    t.engine.deleteTrigger(t.paused.id);
+    await t.engine.deleteTrigger(t.paused.id);
     await expect(t.bot.resolveApproval(id, true)).rejects.toThrow("changed after this request");
     await t.bot.resolveApproval(id, false);
     await t.turnsDone();

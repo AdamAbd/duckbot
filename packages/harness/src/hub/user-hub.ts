@@ -1,4 +1,5 @@
 import { BackgroundRetry } from "../background-retry";
+import type { TriggerRoute } from "../proactivity/engine";
 import { agentStub } from "../rpc";
 import { failEvent, guardEvents } from "../observability/events";
 import { measureService } from "../observability/health";
@@ -281,6 +282,8 @@ const NO_ADDRESS = "device:";
  * This record is not in the list, and it goes away with the session.
  */
 const REMOVED = "removed:";
+
+type TriggerIndex = Record<string, { version: string; rows: TriggerRoute[] | null }>;
 
 /** `OpenDesktops` in the settings. */
 const OPEN_DESKTOPS_KEY = "openDesktops";
@@ -567,6 +570,11 @@ export class UserHub extends Agent<HarnessEnv> {
       now: () => Date.now(),
       remember: (id) => {
         this.saveRemovedObjects([...this.removedObjects(), { kind: "bot", id }]);
+        const index = this.triggerIndex();
+        if (index[id]) {
+          delete index[id];
+          this.putSetting("triggerIndex", index);
+        }
         const summary = this.getSetting<RingSummary>("usageRing");
         if (summary) this.putSetting("usageRing", { ...summary, runs: summary.runs.filter((row) => row.botId !== id) });
       },
@@ -3807,6 +3815,11 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private async removeAccount(id: string): Promise<void> {
     await this.deleteAtComposio(id);
+    const index = this.triggerIndex();
+    for (const entry of Object.values(index)) {
+      if (entry.rows) entry.rows = entry.rows.filter((row) => row.accountId !== id);
+    }
+    this.putSetting("triggerIndex", index);
     this.db.delete(schema.appAccounts).where(eq(schema.appAccounts.id, id)).run();
     this.syncConnectedApps();
   }
@@ -3949,6 +3962,55 @@ export class UserHub extends Agent<HarnessEnv> {
     }
     await this.env.KV.put(`composio-hook:${hookId}`, this.userId);
     return { hookId };
+  }
+
+  private triggerIndex(): TriggerIndex {
+    return this.getSetting<TriggerIndex>("triggerIndex") ?? {};
+  }
+
+  /** A missing entry belongs to an older Bot. A null list means that a write can still be in progress. */
+  async triggerTargets(botIds: string[], app: string, event: string, account: string) {
+    const index = this.triggerIndex();
+    const targets: Array<{ botId: string; rebuild?: string }> = [];
+    for (const botId of botIds) {
+      const entry = index[botId];
+      if (!entry?.rows) targets.push({ botId, rebuild: entry?.version ?? "" });
+      else if (
+        entry.rows.some(
+          (r) =>
+            r.status === "active" &&
+            r.app === app.toLowerCase() &&
+            r.accountId === account &&
+            (r.event === event || r.event === "*"),
+        )
+      )
+        targets.push({ botId });
+    }
+    return targets;
+  }
+
+  async invalidateTriggerRoutes(botId: string): Promise<string> {
+    this.refuseDeletedBot(botId);
+    if (this.removedObjects().some((item) => item.kind === "bot" && item.id === botId)) {
+      throw codedError("not_found", "Bot not found");
+    }
+    const version = crypto.randomUUID();
+    this.putSetting("triggerIndex", { ...this.triggerIndex(), [botId]: { version, rows: null } });
+    return version;
+  }
+
+  /** Ignore a snapshot from before another change, deletion or Disconnect. */
+  async saveTriggerRoutes(botId: string, version: string, rows: TriggerRoute[]): Promise<void> {
+    const index = this.triggerIndex();
+    if (
+      (index[botId]?.version ?? "") !== version ||
+      this.deletions.has(botId) ||
+      this.removedObjects().some((item) => item.kind === "bot" && item.id === botId)
+    )
+      return;
+    const accounts = new Set(this.composioAccounts().map((a) => a.id));
+    index[botId] = { version, rows: rows.filter((r) => r.accountId && accounts.has(r.accountId)) };
+    this.putSetting("triggerIndex", index);
   }
 
   /** Verify a Composio Trigger webhook with the User's signing secret and parse the event. */

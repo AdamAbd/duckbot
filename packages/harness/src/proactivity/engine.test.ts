@@ -730,7 +730,7 @@ describe("Run budget", () => {
 describe("Triggers and mark_reported", () => {
   it("matches app events, debounces, and remembers reported items", async () => {
     const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z" });
-    t.engine.createTrigger({
+    await t.engine.createTrigger({
       app: "gmail",
       event: "new_email",
       title: "New email from Dana Lee",
@@ -777,8 +777,8 @@ describe("Triggers and mark_reported", () => {
       start: "2026-12-10T08:00:00Z",
       isAccountOn: async (): Promise<boolean> => t.turns.length === 0,
     });
-    t.engine.createTrigger({ ...values, account: "acc_1" });
-    t.engine.createTrigger({ ...values, account: "acc_1" });
+    await t.engine.createTrigger({ ...values, account: "acc_1" });
+    await t.engine.createTrigger({ ...values, account: "acc_1" });
     expect(await t.engine.onTriggerEvent(mail("acc_1", "e1"))).toHaveLength(1);
   });
 
@@ -786,8 +786,8 @@ describe("Triggers and mark_reported", () => {
     const found: Record<string, string | null> = {};
     const accountsOfOldTriggers = vi.fn(async () => found);
     const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z", accountsOfOldTriggers });
-    const known = t.engine.createTrigger(values);
-    const unknown = t.engine.createTrigger({ ...values, title: "Unknown" });
+    const known = await t.engine.createTrigger(values);
+    const unknown = await t.engine.createTrigger({ ...values, title: "Unknown" });
     Object.assign(found, { [known.id]: "acc_1", [unknown.id]: null });
     expect(await t.engine.onTriggerEvent(mail("acc_2", "e1"))).toEqual([]);
     expect(await t.engine.onTriggerEvent(mail("acc_1", "e2"))).toHaveLength(1);
@@ -921,7 +921,7 @@ it("pauses only automatic work and resumes once from now without undoing a manua
   expect(t.alarms.size).toBe(0);
   const r = await t.engine.createRoutine({ title: "Daily", prompt: "Check", schedule: "0 9 * * *" } as never);
   expect((await t.engine.runRoutineNow(r.id)).status).toBe("started");
-  t.engine.createTrigger({
+  await t.engine.createTrigger({
     app: "gmail",
     account: "acc_1",
     event: "new_email",
