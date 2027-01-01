@@ -460,7 +460,7 @@ function ThreadPanelHost({
               {
                 id: d.thread.opening.id,
                 node: (
-                  <>
+                  <Box className="flex flex-col gap-4">
                     <Box id={postElementId(d.thread.opening.id)}>
                       <ChatTurn>
                         <Post
@@ -475,7 +475,7 @@ function ThreadPanelHost({
                     </Box>
 
                     {count > 0 ? <RepliesDivider label={`${count} ${count === 1 ? "reply" : "replies"}`} /> : null}
-                  </>
+                  </Box>
                 ),
               },
             ]}
@@ -495,7 +495,7 @@ function ThreadPanelHost({
                     {
                       id: "thread-status",
                       node: (
-                        <>
+                        <Box className="flex flex-col gap-4">
                           {d.roundLimitReached && !channel.archived ? (
                             <RoundLimit
                               pending={more.isPending ? "continue" : summarySending ? "summary" : undefined}
@@ -509,7 +509,7 @@ function ThreadPanelHost({
                               {handoffs}
                             </ChatTurn>
                           ) : null}
-                        </>
+                        </Box>
                       ),
                     },
                   ]
