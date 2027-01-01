@@ -139,10 +139,11 @@ describe("native Toast", () => {
 it("copies and downloads a picture from the native preview", () => {
   const onCopy = vi.fn();
   const onDownload = vi.fn();
+  const change = vi.fn();
   render(
     <FilePreview
       open
-      onOpenChange={() => {}}
+      onOpenChange={change}
       name="photo.png"
       meta="PNG · 4 KB"
       picture={{ width: 4, height: 3 }}
@@ -154,6 +155,12 @@ it("copies and downloads a picture from the native preview", () => {
   fireEvent.click(screen.getByRole("button", { name: "Copy photo.png" }));
   fireEvent.click(screen.getByRole("button", { name: "Download photo.png" }));
   expect([onCopy.mock.calls.length, onDownload.mock.calls.length]).toEqual([1, 1]);
+  expect(screen.queryByText("PNG · 4 KB")).toBeNull();
+  const backdrop = screen.getByLabelText("Close picture");
+  expect(backdrop.className).toContain("bg-black/75");
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.click(backdrop);
+  expect(change).toHaveBeenCalledWith(false);
 });
 
 describe("native ChatMessage", () => {
@@ -341,15 +348,18 @@ it("native ChatPicture shows its work, then the picture with its actions (#220)"
   const onAgain = vi.fn();
   const onShow = vi.fn();
   const frame = { name: "Picture", width: 300, height: 200, onShow };
-  const { rerender } = render(
+  const { container, rerender } = render(
     <ChatPicture {...frame} doing="Making the image…" note="OpenAI gets your description." />,
   );
   expect(screen.getByText("Making the image…")).toBeTruthy();
+  expect(container.firstElementChild?.className).toContain("w-[280px]");
   expect(onShow).toHaveBeenCalledOnce();
   rerender(<ChatPicture {...frame} src="data:image/png;base64,AA==" onAgain={onAgain} />);
   expect(screen.getByLabelText("Picture")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Make again: Picture"));
   expect(onAgain).toHaveBeenCalledOnce();
+  rerender(<ChatPicture {...frame} small doing="Making the image…" />);
+  expect(container.firstElementChild?.className).toContain("w-[175px]");
 });
 
 describe("native WorkedTrace", () => {

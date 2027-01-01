@@ -51,10 +51,10 @@ export function ChatPicture({
   }, [waits]);
   const box = pictureFrame({ width, height, small });
   return (
-    <View className={cn("max-w-full gap-1", small ? "w-[236px]" : "w-[360px]")}>
+    <View className={cn("max-w-full gap-1", small ? "w-[175px]" : "w-[280px]")}>
       <View
         style={{ width: box.width, maxWidth: "100%", aspectRatio: box.width / box.height }}
-        className="relative overflow-hidden rounded-2xl bg-muted"
+        className={cn("relative overflow-hidden bg-muted", small ? "rounded-xl" : "rounded-2xl")}
       >
         {src ? (
           <Image
@@ -105,5 +105,5 @@ export function ChatPicture({
 }
 
 export function ChatPictures({ children }: ChatPicturesProps) {
-  return <View className="w-full max-w-[480px] flex-row flex-wrap items-start gap-2">{children}</View>;
+  return <View className="w-full max-w-[358px] flex-row flex-wrap items-start gap-2">{children}</View>;
 }
