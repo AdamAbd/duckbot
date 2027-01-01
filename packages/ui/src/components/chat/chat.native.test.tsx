@@ -506,10 +506,10 @@ it("native: the voice label and clock share the line above progress in the playe
   expect(line.contains(screen.getByRole("progressbar"))).toBe(false);
 });
 
-it.each(["user", "bot"] as const)("keeps the %s App logo and name on the same tinted background", (sender) => {
+it.each(["user", "bot"] as const)("shows the %s App logo and name without a broken chip", (sender) => {
   const { container } = render(<ChatMessage sender={sender} text="Ask @Gmail" />);
-  const tint = sender === "user" ? "bg-primary-foreground/18" : "bg-foreground/18";
   const logo = container.querySelector('[data-svg="xml"]')!;
-  expect(logo.closest('[class*="w-[18px]"]')?.className).toContain(tint);
-  expect(screen.getByText("@Gmail").className).toContain(tint);
+  expect(logo.closest('[class*="w-[18px]"]')?.className).not.toContain("foreground/");
+  expect(screen.getByText("@Gmail").className).toContain("font-medium");
+  expect(screen.getByText("@Gmail").className).not.toMatch(/\bbg-/);
 });
