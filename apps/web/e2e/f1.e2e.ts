@@ -656,8 +656,12 @@ describe("F1 web app", () => {
 
   // Last: after a stopped turn the Echo Model re-runs the unanswered `/slowstep` on the next message.
   it("stops a working turn", () => {
+    // The second tab can be reading older messages. The list only renders nearby rows.
+    b.js(
+      `[...document.querySelectorAll("button")].find(button => button.innerText.trim() === "New reply")?.click() ?? true`,
+    );
     send(a, "/slowstep 30");
-    a.waitFor(`!!document.querySelector('button[aria-label="Stop"]')`);
+    for (const tab of [a, b]) tab.waitFor(`!!document.querySelector('button[aria-label="Stop"]')`);
     a.clickButton("Stop");
     for (const tab of [a, b]) tab.waitFor(`${countText("You stopped after")} > 0`, 30_000);
     shot(a, "B13-after-a-stop");
