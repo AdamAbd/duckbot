@@ -73,10 +73,10 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
       if (s === "open") {
         // After a reconnect, refetch what may have changed while the socket was down.
         if (wasOpen.current) {
-          for (const queryKey of [queryKeys.conversations, ["desk"], ["tasks"]])
+          for (const queryKey of [queryKeys.conversations, queryKeys.allDesk, queryKeys.allTasks])
             void qc.invalidateQueries({ queryKey });
           void qc.invalidateQueries({
-            queryKey: ["bots", bot],
+            queryKey: queryKeys.bot(bot),
             predicate: ({ queryKey: [, , kind] }) => kind !== "messages" && kind !== "turns" && kind !== "suggestions",
           });
           void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });

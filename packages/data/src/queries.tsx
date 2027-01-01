@@ -1,3 +1,9 @@
+import { queryKeys } from "./query-keys";
+import { shouldRetryQuery } from "./query-client";
+import { meOptions, botsOptions, groupsOptions, channelsOptions, recentOptions, deskOptions } from "./sidebar-options";
+import { messagesOptions, turnsOptions, suggestionsOptions } from "./chat-options";
+export { queryKeys } from "./query-keys";
+export { shouldRetryQuery } from "./query-client";
 import {
   focusManager,
   hashKey,
@@ -85,88 +91,10 @@ export function useApiClient(): ApiClient {
   return client;
 }
 
-export const queryKeys = {
-  me: ["me"] as const,
-  dataDownload: ["data-download"] as const,
-  accountDeletion: ["account-deletion"] as const,
-  accountPicture: (id: string) => ["account-picture", id] as const,
-  bots: ["bots"] as const,
-  conversations: ["conversations"] as const,
-  bot: (bot: string) => ["bots", bot] as const,
-  messages: (bot: string, thread = "main") => ["bots", bot, "messages", thread] as const,
-  approvals: (bot: string, status?: string) => ["bots", bot, "approvals", status ?? "all"] as const,
-  secrets: ["vault", "secrets"] as const,
-  secretRequest: (id: string) => ["vault", "requests", id] as const,
-  modelSlots: ["settings", "models"] as const,
-  modelCatalog: ["settings", "model-catalog"] as const,
-  modelFavorites: ["settings", "model-favorites"] as const,
-  runTurns: (bot: string, run: string) => ["bots", bot, "turns", "run", run] as const,
-  turns: (bot: string, thread = "main") => ["bots", bot, "turns", thread] as const,
-  work: (bot: string) => ["bots", bot, "work"] as const,
-  botSettings: (bot: string) => ["bots", bot, "settings"] as const,
-  suggestions: (bot: string, trigger: string, q: string) => ["bots", bot, "suggestions", trigger, q] as const,
-  desk: (bot?: string, type?: string) => ["desk", bot ?? "all", type ?? "all"] as const,
-  usageRing: ["usage", "ring"] as const,
-  usage: (days: number) => ["usage", days] as const,
-  onboarding: ["onboarding"] as const,
-  vaultStatus: ["vault", "status"] as const,
-  vendors: ["settings", "vendors"] as const,
-  apps: ["apps"] as const,
-  app: (toolkit: string) => ["apps", "details", toolkit] as const,
-  appsWebhook: ["apps", "webhook"] as const,
-  mcp: ["mcp"] as const,
-  skills: ["skills"] as const,
-  skillChecks: ["skills", "checks"] as const,
-  skillFile: (slug: string, installedAt: string, path: string) => ["skills", "file", slug, installedAt, path] as const,
-  memory: (bot: string) => ["bots", bot, "memory"] as const,
-  profile: (bot: string) => ["bots", bot, "memory", "profile"] as const,
-  proposals: (bot: string, status?: string) => ["bots", bot, "memory", "proposals", status ?? "all"] as const,
-  longTerm: (bot: string, q = "") => ["bots", bot, "memory", "long-term", q] as const,
-  changelog: (bot: string, run?: string) => ["bots", bot, "memory", "changelog", run ?? "all"] as const,
-  activity: (bot: string, day?: string, q?: string) =>
-    ["bots", bot, "memory", "activity", day ?? "today", q ?? ""] as const,
-  routines: (bot?: string, from?: string, to?: string) => ["routines", bot ?? "all", from ?? "", to ?? ""] as const,
-  routine: (bot: string, id: string) => ["bots", bot, "routines", id] as const,
-  runs: (bot: string, routine?: string) => ["bots", bot, "runs", routine ?? "all"] as const,
-  tasks: (bot?: string, status?: string, label?: string) =>
-    label
-      ? (["tasks", bot ?? "all", status ?? "all", label] as const)
-      : (["tasks", bot ?? "all", status ?? "all"] as const),
-  task: (task: string) => ["tasks", "one", task] as const,
-  agents: ["control-plane", "agents"] as const,
-  devices: ["devices"] as const,
-  notificationSettings: ["settings", "notifications"] as const,
-  notificationDevices: ["settings", "notification-devices"] as const,
-  emailSettings: ["settings", "email"] as const,
-  vapidKey: ["notifications", "vapid-key"] as const,
-  computers: ["computers"] as const,
-  codingRuns: (bot: string) => ["bots", bot, "coding-runs"] as const,
-  codingRun: (bot: string, id: string) => ["bots", bot, "coding-runs", id] as const,
-  // M5/M6
-  delegations: (bot: string) => ["bots", bot, "delegations"] as const,
-  groups: ["groups"] as const,
-  group: (group: string) => ["groups", group] as const,
-  groupState: (group: string) => ["groups", group, "state"] as const,
-  channels: ["channels"] as const,
-  channel: (channel: string) => ["channels", channel] as const,
-  channelState: (channel: string) => ["channels", channel, "state"] as const,
-  thread: (channel: string, thread: string) => ["channels", channel, "threads", thread] as const,
-  reports: ["reports"] as const,
-  report: (id: string) => ["reports", id] as const,
-};
-
 /** Key of the changes that a chat makes itself. They change no Skill, App, or Bot. */
 export const CHAT_MUTATION = ["chat"] as const;
 
 const ME_QUERY_HASH = hashKey(queryKeys.me);
-
-/** Never retry 401/403/404 responses: retrying unauthorized calls creates a 401 burst. */
-export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
-  if (error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 404)) {
-    return false;
-  }
-  return failureCount < 3;
-}
 
 function isAuthAllowed(qc: QueryClient): boolean {
   const me = qc.getQueryCache().find({ queryKey: queryKeys.me, exact: true });
@@ -229,21 +157,16 @@ function useAuthQuery<
 export function useMe(fresh = false) {
   const api = useApiClient();
   return useQuery({
-    queryKey: queryKeys.me,
-    queryFn: () => api.me(),
-    staleTime: 5 * 60_000,
+    ...meOptions(api),
     refetchOnWindowFocus: "always",
     refetchOnReconnect: "always",
     ...(fresh ? { refetchOnMount: "always" as const } : {}),
-    retry: false,
-    // Without a network, the start fails at once and does not load forever.
-    networkMode: "always",
   });
 }
 
 export function useBots() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.bots, queryFn: () => api.listBots(), staleTime: 60_000 });
+  return useAuthQuery(botsOptions(api));
 }
 
 /** The open conversation gets live events on its socket. The others have no socket, so the list polls. */
@@ -253,9 +176,7 @@ const CONVERSATIONS_REFRESH_MS = 15_000;
 export function useConversations() {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.conversations,
-    queryFn: () => api.listConversations(),
-    staleTime: 60_000,
+    ...recentOptions(api),
     refetchInterval: CONVERSATIONS_REFRESH_MS,
     refetchOnWindowFocus: true,
   });
@@ -358,11 +279,7 @@ export function checkChatPosition(qc: QueryClient, queryKey: QueryKey, position:
 
 export function useMessages(bot: string, thread?: string) {
   const api = useApiClient();
-  return useAuthQuery({
-    ...chatOptions,
-    queryKey: queryKeys.messages(bot, thread),
-    queryFn: () => api.listMessages(bot, thread),
-  });
+  return useAuthQuery(messagesOptions(api, bot, thread));
 }
 
 /** `pollId`: for a page without a Bot socket (a Group, a Channel). It stops when any Surface answered this Approval. */
@@ -370,6 +287,7 @@ export function useApprovals(bot: string, status?: string, { pollId }: { pollId?
   const api = useApiClient();
   return useAuthQuery({
     queryKey: queryKeys.approvals(bot, status),
+    staleTime: 0,
     queryFn: () => api.listApprovals(bot, status),
     refetchInterval: (query) =>
       pollId &&
@@ -407,9 +325,9 @@ export function useResolveApproval(bot: string, { heard }: { heard?: (id: string
     // have the answer too: another Surface was first, or the reply was lost.
     onSettled: (_saved, error, { id }) => {
       if (!error && heard?.(id)) return;
-      void qc.invalidateQueries({ queryKey: ["tasks"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.allTasks });
       void qc.invalidateQueries({ queryKey: queryKeys.conversations });
-      void qc.invalidateQueries({ queryKey: ["desk"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.allDesk });
       return qc.invalidateQueries({ queryKey: ["bots", bot, "approvals"] });
     },
   });
@@ -425,6 +343,7 @@ export function useSecretRequest(id: string, { poll = false }: { poll?: boolean 
   const api = useApiClient();
   return useAuthQuery({
     queryKey: queryKeys.secretRequest(id),
+    staleTime: 0,
     queryFn: () => api.getSecretRequest(id),
     refetchInterval: (query) =>
       poll && query.state.data?.status === "pending" && !isSignedOut(query.state.error) ? 10_000 : false,
@@ -444,13 +363,13 @@ export function useSaveSecret() {
       await qc.invalidateQueries({ queryKey: queryKeys.secrets });
       await qc.invalidateQueries({ queryKey: queryKeys.computers });
       await qc.invalidateQueries({ queryKey: queryKeys.me });
-      if (requestId) void qc.invalidateQueries({ queryKey: ["desk"] });
+      if (requestId) void qc.invalidateQueries({ queryKey: queryKeys.allDesk });
     },
     // Another Surface answered the card first: show that answer.
     onError: (error, { requestId }) => {
       if (!requestId || !(error instanceof ApiError) || error.status !== 409) return;
       void qc.invalidateQueries({ queryKey: queryKeys.secretRequest(requestId) });
-      void qc.invalidateQueries({ queryKey: ["desk"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.allDesk });
     },
   });
 }
@@ -636,7 +555,7 @@ export function useChangeDataDownload() {
     // An answer from before this change is old.
     await qc.cancelQueries({ queryKey: queryKeys.dataDownload });
     qc.setQueryData(queryKeys.dataDownload, state);
-    void qc.invalidateQueries({ queryKey: ["desk"] });
+    void qc.invalidateQueries({ queryKey: queryKeys.allDesk });
     return state;
   };
   return { start: run(() => api.startDataDownload()), stop: (id: string) => run(() => api.stopDataDownload(id))() };
@@ -842,11 +761,7 @@ export function useSignOut() {
 
 export function useTurns(bot: string, thread?: string) {
   const api = useApiClient();
-  return useAuthQuery({
-    ...chatOptions,
-    queryKey: queryKeys.turns(bot, thread),
-    queryFn: () => api.listTurns(bot, thread),
-  });
+  return useAuthQuery(turnsOptions(api, bot, thread));
 }
 
 /** The steps of one ended Run and its continuations, for `Show steps` in a Group or a Thread. */
@@ -1059,12 +974,7 @@ function refreshSuggestions(qc: QueryClient, trigger: "@" | "/", bot?: string) {
 /** Composer suggestions: `@` Apps, `/` Skills. */
 export function useSuggestions(bot: string, trigger: "@" | "/" | null, q = "") {
   const api = useApiClient();
-  return useAuthQuery({
-    queryKey: queryKeys.suggestions(bot, trigger ?? "", q),
-    queryFn: () => api.suggestions(bot, trigger!, q || undefined),
-    enabled: trigger !== null,
-    staleTime: 10 * 60_000,
-  });
+  return useAuthQuery(suggestionsOptions(api, bot, trigger, q));
 }
 
 // ---------------------------------------------------------- Desk, Usage, onboarding
@@ -1081,8 +991,7 @@ export function useDesk(
   // This answer can have a test for this Desktop. Each reader of this key asks for it, because they share the answer.
   const desktop = usePlatform().kind === "desktop" && !filter.bot && !filter.type;
   return useAuthQuery({
-    queryKey: queryKeys.desk(filter.bot, filter.type),
-    queryFn: () => api.listDesk(desktop ? { desktop: "1" } : filter),
+    ...deskOptions(api, filter, desktop),
     ...(live
       ? {
           refetchInterval: DESK_REFRESH_MS,
@@ -1148,7 +1057,7 @@ export function useCancelSecretRequest() {
     networkMode: "always",
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.secretRequest(data.id), data);
-      void qc.invalidateQueries({ queryKey: ["desk"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.allDesk });
     },
   });
 }
@@ -1627,7 +1536,7 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     // An event of the Activity Log shows if its Approval still waits.
     refreshLive(qc, { queryKey: ["bots", bot, "memory", "activity"] });
     // A Task shows the open Approval of the Run that works on it.
-    refreshLive(qc, { queryKey: ["tasks"] });
+    refreshLive(qc, { queryKey: queryKeys.allTasks });
   }, [qc, bot, approvalVersion]);
   useEffect(() => {
     if (waitingOrEnded) refreshLive(qc, { queryKey: queryKeys.turns(bot, threadId) });
@@ -1643,12 +1552,12 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     // Bot tools change Routines, Tasks, and Memory during turns.
     refreshLive(qc, { queryKey: ["routines"] });
     refreshLive(qc, { queryKey: ["bots", bot, "routines"] });
-    refreshLive(qc, { queryKey: ["tasks"] });
+    refreshLive(qc, { queryKey: queryKeys.allTasks });
     refreshLive(qc, { queryKey: queryKeys.memory(bot) });
   }, [qc, bot, threadId, statuses]);
   const deskVersion = state.deskVersion ?? 0;
   useEffect(() => {
-    if (deskVersion > 0) refreshLive(qc, { queryKey: ["desk"] });
+    if (deskVersion > 0) refreshLive(qc, { queryKey: queryKeys.allDesk });
   }, [qc, deskVersion]);
   const { conversationRead } = state;
   useEffect(() => {
@@ -1698,7 +1607,7 @@ export function useDismissDeskItem() {
     networkMode: "always",
     // Also after an error: another Surface can have the first answer, or the reply was lost.
     onSettled: (_data, error) => {
-      const loaded = qc.invalidateQueries({ queryKey: ["desk"] });
+      const loaded = qc.invalidateQueries({ queryKey: queryKeys.allDesk });
       // The error shows at once.
       return error ? undefined : loaded;
     },
@@ -1716,7 +1625,7 @@ export function useResolveMissedRun() {
     // Also after an error: another Surface can have the first answer, or the reply was lost.
     onSettled: (_data, error) => {
       const loaded = Promise.all([
-        qc.invalidateQueries({ queryKey: ["desk"] }),
+        qc.invalidateQueries({ queryKey: queryKeys.allDesk }),
         qc.invalidateQueries({ queryKey: ["routines"] }),
       ]);
       return error ? undefined : loaded;
@@ -1779,7 +1688,7 @@ export function useResolveProposal(bot: string) {
     onSettled: (_data, error) => {
       const loaded = Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.memory(bot) }),
-        qc.invalidateQueries({ queryKey: ["desk"] }),
+        qc.invalidateQueries({ queryKey: queryKeys.allDesk }),
       ]);
       return error ? undefined : loaded;
     },
@@ -1859,7 +1768,7 @@ export function useDreamNow(bot: string) {
     mutationFn: () => api.dreamNow(bot),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: queryKeys.memory(bot) });
-      await qc.invalidateQueries({ queryKey: ["desk"] });
+      await qc.invalidateQueries({ queryKey: queryKeys.allDesk });
     },
   });
 }
@@ -1989,7 +1898,7 @@ function useTaskMutation<V>(fn: (api: ApiClient, vars: V) => Promise<unknown>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (vars: V) => fn(api, vars),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["tasks"] }),
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.allTasks }),
   });
 }
 
@@ -2013,7 +1922,7 @@ export function useMoveTask(onRefused?: (error: Error) => void) {
     retry: false,
     mutationFn: (vars: TaskMove) => api.moveTask(vars.task, { status: vars.status }),
     onSuccess: (saved) => {
-      qc.setQueriesData<TaskView | TaskView[]>({ queryKey: ["tasks"] }, (data) => {
+      qc.setQueriesData<TaskView | TaskView[]>({ queryKey: queryKeys.allTasks }, (data) => {
         if (Array.isArray(data)) return data.map((t) => (t.id === saved.id ? saved : t));
         return data?.id === saved.id ? saved : data;
       });
@@ -2027,7 +1936,7 @@ export function useMoveTask(onRefused?: (error: Error) => void) {
       if (waiting.length === 1) onRefused?.(error);
     },
     // Not awaited: the next move must not wait for the refresh.
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["tasks"] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: queryKeys.allTasks }),
   });
 }
 
@@ -2052,7 +1961,7 @@ function useTaskAction<V>(fn: (api: ApiClient, vars: V) => Promise<TaskView>) {
     onSuccess: (task) => {
       qc.setQueryData(queryKeys.task(task.id), task);
     },
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["tasks"] }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: queryKeys.allTasks }),
   });
 }
 
@@ -2561,7 +2470,13 @@ export function useDeleteBot(options: {
         qc.removeQueries({ queryKey: queryKeys.bot(bot.slug) });
         void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
         void qc.invalidateQueries({ queryKey: queryKeys.me });
-        for (const queryKey of [queryKeys.conversations, queryKeys.groups, queryKeys.channels, ["desk"], ["tasks"]])
+        for (const queryKey of [
+          queryKeys.conversations,
+          queryKeys.groups,
+          queryKeys.channels,
+          queryKeys.allDesk,
+          queryKeys.allTasks,
+        ])
           void qc.invalidateQueries({ queryKey });
         void qc.invalidateQueries({ queryKey: ["routines"] });
       }
@@ -2668,7 +2583,7 @@ export function useShareLongTerm(bot: string) {
 
 export function useGroups() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.groups, queryFn: () => api.listGroups(), staleTime: 60_000 });
+  return useAuthQuery(groupsOptions(api));
 }
 
 export function useGroupState(group: string) {
@@ -2750,7 +2665,7 @@ export function useGroupRoundActions(group: string) {
 
 export function useChannels() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.channels, queryFn: () => api.listChannels(), staleTime: 60_000 });
+  return useAuthQuery(channelsOptions(api));
 }
 
 export function useChannelState(channel: string) {
