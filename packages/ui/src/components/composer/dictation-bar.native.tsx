@@ -49,7 +49,7 @@ export function DictationBar({ dictation: d }: { dictation: ComposerDictation })
             <View className="pl-1.5">
               <Icon as={d.icon === "alert" ? TriangleAlert : Mic} size={16} />
             </View>
-            <Text className="flex-1 text-sm text-foreground">{d.text}</Text>
+            <Text className="flex-1 py-2 text-sm text-foreground">{d.text}</Text>
             {d.action ? (
               <Button size="sm" variant="outline" onPress={d.action.onAction}>
                 <Text className="text-sm text-foreground">{d.action.label}</Text>

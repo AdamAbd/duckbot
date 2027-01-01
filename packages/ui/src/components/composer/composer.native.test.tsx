@@ -419,3 +419,20 @@ it("shows microphone startup before the recorder responds and ignores a second t
   });
   expect(start).toHaveBeenCalledOnce();
 });
+
+it("keeps space above and below a microphone warning that wraps", () => {
+  const text = "The microphone stopped. The recording is kept.";
+  render(
+    <Composer
+      onSubmit={vi.fn()}
+      dictation={{
+        state: "line",
+        icon: "alert",
+        text,
+        onCancel: vi.fn(),
+        action: { label: "Try again", onAction: vi.fn() },
+      }}
+    />,
+  );
+  expect(screen.getByText(text).className).toContain("py-2");
+});
