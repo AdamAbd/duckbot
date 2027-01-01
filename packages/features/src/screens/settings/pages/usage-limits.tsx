@@ -130,6 +130,7 @@ function WarnMe() {
       title,
       actions: (
         <FilterSelect
+          compact
           label={title}
           options={LEVELS}
           value={shown === null ? "off" : String(shown)}

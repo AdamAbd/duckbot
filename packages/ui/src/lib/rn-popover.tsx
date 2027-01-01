@@ -79,6 +79,7 @@ export function AnchorTrigger({
   mode = "toggle",
   disabled,
   hitSlop,
+  accessibilityLabel,
 }: BoxProps & { mode?: "toggle" | "long-press"; disabled?: boolean; hitSlop?: PressableProps["hitSlop"] }) {
   const { open, setOpen, triggerRef } = useAnchor();
   const toggle = () => setOpen(!open);
@@ -104,6 +105,8 @@ export function AnchorTrigger({
       ref={triggerRef}
       collapsable={false}
       disabled={disabled}
+      role={typeof accessibilityLabel === "string" ? "button" : undefined}
+      accessibilityLabel={typeof accessibilityLabel === "string" ? accessibilityLabel : undefined}
       hitSlop={hitSlop}
       className={className}
       onPress={mode === "toggle" ? toggle : undefined}

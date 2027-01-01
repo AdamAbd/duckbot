@@ -75,6 +75,8 @@ export interface FilterOption {
 
 /** Select-trigger filter with a 200 px menu (Bot filter, Type filter). */
 export interface FilterSelectProps {
+  /** Compact numeric menus on a phone. */
+  compact?: boolean;
   options: FilterOption[];
   value: string;
   onValueChange?: (value: string) => void;

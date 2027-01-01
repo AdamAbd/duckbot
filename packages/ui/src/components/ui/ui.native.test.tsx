@@ -164,3 +164,27 @@ describe("native ui fixes (device sweep)", () => {
     expect(panel.contains(screen.getByText("Chat"))).toBe(false);
   });
 });
+
+it("marks the current menu option and gives the trigger its setting name", async () => {
+  render(
+    <Select defaultValue="20">
+      <SelectTrigger aria-label="Weekly limit">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="20">20% left</SelectItem>
+        <SelectItem value="10">10% left</SelectItem>
+      </SelectContent>
+    </Select>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Weekly limit" }));
+  const current = await screen.findByRole("option", { name: "20% left", selected: true });
+  expect(current.className).toContain("bg-track");
+  expect(current.className).toContain("min-h-12");
+});
+
+it("keeps the empty state description two dp below its title", async () => {
+  const { InlineEmpty } = await import("../page/inline-empty.native");
+  render(<InlineEmpty title="No runs yet" description="Runs from the last 7 days show here." />);
+  expect(screen.getByText("No runs yet").parentElement!.className).toContain("gap-0.5");
+});
