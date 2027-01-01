@@ -21,6 +21,9 @@ export interface ActionDialogProps {
   /** Called with `false` for `Cancel`, ×, Escape, Back and a press outside. */
   onOpenChange: (open: boolean) => void;
   title: string;
+  /** Navigation controls for a drawer with more than one page. */
+  onBack?: (() => void) | undefined;
+  onClose?: (() => void) | undefined;
   /** More space for a summary with several rows. */
   wide?: boolean;
   /** A logo before the title. */

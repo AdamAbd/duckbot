@@ -1,5 +1,6 @@
+import { useContext, useRef } from "react";
 import { View } from "react-native";
-import { ModalRoot, ModalSurface, ModalToggle, type ModalRootProps } from "../../lib/rn-modal";
+import { ModalContext, ModalRoot, ModalSurface, ModalToggle, type ModalRootProps } from "../../lib/rn-modal";
 import { createBox, createText, textChildren, type BoxProps } from "../../lib/rn";
 
 /** Bottom drawer (vaul on web): grabber, rounded top, slides up. */
@@ -19,9 +20,25 @@ function DrawerOverlay() {
   return null;
 }
 function DrawerContent({ className, children, dismissable = true }: BoxProps & { dismissable?: boolean }) {
+  const { setOpen } = useContext(ModalContext);
+  // Keep the gesture on the handle so that it cannot intercept a scroll in the body.
+  const start = useRef({ x: 0, y: 0 });
   return (
     <ModalSurface placement="bottom" dismissable={dismissable} className={className}>
-      <View className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-border" />
+      <View
+        className="-mb-3 h-6 shrink-0 items-center pt-2"
+        onStartShouldSetResponder={() => dismissable}
+        onResponderGrant={({ nativeEvent }) => {
+          start.current = { x: nativeEvent.pageX, y: nativeEvent.pageY };
+        }}
+        onResponderRelease={({ nativeEvent }) => {
+          const dy = nativeEvent.pageY - start.current.y;
+          const dx = nativeEvent.pageX - start.current.x;
+          if (dismissable && dy >= 48 && dy > Math.abs(dx)) setOpen(false);
+        }}
+      >
+        <View className="h-1 w-9 rounded-full bg-border" />
+      </View>
       {textChildren(children)}
     </ModalSurface>
   );
