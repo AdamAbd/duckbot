@@ -71,4 +71,6 @@ it("keeps the warning under the title beside a Bot avatar", () => {
   const title = screen.getByRole("heading", { name: "Delete Bot?" });
   expect(title.parentElement).toBe(screen.getByText("You can't undo this.").parentElement);
   expect(title.parentElement?.contains(screen.getByText("Bot"))).toBe(false);
+  expect(title.parentElement?.parentElement?.classList.contains("gap-3")).toBe(true);
+  expect(title.parentElement?.classList.contains("gap-1")).toBe(false);
 });

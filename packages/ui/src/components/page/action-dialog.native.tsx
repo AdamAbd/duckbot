@@ -56,7 +56,7 @@ export function ActionDialog({
       }
     >
       {illustration ? <View className="mb-3 w-full">{illustration}</View> : null}
-      <View className="w-full flex-row items-center gap-2">
+      <View className={media ? "w-full flex-row items-center gap-3" : "w-full flex-row items-center gap-2"}>
         {onBack ? (
           <Button size="icon-lg" variant="outline" aria-label="Back" onPress={onBack}>
             <Icon as={ChevronLeft} />
@@ -64,7 +64,7 @@ export function ActionDialog({
         ) : null}
         {media}
         {media ? (
-          <View className="min-w-0 flex-1 gap-1">
+          <View className="min-w-0 flex-1">
             {heading}
             {detail}
           </View>
