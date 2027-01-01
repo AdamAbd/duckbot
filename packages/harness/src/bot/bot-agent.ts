@@ -260,8 +260,9 @@ type ApprovalAnswer = Pick<ResolveApprovalInput, "editedArgs" | "choice" | "acco
  * - Approvals: interrupts become `ApprovalStore` rows; the run continues once all are answered.
  */
 
-// At most 512 KiB of UTF-16 frame text per Turn, plus the array and string headers.
-const MAX_REPLAY_UNITS = 256 * 1024;
+// At most 4 MiB of UTF-16 frame text per Turn, plus the array and string headers. This holds
+// about 12,000 short parts: a long answer must still replay. A Durable Object has 128 MB.
+const MAX_REPLAY_UNITS = 2 * 1024 * 1024;
 
 interface ActiveTurn {
   chatStart?: number;

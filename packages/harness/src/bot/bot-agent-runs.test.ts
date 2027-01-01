@@ -5739,7 +5739,7 @@ describe("Live text (#439)", () => {
     t.chat.models = [{ adapter, vendor: "openai", modelId: "fake" }];
     const broadcast = vi.spyOn(bot as unknown as { broadcast(m: string): void }, "broadcast");
     send(bot, "run_1", "main", "Hello");
-    await vi.waitFor(() => expect(ready).toBe(true));
+    await vi.waitFor(() => expect(ready).toBe(true), 10_000);
     const live = () => broadcast.mock.calls.map(([m]) => m).filter((m) => m.includes("duckbot.run-chunk"));
     return { ...t, bot, resume, live };
   }
@@ -5752,8 +5752,16 @@ describe("Live text (#439)", () => {
     return frames.filter((m) => m.includes("duckbot.run-chunk"));
   }
 
+  it("replays all parts of a long answer", async () => {
+    const t = await paused("word".repeat(5000));
+    expect(await sync(t.bot)).toHaveLength(t.live().length);
+    expect(t.live().length).toBeGreaterThan(5000);
+    t.resume();
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"), 5000);
+  });
+
   it("discards an oversized replay without restarting the sequence or losing the saved reply", async () => {
-    const text = "word".repeat(1600);
+    const text = "word".repeat(14_000);
     const t = await paused(text);
     const frames = await sync(t.bot);
     const before = t.live().length;

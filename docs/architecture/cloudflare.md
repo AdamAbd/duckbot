@@ -119,7 +119,8 @@ Mandatory DO rules:
 
 `BotAgent` keeps redacted WebSocket frames in the active Turn during `keepAliveWhile()`.
 It sends and buffers each frame synchronously. Replay also runs synchronously.
-Each Turn can keep 262,144 UTF-16 code units of frame text, at most 512 KiB before object overhead.
+Each Turn can keep 2,097,152 UTF-16 code units of frame text, at most 4 MiB before object overhead.
+This holds about 12,000 short parts.
 Above this limit, the Bot discards the entire buffer and continues the sequence.
 The [chat Surface](chat.md) reads saved messages when it connects and when the reply changes.
 
