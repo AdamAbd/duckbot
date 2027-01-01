@@ -27,7 +27,7 @@ import {
  * `DesktopRelay` DO: one per User (`idFromName(userId)`), the Bridge between `BotAgent` and the
  * Desktop daemons of that User (docs/architecture/bridge-protocol.md). Daemon sockets use the
  * hibernation API; heartbeat pings are answered by the runtime auto-response without waking
- * the DO. Only `BotAgent` and the Worker (Pairing, list, unpair) call its RPC methods.
+ * the DO. The Worker, `UserHub` and `BotAgent` call its RPC methods.
  */
 export class DesktopRelay extends DurableObject<HarnessEnv> {
   private readonly core: RelayCore;

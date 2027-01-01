@@ -33,6 +33,7 @@ let server: {
   switchFails: boolean;
   quietNow: boolean;
   tests?: string[];
+  afterRead?: (hint: () => void) => Promise<void>;
 };
 let values: Map<string, string>;
 
@@ -83,12 +84,14 @@ async function openWindow(kind: Platform["kind"] = "desktop", live?: boolean) {
   const notify = vi.fn(async (_input: Parameters<Platform["notify"]>[0]) => undefined);
   const listDesk = vi.fn(async () => {
     if (server.offline) throw new Error("offline");
-    return {
+    const view = {
       live,
       needsYou: server.items.filter((i) => i.state === "open"),
       doneWhileAway: server.items.filter((i) => i.state !== "open"),
       ...(server.tests ? { tests: server.tests } : {}),
     };
+    await server.afterRead?.(hint);
+    return view;
   });
   const client = fakeClient({
     me: async () => ({ user: USER, bots: [BOT] }),
@@ -324,4 +327,29 @@ it("keeps polling until the server confirms the connection", async () => {
   server.items = [item("fallback")];
   await check();
   expect(app.ids()).toEqual(["fallback"]);
+});
+
+it("checks again when a live item arrives during the first Desk read", async () => {
+  server.afterRead = async (hint) => {
+    delete server.afterRead;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    server.items = [item("during", { createdAt: new Date().toISOString() })];
+    hint();
+  };
+  const app = await openWindow("desktop", true);
+  await wait(500);
+  expect(app.ids()).toEqual(["during"]);
+});
+
+it("tries a failed settings read again on a live Desktop", async () => {
+  const app = await openWindow("desktop", true);
+  server.failures = 1;
+  server.items = [item("retry")];
+  act(app.hint);
+  await wait(100);
+  expect(app.ids()).toEqual([]);
+  await check();
+  expect(app.ids()).toEqual(["retry"]);
+  await check();
+  expect(app.listDesk).toHaveBeenCalledTimes(3);
 });

@@ -308,19 +308,21 @@ describe("M3 Bridge: Pairing and device auth", () => {
   it("sends only an ID and kind to both live Desktops of this User", async () => {
     const owner = setup();
     const other = setup();
-    async function subscribe(t: typeof owner) {
+    async function subscribe(t: typeof owner, session: string) {
       const d = new FakeDaemon({});
       daemons.push(d);
       await t.pair(d);
       const socket = await t.connect(d);
       const key = socket.attachment()!.deskConnection!;
       expect(key).toBeTruthy();
-      expect(t.relay.watchDesk(key, "session")).toBe(true);
+      expect(t.relay.watchDesk(key, session)).toBe(true);
+      if (t === owner) expect(other.relay.watchDesk(key, session)).toBe(false);
       return vi.spyOn(socket, "send");
     }
-    const a = await subscribe(owner);
-    const b = await subscribe(owner);
-    const c = await subscribe(other);
+    const a = await subscribe(owner, "a");
+    const b = await subscribe(owner, "b");
+    const c = await subscribe(other, "c");
+    expect(owner.relay.deskSessions().sort()).toEqual(["a", "b"]);
     owner.relay.sendDesk("desk_1", "approval");
     for (const send of [a, b]) {
       expect(JSON.parse(send.mock.calls.at(-1)![0])).toEqual({
@@ -331,6 +333,8 @@ describe("M3 Bridge: Pairing and device auth", () => {
       });
     }
     expect(c).not.toHaveBeenCalled();
+    owner.silentFor(120_000);
+    expect(owner.relay.deskSessions()).toEqual([]);
   });
 
   it.each(["linux", "windows", "macos"] as const)(

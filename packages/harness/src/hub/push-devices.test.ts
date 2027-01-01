@@ -285,7 +285,7 @@ async function devices(choice: keyof typeof NOTIFICATION_CHOICES) {
     for (let i = 0; i < w.state.work.length; i++) await w.state.work[i];
     return { item, android: sent.payloads, web: sent.web, toasts: sent.toasts };
   };
-  return Object.assign(put, { hub: w.hub, restart: w.restart, state: w.state });
+  return Object.assign(put, { hub: w.hub, relay: w.relay, restart: w.restart, state: w.state });
 }
 
 it.each([

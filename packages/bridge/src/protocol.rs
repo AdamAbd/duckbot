@@ -617,6 +617,8 @@ mod tests {
         assert_eq!(ok, RelayFrame::Ok { desktop_id: "dsk_x".into(), desk_connection: None, heartbeat_ms: 30000, max_frame_bytes: 262144 });
         let cmd = parse_relay_frame(r#"{"v":1,"kind":"command","id":"c1","name":"agents.detect","payload":{},"deadlineMs":10000}"#, 1).unwrap();
         assert!(matches!(cmd, RelayFrame::Command { ref name, deadline_ms: Some(10000), .. } if name == "agents.detect"));
+        let live = r#"{"v":2,"kind":"hello.ok","desktopId":"dsk_x","deskConnection":"connection"}"#;
+        assert!(matches!(parse_relay_frame(live, 2), Ok(RelayFrame::Ok { desk_connection: Some(key), .. }) if key == "connection"));
         let desk = r#"{"v":2,"kind":"desk","deskItemId":"desk_1","itemKind":"approval"}"#;
         assert_eq!(parse_relay_frame(desk, 2), Ok(RelayFrame::Desk));
         assert_eq!(parse_relay_frame(r#"{"v":1,"kind":"pong"}"#, 1).unwrap(), RelayFrame::Pong);

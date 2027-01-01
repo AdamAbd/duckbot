@@ -1075,8 +1075,10 @@ const DESK_REFRESH_MS = 10_000;
 /** The first check binds the signed-in session. Only a confirmed connection can stop the fallback. */
 export function useDesktopDesk(connection: string | null | undefined, online: boolean) {
   const api = useApiClient();
-  return useAuthQuery({
-    queryKey: [...queryKeys.desk(), "alerts", connection],
+  const qc = useQueryClient();
+  const queryKey = [...queryKeys.desk(), "alerts", connection];
+  const { data, dataUpdatedAt } = useAuthQuery({
+    queryKey,
     enabled: connection !== undefined,
     queryFn: () => api.listDesk({ desktop: "1", ...(online && connection ? { deskConnection: connection } : {}) }),
     refetchInterval: ({ state }) =>
@@ -1084,6 +1086,7 @@ export function useDesktopDesk(connection: string | null | undefined, online: bo
     refetchIntervalInBackground: true,
     refetchOnWindowFocus: false,
   });
+  return { data, dataUpdatedAt, refresh: () => refreshLive(qc, { queryKey }) };
 }
 
 export function useDesk(filter: { bot?: string; type?: string } = {}, { live = false }: { live?: boolean } = {}) {

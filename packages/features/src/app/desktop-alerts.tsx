@@ -1,5 +1,5 @@
 import { useApiClient, useDesktopDesk, useMe, usePlatform, type BridgeStatus } from "@duckbot/data";
-import { TEST_NOTIFICATION, desktopAlert, type DeskItem } from "@duckbot/domain";
+import { DESKTOP_CHECK_MS, TEST_NOTIFICATION, desktopAlert, type DeskItem } from "@duckbot/domain";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useFeaturesConfig } from "./config";
 import { syncDesktop } from "./device-switch";
@@ -34,10 +34,14 @@ function DeskWatcher() {
   const { bridge } = platform;
   const [connection, setConnection] = useState<string | null | undefined>(bridge?.onDesk ? undefined : null);
   const [online, setOnline] = useState(false);
-  const { data, dataUpdatedAt, refetch } = useDesktopDesk(connection, online);
-  const refresh = useEffectEvent(() => {
-    void refetch();
-  });
+  const { data, dataUpdatedAt, refresh: refreshDesk } = useDesktopDesk(connection, online);
+  const refresh = useEffectEvent(refreshDesk);
+  const [retry, setRetry] = useState(false);
+  useEffect(() => {
+    if (!retry || !data?.live || !online) return;
+    const timer = setTimeout(() => refresh(), DESKTOP_CHECK_MS);
+    return () => clearTimeout(timer);
+  }, [retry, data?.live, online]);
 
   useEffect(() => {
     if (!bridge?.onDesk) return;
@@ -104,6 +108,7 @@ function DeskWatcher() {
 
   const check = useEffectEvent(() => {
     if (!data) return;
+    setRetry(false);
     const all = [...data.needsYou, ...data.doneWhileAway];
     // The User saw these in the open chat or Channel. A later reply in the same Thread can still give an alert.
     const items = all.filter((i) => !i.meta["quiet"]);
@@ -120,7 +125,10 @@ function DeskWatcher() {
     if (added.length === 0) return;
     for (const { id } of added) ids.add(id);
     // Without the choice of the User and the switch, there is no alert. The next check tries again.
-    void alert(added).catch(() => added.forEach(({ id }) => ids.delete(id)));
+    void alert(added).catch(() => {
+      added.forEach(({ id }) => ids.delete(id));
+      setRetry(true);
+    });
   });
   const tests = data?.tests?.join();
   // `Send a test` from each device. The server knows that this Desktop is on, and it sends a test in the quiet hours too.
