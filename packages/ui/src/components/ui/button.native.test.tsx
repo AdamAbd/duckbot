@@ -94,3 +94,8 @@ it("fades a still Loading icon when the User reduces motion", async () => {
     timing.mockRestore();
   }
 });
+
+it("allows small buttons to grow for large Android text", () => {
+  render(<Button size="sm">Send a test</Button>);
+  expect(screen.getByRole("button").className).toContain("min-h-7");
+});

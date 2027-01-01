@@ -1,6 +1,6 @@
 import * as RadioGroupPrimitive from "@rn-primitives/radio-group";
 import { Check } from "lucide-react-native";
-import { View } from "react-native";
+import { View, useWindowDimensions } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import type { PicturePickerProps } from "./picture-picker.types";
 
@@ -13,12 +13,15 @@ export function PicturePicker<V extends string>({
   pictureClass,
   renderPicture,
 }: PicturePickerProps<V> & { insetSelection?: boolean }) {
+  const { width, fontScale } = useWindowDimensions();
+  // Reserve one line for Everything at the system text size.
+  const stacked = insetSelection && width - 48 < options.length * 72 * fontScale;
   return (
     <RadioGroupPrimitive.Root
       aria-label={label}
       value={value}
       onValueChange={(next) => onValueChange(next as V)}
-      className={cn("w-full flex-row", insetSelection ? "gap-2" : "gap-3")}
+      className={cn("w-full", stacked ? "flex-col" : "flex-row", insetSelection ? "gap-2" : "gap-3")}
     >
       {options.map((o) => {
         const on = o.value === value;
@@ -27,10 +30,14 @@ export function PicturePicker<V extends string>({
             key={o.value}
             value={o.value}
             accessibilityLabel={o.label}
-            className={cn("min-w-0 flex-1 active:opacity-80", insetSelection ? "gap-2.5" : "gap-2")}
+            className={cn(
+              "min-w-0 active:opacity-80",
+              stacked ? "flex-row items-center" : "flex-1",
+              insetSelection ? "gap-2.5" : "gap-2",
+            )}
           >
             {insetSelection ? (
-              <View className={cn("overflow-hidden rounded-[16px]", pictureClass)}>
+              <View className={cn("overflow-hidden rounded-[16px]", stacked && "w-28", pictureClass)}>
                 {renderPicture(o.value)}
                 {on ? (
                   <View
@@ -46,7 +53,7 @@ export function PicturePicker<V extends string>({
                 </View>
               </View>
             )}
-            <View className="flex-row flex-wrap items-center justify-center gap-x-1.5">
+            <View className={cn("flex-row flex-wrap items-center justify-center gap-x-1.5", stacked && "shrink")}>
               <Text
                 className={cn(
                   "shrink text-center",
