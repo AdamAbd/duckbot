@@ -153,7 +153,7 @@ it("has its own state without Skills and after a failed load", async () => {
 it("shows what the Skill can do, its files, Bots, source, version and date", async () => {
   const href = open();
   expect(await screen.findByText("1.2, commit 4f2c9a1")).toBeTruthy();
-  for (const text of ["Read", "Run code", "scripts/collect.py", "github.com/acme/skills/weekly-report"])
+  for (const text of ["Read", "Run code", "scripts", "collect.py", "github.com/acme/skills/weekly-report"])
     expect(screen.getByText(text)).toBeTruthy();
   expect(
     screen.getByText("Can run a script on a Computer even without a slash command. Your Policy controls Approval."),
@@ -171,13 +171,15 @@ it("shows a file only as text", async () => {
     readSkillFile: async (_slug: string, path: string) =>
       path === "SKILL.md" ? { path, content: MANIFEST, truncated: true } : { path, content: null, truncated: false },
   });
-  expect((await screen.findByRole("button", { name: /SKILL.md/ })).getAttribute("aria-expanded")).toBe("true");
+  expect((await screen.findByRole("button", { name: /SKILL.md/ })).getAttribute("aria-pressed")).toBe("true");
   const text = await screen.findByText(/onerror=alert/);
   expect(text.textContent).toBe(MANIFEST);
   expect(text.children).toHaveLength(0);
   expect(screen.getByText("This file is long. Only its first part shows.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /collect\.py/ }));
   expect(await screen.findByText("This file is not text.")).toBeTruthy();
+  expect(screen.queryByText(/onerror=alert/)).toBeNull();
+  expect(screen.getByRole("button", { name: /collect\.py/ }).getAttribute("aria-pressed")).toBe("true");
 });
 
 it("starts one chat with one of three prompts", async () => {
@@ -335,7 +337,7 @@ it("keeps the link after an empty repository and reviews the exact folder in the
 
 it("clears the repository choices when the User edits the search field", async () => {
   open({ listRepositorySkills: async () => ({ repo: "acme/skills", commitSha: NEW, paths: ["demo"] }) }, "");
-  const name = "Search Skills or paste a GitHub link";
+  const name = "Search skills, or paste a GitHub link";
   const search = await screen.findByRole("searchbox", { name });
   fireEvent.change(search, { target: { value: "github.com/acme/skills" } });
   fireEvent.click(await screen.findByRole("button", { name: "Find Skills" }));
@@ -431,13 +433,13 @@ it("browses topics, searches locally and opens the fixed version before installa
   open({ call, reviewSkill, installSkill }, "");
   fireEvent.click(await screen.findByText("All topics"));
   expect(await screen.findByText("Databases")).toBeTruthy();
-  expect(screen.queryByRole("searchbox", { name: /Search Skills/ })).toBeNull();
+  expect(screen.queryByRole("searchbox", { name: /Search skills/i })).toBeNull();
   fireEvent.click(screen.getByText("Writing"));
   expect(await screen.findByText("Meeting notes")).toBeTruthy();
-  expect(screen.queryByRole("searchbox", { name: /Search Skills/ })).toBeNull();
+  expect(screen.queryByRole("searchbox", { name: /Search skills/i })).toBeNull();
   expect(screen.queryByText("Add")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
-  const search = await screen.findByRole("searchbox", { name: "Search Skills or paste a GitHub link" });
+  const search = await screen.findByRole("searchbox", { name: "Search skills, or paste a GitHub link" });
   fireEvent.change(search, { target: { value: "key PDF" } });
   fireEvent.click(await screen.findByRole("button", { name: "Add Summarize PDF" }));
   await screen.findByTestId("skill-review");
@@ -578,7 +580,7 @@ it("opens installed details when the Catalog cannot load", async () => {
     },
   });
   await screen.findByText("1.2, commit 4f2c9a1");
-  expect(screen.getByText("scripts/collect.py")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "scripts/collect.py" })).toBeTruthy();
   expect(screen.queryByText(/installs ·|GitHub stars|Can't load Skills/)).toBeNull();
 });
 
@@ -615,7 +617,7 @@ it("opens a direct GitHub folder link without a repository selection", async () 
   const listRepositorySkills = vi.fn();
   const reviewSkill = vi.fn(async () => REVIEW);
   open({ listRepositorySkills, reviewSkill }, "");
-  fireEvent.change(await screen.findByRole("searchbox", { name: /Search Skills/ }), {
+  fireEvent.change(await screen.findByRole("searchbox", { name: /Search skills/i }), {
     target: { value: "https://github.com/acme/skills/tree/main/weekly-report" },
   });
   fireEvent.click(await screen.findByRole("button", { name: "Review" }));
@@ -635,7 +637,7 @@ it("shows progress until the catalog returns and lists the rank, publisher and i
     finish = () => resolve([ENTRY]);
   });
   open({ call: () => catalog, listSkills: async () => [] }, "");
-  await screen.findByRole("searchbox", { name: /Search Skills/ });
+  await screen.findByRole("searchbox", { name: /Search skills/i });
   await screen.findByRole("progressbar", { name: "Loading" });
   finish();
   await screen.findByRole("button", { name: "Add Summarize PDF" });
@@ -698,11 +700,17 @@ it("distinguishes installed, catalog and unlisted folders at the repository comm
     },
     "",
   );
-  const search = await screen.findByRole("searchbox", { name: /Search Skills/ });
+  const search = await screen.findByRole("searchbox", { name: /Search skills/i });
   fireEvent.change(search, { target: { value: "github.com/acme/skills" } });
   fireEvent.click(await screen.findByRole("button", { name: "Find Skills" }));
   expect(await screen.findByText("Installed")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Review summary" }).textContent).toBe("Add");
   expect(screen.getByText("300")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Review other" }).textContent).toBe("Review");
+});
+
+it("returns to the catalog when the installed list is empty", async () => {
+  const href = open({ listSkills: async () => [] }, "&show=installed");
+  fireEvent.click(await screen.findByRole("button", { name: "See Skills" }));
+  expect(href.current).toBe("/tasks?settings=skills");
 });

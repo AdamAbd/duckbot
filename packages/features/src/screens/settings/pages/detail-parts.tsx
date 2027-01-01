@@ -1,18 +1,6 @@
 import { useBots, useSettingsOfBots } from "@duckbot/data";
 import type { Bot, BotSettings } from "@duckbot/domain";
-import {
-  Box,
-  ExampleBackdrop,
-  Button,
-  PLATFORM,
-  DuckAvatar,
-  Icon,
-  InlineEmpty,
-  ListCard,
-  ListRow,
-  ListSection,
-  Text,
-} from "@duckbot/ui";
+import { Box, ExampleBackdrop, Button, PLATFORM, DuckAvatar, Icon, InlineEmpty, ListSection, Text } from "@duckbot/ui";
 import { ArrowRight } from "lucide-react";
 import { useRef } from "react";
 import { botCharacter } from "../../bots/contacts";
@@ -75,49 +63,39 @@ export function usePromptChat(used: BotsWith): PromptChat {
  */
 export function Prompts({ prompts, chat }: { prompts: readonly string[]; chat: PromptChat }) {
   if (!chat.bot && !chat.isPending) return null;
-  if ((PLATFORM as string) === "native") {
-    return (
-      <Box className="relative flex-col gap-2.5 overflow-hidden rounded-surface p-4">
-        <ExampleBackdrop kind="skill" />
-        {prompts.map((prompt) => (
-          <Button
-            key={prompt}
-            variant="ghost"
-            className="h-auto min-h-13 justify-between gap-3 rounded-xl bg-card py-3 pr-3 pl-4"
-            aria-label={prompt}
-            disabled={!chat.bot}
-            onClick={() => chat.openChat(prompt)}
-          >
-            <Text className="min-w-0 flex-1 font-medium">
-              {prompt.startsWith("/") && prompt.includes(" ") ? (
-                <>
-                  {prompt.slice(0, prompt.indexOf(" "))}
-                  <Text className="font-normal">{prompt.slice(prompt.indexOf(" "))}</Text>
-                </>
-              ) : (
-                prompt
-              )}
-            </Text>
-            <Box className="size-7 items-center justify-center rounded-full bg-track">
-              <Icon as={ArrowRight} className="size-4" />
-            </Box>
-          </Button>
-        ))}
-      </Box>
-    );
-  }
   return (
-    <Box className="rounded-surface bg-muted p-4">
-      <ListCard>
-        {prompts.map((prompt) => (
-          <ListRow
-            key={prompt}
-            title={prompt}
-            value={<Icon as={ArrowRight} />}
-            onSelect={chat.bot ? () => chat.openChat(prompt) : undefined}
-          />
-        ))}
-      </ListCard>
+    <Box className="relative isolate flex flex-col gap-2.5 overflow-hidden rounded-surface p-4 md:px-8 md:py-7">
+      <ExampleBackdrop kind="skill" />
+      {prompts.map((prompt) => (
+        <Button
+          key={prompt}
+          variant="ghost"
+          className={
+            (PLATFORM as string) === "native"
+              ? "h-auto min-h-13 justify-between gap-3 rounded-xl bg-card py-3 pr-3 pl-4"
+              : "h-auto! min-h-13 justify-between gap-3 rounded-xl bg-card py-3 pr-3 pl-4 text-left whitespace-normal"
+          }
+          aria-label={prompt}
+          disabled={!chat.bot}
+          onClick={() => chat.openChat(prompt)}
+        >
+          <Text as="span" className="min-w-0 flex-1 font-medium">
+            {prompt.startsWith("/") && prompt.includes(" ") ? (
+              <>
+                {prompt.slice(0, prompt.indexOf(" "))}
+                <Text as="span" className="font-normal">
+                  {prompt.slice(prompt.indexOf(" "))}
+                </Text>
+              </>
+            ) : (
+              prompt
+            )}
+          </Text>
+          <Box className="flex size-7 shrink-0 items-center justify-center rounded-full bg-track">
+            <Icon as={ArrowRight} className="size-4" />
+          </Box>
+        </Button>
+      ))}
     </Box>
   );
 }

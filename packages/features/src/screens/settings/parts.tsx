@@ -238,7 +238,9 @@ export function MaskedField({
         ) : null}
         <InputGroupInput
           key={masked.generation}
-          className={(PLATFORM as string) === "web" ? "text-foreground" : undefined}
+          className={
+            (PLATFORM as string) === "web" ? (keyIcon ? "text-sm! text-foreground" : "text-foreground") : undefined
+          }
           id={id}
           type="password"
           autoComplete={autoComplete}

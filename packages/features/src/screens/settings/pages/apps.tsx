@@ -111,7 +111,20 @@ export function AppsPage({
   const catalog = apps.data?.catalog ?? [];
   const connections = new Map(apps.data?.connections.map((c) => [c.toolkit, c]));
   useConnectedButton(apps.data?.connections ?? [], mcp.data, onOpenConnected);
-  if (failedToLoad(apps)) return <NotLoaded onRetry={() => apps.refetch()} />;
+  if (failedToLoad(apps)) {
+    const error = <NotLoaded onRetry={() => apps.refetch()} />;
+    if ((PLATFORM as string) === "native") return error;
+    return (
+      <Catalog
+        search={q}
+        onSearchChange={onQueryChange}
+        searchLabel="Search Apps"
+        add={{ label: "Add custom MCP", onAction: onAddCustom }}
+      >
+        {error}
+      </Catalog>
+    );
+  }
 
   // An App can have both: Composio, and the MCP server of its vendor.
   const statusOf = (toolkit: string) => {

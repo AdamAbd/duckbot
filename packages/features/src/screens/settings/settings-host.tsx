@@ -116,9 +116,13 @@ function OpenSettings({
   const { logOut, question } = useLogOut(signedOut);
   const place = useMemo(settingsParamNames, []);
   const detailTitle = tab.id === "models" && (platform === "web" ? page.when?.["agent"] : page.when?.["provider"]);
-  const mcpPage = platform === "mobile" && tab.id === "apps" && (page.when?.["mcp"] || page.when?.["add"] === "mcp");
-  const appDetail = platform === "mobile" && tab.id === "apps" && page.when?.["app"];
-  const largeTitle = platform === "web" && (tab.id === "account" || tab.id === "general");
+  const mcpPage =
+    (platform === "mobile" || platform === "web") &&
+    tab.id === "apps" &&
+    (page.when?.["mcp"] || page.when?.["add"] === "mcp");
+  const appDetail = (platform === "mobile" || platform === "web") && tab.id === "apps" && page.when?.["app"];
+  const largeTitle =
+    platform === "web" && (tab.id === "account" || tab.id === "general" || tab.id === "apps" || tab.id === "vault");
   const bottomAction =
     (platform === "mobile" || (narrow && platform === "web")) && action?.narrowBottom ? action : null;
 
@@ -151,7 +155,10 @@ function OpenSettings({
         tab={tab.id}
         onTabChange={(id) => (id === "admin" ? nav.navigate("/admin") : open({}, { tab: id }))}
         title={
-          platform === "mobile" && tab.id === "apps" && page.fill && page.when?.["show"] === "connected"
+          (platform === "mobile" || platform === "web") &&
+          tab.id === "apps" &&
+          page.fill &&
+          page.when?.["show"] === "connected"
             ? "Connected apps"
             : text(page.title, params)
         }

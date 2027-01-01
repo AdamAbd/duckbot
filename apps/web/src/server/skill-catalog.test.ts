@@ -186,6 +186,16 @@ it("switches every live Skill together and counts only catalog versions without 
     { installs: 500, counts: { added: 1, removed: 1, used: 1, runs: 1, failed: 1, counted: true } },
     { counts: { added: 0, removed: 0 } },
   ]);
+  expect(rows[0]).toMatchObject({
+    counts: { addedWeek: 1, removedWeek: 1, runsWeek: 1, failedWeek: 1, previousRuns: 0, previousFailed: 0 },
+  });
+  d1.exec("UPDATE admin_skill_events SET date=date('now','-7 days')");
+  expect((await adminSkills())[0]).toMatchObject({
+    counts: { addedWeek: 0, removedWeek: 0, used: 0, runsWeek: 0, failedWeek: 0, previousRuns: 1, previousFailed: 1 },
+  });
+  d1.exec("UPDATE admin_skill_events SET date=date('now','-14 days')");
+  expect((await adminSkills())[0]).toMatchObject({ counts: { previousRuns: 0, previousFailed: 0 } });
+  d1.exec("UPDATE admin_skill_events SET date=date('now')");
   const report = await adminAnalytics(env.DB, 7);
   expect(report.topSkills).toEqual([{ label: "First", count: 1 }]);
   const events = d1.prepare("SELECT catalog_id,action,digest FROM admin_skill_events").all();
