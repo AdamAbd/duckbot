@@ -30,7 +30,7 @@ const watch = (name: string, text: string) =>
         .filter((t) => t.startsWith("Echo: Sample ${name}."));
       const text = replies.at(-1);
       if (replies.length > 1 || (lengths.size && !text)) wrong ??= "Duplicate or missing reply";
-      if (!text) return;
+      if (!text) { window.__reply.wrong = wrong; return; }
       lengths.add(text.length);
       if (!full.startsWith(text)) wrong ??= text;
       window.__reply = { text, steps: lengths.size, wrong };
@@ -64,6 +64,8 @@ describe("a long reply in Chrome", { timeout: 240_000 }, () => {
   it("shows in many steps for a message from a second session", async () => {
     const text = sample("second", 80);
     openChat();
+    studio.browser.waitFor(`["/messages","/turns","/coding-runs","/approvals","/settings","/models"].every(end =>
+      performance.getEntriesByType("resource").some(e=>new URL(e.name).pathname.endsWith(end)))`);
     watch("second", text);
     await studio.send(BOT, text);
     const list = `document.querySelector('main [data-slot="message-scroller-viewport"]')`;

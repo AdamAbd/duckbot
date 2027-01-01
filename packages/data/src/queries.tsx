@@ -284,6 +284,7 @@ export function applyChatChange(qc: QueryClient, bot: string, event: DuckbotEven
   if (!change) return;
   const { previous, position, message, turn } = change;
   const removed = event.name === DUCKBOT_EVENTS.threadUpdated ? event.value.removed : undefined;
+  const savedTurnPosition = chatPosition(qc.getQueryData(queryKeys.turns(bot, threadId)));
 
   function update<T>(queryKey: QueryKey, patch: (rows: T[]) => T[]) {
     const query = qc.getQueryCache().find({ queryKey });
@@ -322,11 +323,11 @@ export function applyChatChange(qc: QueryClient, bot: string, event: DuckbotEven
     }
     return next.slice(-50);
   });
-  if (turn && turn.status !== "working") {
+  if (turn && turn.status !== "working" && (savedTurnPosition === undefined || savedTurnPosition < position)) {
     const tools = turn.steps.filter((s) => s.status === "done").map((s) => s.toolName);
     if (tools.some((name) => name && /^(create|update|claim|release)_task$/.test(name)))
       refreshLive(qc, { queryKey: queryKeys.allTasks });
-    if (tools.some((name) => name?.endsWith("_routine"))) {
+    if (tools.some((name) => name && /^(create|update|pause|resume|delete)_(routine|trigger)$/.test(name))) {
       refreshLive(qc, { queryKey: ["routines"] });
       refreshLive(qc, { queryKey: queryKeys.botRoutines(bot) });
     }

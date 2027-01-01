@@ -282,7 +282,11 @@ M8: `useEmailSettings({ enabled? })`, `useUpdateEmailSettings`. Theme: `useUpdat
 
 Platform (M8 Desktop): `NotificationInput.approval?: { deskItemId, bot }` asks for a native notification with Approve and Deny (macOS). `NotificationInput.deskItemId` is the item that a click opens. `Platform.onNotificationAction?(handler)` delivers `{ deskItemId, bot, action: "approve" | "deny" | "open" }`. The app calls `answerNotificationAction`, which resolves through `POST /api/bots/:bot/approvals/:id`; a second answer is `already-answered`.
 
-Live state: `useLiveState(store)`, `useActiveTurn(store, threadId)`, and `useLiveInvalidation` (refetches messages, turns, approvals, conversations, and Desk on `duckbot.*` events, and uses the values that an event has). Feed the store from `useChat({ onCustomEvent })`.
+Use `useLiveState(store)`, `useActiveTurn(store, threadId)`, and `useLiveInvalidation` for live data.
+Pass each parsed Bot event to `applyChatChange`.
+Each `change` has the previous position and the new position.
+The client updates messages and Turns by ID only when the previous position matches.
+It ignores older changes and loads each list with a gap again.
 
 ## Chat WebSocket
 
@@ -308,9 +312,9 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 | Event | Value |
 | --- | --- |
 | `duckbot.hello` | `{ activeTurns }`, once on connect. Send a `SyncFrame` for each. |
-| `duckbot.thread-updated` | `{ threadId, messageId, removed? }`. Refetch `listMessages`. After Retry or Edit, `removed` has the ids of the deleted replies and their Turns: hide them at once. |
+| `duckbot.thread-updated` | `{ threadId, messageId, removed?, change? }`. Use the saved message in `change`. Otherwise, load the messages again. After Retry or Edit, `removed` has the ids of the deleted replies and their Turns: hide them at once. |
 | `duckbot.reaction-updated` | `{ threadId, messageId, reactions }`. The Reactions of one message changed. Refetch `listMessages`. |
-| `duckbot.turn-status` | `{ runId, threadId, status, step, failedSteps, origin, problem?, ... }`. `status`: `working`, `waiting`, `done`, `stopped`, `failed`. `problem`: what the User must repair (a Model key, or the sign-in of an App), or `model_server` for a problem of the server. |
+| `duckbot.turn-status` | `{ runId, threadId, status, step, failedSteps, origin, problem?, change?, ... }`. The final change includes the stored Turn and its reply. `status`: `working`, `waiting`, `done`, `stopped`, `failed`. `problem`: what the User must repair (a Model key, or the sign-in of an App), or `model_server` for a problem of the server. |
 | `duckbot.work-step` | `{ threadId, step }`. One Worked Trace step (labels only, never thinking text). |
 | `duckbot.approval-updated` | `{ approvalId, status, runId }`. Show "Approved" only after this event. |
 | `duckbot.secret-requested` | `{ requestId, runId }`. Show the masked card. |
@@ -334,7 +338,7 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 | --- | --- |
 | `duckbot.group-updated` | `{ groupId }`. Refetch `groupState`. |
 | `duckbot.channel-updated` | `{ channelId, threadId }`. Refetch `channelState` and the open Thread. |
-| `duckbot.conversation-updated` | `{ kind, id, read? }`. Also on the chat socket. Refetch `listConversations`. With `read` (`readAt`, `unread`), only the read position changed: use these values and do not refetch. |
+| `duckbot.conversation-updated` | `{ kind, id, read?, summary? }`. Apply the redacted Bot summary or the read position. Load the list again if both are absent. |
 
 `RUN_ERROR` with `code: "model_key_missing"` means the User has no Main Model or Model BYOK Key.
 

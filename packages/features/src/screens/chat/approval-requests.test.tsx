@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   createApiClient,
+  useTasks,
   ApiClientProvider,
   PlatformProvider,
   createBrowserPlatform,
@@ -137,8 +138,14 @@ const approval = (runId: string) => ({
 
 const ringDay = () => localDayKey(Date.now(), USER.timezone);
 
-async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
+function TaskList() {
+  const tasks = useTasks();
+  return <output>{tasks.data?.map((task) => task.title).join(", ")}</output>;
+}
+
+async function openChat(kind: "mobile" | "web" | "desktop" = "web", showTasks = false) {
   const server = {
+    tasks: [] as object[],
     messages: [] as object[],
     turns: [] as object[],
     approvals: [] as object[],
@@ -152,13 +159,17 @@ async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
     baseUrl: "https://test",
     auth: { kind: "cookie" },
     fetch: async (input) =>
-      Response.json(String(input).includes("/messages") ? server.messages : server.turns, {
-        headers: { "x-duckbot-position": "0" },
-      }),
+      Response.json(
+        (input instanceof Request ? input.url : String(input)).includes("/messages") ? server.messages : server.turns,
+        {
+          headers: { "x-duckbot-position": "0" },
+        },
+      ),
   });
   const methods = fakeClient({
     me: async () => ({ user: USER, bots: [BOT] }),
     listBots: async () => [BOT],
+    listTasks: async () => server.tasks,
     listGroups: async () => [],
     listChannels: async () => [],
     listDelegations: async () => [],
@@ -222,6 +233,7 @@ async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
           <NavigationProvider value={{ ...nav, focused }}>
             <FeaturesRoot config={{ storage }}>
               <RegistryOutlet />
+              {showTasks ? <TaskList /> : null}
             </FeaturesRoot>
           </NavigationProvider>
         </PlatformProvider>
@@ -577,8 +589,29 @@ it("waits for a visible chat before it marks a saved answer as read", async () =
     expect(counted()).toEqual({});
     await act(async () => focusManager.setFocused(true));
     await settle();
-    expect(counted()).toEqual({ readConversation: 1 });
+    expect(counted()).toEqual({ me: 1, readConversation: 1 });
   } finally {
     await act(async () => focusManager.setFocused(undefined));
+  }
+});
+
+it("refreshes the saved Task list only after a successful Task change", async () => {
+  const { server, counted } = await openChat("web", true);
+  server.tasks = [{ id: "task_1", title: "Review the report" }];
+  for (const [previous, status] of ["error", "done"].entries()) {
+    const runId = "run_" + previous;
+    const step = {
+      id: "step_1",
+      runId,
+      kind: "tool",
+      toolName: "create_task",
+      label: "Create a Task",
+      status,
+      startedAt: at(1),
+    };
+    const done = turn(runId, "done", 1, { steps: [step] });
+    await push(event("turn-status", { ...done, change: { previous, position: previous + 1, turn: done } }));
+    expect(counted().listTasks ?? 0).toBe(status === "done" ? 1 : 0);
+    expect(!!screen.queryByText("Review the report")).toBe(status === "done");
   }
 });

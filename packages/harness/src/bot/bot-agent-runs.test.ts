@@ -4124,7 +4124,7 @@ describe("Attached files that the Bot cannot read in full", () => {
   });
 });
 
-it("sends contiguous changes and the stored reply to both chat connections", async () => {
+it("broadcasts contiguous changes and keeps the fields that older clients read", async () => {
   const t = setup();
   const bot = t.boot();
   const events: Array<{ name: string; value: { status?: string; change?: { previous: number; position: number } } }> =
@@ -4141,6 +4141,18 @@ it("sends contiguous changes and the stored reply to both chat connections", asy
     position = value.change.position;
   }
   expect(position).toBe(after.position);
+  // A client that ignores change must still see the same message IDs and terminal status.
+  expect(events.filter((e) => e.name === "duckbot.thread-updated").map((e) => e.value)).toMatchObject(
+    after.data.map((message) => ({ messageId: message.id, threadId: "main" })),
+  );
+  expect(events.filter((e) => e.name === "duckbot.turn-status").at(-1)?.value).toMatchObject({
+    threadId: "main",
+    runId: "run_1",
+    status: "done",
+    step: null,
+    failedSteps: 0,
+    origin: "user",
+  });
   expect(events.find((e) => e.name === "duckbot.turn-status" && e.value.status === "done")?.value.change).toMatchObject(
     {
       message: after.data.at(-1),

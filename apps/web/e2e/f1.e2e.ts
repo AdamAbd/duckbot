@@ -22,7 +22,7 @@ const password = "password-e2e-1234";
 
 let servers: Servers;
 let a: Browser;
-let b: Browser | null = null;
+let b: Browser;
 
 function shot(browser: Browser, name: string) {
   if (!SHOTS) return;
@@ -191,6 +191,14 @@ describe("F1 web app", () => {
   });
 
   it("steers while working (Waiting…)", () => {
+    b = openBrowser(`f1-b-${process.pid}`);
+    b.open(`${servers.webUrl}/sign-in`);
+    b.waitText("Sign in to Duck Bot", 60_000);
+    b.fill("input[type=email]", email);
+    b.fill("input[type=password]", password);
+    b.clickButton("Sign in");
+    b.waitFor(`location.pathname === "/chat/chief-of-staff"`, 30_000);
+    b.waitFor(`!!document.querySelector('[contenteditable="true"]')`);
     send(a, "/slowstep 10");
     a.waitFor(`!!document.querySelector('[aria-label="Add to this while it works"]')`);
     a.waitFor(`!!document.querySelector('button[aria-label="Stop"]')`);
@@ -203,7 +211,7 @@ describe("F1 web app", () => {
     a.waitText("also this", 30_000);
     a.waitFor(`!document.body.innerText.includes("Waiting…")`, 45_000);
     // The Bot reads the steer message inside the same turn (Echo: `Read: also this`).
-    a.waitText("Read: also this", 30_000);
+    for (const tab of [a, b]) tab.waitFor(`${countText("Read: also this")} > 0`, 30_000);
   });
 
   it("shows the actions beside a message on hover and focus, and copies it", () => {
@@ -374,15 +382,15 @@ describe("F1 web app", () => {
         `fetch("/api/bots/chief-of-staff/messages").then((r) => r.json()).then((m) => m.filter((x) => x.role === "assistant").at(-1)?.id ?? "")`,
       );
     const before = lastReplyId();
-    // Load the messages slowly, and keep the highest number of replies that the User saw at one time.
+    b.waitFor(`${countText("Echo: retry me")} === 1`);
+    // Both actions now use the saved messages from the socket. Count any extra reads.
     a.js(`(() => {
       const load = (window.__fetch = window.fetch);
-      window.__slowReads = 0;
+      window.__messageReads = 0;
       window.fetch = async (...args) => {
         const response = await load(...args);
         if (/\\/messages(\\?|$)/.test(args[0]?.url ?? String(args[0]))) {
-          window.__slowReads++;
-          await new Promise((done) => setTimeout(done, 1500));
+          window.__messageReads++;
         }
         return response;
       };
@@ -413,7 +421,9 @@ describe("F1 web app", () => {
     a.waitText("Echo: edited text", 30_000);
     a.waitFor(`!document.body.innerText.includes("Echo: retry me")`, 30_000);
     a.waitFor(`!document.querySelector('button[aria-label="Stop"]')`, 30_000);
-    expect(a.js<number>("window.__slowReads")).toBeGreaterThan(2);
+    expect(a.js<number>("window.__messageReads")).toBe(0);
+    b.waitFor(`${countText("Echo: edited text")} === 1`);
+    expect(b.js<number>(countText("Echo: retry me"))).toBe(0);
     expect(a.js<number>("window.__mostReplies")).toBe(1);
     a.js(`(window.fetch = window.__fetch) && true`);
   });
@@ -423,8 +433,9 @@ describe("F1 web app", () => {
     a.waitFor(`[...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Approve")`, 30_000);
     a.waitText("wants to send this");
     shot(a, "C1-approval-in-chat");
+    b.waitFor(`${countText("wants to send this")} > 0`);
     a.clickButton("Approve");
-    a.waitText("You approved ·", 30_000);
+    for (const tab of [a, b]) tab.waitFor(`${countText("You approved ·")} === 1`, 30_000);
     a.waitText("Done:", 30_000);
     shot(a, "C3-approved");
 
@@ -488,18 +499,14 @@ describe("F1 web app", () => {
   });
 
   it("syncs a second tab live", () => {
-    b = openBrowser(`f1-b-${process.pid}`);
-    b.open(`${servers.webUrl}/sign-in`);
-    b.waitText("Sign in to Duck Bot", 60_000);
-    b.fill("input[type=email]", email);
-    b.fill("input[type=password]", password);
-    b.clickButton("Sign in");
-    b.waitFor(`location.pathname === "/chat/chief-of-staff"`, 30_000);
     b.waitText("Echo: edited text", 30_000);
     send(a, "from tab one");
     // The sidebar can show the reply before the thread does.
     b.waitFor(`${countText("Echo: from tab one")} > 0`, 30_000);
     expect(b.js<number>(countText("Echo: from tab one"))).toBe(1);
+    const thread = b.js<string>('document.querySelector("main").innerText');
+    expect(thread.indexOf("from tab one")).toBeGreaterThanOrEqual(0);
+    expect(thread.indexOf("from tab one")).toBeLessThan(thread.indexOf("Echo: from tab one"));
     // So is a reaction.
     const react = (emoji: string | null) =>
       a.js(
@@ -652,7 +659,7 @@ describe("F1 web app", () => {
     send(a, "/slowstep 30");
     a.waitFor(`!!document.querySelector('button[aria-label="Stop"]')`);
     a.clickButton("Stop");
-    a.waitText("You stopped after", 30_000);
+    for (const tab of [a, b]) tab.waitFor(`${countText("You stopped after")} > 0`, 30_000);
     shot(a, "B13-after-a-stop");
   });
 
