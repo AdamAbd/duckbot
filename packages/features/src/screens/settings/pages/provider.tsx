@@ -337,39 +337,43 @@ export function ProviderPage({
     (types.has("speech") || types.has("transcription")) && "voice",
     types.has("decision") && "decision",
   ].filter((label): label is string => Boolean(label));
+  // The mobile search and filtered views start at Models (M49 and M50).
+  const filtered = !web && (query.length > 0 || list !== "all");
   const names = listNames(capabilities);
   const summary = names ? names.charAt(0).toUpperCase() + names.slice(1) + " models" : "No models yet";
 
   return (
     <Box className="flex flex-col gap-6">
-      <DetailHeader
-        layout={web ? "row" : "stacked"}
-        media={<LogoTile app={VENDOR_LOGOS[entry.vendor] ?? null} name={entry.label} size={web ? 60 : 56} />}
-        title={entry.label}
-        description={!web && custom ? "Your own provider" : summary}
-        action={
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              className={web ? undefined : "self-center"}
-              render={
-                <Button
-                  variant={web ? "ghost" : "outline"}
-                  size={web ? "icon" : "icon-lg"}
-                  className={web ? undefined : "rounded-full"}
-                  aria-label={custom ? entry.label + " options" : entry.label + " key options"}
-                >
-                  <Icon as={Ellipsis} />
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
-                Remove provider
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        }
-      />
+      {filtered ? null : (
+        <DetailHeader
+          layout={web ? "row" : "stacked"}
+          media={<LogoTile app={VENDOR_LOGOS[entry.vendor] ?? null} name={entry.label} size={web ? 60 : 56} />}
+          title={entry.label}
+          description={!web && custom ? "Your own provider" : summary}
+          action={
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                className={web ? undefined : "self-center"}
+                render={
+                  <Button
+                    variant={web ? "ghost" : "outline"}
+                    size={web ? "icon" : "icon-lg"}
+                    className={web ? undefined : "rounded-full"}
+                    aria-label={custom ? entry.label + " options" : entry.label + " key options"}
+                  >
+                    <Icon as={Ellipsis} />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
+                  Remove provider
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          }
+        />
+      )}
       {problem ? (
         <ListSection
           items={[
@@ -398,7 +402,7 @@ export function ProviderPage({
           ]}
         />
       ) : null}
-      {custom ? (
+      {!filtered && custom ? (
         <ListSection
           legend="Connection"
           items={[
@@ -433,7 +437,7 @@ export function ProviderPage({
           ]}
         />
       ) : null}
-      {!custom ? (
+      {!filtered && !custom ? (
         <ListSection
           legend="Key"
           items={[
@@ -465,7 +469,13 @@ export function ProviderPage({
         </Text>
       ) : null}
       <Box className="flex flex-col gap-3">
-        <SectionHeader title="Models" />
+        {filtered ? (
+          <Text role="heading" className="text-2xl font-semibold tracking-tight">
+            Models
+          </Text>
+        ) : (
+          <SectionHeader title="Models" />
+        )}
         <Box className="flex flex-row items-center gap-3">
           <Tabs
             value={list}
