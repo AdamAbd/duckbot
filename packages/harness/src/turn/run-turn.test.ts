@@ -1,7 +1,12 @@
+import inbox from "../../../../catalog/inbox-helper.json";
+import reviewer from "../../../../catalog/code-reviewer.json";
+import researcher from "../../../../catalog/researcher.json";
 import { AgentChat } from "./agent-chat";
 import {
   MAX_CHAT_FILE_CHARS,
   NEW_BOT_POLICY,
+  classifyAppTool,
+  decide,
   codingApproval,
   presetPolicy,
   setActionClassLevel,
@@ -24,7 +29,7 @@ import { SecretLedger } from "../permissions/redaction";
 import { appTools, devEchoTools, type HubPort } from "../tools/builtin";
 import type { HarnessTool } from "../tools/types";
 import { echoModel, echoResponse } from "./echo-model";
-import { runTurn, type TurnDeps, type TurnResult } from "./run-turn";
+import { chiefOfStaffSystemPrompt, runTurn, type TurnDeps, type TurnResult } from "./run-turn";
 
 const USER_TEXT = "my private plan is to buy the red house on Elm street";
 const REPLY = "Noted, I will keep your Elm street plan private";
@@ -97,6 +102,12 @@ function base(history: History, overrides: Partial<TurnDeps> = {}) {
 const user = (text: string): History[number] => ({ role: "user", parts: [{ type: "text", content: text }] });
 
 describe("runTurn: text", () => {
+  it("allows money amounts and requests replies in the User's language", () => {
+    const prompt = chiefOfStaffSystemPrompt("Research Bot");
+    expect(prompt).not.toMatch(/never show money amounts|plain-English/i);
+    expect(prompt).toContain("replies in the User's language");
+  });
+
   it.each([
     { vendor: "openai", model: "gpt-6-luna" },
     { vendor: "workers-ai", model: "deepseek-ai/deepseek-v4.1-flash-1017" },
@@ -913,6 +924,32 @@ it("puts the place of the server on the Approval of a Coding Agent, and runs not
 });
 
 describe("App tools follow the Bot Policy", () => {
+  it.each([
+    [inbox, "Asks before it sends", "GMAIL_SEND_EMAIL"],
+    [inbox, "Asks before it deletes email", "GMAIL_DELETE_MESSAGE"],
+    [reviewer, "Asks before it posts a comment", "GITHUB_CREATE_AN_ISSUE_COMMENT"],
+    [researcher, "Asks before it creates a document", "GOOGLEDOCS_CREATE_DOCUMENT"],
+  ] as const)("requires Approval for $2", async (bot, limit, slug) => {
+    spyConsole();
+    expect(bot.limits).toContain(limit);
+    const policy = presetPolicy("ask-for-changes");
+    const executeAppTool = vi.fn(async () => ({ ok: true }));
+    const hub = { executeAppTool } as unknown as HubPort;
+    const action = classifyAppTool(slug, [], slug.split("_")[0]!.toLowerCase());
+    expect(decide(policy, action)).toBe("ask");
+    const tools = appTools(hub, { get: () => action, put: () => undefined }, {}, policy);
+    const adapter = fakeText();
+    const input = { slug, arguments: {} };
+    // The direct call must run nothing. The Model retries through the Approval tool.
+    adapter.setResponses([
+      { toolCalls: [{ name: "use_app_tool", input }] },
+      { toolCalls: [{ name: "use_app_tool_with_approval", input }] },
+    ]);
+    const models = [{ adapter, vendor: "echo" }] as TurnDeps["models"];
+    const result = await runTurn(ctx("run_a"), base([user("Go")], { models, tools, policy }).deps);
+    expect(result).toMatchObject({ status: "waiting", interrupts: [{ actionClass: action }] });
+    expect(executeAppTool).not.toHaveBeenCalled();
+  });
   const slugs: Array<[string, ActionClass]> = [
     ["GMAIL_FETCH_EMAILS", "read"],
     ["GMAIL_CREATE_DRAFT", "write"],

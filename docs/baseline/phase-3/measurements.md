@@ -133,6 +133,40 @@ The host does not always give the box its full CPU. This table shows the same co
 
 Mobile needs a person and one physical Android device. Keep the device for M24. Follow the [steps for mobile](#steps-for-mobile).
 
+### Physical Android follow-up
+
+On 1 January 2027, the test uses a Redmi 2312DRA50G with Android 16 and a 120 Hz display.
+The standalone QA release uses `68025ed6` with the server address repair. It connects to the local Echo Model through USB.
+This sample comes after the baseline commit. Keep the original baseline fields above for the manual test.
+
+The times include input, accessibility queries, and network delays on the shared test server.
+They cover completed attempts only. The driver retries some actions after the keyboard moves.
+It does not count wrong actions. The first Routine timer stops at details before the list check.
+The connection test removes the reverse port and stops its tunnel because existing sockets survive port removal.
+
+| Task | Round 1 (s) | Round 2 (s) | Round 3 (s) | Round 4 (s) | Round 5 (s) | Median (s) |
+|---|---|---|---|---|---|---|
+| Sign-in | 20.04 | 19.90 | 19.72 | 16.92 | 21.29 | 19.90 |
+| Reply | 5.89 | 10.62 | 20.55 | 35.00 | 18.15 | 18.15 |
+| Approval | 16.63 | 35.86 | 57.48 | 24.61 | 51.44 | 35.86 |
+| Routine | 24.01 | 50.51 | 79.41 | 34.27 | 49.89 | 49.89 |
+| Failed connection | 19.93 | 27.38 | 39.15 | 30.12 | 36.43 | 30.12 |
+
+Android reports these frame times with `dumpsys gfxinfo`. Each scroll direction uses ten swipes of 400 ms each.
+
+| Test | Round | Total frames rendered | Janky frames | 50th percentile (ms) | 95th percentile (ms) | 99th percentile (ms) |
+|---|---|---|---|---|---|---|
+| Streamed reply | 1 | 1344 | 0 | 12 | 21 | 27 |
+| Streamed reply | 2 | 1574 | 0 | 13 | 21 | 26 |
+| Streamed reply | 3 | 1138 | 0 | 15 | 31 | 42 |
+| Streamed reply | 4 | 1110 | 0 | 16 | 25 | 36 |
+| Streamed reply | 5 | 1104 | 0 | 17 | 27 | 38 |
+| Scroll | 1 | 1994 | 0 | 17 | 25 | 29 |
+| Scroll | 2 | 2054 | 0 | 16 | 23 | 27 |
+| Scroll | 3 | 2076 | 0 | 16 | 24 | 27 |
+| Scroll | 4 | 2060 | 0 | 16 | 24 | 28 |
+| Scroll | 5 | 2022 | 0 | 17 | 26 | 29 |
+
 ## Findings
 
 - Web and Desktop both showed the text of a reply while it arrived. The median of `Text steps` was 26 on web and 25 on Desktop. An earlier version of this record said that web did not. That measurement used development React by mistake. PR #143 repairs the development build.

@@ -7,6 +7,8 @@ type Response = {
 const n = vi.hoisted(() => ({
   listener: null as ((r: Response) => void) | null,
   last: null as Response | null,
+  received: [] as ((notification: unknown) => void)[],
+  schedule: vi.fn(async () => "local"),
   granted: false,
   token: vi.fn(),
   category: vi.fn(async () => null),
@@ -17,6 +19,8 @@ vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
 vi.mock("expo-notifications", () => ({
   DEFAULT_ACTION_IDENTIFIER: "expo.modules.notifications.actions.DEFAULT",
   AndroidImportance: { HIGH: 4 },
+  addNotificationReceivedListener: (receive: (notification: unknown) => void) => n.received.push(receive),
+  scheduleNotificationAsync: n.schedule,
   setNotificationHandler: vi.fn(),
   setNotificationChannelAsync: vi.fn(async () => null),
   setNotificationCategoryAsync: n.category,
@@ -104,5 +108,30 @@ describe("registerPush", () => {
     n.granted = true;
     n.token.mockResolvedValue({ type: "android", data: "fcm-token-0123456789abcdef" });
     expect(await registerPush()).toEqual({ token: "fcm-token-0123456789abcdef", platform: "android" });
+  });
+});
+
+it("presents an Android data push once and ignores the local copy and system notifications", async () => {
+  await ensurePushSetup();
+  await ensurePushSetup();
+  expect(n.received).toHaveLength(1);
+  const receive = n.received[0]!;
+  const content = {
+    title: "Duck Bot",
+    body: "Needs your approval.",
+    data: { url: "/desk", approvalId: "a" },
+    categoryIdentifier: "approval",
+  };
+  const request = { identifier: "m1", content, trigger: { type: "push", remoteMessage: { notification: null } } };
+  receive({ request });
+  receive({ request });
+  receive({ request: { ...request, identifier: "local", trigger: { channelId: "needs_you" } } });
+  receive({
+    request: { ...request, identifier: "system", trigger: { type: "push", remoteMessage: { notification: {} } } },
+  });
+  expect(n.schedule).toHaveBeenCalledExactlyOnceWith({
+    identifier: "m1",
+    content,
+    trigger: { channelId: "needs_you" },
   });
 });

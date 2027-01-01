@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { ApiClientProvider, PlatformProvider, createBrowserPlatform, type ApiClient } from "@duckbot/data";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot } from "../../app/config";
@@ -128,7 +128,7 @@ const approval = (runId: string) => ({
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 });
 
-async function openChat() {
+async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
   const server = {
     messages: [] as object[],
     turns: [] as object[],
@@ -198,19 +198,20 @@ async function openChat() {
   const qc = new QueryClient({
     defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false, retry: false } },
   });
-  const view = render(
+  const page = (focused: boolean) => (
     <QueryClientProvider client={qc}>
       <ApiClientProvider client={client}>
-        <PlatformProvider platform={createBrowserPlatform()}>
-          <NavigationProvider value={nav}>
+        <PlatformProvider platform={{ ...createBrowserPlatform(), kind }}>
+          <NavigationProvider value={{ ...nav, focused }}>
             <FeaturesRoot config={{ storage }}>
               <RegistryOutlet />
             </FeaturesRoot>
           </NavigationProvider>
         </PlatformProvider>
       </ApiClientProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(page(true));
   const editor = () => view.container.querySelector<HTMLElement & { editor?: Editor }>(".tiptap")!;
   await waitFor(() => expect(editor()?.editor).toBeTruthy());
   await waitFor(() => expect(FakeWebSocket.all.length).toBeGreaterThan(0));
@@ -223,6 +224,7 @@ async function openChat() {
   return {
     server,
     visited,
+    focusRoute: (focused: boolean) => view.rerender(page(focused)),
     /** The requests since the last call, by name. */
     counted: () => {
       const count: Record<string, number> = {};
@@ -415,4 +417,93 @@ it("opens the Desk item from the Toast in the app, and answers nothing", async (
   fireEvent.click(await screen.findByRole("button", { name: "Open" }));
   expect(chat.visited).toEqual(["/desk?item=desk_1"]);
   expect(chat.counted()).not.toHaveProperty("resolveApproval");
+});
+
+it.each(["mobile", "web", "desktop"] as const)(
+  "keeps only web and Desktop chats open when hidden on %s",
+  async (kind) => {
+    const chat = await openChat(kind);
+    const runId = await chat.send("Check the calendar");
+    await push({ type: "RUN_STARTED", runId, threadId: "main" });
+    const first = newest();
+    const sent = [...first.sent];
+    try {
+      await act(async () => focusManager.setFocused(false));
+      expect(first.readyState).toBe(kind === "mobile" ? 3 : 1);
+      expect(first.sent).toEqual(sent);
+      await act(async () => focusManager.setFocused(true));
+      expect(FakeWebSocket.all).toHaveLength(kind === "mobile" ? 2 : 1);
+    } finally {
+      await act(async () => focusManager.setFocused(undefined));
+    }
+  },
+);
+
+it("resumes a mobile reply from the last visible chunk and shows the saved reply once", async () => {
+  const chat = await openChat("mobile");
+  const runId = await startTurn(chat, "Hello");
+  const messageId = `a_${runId}`;
+  const content = (delta: string) => ({ type: "TEXT_MESSAGE_CONTENT", messageId, delta });
+  const replay = (seq: number, delta: string) => event("run-chunk", { runId, seq, chunk: content(delta) });
+  await push(
+    { type: "RUN_STARTED", runId, threadId: "main" },
+    { type: "TEXT_MESSAGE_START", messageId, role: "assistant" },
+    content("Good"),
+  );
+  await screen.findByText("Good");
+  try {
+    await act(async () => focusManager.setFocused(false));
+    await act(async () => focusManager.setFocused(true));
+    await act(async () => {
+      newest().readyState = 1;
+      newest().onopen?.();
+    });
+    await push(event("hello", { activeTurns: [turn(runId, "working", 1)] }));
+    expect(JSON.parse(newest().sent.at(-1)!)).toEqual({ type: "duckbot.sync", runId, afterSeq: 3 });
+    await push(replay(3, "Good"), replay(4, " morning"), replay(4, " morning"), replay(5, " again"));
+    const reply = "Good morning again";
+    await screen.findByText(reply);
+    chat.server.messages.push(message(messageId, "assistant", [text(reply)], runId, 2));
+    chat.server.turns = [turn(runId, "done", 2)];
+    await push(event("thread-updated", { threadId: "main", messageId }), event("turn-status", turn(runId, "done", 2)));
+    expect(screen.getAllByText(reply)).toHaveLength(1);
+  } finally {
+    await act(async () => focusManager.setFocused(undefined));
+  }
+});
+
+it("keeps one pending mobile send until the server confirms it in the background", async () => {
+  const chat = await openChat("mobile");
+  const runId = await chat.send("Check the calendar");
+  const first = newest();
+  try {
+    await act(async () => focusManager.setFocused(false));
+    expect(first.readyState).toBe(1);
+    expect(first.sent).toHaveLength(1);
+    await push(event("thread-updated", { threadId: "main", messageId: `usr_${runId}` }));
+    expect(first.readyState).toBe(3);
+    await act(async () => focusManager.setFocused(true));
+    await act(async () => {
+      newest().readyState = 1;
+      newest().onopen?.();
+    });
+    expect(newest().sent).toEqual([]);
+  } finally {
+    await act(async () => focusManager.setFocused(undefined));
+  }
+});
+
+it("does not reconnect a mobile chat below the active route on return", async () => {
+  const chat = await openChat("mobile");
+  chat.focusRoute(false);
+  expect(newest().readyState).toBe(3);
+  try {
+    await act(async () => focusManager.setFocused(false));
+    await act(async () => focusManager.setFocused(true));
+    expect(FakeWebSocket.all).toHaveLength(1);
+    chat.focusRoute(true);
+    await waitFor(() => expect(FakeWebSocket.all).toHaveLength(2));
+  } finally {
+    await act(async () => focusManager.setFocused(undefined));
+  }
 });
