@@ -77,7 +77,7 @@ it("shares a fixed version after sign-in and closes the link", async () => {
     await click("Create link");
     await wait("Check this before you share");
     await shot("check");
-    await click("Remove all");
+    await click(desktop ? "Remove all" : "Remove both");
     await wait("Copy link");
     await shot("shared");
     const link = await api.getShare(bot);

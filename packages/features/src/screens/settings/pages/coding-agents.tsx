@@ -1,4 +1,4 @@
-import { useComputerAction, useComputers, useDetectDesktopAgents, useModelSlots } from "@duckbot/data";
+import { usePlatform, useComputerAction, useComputers, useDetectDesktopAgents, useModelSlots } from "@duckbot/data";
 import {
   claudeCapabilities,
   ClaudeOptions,
@@ -19,6 +19,11 @@ import {
   ComputerDot,
   ComputerLabel,
   DetailHeader,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  useIsMobile,
   Icon,
   InlineEmpty,
   ListSection,
@@ -28,7 +33,7 @@ import {
   useRetry,
   type ListSectionItem,
 } from "@duckbot/ui";
-import { TriangleAlert } from "lucide-react";
+import { Ellipsis, RefreshCw, TriangleAlert } from "lucide-react";
 import { agentComputers, agentsOnComputers } from "../../computer/agent-computers";
 import { AGENT_LOGOS } from "../../computer/bridge";
 import { useTimezone } from "../../desk/shared";
@@ -37,6 +42,8 @@ import { useHeaderAction } from "../header";
 import { Logo, NotReady, RetryButton, errorMessage } from "../parts";
 import { ProviderRow, Rows } from "./model-rows";
 import { checkedTime } from "./usage-limits";
+
+const refreshIcon = <Icon as={RefreshCw} />;
 
 const MAKER: Record<CodingAgent, string> = {
   "claude-code": "Anthropic",
@@ -160,6 +167,8 @@ export function CodingAgentPage({
   onBack: () => void;
   onOpenComputers: () => void;
 }) {
+  const web = usePlatform().kind === "web";
+  const narrow = useIsMobile();
   const computers = useComputers();
   const slots = useModelSlots();
   const detect = useDetectDesktopAgents();
@@ -179,7 +188,17 @@ export function CodingAgentPage({
     else if (computer.kind === "desktop") detect.mutate(computer.id);
     else action.mutate({ action: "detect", account: computer.account, wake: false });
   };
-  useHeaderAction(entry ? { label: "Refresh", loading: checking, loadingLabel: "Checking…", onAction: refresh } : null);
+  useHeaderAction(
+    entry
+      ? {
+          label: "Refresh",
+          ...(web ? { media: refreshIcon, variant: "icon" as const } : {}),
+          loading: checking,
+          loadingLabel: "Checking…",
+          onAction: refresh,
+        }
+      : null,
+  );
   if (!computers.data) return <NotReady queries={[computers]} rows={4} />;
   // The same text for a wrong address, a removed computer, and a computer of a different User.
   if (!entry)
@@ -193,10 +212,41 @@ export function CodingAgentPage({
   const { computer, found } = entry;
   const label = CODING_AGENT_LABELS[entry.agent];
   const error = detect.error ?? action.error;
+  const information = [
+    { id: "use", title: "Used for", value: "Chat only" },
+    { id: "approvals", title: "Approvals", value: "Each Bot’s Policy" },
+    ...(found.version ? [{ id: "version", title: "Version", value: found.version }] : []),
+    {
+      id: "checked",
+      title: "Last check",
+      value: computer.checkedAt ? checkedTime(computer.checkedAt, Date.now(), timeZone) : "Not checked yet",
+    },
+  ];
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader
-        media={<LogoTile app={AGENT_LOGOS[entry.agent]} name={label} size={56} />}
+        layout={web && narrow ? "stacked" : "row"}
+        media={<LogoTile app={AGENT_LOGOS[entry.agent]} name={label} size={web && !narrow ? 60 : 56} />}
+        action={
+          web ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant={narrow ? "outline" : "ghost"}
+                    size={narrow ? "icon-lg" : "icon"}
+                    aria-label={label + " options"}
+                  >
+                    <Icon as={Ellipsis} />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={onOpenComputers}>Open Computers</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null
+        }
         title={label}
         description={`Coding agent from ${MAKER[entry.agent]}`}
       />
@@ -232,23 +282,26 @@ export function CodingAgentPage({
       </Box>
       <Box className="flex flex-col gap-1.5">
         <ListSection legend="Models" items={agentModels(entry.agent, slots.data)} />
-        {entry.agent === "codex" ? (
+        {!web && entry.agent === "codex" ? (
           <Text className="text-sm text-muted-foreground">You can enter a different model in Main model.</Text>
         ) : null}
       </Box>
-      <ListSection
-        legend="Information"
-        items={[
-          { id: "use", title: "Used for", value: "Chat only" },
-          { id: "approvals", title: "Approvals", value: "Each Bot’s Policy" },
-          ...(found.version ? [{ id: "version", title: "Version", value: found.version }] : []),
-          {
-            id: "checked",
-            title: "Last check",
-            value: computer.checkedAt ? checkedTime(computer.checkedAt, Date.now(), timeZone) : "Not checked yet",
-          },
-        ]}
-      />
+      {web ? (
+        <Box className="flex flex-col">
+          <SectionHeader title="Information" />
+          {information.map((item, index) => (
+            <Box
+              key={item.id}
+              className={`flex min-h-11 flex-row items-center gap-4 py-2 ${index ? "border-t border-border" : ""}`}
+            >
+              <Text className="w-32 text-sm text-muted-foreground">{item.title}</Text>
+              <Text className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{item.value}</Text>
+            </Box>
+          ))}
+        </Box>
+      ) : (
+        <ListSection legend="Information" items={information} />
+      )}
     </Box>
   );
 }

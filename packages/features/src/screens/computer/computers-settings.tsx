@@ -466,6 +466,7 @@ export function InstaboxSection({
   const action = useComputerAction();
   const [retrying, setRetrying] = useState(false);
   const [machine, setMachine] = useState("");
+  const power = usePlatform().kind === "web" && detail;
   const account = view.account ?? "PRIMARY";
   const [draft, setDraft] = useState<string | null>(null);
   const saved = view.folder ?? "work";
@@ -523,6 +524,8 @@ export function InstaboxSection({
   else if (view.status === "running")
     button = { label: "Pause", onClick: () => run("pause"), waits: "pause", loadingLabel: "Pausing…" };
   const problem = rejected ? "Key was rejected" : view.hasKey && view.status === "error" ? COMPUTER_STATUS.error : null;
+  const delay =
+    power && view.hasKey && !problem && view.status === "running" ? view.computer?.autoPauseMinutes : undefined;
   const state = !view.hasKey
     ? view.computer
       ? "Add your Instabox key to use it again"
@@ -535,7 +538,7 @@ export function InstaboxSection({
   return (
     <Box className="flex flex-col gap-1.5">
       <ListSection
-        legend={account === "PRIMARY" ? undefined : account}
+        legend={power ? "Power" : account === "PRIMARY" ? undefined : account}
         items={[
           {
             id: "instabox",
@@ -543,9 +546,17 @@ export function InstaboxSection({
               !detail && (view.computer || onOpen) ? (
                 <ComputerIcon color={view.computer?.color ?? "cyan"} cloud />
               ) : (
-                <Icon as={Monitor} className="size-4" />
+                <Icon as={power ? Clock : Monitor} className="size-4" />
               ),
-            title: detail ? (
+            title: power ? (
+              delay ? (
+                `Sleeps after ${delay} ${delay === 1 ? "minute" : "minutes"}`
+              ) : problem ? (
+                "Instabox"
+              ) : (
+                state
+              )
+            ) : detail ? (
               "Power"
             ) : view.computer ? (
               onOpen ? (
@@ -563,7 +574,13 @@ export function InstaboxSection({
             ) : (
               "No cloud computer yet"
             ),
-            description: problem ? <Text className="text-sm text-destructive">{problem}</Text> : state,
+            description: problem ? (
+              <Text className="text-sm text-destructive">{problem}</Text>
+            ) : delay ? (
+              "It wakes up when a Bot needs it."
+            ) : power ? undefined : (
+              state
+            ),
             actions: button ? (
               <Button
                 variant="outline"

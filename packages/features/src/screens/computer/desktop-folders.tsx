@@ -22,6 +22,7 @@ export function folderRow(
   folder: { name: string; path: string },
   users: Bot[],
   description = displayPath(folder.path),
+  avatarSize = 24,
 ) {
   const first = users[0];
   const detail = description === folder.name ? undefined : description;
@@ -29,7 +30,7 @@ export function folderRow(
     id: folder.path,
     title: folder.name,
     media: <Icon as={Folder} className="size-4" />,
-    actions: first ? <DuckAvatar character={botCharacter(first)} size={24} /> : undefined,
+    actions: first ? <DuckAvatar character={botCharacter(first)} size={avatarSize} /> : undefined,
     description: first ? "In use by " + [...new Set(users.map((bot) => bot.name))].join(", ") : detail,
   };
 }

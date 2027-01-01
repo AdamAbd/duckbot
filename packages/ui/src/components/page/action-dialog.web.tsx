@@ -34,7 +34,7 @@ export function ActionDialog({
   wide = false,
 }: ActionDialogProps) {
   const phone = useIsMobile();
-  const locked = primaryAction?.loading ?? false;
+  const locked = !!primaryAction?.loading && !primaryAction.cancelWhileLoading;
   const change = (next: boolean) => {
     if (next || !locked) onOpenChange(next);
   };

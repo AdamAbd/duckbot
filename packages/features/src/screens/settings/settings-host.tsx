@@ -115,7 +115,7 @@ function OpenSettings({
   }, [nav, onSignedOut]);
   const { logOut, question } = useLogOut(signedOut);
   const place = useMemo(settingsParamNames, []);
-  const providerDetail = platform !== "web" && tab.id === "models" && page.when?.["provider"];
+  const detailTitle = tab.id === "models" && (platform === "web" ? page.when?.["agent"] : page.when?.["provider"]);
   const mcpPage = platform === "mobile" && tab.id === "apps" && (page.when?.["mcp"] || page.when?.["add"] === "mcp");
   const appDetail = platform === "mobile" && tab.id === "apps" && page.when?.["app"];
   const largeTitle = platform === "web" && (tab.id === "account" || tab.id === "general");
@@ -158,11 +158,11 @@ function OpenSettings({
         narrowTitle={
           mcpPage
             ? "below"
-            : providerDetail || appDetail
+            : detailTitle || appDetail
               ? "content"
               : (page.narrowTitle ?? (largeTitle ? "below" : undefined))
         }
-        description={providerDetail ? undefined : text(page.description, params)}
+        description={detailTitle ? undefined : text(page.description, params)}
         pageKey={`${tab.id}/${tab.pages.indexOf(page)}`}
         onBack={
           page === tab.pages[0]

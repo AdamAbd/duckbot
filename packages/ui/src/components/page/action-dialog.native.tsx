@@ -37,7 +37,7 @@ export function ActionDialog({
   danger = false,
 }: ActionDialogProps) {
   const hasBody = Boolean(children || error);
-  const locked = primaryAction?.loading ?? false;
+  const locked = !!primaryAction?.loading && !primaryAction.cancelWhileLoading;
   const change = (next: boolean) => {
     if (next || !locked) onOpenChange(next);
   };
