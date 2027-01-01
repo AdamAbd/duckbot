@@ -47,6 +47,7 @@ function retry(action: () => string, timeoutMs = 15_000): string {
 
 const open = (path: string) => ab("open", `${servers.webUrl}${path}`);
 const waitText = (text: string) => ab("wait", "--text", text);
+const waitAdded = (name: string) => ab("wait", "--fn", `!!document.querySelector('[aria-label="${name} added"]')`);
 const click = (role: string, name: string) => retry(() => ab("find", "role", role, "click", "--name", name, "--exact"));
 const fill = (label: string, value: string) => retry(() => ab("find", "label", label, "fill", value));
 /** Base UI keeps a closed list in the page. */
@@ -301,12 +302,12 @@ describe("Settings (lanes G, H)", () => {
   });
   it("filters OpenRouter without changing the main Model", async () => {
     open(`/chat/${BOT}?settings=models&add=provider`);
-    waitText("Your key is saved to the Vault");
+    waitText("One company");
     waitText("OpenRouter");
     click("button", "Add OpenRouter");
     fill("OpenRouter key", "fake-openrouter-token-0001");
     click("button", "Save");
-    waitText("Many labs with one key · added");
+    waitAdded("OpenRouter");
     const main = { model: { vendor: "openrouter", model: "meta-llama/llama-4-maverick" }, effort: "medium" };
     expect(api("PUT", "/api/settings/models", { main, background: null, backup: null }).status).toBe(200);
     open(`/chat/${BOT}?settings=models&provider=openrouter`);
@@ -322,7 +323,7 @@ describe("Settings (lanes G, H)", () => {
   });
   it("adds a provider with a key, then sets the model slots", async () => {
     open(`/chat/${BOT}?settings=models&add=provider`);
-    waitText("Your key is saved to the Vault");
+    waitText("One company");
     waitText("Workers AI");
     waitText("Vercel AI Gateway");
     checkVercelLogo('[data-slot="list-section"]');
@@ -331,7 +332,7 @@ describe("Settings (lanes G, H)", () => {
     ab("fill", 'input[aria-label="Cloudflare account ID"]', "a".repeat(32));
     fill("Workers AI key", "fake-workers-test-token");
     click("button", "Save");
-    waitText("Cloudflare account ID and API token · added");
+    waitAdded("Workers AI");
     open(`/chat/${BOT}?settings=models&provider=workers-ai`);
     const deepseek = "deepseek-ai/deepseek-v4.1-flash-1017";
     fill("Search models", deepseek);
@@ -350,11 +351,11 @@ describe("Settings (lanes G, H)", () => {
     click("button", "Add Vercel AI Gateway");
     fill("Vercel AI Gateway key", "fake-vercel-test-token");
     click("button", "Save");
-    waitText("Multiple providers with one gateway key · added");
+    waitAdded("Vercel AI Gateway");
     click("button", "Add Anthropic");
     fill("Anthropic key", "sk-ant-e2e-fake-key-0001");
     click("button", "Save");
-    await until(() => ab("get", "text", "body").includes("Anthropic models · added"));
+    waitAdded("Anthropic");
     // The key never comes back to the page.
     expect(ab("get", "html", "body")).not.toContain("sk-ant-e2e-fake-key-0001");
 

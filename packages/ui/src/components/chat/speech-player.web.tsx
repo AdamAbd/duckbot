@@ -24,7 +24,7 @@ function Position({ playing, position }: { playing: boolean; position: SpeechPla
         value={speechPercent(now)}
         aria-label="Position"
         aria-valuetext={text}
-        className="min-w-8 flex-1 [&>*]:transition-none"
+        className="col-span-2 [&>*]:transition-none"
       />
     </>
   );
@@ -66,7 +66,7 @@ export function SpeechPlayer({
         aria-label="Read aloud"
         data-slot="speech-player"
         data-state={state}
-        className="flex min-h-12 w-full items-center gap-2 rounded-control border border-input bg-background p-2 text-sm shadow-md"
+        className="flex min-h-12 w-full items-center gap-2 rounded-control border border-border bg-card px-2 py-1.5 text-sm shadow-solid-card data-[state=failed]:rounded-xl"
       >
         {failed ? (
           <>
@@ -102,7 +102,7 @@ export function SpeechPlayer({
             ) : (
               <Button
                 size="icon-sm"
-                className="shrink-0 rounded-control"
+                className="size-8 shrink-0 rounded-control [&_svg]:fill-current"
                 aria-label={state === "playing" ? "Pause" : "Play"}
                 disabled={disabled}
                 onClick={onToggle}
@@ -110,16 +110,14 @@ export function SpeechPlayer({
                 {state === "playing" ? <Pause /> : <Play />}
               </Button>
             )}
-            <span role="status" className="min-w-0 shrink-0">
-              {/* A narrow Thread Panel or phone has room only for the last part. A screen reader gets both. */}
-              <span className="sr-only @md:not-sr-only">{DOING[state]} · </span>
-              AI voice
-            </span>
-            {state === "loading" ? (
-              <span className="flex-1" />
-            ) : (
-              <Position playing={state === "playing"} position={position} />
-            )}
+            <div className="grid min-w-0 flex-1 grid-cols-[1fr_auto] items-center gap-x-1 gap-y-1">
+              <span role="status" className="min-w-0 font-medium">
+                {/* A narrow Thread Panel or phone has room only for the last part. A screen reader gets both. */}
+                <span className="sr-only @md:not-sr-only">{DOING[state]} · </span>
+                AI voice
+              </span>
+              {state !== "loading" ? <Position playing={state === "playing"} position={position} /> : null}
+            </div>
             <Button
               variant="outline"
               size="sm"

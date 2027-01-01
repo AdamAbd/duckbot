@@ -3,7 +3,6 @@ import {
   appAccounts,
   appAccountLabel,
   appsOfUser,
-  entryProvider,
   isAdvancedSlot,
   notificationChoice,
   type ModelSlots,
@@ -126,12 +125,8 @@ function useComputersStatus() {
   return online ? { value: `${online} online` } : {};
 }
 
-function ProviderDescription({ params }: { params: SettingsParams }) {
-  const vendor = params["provider"];
-  const { data } = useVendors();
-  const entry = data?.find((v) => entryProvider(v) === vendor);
-  const web = usePlatform().kind === "web";
-  return web && entry?.provider ? "Your own provider" : null;
+function AddProviderDescription() {
+  return usePlatform().kind === "web" ? null : "Your key is saved to the Vault. Bots never see it.";
 }
 
 function McpTitle({ params }: { params: SettingsParams }) {
@@ -396,14 +391,14 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       {
         when: { add: "provider" },
         title: "Add provider",
-        description: "Your key is saved to the Vault. Bots never see it.",
+        description: AddProviderDescription,
         Page: ({ open }) => <AddProviderPage {...addProvider(open)} />,
       },
       {
         // `Add your own provider` is open on the page.
         when: { add: "custom" },
         title: "Add provider",
-        description: "Your key is saved to the Vault. Bots never see it.",
+        description: AddProviderDescription,
         Page: ({ open }) => <AddProviderPage {...addProvider(open)} custom />,
       },
       {
@@ -411,7 +406,6 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         reads: ["show", "q", "add"],
         BottomBar: ProviderBar,
         title: "Models",
-        description: ProviderDescription,
         Page: ({ params, open }) => (
           <ProviderPage
             key={params["provider"]}

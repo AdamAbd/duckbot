@@ -26,7 +26,7 @@ function Action({
             variant="ghost"
             size="icon-sm"
             aria-label={`${label}: ${name}`}
-            className="pointer-coarse:size-11"
+            className="size-8 pointer-coarse:size-11"
             onClick={onAction}
           />
         }
@@ -61,12 +61,12 @@ export function ChatPicture({
   return (
     <figure
       data-slot="chat-picture"
-      className={cn("flex max-w-full min-w-0 flex-col gap-1", small ? "w-[236px]" : "w-[360px]")}
+      className={cn("flex max-w-full min-w-0 flex-col gap-4", small ? "w-[calc(50%_-_4px)]" : "w-[280px] sm:w-[360px]")}
     >
       <div
         ref={frame}
         style={{ width: box.width, aspectRatio: `${box.width} / ${box.height}` }}
-        className="relative max-w-full overflow-hidden rounded-2xl bg-muted"
+        className={cn("relative max-w-full overflow-hidden bg-track", small ? "rounded-xl" : "rounded-2xl")}
       >
         {src ? (
           <img src={src} alt={name} className={cn("size-full object-contain", doing && "opacity-40")} />
@@ -80,13 +80,13 @@ export function ChatPicture({
             type="button"
             aria-label={`Open ${name}`}
             onClick={onOpen}
-            className="absolute inset-0 cursor-pointer rounded-2xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+            className="absolute inset-0 cursor-pointer rounded-[inherit] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
           />
         ) : null}
         {doing ? (
           <span
             role="status"
-            className="absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-2 text-sm"
+            className="absolute bottom-4 left-4 flex max-w-[calc(100%-2rem)] items-center gap-2 text-sm text-muted-foreground [&_svg]:text-foreground"
           >
             <Spinner role="presentation" aria-label={undefined} />
             {doing}
@@ -94,16 +94,22 @@ export function ChatPicture({
         ) : null}
       </div>
       {/* This row has its height from the start, so nothing moves when its buttons come. */}
-      <figcaption className="flex min-h-7 items-center gap-0.5 pointer-coarse:min-h-11">
-        {onDownload ? <Action label="Download" name={name} icon={Download} onAction={onDownload} /> : null}
-        {onCopy ? <Action label="Copy" name={name} icon={Copy} onAction={onCopy} /> : null}
-        {onAgain ? <Action label="Make again" name={name} icon={RefreshCw} onAction={onAgain} /> : null}
-        {onStop ? (
-          <Button variant="ghost" size="sm" aria-label={`Stop: ${name}`} onClick={onStop}>
-            Stop
-          </Button>
+      <figcaption className="flex flex-wrap items-center gap-0.5">
+        <div className="flex min-h-8 items-center gap-1 pointer-coarse:min-h-11">
+          {onDownload ? <Action label="Download" name={name} icon={Download} onAction={onDownload} /> : null}
+          {onCopy ? <Action label="Copy" name={name} icon={Copy} onAction={onCopy} /> : null}
+          {onAgain ? <Action label="Make again" name={name} icon={RefreshCw} onAction={onAgain} /> : null}
+          {onStop ? (
+            <Button variant="ghost" size="sm" aria-label={`Stop: ${name}`} onClick={onStop}>
+              Stop
+            </Button>
+          ) : null}
+        </div>
+        {note ? (
+          <span className={cn("min-w-0 px-1.5 text-xs wrap-anywhere text-muted-foreground", small && "basis-full")}>
+            {note}
+          </span>
         ) : null}
-        {note ? <span className="px-1.5 text-xs text-muted-foreground">{note}</span> : null}
       </figcaption>
       {problem ? (
         <p role="alert" className="px-1.5 text-xs text-destructive">

@@ -8,14 +8,14 @@ export function ProviderRow({
   description,
   broken,
   onOpen,
+  actions,
 }: {
   logo: ReactNode;
   title: string;
   description: ReactNode;
   /** Shows `Fix` instead of the arrow. Both open the provider. */
   broken?: boolean;
-  onOpen: () => void;
-}) {
+} & ({ onOpen: () => void; actions?: never } | { actions: ReactNode; onOpen?: never })) {
   return (
     <Box
       role="listitem"
@@ -30,15 +30,17 @@ export function ProviderRow({
         }
         title={title}
         description={description}
-        {...(broken
-          ? {
-              actions: (
-                <Button variant="outline" size="sm" aria-label={`Fix ${title}`} onClick={onOpen}>
-                  Fix
-                </Button>
-              ),
-            }
-          : { chevron: true, onSelect: onOpen })}
+        {...(!onOpen
+          ? { actions }
+          : broken
+            ? {
+                actions: (
+                  <Button variant="outline" size="sm" aria-label={`Fix ${title}`} onClick={onOpen}>
+                    Fix
+                  </Button>
+                ),
+              }
+            : { chevron: true, onSelect: onOpen })}
       />
     </Box>
   );

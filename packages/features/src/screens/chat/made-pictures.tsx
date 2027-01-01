@@ -1,10 +1,25 @@
 import { usePictureAction, useSettingsOfBots, type ChatFilePlace } from "@duckbot/data";
 import { CHOOSE_ANOTHER, VENDOR_LABELS, type PictureView } from "@duckbot/domain";
-import { ChatPicture, ChatPictures, ErrorCard, ThreadCard, canCopyPicture, toast } from "@duckbot/ui";
+import { ChatPicture, ChatPictures, ErrorCard, PLATFORM, ThreadCard, canCopyPicture, toast } from "@duckbot/ui";
 import { useState } from "react";
 import { isGone, useBlobUrl, useChatFileBlob } from "./file-content";
 import { ChatFilePreview, useFileActions } from "./file-tiles";
 import { useChooseModel, useOpenSettings } from "./problem-card";
+
+/** The picture card has one primary action on web (B45 and B46). */
+function PictureProblem(props: React.ComponentProps<typeof ErrorCard>) {
+  if ((PLATFORM as string) !== "web") {
+    return <ErrorCard {...props} />;
+  }
+  const { title, description, onRetry, retryLabel = "Try again" } = props;
+  return (
+    <ThreadCard
+      title={title}
+      description={description}
+      {...(onRetry ? { primaryAction: { label: retryLabel, onAction: onRetry } } : {})}
+    />
+  );
+}
 
 const NO_BOTS: readonly string[] = [];
 
@@ -78,7 +93,7 @@ export function MadePictures({
         </ChatPictures>
       ) : null}
       {stopped ? (
-        <ErrorCard
+        <PictureProblem
           title="The image was not made"
           description={stopped}
           retryLabel="Choose Model"
@@ -86,7 +101,7 @@ export function MadePictures({
         />
       ) : null}
       {failed.map((picture) => (
-        <ErrorCard
+        <PictureProblem
           key={picture.id}
           title="The image was not made"
           description={[
@@ -98,7 +113,7 @@ export function MadePictures({
         />
       ))}
       {refused.map((picture) => (
-        <ErrorCard
+        <PictureProblem
           key={picture.id}
           title="This image can’t be made"
           description={picture.message ?? "Change the description and send it again."}

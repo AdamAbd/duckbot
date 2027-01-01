@@ -13,6 +13,7 @@ import {
   ChoiceSection,
   Icon,
   ListSection,
+  PLATFORM,
   Select,
   SelectContent,
   SelectItem,
@@ -52,7 +53,9 @@ const CLASS_ICONS: Record<ActionClass, ReactNode> = {
 };
 
 const CLASS_DESCRIPTIONS: Partial<Record<ActionClass, string>> = {
-  spend: "Ask requires your Approval. Deny blocks spending without a prompt.",
+  ...((PLATFORM as string) !== "web"
+    ? { spend: "Ask requires your Approval. Deny blocks spending without a prompt." }
+    : {}),
   destructive: DELETE_DESCRIPTION,
 };
 
@@ -95,7 +98,7 @@ export function PolicyTab({
     policy.mutate({ levels: { [actionClass]: level } });
 
   return (
-    <Box className="flex flex-col gap-5">
+    <Box className={(PLATFORM as string) === "web" ? "flex flex-col gap-6" : "flex flex-col gap-5"}>
       <Box className="flex flex-col gap-2">
         <Box className="flex flex-row items-center justify-between gap-2">
           <Text as="h3" className="text-sm font-medium">
@@ -119,6 +122,9 @@ export function PolicyTab({
           policyRows(s.policy).map((row) => (
             <ListSection
               key={row.actionClass}
+              className={
+                (PLATFORM as string) === "web" ? "[&_[data-slot=item-description]]:line-clamp-none" : undefined
+              }
               items={[
                 {
                   id: row.actionClass,
@@ -153,6 +159,7 @@ export function PolicyTab({
         ) : (
           <ChoiceSection
             legend="Preset"
+            layout="preset"
             className="[&>legend]:sr-only"
             value={presetValue(s.policy)}
             onValueChange={(preset: string) => policy.mutate({ preset: preset as OfferedPreset })}
@@ -165,6 +172,8 @@ export function PolicyTab({
                     items={[
                       {
                         id: "auto-review",
+                        media:
+                          (PLATFORM as string) === "web" ? <Icon as={ShieldCheck} className="size-4" /> : undefined,
                         title: "Double-check risky steps",
                         description: "The Background model checks each step first.",
                         actions: (

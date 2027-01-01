@@ -56,6 +56,8 @@ export interface ChoiceOption {
 
 /** Field Legend + Choice Cards, single choice (Policy preset, Vault backend, Routine catch-up). */
 export interface ChoiceSectionProps {
+  /** The Bot Panel centers each icon. Computers and folders share one card on web. */
+  layout?: "preset" | "rows";
   legend: string;
   /** Right side of the legend: one small button. */
   action?: ReactNode;

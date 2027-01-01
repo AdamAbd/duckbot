@@ -191,6 +191,14 @@ it("plays the reply after a slow answer, pauses it, and changes its speed withou
   await click(button("Pause"));
   await state("paused");
   expect(b.js<string>(`${PLAYER}.textContent`)).toContain("AI voice");
+  expect(
+    b.js(`(() => {
+      const player = ${PLAYER};
+      const bar = player.querySelector('[data-slot="progress"]').getBoundingClientRect();
+      const label = player.querySelector('[role="status"]').getBoundingClientRect();
+      return bar.top >= label.bottom && bar.width >= label.width;
+    })()`),
+  ).toBe(true);
   await click(button("Speed 1×"));
   await until(button("Speed 1.25×"));
   await click(button("Play"));
@@ -235,6 +243,19 @@ it("shows the stop date of a saved Speech Model of OpenAI, and keeps the choice"
   );
   await click(trigger("Speech model"));
   await until(radio("Speech model", "GPT-4o mini TTS"));
+  await until(radio("Voice", "Coral"));
+  await until(`${PICKER}?.getAnimations().length === 0`);
+  const layout = b.js(`(() => {
+    const picker = ${PICKER};
+    const bounds = picker.getBoundingClientRect();
+    const settings = document.querySelector('[data-testid="settings"]').getBoundingClientRect();
+    const voices = picker.querySelector('[aria-label="Voice"]');
+    return {
+      inside: bounds.top >= settings.top && bounds.bottom <= settings.bottom,
+      radius: getComputedStyle(voices).borderRadius,
+    };
+  })()`);
+  expect(layout).toEqual({ inside: true, radius: "0px" });
   expect((await api.getModelSlots()).advanced).toEqual({ speech });
   await api.setModelSlots({ ...(await api.getModelSlots()), advanced: saved });
 }, 120_000);
