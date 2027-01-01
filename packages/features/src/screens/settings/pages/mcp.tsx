@@ -125,7 +125,7 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
   }, [form, waiting]);
   useHeaderAction({
     label: "Connect",
-    narrowBottom: platform.kind === "mobile",
+    narrowBottom: true,
     variant: "default",
     disabled: !canSubmit || waiting || clientId.state !== null,
     loading: connecting,
@@ -137,7 +137,13 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
     .map((s) => s.name);
 
   return (
-    <Box className="flex flex-col gap-5">
+    <Box
+      className={
+        platform.kind === "web"
+          ? "flex flex-col gap-6 [&_input]:text-sm! [&_[data-slot=field-description]]:text-xs!"
+          : "flex flex-col gap-5"
+      }
+    >
       <form.Field name="name">
         {(field) => (
           <TextField
@@ -179,7 +185,10 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
           <Field>
             <FieldLabel htmlFor="mcp-secret">Header Secret</FieldLabel>
             <Select value={field.state.value} onValueChange={(v: string) => change(() => field.handleChange(v))}>
-              <SelectTrigger id="mcp-secret" className="w-fit rounded-control">
+              <SelectTrigger
+                id="mcp-secret"
+                className={platform.kind === "web" ? "w-fit! max-w-full rounded-full!" : "w-fit rounded-control"}
+              >
                 <SelectValue>{field.state.value === NONE ? "None" : field.state.value}</SelectValue>
               </SelectTrigger>
               <SelectContent position="popper" align="start">
@@ -280,7 +289,7 @@ export function McpReviewPage({
   useHeaderAction(
     server
       ? {
-          narrowBottom: platform.kind === "mobile",
+          narrowBottom: true,
           label: needsConfirm ? "Add" : "Save",
           variant: "default",
           disabled: !needsConfirm && !dirty,
@@ -413,7 +422,7 @@ export function McpReviewPage({
             Show {server.tools.length - FIRST} more
           </Button>
         ) : null}
-        <Text className="text-sm text-muted-foreground">
+        <Text className={platform.kind === "web" ? "text-xs text-muted-foreground" : "text-sm text-muted-foreground"}>
           Bots ask before {ACTION_CLASS_LABELS.write} and {ACTION_CLASS_LABELS.destructive} tools, based on each Bot's
           Policy.
         </Text>

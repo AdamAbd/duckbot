@@ -257,6 +257,7 @@ export function SettingsModal({
   onTabChange,
   title,
   narrowTitle,
+  headerMenu,
   description,
   pageKey = tab,
   onBack,
@@ -280,6 +281,7 @@ export function SettingsModal({
   const [searching, setSearching] = useState(false);
   const searchPage = narrow && showIndex && searching ? search : undefined;
   const current = currentTab(groups, tab);
+  const appDescription = tab === "apps" && !!description;
   const back = onBack ?? (narrow ? onShowIndex : undefined);
 
   // The control that opened the list or the page is gone in a narrow window, and its focus with it.
@@ -374,7 +376,12 @@ export function SettingsModal({
             ref={setPage}
             className="flex min-h-0 min-w-0 flex-1 flex-col bg-background md:my-2 md:mr-2 md:rounded-2xl md:ring-1 md:ring-border"
           >
-            <header className="flex shrink-0 items-center gap-2 px-4 py-2 md:px-6 md:pt-4 md:pb-4">
+            <header
+              className={cn(
+                "flex shrink-0 items-center gap-2 px-4 py-2 md:px-6 md:pt-4 md:pb-4",
+                appDescription && "md:items-start md:pb-1",
+              )}
+            >
               {back ? (
                 <Button
                   ref={backButton}
@@ -388,7 +395,12 @@ export function SettingsModal({
                 </Button>
               ) : null}
               {narrow && narrowTitle ? <span className="flex-1" /> : null}
-              {narrow && narrowTitle === "below" ? null : (
+              {appDescription && !narrow ? (
+                <div className="min-w-0 flex-1">
+                  <DialogTitle className="truncate leading-7">{title ?? current?.label}</DialogTitle>
+                  <DialogDescription>{description}</DialogDescription>
+                </div>
+              ) : narrow && narrowTitle === "below" ? null : (
                 <DialogTitle
                   className={
                     narrow && narrowTitle === "content"
@@ -400,7 +412,9 @@ export function SettingsModal({
                   {title ?? current?.label ?? "Settings"}
                 </DialogTitle>
               )}
-              {action ? (
+              {narrow && headerMenu ? (
+                headerMenu
+              ) : action ? (
                 <Button
                   variant={actionVariant === "icon" ? (narrow ? "outline" : "ghost") : actionVariant}
                   size={actionVariant === "icon" ? "icon-sm" : "sm"}
@@ -409,7 +423,9 @@ export function SettingsModal({
                     narrow && actionVariant === "icon"
                       ? ROUND
                       : narrow
-                        ? "relative after:absolute after:-inset-y-2 after:inset-x-0 after:min-w-11 after:justify-self-center"
+                        ? tab === "apps" || tab === "skills"
+                          ? "h-11 rounded-full px-4"
+                          : "relative after:absolute after:-inset-y-2 after:inset-x-0 after:min-w-11 after:justify-self-center"
                         : undefined
                   }
                   onClick={action.onAction}
@@ -430,7 +446,9 @@ export function SettingsModal({
               )}
             </header>
             {narrow && narrowTitle === "below" ? (
-              <DialogTitle className="px-4 pb-4 text-2xl! font-semibold">{title ?? current?.label}</DialogTitle>
+              <DialogTitle className={cn("px-4 text-2xl! font-semibold", !appDescription && "pb-4")}>
+                {title ?? current?.label}
+              </DialogTitle>
             ) : null}
             {/* `relative` keeps hidden inputs and screen reader text in this scroll area. Else a link to a section scrolls the window. */}
             <div
@@ -440,9 +458,11 @@ export function SettingsModal({
                 fill ? "flex flex-col" : "overflow-y-auto px-4 pt-1 pb-6 md:px-6",
               )}
             >
-              <DialogDescription className={description ? "pb-4 empty:pb-0" : "sr-only"}>
-                {description ?? current?.description}
-              </DialogDescription>
+              {appDescription && !narrow ? null : (
+                <DialogDescription className={appDescription ? "pb-6" : description ? "pb-4 empty:pb-0" : "sr-only"}>
+                  {description ?? current?.description}
+                </DialogDescription>
+              )}
               <PopoverBoundary value={page}>{children}</PopoverBoundary>
             </div>
             {narrow && bottomBar ? <ActionBar>{bottomBar}</ActionBar> : null}

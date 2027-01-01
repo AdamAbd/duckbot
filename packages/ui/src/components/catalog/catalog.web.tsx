@@ -33,7 +33,7 @@ function Names({ names, onPick }: { names: readonly CatalogName[]; onPick: (labe
       data-still={touched || undefined}
       onPointerDown={(e) => (e.pointerType === "mouse" ? undefined : setTouched(true))}
       // Without `shrink-0`, the scroll area makes the rows almost 0 px high.
-      className="flex shrink-0 flex-col gap-2 overflow-hidden py-1"
+      className="flex shrink-0 flex-col gap-2 overflow-hidden"
     >
       {nameRows(names).map((row) => (
         <div key={row[0]!.label} data-slot="catalog-track" className="flex w-max">
@@ -66,7 +66,7 @@ function LoadingCatalog({ names }: { names: boolean }) {
   return (
     <div role="progressbar" aria-label="Loading" className="flex flex-col gap-6">
       {names ? (
-        <div className="flex flex-col gap-2 overflow-hidden py-1">
+        <div className="flex flex-col gap-2 overflow-hidden">
           {[0, 1, 2].map((row) => (
             <div key={row} className="flex gap-2">
               {[0, 1, 2, 3, 4, 5].map((i) => (
@@ -131,13 +131,7 @@ export function Catalog({
   };
 
   const input = (
-    <InputGroup
-      className={cn(
-        "flex-1 rounded-full",
-        showSearch && "rounded-surface border-transparent bg-input-fill",
-        narrow && "h-11",
-      )}
-    >
+    <InputGroup className={cn("flex-1 rounded-full! bg-track", narrow && "h-11")}>
       <InputGroupAddon className="pl-3">
         <Search />
       </InputGroupAddon>
@@ -148,7 +142,7 @@ export function Catalog({
         placeholder={searchLabel}
         value={search}
         onChange={(e) => onSearchChange(e.target.value)}
-        className="[&::-webkit-search-cancel-button]:hidden"
+        className="text-sm! [&::-webkit-search-cancel-button]:hidden"
       />
     </InputGroup>
   );
@@ -167,7 +161,11 @@ export function Catalog({
   ) : null;
 
   return (
-    <div data-slot="catalog" className="flex min-h-0 flex-1 flex-col">
+    <div
+      data-slot="catalog"
+      data-toolbar={!searching && !narrow && !categories.length ? "" : undefined}
+      className="group/catalog flex min-h-0 flex-1 flex-col"
+    >
       <div className="relative flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pt-1 pb-6">
         {loading ? (
           <LoadingCatalog names={names.length > 0} />
@@ -191,7 +189,7 @@ export function Catalog({
                 <div
                   role="group"
                   aria-label="Categories"
-                  className="-mx-1 flex min-w-0 flex-1 gap-1 overflow-x-auto p-1 [scrollbar-width:none]"
+                  className="-mx-1 flex min-w-0 flex-1 gap-1 overflow-x-auto px-1 [scrollbar-width:none]"
                 >
                   {categories.length === 0
                     ? null
@@ -242,10 +240,19 @@ export function Catalog({
   );
 }
 
-export function CatalogSection({ title, children }: CatalogSectionProps) {
+export function CatalogSection({ title, children, warning, inlineHeading }: CatalogSectionProps) {
   return (
     <section className="flex flex-col gap-1">
-      <h3 className="text-sm font-medium text-foreground">{title}</h3>
+      <h3
+        className={cn(
+          "text-sm font-medium",
+          inlineHeading &&
+            "relative w-fit group-data-[toolbar]/catalog:-mt-14 group-data-[toolbar]/catalog:flex group-data-[toolbar]/catalog:h-8 group-data-[toolbar]/catalog:items-center",
+          warning ? "text-warning" : "text-foreground",
+        )}
+      >
+        {title}
+      </h3>
       <div
         role="list"
         className="grid gap-x-6 *:border-divider max-md:[&>*:nth-child(n+2)]:border-t md:grid-cols-2 md:[&>*:nth-child(n+3)]:border-t"
@@ -277,10 +284,10 @@ export function CatalogCard({
         </span>
       )}
       <span className="flex min-w-0 flex-1 flex-col text-left text-sm">
-        <span className="truncate font-medium text-foreground">{title}</span>
+        <span className="wrap-anywhere font-medium text-foreground">{title}</span>
         {description ? <span className={cn("line-clamp-2", TONE[tone])}>{description}</span> : null}
       </span>
-      {onSelect && !action ? <ChevronRight className="size-4 shrink-0" aria-hidden /> : null}
+      {onSelect && !action ? <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden /> : null}
     </>
   );
   const row = "flex h-full w-full items-center gap-3 py-3";

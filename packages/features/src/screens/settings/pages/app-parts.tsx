@@ -4,6 +4,7 @@ import {
   Box,
   PLATFORM,
   ExampleBackdrop,
+  useIsMobile,
   AppLogo,
   Button,
   DuckAvatar,
@@ -42,69 +43,77 @@ export function toolRow({ actionClass, count, examples }: AppToolGroup): ListSec
 
 /** Before the connection: a Bot at work. */
 export function Example({ prompt, toolkit }: { prompt: string; toolkit: string }) {
+  const narrow = useIsMobile();
   const [more, setMore] = useState(false);
-  if ((PLATFORM as string) === "native") {
-    const notion = toolkit === "notion";
-    const gmail = toolkit === "gmail";
-    const results = notion
+  const native = (PLATFORM as string) === "native";
+  const notion = toolkit === "notion";
+  const gmail = toolkit === "gmail";
+  const results = notion
+    ? [
+        ["Pricing page", "Due Monday"],
+        ["Launch video", "Due Tuesday"],
+      ]
+    : gmail
       ? [
-          ["Pricing page", "Due Monday"],
-          ["Launch video", "Due Tuesday"],
+          ["Sarah Kwan", "Can we move the demo?"],
+          ["Acme Corp", "Contract, last page"],
         ]
-      : gmail
-        ? [
-            ["Sarah Kwan", "Can we move the demo?"],
-            ["Acme Corp", "Contract, last page"],
-          ]
-        : [];
-    return (
-      <>
-        <Box className="relative gap-3.5 overflow-hidden rounded-surface p-4">
-          <ExampleBackdrop kind="app" />
-          <Text className="self-end rounded-surface bg-primary px-3.5 py-2 text-primary-foreground">
-            {notion ? "Which tasks are late?" : prompt}
-          </Text>
-          <Box className="flex-row items-end gap-2">
-            <DuckAvatar character="chief-of-staff" size={52} />
-            {results.length ? (
-              <Box className="min-w-0 flex-1 gap-2.5 rounded-surface bg-card p-3.5">
-                <Text>{notion ? "Two tasks are late." : "Two emails need you."}</Text>
-                {results.map(([title, note]) => (
-                  <Box key={title} className="flex-row items-center gap-2.5">
-                    <Box className="size-7 items-center justify-center rounded-full border border-border">
-                      <AppLogo app={notion ? "notion" : "gmail"} size={14} />
-                    </Box>
-                    <Box className="min-w-0 flex-1">
-                      <Text className="font-medium">{title}</Text>
-                      <Text className="text-muted-foreground">{note}</Text>
-                    </Box>
+      : [];
+  return (
+    <>
+      <Box
+        className={
+          native
+            ? "relative gap-3.5 overflow-hidden rounded-surface p-4"
+            : "relative isolate flex flex-col gap-3.5 overflow-hidden rounded-surface p-4 md:px-8 md:py-7"
+        }
+      >
+        <ExampleBackdrop kind="app" />
+        <Text className="self-end rounded-surface bg-primary px-3.5 py-2 text-primary-foreground">
+          {notion ? "Which tasks are late?" : prompt}
+        </Text>
+        <Box className="flex flex-row items-end gap-2">
+          <DuckAvatar character="chief-of-staff" size={narrow || native ? 52 : 88} />
+          {results.length ? (
+            <Box
+              className={
+                native
+                  ? "min-w-0 flex-1 gap-2.5 rounded-surface bg-card p-3.5"
+                  : "flex min-w-0 flex-1 flex-col gap-2.5 rounded-surface bg-card p-3.5 md:max-w-90"
+              }
+            >
+              <Text>{notion ? "Two tasks are late." : "Two emails need you."}</Text>
+              {results.map(([title, note]) => (
+                <Box key={title} className="flex flex-row items-center gap-2.5">
+                  <Box className="flex size-7 items-center justify-center rounded-full border border-border">
+                    <AppLogo app={notion ? "notion" : "gmail"} size={14} />
                   </Box>
-                ))}
-              </Box>
-            ) : null}
-          </Box>
+                  <Box className="min-w-0 flex-1">
+                    <Text className="font-medium">{title}</Text>
+                    <Text className="text-muted-foreground">{note}</Text>
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+          ) : null}
         </Box>
-        {notion ? (
-          <Text>
-            Your Bots can find pages, read databases and add notes. They ask before they change a page.{" "}
-            {more ? "You can review each tool before a Bot uses it. " : null}
+      </Box>
+      {notion ? (
+        <Text>
+          Your Bots can find pages, read databases and add notes. They ask before they change a page.{" "}
+          {more ? "You can review each tool before a Bot uses it. " : null}
+          {(PLATFORM as string) === "native" ? (
             <Text role="button" onPress={() => setMore(!more)} className="font-medium underline">
               {more ? "Less" : "More"}
             </Text>
-          </Text>
-        ) : null}
-      </>
-    );
-  }
-  return (
-    <Box className="flex flex-row items-end gap-3 rounded-surface bg-muted p-6">
-      <DuckAvatar character="chief-of-staff" size={52} />
-      <Box className="min-w-0 flex-1 items-end">
-        <Text className="ml-auto w-fit rounded-surface bg-primary px-3.5 py-2 text-sm text-primary-foreground">
-          {prompt}
+          ) : (
+            <Button variant="link" className="h-auto! p-0 underline" onClick={() => setMore(!more)}>
+              {more ? "Less" : "More"}
+            </Button>
+          )}
         </Text>
-      </Box>
-    </Box>
+      ) : null}
+    </>
   );
 }
 

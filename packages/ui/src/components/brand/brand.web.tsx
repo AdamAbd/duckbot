@@ -36,7 +36,21 @@ export function ComposioIllustration() {
   return <img src={BRAND_SRC["Composio-Key"]} width={358} height={180} alt="" className="w-full" />;
 }
 
-/** Mobile artwork only. */
-export function ExampleBackdrop(_props: { kind: "app" | "skill" }) {
-  return null;
+/** Decorative circles behind App and Skill examples. */
+export function ExampleBackdrop({ kind }: { kind: "app" | "skill" }) {
+  const colors =
+    kind === "skill" ? ["#dce7f1", "#cdddeb", "#bcd1e4", "#a8c3db"] : ["#eee8da", "#e6ddc9", "#dcd0b5", "#d0c29f"];
+  return (
+    <svg
+      aria-hidden
+      className="pointer-events-none absolute inset-0 -z-10 size-full dark:brightness-35"
+      viewBox="0 0 358 232"
+      preserveAspectRatio="none"
+    >
+      <rect width="358" height="232" fill={colors[0]} />
+      <circle cx="308.596" cy="285.85" r="205.85" fill={colors[1]} />
+      <circle cx="324.491" cy="259" r="139.62" fill={colors[2]} />
+      <circle cx="339.096" cy="237.52" r="78.76" fill={colors[3]} />
+    </svg>
+  );
 }

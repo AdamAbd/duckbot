@@ -327,7 +327,10 @@ describe("several accounts", () => {
     expect((await row("Work")).textContent).toMatch(/^Work.*a@example\.com/);
     expect(await row("b@example.com")).toBeTruthy();
     expect(screen.getByText("2 of 5")).toBeTruthy();
-    expect(screen.getByText("A new account is off until you turn it on for a Bot.")).toBeTruthy();
+    const prompt = appPrompts({ ...GMAIL, category: "email" })[0]!;
+    const bots = await screen.findByText("Bots that can use it");
+    expect(bots.compareDocumentPosition(screen.getByText(prompt)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText("A new account is off until you turn it on for a Bot.")).toBeNull();
     expect(screen.getByText("Add account")).toBeTruthy();
   });
 
@@ -341,7 +344,9 @@ describe("several accounts", () => {
     fireEvent.click(screen.getByText(prompt));
     expect(give).not.toHaveBeenCalled();
     load();
-    fireEvent.click(await screen.findByRole("button", { name: prompt }));
+    const button = await screen.findByRole<HTMLButtonElement>("button", { name: prompt });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
     expect(give).toHaveBeenCalledOnce();
   });
 

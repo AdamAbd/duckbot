@@ -32,10 +32,11 @@ import {
   DropdownMenuTrigger,
   Icon,
   InlineEmpty,
+  PLATFORM,
   Text,
 } from "@duckbot/ui";
 import { useForm } from "@tanstack/react-form";
-import { ChevronRight, KeyRound, Search, Infinity as InfinityIcon, ShieldCheck } from "lucide-react";
+import { ChevronRight, KeyRound, Search, Infinity as InfinityIcon } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
 import { listNames } from "../../list-names";
@@ -342,6 +343,8 @@ function deleteText(secret: SecretMetadata): string {
 const failKey = (secret: SecretMetadata) => `${secret.id}:${secret.available}`;
 
 function secretLogo(secret: SecretMetadata) {
+  if (secret.kind === "composio-key" && (PLATFORM as string) !== "native")
+    return <AppLogo app="app-composio" size={20} />;
   const logo = secret.vendor ? VENDOR_LOGOS[secret.vendor] : undefined;
   return logo ? <AppLogo app={logo} /> : <Icon as={KeyRound} />;
 }
@@ -440,7 +443,12 @@ export function VaultPage() {
   };
 
   let list;
-  if (shown.length > 0) list = <CatalogSection title="Secrets">{shown.map(card)}</CatalogSection>;
+  if (shown.length > 0)
+    list = (
+      <CatalogSection title="Secrets" inlineHeading>
+        {shown.map(card)}
+      </CatalogSection>
+    );
   else if (all.length > 0)
     list = (
       <InlineEmpty
@@ -473,7 +481,7 @@ export function VaultPage() {
         {query ? null : (
           <CatalogSection title="Secret manager">
             <CatalogCard
-              media={<Icon as={mobile ? InfinityIcon : ShieldCheck} />}
+              media={<Icon as={InfinityIcon} className={mobile ? undefined : "size-5"} />}
               title="Infisical"
               description={infisical ? "Connected" : "Not connected"}
               action={
@@ -533,6 +541,7 @@ export function VaultPage() {
       ) : null}
       {target ? (
         <ConfirmDialog
+          wide={(PLATFORM as string) !== "native"}
           open={deleting}
           onOpenChange={setDeleting}
           title={`${target.available ? "Delete" : "Remove"} ${secretLabel(target)}?`}
@@ -545,6 +554,7 @@ export function VaultPage() {
         />
       ) : null}
       <ConfirmDialog
+        wide={(PLATFORM as string) !== "native"}
         open={confirmDisconnect}
         onOpenChange={setConfirmDisconnect}
         title="Disconnect Infisical?"

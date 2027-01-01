@@ -83,7 +83,7 @@ export function TurnOff({ entry, close }: { entry: AdminSkill; close: () => void
           <label className="grid gap-2 font-medium">
             Reason that Users see
             <Input
-              className="rounded-full font-normal"
+              className="rounded-full! text-sm! font-normal"
               maxLength={240}
               disabled={change.isPending}
               value={reason}

@@ -4,6 +4,7 @@ import {
   ApiError,
   queryKeys,
   useBots,
+  usePlatform,
   useInstallSkill,
   useRemoveSkill,
   useReviewSkill,
@@ -72,6 +73,9 @@ import {
   ChevronDown,
   ChevronRight,
   File,
+  FileText as FileTextIcon,
+  Folder,
+  FileCode,
   BadgeCheck,
   Check,
   Ellipsis,
@@ -175,6 +179,7 @@ function RepositorySkills({
   catalog?: CatalogSkill[] | undefined;
 }) {
   const native = (PLATFORM as string) === "native";
+  const narrow = useIsMobile();
   const source = start.repository;
   if (!source) return null;
   if (!source.paths.length)
@@ -223,7 +228,7 @@ function RepositorySkills({
       ),
     };
   });
-  if (!native) return <ListSection legend={legend} items={items} />;
+  if (!native && !narrow) return <ListSection legend={legend} items={items} />;
   return (
     <Box>
       {legend ? <Text className="font-medium">{legend}</Text> : null}
@@ -231,10 +236,11 @@ function RepositorySkills({
         <Box
           key={item.id}
           className={
-            i ? "flex-row items-center gap-3 border-t border-divider py-3" : "flex-row items-center gap-3 py-3"
+            (native ? "" : "flex ") +
+            (i ? "flex-row items-center gap-3 border-t border-divider py-3" : "flex-row items-center gap-3 py-3")
           }
         >
-          <Box className="min-w-0 flex-1">
+          <Box className={native ? "min-w-0 flex-1" : "flex min-w-0 flex-1 flex-col wrap-anywhere"}>
             <Text className="font-medium">{item.name}</Text>
             <Text className="text-muted-foreground">{item.description}</Text>
             <Text className="text-muted-foreground">{item.credit}</Text>
@@ -314,7 +320,8 @@ export function SkillsPage({
   }
   const categories = [...new Set(topics.values())].map((id) => ({ id, label: id }));
   const selected = !q && categories.some(({ id }) => id === topic) ? topic : null;
-  const repositoryTitle = useIsMobile() && !show && !!start.repository;
+  const narrow = useIsMobile();
+  const repositoryTitle = narrow && !show && !!start.repository;
   const browse = !installed && !!catalog.data?.length;
   useHeaderAction(
     !installed &&
@@ -331,6 +338,27 @@ export function SkillsPage({
   if (failedToLoad(skills)) return <NotLoaded onRetry={() => skills.refetch()} />;
 
   const isLink = q.includes("/") && looksLikeLink(q) && parseSkillLink(q) !== null;
+  if (installed && !q && skills.data?.length === 0 && (PLATFORM as string) !== "native")
+    return (
+      <Catalog
+        search={q}
+        onSearchChange={onQueryChange}
+        searchLabel="Search installed skills"
+        add={<AddSkillMenu onSelect={onAdd} />}
+      >
+        <InlineEmpty
+          className="flex-none pt-16 md:pt-40"
+          tile
+          icon={<Icon as={BookOpen} className="size-6" />}
+          title="No Skills yet"
+          description="Add one from the catalog or GitHub."
+        >
+          <Button variant="outline" size="sm" onClick={() => onShow("")}>
+            See Skills
+          </Button>
+        </InlineEmpty>
+      </Catalog>
+    );
   if (skills.data?.length === 0 && !q && (installed || catalog.data?.length === 0))
     return (
       <InlineEmpty
@@ -381,11 +409,13 @@ export function SkillsPage({
         onQueryChange(value);
       }}
       searchLabel={
-        (PLATFORM as string) === "native"
-          ? installed
-            ? "Search installed skills"
-            : "Search, or paste a link"
-          : "Search Skills or paste a GitHub link"
+        installed
+          ? "Search installed skills"
+          : (PLATFORM as string) === "native"
+            ? "Search, or paste a link"
+            : narrow
+              ? "Search, or paste a GitHub link"
+              : "Search skills, or paste a GitHub link"
       }
       add={<AddSkillMenu onSelect={onAdd} />}
       loading={skills.isPending}
@@ -451,7 +481,7 @@ export function SkillsPage({
         />
       ) : null}
       {!browse && stopped.length ? (
-        <CatalogSection title="Stopped by Duck Bot">
+        <CatalogSection title="Stopped by Duck Bot" warning>
           {stopped.map((skill) => (
             <CatalogCard
               key={skill.slug}
@@ -550,6 +580,60 @@ function InstalledFile({ skill, path }: { skill: Skill; path: string }) {
   return <FileText content={file.data.content} truncated={file.data.truncated} />;
 }
 
+/** Wide web shows one plain text file beside the paths in this version. */
+function InstalledFiles({ skill, files }: { skill: Skill; files: Skill["files"] }) {
+  const [selected, setSelected] = useState(files[0]?.path);
+  const groups = new Map<string, Skill["files"]>();
+  for (const file of files) {
+    const folder = file.path.slice(0, file.path.lastIndexOf("/") + 1);
+    const group = groups.get(folder) ?? [];
+    group.push(file);
+    groups.set(folder, group);
+  }
+  return (
+    <Box className="flex flex-col gap-2">
+      <SectionHeader title="Files" action={<Text className="text-muted-foreground">{files.length}</Text>} />
+      <ListCard>
+        <Box className="grid grid-cols-[12.5rem_minmax(0,1fr)] divide-x divide-divider">
+          <Box className="max-h-64 overflow-y-auto p-2">
+            {Array.from(groups, ([folder, entries]) => (
+              <Box key={folder}>
+                {folder ? (
+                  <Box className="flex items-center gap-2 px-2 py-1.5">
+                    <Icon as={Folder} className="size-4 shrink-0 text-muted-foreground" />
+                    <Text className="wrap-anywhere">{folder.slice(0, -1)}</Text>
+                  </Box>
+                ) : null}
+                {entries.map(({ path, isScript }) => (
+                  <Button
+                    key={path}
+                    variant="ghost"
+                    aria-label={path}
+                    aria-pressed={path === selected}
+                    onClick={() => setSelected(path)}
+                    className={
+                      "h-auto min-h-8 w-full justify-start gap-2 rounded-lg px-2 py-1.5 text-left font-normal whitespace-normal aria-pressed:bg-track " +
+                      (folder ? "pl-9" : "")
+                    }
+                  >
+                    <Icon as={isScript ? FileCode : FileTextIcon} className="size-4 shrink-0" />
+                    <Text as="span" className="min-w-0 wrap-anywhere">
+                      {path.slice(folder.length)}
+                    </Text>
+                  </Button>
+                ))}
+              </Box>
+            ))}
+          </Box>
+          <Box className="min-w-0 [&_pre]:font-sans [&_pre]:wrap-anywhere [&>div]:bg-transparent">
+            {selected ? <InstalledFile skill={skill} path={selected} /> : null}
+          </Box>
+        </Box>
+      </ListCard>
+    </Box>
+  );
+}
+
 /** One installed Skill (Figma G34, G35, M31). */
 export function SkillPage({
   slug,
@@ -571,7 +655,8 @@ export function SkillPage({
   const start = useStartReview(onReview);
   const remove = useRemoveSkill();
   const [removing, setRemoving] = useState(false);
-  const native = (PLATFORM as string) === "native";
+  const platform = usePlatform().kind;
+  const headerMenu = platform === "mobile" || (narrow && platform === "web");
   const skillName = skill?.name;
   const menu = useMemo(
     () => (
@@ -579,7 +664,7 @@ export function SkillPage({
         <DropdownMenuTrigger
           render={
             <Button
-              {...(native
+              {...(headerMenu
                 ? { variant: "outline" as const, size: "icon" as const, roundIcon: true }
                 : { variant: "ghost" as const, size: "icon-sm" as const })}
               aria-label={`${skillName} options`}
@@ -595,7 +680,7 @@ export function SkillPage({
         </DropdownMenuContent>
       </DropdownMenu>
     ),
-    [native, skillName],
+    [headerMenu, skillName],
   );
   const manifest = skill?.files.find((f) => isManifest(f.path));
   const text = useSkillFile(slug, skill?.installedAt ?? "", manifest?.path ?? "", { enabled: !!manifest }).data
@@ -618,6 +703,26 @@ export function SkillPage({
   const commit = `commit ${skill.commitSha.slice(0, 7)}`;
   const version = text ? skillVersion(text) : null;
   const files = [...skill.files].sort((a, b) => Number(isManifest(b.path)) - Number(isManifest(a.path)));
+  const information = [
+    {
+      id: "publisher",
+      title: "Publisher",
+      value: skill.source === "upload" ? (maker(skill.repo) ?? "You") : skill.repo.split("/")[0],
+    },
+    { id: "source", title: "Source", value: sourceValue(sourceAddress(skill)) },
+    ...(skill.source === "upload" ? [] : [{ id: "ref", title: "Branch or tag", value: sourceValue(refText(skill)) }]),
+    {
+      id: "version",
+      title: "Version",
+      value:
+        skill.source === "upload"
+          ? skill.commitSha.slice(0, 12)
+          : version
+            ? `${version}, ${commit}`
+            : `Commit ${commit.slice(7)}`,
+    },
+    { id: "installed", title: "Installed", value: skillDate(skill.installedAt) },
+  ];
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader
@@ -632,17 +737,19 @@ export function SkillPage({
           skill.stopReason ? null : (
             <Box className="flex flex-row items-center gap-2">
               <DetailAction
-                headerMenu={native ? menu : null}
+                headerMenu={headerMenu ? menu : null}
                 label="Try in chat"
                 disabled={!bot}
                 onAction={() => openChat()}
               />
-              {!native ? menu : null}
+              {!headerMenu ? menu : null}
             </Box>
           )
         }
       />
-      {skill.source !== "upload" ? <InstalledSkillCounts skill={skill} /> : null}
+      {skill.source !== "upload" && (!skill.stopReason || (PLATFORM as string) === "native") ? (
+        <InstalledSkillCounts skill={skill} />
+      ) : null}
       {skill.stopReason ? (
         <>
           <Box
@@ -701,48 +808,44 @@ export function SkillPage({
       {!skill.stopReason ? (
         <Capabilities actionClasses={skill.actionClasses} upload={skill.source === "upload"} />
       ) : null}
-      <Box className="flex flex-col gap-1.5">
-        <SectionHeader title="Files" count={files.length} />
-        <FileList>
-          {files.map((f) => (
-            <FileRow
-              key={f.path}
-              path={f.path}
-              note={fileNote(f)}
-              defaultOpen={!skill.stopReason && isManifest(f.path)}
-            >
-              <InstalledFile skill={skill} path={f.path} />
-            </FileRow>
-          ))}
-        </FileList>
-      </Box>
+      {platform === "web" && !narrow && !skill.stopReason ? (
+        <InstalledFiles key={skill.slug + skill.installedAt} skill={skill} files={files} />
+      ) : (
+        <Box className="flex flex-col gap-1.5">
+          <SectionHeader title="Files" count={files.length} />
+          <FileList>
+            {files.map((f) => (
+              <FileRow
+                key={f.path}
+                path={f.path}
+                note={fileNote(f)}
+                defaultOpen={!skill.stopReason && isManifest(f.path)}
+              >
+                <InstalledFile skill={skill} path={f.path} />
+              </FileRow>
+            ))}
+          </FileList>
+        </Box>
+      )}
       {!skill.stopReason ? <UsedBy legend="Used by" used={used} view="skills" /> : null}
-      <ListSection
-        legend="Information"
-        items={[
-          {
-            id: "publisher",
-            title: "Publisher",
-            value: skill.source === "upload" ? (maker(skill.repo) ?? "You") : skill.repo.split("/")[0],
-          },
-          { id: "source", title: "Source", value: sourceValue(sourceAddress(skill)) },
-          ...(skill.source === "upload"
-            ? []
-            : [{ id: "ref", title: "Branch or tag", value: sourceValue(refText(skill)) }]),
-          {
-            id: "version",
-            title: "Version",
-            value:
-              skill.source === "upload"
-                ? skill.commitSha.slice(0, 12)
-                : version
-                  ? `${version}, ${commit}`
-                  : `Commit ${commit.slice(7)}`,
-          },
-          { id: "installed", title: "Installed", value: skillDate(skill.installedAt) },
-        ]}
-      />
+      {platform === "web" && !narrow ? (
+        <Box className="flex flex-col gap-1">
+          <SectionHeader title="Information" />
+          {information.map(({ id, title, value }) => (
+            <Box
+              key={id}
+              className="grid grid-cols-[8rem_minmax(0,1fr)] gap-4 border-b border-divider py-3 last:border-0"
+            >
+              <Text className="text-muted-foreground">{title}</Text>
+              <Text className="wrap-anywhere">{value}</Text>
+            </Box>
+          ))}
+        </Box>
+      ) : (
+        <ListSection legend="Information" items={information} />
+      )}
       <ConfirmDialog
+        wide={(PLATFORM as string) !== "native"}
         open={removing}
         onOpenChange={setRemoving}
         title={`Remove ${skill.name}?`}
@@ -1007,7 +1110,9 @@ const sourceValue = (value: string) =>
   (PLATFORM as string) === "native" ? (
     <Text className="min-w-0 shrink text-right text-muted-foreground">{value}</Text>
   ) : (
-    value
+    <Text as="span" className="min-w-0 wrap-anywhere">
+      {value}
+    </Text>
   );
 
 const sourceAddress = ({ source, repo, path }: Pick<Skill, "source" | "repo" | "path">) =>
@@ -1125,7 +1230,7 @@ function FileRow({
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger className="flex w-full flex-row items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50">
-        <Icon as={File} className="size-4 shrink-0" />
+        <Icon as={(PLATFORM as string) === "native" ? File : FileTextIcon} className="size-4 shrink-0" />
         {label}
         <Icon as={open ? ChevronDown : ChevronRight} className="size-4 shrink-0" />
       </CollapsibleTrigger>
@@ -1202,7 +1307,11 @@ export function SkillReviewPage({
           narrowBottom: true,
           variant: "default",
           loading: install.isPending,
-          loadingLabel: review.updatesCommitSha ? "Updating…" : "Installing…",
+          loadingLabel: review.updatesCommitSha
+            ? "Updating…"
+            : (PLATFORM as string) === "native"
+              ? "Installing…"
+              : "Checking…",
           onAction: submit,
         }
       : null,
@@ -1228,7 +1337,9 @@ export function SkillReviewPage({
       <Button
         size="sm"
         loading={install.isPending}
-        loadingLabel={review.updatesCommitSha ? "Updating…" : "Installing…"}
+        loadingLabel={
+          review.updatesCommitSha ? "Updating…" : (PLATFORM as string) === "native" ? "Installing…" : "Checking…"
+        }
         onClick={submit}
       >
         {review.updatesCommitSha ? "Update" : "Install"}
