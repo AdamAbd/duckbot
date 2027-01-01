@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useLayoutEffect, type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
 import { usePanelLayer } from "../../lib/layers";
 import { ShellCoverContext } from "../../lib/shell-cover";
@@ -7,33 +7,69 @@ import { Button } from "../ui/button";
 import { TooltipProvider } from "../ui/tooltip";
 import type { AppShellProps, ColumnProps, PageContentProps, RightPanelProps } from "./app-shell.types";
 
-/**
- * App shell (Figma Solid Layers): a neutral canvas with the sidebar, one solid work panel (Top Bar,
- * content, Composer area) and at most one 400 px right panel. Narrow windows have no canvas margin.
- * Below 1024 px there is no space for two panels, so the right panel covers the work panel.
- */
-export function AppShell({ sidebar, topBar, children, composer, rightPanel, className }: AppShellProps) {
+const SidebarSlot = createContext<((sidebar: ReactNode) => void) | null>(null);
+const Covered = createContext(false);
+
+/** The router replaces the page inside this host. Only pages with a Sidebar supply the slot. */
+export function AppShellHost({ children }: { children: ReactNode }) {
+  const [sidebar, setSidebar] = useState<ReactNode>(null);
+  return (
+    <SidebarSlot.Provider value={setSidebar}>
+      <Frame sidebar={sidebar}>{children}</Frame>
+    </SidebarSlot.Provider>
+  );
+}
+
+function Frame({ sidebar, children, className }: AppShellProps) {
   const [covered, setCovered] = useState(false);
   return (
     <TooltipProvider delayDuration={400}>
       <div
-        data-slot="app-shell"
-        className={cn("group/shell flex h-dvh w-full overflow-hidden bg-sidebar text-foreground", className)}
+        data-slot={sidebar ? "app-shell" : undefined}
+        className={
+          sidebar
+            ? cn("group/shell flex h-dvh w-full overflow-hidden bg-sidebar text-foreground", className)
+            : "contents"
+        }
       >
         <ShellCoverContext.Provider value={setCovered}>{sidebar}</ShellCoverContext.Provider>
-        <div
-          inert={covered}
-          className="group/work relative flex min-w-0 flex-1 peer-data-[collapsed=desktop]:pt-13 md:gap-2 md:pt-2 md:pr-2 md:pb-2 md:peer-data-[collapsed=desktop]:pt-13 md:peer-data-collapsed:pl-2"
-        >
-          <main className="relative flex min-w-0 flex-1 flex-col overflow-clip bg-background max-lg:group-has-[>[data-slot=right-panel]]/work:invisible max-lg:group-has-[>[data-slot=right-panel]]/work:absolute max-lg:group-has-[>[data-slot=right-panel]]/work:inset-0 md:rounded-2xl md:border">
-            {topBar}
-            <div className="flex min-h-0 flex-1 flex-col">{children}</div>
-            {composer ? <div className="flex shrink-0 justify-center px-4 pt-2 pb-4 md:px-10">{composer}</div> : null}
-          </main>
-          {rightPanel}
-        </div>
+        <Covered.Provider value={covered}>{children}</Covered.Provider>
       </div>
     </TooltipProvider>
+  );
+}
+
+export function AppShell({ sidebar, className, ...page }: AppShellProps) {
+  const publish = useContext(SidebarSlot);
+  useLayoutEffect(() => {
+    if (!publish) return;
+    publish(sidebar);
+    return () => publish(null);
+  }, [publish, sidebar]);
+  const work = <WorkPanel {...page} />;
+  return publish ? (
+    work
+  ) : (
+    <Frame sidebar={sidebar} className={className}>
+      {work}
+    </Frame>
+  );
+}
+
+function WorkPanel({ topBar, children, composer, rightPanel }: Omit<AppShellProps, "sidebar">) {
+  const covered = useContext(Covered);
+  return (
+    <div
+      inert={covered}
+      className="group/work relative flex min-w-0 flex-1 peer-data-[collapsed=desktop]:pt-13 md:gap-2 md:pt-2 md:pr-2 md:pb-2 md:peer-data-[collapsed=desktop]:pt-13 md:peer-data-collapsed:pl-2"
+    >
+      <main className="relative flex min-w-0 flex-1 flex-col overflow-clip bg-background max-lg:group-has-[>[data-slot=right-panel]]/work:invisible max-lg:group-has-[>[data-slot=right-panel]]/work:absolute max-lg:group-has-[>[data-slot=right-panel]]/work:inset-0 md:rounded-2xl md:border">
+        {topBar}
+        <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+        {composer ? <div className="flex shrink-0 justify-center px-4 pt-2 pb-4 md:px-10">{composer}</div> : null}
+      </main>
+      {rightPanel}
+    </div>
   );
 }
 

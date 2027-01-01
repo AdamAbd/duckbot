@@ -113,7 +113,7 @@ Trigger and Heartbeat results and Policy Gate skip notices use the `routine` typ
 
 ## Sidebar
 
-Web and Desktop have one 300 px Sidebar on each signed-in route. It has no route of its own.
+Web and Desktop keep one 300 px Sidebar when the User changes main pages. Each page owns its Top Bar and panels.
 
 | Item | Opens |
 |---|---|

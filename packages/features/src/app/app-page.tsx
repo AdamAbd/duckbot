@@ -15,7 +15,7 @@ import {
 import { useFeaturesConfig } from "./config";
 import { useAccountPictureUrl } from "./account-picture";
 import { initials } from "./initials";
-import { memo, useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import { useNavigation, useSearchUpdater } from "../navigation";
 import { botFromPath, isBotPanelOpen } from "../screens/bot/bot-route";
 import { BotPanelOverlay, OverlayBridge, SettingsOverlay } from "./hosts";
@@ -212,6 +212,16 @@ export function ChatListScreen() {
 export function AppPage({ active, topBar, composer, hasBack = false, rightPanel, children }: AppPageProps) {
   const nav = useNavigation();
   const web = (PLATFORM as string) === "web";
+  const userId = useSession().me?.user.id;
+  const sidebar = useMemo(
+    () =>
+      web ? (
+        <OverlayBridge key={userId}>
+          <Sidebar active={active} />
+        </OverlayBridge>
+      ) : null,
+    [active, userId, web],
+  );
   const conversation = active === "chats";
   const botPanelOpen =
     isBotPanelOpen(new URLSearchParams(nav.search as Record<string, string>)) && botFromPath(nav.pathname) !== null;
@@ -220,7 +230,7 @@ export function AppPage({ active, topBar, composer, hasBack = false, rightPanel,
   return (
     <OverlayBridge>
       <AppShell
-        sidebar={web ? <Sidebar active={active} /> : null}
+        sidebar={sidebar}
         account={web ? undefined : <Account />}
         tabBar={web || conversation || hasBack ? undefined : <Tabs active={active} />}
         // A Group or a Channel has no Top Bar while it loads. The mobile page always needs Back.

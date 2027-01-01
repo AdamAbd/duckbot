@@ -170,6 +170,63 @@ afterAll(() => {
 });
 
 describe("the sidebar", () => {
+  it("keeps the Sidebar and its fresh data when opening a Bot from Desk", () => {
+    go("/desk", DESK_READY);
+    a.waitFor(`document.querySelector('[data-slot="app-sidebar"]')?.innerText.includes("Research Bot")`);
+    a.js(`(async () => { await new Promise(resolve => setTimeout(resolve, 6000)); window.sidebar = document.querySelector('[data-slot="app-sidebar"]');
+      performance.clearResourceTimings();
+      window.startChat = performance.now();
+      [...window.sidebar.querySelectorAll('[data-slot="sidebar-row"]')].find(r => r.querySelector(".truncate")?.textContent === "Research Bot").click();
+      return true; })()`);
+    a.waitFor(
+      `location.pathname === "/chat/research-bot" && !!document.querySelector('main [contenteditable="true"]')`,
+    );
+    const elapsed = a.js<number>("performance.now() - window.startChat");
+    a.waitFor(`performance.getEntriesByType("resource").some(e => e.name.includes("/turns"))`);
+    const requests = a.js<string[]>(
+      `(async () => {await new Promise(resolve => setTimeout(resolve, 750)); return performance.getEntriesByType("resource").map(e => new URL(e.name).pathname).filter(p => p.startsWith("/api/")); })()`,
+    );
+    console.info("Desk to Bot", elapsed, requests.length, requests);
+    expect(
+      requests.filter((p) => /^\/api\/(me|bots|groups|channels|conversations|desk|usage|usage\/ring)$/.test(p)),
+    ).toEqual([]);
+    expect(a.js("window.sidebar === document.querySelector('[data-slot=app-sidebar]')")).toBe(true);
+    a.js("(history.back(),true)");
+    a.waitFor(DESK_READY);
+    a.js("(history.forward(),true)");
+    a.waitFor(
+      `location.pathname === "/chat/research-bot" && !!document.querySelector('main [contenteditable="true"]')`,
+    );
+    if (SHOTS) {
+      for (const width of [1440, 390]) {
+        a.resize(width, width === 390 ? 844 : 900);
+        for (const theme of ["light", "dark"]) {
+          a.js(`document.documentElement.classList.toggle("dark",${theme === "dark"})`);
+          shot(`changed-chat-${width}-${theme}`);
+          if (width === 390) {
+            a.clickButton("Show sidebar");
+            a.waitFor('!!document.querySelector("nav[aria-label=Main]")');
+            shot(`changed-sidebar-${width}-${theme}`);
+            a.press("Escape");
+          }
+        }
+      }
+      a.resize(1440, 900);
+    }
+    a.resize(1440, 450);
+    const scroll = `document.querySelector('section[aria-label=Recent]').parentElement`;
+    const before = a.js<number>(`(${scroll}.scrollTop=60,${scroll}.scrollTop)`);
+    expect(before).toBeGreaterThan(0);
+    a.js(`(document.querySelector('nav [aria-label=Tasks]').focus(),true)`);
+    a.press("Enter");
+    a.waitFor(`location.pathname === "/tasks" && document.activeElement?.getAttribute("aria-current") === "page"`);
+    expect(a.js(`${scroll}.scrollTop`)).toBe(before);
+    a.resize(1440, 900);
+    a.js("(location.reload(),true)");
+    a.waitFor(
+      `location.pathname === "/tasks" && document.querySelector('nav [aria-current=page]')?.textContent === "Tasks"`,
+    );
+  });
   it("checks the Account and Bot Panel typography", () => {
     const styles = (selector: string) =>
       a.js(

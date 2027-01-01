@@ -228,6 +228,7 @@ export function useMe(fresh = false) {
   return useQuery({
     queryKey: queryKeys.me,
     queryFn: () => api.me(),
+    staleTime: 5 * 60_000,
     ...(fresh ? { refetchOnMount: "always" as const } : {}),
     retry: false,
     // Without a network, the start fails at once and does not load forever.
@@ -238,7 +239,7 @@ export function useMe(fresh = false) {
 
 export function useBots() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.bots, queryFn: () => api.listBots() });
+  return useAuthQuery({ queryKey: queryKeys.bots, queryFn: () => api.listBots(), staleTime: 60_000 });
 }
 
 /** The open conversation gets live events on its socket. The others have no socket, so the list polls. */
@@ -250,6 +251,7 @@ export function useConversations() {
   return useAuthQuery({
     queryKey: queryKeys.conversations,
     queryFn: () => api.listConversations(),
+    staleTime: 60_000,
     refetchInterval: CONVERSATIONS_REFRESH_MS,
     refetchOnWindowFocus: true,
   });
@@ -2587,7 +2589,7 @@ export function useShareLongTerm(bot: string) {
 
 export function useGroups() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.groups, queryFn: () => api.listGroups() });
+  return useAuthQuery({ queryKey: queryKeys.groups, queryFn: () => api.listGroups(), staleTime: 60_000 });
 }
 
 export function useGroupState(group: string) {
@@ -2668,7 +2670,7 @@ export function useGroupRoundActions(group: string) {
 
 export function useChannels() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.channels, queryFn: () => api.listChannels() });
+  return useAuthQuery({ queryKey: queryKeys.channels, queryFn: () => api.listChannels(), staleTime: 60_000 });
 }
 
 export function useChannelState(channel: string) {
