@@ -297,9 +297,10 @@ export function SlotCards({ slots, used, vendors, open, onOpen, ...picker }: Slo
         };
         const model = card.slot === "main" && inUse.agent ? null : inUse[card.slot]?.model;
         const stop = model && modelStopText(model, catalog);
+        const warning = (PLATFORM as string) === "web" ? stop?.line : stop?.shortLine;
         const body = (
           <CardBody
-            card={{ ...card, description: stop?.line ?? place.problem ?? card.description }}
+            card={{ ...card, description: warning ?? place.problem ?? card.description }}
             choice={used && !own ? { ...choice, options: "Default", fast: false } : choice}
             stacked={stacked}
           />

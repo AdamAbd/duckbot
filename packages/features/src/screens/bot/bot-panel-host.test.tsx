@@ -591,6 +591,13 @@ describe("BotPanelHost · Models", () => {
     expect(saved().brain).toEqual({ main: OPUS });
   });
 
+  it("keeps the stop date and replacement short on Android cards", async () => {
+    device.native = true;
+    phone(true);
+    open({ main: { model: model("openai", "gpt-5-mini"), effort: "low" } });
+    expect((await card(/^Main model/)).textContent).toContain("Stopped 11 Dec 2026. Use GPT-6.1 Terra.");
+  });
+
   describe("Advanced (#211)", () => {
     afterEach(() => void vi.useRealTimers());
     const jev = (version: string) => ({ model: { vendor: "openrouter" as const, model: `typesafe/jev-${version}` } });
