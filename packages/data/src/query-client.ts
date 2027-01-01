@@ -1,5 +1,4 @@
 import { focusManager, QueryClient } from "@tanstack/react-query";
-import { queryKeys } from "./query-keys";
 import { ApiError } from "./client";
 
 /** Never retry 401/403/404 responses: retrying unauthorized calls creates a 401 burst. */
@@ -12,7 +11,7 @@ export function shouldRetryQuery(failureCount: number, error: unknown): boolean 
 
 export function createQueryClient(surface?: "mobile") {
   const mobile = surface === "mobile";
-  const client = new QueryClient({
+  return new QueryClient({
     defaultOptions: {
       queries: {
         staleTime: 5_000,
@@ -22,12 +21,4 @@ export function createQueryClient(surface?: "mobile") {
       },
     },
   });
-  if (!mobile) {
-    client.setQueryDefaults(queryKeys.me, {
-      networkMode: "always",
-      refetchOnWindowFocus: "always",
-      refetchOnReconnect: "always",
-    });
-  }
-  return client;
 }

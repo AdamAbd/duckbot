@@ -2,7 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import type { ApiClient } from "./client";
 import { queryKeys } from "./query-keys";
 
-export function meOptions(api: ApiClient) {
+export function meOptions(api: ApiClient, mobile = false) {
   return queryOptions({
     queryKey: queryKeys.me,
     queryFn: async ({ client }) => {
@@ -16,6 +16,13 @@ export function meOptions(api: ApiClient) {
     },
     staleTime: 5 * 60_000,
     retry: false,
+    ...(mobile
+      ? {}
+      : {
+          networkMode: "always" as const,
+          refetchOnWindowFocus: "always" as const,
+          refetchOnReconnect: "always" as const,
+        }),
   });
 }
 

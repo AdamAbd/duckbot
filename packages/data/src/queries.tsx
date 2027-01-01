@@ -112,7 +112,7 @@ import {
 } from "./client";
 import type { MeResponse, PauseAllResponse, RouteBody } from "./contract";
 import { activeTurn, type LiveState, type LiveStore } from "./live";
-import { usePlatform, type PushPermission } from "./platform";
+import { usePlatform, usePlatformKind, type PushPermission } from "./platform";
 
 /**
  * TanStack Query hooks for the routes that exist in this wave. Screens in
@@ -203,7 +203,7 @@ function useAuthQuery<
 export function useMe(fresh = false) {
   const api = useApiClient();
   return useQuery({
-    ...meOptions(api),
+    ...meOptions(api, usePlatformKind() === "mobile"),
     subscribed: useContext(QueryScreen),
     ...(fresh ? { refetchOnMount: "always" as const } : {}),
   });

@@ -1238,9 +1238,11 @@ it("keeps saved Bots offline and refreshes only the visible old screen once on m
   }
   const page = (visible: boolean) => (
     <Wrapper client={client} queryClient={qc}>
-      <QueryScreen value={visible}>
-        <Bots />
-      </QueryScreen>
+      <PlatformProvider platform={{ ...createBrowserPlatform(), kind: "mobile" }}>
+        <QueryScreen value={visible}>
+          <Bots />
+        </QueryScreen>
+      </PlatformProvider>
     </Wrapper>
   );
   const view = render(page(true));
