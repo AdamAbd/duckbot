@@ -33,7 +33,10 @@ export function PicturePicker<V extends string>({
               <View className={cn("overflow-hidden rounded-[16px]", pictureClass)}>
                 {renderPicture(o.value)}
                 {on ? (
-                  <View pointerEvents="none" className="absolute inset-0 rounded-[16px] border-2 border-primary" />
+                  <View
+                    pointerEvents="none"
+                    className="absolute inset-0 rounded-[16px] border-2 border-primary dark:border-background"
+                  />
                 ) : null}
               </View>
             ) : (

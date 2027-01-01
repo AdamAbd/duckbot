@@ -1,5 +1,5 @@
 import type { TextInputProps } from "react-native";
-import { AUTOFILL, COLOR, NO_AUTOFILL, call, isInvalid, changeEvent, cn } from "../../lib/rn";
+import { AUTOFILL, usePlaceholderColor, NO_AUTOFILL, call, isInvalid, changeEvent, cn } from "../../lib/rn";
 import { FieldInput, FieldTarget, fieldFace } from "./field-target.native";
 import type { InputProps } from "./input.types";
 
@@ -21,7 +21,7 @@ function Input({ className, type, onBlur, onChange, onValueChange, onChangeText,
         secureTextEntry={type === "password"}
         keyboardType={typeof type === "string" ? KEYBOARD[type] : undefined}
         autoCapitalize={type === "email" || type === "password" || type === "url" ? "none" : undefined}
-        placeholderTextColor={COLOR.mutedForeground}
+        placeholderTextColor={usePlaceholderColor()}
         textAlignVertical="center"
         hitSlop={4}
         onEndEditing={(event) => call(onBlur, changeEvent(event.nativeEvent.text))}

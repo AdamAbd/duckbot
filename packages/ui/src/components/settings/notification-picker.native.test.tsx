@@ -49,6 +49,7 @@ it("draws selection inside the notification picture without narrowing the previe
   expect(picture.className).toContain("h-26");
   expect(picture.className).not.toContain("border-2");
   expect(picture.lastElementChild?.className).toContain("border-primary");
+  expect(picture.lastElementChild?.className).toContain("dark:border-background");
   expect(screen.getByText("Nothing").className).toContain("text-foreground");
   expect(picture.className).not.toContain("p-0.5");
 });
