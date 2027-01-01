@@ -210,6 +210,7 @@ it("shows changed lines and clears old checks for a new Skill version", async ()
   fireEvent.click(await screen.findByRole("button", { name: "Demo" }));
   fireEvent.click(await screen.findByRole("button", { name: "Review" }));
   await screen.findByText("What changed");
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   expect(screen.getByText("2 lines")).toBeTruthy();
   expect(screen.getByText("What happens next")).toBeTruthy();
   expect(screen.getByText("For version bbbbbbb")).toBeTruthy();

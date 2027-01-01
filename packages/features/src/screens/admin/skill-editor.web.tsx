@@ -155,7 +155,7 @@ export function SkillEditor({
         }
         if ((event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "publish") {
           if (!blocked) setConfirm(parsed.data);
-        } else void save(parsed.data);
+        } else if (!newVersion) void save(parsed.data);
       }}
     >
       <header className="flex flex-wrap items-center gap-3">
@@ -182,9 +182,16 @@ export function SkillEditor({
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
           {live || entry.status === "off" ? <TurnOff entry={entry} close={close} /> : null}
-          <Button type="submit" variant={live ? "default" : "outline"} size="sm" loading={change.isPending && !confirm}>
-            Save
-          </Button>
+          {!newVersion ? (
+            <Button
+              type="submit"
+              variant={live ? "default" : "outline"}
+              size="sm"
+              loading={change.isPending && !confirm}
+            >
+              Save
+            </Button>
+          ) : null}
           {!live ? (
             <Button type="submit" name="publish" size="sm" disabled={blocked || change.isPending}>
               {action}

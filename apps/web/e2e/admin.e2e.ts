@@ -279,9 +279,11 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
       expect(
         await page.js(`(()=>{
         const main = document.querySelector("main");
-        const [save,publish] = [...main.querySelectorAll("button[type=submit]")].map(b=>b.getBoundingClientRect());
-        return main.scrollWidth <= main.clientWidth && Math.abs(save.top - publish.top) < 2 &&
-          save.left >= main.getBoundingClientRect().left && publish.right <= innerWidth;
+        const buttons = main.querySelectorAll("button[type=submit]");
+        if (buttons.length !== 1 || buttons[0].name !== "publish") return false;
+        const publish = buttons[0].getBoundingClientRect();
+        return main.scrollWidth <= main.clientWidth &&
+          publish.left >= main.getBoundingClientRect().left && publish.right <= innerWidth;
       })()`),
       ).toBe(true);
     }
