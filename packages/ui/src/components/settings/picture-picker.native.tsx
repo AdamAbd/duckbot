@@ -27,17 +27,14 @@ export function PicturePicker<V extends string>({
             key={o.value}
             value={o.value}
             accessibilityLabel={o.label}
-            className="min-w-0 flex-1 gap-2 active:opacity-80"
+            className={cn("min-w-0 flex-1 active:opacity-80", insetSelection ? "gap-2.5" : "gap-2")}
           >
             {insetSelection ? (
-              <View
-                className={cn(
-                  "overflow-hidden rounded-[16px] border-2",
-                  on ? "border-primary" : "border-transparent",
-                  pictureClass,
-                )}
-              >
+              <View className={cn("overflow-hidden rounded-[16px]", pictureClass)}>
                 {renderPicture(o.value)}
+                {on ? (
+                  <View pointerEvents="none" className="absolute inset-0 rounded-[16px] border-2 border-primary" />
+                ) : null}
               </View>
             ) : (
               <View className={cn("rounded-[16px] border-2 p-0.5", on ? "border-primary" : "border-transparent")}>
@@ -47,7 +44,14 @@ export function PicturePicker<V extends string>({
               </View>
             )}
             <View className="flex-row flex-wrap items-center justify-center gap-x-1.5">
-              <Text className={cn("shrink text-center", on ? "font-medium" : "text-muted-foreground")}>{o.label}</Text>
+              <Text
+                className={cn(
+                  "shrink text-center",
+                  on ? "font-medium" : insetSelection ? "text-foreground" : "text-muted-foreground",
+                )}
+              >
+                {o.label}
+              </Text>
               {on ? <Icon as={Check} size={14} /> : null}
             </View>
           </RadioGroupPrimitive.Item>

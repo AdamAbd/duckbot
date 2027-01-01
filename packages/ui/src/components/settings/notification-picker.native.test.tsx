@@ -47,7 +47,9 @@ it("draws selection inside the notification picture without narrowing the previe
   render(<NotificationPicker label="Tell me about" value="needs-you" onValueChange={vi.fn()} />);
   const picture = screen.getByRole("button", { name: "Needs you" }).firstElementChild!;
   expect(picture.className).toContain("h-26");
-  expect(picture.className).toContain("border-primary");
+  expect(picture.className).not.toContain("border-2");
+  expect(picture.lastElementChild?.className).toContain("border-primary");
+  expect(screen.getByText("Nothing").className).toContain("text-foreground");
   expect(picture.className).not.toContain("p-0.5");
 });
 
