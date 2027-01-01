@@ -514,16 +514,20 @@ export const sections: Section[] = [
               usage={
                 <UsageRingButton
                   ringLimits={[0.3, 0.7]}
-                  botLines={["Chief of Staff · 40 of 50 Runs today"]}
-                  codingAgents={{
-                    desktopName: "MacBook Pro",
-                    agentName: "Claude Code",
-                    checked: "Checked 10:12",
-                    limits: [
-                      { label: "5-hour limit", used: 0.3, resets: "Resets 13:00" },
-                      { label: "Weekly limit", used: 0.7, resets: "Resets Mon" },
-                    ],
-                  }}
+                  bots="Chief of Staff · 40 runs today"
+                  onOpenUsage={() => {}}
+                  codingAgents={
+                    <div>
+                      Claude Code · Checked 10:12
+                      <LimitMeter
+                        name="5-hour"
+                        label="Claude Code 5-hour limit"
+                        left={30}
+                        detail="Resets 13:00"
+                        compact
+                      />
+                    </div>
+                  }
                 />
               }
               user={<UserMenu name="Alex Adams" email="alex@example.com" initials="AA" />}
@@ -582,9 +586,7 @@ export const sections: Section[] = [
               <UsageRing limits={[0.3, 0.7]} />
               <UsageRing limits={[0.95]} />
               <div className="w-popover rounded-surface border border-border p-4">
-                <UsagePopoverBody
-                  botLines={["Chief of Staff · 40 of 50 Runs today", "Research Bot · 4 of 20 Runs today"]}
-                />
+                <UsagePopoverBody bots="Chief of Staff · 40 runs today" onOpenUsage={() => {}} />
               </div>
             </Row>
           </div>

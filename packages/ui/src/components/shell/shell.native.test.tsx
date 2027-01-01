@@ -180,3 +180,19 @@ describe("native Settings Sheet", () => {
     expect(screen.getByText("Computers body")).toBeTruthy();
   });
 });
+
+it("keeps the Usage action after the limit and Bot rows on native", async () => {
+  const { UsagePopoverBody } = await import("./usage.native");
+  const { LimitMeter } = await import("./limit-meter.native");
+  const open = vi.fn();
+  const { container } = render(
+    <UsagePopoverBody
+      codingAgents={<LimitMeter name="Weekly" label="Codex weekly limit" left={67} detail="Resets Monday" />}
+      bots={<span>No runs today</span>}
+      onOpenUsage={open}
+    />,
+  );
+  expect(container.textContent).toBe("Weekly67% leftResets MondayNo runs todayOpen Usage");
+  fireEvent.click(screen.getByText("Open Usage"));
+  expect(open).toHaveBeenCalledOnce();
+});

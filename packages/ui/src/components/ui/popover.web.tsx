@@ -33,9 +33,10 @@ function PopoverContent({
   align = "center",
   sideOffset = 4,
   alignOffset = 0,
+  collisionPadding,
   ...props
 }: Styled<PopoverPrimitive.Popup.Props> &
-  Pick<PopoverPrimitive.Positioner.Props, "side" | "align" | "sideOffset" | "alignOffset">) {
+  Pick<PopoverPrimitive.Positioner.Props, "side" | "align" | "sideOffset" | "alignOffset" | "collisionPadding">) {
   const boundary = React.use(PopoverBoundary);
   const anchor = React.use(AnchorContext)?.anchor ?? undefined;
   return (
@@ -47,7 +48,7 @@ function PopoverContent({
         sideOffset={sideOffset}
         alignOffset={alignOffset}
         collisionBoundary={boundary ?? undefined}
-        collisionPadding={boundary ? 8 : 0}
+        collisionPadding={collisionPadding ?? (boundary ? 8 : 0)}
         collisionAvoidance={COLLISION}
         className="isolate z-50"
       >

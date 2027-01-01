@@ -9,6 +9,7 @@ import {
   PLATFORM,
   ListSection,
   RunsChart,
+  Text,
   Tabs,
   TabsContent,
   TabsList,
@@ -48,6 +49,49 @@ function totals<K extends string>(entries: ReadonlyArray<readonly [K, number]>):
   return [...sums].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
 }
 
+export function useUsageDay(today: string | undefined, timezone: string, onNewDay: () => unknown) {
+  const visible = usePageVisible();
+  // The open page reads the new days at midnight. A sleeping computer stops the timer, so the page also
+  // looks when it is visible again.
+  useEffect(() => {
+    if (!today || !visible) return;
+    const midnight = startOfLocalDay(addDays(today, 1), timezone).getTime();
+    const timer = setTimeout(onNewDay, Math.max(0, midnight - Date.now()));
+    return () => clearTimeout(timer);
+  }, [today, timezone, visible, onNewDay]);
+}
+
+export function botTotals(part: UsageView["bots"]) {
+  return totals(part.runs.map((r) => [r.botId, r.runs]));
+}
+
+export function BotRunList({
+  perBot,
+  bots,
+  today,
+}: {
+  perBot: ReturnType<typeof botTotals>;
+  bots: ReturnType<typeof useBots>;
+  today?: string;
+}) {
+  return (
+    <ListSection
+      legend="Bots"
+      action={today ? <Text className="text-sm text-muted-foreground">{today}</Text> : undefined}
+      items={perBot.map(([botId, runs]) => {
+        const bot = bots.data?.find((b) => b.id === botId);
+        return {
+          id: botId,
+          media: <DuckAvatar character={botCharacter(bot)} size={16} />,
+          // The Bot list can be newer than the numbers.
+          title: bot?.name ?? (bots.data ? "Deleted Bot" : "Bot"),
+          value: runsText(runs),
+        };
+      })}
+    />
+  );
+}
+
 /** Duck Bot data (ADR 0009): Runs for each day and each Bot, and tokens for each Model vendor. Never money. */
 function BotsTab({
   part,
@@ -62,19 +106,9 @@ function BotsTab({
 }) {
   const bots = useBots();
   const vendors = useVendors().data;
-  const today = part.days.at(-1);
-  const visible = usePageVisible();
-  // The open page reads the new days at midnight. A sleeping computer stops the timer, so the page also
-  // looks when it is visible again.
-  useEffect(() => {
-    if (!today || !visible) return;
-    const midnight = startOfLocalDay(addDays(today, 1), timezone).getTime();
-    const timer = setTimeout(onNewDay, Math.max(0, midnight - Date.now()));
-    return () => clearTimeout(timer);
-  }, [today, timezone, visible, onNewDay]);
-
+  useUsageDay(part.days.at(-1), timezone, onNewDay);
   const perDay = new Map(totals(part.runs.map((r) => [r.day, r.runs])));
-  const perBot = totals(part.runs.map((r) => [r.botId, r.runs]));
+  const perBot = botTotals(part);
   const perVendor = totals(
     part.rows.flatMap((r) => {
       // A Coding Agent has no BYOK Key, so only its Runs count.
@@ -113,21 +147,7 @@ function BotsTab({
           return { id: day, label: label(day, i), value, description: `${shortDay(day)}: ${runsText(value)}` };
         })}
       />
-      {perBot.length > 0 ? (
-        <ListSection
-          legend="Bots"
-          items={perBot.map(([botId, runs]) => {
-            const bot = bots.data?.find((b) => b.id === botId);
-            return {
-              id: botId,
-              media: <DuckAvatar character={botCharacter(bot)} size={16} />,
-              // The Bot list can be newer than the numbers.
-              title: bot?.name ?? (bots.data ? "Deleted Bot" : "Bot"),
-              value: runsText(runs),
-            };
-          })}
-        />
-      ) : null}
+      {perBot.length > 0 ? <BotRunList bots={bots} perBot={perBot} /> : null}
       {perVendor.length > 0 ? (
         <ListSection
           legend="Models"

@@ -83,7 +83,7 @@ const checkedText = (...at: Parameters<typeof checkedTime>) => `Checked ${checke
  * run out, or a new day starts. A sleeping computer stops the timer, so the page also looks when it
  * is visible again.
  */
-function useUsageClock(snapshots: readonly CodingAgentUsageSnapshot[], timeZone: string): number {
+export function useUsageClock(snapshots: readonly CodingAgentUsageSnapshot[], timeZone: string): number {
   const [now, setNow] = useState(() => Date.now());
   const visible = usePageVisible();
   const tomorrow = startOfLocalDay(addDays(dayKey(new Date(now), timeZone), 1), timeZone).getTime();
@@ -179,14 +179,7 @@ export function LimitsTab({
   const place = (names: ReadonlyArray<string | undefined>) =>
     new Set(names).size === 1 && names[0] ? names[0] : "your Desktop";
 
-  const agents = part.snapshots
-    .map((snapshot) => ({ snapshot, limits: limitsOf(snapshot, now) }))
-    .filter((a) => a.limits.length > 0)
-    .sort(
-      (a, b) =>
-        a.snapshot.agent.localeCompare(b.snapshot.agent) || b.snapshot.checkedAt.localeCompare(a.snapshot.checkedAt),
-    );
-
+  const agents = agentLimits(part, now);
   if (agents.length === 0)
     return (
       <InlineEmpty
@@ -221,10 +214,43 @@ export function LimitsTab({
           </Text>
         ) : null}
       </Box>
+      <AgentLimitRows agents={agents} desktops={desktops} now={now} timezone={timezone} />
+      <WarnMe />
+    </Box>
+  );
+}
+
+export function agentLimits(part: UsageView["codingAgents"], now: number) {
+  const agents = part.snapshots
+    .map((snapshot) => ({ snapshot, limits: limitsOf(snapshot, now) }))
+    .filter((a) => a.limits.length > 0)
+    .sort(
+      (a, b) =>
+        a.snapshot.agent.localeCompare(b.snapshot.agent) || b.snapshot.checkedAt.localeCompare(a.snapshot.checkedAt),
+    );
+
+  return agents;
+}
+
+export function AgentLimitRows({
+  agents,
+  desktops,
+  now,
+  timezone,
+  compact = false,
+}: {
+  agents: ReturnType<typeof agentLimits>;
+  desktops: UsageView["codingAgents"]["desktops"];
+  now: number;
+  timezone: string;
+  compact?: boolean;
+}) {
+  return (
+    <>
       {agents.map(({ snapshot, limits }) => {
         const agent = CODING_AGENT_LABELS[snapshot.agent];
         const checked = checkedText(snapshot.checkedAt, now, timezone);
-        const desktop = nameOf(snapshot.desktopId);
+        const desktop = desktops.find((d) => d.id === snapshot.desktopId)?.name;
         return (
           <Box key={`${snapshot.desktopId}-${snapshot.agent}`} className="flex flex-col gap-1.5">
             <Box className="flex flex-row items-center gap-2">
@@ -243,6 +269,7 @@ export function LimitsTab({
               {limits.map(({ name, state }) => (
                 <LimitMeter
                   key={name}
+                  compact={compact}
                   name={name}
                   label={`${agent} ${name.toLowerCase()} limit`}
                   {...meterText(name, state, now, timezone)}
@@ -252,8 +279,7 @@ export function LimitsTab({
           </Box>
         );
       })}
-      <WarnMe />
-    </Box>
+    </>
   );
 }
 

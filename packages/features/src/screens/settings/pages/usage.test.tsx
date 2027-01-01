@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { NavigationProvider } from "../../../navigation";
+import { UsageSlot } from "../../../app/app-page";
 import { createApiClient, type ApiClient } from "@duckbot/data";
 import { toast } from "@duckbot/ui";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -439,4 +441,62 @@ it("saves one warning level for each limit, and shows the saved level after a fa
   fireEvent.click(retry);
   await waitFor(() => expect(level("5-hour limit")).toBe("50% left"));
   await waitFor(() => expect(saved).toMatchObject({ fiveHourWarning: 50, weeklyWarning: 10 }));
+});
+
+function showRing(data: ReturnType<typeof view>) {
+  const navigate = vi.fn();
+  const client = fakeClient({
+    me: async () => ({ user: USER, bots: [BOT], hasModelKey: true }),
+    listBots: async () => [BOT, { ...BOT, id: "bot_2", name: "Research Bot" }],
+    getUsage: async (days: number) => (days === 1 ? data : null),
+  });
+  render(
+    <Providers client={client}>
+      <Signed>
+        <NavigationProvider value={{ pathname: "/desk", search: {}, hash: "", navigate, back: vi.fn() }}>
+          <UsageSlot />
+        </NavigationProvider>
+      </Signed>
+    </Providers>,
+  );
+  return navigate;
+}
+
+it("opens Usage from the ring and separates local Runs from the remaining Desktop limits", async () => {
+  clock();
+  const data = view([{ five: [33, NOW + HOUR], week: [100, NOW + DAY] }]);
+  data.bots.runs.push({ botId: "bot_2", day: "2026-12-28", runs: 1 });
+  const navigate = showRing(data);
+  fireEvent.click(await screen.findByRole("button", { name: "Usage" }));
+  await screen.findByText("Claude Code");
+  expect(meter("Claude Code 5-hour limit")).toBe("67% left");
+  expect(meter("Claude Code weekly limit")).toBe("0% left");
+  expect(page()).toContain("Checked 17:00");
+  expect(page()).toContain("Resets 18:00");
+  expect(page()).toContain("Chief of Staff");
+  expect(page()).toContain("3 runs");
+  expect(page()).toContain("Research Bot");
+  expect(page()).toContain("1 run");
+  expect(page()).not.toMatch(/% used|\$/);
+  await pass(HOUR);
+  expect(page()).toContain("Waiting for next check");
+  expect(page()).not.toContain("67%");
+  fireEvent.click(screen.getByRole("button", { name: "Open Usage" }));
+  expect(navigate).toHaveBeenCalledWith({ pathname: "/desk", search: { settings: "usage" } }, undefined);
+  await waitFor(() => expect(screen.queryByText("Open Usage")).toBeNull());
+});
+
+it("uses the configured Run Limit when no Desktop reports limits", async () => {
+  clock();
+  const data = view([]);
+  Object.assign(data.bots.runs[0]!, { runsPerDay: 12 });
+  showRing(data);
+  const trigger = await screen.findByRole("button", { name: "Usage" });
+  await waitFor(() => {
+    const arc = trigger.querySelector('[data-slot="usage-ring-fill"]')?.getAttribute("stroke-dasharray");
+    expect(Number(arc?.split(" ")[0])).toBeCloseTo(42.41, 2);
+  });
+  fireEvent.click(trigger);
+  await screen.findByText("3 runs");
+  expect(screen.queryByRole("meter")).toBeNull();
 });
