@@ -17,10 +17,21 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { BOT, MemoryNavigation, Providers, USER, fakeClient, stubDom } from "../settings/test-utils";
 import { BotPanelHost } from "./bot-panel-host";
 
+const device = vi.hoisted(() => ({ native: false }));
+vi.mock("@duckbot/ui", async (original) => {
+  const ui = await original<typeof import("@duckbot/ui")>();
+  return {
+    ...ui,
+    get PLATFORM() {
+      return device.native ? "native" : ui.PLATFORM;
+    },
+  };
+});
 beforeAll(stubDom);
 const phone = (matches: boolean) =>
   vi.stubGlobal("matchMedia", () => ({ matches, addEventListener() {}, removeEventListener() {} }));
 afterEach(() => {
+  device.native = false;
   cleanup();
   onlineManager.setOnline(true);
   vi.unstubAllGlobals();
@@ -593,6 +604,19 @@ describe("BotPanelHost · Models", () => {
       global: ModelSlots = { ...defaults, advanced: { decision: jev("1.16") } },
     ) => open(brain, { getModelSlots: async () => global, listVendors: async () => [openrouter] });
     const NAME = "Decision model";
+
+    it("puts the explanation under Advanced and Default before the providers on Android", async () => {
+      device.native = true;
+      phone(true);
+      openAdvanced();
+      const decision = await card(/^Decision model/);
+      const text = document.body.textContent!;
+      expect.soft(text.indexOf("Default uses your choice in Settings.")).toBeGreaterThan(text.indexOf("Advanced"));
+      fireEvent.click(decision);
+      const add = await screen.findByRole("button", { name: "Add a provider" });
+      const choice = screen.getByRole("radio", { name: /Default.*Jev/ });
+      expect(choice.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
 
     it("is an open list that shows the choice in Settings, the own one, or `None`", async () => {
       openAdvanced();

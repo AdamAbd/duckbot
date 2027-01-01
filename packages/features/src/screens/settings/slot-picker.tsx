@@ -299,15 +299,16 @@ export function SlotPicker({
   );
 
   // Keep one radio group while the narrow layout puts its first choices above the provider strip.
-  const choicesFirst = web && !searching && choices.length > 0;
-  const splitRows = choicesFirst && phone && defaultModel !== undefined;
+  const choicesFirst = !searching && choices.length > 0;
+  const splitRows = web && choicesFirst && phone && defaultModel !== undefined;
+  const nativeDefaults = !web && choicesFirst && phone && defaultModel !== undefined;
   const firstItems = choices.map(({ value, label, note }) => (
     <ToggleGroupItem
       key={value}
       value={value}
       className={web ? `${line} data-pressed:bg-track ${splitRows ? "order-first" : ""}` : line}
     >
-      {web ? <Icon as={value === NONE_VALUE ? CircleSlash : SlidersHorizontal} /> : null}
+      <Icon as={value === NONE_VALUE ? CircleSlash : SlidersHorizontal} />
       <Text as="span" className="min-w-0 flex-1 text-left text-sm">
         {label}
       </Text>
@@ -348,7 +349,7 @@ export function SlotPicker({
           }}
           className={splitRows ? "contents" : rowsClass}
         >
-          {searching ? null : firstItems}
+          {searching || nativeDefaults ? null : firstItems}
           {choicesFirst ? vendorHeading : null}
           {rows.map(({ v, ref }) => {
             const key = encodeModel(ref);
@@ -478,7 +479,7 @@ export function SlotPicker({
         }}
         className={rowsClass}
       >
-        {firstItems}
+        {nativeDefaults ? null : firstItems}
         <ToggleGroupItem value={shownAgent} className={line}>
           <Logo app={AGENT_LOGOS[shownAgent]} name={CODING_AGENT_LABELS[shownAgent]} />
           <Text as="span" className="min-w-0 flex-1 text-left text-sm">
@@ -532,7 +533,7 @@ export function SlotPicker({
     </Box>
   ) : null;
   // A Bot shows options for its own Model. The general explanation belongs in Settings.
-  const botAdvanced = web && defaultModel !== undefined && advanced !== null;
+  const botAdvanced = defaultModel !== undefined && advanced !== null;
   const showOptions = !botAdvanced || stop || (own && (slot === "image" || slot === "speech"));
   const optionLine = web ? (phone ? `${line} data-pressed:bg-track` : effortRow) : line;
   const options =
@@ -543,7 +544,7 @@ export function SlotPicker({
           <VoiceList choice={own} itemClass={optionLine} onChange={(voice) => setOption({ voice })} />
         ) : null}
         {own && slot === "image" ? (
-          <PictureOptionsPicker compact={web && phone} choice={own} itemClass={optionLine} onChange={setOption} />
+          <PictureOptionsPicker compact={phone} choice={own} itemClass={optionLine} onChange={setOption} />
         ) : null}
         {!botAdvanced &&
           about.map(({ title: heading, text }) => (
@@ -626,6 +627,19 @@ export function SlotPicker({
     return (
       <Box className="flex flex-col gap-4 pb-4">
         {searchField}
+        {nativeDefaults ? (
+          <ToggleGroup
+            type="single"
+            aria-label={title}
+            value={selected}
+            className={rowsClass}
+            onValueChange={(next: string) => {
+              if (next) setModel(next === DEFAULT_VALUE ? undefined : null);
+            }}
+          >
+            {firstItems}
+          </ToggleGroup>
+        ) : null}
         <Box className={splitRows ? "flex flex-col gap-1" : "flex flex-col gap-4"}>
           <Box className="flex flex-row items-center gap-2">
             <Box className="min-w-0 flex-1">{sources}</Box>
