@@ -836,14 +836,25 @@ function appCall({ toolName, input }: Pick<ApprovalView, "toolName" | "input">) 
   return typeof slug === "string" ? { slug, values, others } : null;
 }
 
+/** The App logo and the action of the server call (M97). Keep the full summary for other tools. */
+export function approvalApp(a: Pick<ApprovalView, "toolName" | "input">) {
+  const call = appCall(a);
+  return call && approvalAccount(a.input) ? appAction(call.slug) : null;
+}
+
+function appAction(slug: string) {
+  const [toolkit = "", ...action] = slug.toLowerCase().split("_");
+  return { toolkit, action: fieldLabel(action.join("_")) || slug };
+}
+
 /** `GMAIL_SEND_EMAIL` shows as App `Gmail` and Action `Send email`, then each value of the call. */
 function appDetails(a: Pick<ApprovalView, "toolName" | "input">): ApprovalDetail[] | null {
   const call = appCall(a);
   if (!call) return null;
-  const [toolkit = "", ...action] = call.slug.toLowerCase().split("_");
+  const { toolkit, action } = appAction(call.slug);
   return [
     { label: "App", value: appName(a) ?? fieldLabel(toolkit) },
-    { label: "Action", value: fieldLabel(action.join("_")) || call.slug },
+    { label: "Action", value: action },
     ...approvalDetails(call.values),
     ...approvalDetails(call.others),
   ];

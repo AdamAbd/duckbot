@@ -1,10 +1,12 @@
 import { ApiError, useEmailSettings, useResolveApproval } from "@duckbot/data";
 import { accountQuestion, effectiveApprovalStatus, routineCard } from "@duckbot/domain";
-import { ApprovalCard, ApprovalPending, ApprovalResult, Box, EmailSendPreview, PLATFORM } from "@duckbot/ui";
+import { AppLogo, ApprovalCard, ApprovalPending, ApprovalResult, Box, EmailSendPreview, PLATFORM } from "@duckbot/ui";
 import { useRef, useState, type ReactNode } from "react";
+import { appLogo } from "../settings/catalog";
 import { AccountCard } from "./account-card";
 import { CreatedRoutineCard, NewRoutineCard } from "./routine-card";
 import {
+  approvalApp,
   approvalDescription,
   approvalResult,
   approvalRows,
@@ -195,9 +197,12 @@ function RequestCard({
       />
     );
   }
+  const app = approvalApp(approval);
+  const logo = app && appLogo(app.toolkit);
   return (
     <ApprovalCard
-      title={approval.summary}
+      icon={logo ? <AppLogo app={logo} /> : null}
+      title={app && logo ? app.action : approval.summary}
       description={description}
       details={approvalRows(approval, botName)}
       expiredDescription={approvalResult({ ...approval, status: "expired" })}

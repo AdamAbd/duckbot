@@ -75,3 +75,19 @@ it("the docked card offers Show when the User must read the card first", () => {
   fireEvent.click(screen.getByRole("button", { name: "Show" }));
   expect(onShow).toHaveBeenCalledTimes(1);
 });
+
+it("frames the request and puts the status beside the title before the input values", () => {
+  const { container } = render(
+    <ApprovalCard
+      title="Send reply"
+      description="From Gmail"
+      status="pending"
+      details={[{ label: "Subject", value: "Launch" }]}
+    />,
+  );
+  const frame = container.querySelector(".bg-subtle");
+  expect(frame?.classList.contains("rounded-2xl")).toBe(true);
+  expect(frame?.classList.contains("rounded-surface")).toBe(false);
+  expect(frame?.textContent).toContain("Send replyNeeds your Approval");
+  expect(frame?.querySelector(".bg-raised")?.textContent).toBe("Subject: Launch");
+});

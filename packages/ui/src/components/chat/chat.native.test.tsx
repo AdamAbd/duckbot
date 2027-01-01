@@ -297,6 +297,7 @@ it("native ChoiceListCard shows its values, and stops while the server works", (
     </ChoiceListCard>
   );
   const { rerender } = render(card());
+  expect(screen.getByLabelText("Morning brief").textContent).toContain("Every day at 07:00");
   expect(document.body.textContent).toContain("Next Run");
   fireEvent.click(screen.getByText("Every day at 07:00"));
   expect(onValueChange).toHaveBeenCalledTimes(1);
@@ -458,4 +459,18 @@ it("lets the round, replies and reactions grow at large text sizes", async () =>
   expect(screen.getByText("2 replies").parentElement?.className).toContain("min-h-5");
   expect(screen.getByText("3 replies").closest("button")?.className).toContain("min-h-5");
   expect(screen.getByLabelText("Two votes").className).toContain("min-h-5.75");
+});
+
+it("frames the request and puts the status beside the title before the input values", () => {
+  const { container } = render(
+    <ApprovalCard
+      title="Send reply"
+      description="From Gmail"
+      status="pending"
+      details={[{ label: "Subject", value: "Launch" }]}
+    />,
+  );
+  const frame = container.querySelector(".bg-subtle");
+  expect(frame?.textContent).toContain("Send replyNeeds your Approval");
+  expect(frame?.querySelector(".bg-raised")?.textContent).toBe("Subject: Launch");
 });

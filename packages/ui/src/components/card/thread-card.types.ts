@@ -17,6 +17,8 @@ export interface CardActionsProps {
  * Title (14 medium) + optional muted description, then `CardActions`.
  */
 export interface ThreadCardProps {
+  /** Subtle outer frame around a raised Approval, account list or email preview. */
+  framed?: boolean;
   title?: ReactNode;
   description?: ReactNode;
   /** Small muted line above the title, for example `Question · 1 of 2`. */

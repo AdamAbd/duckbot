@@ -5,6 +5,9 @@ import { lastServerLogs, stopAllProcessGroups } from "./servers";
 // The message has no query, header, or body of the request.
 const send = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
+  // A browser command (`execFileSync`) blocks this process, and the server can close an idle connection during
+  // that time. Let Node read the close first, or the request goes to a closed connection (`other side closed`).
+  await new Promise((resolve) => setTimeout(resolve, 10));
   try {
     return await send(input, init);
   } catch (error) {
