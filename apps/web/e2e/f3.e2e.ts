@@ -299,7 +299,9 @@ describe("F3 screens (headless Chrome)", () => {
     b.open(`${servers.webUrl}/routines`);
     b.waitFor(`document.querySelector("h1")?.textContent === "Routines"`);
     // The week strip opens on today. The weekday Routine is not in the list on a weekend.
-    const weekend = [0, 6].includes(new Date().getDay());
+    const weekend = ["Sat", "Sun"].includes(
+      new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jakarta", weekday: "short" }).format(new Date()),
+    );
     b.waitText(weekend ? "Reply to Dana" : "Morning brief");
     if (!weekend) b.waitText("Every weekday");
     b.waitText("Today");
