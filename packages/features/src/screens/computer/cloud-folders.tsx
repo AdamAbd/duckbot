@@ -28,7 +28,7 @@ export function CloudFolders({
   legacy: string[];
   inUse: (path: string) => Bot[];
 }) {
-  const web = usePlatform().kind === "web";
+  const desktop = usePlatform().kind === "desktop";
   const action = useComputerAction();
   const send = useOneClick(action);
   const target = {
@@ -81,7 +81,7 @@ export function CloudFolders({
         action={
           <Button
             variant="outline"
-            size={web ? "icon" : "icon-sm"}
+            size={!desktop ? "icon" : "icon-sm"}
             className="rounded-full"
             aria-label="Add folder"
             disabled={action.isPending}
@@ -94,7 +94,7 @@ export function CloudFolders({
           paths.length
             ? paths.map((path, i) => {
                 const users = inUse(path);
-                const row = folderRow({ path, name: path }, users, i === 0 ? "Working folder" : "", web ? 28 : 24);
+                const row = folderRow({ path, name: path }, users, i === 0 ? "Working folder" : "", !desktop ? 28 : 24);
                 if (users.length) return row;
                 return {
                   ...row,
@@ -131,7 +131,7 @@ export function CloudFolders({
         }
       />
       <Text className="text-sm text-muted-foreground">
-        {web
+        {!desktop
           ? "Bots can use these folders and everything inside them."
           : "Bots can use these folders and everything in them."}
       </Text>

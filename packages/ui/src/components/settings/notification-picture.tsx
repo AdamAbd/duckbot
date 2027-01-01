@@ -16,6 +16,13 @@ const CIRCLES = [
   { width: 84, height: 84, right: -32, bottom: -42 },
 ] as const;
 
+// M9 uses smaller circles inside the 104 dp phone preview.
+const PHONE_CIRCLES = [
+  { width: 131, height: 131, right: -50, bottom: -67 },
+  { width: 89, height: 89, right: -34, bottom: -38 },
+  { width: 50, height: 50, right: -19, bottom: -11 },
+] as const;
+
 const DUCKS: Record<NotificationPickerValue, readonly DuckCharacter[]> = {
   "needs-you": ["chief-of-staff"],
   everything: ["chief-of-staff", "research-bot"],
@@ -32,7 +39,7 @@ function Card({ character, Part }: { character: DuckCharacter; Part: ElementType
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
-        width: "76%",
+        width: Part === "span" ? "76%" : "81%",
         height: 40,
         paddingLeft: 8,
         paddingRight: 8,
@@ -76,7 +83,7 @@ export function NotificationPicture({
         backgroundColor: background,
       }}
     >
-      {CIRCLES.map((circle, i) => (
+      {(Part === "span" ? CIRCLES : PHONE_CIRCLES).map((circle, i) => (
         <Part
           key={circle.width}
           style={{ ...circle, position: "absolute", borderRadius: circle.width / 2, backgroundColor: circles[i] }}

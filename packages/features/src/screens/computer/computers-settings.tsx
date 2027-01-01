@@ -466,7 +466,7 @@ export function InstaboxSection({
   const action = useComputerAction();
   const [retrying, setRetrying] = useState(false);
   const [machine, setMachine] = useState("");
-  const power = usePlatform().kind === "web" && detail;
+  const power = usePlatform().kind !== "desktop" && detail;
   const account = view.account ?? "PRIMARY";
   const [draft, setDraft] = useState<string | null>(null);
   const saved = view.folder ?? "work";

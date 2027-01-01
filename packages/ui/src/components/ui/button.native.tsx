@@ -29,7 +29,7 @@ const buttonVariants = cva("shrink-0 flex-row items-center justify-center rounde
     size: {
       default: "h-8 gap-1.5 px-2.5",
       xs: "h-6 gap-1 px-2",
-      sm: "h-7 gap-1 px-2.5",
+      sm: "min-h-7 gap-1 px-2.5",
       lg: "h-9 gap-1.5 px-2.5",
       action: "min-h-11 gap-1.5 px-3",
       icon: "size-8",

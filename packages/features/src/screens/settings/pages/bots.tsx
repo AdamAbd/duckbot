@@ -32,14 +32,14 @@ import type { SettingsPageProps } from "../settings-tab";
 export function BotsBar({ params, open }: Pick<SettingsPageProps, "params" | "open">) {
   const nav = useOverlayNavigation();
   const narrow = useIsMobile();
-  const web = usePlatform().kind === "web";
+  const desktop = usePlatform().kind === "desktop";
   return (
     <>
       <SearchField
         className={
-          web
-            ? "h-11 rounded-full border-transparent bg-track md:h-10"
-            : "h-11 rounded-control! border-transparent bg-sidebar-accent md:h-10"
+          desktop
+            ? "h-11 rounded-control! border-transparent bg-sidebar-accent md:h-10"
+            : "h-11 rounded-full border-transparent bg-track md:h-10"
         }
         placeholder={narrow ? "Search Bots" : "Search your Bots"}
         value={params["q"] ?? ""}
@@ -102,9 +102,10 @@ function SharedBotLink({ origin }: { origin: string }) {
 }
 
 function OwnBot({ bot, open }: { bot: Bot; open: () => void }) {
+  const mobile = usePlatform().kind === "mobile";
   return (
     <ListRow
-      media={<DuckAvatar character={botCharacter(bot)} size={40} />}
+      media={<DuckAvatar character={botCharacter(bot)} size={mobile ? 36 : 40} />}
       title={bot.name}
       description={bot.description}
       value={bot.isShared ? "Shared" : undefined}
@@ -207,7 +208,7 @@ export function YourBotPage({ params, open }: SettingsPageProps) {
 }
 
 function BotSetup({ bot }: { bot: Bot }) {
-  const web = usePlatform().kind === "web";
+  const hideEmptyCounts = usePlatform().kind !== "desktop";
   const nav = useOverlayNavigation();
   const settings = useBotSettings(bot.slug);
   const slots = useModelSlots();
@@ -250,7 +251,7 @@ function BotSetup({ bot }: { bot: Bot }) {
           className="min-h-[50px]"
           media={<Icon as={BookOpen} className="size-4" />}
           title="Skills"
-          value={web && !enabled?.length ? undefined : enabled?.length.toString()}
+          value={hideEmptyCounts && !enabled?.length ? undefined : enabled?.length.toString()}
           chevron
           onSelect={() => nav.navigate(`/chat/${bot.slug}?panel=profile&view=skills`)}
         />
@@ -258,7 +259,9 @@ function BotSetup({ bot }: { bot: Bot }) {
           className="min-h-[50px]"
           media={<Icon as={Clock} className="size-4" />}
           title="Routines"
-          value={web && !routines.data?.routines.length ? undefined : routines.data?.routines.length.toString()}
+          value={
+            hideEmptyCounts && !routines.data?.routines.length ? undefined : routines.data?.routines.length.toString()
+          }
           chevron
           onSelect={() => nav.navigate(`/routines?bot=${encodeURIComponent(bot.slug)}`)}
         />

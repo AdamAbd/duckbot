@@ -40,12 +40,12 @@ function count(n: number, noun: string) {
 }
 
 function SharingCard({ children }: { children: ReactNode }) {
-  const web = usePlatform().kind === "web";
-  return <ListCard>{web ? children : <>{children}</>}</ListCard>;
+  const desktop = usePlatform().kind === "desktop";
+  return <ListCard>{!desktop ? children : <>{children}</>}</ListCard>;
 }
 
 export function BotSharing({ bot, open, setOpen }: { bot: Bot; open: boolean; setOpen: (value: boolean) => void }) {
-  const web = usePlatform().kind === "web";
+  const desktop = usePlatform().kind === "desktop";
   const [update, setUpdate] = useState<RouteResponse<"getShare">>(null);
   const state = useBotShare(bot.slug, bot.id);
   const link = state.data;
@@ -63,7 +63,7 @@ export function BotSharing({ bot, open, setOpen }: { bot: Bot; open: boolean; se
             media={<Icon as={Link} className="size-4" />}
             title="Shared with a link"
             description={
-              web && !link.copies
+              !desktop && !link.copies
                 ? "No copies yet"
                 : link.copies === 1
                   ? "1 person added a copy"
@@ -78,14 +78,14 @@ export function BotSharing({ bot, open, setOpen }: { bot: Bot; open: boolean; se
           <ListRow
             media={<Icon as={RefreshCw} className="size-4" />}
             title="Update the shared version"
-            description={web ? "People choose when to update" : "People can choose when to update their copies."}
+            description={!desktop ? "People choose when to update" : "People can choose when to update their copies."}
             onSelect={() => setUpdate(link)}
             chevron
           />
           <ListRow
             media={<Icon as={X} className="size-4" />}
             title="Stop sharing"
-            className={web ? "min-h-[50px]" : ""}
+            className={!desktop ? "min-h-[50px]" : ""}
             onSelect={() => {
               toast.dismiss("sharing-" + bot.id);
               setOpen(true);
@@ -132,7 +132,7 @@ function ShareDialog({
   close: () => void;
   refresh: () => void;
 }) {
-  const web = usePlatform().kind === "web";
+  const desktop = usePlatform().kind === "desktop";
   const api = useApiClient();
   const qc = useQueryClient();
   const skills = useSkills();
@@ -199,8 +199,8 @@ function ShareDialog({
   const ready = enabled && settings.data && routines.data;
   const contents = ready
     ? [
-        web && !enabled.length ? null : count(enabled.length, "Skill"),
-        web && !routines.data.routines.length ? null : count(routines.data.routines.length, "Routine"),
+        !desktop && !enabled.length ? null : count(enabled.length, "Skill"),
+        !desktop && !routines.data.routines.length ? null : count(routines.data.routines.length, "Routine"),
       ]
         .filter(Boolean)
         .join(" and ")
@@ -232,12 +232,12 @@ function ShareDialog({
               ? "The link stops working. The person who added a copy keeps it."
               : `The link stops working. The ${link.copies} copies that people already have stay with them.`
           : review
-            ? web
+            ? !desktop
               ? `We found ${count(review.issues.length, "thing")} that may be private.`
               : "Remove private text from this copy only. Your Bot stays the same."
             : update
-              ? `The link stays the same. Each person can review the changes before they update.${web ? " " + DISPLAY_NAME_NOTICE : ""}`
-              : web
+              ? `The link stays the same. Each person can review the changes before they update.${!desktop ? " " + DISPLAY_NAME_NOTICE : ""}`
+              : !desktop
                 ? `Anyone with the link can add a copy. ${DISPLAY_NAME_NOTICE}`
                 : "Anyone with the link can sign in to see this Bot."
       }
@@ -249,17 +249,17 @@ function ShareDialog({
           : review && remaining.length
             ? remaining.length === 1
               ? "Remove"
-              : web && remaining.length === 2
+              : !desktop && remaining.length === 2
                 ? "Remove both"
                 : "Remove all"
-            : checking && !web
+            : checking && desktop
               ? "Checking…"
               : update
                 ? "Update"
                 : "Create link",
-        disabled: (!web && checking) || (!link && !ready),
-        loading: saving || (web && checking),
-        cancelWhileLoading: web && checking,
+        disabled: (desktop && checking) || (!link && !ready),
+        loading: saving || (!desktop && checking),
+        cancelWhileLoading: !desktop && checking,
         loadingLabel: checking ? "Checking…" : link ? "Stopping…" : update ? "Updating…" : "Creating…",
         onAction: () => {
           if (link) void submit({ action: "stop", id: link.id });
@@ -282,7 +282,7 @@ function ShareDialog({
               <ListRow
                 key={id}
                 media={
-                  web ? (
+                  !desktop ? (
                     <Icon
                       as={issue.kind === "Email address" ? Mail : issue.kind === "Local path" ? Folder : KeyRound}
                       className="size-4"
@@ -295,7 +295,7 @@ function ShareDialog({
                     ? "Removed"
                     : issue.required
                       ? "Must remove · " + issue.section
-                      : web
+                      : !desktop
                         ? "In " + (issue.section === "Instructions" ? "instructions" : issue.section)
                         : issue.section
                 }
@@ -316,7 +316,7 @@ function ShareDialog({
       ) : (
         <>
           <Box className="flex flex-col gap-2">
-            {web ? null : <Text className="text-sm text-muted-foreground">{DISPLAY_NAME_NOTICE}</Text>}
+            {!desktop ? null : <Text className="text-sm text-muted-foreground">{DISPLAY_NAME_NOTICE}</Text>}
             <SectionHeader title="They get" />
             <ListCard>
               <ListRow media={<Icon as={UserRound} className="size-4" />} title="Name, picture and instructions" />
@@ -324,8 +324,8 @@ function ShareDialog({
                 <ListRow
                   media={
                     <Icon
-                      as={!web && checking ? LoaderCircle : BookOpen}
-                      className={!web && checking ? "size-4 animate-spin" : "size-4"}
+                      as={desktop && checking ? LoaderCircle : BookOpen}
+                      className={desktop && checking ? "size-4 animate-spin" : "size-4"}
                     />
                   }
                   title={contents}
@@ -383,7 +383,7 @@ function ShareDialog({
                 media={<Icon as={ShieldCheck} className="size-4" />}
                 title="Chats, Memory, Vault, accounts and files"
                 description={
-                  web
+                  !desktop
                     ? "Uploads and Skills made by Bots stay private."
                     : "Uploaded Skills and Skills made by a Bot stay private."
                 }

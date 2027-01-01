@@ -1,5 +1,5 @@
 import { TextInput, type TextInputProps } from "react-native";
-import { AUTOFILL, COLOR, NO_AUTOFILL, call, isInvalid, changeEvent, cn } from "../../lib/rn";
+import { AUTOFILL, usePlaceholderColor, NO_AUTOFILL, call, isInvalid, changeEvent, cn } from "../../lib/rn";
 import type { TextareaProps } from "./textarea.types";
 
 function Textarea({ className, onChange, onValueChange, onChangeText, disabled, ...props }: TextareaProps) {
@@ -9,7 +9,7 @@ function Textarea({ className, onChange, onValueChange, onChangeText, disabled, 
       multiline
       textAlignVertical="top"
       editable={!disabled}
-      placeholderTextColor={COLOR.mutedForeground}
+      placeholderTextColor={usePlaceholderColor()}
       onChangeText={(value) => {
         call(onChangeText, value);
         call(onValueChange, value);
