@@ -65,7 +65,8 @@ describe("a long reply in Chrome", { timeout: 240_000 }, () => {
     const text = sample("second", 80);
     openChat();
     // The Sidebar loads Desk and Usage after the chat. Count only what the reply causes.
-    studio.browser.waitFor(`["/messages","/turns","/coding-runs","/approvals","/settings","/models","/desk","/usage"].every(end =>
+    studio.browser
+      .waitFor(`["/messages","/turns","/coding-runs","/approvals","/settings","/models","/desk","/usage"].every(end =>
       performance.getEntriesByType("resource").some(e=>new URL(e.name).pathname.endsWith(end)))`);
     watch("second", text);
     await studio.send(BOT, text);
