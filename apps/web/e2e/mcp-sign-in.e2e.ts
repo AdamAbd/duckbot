@@ -88,7 +88,15 @@ const toTab = (part: string) =>
 const disk = () =>
   readdirSync(servers.stateDir, { recursive: true, withFileTypes: true })
     .filter((f) => f.isFile())
-    .map((f) => readFileSync(join(f.parentPath, f.name), "latin1"))
+    .map((f) => {
+      try {
+        return readFileSync(join(f.parentPath, f.name), "latin1");
+      } catch (error) {
+        // SQLite removes its `-shm` and `-wal` files when it closes a database. Their data is in the database then.
+        if ((error as NodeJS.ErrnoException).code === "ENOENT" && /-(shm|wal)$/.test(f.name)) return "";
+        throw error;
+      }
+    })
     .join("\n");
 const url = () => `${servers.fakeUrl}/signin/mcp`;
 /** Fill the form, connect, and open the page of the vendor in a new tab. */
