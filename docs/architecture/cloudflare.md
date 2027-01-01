@@ -115,6 +115,19 @@ Mandatory DO rules:
 - **Accept only HTTPS and WSS.** Reject plain HTTP and WS connections.
 - **DO alarms have a 15-minute wall-time limit.** Dispatch long tasks asynchronously to Computer or Desktop and receive results as messages.
 
+### Live text
+
+`BotAgent` keeps redacted WebSocket frames in the active Turn during `keepAliveWhile()`.
+It sends and buffers each frame synchronously. Replay also runs synchronously.
+Each Turn can keep 262,144 UTF-16 code units of frame text, at most 512 KiB before object overhead.
+Above this limit, the Bot discards the entire buffer and continues the sequence.
+The [chat Surface](chat.md) reads saved messages when it connects and when the reply changes.
+
+The buffer expires when the Turn ends or waits for Approval.
+SQLite keeps the Turn status and saved messages. A restart marks an interrupted working Turn as `failed`.
+The User can select `Retry`. The `turn_chunks` table stays for a Worker rollback.
+The current Worker ignores any rows from an earlier version.
+
 ## Data Placement
 
 | Store | Data | Reason |

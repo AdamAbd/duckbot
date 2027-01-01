@@ -5685,3 +5685,139 @@ describe("Apps, Skills and folders of one Bot", () => {
     expect(await next.updateSettings({ desktopId: "dsk_1" })).toMatchObject({ workingFolder: "/Users/sam/app" });
   });
 });
+
+describe("Live text (#439)", () => {
+  it("writes no live rows and at most 30 rows for a simple Turn with 150 text parts", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const adapter = fakeText();
+    adapter.setResponses([{ text: "word".repeat(150) }]);
+    t.chat.models = [{ adapter, vendor: "openai", modelId: "fake" }];
+    const changed = t.storage.db.prepare("SELECT total_changes() AS n");
+    const count = () => Number(changed.get()!.n);
+    const start = count();
+    let live = 0;
+    const exec = t.storage.sql.exec;
+    vi.spyOn(t.storage.sql, "exec").mockImplementation((query, ...params) => {
+      const before = count();
+      const cursor = exec(query, ...params);
+      if (query.includes("turn_chunks")) live += count() - before;
+      return cursor;
+    });
+    const broadcast = vi.spyOn(bot as unknown as { broadcast(m: string): void }, "broadcast");
+    send(bot, "run_1", "main", "Hello");
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"), 5000);
+    const parts = broadcast.mock.calls.filter(([frame]) => frame.includes("TEXT_MESSAGE_CONTENT")).length;
+    const total = count() - start;
+    console.info({ parts, live, total });
+    expect(parts).toBe(150);
+    expect(live).toBe(0);
+    expect(total).toBeLessThanOrEqual(30);
+  });
+
+  async function paused(text: string, fail = false) {
+    const t = setup();
+    const bot = t.boot();
+    const adapter = fakeText();
+    adapter.setResponses([{ text: text + "last" }]);
+    const stream = adapter.chatStream.bind(adapter);
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    let ready = false;
+    adapter.chatStream = async function* (options) {
+      for await (const part of stream(options)) {
+        if (part.type === "TEXT_MESSAGE_CONTENT" && part.delta === "last") {
+          ready = true;
+          await gate;
+          if (fail) throw new Error("Model failed");
+        }
+        yield part;
+      }
+    };
+    t.chat.models = [{ adapter, vendor: "openai", modelId: "fake" }];
+    const broadcast = vi.spyOn(bot as unknown as { broadcast(m: string): void }, "broadcast");
+    send(bot, "run_1", "main", "Hello");
+    await vi.waitFor(() => expect(ready).toBe(true));
+    const live = () => broadcast.mock.calls.map(([m]) => m).filter((m) => m.includes("duckbot.run-chunk"));
+    return { ...t, bot, resume, live };
+  }
+
+  async function sync(bot: InstanceType<typeof BotAgent>, afterSeq = 0) {
+    const frames: string[] = [];
+    const connection = { id: "second", send: (frame: string) => frames.push(frame) };
+    await bot.onMessage(connection as never, JSON.stringify({ type: "duckbot.sync", runId: "run_1", afterSeq }));
+    expect(frames.some((m) => m.includes("duckbot.turn-status"))).toBe(true);
+    return frames.filter((m) => m.includes("duckbot.run-chunk"));
+  }
+
+  it("discards an oversized replay without restarting the sequence or losing the saved reply", async () => {
+    const text = "word".repeat(1600);
+    const t = await paused(text);
+    const frames = await sync(t.bot);
+    const before = t.live().length;
+    t.resume();
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    expect(frames.length).toBe(0);
+    expect(JSON.parse(t.live()[before]!)).toMatchObject({ value: { seq: before + 1, chunk: { delta: "last" } } });
+    expect((await t.bot.listMessages())[1]?.parts).toEqual([{ type: "text", content: text + "last" }]);
+  });
+
+  it("replays the original parts to a second device and only missing parts on reconnect", async () => {
+    const t = await paused("one two ");
+    const first = await sync(t.bot);
+    const rest = await sync(t.bot, 3);
+    t.resume();
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    expect(first).toEqual(t.live().slice(0, 4));
+    expect(rest).toEqual(first.slice(3));
+    const frames = [...first, ...t.live().slice(first.length)].map((frame) => JSON.parse(frame).value);
+    expect(frames.map((frame) => frame.seq)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(frames.map((frame) => frame.chunk.delta).join("")).toBe("one two last");
+    expect(await sync(t.bot)).toEqual([]);
+  });
+
+  it.each(["stopped", "failed"])("releases the replay when a Turn is %s", async (status) => {
+    const t = await paused("one ", status === "failed");
+    expect(await sync(t.bot)).toHaveLength(3);
+    if (status === "stopped") await t.bot.stopRun("run_1");
+    t.resume();
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe(status));
+    expect(await sync(t.bot)).toEqual([]);
+  });
+
+  it("fails an interrupted Turn after a restart and accepts Retry", async () => {
+    const t = await paused("one ");
+    const bot = t.boot();
+    expect(t.turn("run_1")?.status).toBe("failed");
+    expect(await sync(bot)).toEqual([]);
+    delete t.chat.models;
+    await bot.onMessage(
+      { id: "second" } as never,
+      JSON.stringify({
+        threadId: "main",
+        runId: "run_2",
+        messages: [],
+        tools: [],
+        context: [],
+        state: {},
+        forwardedProps: { duckbot: { action: "retry" } },
+      }),
+    );
+    await vi.waitFor(() => expect(t.turn("run_2")?.status).toBe("done"));
+    expect(await bot.listMessages()).toHaveLength(2);
+  });
+
+  it.each(["group", "channel", "routine"] as const)("mirrors live text for a %s Run", async (kind) => {
+    const t = setup();
+    const bot = t.boot();
+    const broadcast = vi.spyOn(bot as unknown as { broadcast(m: string): void }, "broadcast");
+    if (kind === "routine") await bot.startBackgroundRun({ origin: kind, runId: "run_1", prompt: "Hello" });
+    else await bot.startSurfaceRun({ ...groupRun("run_1", "Hello"), kind });
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    expect(
+      broadcast.mock.calls.some(([m]) => m.includes("duckbot.run-chunk") && m.includes("TEXT_MESSAGE_CONTENT")),
+    ).toBe(true);
+  });
+});
