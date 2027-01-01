@@ -74,6 +74,8 @@ it("shows a kind that this version does not know, without buttons (#228)", async
   await Promise.all(waits);
   expect(showNotification).toHaveBeenCalledExactlyOnceWith("Alex", {
     body: "Finished something.",
+    icon: "/push-icon.png",
+    badge: "/push-badge.png",
     tag: "desk_1",
     data: { url, approval: null },
     actions: [],
@@ -122,4 +124,13 @@ it.each(["approve", "deny"])("routes %s by Bot ID after a browser push (#360)", 
     "/api/bots/bot_1/approvals/apr_1?by=id",
     expect.objectContaining({ method: "POST", body: JSON.stringify({ approved: action === "approve" }) }),
   );
+});
+
+it("uses local PNG files for the icon and badge of every push", async () => {
+  const { options } = await receive("open");
+  for (const field of ["icon", "badge"] as const) {
+    expect(options[field]).toBe(`/push-${field}.png`);
+    const png = readFileSync(new URL(`../public/push-${field}.png`, import.meta.url));
+    expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+  }
 });

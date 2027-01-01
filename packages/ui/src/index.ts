@@ -231,3 +231,5 @@ export * from "./components/ui/tooltip";
 export type * from "./components/ui/tooltip.types";
 export * from "./components/ui/trace";
 export type * from "./components/ui/trace.types";
+
+export { appLogo } from "./lib/app-logos";

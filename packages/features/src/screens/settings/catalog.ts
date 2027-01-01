@@ -16,7 +16,7 @@ import {
   type ModelCatalog,
   type ModelRef,
 } from "@duckbot/domain";
-import { PLATFORM, type AppLogoName } from "@duckbot/ui";
+import type { AppLogoName } from "@duckbot/ui";
 
 /**
  * Client-side display data for Settings. The API returns ids; people see these names.
@@ -200,37 +200,7 @@ export const VENDOR_BLURBS: Record<ModelVendor, string> = {
 
 // ------------------------------------------------------------------------ Apps
 
-const APP_LOGOS: Record<string, AppLogoName> = {
-  gmail: "gmail",
-  googlecalendar: "google-calendar",
-  googledrive: "google",
-  googlesheets: "google",
-  googledocs: "google",
-  github: "github",
-  slack: "slack",
-  notion: "notion",
-  linear: "linear",
-};
-
-const mobileLogos: Record<string, AppLogoName> = {
-  googledrive: "google-drive",
-  googlesheets: "google-sheets",
-  hubspot: "hubspot",
-  dropbox: "dropbox",
-  supabase: "supabase",
-  asana: "asana",
-  todoist: "todoist",
-  airtable: "airtable",
-  stripe: "stripe",
-  clickup: "clickup",
-  sentry: "sentry",
-  jira: "jira",
-  trello: "trello",
-};
-export function appLogo(toolkit: string): AppLogoName | null {
-  if ((PLATFORM as string) === "native" && Object.hasOwn(mobileLogos, toolkit)) return mobileLogos[toolkit]!;
-  return APP_LOGOS[toolkit] ?? null;
-}
+export { appLogo } from "@duckbot/ui";
 
 const APP_CATEGORY_LABELS: Record<AppCategory, string> = {
   email: "Email",

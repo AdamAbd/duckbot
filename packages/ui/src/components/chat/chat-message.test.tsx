@@ -93,3 +93,12 @@ it("places the Bot avatar beside the reply and separates the name from the time"
   expect(avatar?.getAttribute("width")).toBe("32");
   expect(avatar?.parentElement?.getAttribute("data-slot")).toBe("chat-message");
 });
+
+it("shows App logos only in ordinary message text", () => {
+  const text = "Ask @Google Calendar and @Gmail. `@Gmail` [@Gmail](https://example.org) a@Gmail.com @Gmail.pdf @Gmail";
+  const { container } = render(
+    <ChatMessage sender="user" text={text} fileNames={[{ id: "f", name: "@Gmail", at: [text.lastIndexOf("@")] }]} />,
+  );
+  expect(container.querySelectorAll('[data-slot="app-logo"]')).toHaveLength(2);
+  expect(container.textContent).toContain("Ask @Google Calendar and @Gmail.");
+});

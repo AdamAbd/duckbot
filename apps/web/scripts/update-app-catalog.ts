@@ -1,3 +1,4 @@
+import { updateLogos } from "./app-logos.ts";
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { AppCategory, AppOrder, CatalogApp } from "@duckbot/domain";
@@ -138,6 +139,7 @@ export async function updateAppCatalog(options: { key: string; path?: string; fe
   const missing = REQUIRED.filter((toolkit) => !apps.some((a) => a.toolkit === toolkit));
   if (missing.length > 0) throw new Error(`The list has no ${missing.join(", ")}. The file did not change.`);
   const day = new Date().toISOString().slice(0, 10);
+  if (!options.path) await updateLogos(apps, day);
   writeFileSync(options.path ?? FILE, catalogFile(apps, "usage", `${LIST_URL}?sort_by=usage, ${day}`));
   return apps.length;
 }

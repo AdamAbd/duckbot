@@ -64,6 +64,8 @@ async function showPush(data) {
   }
   return self.registration.showNotification(title, {
     body,
+    icon: "/push-icon.png",
+    badge: "/push-badge.png",
     tag: typeof data.deskItemId === "string" ? data.deskItemId : undefined,
     data: { url, approval },
     actions: approval

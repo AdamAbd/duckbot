@@ -61,6 +61,9 @@
 }
 
 /* Tiptap Composer: placeholder, neutral mention/skill chips, inline marks. */
+.tiptap [data-app-logo][data-letter]::before {
+  content: attr(data-letter);
+}
 .db-composer .db-mention {
   border-radius: var(--radius-control);
   background: var(--color-secondary);

@@ -15,6 +15,7 @@ export type ComputerColor = "violet" | "cyan" | "orange" | "green" | "pink" | "y
 
 /** App and vendor logos (Figma `icon/brand-*`). */
 export type AppLogoName =
+  | `app-${string}`
   | "anthropic"
   | "antigravity"
   | "opencode"

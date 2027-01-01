@@ -1,3 +1,4 @@
+import { draftAppLogos } from "./app-mention";
 import { Extension, type Editor, type Range } from "@tiptap/core";
 import Placeholder from "@tiptap/extension-placeholder";
 import { Markdown } from "@tiptap/markdown";
@@ -197,6 +198,7 @@ export function Composer({
       Markdown,
       Placeholder.configure({ placeholder: () => live.current.placeholder }),
       MentionNode.configure({ suggestions: [suggestion("@"), suggestion("/")] }),
+      draftAppLogos,
       fileNamesExtension(() => live.current.files),
       Extension.create({
         name: "composerKeys",
