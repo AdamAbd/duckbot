@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 type Response = {
   actionIdentifier: string;
-  notification: { request: { identifier: string; content: { data: unknown } } };
+  notification: { date?: number; request: { identifier: string; content: { data: unknown } } };
 };
 const n = vi.hoisted(() => ({
   listener: null as ((r: Response) => void) | null,
@@ -162,4 +162,13 @@ it("uses only the signed-in User's local Bot name for foreground Approval alerts
       content: expect.objectContaining({ title: "Duck Bot" }),
     }),
   );
+});
+
+it("ignores a tap that predates the selected server", () => {
+  const got = vi.fn();
+  n.last = response("approve", { bot: "a", approvalId: "old" });
+  n.last.notification.date = 50;
+  const stop = onPushAction(got, 100);
+  expect(got).not.toHaveBeenCalled();
+  stop();
 });

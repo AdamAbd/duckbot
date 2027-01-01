@@ -13,6 +13,7 @@ import * as Notifications from "expo-notifications";
 import { Platform as ReactNative } from "react-native";
 import { createPhonePush } from "./phone-push";
 import { saveFile } from "./save-file";
+import type { ServerSession } from "./server-session";
 import { createSecureTokenStore } from "./token-store";
 
 /** App scheme (app.json `scheme`). Deep links look like `duckbot://bots/chief-of-staff`. */
@@ -137,7 +138,8 @@ async function pickPictures(from: "photos" | "camera"): Promise<PickedAsset[]> {
 }
 
 /** Mobile (Expo) implementation of the `Platform` seam from @duckbot/data. */
-export function createMobilePlatform(): Platform {
+export function createMobilePlatform(server?: Pick<ServerSession, "origin" | "scope" | "tokens">): Platform {
+  const origin = server?.origin ?? API_URL;
   const noop = async () => () => {};
   return {
     kind: "mobile",
@@ -164,9 +166,9 @@ export function createMobilePlatform(): Platform {
     },
     pickChatFiles: async (from) =>
       Promise.all((from === "files" ? await pickDocuments() : await pickPictures(from)).map(toChatFile)),
-    phonePush: createPhonePush(),
+    ...(origin === API_URL ? { phonePush: createPhonePush(server?.scope) } : {}),
     openNotificationSettings: () => Linking.openSettings(),
-    tokens: createSecureTokenStore(),
+    tokens: server?.tokens ?? createSecureTokenStore(),
     async notify(input) {
       ensureForegroundHandler();
       const current = await Notifications.getPermissionsAsync();
@@ -192,7 +194,7 @@ export function createMobilePlatform(): Platform {
     },
     thisDevice: async () => ({ app: ReactNative.OS === "ios" ? "ios" : "android", name: Constants.deviceName ?? "" }),
     async appInfo(): Promise<AppInfo> {
-      return { version: Constants.expoConfig?.version ?? "0.0.0", apiBaseUrl: API_URL };
+      return { version: Constants.expoConfig?.version ?? "0.0.0", apiBaseUrl: origin };
     },
     launchAtLogin: null,
     onPauseAllRuns: noop,

@@ -91,6 +91,7 @@ export async function desktopFinish(request: Request): Promise<Response> {
   if (new URL(request.url).searchParams.get("surface") === "desktop") {
     return redirect("/desktop/signed-in#" + target.searchParams.toString());
   }
+  target.searchParams.set("server", new URL(request.url).origin);
   return redirect(target.toString());
 }
 

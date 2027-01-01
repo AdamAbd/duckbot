@@ -9,6 +9,7 @@ import {
   toast,
 } from "@duckbot/ui";
 import { useEffect, useState } from "react";
+import { useFeaturesConfig } from "../../app/config";
 import { useNavigation } from "../../navigation";
 import type { AuthController } from "./auth-screen";
 
@@ -18,6 +19,7 @@ import type { AuthController } from "./auth-screen";
  * changes the route and keeps the drawer open (`?email=1`). Same logic as the web card.
  */
 export function WelcomeScreen({ auth }: { auth: AuthController }) {
+  const { authServer } = useFeaturesConfig();
   const nav = useNavigation();
   const [open, setOpen] = useState(nav.search["email"] === "1");
   useEffect(() => {
@@ -36,6 +38,7 @@ export function WelcomeScreen({ auth }: { auth: AuthController }) {
         pendingProvider={auth.pendingProvider}
         locked={auth.status === "submitting"}
       />
+      {authServer?.(auth.status === "submitting" || !!auth.pendingProvider)}
       <Drawer open={open} onOpenChange={setOpen}>
         <DrawerContent>
           <DrawerHeader className="items-start">

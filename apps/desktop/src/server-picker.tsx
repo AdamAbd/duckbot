@@ -1,3 +1,4 @@
+import { serverAddress, serverProblem } from "@duckbot/data";
 import {
   Button,
   Dialog,
@@ -10,16 +11,8 @@ import {
 } from "@duckbot/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { useRef, useState } from "react";
-import { normalizeApiUrl, PRODUCTION_API_URL } from "./config";
+import { PRODUCTION_API_URL } from "./config";
 import { COMMANDS } from "./platform/commands";
-
-const invalid = "This address is not a Duck Bot server";
-function problem(reason: unknown) {
-  if (reason === "invalid") return invalid;
-  if (reason === "old") return "Update your server first";
-  if (reason === "app") return "Update Duck Bot first";
-  return "No answer";
-}
 
 export function ServerPicker({ current, disabled }: { current: string; disabled: boolean }) {
   const [step, setStep] = useState<"closed" | "choose" | "add" | "checking" | "confirm" | "switching">("closed");
@@ -41,9 +34,9 @@ export function ServerPicker({ current, disabled }: { current: string; disabled:
 
   async function check(value: string) {
     setAddress(value);
-    const origin = normalizeApiUrl(value);
-    if (!origin || !/^https?:\/\/[^/?#@\\\s]+\/?$/i.test(value.trim())) {
-      setError(invalid);
+    const origin = serverAddress(value);
+    if (!origin) {
+      setError(serverProblem("invalid"));
       setStep("add");
       return;
     }
@@ -57,7 +50,7 @@ export function ServerPicker({ current, disabled }: { current: string; disabled:
       setStep("confirm");
     } catch (reason) {
       if (attempt.current !== id) return;
-      setError(problem(reason));
+      setError(serverProblem(reason));
       setStep("add");
     }
   }

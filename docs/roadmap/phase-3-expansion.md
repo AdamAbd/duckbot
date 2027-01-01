@@ -173,7 +173,8 @@ Keep the `Agent` host and `chat()` ([ADR 0002](../adr/0002-agents-sdk-host-tanst
 ### Current state
 
 - FCM push works only with one Google project, `duck-bot-a2a70`.
-- The mobile app reads its server address at build time from `EXPO_PUBLIC_API_URL`.
+- Android uses `EXPO_PUBLIC_API_URL` as the default. The User can change the server on Welcome.
+- A User can sign in and use chat and Desk on a different server. Android shows phone notifications as unavailable there.
 - An Android push expires after 300 seconds. An Approval stays open for 24 hours. An offline phone can miss the alert.
 - The server stores iOS tokens. It has no APNs (Apple Push Notification service) sender.
 - The push data contains the Bot slug. The User selects this text, so it is not an ID.

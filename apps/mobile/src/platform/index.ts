@@ -1,4 +1,5 @@
-export { mobileFetch, signInWithProvider } from "./auth";
+export { signInWithProvider } from "./auth";
+export { probeServer, mobileFetch } from "./server-fetch";
 export {
   API_URL,
   FAKE_OAUTH,

@@ -142,11 +142,12 @@ function toAction(response: Notifications.NotificationResponse): PushAction | nu
  * Subscribe to notification taps and inline actions, including the one that cold-started the app.
  * Each response is delivered once.
  */
-export function onPushAction(handler: (action: PushAction) => void): () => void {
+export function onPushAction(handler: (action: PushAction) => void, since = 0): () => void {
   let active = true;
   const seen = new Set<string>();
   const deliver = (response: Notifications.NotificationResponse | null) => {
     if (!active || !response) return;
+    if (since && !(response.notification.date >= since)) return;
     const key = `${response.notification.request.identifier}:${response.actionIdentifier}`;
     if (seen.has(key)) return;
     seen.add(key);
