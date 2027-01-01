@@ -20,8 +20,8 @@ vi.mock("@duckbot/harness", async () => ({
   errorFields: () => ({}),
   logEvent: () => {},
 }));
-vi.mock("agents", () => ({
-  getAgentByName: async (namespace: string, name: string) => ({
+vi.mock("@duckbot/harness/rpc", () => ({
+  agentStub: async (namespace: string, name: string) => ({
     deleteBot: async (id: string) => {
       h.calls.push(`${namespace} ${name} deleteBot ${id}`);
       return { status: h.status };

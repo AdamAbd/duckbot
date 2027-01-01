@@ -1,3 +1,5 @@
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { isTauri } from "./platform/tauri";
 import { shouldRetryQuery, useApiClient, usePlatform } from "@duckbot/data";
 import { useQuery } from "@tanstack/react-query";
 import * as features from "@duckbot/features";
@@ -70,7 +72,7 @@ function DesktopRoot() {
   return (
     <TanstackNavigation>
       <FeaturesRoot config={config}>
-        <DesktopAlerts />
+        {(!isTauri() || getCurrentWebviewWindow().label === "main") && <DesktopAlerts />}
         <DesktopEffects>
           <Outlet />
         </DesktopEffects>

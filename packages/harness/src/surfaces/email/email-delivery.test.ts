@@ -19,8 +19,10 @@ interface Namespace {
   get(name: string): unknown;
 }
 
+vi.mock("../../rpc", () => ({
+  agentStub: async (namespace: Namespace, name: string) => namespace.get(name),
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async (namespace: Namespace, name: string) => namespace.get(name),
   Agent: class {
     constructor(
       readonly ctx: { storage: ReturnType<typeof fakeDoStorage> },

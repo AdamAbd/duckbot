@@ -5,7 +5,7 @@ import { testD1 } from "./test-d1";
 
 const env = vi.hoisted(() => ({ ENVIRONMENT: "production" }) as Record<string, unknown>);
 vi.mock("cloudflare:workers", () => ({ env, DurableObject: class {}, waitUntil: () => {} }));
-vi.mock("agents", () => ({ Agent: class {}, getAgentByName: vi.fn() }));
+vi.mock("agents", () => ({ Agent: class {} }));
 
 const { Route } = await import("../routes/api/health");
 const get = (Route.options as unknown as { server: { handlers: { GET: () => Promise<Response> } } }).server.handlers

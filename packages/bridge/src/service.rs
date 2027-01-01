@@ -25,6 +25,7 @@ use super::runner::{Runner, RunnerOut, SessionInfo, Sink};
 #[derive(Debug, Clone)]
 pub enum UiEvent {
     Status(BridgeStatus),
+    DeskChanged,
     /// Sessions list changed, or one session produced an event (`name`, `payload`).
     Session { sessions: Vec<SessionInfo>, event: Option<(String, Value)> },
     RunStarted(SessionInfo),
@@ -597,6 +598,10 @@ impl Bridge {
 }
 
 impl CommandHandler for Bridge {
+    fn desk_changed(&self) {
+        (self.ui)(UiEvent::DeskChanged);
+    }
+
     fn handle(
         self: Arc<Self>,
         command: RelayCommand,

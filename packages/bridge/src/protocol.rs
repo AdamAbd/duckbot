@@ -161,8 +161,9 @@ impl std::fmt::Display for BridgeError {
 #[derive(Debug, Clone, PartialEq)]
 pub enum RelayFrame {
     Challenge { nonce: String, protocols: Vec<u32> },
-    Ok { desktop_id: String, heartbeat_ms: u64, max_frame_bytes: usize },
+    Ok { desktop_id: String, desk_connection: Option<String>, heartbeat_ms: u64, max_frame_bytes: usize },
     Command { id: String, name: String, payload: Value, deadline_ms: Option<u64> },
+    Desk,
     Pong,
     Revoked,
     Ignored,
@@ -200,6 +201,7 @@ pub fn parse_relay_frame(text: &str, version: u32) -> Result<RelayFrame, FrameEr
         }
         "hello.ok" => RelayFrame::Ok {
             desktop_id: str_field("desktopId")?,
+            desk_connection: str_field("deskConnection").ok(),
             heartbeat_ms: obj.get("heartbeatMs").and_then(Value::as_u64).filter(|n| *n >= 1000).unwrap_or(DEFAULT_HEARTBEAT_MS),
             max_frame_bytes: obj
                 .get("maxFrameBytes")
@@ -208,6 +210,7 @@ pub fn parse_relay_frame(text: &str, version: u32) -> Result<RelayFrame, FrameEr
                 .filter(|n| *n >= 4096)
                 .unwrap_or(DEFAULT_MAX_FRAME_BYTES),
         },
+        "desk" if str_field("deskItemId").is_ok() && str_field("itemKind").is_ok() => RelayFrame::Desk,
         "command" => {
             let id = str_field("id")?;
             if id.is_empty() || id.len() > 64 {
@@ -611,9 +614,13 @@ mod tests {
         let c = parse_relay_frame(&format!(r#"{{"v":1,"kind":"hello.challenge","nonce":"{NONCE}","serverTime":1,"protocols":[1]}}"#), 1).unwrap();
         assert_eq!(c, RelayFrame::Challenge { nonce: NONCE.into(), protocols: vec![1] });
         let ok = parse_relay_frame(r#"{"v":1,"kind":"hello.ok","desktopId":"dsk_x","heartbeatMs":30000,"maxFrameBytes":262144,"extra":1}"#, 1).unwrap();
-        assert_eq!(ok, RelayFrame::Ok { desktop_id: "dsk_x".into(), heartbeat_ms: 30000, max_frame_bytes: 262144 });
+        assert_eq!(ok, RelayFrame::Ok { desktop_id: "dsk_x".into(), desk_connection: None, heartbeat_ms: 30000, max_frame_bytes: 262144 });
         let cmd = parse_relay_frame(r#"{"v":1,"kind":"command","id":"c1","name":"agents.detect","payload":{},"deadlineMs":10000}"#, 1).unwrap();
         assert!(matches!(cmd, RelayFrame::Command { ref name, deadline_ms: Some(10000), .. } if name == "agents.detect"));
+        let live = r#"{"v":2,"kind":"hello.ok","desktopId":"dsk_x","deskConnection":"connection"}"#;
+        assert!(matches!(parse_relay_frame(live, 2), Ok(RelayFrame::Ok { desk_connection: Some(key), .. }) if key == "connection"));
+        let desk = r#"{"v":2,"kind":"desk","deskItemId":"desk_1","itemKind":"approval"}"#;
+        assert_eq!(parse_relay_frame(desk, 2), Ok(RelayFrame::Desk));
         assert_eq!(parse_relay_frame(r#"{"v":1,"kind":"pong"}"#, 1).unwrap(), RelayFrame::Pong);
         assert_eq!(parse_relay_frame(r#"{"v":1,"kind":"revoked"}"#, 1).unwrap(), RelayFrame::Revoked);
         assert_eq!(parse_relay_frame(r#"{"v":1,"kind":"future.thing"}"#, 1).unwrap(), RelayFrame::Ignored);

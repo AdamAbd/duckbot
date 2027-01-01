@@ -27,8 +27,10 @@ interface AlarmRow {
   at: number;
 }
 
+vi.mock("../rpc", () => ({
+  agentStub: async (namespace: unknown, name: string) => objects.get(namespace, name),
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async (namespace: unknown, name: string) => objects.get(namespace, name),
   Agent: class {
     constructor(
       readonly ctx: { storage: ReturnType<typeof fakeDoStorage> },

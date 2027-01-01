@@ -1,6 +1,6 @@
+import { agentStub } from "@duckbot/harness/rpc";
 import { botAgentName, BotTint, channelObjectName, groupObjectName, userHubName, type Bot } from "@duckbot/domain";
 import type { BotAgent, ChannelDO, GroupDO, UserHub } from "@duckbot/harness";
-import { getAgentByName } from "agents";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { activeShares, makerLabel } from "./share-source";
 import { db, schema } from "./db";
@@ -75,22 +75,19 @@ export async function findBot(userId: string, value: string, by: "slug" | "id" =
 }
 
 export function botStub(userId: string, botId: string) {
-  return getAgentByName(env.BotAgent as unknown as DurableObjectNamespace<BotAgent>, botAgentName(userId, botId));
+  return agentStub(env.BotAgent as unknown as DurableObjectNamespace<BotAgent>, botAgentName(userId, botId));
 }
 
 export function hubStub(userId: string) {
-  return getAgentByName(env.UserHub as unknown as DurableObjectNamespace<UserHub>, userHubName(userId));
+  return agentStub(env.UserHub as unknown as DurableObjectNamespace<UserHub>, userHubName(userId));
 }
 
 export function groupStub(userId: string, groupId: string) {
-  return getAgentByName(env.GroupDO as unknown as DurableObjectNamespace<GroupDO>, groupObjectName(userId, groupId));
+  return agentStub(env.GroupDO as unknown as DurableObjectNamespace<GroupDO>, groupObjectName(userId, groupId));
 }
 
 export function channelStub(userId: string, channelId: string) {
-  return getAgentByName(
-    env.ChannelDO as unknown as DurableObjectNamespace<ChannelDO>,
-    channelObjectName(userId, channelId),
-  );
+  return agentStub(env.ChannelDO as unknown as DurableObjectNamespace<ChannelDO>, channelObjectName(userId, channelId));
 }
 
 /** Bot by slug inside the session User's own Bots, with its DO stub. */
