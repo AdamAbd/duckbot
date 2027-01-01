@@ -1,6 +1,6 @@
 import { reactions } from "@duckbot/db/bot-agent";
 import type { Reaction } from "@duckbot/domain";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 /** The reactions of one Bot: at most one for each author and message. A row can come before its message. */
@@ -8,9 +8,14 @@ export class ReactionStore {
   constructor(private readonly db: DrizzleSqliteDODatabase<Record<string, unknown>>) {}
 
   /** By message id. */
-  all(): Map<string, Reaction[]> {
+  all(ids?: string[]): Map<string, Reaction[]> {
     const byMessage = new Map<string, Reaction[]>();
-    for (const { messageId, author, emoji } of this.db.select().from(reactions).orderBy(desc(reactions.author)).all())
+    for (const { messageId, author, emoji } of this.db
+      .select()
+      .from(reactions)
+      .where(ids ? inArray(reactions.messageId, ids) : undefined)
+      .orderBy(desc(reactions.author))
+      .all())
       byMessage.set(messageId, [...(byMessage.get(messageId) ?? []), { author, emoji }]);
     return byMessage;
   }

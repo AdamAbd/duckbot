@@ -92,6 +92,9 @@ export const MessageRole = z.enum(["user", "assistant", "system"]);
 export type MessageRole = z.infer<typeof MessageRole>;
 
 export const ChatMessage = z.object({
+  seq: z.number().int().optional(),
+  hasOlder: z.boolean().optional(),
+  hasNewer: z.boolean().optional(),
   id: Id,
   threadId: Id,
   role: MessageRole,

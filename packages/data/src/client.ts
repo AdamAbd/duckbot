@@ -482,7 +482,8 @@ export function createApiClient(options: ApiClientOptions) {
     makePictureAgain: (bot: string, id: string, attempt: number) =>
       call("makePictureAgain", { params: { bot, id }, body: { attempt } }),
     closePicture: (bot: string, id: string) => call("closePicture", { params: { bot, id } }),
-    listMessages: (bot: string, thread?: string) => call("listMessages", { params: { bot }, query: { thread } }),
+    listMessages: (bot: string, thread?: string, page?: string) =>
+      call("listMessages", { params: { bot }, query: { thread, page } }),
     wsTicket: (bot: string) => call("wsTicket", { params: { bot } }),
     listApprovals: (bot: string, status?: string) => call("listApprovals", { params: { bot }, query: { status } }),
     resolveApproval: (bot: string, id: string, body: RouteBody<"resolveApproval">) =>
@@ -499,7 +500,8 @@ export function createApiClient(options: ApiClientOptions) {
     setModelFavorite: (body: RouteBody<"setModelFavorite">) => call("setModelFavorite", { body }),
 
     // ---- Turns, Runs, Bot settings ----
-    listTurns: (bot: string, thread?: string) => call("listTurns", { params: { bot }, query: { thread } }),
+    listTurns: (bot: string, thread?: string, page?: string) =>
+      call("listTurns", { params: { bot }, query: { thread, page } }),
     listRunTurns: (bot: string, run: string) => call("listTurns", { params: { bot }, query: { run } }),
     activeWork: (bot: string) => call("activeWork", { params: { bot } }),
     stopRun: (bot: string, runId: string) => call("stopRun", { params: { bot, runId } }),

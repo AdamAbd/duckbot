@@ -14,3 +14,4 @@ export * from "./ws";
 export { createQueryClient } from "./query-client";
 export * from "./sidebar-options";
 export * from "./chat-options";
+export { saveChatReactions } from "./history";

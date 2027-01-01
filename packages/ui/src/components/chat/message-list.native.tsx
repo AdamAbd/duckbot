@@ -14,7 +14,7 @@ import type { MessageListProps } from "./message-list.types";
 /** Mobile: 358 column, 24 px between turns, sticks to the end, round jump button when scrolled up. */
 export function MessageList(props: MessageListProps) {
   return (
-    <MessageScrollerProvider autoScroll defaultScrollPosition={props.startAt ?? "end"}>
+    <MessageScrollerProvider autoScroll={!props.onEndReached} defaultScrollPosition={props.startAt ?? "end"}>
       <ThreadViewport {...props} />
     </MessageScrollerProvider>
   );
@@ -24,6 +24,8 @@ function ThreadViewport({
   items,
   compact,
   waitingForDetails,
+  onStartReached,
+  onEndReached,
   label,
   footer,
   className,
@@ -35,26 +37,27 @@ function ThreadViewport({
   const scroller = useNativeScroller();
   const bounds = useRef(new Map<string, { y: number; height: number }>());
   const viewport = useRef({ top: 0, height: 0 });
+  const pendingTarget = useRef<string | null>(null);
   const last = useRef("");
   const anchor = useRef<{ id: string; offset: number } | null>(null);
-  const report = () => {
+  const report = (scroll = false, atEnd = scroller.atEnd) => {
     const { top, height } = viewport.current;
     if (!height || !onViewChange) return;
     const visibleIds = items
       .filter(({ id }) => {
         const row = bounds.current.get(id);
-        return !row || (row.y < top + height && row.y + row.height > top);
+        return row && row.y < top + height && row.y + row.height > top;
       })
       .map((i) => i.id);
-    if (waitingForDetails) {
+    if (scroll || (waitingForDetails && !anchor.current)) {
       const id = visibleIds[0];
       const row = id && bounds.current.get(id);
-      anchor.current = id && row && !scroller.atEnd ? { id, offset: row.y - top } : null;
+      anchor.current = id && row && !atEnd ? { id, offset: row.y - top } : null;
     }
-    const key = JSON.stringify([scroller.atEnd, visibleIds]);
+    const key = JSON.stringify([atEnd, visibleIds]);
     if (last.current === key) return;
     last.current = key;
-    onViewChange({ visibleIds, atEnd: scroller.atEnd });
+    onViewChange({ visibleIds, atEnd });
   };
   useEffect(() => {
     const ids = new Set(items.map((i) => i.id));
@@ -62,10 +65,14 @@ function ThreadViewport({
     report();
   });
   useImperativeHandle(handleRef, () => ({
-    scrollToEnd: () => scroller.scrollToEnd(),
+    scrollToEnd: () => {
+      pendingTarget.current = null;
+      scroller.scrollToEnd();
+    },
     scrollToItem(id) {
       const row = bounds.current.get(id);
-      if (row) scroller.ref.current?.scrollTo({ y: Math.max(0, row.y - 16), animated: true });
+      pendingTarget.current = row ? null : id;
+      if (row) scroller.scrollToRow(row.y);
     },
   }));
 
@@ -73,9 +80,11 @@ function ThreadViewport({
     <MessageScroller className={cn("min-h-0 flex-1", className)}>
       <MessageScrollerViewport
         aria-label={label}
-        onViewport={(top, height) => {
+        onViewport={(top, height, atEnd) => {
           viewport.current = { top: top ?? viewport.current.top, height };
-          report();
+          report(true, atEnd);
+          if (top !== undefined && top <= 48 && !atEnd) onStartReached?.();
+          else if (top !== undefined && atEnd) onEndReached?.();
         }}
       >
         <MessageScrollerContent className={cn("w-full items-center px-4 py-4", compact ? "gap-4" : "gap-6")}>
@@ -83,12 +92,15 @@ function ThreadViewport({
             <MessageScrollerItem
               key={item.id}
               onLayout={({ nativeEvent }) => {
-                if (!waitingForDetails && anchor.current?.id === item.id) {
+                if (pendingTarget.current === item.id) {
+                  pendingTarget.current = null;
+                  scroller.scrollToRow(nativeEvent.layout.y);
+                } else if (anchor.current?.id === item.id && bounds.current.has(item.id)) {
                   scroller.ref.current?.scrollTo({
                     y: Math.max(0, nativeEvent.layout.y - anchor.current.offset),
                     animated: false,
                   });
-                  anchor.current = null;
+                  if (!waitingForDetails) anchor.current = null;
                 }
                 bounds.current.set(item.id, nativeEvent.layout);
                 report();

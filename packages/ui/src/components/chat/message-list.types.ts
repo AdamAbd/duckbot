@@ -17,7 +17,7 @@ export interface MessageListView {
 
 /** Imperative scrolling for the Docked Approval `onShow` and the Jump Button. */
 export interface MessageListHandle {
-  scrollToItem(id: string): void;
+  scrollToItem(id: string, instant?: boolean): void;
   scrollToEnd(): void;
 }
 
@@ -30,6 +30,8 @@ export interface MessageListProps {
   compact?: boolean;
   /** Keep the first visible message in place when delayed turn details arrive. */
   waitingForDetails?: boolean;
+  onStartReached?: (() => void) | undefined;
+  onEndReached?: (() => void) | undefined;
   items: MessageListItem[];
   /** Accessible name of the log, for example the Bot name. */
   label: string;

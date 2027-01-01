@@ -224,7 +224,11 @@ export const MeResponse = z.object({
 });
 export type MeResponse = z.infer<typeof MeResponse>;
 
-export const MessagesQuery = z.object({ thread: z.string().min(1).max(128).optional() });
+const chatPage = z
+  .string()
+  .regex(/^(latest|(?:before|after):[0-9]{1,15}|around:[^\s]{1,128})$/)
+  .optional();
+export const MessagesQuery = z.object({ page: chatPage, thread: z.string().min(1).max(128).optional() });
 
 export const WsTicketResponse = z.object({
   /** Single-use ticket, valid for 60 seconds. Append as `?ticket=` to the WebSocket URL. */
@@ -238,6 +242,7 @@ export const ApprovalsQuery = z.object({ status: ApprovalStatus.optional() });
 /** `keepValue`: take the Secret out of the list only. Its value stays in Infisical. */
 export const DeleteSecretQuery = z.object({ keepValue: z.literal("1").optional() });
 export const TurnsQuery = z.object({
+  page: chatPage,
   thread: z.string().min(1).max(128).optional(),
   /** Only this Run and its continuations, in any thread of the Bot. */
   run: z.string().min(1).max(128).optional(),

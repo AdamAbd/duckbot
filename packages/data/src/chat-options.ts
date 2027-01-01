@@ -5,7 +5,7 @@ import { queryKeys } from "./query-keys";
 export function messagesOptions(api: ApiClient, bot: string, thread?: string) {
   return queryOptions({
     queryKey: queryKeys.messages(bot, thread),
-    queryFn: () => api.listMessages(bot, thread),
+    queryFn: () => api.listMessages(bot, thread, "latest"),
     staleTime: 5 * 60_000,
     structuralSharing: false,
   });
@@ -14,7 +14,7 @@ export function messagesOptions(api: ApiClient, bot: string, thread?: string) {
 export function turnsOptions(api: ApiClient, bot: string, thread?: string) {
   return queryOptions({
     queryKey: queryKeys.turns(bot, thread),
-    queryFn: () => api.listTurns(bot, thread),
+    queryFn: () => api.listTurns(bot, thread, "latest"),
     staleTime: 5 * 60_000,
     structuralSharing: false,
   });
@@ -41,6 +41,15 @@ export function channelOptions(api: ApiClient, channel: string) {
   return queryOptions({
     queryKey: queryKeys.channelState(channel),
     queryFn: () => api.channelState(channel),
+    staleTime: 5 * 60_000,
+    structuralSharing: false,
+  });
+}
+
+export function threadOptions(api: ApiClient, channel: string, thread: string) {
+  return queryOptions({
+    queryKey: queryKeys.thread(channel, thread),
+    queryFn: () => api.getThread(channel, thread),
     staleTime: 5 * 60_000,
     structuralSharing: false,
   });
