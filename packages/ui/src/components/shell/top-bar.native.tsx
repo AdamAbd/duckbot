@@ -1,6 +1,6 @@
 import { ChevronLeft, Ellipsis, Hash, Monitor } from "lucide-react-native";
 import * as React from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, View, useWindowDimensions } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import { ShellContext } from "../../lib/rn-shell";
 import { AppLogo } from "../brand/app-logo.native";
@@ -66,62 +66,68 @@ export function TopBar({
   className,
 }: TopBarProps) {
   const account = React.useContext(ShellContext)?.account;
+  const { width, fontScale } = useWindowDimensions();
+  // The avatar, actions, margins and tab padding stay fixed. The title and tab labels scale together.
+  const stack = Boolean(leading && title && width < 232 + 120 * fontScale);
 
   return (
-    <View className={cn("relative h-14 shrink-0 flex-row items-center gap-2 px-4", className)}>
-      {title && !identity && !leading ? (
-        <View pointerEvents="none" className="absolute inset-x-20 inset-y-0 items-center justify-center">
-          <Text role="heading" numberOfLines={1} className="text-base font-semibold">
-            {title}
-          </Text>
-        </View>
-      ) : null}
-      {onBack ? (
-        <Button variant="outline" size="icon" aria-label="Back" onPress={onBack} className="size-11">
-          <Icon as={ChevronLeft} className="size-5" />
-        </Button>
-      ) : (
-        account
-      )}
-      {leading}
-      <View className="min-w-0 flex-1 flex-row">
-        {identity ? (
-          <BotIdentity {...identity} />
-        ) : title && leading ? (
-          // The view switch takes the space of a centred title.
-          <Text role="heading" numberOfLines={1} className="flex-1 text-center text-base font-semibold">
-            {title}
-          </Text>
+    <>
+      <View className={cn("relative h-14 shrink-0 flex-row items-center gap-2 px-4", className)}>
+        {title && !identity && (!leading || stack) ? (
+          <View pointerEvents="none" className="absolute inset-x-20 inset-y-0 items-center justify-center">
+            <Text role="heading" numberOfLines={1} className="text-base font-semibold">
+              {title}
+            </Text>
+          </View>
         ) : null}
-      </View>
-      <View
-        className={cn(
-          "shrink-0 flex-row items-center gap-1",
-          (actions || onWork || onMore) && "rounded-control border border-border bg-raised p-px shadow-solid-raised",
+        {onBack ? (
+          <Button variant="outline" size="icon" aria-label="Back" onPress={onBack} className="size-11">
+            <Icon as={ChevronLeft} className="size-5" />
+          </Button>
+        ) : (
+          account
         )}
-      >
-        {actions ?? (
-          <>
-            {onWork ? (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Work"
-                aria-expanded={workOpen}
-                onPress={onWork}
-                className="size-10"
-              >
-                <Icon as={Monitor} className="size-5" />
-              </Button>
-            ) : null}
-            {onMore ? (
-              <Button variant="ghost" size="icon" aria-label="More" onPress={onMore} className="size-10">
-                <Icon as={Ellipsis} className="size-5" />
-              </Button>
-            ) : null}
-          </>
-        )}
+        {stack ? null : leading}
+        <View className="min-w-0 flex-1 flex-row">
+          {identity ? (
+            <BotIdentity {...identity} />
+          ) : title && leading && !stack ? (
+            // The view switch takes the space of a centred title.
+            <Text role="heading" numberOfLines={1} className="flex-1 text-center text-base font-semibold">
+              {title}
+            </Text>
+          ) : null}
+        </View>
+        <View
+          className={cn(
+            "shrink-0 flex-row items-center gap-1",
+            (actions || onWork || onMore) && "rounded-control border border-border bg-raised p-px shadow-solid-raised",
+          )}
+        >
+          {actions ?? (
+            <>
+              {onWork ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Work"
+                  aria-expanded={workOpen}
+                  onPress={onWork}
+                  className="size-10"
+                >
+                  <Icon as={Monitor} className="size-5" />
+                </Button>
+              ) : null}
+              {onMore ? (
+                <Button variant="ghost" size="icon" aria-label="More" onPress={onMore} className="size-10">
+                  <Icon as={Ellipsis} className="size-5" />
+                </Button>
+              ) : null}
+            </>
+          )}
+        </View>
       </View>
-    </View>
+      {stack ? <View className="min-h-12 justify-center self-start px-4">{leading}</View> : null}
+    </>
   );
 }
