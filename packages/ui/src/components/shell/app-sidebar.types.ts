@@ -21,6 +21,7 @@ export interface SidebarRowProps {
   /** Bot: one duck. Group: two ducks. Channel: none (`#`). */
   characters?: readonly [DuckCharacter] | readonly [DuckCharacter, DuckCharacter];
   active?: boolean;
+  onIntent?: () => void;
   onSelect?: () => void;
 }
 
@@ -51,6 +52,7 @@ export interface AppSidebarProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   active?: SidebarDestination;
+  onIntent?: (destination: SidebarDestination) => void;
   onNavigate?: (destination: SidebarDestination) => void;
   /** Number of Desk items that need the User. Zero shows no badge. */
   deskCount?: number;

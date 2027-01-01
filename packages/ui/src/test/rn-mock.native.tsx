@@ -26,6 +26,7 @@ function dom(tag: string, map?: (props: Props) => Props) {
       else if (key === "accessibilityLabel") out["aria-label"] = value;
       else if (
         key === "onClick" ||
+        key === "onPointerDown" ||
         key === "onContextMenu" ||
         key === "onSelect" ||
         key === "onChange" ||
@@ -44,6 +45,7 @@ function dom(tag: string, map?: (props: Props) => Props) {
 /** A right click stands for press and hold. */
 const press = (props: Props): Props => ({
   ...props,
+  onPointerDown: props.disabled ? undefined : props.onPressIn,
   onContextMenu: props.disabled ? undefined : (props.onLongPress as (() => void) | undefined),
   onClick: props.disabled ? undefined : (props.onPress as (() => void) | undefined),
 });

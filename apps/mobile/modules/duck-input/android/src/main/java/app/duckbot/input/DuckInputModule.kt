@@ -2,6 +2,7 @@ package app.duckbot.input
 
 import android.graphics.Rect
 import android.media.AudioManager
+import android.net.ConnectivityManager
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
@@ -13,6 +14,12 @@ import expo.modules.kotlin.modules.ModuleDefinition
 class DuckInputModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("DuckInput")
+
+    Function("saveData") {
+      val network = appContext.reactContext?.getSystemService(ConnectivityManager::class.java)
+      network?.isActiveNetworkMetered == true &&
+        network.restrictBackgroundStatus != ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED
+    }
 
     // A call can silence the microphone while the chat stays in front.
     Function("inCall") {

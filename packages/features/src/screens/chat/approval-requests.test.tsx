@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-import { ApiClientProvider, PlatformProvider, createBrowserPlatform, type ApiClient } from "@duckbot/data";
+import {
+  createApiClient,
+  useTasks,
+  ApiClientProvider,
+  PlatformProvider,
+  createBrowserPlatform,
+  type ApiClient,
+} from "@duckbot/data";
 import { localDayKey } from "@duckbot/domain";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -131,8 +138,14 @@ const approval = (runId: string) => ({
 
 const ringDay = () => localDayKey(Date.now(), USER.timezone);
 
-async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
+function TaskList() {
+  const tasks = useTasks();
+  return <output>{tasks.data?.map((task) => task.title).join(", ")}</output>;
+}
+
+async function openChat(kind: "mobile" | "web" | "desktop" = "web", showTasks = false) {
   const server = {
+    tasks: [] as object[],
     messages: [] as object[],
     turns: [] as object[],
     approvals: [] as object[],
@@ -142,15 +155,27 @@ async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
   };
   const calls: string[] = [];
   const visited: unknown[] = [];
+  const http = createApiClient({
+    baseUrl: "https://test",
+    auth: { kind: "cookie" },
+    fetch: async (input) =>
+      Response.json(
+        (input instanceof Request ? input.url : String(input)).includes("/messages") ? server.messages : server.turns,
+        {
+          headers: { "x-duckbot-position": "0" },
+        },
+      ),
+  });
   const methods = fakeClient({
     me: async () => ({ user: USER, bots: [BOT] }),
     listBots: async () => [BOT],
+    listTasks: async () => server.tasks,
     listGroups: async () => [],
     listChannels: async () => [],
     listDelegations: async () => [],
     chatSocketUrl: () => "ws://test",
-    listMessages: async () => server.messages,
-    listTurns: async () => server.turns,
+    listMessages: () => (server.messages.length ? server.messages : http.listMessages(BOT.id)),
+    listTurns: () => (server.turns.length ? server.turns : http.listTurns(BOT.id)),
     listApprovals: async () => server.approvals,
     listCodingRuns: async () => ({ runs: [] }),
     getUsage: async () => ({
@@ -208,6 +233,7 @@ async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
           <NavigationProvider value={{ ...nav, focused }}>
             <FeaturesRoot config={{ storage }}>
               <RegistryOutlet />
+              {showTasks ? <TaskList /> : null}
             </FeaturesRoot>
           </NavigationProvider>
         </PlatformProvider>
@@ -523,5 +549,69 @@ it("does not reconnect a mobile chat below the active route on return", async ()
     await waitFor(() => expect(FakeWebSocket.all).toHaveLength(2));
   } finally {
     await act(async () => focusManager.setFocused(undefined));
+  }
+});
+
+it.each(["web", "desktop", "mobile"] as const)(
+  "keeps a Turn from another device with at most one read on %s",
+  async (kind) => {
+    const { server, counted } = await openChat(kind);
+    const user = { ...message("usr_r", "user", [text("Question from another device")], "r", 1), threadId: "main" };
+    const answer = { ...message("a_r", "assistant", [text("Saved reply")], "r", 2), threadId: "main" };
+    const done = turn("r", "done", 1, { assistantMessageId: "a_r" });
+    await push(
+      event("thread-updated", {
+        threadId: "main",
+        messageId: user.id,
+        change: { previous: 0, position: 1, message: user },
+      }),
+    );
+    const finish = event("turn-status", { ...done, change: { previous: 1, position: 3, message: answer, turn: done } });
+    await push(finish);
+    server.conversation = summary({ lastMessage: { text: "Saved reply", at: at(2) }, unread: 1 });
+    await push(event("conversation-updated", { kind: "bot", id: BOT.id, summary: server.conversation }));
+    await push(finish, event("hello", { position: 3, activeTurns: [] }));
+    expect(counted()).toEqual({ readConversation: 1 });
+    expect(sidebar()).toContain("Saved reply");
+    expect(screen.getAllByText("Question from another device")).toHaveLength(1);
+  },
+);
+
+it("waits for a visible chat before it marks a saved answer as read", async () => {
+  const { server, counted } = await openChat();
+  const answer = { ...message("a_r", "assistant", [text("While hidden")], "r", 2), threadId: "main" };
+  const done = turn("r", "done", 1, { assistantMessageId: "a_r" });
+  try {
+    await act(async () => focusManager.setFocused(false));
+    await push(event("turn-status", { ...done, change: { previous: 0, position: 2, message: answer, turn: done } }));
+    server.conversation = summary({ lastMessage: { text: "While hidden", at: at(2) }, unread: 1 });
+    await push(event("conversation-updated", { kind: "bot", id: BOT.id, summary: server.conversation }));
+    expect(counted()).toEqual({});
+    await act(async () => focusManager.setFocused(true));
+    await settle();
+    expect(counted()).toEqual({ me: 1, readConversation: 1 });
+  } finally {
+    await act(async () => focusManager.setFocused(undefined));
+  }
+});
+
+it("refreshes the saved Task list only after a successful Task change", async () => {
+  const { server, counted } = await openChat("web", true);
+  server.tasks = [{ id: "task_1", title: "Review the report" }];
+  for (const [previous, status] of ["error", "done"].entries()) {
+    const runId = "run_" + previous;
+    const step = {
+      id: "step_1",
+      runId,
+      kind: "tool",
+      toolName: "create_task",
+      label: "Create a Task",
+      status,
+      startedAt: at(1),
+    };
+    const done = turn(runId, "done", 1, { steps: [step] });
+    await push(event("turn-status", { ...done, change: { previous, position: previous + 1, turn: done } }));
+    expect(counted().listTasks ?? 0).toBe(status === "done" ? 1 : 0);
+    expect(!!screen.queryByText("Review the report")).toBe(status === "done");
   }
 });

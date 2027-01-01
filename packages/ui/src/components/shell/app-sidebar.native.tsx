@@ -37,12 +37,14 @@ export function SidebarRow({
   unread = 0,
   characters,
   active = false,
+  onIntent,
   onSelect,
 }: SidebarRowProps) {
   return (
     <Pressable
       role="button"
       aria-selected={active}
+      onPressIn={active ? undefined : onIntent}
       onPress={onSelect}
       className={cn(
         "w-full shrink-0 flex-row items-center gap-2.5 rounded-control px-2 active:bg-sidebar-accent",

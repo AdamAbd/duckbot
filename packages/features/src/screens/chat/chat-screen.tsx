@@ -63,7 +63,7 @@ import {
   type DuckCharacter,
   type PickerItem,
 } from "@duckbot/ui";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CopySetup } from "../bots/copy-setup";
 import { AppPage } from "../../app/app-page";
 import { BotTextWithGenUi, useGenUiFormSubmit } from "./genui-block";
@@ -172,14 +172,19 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   );
   const platform = usePlatform();
   const settings = useBotSettings(bot);
-  const onboarding = useOnboarding();
+  const onboardingDone = session.me?.onboardingDone;
+  const onboarding = useOnboarding(!onboardingDone);
   const applyOnboarding = useApplyOnboarding();
   const { store } = chat;
   const approvals = useApprovalActions(bot, {
     heard: (id) => (store.getState().approvals[id] ?? "pending") !== "pending",
   });
-  const apps = useSuggestions(bot, "@");
-  const skills = useSuggestions(bot, "/");
+  const [pickers, setPickers] = useState({ "@": false, "/": false });
+  const openPicker = useCallback((trigger: "@" | "/") => {
+    setPickers((seen) => (seen[trigger] ? seen : { ...seen, [trigger]: true }));
+  }, []);
+  const apps = useSuggestions(bot, pickers["@"] ? "@" : null);
+  const skills = useSuggestions(bot, pickers["/"] ? "/" : null);
   const listRef = useRef<MessageListHandle>(null);
   const [view, setView] = useState<MessageListView>({ visibleIds: [], atEnd: true });
   const [editing, setEditing] = useState<{
@@ -287,7 +292,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const lastUser = lastUserMessage(items);
   const canRetry = !answersEmail(items);
   const idle = chat.turnsReady && !chat.active;
-  const step = onboarding.data?.step;
+  const step = onboardingDone ? "done" : onboarding.data?.step;
 
   const inOnboarding = Boolean(step && step !== "done" && step !== "a2-choose-model" && step !== "a3-enter-key");
   const leaveOnboarding = () => {
@@ -327,7 +332,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     if (!trimmed || !chat.turnsReady) return;
     send({ text: trimmed });
   };
-  useSendFirstPrompt(bot, chat.turnsReady && chat.status === "open" && !onboarding.isPending, sendText);
+  useSendFirstPrompt(
+    bot,
+    chat.turnsReady && chat.status === "open" && (onboardingDone || !onboarding.isPending),
+    sendText,
+  );
 
   const onSubmit = (message: ComposerSubmit) => {
     if (editing && original) {
@@ -370,7 +379,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
 
   const submitGenUiForm = useGenUiFormSubmit(sendText);
 
-  const onboardingItems = useOnboardingItems(onboarding.data, botName, {
+  const onboardingItems = useOnboardingItems(onboardingDone ? undefined : onboarding.data, botName, {
     onChip: (chip) => {
       if (chip === "connect") {
         applyOnboarding.mutate(
@@ -785,6 +794,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
                 }
           }
           autoFocus={Boolean(editing)}
+          onPickerOpen={openPicker}
           mentionItems={[...fileItems, ...appItems]}
           skillItems={skillItems}
           attachments={editing ? undefined : uploads.files}
