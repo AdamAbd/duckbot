@@ -51,7 +51,9 @@ it("opens Your Bots first and searches by name", async () => {
   expect(await screen.findByText("Your Bots")).toBeTruthy();
   expect(await screen.findByText("Chief of Staff")).toBeTruthy();
   const search = screen.getByPlaceholderText("Search your Bots");
-  expect(search.closest('[data-slot="input-group"]')?.classList.contains("border-input")).toBe(true);
+  const field = search.closest('[data-slot="input-group"]');
+  expect(field?.classList.contains("bg-track")).toBe(true);
+  expect(field?.classList.contains("border-transparent")).toBe(true);
   fireEvent.change(search, { target: { value: " WRIT " } });
   expect(screen.queryByText("Chief of Staff")).toBeNull();
   expect(screen.getByText("Writer")).toBeTruthy();
@@ -152,7 +154,9 @@ it("Cancel while checking does not create a link", async () => {
   );
   open("/desk?settings=bots&bot=writer", { changeShare, getShare: async () => null });
   fireEvent.click(await screen.findByText("Share this Bot"));
-  expect(await screen.findByText("People with the link can see your display name.")).toBeTruthy();
+  expect(
+    await screen.findByText("Anyone with the link can add a copy. People with the link can see your display name."),
+  ).toBeTruthy();
   fireEvent.click(await screen.findByText("Create link"));
   const checking = await screen.findByRole("button", { name: "Checking…" });
   expect(checking.getAttribute("aria-busy")).toBe("true");
@@ -185,7 +189,7 @@ it("keeps the reviewed version in the dialog until the User accepts it", async (
   fireEvent.click(await screen.findByRole("button", { name: "Update" }));
   const dialog = await screen.findByRole("dialog", { name: "Update Writer?" });
   expect(within(dialog).getByText("Sam changed 4 things. Your chats and Memory stay.")).toBeTruthy();
-  expect(within(dialog).getByText("Your own edits will be replaced.")).toBeTruthy();
+  expect(within(dialog).getByText("Your own edits are replaced")).toBeTruthy();
   fireEvent.click(within(dialog).getByText("New instructions"));
   expect(within(dialog).getByText("Read the invoice.")).toBeTruthy();
   expect(within(dialog).getByText("New App: Gmail")).toBeTruthy();

@@ -94,7 +94,7 @@ export function CloudFolders({
           paths.length
             ? paths.map((path, i) => {
                 const users = inUse(path);
-                const row = folderRow({ path, name: path }, users, i === 0 ? "Working folder" : "");
+                const row = folderRow({ path, name: path }, users, i === 0 ? "Working folder" : "", web ? 28 : 24);
                 if (users.length) return row;
                 return {
                   ...row,
@@ -130,7 +130,11 @@ export function CloudFolders({
             : [{ id: "empty", title: "No folders" }]
         }
       />
-      <Text className="text-sm text-muted-foreground">Bots can use these folders and everything in them.</Text>
+      <Text className="text-sm text-muted-foreground">
+        {web
+          ? "Bots can use these folders and everything inside them."
+          : "Bots can use these folders and everything in them."}
+      </Text>
       {previous !== null ? (
         <FormDialog
           wide

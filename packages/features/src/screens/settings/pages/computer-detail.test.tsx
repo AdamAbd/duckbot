@@ -39,6 +39,7 @@ function open(search: string, presence = "online", waking = false, installed = f
   const computerAction = vi.fn(async () => ({}));
   const client = fakeClient({
     computerAction,
+    listSecrets: async () => [],
     getModelSlots: async () => ({ main: null, backup: null, background: null, agent: "codex", agentComputer: "dsk_1" }),
     editComputer,
     listBots: async () => [BOT],
@@ -92,7 +93,7 @@ function open(search: string, presence = "online", waking = false, installed = f
         status: "running",
         agents: [],
         availableAgents: ["codex"],
-        computer: { id: "cmp_1", name: "Remote", color: "cyan", createdAt: NOW },
+        computer: { id: "cmp_1", name: "Remote", color: "cyan", autoPauseMinutes: 17, createdAt: NOW },
       },
     }),
   });
@@ -110,6 +111,8 @@ it("shows only this Desktop’s active Runs and releases a folder after Stop", a
   const { stopCodingRun } = open("&desktop=dsk_1");
   expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
   expect(screen.getByText("Check links")).toBeTruthy();
+  expect(document.querySelector('[data-slot="duck-avatar"][width="36"]')).toBeTruthy();
+  expect(document.querySelector('[data-slot="duck-avatar"][width="28"]')).toBeTruthy();
   expect(screen.getAllByText("~/Documents/Reports")).toHaveLength(1);
   expect(screen.getByText("Chief of Staff · 4 minutes")).toBeTruthy();
   expect(screen.getByText("Used by")).toBeTruthy();
@@ -167,9 +170,19 @@ it("opens the cloud Computer from its name and keeps Desktop Runs separate", asy
   expect(href.current).toContain("computer=cmp_1");
   expect(screen.getByText("No active Runs")).toBeTruthy();
   expect(screen.getByText("Added")).toBeTruthy();
+  expect(screen.getByText("Power")).toBeTruthy();
+  expect(screen.getByText("Sleeps after 17 minutes")).toBeTruthy();
+  expect(screen.getByText("It wakes up when a Bot needs it.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
   const edit = screen.getByRole("button", { name: "Name and color" });
   expect(edit.querySelector("img")?.src).toBe(logo);
+});
+
+it("opens the key form from the Instabox section of this Computer", async () => {
+  open("&computer=cmp_1");
+  expect(await screen.findByText("Instabox key")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+  expect(await screen.findByRole("dialog", { name: "Connect Instabox" })).toBeTruthy();
 });
 
 it("returns from an unknown address to Computers and opens an offline Desktop", async () => {

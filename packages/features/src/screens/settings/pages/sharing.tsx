@@ -28,6 +28,8 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { NotReady, SearchField } from "../parts";
 
+const DISPLAY_NAME_NOTICE = "People with the link can see your display name.";
+
 type Check = Extract<RouteResponse<"changeShare">, { action: "check" }>;
 type Issue = Check["issues"][number];
 function key(issue: Issue) {
@@ -234,9 +236,9 @@ function ShareDialog({
               ? `We found ${count(review.issues.length, "thing")} that may be private.`
               : "Remove private text from this copy only. Your Bot stays the same."
             : update
-              ? "The link stays the same. Each person can review the changes before they update."
+              ? `The link stays the same. Each person can review the changes before they update.${web ? " " + DISPLAY_NAME_NOTICE : ""}`
               : web
-                ? "Anyone with the link can add a copy."
+                ? `Anyone with the link can add a copy. ${DISPLAY_NAME_NOTICE}`
                 : "Anyone with the link can sign in to see this Bot."
       }
       error={error}
@@ -314,7 +316,7 @@ function ShareDialog({
       ) : (
         <>
           <Box className="flex flex-col gap-2">
-            <Text className="text-sm text-muted-foreground">People with the link can see your display name.</Text>
+            {web ? null : <Text className="text-sm text-muted-foreground">{DISPLAY_NAME_NOTICE}</Text>}
             <SectionHeader title="They get" />
             <ListCard>
               <ListRow media={<Icon as={UserRound} className="size-4" />} title="Name, picture and instructions" />

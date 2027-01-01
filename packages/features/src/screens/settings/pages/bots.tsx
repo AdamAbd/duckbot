@@ -38,7 +38,7 @@ export function BotsBar({ params, open }: Pick<SettingsPageProps, "params" | "op
       <SearchField
         className={
           web
-            ? "h-11 rounded-control! border-input bg-input-fill md:h-10"
+            ? "h-11 rounded-full border-transparent bg-track md:h-10"
             : "h-11 rounded-control! border-transparent bg-sidebar-accent md:h-10"
         }
         placeholder={narrow ? "Search Bots" : "Search your Bots"}

@@ -163,11 +163,12 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                       ? "In use by " + users.map(({ bot }) => bot.name).join(", ")
                       : login(state),
                   actions: (
-                    <Box className="flex flex-row items-center gap-3">
+                    <Box className={web ? "flex flex-row items-center gap-1.5" : "flex flex-row items-center gap-3"}>
                       {control(agent, label)}
                       <Button
                         variant="ghost"
                         size="icon-sm"
+                        className={web ? "-mr-1.5" : undefined}
                         aria-label={label + " details"}
                         onClick={() => {
                           action.reset();
@@ -262,7 +263,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                     id: run.id,
                     title: bot.name,
                     description: run.title || run.id,
-                    media: <DuckAvatar character={botCharacter(bot)} size={32} />,
+                    media: <DuckAvatar character={botCharacter(bot)} size={web ? 36 : 32} />,
                     actions: single ? undefined : (
                       <Stop bot={bot} run={run} label="Stop the Run" onStopped={() => action.reset()} />
                     ),
@@ -277,7 +278,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                     description: "Uses it as Main model",
                     chevron: true,
                     onSelect: () => nav.navigate("/chat/" + bot.slug + "?panel=profile&view=models"),
-                    media: <DuckAvatar character={botCharacter(bot)} size={32} />,
+                    media: <DuckAvatar character={botCharacter(bot)} size={web ? 36 : 32} />,
                   }))}
                 />
               ) : null}
@@ -323,7 +324,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                 id: run.id,
                 title: run.title || run.id,
                 description: runDescription(bot.name, run.startedAt, now),
-                media: <DuckAvatar character={botCharacter(bot)} size={32} />,
+                media: <DuckAvatar character={botCharacter(bot)} size={web ? 36 : 32} />,
                 actions: <Stop bot={bot} run={run} />,
               }))}
             />
@@ -334,7 +335,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
                 ? using(selected.agent).map(({ bot, active }) => ({
                     id: bot.id,
                     title: bot.name,
-                    media: <DuckAvatar character={botCharacter(bot)} size={32} />,
+                    media: <DuckAvatar character={botCharacter(bot)} size={web ? 36 : 32} />,
                     description: active ? "Finishes its Run first" : "Needs another coding agent",
                   }))
                 : [

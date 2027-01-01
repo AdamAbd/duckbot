@@ -42,7 +42,7 @@ import {
 } from "@duckbot/ui";
 import { ComputerWindow, RunOutputDialog } from "../../computer/run-output";
 import { ComputerIcon, NameColorDialog } from "../../computer/name-color";
-import { Ellipsis, Monitor, Pencil, RefreshCw, SquareTerminal, Trash2 } from "lucide-react";
+import { Ellipsis, KeyRound, Monitor, Pencil, RefreshCw, SquareTerminal, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
 import { AgentSwitches, Stop, runDescription } from "../../computer/agent-switches";
@@ -239,7 +239,7 @@ function Details({
       <Box className="flex flex-col items-start">
         <Text className={runs.length ? "text-sm" : "text-sm text-destructive"}>Remove</Text>
         {runs.length ? (
-          <Text className="text-sm text-muted-foreground">
+          <Text className={narrowWeb ? "text-sm font-normal! text-muted-foreground!" : "text-sm text-muted-foreground"}>
             {"Stops " + runs.length + (runs.length === 1 ? " Run" : " Runs")}
           </Text>
         ) : null}
@@ -407,7 +407,7 @@ function Details({
             <ListSection
               items={runs.map(({ bot, run }) => ({
                 id: run.id,
-                media: <DuckAvatar character={botCharacter(bot)} size={32} />,
+                media: <DuckAvatar character={botCharacter(bot)} size={kind === "web" ? 36 : 32} />,
                 title: bot.name,
                 description: `Stops: ${run.title || run.id}${run.status === "waiting" ? " · Waiting for Approval" : ""}`,
               }))}
@@ -475,7 +475,7 @@ function Details({
           runs.length
             ? runs.map(({ bot, run }) => ({
                 id: run.id,
-                media: <DuckAvatar character={botCharacter(bot)} size={32} />,
+                media: <DuckAvatar character={botCharacter(bot)} size={kind === "web" ? 36 : 32} />,
                 title: run.title || bot.name,
                 description: runDescription(bot.name, run.startedAt, now),
                 actions: (
@@ -522,7 +522,7 @@ function Details({
             legend="Folders"
             items={
               folders.length
-                ? folders.map((f) => folderRow(f, folderUsers(f.path)))
+                ? folders.map((f) => folderRow(f, folderUsers(f.path), undefined, kind === "web" ? 28 : 24))
                 : [{ id: "none", title: "No access" }]
             }
           />
@@ -541,6 +541,23 @@ function Details({
         onModels={(agent) => open({ agent, computer: machine.id }, { tab: "models" })}
       />
       {!slots.data && slots.error ? <NotReady queries={[slots]} /> : null}
+      {kind === "web" && box?.hasKey ? (
+        <ListSection
+          legend="Key"
+          items={[
+            {
+              id: "instabox-key",
+              media: <Icon as={KeyRound} className="size-4" />,
+              title: "Instabox key",
+              actions: (
+                <Button variant="outline" size="sm" onClick={() => setFix(true)}>
+                  Replace
+                </Button>
+              ),
+            },
+          ]}
+        />
+      ) : null}
       <Box className="flex flex-col">
         <SectionHeader title="Information" />
         <Box className="flex min-h-11 flex-row items-center border-b border-border py-2">
