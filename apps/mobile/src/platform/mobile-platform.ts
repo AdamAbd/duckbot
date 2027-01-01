@@ -145,6 +145,14 @@ export function createMobilePlatform(): Platform {
         }
       : {}),
     saveFile,
+    async pickSkillArchive() {
+      const result = await getDocumentAsync({
+        multiple: false,
+        copyToCacheDirectory: true,
+        type: ["application/zip", "application/x-zip-compressed", "application/octet-stream"],
+      });
+      return result.assets?.[0] ? toChatFile(result.assets[0]) : null;
+    },
     pickChatFiles: async (from) =>
       Promise.all((from === "files" ? await pickDocuments() : await pickPictures(from)).map(toChatFile)),
     phonePush: createPhonePush(),

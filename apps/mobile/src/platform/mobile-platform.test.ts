@@ -202,3 +202,23 @@ describe("createMobilePlatform.pickChatFiles", () => {
     expect(await createMobilePlatform().thisDevice!()).toEqual({ app: "android", name: "Pixel 9" });
   });
 });
+
+it("lets Android select one Skill archive without allowing ZIP attachments in chat", async () => {
+  mocks.getDocumentAsync.mockResolvedValue({
+    canceled: false,
+    assets: [{ uri: "file:///cache/review.zip", name: "review.zip", size: 244, mimeType: "application/zip" }],
+  });
+  const platform = createMobilePlatform();
+  const file = await platform.pickSkillArchive!();
+  expect(mocks.getDocumentAsync).toHaveBeenCalledWith(
+    expect.objectContaining({
+      multiple: false,
+      type: expect.arrayContaining(["application/zip"]),
+    }),
+  );
+  expect(file?.name).toBe("review.zip");
+  mocks.getDocumentAsync.mockResolvedValue({ canceled: true });
+  expect(await platform.pickSkillArchive!()).toBeNull();
+  await platform.pickChatFiles!("files");
+  expect(mocks.getDocumentAsync.mock.lastCall?.[0].type).not.toContain("application/zip");
+});
