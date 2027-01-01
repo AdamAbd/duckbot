@@ -58,6 +58,8 @@ export function UsageSlot() {
   const perBot = today ? botTotals(today) : [];
   const runLimits =
     today?.runs.flatMap(({ runs, runsPerDay }) => (runsPerDay ? [Math.max(0, 1 - runs / runsPerDay)] : [])) ?? [];
+  // A day without Runs has the full allowance, so the ring is full. An empty ring means that nothing is left.
+  if (today && today.runs.length === 0) runLimits.push(1);
   const updated = usage.dataUpdatedAt ? hm(new Date(usage.dataUpdatedAt), timezone) : null;
   return (
     <UsageRingButton

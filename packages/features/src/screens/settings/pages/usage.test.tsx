@@ -500,3 +500,17 @@ it("uses the configured Run Limit when no Desktop reports limits", async () => {
   await screen.findByText("3 runs");
   expect(screen.queryByRole("meter")).toBeNull();
 });
+
+it("shows a full ring on a day without Runs, because nothing is used", async () => {
+  clock();
+  const data = view([]);
+  data.bots.runs = [];
+  showRing(data);
+  const trigger = await screen.findByRole("button", { name: "Usage" });
+  await waitFor(() => {
+    const arc = trigger.querySelector('[data-slot="usage-ring-fill"]')?.getAttribute("stroke-dasharray");
+    expect(Number(arc?.split(" ")[0])).toBeCloseTo(56.55, 2);
+  });
+  fireEvent.click(trigger);
+  await screen.findByText("No runs today");
+});
