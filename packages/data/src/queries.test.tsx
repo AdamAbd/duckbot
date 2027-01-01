@@ -13,6 +13,9 @@ import {
   QueryScreen,
   clearSessionCache,
   showBotSettings,
+  showRingCount,
+  applyChatChange,
+  useUsage,
   shouldRetryQuery,
   useApprovals,
   useAgents,
@@ -1752,7 +1755,9 @@ describe("Settings requests on a second open", () => {
 
 it("updates the provider after a confirmed key change and keeps only metadata in query data", async () => {
   let saved = false;
+  const onboarding = vi.fn(async () => ({ step: saved ? "done" : "choose-model" }));
   const client = makeClient({
+    getOnboarding: onboarding,
     listVendors: async () => [{ vendor: "openai", hasKey: saved }],
     saveSecret: async () => {
       saved = true;
@@ -1764,6 +1769,7 @@ it("updates the provider after a confirmed key change and keeps only metadata in
   });
   const qc = createQueryClient();
   function Tab() {
+    useOnboarding();
     const vendors = useVendors();
     const save = useSaveSecret();
     const remove = useDeleteSecret();
@@ -1792,8 +1798,11 @@ it("updates the provider after a confirmed key change and keeps only metadata in
     </Wrapper>,
   );
   fireEvent.click(await screen.findByText("Save"));
-  fireEvent.click(await screen.findByText("Remove"));
+  const remove = await screen.findByText("Remove");
+  await waitFor(() => expect(qc.getQueryData(queryKeys.onboarding)).toEqual({ step: "done" }));
+  fireEvent.click(remove);
   await screen.findByText("Save");
+  await waitFor(() => expect(qc.getQueryData(queryKeys.onboarding)).toEqual({ step: "choose-model" }));
   expect(JSON.stringify(qc.getQueriesData({}))).not.toContain("synthetic-value-446");
 });
 
@@ -2044,4 +2053,132 @@ it.each(["bot", "group", "channel"] as const)("keeps the second %s name in the l
   expect(screen.getByText("First / First")).toBeTruthy();
   await act(async () => refuse(new Error("No")));
   await screen.findByText("From another device / From another device");
+});
+
+it("reuses Usage until a ring change marks every period old without reading the server", async () => {
+  const qc = createQueryClient();
+  const day = "2027-01-02";
+  const row = { day, botId: "id", runs: 1, runsPerDay: 5 };
+  const view = { bots: { days: [day], runs: [row] } };
+  qc.setQueryData(queryKeys.usageRing, view);
+  qc.setQueryData(queryKeys.usage(30), view);
+  const getUsage = vi.fn(async () => view);
+  const client = makeClient({ getUsage });
+  function Page() {
+    return useUsage().data?.bots.runs[0]?.runs;
+  }
+  const open = () =>
+    render(
+      <Wrapper client={client} queryClient={qc}>
+        <Page />
+      </Wrapper>,
+    );
+  const first = open();
+  await screen.findByText("1");
+  first.unmount();
+  const second = open();
+  expect(getUsage).toHaveBeenCalledOnce();
+  const next = { ...row, runs: 2 };
+  getUsage.mockResolvedValue({ bots: { days: [day], runs: [next] } });
+  await act(async () => showRingCount(qc, next));
+  expect(getUsage).toHaveBeenCalledOnce();
+  expect(qc.getQueryState(queryKeys.usageRing)?.isInvalidated).toBe(false);
+  expect(qc.getQueryState(queryKeys.usage(30))?.isInvalidated).toBe(true);
+  second.unmount();
+  open();
+  await screen.findByText("2");
+  expect(getUsage).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  [
+    "expired App",
+    DUCKBOT_EVENTS.turnStatus,
+    { problem: { code: "app_sign_in", app: "gmail", name: "Gmail" } },
+    [queryKeys.apps, queryKeys.app("gmail")],
+  ],
+  [
+    "MCP limit",
+    DUCKBOT_EVENTS.turnStatus,
+    { problem: { code: "mcp", server: "one", name: "Notion", reason: "limit", resetsAt: null } },
+    [queryKeys.mcp, queryKeys.apps],
+  ],
+  [
+    "missing Model key",
+    DUCKBOT_EVENTS.turnStatus,
+    { problem: { code: "model_key", vendor: "openai" } },
+    [queryKeys.vendors, queryKeys.secrets],
+  ],
+  [
+    "stopped Model",
+    DUCKBOT_EVENTS.turnStatus,
+    { problem: { code: "model_stopped", vendor: "openai", model: "test", slot: "main", day: null } },
+    [queryKeys.modelCatalog, queryKeys.modelSlots],
+  ],
+  [
+    "removed Computer",
+    DUCKBOT_EVENTS.turnStatus,
+    { problem: { code: "agent_computer", agent: null, reason: "removed" } },
+    [queryKeys.computers, queryKeys.botSettings("chief")],
+  ],
+  [
+    "Email send error",
+    DUCKBOT_EVENTS.workStep,
+    {
+      step: {
+        id: "s",
+        runId: "r",
+        kind: "tool",
+        label: "Send",
+        status: "error",
+        toolName: "send_email",
+        startedAt: new Date().toISOString(),
+      },
+    },
+    [queryKeys.emailSettings],
+  ],
+  [
+    "Secret answer",
+    DUCKBOT_EVENTS.secretUpdated,
+    { requestId: "one" },
+    [queryKeys.secrets, queryKeys.vendors, queryKeys.onboarding],
+  ],
+  [
+    "changed Run limit",
+    DUCKBOT_EVENTS.ringUpdated,
+    { botId: "id", day: "2027-01-02", runs: 2, runsPerDay: 7 },
+    [queryKeys.botSettings("chief")],
+  ],
+] as const)("marks affected saved answers old on %s", (_, name, value, keys) => {
+  const qc = createQueryClient();
+  for (const key of keys) qc.setQueryData(key, { runLimit: { runsPerDay: 5 } });
+  qc.setQueryData(queryKeys.notificationSettings, {});
+  const event = createLiveStore().dispatch(name, {
+    threadId: "main",
+    runId: "r",
+    origin: "user",
+    status: "failed",
+    startedAt: new Date().toISOString(),
+    ...value,
+  });
+  if (!event) throw new Error("Expected a valid event");
+  applyChatChange(qc, "chief", event);
+  for (const key of keys) expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(queryKeys.notificationSettings)?.isInvalidated).toBe(false);
+});
+
+it("checks the chat onboarding step again after five seconds", async () => {
+  const qc = createQueryClient();
+  const read = vi.fn(async () => ({}));
+  const client = makeClient({ getOnboarding: read });
+  qc.setQueryData(queryKeys.onboarding, {}, { updatedAt: Date.now() - 6000 });
+  function Chat() {
+    return useOnboarding().isFetchedAfterMount ? "checked" : null;
+  }
+  render(
+    <Wrapper client={client} queryClient={qc}>
+      <Chat />
+    </Wrapper>,
+  );
+  await screen.findByText("checked");
 });

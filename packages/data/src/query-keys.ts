@@ -81,6 +81,7 @@ export const queryKeys = {
   reports: ["reports"] as const,
   report: (id: string) => ["reports", id] as const,
   allUsage: ["usage"] as const,
+  isUsagePeriod: ([root, days]: readonly unknown[]) => root === "usage" && typeof days === "number",
   passwordReset: ["password-reset"] as const,
   voices: (vendor?: string, model?: string) => ["settings", "voices", vendor, model] as const,
   pictureOptions: (vendor?: string, model?: string) => ["settings", "picture-options", vendor, model] as const,

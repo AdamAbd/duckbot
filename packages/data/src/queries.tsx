@@ -409,8 +409,51 @@ function updatePositioned<T extends object>(
   };
   apply();
 }
+// The socket tells us which answers changed. Read them when the User next opens the page.
+function markSettingsOld(qc: QueryClient, bot: string, event: DuckbotEvent) {
+  const mark = (...keys: QueryKey[]) => {
+    for (const queryKey of keys) void qc.invalidateQueries({ queryKey, refetchType: "none" });
+  };
+  switch (event.name) {
+    case DUCKBOT_EVENTS.ringUpdated: {
+      const limit = event.value.runsPerDay;
+      const key = queryKeys.botSettings(bot);
+      const saved = qc.getQueryData<BotSettings>(key);
+      if (limit !== undefined && saved && saved.runLimit.runsPerDay !== limit) mark(key);
+      break;
+    }
+    case DUCKBOT_EVENTS.secretUpdated:
+      mark(...secretUsers);
+      break;
+    case DUCKBOT_EVENTS.workStep: {
+      const { toolName, status } = event.value.step;
+      if (toolName === "send_email" && (status === "error" || status === "done")) mark(queryKeys.emailSettings);
+      break;
+    }
+    case DUCKBOT_EVENTS.turnStatus:
+      switch (event.value.problem?.code) {
+        case "app_sign_in":
+          mark(queryKeys.apps);
+          break;
+        case "mcp":
+          mark(queryKeys.apps, queryKeys.mcp);
+          break;
+        case "model_key":
+          mark(queryKeys.vendors, queryKeys.secrets, queryKeys.onboarding);
+          break;
+        case "model_stopped":
+          mark(queryKeys.modelCatalog, queryKeys.modelSlots, queryKeys.botSettings(bot));
+          break;
+        case "agent_computer":
+          mark(queryKeys.computers, queryKeys.botSettings(bot), queryKeys.modelSlots);
+          break;
+      }
+  }
+}
+
 /** Each list has its own HTTP position. A running read must finish before the change applies. */
 export function applyChatChange(qc: QueryClient, bot: string, event: DuckbotEvent) {
+  markSettingsOld(qc, bot, event);
   if (event.name === DUCKBOT_EVENTS.reactionUpdated && event.value.threadId === "main") {
     saveChatReactions(qc, bot, event.value.messageId, event.value.reactions);
     return;
@@ -614,9 +657,16 @@ export function useSaveSecret() {
 }
 
 /** Everything that shows if a key is there. */
+const secretUsers = [
+  queryKeys.secrets,
+  queryKeys.computers,
+  queryKeys.vendors,
+  queryKeys.apps,
+  queryKeys.mcp,
+  queryKeys.onboarding,
+];
 async function refreshSecretUsers(qc: QueryClient) {
-  const keys = [queryKeys.secrets, queryKeys.computers, queryKeys.vendors, queryKeys.apps, queryKeys.mcp];
-  await Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
+  await Promise.all(secretUsers.map((queryKey) => qc.invalidateQueries({ queryKey })));
 }
 
 export function useDeleteSecret() {
@@ -1262,6 +1312,12 @@ export function useUsageRing() {
 }
 
 export function showRingCount(qc: QueryClient, row: BotRuns) {
+  // The ring has one day. Each saved period also includes the other days and token totals.
+  void qc.invalidateQueries({
+    queryKey: queryKeys.allUsage,
+    predicate: (query) => queryKeys.isUsagePeriod(query.queryKey),
+    refetchType: "none",
+  });
   const queryKey = queryKeys.usageRing;
   if (qc.getQueryState(queryKey)?.fetchStatus === "fetching") return refreshLive(qc, { queryKey });
   qc.setQueryData<UsageView>(queryKey, (view) => {

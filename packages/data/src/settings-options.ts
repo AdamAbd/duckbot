@@ -63,7 +63,7 @@ export function usageOptions(api: ApiClient, days: number) {
 }
 
 export function onboardingOptions(api: ApiClient) {
-  return queryOptions({ ...settings, queryKey: queryKeys.onboarding, queryFn: () => api.getOnboarding() });
+  return queryOptions({ queryKey: queryKeys.onboarding, queryFn: () => api.getOnboarding() });
 }
 
 export function vaultStatusOptions(api: ApiClient) {
