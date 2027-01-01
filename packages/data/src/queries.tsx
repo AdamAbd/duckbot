@@ -80,7 +80,6 @@ import type {
   CustomProviderResult,
   ModelSlots,
   TaskStatus,
-  TaskView,
 } from "@duckbot/domain";
 import {
   DESKTOP_CHECK_MS,
@@ -90,6 +89,8 @@ import {
   MODEL_CATALOG,
   modelKey,
   SESSION_ENDED_CLOSE_CODE,
+  TaskView,
+  taskDetailLine,
   withCustomModels,
   withFavorite,
 } from "@duckbot/domain";
@@ -2055,9 +2056,33 @@ export function useTasks(
 ) {
   const api = useApiClient();
   const shown = useShownTask();
+  const creating = useMutationState({
+    filters: { mutationKey: TASK_CREATE, status: "pending" },
+    select: (m) => m.state.context as PendingTask | undefined,
+  });
+  const { bot, status, label } = query;
   return useAuthQuery({
     ...tasksOptions(api, query),
-    select: useCallback((tasks: TaskView[]) => tasks.map(shown), [shown]),
+    select: useCallback(
+      (tasks: TaskView[]) => {
+        const rows = tasks.map(shown);
+        for (const pending of creating) {
+          if (!pending) continue;
+          const { row, known } = pending;
+          if (
+            (bot && bot !== pending.bot) ||
+            (status && status !== row.status) ||
+            (label && !row.labels.includes(label))
+          )
+            continue;
+          // A poll can see the new Task before the POST returns its ID.
+          if (!tasks.some((t) => !known.has(t.id) && t.assignedBotId === row.assignedBotId && t.title === row.title))
+            rows.push(row);
+        }
+        return rows;
+      },
+      [shown, creating, bot, status, label],
+    ),
     ...(options.refetchInterval ? { refetchInterval: options.refetchInterval } : {}),
   });
 }
@@ -2068,23 +2093,34 @@ interface TaskMove {
   task: string;
   status: TaskStatus;
 }
-const TASK_MOVE = ["tasks", "move"];
+const TASK_CHANGE = ["tasks", "change"];
+const TASK_MOVE = [...TASK_CHANGE, "move"];
+const TASK_EDIT = [...TASK_CHANGE, "edit"];
+const TASK_CREATE = ["tasks", "create"];
+type TaskEdit = { task: string; body: RouteBody<"updateTask"> };
+type PendingTask = { row: TaskView; bot: string; known: Set<string> };
 
 /**
- * A Task with the newest move that waits for the server. The cache keeps only what the server said, so
- * a refused move goes back by itself, and an older answer or a refresh never hides a newer choice.
+ * Show pending edits and moves in order. A refusal removes only the change that failed.
  */
 function useShownTask(): (task: TaskView) => TaskView {
-  const moves = useMutationState({
-    filters: { mutationKey: TASK_MOVE, status: "pending" },
-    select: (mutation) => mutation.state.variables as TaskMove,
+  const changes = useMutationState({
+    filters: { mutationKey: TASK_CHANGE, status: "pending" },
+    select: (m) => m.state.variables as TaskMove | TaskEdit,
   });
   return useCallback(
     (task) => {
-      const move = moves.filter((m) => m.task === task.id).at(-1);
-      return move ? { ...task, status: move.status } : task;
+      let row = task;
+      for (const change of changes) {
+        if (change.task !== task.id) continue;
+        if ("body" in change) {
+          row = { ...row, ...change.body } as TaskView;
+          if (change.body.detail !== undefined) row.detailLine = taskDetailLine(row);
+        } else row = { ...row, status: change.status };
+      }
+      return row;
     },
-    [moves],
+    [changes],
   );
 }
 
@@ -2114,7 +2150,38 @@ function useTaskMutation<V>(fn: (api: ApiClient, vars: V) => Promise<unknown>) {
 }
 
 export function useCreateTask() {
-  return useTaskMutation((api, body: RouteBody<"createTask">) => api.createTask(body));
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: TASK_CREATE,
+    networkMode: "always",
+    retry: false,
+    mutationFn: (body: RouteBody<"createTask">) => api.createTask(body),
+    onMutate: ({ bot, ...input }): PendingTask | undefined => {
+      const bots = qc.getQueryData<Bot[]>(queryKeys.bots) ?? qc.getQueryData<MeResponse>(queryKeys.me)?.bots;
+      const assignedBotId = bots?.find((b) => b.slug === bot)?.id ?? bot;
+      const now = new Date().toISOString();
+      const draft = TaskView.safeParse({
+        ...input,
+        id: "pending:" + now,
+        assignedBotId,
+        status: input.status ?? "todo",
+        origin: { kind: "user" },
+        detailLine: input.detail || "From you",
+        createdAt: now,
+        updatedAt: now,
+      });
+      if (!draft.success) return;
+      const known = new Set(qc.getQueryData<TaskView[]>(queryKeys.tasks())?.map((t) => t.id));
+      return { bot, known, row: draft.data };
+    },
+    onSuccess: (saved) => {
+      qc.setQueryData<TaskView[]>(queryKeys.tasks(), (rows) =>
+        rows && !rows.some((t) => t.id === saved.id) ? [...rows, saved] : rows,
+      );
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: queryKeys.allTasks }),
+  });
 }
 
 /**
@@ -2127,17 +2194,12 @@ export function useMoveTask(onRefused?: (error: Error) => void) {
   return useMutation({
     mutationKey: TASK_MOVE,
     // One move at a time: the server gets the moves in the order of the User.
-    scope: { id: TASK_MOVE.join("/") },
+    scope: { id: TASK_CHANGE.join("/") },
     // Offline, fail now. A move that waits would run later without a click.
     networkMode: "always",
     retry: false,
     mutationFn: (vars: TaskMove) => api.moveTask(vars.task, { status: vars.status }),
-    onSuccess: (saved) => {
-      qc.setQueriesData<TaskView | TaskView[]>({ queryKey: queryKeys.allTasks }, (data) => {
-        if (Array.isArray(data)) return data.map((t) => (t.id === saved.id ? saved : t));
-        return data?.id === saved.id ? saved : data;
-      });
-    },
+    onSuccess: (saved) => saveTask(qc, saved),
     onError: (error, { task }) => {
       const waiting = qc.getMutationCache().findAll({
         mutationKey: TASK_MOVE,
@@ -2151,10 +2213,25 @@ export function useMoveTask(onRefused?: (error: Error) => void) {
   });
 }
 
+function saveTask(qc: QueryClient, saved: TaskView) {
+  qc.setQueriesData<TaskView | TaskView[]>({ queryKey: queryKeys.allTasks }, (data) => {
+    if (Array.isArray(data)) return data.map((t) => (t.id === saved.id ? saved : t));
+    return data?.id === saved.id ? saved : data;
+  });
+}
+
 export function useUpdateTask() {
-  return useTaskMutation((api, vars: { task: string; body: RouteBody<"updateTask"> }) =>
-    api.updateTask(vars.task, vars.body),
-  );
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationKey: TASK_EDIT,
+    scope: { id: TASK_CHANGE.join("/") },
+    networkMode: "always",
+    retry: false,
+    mutationFn: ({ task, body }: TaskEdit) => api.updateTask(task, body),
+    onSuccess: (saved) => saveTask(qc, saved),
+    onSettled: () => void qc.invalidateQueries({ queryKey: queryKeys.allTasks }),
+  });
 }
 
 /**

@@ -27,6 +27,8 @@ import {
   useModelFavorites,
   useModelSlots,
   useMoveTask,
+  useCreateTask,
+  useUpdateTask,
   useOnboarding,
   useOpenHandoffs,
   useSetModelFavorite,
@@ -1626,4 +1628,50 @@ it("reuses fresh conversation and work data on return and checks the Desk item a
   expect(screen.getByText("Ready")).toBeTruthy();
   expect(getDeskItem).toHaveBeenCalledTimes(2);
   for (const request of Object.values(fresh)) expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("shows a pending Task and edit across a refresh and keeps other changes on refusal", async () => {
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => (refuse = reject));
+  const rows = [{ id: "one", title: "First" }];
+  const listTasks = vi.fn(async () => [...rows]);
+  const client = makeClient({
+    listTasks,
+    getTask: async () => rows[0],
+    updateTask: () => pending,
+    createTask: () => pending,
+  });
+  const qc = createQueryClient();
+  qc.setQueryData(queryKeys.me, { user: { id: "u" }, bots: [{ slug: "bot", id: "b" }] });
+  function Board() {
+    const tasks = useTasks();
+    const detail = useTask("one");
+    const create = useCreateTask();
+    const edit = useUpdateTask();
+    return (
+      <>
+        <p>{tasks.data?.map((t) => t.title).join(",")}</p>
+        <span>{detail.data?.title}</span>
+        <button onClick={() => create.mutate({ bot: "bot", title: "New" })}>Create</button>
+        <button onClick={() => edit.mutate({ task: "one", body: { title: "Edited" } })}>Edit</button>
+      </>
+    );
+  }
+  render(
+    <Wrapper client={client} queryClient={qc}>
+      <Board />
+    </Wrapper>,
+  );
+  await screen.findAllByText("First");
+  fireEvent.click(screen.getByText("Create"));
+  fireEvent.click(screen.getByText("Edit"));
+  await screen.findByText("Edited,New");
+  expect(screen.getByText("Edited")).toBeTruthy();
+  expect(listTasks).toHaveBeenCalledOnce();
+  rows.push({ id: "two", title: "Other" });
+  await act(() => qc.refetchQueries({ type: "active" }));
+  await screen.findByText("Edited,Other,New");
+  await act(async () => refuse(new Error("no")));
+  await screen.findByText("First,Other");
+  expect(screen.getByText("First")).toBeTruthy();
 });
