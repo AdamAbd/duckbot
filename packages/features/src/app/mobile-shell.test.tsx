@@ -455,3 +455,13 @@ it("uses secondary text for the linked sign-in email", async () => {
   await screen.findByText("Email and password");
   expect(screen.getAllByText(USER.email).some((node) => node.classList.contains("text-muted-foreground"))).toBe(true);
 });
+
+it("offers a retry without exposing the Android transport error in Usage", async () => {
+  openApp("/desk?settings=usage", {
+    getUsage: async () => {
+      throw new Error("fetch failed: java.io.IOException: unexpected end of stream on http://localhost:3377/...");
+    },
+  });
+  expect(await screen.findByText("Check your connection. Then try again.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
