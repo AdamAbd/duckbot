@@ -21,10 +21,11 @@ const readers = new WeakMap<UserText, ReadAloud>();
 /** One player for each signed-in User. Sign-out closes it, also from another tab. */
 function useReader(): ReadAloud {
   const api = useApiClient();
+  const { openSpeech } = usePlatform();
   const user = useUserText();
   let reader = readers.get(user);
   if (!reader) {
-    const next = new ReadAloud((reply, signal) => api.readAloud(reply.place, reply.id, signal));
+    const next = new ReadAloud((reply, signal) => api.readAloud(reply.place, reply.id, signal), openSpeech);
     readers.set(user, (reader = next));
     user.onClose(() => next.signOut());
   }
@@ -47,9 +48,8 @@ export function useReadAloud(
 ): ReadAloudAction {
   const reader = useReader();
   const slots = useModelSlots().data;
-  // Mobile has no audio player yet, so it does not load the settings.
   const platform = usePlatform();
-  const settings = useSettingsOfBots(platform.kind !== "mobile" ? bots : NO_BOTS);
+  const settings = useSettingsOfBots(platform.kind !== "mobile" || platform.openSpeech ? bots : NO_BOTS);
   const held = useSyncExternalStore(
     reader.subscribe,
     () => reader.get().held,

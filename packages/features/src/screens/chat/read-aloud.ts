@@ -1,4 +1,4 @@
-import type { ChatFilePlace } from "@duckbot/data";
+import type { ChatFilePlace, Platform, SpeechPlayback } from "@duckbot/data";
 import type { ModelVendor } from "@duckbot/domain";
 
 /** One saved reply, and the voice that reads it. */
@@ -58,7 +58,12 @@ export class ReadAloud {
   private element: HTMLAudioElement | null = null;
   private url: string | null = null;
 
-  constructor(private readonly load: (reply: ReplyToRead, signal: AbortSignal) => Promise<SpokenAudio>) {}
+  private native: SpeechPlayback | undefined;
+
+  constructor(
+    private readonly load: (reply: ReplyToRead, signal: AbortSignal) => Promise<SpokenAudio>,
+    private readonly openSpeech?: Platform["openSpeech"],
+  ) {}
 
   readonly get = () => this.state;
   readonly subscribe = (listener: () => void) => {
@@ -67,6 +72,7 @@ export class ReadAloud {
   };
   /** The time and the length in seconds. */
   readonly position = () => {
+    if (this.native) return this.native.position();
     const { currentTime = 0, duration = 0 } = (this.url && this.element) || {};
     return { at: currentTime, length: Number.isFinite(duration) ? duration : 0 };
   };
@@ -94,11 +100,14 @@ export class ReadAloud {
   }
 
   private silence() {
+    const native = this.native;
+    this.native = undefined;
+    native?.close();
     const url = this.url;
     // First: the events of the element must not change the state now.
     this.url = null;
     if (!url) return;
-    this.element?.pause();
+    (this.native ?? this.element)?.pause();
     this.element?.removeAttribute("src");
     this.element?.load();
     URL.revokeObjectURL(url);
@@ -114,7 +123,7 @@ export class ReadAloud {
     }
     this.silence();
     // The request is slow. WebKit lets this element play after it only when the press loads the element.
-    this.audio().load();
+    if (!this.openSpeech) this.audio().load();
     this.set({ reply, step: "loading", cut: false, error: null });
     void this.prepare(reply);
   }
@@ -130,9 +139,18 @@ export class ReadAloud {
     try {
       const { audio, cut } = await call;
       if (this.state.reply !== reply) return;
-      this.url = URL.createObjectURL(audio);
-      const element = this.audio();
-      element.src = this.url;
+      if (this.openSpeech) {
+        const player = await this.openSpeech(audio, (step) => {
+          if (this.native !== player) return;
+          if (step === "ended") this.close();
+          else if (step !== this.state.step) this.set({ step });
+        });
+        if (this.state.reply !== reply) return player.close();
+        this.native = player;
+      } else {
+        this.url = URL.createObjectURL(audio);
+        this.audio().src = this.url;
+      }
       this.setRate();
       if (this.state.held) this.set({ step: "paused", cut });
       else {
@@ -145,8 +163,10 @@ export class ReadAloud {
   }
 
   private play() {
+    if (this.state.held) return;
+    if (this.native) return this.native.play();
     const { url } = this;
-    if (!url || !this.element || this.state.held) return;
+    if (!url || !this.element) return;
     this.element.play().catch((error: unknown) => {
       if (this.url !== url) return;
       const name = (error as Error | null)?.name;
@@ -157,6 +177,7 @@ export class ReadAloud {
   }
 
   private setRate() {
+    if (this.native) return this.native.setRate(this.state.speed);
     if (!this.element) return;
     // `load()` puts the rate back to the default one.
     this.element.defaultPlaybackRate = this.state.speed;
@@ -164,7 +185,7 @@ export class ReadAloud {
   }
 
   readonly toggle = () => {
-    if (this.state.step === "playing") this.element?.pause();
+    if (this.state.step === "playing") (this.native ?? this.element)?.pause();
     else if (this.state.step === "paused") this.play();
   };
 
@@ -208,7 +229,7 @@ export class ReadAloud {
     else this.recording.delete(where);
     const held = this.recording.size > 0;
     if (held === this.state.held) return;
-    if (held && this.state.step === "playing") this.element?.pause();
+    if (held && this.state.step === "playing") (this.native ?? this.element)?.pause();
     this.set({ held });
   }
 

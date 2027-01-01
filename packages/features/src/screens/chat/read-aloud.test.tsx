@@ -88,6 +88,7 @@ const TTS = speech("openai", "gpt-4o-mini-tts", "coral");
 const WHISPER = { model: { vendor: "openai", model: "whisper-1" } };
 
 interface Options {
+  platform?: ReturnType<typeof createBrowserPlatform>;
   global?: object | null;
   bots?: Record<string, { brain?: object; paused?: boolean }>;
 }
@@ -118,7 +119,7 @@ function Conversation({ where, ids, bots }: Page & { bots: string[] }) {
   );
 }
 
-function open({ global = TTS, bots = { cos: {} } }: Options = {}) {
+function open({ platform = createBrowserPlatform(), global = TTS, bots = { cos: {} } }: Options = {}) {
   const calls: {
     place: string;
     id: string;
@@ -152,7 +153,7 @@ function open({ global = TTS, bots = { cos: {} } }: Options = {}) {
   const page = (at: Page) => (
     <QueryClientProvider client={qc}>
       <ApiClientProvider client={client}>
-        <PlatformProvider platform={createBrowserPlatform()}>
+        <PlatformProvider platform={platform}>
           <FeaturesRoot config={{ storage }}>
             <NavigationProvider value={navigation}>
               <Signed>
@@ -351,4 +352,32 @@ it("each Bot reads its replies with its own Speech Model", async () => {
   await press("Read m1 of research");
   expect(screen.getByText("ElevenLabs gets the text of this reply.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Read m1 of cos" })).toBeNull();
+});
+
+it("plays on Android, pauses on interruption and releases the voice on close", async () => {
+  const voice = {
+    play: vi.fn(),
+    pause: vi.fn(),
+    setRate: vi.fn(),
+    close: vi.fn(),
+    position: () => ({ at: 3, length: 11 }),
+  };
+  const openSpeech = vi.fn(async (_audio: Blob, notify: (state: "playing" | "paused" | "ended") => void) => {
+    voice.play.mockImplementation(() => notify("playing"));
+    return voice;
+  });
+  const platform = { ...createBrowserPlatform(), kind: "mobile" as const, openSpeech };
+  const { calls } = open({ platform });
+  await press("Read m1 of cos");
+  await calls[0]!.give();
+  expect(voice.play).toHaveBeenCalledOnce();
+  expect(player()!.textContent).toContain("0:03 / 0:11");
+  await press("Speed 1×");
+  expect(voice.setRate).toHaveBeenLastCalledWith(1.25);
+  await act(async () => openSpeech.mock.calls[0]![1]("paused"));
+  await press("Play");
+  expect(voice.play).toHaveBeenCalledTimes(2);
+  await press("Close");
+  expect(voice.close).toHaveBeenCalledOnce();
+  expect(calls).toHaveLength(1);
 });

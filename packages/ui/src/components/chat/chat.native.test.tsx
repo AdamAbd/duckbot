@@ -482,3 +482,20 @@ it("shows a logo for an old App mention outside code and links", () => {
   expect(container.querySelectorAll('[data-svg="xml"]')).toHaveLength(1);
   expect(container.textContent).toContain("Ask @Gmail");
 });
+
+it("native: the voice label and clock share the line above progress in the player", async () => {
+  const { SpeechPlayer } = await import("./speech-player.native");
+  render(
+    <SpeechPlayer
+      state="paused"
+      position={() => ({ at: 8, length: 21 })}
+      speed={1}
+      onToggle={vi.fn()}
+      onSpeed={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  const line = screen.getByText("AI voice").parentElement!;
+  expect(line).toContain(screen.getByText("0:08 / 0:21"));
+  expect(line.contains(screen.getByRole("progressbar"))).toBe(false);
+});
