@@ -3,14 +3,9 @@ import type { ModelRef, SkillReview } from "@duckbot/domain";
 import type { ApiClient } from "./client";
 import type { LaunchAtLogin } from "./platform";
 import { queryKeys } from "./query-keys";
-import { DEFAULT_STALE_MS } from "./query-client";
 
-// A return from another Surface must still refresh mutable data at the old threshold.
-function onReturn({ state }: { state: { dataUpdatedAt: number } }) {
-  return Date.now() - state.dataUpdatedAt >= DEFAULT_STALE_MS ? ("always" as const) : true;
-}
 export const SETTINGS_MS = 5 * 60_000;
-const settings = { staleTime: SETTINGS_MS, refetchOnWindowFocus: onReturn, refetchOnReconnect: onReturn };
+const settings = { staleTime: SETTINGS_MS, meta: { refreshOnReturn: true } };
 const catalog = { ...settings, staleTime: 10 * 60_000, gcTime: 10 * 60_000 };
 
 export function secretsOptions(api: ApiClient) {
@@ -31,15 +26,16 @@ export function modelFavoritesOptions(api: ApiClient) {
 
 export function dataDownloadOptions(api: ApiClient) {
   return queryOptions({
-    ...settings,
-    refetchOnWindowFocus: "always",
+    // Download and deletion dialogs wait for an answer after each open.
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     queryKey: queryKeys.dataDownload,
     queryFn: () => api.getDataDownload(),
   });
 }
 
 export function accountDeletionOptions(api: ApiClient) {
-  return queryOptions({ ...settings, queryKey: queryKeys.accountDeletion, queryFn: () => api.getAccountDeletion() });
+  return queryOptions({ staleTime: 0, queryKey: queryKeys.accountDeletion, queryFn: () => api.getAccountDeletion() });
 }
 
 export function accountPictureOptions(api: ApiClient, id: string) {
