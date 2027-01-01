@@ -92,3 +92,9 @@ A second session measures the Approval POST at the local proxy, from the request
 After one warm-up, main takes 50, 58 and 63 ms.
 The repair takes 92, 69 and 82 ms. The baseline takes 93, 45 and 36 ms.
 These small samples show no server speed improvement. They do not enter the nine blocks above.
+
+Two short diagnostics also record click times. Each uses one block of three measured rounds per build.
+The first gives 207 ms at baseline, 228 ms on main and 203 ms with the repair.
+The proxy check gives 238 ms at baseline, 273 ms on main and 289 ms with the repair.
+The latter misses the limit. Its baseline ranges from 236 to 559 ms.
+These checks show why the comparison uses repeated blocks with different build orders.
