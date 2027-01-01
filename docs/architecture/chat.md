@@ -357,7 +357,11 @@ These states have Figma screens. Each one uses the components in [ADR 0011](../a
   - The Channel view has no replies, so it shows a failure below the opening message until the User replies in the Thread. All other failures of a Bot show only the line, without a reason.
 - **History does not load:** An error with `Try again`, and not an empty chat. If the chat already shows messages, they stay below the error.
 - **Connection lost:** A notice shows after 1.5 seconds, not on the first dropped frame. The Composer continues to work.
-  - After the reconnection, each Surface reads the messages and the state again. An event that came while the socket was down is not sent again.
+  - Each Surface reads the saved messages and state when it connects.
+  - For each working Turn, the Surface requests all parts after the last sequence number it received.
+  - The Bot replays each part in order. The Surface accepts only the next sequence number.
+  - If the Turn exceeds the [replay limit](cloudflare.md#live-text), the Bot continues to send new parts.
+  - A Surface that missed a part waits for the saved reply. It never joins text across a gap.
   - `Retry` and `Edit` delete the old reply, so they do not wait for the connection. A message tells the User to try again.
 - **Message not sent in direct chat:** The message stays on the device until the server confirms it.
   - The Run ID of the message is its idempotency key. A new connection sends the message again, and the server saves it one time.
