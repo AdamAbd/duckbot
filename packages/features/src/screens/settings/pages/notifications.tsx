@@ -139,7 +139,7 @@ export function NotificationsPage({ params, open }: Pick<SettingsPageProps, "par
                 key={value}
                 className={
                   device.kind === "web"
-                    ? "h-26 flex-1 rounded-2xl bg-track md:h-31"
+                    ? "h-26 flex-1 rounded-2xl! bg-track md:h-31"
                     : "h-26 flex-1 rounded-surface md:h-31"
                 }
               />
@@ -293,7 +293,7 @@ function DeviceSection({
       <Box className="flex flex-col gap-2">
         <SectionHeader title="Devices" action={action} />
         <Skeleton
-          className={device.kind === "web" ? "h-[189px] w-full rounded-2xl bg-track" : "h-16 w-full rounded-surface"}
+          className={device.kind === "web" ? "h-[189px] w-full rounded-2xl! bg-track" : "h-16 w-full rounded-surface"}
         />
       </Box>
     );

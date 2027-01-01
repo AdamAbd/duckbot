@@ -53,7 +53,7 @@ export function QuietHoursSection({
         <SectionHeader title="Quiet hours" action={<Box className="h-7" />} />
         <Skeleton
           className={
-            (PLATFORM as string) === "web" ? "h-[63px] w-full rounded-2xl bg-track" : "h-16 w-full rounded-surface"
+            (PLATFORM as string) === "web" ? "h-[63px] w-full rounded-2xl! bg-track" : "h-16 w-full rounded-surface"
           }
         />
       </Box>

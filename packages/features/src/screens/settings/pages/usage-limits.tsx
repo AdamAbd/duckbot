@@ -121,6 +121,7 @@ function WarnMe() {
       title,
       actions: (
         <FilterSelect
+          compactMenu
           label={title}
           options={LEVELS}
           value={shown === null ? "off" : String(shown)}

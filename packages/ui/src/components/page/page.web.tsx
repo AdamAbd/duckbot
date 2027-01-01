@@ -99,15 +99,25 @@ export function ChoiceSection({ legend, action, options, value, onValueChange, c
   );
 }
 
-export function FilterSelect({ options, value, onValueChange, label, className }: FilterSelectProps) {
+export function FilterSelect({ options, value, onValueChange, label, className, compactMenu }: FilterSelectProps) {
   return (
     <Select value={value} onValueChange={onValueChange}>
       <SelectTrigger size="sm" aria-label={label} className={cn("w-auto", className)}>
         <SelectValue />
       </SelectTrigger>
-      <SelectContent position="popper" align="start" className="w-[200px] min-w-[200px]">
+      <SelectContent
+        position="popper"
+        align={compactMenu ? "end" : "start"}
+        className={
+          compactMenu ? "w-40 min-w-40 rounded-[14px]! border border-border p-1 ring-0" : "w-[200px] min-w-[200px]"
+        }
+      >
         {options.map((o) => (
-          <SelectItem key={o.value} value={o.value}>
+          <SelectItem
+            key={o.value}
+            value={o.value}
+            className={compactMenu ? "h-8 rounded-[10px]! pl-2.5 aria-selected:bg-track" : undefined}
+          >
             {o.character ? <DuckAvatar character={o.character} size={16} /> : null}
             {o.label}
           </SelectItem>
