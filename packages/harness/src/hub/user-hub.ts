@@ -111,6 +111,7 @@ import {
   type AppDetails,
   CODING_AGENT_LABELS,
   type CodingAgentUsageSnapshot,
+  type BotRuns,
   type DeskItem,
   type DeskView,
   type ActionClass,
@@ -429,6 +430,12 @@ const NO_ONBOARDING: StoredOnboarding = {
   connectLinkExpiresAt: null,
 };
 
+interface RingSummary {
+  timezone: string;
+  day: string;
+  runs: BotRuns[];
+}
+
 export class UserHub extends Agent<HarnessEnv> {
   private db!: DrizzleSqliteDODatabase<typeof schema>;
   private deletions!: BotDeletions;
@@ -541,7 +548,11 @@ export class UserHub extends Agent<HarnessEnv> {
         (await this.schedule(new Date(Date.now() + delayMs), "continueBotDeletion", { botId })).id,
       cancel: (id) => this.cancelSchedule(id),
       now: () => Date.now(),
-      remember: (id) => this.saveRemovedObjects([...this.removedObjects(), { kind: "bot", id }]),
+      remember: (id) => {
+        this.saveRemovedObjects([...this.removedObjects(), { kind: "bot", id }]);
+        const summary = this.getSetting<RingSummary>("usageRing");
+        if (summary) this.putSetting("usageRing", { ...summary, runs: summary.runs.filter((row) => row.botId !== id) });
+      },
       stopAttempts: () => (this.accountDeletion.removing ? OUTSIDE_ATTEMPTS : Infinity),
     });
   }
@@ -892,8 +903,10 @@ export class UserHub extends Agent<HarnessEnv> {
     this.db.delete(schema.settings).where(eq(schema.settings.key, key)).run();
   }
 
-  async setTimezone(timezone: string): Promise<void> {
+  async setTimezone(timezone: string, resetRing = false): Promise<void> {
     this.putSetting("timezone", timezone);
+    // At sign-up there are no Bots. A Time zone change asks each Bot for its new local day.
+    if (resetRing) this.putSetting("usageRing", { timezone, day: localDayKey(Date.now(), timezone), runs: [] });
   }
 
   async getTimezone(): Promise<string> {
@@ -2972,6 +2985,72 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   // ----------------------------------------------------------------- Usage
+
+  private ringLoad?: Promise<void>;
+  private readonly duringLoad = new Map<string, BotRuns>();
+
+  /** A day change needs no Bot. A Run that starts today sends its full count. */
+  private ringSummary(): RingSummary | null {
+    const saved = this.getSetting<RingSummary>("usageRing");
+    const timezone = this.getSetting<string>("timezone") ?? "UTC";
+    if (!saved || saved.timezone !== timezone) return null;
+    const day = localDayKey(Date.now(), timezone);
+    if (saved.day === day) return saved;
+    const empty = { timezone, day, runs: [] };
+    this.putSetting("usageRing", empty);
+    return empty;
+  }
+
+  async recordRingRuns(row: BotRuns, timezone: string): Promise<void> {
+    if (this.deletions.has(row.botId) || this.removedObjects().some((o) => o.kind === "bot" && o.id === row.botId))
+      return;
+    const saved = this.ringSummary();
+    if (!saved) {
+      if (this.ringLoad && timezone === (this.getSetting<string>("timezone") ?? "UTC"))
+        this.duringLoad.set(row.botId, row);
+      return;
+    }
+    if (saved.timezone !== timezone || saved.day !== row.day) return;
+    const runs = saved.runs.filter((r) => r.botId !== row.botId);
+    if (row.runs) runs.push(row);
+    this.putSetting("usageRing", { ...saved, runs });
+  }
+
+  /** Only an account from an earlier version needs this first read. Concurrent Sidebars share it. */
+  async ringRuns(): Promise<BotRuns[]> {
+    const saved = this.ringSummary();
+    if (saved) return saved.runs.filter((row) => !this.deletions.has(row.botId));
+    this.ringLoad ??= this.loadRing().finally(() => {
+      delete this.ringLoad;
+      this.duringLoad.clear();
+    });
+    await this.ringLoad;
+    return this.ringRuns();
+  }
+
+  private async loadRing() {
+    const timezone = await this.getTimezone();
+    const day = localDayKey(Date.now(), timezone);
+    const bots = await this.env.DB.prepare("SELECT id FROM bots WHERE user_id=?1 AND deleting_at IS NULL")
+      .bind(this.userId)
+      .all<{ id: string }>();
+    const rows = await Promise.all(
+      bots.results.map(async ({ id }) => {
+        const bot = await this.stub<BotAgent>(this.env.BotAgent, botAgentName(this.userId, id));
+        return (await bot.usage([day], timezone)).runs;
+      }),
+    );
+    if (this.ringSummary() || timezone !== (this.getSetting<string>("timezone") ?? "UTC")) return;
+    const counts = new Map(rows.flat().map((row) => [row.botId, row]));
+    for (const [id, row] of this.duringLoad) counts.set(id, row);
+    const removed = new Set(
+      this.removedObjects()
+        .filter((o) => o.kind === "bot")
+        .map((o) => o.id),
+    );
+    const runs = [...counts.values()].filter((row) => row.day === day && row.runs && !removed.has(row.botId));
+    this.putSetting("usageRing", { timezone, day, runs });
+  }
 
   /** Part 2 of Usage (ADR 0009). M3 Desktops write snapshots through `recordCodingAgentSnapshot`. */
   async codingAgentUsage(): Promise<CodingAgentUsageSnapshot[]> {

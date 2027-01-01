@@ -22,6 +22,8 @@ export interface LiveTurn extends TurnStatusValue {
 
 export interface LiveState {
   turns: Record<string, LiveTurn>;
+  /** Only status events need a read. The greeting has its own position check. */
+  turnRefresh?: string;
   /** Messages sent while the Bot works and not read yet (show `Waiting…`). */
   waitingMessageIds: string[];
   /** Secret request cards announced on this socket (render from `GET /api/vault/requests/:id`). */
@@ -84,7 +86,13 @@ export function reduceLive(state: LiveState, event: DuckbotEvent): LiveState {
     }
     case DUCKBOT_EVENTS.turnStatus: {
       const prev = state.turns[event.value.runId];
-      return { ...state, turns: { ...state.turns, [event.value.runId]: { ...event.value, steps: prev?.steps ?? [] } } };
+      const turnRefresh =
+        event.value.status === "working" ? state.turnRefresh : `${event.value.runId}:${event.value.status}`;
+      return {
+        ...state,
+        ...(turnRefresh ? { turnRefresh } : {}),
+        turns: { ...state.turns, [event.value.runId]: { ...event.value, steps: prev?.steps ?? [] } },
+      };
     }
     case DUCKBOT_EVENTS.workStep: {
       const step = event.value.step;

@@ -376,6 +376,14 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
 
 The **Usage** Settings tab and Sidebar **Usage Ring** strictly separate two data sources ([ADR 0009](../adr/0009-usage-official-interfaces-only.md)).
 
+The Sidebar requests `GET /api/usage?ring=1` for today.
+The User hub stores the daily Run counts and Run Limits separately from the Coding Agent snapshots.
+Each Bot sends its full count when a Run starts or its Run Limit changes.
+The User hub resets the counts at local midnight. A Time zone change makes each Bot count again.
+An older account without a summary needs one read of each Bot.
+The ring shows the remaining Coding Agent limits first. Without those limits, it shows the remaining daily Runs.
+Select the ring to open Settings and Usage.
+
 The page has two tabs:
 
 1. **`Limits` tab:** Vendor limits of each Coding Agent, from interactive Desktop sessions. This tab opens first.

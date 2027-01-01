@@ -17,6 +17,11 @@ const TAB_BAR_GAP = 6;
 /** `h-13` in `MobileTabBar`. */
 const TAB_BAR_HEIGHT = 52;
 
+/** Expo keeps the Tab Bar and navigation with each screen. */
+export function AppShellHost({ children }: { children: React.ReactNode }) {
+  return <>{children}</>;
+}
+
 export function AppShell({ topBar, children, composer, rightPanel, tabBar, account, className }: AppShellProps) {
   const { top, bottom } = useSafeAreaInsets();
   // The keyboard moves the Composer, so the two are never on one page.

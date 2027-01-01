@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider, focusManager, onlineManager, useQuery
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { ApiError, type ApiClient } from "./client";
+import { createApiClient, ApiError, type ApiClient } from "./client";
 import { createLiveStore } from "./live";
 import { PlatformProvider, createBrowserPlatform } from "./platform";
 import {
@@ -32,6 +32,10 @@ import {
   useSignIn,
   useSignOut,
   useSessionEnded,
+  useSuggestions,
+  useRefreshApps,
+  useGroupState,
+  useChannelState,
   useSurfaceLive,
   useTask,
   useTasks,
@@ -533,6 +537,42 @@ describe("useLiveState after a reconnect", () => {
   });
 });
 
+it("reuses fresh suggestions and shows a connected App when refresh finishes", async () => {
+  let connected = false;
+  const suggestions = vi.fn(async () => [{ kind: "app", id: "mail", label: "Mail", available: connected }]);
+  const client = makeClient({
+    suggestions,
+    refreshApps: async () => {
+      connected = true;
+      return { catalog: [], connections: [{ toolkit: "mail" }] };
+    },
+  });
+  const qc = new QueryClient();
+  function Page() {
+    const items = useSuggestions("chief", "@");
+    const refresh = useRefreshApps();
+    return (
+      <button onClick={() => refresh.mutate()}>
+        {items.data?.[0]?.available ? "Connected" : items.data ? "Connect" : "Loading"}
+      </button>
+    );
+  }
+  const open = () =>
+    render(
+      <Wrapper client={client} queryClient={qc}>
+        <Page />
+      </Wrapper>,
+    );
+  const first = open();
+  await screen.findByText("Connect");
+  first.unmount();
+  open();
+  expect(suggestions).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("Connect"));
+  await screen.findByText("Connected");
+  expect(suggestions).toHaveBeenCalledTimes(2);
+});
+
 describe("useSurfaceLive", () => {
   class FakeSocket {
     onopen: (() => void) | null = null;
@@ -540,6 +580,77 @@ describe("useSurfaceLive", () => {
     onmessage: ((event: MessageEvent) => void) | null = null;
     close() {}
   }
+
+  it.each([
+    ["group", false],
+    ["channel", false],
+    ["group", true],
+    ["channel", true],
+  ] as const)("only reloads %s after a missed change (pending %s)", async (kind, pending) => {
+    const socket = new FakeSocket();
+    let position = 1;
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const fetch = vi.fn(async () => {
+      const row = {
+        id: "g1",
+        name: "Version " + position,
+        members: [],
+        archived: false,
+        createdAt: "2026-12-11T09:00:00.000Z",
+      };
+      const data =
+        kind === "group"
+          ? {
+              group: { ...row, leadBotId: null, responderMode: "lead", roundLimit: 6 },
+              messages: [],
+              round: { count: 0, limit: 6 },
+              roundLimitReached: false,
+              working: [],
+            }
+          : { channel: { ...row, slug: "launch", description: "" }, threads: [], working: [] };
+      const answer = Response.json(data, { headers: { "x-duckbot-position": String(position) } });
+      if (pending) await gate;
+      return answer;
+    });
+    const api = createApiClient({ baseUrl: "https://test", auth: { kind: "cookie" }, fetch });
+    const client = makeClient({
+      openSurfaceSocket: async () => socket,
+      groupState: api.groupState,
+      channelState: api.channelState,
+    });
+    function Page() {
+      useSurfaceLive(kind, "g1");
+      const group = useGroupState(kind === "group" ? "g1" : "");
+      const channel = useChannelState(kind === "channel" ? "g1" : "");
+      return <p>{group.data?.group.name ?? channel.data?.channel.name}</p>;
+    }
+    render(
+      <Wrapper client={client} queryClient={new QueryClient()}>
+        <Page />
+      </Wrapper>,
+    );
+    await waitFor(() => expect(socket.onmessage).toBeTruthy());
+    if (!pending) await screen.findByText("Version 1");
+    const hello = () =>
+      act(async () => {
+        socket.onopen!();
+        socket.onmessage!(
+          new MessageEvent("message", {
+            data: JSON.stringify({ type: "CUSTOM", name: "duckbot.hello", value: { activeTurns: [], position } }),
+          }),
+        );
+      });
+    if (!pending) await hello();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    position++;
+    await hello();
+    finish();
+    await screen.findByText("Version 2");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 
   it("stops the Channel ping when the Surface leaves", async () => {
     const socket = new FakeSocket();
@@ -595,14 +706,30 @@ describe("useSurfaceLive", () => {
         </Wrapper>,
       );
       await waitFor(() => expect(sockets).toHaveLength(1));
-      act(() => sockets[0]!.onopen!());
+      act(() => {
+        const socket = sockets[0]!;
+        socket.onopen!();
+        socket.onmessage!(
+          new MessageEvent("message", {
+            data: JSON.stringify({ type: "CUSTOM", name: "duckbot.hello", value: { activeTurns: [] } }),
+          }),
+        );
+      });
       await waitFor(() => expect(screen.getByText("before")).toBeTruthy());
       act(() => sockets[0]!.onclose!());
       // The event of this message went to a closed socket.
       messages.push("missed");
       await act(() => vi.advanceTimersByTimeAsync(2_100));
       await waitFor(() => expect(sockets).toHaveLength(2));
-      act(() => sockets[1]!.onopen!());
+      act(() => {
+        const socket = sockets[1]!;
+        socket.onopen!();
+        socket.onmessage!(
+          new MessageEvent("message", {
+            data: JSON.stringify({ type: "CUSTOM", name: "duckbot.hello", value: { activeTurns: [] } }),
+          }),
+        );
+      });
       await waitFor(() => expect(screen.getByText("before,missed")).toBeTruthy());
     } finally {
       vi.useRealTimers();

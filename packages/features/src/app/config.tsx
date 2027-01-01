@@ -9,7 +9,7 @@ import {
   useSessionEnded,
 } from "@duckbot/data";
 import { effectiveThemeChoice } from "@duckbot/domain";
-import { Toaster } from "@duckbot/ui";
+import { AppShellHost, Toaster } from "@duckbot/ui";
 import { AccountDeletionSync } from "./account-deletion";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
@@ -85,7 +85,7 @@ export function FeaturesRoot({ config = {}, children }: { config?: FeaturesConfi
       <DeviceSync storage={value.storage} />
       <UserTextSync storage={value.storage} />
       <AccountDeletionSync storage={value.storage} />
-      {children}
+      <AppShellHost>{children}</AppShellHost>
       <Toasts />
     </ConfigContext.Provider>
   );

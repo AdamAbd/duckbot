@@ -11,7 +11,7 @@ import {
   type SentChatFile,
   type SurfaceCard,
 } from "@duckbot/domain";
-import { migrateDurableObject } from "@duckbot/db";
+import { migrateDurableObject, readChatPosition } from "@duckbot/db";
 import * as schema from "@duckbot/db/group";
 import { Agent, getAgentByName, type Connection, type ConnectionContext } from "agents";
 import { desc } from "drizzle-orm";
@@ -146,7 +146,13 @@ export class GroupDO extends Agent<HarnessEnv> {
   }
 
   override onConnect(connection: Connection): void {
-    connection.send(encodeSyncEvent(SYNC_EVENTS.hello, { groupId: this.ids.groupId }));
+    connection.send(
+      encodeSyncEvent(SYNC_EVENTS.hello, {
+        activeTurns: [],
+        position: readChatPosition(this.ctx.storage),
+        groupId: this.ids.groupId,
+      }),
+    );
   }
 
   /** Long work (Bot replies) continues after the RPC returns. */
@@ -191,7 +197,7 @@ export class GroupDO extends Agent<HarnessEnv> {
   }
 
   async getState() {
-    return rpc(() => this.engine().state());
+    return rpc(() => ({ ...this.engine().state(), position: readChatPosition(this.ctx.storage) }));
   }
 
   /** The message is saved when this returns; the Bot replies run in the background. */

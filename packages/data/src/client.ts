@@ -41,6 +41,13 @@ export type AuthStrategy =
       onToken?: (token: string | null) => void | Promise<void>;
     };
 
+/** The position belongs to this exact HTTP answer. A replaced or discarded answer cannot advance it. */
+export const CHAT_POSITION_HEADER = "x-duckbot-position";
+const positions = new WeakMap<object, number>();
+export function chatPosition(data: unknown) {
+  return data && typeof data === "object" ? positions.get(data) : undefined;
+}
+
 export interface ApiClientOptions {
   /** API origin, for example `https://duckbot.example` or `""` for same-origin web. */
   baseUrl: string;
@@ -214,7 +221,11 @@ export function createApiClient(options: ApiClientOptions) {
       body: args.body === undefined ? undefined : JSON.stringify(args.body),
     });
     if (!res.ok) throw await parseError(res);
-    return (def.response as z.ZodType).parse(await res.json()) as RouteResponse<N>;
+    const result = (def.response as z.ZodType).parse(await res.json()) as RouteResponse<N>;
+    const position = res.headers.get(CHAT_POSITION_HEADER);
+    if (position && /^\d+$/.test(position) && result && typeof result === "object")
+      positions.set(result, Number(position));
+    return result;
   }
 
   /** For a request before sign-in. It does not read the Keychain, and sends no session. */
@@ -508,7 +519,10 @@ export function createApiClient(options: ApiClientOptions) {
     // ---- Desk, Usage, onboarding ----
     listDesk: (filter: { bot?: string; type?: string; desktop?: "1" } = {}) =>
       call("listDesk", { query: { ...filter, [KNOWS_DATA_DOWNLOAD.name]: KNOWS_DATA_DOWNLOAD.value } }),
-    getUsage: (days?: number) => call("getUsage", { query: { days: days === undefined ? undefined : String(days) } }),
+    getUsage: (days?: number, ring = false) =>
+      call("getUsage", {
+        query: { ring: ring ? "1" : undefined, days: days === undefined ? undefined : String(days) },
+      }),
     dismissDeskItem: (id: string) => call("dismissDeskItem", { params: { id } }),
     getDeskItem: (id: string) => call("getDeskItem", { params: { id } }),
     getOnboarding: () => call("getOnboarding"),
