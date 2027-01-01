@@ -717,3 +717,23 @@ describe("Workers AI in the first run (#37)", () => {
     expect(await w.hub.listVendors()).toMatchObject([{ vendor: "anthropic", baseUrl: null, hasKey: true }]);
   });
 });
+
+it("starts a grace period for old accounts and posts one quiet notice before the pause", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-01T00:00:00Z") });
+  try {
+    const { hub } = world();
+    expect(await hub.backgroundActive("bot_1")).toBe(true);
+    vi.setSystemTime(new Date("2027-01-30T23:59:59Z"));
+    expect(await hub.backgroundActive("bot_1")).toBe(true);
+    expect(await hub.backgroundActive("bot_2")).toBe(true);
+    expect((await hub.listDesk()).doneWhileAway).toMatchObject([
+      { meta: { quiet: "1" }, title: "Heartbeat and Dreaming pause after 30 days without User activity" },
+    ]);
+    vi.setSystemTime(new Date("2027-01-31T00:00:00Z"));
+    expect(await hub.backgroundActive("bot_1")).toBe(false);
+    await hub.userActivity();
+    expect(await hub.backgroundActive("bot_1")).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});

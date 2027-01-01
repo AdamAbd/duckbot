@@ -1,5 +1,6 @@
 import {
   ApiError,
+  useApiClient,
   useApprovals,
   useBots,
   useDesk,
@@ -100,6 +101,10 @@ export function DeskScreen() {
 
   // A Task links to its Approval by the id of the Approval.
   const linked = nav.search.item;
+  const api = useApiClient();
+  useEffect(() => {
+    if (linked) void api.userActivity?.().catch(() => undefined);
+  }, [api, linked]);
   const closeLink = () => setSearch({ item: undefined }, { replace: true });
   const isTarget = (item: DeskItem) => item.id === linked || item.refId === linked;
   const renderItem = (item: DeskItem) => {

@@ -518,6 +518,12 @@ This improves on `twibbot/app`, which only kept append-only `memory_revisions` w
 
 A paused Bot has no Heartbeat or Dreaming alarm. Each switch controls only its own alarm.
 When the User resumes the Bot, each enabled function gets one new alarm from now.
+After 29 days without User activity, the next Heartbeat or Dreaming check adds one Desk item without a push.
+After 30 days, the first check stops both alarms before work starts. Routines and Triggers continue.
+Opening a Surface or notification, sending a message, or answering an Approval starts the next alarms from now.
+A manual pause stays in effect. Background Runs do not count as User activity.
+An existing account starts its first 30 days at the first check or User action.
+
 Without a BYOK Key for an available Model, Heartbeat keeps its alarm and creates no Run or Desk item.
 
 Each start produces a **Run** counted against a daily per-Bot budget because the User pays BYOK Model usage. Each Bot has a daily Run limit (default 50) and a Coding Agent time limit (default 30 minutes). Limits use counts and time, never money. The User changes both in Bot Panel `Policy` -> `Runs`. A Heartbeat with nothing to report ends silently with no notification.

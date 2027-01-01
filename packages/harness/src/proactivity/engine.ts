@@ -108,6 +108,7 @@ export interface ProactivityPorts {
   /** M6: post a Routine result to a Channel as a new Thread by this Bot. */
   postToChannel?: (channelId: string, markdown: string) => Promise<void>;
   /** Connected and enabled App names for this Bot (used to build the Heartbeat prompt). */
+  backgroundActive?: () => Promise<boolean>;
   heartbeatReady?: () => Promise<boolean>;
   connectedApps?: () => Promise<string[]>;
   /** Whether this Bot can use an App (toolkit slug) now: a new or resumed Trigger needs it. */
@@ -129,6 +130,7 @@ export function heartbeatPrompt(connectedApps: ReadonlyArray<string> = []): stri
 }
 
 const STATE = {
+  inactive: "proactivity.inactive",
   heartbeat: "proactivity.heartbeat",
   dream: "proactivity.dream",
   usageWarned: "proactivity.usageWarnedDay",
@@ -933,6 +935,25 @@ export class Proactivity {
 
   // -------------------------------------------------------------- Heartbeat
 
+  private activityVersion = 0;
+
+  async resumeBackground(): Promise<void> {
+    this.activityVersion++;
+    this.setState(STATE.inactive, false);
+    await this.onSettingsChanged();
+  }
+
+  private async inactive(): Promise<boolean> {
+    if (this.getState<boolean>(STATE.inactive)) return true;
+    const version = this.activityVersion;
+    if (!this.p.backgroundActive || (await this.p.backgroundActive())) return false;
+    if (version === this.activityVersion) {
+      this.setState(STATE.inactive, true);
+      await this.onSettingsChanged();
+    }
+    return true;
+  }
+
   private alarmQueue = Promise.resolve();
 
   // Startup, a settings change and a fired alarm can overlap while the scheduler waits.
@@ -941,7 +962,10 @@ export class Proactivity {
       const key = STATE[callback];
       const state = this.getState<{ id: string | null; at: number | null }>(key);
       const settings = this.p.settings();
-      const enabled = !settings.paused && (callback === "heartbeat" ? settings.heartbeat : settings.dreaming).enabled;
+      const enabled =
+        !this.getState<boolean>(STATE.inactive) &&
+        !settings.paused &&
+        (callback === "heartbeat" ? settings.heartbeat : settings.dreaming).enabled;
       if (state?.id) {
         if (enabled && !replace && state.at && (await this.p.scheduler.exists(state.id))) return new Date(state.at);
         await this.p.scheduler.cancel(state.id);
@@ -970,6 +994,7 @@ export class Proactivity {
   /** `heartbeat` alarm. */
   async heartbeat(): Promise<"started" | "no-key" | "quiet" | "off" | "run-limit"> {
     const settings = this.p.settings();
+    if (settings.heartbeat.enabled && !settings.paused && (await this.inactive())) return "off";
     const timezone = await this.p.timezone();
     await this.scheduleHeartbeat();
     if (!settings.heartbeat.enabled || settings.paused) return "off";
@@ -998,8 +1023,9 @@ export class Proactivity {
   async dream(
     options: { reschedule?: boolean } = {},
   ): Promise<"done" | "skipped-empty" | "off" | "already" | "run-limit"> {
-    if (options.reschedule !== false) await this.scheduleDream();
     const settings = this.p.settings();
+    if (settings.dreaming.enabled && !settings.paused && (await this.inactive())) return "off";
+    if (options.reschedule !== false) await this.scheduleDream();
     if (!settings.dreaming.enabled || settings.paused) return "off";
     const timezone = await this.p.timezone();
     const today = localDayKey(this.now(), timezone);

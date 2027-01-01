@@ -3,6 +3,7 @@ import { measureService } from "../observability/health";
 import { blocksComputerRun, screenStep, type ScreenState } from "../computer/screen";
 import { createHash } from "node:crypto";
 import {
+  DAY_MS,
   AddMcpServerInput,
   ConnectMcpAppInput,
   canonicalJson,
@@ -901,6 +902,55 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private deleteSetting(key: string): void {
     this.db.delete(schema.settings).where(eq(schema.settings.key, key)).run();
+  }
+
+  /** Start a full grace period on the first check of an account from an earlier version. */
+  async backgroundActive(botId: string): Promise<boolean> {
+    const now = Date.now();
+    const last = this.getSetting<number>("lastUserActivity") ?? now;
+    if (last === now) this.putSetting("lastUserActivity", last);
+    if (now - last < 29 * DAY_MS) return true;
+    if (this.getSetting<number>("inactivityNotice") !== last) {
+      await this.putDeskItemImpl({
+        botId,
+        type: "routine",
+        state: "resolved",
+        notify: false,
+        refId: `inactivity_${last}`,
+        title: "Heartbeat and Dreaming pause after 30 days without User activity",
+        body: "They start again automatically when you return.",
+        meta: { source: "Heartbeat" },
+      });
+      this.putSetting("inactivityNotice", last);
+    }
+    if (now - last < 30 * DAY_MS || this.getSetting<number>("lastUserActivity") !== last) return true;
+    const stopped = this.getSetting<string[]>("inactiveBots") ?? [];
+    if (!stopped.includes(botId)) this.putSetting("inactiveBots", [...stopped, botId]);
+    return false;
+  }
+
+  /** Only a User action can restart the two alarms. A failed delivery stays pending. */
+  async userActivity(): Promise<void> {
+    this.putSetting("lastUserActivity", Date.now());
+    const stopped = this.getSetting<string[]>("inactiveBots") ?? [];
+    if (!stopped.length) return;
+    await this.oneAtATime("resumeBackground", async () => {
+      const pending = this.getSetting<string[]>("inactiveBots") ?? [];
+      for (const id of pending) {
+        if (!this.deletions.has(id)) {
+          try {
+            const bot = await this.stub<BotAgent>(this.env.BotAgent, botAgentName(this.userId, id));
+            await bot.resumeBackground();
+          } catch {
+            continue;
+          }
+        }
+        this.putSetting(
+          "inactiveBots",
+          (this.getSetting<string[]>("inactiveBots") ?? []).filter((bot) => bot !== id),
+        );
+      }
+    });
   }
 
   async setTimezone(timezone: string, resetRing = false): Promise<void> {

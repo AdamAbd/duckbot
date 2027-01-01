@@ -39,6 +39,7 @@ function setup(options: {
   tz: string;
   start: string;
   settings?: Record<string, unknown>;
+  backgroundActive?: () => Promise<boolean>;
   heartbeatReady?: () => Promise<boolean>;
   connectedApps?: () => Promise<string[]>;
   fetch?: typeof fetch;
@@ -60,6 +61,7 @@ function setup(options: {
   const plan = vi.fn((input: Parameters<typeof dreamPrompt>[0]) => parseDreamPlan(echoDreamPlan(dreamPrompt(input))));
   const engine = new Proactivity({
     countRun,
+    backgroundActive: options.backgroundActive ?? (async () => true),
     heartbeatReady: options.heartbeatReady ?? (async () => true),
     db,
     botId: "bot_1",
@@ -881,4 +883,51 @@ it("counts a failed Run on its start date without its prompt", async () => {
     [runId, Date.parse(start), false, "heartbeat"],
     [runId, Date.parse(start), true, "heartbeat", "model_rate_limit"],
   ]);
+});
+
+it("pauses only automatic work and resumes once from now without undoing a manual pause", async () => {
+  const start = "2027-01-01T08:00:00Z";
+  const t = setup({
+    tz: "UTC",
+    start,
+    backgroundActive: async (): Promise<boolean> => t.clock.now().getTime() < Date.parse(start) + 30 * DAY_MS,
+  });
+  await t.engine.ensureSchedules();
+  t.clock.advance(30 * DAY_MS - 1000);
+  expect(await t.engine.heartbeat()).toBe("started");
+  t.clock.advance(1000);
+  expect(await t.engine.dream()).toBe("off");
+  await t.engine.ensureSchedules();
+  expect(t.alarms.size).toBe(0);
+  const r = await t.engine.createRoutine({ title: "Daily", prompt: "Check", schedule: "0 9 * * *" } as never);
+  expect((await t.engine.runRoutineNow(r.id)).status).toBe("started");
+  t.engine.createTrigger({
+    app: "gmail",
+    account: "acc_1",
+    event: "new_email",
+    title: "Email",
+    prompt: "Read",
+    debounceMs: 60000,
+  });
+  expect(
+    await t.engine.onTriggerEvent({
+      app: "gmail",
+      account: "acc_1",
+      event: "new_email",
+      eventId: "evt",
+      data: {},
+    } as never),
+  ).toHaveLength(1);
+  t.clock.advance(DAY_MS);
+  await t.engine.resumeBackground();
+  await t.engine.resumeBackground();
+  expect(t.alarms.size).toBe(3);
+  expect([...t.alarms.values()].find((a) => a.callback === "heartbeat")?.at.toISOString()).toBe(
+    "2027-02-01T12:00:00.000Z",
+  );
+  expect(t.turns).toHaveLength(3);
+  t.setSettings({ paused: true });
+  await t.engine.onSettingsChanged();
+  await t.engine.resumeBackground();
+  expect(t.alarms.size).toBe(1);
 });

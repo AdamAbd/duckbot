@@ -700,6 +700,13 @@ export const API = {
     response: MeResponse,
     summary: "Session User, their Bots, and whether a Model BYOK Key exists.",
   }),
+  userActivity: route({
+    method: "POST",
+    path: "/api/me",
+    body: undefined,
+    response: Ok,
+    summary: "The User opens a Surface or a notification.",
+  }),
   updateMe: route({
     method: "PATCH",
     path: "/api/me",

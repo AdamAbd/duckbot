@@ -586,6 +586,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       postToChannel: async (channelId, markdown) => {
         await (await this.channelStub(channelId)).postThread({ markdown, botId: this.ids.botId, wake: true });
       },
+      backgroundActive: async () => (await this.hub()).backgroundActive(botId),
       heartbeatReady: async () => {
         const hub = await this.hub();
         const slots = await hub.getModelSlots();
@@ -928,6 +929,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.replay(connection, frame.runId, frame.afterSeq);
       return;
     }
+    void this.keepAliveWhile(async () => (await this.hub()).userActivity()).catch(() => undefined);
     const threadId = frame.threadId || DEFAULT_THREAD_ID;
     if (frame.resume) {
       await this.answerInterrupts(frame.resume, connection.id);
@@ -4086,6 +4088,10 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (scheduledFor && outcome !== "skipped")
       void this.keepAliveWhile(() => measureService(this.env.DB, "Routines", Date.parse(scheduledFor), firedAt));
     logEvent("info", "routine.fired", { botId: this.ids.botId, routineId: payload.routineId, outcome });
+  }
+
+  async resumeBackground(): Promise<void> {
+    if (!this.deletion) await this.proactivity().resumeBackground();
   }
 
   async heartbeat(): Promise<void> {
