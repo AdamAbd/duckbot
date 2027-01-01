@@ -1,7 +1,7 @@
 import { queryKeys, useApiClient, useMe, usePlatform } from "@duckbot/data";
 import { toast } from "@duckbot/ui";
-import { useQueryClient } from "@tanstack/react-query";
-import { AppState } from "react-native";
+import { focusManager, onlineManager, useQueryClient } from "@tanstack/react-query";
+import { phonePushRefresh } from "./phone-push";
 import { router } from "expo-router";
 import { useEffect } from "react";
 import { onPushAction, setPushBots } from "./push";
@@ -21,16 +21,19 @@ export function PushBridge() {
   }, [me.data?.bots]);
 
   useEffect(() => {
-    if (!userId) return;
-    void phonePush?.(api, "sync").catch(() => {});
-    const listener = AppState.addEventListener("change", (state) => {
-      if (state !== "active") return;
-      void qc.invalidateQueries({ queryKey: ["sign-in-methods", userId] });
-      // The User can allow notifications in the phone settings and come back.
-      void phonePush?.(api, "sync").catch(() => {});
-    });
-    return () => listener.remove();
-  }, [api, phonePush, qc, userId]);
+    if (!userId || !phonePush) return;
+    const refresh = phonePushRefresh(() => phonePush(api, "sync"));
+    const sync = () => {
+      if (focusManager.isFocused() && onlineManager.isOnline()) void refresh().catch(() => {});
+    };
+    sync();
+    const focus = focusManager.subscribe(sync);
+    const network = onlineManager.subscribe(sync);
+    return () => {
+      focus();
+      network();
+    };
+  }, [api, phonePush, userId]);
 
   useEffect(
     () =>

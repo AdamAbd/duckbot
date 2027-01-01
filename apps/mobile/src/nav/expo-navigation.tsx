@@ -1,3 +1,4 @@
+import { QueryScreen } from "@duckbot/data";
 import {
   NavigationProvider,
   buildHref,
@@ -91,7 +92,11 @@ export function ExpoNavigation({ pathname, children }: { pathname: string; child
     }, [guards, pathname]),
   );
 
-  return <NavigationProvider value={value}>{children}</NavigationProvider>;
+  return (
+    <QueryScreen value={focused}>
+      <NavigationProvider value={value}>{children}</NavigationProvider>
+    </QueryScreen>
+  );
 }
 
 const HASH = "#";

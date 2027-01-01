@@ -7,6 +7,9 @@ export function messagesOptions(api: ApiClient, bot: string, thread?: string) {
     queryKey: queryKeys.messages(bot, thread),
     queryFn: () => api.listMessages(bot, thread),
     staleTime: 5 * 60_000,
+    // The socket compares positions on return. A second load can replace a newer reply.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     structuralSharing: false,
   });
 }
@@ -16,6 +19,9 @@ export function turnsOptions(api: ApiClient, bot: string, thread?: string) {
     queryKey: queryKeys.turns(bot, thread),
     queryFn: () => api.listTurns(bot, thread),
     staleTime: 5 * 60_000,
+    // The socket compares positions on return. A second load can replace a newer reply.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     structuralSharing: false,
   });
 }

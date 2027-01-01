@@ -160,6 +160,9 @@ function resolveAuthRetry<TError>(
   };
 }
 
+/** Expo keeps covered screens mounted. Only the visible screen observes its queries. */
+export const QueryScreen = createContext(true);
+
 function useAuthQuery<
   TQueryFnData = unknown,
   TError = Error,
@@ -168,6 +171,7 @@ function useAuthQuery<
 >(options: UseQueryOptions<TQueryFnData, TError, TData, TQueryKey>) {
   const qc = useQueryClient();
   const authAllowed = useAuthAllowed();
+  const visible = useContext(QueryScreen);
   const { enabled = true, retry, refetchInterval, ...rest } = options;
   const safeRefetchInterval: UseQueryOptions<TQueryFnData, TError, TData, TQueryKey>["refetchInterval"] =
     typeof refetchInterval === "number"
@@ -175,7 +179,9 @@ function useAuthQuery<
       : refetchInterval;
   return useQuery({
     ...rest,
-    enabled: (query) => authAllowed && isAuthAllowed(qc) && (typeof enabled === "function" ? enabled(query) : enabled),
+    subscribed: visible,
+    enabled: (query) =>
+      visible && authAllowed && isAuthAllowed(qc) && (typeof enabled === "function" ? enabled(query) : enabled),
     retry: resolveAuthRetry(qc, retry),
     ...(safeRefetchInterval !== undefined ? { refetchInterval: safeRefetchInterval } : {}),
   });
@@ -185,8 +191,7 @@ export function useMe(fresh = false) {
   const api = useApiClient();
   return useQuery({
     ...meOptions(api),
-    refetchOnWindowFocus: "always",
-    refetchOnReconnect: "always",
+    subscribed: useContext(QueryScreen),
     ...(fresh ? { refetchOnMount: "always" as const } : {}),
   });
 }
@@ -982,6 +987,7 @@ export function useSettingsOfBots(bots: readonly string[]) {
   const qc = useQueryClient();
   const authAllowed = useAuthAllowed();
   return useQueries({
+    subscribed: useContext(QueryScreen),
     queries: bots.map((bot) => ({
       queryKey: queryKeys.botSettings(bot),
       queryFn: () => api.getBotSettings(bot),
@@ -2423,6 +2429,7 @@ export function useCodingRunLists(bots: readonly string[], computerId?: string) 
   const qc = useQueryClient();
   const authAllowed = useAuthAllowed();
   return useQueries({
+    subscribed: useContext(QueryScreen),
     queries: bots.map((bot) => ({
       queryKey: computerId
         ? [...queryKeys.codingRuns(bot), "recent", computerId]
@@ -2662,6 +2669,7 @@ export function useOpenHandoffs(bots: readonly string[], workKey: string): Array
   const qc = useQueryClient();
   const authAllowed = useAuthAllowed();
   const lists = useQueries({
+    subscribed: useContext(QueryScreen),
     queries: bots.map((bot) => ({
       queryKey: queryKeys.delegations(bot),
       queryFn: () => api.listDelegations(bot),

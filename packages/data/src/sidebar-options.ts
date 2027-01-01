@@ -16,7 +16,6 @@ export function meOptions(api: ApiClient) {
     },
     staleTime: 5 * 60_000,
     retry: false,
-    networkMode: "always",
   });
 }
 
