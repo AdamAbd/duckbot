@@ -521,7 +521,7 @@ export function createApiClient(options: ApiClientOptions) {
       call("suggestions", { params: { bot }, query: { trigger, q } }),
 
     // ---- Desk, Usage, onboarding ----
-    listDesk: (filter: { bot?: string; type?: string; desktop?: "1" } = {}) =>
+    listDesk: (filter: { bot?: string; type?: string; desktop?: "1"; deskConnection?: string } = {}) =>
       call("listDesk", { query: { ...filter, [KNOWS_DATA_DOWNLOAD.name]: KNOWS_DATA_DOWNLOAD.value } }),
     getUsage: (days?: number, ring = false) =>
       call("getUsage", {

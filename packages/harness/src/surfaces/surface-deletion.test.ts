@@ -16,8 +16,10 @@ import type { TurnModel } from "../turn/run-turn";
 
 const objects = vi.hoisted(() => ({ get: (_namespace: unknown, _name: string): unknown => undefined }));
 
+vi.mock("../rpc", () => ({
+  agentStub: async (namespace: unknown, name: string) => objects.get(namespace, name),
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async (namespace: unknown, name: string) => objects.get(namespace, name),
   Agent: class {
     constructor(
       readonly ctx: { storage: ReturnType<typeof fakeDoStorage> },

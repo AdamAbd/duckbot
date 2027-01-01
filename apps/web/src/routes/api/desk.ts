@@ -15,7 +15,7 @@ export const Route = createFileRoute("/api/desk")({
           const botId = query.bot ? (await findBot(s.userId, query.bot)).id : undefined;
           const desk = await (
             await hubStub(s.userId)
-          ).listDesk({ bot: botId, type: query.type }, query.desktop ? s.sessionId : undefined);
+          ).listDesk({ bot: botId, type: query.type }, query.desktop ? s.sessionId : undefined, query.deskConnection);
           if (query.downloads === KNOWS_DATA_DOWNLOAD.value) return json(desk);
           return json({ ...desk, doneWhileAway: desk.doneWhileAway.filter((i) => i.type !== "data-download") });
         }),

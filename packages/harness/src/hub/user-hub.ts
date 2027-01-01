@@ -1,3 +1,4 @@
+import { agentStub } from "../rpc";
 import { failEvent, guardEvents } from "../observability/events";
 import { measureService } from "../observability/health";
 import { blocksComputerRun, screenStep, type ScreenState } from "../computer/screen";
@@ -151,7 +152,7 @@ import {
 import { APP_TOOLS_CHECKED_ON, appTools as appToolGroups } from "@duckbot/domain/app-tools";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/user-hub";
-import { Agent, getAgentByName } from "agents";
+import { Agent } from "agents";
 import { and, asc, eq, isNotNull, isNull, lt, lte, or } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import {
@@ -828,12 +829,12 @@ export class UserHub extends Agent<HarnessEnv> {
     await this.keepAliveWhile(() => this.accountDeletion.resume());
   }
 
-  computerReserved(targetId: string) {
+  async computerReserved(targetId: string) {
     this.refuseStoppedAccount();
     return blocksComputerRun(this.ctx.storage.kv.get<ScreenState>("screen"), targetId, Date.now());
   }
 
-  cancelScreenGrant(grant: string) {
+  async cancelScreenGrant(grant: string) {
     const { kv } = this.ctx.storage;
     const state = kv.get<ScreenState>("screen");
     const entry = state?.active.find((e) => e.control && "grant" in e.control && e.control.grant === grant);
@@ -843,7 +844,7 @@ export class UserHub extends Agent<HarnessEnv> {
     }
   }
 
-  screen(input: Parameters<typeof screenStep>[1]) {
+  async screen(input: Parameters<typeof screenStep>[1]) {
     this.refuseStoppedAccount();
     const { storage } = this.ctx;
     return storage.transactionSync(() => {
@@ -859,7 +860,7 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private readonly stub = <T>(ns: DurableObjectNamespace, name: string) =>
-    getAgentByName(ns as unknown as DurableObjectNamespace<Agent<HarnessEnv>>, name) as unknown as Promise<T>;
+    agentStub(ns as unknown as DurableObjectNamespace<Agent<HarnessEnv>>, name) as unknown as Promise<T>;
 
   private relay(): DesktopRelay {
     const { DesktopRelay: ns } = this.env;
@@ -1670,7 +1671,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** Tell the Bot and its open Surfaces how the User answered. Name and status only, never the value. */
   private async reportSecretAnswer(request: SecretRequest, status: "saved" | "cancelled"): Promise<void> {
-    const bot = (await getAgentByName(
+    const bot = (await agentStub(
       this.env.BotAgent as unknown as DurableObjectNamespace<Agent<HarnessEnv>>,
       `${this.userId}:${request.botId}`,
     )) as unknown as Pick<BotAgent, "secretRequestAnswered">;
@@ -2576,15 +2577,25 @@ export class UserHub extends Agent<HarnessEnv> {
     this.ctx.waitUntil(this.broadcastDesk(row.botId, { deskItemId: row.id, kind: null }).catch(() => undefined));
   }
 
-  /** `desktopSession`: the session of a Desktop app that asks. This saves that it is open, and gives it its tests. */
-  async listDesk(raw: unknown = {}, desktopSession?: string): Promise<DeskView> {
+  /** Bind before the read so that an item cannot fall between the check and the subscription. */
+  async listDesk(raw: unknown = {}, desktopSession?: string, deskConnection?: string): Promise<DeskView> {
     return rpc(async () => {
+      const live =
+        desktopSession && deskConnection
+          ? await this.relay()
+              .watchDesk(deskConnection, desktopSession)
+              .catch(() => false)
+          : false;
       const view = await this.listDeskImpl(raw);
       if (desktopSession === undefined) return view;
-      const { tests, next } = askedByDesktop(this.openDesktops(), desktopSession, Date.now());
+      const { tests, next } = askedByDesktop(this.openDesktops(), desktopSession, Date.now(), live);
       if (next) this.putSetting(OPEN_DESKTOPS_KEY, next);
-      return tests.length > 0 ? { ...view, tests } : view;
+      return { ...view, ...(live ? { live } : {}), ...(tests.length ? { tests } : {}) };
     });
+  }
+
+  private async liveDesktops() {
+    return this.relay().deskSessions();
   }
 
   private openDesktops(): OpenDesktops {
@@ -2813,7 +2824,7 @@ export class UserHub extends Agent<HarnessEnv> {
     value: { deskItemId: string; kind: string | null; title?: string; body?: string; openOnly?: boolean },
   ) {
     if (this.accountDeletion.stopped) return;
-    const stub = (await getAgentByName(
+    const stub = (await agentStub(
       this.env.BotAgent as unknown as DurableObjectNamespace<Agent<HarnessEnv>>,
       `${this.userId}:${botId}`,
     )) as unknown as Pick<BotAgent, "broadcastDeskEvent">;
@@ -2879,7 +2890,12 @@ export class UserHub extends Agent<HarnessEnv> {
       .run();
   }
 
+  private async hintDesktop(id: string, kind: string) {
+    if (!this.accountDeletion.stopped) await this.relay().sendDesk(id, kind);
+  }
+
   private async notify(item: DeskItem): Promise<void> {
+    this.ctx.waitUntil(this.hintDesktop(item.id, item.type).catch(() => undefined));
     const settings = this.notificationSettings();
     const bot = await this.botRef(item.botId);
     const toast = deskToast(item, settings, bot.name);
@@ -2972,9 +2988,11 @@ export class UserHub extends Agent<HarnessEnv> {
         throw new Error("[conflict] Notifications are off. Select what to hear about first.");
       const on = await this.devicesOn();
       const desktops = on.filter((d) => d.surface === "desktop").map((d) => d.sessionId);
-      // A Desktop has no push address. An open one gets the test with its next check of Desk.
-      const open = testForDesktops(this.openDesktops(), desktops, `test_${crypto.randomUUID()}`, Date.now());
+      const live = desktops.length ? await this.liveDesktops().catch(() => []) : [];
+      const id = `test_${crypto.randomUUID()}`;
+      const open = testForDesktops(this.openDesktops(), desktops, id, Date.now(), live);
       this.putSetting(OPEN_DESKTOPS_KEY, open.next);
+      if (live.length) await this.hintDesktop(id, "test").catch(() => undefined);
       const sent = await this.pushTo(on, { kind: "test", ...TEST_NOTIFICATION, url: "/desk" });
       return {
         sent: sent + open.count,

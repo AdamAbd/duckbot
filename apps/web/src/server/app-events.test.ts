@@ -14,8 +14,10 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("./env", () => ({ env: h.env, isDevelopment: () => false }));
 vi.mock("cloudflare:workers", () => ({ env: h.env, DurableObject: class {}, waitUntil: () => {} }));
+vi.mock("@duckbot/harness/rpc", () => ({
+  agentStub: async (kind: string, name: string) => h.get(kind, name),
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async (kind: string, name: string) => h.get(kind, name),
   Agent: class {
     constructor(
       readonly ctx: unknown,

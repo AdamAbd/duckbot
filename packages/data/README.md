@@ -320,7 +320,7 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 | `duckbot.steer-read` | `{ threadId, runId, messageIds }`. Drop `Waiting…`. |
 | `duckbot.error` | `{ runId, code, message }`. A refused frame. |
 | `duckbot.desk-updated` | `{ deskItemId }`. A Desk item was added or changed; refetch Desk. |
-| `duckbot.notification` | `{ kind, title, body, deskItemId, botId }`. Show a toast (web and mobile). The Desktop app reads Desk for its alerts (`useDesk({}, { background: true })`). Fixed sentences only: never chat text, Memory, or Secret values. |
+| `duckbot.notification` | `{ kind, title, body, deskItemId, botId }`. Show a toast (web and mobile). Desktop reads Desk on connection and on each relay alert (`useDesktopDesk`). Without a live connection it checks every 30 seconds. Fixed sentences only: never chat text, Memory, or Secret values. |
 | `duckbot.coding-output` | `{ runId, threadId, seq, type, text, tool, at }`. Live Coding Agent Run output, redacted of Secret values (M3). |
 | `duckbot.coding-run` | `{ run: CodingRun }`. A Coding Agent, terminal, or Skill script Run was created or changed (M3). |
 

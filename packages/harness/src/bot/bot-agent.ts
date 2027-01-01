@@ -1,3 +1,4 @@
+import { agentStub } from "../rpc";
 import { failedExample, testExample, type Example } from "../hub/catalog-test";
 import { failEvent, guardEvents } from "../observability/events";
 import { measureService } from "../observability/health";
@@ -111,7 +112,7 @@ import {
 import { migrateDurableObject, readChatPosition } from "@duckbot/db";
 import * as schema from "@duckbot/db/bot-agent";
 import { EventType, type StreamChunk } from "@tanstack/ai";
-import { Agent, getAgentByName, type Connection, type ConnectionContext, type WSMessage } from "agents";
+import { Agent, type Connection, type ConnectionContext, type WSMessage } from "agents";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import {
@@ -849,7 +850,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   protected async hub(): Promise<DurableObjectStub<UserHub>> {
-    return getAgentByName(this.env.UserHub as unknown as DurableObjectNamespace<UserHub>, this.ids.userId);
+    return agentStub(this.env.UserHub as unknown as DurableObjectNamespace<UserHub>, this.ids.userId);
   }
 
   // ----------------------------------------------------------- chat socket
@@ -4579,7 +4580,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       });
   }
 
-  hasActiveComputerRun(targetId: string): Promise<boolean> {
+  async hasActiveComputerRun(targetId: string): Promise<boolean> {
     return this.keepAliveWhile(() => this.coding().blocksControl(targetId));
   }
 
@@ -4712,7 +4713,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private async peerStub(botId: string): Promise<DurableObjectStub<BotAgent>> {
-    return getAgentByName(
+    return agentStub(
       this.env.BotAgent as unknown as DurableObjectNamespace<BotAgent>,
       botAgentName(this.ids.userId, botId),
     );
@@ -4793,7 +4794,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   private async channelStub(channelId: string): Promise<DurableObjectStub<ChannelDO>> {
-    return getAgentByName(
+    return agentStub(
       this.env.ChannelDO as unknown as DurableObjectNamespace<ChannelDO>,
       channelObjectName(this.ids.userId, channelId),
     );
@@ -4834,7 +4835,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         await (await this.peerStub(from)).delegationEvent(surface.targetId, value());
       } else if (surface.kind === "group") {
         const ns = this.env.GroupDO as unknown as DurableObjectNamespace<GroupDO>;
-        await (await getAgentByName(ns, groupObjectName(userId, surface.targetId))).surfaceEvent(value());
+        await (await agentStub(ns, groupObjectName(userId, surface.targetId))).surfaceEvent(value());
       } else {
         await (await this.channelStub(surface.targetId)).surfaceEvent(value());
       }

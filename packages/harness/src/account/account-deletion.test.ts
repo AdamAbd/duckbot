@@ -586,8 +586,10 @@ describe("the steps of the stop", () => {
 });
 
 const objects = vi.hoisted(() => ({ get: (_kind: unknown, _name: string): unknown => undefined }));
+vi.mock("../rpc", () => ({
+  agentStub: async (kind: unknown, name: string) => objects.get(kind, name),
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async (kind: unknown, name: string) => objects.get(kind, name),
   Agent: class {
     alarms = new Map<string, { id: string; callback: string; payload: unknown; when: unknown }>();
     sockets: Array<{ close(code: number): void }> = [];

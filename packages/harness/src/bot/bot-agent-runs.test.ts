@@ -59,8 +59,10 @@ const stubs = vi.hoisted(() => ({
   connections: [] as unknown[],
 }));
 
+vi.mock("../rpc", () => ({
+  agentStub: async (namespace: unknown, name: string) => stubs.get(namespace, name),
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async (namespace: unknown, name: string) => stubs.get(namespace, name),
   Agent: class {
     name = "";
     constructor(

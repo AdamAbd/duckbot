@@ -14,8 +14,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock("./env", () => ({ env: h.env }));
 vi.mock("@duckbot/harness", () => ({ logEvent: () => {}, errorFields: () => ({}) }));
-vi.mock("agents", () => ({
-  getAgentByName: async (_namespace: string, name: string) => {
+vi.mock("@duckbot/harness/rpc", () => ({
+  agentStub: async (_namespace: string, name: string) => {
     const bot = name.split(":")[1]!;
     return {
       oldAdvancedMode: async () => {

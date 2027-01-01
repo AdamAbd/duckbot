@@ -1,3 +1,4 @@
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { createDocumentTheme } from "@duckbot/data";
@@ -15,7 +16,7 @@ import type {
   Platform,
 } from "@duckbot/data";
 
-/** The Bridge seam: allowlisted Tauri commands and two events. */
+/** The Bridge seam: allowlisted Tauri commands and events. */
 export function createTauriBridge(): DesktopBridge {
   return {
     status: () => invoke<BridgeStatus>(COMMANDS.bridgeStatus),
@@ -28,6 +29,7 @@ export function createTauriBridge(): DesktopBridge {
     listSessions: () => invoke<BridgeSession[]>(COMMANDS.bridgeSessionsList),
     stopAll: () => invoke<BridgePauseAllResult>(COMMANDS.bridgeSessionsStopAll),
     onStatus: (handler) => listen<BridgeStatus>(EVENTS.bridgeStatus, (event) => handler(event.payload)),
+    onDesk: (handler) => getCurrentWebviewWindow().listen(EVENTS.bridgeDesk, handler),
     onSession: (handler) => listen<BridgeSessionUpdate>(EVENTS.bridgeSession, (event) => handler(event.payload)),
   };
 }
