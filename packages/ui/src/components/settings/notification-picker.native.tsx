@@ -9,6 +9,7 @@ export function NotificationPicker(props: NotificationPickerProps) {
     <PicturePicker
       {...props}
       options={NOTIFICATION_OPTIONS}
+      insetSelection
       pictureClass="h-26"
       renderPicture={(value) => (
         <NotificationPicture value={value} Part={View} moon={<Moon size={20} color={PICTURE_INK} />} />

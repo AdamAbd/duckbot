@@ -9,15 +9,16 @@ export function PicturePicker<V extends string>({
   options,
   value,
   onValueChange,
+  insetSelection,
   pictureClass,
   renderPicture,
-}: PicturePickerProps<V>) {
+}: PicturePickerProps<V> & { insetSelection?: boolean }) {
   return (
     <RadioGroupPrimitive.Root
       aria-label={label}
       value={value}
       onValueChange={(next) => onValueChange(next as V)}
-      className="w-full flex-row gap-3"
+      className={cn("w-full flex-row", insetSelection ? "gap-2" : "gap-3")}
     >
       {options.map((o) => {
         const on = o.value === value;
@@ -28,13 +29,25 @@ export function PicturePicker<V extends string>({
             accessibilityLabel={o.label}
             className="min-w-0 flex-1 gap-2 active:opacity-80"
           >
-            <View className={cn("rounded-[16px] border-2 p-0.5", on ? "border-primary" : "border-transparent")}>
-              <View className={cn("overflow-hidden rounded-surface border border-border", pictureClass)}>
+            {insetSelection ? (
+              <View
+                className={cn(
+                  "overflow-hidden rounded-[16px] border-2",
+                  on ? "border-primary" : "border-transparent",
+                  pictureClass,
+                )}
+              >
                 {renderPicture(o.value)}
               </View>
-            </View>
+            ) : (
+              <View className={cn("rounded-[16px] border-2 p-0.5", on ? "border-primary" : "border-transparent")}>
+                <View className={cn("overflow-hidden rounded-surface border border-border", pictureClass)}>
+                  {renderPicture(o.value)}
+                </View>
+              </View>
+            )}
             <View className="flex-row items-center justify-center gap-1.5">
-              <Text className={on ? undefined : "text-muted-foreground"}>{o.label}</Text>
+              <Text className={cn("shrink text-center", on ? "font-medium" : "text-muted-foreground")}>{o.label}</Text>
               {on ? <Icon as={Check} size={14} /> : null}
             </View>
           </RadioGroupPrimitive.Item>
