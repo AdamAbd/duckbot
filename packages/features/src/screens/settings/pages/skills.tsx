@@ -709,7 +709,7 @@ export function SkillPage({
       title: "Publisher",
       value: skill.source === "upload" ? (maker(skill.repo) ?? "You") : skill.repo.split("/")[0],
     },
-    { id: "source", title: "Source", value: sourceValue(sourceAddress(skill)) },
+    { id: "source", title: "Source", value: skillSource(skill) },
     ...(skill.source === "upload" ? [] : [{ id: "ref", title: "Branch or tag", value: sourceValue(refText(skill)) }]),
     {
       id: "version",
@@ -1114,6 +1114,18 @@ const sourceValue = (value: string) =>
       {value}
     </Text>
   );
+
+function skillSource(skill: Skill) {
+  const label = sourceAddress(skill);
+  if ((PLATFORM as string) === "native" || skill.source !== "github") return sourceValue(label);
+  const parts = [...skill.repo.split("/"), "tree", skill.commitSha, ...skill.path.split("/")];
+  const path = parts.filter(Boolean).map(encodeURIComponent).join("/");
+  return (
+    <a href={`https://github.com/${path}`} target="_blank" rel="noreferrer" className="min-w-0 wrap-anywhere underline">
+      {label}
+    </a>
+  );
+}
 
 const sourceAddress = ({ source, repo, path }: Pick<Skill, "source" | "repo" | "path">) =>
   source === "upload"
