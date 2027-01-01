@@ -1,15 +1,6 @@
 import { useModelCatalog } from "@duckbot/data";
 import { type AdvancedSlot, type ModelCatalog, type ModelRef, type ModelSlots, shownSlots } from "@duckbot/domain";
-import {
-  Box,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  Icon,
-  PLATFORM,
-  Text,
-  useIsMobile,
-} from "@duckbot/ui";
+import { Box, Collapsible, CollapsibleContent, CollapsibleTrigger, Icon, Text, useIsMobile } from "@duckbot/ui";
 import {
   ChevronDown,
   ChevronUp,
@@ -125,7 +116,7 @@ function AdvancedRow({
         phone={phone}
         align="end"
         advanced
-        className={`w-full flex-row gap-3 rounded-none border-0 shadow-none focus-visible:ring-inset ${stacked && (PLATFORM as string) === "web" ? "items-start p-3.5" : phone ? "px-4 py-3" : "items-center px-4 py-3"}`}
+        className={`w-full flex-row gap-3 rounded-none border-0 shadow-none focus-visible:ring-inset ${stacked || phone ? "items-start p-3.5" : "items-center px-4 py-3"}`}
         open={slot === id}
         onOpenChange={(next) => onSlot(next ? id : null)}
         picker={picker}
@@ -170,8 +161,11 @@ export function AdvancedModels({ open, onOpenChange, slot, onSlot, ...picker }: 
                   className={phone ? "mt-2 flex flex-row items-center gap-2" : "flex w-48 flex-row items-center gap-2"}
                 >
                   {model ? <Logo app={MODEL_LOGOS[model.vendor] ?? null} name={vendorLabel(model.vendor)} /> : null}
-                  <Box className="flex min-w-0 flex-col">
-                    <Text as="span" className="min-w-0 truncate text-left text-sm font-medium">
+                  <Box className={phone ? "flex min-w-0 flex-1 flex-row items-center gap-2" : "flex min-w-0 flex-col"}>
+                    <Text
+                      as="span"
+                      className={`min-w-0 truncate text-left text-sm font-medium ${phone ? "flex-1" : ""}`}
+                    >
                       {model ? modelLabel(model.model) : "None"}
                     </Text>
                     {id === "speech" && saved ? <VoiceName choice={saved} /> : null}

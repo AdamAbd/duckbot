@@ -25,10 +25,10 @@ export function AppLogo({ app, size = 16, label, className }: AppLogoProps) {
         <Text className="text-xs">{logoLetter(app)}</Text>
       ) : app.startsWith("app-") ? (
         <Image source={{ uri: src }} onError={failed} style={{ width: size, height: size }} />
-      ) : app === "openai" || app === "codex" ? (
+      ) : app === "openai" || app === "codex" || app === "vercel" ? (
         <ThemedLogo
           className="text-foreground"
-          xml={svgXml(src).replace(app === "codex" ? 'fill="#111111"' : 'fill="black"', 'fill="currentColor"')}
+          xml={svgXml(src).replace(/fill="(?:black|#111111|#000000)"/, 'fill="currentColor"')}
           width={size}
           height={size}
           onError={failed}

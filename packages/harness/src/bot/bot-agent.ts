@@ -5190,7 +5190,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         ]);
         if (!voice) throw codedError("conflict", "Select a voice in Settings first.");
         // Redact first: the text without Markdown can have a different form.
-        const { text, cut } = speechText(redactLikelySecrets(redactSecrets(markdown, this.vaultValues)));
+        const { text, cut } = speechText(redactLikelySecrets(redactSecrets(markdown, this.vaultValues)), model.ref);
         if (!text) throw codedError("bad_request", "This reply has no text to read.");
         check();
         const result = await speak(model.ref, model.endpoint, model.access, text, voice, signal).catch(

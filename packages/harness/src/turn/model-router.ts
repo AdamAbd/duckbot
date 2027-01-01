@@ -167,6 +167,18 @@ export function resolveAdvancedEndpoint(
     const base = endpoint.baseURL.replace(/\/v1$/, "");
     return { ...endpoint, baseURL: `${base}/run/${endpoint.model}` };
   }
+  if (ref.vendor === "vercel-ai-gateway" && (slot === "speech" || slot === "transcription")) {
+    const base = endpoint.baseURL.replace(/\/v1$/, "");
+    return {
+      ...endpoint,
+      baseURL: `${base}/v4/ai/${slot}-model`,
+      headers: {
+        "ai-model-id": ref.model,
+        "ai-gateway-protocol-version": "0.0.1",
+        [`ai-${slot}-model-specification-version`]: "4",
+      },
+    };
+  }
   return { ...endpoint, model: ref.model };
 }
 

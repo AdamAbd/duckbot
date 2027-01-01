@@ -784,6 +784,15 @@ describe("Speak to type (#213)", () => {
     expect(logs()).not.toContain(WORDS);
   });
 
+  it("returns the Vercel Gateway transcript and counts the call", async () => {
+    const transcription = { model: { vendor: "vercel-ai-gateway", model: "openai/gpt-transcribe" } };
+    const { write, usage } = start(() => Response.json({ text: ` ${WORDS} ` }), transcription);
+    expect(await write()).toEqual({ text: WORDS });
+    expect(await usage()).toEqual([["vercel-ai-gateway", 0]]);
+    expect(logs()).not.toContain(KEY);
+    expect(logs()).not.toContain(WORDS);
+  });
+
   it("sends the recording to the vendor, returns the words, and counts the call for the Bot", async () => {
     const { write, requests, usage } = start(words);
     expect(await write()).toEqual({ text: WORDS });
