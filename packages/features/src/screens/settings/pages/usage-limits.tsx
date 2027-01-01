@@ -97,6 +97,15 @@ function useUsageClock(snapshots: readonly CodingAgentUsageSnapshot[], timeZone:
   return now;
 }
 
+/** M1 shows the smallest current allowance. An expired check has no number. */
+export function useRemainingLimit(snapshots: readonly CodingAgentUsageSnapshot[]) {
+  const now = useUsageClock(snapshots, "UTC");
+  const left = snapshots
+    .flatMap((snapshot) => limitsOf(snapshot, now))
+    .flatMap(({ state }) => (state.kind === "left" ? [state.left] : []));
+  return left.length ? { value: `${Math.min(...left)}% left` } : {};
+}
+
 /** `Claude Code or Codex` */
 const agentNames = (snapshots: readonly CodingAgentUsageSnapshot[]) =>
   [...new Set(snapshots.map((s) => CODING_AGENT_LABELS[s.agent]))].join(" or ");

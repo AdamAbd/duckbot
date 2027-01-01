@@ -5,6 +5,10 @@ import {
   appsOfUser,
   entryProvider,
   isAdvancedSlot,
+  notificationChoice,
+  type ModelSlots,
+  type NotificationSettings,
+  type UsageView,
   type ComputersView,
   type ModelVendor,
   type SecretMetadata,
@@ -23,10 +27,11 @@ import {
   SlidersHorizontal,
   UserRound,
 } from "lucide-react";
-import { useIsMobile } from "@duckbot/ui";
+import { NOTIFICATION_OPTIONS, useIsMobile } from "@duckbot/ui";
 import { parseSkillLink } from "./skill-link";
 import { PairDesktop } from "../computer";
-import { providerProblem, vendorLabel } from "./catalog";
+import { useRemainingLimit } from "./pages/usage-limits";
+import { modelLabel, providerProblem, vendorLabel } from "./catalog";
 import { AccountPage } from "./pages/account";
 import { AddProviderPage } from "./pages/add-provider";
 import { AgentsPage } from "./pages/agents";
@@ -78,12 +83,33 @@ function useAppsStatus() {
   };
 }
 
+function useNotificationsStatus() {
+  const saved = useCached<NotificationSettings>(queryKeys.notificationSettings);
+  const option = saved && NOTIFICATION_OPTIONS.find((o) => o.value === notificationChoice(saved));
+  return option ? { value: option.label } : {};
+}
+
+function useBotsStatus() {
+  const bots = useCached<readonly unknown[]>(queryKeys.bots);
+  return bots?.length ? { value: String(bots.length) } : {};
+}
+
+function useUsageStatus() {
+  const usage = useCached<UsageView>(queryKeys.usage(7));
+  return useRemainingLimit(usage?.codingAgents.snapshots ?? []);
+}
+
 function useModelsStatus() {
+  const main = useCached<ModelSlots>(queryKeys.modelSlots)?.main?.model.model;
   const vendors = useVendors().data ?? [];
   const missing = vendors.filter((v) => !v.hasKey).length;
   const broken = vendors.filter((v) => providerProblem(v)).length;
   if (missing) return { attention: count(missing, "key missing", "keys missing") };
-  return broken ? { attention: count(broken, "provider to fix", "providers to fix") } : {};
+  return broken
+    ? { attention: count(broken, "provider to fix", "providers to fix") }
+    : main
+      ? { value: modelLabel(main) }
+      : {};
 }
 
 function useSkillsStatus() {
@@ -275,6 +301,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
   },
   {
     id: "notifications",
+    useStatus: useNotificationsStatus,
     group: "You",
     label: "Notifications",
     description: "What Duck Bot tells you about, and on which device.",
@@ -294,6 +321,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
   },
   {
     id: "usage",
+    useStatus: useUsageStatus,
     group: "You",
     label: "Usage",
     description: "What your Bots used and what your coding agents have left.",
@@ -321,6 +349,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
   },
   {
     id: "bots",
+    useStatus: useBotsStatus,
     group: "Bots",
     label: "Bots",
     icon: Bot,
