@@ -251,6 +251,7 @@ export const apps = [
 ["adrapid","Adrapid","app-adrapid"],
 ["adroll","AdRoll","app-adroll"]
 ] as const;
+export const chunkSize = 16;
 export const loads = [
 () => import("./apps-0.gen"),
 () => import("./apps-1.gen"),

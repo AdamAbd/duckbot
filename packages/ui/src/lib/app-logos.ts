@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apps, loads } from "../assets/apps.gen";
+import { apps, chunkSize, loads } from "../assets/apps.gen";
 import { LOGO_SRC } from "../assets/logos.gen";
 import type { AppLogoName } from "./types";
 
@@ -7,7 +7,7 @@ const byToolkit = new Map<string, AppLogoName>();
 const byLogo = new Map<string, { name: string; chunk: number }>();
 for (const [index, [toolkit, name, logo]] of apps.entries()) {
   byToolkit.set(toolkit, logo);
-  byLogo.set(logo, { name, chunk: Math.floor(index / 16) });
+  byLogo.set(logo, { name, chunk: Math.floor(index / chunkSize) });
 }
 
 export function appLogo(toolkit: string) {
@@ -45,6 +45,7 @@ export function useLogo(app: AppLogoName) {
     };
   }, [app, svg]);
   return {
+    catalog: byLogo.has(app),
     src: loaded?.app === app ? loaded.src : svg,
     failed: () => setLoaded({ app }),
   };

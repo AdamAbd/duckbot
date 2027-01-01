@@ -214,6 +214,14 @@ it("keeps the App logo inside the mention and submits the same text", async () =
   act(() => void fireEvent.keyDown(c.dom, { key: "Enter" }));
   expect(c.dom.querySelector(".db-mention img")?.getAttribute("src")).toMatch(/^data:image/);
   expect(c.markdown().trim()).toBe("Ask @Google Calendar");
+  const copied = c.editor.getHTML();
+  act(() => void c.editor.commands.setContent(copied));
+  expect(c.dom.querySelectorAll(".db-mention img")).toHaveLength(1);
+  act(() => void fireEvent.keyDown(c.dom, { key: "Enter" }));
+  expect(c.onSubmit).toHaveBeenCalledWith({
+    markdown: "Ask @Google Calendar",
+    mentions: [{ trigger: "@", id: "googlecalendar", label: "Google Calendar" }],
+  });
 });
 
 it("decorates an App in a restored draft or Edit without changing Markdown", async () => {

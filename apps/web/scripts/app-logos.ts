@@ -3,6 +3,7 @@ import type { CatalogApp } from "@duckbot/domain";
 import sharp from "sharp";
 
 const assets = new URL("../../../packages/ui/src/assets/", import.meta.url);
+const chunkSize = 16;
 const source = "https://logos.composio.dev/api/";
 
 async function download(toolkit: string) {
@@ -43,7 +44,7 @@ export async function updateLogos(apps: readonly CatalogApp[], day: string, read
     if (!/^[a-z0-9_]+$/.test(toolkit)) throw new Error("Invalid App ID");
     let logo = figma.get(toolkit);
     if (!logo) {
-      const index = rows.length >> 4;
+      const index = Math.floor(rows.length / chunkSize);
       const chunk = (chunks[index] ??= {});
       logo = "app-" + toolkit;
       try {
@@ -64,6 +65,6 @@ export async function updateLogos(apps: readonly CatalogApp[], day: string, read
   writeFileSync(
     new URL("apps.gen.ts", assets),
     header +
-      `export const apps = [\n${rows.join(",\n")}\n] as const;\nexport const loads = [\n${loads.join(",\n")}\n];\n`,
+      `export const apps = [\n${rows.join(",\n")}\n] as const;\nexport const chunkSize = ${chunkSize};\nexport const loads = [\n${loads.join(",\n")}\n];\n`,
   );
 }

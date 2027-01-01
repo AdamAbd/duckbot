@@ -3,7 +3,7 @@ import { cn } from "../../lib/cn";
 import type { AppLogoProps } from "./app-logo.types";
 
 export function AppLogo({ app, size = 16, label, className }: AppLogoProps) {
-  const { src, failed } = useLogo(app);
+  const { src, failed, catalog } = useLogo(app);
   const style = { width: size, height: size };
   if (!src)
     return (
@@ -12,7 +12,7 @@ export function AppLogo({ app, size = 16, label, className }: AppLogoProps) {
         role={label ? "img" : undefined}
         aria-label={label}
         aria-hidden={!label}
-        className={cn("inline-grid shrink-0 place-items-center text-xs select-none", className)}
+        className={cn("shrink-0 place-items-center text-xs select-none", className, "inline-grid")}
         style={style}
       >
         {logoLetter(app)}
@@ -28,7 +28,12 @@ export function AppLogo({ app, size = 16, label, className }: AppLogoProps) {
       alt={label ?? ""}
       aria-hidden={label ? undefined : true}
       draggable={false}
-      className={cn("shrink-0 select-none", "rounded-sm bg-white", className)}
+      className={cn(
+        "shrink-0 select-none",
+        catalog && "rounded-sm bg-white",
+        ["github", "openai", "codex", "anthropic", "elevenlabs", "vercel"].includes(app) && "dark:invert",
+        className,
+      )}
       style={style}
     />
   );
