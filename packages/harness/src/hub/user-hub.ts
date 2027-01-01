@@ -1,9 +1,12 @@
+import { BackgroundRetry } from "../background-retry";
 import { agentStub } from "../rpc";
 import { failEvent, guardEvents } from "../observability/events";
 import { measureService } from "../observability/health";
 import { blocksComputerRun, screenStep, type ScreenState } from "../computer/screen";
 import { createHash } from "node:crypto";
 import {
+  DAY_MS,
+  HOUR_MS,
   AddMcpServerInput,
   ConnectMcpAppInput,
   canonicalJson,
@@ -471,7 +474,14 @@ export class UserHub extends Agent<HarnessEnv> {
       .recover()
       .catch((error: unknown) => logEvent("warn", "account.stop_recover_failed", errorFields(error)));
     // A restart can come after an answer is saved, and before the Bot gets it.
-    for (const id of this.untoldAnswers()) void this.tellBot(id);
+    const pending = this.untoldAnswers();
+    if (pending.length)
+      void this.listSchedules()
+        .then(async (alarms) => {
+          for (const id of pending)
+            if (!(await this.secretRetry(id).recover(alarms, "requestId", id))) void this.tellBot(id);
+        })
+        .catch(() => logEvent("warn", "vault.answer_retry_failed"));
   }
 
   // ------------------------------------------------------- Account picture (M41)
@@ -498,19 +508,25 @@ export class UserHub extends Agent<HarnessEnv> {
       .bind(this.userId, account, computerId)
       .first();
     if (!owned) return false;
-    await this.attemptComputerRemoval({ account, computerId }, "request");
+    await this.oneAtATime("remove:" + computerId, () =>
+      this.attemptComputerRemoval({ account, computerId }, "request"),
+    );
     return true;
   }
 
   /** Never rename. Stored alarms use this name. */
   async continueComputerRemoval(job: ComputerRemoval): Promise<void> {
-    await this.attemptComputerRemoval(job, "alarm");
+    await this.oneAtATime("remove:" + job.computerId, () => this.attemptComputerRemoval(job, "alarm"));
   }
 
   private async attemptComputerRemoval(job: ComputerRemoval, source: "request" | "alarm"): Promise<void> {
     const { env, userId, stub } = this;
     // Save the next attempt before unlinking. After this point an SDK retry would create a second alarm.
-    const retry = await this.schedule(15, "continueComputerRemoval", job);
+    const retry = new BackgroundRetry(this.ctx.storage, "continueComputerRemoval", job.computerId, (id) =>
+      this.cancelSchedule(id),
+    );
+    if (source === "request" && retry.pending) await retry.finish();
+    await retry.next((seconds) => this.schedule(seconds, "continueComputerRemoval", job));
     let unlinked = false;
     try {
       // A retry can find a new link. Only the original ID can lose access or have its Runs stopped.
@@ -525,10 +541,10 @@ export class UserHub extends Agent<HarnessEnv> {
           await bot.removeComputer(job.computerId);
         }),
       );
-      await this.cancelSchedule(retry.id);
+      await retry.finish();
     } catch (error) {
+      retry.failed();
       if (source === "request" && !unlinked) throw error;
-      logEvent("warn", "computer.removal_pending", { userId, ...errorFields(error) });
     }
   }
 
@@ -902,6 +918,68 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private deleteSetting(key: string): void {
     this.db.delete(schema.settings).where(eq(schema.settings.key, key)).run();
+  }
+
+  /** Start a full grace period on the first check of an account from an earlier version. */
+  async backgroundActive(botId: string): Promise<boolean> {
+    const now = Date.now();
+    const visit = this.getSetting<number>("lastUserActivity");
+    const last = visit ?? this.getSetting<number>("firstBackgroundCheck") ?? now;
+    if (visit === null && last === now) this.putSetting("firstBackgroundCheck", last);
+    if (now - last < 29 * DAY_MS) return true;
+    if (this.getSetting<number>("inactivityNotice") !== last) {
+      await this.putDeskItemImpl({
+        botId,
+        type: "routine",
+        state: "resolved",
+        notify: false,
+        refId: `inactivity_${last}`,
+        title: "Heartbeat and Dreaming pause while you're away",
+        body: "They stop after 30 days without a visit and start again when you return.",
+        meta: { source: "Heartbeat" },
+      });
+      this.putSetting("inactivityNotice", last);
+    }
+    // Another Surface can start its own hour just before the Hub hour ends.
+    const protectedUntil = Math.max(
+      visit === null ? last : visit + HOUR_MS,
+      this.getSetting<number>("activityQuietUntil") ?? 0,
+    );
+    if (now - protectedUntil < 30 * DAY_MS || this.getSetting<number>("lastUserActivity") !== visit) return true;
+    const stopped = this.getSetting<string[]>("inactiveBots") ?? [];
+    if (!stopped.includes(botId)) this.putSetting("inactiveBots", [...stopped, botId]);
+    return false;
+  }
+
+  /** Only a User action can restart the two alarms. A failed delivery stays pending. */
+  async userActivity(sender?: "hourly"): Promise<void> {
+    const now = Date.now();
+    const last = this.getSetting<number>("lastUserActivity");
+    if (last === null || now - last > HOUR_MS) this.putSetting("lastUserActivity", now);
+    else if (sender === "hourly" && last < now) {
+      // Only an overlapping sender that suppresses its own next hour needs this extension.
+      // A direct HTTP action never extends that window.
+      this.putSetting("activityQuietUntil", now + HOUR_MS);
+    }
+    const stopped = this.getSetting<string[]>("inactiveBots") ?? [];
+    if (!stopped.length) return;
+    await this.oneAtATime("resumeBackground", async () => {
+      const pending = this.getSetting<string[]>("inactiveBots") ?? [];
+      for (const id of pending) {
+        if (!this.deletions.has(id)) {
+          try {
+            const bot = await this.stub<BotAgent>(this.env.BotAgent, botAgentName(this.userId, id));
+            await bot.resumeBackground();
+          } catch {
+            continue;
+          }
+        }
+        this.putSetting(
+          "inactiveBots",
+          (this.getSetting<string[]>("inactiveBots") ?? []).filter((bot) => bot !== id),
+        );
+      }
+    });
   }
 
   async setTimezone(timezone: string, resetRing = false): Promise<void> {
@@ -1610,28 +1688,31 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.getSetting<string[]>(UNTOLD_ANSWERS_KEY) ?? [];
   }
 
-  /** Never throws: the answer is saved. An alarm tries again when the Bot does not answer. */
-  private async tellBot(requestId: string): Promise<void> {
-    try {
-      await this.retrySecretAnswer({ requestId });
-    } catch (error) {
-      logEvent("warn", "vault.answer_report_failed", { userId: this.userId, ...errorFields(error) });
-      await this.schedule(30, "retrySecretAnswer", { requestId }).catch((e: unknown) =>
-        logEvent("error", "vault.answer_retry_failed", { userId: this.userId, ...errorFields(e) }),
-      );
-    }
+  private secretRetry(id: string) {
+    return new BackgroundRetry(this.ctx.storage, "retrySecretAnswer", id, (alarm) => this.cancelSchedule(alarm));
   }
 
-  /** Scheduled when the Bot did not get an answer. Never rename: stored alarms use this name. */
-  async retrySecretAnswer(payload: { requestId: string }): Promise<void> {
-    const request = await this.getSecretRequest(payload.requestId);
-    if (request?.status === "pending") return;
-    // No request: its Bot is deleted.
-    if (request) await this.reportSecretAnswer(request, request.status);
+  private async tellBot(requestId: string): Promise<void> {
+    await this.retrySecretAnswer({ requestId }).catch(() => logEvent("error", "vault.answer_retry_failed"));
+  }
+
+  /** Never rename. A stored alarm only reports the saved answer. */
+  async retrySecretAnswer({ requestId }: { requestId: string }): Promise<void> {
+    const retry = this.secretRetry(requestId);
+    if (!this.untoldAnswers().includes(requestId)) return;
+    try {
+      const request = await this.getSecretRequest(requestId);
+      if (request && request.status !== "pending") await this.reportSecretAnswer(request, request.status);
+    } catch {
+      await retry.next((seconds) => this.schedule(seconds, "retrySecretAnswer", { requestId }));
+      retry.failed();
+      return;
+    }
     this.putSetting(
       UNTOLD_ANSWERS_KEY,
-      this.untoldAnswers().filter((id) => id !== payload.requestId),
+      this.untoldAnswers().filter((id) => id !== requestId),
     );
+    await retry.finish();
   }
 
   /**

@@ -168,6 +168,7 @@ async function openChat(kind: "mobile" | "web" | "desktop" = "web", showTasks = 
   });
   const methods = fakeClient({
     me: async () => ({ user: USER, bots: [BOT] }),
+    userActivity: async () => ({ ok: true }),
     listBots: async () => [BOT],
     listTasks: async () => server.tasks,
     listGroups: async () => [],

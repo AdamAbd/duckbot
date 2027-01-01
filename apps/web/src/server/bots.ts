@@ -78,6 +78,15 @@ export function botStub(userId: string, botId: string) {
   return agentStub(env.BotAgent as unknown as DurableObjectNamespace<BotAgent>, botAgentName(userId, botId));
 }
 
+/** A missed activity signal must never cause a second message or Approval answer. */
+export async function recordUserActivity(userId: string): Promise<void> {
+  try {
+    await (await hubStub(userId)).userActivity();
+  } catch {
+    // The next User action can resume the alarms.
+  }
+}
+
 export function hubStub(userId: string) {
   return agentStub(env.UserHub as unknown as DurableObjectNamespace<UserHub>, userHubName(userId));
 }

@@ -895,3 +895,49 @@ it("accepts a path alone only on a legacy Computer and allows a reset after fold
     sandboxFolderIds: {},
   });
 });
+
+it.each([60, 26 * 3600])(
+  "retries removal for %i seconds with one alarm, immediate unlink and one late error",
+  async (duration) => {
+    const t = await world();
+    t.d1.exec(`INSERT INTO bots (id,user_id,slug,name,role) VALUES ('bot_1','user_1','one','One','chief-of-staff');
+ INSERT INTO computers (id,user_id,provider,external_id,name,status,created_at)
+ VALUES ('cmp_old','user_1','instabox','m_1','box','running',1)`);
+    const job = { account: "PRIMARY", computerId: "cmp_old" };
+    let elapsed = 0;
+    const alarms = new Map<string, number>();
+    const start = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => start + elapsed * 1000);
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    Object.assign(t.hub, {
+      schedule: async (delay: number) => {
+        const id = crypto.randomUUID();
+        alarms.set(id, delay);
+        return { id };
+      },
+      cancelSchedule: async (id: string) => alarms.delete(id),
+    });
+    const attempts: number[] = [];
+    vi.spyOn(t.bot, "removeComputer").mockImplementation(async () => {
+      attempts.push(elapsed);
+      if (elapsed < duration) throw new Error("secret-canary");
+    });
+    // A stored callback from the old version has only these two fields.
+    await t.hub.continueComputerRemoval(job);
+    expect(t.d1.prepare("SELECT id FROM computers").all()).toEqual([]);
+    while (alarms.size && attempts.length <= 40) {
+      expect(alarms.size).toBe(1);
+      const [id, delay] = [...alarms.entries()][0]!;
+      alarms.delete(id);
+      elapsed += delay;
+      await t.hub.continueComputerRemoval(job);
+    }
+    expect(attempts.slice(0, 4)).toEqual([0, 15, 45, 105]);
+    expect(alarms.size).toBe(0);
+    if (duration === 60) expect(attempts).toHaveLength(4);
+    else expect(attempts.filter((a) => a < 86400)).toHaveLength(31);
+    const errors = vi.mocked(console.error).mock.calls;
+    expect(errors).toHaveLength(duration === 60 ? 0 : 1);
+    expect(JSON.stringify(errors)).not.toContain("secret-canary");
+  },
+);

@@ -291,6 +291,7 @@ export class MemoryStore {
 
   logActivity(input: {
     kind: ActivityKind;
+    heartbeatOutcome?: "silent" | "failed";
     summary: string;
     detail?: string;
     timezone: string;
@@ -299,7 +300,9 @@ export class MemoryStore {
   }): ActivityLogEntry {
     const now = this.nowMs();
     const row = {
-      id: `act_${input.approvalId ?? crypto.randomUUID()}`,
+      id: input.heartbeatOutcome
+        ? `act_heartbeat_${input.heartbeatOutcome}_${crypto.randomUUID()}`
+        : `act_${input.approvalId ?? crypto.randomUUID()}`,
       day: localDayKey(now, input.timezone),
       kind: input.kind,
       summary: this.clean(input.summary).slice(0, 2000) || "Activity",
@@ -356,6 +359,13 @@ export class MemoryStore {
       start = startOfDay(day, timezone);
     }
     return days;
+  }
+
+  /** Like Approval IDs, the prefix records the outcome without changing the public Activity Log. */
+  dreamingActivity(sinceMs: number): ActivityLogEntry[] {
+    return this.activitySince(sinceMs).filter(
+      (entry) => entry.kind !== "dreaming" && !(entry.kind === "heartbeat" && entry.id.startsWith("act_heartbeat_")),
+    );
   }
 
   activitySince(sinceMs: number): ActivityLogEntry[] {

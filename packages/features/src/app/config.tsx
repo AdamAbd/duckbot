@@ -16,6 +16,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, type ReactN
 import { useSettingsOpen } from "../navigation";
 import { forgetKeptTimeZone, useDeviceTimeZone } from "./device-zone";
 import { keepSwitch, lastSwitch, syncBrowser, syncDesktop } from "./device-switch";
+import { reportUserActivity } from "./user-activity";
 import { useOnAppFocus } from "./focus";
 import {
   NO_USER_TEXT,
@@ -128,6 +129,11 @@ function DeviceSync({ storage }: { storage: UiStorage }) {
   const { kind, push, thisDevice } = usePlatform();
   const { register, disable } = usePushDevice();
   const userId = useMe().data?.user.id;
+  const opened = useCallback(() => {
+    if (userId) void reportUserActivity(api, userId);
+  }, [api, userId]);
+  useEffect(opened, [opened]);
+  useOnAppFocus(opened);
   useEffect(() => {
     if (!userId) return;
     // The next start tries again. An older server does not have the route. The mobile app has its own `PushBridge`.

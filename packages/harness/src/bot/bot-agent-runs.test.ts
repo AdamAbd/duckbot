@@ -82,6 +82,9 @@ vi.mock("agents", () => ({
     async schedule() {
       return { id: "sch_1" };
     }
+    async listSchedules() {
+      return [];
+    }
     async getSchedules() {
       return [];
     }
@@ -165,6 +168,8 @@ function setup() {
     },
     appsConfigured: async () => apps.size > 0,
     listApps: async () => [...apps].map(([toolkit, status]) => ({ toolkit, name: toolkit, status })),
+    backgroundActive: async () => true,
+    userActivity: async () => undefined,
     getTimezone: async () => user.timezone,
     assertChatModels: async (next: { main?: { model: { model: string } } }) => {
       if (next.main?.model.model === "paint") throw new Error("[conflict] paint is not a chat model.");
@@ -1708,6 +1713,28 @@ describe("A message that the Surface sends again (#53)", () => {
       .all()
       .filter((m) => m.role === "user");
 
+  it("reports chat once per hour after success and retries after failure", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const clock = fakeClock("2027-01-01T00:00:00Z");
+    Object.assign(bot, { clock });
+    const call = vi.spyOn(t.hub, "userActivity").mockRejectedValueOnce(new Error("offline"));
+    const post = () => bot.onMessage(connect("c1").connection, frame("run_1", "Hello"));
+    await post();
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    await post();
+    await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(2));
+    clock.advance(3599999);
+    await post();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(call).toHaveBeenCalledTimes(2);
+    clock.advance(2);
+    await post();
+    await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(3));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(call).toHaveBeenCalledTimes(3);
+  });
+
   it("saves it one time, starts one Turn, and confirms it to the new connection", async () => {
     const t = setup();
     const bot = t.boot();
@@ -3161,12 +3188,15 @@ describe("Each Approval on Desk (#55)", () => {
     const t = setup();
     const bot = t.boot();
     const schedule = vi.spyOn(bot, "schedule");
+    vi.spyOn(Math, "random").mockReturnValue(0);
     t.outside.fails = true;
     await bot.updatePolicy({ preset: "ask-for-changes" });
     send(bot, "run_1", "main", "/send bob@example.com hi");
     const { id: approvalId } = await waitingApproval(bot);
     await vi.waitFor(() => expect(schedule).toHaveBeenCalledWith(30, "syncApprovalOnDesk", { approvalId }));
     expect(t.turn("run_1")?.status).toBe("waiting");
+    await bot.syncApprovalOnDesk({ approvalId });
+    expect(schedule).toHaveBeenCalledWith(60, "syncApprovalOnDesk", { approvalId });
     t.outside.fails = false;
     await bot.syncApprovalOnDesk({ approvalId });
     expect(t.desk).toMatchObject([{ refId: approvalId, state: "open" }]);
