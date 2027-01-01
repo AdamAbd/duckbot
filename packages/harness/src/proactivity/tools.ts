@@ -171,8 +171,15 @@ export function proactivityTools(
       throw new Error("[conflict] The Trigger changed after the User saw it. Nothing changed. Ask again.");
     }
   };
-  const setTrigger = (triggerId: string, status: "active" | "paused", account?: string | null) => {
-    const t = engine.setTriggerStatus(triggerId, status, account ?? undefined);
+  const setTrigger = async (input: TriggerCall, status: "active" | "paused") => {
+    const t = await engine.setTriggerStatus(
+      input.triggerId,
+      status,
+      status === "active" ? (input.account ?? undefined) : undefined,
+      () => {
+        if (status === "active" || background || input.trigger) assertSeenTrigger(input);
+      },
+    );
     return { id: t.id, title: t.title, status: t.status };
   };
   /** The App and the account of a new or resumed Trigger. */
@@ -316,7 +323,7 @@ export function proactivityTools(
       label: () => "Adding a trigger",
       summary: (input: z.infer<typeof CreateTrigger>) => `Add a Trigger: ${input.title}`,
       execute: async (input: z.infer<typeof CreateTrigger>) => {
-        const t = engine.createTrigger(input);
+        const t = await engine.createTrigger(input);
         return { id: t.id, title: t.title, status: t.status };
       },
     },
@@ -333,8 +340,7 @@ export function proactivityTools(
       summary: (input: TriggerCall) => `Pause a Trigger: ${triggerTitle(input)}`,
       execute: async (input: TriggerCall) => {
         // In chat, a pause can run with no question: then there are no values to compare.
-        if (background || input.trigger) assertSeenTrigger(input);
-        return setTrigger(input.triggerId, "paused");
+        return setTrigger(input, "paused");
       },
     },
     {
@@ -362,14 +368,13 @@ export function proactivityTools(
       label: () => "Resuming a trigger",
       summary: (input: TriggerCall) => `Resume a Trigger: ${triggerTitle(input)}`,
       execute: async (input: TriggerCall) => {
-        assertSeenTrigger(input);
-        return setTrigger(input.triggerId, "active", input.account);
+        return setTrigger(input, "active");
       },
     },
     {
       name: "mark_reported",
       description:
-        "Record findings you reported to the User, so later Runs never repeat them. Use check_reported before reporting.",
+        "Record findings you reported to the User, so Runs can skip them for 90 days. Use check_reported before reporting.",
       source: "builtin",
       inputSchema: Reported,
       actionClass: "read",
