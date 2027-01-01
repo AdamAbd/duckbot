@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { ApiClientProvider, PlatformProvider, createBrowserPlatform, type ApiClient } from "@duckbot/data";
+import { localDayKey } from "@duckbot/domain";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -128,7 +129,7 @@ const approval = (runId: string) => ({
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 });
 
-const ringDay = () => new Intl.DateTimeFormat("sv-SE", { timeZone: USER.timezone }).format(new Date());
+const ringDay = () => localDayKey(Date.now(), USER.timezone);
 
 async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
   const server = {

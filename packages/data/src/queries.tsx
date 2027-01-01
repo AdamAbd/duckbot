@@ -238,7 +238,6 @@ export function useMe(fresh = false) {
     retry: false,
     // Without a network, the start fails at once and does not load forever.
     networkMode: "always",
-    refetchOnReconnect: true,
   });
 }
 

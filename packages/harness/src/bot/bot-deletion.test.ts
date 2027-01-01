@@ -943,8 +943,13 @@ it("the Usage Ring reads five Bots only for the first backfill and keeps today's
     lookups.mockClear();
     expect(await w.hub().ringRuns()).toEqual([]);
     expect(wakes()).toBe(0);
-    await w.hub().setTimezone("UTC");
+    await w.hub().setTimezone("UTC", true);
+    for (const id of ids.filter((id) => id !== VICTIM)) {
+      await w.object("BotAgent", botAgentName("user_1", id)).onTimezoneChanged("Asia/Jakarta", "UTC");
+    }
+    lookups.mockClear();
     expect(await w.hub().ringRuns()).toHaveLength(4);
+    expect(wakes()).toBe(0);
   } finally {
     vi.useRealTimers();
   }
