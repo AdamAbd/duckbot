@@ -6,5 +6,6 @@
 /* Scan shared packages for static class names (native files only matter at runtime). */
 @source "../../../packages/ui/src/**/*.native.tsx";
 @source "../../../packages/ui/src/lib/rn*.tsx";
+@source "../../../packages/ui/src/components/computer/computer-label.types.ts";
 @source "./";
 @source "../../../packages/features/src";

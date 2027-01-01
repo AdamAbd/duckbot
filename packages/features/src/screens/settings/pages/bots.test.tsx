@@ -17,7 +17,7 @@ const writer = {
   role: "specialist",
   description: "Check my drafts.",
 };
-function open(path: string, methods: Parameters<typeof fakeClient>[0] = {}) {
+function open(path: string, methods: Parameters<typeof fakeClient>[0] = {}, kind: "web" | "mobile" = "web") {
   const href = { current: "" };
   const client = fakeClient({
     listBots: async () => [BOT, writer],
@@ -38,13 +38,31 @@ function open(path: string, methods: Parameters<typeof fakeClient>[0] = {}) {
   });
   render(
     <Providers client={client}>
-      <MemoryNavigation initial={path} hrefRef={href}>
-        <SettingsHost />
-      </MemoryNavigation>
+      <PlatformProvider platform={{ ...createBrowserPlatform(), kind }}>
+        <MemoryNavigation initial={path} hrefRef={href}>
+          <SettingsHost />
+        </MemoryNavigation>
+      </PlatformProvider>
     </Providers>,
   );
   return href;
 }
+
+it("uses the same 36 px picture for each phone row and a round search field", async () => {
+  open(
+    "/desk?settings=bots",
+    {
+      listBots: async () => [BOT, { ...writer, isCopy: true, makerName: "Sam Rivera" }],
+      copyUpdate: async () => null,
+    },
+    "mobile",
+  );
+  await screen.findByText("Made by Sam Rivera");
+  expect(document.querySelectorAll('[data-slot="duck-avatar"][width="36"]')).toHaveLength(2);
+  const search = screen.getByRole("searchbox", { name: /^Search (your )?Bots$/ }).closest('[data-slot="input-group"]');
+  expect(search?.classList.contains("rounded-full")).toBe(true);
+  expect(search?.classList.contains("bg-track")).toBe(true);
+});
 
 it("opens Your Bots first and searches by name", async () => {
   open("/desk?settings=bots");
@@ -144,7 +162,7 @@ it("keeps one Bot search and creation button in a narrow window", async () => {
   }
 });
 
-it("Cancel while checking does not create a link", async () => {
+it.each(["web", "mobile"] as const)("Cancel while checking on %s does not create a link", async (kind) => {
   let finish!: () => void;
   const changeShare = vi.fn(
     () =>
@@ -152,7 +170,7 @@ it("Cancel while checking does not create a link", async () => {
         finish = () => resolve({ action: "check", revision: "ok", issues: [] });
       }),
   );
-  open("/desk?settings=bots&bot=writer", { changeShare, getShare: async () => null });
+  open("/desk?settings=bots&bot=writer", { changeShare, getShare: async () => null }, kind);
   fireEvent.click(await screen.findByText("Share this Bot"));
   expect(
     await screen.findByText("Anyone with the link can add a copy. People with the link can see your display name."),

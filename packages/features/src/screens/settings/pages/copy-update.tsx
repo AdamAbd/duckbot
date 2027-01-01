@@ -6,7 +6,7 @@ import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
 
 export function CopyRow({ bot, open }: { bot: Bot; open: () => void }) {
-  const web = usePlatform().kind === "web";
+  const { kind } = usePlatform();
   const { preview, accept } = useCopyUpdate(bot.slug, bot.id);
   const [review, setReview] = useState<RouteResponse<"copyUpdate">>(null);
   const [expanded, setExpanded] = useState(false);
@@ -27,7 +27,7 @@ export function CopyRow({ bot, open }: { bot: Bot; open: () => void }) {
       <Box className="flex flex-row items-center">
         <ListRow
           className="min-w-0 flex-1"
-          media={<DuckAvatar character={botCharacter(bot)} size={40} />}
+          media={<DuckAvatar character={botCharacter(bot)} size={kind === "mobile" ? 36 : 40} />}
           title={bot.name}
           description={bot.makerName ? "Made by " + bot.makerName : "Shared Bot"}
           onSelect={open}
@@ -40,7 +40,8 @@ export function CopyRow({ bot, open }: { bot: Bot; open: () => void }) {
             size="sm"
             onClick={() => setReview(preview.data ?? null)}
           >
-            Update <Icon as={ChevronRight} className="size-4" />
+            {kind === "mobile" ? <Text className="text-sm font-normal text-muted-foreground">Update</Text> : "Update "}
+            <Icon as={ChevronRight} className="size-4" />
           </Button>
         ) : null}
       </Box>
@@ -81,7 +82,7 @@ export function CopyRow({ bot, open }: { bot: Bot; open: () => void }) {
                   title="New instructions"
                   description={
                     review.edited
-                      ? web
+                      ? kind !== "desktop"
                         ? "Your own edits are replaced"
                         : "Your own edits will be replaced."
                       : "Read the new instructions."

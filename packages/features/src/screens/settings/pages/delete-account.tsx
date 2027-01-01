@@ -1,6 +1,6 @@
 import { useAccountDeletion, useDataDownload, useDeleteAccount } from "@duckbot/data";
-import { ActionDialog, Box, Icon, ListCard, ListRow, SectionHeader, Spinner, Text } from "@duckbot/ui";
-import { KeyRound, MessageSquare, Repeat } from "lucide-react";
+import { ActionDialog, Box, Icon, ListCard, ListRow, PLATFORM, SectionHeader, Spinner, Text } from "@duckbot/ui";
+import { KeyRound, MessageSquare, Repeat, Repeat2 } from "lucide-react";
 import { useState } from "react";
 import { dayOf, rememberDeletion } from "../../../app/account-deletion";
 import { useFeaturesConfig } from "../../../app/config";
@@ -113,7 +113,10 @@ export function DeleteAccountDialog({
                 media={<Icon as={MessageSquare} className="size-4" />}
                 title={`${count(data.bots, "Bot")} with ${data.bots === 1 ? "its" : "their"} chats and Memory`}
               />
-              <ListRow media={<Icon as={Repeat} className="size-4" />} title="Tasks, Routines and files" />
+              <ListRow
+                media={<Icon as={(PLATFORM as string) === "native" ? Repeat2 : Repeat} className="size-4" />}
+                title="Tasks, Routines and files"
+              />
               {data.secrets > 0 ? (
                 <ListRow media={<Icon as={KeyRound} className="size-4" />} title={count(data.secrets, "Secret")} />
               ) : null}

@@ -60,10 +60,9 @@ export function presenceText(
   desktop: Pick<DesktopView, "presence" | "lastSeenAt">,
   timeZone: string,
   now = new Date(),
-  offline = "Last seen",
 ) {
   if (desktop.presence === "online") return "Online now";
-  const label = desktop.presence === "asleep" ? "Asleep since" : offline;
+  const label = desktop.presence === "asleep" ? "Asleep since" : "Offline since";
   if (!desktop.lastSeenAt) return "Offline · Not connected yet";
   const seen = new Date(desktop.lastSeenAt);
   const day = (at: Date, year?: "numeric") =>
@@ -193,7 +192,7 @@ export function ComputersSettings({
                   color={d.color}
                   agents={d.agents}
                   disabled={d.disabledAgents}
-                  state={d.presence === "online" ? null : presenceText(d, zone, undefined, "Offline since")}
+                  state={d.presence === "online" ? null : presenceText(d, zone)}
                   onOpen={() => openDetails({ desktop: d.id })}
                 />
               ))}
@@ -466,7 +465,7 @@ export function InstaboxSection({
   const action = useComputerAction();
   const [retrying, setRetrying] = useState(false);
   const [machine, setMachine] = useState("");
-  const power = usePlatform().kind === "web" && detail;
+  const power = usePlatform().kind !== "desktop" && detail;
   const account = view.account ?? "PRIMARY";
   const [draft, setDraft] = useState<string | null>(null);
   const saved = view.folder ?? "work";

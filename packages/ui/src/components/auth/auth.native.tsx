@@ -342,7 +342,7 @@ export function KeepAccountForm({
   const text = KEEP_ACCOUNT_TEXT;
   return (
     <View className={cn("w-full flex-col gap-6 px-4 pt-2 pb-8", className)}>
-      <View className="flex-col gap-2">
+      <View className="flex-col gap-6">
         <Text role="heading" className="text-base font-semibold">
           {text.title}
         </Text>
