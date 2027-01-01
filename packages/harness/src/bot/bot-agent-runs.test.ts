@@ -4143,7 +4143,7 @@ it("broadcasts contiguous changes and keeps the fields that older clients read",
   expect(position).toBe(after.position);
   // A client that ignores change must still see the same message IDs and terminal status.
   expect(events.filter((e) => e.name === "duckbot.thread-updated").map((e) => e.value)).toMatchObject(
-    after.data.map((message) => ({ messageId: message.id, threadId: "main" })),
+    (await bot.listMessages()).map((message) => ({ messageId: message.id, threadId: "main" })),
   );
   expect(events.filter((e) => e.name === "duckbot.turn-status").at(-1)?.value).toMatchObject({
     threadId: "main",
