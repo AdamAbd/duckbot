@@ -21,3 +21,15 @@ it("keeps the size and first letter after a local image fails", async () => {
   expect(container.querySelector("span")?.style.width).toBe("18px");
   expect(container.querySelector("img")).toBeNull();
 });
+
+it("puts white only behind marks that dark mode would hide", async () => {
+  const { container } = render(
+    <>
+      <AppLogo app="gmail" />
+      <AppLogo app="notion" />
+    </>,
+  );
+  const [gmail, notion] = container.querySelectorAll("img");
+  expect(gmail!.className).not.toContain("bg-white");
+  expect(notion!.className).toContain("bg-white");
+});

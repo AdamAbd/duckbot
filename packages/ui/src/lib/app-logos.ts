@@ -45,7 +45,8 @@ export function useLogo(app: AppLogoName) {
     };
   }, [app, svg]);
   return {
-    catalog: byLogo.has(app),
+    /** A dark mark needs white behind it in dark mode. Colored Figma logos do not. */
+    tile: app.startsWith("app-") || ["linear", "notion", "sentry"].includes(app),
     src: loaded?.app === app ? loaded.src : svg,
     failed: () => setLoaded({ app }),
   };

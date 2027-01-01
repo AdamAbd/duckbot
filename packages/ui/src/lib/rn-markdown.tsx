@@ -79,8 +79,13 @@ function inline(nodes: readonly InlineNode[], key = "i", inverted = false): Reac
         if (node.name === APP_TAG) {
           const logo = appLogo(node.properties?.toolkit ?? "");
           return (
-            <Text key={k} className={cn("font-medium", fg)}>
-              {logo && <AppLogo app={logo} size={14} />}
+            <Text key={k} className={cn("font-medium", inverted ? "bg-primary-foreground/20" : "bg-card", fg)}>
+              {logo && (
+                // React Native puts an inline view on the baseline and ignores its margins.
+                <View className="h-3.5 w-[18px]">
+                  <AppLogo app={logo} size={14} className="translate-y-0.5 rounded-sm bg-white" />
+                </View>
+              )}
               {inline(node.children, k, inverted)}
             </Text>
           );

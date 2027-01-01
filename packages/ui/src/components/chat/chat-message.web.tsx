@@ -67,7 +67,7 @@ function AppMention({ toolkit, text }: { toolkit: string; text: string }) {
   const logo = appLogo(toolkit);
   return logo ? (
     <span className="rounded-sm bg-[color-mix(in_oklab,currentColor_18%,transparent)] box-decoration-clone px-1 py-0.5 font-medium">
-      <AppLogo app={logo} size={14} className="mr-1 inline align-[-2px]" />
+      <AppLogo app={logo} size={14} className="mr-1 inline rounded-sm bg-white align-[-2px]" />
       {text}
     </span>
   ) : (

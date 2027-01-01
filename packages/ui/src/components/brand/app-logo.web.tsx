@@ -3,7 +3,7 @@ import { cn } from "../../lib/cn";
 import type { AppLogoProps } from "./app-logo.types";
 
 export function AppLogo({ app, size = 16, label, className }: AppLogoProps) {
-  const { src, failed, catalog } = useLogo(app);
+  const { src, failed, tile } = useLogo(app);
   const style = { width: size, height: size };
   if (!src)
     return (
@@ -30,7 +30,7 @@ export function AppLogo({ app, size = 16, label, className }: AppLogoProps) {
       draggable={false}
       className={cn(
         "shrink-0 select-none",
-        catalog && "rounded-sm bg-white",
+        tile && "rounded-sm bg-white",
         ["github", "openai", "codex", "anthropic", "elevenlabs", "vercel"].includes(app) && "dark:invert",
         className,
       )}

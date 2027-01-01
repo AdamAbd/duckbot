@@ -11,20 +11,21 @@ const ThemedLogo = withUniwind(SvgXml, {
 
 /** Figma supplies the SVG files. Other Apps use local PNG files. */
 export function AppLogo({ app, size = 16, label, className }: AppLogoProps) {
-  const { src, failed, catalog } = useLogo(app);
+  const { src, failed, tile } = useLogo(app);
+  const white = tile || app === "github" || app === "elevenlabs";
   return (
     <View
       role={label ? "img" : undefined}
       aria-label={label}
       importantForAccessibility={label ? "yes" : "no-hide-descendants"}
-      className={cn("shrink-0 items-center justify-center", catalog && src && "rounded-sm bg-white", className)}
+      className={cn("shrink-0 items-center justify-center", white && src && "rounded-sm bg-white", className)}
       style={{ width: size, height: size }}
     >
       {!src ? (
         <Text className="text-xs">{logoLetter(app)}</Text>
       ) : app.startsWith("app-") ? (
         <Image source={{ uri: src }} onError={failed} style={{ width: size, height: size }} />
-      ) : app === "openai" && !catalog ? (
+      ) : app === "openai" ? (
         <ThemedLogo
           className="text-foreground"
           xml={svgXml(src).replace('fill="black"', 'fill="currentColor"')}
