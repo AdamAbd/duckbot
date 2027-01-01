@@ -17,7 +17,7 @@ export interface MessageListView {
 
 /** Imperative scrolling for the Docked Approval `onShow` and the Jump Button. */
 export interface MessageListHandle {
-  scrollToItem(id: string): void;
+  scrollToItem(id: string, instant?: boolean): void;
   scrollToEnd(): void;
 }
 

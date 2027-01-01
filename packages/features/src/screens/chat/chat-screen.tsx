@@ -309,7 +309,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     const item = itemOfMessage(items, history.target);
     if (!item) return;
     const frame = requestAnimationFrame(() => {
-      listRef.current?.scrollToItem(item.id);
+      listRef.current?.scrollToItem(item.id, true);
       jumped.current = history.target;
     });
     return () => cancelAnimationFrame(frame);

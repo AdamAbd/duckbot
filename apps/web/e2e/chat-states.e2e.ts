@@ -170,6 +170,12 @@ it("keeps the reader in place across an older page, including a failed attempt",
     `[...${view}.querySelectorAll('[data-slot="chat-message"]')].some(m=>m.textContent.includes("Project note 25") && m.getBoundingClientRect().top>0 && m.getBoundingClientRect().bottom<innerHeight)`,
   );
   b.js("(async()=>{await new Promise(r=>setTimeout(r,700));return true})()");
+  console.info(
+    "Linked message",
+    b.js(
+      `(()=>{const v=${view};const m=[...v.querySelectorAll('[data-slot="chat-message"]')].find(m=>m.textContent.includes("Project note 25"));return [v.scrollTop,v.scrollHeight,m?.getBoundingClientRect().top,window.pages]})()`,
+    ),
+  );
   expect(b.js("window.pages.slice(window.pages.indexOf('around:msg_25'))")).toEqual(["around:msg_25"]);
   expect(
     b.js(

@@ -31,7 +31,8 @@ function ViewReporter({ onViewChange, handleRef }: Pick<MessageListProps, "onVie
   useImperativeHandle(
     handleRef,
     () => ({
-      scrollToItem: (id) => void scroller.scrollToMessage(id, { align: "center", behavior: "smooth" }),
+      scrollToItem: (id, instant) =>
+        void scroller.scrollToMessage(id, { align: "center", behavior: instant ? "instant" : "smooth" }),
       scrollToEnd: () => void scroller.scrollToEnd({ behavior: "smooth" }),
     }),
     [scroller],
@@ -128,6 +129,7 @@ export function MessageList({
               <MessageScrollerItem
                 key={item.id}
                 messageId={item.id}
+                style={onEndReached ? { contentVisibility: "visible" } : undefined}
                 className={startAt === "end" ? "first:mt-auto" : undefined}
               >
                 {item.node}
