@@ -414,3 +414,8 @@ it("distinguishes active, signed in, signed out and disabled Coding Agents on on
   expect(screen.getByText("Off")).toBeTruthy();
   expect(screen.getByRole("switch", { name: "OpenCode", checked: false })).toBeTruthy();
 });
+
+it("uses the same Offline since time in the phone list and details", async () => {
+  open("&desktop=dsk_1", "offline", false, false, false, "mobile");
+  expect(await screen.findByText(/^Offline since .*09:00/)).toBeTruthy();
+});
