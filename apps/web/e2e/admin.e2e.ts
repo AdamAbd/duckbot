@@ -158,91 +158,6 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
       'document.body.innerText.includes("Failed Runs each day") && document.body.innerText.includes("Open logs") && document.body.innerText.includes("Notifications")',
     );
     await capture("health");
-    const shots = process.env["READY_SHOTS"];
-    const captureBot = async (frame: string) => {
-      if (!shots || desktop) return;
-      mkdirSync(shots, { recursive: true });
-      for (const width of [1440, 390]) {
-        await page.resize!({ width, height: width === 390 ? 844 : 900 });
-        for (const theme of ["light", "dark"]) {
-          await page.js(`document.documentElement.classList.toggle("dark",${theme === "dark"})`);
-          await new Promise((resolve) => setTimeout(resolve, 350));
-          expect(
-            await page.js("document.querySelector('main').scrollWidth<=document.querySelector('main').clientWidth"),
-          ).toBe(true);
-          writeFileSync(
-            join(shots, frame + "-" + width + "-" + theme + ".png"),
-            Buffer.from(await page.screenshot(), "base64"),
-          );
-        }
-      }
-      await page.js('document.documentElement.classList.remove("dark")');
-      await page.resize!(size);
-      await until(page, '!!document.querySelector("nav")');
-    };
-    const sample: ReadyDraft = {
-      name: "Bug Finder",
-      character: "code-bot",
-      description: "Repeats bugs and writes the steps",
-      topic: "Code",
-      place: 1,
-      instructions:
-        "Ask for the page and what went wrong. Repeat the bug two times before you write the steps. Never change code.",
-      apps: [
-        { toolkit: "github", need: "Needed" },
-        { toolkit: "linear", need: "Optional" },
-      ],
-      routines: [
-        { title: "Check new bugs each morning", prompt: "Check for bugs", schedule: "0 9 * * *", timezone: "UTC" },
-      ],
-      limits: ["Never changes code"],
-      skills: [],
-      examples: [
-        "Why does login fail on Safari?",
-        "Repeat bug 214 and write the steps",
-        "Which open bugs are the same?",
-      ].map((question, i) => ({ question, expected: i ? "Echo" : "Safari version", fixture: "Only use fake bugs" })),
-    };
-    const changeBot = (body: RouteBody<"changeReadyBot">) => client.call("changeReadyBot", { body });
-    const testBot = ({ id, revision }: AdminBot) => changeBot({ action: "test", id, revision });
-    const publishBot = ({ id, revision }: AdminBot) =>
-      changeBot({ action: "publish", id, revision, changes: "Ask for the browser version first." });
-    const saveBot = ({ id, revision }: AdminBot, fields: ReadyDraft) =>
-      changeBot({ action: "save", id, revision, draft: fields });
-    const original = await changeBot({ action: "create", draft: sample });
-    await expect(publishBot(original)).rejects.toMatchObject({ status: 409 });
-    const tested = await testBot(original);
-    expect(tested.test?.results.map((r) => r.passed)).toEqual([false, true, true]);
-    await expect(publishBot(tested)).rejects.toMatchObject({ status: 409 });
-    await click("Bots", "nav ");
-    await until(page, 'document.body.innerText.includes("Bug Finder")');
-    await captureBot("P12");
-    await click("Bug Finder");
-    await until(page, 'document.body.innerText.includes("1 of 3 questions failed")');
-    await captureBot("P13");
-    await click("See test");
-    await until(page, 'document.body.innerText.includes("Test of Bug Finder")');
-    await captureBot("P14");
-    const passing = { ...sample, examples: sample.examples.map((e) => ({ ...e, expected: "Echo" })) };
-    const passed = await testBot(await saveBot(tested, passing));
-    expect(passed.test?.results.every((r) => r.passed)).toBe(true);
-    const edited = await saveBot(passed, { ...passing, place: 2 });
-    expect(edited.test).toBeNull();
-    await expect(publishBot(passed)).rejects.toMatchObject({ status: 409 });
-    await expect(publishBot(edited)).rejects.toMatchObject({ status: 409 });
-    const finalDraft = await testBot(edited);
-    await page.go("/admin/bots/" + finalDraft.id);
-    await click("Publish");
-    await until(page, '!!document.querySelector("[role=dialog] input")');
-    await page.type("[role=dialog] input", "Asks for the browser version first");
-    await captureBot("P15");
-    await click("Publish", "[role=dialog] ");
-    await until(page, 'document.body.innerText.includes("1 live")');
-    const [published] = await client.call("adminBots");
-    expect(published?.live).toBe(true);
-    const later = await saveBot(published!, { ...passing, skills: ["unknown"] });
-    expect(later.version).toBe(2);
-    await expect(publishBot(await testBot(later))).rejects.toMatchObject({ status: 409 });
     await click("Skills", "nav ");
     await click("Add a Skill");
     await until(page, `!!document.querySelector("input[aria-label='GitHub link']")`);
@@ -389,6 +304,107 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     await click("Publish", "[role=dialog] ");
     await until(page, 'document.body.innerText.includes("1 live")');
     expect(await client.call("skillCatalog")).toMatchObject([{ commitSha: FAKE_SKILL_NEXT_SHA }]);
+    await page.resize!(size);
+    await until(page, 'innerWidth >= 1400 && !!document.querySelector("nav")');
+    const shots = process.env["READY_SHOTS"];
+    const captureBot = async (frame: string) => {
+      if (!shots || desktop) return;
+      mkdirSync(shots, { recursive: true });
+      for (const width of [1440, 390]) {
+        await page.resize!({ width, height: width === 390 ? 844 : 900 });
+        for (const theme of ["light", "dark"]) {
+          await page.js(`document.documentElement.classList.toggle("dark",${theme === "dark"})`);
+          await new Promise((resolve) => setTimeout(resolve, 350));
+          expect(
+            await page.js("document.querySelector('main').scrollWidth<=document.querySelector('main').clientWidth"),
+          ).toBe(true);
+          writeFileSync(
+            join(shots, frame + "-" + width + "-" + theme + ".png"),
+            Buffer.from(await page.screenshot(), "base64"),
+          );
+        }
+      }
+      await page.js('document.documentElement.classList.remove("dark")');
+      await page.resize!(size);
+      await until(page, '!!document.querySelector("nav")');
+    };
+    const [checkedSkill] = await client.call("skillCatalog");
+    const sample: ReadyDraft = {
+      name: "Bug Finder",
+      character: "code-bot",
+      description: "Repeats bugs and writes the steps",
+      topic: "Code",
+      place: 1,
+      instructions:
+        "Ask for the page and what went wrong. Repeat the bug two times before you write the steps. Never change code.",
+      apps: [
+        { toolkit: "github", need: "Needed" },
+        { toolkit: "linear", need: "Optional" },
+      ],
+      routines: [
+        { title: "Check new bugs each morning", prompt: "Check for bugs", schedule: "0 9 * * *", timezone: "UTC" },
+      ],
+      limits: ["Never changes code"],
+      skills: [checkedSkill!.id],
+      examples: [
+        "Why does login fail on Safari?",
+        "Repeat bug 214 and write the steps",
+        "Which open bugs are the same?",
+      ].map((question, i) => ({ question, expected: i ? "Echo" : "Safari version", fixture: "Only use fake bugs" })),
+    };
+    const changeBot = (body: RouteBody<"changeReadyBot">) => client.call("changeReadyBot", { body });
+    const testBot = ({ id, revision }: AdminBot) => changeBot({ action: "test", id, revision });
+    const publishBot = ({ id, revision }: AdminBot) =>
+      changeBot({ action: "publish", id, revision, changes: "Ask for the browser version first." });
+    const saveBot = ({ id, revision }: AdminBot, fields: ReadyDraft) =>
+      changeBot({ action: "save", id, revision, draft: fields });
+    const original = await changeBot({ action: "create", draft: sample });
+    await expect(publishBot(original)).rejects.toMatchObject({ status: 409 });
+    const passing = { ...sample, examples: sample.examples.map((e) => ({ ...e, expected: "Echo" })) };
+    const firstLive = await publishBot(await testBot(await saveBot(original, passing)));
+    const secondLive = await publishBot(await testBot(await saveBot(firstLive, { ...passing, place: 2 })));
+    const tested = await testBot(await saveBot(secondLive, sample));
+    expect(tested.version).toBe(3);
+    await publishBot(
+      await testBot(
+        await changeBot({ action: "create", draft: { ...passing, name: "Code Reviewer", topic: "Start here" } }),
+      ),
+    );
+    await changeBot({ action: "create", draft: { ...sample, name: "First draft" } });
+
+    expect(tested.test?.results.map((r) => r.passed)).toEqual([false, true, true]);
+    await expect(publishBot(tested)).rejects.toMatchObject({ status: 409 });
+    await click("Bots", "nav ");
+    await until(page, 'document.body.innerText.includes("Bug Finder")');
+    await until(page, 'document.body.innerText.includes("Draft v3") && document.body.innerText.includes("Not tested")');
+    await captureBot("P12");
+    await click("Bug Finder");
+    await until(page, 'document.body.innerText.includes("1 of 3 questions failed")');
+    await until(page, 'document.body.innerText.includes("3 passed") && document.body.innerText.includes("today at")');
+    await captureBot("P13");
+    await click("See test");
+    await until(page, 'document.body.innerText.includes("Test of Bug Finder")');
+    await until(page, 'document.body.innerText.includes("Today at")');
+    await captureBot("P14");
+    const passed = await testBot(await saveBot(tested, passing));
+    expect(passed.test?.results.every((r) => r.passed)).toBe(true);
+    const edited = await saveBot(passed, { ...passing, place: 2 });
+    expect(edited.test).toBeNull();
+    await expect(publishBot(passed)).rejects.toMatchObject({ status: 409 });
+    await expect(publishBot(edited)).rejects.toMatchObject({ status: 409 });
+    const finalDraft = await testBot(edited);
+    await page.go("/admin/bots/" + finalDraft.id);
+    await click("Publish");
+    await until(page, '!!document.querySelector("[role=dialog] input")');
+    await page.type("[role=dialog] input", "Asks for the browser version first");
+    await captureBot("P15");
+    await click("Publish", "[role=dialog] ");
+    await until(page, 'document.body.innerText.includes("2 live")');
+    const published = (await client.call("adminBots")).find((bot) => bot.id === original.id);
+    expect(published?.live).toBe(true);
+    const later = await saveBot(published!, { ...passing, skills: ["unknown"] });
+    expect(later.version).toBe(4);
+    await expect(publishBot(await testBot(later))).rejects.toMatchObject({ status: 409 });
     // GitHub moves on after publication. The User must receive the reviewed commit.
     servers.fake.state.skillSha = "c".repeat(40);
     expect(await client.listSkills()).toMatchObject([{ commitSha: FAKE_SKILL_SHA, stopReason: reason }]);

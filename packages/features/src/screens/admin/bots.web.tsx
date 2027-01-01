@@ -1,3 +1,4 @@
+import { BotStatus, useTestTime } from "./bot-status.web";
 import { useState } from "react";
 import { type AdminBot, useAdminBots, useChangeReadyBot } from "@duckbot/data";
 import { Button, Card, DuckAvatar, Input, Tabs, TabsList, TabsTrigger } from "@duckbot/ui";
@@ -14,12 +15,13 @@ function Results({ bot }: { bot: AdminBot }) {
   const nav = useNavigation();
   const change = useChangeReadyBot();
   const { id, revision, test, draft } = bot;
+  const when = useTestTime(test?.at, true);
   const back = () => nav.navigate("/admin/bots/" + id);
   return (
     <div className="grid gap-6">
       <BotHeader
         title={"Test of " + draft.name}
-        description={`Version ${bot.version} · ${test ? new Date(test.at).toLocaleString() + " · " + testCount(bot) + " passed" : "Not tested"}`}
+        description={`Version ${bot.version} · ${test ? when + " · " + testCount(bot) + " passed" : "Not tested"}`}
         back={back}
       >
         {!bot.live && (
@@ -36,10 +38,7 @@ function Results({ bot }: { bot: AdminBot }) {
             <div className="flex justify-between gap-3">
               <strong className="font-medium">{question}</strong>
               {result && (
-                <span className="shrink-0">
-                  <span className={result.passed ? "text-green-500" : "text-destructive"}>● </span>
-                  {result.passed ? "Passed" : "Failed"}
-                </span>
+                <BotStatus tone={result.passed ? "passed" : "failed"}>{result.passed ? "Passed" : "Failed"}</BotStatus>
               )}
             </div>
             <p className="text-muted-foreground">Expected: {expected}</p>
@@ -81,9 +80,9 @@ export function AdminBots() {
       </header>
       <div className="flex flex-wrap items-center gap-2">
         <Tabs value={filter} onValueChange={setFilter}>
-          <TabsList aria-label="Status">
+          <TabsList aria-label="Status" className="h-9!">
             {["All", "Live", "Drafts"].map((f) => (
-              <TabsTrigger key={f} value={f}>
+              <TabsTrigger className="h-[30px]! px-3! border-0" key={f} value={f}>
                 {f}
               </TabsTrigger>
             ))}
@@ -143,20 +142,13 @@ export function AdminBots() {
                 </span>
               ))}
               <span className="hidden md:block">
-                {b.test && (
-                  <span className={b.test.results.every((r) => r.passed) ? "text-green-500" : "text-warning"}>● </span>
-                )}
-                {testCount(b)}
+                <BotStatus tone={!b.test ? "idle" : b.test.results.every((r) => r.passed) ? "passed" : "failed"}>
+                  {testCount(b)}
+                </BotStatus>
               </span>
-              <span>
-                {b.live ? (
-                  <>
-                    <span className="text-green-500">● </span>Live
-                  </>
-                ) : (
-                  "Draft v" + b.version
-                )}
-              </span>
+              <BotStatus tone={b.live ? "passed" : b.version > 1 ? "draft" : "idle"}>
+                {b.live ? "Live" : b.version > 1 ? "Draft v" + b.version : "Draft"}
+              </BotStatus>
               <ChevronRight size={16} />
             </button>
           ))}

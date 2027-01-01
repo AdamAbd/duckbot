@@ -1,8 +1,9 @@
+import { BotStatus, useTestTime } from "./bot-status.web";
 import { useState, type ReactNode } from "react";
 import { ReadyDraft, readyTopics, type AdminBot, useAdminSkills, useChangeReadyBot } from "@duckbot/data";
 import { APP_CATALOG, BotCharacter } from "@duckbot/domain";
 import { ActionDialog, Button, Card, DuckAvatar, Input, Textarea, appLogo } from "@duckbot/ui";
-import { ChevronLeft, Plus, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronLeft, Plus, TriangleAlert } from "lucide-react";
 import { useNavigation } from "../../navigation";
 import { Logo } from "../settings/parts";
 
@@ -86,13 +87,20 @@ function Choice({
   return (
     <label className={field}>
       {label}
-      <select
-        className={control + " min-w-0 border bg-card px-3"}
-        value={value}
-        onChange={(e) => update(e.target.value)}
-      >
-        {children}
-      </select>
+      <span className="relative grid min-w-0">
+        <select
+          className={control + " min-w-0 appearance-none border bg-card pr-9!"}
+          value={value}
+          onChange={(e) => update(e.target.value)}
+        >
+          {children}
+        </select>
+        <ChevronDown
+          aria-hidden
+          size={16}
+          className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted-foreground"
+        />
+      </span>
     </label>
   );
 }
@@ -193,6 +201,7 @@ export function BotEditor({ bot }: { bot?: AdminBot }) {
   const version = (bot?.version ?? 1) + Number(!!bot?.live);
   const live = version - 1;
   const test = dirty ? null : bot?.test;
+  const when = useTestTime(test?.at);
   const failed = test?.results.filter((result) => !result.passed).length;
   const path = "/admin/bots";
   const current = path + "/" + bot?.id;
@@ -288,16 +297,11 @@ export function BotEditor({ bot }: { bot?: AdminBot }) {
                   <option key={t}>{t}</option>
                 ))}
               </Choice>
-              <label className={field}>
-                Place
-                <Input
-                  className={control}
-                  type="number"
-                  min={1}
-                  value={draft.place || ""}
-                  onChange={(e) => update({ place: Number(e.target.value) })}
-                />
-              </label>
+              <Choice label="Place" value={String(draft.place)} update={(value) => update({ place: Number(value) })}>
+                {Array.from({ length: 999 }, (_, index) => (
+                  <option key={index + 1}>{index + 1}</option>
+                ))}
+              </Choice>
             </div>
             <Text
               long
@@ -324,7 +328,7 @@ export function BotEditor({ bot }: { bot?: AdminBot }) {
                   {failed ? `${failed} of ${test.results.length} questions failed` : "All questions passed"}
                 </p>
                 <p className="text-muted-foreground">
-                  Version {bot?.version}, {new Date(test.at).toLocaleString()}
+                  Version {bot?.version}, {when}.
                 </p>
               </div>
               <Button variant="outline" size="sm" onClick={() => nav.navigate(current + "/test")}>
@@ -399,11 +403,13 @@ export function BotEditor({ bot }: { bot?: AdminBot }) {
                 <>
                   {skill?.name ?? "Missing Skill"}
                   <span className={right}>
-                    {!skill?.checks.length
-                      ? "No results"
-                      : skill.status !== "live" || skill.checks.some((c) => c.result !== "pass")
-                        ? "Needs review"
-                        : skill.checks.length + " passed"}
+                    {!skill?.checks.length ? (
+                      "No results"
+                    ) : skill.status !== "live" || skill.checks.some((c) => c.result !== "pass") ? (
+                      "Needs review"
+                    ) : (
+                      <BotStatus tone="passed">{skill.checks.length} passed</BotStatus>
+                    )}
                   </span>
                 </>
               );
