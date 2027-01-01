@@ -598,6 +598,7 @@ export class BotAgent extends Agent<HarnessEnv> {
         const hub = await this.hub();
         const slots = await hub.getModelSlots();
         const settings = this.settings();
+        if (!slots.main && !settings.brain?.main) return false;
         const brain = resolveBrain(slots, settings.brain);
         const agent = interactiveBrain(slots, settings.brain).agent;
         for (const slot of [brain.background, brain.backup, agent ? brain.main : null]) {
@@ -2979,13 +2980,17 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   // ------------------------------------------------------------ persistence
 
-  private settings(): BotSettings {
+  private savedSettings(): BotSettings {
     const row =
       this.deletion === "deleted"
         ? undefined
         : this.db.select().from(schema.settings).where(eq(schema.settings.key, "botSettings")).get();
     const parsed = BotSettings.safeParse(row?.value ?? DEFAULT_SETTINGS_INPUT);
-    const settings = parsed.success ? parsed.data : BotSettings.parse(DEFAULT_SETTINGS_INPUT);
+    return parsed.success ? parsed.data : BotSettings.parse(DEFAULT_SETTINGS_INPUT);
+  }
+
+  private settings(): BotSettings {
+    const settings = this.savedSettings();
     if (!this.deletion && !this.accountStopped) return settings;
     // A Bot in deletion or in a stopped account is paused and has no Run budget, so every start path refuses. The
     // other settings stay: the stop of a Computer Run needs the sandbox account.
@@ -5426,7 +5431,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     if (this.coding().hasActive()) await this.coding().cancelAll("revoked");
     // Before the new times, so that each of them is later.
     const at = this.clock.now().getTime();
-    await this.proactivity().scheduleAll();
+    await this.proactivity().scheduleAll(this.savedSettings());
     if (newer()) return;
     kv.put(ACCOUNT_KEPT_KEY, { startedAt, at });
     kv.delete(ACCOUNT_STOPPED_KEY);

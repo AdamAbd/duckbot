@@ -666,10 +666,10 @@ export class Proactivity {
   }
 
   /** Each alarm again, from now. */
-  async scheduleAll(): Promise<void> {
+  async scheduleAll(restoring?: BotSettings): Promise<void> {
     for (const r of this.db.select().from(schema.routines).all()) await this.scheduleRoutine(r.id);
-    await this.scheduleHeartbeat();
-    await this.scheduleDream();
+    await this.reconcile("heartbeat", true, restoring);
+    await this.reconcile("dream", true, restoring);
   }
 
   /** `fireRoutine` alarm. Reschedules first, so one failure never stops the Routine. */
@@ -957,11 +957,11 @@ export class Proactivity {
   private alarmQueue = Promise.resolve();
 
   // Startup, a settings change and a fired alarm can overlap while the scheduler waits.
-  private reconcile(callback: "heartbeat" | "dream", replace = false): Promise<Date | null> {
+  private reconcile(callback: "heartbeat" | "dream", replace = false, restoring?: BotSettings): Promise<Date | null> {
     const task = this.alarmQueue.then(async () => {
       const key = STATE[callback];
       const state = this.getState<{ id: string | null; at: number | null }>(key);
-      const settings = this.p.settings();
+      const settings = restoring ?? this.p.settings();
       const enabled =
         !this.getState<boolean>(STATE.inactive) &&
         !settings.paused &&
@@ -995,9 +995,9 @@ export class Proactivity {
   async heartbeat(): Promise<"started" | "no-key" | "quiet" | "off" | "run-limit"> {
     const settings = this.p.settings();
     if (settings.heartbeat.enabled && !settings.paused && (await this.inactive())) return "off";
-    const timezone = await this.p.timezone();
     await this.scheduleHeartbeat();
     if (!settings.heartbeat.enabled || settings.paused) return "off";
+    const timezone = await this.p.timezone();
     if (isInQuietHours(this.now(), timezone, settings.heartbeat.quietHours)) return "quiet";
     if (this.p.heartbeatReady && !(await this.p.heartbeatReady())) return "no-key";
     const apps = this.p.connectedApps ? await this.p.connectedApps().catch(() => []) : [];
@@ -1031,7 +1031,7 @@ export class Proactivity {
     const today = localDayKey(this.now(), timezone);
     const state = this.getState<Record<string, unknown>>(STATE.dream) ?? {};
     if (state.lastDay === today) return "already";
-    const empty = this.p.memory.dreamingActivity(this.now().getTime() - 86_400_000).length === 0;
+    const empty = this.p.memory.dreamingActivity(this.now().getTime() - DAY_MS).length === 0;
     if (empty) return "skipped-empty";
     const started = await this.startRun({ origin: "dreaming", prompt: "Dreaming" });
     if (started.status !== "started") return started.status === "paused" ? "off" : "run-limit";

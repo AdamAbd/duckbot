@@ -47,6 +47,11 @@ export class BackgroundRetry {
     const seconds = Math.min(3600, initial * 2 ** attempt);
     const delay = Math.min(3600, seconds + Math.floor(Math.random() * seconds * 0.1));
     const alarm = await schedule(delay);
+    // Two copies of an Approval can fail while the scheduler waits. Only the first keeps its alarm.
+    if (this.pending?.alarm !== previous?.alarm) {
+      await this.cancel(alarm.id);
+      return;
+    }
     this.storage.kv.put(this.key, {
       alarm: alarm.id,
       attempt: attempt + 1,
@@ -66,6 +71,6 @@ export class BackgroundRetry {
     const state = this.pending;
     if (!state) return;
     await this.cancel(state.alarm);
-    this.storage.kv.delete(this.key);
+    if (this.pending?.alarm === state.alarm) this.storage.kv.delete(this.key);
   }
 }
