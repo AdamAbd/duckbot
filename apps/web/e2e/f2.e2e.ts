@@ -52,10 +52,13 @@ const click = (role: string, name: string) => retry(() => ab("find", "role", rol
 const fill = (label: string, value: string) => retry(() => ab("find", "label", label, "fill", value));
 /** Base UI keeps a closed list in the page. */
 const OPEN_LIST = '[data-slot="select-content"][data-open]';
-const openSelect = (name: string) => {
-  retry(() => ab("find", "role", "combobox", "click", "--name", name));
-  ab("wait", "--fn", `!!document.querySelector('${OPEN_LIST} [role="option"]')`);
-};
+/** The page can move between the measured position and the mouse click. Click again when no list opens. */
+const openSelect = (name: string) =>
+  retry(() => {
+    if (!evalJs<boolean>(`!!document.querySelector('${OPEN_LIST}')`))
+      ab("find", "role", "combobox", "click", "--name", name);
+    return ab("wait", "--timeout", "4000", "--fn", `!!document.querySelector('${OPEN_LIST} [role="option"]')`);
+  }, 25_000);
 /**
  * Choose one option of the Select `name`. The list moves to its place after it opens, so a mouse click at a
  * measured position can miss the option on a busy machine. This click goes to the element itself.
