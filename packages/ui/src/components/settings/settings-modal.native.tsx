@@ -160,7 +160,7 @@ export function SettingsModal({
           )}
         </View>
         {page && narrowTitle === "below" ? (
-          <Text role="heading" className="px-4 pb-4 text-2xl font-semibold">
+          <Text role="heading" className="px-4 pt-2 pb-4 text-2xl font-semibold">
             {title ?? currentTab(groups, tab)?.label}
           </Text>
         ) : null}

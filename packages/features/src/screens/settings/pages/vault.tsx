@@ -1,5 +1,6 @@
 import { KeyGuide } from "../key-guide";
 import {
+  usePlatform,
   useConnectInfisical,
   useDeleteSecret,
   useDisconnectInfisical,
@@ -34,7 +35,7 @@ import {
   Text,
 } from "@duckbot/ui";
 import { useForm } from "@tanstack/react-form";
-import { ChevronRight, KeyRound, Search, ShieldCheck } from "lucide-react";
+import { ChevronRight, KeyRound, Search, Infinity as InfinityIcon, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
 import { listNames } from "../../list-names";
@@ -346,6 +347,7 @@ function secretLogo(secret: SecretMetadata) {
 }
 
 export function VaultPage() {
+  const mobile = usePlatform().kind === "mobile";
   const secrets = useSecrets();
   const status = useVaultStatus();
   const del = useDeleteSecret();
@@ -471,7 +473,7 @@ export function VaultPage() {
         {query ? null : (
           <CatalogSection title="Secret manager">
             <CatalogCard
-              media={<Icon as={ShieldCheck} />}
+              media={<Icon as={mobile ? InfinityIcon : ShieldCheck} />}
               title="Infisical"
               description={infisical ? "Connected" : "Not connected"}
               action={
