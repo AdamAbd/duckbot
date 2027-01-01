@@ -63,6 +63,7 @@ No open decision is left in this document.
 - The UserHub updates connected App counts after connection changes and when the User opens the App catalog.
 - D1 stores only known App IDs, fixed feature labels and public Skill IDs for these counts.
 - The Skill list groups versions by repository and folder. Added and Removed count distinct Users. Used this week covers seven UTC dates.
+- Admin must omit the number of Users who can update a Skill. The counts combine versions and cannot identify eligible installations.
 - Failed Runs counts Runs that use the Skill. Overview lists live Skills by new Users in the period.
 - The owner can select Duck Bot counts for all public installs. The default uses the numbers the owner enters.
 

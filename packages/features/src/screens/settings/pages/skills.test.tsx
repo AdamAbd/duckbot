@@ -150,9 +150,18 @@ it("has its own state without Skills and after a failed load", async () => {
   expect(await screen.findByText("Weekly report")).toBeTruthy();
 });
 
+it("keeps the source of an upload as text", async () => {
+  open({ listSkills: async () => [{ ...REPORT, source: "upload", repo: "", path: "" }] });
+  expect((await screen.findByText("Uploaded files")).closest("a")).toBeNull();
+});
+
 it("shows what the Skill can do, its files, Bots, source, version and date", async () => {
   const href = open();
   expect(await screen.findByText("1.2, commit 4f2c9a1")).toBeTruthy();
+  const source = screen.getByRole("link", { name: "github.com/acme/skills/weekly-report" });
+  expect(source.getAttribute("href")).toBe(`https://github.com/acme/skills/tree/${OLD}/weekly-report`);
+  expect(source.getAttribute("target")).toBe("_blank");
+  expect(source.getAttribute("rel")).toContain("noreferrer");
   for (const text of ["Read", "Run code", "scripts", "collect.py", "github.com/acme/skills/weekly-report"])
     expect(screen.getByText(text)).toBeTruthy();
   expect(
