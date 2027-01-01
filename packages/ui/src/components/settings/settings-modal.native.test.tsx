@@ -116,6 +116,7 @@ it.each(["account", "general", "vault", "apps"])("puts the %s page title below B
       groups={[]}
       onOpenChange={vi.fn()}
       tab={tab}
+      fill={tab === "apps"}
       title={tab}
       showIndex={false}
       onTabChange={vi.fn()}
@@ -124,4 +125,34 @@ it.each(["account", "general", "vault", "apps"])("puts the %s page title below B
     </SettingsModal>,
   );
   expect(screen.getByRole("heading", { name: tab }).className).toContain("text-2xl");
+});
+
+it("moves a full-height catalog above the keyboard from the top of the screen", () => {
+  render(
+    <SettingsModal open onOpenChange={vi.fn()} groups={[]} tab="apps" onTabChange={vi.fn()} fill>
+      <input aria-label="Search Apps" />
+    </SettingsModal>,
+  );
+  const page = screen.getByRole("textbox").closest('[data-avoids-keyboard="true"]');
+  expect(page?.contains(screen.getByRole("button", { name: "Back" }))).toBe(true);
+});
+
+it("keeps the installed count as tall as the round Back button", () => {
+  render(
+    <SettingsModal
+      open
+      onOpenChange={vi.fn()}
+      groups={[]}
+      tab="skills"
+      onTabChange={vi.fn()}
+      fill
+      showIndex={false}
+      action={{ label: "2 installed", onAction: vi.fn() }}
+    >
+      <span>Skills</span>
+    </SettingsModal>,
+  );
+  const count = screen.getByRole("button", { name: "2 installed" });
+  expect(count.className).toContain("h-11");
+  expect(count.className).toContain("rounded-full");
 });

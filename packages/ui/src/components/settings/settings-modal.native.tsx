@@ -61,7 +61,8 @@ export function SettingsModal({
   tab,
   onTabChange,
   title,
-  narrowTitle = ["account", "general", "vault", "apps"].includes(tab) ? "below" : undefined,
+  fill = false,
+  narrowTitle = ["account", "general", "vault"].includes(tab) || (tab === "apps" && fill) ? "below" : undefined,
   description,
   pageKey = tab,
   onBack,
@@ -69,7 +70,6 @@ export function SettingsModal({
   actionVariant,
   children,
   bottomBar,
-  fill = false,
   showIndex,
   onShowIndex,
   onLogOut,
@@ -117,7 +117,7 @@ export function SettingsModal({
       {/* Edge to edge: nothing resizes for the keyboard, which would cover the bar. */}
       <KeyboardAvoidingView
         behavior="padding"
-        enabled={Boolean(bar)}
+        enabled={Boolean(bar) || (page && fill)}
         className="flex-1 bg-background"
         style={{ paddingTop: insets.top }}
       >
@@ -142,6 +142,11 @@ export function SettingsModal({
             <Button
               variant={actionVariant === "icon" ? "outline" : (actionVariant ?? "outline")}
               size={actionVariant === "icon" ? "icon" : "sm"}
+              className={
+                fill && (tab === "apps" || tab === "skills") && actionVariant !== "icon"
+                  ? "h-11 rounded-full px-3.5"
+                  : undefined
+              }
               roundIcon={actionVariant === "icon"}
               {...(actionVariant === "icon" ? { "aria-label": action.label } : {})}
               onPress={action.onAction}

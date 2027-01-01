@@ -116,6 +116,7 @@ function OpenSettings({
   const { logOut, question } = useLogOut(signedOut);
   const place = useMemo(settingsParamNames, []);
   const providerDetail = platform !== "web" && tab.id === "models" && page.when?.["provider"];
+  const appDetail = platform === "mobile" && tab.id === "apps" && page.when?.["app"];
   const largeTitle = platform === "web" && (tab.id === "account" || tab.id === "general");
   const bottomAction =
     (platform === "mobile" || (narrow && platform === "web")) && action?.narrowBottom ? action : null;
@@ -149,7 +150,7 @@ function OpenSettings({
         tab={tab.id}
         onTabChange={(id) => (id === "admin" ? nav.navigate("/admin") : open({}, { tab: id }))}
         title={text(page.title, params)}
-        narrowTitle={providerDetail ? "content" : (page.narrowTitle ?? (largeTitle ? "below" : undefined))}
+        narrowTitle={providerDetail || appDetail ? "content" : (page.narrowTitle ?? (largeTitle ? "below" : undefined))}
         description={providerDetail ? undefined : text(page.description, params)}
         pageKey={`${tab.id}/${tab.pages.indexOf(page)}`}
         onBack={

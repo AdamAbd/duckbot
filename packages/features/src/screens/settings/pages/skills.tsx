@@ -44,6 +44,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   DetailHeader,
+  PLATFORM,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -356,7 +357,13 @@ export function SkillsPage({
         selection.reset();
         onQueryChange(value);
       }}
-      searchLabel="Search Skills or paste a GitHub link"
+      searchLabel={
+        (PLATFORM as string) === "native"
+          ? installed
+            ? "Search installed skills"
+            : "Search, or paste a link"
+          : "Search Skills or paste a GitHub link"
+      }
       add={<AddSkillMenu onSelect={onAdd} />}
       loading={skills.isPending}
     >
@@ -597,7 +604,10 @@ export function SkillPage({
       {skill.source !== "upload" ? <InstalledSkillCounts skill={skill} /> : null}
       {skill.stopReason ? (
         <>
-          <Box role="alert" className="flex flex-row items-start gap-3 rounded-xl border bg-card p-3.5 md:items-center">
+          <Box
+            role="alert"
+            className="flex flex-row items-start gap-3 rounded-xl border border-border bg-card p-3.5 md:items-center"
+          >
             <Icon as={TriangleAlert} className="size-4 shrink-0 text-warning" />
             <Box className="flex min-w-0 flex-1 flex-col gap-0.5">
               <Text className="font-medium text-warning">Duck Bot stopped this Skill</Text>
@@ -1041,20 +1051,28 @@ function FileRow({
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const label = (
-    <Text as="span" className="flex min-w-0 flex-1 flex-col gap-0.5">
+  const lines = (
+    <>
       <Text as="span" className="font-medium [overflow-wrap:anywhere]">
         {path}
       </Text>
       <Text as="span" className="text-muted-foreground">
         {note}
       </Text>
-    </Text>
+    </>
   );
+  const label =
+    (PLATFORM as string) === "native" ? (
+      <Box className="min-w-0 flex-1 flex-col gap-0.5">{lines}</Box>
+    ) : (
+      <Text as="span" className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {lines}
+      </Text>
+    );
   if (!children) return <Box className="flex w-full flex-row items-center px-4 py-3 text-sm">{label}</Box>;
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50">
+      <CollapsibleTrigger className="flex w-full flex-row items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50">
         <Icon as={File} className="size-4 shrink-0" />
         {label}
         <Icon as={open ? ChevronDown : ChevronRight} className="size-4 shrink-0" />

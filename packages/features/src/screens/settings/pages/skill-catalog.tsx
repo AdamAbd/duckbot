@@ -1,7 +1,7 @@
 import { skillDate } from "../../skill-date";
 import { useSkillCatalog } from "@duckbot/data";
 import { SKILL_TOPICS, type CatalogSkill, type Skill } from "@duckbot/domain";
-import { Box, Button, DetailHeader, Icon, InlineEmpty, Text, useIsMobile } from "@duckbot/ui";
+import { Box, Button, DetailHeader, Icon, InlineEmpty, PLATFORM, Text, useIsMobile } from "@duckbot/ui";
 import {
   BadgeCheck,
   ChartPie,
@@ -46,7 +46,7 @@ function sameCatalogSource(skill: Skill, entry: CatalogSkill) {
 
 export function SkillCounts({ entry }: { entry: CatalogSkill }) {
   return (
-    <Box className="flex flex-row flex-wrap gap-6 rounded-xl border bg-card p-4 text-sm">
+    <Box className="flex flex-row flex-wrap gap-6 rounded-xl border border-border bg-card p-4 text-sm">
       <Box className="flex flex-col gap-0.5">
         <Text className="font-semibold">{entry.installs.toLocaleString("en-US")}</Text>
         <Text className="text-muted-foreground">Installs · {skillDate(entry.installsAt)}</Text>
@@ -92,6 +92,30 @@ export function BrowseSkills({
   const all = show === "All topics" && !query;
   const topic = SKILL_TOPICS.find((item) => item === show);
   const cards = all ? SKILL_TOPICS : [...SKILL_TOPICS.slice(0, narrow ? 3 : 5), "All topics" as const];
+  const native = (PLATFORM as string) === "native";
+  const buttons = cards.map((name) => {
+    const [icon, note] = topics[name];
+    return (
+      <Button
+        key={name}
+        variant="outline"
+        className={
+          native
+            ? "h-auto min-h-25 min-w-0 flex-1 flex-col items-start gap-0 rounded-xl p-3.5"
+            : "h-auto min-h-25 flex-col items-start gap-0 rounded-xl p-3.5 text-left whitespace-normal"
+        }
+        onClick={() => onShow(name)}
+      >
+        <Icon as={icon} className="mb-2.5 size-5" />
+        <Text as="span" className="text-sm font-medium">
+          {name}
+        </Text>
+        <Text as="span" className="text-sm font-normal text-muted-foreground">
+          {note}
+        </Text>
+      </Button>
+    );
+  });
   const words = query.split(/\s+/);
   const matches = entries.filter((entry) => {
     if (topic && topic !== entry.topic) return false;
@@ -104,27 +128,20 @@ export function BrowseSkills({
         <DetailHeader title={topic ?? "All topics"} description={topic ? topics[topic][1] : undefined} />
       ) : null}
       {!query && !topic ? (
-        <Box className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          {cards.map((name) => {
-            const [icon, note] = topics[name];
-            return (
-              <Button
-                key={name}
-                variant="outline"
-                className="h-auto min-h-25 flex-col items-start gap-0 rounded-xl p-3.5 text-left whitespace-normal"
-                onClick={() => onShow(name)}
-              >
-                <Icon as={icon} className="mb-2.5 size-5" />
-                <Text as="span" className="text-sm font-medium">
-                  {name}
-                </Text>
-                <Text as="span" className="text-sm font-normal text-muted-foreground">
-                  {note}
-                </Text>
-              </Button>
-            );
-          })}
-        </Box>
+        native ? (
+          <Box className="gap-3">
+            {buttons.map((button, i) =>
+              i % 2 === 0 ? (
+                <Box key={button.key} className="flex-row gap-3">
+                  {button}
+                  {buttons[i + 1]}
+                </Box>
+              ) : null,
+            )}
+          </Box>
+        ) : (
+          <Box className="grid grid-cols-2 gap-3 md:grid-cols-3">{buttons}</Box>
+        )
       ) : null}
       {all ? null : !matches.length ? (
         <InlineEmpty title="No Skills found" description="Try another topic or paste a GitHub link." />

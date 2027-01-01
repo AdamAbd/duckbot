@@ -1,6 +1,6 @@
 import { ChevronRight, Plus, Search } from "lucide-react-native";
 import { Children, isValidElement, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Easing, KeyboardAvoidingView, Pressable, ScrollView, View } from "react-native";
+import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import type { ListValueTone } from "../list/list.types";
 import { Button } from "../ui/button.native";
@@ -61,7 +61,7 @@ function NameRow({
               key={name.label}
               hitSlop={{ top: 6, bottom: 6 }}
               onPress={() => onPick(name.label)}
-              className="min-h-9 min-w-12 shrink-0 flex-row items-center gap-2 rounded-full border border-border bg-card px-3"
+              className="min-h-9 min-w-12 shrink-0 flex-row items-center gap-2 rounded-full border border-border bg-raised shadow-solid-raised px-3"
             >
               {name.media}
               <Text className="font-medium">{name.label}</Text>
@@ -147,7 +147,7 @@ export function Catalog({
 }: CatalogProps) {
   const searching = search !== "";
   return (
-    <KeyboardAvoidingView behavior="padding" className="min-h-0 flex-1">
+    <View className="min-h-0 flex-1">
       <ScrollView
         className="min-h-0 flex-1"
         contentContainerClassName="gap-6 pt-2 pb-6"
@@ -171,6 +171,7 @@ export function Catalog({
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 aria-label="Categories"
+                className="-my-2.5"
                 contentContainerClassName="flex-row gap-1 px-4 py-2.5"
               >
                 {[{ id: null, label: "All" }, ...categories].map((c) => (
@@ -182,7 +183,7 @@ export function Catalog({
                     onPress={() => onCategoryChange?.(c.id)}
                     className={cn("h-8 min-w-12 rounded-full px-3", category === c.id && "bg-track")}
                   >
-                    {c.label}
+                    <Text className={category === c.id ? "text-foreground" : "text-muted-foreground"}>{c.label}</Text>
                   </Button>
                 ))}
               </ScrollView>
@@ -211,7 +212,7 @@ export function Catalog({
           </Button>
         ) : null}
       </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -221,7 +222,7 @@ export function CatalogSection({ title, children }: CatalogSectionProps) {
       <Text role="heading" className="font-medium">
         {title}
       </Text>
-      <View role="list">
+      <View role="list" className="gap-1">
         {Children.toArray(children).map((card, i) => (
           <View role="listitem" key={i} className={cn(i > 0 && "border-t border-divider")}>
             {card}
@@ -244,7 +245,7 @@ export function CatalogCard({
   const inner = (
     <>
       {media === undefined ? null : (
-        <View className="size-10 shrink-0 items-center justify-center rounded-full border border-border bg-card">
+        <View className="size-10 shrink-0 items-center justify-center rounded-full border border-border bg-raised shadow-solid-raised">
           {media}
         </View>
       )}
@@ -258,10 +259,10 @@ export function CatalogCard({
           </Text>
         ) : null}
       </View>
-      {onSelect && !action ? <Icon as={ChevronRight} className="shrink-0" /> : null}
+      {onSelect && !action ? <Icon as={ChevronRight} className="shrink-0 text-muted-foreground" /> : null}
     </>
   );
-  const row = "min-h-12 w-full flex-row items-center gap-3 py-3";
+  const row = "min-h-12 w-full flex-row items-center gap-3 py-2.5";
   if (onSelect && !action)
     return (
       <Pressable role="button" testID={testID} onPress={onSelect} className={cn(row, "active:bg-muted")}>
@@ -274,7 +275,7 @@ export function CatalogCard({
         <Pressable
           role="button"
           onPress={onSelect}
-          className="min-h-12 min-w-0 flex-1 flex-row items-center gap-3 py-3 active:bg-muted"
+          className="min-h-12 min-w-0 flex-1 flex-row items-center gap-3 py-2.5 active:bg-muted"
         >
           {inner}
         </Pressable>
