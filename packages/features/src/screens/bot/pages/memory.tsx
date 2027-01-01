@@ -1,6 +1,6 @@
 import { useBotSettings } from "@duckbot/data";
 import { Box, Icon, ListCard, ListRow, PLATFORM, SectionHeader, Switch, Text } from "@duckbot/ui";
-import { Bed, BedSingle, Bookmark, Clock, Download, RotateCcw, User } from "lucide-react";
+import { Bed, BedSingle, Bookmark, Clock, Download, RotateCcw, User, UserRound } from "lucide-react";
 import { LoadFailure } from "../../desk/load-failure";
 import { answerError } from "../../desk/shared";
 import { useMemoryCounts } from "../../memory/memory-views";
@@ -16,7 +16,7 @@ export function MemoryTab({ bot, onOpen }: { bot: string; onOpen: (view: MemoryD
         <SectionHeader title="What it knows" />
         <ListCard>
           <ListRow
-            media={<Icon as={User} className="size-4" />}
+            media={<Icon as={(PLATFORM as string) === "web" ? UserRound : User} className="size-4" />}
             title="About you"
             description={counts.profile ?? "Facts it always knows"}
             chevron

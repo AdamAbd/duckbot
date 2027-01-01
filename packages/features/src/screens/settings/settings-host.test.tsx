@@ -372,6 +372,8 @@ it("preserves the main OpenRouter Model across a filtered search", async () => {
   );
   const search = await screen.findByPlaceholderText("Search models");
   expect(await screen.findByText("In use")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "gemini" } });
+  expect(screen.getByText("No models match “gemini”.")).toBeTruthy();
   fireEvent.change(search, { target: { value: "SCOUT" } });
   expect(screen.getAllByRole("switch")).toHaveLength(1);
   expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");

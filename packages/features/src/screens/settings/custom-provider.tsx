@@ -11,7 +11,7 @@ import {
   type VendorEntry,
   withOwnModel,
 } from "@duckbot/domain";
-import { Field, FieldDescription, FieldLabel, Text, ToggleGroup, ToggleGroupItem } from "@duckbot/ui";
+import { Field, FieldDescription, FieldLabel, PLATFORM, Text, ToggleGroup, ToggleGroupItem } from "@duckbot/ui";
 import { useEffect, useEffectEvent, useState } from "react";
 import { errorMessage, MaskedField, TextField, useMaskedValue } from "./parts";
 import { FormDialog } from "./unsaved";
@@ -83,6 +83,7 @@ export function ConnectDialog({
       : `${entry.hasKey ? "Replace" : "Add"} ${entry.label} key`;
   return (
     <FormDialog
+      wide
       unsaved={!saved && (masked.typed || name !== (entry?.label ?? "") || address !== (entry?.baseUrl ?? ""))}
       onClose={onClose}
       title={title}
@@ -127,6 +128,7 @@ export function ConnectDialog({
       {needsKey ? (
         <>
           <MaskedField
+            keyIcon
             id="provider-key"
             label="Key"
             placeholder="Paste your key"
@@ -179,6 +181,7 @@ export function AddModelDialog({
   const invalid = text.trim() !== "" && !parsed.success;
   return (
     <FormDialog
+      wide
       unsaved={!isSuccess && (text !== "" || picked !== null)}
       onClose={onClose}
       title="Add a model"
@@ -215,7 +218,15 @@ export function AddModelDialog({
           className="w-full flex-row flex-wrap"
         >
           {Effort.options.map((level) => (
-            <ToggleGroupItem key={level} value={level} className="min-h-9 px-3">
+            <ToggleGroupItem
+              key={level}
+              value={level}
+              className={
+                (PLATFORM as string) === "web"
+                  ? "min-h-9 border border-border px-3 shadow-solid-raised data-pressed:bg-primary data-pressed:text-primary-foreground"
+                  : "min-h-9 px-3"
+              }
+            >
               {EFFORT_LABELS[level]}
             </ToggleGroupItem>
           ))}

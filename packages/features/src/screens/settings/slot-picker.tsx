@@ -34,11 +34,12 @@ import {
   ComputerLabel,
   Icon,
   InlineEmpty,
+  PLATFORM,
   Text,
   ToggleGroup,
   ToggleGroupItem,
 } from "@duckbot/ui";
-import { Check, Plus, Star } from "lucide-react";
+import { Check, CircleSlash, Plus, SlidersHorizontal, Star } from "lucide-react";
 import { useState } from "react";
 import { chatAgents, slotComputer, type AgentComputer } from "../computer/agent-computers";
 import { AGENT_LOGOS } from "../computer/bridge";
@@ -240,13 +241,16 @@ export function SlotPicker({
   const unset = defaultModel !== undefined && ownNone ? NONE_VALUE : (choices[0]?.value ?? "");
   const selected = agent ? "" : current ? encodeModel(current) : unset;
   // A phone needs 44 px for a finger. `hitSlop` makes an item only higher, not wider.
-  const round = phone ? "size-11 rounded-full p-0" : "size-9 rounded-full p-0";
-  const rowHeight = phone ? "min-h-11" : "min-h-[38px] rounded-surface!";
+  const web = (PLATFORM as string) === "web";
+  const round = phone
+    ? "size-11 rounded-full p-0"
+    : "size-9 rounded-full p-0 data-pressed:bg-card data-pressed:shadow-solid-card";
+  const rowHeight = phone ? (web ? "min-h-11 rounded-surface!" : "min-h-11") : "min-h-[38px] rounded-surface!";
   const line = `h-auto ${rowHeight} w-full justify-start gap-2.5 px-2.5 font-normal`;
   const rowsClass = phone ? "w-full flex-col items-stretch gap-1" : "w-full flex-col items-stretch gap-0.5";
   const effortRow = phone
     ? "min-w-0 flex-1 px-1"
-    : "min-h-[34px] w-full justify-start gap-2 rounded-surface! px-2.5 font-normal";
+    : "min-h-[34px] w-full justify-start gap-2 rounded-surface! px-2.5 font-normal data-pressed:bg-track";
 
   const sources = (
     <ToggleGroup
@@ -258,7 +262,7 @@ export function SlotPicker({
         search("");
         if (next) setPicked(next);
       }}
-      className={phone ? "w-full flex-row flex-wrap" : "flex-col"}
+      className={phone ? "w-full flex-row flex-wrap" : "flex-col gap-1"}
     >
       {vendors.length > 0 ? (
         <ToggleGroupItem value={FAVORITES} aria-label="Favorites" className={round}>
@@ -294,8 +298,16 @@ export function SlotPicker({
     </Button>
   );
 
+  // Keep one radio group while the narrow layout puts its first choices above the provider strip.
+  const choicesFirst = web && !searching && choices.length > 0;
+  const splitRows = choicesFirst && phone && defaultModel !== undefined;
   const firstItems = choices.map(({ value, label, note }) => (
-    <ToggleGroupItem key={value} value={value} className={line}>
+    <ToggleGroupItem
+      key={value}
+      value={value}
+      className={web ? `${line} data-pressed:bg-track ${splitRows ? "order-first" : ""}` : line}
+    >
+      {web ? <Icon as={value === NONE_VALUE ? CircleSlash : SlidersHorizontal} /> : null}
       <Text as="span" className="min-w-0 flex-1 text-left text-sm">
         {label}
       </Text>
@@ -308,19 +320,22 @@ export function SlotPicker({
     </ToggleGroupItem>
   ));
 
+  const vendorHeading = (
+    <Text className={choicesFirst ? "my-2 self-start text-sm text-muted-foreground" : "text-sm text-muted-foreground"}>
+      {searching
+        ? "Results"
+        : favoritesPane
+          ? "Favorites"
+          : vendor
+            ? vendor.hasKey
+              ? vendor.label
+              : `${vendor.label} · Key missing`
+            : title}
+    </Text>
+  );
   const models = (
     <>
-      <Text className="text-sm text-muted-foreground">
-        {searching
-          ? "Results"
-          : favoritesPane
-            ? "Favorites"
-            : vendor
-              ? vendor.hasKey
-                ? vendor.label
-                : `${vendor.label} · Key missing`
-              : title}
-      </Text>
+      {choicesFirst ? null : vendorHeading}
       {rows.length > 0 || (choices.length > 0 && !searching) ? (
         <ToggleGroup
           type="single"
@@ -331,9 +346,10 @@ export function SlotPicker({
             // An empty value is a second press on the Model in use.
             if (next) setModel(next === DEFAULT_VALUE ? undefined : next === NONE_VALUE ? null : decodeModel(next));
           }}
-          className={rowsClass}
+          className={splitRows ? "contents" : rowsClass}
         >
           {searching ? null : firstItems}
+          {choicesFirst ? vendorHeading : null}
           {rows.map(({ v, ref }) => {
             const key = encodeModel(ref);
             const favorite = starred.has(modelKey(ref));
@@ -515,78 +531,86 @@ export function SlotPicker({
       </Text>
     </Box>
   ) : null;
-  const options = about ? (
-    <Box className="flex flex-col gap-3">
-      {stopNote}
-      {own && slot === "speech" && !stop?.stopped ? (
-        <VoiceList choice={own} itemClass={line} onChange={(voice) => setOption({ voice })} />
-      ) : null}
-      {own && slot === "image" ? <PictureOptionsPicker choice={own} itemClass={line} onChange={setOption} /> : null}
-      {about.map(({ title: heading, text }) => (
-        <Box key={heading} className="flex flex-col gap-1">
-          <Text className="text-sm font-medium">{heading}</Text>
-          <Text className="text-sm text-muted-foreground">{text}</Text>
-        </Box>
-      ))}
-    </Box>
-  ) : assignment && !agent && !shownAgent ? (
-    <Box className="flex flex-col gap-2">
-      {stopNote}
-      <Text className="text-sm font-medium">Effort</Text>
-      {level ? (
-        <ToggleGroup
-          type="single"
-          orientation={phone ? "horizontal" : "vertical"}
-          variant={phone ? "track" : "default"}
-          aria-label={`${title} effort`}
-          value={level}
-          onValueChange={(next: string) => {
-            if (next) setEffort(Effort.parse(next));
-          }}
-          className={phone ? "w-full" : "w-full flex-col items-stretch gap-0.5"}
-        >
-          {levels.map(({ e, same }) => {
-            const note = same ? `Same as ${EFFORT_LABELS[same]}` : e === "medium" && level !== e ? "Default" : null;
-            return (
-              <ToggleGroupItem
-                key={e}
-                value={e}
-                aria-label={same ? `${EFFORT_LABELS[e]}, same as ${EFFORT_LABELS[same]}` : EFFORT_LABELS[e]}
-                className={effortRow}
-              >
-                <Text as="span" className={phone ? "text-sm" : "flex-1 text-left text-sm"}>
-                  {EFFORT_LABELS[e]}
-                </Text>
-                {!phone && note ? (
-                  <Text as="span" className="text-sm text-muted-foreground">
-                    {note}
+  // A Bot shows options for its own Model. The general explanation belongs in Settings.
+  const botAdvanced = web && defaultModel !== undefined && advanced !== null;
+  const showOptions = !botAdvanced || stop || (own && (slot === "image" || slot === "speech"));
+  const optionLine = web ? (phone ? `${line} data-pressed:bg-track` : effortRow) : line;
+  const options =
+    about && showOptions ? (
+      <Box className="flex flex-col gap-3">
+        {stopNote}
+        {own && slot === "speech" && !stop?.stopped ? (
+          <VoiceList choice={own} itemClass={optionLine} onChange={(voice) => setOption({ voice })} />
+        ) : null}
+        {own && slot === "image" ? (
+          <PictureOptionsPicker compact={web && phone} choice={own} itemClass={optionLine} onChange={setOption} />
+        ) : null}
+        {!botAdvanced &&
+          about.map(({ title: heading, text }) => (
+            <Box key={heading} className="flex flex-col gap-1">
+              <Text className="text-sm font-medium">{heading}</Text>
+              <Text className="text-sm text-muted-foreground">{text}</Text>
+            </Box>
+          ))}
+      </Box>
+    ) : assignment && !agent && !shownAgent ? (
+      <Box className="flex flex-col gap-2">
+        {stopNote}
+        <Text className="text-sm font-medium">Effort</Text>
+        {level ? (
+          <ToggleGroup
+            type="single"
+            orientation={phone ? "horizontal" : "vertical"}
+            variant={phone ? "track" : "default"}
+            aria-label={`${title} effort`}
+            value={level}
+            onValueChange={(next: string) => {
+              if (next) setEffort(Effort.parse(next));
+            }}
+            className={phone ? "w-full" : "w-full flex-col items-stretch gap-0.5"}
+          >
+            {levels.map(({ e, same }) => {
+              const note = same ? `Same as ${EFFORT_LABELS[same]}` : e === "medium" && level !== e ? "Default" : null;
+              return (
+                <ToggleGroupItem
+                  key={e}
+                  value={e}
+                  aria-label={same ? `${EFFORT_LABELS[e]}, same as ${EFFORT_LABELS[same]}` : EFFORT_LABELS[e]}
+                  className={effortRow}
+                >
+                  <Text as="span" className={phone ? "text-sm" : "flex-1 text-left text-sm"}>
+                    {EFFORT_LABELS[e]}
                   </Text>
-                ) : null}
-                {!phone && level === e ? <Icon as={Check} /> : null}
-              </ToggleGroupItem>
-            );
-          })}
-        </ToggleGroup>
-      ) : (
-        <Text className="text-sm text-muted-foreground">No effort</Text>
-      )}
-      {/* A phone has no room for the note in the row. */}
-      {phone
-        ? levels.map(({ e, same }) =>
-            same ? (
-              <Text key={e} className="text-sm text-muted-foreground">
-                {`${EFFORT_LABELS[e]}: same as ${EFFORT_LABELS[same]}`}
-              </Text>
-            ) : null,
-          )
-        : null}
-      {supportsFast(assignment.model, catalog) ? (
-        <Box className="mt-2">
-          <SpeedControl label={`${title} speed`} fast={assignment.speed === "fast"} onChange={setSpeed} />
-        </Box>
-      ) : null}
-    </Box>
-  ) : null;
+                  {!phone && note ? (
+                    <Text as="span" className="text-sm text-muted-foreground">
+                      {note}
+                    </Text>
+                  ) : null}
+                  {!phone && level === e ? <Icon as={Check} /> : null}
+                </ToggleGroupItem>
+              );
+            })}
+          </ToggleGroup>
+        ) : (
+          <Text className="text-sm text-muted-foreground">No effort</Text>
+        )}
+        {/* A phone has no room for the note in the row. */}
+        {phone
+          ? levels.map(({ e, same }) =>
+              same ? (
+                <Text key={e} className="text-sm text-muted-foreground">
+                  {`${EFFORT_LABELS[e]}: same as ${EFFORT_LABELS[same]}`}
+                </Text>
+              ) : null,
+            )
+          : null}
+        {supportsFast(assignment.model, catalog) ? (
+          <Box className="mt-2">
+            <SpeedControl label={`${title} speed`} fast={assignment.speed === "fast"} onChange={setSpeed} />
+          </Box>
+        ) : null}
+      </Box>
+    ) : null;
 
   const searchField = (
     <SearchField
@@ -602,11 +626,13 @@ export function SlotPicker({
     return (
       <Box className="flex flex-col gap-4 pb-4">
         {searchField}
-        <Box className="flex flex-row items-center gap-2">
-          <Box className="min-w-0 flex-1">{sources}</Box>
-          {add}
+        <Box className={splitRows ? "flex flex-col gap-1" : "flex flex-col gap-4"}>
+          <Box className="flex flex-row items-center gap-2">
+            <Box className="min-w-0 flex-1">{sources}</Box>
+            {add}
+          </Box>
+          <Box className={splitRows ? "contents" : "flex flex-col gap-2"}>{agentPane ?? models}</Box>
         </Box>
-        <Box className="flex flex-col gap-2">{agentPane ?? models}</Box>
         {options}
         {problem}
       </Box>
@@ -622,7 +648,11 @@ export function SlotPicker({
         {agentPane ?? models}
         {problem}
       </Box>
-      {options ? <Box className="w-53 shrink-0 overflow-y-auto border-l border-border p-3">{options}</Box> : null}
+      {options ? (
+        <Box data-slot="picker-options" className="w-53 shrink-0 overflow-y-auto border-l border-border p-3">
+          {options}
+        </Box>
+      ) : null}
     </>
   );
 }

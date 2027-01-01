@@ -15,7 +15,7 @@ export function AppLogo({ app, size = 16, label, className }: AppLogoProps) {
       draggable={false}
       className={cn(
         "shrink-0 select-none",
-        ["github", "openai", "codex", "anthropic", "vercel"].includes(app) && "dark:invert",
+        ["github", "openai", "codex", "anthropic", "elevenlabs", "vercel"].includes(app) && "dark:invert",
         className,
       )}
       style={{ width: size, height: size }}

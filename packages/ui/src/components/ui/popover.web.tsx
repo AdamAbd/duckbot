@@ -4,6 +4,9 @@ import { COLLISION, type Root, type Styled } from "../../lib/base-ui";
 import { cn } from "../../lib/cn";
 import { useLayerContainer } from "../../lib/layers";
 
+/** A Settings picker must stay inside the page that opens it. */
+export const PopoverBoundary = React.createContext<HTMLElement | null>(null);
+
 /** Base UI takes the anchor in the content, not as a part. */
 const AnchorContext = React.createContext<{
   anchor: Element | null;
@@ -33,6 +36,7 @@ function PopoverContent({
   ...props
 }: Styled<PopoverPrimitive.Popup.Props> &
   Pick<PopoverPrimitive.Positioner.Props, "side" | "align" | "sideOffset" | "alignOffset">) {
+  const boundary = React.use(PopoverBoundary);
   const anchor = React.use(AnchorContext)?.anchor ?? undefined;
   return (
     <PopoverPrimitive.Portal container={useLayerContainer()}>
@@ -42,7 +46,8 @@ function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         alignOffset={alignOffset}
-        collisionPadding={0}
+        collisionBoundary={boundary ?? undefined}
+        collisionPadding={boundary ? 8 : 0}
         collisionAvoidance={COLLISION}
         className="isolate z-50"
       >

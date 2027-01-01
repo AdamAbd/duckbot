@@ -66,7 +66,6 @@ import {
   MessageSquare,
   Mic,
   RefreshCw,
-  Server,
   TriangleAlert,
   Volume2,
   type LucideIcon,
@@ -351,11 +350,11 @@ export function ProviderPage({
           layout={web ? "row" : "stacked"}
           media={
             <LogoTile app={VENDOR_LOGOS[entry.vendor] ?? null} name={entry.label} size={web ? 60 : 56}>
-              {!web && custom ? <Icon as={Globe} className="size-7" /> : null}
+              {custom ? <Icon as={Globe} className="size-7" /> : null}
             </LogoTile>
           }
           title={entry.label}
-          description={!web && custom ? "Your own provider" : summary}
+          description={custom ? "Your own provider" : summary}
           action={
             <DropdownMenu>
               <DropdownMenuTrigger
@@ -414,7 +413,7 @@ export function ProviderPage({
           items={[
             {
               id: "address",
-              media: <Icon as={web ? Server : Globe} className="size-4" />,
+              media: <Icon as={Globe} className="size-4" />,
               title: "Address",
               description: custom.baseUrl?.replace(/^https:\/\//, ""),
               actions: (
@@ -483,7 +482,7 @@ export function ProviderPage({
           <SectionHeader
             title="Models"
             action={
-              !web && custom ? (
+              custom ? (
                 <Button
                   variant="outline"
                   size="icon-sm"
@@ -541,7 +540,10 @@ export function ProviderPage({
               const longId = custom && raw !== modelLabel(m.id) ? raw : undefined;
               const note = suggested.has(m.id) ? m.id : (modelNote(m.id) ?? longId);
               return (
-                <Box key={m.id} role="listitem" className="border-t border-divider">
+                <Box key={m.id} role="listitem" className="relative border-t border-divider">
+                  {web && custom ? (
+                    <Icon as={Globe} className="absolute -left-7 top-1/2 size-4 -translate-y-1/2" />
+                  ) : null}
                   <ListRow
                     className="px-0"
                     title={modelLabel(m.id)}
@@ -572,13 +574,28 @@ export function ProviderPage({
             })}
           </ModelGroup>
         ))}
-        {!web && !query && groups.length > 0 ? (
+        {!query && groups.length > 0 && (!web || !custom) ? (
           <Text className="text-muted-foreground">A model that is off leaves every picker.</Text>
         ) : null}
         {groups.length === 0 ? (
-          <InlineEmpty title={query ? "No models match" : list === "all" ? "No models yet" : `No models ${list}`}>
+          <InlineEmpty
+            className={
+              web && query
+                ? "gap-3 py-10 [&_[data-slot=empty-title]]:font-normal [&_[data-slot=empty-title]]:text-muted-foreground [&_[data-slot=empty-title]]:wrap-anywhere"
+                : undefined
+            }
+            title={
+              query
+                ? web
+                  ? `No models match “${q.trim()}”.`
+                  : "No models match"
+                : list === "all"
+                  ? "No models yet"
+                  : `No models ${list}`
+            }
+          >
             {query ? (
-              <Button variant="outline" onClick={() => setQ("")}>
+              <Button variant="outline" size={web ? "sm" : "default"} onClick={() => setQ("")}>
                 Clear search
               </Button>
             ) : null}
@@ -619,7 +636,12 @@ export function ProviderPage({
         />
       ) : null}
       {custom ? (
-        <Button variant="link" size="sm" className="self-start" onClick={() => onAddModel(true)}>
+        <Button
+          variant="link"
+          size="sm"
+          className={web ? "-mt-5 self-start px-0 font-normal text-muted-foreground" : "self-start"}
+          onClick={() => onAddModel(true)}
+        >
           Can’t find a model? Add it by its ID.
         </Button>
       ) : null}

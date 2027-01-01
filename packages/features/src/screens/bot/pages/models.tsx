@@ -11,7 +11,7 @@ import {
   type ModelSlot,
   type ModelSlots,
 } from "@duckbot/domain";
-import { Box, Button, SectionHeader, Text } from "@duckbot/ui";
+import { Box, Button, PLATFORM, SectionHeader, Text } from "@duckbot/ui";
 import { useState } from "react";
 import { AdvancedList } from "../../settings/advanced-models";
 import { NotReady, errorMessage } from "../../settings/parts";
@@ -154,7 +154,7 @@ export function BotModelsView({
         {setBrain.error && !open ? (
           <Text className="text-sm text-destructive">{errorMessage(setBrain.error)}</Text>
         ) : null}
-        <Lead>Default uses your choice in Settings.</Lead>
+        {(PLATFORM as string) !== "web" ? <Lead>Default uses your choice in Settings.</Lead> : null}
       </Box>
       {active.agent ? (
         <Box className="flex flex-col items-start gap-2">
@@ -170,8 +170,9 @@ export function BotModelsView({
           </Button>
         </Box>
       ) : null}
-      <Box className="flex flex-col gap-3">
+      <Box className={(PLATFORM as string) === "web" ? "flex flex-col gap-2" : "flex flex-col gap-3"}>
         <SectionHeader title="Advanced" />
+        {(PLATFORM as string) === "web" ? <Lead>Default uses your choice in Settings.</Lead> : null}
         <AdvancedList
           {...picker}
           defaults={defaults.data}

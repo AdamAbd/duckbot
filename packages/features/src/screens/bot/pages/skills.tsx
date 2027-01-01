@@ -1,6 +1,6 @@
 import { useBotSettings, useSkillChecks, useSkills } from "@duckbot/data";
 import { matchesSkillReview, type Bot } from "@duckbot/domain";
-import { Box, Icon, ListSection, Switch, Text } from "@duckbot/ui";
+import { Box, Icon, ListSection, PLATFORM, Switch, Text } from "@duckbot/ui";
 import { Plus } from "lucide-react";
 import { CopiedSkills } from "../../bots/copy-setup";
 import { publisher, updateFor } from "../../settings/pages/skills";
@@ -21,7 +21,7 @@ export function BotSkillsView({ bot, onMore }: { bot: Bot; onMore: () => void })
     optimistic.update({ disabledSkills }, { disabledSkills });
   };
   return (
-    <Box className="flex flex-col gap-5">
+    <Box className={(PLATFORM as string) === "web" ? "flex flex-col gap-6" : "flex flex-col gap-5"}>
       <Lead>Pick the Skills {bot.name} can use.</Lead>
       <CopiedSkills bot={bot.slug} skills={s.copy?.skills ?? []} />
       {skills.data.length > 0 ? (

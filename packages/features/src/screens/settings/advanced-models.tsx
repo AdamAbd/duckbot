@@ -1,6 +1,15 @@
 import { useModelCatalog } from "@duckbot/data";
 import { type AdvancedSlot, type ModelCatalog, type ModelRef, type ModelSlots, shownSlots } from "@duckbot/domain";
-import { Box, Collapsible, CollapsibleContent, CollapsibleTrigger, Icon, Text, useIsMobile } from "@duckbot/ui";
+import {
+  Box,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Icon,
+  PLATFORM,
+  Text,
+  useIsMobile,
+} from "@duckbot/ui";
 import {
   ChevronDown,
   ChevronUp,
@@ -99,12 +108,14 @@ function AdvancedRow({
   onSlot,
   picker,
   children,
+  stacked,
 }: Pick<AdvancedListProps, "slot" | "onSlot"> & {
   id: AdvancedSlot;
   phone: boolean;
   divider: boolean;
   picker: ReactNode;
   children: ReactNode;
+  stacked?: boolean;
 }) {
   return (
     <Box>
@@ -113,8 +124,8 @@ function AdvancedRow({
         title={ROWS[id].title}
         phone={phone}
         align="end"
-        short={id === "decision"}
-        className={`w-full flex-row gap-3 rounded-none border-0 px-4 py-3 shadow-none focus-visible:ring-inset ${phone ? "" : "items-center"}`}
+        advanced
+        className={`w-full flex-row gap-3 rounded-none border-0 shadow-none focus-visible:ring-inset ${stacked && (PLATFORM as string) === "web" ? "items-start p-3.5" : phone ? "px-4 py-3" : "items-center px-4 py-3"}`}
         open={slot === id}
         onOpenChange={(next) => onSlot(next ? id : null)}
         picker={picker}
@@ -216,12 +227,13 @@ export function AdvancedList({ defaults, slot, onSlot, onChange, ...picker }: Ad
               name: modelLabel(model.model),
               ...(own === undefined ? { options: "Default" } : {}),
             }
-          : { name: own === null ? "None" : "Not set" };
+          : { name: own === null ? "None" : "Not set", muted: own !== null };
         return (
           <AdvancedRow
             key={id}
             id={id}
             phone={phone}
+            stacked
             divider={i > 0}
             slot={slot}
             onSlot={onSlot}

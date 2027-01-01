@@ -29,11 +29,11 @@ function Wave({ startedAt, level }: { startedAt: number; level: () => number }) 
   }, []);
   return (
     <>
-      <div aria-hidden className="flex h-6 min-w-0 flex-1 items-center justify-end gap-0.5 overflow-hidden px-1">
+      <div aria-hidden className="flex h-6 min-w-0 flex-1 items-center justify-end gap-[3px] overflow-hidden px-2.5">
         {bars.map((bar, i) => (
           <span
             key={i}
-            className="w-0.5 shrink-0 rounded-full bg-foreground"
+            className="w-[3px] shrink-0 rounded-full bg-foreground"
             style={{ height: `${Math.round(3 + 21 * Math.min(1, bar))}px` }}
           />
         ))}
@@ -97,8 +97,11 @@ export function DictationBar({ dictation }: { dictation: ComposerDictation }) {
             {state === "recording" ? (
               <Wave startedAt={dictation.startedAt} level={dictation.level} />
             ) : (
-              <span role="status" className="flex min-w-0 flex-1 items-center gap-2">
-                <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden />
+              <span role="status" className="flex min-w-0 flex-1 items-center gap-3 pl-2 text-muted-foreground">
+                <LoaderCircle
+                  className="size-4 shrink-0 animate-spin text-foreground motion-reduce:animate-none"
+                  aria-hidden
+                />
                 {STATUS[state]}
               </span>
             )}

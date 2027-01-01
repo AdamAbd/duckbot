@@ -9,6 +9,7 @@ import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Kbd } from "../ui/kbd";
+import { PopoverBoundary } from "../ui/popover";
 import { currentTab, SETTINGS_SEARCH, type SettingsModalProps, type SettingsModalSearch } from "./settings-modal.types";
 
 /** Close and Back of a narrow window. */
@@ -269,6 +270,7 @@ export function SettingsModal({
   onLogOut,
 }: SettingsModalProps) {
   const narrow = useIsMobile();
+  const [page, setPage] = useState<HTMLElement | null>(null);
   const popup = useRef<HTMLDivElement>(null);
   const openTab = useRef<HTMLButtonElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
@@ -368,7 +370,10 @@ export function SettingsModal({
           />
         ) : null}
         {narrow && showIndex ? null : (
-          <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-background md:my-2 md:mr-2 md:rounded-2xl md:ring-1 md:ring-border">
+          <section
+            ref={setPage}
+            className="flex min-h-0 min-w-0 flex-1 flex-col bg-background md:my-2 md:mr-2 md:rounded-2xl md:ring-1 md:ring-border"
+          >
             <header className="flex shrink-0 items-center gap-2 px-4 py-2 md:px-6 md:pt-4 md:pb-4">
               {back ? (
                 <Button
@@ -438,7 +443,7 @@ export function SettingsModal({
               <DialogDescription className={description ? "pb-4 empty:pb-0" : "sr-only"}>
                 {description ?? current?.description}
               </DialogDescription>
-              {children}
+              <PopoverBoundary value={page}>{children}</PopoverBoundary>
             </div>
             {narrow && bottomBar ? <ActionBar>{bottomBar}</ActionBar> : null}
           </section>

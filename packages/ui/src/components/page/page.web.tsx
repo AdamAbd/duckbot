@@ -65,10 +65,21 @@ export function ListSection({ legend, action, items, children, className }: List
   );
 }
 
-export function ChoiceSection({ legend, action, options, value, onValueChange, className }: ChoiceSectionProps) {
+export function ChoiceSection({
+  layout,
+  legend,
+  action,
+  options,
+  value,
+  onValueChange,
+  className,
+}: ChoiceSectionProps) {
+  const rows = layout === "rows";
   return (
     <FieldSet data-slot="choice-section" className={cn("w-full gap-1.5", className)}>
-      <FieldLegend className={action ? "sr-only" : "mb-0 text-sm font-medium"}>{legend}</FieldLegend>
+      <FieldLegend className={action ? "sr-only" : cn("mb-0 text-sm font-medium", rows && "mb-2")}>
+        {legend}
+      </FieldLegend>
       {/* A browser gives a `legend` its own row, so with a button the title that shows is a separate text. */}
       {action ? (
         <div className="flex items-center justify-between gap-2">
@@ -78,14 +89,37 @@ export function ChoiceSection({ legend, action, options, value, onValueChange, c
           {action}
         </div>
       ) : null}
-      <RadioGroup value={value} onValueChange={onValueChange} className="gap-2">
-        {options.map((o) => (
+      <RadioGroup
+        value={value}
+        onValueChange={onValueChange}
+        className={
+          rows ? "gap-0 overflow-hidden rounded-surface border border-border bg-card shadow-solid-card" : "gap-2"
+        }
+      >
+        {options.map((o, i) => (
           <Fragment key={o.value}>
-            <label className="flex cursor-pointer items-start gap-2 rounded-surface border border-border bg-card shadow-solid-card p-3 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-50">
+            {rows && i > 0 ? <div aria-hidden className="mx-3.5 h-px bg-divider" /> : null}
+            <label
+              className={cn(
+                "flex min-w-0 cursor-pointer text-sm has-disabled:cursor-not-allowed has-disabled:opacity-50",
+                rows
+                  ? "min-h-[50px] items-center gap-3 px-3.5 py-[11px] hover:bg-muted/50"
+                  : "gap-2 rounded-surface border border-border bg-card shadow-solid-card p-3",
+                !rows && (layout ? "items-center py-2.5" : "items-start"),
+              )}
+            >
               {o.icon ? (
-                <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center [&_svg]:size-4">{o.icon}</span>
+                <span
+                  className={cn(
+                    "flex shrink-0 items-center justify-center",
+                    !rows && "size-4 [&_svg]:size-4",
+                    !layout && "mt-0.5",
+                  )}
+                >
+                  {o.icon}
+                </span>
               ) : null}
-              <span className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className={cn("flex min-w-0 flex-1 flex-col", layout ? "wrap-anywhere" : "gap-1")}>
                 <span className="font-medium">{o.title}</span>
                 {o.description ? <span className="text-muted-foreground">{o.description}</span> : null}
               </span>

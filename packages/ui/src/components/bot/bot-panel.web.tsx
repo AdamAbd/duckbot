@@ -23,10 +23,10 @@ export function BotPanel({
       className={className}
       {...(onEscape ? { keyboard: { onEscape, page: drillIn?.title ?? view } } : {})}
       header={
-        <div className="flex shrink-0 flex-col gap-4 px-6 pt-3 pb-5">
+        <div className={`flex shrink-0 flex-col gap-5 px-6 pt-3 ${drillIn ? "pb-4" : "pb-5"}`}>
           <div className="flex h-10 items-center gap-3">
             {drillIn ? (
-              <Button variant="ghost" size="icon-sm" aria-label="Back" className="-ml-2" onClick={drillIn.onBack}>
+              <Button variant="ghost" size="icon-sm" aria-label="Back" className="-ml-1" onClick={drillIn.onBack}>
                 <ChevronLeft />
               </Button>
             ) : (
@@ -41,7 +41,7 @@ export function BotPanel({
           </div>
           {drillIn ? null : (
             <Tabs value={view} onValueChange={(v) => onViewChange?.(v as BotPanelView)}>
-              <TabsList className="w-full">
+              <TabsList className="w-full group-data-horizontal/tabs:h-9 [&>[role=tab]]:h-full">
                 <TabsTrigger value="profile">Profile</TabsTrigger>
                 <TabsTrigger value="policy">Policy</TabsTrigger>
                 <TabsTrigger value="memory">Memory</TabsTrigger>

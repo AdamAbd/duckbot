@@ -11,7 +11,7 @@ import {
   type Bot,
   type BotSettings,
 } from "@duckbot/domain";
-import { Box, Button, Icon, ListSection, Switch, Text, type ListSectionItem } from "@duckbot/ui";
+import { Box, Button, Icon, ListSection, PLATFORM, Switch, Text, type ListSectionItem } from "@duckbot/ui";
 import { Blocks, ChevronRight, Plus } from "lucide-react";
 import { LoadFailure } from "../../desk/load-failure";
 import { appLogo, mcpServerProblem } from "../../settings/catalog";
@@ -163,7 +163,7 @@ function AppList({
       }),
   ];
   return (
-    <Box className="flex flex-col gap-5">
+    <Box className={(PLATFORM as string) === "web" ? "flex flex-col gap-6" : "flex flex-col gap-5"}>
       <Lead>Pick the apps and accounts {bot.name} can use.</Lead>
       {items.length > 0 ? <ListSection items={items} /> : null}
       {failedToLoad(mcp) ? <LoadFailure subject="your MCP servers" onRetry={() => mcp.refetch()} /> : null}

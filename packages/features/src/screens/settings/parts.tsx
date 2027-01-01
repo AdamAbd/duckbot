@@ -22,7 +22,7 @@ import {
   useRetry,
   type AppLogoName,
 } from "@duckbot/ui";
-import { Search } from "lucide-react";
+import { KeyRound, Search } from "lucide-react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import { useUnsaved } from "./unsaved";
@@ -199,6 +199,7 @@ export function SecretInput({
 
 /** The masked, uncontrolled input of `useMaskedValue`. */
 export function MaskedField({
+  keyIcon,
   id,
   label,
   placeholder = "Paste value",
@@ -214,6 +215,7 @@ export function MaskedField({
   placeholder?: string;
   /** For a password of the User. A Secret has none. */
   autoComplete?: "off" | "current-password" | "new-password";
+  keyIcon?: boolean;
   masked: ReturnType<typeof useMaskedValue>;
   autoFocus?: boolean;
   disabled?: boolean;
@@ -229,6 +231,11 @@ export function MaskedField({
         {label}
       </FieldLabel>
       <InputGroup>
+        {keyIcon && (PLATFORM as string) === "web" ? (
+          <InputGroupAddon>
+            <Icon as={KeyRound} />
+          </InputGroupAddon>
+        ) : null}
         <InputGroupInput
           key={masked.generation}
           className={(PLATFORM as string) === "web" ? "text-foreground" : undefined}

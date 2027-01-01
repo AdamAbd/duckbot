@@ -322,6 +322,7 @@ describe("BotPanelHost · Policy", () => {
     mount(`${POLICY}&mode=advanced`, server());
     for (const name of ["Read", "Write", "Send", "Run code", "Spend", "Delete"])
       expect(await screen.findByRole("combobox", { name: `${name} level` })).toBeTruthy();
+    expect(screen.queryByText(/Deny blocks spending/)).toBeNull();
     expect(screen.getByText(/force-push, or the cancellation of a subscription/)).toBeTruthy();
   });
 
@@ -597,6 +598,8 @@ describe("BotPanelHost · Models", () => {
       openAdvanced();
       expect((await card(/^Decision model/)).textContent).toMatch(/Picks who replies in a Group\..*Jev 1\.16.*Default/);
       expect(screen.queryByRole("button", { name: /^Advanced/ })).toBeNull();
+      const text = document.body.textContent!;
+      expect(text.indexOf("Default uses your choice in Settings.")).toBeGreaterThan(text.indexOf("Advanced"));
       cleanup();
       openAdvanced({ advanced: { decision: jev("1.13") } });
       expect((await card(/^Decision model/)).textContent).toMatch(/Jev 1\.13$/);
@@ -615,6 +618,7 @@ describe("BotPanelHost · Models", () => {
         "Jev 1.13",
       ]);
       expect(models(picker, NAME)[0]!.getAttribute("aria-checked")).toBe("true");
+      expect(picker.getByRole("radiogroup", { name: NAME }).textContent).toContain("DefaultJev 1.16NoneOpenRouter");
       for (const [index, decision] of [
         [3, jev("1.13")],
         [1, null],

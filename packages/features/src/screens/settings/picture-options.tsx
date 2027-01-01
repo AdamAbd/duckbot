@@ -34,10 +34,12 @@ export function PictureOptionsName({ choice }: { choice: AdvancedAssignment }) {
 /** Only the options of the Model in use. `Auto` sends no option, so the Model decides. */
 export function PictureOptionsPicker({
   choice,
+  compact,
   itemClass,
   onChange,
 }: {
   choice: AdvancedAssignment;
+  compact: boolean;
   itemClass: string;
   onChange: (change: Pick<AdvancedAssignment, "quality" | "shape">) => void;
 }) {
@@ -45,6 +47,7 @@ export function PictureOptionsPicker({
   if (!options || !used) return <NotReady queries={[query]} rows={3} />;
   const { quality = AUTO, shape = AUTO } = used;
   const saved = (next: string) => (next === AUTO ? undefined : next);
+  const qualityTrack = compact && options.quality.length <= ONE_ROW;
   const row = options.shape.length <= ONE_ROW;
   return (
     <>
@@ -53,26 +56,27 @@ export function PictureOptionsPicker({
           <Text className="text-sm font-medium">Quality</Text>
           <ToggleGroup
             type="single"
-            orientation="vertical"
+            orientation={qualityTrack ? "horizontal" : "vertical"}
+            variant={qualityTrack ? "track" : "default"}
             aria-label="Quality"
             value={quality}
             onValueChange={(next: string) => {
               // An empty value is a second press on the choice in use.
               if (next) onChange({ quality: saved(next) });
             }}
-            className="w-full flex-col items-stretch gap-1"
+            className={qualityTrack ? "w-full" : "w-full flex-col items-stretch gap-1 md:gap-0.5"}
           >
             {[AUTO, ...options.quality].map((value) => (
-              <ToggleGroupItem key={value} value={value} className={itemClass}>
-                <Text as="span" className="min-w-0 flex-1 text-left text-sm">
+              <ToggleGroupItem key={value} value={value} className={qualityTrack ? "min-w-0 flex-1 px-1" : itemClass}>
+                <Text as="span" className={qualityTrack ? "text-sm" : "min-w-0 flex-1 text-left text-sm"}>
                   {pictureQualityLabel(saved(value))}
                 </Text>
-                {value === AUTO && quality !== AUTO ? (
+                {!qualityTrack && value === AUTO && quality !== AUTO ? (
                   <Text as="span" className="text-sm text-muted-foreground">
                     Default
                   </Text>
                 ) : null}
-                {quality === value ? <Icon as={Check} /> : null}
+                {!qualityTrack && quality === value ? <Icon as={Check} /> : null}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
