@@ -81,8 +81,8 @@ const HEIGHT: Record<ButtonSize, number> = {
   "icon-lg": 36,
   action: 44,
 };
-function touchArea(size: ButtonSize) {
-  const extra = (48 - HEIGHT[size]) / 2;
+function touchArea(size: ButtonSize, roundIcon: boolean) {
+  const extra = (48 - (roundIcon ? 44 : HEIGHT[size])) / 2;
   // Short labels such as Undo also need space at the sides.
   const side = size.startsWith("icon") ? extra : 8;
   return { top: extra, bottom: extra, left: side, right: side };
@@ -104,6 +104,7 @@ function LabelStack({ rest, waiting }: { rest: ReactNode; waiting: ReactNode }) 
 /** Same variants, sizes and Loading state as web. Accepts `onClick` (shared screens) and `onPress`. */
 function Button({
   className,
+  roundIcon = false,
   variant = "default",
   size = "default",
   children,
@@ -113,7 +114,7 @@ function Button({
   onClick,
   onPress,
   ...props
-}: ButtonProps) {
+}: ButtonProps & { roundIcon?: boolean }) {
   const { showing, press } = useButtonLoading(loading);
   const label = showing && loadingLabel ? loadingLabel : props["aria-label"];
   const dimmed = disabled && !loading;
@@ -161,19 +162,22 @@ function Button({
     <TextClassContext.Provider
       value={cn(
         buttonTextVariants({ variant }),
+        roundIcon && "size-5",
         size === "action" && "shrink text-center",
         grey && "text-muted-foreground",
       )}
     >
-      <LucideProvider size={ICON_SIZE[size] ?? 16} color={iconColor} strokeWidth={2}>
+      <LucideProvider size={roundIcon ? 20 : (ICON_SIZE[size] ?? 16)} color={iconColor} strokeWidth={2}>
         <Pressable
           role="button"
           disabled={disabled || loading}
           onPress={run ? (event) => void press(() => run(event)) : undefined}
-          hitSlop={touchArea(size)}
+          hitSlop={touchArea(size, roundIcon)}
           style={backgroundImage && !grey ? { backgroundImage } : undefined}
           className={cn(
             buttonVariants({ variant, size }),
+            variant === "link" && "px-0",
+            roundIcon && "size-11 rounded-full",
             props["aria-pressed"] === true && RAISED.has(variant) && "bg-accent shadow-none",
             dimmed && (grey ? "border-transparent bg-track shadow-none" : "opacity-50"),
             className,

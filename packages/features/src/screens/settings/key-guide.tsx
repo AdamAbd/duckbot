@@ -1,6 +1,6 @@
 import { usePlatform } from "@duckbot/data";
 import type { ModelVendor } from "@duckbot/domain";
-import { Box, Button, Icon, Text, AppLogo } from "@duckbot/ui";
+import { Box, Button, Icon, Text, AppLogo, PLATFORM, ComposioIllustration } from "@duckbot/ui";
 import { ExternalLink } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { VENDOR_LOGOS, vendorLabel } from "./catalog";
@@ -102,7 +102,7 @@ export function KeyGuide({ service }: { service: Service }) {
       ))}
       {url ? (
         <Button size="sm" variant="link" className="self-start" onClick={() => void platform.openExternal(url)}>
-          Open {service === "workers-ai" ? "Cloudflare" : serviceName(service)}
+          {`Open ${service === "workers-ai" ? "Cloudflare" : serviceName(service)}`}
           <Icon as={ExternalLink} className="size-3.5" />
         </Button>
       ) : null}
@@ -118,6 +118,7 @@ export function KeyDialog({
   submitLabel = "Save",
   submittingLabel = "Saving…",
   label = "",
+  showComposioGuide = false,
   placeholder = "Paste key",
   pending = false,
   blocked = false,
@@ -135,6 +136,7 @@ export function KeyDialog({
   submittingLabel?: string;
   /** Label of the key field. */
   label?: string;
+  showComposioGuide?: boolean;
   placeholder?: string;
   pending?: boolean;
   /** Another field is not valid. */
@@ -146,6 +148,8 @@ export function KeyDialog({
   /** Fields before the key. The first one gets the focus. */
   children?: ReactNode;
 }) {
+  const platform = usePlatform();
+  const gate = (PLATFORM as string) === "native" && service === "composio" && !!onSubmit && showComposioGuide;
   const masked = useMaskedValue();
   const logo =
     typeof service === "object" || service === "composio" || service === "instabox" || service === "infisical"
@@ -163,6 +167,23 @@ export function KeyDialog({
       media={logo ? <AppLogo app={logo} /> : null}
       title={title}
       description={description}
+      {...(gate
+        ? {
+            illustration: <ComposioIllustration />,
+            secondaryAction: null,
+            footerLink: (
+              <Button
+                variant="ghost"
+                className="h-9 w-full"
+                disabled={pending}
+                onClick={() => void platform.openExternal(guides.composio[0])}
+              >
+                Get a key from Composio
+                <Icon as={ExternalLink} className="size-4" />
+              </Button>
+            ),
+          }
+        : {})}
       {...(onSubmit
         ? {
             primaryAction: {
@@ -175,20 +196,22 @@ export function KeyDialog({
           }
         : { secondaryAction: { label: "Done", onAction: onClose } })}
     >
-      <KeyGuide service={service} />
+      {gate ? null : <KeyGuide service={service} />}
       {children}
       {onSubmit ? (
         <MaskedField
           id="service-key"
           label={label}
           placeholder={placeholder}
-          autoFocus={!children}
+          keyIcon={gate}
+          autoFocus={!gate && !children}
           masked={masked}
           disabled={pending}
           error={error ?? null}
           onEnter={submit}
         />
       ) : null}
+      {gate ? <Text className="-mt-2 text-muted-foreground">The key goes to the Vault. Bots never see it.</Text> : null}
     </FormDialog>
   );
 }

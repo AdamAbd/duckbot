@@ -31,3 +31,12 @@ export function BrandDuck({ mirrored = false, className }: BrandDuckProps) {
     />
   );
 }
+
+export function ComposioIllustration() {
+  return <img src={BRAND_SRC["Composio-Key"]} width={358} height={180} alt="" className="w-full" />;
+}
+
+/** Mobile artwork only. */
+export function ExampleBackdrop(_props: { kind: "app" | "skill" }) {
+  return null;
+}

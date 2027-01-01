@@ -117,7 +117,10 @@ export const FlatList = (props: Props) => {
   if (data.length === 0) return <>{ListEmptyComponent}</>;
   return data.map((item) => <React.Fragment key={keyExtractor(item)}>{renderItem({ item })}</React.Fragment>);
 };
-export const KeyboardAvoidingView = View;
+export const KeyboardAvoidingView = dom("div", ({ enabled, ...props }) => ({
+  ...props,
+  "data-avoids-keyboard": enabled !== false,
+}));
 export const Image = dom("img", (p) => ({ ...p, "aria-label": p.accessibilityLabel }));
 export const ActivityIndicator = dom("span", (p) => ({ ...p, role: "progressbar" }));
 export const TextInput = React.forwardRef(function TextInput(props: Props, ref) {

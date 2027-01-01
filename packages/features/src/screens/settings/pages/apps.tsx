@@ -13,6 +13,7 @@ import {
 } from "@duckbot/domain";
 import {
   AppLogo,
+  PLATFORM,
   Box,
   Button,
   Catalog,
@@ -402,7 +403,7 @@ export function ConnectedAppsPage({
       <Catalog
         search={q}
         onSearchChange={onQueryChange}
-        searchLabel="Search connected Apps"
+        searchLabel={(PLATFORM as string) === "native" ? "Search connected apps" : "Search connected Apps"}
         categories={categories}
         category={open}
         onCategoryChange={setCategory}

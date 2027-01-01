@@ -1,9 +1,11 @@
+import { DetailAction } from "./detail-action";
 import { useApp, useApps, usePlatform } from "@duckbot/data";
 import { allAppAccounts, appStateOfBot, isAppOnForBot, type AppConnection, type AppDetails } from "@duckbot/domain";
 import {
   Box,
   Button,
   DetailHeader,
+  PLATFORM,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -125,18 +127,27 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
   const { bot, openChat } = chat;
   const waiting = flow.waiting;
   const only = connection ? onlyAccount(connection) : null;
+  const accountsFirst = (PLATFORM as string) === "native" && !!connection && hasAccountSwitches(connection);
+  const bots = hasAccountSwitches(connection) ? (
+    <BotsOfApp legend={accountsFirst ? "Bots that can use it" : "Bots"} app={connection} />
+  ) : (
+    <UsedBy legend={connection ? "Used by" : "Bots that can use it"} used={used} view="apps" />
+  );
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader
-        media={<LogoTile app={appLogo(toolkit)} name={app.name} size={56} />}
+        layout={(PLATFORM as string) === "native" && !accountsFirst ? "stacked" : "row"}
+        media={<LogoTile app={appLogo(toolkit)} name={app.name} size={accountsFirst ? 60 : 56} />}
         title={app.name}
-        description={app.description}
+        description={
+          (PLATFORM as string) === "native" && app.toolkit === "notion" && !connection
+            ? "Read and update your pages from chat."
+            : app.description
+        }
         action={
           <Box className="flex flex-row items-center gap-2">
             {connected ? (
-              <Button size="sm" disabled={!bot} onClick={() => openChat()}>
-                Try in chat
-              </Button>
+              <DetailAction label="Try in chat" disabled={!bot} onAction={() => openChat()} />
             ) : connection ? null : (
               <ConnectButton
                 primary
@@ -184,7 +195,13 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
           </Button>
         </Box>
       ) : null}
-      {connected ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} />}
+      {!accountsFirst ? (
+        connected ? (
+          <Prompts prompts={prompts} chat={chat} />
+        ) : (
+          <Example prompt={prompts[0]} toolkit={app.toolkit} />
+        )
+      ) : null}
       <AppAccounts
         legend="Accounts"
         toolkit={toolkit}
@@ -193,12 +210,10 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
         flow={flow}
         disconnect={disconnect}
       />
+      {accountsFirst ? bots : null}
+      {accountsFirst && connected ? <Prompts prompts={prompts} chat={chat} /> : null}
       <WhatItCanDo details={details} />
-      {hasAccountSwitches(connection) ? (
-        <BotsOfApp legend="Bots" app={connection} />
-      ) : (
-        <UsedBy legend={connection ? "Used by" : "Bots that can use it"} used={used} view="apps" />
-      )}
+      {!accountsFirst ? bots : null}
       <TriggerWebhook toolkit={toolkit} onOpenVault={onOpenVault} />
       <ListSection legend="Information" items={information(details.data)} />
       {flow.dialog}

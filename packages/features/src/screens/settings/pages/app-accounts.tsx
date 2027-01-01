@@ -22,10 +22,11 @@ import {
   Icon,
   Input,
   ListSection,
+  PLATFORM,
   Text,
   type ListSectionItem,
 } from "@duckbot/ui";
-import { Ellipsis, Plus } from "lucide-react";
+import { Ellipsis, Plus, Pencil, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { relativeDay } from "../catalog";
 import { errorMessage, submitOnEnter } from "../parts";
@@ -117,7 +118,7 @@ export interface McpAccounts {
   /** The button of a row, for example `Sign in`. `label`: the account, when the App has more than one. */
   action: (server: string, label: string | null) => ReactNode;
   /** More items for the menu of a row. */
-  menu: (server: string) => ReactNode;
+  menu: (server: string) => { label: string; onSelect: () => void }[];
   /** Null: this App cannot have another account. */
   add: { busy: boolean; start: () => void } | null;
 }
@@ -141,6 +142,7 @@ export function AppAccounts({
   /** For an App that connects through its MCP server. `Add account` then uses this path. */
   mcp?: McpAccounts;
 }) {
+  const [selected, setSelected] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const added = useNewAccount(app, flow.loaded);
   if (!app) return null;
@@ -183,27 +185,45 @@ export function AppAccounts({
             />
           )}
           {account.id && isAppAccount(account) ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`${label} options`}
-                    loading={disconnect.loading === account.id}
-                  >
-                    <Icon as={Ellipsis} />
-                  </Button>
-                }
-              />
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => setRenaming(account.id)}>Rename</DropdownMenuItem>
-                {mcp && server ? mcp.menu(server) : null}
-                <DropdownMenuItem variant="destructive" onSelect={() => disconnect.ask(app, account)}>
-                  Disconnect
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            (PLATFORM as string) === "native" ? (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`${label} options`}
+                loading={disconnect.loading === account.id}
+                onClick={() => setSelected(account.id)}
+              >
+                <Icon as={Ellipsis} />
+              </Button>
+            ) : (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`${label} options`}
+                      loading={disconnect.loading === account.id}
+                    >
+                      <Icon as={Ellipsis} />
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setRenaming(account.id)}>Rename</DropdownMenuItem>
+                  {mcp && server
+                    ? mcp.menu(server).map((item) => (
+                        <DropdownMenuItem key={item.label} onSelect={item.onSelect}>
+                          {item.label}
+                        </DropdownMenuItem>
+                      ))
+                    : null}
+                  <DropdownMenuItem variant="destructive" onSelect={() => disconnect.ask(app, account)}>
+                    Disconnect
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )
           ) : null}
         </Box>
       ),
@@ -216,6 +236,7 @@ export function AppAccounts({
   const add = mcp ? mcp.add : composio;
   // An account without an ID is from a server that has no second account.
   const canAdd = !isFull && accounts.length > 0 && accounts.every((a) => a.id);
+  const current = accounts.find((a) => a.id === selected);
   const renamed = accounts.find((a) => a.id === renaming);
   return (
     <Box className="flex flex-col gap-1.5">
@@ -243,6 +264,53 @@ export function AppAccounts({
       ) : null}
       {several ? (
         <Text className="text-sm text-muted-foreground">A new account is off until you turn it on for a Bot.</Text>
+      ) : null}
+      {current ? (
+        <ActionDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setSelected(null);
+          }}
+          title={appAccountLabel(current, name)}
+          description={current.name ? (current.identity ?? undefined) : undefined}
+        >
+          <ListSection
+            items={[
+              {
+                id: "rename",
+                title: "Rename",
+                media: <Icon as={Pencil} className="size-4" />,
+                chevron: true,
+                onSelect: () => {
+                  setSelected(null);
+                  setRenaming(current.id);
+                },
+              },
+              ...(mcp && current.server
+                ? mcp.menu(current.server).map((item) => ({
+                    id: item.label,
+                    title: item.label,
+                    chevron: true,
+                    onSelect: () => {
+                      setSelected(null);
+                      item.onSelect();
+                    },
+                  }))
+                : []),
+              {
+                id: "disconnect",
+                title: <Text className="text-destructive">Disconnect</Text>,
+                media: <Icon as={X} className="size-4 text-destructive" />,
+                chevron: true,
+                actionLabel: "Disconnect",
+                onSelect: () => {
+                  setSelected(null);
+                  disconnect.ask(app, current);
+                },
+              },
+            ]}
+          />
+        </ActionDialog>
       ) : null}
       {renamed ? <NameDialog app={app} account={renamed} isNew={false} onClose={() => setRenaming(null)} /> : null}
       {added.account ? <NameDialog app={app} account={added.account} isNew onClose={added.close} /> : null}

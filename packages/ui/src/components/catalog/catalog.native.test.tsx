@@ -66,6 +66,7 @@ it("has the same states as web: categories, search, the button and a card", () =
   render(<Page />);
   fireEvent.click(screen.getByText("Email"));
   expect(screen.getByRole("heading", { name: "email" })).toBeTruthy();
+  expect(screen.getByLabelText("Add custom MCP").querySelector("svg")?.getAttribute("class")).toContain("size-5");
   fireEvent.click(screen.getByLabelText("Add custom MCP"));
   expect(add).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByText("Acme"));
@@ -101,6 +102,9 @@ it("exposes the selected category and gives each filter a 48 dp target", () => {
   const all = screen.getByRole("button", { name: "All" });
   expect(all.getAttribute("aria-selected")).toBe("false");
   expect(screen.getByRole("button", { name: "Email" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("button", { name: "Email" }).className).toContain("bg-track");
+  expect(all.className).toContain("h-8");
+  expect(all.parentElement?.parentElement?.className).toContain("-my-2.5");
   expect(all.classList.contains("min-w-12")).toBe(true);
   expect(all.parentElement!.classList.contains("py-2.5")).toBe(true);
   fireEvent.click(all);

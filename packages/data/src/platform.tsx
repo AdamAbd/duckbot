@@ -102,6 +102,8 @@ export interface Platform {
   microphone?: Microphone;
   /** Throws `PickPermissionError` after a refusal. No files: the User closed the picker. */
   pickChatFiles?: (from: ChatFileSource) => Promise<PickedChatFile[]>;
+  /** Select one ZIP file for Skill review. A canceled selection returns null. */
+  pickSkillArchive?: () => Promise<PickedChatFile | null>;
   kind: PlatformKind;
   /** Desktop uses this selected server for the authenticated API client and Shared Bot links. */
   apiOrigin?: string;

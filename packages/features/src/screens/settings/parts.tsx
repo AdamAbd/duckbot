@@ -53,7 +53,8 @@ export function submitOnEnter(submit: () => void): Record<string, unknown> {
 export function errorMessage(error: unknown, fallback = "Something went wrong. Try again."): string {
   if (error instanceof ApiError) return error.message || fallback;
   // `fetch` throws it without a network. Its text is different in each browser.
-  if (error instanceof TypeError) return "Check your connection. Then try again.";
+  if (error instanceof TypeError || (error instanceof Error && error.message.startsWith("fetch failed: java.")))
+    return "Check your connection. Then try again.";
   if (error instanceof Error && error.message) return error.message;
   return fallback;
 }
@@ -230,7 +231,7 @@ export function MaskedField({
         {label}
       </FieldLabel>
       <InputGroup>
-        {keyIcon && (PLATFORM as string) === "web" ? (
+        {keyIcon ? (
           <InputGroupAddon>
             <Icon as={KeyRound} />
           </InputGroupAddon>

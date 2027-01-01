@@ -116,8 +116,11 @@ function OpenSettings({
   const { logOut, question } = useLogOut(signedOut);
   const place = useMemo(settingsParamNames, []);
   const detailTitle = tab.id === "models" && (platform === "web" ? page.when?.["agent"] : page.when?.["provider"]);
+  const mcpPage = platform === "mobile" && tab.id === "apps" && (page.when?.["mcp"] || page.when?.["add"] === "mcp");
+  const appDetail = platform === "mobile" && tab.id === "apps" && page.when?.["app"];
   const largeTitle = platform === "web" && (tab.id === "account" || tab.id === "general");
-  const bottomAction = narrow && platform === "web" && action?.narrowBottom ? action : null;
+  const bottomAction =
+    (platform === "mobile" || (narrow && platform === "web")) && action?.narrowBottom ? action : null;
 
   return (
     <HeaderActionContext.Provider value={setAction}>
@@ -147,8 +150,18 @@ function OpenSettings({
         }}
         tab={tab.id}
         onTabChange={(id) => (id === "admin" ? nav.navigate("/admin") : open({}, { tab: id }))}
-        title={text(page.title, params)}
-        narrowTitle={detailTitle ? "content" : (page.narrowTitle ?? (largeTitle ? "below" : undefined))}
+        title={
+          platform === "mobile" && tab.id === "apps" && page.fill && page.when?.["show"] === "connected"
+            ? "Connected apps"
+            : text(page.title, params)
+        }
+        narrowTitle={
+          mcpPage
+            ? "below"
+            : detailTitle || appDetail
+              ? "content"
+              : (page.narrowTitle ?? (largeTitle ? "below" : undefined))
+        }
         description={detailTitle ? undefined : text(page.description, params)}
         pageKey={`${tab.id}/${tab.pages.indexOf(page)}`}
         onBack={
@@ -156,6 +169,7 @@ function OpenSettings({
             ? undefined
             : () => open((typeof page.back === "function" ? page.back(params) : page.back) ?? {})
         }
+        headerMenu={bottomAction?.headerMenu}
         action={bottomAction ? undefined : (action ?? undefined)}
         actionVariant={platform === "web" && tab.id === "usage" ? "icon" : action?.variant}
         bottomBar={
@@ -163,6 +177,7 @@ function OpenSettings({
             <Button
               size="action"
               className="w-full"
+              aria-label={bottomAction.accessibleName}
               disabled={bottomAction.disabled}
               loading={bottomAction.loading}
               loadingLabel={bottomAction.loadingLabel}

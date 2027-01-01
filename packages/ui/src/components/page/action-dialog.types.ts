@@ -30,6 +30,9 @@ export interface ActionDialogProps {
   wide?: boolean;
   /** A logo before the title. */
   media?: ReactNode;
+  /** Mobile drawer artwork and optional action below Save. */
+  illustration?: ReactNode;
+  footerLink?: ReactNode;
   description?: string | undefined;
   children?: ReactNode;
   /** An error that belongs to no field. It shows above the buttons. */

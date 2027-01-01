@@ -11,6 +11,8 @@ vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks"
 vi.mock("@rn-primitives/separator", () => ({ Root: () => null }));
 vi.mock("../ui/sonner.native", () => ({ Toaster: () => null }));
 
+const { Icon } = await import("../../lib/rn");
+const { RefreshCw } = await import("lucide-react-native");
 const { SettingsModal } = await import("./settings-modal.native");
 
 afterEach(cleanup);
@@ -94,25 +96,27 @@ it("keeps Refresh in a round button opposite Back", () => {
       tab="usage"
       onTabChange={vi.fn()}
       actionVariant="icon"
-      action={{ label: "Refresh", media: <span>Rotate</span>, onAction: refresh }}
+      action={{ label: "Refresh", media: <Icon as={RefreshCw} />, onAction: refresh }}
     >
       <span>Limits</span>
     </SettingsModal>,
   );
   const button = screen.getByRole("button", { name: "Refresh" });
   expect(button.className).toContain("rounded-full");
+  expect(button.querySelector("svg")?.getAttribute("class")).toContain("size-5");
   expect(screen.queryByText("Refresh")).toBeNull();
   fireEvent.click(button);
   expect(refresh).toHaveBeenCalledOnce();
 });
 
-it.each(["account", "general", "vault"])("puts the %s page title below Back", (tab) => {
+it.each(["account", "general", "vault", "apps"])("puts the %s page title below Back", (tab) => {
   render(
     <SettingsModal
       open
       groups={[]}
       onOpenChange={vi.fn()}
       tab={tab}
+      fill={tab === "apps"}
       title={tab}
       showIndex={false}
       onTabChange={vi.fn()}
@@ -121,4 +125,34 @@ it.each(["account", "general", "vault"])("puts the %s page title below Back", (t
     </SettingsModal>,
   );
   expect(screen.getByRole("heading", { name: tab }).className).toContain("text-2xl");
+});
+
+it("moves a full-height catalog above the keyboard from the top of the screen", () => {
+  render(
+    <SettingsModal open onOpenChange={vi.fn()} groups={[]} tab="apps" onTabChange={vi.fn()} fill>
+      <input aria-label="Search Apps" />
+    </SettingsModal>,
+  );
+  const page = screen.getByRole("textbox").closest('[data-avoids-keyboard="true"]');
+  expect(page?.contains(screen.getByRole("button", { name: "Back" }))).toBe(true);
+});
+
+it("keeps the installed count as tall as the round Back button", () => {
+  render(
+    <SettingsModal
+      open
+      onOpenChange={vi.fn()}
+      groups={[]}
+      tab="skills"
+      onTabChange={vi.fn()}
+      fill
+      showIndex={false}
+      action={{ label: "2 installed", onAction: vi.fn() }}
+    >
+      <span>Skills</span>
+    </SettingsModal>,
+  );
+  const count = screen.getByRole("button", { name: "2 installed" });
+  expect(count.className).toContain("h-11");
+  expect(count.className).toContain("rounded-full");
 });

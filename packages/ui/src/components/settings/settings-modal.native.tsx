@@ -11,9 +11,6 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group.
 import { Toaster } from "../ui/sonner.native";
 import { currentTab, SETTINGS_SEARCH, type SettingsModalProps, type SettingsModalSearch } from "./settings-modal.types";
 
-/** Close and Back are in the same position. */
-const ROUND = "size-11 rounded-full";
-
 function Results({ search, onSelect }: { search: SettingsModalSearch; onSelect: (id: string) => void }) {
   if (!search.query.trim()) return <Text className="text-center text-muted-foreground">{SETTINGS_SEARCH.hint}</Text>;
   if (search.results.length === 0) return <InlineEmpty {...SETTINGS_SEARCH.empty} />;
@@ -64,20 +61,22 @@ export function SettingsModal({
   tab,
   onTabChange,
   title,
-  narrowTitle = ["account", "general", "vault"].includes(tab) ? "below" : undefined,
+  fill = false,
+  narrowTitle = ["account", "general", "vault"].includes(tab) || (tab === "apps" && fill) ? "below" : undefined,
   description,
   pageKey = tab,
   onBack,
   action,
+  headerMenu,
   actionVariant,
   children,
   bottomBar,
-  fill = false,
   showIndex,
   onShowIndex,
   onLogOut,
 }: SettingsModalProps) {
   const insets = useSafeAreaInsets();
+  const lead = tab === "apps" && narrowTitle === "below" && !!description;
   // A link to a page other than the default Account (`?settings=computers`) opens that page.
   const [localPage, setPage] = React.useState(tab !== "account");
   React.useEffect(() => {
@@ -120,7 +119,7 @@ export function SettingsModal({
       {/* Edge to edge: nothing resizes for the keyboard, which would cover the bar. */}
       <KeyboardAvoidingView
         behavior="padding"
-        enabled={Boolean(bar)}
+        enabled={Boolean(bar) || (page && fill)}
         className="flex-1 bg-background"
         style={{ paddingTop: insets.top }}
       >
@@ -128,9 +127,9 @@ export function SettingsModal({
           <Button
             variant="outline"
             size="icon"
+            roundIcon
             aria-label={hasBack ? "Back" : "Close"}
             onPress={hasBack ? back : close}
-            className={ROUND}
           >
             <Icon as={hasBack ? ChevronLeft : X} className="size-5" />
           </Button>
@@ -141,11 +140,18 @@ export function SettingsModal({
               {page ? (title ?? currentTab(groups, tab)?.label ?? "Settings") : searchPage ? "Search" : "Settings"}
             </Text>
           )}
-          {page && action ? (
+          {page && headerMenu ? (
+            headerMenu
+          ) : page && action ? (
             <Button
               variant={actionVariant === "icon" ? "outline" : (actionVariant ?? "outline")}
-              className={actionVariant === "icon" ? ROUND : undefined}
               size={actionVariant === "icon" ? "icon" : "sm"}
+              className={
+                fill && (tab === "apps" || tab === "skills") && actionVariant !== "icon"
+                  ? "h-11 rounded-full px-3.5"
+                  : undefined
+              }
+              roundIcon={actionVariant === "icon"}
               {...(actionVariant === "icon" ? { "aria-label": action.label } : {})}
               onPress={action.onAction}
               disabled={action.disabled}
@@ -160,7 +166,10 @@ export function SettingsModal({
           )}
         </View>
         {page && narrowTitle === "below" ? (
-          <Text role="heading" className="px-4 pt-2 pb-4 text-2xl font-semibold">
+          <Text
+            role="heading"
+            className={lead ? "px-4 pt-2 text-2xl font-semibold" : "px-4 pt-2 pb-4 text-2xl font-semibold"}
+          >
             {title ?? currentTab(groups, tab)?.label}
           </Text>
         ) : null}
@@ -172,7 +181,7 @@ export function SettingsModal({
           <ScrollView
             key={page ? pageKey : searchPage ? "search" : "index"}
             className="min-h-0 flex-1"
-            contentContainerClassName="flex-col gap-6 px-4 pt-2 pb-6"
+            contentContainerClassName={lead ? "flex-col gap-6 px-4 pt-1 pb-6" : "flex-col gap-6 px-4 pt-2 pb-6"}
             keyboardShouldPersistTaps="handled"
           >
             {page ? (
