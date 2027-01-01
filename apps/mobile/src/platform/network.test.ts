@@ -17,9 +17,8 @@ it("uses the latest phone state even when the initial network check finishes lat
   change({ isConnected: false });
   await Promise.resolve();
   expect(onlineManager.isOnline()).toBe(false);
+  // Android did not validate this network, but the server can be reachable.
   change({ isConnected: true, isInternetReachable: false });
-  expect(onlineManager.isOnline()).toBe(false);
-  change({ isConnected: true });
   expect(onlineManager.isOnline()).toBe(true);
   stop();
   expect(remove).toHaveBeenCalledOnce();

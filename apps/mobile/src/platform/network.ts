@@ -5,7 +5,8 @@ export function watchNetwork() {
   let initial = true;
   const update = (state: NetworkState) => {
     initial = false;
-    onlineManager.setOnline(state.isConnected !== false && state.isInternetReachable !== false);
+    // Not `isInternetReachable`: Android can report false on a VPN or a company network that works.
+    onlineManager.setOnline(state.isConnected !== false);
   };
   const subscription = addNetworkStateListener(update);
   void getNetworkStateAsync()
