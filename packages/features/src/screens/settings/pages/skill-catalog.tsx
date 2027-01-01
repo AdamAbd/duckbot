@@ -123,7 +123,7 @@ export function BrowseSkills({
   });
   const words = query.split(/\s+/);
   const matches = entries.filter((entry) => {
-    if (topic && topic !== entry.topic) return false;
+    if (all || (topic && topic !== entry.topic)) return false;
     const text = [entry.name, entry.description, entry.publisher, entry.topic, entry.slug].join(" ").toLowerCase();
     return words.every((word) => text.includes(word));
   });
