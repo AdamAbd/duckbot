@@ -19,7 +19,8 @@ it("finds a published Bot and adds only the confirmed copy with all access off",
     await studio.signUp();
     await studio.seedBots();
     await api.createBot({ name: "Writer" });
-    const id = seedReadyBots(servers.stateDir)[0]!;
+    const ids = seedReadyBots(servers.stateDir);
+    const id = ids[0]!;
     const catalog = await api.readyBots();
     expect(catalog).toHaveLength(9);
     expect(JSON.stringify(catalog)).not.toMatch(/hidden sample|private phrase|private answer|fixture|expected|results/);
@@ -27,13 +28,18 @@ it("finds a published Bot and adds only the confirmed copy with all access off",
     changeD1(
       servers.stateDir,
       "INSERT INTO skill_stops(repo,path,reason) VALUES(?,?,?)",
-      "acme/skills",
-      "skills/draft",
+      "adamabd/duckbot",
+      "catalog/skills/draft-reply",
       "Stopped after publication",
     );
     await expect(api.addReadyBot({ id, version: 1, name: "Stopped" })).rejects.toMatchObject({ status: 409 });
     expect((await api.listBots()).some((bot) => bot.readyId === id)).toBe(false);
-    changeD1(servers.stateDir, "DELETE FROM skill_stops WHERE repo=? AND path=?", "acme/skills", "skills/draft");
+    changeD1(
+      servers.stateDir,
+      "DELETE FROM skill_stops WHERE repo=? AND path=?",
+      "adamabd/duckbot",
+      "catalog/skills/draft-reply",
+    );
     const size = { width: 1440, height: 900 };
     const page = desktop
       ? await openDesktopWindow(desktop, servers.webUrl, size)
@@ -113,6 +119,8 @@ it("finds a published Bot and adds only the confirmed copy with all access off",
     await wait("Optional");
     await wait("4 Skills");
     await wait("2 Routines");
+    await wait("Finds context for a reply");
+    await wait("Asks before it deletes email");
     await shot("J30");
     await click("Add Bot");
     await wait("Add Inbox Helper?");
@@ -129,7 +137,7 @@ it("finds a published Bot and adds only the confirmed copy with all access off",
     expect(await api.getBotSettings(copy.slug)).toMatchObject({
       policy: { preset: "ask-for-changes" },
       appAccountChoices: { "*": false },
-      disabledSkills: ["summary", "draft", "triage", "follow-up"],
+      disabledSkills: ["email-summary", "draft-reply", "inbox-triage", "follow-up"],
       copy: { apps: ["gmail", "slack"] },
     });
     expect((await api.listRoutines({ bot: copy.slug })).routines).toMatchObject([
@@ -149,6 +157,23 @@ it("finds a published Bot and adds only the confirmed copy with all access off",
     await click("Your 6 Bots");
     await wait("Made by Duck Bot");
     expect((await api.listBots()).filter((b) => b.readyId === id)).toHaveLength(2);
+    for (const [index, name, app, question] of [
+      [1, "Code Reviewer", "GitHub", "What can break in this pull request?"],
+      [2, "Researcher", "Tavily", "Which source gives the final count?"],
+    ] as const) {
+      await page.go(path + "&ready=" + ids[index]);
+      await wait(question);
+      await shot("J30" + index);
+      await click("Add Bot");
+      await wait("Add " + name + "?");
+      await click("Add Bot");
+      await wait("Open chat");
+      await click("Open chat");
+      await wait("Connect " + app);
+      const added = (await api.listBots()).find((b) => b.readyId === ids[index])!;
+      expect((await api.getBotSettings(added.slug)).policy.preset).toBe("ask-for-changes");
+      expect((await api.listRoutines({ bot: added.slug })).routines).toMatchObject([{ status: "paused" }]);
+    }
   } finally {
     await surface?.close();
     studio.close();

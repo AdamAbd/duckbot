@@ -84,7 +84,7 @@ function Details({
           )
         }
       />
-      <Text className="text-sm [overflow-wrap:anywhere]">{bot.description}</Text>
+      <Text className="text-sm [overflow-wrap:anywhere]">{bot.details ?? bot.description}</Text>
       <Box className="flex flex-col gap-2">
         <SectionHeader title="Try asking" />
         <ListCard>
@@ -101,13 +101,13 @@ function Details({
         <Box className="flex flex-col gap-2">
           <SectionHeader title="Works with" />
           <ListCard>
-            {apps.map(({ toolkit, need }) => (
+            {apps.map(({ toolkit, need, purpose }) => (
               <ListRow
                 className="py-3.5"
                 key={toolkit}
                 media={<Logo app={appLogo(toolkit)} name={appName(toolkit)} />}
                 title={appName(toolkit)}
-                description={APP_CATALOG.find((app) => app.toolkit === toolkit)?.description}
+                description={purpose ?? APP_CATALOG.find((app) => app.toolkit === toolkit)?.description}
                 value={need}
               />
             ))}
