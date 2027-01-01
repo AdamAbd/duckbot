@@ -176,6 +176,7 @@ function Button({
           style={backgroundImage && !grey ? { backgroundImage } : undefined}
           className={cn(
             buttonVariants({ variant, size }),
+            variant === "link" && "px-0",
             roundIcon && "size-11 rounded-full",
             props["aria-pressed"] === true && RAISED.has(variant) && "bg-accent shadow-none",
             dimmed && (grey ? "border-transparent bg-track shadow-none" : "opacity-50"),

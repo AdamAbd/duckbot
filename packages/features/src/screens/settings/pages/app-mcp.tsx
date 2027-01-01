@@ -394,7 +394,11 @@ export function McpAppDetailsPage({
         layout={(PLATFORM as string) === "native" && !accountsFirst ? "stacked" : "row"}
         media={<LogoTile app={appLogo(app.toolkit)} name={app.name} size={accountsFirst ? 60 : 56} />}
         title={app.name}
-        description={app.description}
+        description={
+          (PLATFORM as string) === "native" && app.toolkit === "notion" && !connection
+            ? "Read and update your pages from chat."
+            : app.description
+        }
         action={action}
       />
       {error ? (
@@ -423,7 +427,13 @@ export function McpAppDetailsPage({
       {connection && named ? (
         <NameDialog app={connection} account={named} isNew onClose={() => onReview(naming!)} />
       ) : null}
-      {!accountsFirst ? canChat ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} /> : null}
+      {!accountsFirst ? (
+        canChat ? (
+          <Prompts prompts={prompts} chat={chat} />
+        ) : (
+          <Example prompt={prompts[0]} toolkit={app.toolkit} />
+        )
+      ) : null}
       <AppAccounts
         legend="Accounts"
         toolkit={app.toolkit}

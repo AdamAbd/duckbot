@@ -157,6 +157,7 @@ export function useSyncConnections(apps: AppsResponse | undefined, paused: boole
 
 /** Every way to connect an App: the sign-in, and the Composio key before it when there is none. */
 export function useConnectFlow(apps: AppsResponse | undefined) {
+  const platform = usePlatform();
   const { start, waiting, connecting, error } = useAppConnect(apps);
   const save = useSaveSecret();
   const qc = useQueryClient();
@@ -182,9 +183,10 @@ export function useConnectFlow(apps: AppsResponse | undefined) {
     dialog: keyDialog ? (
       <KeyDialog
         service="composio"
+        showComposioGuide
         onClose={() => setKeyDialog(null)}
         title="Add your Composio key"
-        description={`${next ? `${appName(next.toolkit)} connects through Composio. ` : ""}Add your key once, then connect ${count} Apps. The key goes to the Vault. Bots never see it.`}
+        description={`${next ? `${appName(next.toolkit)} connects through Composio. ` : ""}Add your key once, then connect ${count} ${platform.kind === "mobile" ? "apps." : "Apps. The key goes to the Vault. Bots never see it."}`}
         submitLabel={next ? "Save and continue" : "Save"}
         submittingLabel="Checking your key…"
         label="Composio key"

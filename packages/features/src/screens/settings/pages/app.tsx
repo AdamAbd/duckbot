@@ -139,7 +139,11 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
         layout={(PLATFORM as string) === "native" && !accountsFirst ? "stacked" : "row"}
         media={<LogoTile app={appLogo(toolkit)} name={app.name} size={accountsFirst ? 60 : 56} />}
         title={app.name}
-        description={app.description}
+        description={
+          (PLATFORM as string) === "native" && app.toolkit === "notion" && !connection
+            ? "Read and update your pages from chat."
+            : app.description
+        }
         action={
           <Box className="flex flex-row items-center gap-2">
             {connected ? (
@@ -191,7 +195,13 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
           </Button>
         </Box>
       ) : null}
-      {!accountsFirst ? connected ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} /> : null}
+      {!accountsFirst ? (
+        connected ? (
+          <Prompts prompts={prompts} chat={chat} />
+        ) : (
+          <Example prompt={prompts[0]} toolkit={app.toolkit} />
+        )
+      ) : null}
       <AppAccounts
         legend="Accounts"
         toolkit={toolkit}

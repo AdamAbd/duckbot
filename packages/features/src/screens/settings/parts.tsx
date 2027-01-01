@@ -231,7 +231,7 @@ export function MaskedField({
         {label}
       </FieldLabel>
       <InputGroup>
-        {keyIcon && (PLATFORM as string) === "web" ? (
+        {keyIcon ? (
           <InputGroupAddon>
             <Icon as={KeyRound} />
           </InputGroupAddon>
