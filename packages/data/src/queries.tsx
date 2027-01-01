@@ -1178,10 +1178,29 @@ export function useDesktopDesk(connection: string | null | undefined, online: bo
   return { data, dataUpdatedAt, refresh: () => refreshLive(qc, { queryKey: options.queryKey }) };
 }
 
+const DISMISS = ["desk", "dismiss"];
+
+function useDismissals() {
+  return useMutationState({
+    filters: { mutationKey: DISMISS, status: "pending" },
+    select: (m) => m.state.variables as string,
+  });
+}
+
 export function useDesk(filter: { bot?: string; type?: string } = {}, { live = false }: { live?: boolean } = {}) {
   const api = useApiClient();
+  const closing = useDismissals();
   return useAuthQuery({
     ...deskOptions(api, filter),
+    select: useCallback(
+      (desk: Awaited<ReturnType<ApiClient["listDesk"]>>) => {
+        const visible = (item: { id: string }) => !closing.includes(item.id);
+        return closing.length
+          ? { ...desk, needsYou: desk.needsYou.filter(visible), doneWhileAway: desk.doneWhileAway.filter(visible) }
+          : desk;
+      },
+      [closing],
+    ),
     ...(live
       ? {
           refetchInterval: DESK_REFRESH_MS,
@@ -1783,13 +1802,21 @@ export function useLiveNotifications(
 
 export function useDeskItem(id: string | undefined) {
   const api = useApiClient();
-  return useAuthQuery({ ...deskItemOptions(api, id ?? ""), enabled: !!id });
+  const closing = useDismissals();
+  const query = useAuthQuery({ ...deskItemOptions(api, id ?? ""), enabled: !!id });
+  return { ...query, dismissing: !!query.data && closing.includes(query.data.id) };
 }
 
-export function useDismissDeskItem() {
+export function useDismissDeskItem(item?: string) {
   const api = useApiClient();
   const qc = useQueryClient();
-  return useMutation({
+  // A pending dismissal unmounts the card. Its replacement must still see the refusal.
+  const last = useMutationState({
+    filters: { mutationKey: DISMISS, predicate: (m) => m.state.variables === item },
+    select: (m) => m.state.error,
+  }).at(-1);
+  const mutation = useMutation({
+    mutationKey: DISMISS,
     mutationFn: (id: string) => api.dismissDeskItem(id),
     // Offline, fail now. An answer that waits would run the action later without a click.
     networkMode: "always",
@@ -1800,6 +1827,7 @@ export function useDismissDeskItem() {
       return error ? undefined : loaded;
     },
   });
+  return { ...mutation, error: item ? (last ?? null) : mutation.error };
 }
 
 export function useResolveMissedRun() {
