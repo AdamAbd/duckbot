@@ -98,7 +98,12 @@ const TARGETS: Record<string, string> = {
   "14-not-found": `e.matches("a,button")`,
 };
 const SETTINGS_CONTROL = `e.matches('[data-testid="settings"] > section > div :is(button,input,textarea,[role="button"])')`;
-const VISIBLE = { visible: true, inView: true, hidden: false, indicator: expect.stringMatching(/^(outline|ring|caret)$/) };
+const VISIBLE = {
+  visible: true,
+  inView: true,
+  hidden: false,
+  indicator: expect.stringMatching(/^(outline|ring|caret)$/),
+};
 
 // The browser must expose a name for each interactive control, including icon buttons.
 async function audit({ id, path, ready }: (typeof RELEASE_PAGES)[number]) {
