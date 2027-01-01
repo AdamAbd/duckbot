@@ -504,6 +504,16 @@ const FAILURES: Record<BotDeletionStep, RegExp> = {
 };
 
 describe("Delete Bot", () => {
+  it("removes the Trigger index entry and refuses a late write", async () => {
+    const w = await seeded();
+    const hub = w.hub();
+    const version = await hub.invalidateTriggerRoutes(VICTIM);
+    expect(await hub.deleteBot(VICTIM)).toEqual(DELETED);
+    await hub.saveTriggerRoutes(VICTIM, version, []);
+    await expect(hub.invalidateTriggerRoutes(VICTIM)).rejects.toThrow("[not_found]");
+    w.expectNothingLeft();
+  });
+
   it("removes the data of the Bot from every place and keeps all other data", async () => {
     const w = await seeded();
     const before = w.others();

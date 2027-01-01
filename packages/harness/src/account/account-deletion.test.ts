@@ -876,7 +876,7 @@ describe("a kept account", () => {
     createRoutine(r: Row): Promise<{ id: string }>;
     getRoutine(id: string): { nextRunAt: string | null } | null;
     catchUp(): Promise<{ caughtUp: string[] }>;
-    createTrigger(r: Row): { id: string };
+    createTrigger(r: Row): Promise<{ id: string }>;
     p: { isAccountOn(app: string, account: string): Promise<boolean> };
   };
   type Coding = {
@@ -970,7 +970,7 @@ describe("a kept account", () => {
   it("continues Heartbeat, Dreaming and Triggers from now", async () => {
     clock("2026-12-29T08:00:00Z");
     const w = new World();
-    engineOf(w).createTrigger({ app: "gmail", event: "new", title: "Mail", prompt: "Read it", account: "acc_1" });
+    await engineOf(w).createTrigger({ app: "gmail", event: "new", title: "Mail", prompt: "Read it", account: "acc_1" });
     Object.assign(w.bot, { findAppAccounts: async () => ({ accounts: [] }) });
     const event = { eventId: "e1", source: "composio", app: "gmail", event: "new", account: "acc_1", data: {} };
     const received = vi.spyOn(Object.getPrototypeOf(engineOf(w)), "onTriggerEvent");

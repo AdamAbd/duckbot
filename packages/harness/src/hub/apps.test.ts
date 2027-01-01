@@ -627,6 +627,24 @@ describe("up to five accounts for one App (#230)", () => {
     expect(dump(w.db)).not.toContain("example.com");
   });
 
+  it("removes routes for a disconnected account even after a late update", async () => {
+    const w = await many(2);
+    const accounts = await w.accounts();
+    const version = await w.hub.invalidateTriggerRoutes("bot_1");
+    const routes = accounts.map(({ id }) => ({ app: "gmail", event: "*", status: "active" as const, accountId: id }));
+    const save = () => w.hub.saveTriggerRoutes("bot_1", version, routes);
+    const targets = (id: string) => w.hub.triggerTargets(["bot_1"], "gmail", "new", id);
+    const keep = accounts[0]!.id;
+    const drop = accounts[1]!.id;
+    await save();
+    expect(await targets(drop)).toEqual([{ botId: "bot_1" }]);
+    await w.hub.removeAppAccount("gmail", drop);
+    expect(await targets(drop)).toEqual([]);
+    await save();
+    expect(await targets(drop)).toEqual([]);
+    expect(await targets(keep)).toEqual([{ botId: "bot_1" }]);
+  });
+
   it("disconnects one account, and the other one continues to work (#235)", async () => {
     const w = await many(2);
     const [first, second] = await w.accounts();
