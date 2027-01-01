@@ -107,7 +107,7 @@ export class ReadAloud {
     // First: the events of the element must not change the state now.
     this.url = null;
     if (!url) return;
-    (this.native ?? this.element)?.pause();
+    this.element?.pause();
     this.element?.removeAttribute("src");
     this.element?.load();
     URL.revokeObjectURL(url);
@@ -140,8 +140,9 @@ export class ReadAloud {
       const { audio, cut } = await call;
       if (this.state.reply !== reply) return;
       if (this.openSpeech) {
-        const player = await this.openSpeech(audio, (step) => {
-          if (this.native !== player) return;
+        let player: SpeechPlayback | undefined;
+        player = await this.openSpeech(audio, (step) => {
+          if (!player || this.native !== player) return;
           if (step === "ended") this.close();
           else if (step !== this.state.step) this.set({ step });
         });

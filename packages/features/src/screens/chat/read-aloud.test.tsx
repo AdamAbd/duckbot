@@ -363,6 +363,7 @@ it("plays on Android, pauses on interruption and releases the voice on close", a
     position: () => ({ at: 3, length: 11 }),
   };
   const openSpeech = vi.fn(async (_audio: Blob, notify: (state: "playing" | "paused" | "ended") => void) => {
+    notify("paused");
     voice.play.mockImplementation(() => notify("playing"));
     return voice;
   });
