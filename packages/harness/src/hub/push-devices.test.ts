@@ -593,12 +593,12 @@ it("measures a Web Push timeout without counting a delivery or recording private
   expect(w.state.timings).toEqual([["Notifications", now + 8000, 8000]]);
 });
 
-it("uses a stable Bot ID for Web Push without changing phone delivery (#360)", async () => {
+it("uses a stable Bot ID for Web Push and Android (#360)", async () => {
   const put = await devices("everything");
   const result = await put("approval", "apr_123");
   expect(sent.deadline?.()).toBe(Date.parse(result.item.createdAt) + 86400000);
   await put.hub.setDeskItemState("approval", "apr_123", "resolved");
   expect(sent.deadline?.()).toBe(0);
   expect(result.web).toMatchObject([{ approval: { bot: "bot_1", id: "apr_123" } }]);
-  expect(result.android).toMatchObject([{ approval: { bot: "alex", id: "apr_123" } }]);
+  expect(result.android).toMatchObject([{ approval: { bot: "bot_1", id: "apr_123" } }]);
 });

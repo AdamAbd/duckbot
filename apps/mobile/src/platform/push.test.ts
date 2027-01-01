@@ -135,3 +135,31 @@ it("presents an Android data push once and ignores the local copy and system not
     trigger: { channelId: "needs_you" },
   });
 });
+
+it("uses only the signed-in User's local Bot name for foreground Approval alerts (#360)", async () => {
+  await ensurePushSetup();
+  const { setPushBots } = await import("./push");
+  const receive = n.received[0]!;
+  const alert = (identifier: string) =>
+    receive({
+      request: {
+        identifier,
+        trigger: { type: "push", remoteMessage: {} },
+        content: { title: "Duck Bot", body: "Needs your approval.", data: { kind: "approval-needed", bot: "bot_1" } },
+      },
+    });
+  setPushBots([{ id: "bot_1", name: "Research Bot" }]);
+  alert("known");
+  expect(n.schedule).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      content: expect.objectContaining({ title: "Research Bot" }),
+    }),
+  );
+  setPushBots([]);
+  alert("signed-out");
+  expect(n.schedule).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      content: expect.objectContaining({ title: "Duck Bot" }),
+    }),
+  );
+});

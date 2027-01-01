@@ -50,6 +50,7 @@ export async function sendAndroidPush(
   devices: { id: string; endpoint: string }[],
   payload: PushPayload,
   request: typeof fetch = fetch,
+  approvalDeadline?: () => number,
 ) {
   const android = devices.filter((d) => d.endpoint.startsWith("fcm:android:"));
   if (!android.length) return [];
@@ -65,6 +66,13 @@ export async function sendAndroidPush(
   const deliver = async (device: string): Promise<PushOutcome> => {
     if (!access) return "failed";
     try {
+      // Credentials can take time. Check the Approval again immediately before delivery.
+      const ttl = approvalDeadline
+        ? Math.min(86400, Math.floor((approvalDeadline() - Date.now()) / 1000))
+        : isResultNotification(payload.kind)
+          ? 86400
+          : 300;
+      if (!(ttl > 0)) return "failed";
       const result = await request(endpoint, {
         method: "POST",
         redirect: "manual",
@@ -73,8 +81,7 @@ export async function sendAndroidPush(
         body: JSON.stringify({
           message: {
             token: device.slice("fcm:android:".length),
-            // A result is not urgent, so it can wait one day for a phone that is off, as Web Push does.
-            android: { priority: "HIGH", ttl: isResultNotification(payload.kind) ? "86400s" : "300s" },
+            android: { priority: "HIGH", ttl: `${ttl}s` },
             data: androidData(payload),
           },
         }),

@@ -2881,7 +2881,7 @@ export class UserHub extends Agent<HarnessEnv> {
       ...push,
       url: `/desk?item=${item.id}`,
       deskItemId: item.id,
-      ...notificationApproval(item, bot.slug),
+      ...notificationApproval(item, item.botId),
     };
     // This item notifies only one time, so a short failure of D1 must not lose the push.
     const on = await this.devicesOn().catch(async () => {
@@ -2910,10 +2910,23 @@ export class UserHub extends Agent<HarnessEnv> {
       if (outcome === "sent") sent++;
       logEvent("info", "push.sent", { kind, outcome });
     };
+    // An answer can arrive while the push service credentials are prepared.
+    const deadline = approval
+      ? () => {
+          const row = this.db
+            .select({ state: schema.deskItems.state })
+            .from(schema.deskItems)
+            .where(eq(schema.deskItems.id, approval.id))
+            .get();
+          if (row?.state !== "open") return 0;
+          const end = approval.meta["expiresAt"];
+          return end ? Date.parse(end) : Date.parse(approval.meta["waitingSince"] ?? approval.createdAt) + 86400000;
+        }
+      : undefined;
     const phones = async () => {
       const auth = androidCredentials(this.env);
       const devices = on.filter((d) => d.surface === "mobile");
-      for (const { id, outcome } of auth ? await sendAndroidPush(auth, devices, payload) : []) {
+      for (const { id, outcome } of auth ? await sendAndroidPush(auth, devices, payload, fetch, deadline) : []) {
         const device = devices.find((d) => d.id === id);
         if (device) done(device, outcome);
       }
@@ -2922,29 +2935,16 @@ export class UserHub extends Agent<HarnessEnv> {
     const browser = async (device: (typeof on)[number]) => {
       const keys = device.keys as { p256dh: string; auth: string } | null;
       if (!vapid || !keys) return;
-      const web =
-        approval && payload.approval ? { ...payload, approval: { ...payload.approval, bot: approval.botId } } : payload;
-      // An answer can arrive while the push service credentials are prepared.
-      const deadline = approval
-        ? () => {
-            const row = this.db
-              .select({ state: schema.deskItems.state })
-              .from(schema.deskItems)
-              .where(eq(schema.deskItems.id, approval.id))
-              .get();
-            if (row?.state !== "open") return 0;
-            const end = approval.meta["expiresAt"];
-            return end ? Date.parse(end) : Date.parse(approval.meta["waitingSince"] ?? approval.createdAt) + 86400000;
-          }
-        : undefined;
       done(
         device,
-        await sendWebPush({ endpoint: device.endpoint, keys }, web, vapid, fetch, deadline).catch((error: unknown) => {
-          // The only abort signal here is the Web Push timeout. Keep no endpoint or error text.
-          if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError"))
-            timedOut = true;
-          return "failed" as const;
-        }),
+        await sendWebPush({ endpoint: device.endpoint, keys }, payload, vapid, fetch, deadline).catch(
+          (error: unknown) => {
+            // The only abort signal here is the Web Push timeout. Keep no endpoint or error text.
+            if (error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError"))
+              timedOut = true;
+            return "failed" as const;
+          },
+        ),
       );
     };
     await Promise.all([phones(), ...on.filter((d) => d.surface === "web").map(browser)]);

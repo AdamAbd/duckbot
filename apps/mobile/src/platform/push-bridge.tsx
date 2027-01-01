@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AppState } from "react-native";
 import { router } from "expo-router";
 import { useEffect } from "react";
-import { onPushAction } from "./push";
+import { onPushAction, setPushBots } from "./push";
 import { answerFromPush, pushTarget } from "./push-actions";
 
 /** Registers this phone for push after sign-in and routes notification taps and actions. */
@@ -14,6 +14,11 @@ export function PushBridge() {
   const qc = useQueryClient();
   const userId = me.data?.user.id;
   const { phonePush } = usePlatform();
+
+  useEffect(() => {
+    setPushBots(me.data?.bots ?? []);
+    return () => setPushBots([]);
+  }, [me.data?.bots]);
 
   useEffect(() => {
     if (!userId) return;

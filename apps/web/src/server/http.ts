@@ -45,6 +45,11 @@ export function isNotificationAnswer(request: Request): boolean {
   return !!from && URL.canParse(from) && new URL(from).pathname === PUSH_SERVICE_WORKER_PATH;
 }
 
+/** Android sends the Bot ID in the path. Earlier alerts use a slug, which cannot contain an underscore. */
+export function approvalUsesBotId(request: Request, bot: string): boolean {
+  return bot.startsWith("bot_") || new URL(request.url).searchParams.get("by") === "id";
+}
+
 /** The provider list. See `KNOWS_CUSTOM_PROVIDERS`. */
 export function readableProviders<T extends { vendor: string; provider?: string | undefined }>(
   request: Request,
