@@ -92,7 +92,12 @@ function SelectTrigger({
 }: BoxProps & { size?: "default" | "sm" }) {
   const invalid = isInvalid(props);
   return (
-    <AnchorTrigger disabled={Boolean(disabled)} hitSlop={TOUCH[size]} className="active:opacity-80">
+    <AnchorTrigger
+      accessibilityLabel={props["aria-label"]}
+      disabled={Boolean(disabled)}
+      hitSlop={TOUCH[size]}
+      className="active:opacity-80"
+    >
       <View
         className={cn(
           "flex-row items-center justify-between gap-1.5 rounded-control border border-input bg-raised py-0 pl-2.5 pr-2 shadow-solid-raised",
@@ -157,13 +162,16 @@ function SelectItem({
   React.useEffect(() => register(value, label ?? children), [register, value, label, children]);
   return (
     <Pressable
+      role="option"
+      aria-selected={selected === value}
       disabled={Boolean(disabled)}
       onPress={() => {
         onValueChange(value);
         anchor.setOpen(false);
       }}
       className={cn(
-        "min-h-12 w-full flex-row items-center gap-1.5 rounded-control py-1 pl-1.5 pr-8 active:bg-accent",
+        "min-h-12 w-full flex-row items-center gap-1.5 rounded-control py-1 pl-2.5 pr-8 active:bg-accent",
+        selected === value && "bg-track",
         className,
       )}
     >

@@ -149,6 +149,7 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
       ) : null}
       <ChoiceSection
         layout="rows"
+        grouped
         legend="Runs on"
         options={options}
         value={

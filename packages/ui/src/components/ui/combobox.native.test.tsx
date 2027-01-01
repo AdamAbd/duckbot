@@ -21,7 +21,7 @@ it("searches inside the list with its own filter, and closes after a choice", as
       onValueChange={onValueChange}
     >
       <c.ComboboxTrigger aria-label="Time zone">Jakarta</c.ComboboxTrigger>
-      <c.ComboboxContent className="w-70">
+      <c.ComboboxContent drawerTitle="Time zone" className="w-70">
         <c.ComboboxInput placeholder="Search a city" showTrigger={false} />
         <c.ComboboxList>
           {
@@ -37,7 +37,10 @@ it("searches inside the list with its own filter, and closes after a choice", as
   );
   fireEvent.click(screen.getByRole("button", { name: "Time zone" }));
   const search = await screen.findByPlaceholderText("Search a city");
-  expect(screen.getByText("Asia/Jakarta")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Time zone" })).toBeTruthy();
+  expect(
+    screen.getByText("Asia/Jakarta").compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   fireEvent.change(search, { target: { value: "osaka" } });
   expect(screen.queryByText("Asia/Jakarta")).toBeNull();
   fireEvent.click(screen.getByText("Asia/Tokyo"));

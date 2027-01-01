@@ -40,3 +40,26 @@ it("selects an option, and never one that is disabled", () => {
   fireEvent.click(screen.getByText("Second"));
   expect(onValueChange).toHaveBeenCalledWith("b");
 });
+
+it("groups Computer choices with a leading icon and a trailing selection mark", () => {
+  const choose = vi.fn();
+  render(
+    <ChoiceSection
+      grouped
+      legend="Runs on"
+      value="cloud"
+      onValueChange={choose}
+      options={[
+        { value: "cloud", title: "Cloud", icon: <span>Monitor</span> },
+        { value: "desktop", title: "Desktop", icon: <span>Laptop</span> },
+      ]}
+    />,
+  );
+  const [cloud, desktop] = screen.getAllByRole("radio");
+  expect(cloud!.firstElementChild?.textContent).toBe("Monitor");
+  expect(cloud!.lastElementChild?.textContent).toBe("");
+  expect(cloud!.parentElement!.className).toContain("rounded-surface");
+  expect(desktop!.parentElement).toBe(cloud!.parentElement);
+  fireEvent.click(desktop!);
+  expect(choose).toHaveBeenCalledWith("desktop");
+});

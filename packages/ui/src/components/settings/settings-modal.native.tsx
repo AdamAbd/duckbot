@@ -64,7 +64,7 @@ export function SettingsModal({
   tab,
   onTabChange,
   title,
-  narrowTitle,
+  narrowTitle = ["account", "general", "vault"].includes(tab) ? "below" : undefined,
   description,
   pageKey = tab,
   onBack,
@@ -143,8 +143,9 @@ export function SettingsModal({
           )}
           {page && action ? (
             <Button
-              variant={actionVariant === "icon" ? "ghost" : (actionVariant ?? "outline")}
-              size={actionVariant === "icon" ? "icon-sm" : "sm"}
+              variant={actionVariant === "icon" ? "outline" : (actionVariant ?? "outline")}
+              className={actionVariant === "icon" ? ROUND : undefined}
+              size={actionVariant === "icon" ? "icon" : "sm"}
               {...(actionVariant === "icon" ? { "aria-label": action.label } : {})}
               onPress={action.onAction}
               disabled={action.disabled}
@@ -159,7 +160,7 @@ export function SettingsModal({
           )}
         </View>
         {page && narrowTitle === "below" ? (
-          <Text role="heading" className="px-4 pb-4 text-2xl font-semibold">
+          <Text role="heading" className="px-4 pt-2 pb-4 text-2xl font-semibold">
             {title ?? currentTab(groups, tab)?.label}
           </Text>
         ) : null}

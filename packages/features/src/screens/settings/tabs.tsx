@@ -5,8 +5,11 @@ import {
   appsOfUser,
   entryProvider,
   isAdvancedSlot,
+  notificationChoice,
+  type ModelSlots,
+  type NotificationSettings,
+  type UsageView,
   type ComputersView,
-  type ModelVendor,
   type SecretMetadata,
   type Skill,
   UNPROVEN_SLOTS,
@@ -23,10 +26,11 @@ import {
   SlidersHorizontal,
   UserRound,
 } from "lucide-react";
-import { useIsMobile } from "@duckbot/ui";
+import { NOTIFICATION_OPTIONS, useIsMobile } from "@duckbot/ui";
 import { parseSkillLink } from "./skill-link";
 import { PairDesktop } from "../computer";
-import { providerProblem, vendorLabel } from "./catalog";
+import { useRemainingLimit } from "./pages/usage-limits";
+import { modelLabel, providerProblem } from "./catalog";
 import { AccountPage } from "./pages/account";
 import { AddProviderPage } from "./pages/add-provider";
 import { AgentsPage } from "./pages/agents";
@@ -78,12 +82,33 @@ function useAppsStatus() {
   };
 }
 
+function useNotificationsStatus() {
+  const saved = useCached<NotificationSettings>(queryKeys.notificationSettings);
+  const option = saved && NOTIFICATION_OPTIONS.find((o) => o.value === notificationChoice(saved));
+  return option ? { value: option.label } : {};
+}
+
+function useBotsStatus() {
+  const bots = useCached<readonly unknown[]>(queryKeys.bots);
+  return bots?.length ? { value: String(bots.length) } : {};
+}
+
+function useUsageStatus() {
+  const usage = useCached<UsageView>(queryKeys.usage(7));
+  return useRemainingLimit(usage?.codingAgents.snapshots ?? []);
+}
+
 function useModelsStatus() {
+  const main = useCached<ModelSlots>(queryKeys.modelSlots)?.main?.model.model;
   const vendors = useVendors().data ?? [];
   const missing = vendors.filter((v) => !v.hasKey).length;
   const broken = vendors.filter((v) => providerProblem(v)).length;
   if (missing) return { attention: count(missing, "key missing", "keys missing") };
-  return broken ? { attention: count(broken, "provider to fix", "providers to fix") } : {};
+  return broken
+    ? { attention: count(broken, "provider to fix", "providers to fix") }
+    : main
+      ? { value: modelLabel(main) }
+      : {};
 }
 
 function useSkillsStatus() {
@@ -101,24 +126,12 @@ function useComputersStatus() {
   return online ? { value: `${online} online` } : {};
 }
 
-function ProviderTitle({ params }: { params: SettingsParams }) {
-  const vendor = params["provider"];
-  const { data } = useVendors();
-  if (usePlatform().kind === "web") return "Models";
-  if (!data) return vendorLabel(vendor as ModelVendor) ?? "Models";
-  return data.find((v) => entryProvider(v) === vendor)?.label ?? "Models";
-}
-
 function ProviderDescription({ params }: { params: SettingsParams }) {
   const vendor = params["provider"];
   const { data } = useVendors();
   const entry = data?.find((v) => entryProvider(v) === vendor);
   const web = usePlatform().kind === "web";
-  if (entry?.provider) return "Your own provider";
-  if (web || (data && !entry)) return null;
-  return vendor === "openrouter"
-    ? "Turn on only the models you want to see in pickers."
-    : "Turn off models you don't use. They leave every model picker.";
+  return web && entry?.provider ? "Your own provider" : null;
 }
 
 function McpTitle({ params }: { params: SettingsParams }) {
@@ -277,6 +290,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
   },
   {
     id: "notifications",
+    useStatus: useNotificationsStatus,
     group: "You",
     label: "Notifications",
     description: "What Duck Bot tells you about, and on which device.",
@@ -296,6 +310,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
   },
   {
     id: "usage",
+    useStatus: useUsageStatus,
     group: "You",
     label: "Usage",
     description: "What your Bots used and what your coding agents have left.",
@@ -323,6 +338,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
   },
   {
     id: "bots",
+    useStatus: useBotsStatus,
     group: "Bots",
     label: "Bots",
     icon: Bot,
@@ -394,7 +410,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         when: { provider: true },
         reads: ["show", "q", "add"],
         BottomBar: ProviderBar,
-        title: ProviderTitle,
+        title: "Models",
         description: ProviderDescription,
         Page: ({ params, open }) => (
           <ProviderPage

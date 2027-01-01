@@ -61,6 +61,8 @@ export interface ChoiceSectionProps {
   legend: string;
   /** Right side of the legend: one small button. */
   action?: ReactNode;
+  /** Mobile can put the choices in one card with trailing radio buttons. */
+  grouped?: boolean;
   options: ChoiceOption[];
   value?: string;
   onValueChange?: (value: string) => void;
@@ -75,7 +77,7 @@ export interface FilterOption {
 
 /** Select-trigger filter with a 200 px menu (Bot filter, Type filter). */
 export interface FilterSelectProps {
-  /** Short choices in a web panel. Keep the menu inside the right edge. */
+  /** Short choices in a narrow panel. Keep the menu inside the right edge. */
   compactMenu?: boolean;
   options: FilterOption[];
   value: string;

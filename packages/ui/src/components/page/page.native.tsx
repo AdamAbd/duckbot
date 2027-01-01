@@ -69,7 +69,59 @@ export function ListSection({ legend, action, items, children, className }: List
   );
 }
 
-export function ChoiceSection({ legend, action, options, value, onValueChange, className }: ChoiceSectionProps) {
+export function ChoiceSection({
+  legend,
+  action,
+  grouped,
+  options,
+  value,
+  onValueChange,
+  className,
+}: ChoiceSectionProps) {
+  if (grouped)
+    return (
+      <View className={cn("w-full gap-2", className)}>
+        <View className="flex-row items-center justify-between">
+          <Text role="heading" className="font-semibold">
+            {legend}
+          </Text>
+          {action}
+        </View>
+        <RadioGroup
+          aria-label={legend}
+          value={value}
+          onValueChange={onValueChange}
+          className="gap-0 overflow-hidden rounded-surface border border-border bg-card shadow-solid-card"
+        >
+          {options.map((o, index) => (
+            <Fragment key={o.value}>
+              {index > 0 ? <View className="mx-3.5 h-px bg-divider" /> : null}
+              <Pressable
+                role="radio"
+                aria-checked={value === o.value}
+                aria-disabled={o.disabled}
+                disabled={o.disabled}
+                onPress={() => onValueChange?.(o.value)}
+                className={cn(
+                  "min-h-12 flex-row items-center gap-3 px-3.5 py-2.5 active:bg-muted",
+                  o.disabled && "opacity-50",
+                )}
+              >
+                {o.icon}
+                <View className="min-w-0 flex-1">
+                  <Text className="font-semibold">{o.title}</Text>
+                  {o.description ? <Text className="text-muted-foreground">{o.description}</Text> : null}
+                </View>
+                <View aria-hidden pointerEvents="none">
+                  <RadioGroupItem value={o.value} disabled={o.disabled} className="size-4.5" />
+                </View>
+              </Pressable>
+              {o.after}
+            </Fragment>
+          ))}
+        </RadioGroup>
+      </View>
+    );
   return (
     <View className={cn("w-full flex-col gap-1.5", className)}>
       <View className="flex-row items-center justify-between gap-2">
@@ -106,13 +158,13 @@ export function ChoiceSection({ legend, action, options, value, onValueChange, c
   );
 }
 
-export function FilterSelect({ options, value, onValueChange, label, className }: FilterSelectProps) {
+export function FilterSelect({ compactMenu, options, value, onValueChange, label, className }: FilterSelectProps) {
   return (
     <Select value={value} onValueChange={onValueChange}>
-      <SelectTrigger size="sm" aria-label={label} className={cn("h-9 px-3", className)}>
+      <SelectTrigger size="sm" aria-label={label} className={cn(compactMenu ? "h-8" : "h-9 px-3", className)}>
         <SelectValue />
       </SelectTrigger>
-      <SelectContent className="w-[200px] min-w-[200px]">
+      <SelectContent align={compactMenu ? "end" : "start"} className={compactMenu ? "w-40" : "w-[200px] min-w-[200px]"}>
         {options.map((o) => (
           <SelectItem key={o.value} value={o.value} label={o.label}>
             {o.character ? <DuckAvatar character={o.character} size={16} /> : null}

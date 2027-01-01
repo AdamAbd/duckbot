@@ -17,26 +17,19 @@ const TAB_BAR_GAP = 6;
 /** `h-13` in `MobileTabBar`. */
 const TAB_BAR_HEIGHT = 52;
 
-/** The end of a page that scrolls: its last item stops above the tab bar. */
-export function TabBarSpace() {
-  const { bottom } = useSafeAreaInsets();
-  const hasTabBar = React.useContext(ShellContext)?.hasTabBar;
-  return hasTabBar ? <View style={{ height: bottom + TAB_BAR_GAP + TAB_BAR_HEIGHT }} /> : null;
-}
-
 export function AppShell({ topBar, children, composer, rightPanel, tabBar, account, className }: AppShellProps) {
   const { top, bottom } = useSafeAreaInsets();
   // The keyboard moves the Composer, so the two are never on one page.
   const hasTabBar = Boolean(tabBar) && !composer;
-  const shell = React.useMemo<ShellState>(() => ({ account, hasTabBar }), [account, hasTabBar]);
+  const shell = React.useMemo<ShellState>(() => ({ account }), [account]);
   return (
     <ShellContext.Provider value={shell}>
       <View className="flex-1">
-        {/* With a tab bar, the page also scrolls behind the system bar (`TabBarSpace`). */}
+        {/* Android scrolls focused children into the viewport. Keep the entire viewport above the tabs. */}
         {/* Use the mounted provider on the first frame. A new native safe area view starts with zero insets. */}
         <View
           aria-hidden={Boolean(rightPanel)}
-          style={{ paddingTop: top, paddingBottom: hasTabBar ? 0 : bottom }}
+          style={{ paddingTop: top, paddingBottom: bottom + (hasTabBar ? TAB_BAR_GAP + TAB_BAR_HEIGHT : 0) }}
           className={cn("flex-1 bg-background", className)}
         >
           {/* Expo is edge to edge on Android: the window no longer resizes, so `padding` on both platforms. */}
@@ -130,7 +123,6 @@ export function PageContent({ children, className, fill = false }: PageContentPr
       <PageScroll.Provider value={scroll}>
         <Column className={cn("flex-col gap-6", className)}>{children}</Column>
       </PageScroll.Provider>
-      <TabBarSpace />
     </ScrollView>
   );
 }

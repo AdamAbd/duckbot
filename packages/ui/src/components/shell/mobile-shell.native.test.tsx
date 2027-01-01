@@ -92,7 +92,7 @@ it.each([
   ["iPhone home indicator", 34],
   ["gesture navigation", 24],
   ["three-button navigation", 48],
-])("with %s, the tab bar and the end of the page stay above the system bar", (_name, bottom) => {
+])("with %s, the focus viewport ends above the tab bar", (_name, bottom) => {
   phone.insets.bottom = bottom;
   render(
     <AppShell sidebar={null} topBar={<TopBar title="Desk" />} tabBar={<MobileTabBar active="desk" />}>
@@ -101,12 +101,9 @@ it.each([
       </PageContent>
     </AppShell>,
   );
-  expect(screen.getByTestId("keyboard").parentElement!.style.paddingBottom).toBe("0px");
+  expect(parseInt(screen.getByTestId("keyboard").parentElement!.style.paddingBottom)).toBe(bottom + 6 + 52);
   const place = screen.getByRole("tablist").parentElement!.parentElement!;
   expect(parseInt(place.style.paddingBottom)).toBe(bottom + 6);
-  // The space after the last item: the tab bar (52) and all below it.
-  const end = screen.getByText("Last item").parentElement!.nextElementSibling as HTMLElement;
-  expect(parseInt(end.style.height)).toBe(bottom + 6 + 52);
 });
 
 it("the keyboard does not move the tab bar, and a page with a Composer has no tab bar", () => {

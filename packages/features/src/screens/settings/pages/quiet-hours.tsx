@@ -1,4 +1,4 @@
-import { useUpdateNotificationSettings } from "@duckbot/data";
+import { usePlatform, useUpdateNotificationSettings } from "@duckbot/data";
 import { isInQuietHours, type NotificationSettings } from "@duckbot/domain";
 import {
   Box,
@@ -143,13 +143,18 @@ function TimeField({
   value: string;
   onChange: (time: string) => void;
 }) {
+  const mobile = usePlatform().kind === "mobile";
   const times = TIMES.includes(value) ? TIMES : [value, ...TIMES];
   return (
     <Box className="min-w-0 flex-1">
       <Field>
         <FieldLabel htmlFor={id}>{label}</FieldLabel>
         <Select value={value} onValueChange={onChange}>
-          <SelectTrigger id={id} aria-label={label} className="w-full">
+          <SelectTrigger
+            id={id}
+            aria-label={label}
+            className={mobile ? "h-10.5 w-full justify-start gap-2.5 rounded-surface bg-card px-3.5" : "w-full"}
+          >
             <Icon as={Clock} className="size-4" />
             <SelectValue>{value}</SelectValue>
           </SelectTrigger>

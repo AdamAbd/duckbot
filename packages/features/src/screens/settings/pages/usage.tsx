@@ -1,4 +1,4 @@
-import { useBots, usePageVisible, useUsage, useVendors } from "@duckbot/data";
+import { useBots, usePageVisible, usePlatform, useUsage, useVendors } from "@duckbot/data";
 import { ModelVendor, type UsageView } from "@duckbot/domain";
 import {
   Box,
@@ -170,7 +170,9 @@ export function UsagePage({
     if (next.isError) showError(next.error);
     else setUnchanged(checksOf(next.data) === before ? before : null);
   });
+  const mobile = usePlatform().kind === "mobile";
   useHeaderAction({
+    ...(mobile ? { variant: "icon" as const } : {}),
     label: "Refresh",
     media: useMemo(() => <Icon as={RefreshCw} />, []),
     disabled: usage.isPending,

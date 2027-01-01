@@ -42,3 +42,16 @@ it("has the same three choices as web", () => {
   fireEvent.click(screen.getByRole("button", { name: "Everything" }));
   expect(onValueChange).toHaveBeenCalledWith("everything");
 });
+
+it("draws selection inside the notification picture without narrowing the preview", () => {
+  render(<NotificationPicker label="Tell me about" value="needs-you" onValueChange={vi.fn()} />);
+  const picture = screen.getByRole("button", { name: "Needs you" }).firstElementChild!;
+  expect(picture.className).toContain("h-26");
+  expect(picture.className).toContain("border-primary");
+  expect(picture.className).not.toContain("p-0.5");
+});
+
+it("lets the check wrap below a large notification label", () => {
+  render(<NotificationPicker label="Tell me about" value="everything" onValueChange={vi.fn()} />);
+  expect(screen.getByText("Everything").parentElement?.className).toContain("flex-wrap");
+});
