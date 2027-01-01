@@ -114,6 +114,9 @@ Trigger and Heartbeat results and Policy Gate skip notices use the `routine` typ
 ## Sidebar
 
 Web and Desktop keep one 300 px Sidebar when the User changes main pages. Each page owns its Top Bar and panels.
+The Sidebar and the mobile Chats page show a 60 px skeleton row while a list loads.
+If a refresh fails, the saved rows stay visible.
+If a list fails before its first answer, select `Try again` to load only that list.
 
 | Item | Opens |
 |---|---|

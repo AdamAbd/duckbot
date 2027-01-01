@@ -15,7 +15,7 @@ import {
   type GroupView,
   type MemberBot,
 } from "@duckbot/domain";
-import type { BotTint, DuckCharacter, SidebarItem } from "@duckbot/ui";
+import type { BotTint, DuckCharacter, SidebarItem, SidebarLoad } from "@duckbot/ui";
 import { useEffect, useRef } from "react";
 import { useUserText } from "../../app/config";
 import { homePath, useSession } from "../../app/session";
@@ -55,7 +55,7 @@ const isLive = (item: { archived: boolean }) => !item.archived;
  * `Recent`, the newest message first (without a message: the creation time). Archived Groups and
  * Channels hide. The status is one line: an open Approval, then `Paused`, then the last message.
  */
-export function useSidebarRows(): { pinned: SidebarItem[]; recent: SidebarItem[] } {
+export function useSidebarRows() {
   const nav = useNavigation();
   const session = useSession();
   const bots = useBots();
@@ -91,7 +91,7 @@ export function useSidebarRows(): { pinned: SidebarItem[]; recent: SidebarItem[]
   };
   const pinned: SidebarItem[] = [];
   const recent: Array<SidebarItem & { at: string }> = [];
-  for (const b of bots.data ?? session.me?.bots ?? []) {
+  for (const b of bots.data ?? []) {
     const { at, ...shown } = row("bot", b, `/chat/${b.slug}`, b.lastReplyPreview || b.description);
     const paused = b.status === "paused" && shown.status !== "approval";
     const item = {
@@ -121,7 +121,18 @@ export function useSidebarRows(): { pinned: SidebarItem[]; recent: SidebarItem[]
       ...row("channel", c, `/channels/${c.slug}`, c.description),
     });
   recent.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  return { pinned, recent: recent.map(({ at: _, ...item }) => item) };
+  const pending: SidebarLoad[] = [];
+  for (const [label, query] of [
+    ["Bots", bots],
+    ["Groups", groups],
+    ["Channels", channels],
+    ["Recent", conversations],
+  ] as const) {
+    if (query.data !== undefined) continue;
+    if (query.isError || query.fetchStatus === "paused") pending.push({ label, retry: () => void query.refetch() });
+    else if (label !== "Recent" || (!pinned.length && !recent.length && !pending.length)) pending.push({ label });
+  }
+  return { pending, pinned, recent: recent.map(({ at: _, ...item }) => item) };
 }
 
 /** The User sees the messages with these times on this screen, so they are read. */

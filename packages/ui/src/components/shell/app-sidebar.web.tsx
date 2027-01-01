@@ -1,3 +1,4 @@
+import { Skeleton } from "../ui/skeleton";
 import { Tooltip } from "@base-ui/react/tooltip";
 import {
   Blocks,
@@ -29,6 +30,7 @@ import {
   type ConnectAppsButtonProps,
   type SidebarDestination,
   type SidebarItem,
+  type SidebarLoad,
   type SidebarRowProps,
 } from "./app-sidebar.types";
 
@@ -164,11 +166,48 @@ function Destination({
   );
 }
 
-function RowSection({ label, rows, onPick }: { label: string; rows: readonly SidebarItem[]; onPick: () => void }) {
-  if (rows.length === 0) return null;
+function RowSection({
+  label,
+  rows,
+  pending,
+  onPick,
+}: {
+  pending: readonly SidebarLoad[];
+  label: string;
+  rows: readonly SidebarItem[];
+  onPick: () => void;
+}) {
+  const loads = pending.filter((load) => (load.label === "Bots") === (label === "Pinned"));
+  if (!rows.length && !loads.length) return null;
   return (
     <section aria-label={label} className="flex flex-col gap-0.5">
       <h2 className="flex h-8 shrink-0 items-center px-2 text-xs font-semibold text-muted-foreground">{label}</h2>
+      {loads.map(({ label: name, retry }) =>
+        retry ? (
+          <div key={name} className="flex min-h-15 shrink-0 flex-row items-center gap-2 px-2">
+            <span
+              role="alert"
+              className="min-w-0 flex-1 text-sm text-muted-foreground"
+            >{`Couldn’t load ${name}.`}</span>
+            <Button aria-label={`Try again for ${name}`} onClick={retry}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <div
+            key={name}
+            role="status"
+            aria-label={`Loading ${name}`}
+            className="flex h-15 shrink-0 flex-row items-center gap-2.5 px-2"
+          >
+            <Skeleton className="size-9 rounded-full" />
+            <div className="flex flex-1 flex-col gap-2">
+              <Skeleton className="h-4 w-4/5 rounded-full" />
+              <Skeleton className="h-4 w-3/5 rounded-full" />
+            </div>
+          </div>
+        ),
+      )}
       {rows.map(({ id, onSelect, ...row }) => (
         <SidebarRow
           key={`${row.kind}-${id}`}
@@ -195,6 +234,7 @@ export function AppSidebar({
   active,
   onNavigate,
   deskCount = 0,
+  pending = [],
   pinned = [],
   recent = [],
   onNew,
@@ -345,8 +385,8 @@ export function AppSidebar({
               </DropdownMenu>
             </div>
             <div className="flex min-h-0 flex-1 flex-col gap-4.25 overflow-y-auto px-2.25 pb-2">
-              <RowSection label="Pinned" rows={pinned} onPick={closeOver} />
-              <RowSection label="Recent" rows={recent} onPick={closeOver} />
+              <RowSection pending={pending} label="Pinned" rows={pinned} onPick={closeOver} />
+              <RowSection pending={pending} label="Recent" rows={recent} onPick={closeOver} />
             </div>
             <div className="shrink-0 px-2.25 pb-2.5">
               <ConnectAppsButton onSelect={onConnectApps} />
