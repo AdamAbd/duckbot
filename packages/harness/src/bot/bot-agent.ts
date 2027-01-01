@@ -108,7 +108,7 @@ import {
   type ModelStop,
   type AppConnection,
 } from "@duckbot/domain";
-import { migrateDurableObject } from "@duckbot/db";
+import { migrateDurableObject, readChatPosition } from "@duckbot/db";
 import * as schema from "@duckbot/db/bot-agent";
 import { EventType, type StreamChunk } from "@tanstack/ai";
 import { Agent, getAgentByName, type Connection, type ConnectionContext, type WSMessage } from "agents";
@@ -879,7 +879,9 @@ export class BotAgent extends Agent<HarnessEnv> {
       .filter((t) => t.origin !== "heartbeat" || t.status === "waiting")
       .map((t) => this.toTurnState(t, false));
     trackChat(this.ctx, connection);
-    connection.send(encodeSyncEvent(SYNC_EVENTS.hello, { activeTurns, presence: true }));
+    connection.send(
+      encodeSyncEvent(SYNC_EVENTS.hello, { position: readChatPosition(this.ctx.storage), activeTurns, presence: true }),
+    );
   }
 
   override async onMessage(connection: Connection, message: WSMessage): Promise<void> {
@@ -3438,6 +3440,13 @@ export class BotAgent extends Agent<HarnessEnv> {
   /** The User sees the messages of this chat up to this time (ms). */
   async readConversation(upTo: number): Promise<void> {
     if (!this.deletion) await this.track(this.conversation().read(upTo));
+  }
+
+  /** Capture the position before the synchronous read, with no await between them. */
+  async chatSnapshot(kind: "messages" | "turns", threadId: string) {
+    const position = readChatPosition(this.ctx.storage);
+    const data = kind === "messages" ? this.listMessages(threadId) : this.listTurns(threadId);
+    return { position, data: await data };
   }
 
   async listMessages(threadId: string = DEFAULT_THREAD_ID): Promise<ChatMessage[]> {

@@ -8,7 +8,7 @@ import {
   type SurfaceCard,
   type ThreadLabels,
 } from "@duckbot/domain";
-import { migrateDurableObject } from "@duckbot/db";
+import { migrateDurableObject, readChatPosition } from "@duckbot/db";
 import * as schema from "@duckbot/db/channel";
 import { Agent, getAgentByName, type Connection, type ConnectionContext } from "agents";
 import { sql } from "drizzle-orm";
@@ -148,7 +148,12 @@ export class ChannelDO extends Agent<HarnessEnv> {
   override onConnect(connection: Connection): void {
     trackChat(this.ctx, connection);
     connection.send(
-      encodeSyncEvent(SYNC_EVENTS.hello, { channelId: this.ids.channelId, activeTurns: [], presence: true }),
+      encodeSyncEvent(SYNC_EVENTS.hello, {
+        position: readChatPosition(this.ctx.storage),
+        channelId: this.ids.channelId,
+        activeTurns: [],
+        presence: true,
+      }),
     );
   }
 
@@ -201,11 +206,11 @@ export class ChannelDO extends Agent<HarnessEnv> {
   }
 
   async getState() {
-    return rpc(() => this.ready().state());
+    return rpc(() => ({ ...this.ready().state(), position: readChatPosition(this.ctx.storage) }));
   }
 
   async getThread(threadId: string) {
-    return rpc(() => this.ready().thread(threadId));
+    return rpc(() => ({ ...this.ready().thread(threadId), position: readChatPosition(this.ctx.storage) }));
   }
 
   /**

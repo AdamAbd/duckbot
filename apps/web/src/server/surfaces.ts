@@ -140,7 +140,7 @@ export async function findGroup(userId: string, groupId: string): Promise<GroupV
 }
 
 /** After a deletion that failed at its last step, the Group opens empty and archived: its menu has `Delete`. */
-export async function groupState(userId: string, groupId: string): Promise<GroupState> {
+export async function groupState(userId: string, groupId: string): Promise<GroupState & { position?: number }> {
   const group = await findGroup(userId, groupId);
   const state = await stateOrNull(async () => (await groupStub(userId, group.id)).getState());
   return (
@@ -301,7 +301,7 @@ export async function findChannel(userId: string, slug: string): Promise<Channel
 }
 
 /** As `groupState`. */
-export async function channelState(userId: string, slug: string): Promise<ChannelState> {
+export async function channelState(userId: string, slug: string): Promise<ChannelState & { position?: number }> {
   const channel = await findChannel(userId, slug);
   const state = await stateOrNull(async () => (await channelStub(userId, channel.id)).getState());
   return state ?? { channel: { ...channel, archived: true }, threads: [], working: [] };

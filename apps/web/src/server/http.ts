@@ -1,5 +1,6 @@
 import {
   ACCOUNT_STOPPED,
+  CHAT_POSITION_HEADER,
   CONFIRM_SIGN_IN,
   PUSH_SERVICE_WORKER_PATH,
   type ApiErrorBody,
@@ -25,12 +26,19 @@ export const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
-  "Access-Control-Expose-Headers": `set-auth-token, ${SPEECH_CUT_HEADER}`,
+  "Access-Control-Expose-Headers": `set-auth-token, ${SPEECH_CUT_HEADER}, ${CHAT_POSITION_HEADER}`,
   "Access-Control-Max-Age": "86400",
 };
 
 export function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: CORS_HEADERS });
+}
+
+/** Older clients still get the same response body. */
+export function chatJson<T extends { position?: number }>({ position, ...snapshot }: T) {
+  const response = json("data" in snapshot ? snapshot.data : snapshot);
+  if (position !== undefined) response.headers.set(CHAT_POSITION_HEADER, String(position));
+  return response;
 }
 
 /** The entries that the app of this request can read. See `KNOWS_VENDORS`. */

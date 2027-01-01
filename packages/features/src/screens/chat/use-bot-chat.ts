@@ -3,6 +3,7 @@ import {
   DUCKBOT_EVENTS,
   activeTurn,
   createLiveStore,
+  checkChatPosition,
   queryKeys,
   readSessionAgain,
   useApiClient,
@@ -71,14 +72,14 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
       if (s === "open") {
         // After a reconnect, refetch what may have changed while the socket was down.
         if (wasOpen.current) {
-          for (const queryKey of [["bots", bot], queryKeys.conversations, ["desk"], ["tasks"]])
+          for (const queryKey of [queryKeys.conversations, ["desk"], ["tasks"]])
             void qc.invalidateQueries({ queryKey });
+          void qc.invalidateQueries({
+            queryKey: ["bots", bot],
+            predicate: ({ queryKey: [, , kind] }) => kind !== "messages" && kind !== "turns" && kind !== "suggestions",
+          });
           void qc.invalidateQueries({ queryKey: queryKeys.bots, exact: true });
         }
-        // The first time, only the thread: the cache can be older than the socket, which sends only new events.
-        else
-          for (const queryKey of [queryKeys.messages(bot, threadId), queryKeys.turns(bot, threadId)])
-            void qc.invalidateQueries({ queryKey });
         wasOpen.current = true;
       }
     });
@@ -91,7 +92,10 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
       if (chunk.type !== "CUSTOM" || typeof chunk.name !== "string") return;
       const event = store.dispatch(chunk.name, chunk.value);
       if (!event) return;
-      if (event.name === DUCKBOT_EVENTS.secretRequested) {
+      if (event.name === DUCKBOT_EVENTS.hello) {
+        checkChatPosition(qc, queryKeys.messages(bot, threadId), event.value.position);
+        checkChatPosition(qc, queryKeys.turns(bot, threadId), event.value.position);
+      } else if (event.name === DUCKBOT_EVENTS.secretRequested) {
         setLiveSecrets((s) => ({ ...s, [event.value.requestId]: event.value.runId ?? null }));
       } else if (event.name === DUCKBOT_EVENTS.secretUpdated) {
         void qc.invalidateQueries({ queryKey: queryKeys.secretRequest(event.value.requestId) });

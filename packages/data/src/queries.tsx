@@ -61,7 +61,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { ApiError, isSignedOut, type ApiClient, type SignInInput, type SignUpInput } from "./client";
+import { ApiError, chatPosition, isSignedOut, type ApiClient, type SignInInput, type SignUpInput } from "./client";
 import type { MeResponse, PauseAllResponse, RouteBody } from "./contract";
 import { activeTurn, type LiveState, type LiveStore, type LiveTurn } from "./live";
 import { usePlatform, type PushPermission } from "./platform";
@@ -335,9 +335,30 @@ function showConversationRead(qc: QueryClient, { kind, id, read }: ConversationU
   );
 }
 
+// Keep the exact HTTP answer so its position stays with it, even for an empty list.
+const chatOptions = { staleTime: 5 * 60_000, structuralSharing: false };
+
+/** Wait for an earlier read before comparing. A missing position means the server needs the old second load. */
+export function checkChatPosition(qc: QueryClient, queryKey: QueryKey, position: number | undefined) {
+  for (const query of qc.getQueryCache().findAll({ queryKey })) {
+    const check = () => {
+      if (qc.getQueryCache().get(query.queryHash) !== query) return;
+      const saved = chatPosition(query.state.data);
+      if (position === undefined || saved === undefined || saved < position)
+        void qc.invalidateQueries({ queryKey: query.queryKey, exact: true });
+    };
+    if (query.state.fetchStatus === "fetching" && query.promise) void query.promise.then(check, check);
+    else check();
+  }
+}
+
 export function useMessages(bot: string, thread?: string) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.messages(bot, thread), queryFn: () => api.listMessages(bot, thread) });
+  return useAuthQuery({
+    ...chatOptions,
+    queryKey: queryKeys.messages(bot, thread),
+    queryFn: () => api.listMessages(bot, thread),
+  });
 }
 
 /** `pollId`: for a page without a Bot socket (a Group, a Channel). It stops when any Surface answered this Approval. */
@@ -817,7 +838,11 @@ export function useSignOut() {
 
 export function useTurns(bot: string, thread?: string) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.turns(bot, thread), queryFn: () => api.listTurns(bot, thread) });
+  return useAuthQuery({
+    ...chatOptions,
+    queryKey: queryKeys.turns(bot, thread),
+    queryFn: () => api.listTurns(bot, thread),
+  });
 }
 
 /** The steps of one ended Run and its continuations, for `Show steps` in a Group or a Thread. */
@@ -986,11 +1011,22 @@ function useBotSettingsMutation<B>(
 
 /** Give the Bot access to the App Account that the User selects in the first chat. */
 export function useAllowAppAccount(bot: string) {
-  return useBotSettingsMutation(bot, (api, body: RouteBody<"allowAppAccount">) => api.allowAppAccount(bot, body));
+  const qc = useQueryClient();
+  return useBotSettingsMutation(
+    bot,
+    (api, body: RouteBody<"allowAppAccount">) => api.allowAppAccount(bot, body),
+    () => refreshSuggestions(qc, "@", bot),
+  );
 }
 
 export function useUpdateBotSettings(bot: string) {
-  return useBotSettingsMutation(bot, (api, body: RouteBody<"updateBotSettings">) => api.updateBotSettings(bot, body));
+  const qc = useQueryClient();
+  return useBotSettingsMutation(bot, async (api, body: RouteBody<"updateBotSettings">) => {
+    const saved = await api.updateBotSettings(bot, body);
+    if (body.disabledApps || body.disabledMcpServers || body.appAccountChoices) refreshSuggestions(qc, "@", bot);
+    if (body.disabledSkills) refreshSuggestions(qc, "/", bot);
+    return saved;
+  });
 }
 
 /**
@@ -1008,6 +1044,13 @@ export function useSetBotBrain(bot: string) {
   );
 }
 
+function refreshSuggestions(qc: QueryClient, trigger: "@" | "/", bot?: string) {
+  refreshLive(qc, {
+    predicate: ({ queryKey: [root, id, resource, picker] }) =>
+      root === "bots" && (!bot || id === bot) && resource === "suggestions" && picker === trigger,
+  });
+}
+
 /** Composer suggestions: `@` Apps, `/` Skills. */
 export function useSuggestions(bot: string, trigger: "@" | "/" | null, q = "") {
   const api = useApiClient();
@@ -1015,7 +1058,7 @@ export function useSuggestions(bot: string, trigger: "@" | "/" | null, q = "") {
     queryKey: queryKeys.suggestions(bot, trigger ?? "", q),
     queryFn: () => api.suggestions(bot, trigger!, q || undefined),
     enabled: trigger !== null,
-    staleTime: 30_000,
+    staleTime: 10 * 60_000,
   });
 }
 
@@ -1254,7 +1297,7 @@ export function useCustomProvider(id?: string) {
 
 export function useApps() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.apps, queryFn: () => api.listApps() });
+  return useAuthQuery({ queryKey: queryKeys.apps, queryFn: () => api.listApps(), staleTime: 10 * 60_000 });
 }
 
 /** An account can be through the MCP server of its App. That list has its name and its status. */
@@ -1284,6 +1327,7 @@ export function useRenameAppAccount(toolkit: string) {
     gcTime: 0,
     networkMode: "always",
     onSuccess: async (data) => {
+      refreshSuggestions(qc, "@");
       qc.setQueryData(queryKeys.apps, data);
       await refreshMcpAccounts(qc);
     },
@@ -1297,6 +1341,7 @@ export function useRefreshApps() {
     mutationFn: () => api.refreshApps(),
     networkMode: "always",
     onSuccess: async (data) => {
+      refreshSuggestions(qc, "@");
       qc.setQueryData(queryKeys.apps, data);
       await qc.invalidateQueries({ queryKey: queryKeys.onboarding });
     },
@@ -1309,7 +1354,10 @@ export function useDisconnectApp() {
   return useMutation({
     mutationFn: (toolkit: string) => api.disconnectApp(toolkit),
     networkMode: "always",
-    onSuccess: (data) => qc.setQueryData(queryKeys.apps, data),
+    onSuccess: (data) => {
+      qc.setQueryData(queryKeys.apps, data);
+      refreshSuggestions(qc, "@");
+    },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["routines"] });
       return refreshBotSettings(qc);
@@ -1332,7 +1380,10 @@ export function useDisconnectAppAccount() {
       api.disconnectAppAccount(toolkit, account, body),
     gcTime: 0,
     networkMode: "always",
-    onSuccess: (data) => qc.setQueryData(queryKeys.apps, data),
+    onSuccess: (data) => {
+      qc.setQueryData(queryKeys.apps, data);
+      refreshSuggestions(qc, "@");
+    },
     // A `Disconnect` that stops in the middle can already change the status of the account.
     onError: () => qc.invalidateQueries({ queryKey: queryKeys.apps }),
     onSettled: async () => {
@@ -1370,6 +1421,7 @@ function useMcpMutation<B, R>(
     gcTime: 0,
     networkMode: "always",
     // Also after an error: a tool that changed must show its new definition.
+    onSuccess: () => refreshSuggestions(qc, "@"),
     onSettled: () =>
       Promise.all([...[queryKeys.mcp, ...also].map((queryKey) => qc.invalidateQueries({ queryKey })), onDone?.(qc)]),
   });
@@ -1428,7 +1480,7 @@ export function useRemoveMcpServer() {
 
 export function useSkills() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.skills, queryFn: () => api.listSkills() });
+  return useAuthQuery({ queryKey: queryKeys.skills, queryFn: () => api.listSkills(), staleTime: 10 * 60_000 });
 }
 
 /** Newer versions and missing sources. It is a second request, so a failed check never hides the installed Skills. */
@@ -1480,6 +1532,7 @@ export function useInstallSkill() {
     mutationFn: (body: RouteBody<"installSkill">) => api.installSkill(body),
     networkMode: "always",
     onSuccess: async (_, input) => {
+      refreshSuggestions(qc, "/");
       await qc.invalidateQueries({ queryKey: queryKeys.skills });
       if (input.copyBot) await qc.invalidateQueries({ queryKey: queryKeys.botSettings(input.copyBot) });
     },
@@ -1492,7 +1545,10 @@ export function useRemoveSkill() {
   return useMutation({
     mutationFn: (slug: string) => api.removeSkill(slug),
     networkMode: "always",
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.skills }),
+    onSuccess: () => {
+      refreshSuggestions(qc, "/");
+      return qc.invalidateQueries({ queryKey: queryKeys.skills });
+    },
   });
 }
 
@@ -1538,7 +1594,7 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
   const statusesOf = (turns: LiveTurn[]) => turns.map((t) => `${t.runId}:${t.status}`).join(",");
   const turns = Object.values(state.turns);
   const statuses = statusesOf(turns);
-  const waitingOrEnded = statusesOf(turns.filter((t) => t.status !== "working"));
+  const waitingOrEnded = state.turnRefresh;
   const ended = statusesOf(turns.filter((t) => t.status !== "working" && t.status !== "waiting"));
   useEffect(() => {
     if (version > 0) refreshLive(qc, { queryKey: queryKeys.messages(bot, threadId) });
@@ -2595,6 +2651,7 @@ export function useGroups() {
 export function useGroupState(group: string) {
   const api = useApiClient();
   return useAuthQuery({
+    ...chatOptions,
     queryKey: queryKeys.groupState(group),
     queryFn: () => api.groupState(group),
     enabled: !!group,
@@ -2676,6 +2733,7 @@ export function useChannels() {
 export function useChannelState(channel: string) {
   const api = useApiClient();
   return useAuthQuery({
+    ...chatOptions,
     queryKey: queryKeys.channelState(channel),
     queryFn: () => api.channelState(channel),
     enabled: !!channel,
@@ -2685,6 +2743,7 @@ export function useChannelState(channel: string) {
 export function useThread(channel: string, thread: string | null) {
   const api = useApiClient();
   return useAuthQuery({
+    ...chatOptions,
     queryKey: queryKeys.thread(channel, thread ?? ""),
     queryFn: () => api.getThread(channel, thread!),
     enabled: !!channel && !!thread,
@@ -2847,14 +2906,17 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
         setConnected(true);
         // The socket sends only new events: load what came while it was down, or before it opened.
         refreshLive(qc, { predicate: ({ queryKey: k }) => k[0] === "bots" && k[2] === "approvals" });
-        refreshLive(qc, { queryKey: kind === "group" ? queryKeys.groupState(key) : queryKeys.channel(key) });
-        refreshLive(qc, { queryKey: queryKeys.conversations });
       };
       socket.onmessage = (message: MessageEvent) => {
         const event = parseDuckbotEvent(typeof message.data === "string" ? message.data : "");
         if (!event) return;
-        if (event.name === DUCKBOT_EVENTS.hello && event.value.presence && socket && !closed) {
-          stopPings ??= startChatPings(socket);
+        if (event.name === DUCKBOT_EVENTS.hello && socket && !closed) {
+          if (event.value.presence) stopPings ??= startChatPings(socket);
+          checkChatPosition(
+            qc,
+            kind === "group" ? queryKeys.groupState(key) : queryKeys.channel(key),
+            event.value.position,
+          );
         }
         if (event.name === DUCKBOT_EVENTS.groupUpdated) refresh(null);
         if (event.name === DUCKBOT_EVENTS.channelUpdated) refresh(event.value.threadId);

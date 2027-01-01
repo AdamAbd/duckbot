@@ -425,6 +425,15 @@ An allowed email shows as a card in the chat of the Bot. The answer of the Bot a
 - `Recent` has the newest last message first. A conversation without a message uses its creation time.
 - The server supplies the data. See [Conversation Summary](cloudflare.md#conversation-summary). The open conversation updates over its socket. For the others, the list refreshes every 15 seconds while the page is visible.
 
+## Check for missed changes
+
+Each Bot, Group, and Channel stores a position in SQLite.
+A message change, a Reaction, or a change to work advances the position in the same transaction.
+HTTP reads return the position in `x-duckbot-position`. The WebSocket greeting includes `position`.
+The client waits for each active read and compares its position with the greeting.
+It loads the resource again if the read is older or either position is missing.
+The client keeps messages and turns fresh for five minutes. Live events still update the open chat.
+
 ## Implementation Notes
 
 A validation test ran on 2026-12-10 on Instabox box `coba`. It used `@tanstack/ai` 1.12.0 and 1.13.1, `@tanstack/ai-client` 1.5.0, `@tanstack/ai-react` 1.4.0, `@shadcn/helpers` 0.3.0, and real shadcn `Message`, `Bubble`, and `Trace` files. Result: `tsc` 0 errors, Vitest 7 of 7 passed.

@@ -162,7 +162,11 @@ export const RunChunkValue = z.object({
   seq: z.number().int(),
   chunk: z.record(z.string(), z.unknown()),
 });
-export const HelloValue = z.object({ activeTurns: z.array(TurnState), presence: z.boolean().optional() });
+export const HelloValue = z.object({
+  activeTurns: z.array(TurnState).default([]),
+  position: z.number().int().nonnegative().optional(),
+  presence: z.boolean().optional(),
+});
 
 /** Only a server that advertises presence in hello understands these frames. */
 export function startChatPings(socket: WebSocket): () => void {
