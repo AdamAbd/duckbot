@@ -4470,8 +4470,9 @@ export class BotAgent extends Agent<HarnessEnv> {
     return this.proactivity().catchUp();
   }
 
-  async listTasks(status?: Parameters<TaskStore["list"]>[0]) {
-    return this.taskStore().list(status);
+  async listTasks(status?: Parameters<TaskStore["list"]>[0], includeApprovals = false) {
+    const tasks = this.taskStore().list(status);
+    return includeApprovals ? { tasks, approvals: await this.taskApprovals() } : tasks;
   }
 
   // --------------------------------------------- M7 RPC (Kanban, Task detail, Leases)
@@ -4597,7 +4598,7 @@ export class BotAgent extends Agent<HarnessEnv> {
   protected taskBoard(): TaskBoard {
     const local: TaskOwner = {
       taskApprovals: () => this.taskApprovals(),
-      listTasks: async (status) => this.taskStore().list(status),
+      listTasks: (status, includeApprovals) => this.listTasks(status, includeApprovals),
       getTask: async (id) => this.taskStore().get(id),
       createTask: async (raw, origin) => this.taskStore().create(raw, origin),
       updateTask: async (id, raw, actor, options) =>

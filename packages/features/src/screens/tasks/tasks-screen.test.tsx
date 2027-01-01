@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { focusManager } from "@tanstack/react-query";
 import { ApiError } from "@duckbot/data";
 import type { TaskView } from "@duckbot/domain";
 import { Toaster } from "@duckbot/ui";
@@ -25,6 +26,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  focusManager.setFocused(undefined);
   vi.useRealTimers();
 });
 
@@ -64,10 +66,10 @@ it.each(["list", "board"])("shows the orange line only for a saved Approval, in 
   expect((await screen.findByText("Waiting on you")).className).not.toContain("text-warning");
   expect(screen.queryByText("Needs your Approval")).toBeNull();
   server.task = { ...TASK, approval: { id: "apr_1", botId: BOT.id, background: true } };
-  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
   expect((await screen.findByText("Needs your Approval")).className).toContain("text-warning");
   server.task = TASK;
-  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
   await waitFor(() => expect(screen.queryByText("Needs your Approval")).toBeNull());
 });
 
@@ -206,7 +208,7 @@ describe("Recovery", () => {
       .mockImplementation(() => new Promise((resolve) => (answer = resolve)));
     show([], {}, { listTasks });
     await page().findByText("Could not load tasks");
-    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(listTasks).toHaveBeenCalledTimes(2);
     expect(page().getByText("Could not load tasks")).toBeTruthy();
     await act(async () => answer([PLAN]));
@@ -289,4 +291,32 @@ describe("New task", () => {
     click("Create task");
     await waitFor(() => expect(createTask).toHaveBeenCalledWith(expect.objectContaining({ status: "blocked" })));
   });
+});
+
+it("refreshes idle Tasks once a minute, active Tasks in ten seconds and old visible Tasks once", async () => {
+  const listTasks = vi.fn().mockResolvedValueOnce([PLAN]).mockResolvedValueOnce([SHIP]).mockResolvedValue([PLAN]);
+  show([], {}, { listTasks });
+  await page().findByText("Plan the launch");
+  await act(() => vi.advanceTimersByTimeAsync(59_000));
+  expect(listTasks).toHaveBeenCalledTimes(1);
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  expect(await page().findByText("Ship the page")).toBeTruthy();
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(await page().findByText("Plan the launch")).toBeTruthy();
+  expect(listTasks).toHaveBeenCalledTimes(3);
+  act(() => focusManager.setFocused(false));
+  await act(() => vi.advanceTimersByTimeAsync(120_000));
+  expect(listTasks).toHaveBeenCalledTimes(3);
+  act(() => focusManager.setFocused(true));
+  await waitFor(() => expect(listTasks).toHaveBeenCalledTimes(4));
+});
+
+it("uses one list request for the board and its open Task", async () => {
+  const listTasks = vi.fn(async () => [SHIP]);
+  const getTask = vi.fn(gone);
+  show([SHIP], { task: SHIP.id }, { listTasks, getTask });
+  await page().findByText("Ship the page");
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(listTasks).toHaveBeenCalledTimes(2);
+  expect(getTask).not.toHaveBeenCalled();
 });

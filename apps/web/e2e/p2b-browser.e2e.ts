@@ -261,7 +261,8 @@ describe("M7 screens", () => {
     a.waitFor(cardIn("To do", "Ship the price page"), 30_000);
     // Code Bot claims through its own chat tool (the Echo Model calls `claim_task`).
     sendOverSocket("code-bot", `/tool claim_task ${JSON.stringify({ taskId: ids["page"] })}`);
-    a.waitFor(cardIn("In progress", "Ship the price page"), 40_000);
+    // The board has no active Task until the next one-minute check.
+    a.waitFor(cardIn("In progress", "Ship the price page"), 75_000);
     a.waitFor(
       `[...document.querySelectorAll('[data-slot="task-card"]')].find((c) => c.innerText.includes("Ship the price page")).innerText.includes("Code Bot has it until")`,
       20_000,
@@ -288,7 +289,7 @@ describe("M7 screens", () => {
     sendOverSocket("code-bot", `/tasksend ${ids["page"]} bob@example.com`);
     const line = (selector: string) =>
       `document.querySelector('${selector}')?.innerText.includes("Needs your Approval")`;
-    a.waitFor(`!!${line(`[data-task-id="${ids["page"]}"]`)}`, 40_000);
+    a.waitFor(`!!${line(`[data-task-id="${ids["page"]}"]`)}`, 75_000);
     a.waitFor(`!!${line('[data-slot="task-panel"]')}`, 20_000);
     shot("M22-8-task-needs-approval");
     a.clickButton("Open Approval");

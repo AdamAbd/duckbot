@@ -6,9 +6,6 @@ import { Circle, CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 
 /** Plain lines of a Kanban card and the Task detail (M7). Never money. */
 
-/** Bots, Coding Agents, and expired Leases change Tasks in the background. */
-export const REFRESH_MS = 10_000;
-
 /** The sentence of the server, or `fallback` when no answer came (no network, lost answer). */
 export function taskActionError(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message || fallback : fallback;

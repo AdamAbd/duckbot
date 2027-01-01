@@ -36,7 +36,6 @@ import {
   cardLease,
   cardMeta,
   NEEDS_APPROVAL,
-  REFRESH_MS,
   showMoveError,
   STATUS_ICONS,
   STATUS_LABELS,
@@ -72,13 +71,14 @@ export function TasksScreen() {
   const view = nav.search.view === "board" ? "board" : "list";
 
   // The full board feeds the label filter and the dependency lines; filters apply on the client.
-  const all = useTasks({}, { refetchInterval: REFRESH_MS });
-  const detail = useTask(selected, { refetchInterval: REFRESH_MS });
+  const all = useTasks({}, { poll: true });
+  const listed = all.data?.some((t) => t.id === selected);
+  const detail = useTask(all.isPending || listed ? null : selected);
   // A new request clears the error of a Task without data. The page of a removed Task must not flicker then.
   const [removedId, setRemovedId] = useState<string | null>(null);
   const missing = detail.error instanceof ApiError && detail.error.status === 404;
   if (missing && removedId !== selected) setRemovedId(selected);
-  const removed = missing || (selected !== null && removedId === selected && !detail.data);
+  const removed = missing || (selected !== null && removedId === selected && !detail.data && !listed);
   const move = useMoveTask(showMoveError);
   const everything = all.data ?? [];
   const byId = useMemo(() => new Map(everything.map((t) => [t.id, t])), [everything]);
@@ -235,7 +235,12 @@ export function TasksScreen() {
       }
       rightPanel={
         selected && !removed ? (
-          <TaskPanelHost taskId={selected} onClose={() => setSearch({ task: undefined })} onMoved={setColumn} />
+          <TaskPanelHost
+            boardPolling
+            taskId={selected}
+            onClose={() => setSearch({ task: undefined })}
+            onMoved={setColumn}
+          />
         ) : undefined
       }
     >

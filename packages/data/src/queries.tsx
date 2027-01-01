@@ -7,6 +7,7 @@ import {
   channelsOptions,
   recentOptions,
   tasksOptions,
+  taskRefreshMs,
   routinesOptions,
   deskOptions,
 } from "./sidebar-options";
@@ -1969,14 +1970,14 @@ export function useRuns(bot: string, routine?: string) {
 
 export function useTasks(
   query: { bot?: string; status?: string; label?: string } = {},
-  options: { refetchInterval?: number } = {},
+  options: { poll?: boolean } = {},
 ) {
   const api = useApiClient();
   const shown = useShownTask();
   return useAuthQuery({
     ...tasksOptions(api, query),
     select: useCallback((tasks: TaskView[]) => tasks.map(shown), [shown]),
-    ...(options.refetchInterval ? { refetchInterval: options.refetchInterval } : {}),
+    refetchInterval: ({ state }) => (options.poll && !isSignedOut(state.error) ? taskRefreshMs(state.data) : false),
   });
 }
 

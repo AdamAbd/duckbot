@@ -60,10 +60,16 @@ export function deskOptions(api: ApiClient, filter: { bot?: string; type?: strin
   });
 }
 
+export function taskRefreshMs(tasks: readonly { status: string }[] | undefined) {
+  return tasks?.some((task) => task.status === "in_progress") ? 10_000 : 60_000;
+}
+
 export function tasksOptions(api: ApiClient, query: Parameters<ApiClient["listTasks"]>[0] = {}) {
   return queryOptions({
     queryKey: queryKeys.tasks(query.bot, query.status, query.label),
     queryFn: () => api.listTasks(query),
+    staleTime: ({ state }) => taskRefreshMs(state.data),
+    refetchOnWindowFocus: true,
   });
 }
 export function routinesOptions(api: ApiClient, query: Parameters<ApiClient["listRoutines"]>[0]) {
