@@ -9,6 +9,7 @@ import { createLiveStore } from "./live";
 import { PlatformProvider, createBrowserPlatform } from "./platform";
 import {
   ApiClientProvider,
+  QueryScreen,
   clearSessionCache,
   queryKeys,
   showBotSettings,
@@ -17,6 +18,7 @@ import {
   useBots,
   useBotSettings,
   useConversations,
+  useDesk,
   useLiveInvalidation,
   useMarkConversationRead,
   useMcpServers,
@@ -1589,6 +1591,57 @@ it("forgets fresh lists when the next session answer identifies another User", a
   await qc.fetchQuery({ ...meOptions(client), staleTime: 0 });
   expect(await qc.fetchQuery(botsOptions(client))).toEqual([{ name: "second" }]);
   expect(listBots).toHaveBeenCalledTimes(2);
+});
+
+it("keeps saved Bots offline and refreshes only the visible old screen once on mobile", async () => {
+  const qc = createQueryClient("mobile");
+  const listBots = vi.fn(async () => [{ name: "Research Bot" }]);
+  const me = vi.fn(async () => ({ user: { id: "first" }, bots: [] }));
+  const listDesk = vi.fn(async () => ({ needsYou: [], doneWhileAway: [] }));
+  const client = makeClient({ listBots, me, listDesk });
+  function Bots() {
+    useMe();
+    useDesk();
+    return <span>{useBots().data?.[0]?.name}</span>;
+  }
+  const page = (visible: boolean) => (
+    <Wrapper client={client} queryClient={qc}>
+      <PlatformProvider platform={{ ...createBrowserPlatform(), kind: "mobile" }}>
+        <QueryScreen value={visible}>
+          <Bots />
+        </QueryScreen>
+      </PlatformProvider>
+    </Wrapper>
+  );
+  const view = render(page(true));
+  await screen.findByText("Research Bot");
+  const clock = vi.spyOn(Date, "now");
+  try {
+    await act(async () => focusManager.setFocused(false));
+    await act(async () => focusManager.setFocused(true));
+    expect(me).toHaveBeenCalledOnce();
+    expect(listDesk).toHaveBeenCalledOnce();
+    expect(listBots).toHaveBeenCalledOnce();
+    act(() => onlineManager.setOnline(false));
+    clock.mockReturnValue(Date.now() + 65_000);
+    view.rerender(page(false));
+    view.rerender(page(true));
+    expect(screen.getByText("Research Bot")).toBeTruthy();
+    expect(listBots).toHaveBeenCalledOnce();
+    await act(async () => onlineManager.setOnline(true));
+    expect(listBots).toHaveBeenCalledTimes(2);
+    expect(me).toHaveBeenCalledOnce();
+    view.rerender(page(false));
+    clock.mockReturnValue(Date.now() + 65_000);
+    await act(async () => onlineManager.setOnline(false));
+    await act(async () => onlineManager.setOnline(true));
+    expect(listBots).toHaveBeenCalledTimes(2);
+    view.rerender(page(true));
+    await waitFor(() => expect(listBots).toHaveBeenCalledTimes(3));
+  } finally {
+    clock.mockRestore();
+    focusManager.setFocused(undefined);
+  }
 });
 
 it("reuses fresh conversation and work data on return and checks the Desk item again", async () => {

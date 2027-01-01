@@ -7,7 +7,7 @@ import {
   saveChatReactions,
 } from "./history";
 import { queryKeys } from "./query-keys";
-import { shouldRetryQuery } from "./query-client";
+import { DEFAULT_STALE_MS, shouldRetryQuery } from "./query-client";
 import {
   meOptions,
   botsOptions,
@@ -15,6 +15,7 @@ import {
   channelsOptions,
   recentOptions,
   tasksOptions,
+  taskRefreshMs,
   routinesOptions,
   deskOptions,
   deskItemOptions,
@@ -124,7 +125,7 @@ import {
 } from "./client";
 import type { MeResponse, PauseAllResponse, RouteBody } from "./contract";
 import { activeTurn, type LiveState, type LiveStore } from "./live";
-import { usePlatform, type PushPermission } from "./platform";
+import { usePlatform, usePlatformKind, type PushPermission } from "./platform";
 
 /**
  * TanStack Query hooks for the routes that exist in this wave. Screens in
@@ -185,6 +186,9 @@ function resolveAuthRetry<TError>(
   };
 }
 
+/** Expo keeps covered screens mounted. Only the visible screen observes its queries. */
+export const QueryScreen = createContext(true);
+
 function useAuthQuery<
   TQueryFnData = unknown,
   TError = Error,
@@ -193,6 +197,7 @@ function useAuthQuery<
 >(options: UseQueryOptions<TQueryFnData, TError, TData, TQueryKey>) {
   const qc = useQueryClient();
   const authAllowed = useAuthAllowed();
+  const visible = useContext(QueryScreen);
   const { enabled = true, retry, refetchInterval, ...rest } = options;
   const safeRefetchInterval: UseQueryOptions<TQueryFnData, TError, TData, TQueryKey>["refetchInterval"] =
     typeof refetchInterval === "number"
@@ -200,7 +205,9 @@ function useAuthQuery<
       : refetchInterval;
   return useQuery({
     ...rest,
-    enabled: (query) => authAllowed && isAuthAllowed(qc) && (typeof enabled === "function" ? enabled(query) : enabled),
+    subscribed: visible,
+    enabled: (query) =>
+      visible && authAllowed && isAuthAllowed(qc) && (typeof enabled === "function" ? enabled(query) : enabled),
     retry: resolveAuthRetry(qc, retry),
     ...(safeRefetchInterval !== undefined ? { refetchInterval: safeRefetchInterval } : {}),
   });
@@ -232,13 +239,12 @@ export function useMe(fresh = false) {
   const shown = useShownName("bot");
   const api = useApiClient();
   return useQuery({
-    ...meOptions(api),
+    ...meOptions(api, usePlatformKind() === "mobile"),
+    subscribed: useContext(QueryScreen),
     select: useCallback(
       (me: MeResponse) => (me.bots ? { ...me, bots: me.bots.map((b) => shown(b, b.slug)) } : me),
       [shown],
     ),
-    refetchOnWindowFocus: "always",
-    refetchOnReconnect: "always",
     ...(fresh ? { refetchOnMount: "always" as const } : {}),
   });
 }
@@ -1070,6 +1076,7 @@ export function useSettingsOfBots(bots: readonly string[]) {
   const qc = useQueryClient();
   const authAllowed = useAuthAllowed();
   return useQueries({
+    subscribed: useContext(QueryScreen),
     queries: bots.map((bot) => ({
       queryKey: queryKeys.botSettings(bot),
       queryFn: () => api.getBotSettings(bot),
@@ -1222,8 +1229,11 @@ function useDismissals() {
 export function useDesk(filter: { bot?: string; type?: string } = {}, { live = false }: { live?: boolean } = {}) {
   const api = useApiClient();
   const closing = useDismissals();
+  const mobile = usePlatformKind() === "mobile";
   return useAuthQuery({
     ...deskOptions(api, filter),
+    // The mobile tab count can reuse a fresh answer. Desk itself always checks.
+    ...(!live && mobile ? { staleTime: DEFAULT_STALE_MS } : {}),
     select: useCallback(
       (desk: Awaited<ReturnType<ApiClient["listDesk"]>>) => {
         const visible = (item: { id: string }) => !closing.includes(item.id);
@@ -2083,7 +2093,7 @@ export function useRuns(bot: string, routine?: string) {
 
 export function useTasks(
   query: { bot?: string; status?: string; label?: string } = {},
-  options: { refetchInterval?: number } = {},
+  options: { poll?: boolean } = {},
 ) {
   const api = useApiClient();
   const shown = useShownTask();
@@ -2114,7 +2124,7 @@ export function useTasks(
       },
       [shown, creating, bot, status, label],
     ),
-    ...(options.refetchInterval ? { refetchInterval: options.refetchInterval } : {}),
+    refetchInterval: ({ state }) => (options.poll && !isSignedOut(state.error) ? taskRefreshMs(state.data) : false),
   });
 }
 
@@ -2611,6 +2621,7 @@ export function useCodingRunLists(bots: readonly string[], computerId?: string) 
   const qc = useQueryClient();
   const authAllowed = useAuthAllowed();
   return useQueries({
+    subscribed: useContext(QueryScreen),
     queries: bots.map((bot) => ({
       queryKey: computerId
         ? [...queryKeys.codingRuns(bot), "recent", computerId]
@@ -2852,6 +2863,7 @@ export function useOpenHandoffs(bots: readonly string[], workKey: string): Array
   const api = useApiClient();
   const authAllowed = useAuthAllowed();
   const lists = useQueries({
+    subscribed: useContext(QueryScreen),
     queries: bots.map((bot) => ({
       queryKey: queryKeys.delegations(bot),
       queryFn: () => api.listDelegations(bot),

@@ -11,7 +11,7 @@ import {
 import { effectiveThemeChoice } from "@duckbot/domain";
 import { AppShellHost, Toaster } from "@duckbot/ui";
 import { AccountDeletionSync } from "./account-deletion";
-import { useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { useSettingsOpen } from "../navigation";
 import { forgetKeptTimeZone, useDeviceTimeZone } from "./device-zone";
@@ -130,7 +130,7 @@ function DeviceSync({ storage }: { storage: UiStorage }) {
   const { register, disable } = usePushDevice();
   const userId = useMe().data?.user.id;
   const opened = useCallback(() => {
-    if (userId) void reportUserActivity(api, userId);
+    if (userId && onlineManager.isOnline()) void reportUserActivity(api, userId);
   }, [api, userId]);
   useEffect(opened, [opened]);
   useOnAppFocus(opened);

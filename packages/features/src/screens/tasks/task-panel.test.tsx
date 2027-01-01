@@ -204,7 +204,7 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "Open Approval" }));
   expect(navigate).toHaveBeenCalledExactlyOnceWith(target);
   server.task = FREE;
-  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
   await waitFor(() => expect(screen.queryByText("Needs your Approval")).toBeNull());
   expect(screen.queryByRole("button", { name: "Open Approval" })).toBeNull();
 });

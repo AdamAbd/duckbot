@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { ApiError, useSignOut } from "@duckbot/data";
+import { ApiError, createBrowserPlatform, PlatformProvider, useSignOut } from "@duckbot/data";
 import { onlineManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -124,6 +124,26 @@ describe("Try again", () => {
     fireEvent.click(await retry());
     expect(await screen.findByText("Desk content")).toBeTruthy();
     log.mockRestore();
+  });
+
+  it("keeps a mobile page private until the first session check can run", async () => {
+    onlineManager.setOnline(false);
+    const me = vi.fn(async () => signedIn);
+    render(
+      <Providers client={fakeClient({ me })}>
+        <PlatformProvider platform={{ ...createBrowserPlatform(), kind: "mobile" }}>
+          <NavigationProvider value={nav}>
+            <RouteFrame route={{ path: "/desk", component: () => <p>Desk content</p> }} />
+          </NavigationProvider>
+        </PlatformProvider>
+      </Providers>,
+    );
+    expect(await screen.findByText("Could not load Duck Bot")).toBeTruthy();
+    expect(screen.queryByText("Desk content")).toBeNull();
+    expect(me).not.toHaveBeenCalled();
+    act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText("Desk content")).toBeTruthy();
+    expect(me).toHaveBeenCalledOnce();
   });
 
   it("says that the first load has no connection, and opens the page when the connection returns", async () => {

@@ -25,6 +25,7 @@ import {
   resolveSocialProviders,
   signInWithProvider,
 } from "./platform";
+import { watchNetwork } from "./platform/network";
 import { voiceDrafts } from "./platform/voice-drafts";
 import { PushBridge } from "./platform/push-bridge";
 
@@ -97,9 +98,11 @@ export function AppProviders({ children }: { children: ReactNode }) {
       XMLHttpRequestImpl: XMLHttpRequest,
     }),
   );
-  const [queryClient] = useState(() => createQueryClient());
+  const [queryClient] = useState(() => createQueryClient("mobile"));
+  useEffect(watchNetwork, []);
   // React Native has no `visibilitychange`: an app in the background reads no messages and does not poll.
   useEffect(() => {
+    if (AppState.currentState) focusManager.setFocused(AppState.currentState === "active");
     const listener = AppState.addEventListener("change", (state) => focusManager.setFocused(state === "active"));
     return () => listener.remove();
   }, []);

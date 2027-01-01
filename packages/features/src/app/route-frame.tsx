@@ -117,7 +117,8 @@ class ErrorBoundary extends Component<{ children: ReactNode; resetKey: string },
  */
 function useSessionFailure(session: ReturnType<typeof useSession>): ReactNode {
   const [failure, setFailure] = useState<unknown>(null);
-  const next = session.status === "error" ? session.error : session.status === "loading" ? failure : null;
+  const next =
+    session.status === "error" ? (session.error ?? "offline") : session.status === "loading" ? failure : null;
   if (next !== failure) setFailure(next);
   if (!next) return null;
   const retry = () => session.refetch();

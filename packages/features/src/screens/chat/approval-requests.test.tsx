@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   createApiClient,
+  createQueryClient,
   useTasks,
   ApiClientProvider,
   PlatformProvider,
@@ -8,7 +9,7 @@ import {
   type ApiClient,
 } from "@duckbot/data";
 import { localDayKey } from "@duckbot/domain";
-import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot } from "../../app/config";
@@ -223,10 +224,8 @@ async function openChat(kind: "mobile" | "web" | "desktop" = "web", showTasks = 
     navigate: (to) => void visited.push(to),
     back: () => {},
   };
-  // The same defaults as the applications, but without another try.
-  const qc = new QueryClient({
-    defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false, retry: false } },
-  });
+  const qc = createQueryClient(kind === "mobile" ? "mobile" : undefined);
+  qc.setDefaultOptions({ queries: { ...qc.getDefaultOptions().queries, retry: false } });
   const page = (focused: boolean) => (
     <QueryClientProvider client={qc}>
       <ApiClientProvider client={client}>
@@ -614,5 +613,32 @@ it("refreshes the saved Task list only after a successful Task change", async ()
     await push(event("turn-status", { ...done, change: { previous, position: previous + 1, turn: done } }));
     expect(counted().listTasks ?? 0).toBe(status === "done" ? 1 : 0);
     expect(!!screen.queryByText("Review the report")).toBe(status === "done");
+  }
+});
+
+it("opens a mobile chat once after network recovery and reads one missed message once", async () => {
+  const chat = await openChat("mobile");
+  const reply = "Recovered answer";
+  try {
+    await act(async () => onlineManager.setOnline(false));
+    expect(newest().readyState).toBe(3);
+    chat.server.messages.push(message("a_missed", "assistant", [text(reply)], "run_missed", 1));
+    await act(async () => focusManager.setFocused(false));
+    await act(async () => focusManager.setFocused(true));
+    expect(FakeWebSocket.all).toHaveLength(1);
+    expect(chat.counted()).toEqual({});
+    await act(async () => onlineManager.setOnline(true));
+    expect(FakeWebSocket.all).toHaveLength(2);
+    await act(async () => {
+      newest().readyState = 1;
+      newest().onopen?.();
+    });
+    await push(event("hello", { activeTurns: [], position: 1 }));
+    await screen.findByText(reply);
+    expect(screen.getAllByText(reply)).toHaveLength(1);
+    expect(chat.counted().listMessages).toBe(1);
+  } finally {
+    await act(async () => onlineManager.setOnline(true));
+    await act(async () => focusManager.setFocused(undefined));
   }
 });

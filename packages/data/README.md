@@ -8,7 +8,7 @@ Typed API contract and platform-neutral client for every Surface (web, Desktop, 
 | --- | --- |
 | `contract.ts` | `API` route map (method, path, body schema, response schema), `ApiErrorBody`, request and response schemas (`MeResponse`, `AppsResponse`, `CreateSecretRequestBody`, ...), `AUTH_PATHS`, `CHAT_SOCKET_PATH`, `DESKTOP_CALLBACK_URL`, `buildPath`, `RouteName`, `RouteBody`, `RouteResponse` |
 | `client.ts` | `createApiClient({ baseUrl, auth, fetch?, WebSocketImpl? })` with one method per route, `desktopSignInUrl`, `desktopExchange`, `ApiError`, `AuthStrategy` |
-| `query-client.ts` | All Surfaces use `createQueryClient`. The default freshness time is five seconds. |
+| `query-client.ts` | All Surfaces use `createQueryClient`. The default freshness time is five seconds. On mobile, Expo reports the connection and app state. Only the visible screen observes its queries. On return, the screen refreshes old data. The Bot socket checks for missed messages and Turns. |
 | `query-keys.ts`, `sidebar-options.ts`, `chat-options.ts` | Shared keys and query definitions for the Sidebar and Bot chat |
 | `queries.tsx` | `ApiClientProvider`, `useApiClient`, `queryKeys`, TanStack Query hooks (see [Hooks](#hooks)) |
 | `ws.ts` | WebSocket frames: `RunFrame`, `AbortFrame`, `SyncFrame`, `syncFrame`, `retryForwardedProps`, `editForwardedProps`, `DUCKBOT_EVENTS`, value schemas, `DuckbotEvent`, `parseDuckbotEvent`, `customFrame`, `classifyClientFrame` |
@@ -292,7 +292,9 @@ The screen shows pending Task changes, Desk dismissals and new Bot, Group and Ch
 Each pending change applies to the latest server data. A refusal removes only that change.
 Group and Channel messages include the User message key. The outbox uses this key to match a live message to a send.
 
-M7: `useTasks(query, { refetchInterval? })` (`label` filter), `useTask(task | null)`, `useCreateTask`, `useMoveTask` (moves the card at once and rolls back when the server refuses), `useUpdateTask`, `useReleaseTask`, `useLinkTaskThread`, `useUnlinkTaskThread`, `useAgents`, `useRevokeAgent`, `useConsentInfo`, `useDecideConsent`. Helper: `signedOAuthQuery(search)` (the signed query of a sign-in or consent page; the client `signInEmail` with `oauthQuery` continues an agent's authorization and returns `{ url }`).
+The Tasks page checks every 10 seconds while a Task has the `in_progress` status. Otherwise, it checks every minute. A hidden page stops these checks.
+
+M7: `useTasks(query, { poll? })` (`label` filter), `useTask(task | null)`, `useCreateTask`, `useMoveTask` (moves the card at once and rolls back when the server refuses), `useUpdateTask`, `useReleaseTask`, `useLinkTaskThread`, `useUnlinkTaskThread`, `useAgents`, `useRevokeAgent`, `useConsentInfo`, `useDecideConsent`. Helper: `signedOAuthQuery(search)` (the signed query of a sign-in or consent page; the client `signInEmail` with `oauthQuery` continues an agent's authorization and returns `{ url }`).
 
 M23: `useDeleteBot({ onDone, onFailed })` (`onDone` gets `deleted` or `deleting`; only `deleted` is success), `useExportBot`, `useRefreshBots`, `useWork(bot, { enabled, refreshMs })`.
 
