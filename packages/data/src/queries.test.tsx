@@ -18,6 +18,7 @@ import {
   useBots,
   useBotSettings,
   useConversations,
+  useDesk,
   useLiveInvalidation,
   useMarkConversationRead,
   useMcpServers,
@@ -1231,9 +1232,11 @@ it("keeps saved Bots offline and refreshes only the visible old screen once on m
   const qc = createQueryClient("mobile");
   const listBots = vi.fn(async () => [{ name: "Research Bot" }]);
   const me = vi.fn(async () => ({ user: { id: "first" }, bots: [] }));
-  const client = makeClient({ listBots, me });
+  const listDesk = vi.fn(async () => ({ needsYou: [], doneWhileAway: [] }));
+  const client = makeClient({ listBots, me, listDesk });
   function Bots() {
     useMe();
+    useDesk();
     return <span>{useBots().data?.[0]?.name}</span>;
   }
   const page = (visible: boolean) => (
@@ -1252,6 +1255,7 @@ it("keeps saved Bots offline and refreshes only the visible old screen once on m
     await act(async () => focusManager.setFocused(false));
     await act(async () => focusManager.setFocused(true));
     expect(me).toHaveBeenCalledOnce();
+    expect(listDesk).toHaveBeenCalledOnce();
     expect(listBots).toHaveBeenCalledOnce();
     act(() => onlineManager.setOnline(false));
     clock.mockReturnValue(Date.now() + 65_000);

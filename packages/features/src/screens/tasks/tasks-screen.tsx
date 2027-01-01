@@ -93,7 +93,7 @@ export function TasksScreen() {
   // The Bot filter also needs the list of Bots. Without it, no Task matches.
   const needed = botSlug ? [all, botsQuery] : [all];
   // After a failed first load, the error stays during the next requests until Tasks arrive.
-  const failed = needed.filter((q) => q.isError || q.isPaused || (!q.data && q.errorUpdateCount > 0));
+  const failed = needed.filter((q) => q.isError || (!q.data && (q.isPaused || q.errorUpdateCount > 0)));
   const loaded = needed.every((q) => q.data !== undefined);
   const now = new Date();
 

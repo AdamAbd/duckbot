@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { focusManager } from "@tanstack/react-query";
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import { ApiError } from "@duckbot/data";
 import type { TaskView } from "@duckbot/domain";
 import { Toaster } from "@duckbot/ui";
@@ -319,4 +319,21 @@ it("uses one list request for the board and its open Task", async () => {
   await act(() => vi.advanceTimersByTimeAsync(10_000));
   expect(listTasks).toHaveBeenCalledTimes(2);
   expect(getTask).not.toHaveBeenCalled();
+});
+
+it("keeps saved Tasks readable through an offline check without a second warning", async () => {
+  const listTasks = vi.fn(async () => [PLAN]);
+  show([], {}, { listTasks });
+  await page().findByText("Plan the launch");
+  try {
+    act(() => onlineManager.setOnline(false));
+    await act(() => vi.advanceTimersByTimeAsync(120_100));
+    expect(page().getByText("Plan the launch")).toBeTruthy();
+    expect(page().queryByText("Could not load tasks")).toBeNull();
+    expect(listTasks).toHaveBeenCalledOnce();
+    await act(async () => onlineManager.setOnline(true));
+    await waitFor(() => expect(listTasks).toHaveBeenCalledTimes(2));
+  } finally {
+    act(() => onlineManager.setOnline(true));
+  }
 });

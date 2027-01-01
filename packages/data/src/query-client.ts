@@ -9,12 +9,14 @@ export function shouldRetryQuery(failureCount: number, error: unknown): boolean 
   return failureCount < 3;
 }
 
+export const DEFAULT_STALE_MS = 5_000;
+
 export function createQueryClient(surface?: "mobile") {
   const mobile = surface === "mobile";
   return new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 5_000,
+        staleTime: DEFAULT_STALE_MS,
         refetchOnWindowFocus: mobile,
         refetchOnReconnect: mobile ? () => focusManager.isFocused() : true,
         retry: shouldRetryQuery,

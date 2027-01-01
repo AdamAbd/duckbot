@@ -1,6 +1,6 @@
 import { useHistory, changeHistory, saveChatReactions } from "./history";
 import { queryKeys } from "./query-keys";
-import { shouldRetryQuery } from "./query-client";
+import { DEFAULT_STALE_MS, shouldRetryQuery } from "./query-client";
 import {
   meOptions,
   botsOptions,
@@ -1154,8 +1154,11 @@ export function useDesktopDesk(connection: string | null | undefined, online: bo
 
 export function useDesk(filter: { bot?: string; type?: string } = {}, { live = false }: { live?: boolean } = {}) {
   const api = useApiClient();
+  const mobile = usePlatformKind() === "mobile";
   return useAuthQuery({
     ...deskOptions(api, filter),
+    // The mobile tab count can reuse a fresh answer. Desk itself always checks.
+    ...(!live && mobile ? { staleTime: DEFAULT_STALE_MS } : {}),
     ...(live
       ? {
           refetchInterval: DESK_REFRESH_MS,
