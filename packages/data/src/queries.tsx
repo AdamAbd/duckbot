@@ -2950,7 +2950,12 @@ export function useSkillCatalog() {
 export function useAdminBots() {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey:["admin","bots"],queryFn:()=>api.call("adminBots"),retry:false,gcTime:0,staleTime:0,networkMode:"always",
+    queryKey: ["admin", "bots"],
+    queryFn: () => api.call("adminBots"),
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+    networkMode: "always",
   });
 }
 
@@ -2958,9 +2963,9 @@ export function useChangeReadyBot() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn:(body:RouteBody<"changeReadyBot">)=>api.call("changeReadyBot",{body}),
-    networkMode:"always",
-    onSuccess:()=>qc.invalidateQueries({queryKey:["admin","bots"]}),
+    mutationFn: (body: RouteBody<"changeReadyBot">) => api.call("changeReadyBot", { body }),
+    networkMode: "always",
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "bots"] }),
   });
 }
 

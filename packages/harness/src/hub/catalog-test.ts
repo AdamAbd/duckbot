@@ -1,4 +1,11 @@
-import { chat, EventType, fromSpecTokenUsage, type AnyTextAdapter, type StreamChunk, type TokenUsage } from "@tanstack/ai";
+import {
+  chat,
+  EventType,
+  fromSpecTokenUsage,
+  type AnyTextAdapter,
+  type StreamChunk,
+  type TokenUsage,
+} from "@tanstack/ai";
 import { SecretLedger } from "../permissions/redaction";
 import { safeSkillText } from "../skills/safety";
 
@@ -6,8 +13,13 @@ export type Example = { question: string; expected: string; fixture: string };
 export const failedExample = { answer: "Could not get a safe answer.", passed: false };
 
 // A fresh text call has no tool registry, App credentials, history, Memory or action dispatcher.
-export async function testExample(adapter: AnyTextAdapter, instructions: string, example: Example,
-  values: string[], record?: (usage: TokenUsage) => void) {
+export async function testExample(
+  adapter: AnyTextAdapter,
+  instructions: string,
+  example: Example,
+  values: string[],
+  record?: (usage: TokenUsage) => void,
+) {
   const ledger = new SecretLedger();
   ledger.addAll(values);
   const safe = (text: string) => safeSkillText(text, ledger);
@@ -16,9 +28,16 @@ export async function testExample(adapter: AnyTextAdapter, instructions: string,
   const timeout = setTimeout(() => abortController.abort(), 30000);
   try {
     const stream = chat({
-      adapter, threadId: crypto.randomUUID(), debug: false, abortController, tools: [],
-      systemPrompts: [instructions, "Only use this sample data for Apps. Describe actions without executing them.\n" + example.fixture],
-      messages: [{role:"user", content:example.question}],
+      adapter,
+      threadId: crypto.randomUUID(),
+      debug: false,
+      abortController,
+      tools: [],
+      systemPrompts: [
+        instructions,
+        "Only use this sample data for Apps. Describe actions without executing them.\n" + example.fixture,
+      ],
+      messages: [{ role: "user", content: example.question }],
     }) as AsyncIterable<StreamChunk>;
     let answer = "";
     let finished = false;
@@ -33,7 +52,7 @@ export async function testExample(adapter: AnyTextAdapter, instructions: string,
       }
     }
     if (!finished || !answer.trim() || !safe(answer)) return failedExample;
-    return {answer, passed: answer.toLowerCase().includes(example.expected.toLowerCase())};
+    return { answer, passed: answer.toLowerCase().includes(example.expected.toLowerCase()) };
   } catch {
     return failedExample;
   } finally {

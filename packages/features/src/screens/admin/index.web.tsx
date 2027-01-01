@@ -20,7 +20,11 @@ const row =
 function AdminPage() {
   const nav = useNavigation();
   const narrow = useIsMobile();
-  const current = sections.find((item) => item.path === (nav.pathname.startsWith("/admin/bots/") ? "/admin/bots" : nav.pathname.replace(/\/$/, ""))) ?? sections[0]!;
+  const current =
+    sections.find(
+      (item) =>
+        item.path === (nav.pathname.startsWith("/admin/bots/") ? "/admin/bots" : nav.pathname.replace(/\/$/, "")),
+    ) ?? sections[0]!;
   const index = narrow && current.path === "/admin" && nav.search["view"] !== "overview";
   useDocumentTitle(index ? "Admin" : current.label + " · Admin");
   return (
@@ -87,7 +91,11 @@ function AdminPage() {
   );
 }
 
-export const adminRoutes: FeatureRoute[] = [...sections, {path:"/admin/bots/$bot"}, {path:"/admin/bots/$bot/test"}].map(({ path }) => ({
+export const adminRoutes: FeatureRoute[] = [
+  ...sections,
+  { path: "/admin/bots/$bot" },
+  { path: "/admin/bots/$bot/test" },
+].map(({ path }) => ({
   path,
   access: "owner",
   component: AdminPage,

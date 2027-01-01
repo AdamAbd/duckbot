@@ -15,7 +15,7 @@
 | Access | Only the account in `ADMIN_OWNER_ID` can open Admin. |
 | Analytics | Overview and Users show counts from D1. |
 | Skills | Each User installs from GitHub. Duck Bot has no catalog and cannot stop a Skill. |
-| Bots | No ready-made Bot exists. |
+| Bots | The owner can edit, test and publish ready-made Bots. |
 
 ## Decisions
 
@@ -121,6 +121,11 @@ A User must select `Update` to install it.
 
 ### Bots
 
+Apply D1 migration `0028_ready_bots` before the Worker update.
+Set `ADMIN_OWNER_ID` and configure the main BYOK Model for that account.
+Enter sample text from test accounts only. Never enter personal data or Secrets.
+Read the [test rules](../architecture/harness.md#tests-of-ready-made-bots) before publication.
+
 | Step | Work |
 |---|---|
 | Edit | The owner changes a draft. Users keep the live version |
@@ -131,7 +136,7 @@ A User must select `Update` to install it.
 
 ### Mobile
 
-The same address opens a short list first. The owner can read all analytics pages, manage Skills, and stop a dangerous Skill. The owner edits and tests Bots on desktop.
+The same address opens a short list first. The owner can read all analytics pages, manage Skills, and stop a dangerous Skill. The owner can also edit and test Bots in a narrow browser.
 
 **Not in scope:** A list of Users, access to an account, roles, messages to Users, billing, and Bots that Users share.
 

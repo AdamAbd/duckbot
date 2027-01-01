@@ -5206,20 +5206,23 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   async testCatalogExample(instructions: string, example: Example) {
-    return this.track(this.keepAliveWhile(async () => {
-      if (this.deletion || this.accountStopped) return failedExample;
-      try {
-        const hub = await this.hub();
-        const brain = resolveBrain(await hub.getModelSlots());
-        const ledger = new SecretLedger();
-        const model = await this.modelFor(brain.main, ledger);
-        const values = await hub.secretValuesForRedaction({complete:true});
-        return await testExample(model.adapter, instructions, example, values, (u) =>
-          this.recordUsage("UTC", turnProvider(model), u.promptTokens, u.completionTokens));
-      } catch {
-        return failedExample;
-      }
-    }));
+    return this.track(
+      this.keepAliveWhile(async () => {
+        if (this.deletion || this.accountStopped) return failedExample;
+        try {
+          const hub = await this.hub();
+          const brain = resolveBrain(await hub.getModelSlots());
+          const ledger = new SecretLedger();
+          const model = await this.modelFor(brain.main, ledger);
+          const values = await hub.secretValuesForRedaction({ complete: true });
+          return await testExample(model.adapter, instructions, example, values, (u) =>
+            this.recordUsage("UTC", turnProvider(model), u.promptTokens, u.completionTokens),
+          );
+        } catch {
+          return failedExample;
+        }
+      }),
+    );
   }
 
   /** A Skill chat can only return a review. It has no Computer or tool access. */
