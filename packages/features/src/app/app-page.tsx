@@ -15,7 +15,7 @@ import {
 import { useFeaturesConfig } from "./config";
 import { useAccountPictureUrl } from "./account-picture";
 import { initials } from "./initials";
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { useNavigation, useSearchUpdater } from "../navigation";
 import { botFromPath, isBotPanelOpen } from "../screens/bot/bot-route";
 import { BotPanelOverlay, OverlayBridge, SettingsOverlay } from "./hosts";
@@ -77,7 +77,7 @@ function UserSlot() {
 }
 
 /** The one sidebar of web and Desktop: main destinations, conversations, Apps, the User Menu, Usage and Settings. */
-function Sidebar({ active }: { active?: SidebarDestination }) {
+const Sidebar = memo(function Sidebar({ active }: { active?: SidebarDestination }) {
   const nav = useNavigation();
   const { storage, desktopSidebar } = useFeaturesConfig();
   const [open, setOpen] = useState(() => storage.get("sidebar.collapsed") !== "1");
@@ -112,7 +112,7 @@ function Sidebar({ active }: { active?: SidebarDestination }) {
       onOpenSettings={() => setSearch({ settings: narrow ? "" : "account" })}
     />
   );
-}
+});
 
 const CHAT_SEARCH = "/chat?search=1";
 
