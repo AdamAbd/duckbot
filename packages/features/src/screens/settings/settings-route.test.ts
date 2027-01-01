@@ -131,6 +131,7 @@ describe("the tab list", () => {
       "pair",
       "provider",
       "q",
+      "ready",
       "remove",
       "review",
       "settings",

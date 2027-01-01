@@ -153,7 +153,7 @@ export function SettingsModal({
               variant={actionVariant === "icon" ? "outline" : (actionVariant ?? "outline")}
               size={actionVariant === "icon" ? "icon" : "sm"}
               className={
-                fill && (tab === "apps" || tab === "skills") && actionVariant !== "icon"
+                (tab === "bots" || (fill && (tab === "apps" || tab === "skills"))) && actionVariant !== "icon"
                   ? "h-11 rounded-full px-3.5"
                   : undefined
               }

@@ -1,7 +1,7 @@
 import { expect, it, vi, beforeEach } from "vite-plus/test";
 import { SharedBot, type AdminBot, type ReadyDraft } from "@duckbot/data";
 import { reviewShare, type ShareSource } from "../../../../packages/harness/src/hub/share-review";
-import { changeReadyBot, publishedBots } from "./ready-bots";
+import { changeReadyBot, publishedBots, readyForCopy } from "./ready-bots";
 import { createDraft, publishSkill, saveSkill, stopSkill } from "./skill-catalog";
 import { env } from "./env";
 import { testD1 } from "./test-d1";
@@ -96,6 +96,10 @@ it("requires a checked public Skill and checks the stop again at publication", a
   expect((await publishedBots())[0]?.snapshot.skills).toMatchObject([
     { source: "github", repo: "acme/tools", path: "reports", commitSha: skill.commitSha },
   ]);
+  const published = (await publishedBots())[0]!;
+  expect(await readyForCopy(published.id, published.version)).toEqual(published.snapshot);
+  expect(await readyForCopy(published.id, published.version + 1)).toBeNull();
   await stopSkill(skill.id, checked!.revision, "Unsafe");
+  expect(await readyForCopy(published.id, published.version)).toBeNull();
   expect(await publish(another!)).toBeNull();
 });

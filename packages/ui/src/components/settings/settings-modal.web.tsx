@@ -423,10 +423,12 @@ export function SettingsModal({
                     narrow && actionVariant === "icon"
                       ? ROUND
                       : narrow
-                        ? tab === "apps" || tab === "skills"
+                        ? tab === "bots" || tab === "apps" || tab === "skills"
                           ? "h-11 rounded-full px-4"
                           : "relative after:absolute after:-inset-y-2 after:inset-x-0 after:min-w-11 after:justify-self-center"
-                        : undefined
+                        : tab === "bots"
+                          ? "h-8"
+                          : undefined
                   }
                   onClick={action.onAction}
                   disabled={action.disabled}

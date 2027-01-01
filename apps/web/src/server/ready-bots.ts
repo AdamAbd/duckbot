@@ -201,3 +201,16 @@ export async function changeReadyBot(owner: string, input: RouteBody<"changeRead
   const row = await change(owner, input);
   return row && unpack(row);
 }
+
+/** Recheck the published pins. A Skill can stop after the User opens the catalog. */
+export async function readyForCopy(id: string, version: number) {
+  const row = await env.DB.prepare(
+    "SELECT publication,version FROM ready_bots WHERE id=? AND publication IS NOT NULL ORDER BY version DESC LIMIT 1",
+  )
+    .bind(id)
+    .first<Pick<Row, "publication" | "version">>();
+  if (!row?.publication || row.version !== version) return null;
+  const bot = ReadyPublication.parse(JSON.parse(row.publication));
+  for (const skill of bot.snapshot.skills) if (await skillStopReason(env.DB, skill)) return null;
+  return bot.snapshot;
+}

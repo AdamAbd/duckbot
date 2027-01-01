@@ -50,7 +50,7 @@ function open(path: string, methods: Parameters<typeof fakeClient>[0] = {}, kind
 
 it("uses the same 36 px picture for each phone row and a round search field", async () => {
   open(
-    "/desk?settings=bots",
+    "/desk?settings=bots&show=mine",
     {
       listBots: async () => [BOT, { ...writer, isCopy: true, makerName: "Sam Rivera" }],
       copyUpdate: async () => null,
@@ -64,8 +64,8 @@ it("uses the same 36 px picture for each phone row and a round search field", as
   expect(search?.classList.contains("bg-track")).toBe(true);
 });
 
-it("opens Your Bots first and searches by name", async () => {
-  open("/desk?settings=bots");
+it("opens Your Bots from the catalog and searches by name", async () => {
+  open("/desk?settings=bots&show=mine");
   expect(await screen.findByText("Your Bots")).toBeTruthy();
   expect(await screen.findByText("Chief of Staff")).toBeTruthy();
   const search = screen.getByPlaceholderText("Search your Bots");
@@ -105,6 +105,7 @@ it("keeps empty Skills and Routines available without zero counters", async () =
 it("preserves a Tasks filter when the User opens a different Bot in Settings", async () => {
   const href = open("/tasks?view=board&bot=chief-of-staff&settings=account");
   fireEvent.click(await screen.findByRole("button", { name: "Bots" }));
+  fireEvent.click(await screen.findByText("Your 2 Bots"));
   fireEvent.click(await screen.findByText("Writer"));
   await screen.findByRole("button", { name: "Open chat" });
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -128,7 +129,7 @@ it("offers the Bot Panel deletion dialog only for a specialist", async () => {
   const confirm = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Delete Bot" });
   await waitFor(() => expect(confirm.disabled).toBe(false));
   fireEvent.click(confirm);
-  await waitFor(() => expect(href.current).toBe("/chat/chief-of-staff?settings=bots"));
+  await waitFor(() => expect(href.current).toBe("/chat/chief-of-staff?settings=bots&show=mine"));
   expect(deleteBot).toHaveBeenCalledWith("writer", "bot_2");
   expect(screen.queryByText("Writer")).toBeNull();
 });
@@ -144,7 +145,7 @@ it.each([
 });
 
 it("opens the New Bot dialog from Your Bots", async () => {
-  const href = open("/desk?settings=bots");
+  const href = open("/desk?settings=bots&show=mine");
   fireEvent.click(await screen.findByRole("button", { name: "New Bot" }));
   expect(href.current).toBe("/chat?new=bot");
 });
@@ -152,7 +153,7 @@ it("opens the New Bot dialog from Your Bots", async () => {
 it("keeps one Bot search and creation button in a narrow window", async () => {
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   try {
-    open("/desk?settings=bots&q=writ");
+    open("/desk?settings=bots&show=mine&q=writ");
     await screen.findByText("Writer");
     expect(screen.getByRole("searchbox", { name: "Search Bots" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "New Bot" })).toBeTruthy();
@@ -200,7 +201,7 @@ it("keeps the reviewed version in the dialog until the User accepts it", async (
     if (input.action === "accept") accepted = true;
     return accepted ? null : update;
   });
-  open("/desk?settings=bots", {
+  open("/desk?settings=bots&show=mine", {
     listBots: async () => [{ ...writer, isCopy: true, makerName: "Sam Rivera" }],
     copyUpdate,
   });
@@ -232,7 +233,7 @@ it("opens only Shared Bot links from the selected Desktop server", async () => {
   render(
     <Providers client={fakeClient({ listBots: async () => [BOT] })}>
       <PlatformProvider platform={{ ...createBrowserPlatform(), kind: "desktop", apiOrigin }}>
-        <MemoryNavigation initial="/desk?settings=bots" hrefRef={href}>
+        <MemoryNavigation initial="/desk?settings=bots&show=mine" hrefRef={href}>
           <SettingsHost />
         </MemoryNavigation>
       </PlatformProvider>
@@ -252,7 +253,7 @@ it("opens only Shared Bot links from the selected Desktop server", async () => {
     path,
   ]) {
     submit(value);
-    expect(href.current).toBe("/desk?settings=bots");
+    expect(href.current).toBe("/desk?settings=bots&show=mine");
     expect(screen.getByText("Paste a Shared Bot link from this server.")).toBeTruthy();
   }
   submit(" " + apiOrigin + path + " ");
@@ -341,7 +342,7 @@ it("shows the fixed Skill source before adding a copy and clears the link on Bac
 });
 
 it("puts Bots made by the User before copies even when a copy arrives first", async () => {
-  open("/desk?settings=bots", {
+  open("/desk?settings=bots&show=mine", {
     listBots: async () => [{ ...writer, isCopy: true, makerName: "Sam Rivera" }, BOT],
     copyUpdate: async () => null,
   });
@@ -401,8 +402,66 @@ it("keeps Add Bot below the preview in a narrow browser", async () => {
 });
 
 it("marks a Bot with an active link as Shared", async () => {
-  open("/desk?settings=bots", {
+  open("/desk?settings=bots&show=mine", {
     listBots: async () => [{ ...writer, isShared: true }],
   });
   expect(await screen.findByText("Shared")).toBeTruthy();
+});
+
+const ready = {
+  id: "sample",
+  version: 1,
+  topic: "Code",
+  place: 1,
+  description: "Reads reports",
+  apps: [
+    { toolkit: "gmail", need: "Needed" },
+    { toolkit: "slack", need: "Optional" },
+  ],
+  questions: ["What changed?"],
+  limits: ["Never deletes email"],
+  snapshot: { name: "Reports", character: "code-bot", skills: [], routines: [] },
+};
+
+it("searches published Bots locally by name, topic and App and keeps Your Bots separate", async () => {
+  const readyBots = vi.fn(async () => [ready]);
+  const href = open("/desk?settings=bots", { readyBots });
+  await screen.findByText("Reports");
+  const search = screen.getByPlaceholderText("Search Bots");
+  fireEvent.change(search, { target: { value: " rep CODE gmail " } });
+  expect(screen.getByText("1 Bot")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "tax return" } });
+  expect(screen.getByText("No Bot for “tax return”")).toBeTruthy();
+  expect(readyBots).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("Make a Bot"));
+  expect(href.current).toBe("/chat?new=bot");
+});
+
+it("keeps Your Bots available when the catalog fails and can retry", async () => {
+  const readyBots = vi.fn(async () => [ready]).mockRejectedValueOnce(new Error("offline"));
+  open("/desk?settings=bots", { readyBots });
+  fireEvent.click(await screen.findByText("Try again"));
+  await screen.findByText("Reports");
+  expect(screen.getByText("Your 2 Bots").closest("button")?.className).toContain("h-8");
+  fireEvent.click(screen.getByText("Your 2 Bots"));
+  await screen.findByText("Writer");
+});
+
+it("shows the publication and asks before adding a second copy", async () => {
+  const addReadyBot = vi.fn(async () => writer);
+  open("/desk?settings=bots&ready=sample", {
+    readyBots: async () => [ready],
+    listBots: async () => [{ ...writer, readyId: "sample" }],
+    addReadyBot,
+  });
+  await screen.findByText("By Duck Bot");
+  for (const label of ["Needed", "Optional", "What changed?", "Never deletes email", "Open chat"])
+    expect(screen.getByText(label)).toBeTruthy();
+  fireEvent.click(screen.getByText("Add another copy"));
+  expect(addReadyBot).not.toHaveBeenCalled();
+  const dialog = await screen.findByRole("dialog", { name: "Add another copy of Reports?" });
+  fireEvent.click(within(dialog).getByText("Add Bot"));
+  await waitFor(() =>
+    expect(addReadyBot).toHaveBeenCalledWith({ id: "sample", name: "Reports", version: 1, after: writer.id }),
+  );
 });

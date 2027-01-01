@@ -23,6 +23,7 @@ export function toBot(row: BotRow): Bot {
     name: row.name,
     role: row.role,
     ...(row.copyOf ? { isCopy: true } : {}),
+    ...(row.copyOf?.startsWith("ready:") ? { readyId: row.copyOf.split(":")[1]!, makerName: "Duck Bot" } : {}),
     description: row.description,
     status: row.status,
     character: row.character,
