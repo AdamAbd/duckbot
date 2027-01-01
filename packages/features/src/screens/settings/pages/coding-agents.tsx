@@ -167,7 +167,7 @@ export function CodingAgentPage({
   onBack: () => void;
   onOpenComputers: () => void;
 }) {
-  const web = usePlatform().kind === "web";
+  const desktop = usePlatform().kind === "desktop";
   const narrow = useIsMobile();
   const computers = useComputers();
   const slots = useModelSlots();
@@ -192,7 +192,7 @@ export function CodingAgentPage({
     entry
       ? {
           label: "Refresh",
-          ...(web ? { media: refreshIcon, variant: "icon" as const } : {}),
+          ...(!desktop ? { media: refreshIcon, variant: "icon" as const } : {}),
           loading: checking,
           loadingLabel: "Checking…",
           onAction: refresh,
@@ -225,10 +225,10 @@ export function CodingAgentPage({
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader
-        layout={web && narrow ? "stacked" : "row"}
-        media={<LogoTile app={AGENT_LOGOS[entry.agent]} name={label} size={web && !narrow ? 60 : 56} />}
+        layout={!desktop && narrow ? "stacked" : "row"}
+        media={<LogoTile app={AGENT_LOGOS[entry.agent]} name={label} size={!desktop && !narrow ? 60 : 56} />}
         action={
-          web ? (
+          !desktop ? (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -282,11 +282,11 @@ export function CodingAgentPage({
       </Box>
       <Box className="flex flex-col gap-1.5">
         <ListSection legend="Models" items={agentModels(entry.agent, slots.data)} />
-        {!web && entry.agent === "codex" ? (
+        {desktop && entry.agent === "codex" ? (
           <Text className="text-sm text-muted-foreground">You can enter a different model in Main model.</Text>
         ) : null}
       </Box>
-      {web ? (
+      {!desktop ? (
         <Box className="flex flex-col">
           <SectionHeader title="Information" />
           {information.map((item, index) => (
