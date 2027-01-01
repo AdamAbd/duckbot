@@ -444,6 +444,7 @@ export function createApiClient(options: ApiClientOptions) {
     // ---- Typed routes ----
     health: () => call("health"),
     me: () => call("me"),
+    userActivity: () => call("userActivity"),
     updateMe: (body: RouteBody<"updateMe">) => call("updateMe", { body }),
     /** The picture of the User. `id` is `User.picture`. */
     async accountPicture(id: string): Promise<Blob> {

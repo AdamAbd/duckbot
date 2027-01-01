@@ -1,6 +1,7 @@
+import { waitUntil } from "cloudflare:workers";
 import { ResolveApprovalInput } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
-import { botStub, findBot } from "#/server/bots";
+import { recordUserActivity, botStub, findBot } from "#/server/bots";
 import { approvalUsesBotId, isNotificationAnswer, json, parseBody, preflight, withUser } from "#/server/http";
 
 export const Route = createFileRoute("/api/bots/$bot/approvals/$id")({
@@ -11,6 +12,7 @@ export const Route = createFileRoute("/api/bots/$bot/approvals/$id")({
         withUser(request, "/api/bots/:bot/approvals/:id", async (s) => {
           const input = await parseBody(request, ResolveApprovalInput);
           if (input instanceof Response) return input;
+          waitUntil(recordUserActivity(s.userId));
           const byId = approvalUsesBotId(request, params.bot);
           const bot = await findBot(s.userId, params.bot, byId ? "id" : "slug");
           const stub = await botStub(s.userId, bot.id);
