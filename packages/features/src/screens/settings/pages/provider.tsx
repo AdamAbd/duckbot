@@ -470,7 +470,7 @@ export function ProviderPage({
       ) : null}
       <Box className="flex flex-col gap-3">
         {filtered ? (
-          <Text role="heading" className="text-2xl font-semibold tracking-tight">
+          <Text as="h3" className="text-2xl font-semibold tracking-tight">
             Models
           </Text>
         ) : (
