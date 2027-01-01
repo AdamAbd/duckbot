@@ -148,7 +148,8 @@ it("keeps the reader in place across an older page, including a failed attempt",
   const before = b.js<number>(
     `(()=>{const v=${view};v.dispatchEvent(new WheelEvent("wheel",{deltaY:-500,bubbles:true}));v.scrollTop=0;return ${anchor}.getBoundingClientRect().top})()`,
   );
-  b.waitFor("!!window.finishRead");
+  b.waitFor("!!window.finishRead && !!document.querySelector('[aria-label=\"Loading messages\"]')");
+  expect(Math.abs(b.js<number>(`${anchor}.getBoundingClientRect().top`) - before)).toBeLessThan(1);
   capture("loading");
   b.js("(window.finishRead(),true)");
   b.waitText("Couldn't load messages");
@@ -187,4 +188,8 @@ it("keeps the reader in place across an older page, including a failed attempt",
   b.waitFor(
     `${view}.textContent.includes("Project note 100") && ${view}.scrollTop+${view}.clientHeight>=${view}.scrollHeight-48`,
   );
+  // A short chat has no older page, so it needs no label.
+  t.go("research-bot");
+  b.waitFor(`${view}?.querySelectorAll('[data-slot="chat-message"]').length > 0`);
+  expect(b.js(`${view}.textContent.includes("Start of chat")`)).toBe(false);
 });

@@ -50,7 +50,6 @@ import {
   JumpButton,
   MessageList,
   Spinner,
-  Skeleton,
   SuggestionChips,
   TopBar,
   WorkedTrace,
@@ -707,7 +706,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       topDock
     );
   const listItems: MessageListItem[] = [
-    ...(!history.hasOlder && items.length && chat.input.messages[0]?.seq !== undefined
+    ...(history.paged && !history.hasOlder
       ? [
           {
             id: "history-start",
@@ -908,8 +907,13 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             <ErrorCard title="Couldn't load messages" description="Check your connection." onRetry={history.retry} />
           </Box>
         ) : history.loading ? (
-          <Box className="mx-auto w-full max-w-chat-column px-4">
-            <Skeleton className="h-6 w-2/5 rounded-surface" />
+          // Above the list, not in it: the message that the User reads does not move.
+          <Box
+            role="status"
+            aria-label="Loading messages"
+            className="absolute inset-x-0 top-2 z-10 flex flex-row justify-center"
+          >
+            <Spinner />
           </Box>
         ) : null}
         {chat.load === "failed" ? (
