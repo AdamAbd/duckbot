@@ -57,3 +57,65 @@ it("bounds removal time and starts another empty session on return", async () =>
     vi.useRealTimers();
   }
 });
+
+it.each([
+  "",
+  "{",
+  "null",
+  '{"origin":"http://other.test","generation":1}',
+  '{"origin":"https://other.test","generation":0,"since":0}',
+])("recovers from a damaged selection in a fresh scope (%#)", async (saved) => {
+  items.clear();
+  items.set("duckbot.bearer", "legacy");
+  items.set("server.1.duckbot.bearer", "old");
+  items.set("duckbot.server", saved);
+  const first = loadServer();
+  expect(first.origin).toBe(API_URL);
+  expect(await first.tokens.getToken()).toBeNull();
+  expect(loadServer().scope).toBe(first.scope);
+  await first.tokens.setToken("previous");
+  createUiStorage(first.scope).set("duckbot.outbox", "waiting");
+  items.set("duckbot.server", saved);
+  const second = loadServer();
+  expect(second.scope).not.toBe(first.scope);
+  expect(await second.tokens.getToken()).toBeNull();
+  expect(createUiStorage(second.scope).get("duckbot.outbox")).toBeNull();
+});
+
+it("opens signed out even when the Keystore cannot read or save the selection", async () => {
+  items.clear();
+  items.set("duckbot.bearer", "legacy");
+  const fail = () => {
+    throw new Error("Keystore unavailable");
+  };
+  const read = vi.spyOn(items, "get").mockImplementationOnce(fail);
+  const write = vi.spyOn(items, "set").mockImplementationOnce(fail);
+  try {
+    const restored = loadServer();
+    expect(restored.origin).toBe(API_URL);
+    expect(restored.scope).not.toBe("");
+    expect(await restored.tokens.getToken()).toBeNull();
+  } finally {
+    read.mockRestore();
+    write.mockRestore();
+  }
+});
+
+it("leaves an implicit default unsaved and follows the build default after an explicit return", async () => {
+  items.clear();
+  const original = loadServer();
+  expect(items.has("duckbot.server")).toBe(false);
+  const own = await original.change("https://own.test", async () => {});
+  const back = await own.change(API_URL, async () => {});
+  expect(JSON.parse(items.get("duckbot.server")!).origin).toBe("default");
+  vi.stubEnv("EXPO_PUBLIC_API_URL", "https://new.test");
+  vi.resetModules();
+  try {
+    const updated = (await import("./server-session")).loadServer();
+    expect(updated.origin).toBe("https://new.test");
+    expect(updated.scope).toBe(back.scope);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
+});
