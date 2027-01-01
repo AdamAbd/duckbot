@@ -286,7 +286,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
 
   const lastUser = lastUserMessage(items);
   const canRetry = !answersEmail(items);
-  const idle = !chat.active;
+  const idle = chat.turnsReady && !chat.active;
   const step = onboarding.data?.step;
 
   const inOnboarding = Boolean(step && step !== "done" && step !== "a2-choose-model" && step !== "a3-enter-key");
@@ -324,10 +324,10 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   const agentDesktop = agentDesktopOf(settings.data, chosen?.agentComputer);
   const sendText = (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed || !chat.turnsReady) return;
     send({ text: trimmed });
   };
-  useSendFirstPrompt(bot, chat.status === "open" && !onboarding.isPending, sendText);
+  useSendFirstPrompt(bot, chat.turnsReady && chat.status === "open" && !onboarding.isPending, sendText);
 
   const onSubmit = (message: ComposerSubmit) => {
     if (editing && original) {
@@ -650,7 +650,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         {chat.failed.length > 0 ? (
           <UnsentMessages
             items={chat.failed}
-            onRetry={(item) => chat.resend(item.key)}
+            onRetry={(item) => chat.turnsReady && chat.resend(item.key)}
             onDiscard={(item) => {
               chat.discard(item.key);
               removeRefusedFiles(api, bot, item);
@@ -768,6 +768,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           key={editing ? composerKey : `${composerKey}-${draftStore.revision}`}
           placeholder={placeholder}
           state={working ? "running" : "idle"}
+          sendDisabled={!chat.turnsReady}
           sendWith={sendWith}
           onSubmit={onSubmit}
           onStop={chat.stop}
@@ -832,6 +833,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             />
           </Box>
         ) : null}
+        {chat.load === "ready" && chat.turnsFailed && !chat.refreshFailed ? (
+          <Box role="alert" className="flex flex-row items-center justify-center gap-2">
+            <FieldDescription>Couldn’t load turn details.</FieldDescription>
+            <Button size="sm" variant="ghost" onClick={chat.retryTurns}>
+              Try again
+            </Button>
+          </Box>
+        ) : null}
         {chat.load === "failed" ? (
           <Box role="alert" className="mx-auto mt-6 w-full max-w-chat-column px-4">
             <ErrorCard title="Couldn't load this chat" description="Check your connection." onRetry={chat.refetchAll} />
@@ -844,6 +853,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           <MessageSelection actions={SELECTION_ACTIONS}>
             <MessageList
               items={listItems}
+              waitingForDetails={!chat.turnsReady}
               label={botName}
               footer={jump}
               hideScrollButton

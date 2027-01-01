@@ -23,6 +23,7 @@ export function MessageList(props: MessageListProps) {
 function ThreadViewport({
   items,
   compact,
+  waitingForDetails,
   label,
   footer,
   className,
@@ -35,6 +36,7 @@ function ThreadViewport({
   const bounds = useRef(new Map<string, { y: number; height: number }>());
   const viewport = useRef({ top: 0, height: 0 });
   const last = useRef("");
+  const anchor = useRef<{ id: string; offset: number } | null>(null);
   const report = () => {
     const { top, height } = viewport.current;
     if (!height || !onViewChange) return;
@@ -44,6 +46,11 @@ function ThreadViewport({
         return !row || (row.y < top + height && row.y + row.height > top);
       })
       .map((i) => i.id);
+    if (waitingForDetails) {
+      const id = visibleIds[0];
+      const row = id && bounds.current.get(id);
+      anchor.current = id && row && !scroller.atEnd ? { id, offset: row.y - top } : null;
+    }
     const key = JSON.stringify([scroller.atEnd, visibleIds]);
     if (last.current === key) return;
     last.current = key;
@@ -76,6 +83,13 @@ function ThreadViewport({
             <MessageScrollerItem
               key={item.id}
               onLayout={({ nativeEvent }) => {
+                if (!waitingForDetails && anchor.current?.id === item.id) {
+                  scroller.ref.current?.scrollTo({
+                    y: Math.max(0, nativeEvent.layout.y - anchor.current.offset),
+                    animated: false,
+                  });
+                  anchor.current = null;
+                }
                 bounds.current.set(item.id, nativeEvent.layout);
                 report();
               }}

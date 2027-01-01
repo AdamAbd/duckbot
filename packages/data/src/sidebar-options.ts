@@ -1,0 +1,61 @@
+import { queryOptions } from "@tanstack/react-query";
+import type { ApiClient } from "./client";
+import { queryKeys } from "./query-keys";
+
+export function meOptions(api: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.me,
+    queryFn: async ({ client }) => {
+      const me = await api.me();
+      const previous = client.getQueryData<typeof me>(queryKeys.me);
+      if (previous && previous.user.id !== me.user.id) {
+        client.removeQueries({ predicate: (query) => query.queryKey[0] !== queryKeys.me[0] });
+        client.getMutationCache().clear();
+      }
+      return me;
+    },
+    staleTime: 5 * 60_000,
+    retry: false,
+    networkMode: "always",
+  });
+}
+
+export function botsOptions(api: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.bots,
+    queryFn: () => api.listBots(),
+    staleTime: 60_000,
+  });
+}
+
+export function groupsOptions(api: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.groups,
+    queryFn: () => api.listGroups(),
+    staleTime: 60_000,
+  });
+}
+
+export function channelsOptions(api: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.channels,
+    queryFn: () => api.listChannels(),
+    staleTime: 60_000,
+  });
+}
+
+export function recentOptions(api: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeys.conversations,
+    queryFn: () => api.listConversations(),
+    staleTime: 60_000,
+  });
+}
+
+export function deskOptions(api: ApiClient, filter: { bot?: string; type?: string } = {}) {
+  return queryOptions({
+    queryKey: queryKeys.desk(filter.bot, filter.type),
+    queryFn: () => api.listDesk(filter),
+    staleTime: 0,
+  });
+}

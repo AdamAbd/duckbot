@@ -186,7 +186,41 @@ async function openChat(over: Partial<Server> = {}, connect = true, http?: Retur
     enter: () => act(async () => void fireEvent.keyDown(editor(), { key: "Enter" })),
   };
 }
-it.each([1, 2, undefined])("checks the Bot position %s against both HTTP answers", async (position) => {
+it("reads messages while turns load and retries only the failed turns", async () => {
+  const calls: string[] = [];
+  let fail!: () => void;
+  const delayed = new Promise<Response>((resolve) => {
+    fail = () => resolve(new Response(null, { status: 503 }));
+  });
+  const api = createApiClient({
+    baseUrl: "https://test",
+    auth: { kind: "cookie" },
+    fetch: async (input) => {
+      const messages = (input instanceof Request ? input.url : input.toString()).includes("/messages");
+      calls.push(messages ? "messages" : "turns");
+      if (messages) return Response.json([{ ...ASK, threadId: "main" }]);
+      return calls.filter((c) => c === "turns").length === 1 ? delayed : Response.json([turn("r1", "working")]);
+    },
+  });
+  const chat = await openChat({}, true, api);
+  chat.type("Another question");
+  await chat.enter();
+  expect(chat.draft()).toBe("Another question");
+  expect(sentRuns()).toHaveLength(0);
+  fail();
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getByText("Read my inbox.")).toBeTruthy();
+  fireEvent.click(retry);
+  await screen.findByRole("button", { name: /^Stop/ });
+  expect(calls.sort()).toEqual(["messages", "turns", "turns"]);
+});
+
+it.each([
+  { position: 1, header: true },
+  { position: 2, header: true },
+  { position: undefined, header: true },
+  { position: 1, header: false },
+])("checks the Bot position $position against both HTTP answers (header $header)", async ({ position, header }) => {
   let revision = 1;
   const calls: string[] = [];
   const api = createApiClient({
@@ -206,14 +240,14 @@ it.each([1, 2, undefined])("checks the Bot position %s against both HTTP answers
         ...(revision === 2 ? [{ ...message("m2", "assistant", "Found it.", "r1"), threadId: "main" }] : []),
       ];
       return Response.json(messages ? rows : [turn("r1", revision === 1 ? "working" : "done")], {
-        headers: { "x-duckbot-position": String(revision) },
+        headers: header ? { "x-duckbot-position": String(revision) } : {},
       });
     },
   });
   await openChat({}, false, api);
   await screen.findByText("Read my inbox.");
   await screen.findByRole("button", { name: /^Stop/ });
-  revision = position ?? 2;
+  revision = header ? (position ?? 2) : 2;
   await openSocket();
   await push(event("hello", { activeTurns: [], position }));
   if (revision === 2) {

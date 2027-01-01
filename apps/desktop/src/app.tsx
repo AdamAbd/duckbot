@@ -2,11 +2,11 @@ import {
   ApiClientProvider,
   PlatformProvider,
   createApiClient,
-  shouldRetryQuery,
+  createQueryClient,
   useWindowFocus,
   type Platform,
 } from "@duckbot/data";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { lazy, Suspense, useState } from "react";
 import { DESKTOP_AUTH_START_PATH, OAuthStates } from "./auth/desktop-oauth";
@@ -79,9 +79,7 @@ export function App({ platform, apiBaseUrl, socialProviders }: AppProps) {
         return fetch(input, { ...init, redirect: "error" });
       },
     });
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false, retry: shouldRetryQuery } },
-    });
+    const queryClient = createQueryClient();
     return {
       api,
       platform: desktopPlatform,

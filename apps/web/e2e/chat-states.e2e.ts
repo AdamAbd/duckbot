@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import {
   keepsDraftAfterRefusal,
   keepsDraftOnStyleRollback,
@@ -52,3 +52,49 @@ describe("chat states in Chrome", { timeout: 240_000 }, () => {
   it("sends a message one time after a lost connection", () => sendsOnceAfterReconnect(t));
   it("keeps the draft, the scroll position, and the part of the reply after Stop", () => keepsPlaceAfterStop(t));
 });
+
+it("keeps the visible message in place when turn details arrive five seconds later", () => {
+  const b = t.browser;
+  b.open(servers.webUrl + "/desk");
+  b.waitFor("!!document.querySelector('button[aria-label=\"Filter Desk\"]')");
+  b.js(`(() => {
+    const load = window.fetch;
+    window.fetch = async (...args) => {
+      const url = String(args[0]?.url ?? args[0]);
+      const answer = await load(...args);
+      if (!url.includes("/api/bots/code-bot/")) return answer;
+      const turns = url.includes("/turns");
+      if (!turns && !url.includes("/messages")) return answer;
+      const rows = Array.from({length: 24}, (_, i) => {
+        const at = new Date(1700000000000 + i * 1000).toISOString();
+        const base = {runId: "run_" + i, threadId: "main"};
+        return turns ? {...base, origin:"user", status:"stopped", startedAt:at, endedAt:at}
+          : {...base, id:"msg_" + i, role:"assistant", parts:[{type:"text",content:"Answer " + i}], createdAt:at};
+      });
+      if (turns) {
+        window.waiting = true;
+        await new Promise(resolve => setTimeout(resolve, 5000));
+        window.waiting = false;
+      }
+      return Response.json(rows, {headers: {"x-duckbot-position": answer.headers.get("x-duckbot-position")}});
+    };
+    return true;
+  })()`);
+  t.go("code-bot");
+  const list = "document.querySelector('[data-slot=\"message-scroller-viewport\"]')";
+  const target =
+    '[...document.querySelectorAll(\'[data-slot="chat-message"]\')].find(m => m.textContent.includes("Answer 8"))';
+  b.waitFor(`window.waiting && !!${target}`);
+  b.js(`(() => {
+    const view = ${list};
+    view.dispatchEvent(new WheelEvent("wheel", { deltaY: -300, bubbles: true }));
+    view.scrollTop += ${target}.getBoundingClientRect().top - view.getBoundingClientRect().top + 2;
+    return true;
+  })()`);
+  const top = b.js<number>(`${target}.getBoundingClientRect().top`);
+  b.waitFor("!window.waiting && !!document.querySelector('[data-slot=\"worked-trace\"]')");
+  const after = b.js<number>(
+    `(async () => {await new Promise(resolve => setTimeout(resolve, 300));return ${target}.getBoundingClientRect().top})()`,
+  );
+  expect(Math.abs(after - top)).toBeLessThan(3);
+}, 90_000);

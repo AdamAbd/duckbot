@@ -26,6 +26,12 @@ export interface SidebarRowProps {
 
 export type SidebarItem = SidebarRowProps & { id: string };
 
+export interface SidebarLoad {
+  label: string;
+  /** Without a retry action, the first read is still in progress. */
+  retry?: () => void;
+}
+
 export interface ConnectAppsButtonProps {
   apps?: readonly AppLogoName[];
   onSelect?: () => void;
@@ -49,6 +55,7 @@ export interface AppSidebarProps {
   /** Number of Desk items that need the User. Zero shows no badge. */
   deskCount?: number;
   pinned?: readonly SidebarItem[];
+  pending?: readonly SidebarLoad[];
   /** All other Bots, Groups and Channels. */
   recent?: readonly SidebarItem[];
   /** Mobile only: the field `Search chats` shows above the lists. */

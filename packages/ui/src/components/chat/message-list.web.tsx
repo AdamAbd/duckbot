@@ -1,5 +1,5 @@
 import { cn } from "../../lib/cn";
-import { useEffect, useImperativeHandle, useRef } from "react";
+import { Component, createRef, type ReactNode, useEffect, useImperativeHandle, useRef } from "react";
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -39,9 +39,43 @@ function ViewReporter({ onViewChange, handleRef }: Pick<MessageListProps, "onVie
   return null;
 }
 
+type ViewportProps = { waiting: boolean; label: string; children: ReactNode };
+type Anchor = { message: Element; top: number } | null;
+
+// Read the old layout before React inserts the Worked Traces. At the end, the scroller follows the latest reply.
+class ThreadViewport extends Component<ViewportProps> {
+  private viewport = createRef<HTMLDivElement>();
+
+  override getSnapshotBeforeUpdate(previous: ViewportProps): Anchor {
+    const view = this.viewport.current;
+    if (!previous.waiting || this.props.waiting || !view || view.scrollTop + view.clientHeight >= view.scrollHeight - 1)
+      return null;
+    const top = view.getBoundingClientRect().top;
+    for (const message of view.querySelectorAll('[data-slot="chat-message"]')) {
+      const rect = message.getBoundingClientRect();
+      if (rect.bottom > top) return { message, top: rect.top };
+    }
+    return null;
+  }
+
+  override componentDidUpdate(_previous: ViewportProps, _state: unknown, anchor: Anchor) {
+    if (anchor?.message.isConnected && this.viewport.current)
+      this.viewport.current.scrollTop += anchor.message.getBoundingClientRect().top - anchor.top;
+  }
+
+  override render() {
+    return (
+      <MessageScrollerViewport ref={this.viewport} aria-label={this.props.label}>
+        {this.props.children}
+      </MessageScrollerViewport>
+    );
+  }
+}
+
 export function MessageList({
   items,
   compact,
+  waitingForDetails = false,
   label,
   startAt = "end",
   footer,
@@ -53,7 +87,7 @@ export function MessageList({
   return (
     <MessageScrollerProvider autoScroll defaultScrollPosition={startAt}>
       <MessageScroller className={cn("min-h-0 flex-1", className)}>
-        <MessageScrollerViewport aria-label={label}>
+        <ThreadViewport waiting={waitingForDetails} label={label}>
           {/* The 640 px column, and 16 px on each side of them in a narrow window. */}
           <MessageScrollerContent className={cn("mx-auto w-full max-w-[672px] px-4 py-4", compact ? "gap-4" : "gap-6")}>
             {items.map((item) => (
@@ -66,7 +100,7 @@ export function MessageList({
               </MessageScrollerItem>
             ))}
           </MessageScrollerContent>
-        </MessageScrollerViewport>
+        </ThreadViewport>
         {hideScrollButton ? null : <MessageScrollerButton variant="outline" className="rounded-full shadow-md" />}
         {footer}
         {onViewChange || handleRef ? <ViewReporter onViewChange={onViewChange} handleRef={handleRef} /> : null}

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createApiClient, ApiError, type ApiClient } from "./client";
+import { createQueryClient, botsOptions, meOptions } from "./index";
 import { createLiveStore } from "./live";
 import { PlatformProvider, createBrowserPlatform } from "./platform";
 import {
@@ -1183,4 +1184,39 @@ describe("account picture", () => {
     expect(await screen.findByText("initials")).toBeTruthy();
     expect(t.queryClient.getQueriesData({ queryKey: ["account-picture"] }).filter(([, data]) => data)).toEqual([]);
   });
+});
+
+it("shares fresh Bots across screens and clears the saved answers on sign-out", async () => {
+  const qc = createQueryClient();
+  const listBots = vi.fn(async () => [{ name: "Research Bot" }]);
+  const client = makeClient({ listBots });
+  await qc.fetchQuery(botsOptions(client));
+  function Bots() {
+    return <span>{useBots().data?.[0]?.name}</span>;
+  }
+  render(
+    <Wrapper client={client} queryClient={qc}>
+      <Bots />
+      <Bots />
+    </Wrapper>,
+  );
+  expect(screen.getAllByText("Research Bot")).toHaveLength(2);
+  expect(listBots).toHaveBeenCalledTimes(1);
+  expect(qc.getDefaultOptions().queries?.staleTime).toBe(5_000);
+  expect(qc.getDefaultOptions().queries?.retry).toBe(shouldRetryQuery);
+  act(() => clearSessionCache(qc));
+  expect(qc.getQueriesData({}).every(([, data]) => data === undefined)).toBe(true);
+});
+
+it("forgets fresh lists when the next session answer identifies another User", async () => {
+  const qc = createQueryClient();
+  let id = "first";
+  const listBots = vi.fn(async () => [{ name: id }]);
+  const client = makeClient({ listBots, me: async () => ({ user: { id }, bots: [] }) });
+  await qc.fetchQuery(meOptions(client));
+  await qc.fetchQuery(botsOptions(client));
+  id = "second";
+  await qc.fetchQuery({ ...meOptions(client), staleTime: 0 });
+  expect(await qc.fetchQuery(botsOptions(client))).toEqual([{ name: "second" }]);
+  expect(listBots).toHaveBeenCalledTimes(2);
 });

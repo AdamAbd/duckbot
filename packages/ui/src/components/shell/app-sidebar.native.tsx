@@ -1,3 +1,4 @@
+import { Skeleton } from "../ui/skeleton.native";
 import { Hash, X } from "lucide-react-native";
 import * as React from "react";
 import { Pressable, ScrollView, View } from "react-native";
@@ -12,6 +13,7 @@ import {
   type AppSidebarProps,
   type ConnectAppsButtonProps,
   type SidebarItem,
+  type SidebarLoad,
   type SidebarRowProps,
 } from "./app-sidebar.types";
 
@@ -95,11 +97,47 @@ export function ConnectAppsButton({ apps = ["gmail", "google-calendar", "github"
   );
 }
 
-function RowSection({ label, rows }: { label: string; rows: readonly SidebarItem[] }) {
-  if (rows.length === 0) return null;
+function RowSection({
+  label,
+  rows,
+  pending,
+}: {
+  pending: readonly SidebarLoad[];
+  label: string;
+  rows: readonly SidebarItem[];
+}) {
+  const loads = pending.filter((load) => (load.label === "Bots") === (label === "Pinned"));
+  if (!rows.length && !loads.length) return null;
   return (
     <View aria-label={label} className="flex-col gap-0.5">
       <Text className="h-8 px-2 text-xs leading-8 font-semibold text-muted-foreground">{label}</Text>
+      {loads.map(({ label: name, retry }) =>
+        retry ? (
+          <View key={name} className="flex min-h-15 shrink-0 flex-row items-center gap-2 px-2">
+            <Text
+              role="alert"
+              accessibilityLiveRegion="polite"
+              className="min-w-0 flex-1 text-sm text-muted-foreground"
+            >{`Couldn’t load ${name}.`}</Text>
+            <Button aria-label={`Try again for ${name}`} className="min-h-11" onPress={retry}>
+              Try again
+            </Button>
+          </View>
+        ) : (
+          <View
+            key={name}
+            accessible
+            aria-label={`Loading ${name}`}
+            className="flex h-15 shrink-0 flex-row items-center gap-2.5 px-2"
+          >
+            <Skeleton className="size-9 rounded-full" />
+            <View className="flex flex-1 flex-col gap-2">
+              <Skeleton className="h-4 w-4/5 rounded-full" />
+              <Skeleton className="h-4 w-3/5 rounded-full" />
+            </View>
+          </View>
+        ),
+      )}
       {rows.map(({ id, ...row }) => (
         <SidebarRow key={`${row.kind}-${id}`} {...row} />
       ))}
@@ -108,7 +146,14 @@ function RowSection({ label, rows }: { label: string; rows: readonly SidebarItem
 }
 
 /** The conversations of the page Chats. `searching` adds the field that filters them. */
-export function AppSidebar({ pinned = [], recent = [], searching = false, onCloseSearch, className }: AppSidebarProps) {
+export function AppSidebar({
+  pending = [],
+  pinned = [],
+  recent = [],
+  searching = false,
+  onCloseSearch,
+  className,
+}: AppSidebarProps) {
   const [query, setQuery] = React.useState("");
   const filter = searching ? query.trim().toLowerCase() : "";
   const matches = (row: SidebarItem) => row.name.toLowerCase().includes(filter);
@@ -139,11 +184,11 @@ export function AppSidebar({ pinned = [], recent = [], searching = false, onClos
         className="min-h-0 flex-1"
         contentContainerClassName="flex-col gap-4 px-2 pt-2 pb-2"
       >
-        {filter && !tops.length && !others.length ? (
+        {filter && !pending.length && !tops.length && !others.length ? (
           <Text className="p-4 text-muted-foreground">No matching chats</Text>
         ) : null}
-        <RowSection label="Pinned" rows={tops} />
-        <RowSection label="Recent" rows={others} />
+        <RowSection pending={pending} label="Pinned" rows={tops} />
+        <RowSection pending={pending} label="Recent" rows={others} />
       </ScrollView>
     </View>
   );

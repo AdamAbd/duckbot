@@ -44,7 +44,8 @@ async function setup(props: Partial<ComposerProps> = {}) {
       }
     });
   const key = (k: string, init: KeyboardEventInit = {}) => act(() => void fireEvent.keyDown(dom, { key: k, ...init }));
-  return { onSubmit, dom, editor, type, key };
+  const update = (next: Partial<ComposerProps>) => view.rerender(<Composer onSubmit={onSubmit} {...props} {...next} />);
+  return { onSubmit, dom, editor, type, key, update };
 }
 
 describe("Composer", () => {
@@ -90,6 +91,31 @@ describe("Composer", () => {
     key("e", { ctrlKey: true });
     type("c");
     expect(editor.getMarkdown()).toBe("**a***b*`c`");
+  });
+
+  it("keeps an Enter until Send is ready, and sends one time", async () => {
+    const { editor, type, key, onSubmit, update } = await setup({ sendDisabled: true });
+    type("hello");
+    key("Enter");
+    key("Enter");
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(editor.getMarkdown()).toBe("hello");
+    update({ sendDisabled: false });
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ markdown: "hello", mentions: [] });
+    expect(editor.isEmpty).toBe(true);
+    update({ sendDisabled: true });
+    update({ sendDisabled: false });
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it("does not send an early Enter after an edit", async () => {
+    const { editor, type, key, onSubmit, update } = await setup({ sendDisabled: true });
+    type("hello");
+    key("Enter");
+    type(" there");
+    update({ sendDisabled: false });
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(editor.getMarkdown()).toBe("hello there");
   });
 
   it("Enter sends markdown and clears; Mod+Enter sends too", async () => {
