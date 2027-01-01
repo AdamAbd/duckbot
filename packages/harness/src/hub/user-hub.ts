@@ -79,7 +79,7 @@ import {
   modelType,
   AdvancedSlot,
   type AdvancedModels,
-  ADVANCED_SLOT_VENDORS,
+  supportsAdvancedModel,
   usedModels,
   ModelSlot,
   ModelSlots,
@@ -2268,7 +2268,7 @@ export class UserHub extends Agent<HarnessEnv> {
         const model = changedModel(next[slot], saved[slot]);
         if (!model) continue;
         await this.assertModelType([model], slot);
-        if (!ADVANCED_SLOT_VENDORS[slot].includes(model.vendor))
+        if (!supportsAdvancedModel(slot, model))
           throw new HubConflictError(`Duck Bot cannot use a ${slot} model of this provider yet.`);
         if (!(await this.hasModelKey(model.vendor))) throw new ModelKeyMissingError(model.vendor);
       }
@@ -2295,7 +2295,7 @@ export class UserHub extends Agent<HarnessEnv> {
   async speechVoices(raw: unknown): Promise<SpeechVoice[]> {
     return rpc(async () => {
       const ref = ModelRef.parse(raw);
-      if (!ADVANCED_SLOT_VENDORS.speech.includes(ref.vendor)) return [];
+      if (!supportsAdvancedModel("speech", ref)) return [];
       return listVoices(this.env, ref, (url) => this.resolveModelKey(ref.vendor, url)).catch((error: unknown) => {
         logEvent("warn", "models.voices_failed", { vendor: ref.vendor, ...errorFields(error) });
         throw new HubConflictError("The voices are not available. Try again later.");
@@ -2307,7 +2307,7 @@ export class UserHub extends Agent<HarnessEnv> {
   async pictureOptions(raw: unknown): Promise<PictureOptions> {
     return rpc(async () => {
       const ref = ModelRef.parse(raw);
-      if (!ADVANCED_SLOT_VENDORS.image.includes(ref.vendor)) return { quality: [], shape: [] };
+      if (!supportsAdvancedModel("image", ref)) return { quality: [], shape: [] };
       const model = await pictureModel(this.env, ref, (url) => this.resolveModelKey(ref.vendor, url)).catch(
         (error: unknown) => {
           // The vendor does not have the Model, so it has no options.

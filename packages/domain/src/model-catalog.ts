@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   canonicalModelId,
+  mediaModelType,
   Effort,
   effortOf,
   SPEECH_ONLY_VENDORS,
@@ -403,7 +404,7 @@ const TYPE_IN_ID: [type: ModelType, id: RegExp][] = [
  * custom provider: its ID can be any text.
  */
 export function modelType(ref: ModelRef, catalog: ModelCatalog = MODEL_CATALOG, listed?: ModelType): ModelType {
-  const known = modelCapabilities(ref, catalog)?.type;
+  const known = modelCapabilities(ref, catalog)?.type ?? mediaModelType(ref);
   if (known) return known;
   if (ref.vendor === "openai-compatible") return listed ?? "chat";
   if (SPEECH_ONLY_VENDORS.includes(ref.vendor)) return listed ?? "speech";

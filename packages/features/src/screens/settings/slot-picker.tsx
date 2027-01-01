@@ -16,6 +16,7 @@ import {
   slotEffort,
   SPEECH_ONLY_VENDORS,
   supportedEfforts,
+  supportsAdvancedModel,
   supportsFast,
   type AdvancedAssignment,
   type AdvancedSlot,
@@ -211,6 +212,7 @@ export function SlotPicker({
   const found = (searching || favoritesPane ? vendors : vendor ? [vendor] : []).flatMap((v) =>
     pickerModels(v, current, catalog, advanced ?? "chat")
       .filter((id) => {
+        if (advanced && !supportsAdvancedModel(advanced, { vendor: v.vendor, model: id })) return false;
         if (!offers(v.vendor) && id !== current?.model) return false;
         const text = `${id} ${modelLabel(id)} ${v.label}`.toLowerCase();
         return words.every((word) => text.includes(word));

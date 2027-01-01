@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { VoiceId, type ModelRef } from "./brain";
+import { supportsAdvancedModel, VoiceId, type ModelRef } from "./brain";
 import { plainMarkdown } from "./markdown";
 
 /** One voice of a Speech Model. */
@@ -8,6 +8,11 @@ export const SpeechVoice = z.object({ id: VoiceId, name: z.string().min(1).max(2
 export type SpeechVoice = z.infer<typeof SpeechVoice>;
 
 const voice = (id: string): SpeechVoice => ({ id, name: id[0]!.toUpperCase() + id.slice(1) });
+// https://developers.cloudflare.com/workers-ai/models/aura-2-en/
+const AURA_SPEAKERS =
+  "amalthea andromeda apollo arcas aries asteria athena atlas aurora callista cora cordelia delia draco electra harmonia helena hera hermes hyperion iris janus juno jupiter luna mars minerva neptune odysseus ophelia orion orpheus pandora phoebe pluto saturn thalia theia vesta zeus".split(
+    " ",
+  );
 const TTS_1 = ["alloy", "ash", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer"];
 const ALL_OPENAI = [...TTS_1, "ballad", "cedar", "marin", "verse"].sort();
 
@@ -16,7 +21,9 @@ const ALL_OPENAI = [...TTS_1, "ballad", "cedar", "marin", "verse"].sort();
  * Checked on 29 December 2026 against https://developers.openai.com/api/docs/guides/text-to-speech
  */
 export function fixedVoices(ref: ModelRef): SpeechVoice[] | null {
-  if (ref.vendor !== "openai") return null;
+  if (ref.vendor === "elevenlabs") return null;
+  if (!supportsAdvancedModel("speech", ref)) return [];
+  if (ref.vendor === "workers-ai") return AURA_SPEAKERS.map(voice);
   // Each Speech Model of OpenAI has the voices of `tts-1`.
   return (ref.model.startsWith("gpt-4o-mini-tts") ? ALL_OPENAI : TTS_1).map(voice);
 }

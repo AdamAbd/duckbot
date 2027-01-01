@@ -885,6 +885,28 @@ describe("Advanced (#209)", () => {
       .getAllByRole("radio")
       .map((r) => r.getAttribute("aria-label") ?? r.textContent);
 
+  it.each([
+    ["image", "Image model", "@cf/black-forest-labs/flux-1-schnell", /flux/i],
+    ["speech", "Speech model", "@cf/deepgram/aura-2-en", /aura/i],
+    ["transcription", "Transcription model", "@cf/openai/whisper-large-v3-turbo", /whisper/i],
+  ] as const)("saves only supported Workers AI Models for %s", async (type, title, id, label) => {
+    const provider = vendor({
+      vendor: "workers-ai",
+      label: "Workers AI",
+      models: [id, "@cf/example/unsupported"].map((model) => ({ id: model, type, enabled: true })),
+    });
+    const { setModelSlots } = open(`&show=advanced&slot=${type}`, { vendors: [provider] });
+    const dialog = within(await picker(title));
+    expect(dialog.queryByRole("radio", { name: /unsupported/i })).toBeNull();
+    fireEvent.click(dialog.getByRole("radio", { name: label }));
+    await waitFor(() =>
+      expect(setModelSlots).toHaveBeenLastCalledWith({
+        ...SLOTS,
+        advanced: { [type]: { model: { vendor: "workers-ai", model: id } } },
+      }),
+    );
+  });
+
   it("selects a Speech Model of ElevenLabs, and offers no Model of OpenAI (#268)", async () => {
     const { setModelSlots } = open("&show=advanced", { vendors: [SPEAKS, ELEVEN], listSpeechVoices: async () => [] });
     fireEvent.click(await card(/^Speech model.*Reads answers aloud\./));
@@ -949,12 +971,14 @@ describe("Advanced (#209)", () => {
     vi.setSystemTime(now);
     open("&show=advanced&slot=speech", { vendors: [SPEAKS] });
     const dialog = within(await picker("Speech model"));
-    const why = `OpenAI ${word} its speech models on 6 January 2027. Add ElevenLabs with your own key.`;
+    const why = `OpenAI ${word} its speech models on 6 January 2027. Add ElevenLabs or Workers AI with your own key.`;
     expect(dialog.getByText(why)).toBeTruthy();
     expect(dialog.queryByRole("radio", { name: /TTS/i })).toBeNull();
     cleanup();
     open("&show=advanced&slot=speech", { vendors: [ANTHROPIC] });
-    expect(within(await picker("Speech model")).getByText("Add ElevenLabs with your own key.")).toBeTruthy();
+    expect(
+      within(await picker("Speech model")).getByText("Add ElevenLabs or Workers AI with your own key."),
+    ).toBeTruthy();
   });
 
   it("offers the voices that ElevenLabs lists for the Model, and never ElevenLabs for chat (#216)", async () => {
