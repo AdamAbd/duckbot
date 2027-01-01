@@ -46,7 +46,7 @@ export function PicturePicker<V extends string>({
                 </View>
               </View>
             )}
-            <View className="flex-row items-center justify-center gap-1.5">
+            <View className="flex-row flex-wrap items-center justify-center gap-x-1.5">
               <Text className={cn("shrink text-center", on ? "font-medium" : "text-muted-foreground")}>{o.label}</Text>
               {on ? <Icon as={Check} size={14} /> : null}
             </View>

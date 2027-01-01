@@ -50,3 +50,8 @@ it("draws selection inside the notification picture without narrowing the previe
   expect(picture.className).toContain("border-primary");
   expect(picture.className).not.toContain("p-0.5");
 });
+
+it("lets the check wrap below a large notification label", () => {
+  render(<NotificationPicker label="Tell me about" value="everything" onValueChange={vi.fn()} />);
+  expect(screen.getByText("Everything").parentElement?.className).toContain("flex-wrap");
+});
