@@ -195,19 +195,20 @@ async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
   const qc = new QueryClient({
     defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false, retry: false } },
   });
-  const view = render(
+  const page = (focused: boolean) => (
     <QueryClientProvider client={qc}>
       <ApiClientProvider client={client}>
         <PlatformProvider platform={{ ...createBrowserPlatform(), kind }}>
-          <NavigationProvider value={nav}>
+          <NavigationProvider value={{ ...nav, focused }}>
             <FeaturesRoot config={{ storage }}>
               <RegistryOutlet />
             </FeaturesRoot>
           </NavigationProvider>
         </PlatformProvider>
       </ApiClientProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(page(true));
   const editor = () => view.container.querySelector<HTMLElement & { editor?: Editor }>(".tiptap")!;
   await waitFor(() => expect(editor()?.editor).toBeTruthy());
   await waitFor(() => expect(FakeWebSocket.all.length).toBeGreaterThan(0));
@@ -220,6 +221,7 @@ async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
   return {
     server,
     visited,
+    focusRoute: (focused: boolean) => view.rerender(page(focused)),
     /** The requests since the last call, by name. */
     counted: () => {
       const count: Record<string, number> = {};
@@ -418,7 +420,8 @@ it.each(["mobile", "web", "desktop"] as const)(
   "keeps only web and Desktop chats open when hidden on %s",
   async (kind) => {
     const chat = await openChat(kind);
-    await chat.send("Check the calendar");
+    const runId = await chat.send("Check the calendar");
+    await push({ type: "RUN_STARTED", runId, threadId: "main" });
     const first = newest();
     const sent = [...first.sent];
     try {
@@ -461,6 +464,42 @@ it("resumes a mobile reply from the last visible chunk and shows the saved reply
     chat.server.turns = [turn(runId, "done", 2)];
     await push(event("thread-updated", { threadId: "main", messageId }), event("turn-status", turn(runId, "done", 2)));
     expect(screen.getAllByText(reply)).toHaveLength(1);
+  } finally {
+    await act(async () => focusManager.setFocused(undefined));
+  }
+});
+
+it("keeps one pending mobile send until the server confirms it in the background", async () => {
+  const chat = await openChat("mobile");
+  const runId = await chat.send("Check the calendar");
+  const first = newest();
+  try {
+    await act(async () => focusManager.setFocused(false));
+    expect(first.readyState).toBe(1);
+    expect(first.sent).toHaveLength(1);
+    await push(event("thread-updated", { threadId: "main", messageId: `usr_${runId}` }));
+    expect(first.readyState).toBe(3);
+    await act(async () => focusManager.setFocused(true));
+    await act(async () => {
+      newest().readyState = 1;
+      newest().onopen?.();
+    });
+    expect(newest().sent).toEqual([]);
+  } finally {
+    await act(async () => focusManager.setFocused(undefined));
+  }
+});
+
+it("does not reconnect a mobile chat below the active route on return", async () => {
+  const chat = await openChat("mobile");
+  chat.focusRoute(false);
+  expect(newest().readyState).toBe(3);
+  try {
+    await act(async () => focusManager.setFocused(false));
+    await act(async () => focusManager.setFocused(true));
+    expect(FakeWebSocket.all).toHaveLength(1);
+    chat.focusRoute(true);
+    await waitFor(() => expect(FakeWebSocket.all).toHaveLength(2));
   } finally {
     await act(async () => focusManager.setFocused(undefined));
   }

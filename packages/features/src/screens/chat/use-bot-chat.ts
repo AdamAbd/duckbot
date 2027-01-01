@@ -104,7 +104,10 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
     // The server uses open chat sockets to suppress Approval alerts. Closing this
     // socket keeps the Run alive. Reopening it refreshes the chat and pending sends.
     const mobile = platform.kind === "mobile";
-    const sync = (visible: boolean) => (visible ? socket.start() : socket.stop());
+    // Expo keeps earlier screens mounted. Only the top chat may reconnect on return.
+    // Leave after the server confirms any User message already on its way.
+    const activeRoute = !mobile || nav.focused !== false;
+    const sync = (visible: boolean) => (activeRoute && visible ? socket.start() : socket.leave());
     const unsubscribe = mobile ? focusManager.subscribe(sync) : undefined;
     sync(!mobile || focusManager.isFocused());
     return () => {
@@ -113,7 +116,7 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
       offChunk();
       socket.leave();
     };
-  }, [socket, store, qc, bot, threadId, platform.kind]);
+  }, [socket, store, qc, bot, threadId, platform.kind, nav.focused]);
 
   // Desk changes the Bot reports while this thread is open: a toast on web and mobile. The Desktop app has its
   // own alerts on every page (`DesktopAlerts`).

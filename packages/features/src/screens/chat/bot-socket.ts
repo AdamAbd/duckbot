@@ -335,7 +335,11 @@ export class BotSocket {
     const ws = new Impl(url);
     this.ws = ws;
     ws.onopen = () => {
-      if (ws !== this.ws) return;
+      // Android registers the native socket at open. A close during the handshake can miss it.
+      if (ws !== this.ws) {
+        ws.close();
+        return;
+      }
       this.attempt = 0;
       this.setStatus("open");
       for (const frame of this.queue.splice(0)) ws.send(frame);
