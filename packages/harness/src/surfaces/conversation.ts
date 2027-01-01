@@ -1,4 +1,10 @@
-import { MAX_UNREAD, PICTURES_LINE, type PictureView, type SurfaceCard } from "@duckbot/domain";
+import {
+  MAX_UNREAD,
+  PICTURES_LINE,
+  type ConversationSummary,
+  type PictureView,
+  type SurfaceCard,
+} from "@duckbot/domain";
 import type { HarnessEnv } from "../env";
 import { formatReplyPreview } from "../bot/bot-helpers";
 import { redactLikelySecrets } from "../memory/memory-store";
@@ -9,7 +15,7 @@ import { errorFields, logEvent } from "../observability/log";
  *
  * The Durable Object that owns the messages also owns the read position (its KV storage). After each
  * change it writes a copy to its own D1 row, and `GET /api/conversations` reads only D1. So the list
- * wakes no Durable Object. The text is User content: it never enters a log, an event, or an error.
+ * wakes no Durable Object. The text is User content: it only enters a chat event after redaction.
  */
 
 /** Read position: time of the newest message that the User read. 0: nothing read. */
@@ -56,7 +62,7 @@ export interface ConversationPorts {
   /** Removes the Vault values of the User (`UserHub`). When it fails, nothing is written. */
   redact(text: string): Promise<string>;
   /** After the D1 write: open Surfaces read the list again. With `read`, only the read position changed. */
-  announce(read?: ReadPosition): void;
+  announce(read?: ReadPosition, summary?: ConversationSummary): void;
   /** After a failed write: call `synchronize()` after `CONVERSATION_RETRY_SECONDS`. */
   retry(): Promise<unknown>;
   /** False: the conversation is deleted. */
@@ -170,7 +176,16 @@ export class Conversation {
         this.ports.kv.put(SYNCED_KEY, key);
         const { readAt, unread } = summary;
         const read = { readAt: readAt ? new Date(readAt).toISOString() : null, unread };
-        this.ports.announce(synced && withoutRead(synced) === withoutRead(key) ? read : undefined);
+        if (synced && withoutRead(synced) === withoutRead(key)) this.ports.announce(read);
+        else if (this.ports.table === "bots")
+          this.ports.announce(undefined, {
+            kind: "bot",
+            id: this.ports.id,
+            ...read,
+            lastMessage: line && summary.at ? { text: line, at: new Date(summary.at).toISOString() } : null,
+            needsApproval: summary.approvals.some((a) => a.expiresAt > Date.now()),
+          });
+        else this.ports.announce();
       }
     } catch (error) {
       logEvent("warn", "conversation.sync_failed", { kind: this.ports.table, ...errorFields(error) });

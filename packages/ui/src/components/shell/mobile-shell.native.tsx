@@ -30,7 +30,7 @@ const TABS: ReadonlyArray<{ id: SidebarDestination; label: string; icon: LucideI
 /** A tab is 44 high, and its touch area is 48. */
 const TAB_TOUCH = { top: 2, bottom: 2 };
 
-export function MobileTabBar({ active, onNavigate, deskCount = 0, onSearch }: MobileTabBarProps) {
+export function MobileTabBar({ active, onIntent, onNavigate, deskCount = 0, onSearch }: MobileTabBarProps) {
   return (
     <View className="flex-row items-center gap-2.5">
       <View
@@ -48,6 +48,7 @@ export function MobileTabBar({ active, onNavigate, deskCount = 0, onSearch }: Mo
               aria-selected={selected}
               aria-label={count ? `${label}, ${count} ${count === 1 ? "item needs" : "items need"} you` : label}
               hitSlop={TAB_TOUCH}
+              onPressIn={selected ? undefined : () => onIntent?.(id)}
               onPress={() => onNavigate?.(id)}
               className={cn(
                 "h-11 min-w-12 flex-row items-center justify-center gap-2 rounded-full active:bg-accent",

@@ -70,8 +70,13 @@ async function press(name: string): Promise<void> {
     document.querySelectorAll("[data-press]").forEach((e) => e.removeAttribute("data-press"));
     const name = (e) => (e.getAttribute("aria-label") || e.textContent || "").trim();
     const x = [...(document.querySelector("[role=alertdialog]") ?? document).querySelectorAll("button, a, [role=menuitem]")].find((e) => e.getClientRects().length && !e.disabled && name(e) === ${JSON.stringify(name)});
+    // The click goes to a point. Data that arrives late can move the button away from it.
+    const box = x?.getBoundingClientRect();
+    const place = box ? ${JSON.stringify(name)} + box.x + "," + box.y : "";
+    const still = !!place && window.pressPlace === place;
+    window.pressPlace = place;
     x?.setAttribute("data-press", "");
-    return !!x;
+    return still;
   })()`;
   await until(() => js<boolean>(mark), name);
   await agent("click", "[data-press]");

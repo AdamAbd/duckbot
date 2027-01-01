@@ -17,6 +17,7 @@ import {
  */
 
 export interface LiveTurn extends TurnStatusValue {
+  position?: number | undefined;
   steps: WorkStep[];
 }
 
@@ -24,6 +25,7 @@ export interface LiveState {
   turns: Record<string, LiveTurn>;
   /** Only status events need a read. The greeting has its own position check. */
   turnRefresh?: string;
+  legacyStatus?: TurnStatusValue;
   /** Messages sent while the Bot works and not read yet (show `Waiting…`). */
   waitingMessageIds: string[];
   /** Secret request cards announced on this socket (render from `GET /api/vault/requests/:id`). */
@@ -86,12 +88,25 @@ export function reduceLive(state: LiveState, event: DuckbotEvent): LiveState {
     }
     case DUCKBOT_EVENTS.turnStatus: {
       const prev = state.turns[event.value.runId];
+      if (event.value.change && prev?.position !== undefined && prev.position >= event.value.change.position)
+        return state;
       const turnRefresh =
-        event.value.status === "working" ? state.turnRefresh : `${event.value.runId}:${event.value.status}`;
+        event.value.change || event.value.status === "working"
+          ? state.turnRefresh
+          : `${event.value.runId}:${event.value.status}`;
       return {
         ...state,
         ...(turnRefresh ? { turnRefresh } : {}),
-        turns: { ...state.turns, [event.value.runId]: { ...event.value, steps: prev?.steps ?? [] } },
+        ...(!event.value.change ? { legacyStatus: event.value } : {}),
+        turns: {
+          ...state.turns,
+          [event.value.runId]: {
+            ...event.value,
+            change: undefined,
+            position: event.value.change?.position,
+            steps: event.value.change?.turn.steps ?? prev?.steps ?? [],
+          },
+        },
       };
     }
     case DUCKBOT_EVENTS.workStep: {
@@ -147,10 +162,12 @@ export function reduceLive(state: LiveState, event: DuckbotEvent): LiveState {
     case DUCKBOT_EVENTS.threadUpdated:
       return {
         ...state,
-        threadVersion: {
-          ...state.threadVersion,
-          [event.value.threadId]: (state.threadVersion[event.value.threadId] ?? 0) + 1,
-        },
+        threadVersion: event.value.change
+          ? state.threadVersion
+          : {
+              ...state.threadVersion,
+              [event.value.threadId]: (state.threadVersion[event.value.threadId] ?? 0) + 1,
+            },
         ...(event.value.removed
           ? {
               removedIds: [
@@ -164,7 +181,7 @@ export function reduceLive(state: LiveState, event: DuckbotEvent): LiveState {
     case DUCKBOT_EVENTS.deskUpdated:
       return { ...state, deskVersion: (state.deskVersion ?? 0) + 1 };
     case DUCKBOT_EVENTS.conversationUpdated:
-      if (event.value.read) return { ...state, conversationRead: event.value };
+      if (event.value.read || event.value.summary) return { ...state, conversationRead: event.value };
       return { ...state, conversationVersion: (state.conversationVersion ?? 0) + 1 };
     case DUCKBOT_EVENTS.notification:
       return { ...state, notification: { ...event.value, seq: (state.notification?.seq ?? 0) + 1 } };

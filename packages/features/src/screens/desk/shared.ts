@@ -89,6 +89,10 @@ export function startOfLocalDay(key: string, timeZone: string): Date {
   return new Date(guess.getTime() - offsetMinutes(first, timeZone) * 60_000);
 }
 
+export function routineWeek(week: string, tz: string) {
+  return { from: startOfLocalDay(week, tz).toISOString(), to: startOfLocalDay(addDays(week, 7), tz).toISOString() };
+}
+
 /** Monday of the week that holds `key`. */
 export function mondayOf(key: string): string {
   const d = new Date(`${key}T12:00:00Z`);

@@ -160,7 +160,7 @@ The Sidebar shows the last message, its time, the unread count, and an open Appr
 - **Unread:** Messages of Bots after the read position, up to 100. Messages of the User and system lines do not count. A Bot reply without visible text or card does not count.
 - **Channel:** One summary for the posts of all Threads. An open Channel is read, also when its Threads are closed.
 - **Conversations from before this version:** All messages that exist at the first start of the DO are read. The first request of the list calls each owner one time, because `read_at` is null. An empty conversation has `read_at` 0.
-- **Privacy:** The text is User content. Before the write, `UserHub` removes the Vault values, and the owner removes texts that look like Secrets. If `UserHub` does not answer, the owner writes nothing and tries again. The text is never in a log, an event, or an error. `duckbot.conversation-updated` has only the kind, the id, and `read`.
+- **Privacy:** The text is User content. Before the write, `UserHub` removes the Vault values, and the owner removes texts that look like Secrets. If `UserHub` does not answer, the owner writes nothing and tries again. The text must never enter logs or errors. After the D1 write, `duckbot.conversation-updated` can send the redacted Bot summary to the open chat.
 - **`New since you left`:** The divider still uses the time on the device (`duckbot.seen.<user>.<bot>`). `readAt` of `GET /api/conversations` can replace it. The page must read `readAt` before it moves the read position.
 
 ## Group and Channel Deletion
