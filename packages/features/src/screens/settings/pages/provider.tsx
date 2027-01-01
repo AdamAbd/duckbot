@@ -58,6 +58,8 @@ import {
   ChevronDown,
   ChevronUp,
   Ellipsis,
+  Globe,
+  Plus,
   Image,
   KeyRound,
   ListChecks,
@@ -347,7 +349,11 @@ export function ProviderPage({
       {filtered ? null : (
         <DetailHeader
           layout={web ? "row" : "stacked"}
-          media={<LogoTile app={VENDOR_LOGOS[entry.vendor] ?? null} name={entry.label} size={web ? 60 : 56} />}
+          media={
+            <LogoTile app={VENDOR_LOGOS[entry.vendor] ?? null} name={entry.label} size={web ? 60 : 56}>
+              {!web && custom ? <Icon as={Globe} className="size-7" /> : null}
+            </LogoTile>
+          }
           title={entry.label}
           description={!web && custom ? "Your own provider" : summary}
           action={
@@ -408,7 +414,7 @@ export function ProviderPage({
           items={[
             {
               id: "address",
-              media: <Icon as={Server} className="size-4" />,
+              media: <Icon as={web ? Server : Globe} className="size-4" />,
               title: "Address",
               description: custom.baseUrl?.replace(/^https:\/\//, ""),
               actions: (
@@ -474,7 +480,22 @@ export function ProviderPage({
             Models
           </Text>
         ) : (
-          <SectionHeader title="Models" />
+          <SectionHeader
+            title="Models"
+            action={
+              !web && custom ? (
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  className="rounded-full"
+                  aria-label="Add a model"
+                  onClick={() => onAddModel(true)}
+                >
+                  <Icon as={Plus} />
+                </Button>
+              ) : undefined
+            }
+          />
         )}
         <Box className="flex flex-row items-center gap-3">
           <Tabs
