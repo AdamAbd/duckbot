@@ -115,18 +115,36 @@ async function groupRow(userId: string, groupId: string) {
   return row;
 }
 
-async function toGroupView(row: typeof schema.groups.$inferSelect): Promise<GroupView> {
+async function groupMembers(userId: string, id?: string) {
   const members = await db
-    .select({ bot: schema.bots })
+    .select({ id: schema.groupMembers.groupId, bot: schema.bots })
     .from(schema.groupMembers)
+    .innerJoin(schema.groups, eq(schema.groupMembers.groupId, schema.groups.id))
     .innerJoin(schema.bots, eq(schema.groupMembers.botId, schema.bots.id))
-    .where(and(eq(schema.groupMembers.groupId, row.id), isNull(schema.bots.deletingAt)))
+    .where(
+      and(
+        eq(schema.groups.userId, userId),
+        eq(schema.bots.userId, userId),
+        id ? eq(schema.groupMembers.groupId, id) : undefined,
+        isNull(schema.bots.deletingAt),
+      ),
+    )
     .orderBy(asc(schema.bots.createdAt))
     .all();
+  const byId = new Map<string, MemberBot[]>();
+  for (const { id, bot } of members) {
+    const list = byId.get(id) ?? [];
+    list.push(memberOf(bot));
+    byId.set(id, list);
+  }
+  return byId;
+}
+
+function toGroupView(row: typeof schema.groups.$inferSelect, members: MemberBot[]): GroupView {
   return {
     id: row.id,
     name: row.name,
-    members: members.map((m) => memberOf(m.bot)),
+    members,
     leadBotId: row.leadBotId,
     responderMode: row.responderMode,
     roundLimit: row.roundLimit,
@@ -136,7 +154,8 @@ async function toGroupView(row: typeof schema.groups.$inferSelect): Promise<Grou
 }
 
 export async function findGroup(userId: string, groupId: string): Promise<GroupView> {
-  return toGroupView(await groupRow(userId, groupId));
+  const row = await groupRow(userId, groupId);
+  return toGroupView(row, (await groupMembers(userId, row.id)).get(row.id) ?? []);
 }
 
 /** After a deletion that failed at its last step, the Group opens empty and archived: its menu has `Delete`. */
@@ -162,7 +181,8 @@ export async function listGroups(userId: string): Promise<GroupView[]> {
     .where(eq(schema.groups.userId, userId))
     .orderBy(asc(schema.groups.createdAt))
     .all();
-  return Promise.all(rows.map((r) => toGroupView(r)));
+  const members = await groupMembers(userId);
+  return rows.map((row) => toGroupView(row, members.get(row.id) ?? []));
 }
 
 function pickLead(members: BotRow[], lead: string | undefined): string {
@@ -274,30 +294,53 @@ async function channelRow(userId: string, slug: string) {
   return row;
 }
 
-async function toChannelView(row: typeof schema.channels.$inferSelect): Promise<ChannelView> {
+async function channelMembers(userId: string, id?: string) {
   const members = await db
-    .select({ bot: schema.bots, subscriptions: schema.channelMembers.subscriptions })
+    .select({
+      id: schema.channelMembers.channelId,
+      bot: schema.bots,
+      subscriptions: schema.channelMembers.subscriptions,
+    })
     .from(schema.channelMembers)
+    .innerJoin(schema.channels, eq(schema.channelMembers.channelId, schema.channels.id))
     .innerJoin(schema.bots, eq(schema.channelMembers.botId, schema.bots.id))
-    .where(and(eq(schema.channelMembers.channelId, row.id), isNull(schema.bots.deletingAt)))
+    .where(
+      and(
+        eq(schema.channels.userId, userId),
+        eq(schema.bots.userId, userId),
+        id ? eq(schema.channelMembers.channelId, id) : undefined,
+        isNull(schema.bots.deletingAt),
+      ),
+    )
     .orderBy(asc(schema.bots.createdAt))
     .all();
+  const byId = new Map<string, ChannelMember[]>();
+  for (const { id, bot, subscriptions } of members) {
+    const list = byId.get(id) ?? [];
+    list.push({
+      ...memberOf(bot),
+      subscriptions: (Array.isArray(subscriptions) ? subscriptions : []) as ChannelTriggerKind[],
+    });
+    byId.set(id, list);
+  }
+  return byId;
+}
+
+function toChannelView(row: typeof schema.channels.$inferSelect, members: ChannelMember[]): ChannelView {
   return {
     id: row.id,
     slug: row.slug,
     name: row.name,
     description: row.description,
-    members: members.map((m): ChannelMember => ({
-      ...memberOf(m.bot),
-      subscriptions: (Array.isArray(m.subscriptions) ? m.subscriptions : []) as ChannelTriggerKind[],
-    })),
+    members,
     archived: row.archivedAt !== null,
     createdAt: row.createdAt.toISOString(),
   };
 }
 
 export async function findChannel(userId: string, slug: string): Promise<ChannelView> {
-  return toChannelView(await channelRow(userId, slug));
+  const row = await channelRow(userId, slug);
+  return toChannelView(row, (await channelMembers(userId, row.id)).get(row.id) ?? []);
 }
 
 /** As `groupState`. */
@@ -314,7 +357,8 @@ export async function listChannels(userId: string): Promise<ChannelView[]> {
     .where(eq(schema.channels.userId, userId))
     .orderBy(asc(schema.channels.createdAt))
     .all();
-  return Promise.all(rows.map((r) => toChannelView(r)));
+  const members = await channelMembers(userId);
+  return rows.map((row) => toChannelView(row, members.get(row.id) ?? []));
 }
 
 /**
@@ -375,7 +419,7 @@ export async function updateChannel(userId: string, slug: string, input: UpdateC
   const newName = input.name === undefined ? undefined : await uniqueChannelSlug(userId, input.name, row.id);
   if (input.bots) {
     const members = orderMembers(await botsBySlugs(userId, input.bots));
-    const before = await toChannelView(row);
+    const before = toChannelView(row, (await channelMembers(userId, row.id)).get(row.id) ?? []);
     await db.delete(schema.channelMembers).where(eq(schema.channelMembers.channelId, row.id)).run();
     await db
       .insert(schema.channelMembers)
