@@ -232,6 +232,8 @@ export function useMe(fresh = false) {
     queryKey: queryKeys.me,
     queryFn: () => api.me(),
     staleTime: 5 * 60_000,
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
     ...(fresh ? { refetchOnMount: "always" as const } : {}),
     retry: false,
     // Without a network, the start fails at once and does not load forever.

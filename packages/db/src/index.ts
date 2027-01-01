@@ -10,6 +10,6 @@ export { migrateDurableObject, type DoMigration, type DoSqlStorage } from "./do-
 
 /** Read in the same synchronous operation as the messages or the connection greeting. */
 export function readChatPosition(storage: Pick<import("./do-migrate").DoSqlStorage, "sql">): number {
-  const row = storage.sql.exec("SELECT position FROM chat_position").toArray()[0] as { position: number };
-  return row.position;
+  const row = storage.sql.exec("SELECT position FROM chat_position").toArray()[0] as { position: number } | undefined;
+  return row?.position ?? 0;
 }
