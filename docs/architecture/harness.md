@@ -509,6 +509,16 @@ This improves on `twibbot/app`, which only kept append-only `memory_revisions` w
 
 ## 4. Proactivity
 
+### Background retries
+
+Computer removal saves the next alarm before it removes access. It first waits 15 seconds.
+A failed Desk update for an Approval or a failed Secret answer first waits 30 seconds.
+Each failure doubles the delay and adds a small random delay. The maximum is one hour.
+The job keeps the attempt count and first failure time in Durable Object storage.
+After 24 hours, the next failure writes one error without the payload.
+Computer removal continues each hour until it succeeds. The other jobs stop when the item no longer needs an update.
+
+
 | Trigger Type | Definition | Default Limits |
 |---|---|---|
 | **Routine** | Schedule expression plus IANA timezone (defaults to User timezone; overridable per Routine) | Minimum hourly cadence, maximum 20 Routines per Bot |
@@ -708,7 +718,7 @@ Users manage notifications in Settings -> `Notifications`. This tab is in the `Y
 - **TanStack AI interrupt narrowing:** Use `useChat` (`threadId` required) with `interrupts` and `resolveInterrupts`, and call per-item `resolveInterrupt(approved, { editedArgs? })`. Server-only tools without `approvalSchema` emit `kind: 'server-tool-approval'`. Server tools with `approvalSchema` emit `kind: 'generic'`. Client-registered tools emit `kind: 'tool-approval'`. Model-generated Generative UI events count as ordinary User input and must pass server Zod validation.
 - **When the User is online:** Approval appears as an inline chat card. Approving authorizes exactly one call with the exact same inputs. When the inline Approval card is out of view, a docked Approval card shows above the Composer.
 - **During a background Run:** Approval enters Desk (`Needs you`) and sends a push notification. The Bot can continue other work while the Run stays in `waiting` state until resolved.
-- **Desk copy:** `ApprovalDesk` (`permissions/approval-desk.ts`) copies the saved status of each Approval to Desk. It never decides. If Desk does not answer, chat continues and an alarm tries again after 30 seconds. The store keeps the last status that Desk got, so the next start of the Bot finishes a copy that a restart stopped.
+- **Desk copy:** `ApprovalDesk` (`permissions/approval-desk.ts`) copies the saved status of each Approval to Desk. It never decides. If Desk does not answer, chat continues and an alarm uses the background retry delays. The store keeps the last status that Desk got, so the next start of the Bot finishes a copy that a restart stopped.
   - An Approval from chat sends no push while a Surface has the chat of this Bot open. On web and Desktop, a hidden tab or window still counts as open. A phone has no open chat when the app is in the background or the phone is locked. An Approval from background work always sends one.
   - A Bot or Channel chat counts as open only with an open socket and a connection or ping in the last 150 seconds.
     The server saves the connection time in the socket attachment. A closing socket stops counting immediately.
@@ -777,7 +787,7 @@ See [ADR 0008](../adr/0008-vault-secrets-never-in-context.md) for full details.
 - Vault supports two backends. Built-in Vault encrypts BYOK Keys in `UserHub` DO with a master key in Cloudflare Secrets Store. User-owned Infisical uses REST v4 plus Agent Vault proxy with per-Run session tokens. Keep HTTP session logs enabled because they record metadata only. Never route Database or SSH through Agent Vault.
 - If a Bot needs a missing Secret, it sends a host-plus-header bound masked `request_secret` card. The User writes the Secret directly into Vault without sending it through chat. The name, the host, and the status on the card come only from the server record. Model text cannot change them.
 - `Not now` cancels the request in chat and on Desk. The card then shows `Not added`. `UserHub` handles one answer at a time for each card, so the first answer wins. A later answer from another Surface shows the first result. An open chat updates through its socket. An open Desk looks for the answer each 10 seconds.
-- After `Save` or `Not now`, `UserHub` tells the Bot the name and the status, never the value. If the Bot does not answer, an alarm tries again after 30 seconds. After a restart, `UserHub` sends each answer that did not arrive. The harness changes the stored tool result to `saved` or `not_added`. A chat Bot then starts one new turn: it continues with the Secret or without it. A repeated report starts nothing. If a turn already works in the thread, that turn reads the result. This is also true for a background Run that still works. A background Run that ended starts nothing, because a second Run could repeat its completed actions. A paused Bot and a turn that the User stopped also start nothing: the next turn reads the stored result. The system prompt of each Routine, Trigger, and Heartbeat Run gives the names that the User did not add, so the Bot does not ask again.
+- After `Save` or `Not now`, `UserHub` tells the Bot the name and the status, never the value. If the Bot does not answer, an alarm uses the background retry delays. After a restart, `UserHub` sends each answer that did not arrive. The harness changes the stored tool result to `saved` or `not_added`. A chat Bot then starts one new turn: it continues with the Secret or without it. A repeated report starts nothing. If a turn already works in the thread, that turn reads the result. This is also true for a background Run that still works. A background Run that ended starts nothing, because a second Run could repeat its completed actions. A paused Bot and a turn that the User stopped also start nothing: the next turn reads the stored result. The system prompt of each Routine, Trigger, and Heartbeat Run gives the names that the User did not add, so the Bot does not ask again.
 - In a Group and a Channel, the card shows below the message of the Bot when its Run ends or waits for an Approval. The message has only the id of the request. The card and Desk read the same record in `UserHub`, and look for an answer each 10 seconds. The Run does not wait for the answer, and the answer starts no second Run. The next reply of this Bot there reads the stored result.
 - Workers AI needs a Cloudflare account ID and an API token. During onboarding, one card on `A3` asks for both, in chat. `UserHub` checks both values before it saves them. Built-in Vault saves both or none. With Infisical, the token goes there first. If Infisical refuses it, `UserHub` saves nothing. The token goes to Vault. The account ID goes to the settings of the provider. If one value has a wrong format, the other value stays in its field. If the save fails, the account ID stays, and the User pastes the token again.
 - `Not now` during onboarding goes back one step: from `A3` to `A2`, and from `A5` to the chips of `A4`.

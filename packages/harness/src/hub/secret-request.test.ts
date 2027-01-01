@@ -312,12 +312,34 @@ describe("Not now", () => {
     },
   );
 
+  it("keeps the one old Secret alarm during recovery", async () => {
+    const w = world();
+    const request = await asked(w);
+    w.link.down = true;
+    const schedule = vi.spyOn(w.hub, "schedule").mockImplementationOnce(() => new Promise<never>(() => {}));
+    void w.hub.cancelSecretRequest(request.id);
+    await vi.waitFor(() => expect(schedule).toHaveBeenCalledTimes(1));
+    const alarm = { id: "old", callback: "retrySecretAnswer", payload: { requestId: request.id } };
+    Object.assign(w.hub, { listSchedules: async () => [alarm] });
+    w.hub.onStart();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(schedule).toHaveBeenCalledTimes(1);
+    w.link.down = false;
+    await w.hub.retrySecretAnswer(alarm.payload);
+    await vi.waitFor(() => expect(w.turns()).toHaveLength(2));
+    await w.idle();
+  });
+
   it("tries again later when the Bot does not answer", async () => {
     const w = world();
     const request = await asked(w);
     w.link.down = true;
     expect(await w.hub.cancelSecretRequest(request.id)).toMatchObject({ status: "cancelled" });
     expect(w.hub.alarms).toEqual([{ callback: "retrySecretAnswer", payload: { requestId: request.id } }]);
+    const retry = vi.spyOn(w.hub, "schedule");
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    await w.hub.retrySecretAnswer({ requestId: request.id });
+    expect(retry).toHaveBeenCalledWith(60, "retrySecretAnswer", { requestId: request.id });
     w.link.down = false;
     await w.hub.retrySecretAnswer({ requestId: request.id });
     await w.hub.retrySecretAnswer({ requestId: request.id });

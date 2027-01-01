@@ -1,3 +1,4 @@
+import { BackgroundRetry } from "../background-retry";
 import { failedExample, testExample, type Example } from "../hub/catalog-test";
 import { failEvent, guardEvents } from "../observability/events";
 import { measureService } from "../observability/health";
@@ -341,8 +342,6 @@ const DELETION_KEY = "deletion";
 const ACCOUNT_STOPPED_KEY = "account-stopped";
 /** The last deletion that the User ended with `Keep account`, and when this Bot continued. */
 const ACCOUNT_KEPT_KEY = "account-kept";
-/** Wait before Desk gets the state of an Approval again. */
-const APPROVAL_DESK_RETRY_SECONDS = 30;
 /** Set after the one-time repair of Approvals that expired without their side effects (#111). */
 const EXPIRY_REPAIRED_KEY = "approval-expiry-repaired";
 /** Wait before a failed expiry is tried again. */
@@ -456,7 +455,14 @@ export class BotAgent extends Agent<HarnessEnv> {
       void this.finishExpired().catch((error: unknown) =>
         logEvent("warn", "approval.expiry_failed", { botId: this.ids.botId, ...errorFields(error) }),
       );
-      for (const id of this.approvals().notOnDesk()) void this.syncDesk(id);
+      const pending = this.approvals().notOnDesk();
+      if (pending.length)
+        void this.listSchedules()
+          .then(async (alarms) => {
+            for (const id of pending)
+              if (!(await this.deskRetry(id).recover(alarms, "approvalId", id))) void this.syncDesk(id);
+          })
+          .catch(() => logEvent("warn", "desk.approval_retry_failed"));
     }
   }
 
@@ -3243,21 +3249,38 @@ export class BotAgent extends Agent<HarnessEnv> {
     return hasLiveChat(this.ctx, this.getConnections());
   }
 
+  private deskRetry(id: string) {
+    return new BackgroundRetry(this.ctx.storage, "syncApprovalOnDesk", id, (alarm) => this.cancelSchedule(alarm));
+  }
+
   /** Never throws. Not awaited before the Run continues or closes: chat works when Desk is slow. */
-  private syncDesk(approvalId: string): Promise<void> {
+  private syncDesk(approvalId: string, alarm = false): Promise<void> {
     const desk = new ApprovalDesk({
       botId: this.ids.botId,
       store: () => this.approvals(),
       hub: () => this.hub(),
       chatOpen: () => this.chatOpen(),
-      retry: (id) => this.schedule(APPROVAL_DESK_RETRY_SECONDS, "syncApprovalOnDesk", { approvalId: id }),
     });
-    return this.track(this.keepAliveWhile(() => desk.sync(approvalId)));
+    const retry = this.deskRetry(approvalId);
+    return this.track(
+      this.keepAliveWhile(async () => {
+        try {
+          await desk.sync(approvalId);
+        } catch {
+          if (alarm || !retry.pending) {
+            await retry.next((seconds) => this.schedule(seconds, "syncApprovalOnDesk", { approvalId }));
+            retry.failed();
+          }
+          return;
+        }
+        await retry.finish();
+      }).catch(() => logEvent("warn", "desk.approval_retry_failed")),
+    );
   }
 
   /** Alarm after Desk did not answer. Never rename: stored alarms use this name. */
   async syncApprovalOnDesk(payload: { approvalId: string }): Promise<void> {
-    if (!this.deletion) await this.syncDesk(payload.approvalId);
+    if (!this.deletion) await this.syncDesk(payload.approvalId, true);
   }
 
   private handle(): BotHandle {

@@ -1,3 +1,4 @@
+import { BackgroundRetry } from "../background-retry";
 import { failEvent, guardEvents } from "../observability/events";
 import { measureService } from "../observability/health";
 import { blocksComputerRun, screenStep, type ScreenState } from "../computer/screen";
@@ -471,7 +472,14 @@ export class UserHub extends Agent<HarnessEnv> {
       .recover()
       .catch((error: unknown) => logEvent("warn", "account.stop_recover_failed", errorFields(error)));
     // A restart can come after an answer is saved, and before the Bot gets it.
-    for (const id of this.untoldAnswers()) void this.tellBot(id);
+    const pending = this.untoldAnswers();
+    if (pending.length)
+      void this.listSchedules()
+        .then(async (alarms) => {
+          for (const id of pending)
+            if (!(await this.secretRetry(id).recover(alarms, "requestId", id))) void this.tellBot(id);
+        })
+        .catch(() => logEvent("warn", "vault.answer_retry_failed"));
   }
 
   // ------------------------------------------------------- Account picture (M41)
@@ -498,19 +506,25 @@ export class UserHub extends Agent<HarnessEnv> {
       .bind(this.userId, account, computerId)
       .first();
     if (!owned) return false;
-    await this.attemptComputerRemoval({ account, computerId }, "request");
+    await this.oneAtATime("remove:" + computerId, () =>
+      this.attemptComputerRemoval({ account, computerId }, "request"),
+    );
     return true;
   }
 
   /** Never rename. Stored alarms use this name. */
   async continueComputerRemoval(job: ComputerRemoval): Promise<void> {
-    await this.attemptComputerRemoval(job, "alarm");
+    await this.oneAtATime("remove:" + job.computerId, () => this.attemptComputerRemoval(job, "alarm"));
   }
 
   private async attemptComputerRemoval(job: ComputerRemoval, source: "request" | "alarm"): Promise<void> {
     const { env, userId, stub } = this;
     // Save the next attempt before unlinking. After this point an SDK retry would create a second alarm.
-    const retry = await this.schedule(15, "continueComputerRemoval", job);
+    const retry = new BackgroundRetry(this.ctx.storage, "continueComputerRemoval", job.computerId, (id) =>
+      this.cancelSchedule(id),
+    );
+    if (source === "request" && retry.pending) await retry.finish();
+    await retry.next((seconds) => this.schedule(seconds, "continueComputerRemoval", job));
     let unlinked = false;
     try {
       // A retry can find a new link. Only the original ID can lose access or have its Runs stopped.
@@ -525,10 +539,10 @@ export class UserHub extends Agent<HarnessEnv> {
           await bot.removeComputer(job.computerId);
         }),
       );
-      await this.cancelSchedule(retry.id);
+      await retry.finish();
     } catch (error) {
+      retry.failed();
       if (source === "request" && !unlinked) throw error;
-      logEvent("warn", "computer.removal_pending", { userId, ...errorFields(error) });
     }
   }
 
@@ -1659,28 +1673,31 @@ export class UserHub extends Agent<HarnessEnv> {
     return this.getSetting<string[]>(UNTOLD_ANSWERS_KEY) ?? [];
   }
 
-  /** Never throws: the answer is saved. An alarm tries again when the Bot does not answer. */
-  private async tellBot(requestId: string): Promise<void> {
-    try {
-      await this.retrySecretAnswer({ requestId });
-    } catch (error) {
-      logEvent("warn", "vault.answer_report_failed", { userId: this.userId, ...errorFields(error) });
-      await this.schedule(30, "retrySecretAnswer", { requestId }).catch((e: unknown) =>
-        logEvent("error", "vault.answer_retry_failed", { userId: this.userId, ...errorFields(e) }),
-      );
-    }
+  private secretRetry(id: string) {
+    return new BackgroundRetry(this.ctx.storage, "retrySecretAnswer", id, (alarm) => this.cancelSchedule(alarm));
   }
 
-  /** Scheduled when the Bot did not get an answer. Never rename: stored alarms use this name. */
-  async retrySecretAnswer(payload: { requestId: string }): Promise<void> {
-    const request = await this.getSecretRequest(payload.requestId);
-    if (request?.status === "pending") return;
-    // No request: its Bot is deleted.
-    if (request) await this.reportSecretAnswer(request, request.status);
+  private async tellBot(requestId: string): Promise<void> {
+    await this.retrySecretAnswer({ requestId }).catch(() => logEvent("error", "vault.answer_retry_failed"));
+  }
+
+  /** Never rename. A stored alarm only reports the saved answer. */
+  async retrySecretAnswer({ requestId }: { requestId: string }): Promise<void> {
+    const retry = this.secretRetry(requestId);
+    if (!this.untoldAnswers().includes(requestId)) return;
+    try {
+      const request = await this.getSecretRequest(requestId);
+      if (request && request.status !== "pending") await this.reportSecretAnswer(request, request.status);
+    } catch {
+      await retry.next((seconds) => this.schedule(seconds, "retrySecretAnswer", { requestId }));
+      retry.failed();
+      return;
+    }
     this.putSetting(
       UNTOLD_ANSWERS_KEY,
-      this.untoldAnswers().filter((id) => id !== payload.requestId),
+      this.untoldAnswers().filter((id) => id !== requestId),
     );
+    await retry.finish();
   }
 
   /**
