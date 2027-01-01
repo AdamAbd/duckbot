@@ -36,8 +36,8 @@ export function ListRow({
         </ItemMedia>
       ) : null}
       <ItemContent className={cn("gap-0", cut && "min-w-0")}>
-        <ItemTitle className={cut ? "max-w-full" : undefined}>{loading ? loadingLabel : title}</ItemTitle>
-        {description ? <ItemDescription>{description}</ItemDescription> : null}
+        <ItemTitle className={cn("leading-5", cut && "max-w-full")}>{loading ? loadingLabel : title}</ItemTitle>
+        {description ? <ItemDescription className="leading-5">{description}</ItemDescription> : null}
       </ItemContent>
       {value || actions || chevron ? (
         <ItemActions className="max-w-full">

@@ -115,7 +115,7 @@ The paths come from the [provider pages of AI Gateway](https://developers.cloudf
 | [OpenRouter](https://developers.cloudflare.com/ai-gateway/usage/providers/openrouter/) | `/openrouter/chat/completions` | Pictures and decisions. The page has only chat |
 | [ElevenLabs](https://developers.cloudflare.com/ai-gateway/usage/providers/elevenlabs/) | `/elevenlabs/v1/text-to-speech` | None |
 | [Workers AI](https://developers.cloudflare.com/ai-gateway/usage/providers/workersai/) | Not used | Chat, Image, Speech, and Transcription. The BYOK Key and the account ID belong to the User |
-| Vercel AI Gateway | None | Chat |
+| Vercel AI Gateway | None | Chat and Image use version 1. Speech and Transcription use version 4. |
 | OpenAI-compatible | Only as a [custom provider](https://developers.cloudflare.com/ai-gateway/configuration/custom-providers/) that the owner of the gateway makes for each address | Chat |
 
 - An OpenAI-compatible provider without an address now gives an error. Before, its key went to OpenAI through the gateway.

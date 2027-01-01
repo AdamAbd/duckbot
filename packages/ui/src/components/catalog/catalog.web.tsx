@@ -314,5 +314,5 @@ export function CatalogCard({
 
 /** Picture cards share the width on desktop. A narrow window scrolls the cards sideways. */
 export function CatalogStrip({ children }: Pick<CatalogProps, "children">) {
-  return <div className="flex gap-3 overflow-x-auto pb-0.5 [scrollbar-width:none] md:overflow-visible">{children}</div>;
+  return <div className="flex gap-3 overflow-x-auto [scrollbar-width:none] md:overflow-visible">{children}</div>;
 }

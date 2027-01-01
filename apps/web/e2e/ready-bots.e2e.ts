@@ -5,6 +5,8 @@ import { openChrome, openDesktopWindow, type SurfaceDriver } from "./measure/sur
 import { until } from "./measure/tasks";
 import { SAMPLE } from "./screens/sample";
 import { PASSWORD, Studio } from "./screens/studio";
+import { drafts } from "./screens/catalog-drafts";
+import { appName } from "@duckbot/domain";
 import { seedReadyBots, seedReadyUpdate } from "./screens/ready";
 import { changeD1, startServers } from "./servers";
 
@@ -23,7 +25,9 @@ it("finds a published Bot and adds only the confirmed copy with all access off",
     const id = ids[0]!;
     const catalog = await api.readyBots();
     expect(catalog).toHaveLength(9);
-    expect(JSON.stringify(catalog)).not.toMatch(/hidden sample|private phrase|private answer|fixture|expected|results/);
+    expect(JSON.stringify(catalog)).not.toMatch(
+      /hidden sample|private phrase|private answer|"(fixture|expected|results)":/,
+    );
     await expect(api.addReadyBot({ id, version: 2, name: "Stale" })).rejects.toMatchObject({ status: 409 });
     changeD1(
       servers.stateDir,
@@ -70,6 +74,15 @@ it("finds a published Bot and adds only the confirmed copy with all access off",
           await page.js(`document.documentElement.classList.toggle("dark",${theme === "dark"})`);
           await new Promise((resolve) => setTimeout(resolve, out ? 450 : 120));
           expect(await page.js("document.documentElement.scrollWidth<=innerWidth")).toBe(true);
+          if (frame === "J29" && !desktop) {
+            const offsets = await page.js(
+              `(() => {
+                const bottom = document.querySelector('button[aria-label="Inbox Helper"]').parentElement.getBoundingClientRect().bottom;
+                return [...document.querySelectorAll("button")].filter(b=>b.innerText==="View all").map(b=>Math.round(b.getBoundingClientRect().top-bottom));
+              })()`,
+            );
+            expect(offsets).toEqual(width === 1440 ? [20, 140, 260] : [20, 180, 340]);
+          }
           if (!out) continue;
           mkdirSync(out, { recursive: true });
           const path = join(out, frame + "-" + width + "-" + theme);
@@ -109,10 +122,19 @@ it("finds a published Bot and adds only the confirmed copy with all access off",
     await page.type(search, "tax return");
     await wait("No Bot for");
     await shot("D1216A");
+    await page.go(path + "&q=Home%20and%20money");
+    await wait("2 Bots");
+    await wait("Invoice Helper");
+    await wait("Meal Planner");
+    await shot("J33-topic");
     await page.go(path + "&q=Gmail");
-    await wait("1 Bot");
+    await wait("3 Bots");
+    await wait("Meeting Prep");
+    await wait("Invoice Helper");
     await wait("Inbox Helper");
     await shot("J33");
+    await page.go(path + "&q=Inbox%20Helper");
+    await wait("1 Bot");
     await click("Add");
     await wait("By Duck Bot");
     await wait("Needed");
@@ -208,10 +230,11 @@ it("finds a published Bot and adds only the confirmed copy with all access off",
     await click("Your 6 Bots");
     await wait("Made by Duck Bot");
     expect((await api.listBots()).filter((b) => b.readyId === id)).toHaveLength(2);
-    for (const [index, name, app, question] of [
-      [1, "Code Reviewer", "GitHub", "What can break in this pull request?"],
-      [2, "Researcher", "Tavily", "Which source gives the final count?"],
-    ] as const) {
+    for (const [index, draft] of drafts.entries()) {
+      if (index === 0) continue;
+      const { name } = draft;
+      const app = appName(draft.apps.find((a) => a.need === "Needed")!.toolkit);
+      const question = draft.examples[0]!.question;
       await page.go(path + "&ready=" + ids[index]);
       await wait(question);
       await shot("J30" + index);

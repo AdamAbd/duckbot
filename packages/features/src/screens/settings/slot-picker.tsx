@@ -366,7 +366,10 @@ export function SlotPicker({
                   className={`${line} data-pressed:bg-track ${phone ? "pr-12" : "pr-10"}`}
                 >
                   <Logo app={MODEL_LOGOS[v.vendor] ?? null} name={v.label} />
-                  <Text as="span" className="min-w-0 flex-1 truncate text-left text-sm font-medium">
+                  <Text
+                    as="span"
+                    className={`min-w-0 flex-1 truncate text-left text-sm ${advanced && selected !== key ? "font-normal" : "font-medium"}`}
+                  >
                     {modelLabel(ref.model)}
                   </Text>
                   {note ? (

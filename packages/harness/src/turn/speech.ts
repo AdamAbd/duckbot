@@ -66,11 +66,10 @@ class ElevenLabsAdapter extends BaseTTSAdapter {
 /** The endpoint of AI Gateway for ElevenLabs has no version. */
 const elevenLabsBase = ({ baseURL }: Pick<ModelEndpoint, "baseURL">) => baseURL.replace(/\/v1$/, "");
 
-/** Aura-2 EN returns MPEG bytes. A JSON error must never go to the player. */
+/** Workers AI sends MPEG bytes. Vercel wraps the MP3 in JSON. */
 class AuraSpeech extends BaseTTSAdapter {
-  readonly name = "workers-ai";
-
   constructor(
+    readonly name: "workers-ai" | "vercel-ai-gateway",
     private readonly endpoint: Endpoint,
     private readonly access: Access,
   ) {
@@ -78,23 +77,32 @@ class AuraSpeech extends BaseTTSAdapter {
   }
 
   async generateSpeech({ model, text, voice, abortSignal }: TTSOptions): Promise<TTSResult> {
+    const vercel = this.name === "vercel-ai-gateway";
     const res = await this.access.fetch(this.endpoint.baseURL, {
       method: "POST",
       redirect: "manual",
       headers: {
+        ...this.endpoint.headers,
         authorization: `Bearer ${this.access.apiKey}`,
         "content-type": "application/json",
-        accept: SPEECH_MIME,
+        accept: vercel ? "application/json" : SPEECH_MIME,
       },
-      body: JSON.stringify({ text, speaker: voice, encoding: "mp3" }),
+      body: JSON.stringify(
+        vercel ? { text, voice, language: "en", outputFormat: "mp3" } : { text, speaker: voice, encoding: "mp3" },
+      ),
       ...(abortSignal ? { signal: abortSignal } : {}),
     });
-    if (!res.ok || !/^(audio\/(mpeg|mp3)|application\/octet-stream)(;|$)/i.test(res.headers.get("content-type") ?? ""))
+    if (
+      !res.ok ||
+      (!vercel && !/^(audio\/(mpeg|mp3)|application\/octet-stream)(;|$)/i.test(res.headers.get("content-type") ?? ""))
+    )
       throw new Error(`Speech request failed: ${res.status}`);
     return {
       id: this.generateId(),
       model,
-      audio: Buffer.from(await res.arrayBuffer()).toString("base64"),
+      audio: vercel
+        ? z.object({ audio: z.base64() }).parse(await res.json()).audio
+        : Buffer.from(await res.arrayBuffer()).toString("base64"),
       format: "mp3",
       contentType: SPEECH_MIME,
     };
@@ -102,7 +110,8 @@ class AuraSpeech extends BaseTTSAdapter {
 }
 
 function speechAdapter(ref: ModelRef, endpoint: Endpoint, access: Access): AnyTTSAdapter {
-  if (ref.vendor === "workers-ai") return new AuraSpeech(endpoint, access);
+  if (ref.vendor === "workers-ai" || ref.vendor === "vercel-ai-gateway")
+    return new AuraSpeech(ref.vendor, endpoint, access);
   if (ref.vendor === "elevenlabs") return new ElevenLabsAdapter(endpoint, access);
   // The User selects a Model that the vendor lists, also one that the adapter does not know yet.
   return createOpenaiSpeech(endpoint.model as Parameters<typeof createOpenaiSpeech>[0], access.apiKey, {

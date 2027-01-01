@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { closeSync, cpSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
@@ -87,18 +88,25 @@ async function waitForStable(
   throw new Error(`Timed out waiting for a stable ${webUrl}`);
 }
 
-/** Reserve an ephemeral local port from the OS so parallel suites never collide. */
+/**
+ * Choose a free port below the range that Linux and macOS give to outgoing connections. A port from that
+ * range can go to a browser or a different suite before the server of this suite starts.
+ */
 export async function allocatePort(): Promise<number> {
-  return new Promise<number>((resolve, reject) => {
-    const server = createNetServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address !== null ? address.port : 0;
-      server.close((err) => (err ? reject(err) : resolve(port)));
-    });
-  });
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const port = randomInt(20_000, 32_000);
+    if (await isPortFree(port)) return port;
+  }
+  throw new Error("No free port for the test servers");
 }
+
+const isPortFree = (port: number) =>
+  new Promise<boolean>((resolve) => {
+    const probe = createNetServer()
+      .once("error", () => resolve(false))
+      .once("listening", () => probe.close(() => resolve(true)))
+      .listen(port);
+  });
 
 /** Serve a fetch-style handler over HTTP (the Worker reaches it like a real service). */
 export async function serveHandler(handle: (request: Request) => Promise<Response>, port: number): Promise<Server> {
@@ -133,13 +141,7 @@ export async function serveHandler(handle: (request: Request) => Promise<Respons
 async function portFree(port: number, timeoutMs = 20_000): Promise<void> {
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
-    const free = await new Promise<boolean>((resolve) => {
-      const probe = createNetServer()
-        .once("error", () => resolve(false))
-        .once("listening", () => probe.close(() => resolve(true)))
-        .listen(port);
-    });
-    if (free) return;
+    if (await isPortFree(port)) return;
     await new Promise((r) => setTimeout(r, 500));
   }
   throw new Error(`Port ${port} is still in use`);
