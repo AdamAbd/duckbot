@@ -31,7 +31,10 @@ export const BotUsage = z.object({
 export type BotUsage = z.infer<typeof BotUsage>;
 
 /** Runs of one Bot on one local day, from its saved Runs. A Run counts one time, on the day of its start. */
-export const BotRuns = BotUsage.pick({ botId: true, day: true, runs: true });
+export const BotRuns = BotUsage.pick({ botId: true, day: true, runs: true }).extend({
+  /** Current daily Run Limit. Earlier servers omit it. */
+  runsPerDay: z.number().int().nonnegative().optional(),
+});
 export type BotRuns = z.infer<typeof BotRuns>;
 
 /** The last `count` local days, today last. A day of 23 or 25 hours is also one day. */

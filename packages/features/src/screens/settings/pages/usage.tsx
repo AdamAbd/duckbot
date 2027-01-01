@@ -48,6 +48,19 @@ function totals<K extends string>(entries: ReadonlyArray<readonly [K, number]>):
   return [...sums].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
 }
 
+/** Reads the new day at midnight. The Settings tab and the Usage Ring use it. */
+export function useUsageDay(today: string | undefined, timezone: string, onNewDay: () => unknown) {
+  const visible = usePageVisible();
+  // The open page reads the new days at midnight. A sleeping computer stops the timer, so the page also
+  // looks when it is visible again.
+  useEffect(() => {
+    if (!today || !visible) return;
+    const midnight = startOfLocalDay(addDays(today, 1), timezone).getTime();
+    const timer = setTimeout(onNewDay, Math.max(0, midnight - Date.now()));
+    return () => clearTimeout(timer);
+  }, [today, timezone, visible, onNewDay]);
+}
+
 /** Duck Bot data (ADR 0009): Runs for each day and each Bot, and tokens for each Model vendor. Never money. */
 function BotsTab({
   part,
@@ -63,16 +76,7 @@ function BotsTab({
   const bots = useBots();
   const vendors = useVendors().data;
   const today = part.days.at(-1);
-  const visible = usePageVisible();
-  // The open page reads the new days at midnight. A sleeping computer stops the timer, so the page also
-  // looks when it is visible again.
-  useEffect(() => {
-    if (!today || !visible) return;
-    const midnight = startOfLocalDay(addDays(today, 1), timezone).getTime();
-    const timer = setTimeout(onNewDay, Math.max(0, midnight - Date.now()));
-    return () => clearTimeout(timer);
-  }, [today, timezone, visible, onNewDay]);
-
+  useUsageDay(today, timezone, onNewDay);
   const perDay = new Map(totals(part.runs.map((r) => [r.day, r.runs])));
   const perBot = totals(part.runs.map((r) => [r.botId, r.runs]));
   const perVendor = totals(

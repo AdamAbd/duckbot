@@ -3973,7 +3973,10 @@ export class BotAgent extends Agent<HarnessEnv> {
       const count = counts.get(day);
       if (count !== undefined) counts.set(day, count + 1);
     }
-    return [...counts].flatMap(([day, count]) => (count > 0 ? [{ botId: this.ids.botId, day, runs: count }] : []));
+    const { runsPerDay } = this.settings().runLimit;
+    return [...counts].flatMap(([day, count]) =>
+      count > 0 ? [{ botId: this.ids.botId, day, runs: count, runsPerDay }] : [],
+    );
   }
 
   private tokenUsage(days: ReadonlyArray<string>): BotUsage[] {

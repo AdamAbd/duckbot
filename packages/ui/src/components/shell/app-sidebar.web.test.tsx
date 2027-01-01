@@ -52,7 +52,7 @@ it("has the order of the feature pages, and Tab goes through it", async () => {
     <Shell
       active="chats"
       user={<UserMenu name="Alex Adams" email="a@example.com" initials="AA" />}
-      usage={<UsageRingButton ringLimits={[0.5]} botLines={["1 run today"]} />}
+      usage={<UsageRingButton ringLimits={[0.5]} onClick={vi.fn()} />}
     />,
   );
   const order = [

@@ -83,7 +83,7 @@ const checkedText = (...at: Parameters<typeof checkedTime>) => `Checked ${checke
  * run out, or a new day starts. A sleeping computer stops the timer, so the page also looks when it
  * is visible again.
  */
-function useUsageClock(snapshots: readonly CodingAgentUsageSnapshot[], timeZone: string): number {
+export function useUsageClock(snapshots: readonly CodingAgentUsageSnapshot[], timeZone: string): number {
   const [now, setNow] = useState(() => Date.now());
   const visible = usePageVisible();
   const tomorrow = startOfLocalDay(addDays(dayKey(new Date(now), timeZone), 1), timeZone).getTime();
@@ -179,14 +179,7 @@ export function LimitsTab({
   const place = (names: ReadonlyArray<string | undefined>) =>
     new Set(names).size === 1 && names[0] ? names[0] : "your Desktop";
 
-  const agents = part.snapshots
-    .map((snapshot) => ({ snapshot, limits: limitsOf(snapshot, now) }))
-    .filter((a) => a.limits.length > 0)
-    .sort(
-      (a, b) =>
-        a.snapshot.agent.localeCompare(b.snapshot.agent) || b.snapshot.checkedAt.localeCompare(a.snapshot.checkedAt),
-    );
-
+  const agents = agentLimits(part, now);
   if (agents.length === 0)
     return (
       <InlineEmpty
@@ -255,6 +248,17 @@ export function LimitsTab({
       <WarnMe />
     </Box>
   );
+}
+
+/** The Settings tab and the Usage Ring use the same limits. */
+export function agentLimits(part: UsageView["codingAgents"], now: number) {
+  return part.snapshots
+    .map((snapshot) => ({ snapshot, limits: limitsOf(snapshot, now) }))
+    .filter((a) => a.limits.length > 0)
+    .sort(
+      (a, b) =>
+        a.snapshot.agent.localeCompare(b.snapshot.agent) || b.snapshot.checkedAt.localeCompare(a.snapshot.checkedAt),
+    );
 }
 
 function meterText(name: Limit["name"], state: LimitState, now: number, timezone: string) {

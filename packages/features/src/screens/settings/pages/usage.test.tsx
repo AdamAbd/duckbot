@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { NavigationProvider } from "../../../navigation";
+import { UsageSlot } from "../../../app/app-page";
 import { createApiClient, type ApiClient } from "@duckbot/data";
 import { toast } from "@duckbot/ui";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -439,4 +441,60 @@ it("saves one warning level for each limit, and shows the saved level after a fa
   fireEvent.click(retry);
   await waitFor(() => expect(level("5-hour limit")).toBe("50% left"));
   await waitFor(() => expect(saved).toMatchObject({ fiveHourWarning: 50, weeklyWarning: 10 }));
+});
+
+function showRing(data: ReturnType<typeof view>) {
+  const navigate = vi.fn();
+  const client = fakeClient({
+    me: async () => ({ user: USER, bots: [BOT], hasModelKey: true }),
+    listBots: async () => [BOT, { ...BOT, id: "bot_2", name: "Research Bot" }],
+    getUsage: async (days: number) => (days === 1 ? data : null),
+  });
+  render(
+    <Providers client={client}>
+      <Signed>
+        <NavigationProvider value={{ pathname: "/desk", search: {}, hash: "", navigate, back: vi.fn() }}>
+          <UsageSlot />
+        </NavigationProvider>
+      </Signed>
+    </Providers>,
+  );
+  return navigate;
+}
+
+const arcs = (trigger: HTMLElement) =>
+  [...trigger.querySelectorAll('[data-slot="usage-ring-fill"]')].map((arc) =>
+    Number(arc.getAttribute("stroke-dasharray")?.split(" ")[0]),
+  );
+
+it("opens Settings > Usage from the ring, and shows the least remaining Desktop limit first", async () => {
+  clock();
+  const navigate = showRing(view([{ five: [33, NOW + HOUR], week: [100, NOW + DAY] }]));
+  const trigger = await screen.findByRole("button", { name: "Usage" });
+  await waitFor(() => expect(arcs(trigger)).toHaveLength(2));
+  expect(arcs(trigger)[0]).toBe(0);
+  expect(arcs(trigger)[1]).toBeGreaterThan(0);
+  // After the reset the old percent does not count.
+  await pass(HOUR);
+  expect(arcs(trigger)).toEqual([0]);
+  fireEvent.click(trigger);
+  expect(navigate).toHaveBeenCalledWith({ pathname: "/desk", search: { settings: "usage" } }, undefined);
+});
+
+it("uses the configured Run Limit when no Desktop reports limits", async () => {
+  clock();
+  const data = view([]);
+  Object.assign(data.bots.runs[0]!, { runsPerDay: 12 });
+  showRing(data);
+  const trigger = await screen.findByRole("button", { name: "Usage" });
+  await waitFor(() => expect(arcs(trigger)[0]).toBeCloseTo(42.41, 2));
+});
+
+it("shows a full ring on a day without Runs, because nothing is used", async () => {
+  clock();
+  const data = view([]);
+  data.bots.runs = [];
+  showRing(data);
+  const trigger = await screen.findByRole("button", { name: "Usage" });
+  await waitFor(() => expect(arcs(trigger)[0]).toBeCloseTo(56.55, 2));
 });

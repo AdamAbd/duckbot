@@ -1,4 +1,4 @@
-import { afterAll } from "vite-plus/test";
+import { afterAll, afterEach } from "vite-plus/test";
 import { lastServerLogs, stopAllProcessGroups } from "./servers";
 
 // `fetch failed` does not say which server closed the connection, or if that server is still there.
@@ -23,6 +23,11 @@ globalThis.fetch = async (input, init) => {
     });
   }
 };
+
+// A browser test that waits too long does not say what the server did.
+afterEach(({ task }) => {
+  if (task.result?.state === "fail") console.error(`Server logs after "${task.name}":\n${lastServerLogs()}`);
+});
 
 // After each E2E file: stop every server process group it started, even when its `beforeAll`
 // timed out before `startServers` returned (D15: a leaked `emulate` outlived the run).

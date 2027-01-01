@@ -561,7 +561,7 @@ describe("Usage of a Bot", () => {
 
     const usage = await bot.usage([stored!.day], "UTC");
     expect(BotUsage.array().parse(usage.rows)).toMatchObject([{ vendor: "codex" }]);
-    expect(usage.runs).toEqual([{ botId: "bot_1", day: stored!.day, runs: 1 }]);
+    expect(usage.runs).toEqual([{ botId: "bot_1", day: stored!.day, runs: 1, runsPerDay: 50 }]);
   });
 
   it("counts each saved Run one time, also after an Approval, and also one that the User did not start", async () => {
@@ -585,7 +585,8 @@ describe("Usage of a Bot", () => {
       .insert(schema.turns)
       .values({ ...turn, runId: "dlg_1", origin: "delegation" })
       .run();
-    expect((await bot.usage([day], "UTC")).runs).toEqual([{ botId: "bot_1", day, runs: 2 }]);
+    await bot.updateSettings({ runLimit: { runsPerDay: 20, codingAgentMinutes: 30 } });
+    expect((await bot.usage([day], "UTC")).runs).toEqual([{ botId: "bot_1", day, runs: 2, runsPerDay: 20 }]);
   });
 
   it("counts a Run on the day of its start in the Time zone of the account", async () => {

@@ -150,7 +150,10 @@ async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
     listTurns: async () => server.turns,
     listApprovals: async () => server.approvals,
     listCodingRuns: async () => ({ runs: [] }),
-    getUsage: async () => ({ bots: { runs: [] } }),
+    getUsage: async () => ({
+      bots: { days: [], rows: [], runs: [] },
+      codingAgents: { source: "desktop-statusline", status: "unavailable", snapshots: [], desktops: [] },
+    }),
     listConversations: async () => [server.conversation],
     listDesk: async () => ({ needsYou: server.needsYou, doneWhileAway: [] }),
     suggestions: async () => [],

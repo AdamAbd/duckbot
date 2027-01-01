@@ -70,9 +70,18 @@ const BAD_CONTROLS = `(() => {
 const go = (path: string, ready: string) => {
   a.open(servers.webUrl + path);
   a.waitFor(ready, 60_000);
-  a.js(
-    `document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => r(true)))).then(() => Promise.race([Promise.all(document.getAnimations().filter((anim) => anim.effect?.getComputedTiming().iterations !== Infinity).map((anim) => anim.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 700))])).then(() => new Promise((r) => requestAnimationFrame(() => r(true))))`,
-  );
+  // A transition can start another one. A scroll animation never ends, so only time-based ones count.
+  a.js(`(async () => {
+    const frame = () => new Promise((r) => requestAnimationFrame(r));
+    const moving = () => document.getAnimations().some((anim) => anim.timeline === document.timeline &&
+      anim.playState === "running" && anim.effect?.getComputedTiming().iterations !== Infinity);
+    const end = performance.now() + 5000;
+    await document.fonts.ready;
+    await frame();
+    while (moving() && performance.now() < end) await frame();
+    await frame();
+    return true;
+  })()`);
 };
 /** Desk has no text that is always there. */
 const DESK_READY = `!!document.querySelector('button[aria-label="Filter Desk"]')`;
@@ -134,7 +143,12 @@ beforeAll(async () => {
     { name: "chat-long-name", path: `/chat/${longBot.slug}`, ready: composer },
     { name: "group", path: `/groups/${group.id}`, ready: composer },
     { name: "channel", path: "/channels/pricing-desk", ready: text("Pro plan") },
-    { name: "thread", path: `/channels/pricing-desk?thread=${threadId}`, ready: text("Echo:") },
+    {
+      name: "thread",
+      path: `/channels/pricing-desk?thread=${threadId}`,
+      // The Channel list also shows the reply. Below 1024 px the panel hides that list when it opens.
+      ready: `!!document.querySelector('[data-slot="right-panel"]')?.innerText.includes("Echo:")`,
+    },
     { name: "desk", path: "/desk", ready: DESK_READY },
     { name: "tasks", path: "/tasks", ready: text("Ship the price page") },
     {
