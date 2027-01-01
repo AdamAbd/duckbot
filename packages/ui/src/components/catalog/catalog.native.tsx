@@ -53,7 +53,7 @@ function NameRow({
       {[0, 1].map((copy) => (
         <View
           key={copy}
-          className="shrink-0 flex-row gap-2 py-1.5 pr-2"
+          className="shrink-0 flex-row gap-2 pr-2"
           onLayout={copy === 0 ? (e) => setWidth(e.nativeEvent.layout.width) : undefined}
         >
           {row.map((name) => (
@@ -104,7 +104,7 @@ function Names({ names, onPick }: { names: readonly CatalogName[]; onPick: (labe
         touched.current = true;
         setStill(true);
       }}
-      className="overflow-hidden"
+      className="gap-2 overflow-hidden"
     >
       {nameRows(names).map((row) => (
         <NameRow key={row[0]!.label} row={row} still={still} onPick={onPick} />
@@ -176,11 +176,11 @@ export function Catalog({
                 {[{ id: null, label: "All" }, ...categories].map((c) => (
                   <Button
                     key={c.label}
-                    variant={category === c.id ? "secondary" : "ghost"}
+                    variant="ghost"
                     size="sm"
                     aria-pressed={category === c.id}
                     onPress={() => onCategoryChange?.(c.id)}
-                    className="min-w-12 rounded-full"
+                    className={cn("h-8 min-w-12 rounded-full px-3", category === c.id && "bg-track")}
                   >
                     {c.label}
                   </Button>
@@ -192,7 +192,7 @@ export function Catalog({
         )}
       </ScrollView>
       <View className="flex-row items-center gap-2 px-4 pt-2 pb-4">
-        <InputGroup className="h-11 flex-1 rounded-full bg-track">
+        <InputGroup className="h-11 flex-1 rounded-full border-0 bg-track">
           <InputGroupAddon>
             <Icon as={Search} className="text-muted-foreground" />
           </InputGroupAddon>

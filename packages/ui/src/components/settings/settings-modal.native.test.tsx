@@ -109,7 +109,7 @@ it("keeps Refresh in a round button opposite Back", () => {
   expect(refresh).toHaveBeenCalledOnce();
 });
 
-it.each(["account", "general", "vault"])("puts the %s page title below Back", (tab) => {
+it.each(["account", "general", "vault", "apps"])("puts the %s page title below Back", (tab) => {
   render(
     <SettingsModal
       open

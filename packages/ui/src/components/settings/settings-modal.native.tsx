@@ -61,7 +61,7 @@ export function SettingsModal({
   tab,
   onTabChange,
   title,
-  narrowTitle = ["account", "general", "vault"].includes(tab) ? "below" : undefined,
+  narrowTitle = ["account", "general", "vault", "apps"].includes(tab) ? "below" : undefined,
   description,
   pageKey = tab,
   onBack,

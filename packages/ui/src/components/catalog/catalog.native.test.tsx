@@ -102,6 +102,8 @@ it("exposes the selected category and gives each filter a 48 dp target", () => {
   const all = screen.getByRole("button", { name: "All" });
   expect(all.getAttribute("aria-selected")).toBe("false");
   expect(screen.getByRole("button", { name: "Email" }).getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("button", { name: "Email" }).className).toContain("bg-track");
+  expect(all.className).toContain("h-8");
   expect(all.classList.contains("min-w-12")).toBe(true);
   expect(all.parentElement!.classList.contains("py-2.5")).toBe(true);
   fireEvent.click(all);
