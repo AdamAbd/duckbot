@@ -66,6 +66,7 @@ it("has the same states as web: categories, search, the button and a card", () =
   render(<Page />);
   fireEvent.click(screen.getByText("Email"));
   expect(screen.getByRole("heading", { name: "email" })).toBeTruthy();
+  expect(screen.getByLabelText("Add custom MCP").querySelector("svg")?.getAttribute("class")).toContain("size-5");
   fireEvent.click(screen.getByLabelText("Add custom MCP"));
   expect(add).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByText("Acme"));

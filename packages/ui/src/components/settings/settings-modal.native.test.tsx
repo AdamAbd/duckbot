@@ -11,6 +11,8 @@ vi.mock("react-native-safe-area-context", () => import("../../test/native-mocks"
 vi.mock("@rn-primitives/separator", () => ({ Root: () => null }));
 vi.mock("../ui/sonner.native", () => ({ Toaster: () => null }));
 
+const { Icon } = await import("../../lib/rn");
+const { RefreshCw } = await import("lucide-react-native");
 const { SettingsModal } = await import("./settings-modal.native");
 
 afterEach(cleanup);
@@ -94,13 +96,14 @@ it("keeps Refresh in a round button opposite Back", () => {
       tab="usage"
       onTabChange={vi.fn()}
       actionVariant="icon"
-      action={{ label: "Refresh", media: <span>Rotate</span>, onAction: refresh }}
+      action={{ label: "Refresh", media: <Icon as={RefreshCw} />, onAction: refresh }}
     >
       <span>Limits</span>
     </SettingsModal>,
   );
   const button = screen.getByRole("button", { name: "Refresh" });
   expect(button.className).toContain("rounded-full");
+  expect(button.querySelector("svg")?.getAttribute("class")).toContain("size-5");
   expect(screen.queryByText("Refresh")).toBeNull();
   fireEvent.click(button);
   expect(refresh).toHaveBeenCalledOnce();

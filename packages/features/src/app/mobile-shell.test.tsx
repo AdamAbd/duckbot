@@ -436,3 +436,22 @@ it("the column stays after a visit to List, and a status filter shows one column
   await act(async () => app.nav.current.navigate("/tasks?view=board"));
   await column("In progress, column 2 of 4, 1 Task");
 });
+
+it("outlines Log out all like the other device actions", async () => {
+  openApp("/desk?settings=account&show=devices", {
+    listDevices: async () => [
+      { id: "s_1", name: "Pixel", app: "android", lastUsedAt: NOW, current: true },
+      { id: "s_2", name: "Browser", app: "web", lastUsedAt: NOW, current: false },
+    ],
+  });
+  const action = await screen.findByRole("button", { name: "Log out all" });
+  expect(action.getAttribute("data-variant")).toBe("outline");
+});
+
+it("uses secondary text for the linked sign-in email", async () => {
+  openApp("/desk?settings=account&show=sign-in", {
+    listAccounts: async () => [{ id: "a", providerId: "credential", accountId: "1" }],
+  });
+  await screen.findByText("Email and password");
+  expect(screen.getAllByText(USER.email).some((node) => node.classList.contains("text-muted-foreground"))).toBe(true);
+});

@@ -90,7 +90,7 @@ function LinkedIdentity({ account, provider }: { account: { id: string; accountI
         ? "Account ID " + account.accountId
         : "Account details unavailable");
   return (
-    <Text as="span" className="break-all">
+    <Text as="span" className="break-all text-muted-foreground">
       {label}
     </Text>
   );
@@ -278,7 +278,7 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
             description: !linked ? (
               "Not linked"
             ) : id === "credential" ? (
-              <Text as="span" className="break-all">
+              <Text as="span" className="break-all text-muted-foreground">
                 {email}
               </Text>
             ) : (

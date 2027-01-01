@@ -11,9 +11,6 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group.
 import { Toaster } from "../ui/sonner.native";
 import { currentTab, SETTINGS_SEARCH, type SettingsModalProps, type SettingsModalSearch } from "./settings-modal.types";
 
-/** Close and Back are in the same position. */
-const ROUND = "size-11 rounded-full";
-
 function Results({ search, onSelect }: { search: SettingsModalSearch; onSelect: (id: string) => void }) {
   if (!search.query.trim()) return <Text className="text-center text-muted-foreground">{SETTINGS_SEARCH.hint}</Text>;
   if (search.results.length === 0) return <InlineEmpty {...SETTINGS_SEARCH.empty} />;
@@ -128,9 +125,9 @@ export function SettingsModal({
           <Button
             variant="outline"
             size="icon"
+            roundIcon
             aria-label={hasBack ? "Back" : "Close"}
             onPress={hasBack ? back : close}
-            className={ROUND}
           >
             <Icon as={hasBack ? ChevronLeft : X} className="size-5" />
           </Button>
@@ -144,8 +141,8 @@ export function SettingsModal({
           {page && action ? (
             <Button
               variant={actionVariant === "icon" ? "outline" : (actionVariant ?? "outline")}
-              className={actionVariant === "icon" ? ROUND : undefined}
               size={actionVariant === "icon" ? "icon" : "sm"}
+              roundIcon={actionVariant === "icon"}
               {...(actionVariant === "icon" ? { "aria-label": action.label } : {})}
               onPress={action.onAction}
               disabled={action.disabled}

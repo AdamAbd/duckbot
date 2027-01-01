@@ -206,13 +206,7 @@ export function Catalog({
         {isValidElement(add) ? (
           add
         ) : add ? (
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={add.label}
-            onPress={add.onAction}
-            className="size-11 rounded-full"
-          >
+          <Button variant="outline" size="icon" roundIcon aria-label={add.label} onPress={add.onAction}>
             <Icon as={Plus} />
           </Button>
         ) : null}
