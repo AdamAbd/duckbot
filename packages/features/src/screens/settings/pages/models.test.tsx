@@ -607,7 +607,7 @@ describe("Models of one provider", () => {
     expect(groups()).toEqual(["Chat3 models open", "Image2 models open"]);
     expect(href.current).toContain("q=gpt");
     search("no such model");
-    expect(await screen.findByText("No models match")).toBeTruthy();
+    expect(await screen.findByText("No models match “no such model”.")).toBeTruthy();
     expect(tabs()).toEqual(["All 0", "On 0", "Off 0"]);
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     await waitFor(() => expect(tabs()).toEqual(["All 7", "On 3", "Off 4"]));
@@ -631,7 +631,7 @@ describe("Models of one provider", () => {
     const { updateVendor } = open("&provider=openai", { vendors });
     await screen.findByRole("tab", { name: "All 7" });
     search("gpt-realtime-2");
-    expect(await screen.findByText("No models match")).toBeTruthy();
+    expect(await screen.findByText("No models match “gpt-realtime-2”.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
     search("tts-1");
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
