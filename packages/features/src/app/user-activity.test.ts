@@ -14,6 +14,7 @@ it("shares pending visits, separates Users and remembers only successful calls",
     await reportUserActivity(api, "b");
     expect(userActivity).toHaveBeenCalledTimes(3);
     vi.setSystemTime(HOUR_MS - 1);
+    await reportUserActivity({ userActivity } as unknown as ApiClient, "a");
     await reportUserActivity(api, "a");
     expect(userActivity).toHaveBeenCalledTimes(3);
     vi.setSystemTime(HOUR_MS);

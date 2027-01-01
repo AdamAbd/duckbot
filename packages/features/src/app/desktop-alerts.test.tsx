@@ -358,6 +358,7 @@ it("tries a failed settings read again on a live Desktop", async () => {
 });
 
 it("reports a Surface open and the first focus after an hour", async () => {
+  vi.setSystemTime(new Date("2027-01-01T10:30:00Z"));
   const { userActivity } = await openWindow("web");
   expect(userActivity).toHaveBeenCalledTimes(1);
   const start = Date.now();
