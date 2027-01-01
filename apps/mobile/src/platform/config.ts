@@ -1,7 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 
 /** Production Worker. Dev builds point elsewhere with `EXPO_PUBLIC_API_URL` (Metro inlines it). */
-export const PRODUCTION_API_URL = "https://duckbot-web.adam2802002.workers.dev";
+export const PRODUCTION_API_URL = "https://duckbot.adamabd.id";
 
 /**
  * API origin. Default production. A USB phone reaches a local Worker with
