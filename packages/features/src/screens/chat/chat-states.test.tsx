@@ -215,7 +215,12 @@ it("reads messages while turns load and retries only the failed turns", async ()
   expect(calls.sort()).toEqual(["messages", "turns", "turns"]);
 });
 
-it.each([1, 2, undefined])("checks the Bot position %s against both HTTP answers", async (position) => {
+it.each([
+  { position: 1, header: true },
+  { position: 2, header: true },
+  { position: undefined, header: true },
+  { position: 1, header: false },
+])("checks the Bot position $position against both HTTP answers (header $header)", async ({ position, header }) => {
   let revision = 1;
   const calls: string[] = [];
   const api = createApiClient({
@@ -235,14 +240,14 @@ it.each([1, 2, undefined])("checks the Bot position %s against both HTTP answers
         ...(revision === 2 ? [{ ...message("m2", "assistant", "Found it.", "r1"), threadId: "main" }] : []),
       ];
       return Response.json(messages ? rows : [turn("r1", revision === 1 ? "working" : "done")], {
-        headers: { "x-duckbot-position": String(revision) },
+        headers: header ? { "x-duckbot-position": String(revision) } : {},
       });
     },
   });
   await openChat({}, false, api);
   await screen.findByText("Read my inbox.");
   await screen.findByRole("button", { name: /^Stop/ });
-  revision = position ?? 2;
+  revision = header ? (position ?? 2) : 2;
   await openSocket();
   await push(event("hello", { activeTurns: [], position }));
   if (revision === 2) {
