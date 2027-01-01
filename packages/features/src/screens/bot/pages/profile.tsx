@@ -18,13 +18,14 @@ import {
   Input,
   ListCard,
   ListRow,
+  PLATFORM,
   SectionHeader,
   Skeleton,
   Text,
   Textarea,
   useIsMobile,
 } from "@duckbot/ui";
-import { BookOpen, BrainCircuit, Calendar, Laptop, Link2, Trash2 } from "lucide-react";
+import { BookOpen, Brain, BrainCircuit, Calendar, Laptop, Link, Link2, Trash2 } from "lucide-react";
 import { LoadFailure } from "../../desk/load-failure";
 import { appLogo } from "../../settings/catalog";
 import { Logo, submitOnEnter } from "../../settings/parts";
@@ -124,6 +125,7 @@ export function ProfileTab({
   onDelete: () => void;
   onOpenRoutines: () => void;
 }) {
+  const web = (PLATFORM as string) === "web";
   const profile = useBotProfile(bot);
   const settings = profile.settings.data;
   const skills = useSkills().data;
@@ -150,9 +152,9 @@ export function ProfileTab({
       <Identity profile={profile} />
       <Box className="flex flex-col gap-2">
         <SectionHeader title="Works with" />
-        <ListCard>
+        <ListCard className={web ? "[&_[data-slot=item]]:min-h-[50px]" : undefined}>
           <ListRow
-            media={<Icon as={BrainCircuit} className="size-4" />}
+            media={<Icon as={web ? Brain : BrainCircuit} className="size-4" />}
             title="Models"
             value={
               settings
@@ -165,7 +167,7 @@ export function ProfileTab({
             onSelect={() => onDrill("models")}
           />
           <ListRow
-            media={<Icon as={Link2} className="size-4" />}
+            media={<Icon as={web ? Link : Link2} className="size-4" />}
             title="Apps"
             value={
               onApps?.length ? (

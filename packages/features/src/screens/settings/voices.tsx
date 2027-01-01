@@ -1,6 +1,6 @@
 import { useSpeechVoices } from "@duckbot/data";
 import { fixedVoices, voiceInUse, type AdvancedAssignment } from "@duckbot/domain";
-import { Box, Icon, Text, ToggleGroup, ToggleGroupItem } from "@duckbot/ui";
+import { Box, Icon, PLATFORM, Text, ToggleGroup, ToggleGroupItem } from "@duckbot/ui";
 import { Check } from "lucide-react";
 import { NotReady } from "./parts";
 
@@ -50,7 +50,7 @@ export function VoiceList({
             // An empty value is a second press on the voice in use.
             if (next) onChange(next);
           }}
-          className="max-h-64 w-full flex-col flex-nowrap items-stretch gap-1 overflow-y-auto"
+          className={`max-h-64 w-full flex-col flex-nowrap items-stretch gap-1 overflow-y-auto ${(PLATFORM as string) === "web" ? "rounded-none" : ""}`}
         >
           {voices.map((voice) => (
             <ToggleGroupItem key={voice.id} value={voice.id} className={`${itemClass} shrink-0`}>

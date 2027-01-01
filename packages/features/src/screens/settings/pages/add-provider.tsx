@@ -1,9 +1,9 @@
 import { KeyDialog } from "../key-guide";
 import { useAddVendor, useModelCatalog, useVendors } from "@duckbot/data";
 import { ACCOUNT_ID_ERROR, CloudflareAccountId, workersAIBaseURL, type ModelVendor } from "@duckbot/domain";
-import { Box, Button, Icon, ListSection, Text } from "@duckbot/ui";
-import { Server } from "lucide-react";
-import { useState } from "react";
+import { Box, Button, Icon, ListSection, PLATFORM, SectionHeader, Text } from "@duckbot/ui";
+import { Check, Globe, Server } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import {
   ADDABLE_VENDORS,
   VENDOR_BLURBS,
@@ -14,6 +14,7 @@ import {
 } from "../catalog";
 import { ConnectDialog } from "../custom-provider";
 import { Logo, NotReady, TextField, errorMessage } from "../parts";
+import { ProviderRow, Rows } from "./model-rows";
 import { useSaveModelKey } from "./provider";
 
 function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: boolean; onDone: () => void }) {
@@ -63,6 +64,26 @@ function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: bool
   );
 }
 
+function ProviderSection({
+  legend,
+  items,
+}: {
+  legend: string;
+  items: { id: string; title: string; media: ReactNode; description: ReactNode; actions: ReactNode }[];
+}) {
+  if ((PLATFORM as string) !== "web") return <ListSection legend={legend} items={items} />;
+  return (
+    <Box className="flex flex-col">
+      <SectionHeader title={legend} />
+      <Rows>
+        {items.map(({ id, media, ...props }) => (
+          <ProviderRow key={id} logo={media} {...props} />
+        ))}
+      </Rows>
+    </Box>
+  );
+}
+
 export function AddProviderPage({
   custom = false,
   onCustom,
@@ -78,51 +99,66 @@ export function AddProviderPage({
 
   if (!vendors.data) return <NotReady queries={[vendors]} rows={4} />;
 
+  const web = (PLATFORM as string) === "web";
+  const gateways: ModelVendor[] = ["openrouter", "vercel-ai-gateway", "workers-ai"];
+  const groups: [string, ModelVendor[]][] = web
+    ? [
+        ["One company", ADDABLE_VENDORS.filter((vendor) => !gateways.includes(vendor))],
+        ["Many models, one key", gateways],
+      ]
+    : [["Providers", ADDABLE_VENDORS]];
   return (
-    <Box className="flex flex-col gap-3">
-      <ListSection
-        legend="Providers"
-        items={ADDABLE_VENDORS.map((vendor) => {
-          const entry = vendors.data.find((v) => v.vendor === vendor);
-          const label = vendorLabel(vendor);
-          const broken = entry && !entry.hasKey;
-          return {
-            id: vendor,
-            media: <Logo app={VENDOR_LOGOS[vendor] ?? null} name={label} />,
-            title: label,
-            description: broken ? (
-              <Text as="span" className="text-destructive">
-                {VENDOR_BLURBS[vendor]} · key missing
-              </Text>
-            ) : entry ? (
-              `${VENDOR_BLURBS[vendor]} · added`
-            ) : (
-              VENDOR_BLURBS[vendor]
-            ),
-            actions:
-              entry && entry.hasKey ? (
-                <Text as="span" className="text-muted-foreground">
-                  Added
+    <Box className={web ? "flex flex-col gap-6" : "flex flex-col gap-3"}>
+      {groups.map(([legend, vendorsInGroup]) => (
+        <ProviderSection
+          key={legend}
+          legend={legend}
+          items={vendorsInGroup.map((vendor) => {
+            const entry = vendors.data.find((v) => v.vendor === vendor);
+            const label = vendorLabel(vendor);
+            const broken = entry && !entry.hasKey;
+            return {
+              id: vendor,
+              media: <Logo app={VENDOR_LOGOS[vendor] ?? null} name={label} size={web ? 20 : 16} />,
+              title: label,
+              description: broken ? (
+                <Text as="span" className="text-destructive">
+                  {VENDOR_BLURBS[vendor]} · key missing
                 </Text>
+              ) : entry ? (
+                `${VENDOR_BLURBS[vendor]} · added`
               ) : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label={`${broken ? "Add key for" : "Add"} ${label}`}
-                  onClick={() => setOpen(open === vendor ? null : vendor)}
-                >
-                  {broken ? "Add key" : "Add"}
-                </Button>
+                VENDOR_BLURBS[vendor]
               ),
-          };
-        })}
-      />
-      <ListSection
+              actions:
+                entry && entry.hasKey ? (
+                  web ? (
+                    <Icon as={Check} className="size-4" />
+                  ) : (
+                    <Text as="span" className="text-muted-foreground">
+                      Added
+                    </Text>
+                  )
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={`${broken ? "Add key for" : "Add"} ${label}`}
+                    onClick={() => setOpen(open === vendor ? null : vendor)}
+                  >
+                    {broken ? "Add key" : "Add"}
+                  </Button>
+                ),
+            };
+          })}
+        />
+      ))}
+      <ProviderSection
         legend="Your own"
         items={[
           {
             id: "custom",
-            media: <Icon as={Server} className="size-4" />,
+            media: web ? <Icon as={Globe} className="size-5" /> : <Icon as={Server} className="size-4" />,
             title: "Custom provider",
             description: "Your own server",
             actions: (

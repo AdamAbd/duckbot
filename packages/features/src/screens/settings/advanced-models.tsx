@@ -113,7 +113,7 @@ function AdvancedRow({
         title={ROWS[id].title}
         phone={phone}
         align="end"
-        short={id === "decision"}
+        advanced
         className={`w-full flex-row gap-3 rounded-none border-0 px-4 py-3 shadow-none focus-visible:ring-inset ${phone ? "" : "items-center"}`}
         open={slot === id}
         onOpenChange={(next) => onSlot(next ? id : null)}

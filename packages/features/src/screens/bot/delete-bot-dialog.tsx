@@ -1,6 +1,17 @@
 import { useDeleteBot, useExportBot, usePlatform, useRefreshBots, useRoutines, useWork } from "@duckbot/data";
 import type { Bot } from "@duckbot/domain";
-import { ActionDialog, Box, DuckAvatar, Icon, ListCard, ListRow, SectionHeader, Text, toast } from "@duckbot/ui";
+import {
+  ActionDialog,
+  Box,
+  DuckAvatar,
+  Icon,
+  ListCard,
+  ListRow,
+  PLATFORM,
+  SectionHeader,
+  Text,
+  toast,
+} from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Hash, MessageSquare, Repeat, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -108,9 +119,12 @@ export function DeleteBotDialog({
   return (
     <ActionDialog
       danger
+      wide
       open={open}
       onOpenChange={(next) => (next ? undefined : close())}
-      media={<DuckAvatar character={last?.character ?? "chief-of-staff"} size={40} />}
+      media={
+        <DuckAvatar character={last?.character ?? "chief-of-staff"} size={(PLATFORM as string) === "web" ? 48 : 40} />
+      }
       title={working ? `${name} is working` : `Delete ${name}?`}
       description={working ? "Deleting stops it. You can't undo this." : "You can't undo this."}
       error={deletion.isPending ? null : error}
@@ -136,7 +150,7 @@ export function DeleteBotDialog({
     >
       <Box className="flex flex-col gap-2">
         <SectionHeader title="What goes away" />
-        <ListCard>
+        <ListCard className={(PLATFORM as string) === "web" ? "[&_[data-slot=item]]:min-h-[50px]" : undefined}>
           {active.map((w) => (
             <ListRow
               key={w.runId}

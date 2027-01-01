@@ -11,13 +11,14 @@ import {
   type DesktopView,
   type ExecutionTarget,
 } from "@duckbot/domain";
-import { Box, Button, ChoiceSection, Icon, ListSection, Text } from "@duckbot/ui";
+import { Box, Button, ChoiceSection, Icon, ListSection, PLATFORM, Text } from "@duckbot/ui";
 import { Cloud, Folder, Laptop, Monitor, Plus } from "lucide-react";
 import { NotReady, TextField, errorMessage } from "../settings/parts";
 import { useUnsaved } from "../settings/unsaved";
 import { useState } from "react";
 import { displayPath, FOLDER_ERROR, useBridge } from "./bridge";
 import { slotComputer } from "./agent-computers";
+import { ComputerIcon } from "./name-color";
 import { desktopOf } from "./computer-name";
 
 export interface BotComputerProps {
@@ -87,7 +88,12 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
       value: "desktop:" + d.id,
       title: d.name,
       description: PRESENCE[d.presence],
-      icon: <Icon as={Laptop} className="size-4" />,
+      icon:
+        (PLATFORM as string) === "web" ? (
+          <ComputerIcon color={d.color} compact />
+        ) : (
+          <Icon as={Laptop} className="size-4" />
+        ),
     })),
     ...boxes.map((b) => ({
       value: "computer:" + (b.account ?? "PRIMARY"),
@@ -97,7 +103,12 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
         ...(b.account && b.account !== "PRIMARY" ? [b.account] : []),
         CLOUD_STATUS[b.status],
       ].join(" · "),
-      icon: <Icon as={Monitor} className="size-4" />,
+      icon:
+        (PLATFORM as string) === "web" ? (
+          <ComputerIcon color={b.computer?.color ?? "cyan"} cloud compact />
+        ) : (
+          <Icon as={Monitor} className="size-4" />
+        ),
     })),
     {
       value: "cloud",
@@ -137,6 +148,7 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
         </Text>
       ) : null}
       <ChoiceSection
+        layout="rows"
         legend="Runs on"
         options={options}
         value={
@@ -228,6 +240,7 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
         const selected = custom ?? start?.path;
         return allowed.length ? (
           <ChoiceSection
+            layout="rows"
             key={place.computer!.id}
             legend={execution === "computer" && place === cloud ? "Folders" : `Folders on ${name}`}
             options={[...(custom ? [custom] : []), ...allowed.map((f) => f.path)].map((path) => ({
@@ -345,6 +358,7 @@ function DesktopPlace({
     <>
       <Box className="flex flex-col gap-2">
         <ChoiceSection
+          layout="rows"
           legend={legend}
           {...(onAdd
             ? {

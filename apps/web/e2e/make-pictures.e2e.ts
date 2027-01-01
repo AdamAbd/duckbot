@@ -313,6 +313,20 @@ it("makes four pictures with Google, and one with OpenRouter, for the Bot that h
   ask({ prompt: PROMPT, count: 4 });
   await until(`${ANSWER}?.querySelectorAll("img").length === 4`);
   if (SHOTS) b.screenshot(join(SHOTS, "four.png"));
+  const [width, height] = b.js<[number, number]>("[innerWidth,innerHeight]");
+  try {
+    b.viewport(390, 844);
+    b.waitFor("innerWidth === 390");
+    const positions = b.js<number[][]>(
+      `[...${ANSWER}.querySelectorAll('[data-slot="chat-picture"]')].map(e => [e.offsetLeft, e.offsetTop])`,
+    );
+    expect(positions[0]![1]).toBe(positions[1]![1]);
+    expect(positions[0]![0]).toBe(positions[2]![0]);
+    expect(positions[2]![1]).toBe(positions[3]![1]);
+    expect(positions[2]![1]).toBeGreaterThan(positions[0]![1]!);
+  } finally {
+    b.viewport(width, height);
+  }
   expect(vendorCalls).toHaveLength(10);
   expect(vendorCalls[9]).toMatchObject({ path: "/v1/interactions", key: KEYS.google });
   expect(JSON.parse(vendorCalls[9]!.body)).toMatchObject({

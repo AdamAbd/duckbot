@@ -13,6 +13,7 @@ import {
   ChoiceSection,
   Icon,
   ListSection,
+  PLATFORM,
   Select,
   SelectContent,
   SelectItem,
@@ -119,6 +120,9 @@ export function PolicyTab({
           policyRows(s.policy).map((row) => (
             <ListSection
               key={row.actionClass}
+              className={
+                (PLATFORM as string) === "web" ? "[&_[data-slot=item-description]]:line-clamp-none" : undefined
+              }
               items={[
                 {
                   id: row.actionClass,
@@ -153,6 +157,7 @@ export function PolicyTab({
         ) : (
           <ChoiceSection
             legend="Preset"
+            layout="preset"
             className="[&>legend]:sr-only"
             value={presetValue(s.policy)}
             onValueChange={(preset: string) => policy.mutate({ preset: preset as OfferedPreset })}
