@@ -1,3 +1,4 @@
+import { waitUntil } from "cloudflare:workers";
 import { PostGroupMessageInput } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { recordUserActivity } from "#/server/bots";
@@ -13,7 +14,7 @@ export const Route = createFileRoute("/api/groups/$group/messages")({
         withUser(request, "/api/groups/:group/messages", async (s) => {
           const input = await parseBody(request, PostGroupMessageInput);
           if (input instanceof Response) return input;
-          await recordUserActivity(s.userId);
+          waitUntil(recordUserActivity(s.userId));
           const group = await findGroup(s.userId, params.group);
           await requireChatFiles(s.userId, group.id, input.attachments);
           const stub = await groupStub(s.userId, group.id);

@@ -6,6 +6,7 @@ import { blocksComputerRun, screenStep, type ScreenState } from "../computer/scr
 import { createHash } from "node:crypto";
 import {
   DAY_MS,
+  HOUR_MS,
   AddMcpServerInput,
   ConnectMcpAppInput,
   canonicalJson,
@@ -922,8 +923,9 @@ export class UserHub extends Agent<HarnessEnv> {
   /** Start a full grace period on the first check of an account from an earlier version. */
   async backgroundActive(botId: string): Promise<boolean> {
     const now = Date.now();
-    const last = this.getSetting<number>("lastUserActivity") ?? now;
-    if (last === now) this.putSetting("lastUserActivity", last);
+    const visit = this.getSetting<number>("lastUserActivity");
+    const last = visit ?? this.getSetting<number>("firstBackgroundCheck") ?? now;
+    if (visit === null && last === now) this.putSetting("firstBackgroundCheck", last);
     if (now - last < 29 * DAY_MS) return true;
     if (this.getSetting<number>("inactivityNotice") !== last) {
       await this.putDeskItemImpl({
@@ -932,21 +934,33 @@ export class UserHub extends Agent<HarnessEnv> {
         state: "resolved",
         notify: false,
         refId: `inactivity_${last}`,
-        title: "Heartbeat and Dreaming pause after 30 days without User activity",
-        body: "They start again automatically when you return.",
+        title: "Heartbeat and Dreaming pause while you're away",
+        body: "They stop after 30 days without a visit and start again when you return.",
         meta: { source: "Heartbeat" },
       });
       this.putSetting("inactivityNotice", last);
     }
-    if (now - last < 30 * DAY_MS || this.getSetting<number>("lastUserActivity") !== last) return true;
+    // Another Surface can start its own hour just before the Hub hour ends.
+    const protectedUntil = Math.max(
+      visit === null ? last : visit + HOUR_MS,
+      this.getSetting<number>("activityQuietUntil") ?? 0,
+    );
+    if (now - protectedUntil < 30 * DAY_MS || this.getSetting<number>("lastUserActivity") !== visit) return true;
     const stopped = this.getSetting<string[]>("inactiveBots") ?? [];
     if (!stopped.includes(botId)) this.putSetting("inactiveBots", [...stopped, botId]);
     return false;
   }
 
   /** Only a User action can restart the two alarms. A failed delivery stays pending. */
-  async userActivity(): Promise<void> {
-    this.putSetting("lastUserActivity", Date.now());
+  async userActivity(sender?: "hourly"): Promise<void> {
+    const now = Date.now();
+    const last = this.getSetting<number>("lastUserActivity");
+    if (last === null || now - last > HOUR_MS) this.putSetting("lastUserActivity", now);
+    else if (sender === "hourly" && last < now) {
+      // Only an overlapping sender that suppresses its own next hour needs this extension.
+      // A direct HTTP action never extends that window.
+      this.putSetting("activityQuietUntil", now + HOUR_MS);
+    }
     const stopped = this.getSetting<string[]>("inactiveBots") ?? [];
     if (!stopped.length) return;
     await this.oneAtATime("resumeBackground", async () => {

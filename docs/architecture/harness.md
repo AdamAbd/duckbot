@@ -518,7 +518,6 @@ The job keeps the attempt count and first failure time in Durable Object storage
 After 24 hours, the next failure writes one error without the payload.
 Computer removal continues each hour until it succeeds. The other jobs stop when the item no longer needs an update.
 
-
 | Trigger Type | Definition | Default Limits |
 |---|---|---|
 | **Routine** | Schedule expression plus IANA timezone (defaults to User timezone; overridable per Routine) | Minimum hourly cadence, maximum 20 Routines per Bot |
@@ -530,6 +529,11 @@ A paused Bot has no Heartbeat or Dreaming alarm. Each switch controls only its o
 When the User resumes the Bot, each enabled function gets one new alarm from now.
 After 29 days without User activity, the next Heartbeat or Dreaming check adds one Desk item without a push.
 After 30 days, the first check stops both alarms before work starts. Routines and Triggers continue.
+The Surface and each Bot report activity at most once per hour after a successful call.
+UserHub writes the time only when the last record is more than one hour old.
+The check allows one extra hour for a visit during that hour.
+If another Surface or Bot starts its own hour, UserHub also saves the end of that hour.
+A first check without a visit uses exactly 30 days.
 Opening a Surface or notification, sending a message, or answering an Approval starts the next alarms from now.
 A manual pause stays in effect. Background Runs do not count as User activity.
 An existing account starts its first 30 days at the first check or User action.
@@ -787,7 +791,7 @@ See [ADR 0008](../adr/0008-vault-secrets-never-in-context.md) for full details.
 - Vault supports two backends. Built-in Vault encrypts BYOK Keys in `UserHub` DO with a master key in Cloudflare Secrets Store. User-owned Infisical uses REST v4 plus Agent Vault proxy with per-Run session tokens. Keep HTTP session logs enabled because they record metadata only. Never route Database or SSH through Agent Vault.
 - If a Bot needs a missing Secret, it sends a host-plus-header bound masked `request_secret` card. The User writes the Secret directly into Vault without sending it through chat. The name, the host, and the status on the card come only from the server record. Model text cannot change them.
 - `Not now` cancels the request in chat and on Desk. The card then shows `Not added`. `UserHub` handles one answer at a time for each card, so the first answer wins. A later answer from another Surface shows the first result. An open chat updates through its socket. An open Desk looks for the answer each 10 seconds.
-- After `Save` or `Not now`, `UserHub` tells the Bot the name and the status, never the value. If the Bot does not answer, an alarm uses the background retry delays. After a restart, `UserHub` sends each answer that did not arrive. The harness changes the stored tool result to `saved` or `not_added`. A chat Bot then starts one new turn: it continues with the Secret or without it. A repeated report starts nothing. If a turn already works in the thread, that turn reads the result. This is also true for a background Run that still works. A background Run that ended starts nothing, because a second Run could repeat its completed actions. A paused Bot and a turn that the User stopped also start nothing: the next turn reads the stored result. The system prompt of each Routine, Trigger, and Heartbeat Run gives the names that the User did not add, so the Bot does not ask again.
+- After `Save` or `Not now`, `UserHub` tells the Bot the name and the status, never the value. If the Bot does not answer, an alarm uses the background retry delays. After a restart, `UserHub` keeps each existing alarm and sends only missing answers without an alarm. The harness changes the stored tool result to `saved` or `not_added`. A chat Bot then starts one new turn: it continues with the Secret or without it. A repeated report starts nothing. If a turn already works in the thread, that turn reads the result. This is also true for a background Run that still works. A background Run that ended starts nothing, because a second Run could repeat its completed actions. A paused Bot and a turn that the User stopped also start nothing: the next turn reads the stored result. The system prompt of each Routine, Trigger, and Heartbeat Run gives the names that the User did not add, so the Bot does not ask again.
 - In a Group and a Channel, the card shows below the message of the Bot when its Run ends or waits for an Approval. The message has only the id of the request. The card and Desk read the same record in `UserHub`, and look for an answer each 10 seconds. The Run does not wait for the answer, and the answer starts no second Run. The next reply of this Bot there reads the stored result.
 - Workers AI needs a Cloudflare account ID and an API token. During onboarding, one card on `A3` asks for both, in chat. `UserHub` checks both values before it saves them. Built-in Vault saves both or none. With Infisical, the token goes there first. If Infisical refuses it, `UserHub` saves nothing. The token goes to Vault. The account ID goes to the settings of the provider. If one value has a wrong format, the other value stays in its field. If the save fails, the account ID stays, and the User pastes the token again.
 - `Not now` during onboarding goes back one step: from `A3` to `A2`, and from `A5` to the chips of `A4`.

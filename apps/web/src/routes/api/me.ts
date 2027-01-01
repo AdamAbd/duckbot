@@ -69,7 +69,7 @@ export const Route = createFileRoute("/api/me")({
         ),
       POST: ({ request }) =>
         withUser(request, "/api/me", async (s) => {
-          await (await hubStub(s.userId)).userActivity();
+          await (await hubStub(s.userId)).userActivity("hourly");
           return json({ ok: true });
         }),
       PATCH: ({ request }) =>

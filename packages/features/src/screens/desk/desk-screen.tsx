@@ -1,6 +1,7 @@
 import {
   ApiError,
   useApiClient,
+  useMe,
   useApprovals,
   useBots,
   useDesk,
@@ -54,6 +55,7 @@ import { deskFilterOf, useRememberDeskFilter } from "./desk-filter";
 import { FilterPill } from "./filter-pill";
 import { LoadFailure, Loaded } from "./load-failure";
 import { ItemRemoved, PageFailure } from "./page-recovery";
+import { reportUserActivity } from "../../app/user-activity";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { answerError, characterOf, dayKey, hm, shortDay, useBotIndex, useNowAt, useTimezone } from "./shared";
 
@@ -102,9 +104,10 @@ export function DeskScreen() {
   // A Task links to its Approval by the id of the Approval.
   const linked = nav.search.item;
   const api = useApiClient();
+  const userId = useMe().data?.user.id;
   useEffect(() => {
-    if (linked) void api.userActivity?.().catch(() => undefined);
-  }, [api, linked]);
+    if (linked && userId) void reportUserActivity(api, userId);
+  }, [api, linked, userId]);
   const closeLink = () => setSearch({ item: undefined }, { replace: true });
   const isTarget = (item: DeskItem) => item.id === linked || item.refId === linked;
   const renderItem = (item: DeskItem) => {

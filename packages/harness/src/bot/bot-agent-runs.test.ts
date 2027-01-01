@@ -1697,6 +1697,28 @@ describe("A message that the Surface sends again (#53)", () => {
       .all()
       .filter((m) => m.role === "user");
 
+  it("reports chat once per hour after success and retries after failure", async () => {
+    const t = setup();
+    const bot = t.boot();
+    const clock = fakeClock("2027-01-01T00:00:00Z");
+    Object.assign(bot, { clock });
+    const call = vi.spyOn(t.hub, "userActivity").mockRejectedValueOnce(new Error("offline"));
+    const post = () => bot.onMessage(connect("c1").connection, frame("run_1", "Hello"));
+    await post();
+    await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+    await post();
+    await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(2));
+    clock.advance(3599999);
+    await post();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(call).toHaveBeenCalledTimes(2);
+    clock.advance(2);
+    await post();
+    await vi.waitFor(() => expect(call).toHaveBeenCalledTimes(3));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(call).toHaveBeenCalledTimes(3);
+  });
+
   it("saves it one time, starts one Turn, and confirms it to the new connection", async () => {
     const t = setup();
     const bot = t.boot();

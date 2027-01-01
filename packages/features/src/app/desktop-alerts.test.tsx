@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ApiClientProvider, PlatformProvider, createBrowserPlatform, type Platform } from "@duckbot/data";
 import { NOTIFICATION_CHOICES, type NotificationChoice } from "@duckbot/domain";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { BOT, USER, fakeClient, fakeStorage } from "../screens/settings/test-utils";
@@ -93,7 +93,9 @@ async function openWindow(kind: Platform["kind"] = "desktop", live?: boolean) {
     await server.afterRead?.(hint);
     return view;
   });
+  const userActivity = vi.fn(async () => ({ ok: true }));
   const client = fakeClient({
+    userActivity,
     me: async () => ({ user: USER, bots: [BOT] }),
     listBots: async () => [BOT],
     listDesk,
@@ -123,6 +125,7 @@ async function openWindow(kind: Platform["kind"] = "desktop", live?: boolean) {
   await wait(100);
   return {
     notify,
+    userActivity,
     listDesk,
     hint: () => hint(),
     offline: () => change({ connection: { state: "offline" } }),
@@ -352,4 +355,15 @@ it("tries a failed settings read again on a live Desktop", async () => {
   expect(app.ids()).toEqual(["retry"]);
   await check();
   expect(app.listDesk).toHaveBeenCalledTimes(3);
+});
+
+it("reports a Surface open and the first focus after an hour", async () => {
+  const { userActivity } = await openWindow("web");
+  expect(userActivity).toHaveBeenCalledTimes(1);
+  const start = Date.now();
+  for (const offset of [1000, 3500000, 3601000]) {
+    vi.setSystemTime(start + offset);
+    await act(async () => focusManager.onFocus());
+  }
+  expect(userActivity).toHaveBeenCalledTimes(2);
 });

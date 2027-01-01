@@ -6,6 +6,7 @@ import { measureService } from "../observability/health";
 import { activity, deliverActivity, type Feature, type PendingActivity } from "../observability/activity";
 import { changesForCopy, type CopySource } from "./copy-update";
 import {
+  HOUR_MS,
   accountQuestion,
   allowsSkillVersion,
   sameSkillPin,
@@ -911,6 +912,25 @@ export class BotAgent extends Agent<HarnessEnv> {
     );
   }
 
+  private activitySentAt?: number;
+  private reportingActivity = false;
+
+  private reportUserActivity(): void {
+    const now = this.clock.now().getTime();
+    if (this.reportingActivity || (this.activitySentAt !== undefined && now - this.activitySentAt < HOUR_MS)) return;
+    this.reportingActivity = true;
+    void this.keepAliveWhile(async () => {
+      try {
+        await (await this.hub()).userActivity("hourly");
+        this.activitySentAt = now;
+      } catch {
+        // The next User message can try again.
+      } finally {
+        this.reportingActivity = false;
+      }
+    });
+  }
+
   override async onMessage(connection: Connection, message: WSMessage): Promise<void> {
     // 2 = closing: the session ended, and the client did not answer yet.
     if (connection.readyState >= 2) return;
@@ -937,7 +957,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       this.replay(connection, frame.runId, frame.afterSeq);
       return;
     }
-    void this.keepAliveWhile(async () => (await this.hub()).userActivity()).catch(() => undefined);
+    this.reportUserActivity();
     const threadId = frame.threadId || DEFAULT_THREAD_ID;
     if (frame.resume) {
       await this.answerInterrupts(frame.resume, connection.id);

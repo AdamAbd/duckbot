@@ -1,3 +1,4 @@
+import { waitUntil } from "cloudflare:workers";
 import { PostReplyInput } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { recordUserActivity } from "#/server/bots";
@@ -13,7 +14,7 @@ export const Route = createFileRoute("/api/channels/$channel/threads/$thread/rep
         withUser(request, "/api/channels/:channel/threads/:thread/replies", async (s) => {
           const input = await parseBody(request, PostReplyInput);
           if (input instanceof Response) return input;
-          await recordUserActivity(s.userId);
+          waitUntil(recordUserActivity(s.userId));
           const channel = await findChannel(s.userId, params.channel);
           await requireChatFiles(s.userId, channel.id, input.attachments);
           return json(await (await channelStub(s.userId, channel.id)).postReply(params.thread, input));
