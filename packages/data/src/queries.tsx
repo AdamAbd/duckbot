@@ -206,10 +206,37 @@ function useAuthQuery<
   });
 }
 
+type Directory = "bot" | "group" | "channel";
+
+function directoryWrite(kind: Directory, id: string) {
+  const mutationKey = ["directory", kind, id];
+  return { mutationKey, scope: { id: mutationKey.join("/") }, networkMode: "always", retry: false } as const;
+}
+
+// Keep the server rows intact. A refresh or live event changes the value under the pending name.
+function useShownName(kind: Directory) {
+  const changes = useMutationState({
+    filters: { mutationKey: ["directory", kind], status: "pending" },
+    select: (m) => ({ id: m.options.mutationKey?.[2], name: (m.state.variables as { name?: string }).name }),
+  });
+  return useCallback(
+    <T extends { name: string }>(row: T, id: string): T => {
+      const name = changes.filter((c) => c.id === id && c.name !== undefined).at(-1)?.name;
+      return name === undefined ? row : { ...row, name };
+    },
+    [changes],
+  );
+}
+
 export function useMe(fresh = false) {
+  const shown = useShownName("bot");
   const api = useApiClient();
   return useQuery({
     ...meOptions(api),
+    select: useCallback(
+      (me: MeResponse) => (me.bots ? { ...me, bots: me.bots.map((b) => shown(b, b.slug)) } : me),
+      [shown],
+    ),
     refetchOnWindowFocus: "always",
     refetchOnReconnect: "always",
     ...(fresh ? { refetchOnMount: "always" as const } : {}),
@@ -218,7 +245,11 @@ export function useMe(fresh = false) {
 
 export function useBots() {
   const api = useApiClient();
-  return useAuthQuery(botsOptions(api));
+  const shown = useShownName("bot");
+  return useAuthQuery({
+    ...botsOptions(api),
+    select: useCallback((rows: Bot[]) => rows.map((row) => shown(row, row.slug)), [shown]),
+  });
 }
 
 /** The open conversation gets live events on its socket. The others have no socket, so the list polls. */
@@ -2695,8 +2726,7 @@ export function useUpdateBot(bot: string) {
   const invalidate = useInvalidateBots();
   const qc = useQueryClient();
   return useMutation({
-    // Without a connection, the save must fail and not wait: the User then sees the error and can try again.
-    networkMode: "always",
+    ...directoryWrite("bot", bot),
     mutationFn: (body: RouteBody<"updateBot">) => api.updateBot(bot, body),
     // The server can save the name and then fail on the instructions.
     onError: () => {
@@ -2706,6 +2736,10 @@ export function useUpdateBot(bot: string) {
     onSuccess: async (saved, { instructions }) => {
       // The screens show the saved text also when the reads below fail.
       qc.setQueryData<Bot[]>(queryKeys.bots, (all) => all?.map((b) => (b.id === saved.id ? saved : b)));
+      qc.setQueryData<MeResponse>(
+        queryKeys.me,
+        (me) => me?.bots && { ...me, bots: me.bots.map((b) => (b.id === saved.id ? { ...b, name: saved.name } : b)) },
+      );
       if (instructions !== undefined)
         qc.setQueryData<BotSettings>(queryKeys.botSettings(bot), (s) => s && { ...s, instructions });
       await invalidate();
@@ -2864,13 +2898,19 @@ export function useShareLongTerm(bot: string) {
 
 export function useGroups() {
   const api = useApiClient();
-  return useAuthQuery(groupsOptions(api));
+  const shown = useShownName("group");
+  return useAuthQuery({
+    ...groupsOptions(api),
+    select: useCallback((rows: GroupView[]) => rows.map((row) => shown(row, row.id)), [shown]),
+  });
 }
 
 export function useGroupState(group: string, link?: string) {
   const api = useApiClient();
+  const shown = useShownName("group");
   const query = useAuthQuery({
     ...groupOptions(api, group),
+    select: useCallback((state: GroupState) => ({ ...state, group: shown(state.group, group) }), [shown, group]),
     enabled: !!group,
   });
   const history = useSurfaceHistory(
@@ -2903,8 +2943,15 @@ export function useUpdateGroup(group: string) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    ...directoryWrite("group", group),
     mutationFn: (body: RouteBody<"updateGroup">) => api.updateGroup(group, body),
-    onSuccess: (view) => {
+    onSuccess: (view, body) => {
+      if (body.name !== undefined) {
+        saveSurfaceName<GroupState>(qc, queryKeys.groupState(group), (state) => ({
+          ...state,
+          group: { ...state.group, name: view.name },
+        }));
+      }
       updateDirectory(qc, queryKeys.groups, view);
       return refreshOffline(qc, queryKeys.groupState(group));
     },
@@ -2959,13 +3006,22 @@ export function useGroupRoundActions(group: string) {
 
 export function useChannels() {
   const api = useApiClient();
-  return useAuthQuery(channelsOptions(api));
+  const shown = useShownName("channel");
+  return useAuthQuery({
+    ...channelsOptions(api),
+    select: useCallback((rows: ChannelView[]) => rows.map((row) => shown(row, row.slug)), [shown]),
+  });
 }
 
 export function useChannelState(channel: string, link?: string) {
   const api = useApiClient();
+  const shown = useShownName("channel");
   const query = useAuthQuery({
     ...channelOptions(api, channel),
+    select: useCallback(
+      (state: ChannelState) => ({ ...state, channel: shown(state.channel, channel) }),
+      [shown, channel],
+    ),
     enabled: !!channel,
   });
   const history = useSurfaceHistory(
@@ -3018,8 +3074,15 @@ export function useUpdateChannel(channel: string) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    ...directoryWrite("channel", channel),
     mutationFn: (body: RouteBody<"updateChannel">) => api.updateChannel(channel, body),
-    onSuccess: (view) => {
+    onSuccess: (view, body) => {
+      if (body.name !== undefined) {
+        saveSurfaceName<ChannelState>(qc, queryKeys.channelState(channel), (state) => ({
+          ...state,
+          channel: { ...state.channel, name: view.name },
+        }));
+      }
       updateDirectory(qc, queryKeys.channels, view);
       return refreshOffline(qc, queryKeys.channel(channel));
     },
@@ -3161,6 +3224,15 @@ export function saveSurfaceReactions(
       replies: d.replies.map(change),
     }));
   }
+}
+
+function saveSurfaceName<T extends object>(qc: QueryClient, key: QueryKey, rename: (state: T) => T) {
+  qc.setQueryData<T>(key, (state) => {
+    if (!state) return state;
+    const pos = chatPosition(state);
+    const next = rename(state);
+    return pos === undefined ? next : withChatPosition(next, pos);
+  });
 }
 
 function updateDirectory<T extends { id: string }>(qc: QueryClient, key: QueryKey, view: T) {

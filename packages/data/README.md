@@ -288,6 +288,10 @@ The Sidebar gets the saved summary after the server removes Secret values.
 
 M5/M6: `useCreateBot`, `useUpdateBot`, `useDeleteBot`, `usePauseBot`, `useOpenHandoffs(bots, workKey)`, `useDelegationAction`, `useShareLongTerm`, `useGroups`, `useGroupState`, `useCreateGroup`, `useUpdateGroup`, `useDeleteGroup`, `usePostGroupMessage`, `useGroupRoundActions` (`continueRounds`, `requestSummary`), `useChannels`, `useChannelState`, `useThread(channel, thread | null)`, `useCreateChannel`, `useUpdateChannel`, `useDeleteChannel`, `usePostThread`, `usePostReply`, `useSetThreadLabels`, `useContinueThread`, `useSetChannelSubscriptions`, `useReports`, `useRevokeReport`, `useSurfaceLive(kind, key)` (checks the position on connection and reconnects after 2 s).
 
+The screen shows pending Task changes, Desk dismissals and new Bot, Group and Channel names.
+Each pending change applies to the latest server data. A refusal removes only that change.
+Group and Channel messages include the User message key. The outbox uses this key to match a live message to a send.
+
 M7: `useTasks(query, { refetchInterval? })` (`label` filter), `useTask(task | null)`, `useCreateTask`, `useMoveTask` (moves the card at once and rolls back when the server refuses), `useUpdateTask`, `useReleaseTask`, `useLinkTaskThread`, `useUnlinkTaskThread`, `useAgents`, `useRevokeAgent`, `useConsentInfo`, `useDecideConsent`. Helper: `signedOAuthQuery(search)` (the signed query of a sign-in or consent page; the client `signInEmail` with `oauthQuery` continues an agent's authorization and returns `{ url }`).
 
 M23: `useDeleteBot({ onDone, onFailed })` (`onDone` gets `deleted` or `deleting`; only `deleted` is success), `useExportBot`, `useRefreshBots`, `useWork(bot, { enabled, refreshMs })`.
