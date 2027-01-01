@@ -1,4 +1,4 @@
-import { useBotSettings, useUpdateBot } from "@duckbot/data";
+import { queryKeys, useBotSettings, useUpdateBot } from "@duckbot/data";
 import { UpdateBotInput, type Bot } from "@duckbot/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useSyncExternalStore } from "react";
@@ -15,16 +15,16 @@ const fits = (field: "name" | "instructions", value: string) => UpdateBotInput.s
 /** Text that the User typed, in the query cache. Its own hook, because `useQuery` updates too late for a text field. */
 function useDraft(bot: string) {
   const qc = useQueryClient();
-  const read = () => qc.getQueryData<Draft>(["bot-draft", bot]) ?? null;
+  const read = () => qc.getQueryData<Draft>(queryKeys.botDraft(bot)) ?? null;
   const draft = useSyncExternalStore(
     useCallback((onChange) => qc.getQueryCache().subscribe(onChange), [qc]),
     read,
     read,
   );
   const set = (next: Draft | null) => {
-    const queryKey = ["bot-draft", bot];
+    const queryKey = queryKeys.botDraft(bot);
     if (!next) return qc.removeQueries({ queryKey, exact: true });
-    qc.setQueryDefaults(["bot-draft"], { gcTime: Infinity });
+    qc.setQueryDefaults(queryKeys.allDrafts, { gcTime: Infinity });
     qc.setQueryData<Draft>(queryKey, next);
   };
   return { draft, set, read };

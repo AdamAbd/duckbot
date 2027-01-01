@@ -9,6 +9,7 @@ export * from "./genui";
 export * from "./live";
 export * from "./notification-actions";
 export * from "./platform";
+export { queryKeys } from "./query-keys";
 export * from "./queries";
 export * from "./ws";
 export { createQueryClient } from "./query-client";

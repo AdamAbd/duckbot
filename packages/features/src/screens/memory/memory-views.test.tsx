@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { ApiError } from "@duckbot/data";
+import { queryKeys, ApiError } from "@duckbot/data";
 import { localDayKey, type ActivityLogEntry } from "@duckbot/domain";
 import { onlineManager, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -129,7 +129,7 @@ it("does not call an old empty list empty when the next request fails", async ()
   mount("&view=long-term", { listLongTerm });
   await screen.findByText("No saved items");
   listLongTerm.mockImplementation(down);
-  await act(() => queries.current!.refetchQueries({ queryKey: ["bots", BOT.slug, "memory"] }));
+  await act(() => queries.current!.refetchQueries({ queryKey: queryKeys.memory(BOT.slug) }));
   expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
   expect(screen.queryByText("No saved items")).toBeNull();
 });
@@ -156,7 +156,7 @@ describe("the Memory tab", () => {
     expect(screen.getByText("1 thing it learned")).toBeTruthy();
     expect(screen.getByText("9 things today")).toBeTruthy();
     memorySummary.mockResolvedValue(summary(12, 2, 10));
-    await act(() => queries.current!.invalidateQueries({ queryKey: ["bots", BOT.slug, "memory"] }));
+    await act(() => queries.current!.invalidateQueries({ queryKey: queryKeys.memory(BOT.slug) }));
     expect(await screen.findByText("2 things it learned")).toBeTruthy();
     expect(screen.getByText("10 things today")).toBeTruthy();
   });
@@ -233,7 +233,7 @@ describe("the Activity log", () => {
     expect(other.getByText("Routine Run · sent to Desk").className).not.toContain("text-warning");
 
     entries = [{ ...asked, detail: "Approved", waiting: false }, old];
-    await act(() => queries.current!.invalidateQueries({ queryKey: ["bots", BOT.slug, "memory", "activity"] }));
+    await act(() => queries.current!.invalidateQueries({ queryKey: queryKeys.allActivity(BOT.slug) }));
     expect((await (await item("Asked to send a reply")).findByText("Approved")).className).not.toContain(
       "text-warning",
     );

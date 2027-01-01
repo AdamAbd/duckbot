@@ -9,7 +9,7 @@ export function meOptions(api: ApiClient, mobile = false) {
       const me = await api.me();
       const previous = client.getQueryData<typeof me>(queryKeys.me);
       if (previous && previous.user.id !== me.user.id) {
-        client.removeQueries({ predicate: (query) => query.queryKey[0] !== queryKeys.me[0] });
+        client.removeQueries({ predicate: (query) => !queryKeys.isMe(query.queryKey) });
         client.getMutationCache().clear();
       }
       return me;

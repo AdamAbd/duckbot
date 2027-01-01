@@ -5,13 +5,13 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createApiClient, ApiError, type ApiClient } from "./client";
 import { createQueryClient, botsOptions, meOptions } from "./index";
+import { queryKeys } from "./query-keys";
 import { createLiveStore } from "./live";
 import { PlatformProvider, createBrowserPlatform } from "./platform";
 import {
   ApiClientProvider,
   QueryScreen,
   clearSessionCache,
-  queryKeys,
   showBotSettings,
   shouldRetryQuery,
   useApprovals,
@@ -1141,7 +1141,8 @@ describe("a session that ended on another device", () => {
       const { qc, listener } = setup(me);
       await screen.findByText("in");
       if (cause === "socket") readSessionAgain(qc, { code: 4401 });
-      else await qc.fetchQuery({ queryKey: ["x"], queryFn: () => Promise.reject(ended) }).catch(() => undefined);
+      else
+        await qc.fetchQuery({ queryKey: queryKeys.bots, queryFn: () => Promise.reject(ended) }).catch(() => undefined);
       await waitFor(() => expect(listener).toHaveBeenCalledOnce());
       cleanup();
     }
@@ -1155,7 +1156,7 @@ describe("a session that ended on another device", () => {
     readSessionAgain(qc, undefined);
     expect(me).toHaveBeenCalledOnce();
     // The server still knows this session.
-    await qc.fetchQuery({ queryKey: ["x"], queryFn: () => Promise.reject(ended) }).catch(() => undefined);
+    await qc.fetchQuery({ queryKey: queryKeys.bots, queryFn: () => Promise.reject(ended) }).catch(() => undefined);
     await waitFor(() => expect(me).toHaveBeenCalledTimes(2));
     expect(listener).not.toHaveBeenCalled();
     cleanup();
@@ -1324,7 +1325,7 @@ describe("Task moves", () => {
     const { answers, refused, shows, qc } = await setup();
     fireEvent.click(screen.getByText("A done"));
     await shows("a:done b:todo", "done");
-    await act(() => qc.refetchQueries({ queryKey: ["tasks"] }));
+    await act(() => qc.refetchQueries({ queryKey: queryKeys.allTasks }));
     await shows("a:done b:todo", "done");
     await act(async () => answers[0]!.reject(new ApiError(409, "conflict", "No")));
     await shows("a:todo b:todo", "todo");
@@ -1561,7 +1562,7 @@ describe("account picture", () => {
       clearSessionCache(t.queryClient);
     });
     expect(await screen.findByText("initials")).toBeTruthy();
-    expect(t.queryClient.getQueriesData({ queryKey: ["account-picture"] }).filter(([, data]) => data)).toEqual([]);
+    expect(t.queryClient.getQueriesData({ queryKey: queryKeys.allPictures }).filter(([, data]) => data)).toEqual([]);
   });
 });
 

@@ -1,4 +1,12 @@
-import { useDeleteBot, useExportBot, usePlatform, useRefreshBots, useRoutines, useWork } from "@duckbot/data";
+import {
+  queryKeys,
+  useDeleteBot,
+  useExportBot,
+  usePlatform,
+  useRefreshBots,
+  useRoutines,
+  useWork,
+} from "@duckbot/data";
 import type { Bot } from "@duckbot/domain";
 import {
   ActionDialog,
@@ -61,7 +69,7 @@ export function DeleteBotDialog({
       }
       // A new Bot can get the same address. It must not show this text.
       text.forget(`bot.${slug}`);
-      qc.removeQueries({ queryKey: ["bot-draft", slug] });
+      qc.removeQueries({ queryKey: queryKeys.botDraft(slug) });
       toast(`${name} is deleted`);
       if (mounted.current) onDeleted();
     },

@@ -1,12 +1,5 @@
 import * as settings from "./settings-options";
-import {
-  useSurfaceHistory,
-  patchSurfacePages,
-  surfaceHistoryKey,
-  useHistory,
-  changeHistory,
-  saveChatReactions,
-} from "./history";
+import { useSurfaceHistory, patchSurfacePages, useHistory, changeHistory, saveChatReactions } from "./history";
 import { queryKeys } from "./query-keys";
 import { DEFAULT_STALE_MS, shouldRetryQuery } from "./query-client";
 import {
@@ -26,6 +19,20 @@ import {
   taskOptions,
 } from "./sidebar-options";
 import {
+  chatFileOptions,
+  approvalsOptions,
+  secretRequestOptions,
+  runTurnsOptions,
+  workOptions,
+  memorySummaryOptions,
+  profileOptions,
+  proposalsOptions,
+  longTermOptions,
+  changelogOptions,
+  activityOptions,
+  delegationsOptions,
+  reportsOptions,
+  reportOptions,
   messagesOptions,
   turnsOptions,
   suggestionsOptions,
@@ -33,7 +40,7 @@ import {
   channelOptions,
   threadOptions,
 } from "./chat-options";
-export { queryKeys } from "./query-keys";
+
 export { shouldRetryQuery } from "./query-client";
 import {
   focusManager,
@@ -213,6 +220,10 @@ function useAuthQuery<
   });
 }
 
+export function useChatFileBlob(place: string, id: string, enabled: boolean, local?: () => Promise<Blob>) {
+  return useAuthQuery({ ...chatFileOptions(useApiClient(), place, id, local), enabled });
+}
+
 export function useSignInAccounts(userId?: string) {
   return useAuthQuery(settings.signInMethodsOptions(useApiClient(), userId));
 }
@@ -336,10 +347,8 @@ function showConversationRead(qc: QueryClient, { kind, id, read, summary }: Conv
 }
 
 function resetHistory(qc: QueryClient, key: QueryKey) {
-  if (key[0] === "groups" || key[0] === "channels") void qc.resetQueries({ queryKey: surfaceHistoryKey(key) });
-  const [, bot, kind, thread] = key;
-  if (kind === "messages" && typeof bot === "string" && typeof thread === "string")
-    void qc.resetQueries({ queryKey: queryKeys.history(bot, thread) });
+  const queryKey = queryKeys.historyFor(key);
+  if (queryKey) void qc.resetQueries({ queryKey });
 }
 function updatePositioned<T extends object>(
   qc: QueryClient,
@@ -489,9 +498,7 @@ export function useMessages(bot: string, thread?: string) {
 export function useApprovals(bot: string, status?: string, { pollId }: { pollId?: string } = {}) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.approvals(bot, status),
-    staleTime: 0,
-    queryFn: () => api.listApprovals(bot, status),
+    ...approvalsOptions(api, bot, status),
     refetchInterval: (query) =>
       pollId &&
       query.state.data?.some((a) => a.id === pollId && a.status === "pending") &&
@@ -545,9 +552,7 @@ export function useSecrets() {
 export function useSecretRequest(id: string, { poll = false }: { poll?: boolean } = {}) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.secretRequest(id),
-    staleTime: 0,
-    queryFn: () => api.getSecretRequest(id),
+    ...secretRequestOptions(api, id),
     refetchInterval: (query) =>
       poll && query.state.data?.status === "pending" && !isSignedOut(query.state.error) ? 10_000 : false,
   });
@@ -724,7 +729,7 @@ export function useUpdateMe() {
       if (!body.timezone) return;
       void qc.invalidateQueries({ queryKey: queryKeys.allUsage });
       // Also the day of each event in the Activity Log.
-      void qc.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === "bots" && queryKey[2] === "memory" });
+      void qc.invalidateQueries({ predicate: ({ queryKey }) => queryKeys.isBotMemory(queryKey) });
     },
     // While a newer save waits, the answer of the server is older than the choice on the screen.
     onSettled: () =>
@@ -961,7 +966,7 @@ export function useTurns(bot: string, thread?: string) {
 /** The steps of one ended Run and its continuations, for `Show steps` in a Group or a Thread. */
 export function useRunTurns(bot: string, run: string) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.runTurns(bot, run), queryFn: () => api.listRunTurns(bot, run) });
+  return useAuthQuery(runTurnsOptions(api, bot, run));
 }
 
 export function useStopRun(bot: string) {
@@ -1000,11 +1005,8 @@ export function useActiveWork(bot: string, store: LiveStore, refreshMs: number) 
     if (before.statuses === statuses) refreshLive(qc, { queryKey: queryKeys.allActivity(bot) });
   }, [qc, bot, changes, statuses]);
   return useAuthQuery({
-    queryKey: queryKeys.work(bot),
-    queryFn: () => api.activeWork(bot),
+    ...workOptions(api, bot),
     refetchInterval: refreshMs,
-    // An old answer can say that work still runs.
-    staleTime: 0,
   });
 }
 
@@ -1012,10 +1014,8 @@ export function useActiveWork(bot: string, store: LiveStore, refreshMs: number) 
 export function useWork(bot: string, { enabled, refreshMs }: { enabled: boolean; refreshMs: number }) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.work(bot),
-    queryFn: () => api.activeWork(bot),
+    ...workOptions(api, bot),
     refetchInterval: refreshMs,
-    staleTime: 0,
     enabled,
   });
 }
@@ -1063,20 +1063,17 @@ export function useSettingsOfBots(bots: readonly string[]) {
 
 /** The server also changes the App switches of the Bots, so that `Off` stays after a new connection. */
 const refreshBotSettings = (qc: QueryClient) =>
-  qc.invalidateQueries({ predicate: ({ queryKey: [a, , b, more] }) => a === "bots" && b === "settings" && !more });
+  qc.invalidateQueries({ predicate: ({ queryKey }) => queryKeys.isBotSettings(queryKey) });
 
 /** All saves of one Bot use this key and its scope. */
 const botSettingsSave = (bot: string) => [...queryKeys.botSettings(bot), "save"];
-
-/** The last settings from the server, while the screen shows a choice that is not saved yet. */
-const botSettingsConfirmed = (bot: string) => [...queryKeys.botSettings(bot), "confirmed"];
 
 /** Shows a choice before its save. Start the save in the same event. If it fails, the saved settings come back. */
 export function showBotSettings(qc: QueryClient, bot: string, patch: Partial<BotSettings>) {
   const queryKey = queryKeys.botSettings(bot);
   const now = qc.getQueryData<BotSettings>(queryKey);
   if (!now) return;
-  const confirmedKey = botSettingsConfirmed(bot);
+  const confirmedKey = queryKeys.confirmedSettings(bot);
   if (!qc.getQueryData(confirmedKey)) {
     qc.setQueryDefaults(confirmedKey, { gcTime: Infinity });
     qc.setQueryData(confirmedKey, now);
@@ -1093,7 +1090,7 @@ function useBotSettingsMutation<B>(
   const qc = useQueryClient();
   const queryKey = queryKeys.botSettings(bot);
   const mutationKey = botSettingsSave(bot);
-  const confirmedKey = botSettingsConfirmed(bot);
+  const confirmedKey = queryKeys.confirmedSettings(bot);
   /** False while a newer save waits. An older answer must not replace a newer choice on the screen. */
   const isLast = () => qc.isMutating({ mutationKey }) === 1;
   return useMutation({
@@ -1160,8 +1157,7 @@ export function useSetBotBrain(bot: string) {
 
 function refreshSuggestions(qc: QueryClient, trigger: "@" | "/", bot?: string) {
   refreshLive(qc, {
-    predicate: ({ queryKey: [root, id, resource, picker] }) =>
-      root === "bots" && (!bot || id === bot) && resource === "suggestions" && picker === trigger,
+    predicate: ({ queryKey }) => queryKeys.isSuggestion(queryKey, trigger, bot),
   });
 }
 
@@ -1862,8 +1858,7 @@ const ACTIVITY_REFRESH_MS = 15_000;
 export function useMemorySummary(bot: string) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: [...queryKeys.memory(bot), "summary"],
-    queryFn: () => api.memorySummary(bot),
+    ...memorySummaryOptions(api, bot),
     // Background work and a new day change the counts without an event on the socket.
     refetchInterval: ACTIVITY_REFRESH_MS,
   });
@@ -1871,7 +1866,7 @@ export function useMemorySummary(bot: string) {
 
 export function useProfile(bot: string) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.profile(bot), queryFn: () => api.getProfile(bot) });
+  return useAuthQuery(profileOptions(api, bot));
 }
 
 /** One change of Memory by the User. */
@@ -1896,7 +1891,7 @@ export function useSetProfileEntry(bot: string) {
 
 export function useProfileProposals(bot: string, status?: string) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.proposals(bot, status), queryFn: () => api.listProposals(bot, status) });
+  return useAuthQuery(proposalsOptions(api, bot, status));
 }
 
 export function useResolveProposal(bot: string) {
@@ -1919,7 +1914,7 @@ export function useResolveProposal(bot: string) {
 
 export function useLongTermMemory(bot: string, q = "") {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.longTerm(bot, q), queryFn: () => api.listLongTerm(bot, q || undefined) });
+  return useAuthQuery(longTermOptions(api, bot, q));
 }
 
 export function useAddLongTerm(bot: string) {
@@ -1947,10 +1942,7 @@ export function useDeleteLongTerm(bot: string) {
 
 export function useMemoryChangelog(bot: string, run?: string) {
   const api = useApiClient();
-  return useAuthQuery({
-    queryKey: queryKeys.changelog(bot, run),
-    queryFn: () => api.memoryChangelog(bot, run ? { run } : {}),
-  });
+  return useAuthQuery(changelogOptions(api, bot, run));
 }
 
 export function useUndoMemoryChange(bot: string) {
@@ -1965,8 +1957,7 @@ export function useActivityLog(
 ) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.activity(bot, query.day, query.q),
-    queryFn: () => api.activityLog(bot, query),
+    ...activityOptions(api, bot, query),
     // An answer on another Surface ends the wait of an event, also on a past day and in a search.
     refetchInterval: ({ state }) =>
       options.refreshMs ?? (state.data?.entries.some((e) => e.waiting) ? ACTIVITY_REFRESH_MS : false),
@@ -2441,8 +2432,7 @@ export function useRefreshAgentAssignments() {
   return () =>
     Promise.all([
       qc.invalidateQueries({
-        predicate: ({ queryKey: [a, , b, c] }) =>
-          a === "bots" && (!b || b === "settings" || (b === "coding-runs" && c === "active")),
+        predicate: ({ queryKey }) => queryKeys.isAssignment(queryKey),
       }),
       qc.invalidateQueries({ queryKey: queryKeys.modelSlots }),
       qc.invalidateQueries({ queryKey: queryKeys.computers }),
@@ -2740,8 +2730,7 @@ export function useOpenHandoffs(bots: readonly string[], workKey: string): Array
   const lists = useQueries({
     subscribed: useContext(QueryScreen),
     queries: bots.map((bot) => ({
-      queryKey: queryKeys.delegations(bot),
-      queryFn: () => api.listDelegations(bot),
+      ...delegationsOptions(api, bot),
       enabled: authAllowed,
       refetchInterval: (query: { state: { data?: Delegation[]; error: unknown } }) =>
         !isSignedOut(query.state.error) && (workKey !== "" || query.state.data?.some(isOpenDelegation))
@@ -3014,15 +3003,14 @@ export function useSetChannelSubscriptions(channel: string) {
 
 export function useReports() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.reports, queryFn: () => api.listReports() });
+  return useAuthQuery(reportsOptions(api));
 }
 
 /** The link of one Report, as the server has it. While it is on, another Surface can turn it off. */
 export function useReport(id: string) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.report(id),
-    queryFn: () => api.getReport(id),
+    ...reportOptions(api, id),
     refetchOnWindowFocus: true,
     refetchInterval: (query) =>
       query.state.data?.revokedAt === null && !isSignedOut(query.state.error) ? 30_000 : false,
@@ -3137,7 +3125,7 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
     const refresh = () => {
       resetHistory(qc, queryKey);
       void qc.invalidateQueries({ queryKey });
-      void qc.invalidateQueries({ predicate: ({ queryKey: k }) => k[0] === "bots" && k[2] === "approvals" });
+      void qc.invalidateQueries({ predicate: ({ queryKey }) => queryKeys.isApproval(queryKey) });
     };
     const open = async () => {
       try {
@@ -3154,7 +3142,7 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
         live.add(hashKey(queryKey));
         setConnected(true);
         // The socket sends only new events: load what came while it was down, or before it opened.
-        refreshLive(qc, { predicate: ({ queryKey: k }) => k[0] === "bots" && k[2] === "approvals" });
+        refreshLive(qc, { predicate: ({ queryKey }) => queryKeys.isApproval(queryKey) });
       };
       socket.onmessage = (message: MessageEvent) => {
         const event = parseDuckbotEvent(typeof message.data === "string" ? message.data : "");
@@ -3195,7 +3183,7 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
             };
           });
           for (const q of qc.getQueryCache().findAll({ queryKey: queryKeys.threads(key) })) {
-            const d = details.find((row) => row.thread.id === q.queryKey[3]);
+            const d = details.find((row) => row.thread.id === queryKeys.threadId(q.queryKey));
             updatePositioned<ThreadDetail>(qc, q.queryKey, previous, position, (old) =>
               d
                 ? { ...d, replies: mergeRows(qc, q.queryKey, old.replies, d.replies, position) }

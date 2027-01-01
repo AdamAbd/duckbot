@@ -45,8 +45,6 @@ export function useHistory(
   return usePages(queryKeys.history(bot, thread), allowed, latest, (page) => readPage(api, bot, thread, page), link);
 }
 
-export const surfaceHistoryKey = (key: QueryKey) => ["surface-history", ...key];
-
 export function useSurfaceHistory<T extends HistoryRow>(
   key: QueryKey,
   allowed: boolean,
@@ -54,7 +52,7 @@ export function useSurfaceHistory<T extends HistoryRow>(
   read: (page: string) => Promise<T[]>,
   link?: string,
 ) {
-  return usePages(surfaceHistoryKey(key), allowed, latest, async (page) => makePage(await read(page)), link);
+  return usePages(queryKeys.surfaceHistory(key), allowed, latest, async (page) => makePage(await read(page)), link);
 }
 
 function usePages<T extends HistoryRow>(
@@ -70,7 +68,7 @@ function usePages<T extends HistoryRow>(
   const around = target && !latest.some((m) => m.id === target);
   const origin = around ? "around:" + target : "before:" + first?.seq;
   const query = useInfiniteQuery({
-    queryKey: [...key, origin],
+    queryKey: queryKeys.historyPage(key, origin),
     initialPageParam: origin,
     queryFn: ({ pageParam }) => read(pageParam),
     enabled: allowed && !!around,
@@ -178,7 +176,7 @@ export function patchSurfacePages<T extends HistoryRow>(
   patch: (row: T) => T,
   position?: number,
 ) {
-  patchHistory<T>(qc, surfaceHistoryKey(key), (page) => {
+  patchHistory<T>(qc, queryKeys.surfaceHistory(key), (page) => {
     const previous = chatPosition(page.messages);
     if (position !== undefined && previous !== undefined && previous >= position) return page;
     const messages = page.messages.map(patch);

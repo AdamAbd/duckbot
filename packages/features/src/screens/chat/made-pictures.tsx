@@ -1,8 +1,8 @@
-import { usePictureAction, useSettingsOfBots, type ChatFilePlace } from "@duckbot/data";
+import { usePictureAction, useSettingsOfBots, useChatFileBlob, type ChatFilePlace } from "@duckbot/data";
 import { CHOOSE_ANOTHER, VENDOR_LABELS, type PictureView } from "@duckbot/domain";
 import { ChatPicture, ChatPictures, ErrorCard, PLATFORM, ThreadCard, canCopyPicture, toast } from "@duckbot/ui";
 import { useState } from "react";
-import { isGone, useBlobUrl, useChatFileBlob } from "./file-content";
+import { isGone, useBlobUrl } from "./file-content";
 import { ChatFilePreview, useFileActions } from "./file-tiles";
 import { useChooseModel, useOpenSettings } from "./problem-card";
 

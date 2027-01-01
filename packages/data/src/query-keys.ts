@@ -103,4 +103,31 @@ export const queryKeys = {
   authProviders: (origin?: string) => ["auth-providers", origin] as const,
   codingActive: (bot: string) => [...queryKeys.codingRuns(bot), "active"] as const,
   codingRecent: (bot: string, computer: string) => [...queryKeys.codingRuns(bot), "recent", computer] as const,
+
+  allPictures: ["account-picture"] as const,
+  allDrafts: ["bot-draft"] as const,
+  botDraft: (bot: string) => [...queryKeys.allDrafts, bot] as const,
+  confirmedSettings: (bot: string) => [...queryKeys.botSettings(bot), "confirmed"] as const,
+  memorySummary: (bot: string) => [...queryKeys.memory(bot), "summary"] as const,
+  chatFile: (place: string, id: string) => ["chat-files", place, id] as const,
+  surfaceHistory: (key: readonly unknown[]) => ["surface-history", ...key] as const,
+  historyPage: (key: readonly unknown[], origin: string) => [...key, origin] as const,
+  isMe: ([root]: readonly unknown[]) => root === "me",
+  isBotSettings: ([root, , kind, more]: readonly unknown[]) => root === "bots" && kind === "settings" && !more,
+  isBotMemory: ([root, , kind]: readonly unknown[]) => root === "bots" && kind === "memory",
+  isApproval: ([root, , kind]: readonly unknown[]) => root === "bots" && kind === "approvals",
+  isSuggestion: ([root, id, kind, picker]: readonly unknown[], trigger: string, bot?: string) =>
+    root === "bots" && (!bot || id === bot) && kind === "suggestions" && picker === trigger,
+  isAssignment: ([root, , kind, scope]: readonly unknown[]) =>
+    root === "bots" && (!kind || kind === "settings" || (kind === "coding-runs" && scope === "active")),
+  refreshOnBotReconnect: ([, , kind]: readonly unknown[]) =>
+    kind !== "history" && kind !== "messages" && kind !== "turns" && kind !== "suggestions",
+  threadId: (key: readonly unknown[]) => key[3],
+  historyFor: (key: readonly unknown[]): readonly unknown[] | undefined => {
+    const [root, bot, kind, thread] = key;
+    if (root === "groups" || root === "channels") return queryKeys.surfaceHistory(key);
+    if (kind === "messages" && typeof bot === "string" && typeof thread === "string")
+      return queryKeys.history(bot, thread);
+    return undefined;
+  },
 };

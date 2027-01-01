@@ -1,4 +1,4 @@
-import { useSignOut } from "@duckbot/data";
+import { queryKeys, useSignOut } from "@duckbot/data";
 import { ActionDialog, toast, type ActionDialogProps } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -185,7 +185,7 @@ export function useLogOut(onSignedOut: () => void) {
     logOut: () => {
       if (signOut.isPending) return;
       const typed = [...openTexts].some((text) => text.isUnsaved());
-      if (typed || qc.getQueryCache().findAll({ queryKey: ["bot-draft"] }).length > 0) setAsking(true);
+      if (typed || qc.getQueryCache().findAll({ queryKey: queryKeys.allDrafts }).length > 0) setAsking(true);
       else run();
     },
     question: (
