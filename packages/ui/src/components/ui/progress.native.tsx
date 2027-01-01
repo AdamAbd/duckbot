@@ -9,9 +9,9 @@ function Progress({ className, value }: ProgressProps) {
     <View
       role="progressbar"
       aria-valuenow={pct}
-      className={cn("h-1 w-full overflow-hidden rounded-full bg-muted", className)}
+      className={cn("h-1 w-full overflow-hidden rounded-full bg-track", className)}
     >
-      <View className="h-full bg-primary" style={{ width: `${pct}%` }} />
+      <View className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
     </View>
   );
 }

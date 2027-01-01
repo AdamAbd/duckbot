@@ -94,7 +94,7 @@ export function ActionDialog({
         {hasBody ? (
           <ScrollView
             className="shrink grow-0"
-            contentContainerClassName={illustration ? "gap-4 px-4" : "gap-4 px-4 py-1"}
+            contentContainerClassName="gap-4 px-4"
             keyboardShouldPersistTaps="handled"
           >
             {illustration ? <View className="-mx-4">{header}</View> : null}
