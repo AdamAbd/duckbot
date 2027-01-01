@@ -32,6 +32,7 @@ export interface ConnectionNoticeProps {
 }
 
 export interface JumpButtonProps {
+  label?: string;
   onJump?: () => void;
   className?: string;
 }

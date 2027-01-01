@@ -14,7 +14,7 @@ export const Route = createFileRoute("/api/bots/$bot/messages")({
           if (!query.success) return apiError("bad_request", "Invalid thread");
           const bot = await findBot(s.userId, params.bot);
           const stub = await botStub(s.userId, bot.id);
-          return chatJson(await stub.chatSnapshot("messages", query.data.thread ?? DEFAULT_THREAD_ID));
+          return chatJson(await stub.chatSnapshot("messages", query.data.thread ?? DEFAULT_THREAD_ID, query.data.page));
         }),
     },
   },

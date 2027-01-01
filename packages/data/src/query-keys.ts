@@ -1,4 +1,8 @@
 export const queryKeys = {
+  allRoutines: ["routines"] as const,
+  isBotRoutine: ([root, , kind]: readonly unknown[]) => root === "bots" && kind === "routines",
+  deskItem: (id: string) => ["desk", "item", id] as const,
+  deskAlerts: (connection?: string | null) => [...queryKeys.desk(), "alerts", connection] as const,
   allDesk: ["desk"] as const,
   allTasks: ["tasks"] as const,
   me: ["me"] as const,
@@ -8,6 +12,7 @@ export const queryKeys = {
   bots: ["bots"] as const,
   conversations: ["conversations"] as const,
   bot: (bot: string) => ["bots", bot] as const,
+  history: (bot: string, thread = "main") => ["bots", bot, "history", thread] as const,
   messages: (bot: string, thread = "main") => ["bots", bot, "messages", thread] as const,
   allApprovals: (bot: string) => ["bots", bot, "approvals"] as const,
   approvals: (bot: string, status?: string) => ["bots", bot, "approvals", status ?? "all"] as const,

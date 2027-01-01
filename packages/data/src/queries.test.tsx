@@ -37,6 +37,11 @@ import {
   useSuggestions,
   useRefreshApps,
   useGroupState,
+  useDeskItem,
+  useRoutine,
+  useRuns,
+  useThread,
+  useRoutines,
   useChannelState,
   useSurfaceLive,
   useTask,
@@ -1266,4 +1271,48 @@ it("keeps saved Bots offline and refreshes only the visible old screen once on m
     clock.mockRestore();
     focusManager.setFocused(undefined);
   }
+});
+
+it("reuses fresh conversation and work data on return and checks the Desk item again", async () => {
+  const qc = createQueryClient();
+  const read = () => vi.fn(async () => ({}));
+  const getDeskItem = read();
+  const fresh = {
+    groupState: read(),
+    channelState: read(),
+    getThread: read(),
+    getTask: read(),
+    listTasks: vi.fn(async () => []),
+    getRoutine: vi.fn(async () => ({ runs: [] })),
+    listRuns: read(),
+    listRoutines: read(),
+  };
+  const client = makeClient({ ...fresh, getDeskItem });
+  function Page() {
+    const results = [
+      useGroupState("g"),
+      useChannelState("c"),
+      useThread("c", "t"),
+      useTask("t"),
+      useTasks(),
+      useRoutine("b", "r"),
+      useRuns("b"),
+      useRoutines(),
+      useDeskItem("d"),
+    ];
+    return <span>{results.every((r) => r.isSuccess) ? "Ready" : "Loading"}</span>;
+  }
+  const show = () =>
+    render(
+      <Wrapper queryClient={qc} client={client}>
+        <Page />
+      </Wrapper>,
+    );
+  const page = show();
+  await screen.findByText("Ready");
+  page.unmount();
+  show();
+  expect(screen.getByText("Ready")).toBeTruthy();
+  expect(getDeskItem).toHaveBeenCalledTimes(2);
+  for (const request of Object.values(fresh)) expect(request).toHaveBeenCalledTimes(1);
 });

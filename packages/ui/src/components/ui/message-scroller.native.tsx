@@ -22,6 +22,7 @@ interface ScrollerState {
   atEnd: boolean;
   autoScroll: boolean;
   scrollToEnd: (animated?: boolean) => void;
+  scrollToRow: (y: number) => void;
   scrollToStart: (animated?: boolean) => void;
   ref: React.RefObject<React.ComponentRef<typeof ScrollView> | null>;
   onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => void;
@@ -67,6 +68,10 @@ function MessageScrollerProvider({
         pinned.current = true;
         ref.current?.scrollToEnd({ animated });
       },
+      scrollToRow: (y) => {
+        pinned.current = false;
+        ref.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
+      },
       scrollToStart: (animated = true) => {
         pinned.current = false;
         ref.current?.scrollTo({ y: 0, animated });
@@ -104,7 +109,7 @@ function MessageScrollerViewport({
   className,
   children,
   onViewport,
-}: BoxProps & { onViewport?: (offset: number | undefined, height: number) => void }) {
+}: BoxProps & { onViewport?: (offset: number | undefined, height: number, atEnd?: boolean) => void }) {
   const s = useScroller();
   return (
     <ScrollView
@@ -113,7 +118,12 @@ function MessageScrollerViewport({
       contentContainerClassName="grow"
       onScroll={(event) => {
         s.onScroll(event);
-        onViewport?.(event.nativeEvent.contentOffset.y, event.nativeEvent.layoutMeasurement.height);
+        const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent;
+        onViewport?.(
+          contentOffset.y,
+          layoutMeasurement.height,
+          contentOffset.y + layoutMeasurement.height >= contentSize.height - NEAR_END,
+        );
       }}
       scrollEventThrottle={32}
       onScrollBeginDrag={s.onScrollBeginDrag}

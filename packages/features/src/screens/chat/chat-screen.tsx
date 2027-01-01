@@ -275,22 +275,46 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     setDividerId(i > 0 ? items[i]!.id : null);
   }, [dividerId, chat.load, items, lastSeen]);
   useEffect(() => {
-    if (view.atEnd && items.length > 0) storage.set(seenKey, String(Date.now()));
-  }, [view.atEnd, items.length, storage, seenKey]);
+    if (!chat.history.detached && view.atEnd && items.length > 0) storage.set(seenKey, String(Date.now()));
+  }, [chat.history.detached, view.atEnd, items.length, storage, seenKey]);
 
   // Jump Button: a reply came, or became longer, while the User reads older messages (B18).
-  const replySize = replyLength(items);
+  const newestReply = items.filter((item) => item.kind === "bot").at(-1);
+  const replySize = newestReply ? replyLength([newestReply]) : 0;
+  const previousReply = useRef(newestReply?.id);
   const prevReplySize = useRef(replySize);
   useEffect(() => {
-    if (replySize > prevReplySize.current && !view.atEnd) setNewReply(true);
+    if (
+      !chat.history.detached &&
+      !view.atEnd &&
+      (replySize > prevReplySize.current || (newestReply && previousReply.current !== newestReply.id))
+    )
+      setNewReply(true);
+    previousReply.current = newestReply?.id;
     prevReplySize.current = replySize;
-  }, [replySize, view.atEnd]);
+  }, [replySize, view.atEnd, newestReply?.id, chat.history.detached]);
   useEffect(() => {
     if (view.atEnd) setNewReply(false);
   }, [view.atEnd]);
 
-  const lastUser = lastUserMessage(items);
-  const canRetry = !answersEmail(items);
+  const { history } = chat;
+  const jumped = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!history.target) {
+      jumped.current = undefined;
+      return;
+    }
+    if (jumped.current === history.target) return;
+    const item = itemOfMessage(items, history.target);
+    if (!item) return;
+    const frame = requestAnimationFrame(() => {
+      listRef.current?.scrollToItem(item.id, true);
+      jumped.current = history.target;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [items, history.target]);
+  const lastUser = history.detached ? null : lastUserMessage(items);
+  const canRetry = !history.detached && !answersEmail(items);
   const idle = chat.turnsReady && !chat.active;
   const step = onboardingDone ? "done" : onboarding.data?.step;
 
@@ -553,7 +577,16 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
     return (
       <ChatTurn>
         {item.quote ? (
-          <Quote text={item.quote.text} onSelect={quoted && (() => listRef.current?.scrollToItem(quoted.id))} />
+          <Quote
+            text={item.quote.text}
+            onSelect={
+              quoted
+                ? () => listRef.current?.scrollToItem(quoted.id)
+                : history.hasOlder || history.detached
+                  ? () => history.open(item.quote!.messageId)
+                  : undefined
+            }
+          />
         ) : null}
         {text ? (
           <>
@@ -673,6 +706,14 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       topDock
     );
   const listItems: MessageListItem[] = [
+    ...(history.paged && !history.hasOlder
+      ? [
+          {
+            id: "history-start",
+            node: <Text className="text-center text-xs text-muted-foreground">Start of chat</Text>,
+          },
+        ]
+      : []),
     ...onboardingItems,
     ...(showIntro
       ? [
@@ -711,7 +752,17 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
 
   // The docked Approval has its own button to the newest work.
   const jump =
-    !view.atEnd && newReply && !docked ? (
+    history.detached || (history.paged && !view.atEnd && !newReply && !docked) ? (
+      <JumpButton
+        label="Return to latest"
+        className="mx-auto self-center"
+        onJump={() => {
+          history.open(undefined);
+          if (nav.search["message"] || nav.search["messageId"]) setSearch({ message: undefined, messageId: undefined });
+          requestAnimationFrame(() => listRef.current?.scrollToEnd());
+        }}
+      />
+    ) : !view.atEnd && newReply && !docked ? (
       <JumpButton onJump={() => listRef.current?.scrollToEnd()} className="mx-auto self-center" />
     ) : undefined;
 
@@ -851,6 +902,20 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
             </Button>
           </Box>
         ) : null}
+        {history.failed ? (
+          <Box className="mx-auto w-full max-w-chat-column px-4" role="alert">
+            <ErrorCard title="Couldn't load messages" description="Check your connection." onRetry={history.retry} />
+          </Box>
+        ) : history.loading ? (
+          // Above the list, not in it: the message that the User reads does not move.
+          <Box
+            role="status"
+            aria-label="Loading messages"
+            className="absolute inset-x-0 top-2 z-10 flex flex-row justify-center"
+          >
+            <Spinner />
+          </Box>
+        ) : null}
         {chat.load === "failed" ? (
           <Box role="alert" className="mx-auto mt-6 w-full max-w-chat-column px-4">
             <ErrorCard title="Couldn't load this chat" description="Check your connection." onRetry={chat.refetchAll} />
@@ -862,7 +927,11 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         ) : (
           <MessageSelection actions={SELECTION_ACTIONS}>
             <MessageList
+              key={history.detached ? history.target : "latest"}
+              startAt={history.detached ? "start" : "end"}
               items={listItems}
+              onStartReached={history.hasOlder && !history.failed ? history.older : undefined}
+              onEndReached={history.detached && !history.failed ? history.newer : undefined}
               waitingForDetails={!chat.turnsReady}
               label={botName}
               footer={jump}

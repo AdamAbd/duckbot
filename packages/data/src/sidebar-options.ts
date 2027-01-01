@@ -77,3 +77,26 @@ export function routinesOptions(api: ApiClient, query: Parameters<ApiClient["lis
     queryFn: () => api.listRoutines(query),
   });
 }
+
+export function deskItemOptions(api: ApiClient, id: string) {
+  return queryOptions({ queryKey: queryKeys.deskItem(id), queryFn: () => api.getDeskItem(id), staleTime: 0 });
+}
+export function desktopDeskOptions(api: ApiClient, connection: string | null | undefined, online: boolean) {
+  return queryOptions({
+    queryKey: queryKeys.deskAlerts(connection),
+    queryFn: () => api.listDesk({ desktop: "1", ...(online && connection ? { deskConnection: connection } : {}) }),
+    staleTime: 0,
+  });
+}
+export function routineOptions(api: ApiClient, bot: string, id: string) {
+  return queryOptions({ queryKey: queryKeys.routine(bot, id), queryFn: () => api.getRoutine(bot, id) });
+}
+export function runsOptions(api: ApiClient, bot: string, routine?: string) {
+  return queryOptions({
+    queryKey: queryKeys.runs(bot, routine),
+    queryFn: () => api.listRuns(bot, routine ? { routine } : {}),
+  });
+}
+export function taskOptions(api: ApiClient, task: string) {
+  return queryOptions({ queryKey: queryKeys.task(task), queryFn: () => api.getTask(task) });
+}

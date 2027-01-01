@@ -5930,3 +5930,62 @@ describe("Live text (#439)", () => {
     ).toBe(true);
   });
 });
+
+it("pages 1,000 messages across a new arrival and opens an old message in both directions", async () => {
+  const t = setup();
+  const bot = t.boot();
+  await bot.listMessages();
+  const insert = (i: number) =>
+    t.storage.sql.exec(
+      "INSERT INTO messages(id, thread_id, role, parts, seq, created_at) VALUES (?, 'main', 'user', '[]', ?, ?)",
+      "msg_" + i,
+      i,
+      i,
+    );
+  for (let i = 1; i <= 1000; i++) insert(i);
+  const latest = await bot.listMessages("main", "latest");
+  expect(latest).toHaveLength(50);
+  expect(latest[0]?.id).toBe("msg_951");
+  insert(1001);
+  let all = latest;
+  while (all.length < 1000) {
+    const older = await bot.listMessages("main", "before:" + all[0]!.seq);
+    expect(older).toHaveLength(50);
+    all = [...older, ...all];
+  }
+  expect(all.map((m) => m.id)).toEqual(Array.from({ length: 1000 }, (_, i) => "msg_" + (i + 1)));
+  const middle = await bot.listMessages("main", "around:msg_300");
+  expect(middle[25]?.id).toBe("msg_300");
+  expect((await bot.listMessages("main", "after:" + middle.at(-1)!.seq))[0]?.id).toBe("msg_325");
+  expect(await bot.listMessages()).toHaveLength(1001);
+});
+
+it.each([5, 50])("reads only the Turns and Reactions of a page with %i messages", async (size) => {
+  const t = setup();
+  const bot = t.boot();
+  await bot.listMessages();
+  for (let i = 1; i <= size + 1; i++) {
+    t.storage.sql.exec(
+      "INSERT INTO turns(run_id,thread_id,origin,status,started_at) VALUES (?, 'main', 'user', 'done', ?)",
+      "run_" + i,
+      i,
+    );
+    t.storage.sql.exec(
+      "INSERT INTO messages(id,thread_id,role,parts,run_id,seq,created_at) VALUES (?, 'main','user','[]',?,?,?)",
+      "msg_" + i,
+      "run_" + i,
+      i,
+      i,
+    );
+  }
+  await bot.setReaction("msg_1", { emoji: "👍" });
+  await bot.setReaction("msg_" + (size + 1), { emoji: "🎉" });
+  const page = "before:" + (size + 1);
+  const reads = vi.spyOn(t.storage.sql, "exec");
+  const turns = await bot.listTurns("main", 50, page);
+  expect(reads).toHaveBeenCalledTimes(4);
+  expect(turns.map((t) => t.runId)).toEqual(Array.from({ length: size }, (_, i) => "run_" + (i + 1)));
+  const messages = await bot.listMessages("main", page);
+  expect(messages.flatMap((m) => m.reactions ?? [])).toEqual([{ author: "user", emoji: "👍" }]);
+  expect(messages[0]?.hasOlder).toBe(false);
+});

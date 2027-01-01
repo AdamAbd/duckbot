@@ -103,11 +103,11 @@ export function ConnectionNotice({ label = "Connection lost. Reconnecting…", c
 }
 
 /** Floats 16 px above the Composer when the User scrolled up and a new reply came. */
-export function JumpButton({ onJump, className }: JumpButtonProps) {
+export function JumpButton({ onJump, className, label = "New reply" }: JumpButtonProps) {
   return (
     <Button variant="outline" size="sm" onClick={onJump} className={className}>
       <ArrowDown data-icon="inline-start" />
-      New reply
+      {label}
     </Button>
   );
 }

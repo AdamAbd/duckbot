@@ -14,7 +14,7 @@ export const Route = createFileRoute("/api/bots/$bot/turns")({
           if (query instanceof Response) return query;
           const { stub } = await botBySlug(s.userId, params.bot);
           if (query.run) return json(await stub.listRunTurns(query.run));
-          return chatJson(await stub.chatSnapshot("turns", query.thread ?? DEFAULT_THREAD_ID));
+          return chatJson(await stub.chatSnapshot("turns", query.thread ?? DEFAULT_THREAD_ID, query.page));
         }),
     },
   },
