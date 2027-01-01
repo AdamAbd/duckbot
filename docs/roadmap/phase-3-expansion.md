@@ -27,6 +27,7 @@ This table is the only copy of the map. Complete the Entry Gate before a Phase 3
 | Ready-made Bots | None yet | M46 | [phase-3-ready-made-bots.md](./phase-3-ready-made-bots.md) |
 | Email for Bots | None yet | M47 | [phase-3-email.md](./phase-3-email.md) and [ADR 0016](../adr/0016-email-for-bots-byok.md) |
 | Admin | None yet | M48 | [phase-3-admin.md](./phase-3-admin.md) and [ADR 0017](../adr/0017-admin-owner-only.md) |
+| Server cost and speed | None yet | M49 and M50 | [phase-3-performance.md](./phase-3-performance.md) |
 
 The owner rejected Liquid Glass on 22 December 2026. Solid Layers replaces it.
 
