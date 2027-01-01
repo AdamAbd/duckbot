@@ -1,3 +1,9 @@
+import mealPlanner from "../../../../catalog/meal-planner.json";
+import invoiceHelper from "../../../../catalog/invoice-helper.json";
+import releaseNotes from "../../../../catalog/release-notes.json";
+import bugFinder from "../../../../catalog/bug-finder.json";
+import tripPlanner from "../../../../catalog/trip-planner.json";
+import meetingPrep from "../../../../catalog/meeting-prep.json";
 import inbox from "../../../../catalog/inbox-helper.json";
 import reviewer from "../../../../catalog/code-reviewer.json";
 import researcher from "../../../../catalog/researcher.json";
@@ -925,6 +931,12 @@ it("puts the place of the server on the Approval of a Coding Agent, and runs not
 
 describe("App tools follow the Bot Policy", () => {
   it.each([
+    [meetingPrep, "Asks before it sends email", "GMAIL_SEND_EMAIL"],
+    [tripPlanner, "Asks before it adds an event", "GOOGLECALENDAR_CREATE_EVENT"],
+    [bugFinder, "Asks before it posts a comment", "GITHUB_CREATE_AN_ISSUE_COMMENT"],
+    [releaseNotes, "Asks before it creates a document", "GOOGLEDOCS_CREATE_DOCUMENT"],
+    [invoiceHelper, "Asks before it adds an event", "GOOGLECALENDAR_CREATE_EVENT"],
+    [mealPlanner, "Asks before it creates a document", "GOOGLEDOCS_CREATE_DOCUMENT"],
     [inbox, "Asks before it sends", "GMAIL_SEND_EMAIL"],
     [inbox, "Asks before it deletes email", "GMAIL_DELETE_MESSAGE"],
     [reviewer, "Asks before it posts a comment", "GITHUB_CREATE_AN_ISSUE_COMMENT"],

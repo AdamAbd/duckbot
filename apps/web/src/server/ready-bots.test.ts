@@ -1,7 +1,5 @@
 import { readFileSync } from "node:fs";
-import inbox from "../../../../catalog/inbox-helper.json";
-import reviewer from "../../../../catalog/code-reviewer.json";
-import researcher from "../../../../catalog/researcher.json";
+import { drafts } from "../../e2e/screens/catalog-drafts";
 import { makeReview } from "../../../../packages/harness/src/skills/github";
 import { scriptedCatalogTest } from "../../../../packages/harness/src/testing/scripted-catalog";
 import { expect, it, vi, beforeEach } from "vite-plus/test";
@@ -130,39 +128,51 @@ it("requires a checked public Skill and checks the stop again at publication", a
   expect(await publish(another!)).toBeNull();
 });
 
-it.each([inbox, reviewer, researcher])(
-  "tests both $name examples in Admin with checked Catalog versions",
-  async (input) => {
-    const fields = ReadyDraft.parse(input);
-    const ids = [];
-    for (const slug of fields.skills) {
-      const { review } = localSkill("catalog/skills/" + slug);
-      expect(review).toMatchObject({ slug, actionClasses: ["read"], files: [{ path: "SKILL.md", isScript: false }] });
-      const skill = await createDraft(review);
-      const checked = await saveSkill(skill.id, skill.revision, {
-        name: slug,
-        description: slug,
-        topic: skill.topic,
-        installs: 0,
-        stars: null,
-        rank: skill.rank,
-        checks: [{ name: "Socket", result: "pass" }],
-      });
-      expect(await publishSkill(skill.id, checked!.revision)).toMatchObject({ status: "live" });
-      ids.push(skill.id);
-    }
-    const created = await create({ ...fields, skills: ids });
-    const tested = await run(created!);
-    expect(tested?.test?.results).toMatchObject([{ passed: true }, { passed: true }]);
-    expect(await publishedBots()).toEqual([]);
-    // Exercise the publication gate in the isolated test database only.
-    expect(await publish(tested!)).toMatchObject({ live: true });
-    const [card] = await publishedBots();
-    expect(card?.snapshot.skills.map((s) => s.slug)).toEqual(fields.skills);
-    expect(card?.details).toBe(fields.details);
-    expect(card?.questions).toEqual(fields.examples.map((e) => e.question));
-  },
-);
+it("keeps three starting Bots and two Bots in each topic in catalog order", () => {
+  expect(drafts.map(({ topic }) => topic)).toEqual([
+    "Start here",
+    "Start here",
+    "Start here",
+    "Email and calendar",
+    "Email and calendar",
+    "Code",
+    "Code",
+    "Home and money",
+    "Home and money",
+  ]);
+});
+
+it.each(drafts)("tests all $name examples in Admin with checked Catalog versions", async (fields) => {
+  expect(fields.examples.length).toBeGreaterThanOrEqual(2);
+  expect(fields.skills.length).toBeGreaterThan(0);
+  const ids = [];
+  for (const slug of fields.skills) {
+    const { review } = localSkill("catalog/skills/" + slug);
+    expect(review).toMatchObject({ slug, actionClasses: ["read"], files: [{ path: "SKILL.md", isScript: false }] });
+    const skill = await createDraft(review);
+    const checked = await saveSkill(skill.id, skill.revision, {
+      name: slug,
+      description: slug,
+      topic: skill.topic,
+      installs: 0,
+      stars: null,
+      rank: skill.rank,
+      checks: [{ name: "Socket", result: "pass" }],
+    });
+    expect(await publishSkill(skill.id, checked!.revision)).toMatchObject({ status: "live" });
+    ids.push(skill.id);
+  }
+  const created = await create({ ...fields, skills: ids });
+  const tested = await run(created!);
+  expect(tested?.test?.results).toMatchObject(fields.examples.map(() => ({ passed: true })));
+  expect(await publishedBots()).toEqual([]);
+  // Exercise the publication gate in the isolated test database only.
+  expect(await publish(tested!)).toMatchObject({ live: true });
+  const [card] = await publishedBots();
+  expect(card?.snapshot.skills.map((s) => s.slug)).toEqual(fields.skills);
+  expect(card?.details).toBe(fields.details);
+  expect(card?.questions).toEqual(fields.examples.map((e) => e.question));
+});
 
 it("turns off all published versions even while the owner edits a newer draft", async () => {
   const first = (await publish((await run((await create(draft))!))!))!;

@@ -102,7 +102,7 @@ export function ReadyBotsPage({ params, open }: SettingsPageProps) {
                   </Button>
                 }
               />
-              <Box className="flex flex-col gap-x-6 md:flex-row md:flex-wrap">
+              <Box className="flex flex-col gap-x-6 gap-y-1 md:flex-row md:flex-wrap">
                 {group.slice(0, 2).map((bot) => card(bot))}
               </Box>
             </Box>
