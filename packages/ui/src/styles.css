@@ -71,6 +71,10 @@
   padding: 1px 6px;
   font-weight: 500;
 }
+[data-slot="tabs-content"]:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
 .db-composer .tiptap {
   outline: none;
 }

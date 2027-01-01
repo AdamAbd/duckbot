@@ -50,9 +50,12 @@ const FOCUS = String.raw`(() => {
       /\b0px 0px 0px [1-9][\d.]*px\b/.test(shadow) && painted(shadow)) ? "ring" : null;
   };
   const group = e.closest(".focus-line-within");
+  const bubble = e.matches('[data-slot="message-actions"]') && e.querySelector('[data-slot="bubble-content"]');
   const selfStyle = getComputedStyle(e);
   return {tag:e.tagName,slot:e.dataset.slot,visible:e.matches(":focus-visible"),
-    indicator:indicator(e) || (group && indicator(group)),
+    indicator:indicator(e) || (group && indicator(group)) || (bubble && indicator(bubble)) ||
+      // The text cursor marks a text field. A line around the Composer would stay while the User writes.
+      (e.isContentEditable && painted(selfStyle.caretColor) ? "caret" : null),
     outlineWidth: parseFloat(selfStyle.outlineWidth),
     outlineColor: selfStyle.outlineColor,
     inView: r.height > 0 && r.width > 0 && r.left < innerWidth && r.top < innerHeight && r.bottom > 0 && r.right > 0,
@@ -95,7 +98,12 @@ const TARGETS: Record<string, string> = {
   "14-not-found": `e.matches("a,button")`,
 };
 const SETTINGS_CONTROL = `e.matches('[data-testid="settings"] > section > div :is(button,input,textarea,[role="button"])')`;
-const VISIBLE = { visible: true, inView: true, hidden: false, indicator: expect.stringMatching(/^(outline|ring)$/) };
+const VISIBLE = {
+  visible: true,
+  inView: true,
+  hidden: false,
+  indicator: expect.stringMatching(/^(outline|ring|caret)$/),
+};
 
 // The browser must expose a name for each interactive control, including icon buttons.
 async function audit({ id, path, ready }: (typeof RELEASE_PAGES)[number]) {
@@ -118,6 +126,23 @@ it.each(RELEASE_PAGES)("Tab shows focus and controls have names on $id", async (
   expect.soft(focus, id).toMatchObject(VISIBLE);
   expect.soft(controls.count, id).toBeGreaterThan(0);
   expect.soft(controls.unnamed, id).toEqual([]);
+});
+
+it.each([
+  ["02-chat", "Reply", '[data-slot="message-actions"][aria-label="Reply"]'],
+  ["02-chat", "Composer", '[data-slot="composer"] [contenteditable="true"]'],
+  ["03-approval", "Your message", '[data-slot="message-actions"][aria-label="Your message"]'],
+  ["03-approval", "Composer", '[data-slot="composer"] [contenteditable="true"]'],
+  ["12-profile", "Reply", '[data-slot="message-actions"][aria-label="Reply"]'],
+  ["12-profile", "Composer", '[data-slot="composer"] [contenteditable="true"]'],
+  ["18-usage", "Usage panel", '[data-slot="tabs-content"]:not([hidden])'],
+])("Tab shows focus on %s at %s", async (id, label, selector) => {
+  const page = RELEASE_PAGES.find((item) => item.id === id)!;
+  await surface.go(page.path);
+  await until(surface, page.ready);
+  const focus = await tabTo(`e.matches(${JSON.stringify(selector)})`);
+  if (out) writeFileSync(join(out, id + "-" + label + ".png"), Buffer.from(await surface.screenshot(), "base64"));
+  expect(focus).toMatchObject(VISIBLE);
 });
 
 it.each([
@@ -280,8 +305,14 @@ it("aligns the web Sidebar search, first conversation and account controls", asy
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
     const search = rect('[data-slot="sidebar-search"]');
     const row = rect('[data-slot="sidebar-row"]');
+    const previewRow = [...document.querySelectorAll('[data-slot="sidebar-row"]')].find(
+      item => item.querySelectorAll(".truncate").length === 2
+    );
+    const lines = previewRow.querySelectorAll(".truncate");
+    const top = previewRow.getBoundingClientRect().y;
     return [search.y, search.width, row.y, row.width, row.height,
+      lines[0].getBoundingClientRect().y - top, lines[1].getBoundingClientRect().y - top,
       innerHeight - rect('[data-slot="connect-apps"]').bottom];
   })()`);
-  expect(layout).toEqual([108, 232, 194, 282, 60, 66]);
+  expect(layout).toEqual([108, 232, 194, 282, 60, 9, 31, 66]);
 });

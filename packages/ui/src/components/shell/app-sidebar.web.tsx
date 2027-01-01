@@ -69,7 +69,7 @@ export function SidebarRow({
           <DuckAvatar character={characters[0]} size={36} />
         ) : null}
       </span>
-      <span className="flex min-w-0 flex-1 flex-col">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate font-semibold text-foreground">{name}</span>
           {time ? <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{time}</span> : null}

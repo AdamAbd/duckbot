@@ -210,6 +210,7 @@ it("shows changed lines and clears old checks for a new Skill version", async ()
   fireEvent.click(await screen.findByRole("button", { name: "Demo" }));
   fireEvent.click(await screen.findByRole("button", { name: "Review" }));
   await screen.findByText("What changed");
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   expect(screen.getByText("2 lines")).toBeTruthy();
   expect(screen.getByText("What happens next")).toBeTruthy();
   expect(screen.getByText("For version bbbbbbb")).toBeTruthy();
@@ -219,6 +220,9 @@ it("shows changed lines and clears old checks for a new Skill version", async ()
   expect(call).toHaveBeenCalledWith("changeCatalog", {
     body: { action: "create", repo: live.repo, path: live.path, commitSha: draft.commitSha },
   });
+  fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+  expect(await screen.findByRole("heading", { name: "Skills" })).toBeTruthy();
+  expect(call.mock.calls.filter(([name]) => name === "changeCatalog")).toHaveLength(1);
 });
 
 it.each([125, 0])("compares weekly activity only with data for both periods (%i Runs)", async (runsWeek) => {
