@@ -11,10 +11,22 @@ import {
   Button,
   Icon,
   ListSection,
+  PLATFORM,
   Skeleton,
   Text,
 } from "@duckbot/ui";
-import { Download, KeyRound, LogOut, Mail, Monitor, Pencil, Terminal, Trash2, TriangleAlert } from "lucide-react";
+import {
+  Download,
+  KeyRound,
+  LogOut,
+  Mail,
+  Monitor,
+  Pencil,
+  RefreshCw,
+  Terminal,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react";
 import { useAccountPictureUrl } from "../../../app/account-picture";
 import { useFeaturesConfig } from "../../../app/config";
 import { initials } from "../../../app/initials";
@@ -37,6 +49,7 @@ function LoadFailed({ onRetry }: { onRetry: () => unknown }) {
       items={[
         {
           id: "failed",
+          media: (PLATFORM as string) === "web" ? <Icon as={RefreshCw} className="size-4" /> : null,
           title: "Couldn't load your account",
           description: "Check your connection.",
           actions: <RetryButton onRetry={onRetry} />,

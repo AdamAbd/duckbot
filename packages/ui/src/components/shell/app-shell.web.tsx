@@ -28,7 +28,7 @@ export function AppShell({ sidebar, topBar, children, composer, rightPanel, clas
           <main className="relative flex min-w-0 flex-1 flex-col overflow-clip bg-background max-lg:group-has-[>[data-slot=right-panel]]/work:invisible max-lg:group-has-[>[data-slot=right-panel]]/work:absolute max-lg:group-has-[>[data-slot=right-panel]]/work:inset-0 md:rounded-2xl md:border">
             {topBar}
             <div className="flex min-h-0 flex-1 flex-col">{children}</div>
-            {composer ? <div className="flex shrink-0 justify-center px-10 pt-2 pb-4">{composer}</div> : null}
+            {composer ? <div className="flex shrink-0 justify-center px-4 pt-2 pb-4 md:px-10">{composer}</div> : null}
           </main>
           {rightPanel}
         </div>
@@ -77,7 +77,7 @@ export function PageTarget({ children }: Pick<ColumnProps, "children">) {
 
 export function PageContent({ children, className }: PageContentProps) {
   return (
-    <div data-slot="page-content" className="min-h-0 flex-1 overflow-y-auto px-10 py-4">
+    <div data-slot="page-content" className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-10">
       <Column className={cn("flex flex-col gap-6", className)}>{children}</Column>
     </div>
   );

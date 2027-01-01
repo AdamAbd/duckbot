@@ -17,8 +17,8 @@ const EXPIRED_DESCRIPTION = "No answer in 24 hours, so the action did not run.";
 
 function Sending({ status }: { status: ApprovalStatus }) {
   return (
-    <div role="status" className="flex items-center gap-2 text-muted-foreground">
-      <Spinner className="size-4" aria-hidden />
+    <div role="status" className="flex items-center gap-1.5 text-muted-foreground">
+      <Spinner className="size-3" aria-hidden />
       {status === "denying" ? "Denying…" : "Approving…"}
     </div>
   );
@@ -102,7 +102,7 @@ export function ApprovalCard({
         </p>
       ) : null}
       {busy ? (
-        <div className="p-2">
+        <div className="flex min-h-12 items-center px-3">
           <Sending status={status} />
         </div>
       ) : null}
@@ -154,20 +154,20 @@ export function DockedApproval({
     <div
       data-slot="docked-approval"
       className={cn(
-        "flex w-full items-center gap-3 rounded-surface border border-border bg-card shadow-solid-card p-4 text-sm",
+        "flex w-full flex-col gap-3 rounded-surface border border-border bg-card p-4 text-sm shadow-solid-card md:flex-row md:items-center",
         className,
       )}
     >
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-col md:flex-1">
         {busy ? null : <ApprovalPending detail={meta} />}
         <button
           type="button"
           onClick={onShow}
-          className="w-fit truncate text-left font-medium outline-none hover:underline"
+          className="w-fit max-w-full text-left font-medium wrap-anywhere outline-none hover:underline"
         >
           {title}
         </button>
-        <span className="truncate text-muted-foreground">{description}</span>
+        <span className="text-muted-foreground wrap-anywhere">{description}</span>
         {onApprove && onShow ? (
           <button
             type="button"

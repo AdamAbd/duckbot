@@ -7,6 +7,7 @@ export function NotificationPicker(props: NotificationPickerProps) {
   return (
     <PicturePicker
       {...props}
+      inset
       options={NOTIFICATION_OPTIONS}
       pictureClass="h-26 md:h-31"
       renderPicture={(value) => (

@@ -1,5 +1,5 @@
 import { ApiError, useConsentInfo, useDecideConsent, usePlatform } from "@duckbot/data";
-import { AuthLayout, Box, Checkbox, Label, Spinner, Text, ThreadCard } from "@duckbot/ui";
+import { AuthLayout, Box, Button, Checkbox, Label, Spinner, Text, ThreadCard } from "@duckbot/ui";
 import { useState } from "react";
 import { useFeaturesConfig } from "../../app/config";
 import { useNavigation } from "../../navigation";
@@ -60,48 +60,60 @@ export function ConsentScreen() {
     const waiting = decide.isPending || decide.isSuccess;
     const accepts = decide.variables?.accept === true;
     const none = d.scopes.every((s) => off.has(s.scope));
-    body = (
+    const title = `Allow ${d.name} to use Duck Bot?`;
+    const deny = { disabled: waiting, loading: waiting && !accepts, loadingLabel: "Denying…" };
+    const allow = { disabled: waiting || none, loading: waiting && accepts, loadingLabel: "Allowing…" };
+    const web = platform.kind === "web";
+    const permissions = (
+      <Box className={web ? "flex flex-col gap-3" : "flex flex-col gap-2"}>
+        {d.scopes.map((s) => (
+          <Box key={s.scope} className="flex flex-row items-center gap-2">
+            <Checkbox
+              id={`scope-${s.scope}`}
+              checked={!off.has(s.scope)}
+              onCheckedChange={(on: boolean) =>
+                setOff((prev) => {
+                  const next = new Set(prev);
+                  if (on === true) next.delete(s.scope);
+                  else next.add(s.scope);
+                  return next;
+                })
+              }
+            />
+            <Label htmlFor={`scope-${s.scope}`} className="text-sm font-normal">
+              {s.label}
+            </Label>
+          </Box>
+        ))}
+        {decide.error ? <Text className="text-sm text-destructive">{errorMessage(decide.error)}</Text> : null}
+      </Box>
+    );
+    body = web ? (
+      <Box className="mx-auto flex w-full max-w-[352px] flex-col gap-6">
+        <Box className="flex flex-col gap-2">
+          <Text className="text-sm text-muted-foreground">Coding agent</Text>
+          <Text className="text-sm font-semibold">{title}</Text>
+          <Text className="text-sm text-muted-foreground">{d.never}</Text>
+        </Box>
+        {permissions}
+        <Box className="flex flex-row gap-3">
+          <Button className="flex-1" variant="outline" {...deny} onClick={() => answer(false)}>
+            Deny
+          </Button>
+          <Button className="flex-1" {...allow} onClick={() => answer(true)}>
+            Allow
+          </Button>
+        </Box>
+      </Box>
+    ) : (
       <ThreadCard
         meta="Coding agent"
-        title={`Allow ${d.name} to use Duck Bot?`}
+        title={title}
         description={d.never}
-        secondaryAction={{
-          label: "Deny",
-          onAction: () => answer(false),
-          disabled: waiting,
-          loading: waiting && !accepts,
-          loadingLabel: "Denying…",
-        }}
-        primaryAction={{
-          label: "Allow",
-          onAction: () => answer(true),
-          disabled: waiting || none,
-          loading: waiting && accepts,
-          loadingLabel: "Allowing…",
-        }}
+        secondaryAction={{ ...deny, label: "Deny", onAction: () => answer(false) }}
+        primaryAction={{ ...allow, label: "Allow", onAction: () => answer(true) }}
       >
-        <Box className="flex flex-col gap-2">
-          {d.scopes.map((s) => (
-            <Box key={s.scope} className="flex flex-row items-center gap-2">
-              <Checkbox
-                id={`scope-${s.scope}`}
-                checked={!off.has(s.scope)}
-                onCheckedChange={(on: boolean) =>
-                  setOff((prev) => {
-                    const next = new Set(prev);
-                    if (on === true) next.delete(s.scope);
-                    else next.add(s.scope);
-                    return next;
-                  })
-                }
-              />
-              <Label htmlFor={`scope-${s.scope}`} className="text-sm font-normal">
-                {s.label}
-              </Label>
-            </Box>
-          ))}
-          {decide.error ? <Text className="text-sm text-destructive">{errorMessage(decide.error)}</Text> : null}
-        </Box>
+        {permissions}
       </ThreadCard>
     );
   }

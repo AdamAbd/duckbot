@@ -140,6 +140,7 @@ export function DevicesPage({ params, open, onSignedOut }: Pick<SettingsPageProp
           : "You are not logged in on another device."}
       </Text>
       <ActionDialog
+        wide
         open={askAll && others.length > 0 && !confirm.asking}
         onOpenChange={setAskAll}
         title={`Log out ${count(others)}?`}

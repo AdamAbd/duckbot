@@ -50,7 +50,7 @@ export function RequestSecretCard({
         host ? (
           <>
             <p>{description}</p>
-            <p className="[overflow-wrap:anywhere]">Used only with {host}</p>
+            <p className="mt-1 [overflow-wrap:anywhere]">Used only with {host}</p>
           </>
         ) : (
           description

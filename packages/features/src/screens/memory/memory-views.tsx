@@ -218,6 +218,11 @@ export function LongTermView({ bot }: { bot: string }) {
         empty={
           list.length === 0 ? (
             <InlineEmpty
+              className={
+                (PLATFORM as string) === "web"
+                  ? "md:pt-16 [&_[data-slot=empty-header]]:gap-1 [&_[data-slot=empty-description]]:leading-5"
+                  : undefined
+              }
               title={q.trim() ? "No matches" : "No saved items"}
               description={q.trim() ? "Try other words." : "Saved items will appear here."}
             />
@@ -282,7 +287,17 @@ export function ChangesView({ bot }: { bot: string }) {
         queries={[changes]}
         subject="memory changes"
         empty={
-          list.length === 0 ? <InlineEmpty title="No changes" description="Memory changes will appear here." /> : null
+          list.length === 0 ? (
+            <InlineEmpty
+              className={
+                (PLATFORM as string) === "web"
+                  ? "md:pt-30 [&_[data-slot=empty-header]]:gap-1 [&_[data-slot=empty-description]]:leading-5"
+                  : undefined
+              }
+              title="No changes"
+              description="Memory changes will appear here."
+            />
+          ) : null
         }
       >
         {list.length > 0 ? (

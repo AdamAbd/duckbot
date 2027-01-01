@@ -118,6 +118,7 @@ export function NameAndPictureDialog({
     <form.Subscribe selector={(s) => [s.canSubmit, s.isSubmitting, s.values.name !== name] as const}>
       {([canSubmit, submitting, changed]) => (
         <FormDialog
+          wide
           unsaved={changed || draft !== undefined}
           onClose={onClose}
           title="Name and picture"

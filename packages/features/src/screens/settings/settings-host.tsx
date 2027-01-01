@@ -156,7 +156,7 @@ function OpenSettings({
             : () => open((typeof page.back === "function" ? page.back(params) : page.back) ?? {})
         }
         action={bottomAction ? undefined : (action ?? undefined)}
-        actionVariant={narrow && platform === "web" && tab.id === "usage" ? "icon" : action?.variant}
+        actionVariant={platform === "web" && tab.id === "usage" ? "icon" : action?.variant}
         bottomBar={
           bottomAction ? (
             <Button

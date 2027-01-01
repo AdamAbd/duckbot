@@ -1,6 +1,6 @@
 import { useBotSettings } from "@duckbot/data";
-import { Box, Icon, ListCard, ListRow, SectionHeader, Switch, Text } from "@duckbot/ui";
-import { BedSingle, Bookmark, Clock, Download, RotateCcw, User } from "lucide-react";
+import { Box, Icon, ListCard, ListRow, PLATFORM, SectionHeader, Switch, Text } from "@duckbot/ui";
+import { Bed, BedSingle, Bookmark, Clock, Download, RotateCcw, User } from "lucide-react";
 import { LoadFailure } from "../../desk/load-failure";
 import { answerError } from "../../desk/shared";
 import { useMemoryCounts } from "../../memory/memory-views";
@@ -69,7 +69,7 @@ function Dreaming({ bot }: { bot: string }) {
       {s || !(settings.isError || settings.isPaused) ? (
         <ListCard>
           <ListRow
-            media={<Icon as={BedSingle} className="size-4" />}
+            media={<Icon as={(PLATFORM as string) === "web" ? Bed : BedSingle} className="size-4" />}
             title="Dreaming"
             description="Reviews the day each night"
             // No switch before the setting is here: `off` could be wrong.

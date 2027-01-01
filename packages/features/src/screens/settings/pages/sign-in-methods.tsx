@@ -303,6 +303,7 @@ export function SignInMethodsPage({ params, open }: Pick<SettingsPageProps, "par
       <Text className="text-sm text-muted-foreground">{`Every way must use ${email}. Keep at least one.`}</Text>
       {selected ? (
         <ConfirmDialog
+          wide
           open={!confirm.asking}
           onOpenChange={(o) => (o || unlinking ? undefined : select(null))}
           title={`Unlink ${selected.title}?`}

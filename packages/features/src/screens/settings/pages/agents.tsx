@@ -53,6 +53,7 @@ export function AgentsPage() {
         These coding agents work with your Tasks and Channels. They never see your Secrets.
       </Text>
       <ConfirmDialog
+        wide
         open={confirm !== null}
         onOpenChange={(o) => (o ? undefined : setConfirm(null))}
         title={`Remove ${confirm?.name ?? ""}?`}

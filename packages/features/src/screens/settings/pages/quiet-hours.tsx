@@ -106,6 +106,7 @@ function QuietHoursDialog({ hours, timezone, onClose }: { hours: Hours; timezone
   const same = start === end;
   return (
     <FormDialog
+      wide
       unsaved={start !== hours.start || end !== hours.end}
       onClose={onClose}
       title="Quiet hours"

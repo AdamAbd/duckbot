@@ -205,7 +205,12 @@ describe("SettingsHost", () => {
         </MemoryNavigation>
       </Providers>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Refresh models" }));
+    const refresh = await screen.findByRole("button", { name: "Refresh models" });
+    expect(refresh.closest("header")).toBeTruthy();
+    const replace = screen.getByRole("button", { name: "Replace key" });
+    const search = screen.getByPlaceholderText("Search models");
+    expect(replace.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(refresh);
     expect(await screen.findByText(/Live list unavailable/)).toBeTruthy();
     // The server does not answer either: the snapshot supplies the list.
     expect(screen.getByRole("switch", { name: "gpt-6.3-astra" }).getAttribute("aria-checked")).toBe("false");

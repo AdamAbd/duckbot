@@ -237,7 +237,7 @@ function BlockedNotice({ device, current }: { device: ThisDevice; current: Logge
     else if ((await device.check()) === "blocked") toast(`${who} still blocks notifications`, { id: "still-blocked" });
   };
   return (
-    <Alert>
+    <Alert className={device.kind === "web" ? "rounded-2xl border-0 bg-track p-4 shadow-none" : undefined}>
       <Icon as={TriangleAlert} />
       <AlertTitle>{`${who} blocks notifications`}</AlertTitle>
       <AlertDescription>

@@ -435,7 +435,7 @@ export function SettingsModal({
                 fill ? "flex flex-col" : "overflow-y-auto px-4 pt-1 pb-6 md:px-6",
               )}
             >
-              <DialogDescription className={description ? "pb-4" : "sr-only"}>
+              <DialogDescription className={description ? "pb-4 empty:pb-0" : "sr-only"}>
                 {description ?? current?.description}
               </DialogDescription>
               {children}
