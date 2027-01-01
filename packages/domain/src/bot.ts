@@ -23,6 +23,7 @@ export const Bot = z.object({
   isCopy: z.boolean().optional(),
   isShared: z.boolean().optional(),
   makerName: z.string().optional(),
+  readyId: z.uuid().optional(),
   description: z.string().max(500).default(""),
   status: z.enum(["active", "paused"]).default("active"),
   /** M5: `duckvatar` character (one of the three exported ducks). */

@@ -176,7 +176,7 @@ it("copies only the reviewed version and asks before using the recipient's App A
     }
     async function openLink(url: string, width: number) {
       if (!desktop) return page.go(new URL(url).pathname);
-      await page.go("/chat/chief-of-staff?settings=bots");
+      await page.go("/chat/chief-of-staff?settings=bots&show=mine");
       const field = 'input[aria-label="Shared Bot link"]';
       await until(page, `!!document.querySelector('${field}')`);
       // Use the WebKitGTK clipboard. Cut the generated URL, then paste it with Control+V.
@@ -308,7 +308,7 @@ it("copies only the reviewed version and asks before using the recipient's App A
     const editWarning = desktop ? "Your own edits will be replaced." : "Your own edits are replaced";
     for (const width of out ? (desktop ? [1440, 900] : [1440, 900, 390]) : [1440]) {
       if (page.resize) await page.resize({ width, height: 900 });
-      await page.go("/chat/chief-of-staff?settings=bots");
+      await page.go("/chat/chief-of-staff?settings=bots&show=mine");
       await wait("Update");
       await wait("Made by Sam Rivera");
       await shot("list", width);

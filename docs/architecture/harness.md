@@ -255,7 +255,7 @@ Desktop and web Surfaces use one calm shell. Mobile has a [Tab Bar](./routes.md#
   - **Your Bots:** The button at the top right, for example `Your 4 Bots`, opens the Bots and copies of the User. This page has Back.
   - **Catalog:** `Start here` has three picture cards. One section for each topic follows. On mobile, the cards scroll sideways and the search bar is at the bottom.
   - **Details:** Example questions, Apps, limits, Skills, and Routines. `Add Bot` makes a copy that belongs to the User. Routines, Apps, and custom MCP servers are off. The Bot asks for each App in the first chat ([App permission](../roadmap/phase-3-expansion.md#app-permission-for-copies)).
-  - **Planned:** [M46](../roadmap/phase-3-ready-made-bots.md) adds the catalog to Settings. The owner manages the versions in Admin.
+  - **Add:** Duck Bot checks the published version and the Skill stop list again. A second copy needs confirmation. The maker name is always `Duck Bot`.
 - **Email tab:** Bots have no email until the User connects a service. One service sends and receives for all Bots ([ADR 0016](../adr/0016-email-for-bots-byok.md)).
   - **Connect:** `Cloudflare Email` is first and `Resend` is second. The token or key goes to Vault. Duck Bot offers a subdomain first and never replaces the inbox of the User.
   - **Connected:** The service, the address of each Bot, and `Who can email your Bots`. The account email is always allowed. The page of a Bot has its address and the switches `Receive email` and `Send email`. Each email still asks for Approval.

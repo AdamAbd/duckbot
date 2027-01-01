@@ -81,7 +81,6 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
   const [name, setName] = useState(bot.name);
   const narrow = useIsMobile();
   const nav = useOverlayNavigation();
-  const [editing, setEditing] = useState(false);
   const add = useAddCopy(id);
   const platform = usePlatform();
   const bottom = narrow && platform.kind !== "desktop";
@@ -181,37 +180,7 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
         }}
       >
         <ListCard>
-          <ListRow
-            media={<DuckAvatar character={bot.character} size={40} />}
-            title={
-              editing ? (
-                <Input
-                  autoFocus
-                  aria-label="Bot name"
-                  className="min-w-0 flex-1"
-                  maxLength={80}
-                  value={name}
-                  disabled={add.isPending}
-                  onChange={(e: { target: { value: string } }) => setName(e.target.value)}
-                />
-              ) : (
-                <Text className="text-sm font-medium [overflow-wrap:anywhere]">{name}</Text>
-              )
-            }
-            actions={
-              editing ? null : (
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Edit Bot name"
-                  disabled={add.isPending}
-                  onClick={() => setEditing(true)}
-                >
-                  <Icon as={Pencil} />
-                </Button>
-              )
-            }
-          />
+          <CopyName character={bot.character} name={name} setName={setName} pending={add.isPending} />
           <ListRow title="Ask for changes" description="You approve changes first." media={<Icon as={ShieldCheck} />} />
           <ListRow
             title="Routines are off"
@@ -224,7 +193,7 @@ function Details({ id, bot, refresh }: { id: string; bot: RouteResponse<"readSha
   );
 }
 
-function SkillSource({ skill }: { skill: SharedSkill }) {
+export function SkillSource({ skill }: { skill: SharedSkill }) {
   const [expanded, setExpanded] = useState(false);
   return (
     <Box>
@@ -243,5 +212,55 @@ function SkillSource({ skill }: { skill: SharedSkill }) {
         </Box>
       ) : null}
     </Box>
+  );
+}
+
+export function CopyName({
+  character,
+  name,
+  setName,
+  pending,
+  compact,
+}: {
+  character: RouteResponse<"readShare">["character"];
+  name: string;
+  setName: (name: string) => void;
+  pending: boolean;
+  compact?: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  return (
+    <ListRow
+      className={compact ? "py-3.5" : undefined}
+      media={<DuckAvatar character={character} size={compact ? 32 : 40} />}
+      title={
+        editing ? (
+          <Input
+            autoFocus
+            aria-label="Bot name"
+            className="min-w-0 flex-1"
+            maxLength={80}
+            value={name}
+            disabled={pending}
+            onChange={(e: { target: { value: string } }) => setName(e.target.value)}
+          />
+        ) : (
+          <Text className="text-sm font-medium [overflow-wrap:anywhere]">{name}</Text>
+        )
+      }
+      actions={
+        editing ? null : (
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Edit Bot name"
+            disabled={pending}
+            onClick={() => setEditing(true)}
+          >
+            <Icon as={Pencil} />
+          </Button>
+        )
+      }
+    />
   );
 }

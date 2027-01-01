@@ -491,6 +491,25 @@ export const API = {
       .nullable(),
     summary: "Review or accept a fixed version for this Bot Copy.",
   }),
+  readyBots: route({
+    method: "GET",
+    path: "/api/ready-bots",
+    body: undefined,
+    response: z.array(ReadyPublication.extend({ id: z.uuid(), version: z.number().int().positive() })),
+    summary: "List published Bots without test data.",
+  }),
+  addReadyBot: route({
+    method: "POST",
+    path: "/api/ready-bots",
+    body: z.strictObject({
+      id: z.uuid(),
+      version: z.number().int().positive(),
+      name: Bot.shape.name,
+      after: Bot.shape.id.optional(),
+    }),
+    response: Bot,
+    summary: "Add a published Bot. Confirm another copy with the previous Bot ID.",
+  }),
   addCopy: route({
     method: "POST",
     path: "/api/share/:id",

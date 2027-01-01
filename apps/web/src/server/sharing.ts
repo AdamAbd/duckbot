@@ -1,12 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
-import { SharedBot, ShareId, type RouteBody } from "@duckbot/data";
-import { and, eq, exists, isNull, sql } from "drizzle-orm";
+import { SharedBot, ShareId, type RouteBody, type RouteResponse } from "@duckbot/data";
+import { and, eq, exists, isNull, sql, type SQL } from "drizzle-orm";
 import { botBySlug, botStub, findBot, hubStub, leastUsedTint, toBot } from "./bots";
 import { allowsSkillVersion, slugify } from "@duckbot/domain";
 import { publicOrigin } from "./control-plane-config";
 import { activeShares, makerLabel } from "./share-source";
 import { db, schema } from "./db";
 import { json, apiError } from "./http";
+import { readyForCopy } from "./ready-bots";
 import { readSkillForShare } from "./skills";
 
 const { bots, botShares } = schema;
@@ -138,6 +139,46 @@ export async function readShare(id: string) {
 /** Only the fixed version crosses the account boundary. The new Bot is private until the batch succeeds. */
 export async function addCopy(userId: string, id: string, input: RouteBody<"addCopy">) {
   if (!ShareId.safeParse(id).success) return closed();
+  const row = await liveShare(id).get();
+  if (!row) return closed();
+  if (versionOf(row.snapshot) !== input.version) return conflict();
+  return createCopy(
+    userId,
+    id,
+    input.name,
+    SharedBot.parse(JSON.parse(row.snapshot)),
+    sql`${liveShare(id)} = ${row.snapshot}`,
+  );
+}
+
+const conflict = () => apiError("conflict", "Could not add this Bot. Check the latest version and try again.");
+
+export async function addReadyBot(userId: string, input: RouteBody<"addReadyBot">) {
+  const snapshot = await readyForCopy(input.id, input.version);
+  if (!snapshot) return conflict();
+  // The previous copy is the confirmation and the retry key. Two requests for it share one result.
+  const prefix = "ready:" + input.id + ":";
+  const previous = sql`(SELECT id FROM bots WHERE user_id=${userId} AND deleting_at IS NULL
+    AND copy_of LIKE ${prefix + "%"} ORDER BY created_at DESC, rowid DESC LIMIT 1)`;
+  const current = sql`(SELECT max(version) FROM ready_bots WHERE id=${input.id} AND publication IS NOT NULL)`;
+  return createCopy(
+    userId,
+    prefix + (input.after ?? ""),
+    input.name,
+    snapshot,
+    sql`${current} = ${input.version} AND ${previous} IS ${input.after ?? null}`,
+    input,
+  );
+}
+
+async function createCopy(
+  userId: string,
+  id: string,
+  requestedName: string | undefined,
+  version: RouteResponse<"readyBots">[number]["snapshot"],
+  valid: SQL,
+  ready?: RouteBody<"addReadyBot">,
+) {
   const owner = db
     .select({ botId: sql<string>`'bot_' || lower(hex(randomblob(16)))` })
     .from(schema.user)
@@ -148,14 +189,11 @@ export async function addCopy(userId: string, id: string, input: RouteBody<"addC
       .from(bots)
       .where(and(eq(bots.userId, userId), eq(bots.copyOf, id)))
       .get();
-  const [row, account, existing] = await Promise.all([liveShare(id).get(), owner.get(), own()]);
-  if (!row || !account) return closed();
-  const conflict = () => apiError("conflict", "Could not add this Bot. Open the link again.");
-  if (versionOf(row.snapshot) !== input.version) return conflict();
+  const [account, existing] = await Promise.all([owner.get(), own()]);
+  if (!account) return closed();
   if (existing) return existing.deletingAt ? conflict() : noStore(json(toBot(existing)));
-  const version = SharedBot.parse(JSON.parse(row.snapshot));
   const { botId } = account;
-  const name = input.name?.trim() || version.name;
+  const name = requestedName?.trim() || version.name;
   const slug = (slugify(name).slice(0, 48).replace(/-+$/, "") || "bot") + "-" + botId.slice(-10);
   const stub = await botStub(userId, botId);
   try {
@@ -166,12 +204,16 @@ export async function addCopy(userId: string, id: string, input: RouteBody<"addC
       apps: version.apps ?? [],
       routines: version.routines,
     });
+    if (ready && !(await readyForCopy(ready.id, ready.version))) {
+      await stub.eraseForAccount();
+      return conflict();
+    }
     // The ID is mandatory. A closed or changed link aborts this batch before the copy count changes.
     const [added] = await db.batch([
       db
         .insert(bots)
         .values({
-          id: sql<string>`CASE WHEN ${liveShare(id)} = ${row.snapshot} AND ${exists(owner)} AND unixepoch('subsecond') * 1000 < ${expiresAt} THEN ${botId} END`,
+          id: sql<string>`CASE WHEN ${valid} AND ${exists(owner)} AND unixepoch('subsecond') * 1000 < ${expiresAt} THEN ${botId} END`,
           userId,
           slug,
           name,
@@ -194,7 +236,7 @@ export async function addCopy(userId: string, id: string, input: RouteBody<"addC
   const saved = await own();
   if (saved?.id !== botId) await stub.eraseForAccount();
   if (saved && !saved.deletingAt) return noStore(json(toBot(saved)));
-  return (await liveShare(id).get()) ? conflict() : closed();
+  return ready || (await liveShare(id).get()) ? conflict() : closed();
 }
 
 /** Resolve the source through the signed-in User's copy. The caller cannot provide a snapshot or a link. */

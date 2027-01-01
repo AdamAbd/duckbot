@@ -286,3 +286,16 @@ export function CatalogCard({
     </View>
   );
 }
+
+export function CatalogStrip({ children }: Pick<CatalogProps, "children">) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      className="grow-0"
+      contentContainerClassName="flex-row gap-3 pb-0.5"
+    >
+      {children}
+    </ScrollView>
+  );
+}

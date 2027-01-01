@@ -36,6 +36,8 @@ import { AgentsPage } from "./pages/agents";
 import { AppDetailsPage } from "./pages/app";
 import { AppsPage, ConnectedAppsPage } from "./pages/apps";
 import { SharedBotPreview } from "../bots/shared";
+import { ReadyBotsPage } from "./pages/ready-bots";
+import { ReadyDetailsPage } from "./pages/ready-details";
 import { BotsBar, YourBotPage, YourBotsPage } from "./pages/bots";
 import { CodingAgentPage } from "./pages/coding-agents";
 import { ComputerDetail } from "./pages/computer-detail";
@@ -335,18 +337,34 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
     icon: Bot,
     description: "Find your Bots and open a chat.",
     pages: [
-      { title: "Your Bots", narrowTitle: "below", reads: ["q"], Page: YourBotsPage, BottomBar: BotsBar },
+      { title: "Bots", narrowTitle: "below", reads: ["q"], Page: ReadyBotsPage, BottomBar: BotsBar },
+      {
+        when: { ready: true },
+        title: "Bots",
+        narrowTitle: "content",
+        reads: ["q", "add"],
+        back: ({ q }) => ({ q: q ?? "" }),
+        Page: ReadyDetailsPage,
+      },
+      {
+        when: { show: "mine" },
+        title: "Your Bots",
+        narrowTitle: "below",
+        reads: ["q"],
+        Page: YourBotsPage,
+        BottomBar: BotsBar,
+      },
       { when: { sharedBot: true }, title: "Bots", narrowTitle: "content", Page: SharedBotPreview },
       {
         when: { bot: true },
         title: "Your Bots",
         reads: ["q", "delete", "share"],
-        back: ({ q }) => ({ q: q ?? "" }),
+        back: ({ q }) => ({ show: "mine", q: q ?? "" }),
         narrowTitle: "content",
         Page: YourBotPage,
       },
     ],
-    settings: [{ label: "Your Bots" }],
+    settings: [{ label: "Your Bots", params: { show: "mine" } }],
   },
   {
     id: "models",

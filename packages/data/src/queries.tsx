@@ -3024,3 +3024,18 @@ export function useChangeCatalog() {
     },
   });
 }
+
+export function useReadyBots() {
+  const api = useApiClient();
+  return useAuthQuery({ queryKey: ["ready-bots"], queryFn: () => api.readyBots(), retry: false, staleTime: 60_000 });
+}
+
+export function useAddReadyBot() {
+  const api = useApiClient();
+  const invalidate = useInvalidateBots();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: (body: RouteBody<"addReadyBot">) => api.addReadyBot(body),
+    onSuccess: invalidate,
+  });
+}

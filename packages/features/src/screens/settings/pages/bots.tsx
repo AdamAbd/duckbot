@@ -37,13 +37,15 @@ export function BotsBar({ params, open }: Pick<SettingsPageProps, "params" | "op
     <>
       <SearchField
         className={
-          desktop
+          desktop && params["show"]
             ? "h-11 rounded-control! border-transparent bg-sidebar-accent md:h-10"
-            : "h-11 rounded-full border-transparent bg-track md:h-10"
+            : !params["show"] && params["q"]
+              ? "h-11 rounded-full border-transparent bg-track md:h-9"
+              : "h-11 rounded-full border-transparent bg-track md:h-10"
         }
-        placeholder={narrow ? "Search Bots" : "Search your Bots"}
+        placeholder={narrow || !params["show"] ? "Search Bots" : "Search your Bots"}
         value={params["q"] ?? ""}
-        onChange={(value) => open({ q: value }, { replace: true })}
+        onChange={(value) => open({ ...params, q: value }, { replace: true })}
       />
       <Button
         className="size-11 rounded-full md:size-8"
@@ -201,7 +203,7 @@ export function YourBotPage({ params, open }: SettingsPageProps) {
         bot={bot}
         open={params["delete"] === "1"}
         onClose={() => open({ bot: slug, q }, { replace: true })}
-        onDeleted={() => open({ q }, { replace: true })}
+        onDeleted={() => open({ show: "mine", q }, { replace: true })}
       />
     </>
   );

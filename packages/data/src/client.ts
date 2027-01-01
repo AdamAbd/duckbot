@@ -491,6 +491,8 @@ export function createApiClient(options: ApiClientOptions) {
     getShare: (bot: string) => call("getShare", { params: { bot } }),
     copyUpdate: (bot: string, body: RouteBody<"copyUpdate">) => call("copyUpdate", { params: { bot }, body }),
     changeShare: (bot: string, body: RouteBody<"changeShare">) => call("changeShare", { params: { bot }, body }),
+    readyBots: () => call("readyBots"),
+    addReadyBot: (body: RouteBody<"addReadyBot">) => call("addReadyBot", { body }),
     addCopy: (id: string, body: RouteBody<"addCopy">) => call("addCopy", { params: { id }, body }),
     readShare: (id: string) => call("readShare", { params: { id } }),
     getBotSettings: (bot: string) => call("getBotSettings", { params: { bot } }),

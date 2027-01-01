@@ -140,15 +140,15 @@ it("moves a full-height catalog above the keyboard from the top of the screen", 
   expect(page?.contains(screen.getByRole("button", { name: "Back" }))).toBe(true);
 });
 
-it("keeps the installed count as tall as the round Back button", () => {
+it.each(["skills", "bots"])("keeps the %s count as tall as the round Back button", (tab) => {
   render(
     <SettingsModal
       open
       onOpenChange={vi.fn()}
       groups={[]}
-      tab="skills"
+      tab={tab}
       onTabChange={vi.fn()}
-      fill
+      fill={tab === "skills"}
       showIndex={false}
       action={{ label: "2 installed", onAction: vi.fn() }}
     >

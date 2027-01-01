@@ -137,7 +137,7 @@ Up to three small action buttons shown outside a card to guide the next step.
 *Do not use*: Quick replies, prompt pills
 
 **Settings Modal**
-The global settings dialog with eleven tabs in two groups: `You` (`Account`, `General`, `Notifications`, `Usage`) and `Bots` (`Bots`, `Models`, `Apps`, `Skills`, `Email`, `Vault`, `Computers`). `Account` holds the name, picture, sign-in methods, devices, Agents with access, data download, and account deletion. `General` holds Theme, Send with, Advanced Mode, Time zone, and Open at login (Desktop app only). `Notifications` holds what to hear about, the devices, and quiet hours. `Search settings` finds a setting by name on all tabs. `Bots` holds ready-made Bots to add (planned for M46), and `Your Bots` with the User's Bots and copies (planned for M28). `Email` holds the email service, the Bot addresses, and the allowed senders (planned for M47). A tab shows only when its page exists. The current code has the two groups, without `Bots`, `Email`, and `Send with`.
+The global settings dialog with eleven tabs in two groups: `You` (`Account`, `General`, `Notifications`, `Usage`) and `Bots` (`Bots`, `Models`, `Apps`, `Skills`, `Email`, `Vault`, `Computers`). `Account` holds the name, picture, sign-in methods, devices, Agents with access, data download, and account deletion. `General` holds Theme, Send with, Advanced Mode, Time zone, and Open at login (Desktop app only). `Notifications` holds what to hear about, the devices, and quiet hours. `Search settings` finds a setting by name on all tabs. `Bots` opens the Catalog of ready-made Bots. `Your Bots` shows the Bots and copies of the User. `Email` holds the email service, the Bot addresses, and the allowed senders (planned for M47). A tab shows only when its page exists. The current code has the two groups, without `Email` and `Send with`.
 *Do not use*: Preferences dialog, global drawer
 
 **Live Call**
@@ -252,7 +252,7 @@ A third-party application connected through the MCP server of its vendor or thro
 *Do not use*: Integration, connector, toolkit
 
 **Catalog**
-The list of Apps or Skills that the User can add. It is the first page of the `Apps` and `Skills` tabs in the Settings Modal. The Catalog stays open when the User has no Composio Key.
+The list of Bots, Apps, or Skills that the User can add. It is the first page of the `Bots`, `Apps`, and `Skills` tabs in the Settings Modal. The Catalog stays open when the User has no Composio Key.
 *Do not use*: Store, marketplace, directory
 
 **App Account**

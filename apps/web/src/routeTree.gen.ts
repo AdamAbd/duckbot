@@ -26,6 +26,7 @@ import { Route as ApiMcpRouteImport } from './routes/api/mcp'
 import { Route as ApiMeRouteImport } from './routes/api/me'
 import { Route as ApiOnboardingRouteImport } from './routes/api/onboarding'
 import { Route as ApiPasswordResetRouteImport } from './routes/api/password-reset'
+import { Route as ApiReadyBotsRouteImport } from './routes/api/ready-bots'
 import { Route as ApiReportsRouteImport } from './routes/api/reports'
 import { Route as ApiRoutinesRouteImport } from './routes/api/routines'
 import { Route as ApiSkillCatalogRouteImport } from './routes/api/skill-catalog'
@@ -270,6 +271,11 @@ const ApiOnboardingRoute = ApiOnboardingRouteImport.update({
 const ApiPasswordResetRoute = ApiPasswordResetRouteImport.update({
   id: '/api/password-reset',
   path: '/api/password-reset',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiReadyBotsRoute = ApiReadyBotsRouteImport.update({
+  id: '/api/ready-bots',
+  path: '/api/ready-bots',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiReportsRoute = ApiReportsRouteImport.update({
@@ -1141,6 +1147,7 @@ export interface FileRoutesByFullPath {
   '/api/me': typeof ApiMeRouteWithChildren
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/password-reset': typeof ApiPasswordResetRouteWithChildren
+  '/api/ready-bots': typeof ApiReadyBotsRoute
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
   '/api/skill-catalog': typeof ApiSkillCatalogRoute
@@ -1320,6 +1327,7 @@ export interface FileRoutesByTo {
   '/api/me': typeof ApiMeRouteWithChildren
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/password-reset': typeof ApiPasswordResetRouteWithChildren
+  '/api/ready-bots': typeof ApiReadyBotsRoute
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
   '/api/skill-catalog': typeof ApiSkillCatalogRoute
@@ -1500,6 +1508,7 @@ export interface FileRoutesById {
   '/api/me': typeof ApiMeRouteWithChildren
   '/api/onboarding': typeof ApiOnboardingRoute
   '/api/password-reset': typeof ApiPasswordResetRouteWithChildren
+  '/api/ready-bots': typeof ApiReadyBotsRoute
   '/api/reports': typeof ApiReportsRouteWithChildren
   '/api/routines': typeof ApiRoutinesRoute
   '/api/skill-catalog': typeof ApiSkillCatalogRoute
@@ -1681,6 +1690,7 @@ export interface FileRouteTypes {
     | '/api/me'
     | '/api/onboarding'
     | '/api/password-reset'
+    | '/api/ready-bots'
     | '/api/reports'
     | '/api/routines'
     | '/api/skill-catalog'
@@ -1860,6 +1870,7 @@ export interface FileRouteTypes {
     | '/api/me'
     | '/api/onboarding'
     | '/api/password-reset'
+    | '/api/ready-bots'
     | '/api/reports'
     | '/api/routines'
     | '/api/skill-catalog'
@@ -2039,6 +2050,7 @@ export interface FileRouteTypes {
     | '/api/me'
     | '/api/onboarding'
     | '/api/password-reset'
+    | '/api/ready-bots'
     | '/api/reports'
     | '/api/routines'
     | '/api/skill-catalog'
@@ -2219,6 +2231,7 @@ export interface RootRouteChildren {
   ApiMeRoute: typeof ApiMeRouteWithChildren
   ApiOnboardingRoute: typeof ApiOnboardingRoute
   ApiPasswordResetRoute: typeof ApiPasswordResetRouteWithChildren
+  ApiReadyBotsRoute: typeof ApiReadyBotsRoute
   ApiReportsRoute: typeof ApiReportsRouteWithChildren
   ApiRoutinesRoute: typeof ApiRoutinesRoute
   ApiSkillCatalogRoute: typeof ApiSkillCatalogRoute
@@ -2385,6 +2398,13 @@ declare module '@tanstack/react-router' {
       path: '/api/password-reset'
       fullPath: '/api/password-reset'
       preLoaderRoute: typeof ApiPasswordResetRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/ready-bots': {
+      id: '/api/ready-bots'
+      path: '/api/ready-bots'
+      fullPath: '/api/ready-bots'
+      preLoaderRoute: typeof ApiReadyBotsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/reports': {
@@ -4280,6 +4300,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMeRoute: ApiMeRouteWithChildren,
   ApiOnboardingRoute: ApiOnboardingRoute,
   ApiPasswordResetRoute: ApiPasswordResetRouteWithChildren,
+  ApiReadyBotsRoute: ApiReadyBotsRoute,
   ApiReportsRoute: ApiReportsRouteWithChildren,
   ApiRoutinesRoute: ApiRoutinesRoute,
   ApiSkillCatalogRoute: ApiSkillCatalogRoute,
