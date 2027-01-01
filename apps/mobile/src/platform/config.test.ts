@@ -110,3 +110,17 @@ describe("resolveSocialProviders", () => {
     expect(resolveSocialProviders([], ["github"], true)).toEqual(["github"]);
   });
 });
+
+it.each([
+  [undefined, "https://duckbot.adamabd.id"],
+  ["http://localhost:3000/", "http://localhost:3000"],
+])("selects the mobile API origin with EXPO_PUBLIC_API_URL set to %s", async (override, expected) => {
+  vi.stubEnv("EXPO_PUBLIC_API_URL", override);
+  vi.resetModules();
+  try {
+    expect((await import("./config")).API_URL).toBe(expected);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
+});

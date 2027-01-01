@@ -10,7 +10,7 @@ Expo SDK 58 + Expo Router, Android first (`app.duckbot.mobile`). Follow the root
 - `vp run mobile#typecheck` — type-checks the app **and every `*.native.tsx`/`*.dom.tsx` in `packages/ui`**.
 - `vp run mobile#tokens` — regenerate `src/tokens.gen.css` from `@duckbot/tokens` after a token change.
 - Gallery of every native component: `duckbot:///dev/gallery?section=<id>`. Home (`/`) is the real app.
-- Env (read at bundle time): `EXPO_PUBLIC_API_URL` (default production `https://duckbot-web.adam2802002.workers.dev`; local dev: `http://localhost:3000` + `adb reverse tcp:3000 tcp:3000`), `EXPO_PUBLIC_AUTH_PROVIDERS` (`google,github`), `EXPO_PUBLIC_FAKE_OAUTH=1` (GitHub button uses the server fake provider; local E2E stack only), `EXPO_PUBLIC_NO_AUTOFILL=1` (hint inputs to skip Android autofill on test devices).
+- Env (read at bundle time): `EXPO_PUBLIC_API_URL` (default production `https://duckbot.adamabd.id`; local dev: `http://localhost:3000` + `adb reverse tcp:3000 tcp:3000`), `EXPO_PUBLIC_AUTH_PROVIDERS` (`google,github`), `EXPO_PUBLIC_FAKE_OAUTH=1` (GitHub button uses the server fake provider; local E2E stack only), `EXPO_PUBLIC_NO_AUTOFILL=1` (hint inputs to skip Android autofill on test devices).
 - 8 GB Mac: one Gradle build at a time; stop Metro when you finish.
 
 ## Rules
