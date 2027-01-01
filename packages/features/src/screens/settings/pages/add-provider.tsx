@@ -64,6 +64,14 @@ function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: bool
   );
 }
 
+const WEB_BLURBS: Partial<Record<ModelVendor, string>> = {
+  anthropic: "Opus, Sonnet and Haiku",
+  openrouter: "Many companies",
+  "vercel-ai-gateway": "Many companies",
+  "workers-ai": "Open models on Cloudflare",
+  elevenlabs: "AI voices",
+};
+
 function ProviderSection({
   legend,
   items,
@@ -73,7 +81,7 @@ function ProviderSection({
 }) {
   if ((PLATFORM as string) !== "web") return <ListSection legend={legend} items={items} />;
   return (
-    <Box role="group" aria-label={legend} data-slot="list-section" className="flex flex-col">
+    <Box role="group" aria-label={legend} data-slot="list-section" className="flex flex-col gap-1">
       <SectionHeader title={legend} />
       <Rows>
         {items.map(({ id, media, ...props }) => (
@@ -103,7 +111,7 @@ export function AddProviderPage({
   const gateways: ModelVendor[] = ["openrouter", "vercel-ai-gateway", "workers-ai"];
   const groups: [string, ModelVendor[]][] = web
     ? [
-        ["One company", ADDABLE_VENDORS.filter((vendor) => !gateways.includes(vendor))],
+        ["One company", ["anthropic", "google", "openai", "elevenlabs"]],
         ["Many models, one key", gateways],
       ]
     : [["Providers", ADDABLE_VENDORS]];
@@ -117,23 +125,26 @@ export function AddProviderPage({
             const entry = vendors.data.find((v) => v.vendor === vendor);
             const label = vendorLabel(vendor);
             const broken = entry && !entry.hasKey;
+            const blurb = (web && WEB_BLURBS[vendor]) || VENDOR_BLURBS[vendor];
             return {
               id: vendor,
               media: <Logo app={VENDOR_LOGOS[vendor] ?? null} name={label} size={web ? 20 : 16} />,
               title: label,
               description: broken ? (
                 <Text as="span" className="text-destructive">
-                  {VENDOR_BLURBS[vendor]} · key missing
+                  {blurb} · key missing
                 </Text>
-              ) : entry ? (
-                `${VENDOR_BLURBS[vendor]} · added`
+              ) : entry && !web ? (
+                `${blurb} · added`
               ) : (
-                VENDOR_BLURBS[vendor]
+                blurb
               ),
               actions:
                 entry && entry.hasKey ? (
                   web ? (
-                    <Icon as={Check} className="size-4" />
+                    <Box role="img" aria-label={`${label} added`}>
+                      <Icon as={Check} className="size-4 text-muted-foreground" />
+                    </Box>
                   ) : (
                     <Text as="span" className="text-muted-foreground">
                       Added

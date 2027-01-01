@@ -152,7 +152,11 @@ describe("the page of a custom provider", () => {
   it("shows its address, its key and the levels of each Model", async () => {
     open(`&provider=${A}`, { vendors: TWO });
     expect(await screen.findByText("a.example.com/v1")).toBeTruthy();
-    expect(screen.getByText("Your own provider")).toBeTruthy();
+    expect(screen.getAllByText("Your own provider")).toHaveLength(1);
+    expect(screen.queryByText("Chat models")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add a model" }));
+    await screen.findByText("Copy the ID from your provider.");
+    fireEvent.click(button("Cancel"));
     expect(screen.getByText("••••0001")).toBeTruthy();
     expect(await screen.findByText("deepseek-ai/DeepSeek-V4 · 2 effort levels")).toBeTruthy();
     expect(screen.getByText("No effort")).toBeTruthy();

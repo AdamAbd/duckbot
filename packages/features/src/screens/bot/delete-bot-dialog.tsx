@@ -13,7 +13,7 @@ import {
   toast,
 } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { Hash, MessageSquare, Repeat, SquareTerminal } from "lucide-react";
+import { Hash, MessageSquare, Repeat, SquareTerminal, Terminal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useUserText } from "../../app/config";
 import { tellSaved } from "../../app/saved";
@@ -154,7 +154,7 @@ export function DeleteBotDialog({
           {active.map((w) => (
             <ListRow
               key={w.runId}
-              media={<Icon as={SquareTerminal} className="size-4" />}
+              media={<Icon as={(PLATFORM as string) === "web" ? Terminal : SquareTerminal} className="size-4" />}
               title={w.title}
               value="Stops now"
             />

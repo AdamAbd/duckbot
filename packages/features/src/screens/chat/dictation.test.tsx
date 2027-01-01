@@ -185,6 +185,13 @@ it("keeps a failed recording, and sends it again only after `Try again`", async 
   expect(saved.size).toBe(0);
 });
 
+it("uses the short retry text when the Transcription Model does not answer", async () => {
+  const { answers } = open();
+  await dictate();
+  await answers[0]!.fail(new ApiError(409, "conflict", "The Transcription Model did not answer."));
+  expect(await screen.findByText("Can’t write your words. The recording is kept on this device.")).toBeTruthy();
+});
+
 it("tells why the Bot cannot write", async () => {
   const { answers } = open();
   await dictate();

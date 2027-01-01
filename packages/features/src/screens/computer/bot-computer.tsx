@@ -114,7 +114,14 @@ export function BotComputer({ bot, botName, onConnectComputer }: BotComputerProp
       value: "cloud",
       title: "Duck Bot cloud",
       description: "No commands or coding agents",
-      icon: <Icon as={Cloud} className="size-4" />,
+      icon:
+        (PLATFORM as string) === "web" ? (
+          <Box className="flex size-9 items-center justify-center rounded-full bg-muted">
+            <Icon as={Cloud} className="size-4" />
+          </Box>
+        ) : (
+          <Icon as={Cloud} className="size-4" />
+        ),
     },
   ];
   const slotDesktop = agentOn?.kind === "desktop" ? desktops.find((d) => d.id === agentOn.id) : undefined;

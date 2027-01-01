@@ -5,6 +5,7 @@ import {
   Button,
   Icon,
   ListSection,
+  PLATFORM,
   Select,
   SelectContent,
   SelectItem,
@@ -72,7 +73,7 @@ export function RunsView({ bot }: { bot: Bot }) {
     update({ runLimit }, { runLimit });
   };
   return (
-    <Box className="flex flex-col gap-5">
+    <Box className={(PLATFORM as string) === "web" ? "flex flex-col gap-6" : "flex flex-col gap-5"}>
       <Lead>When {bot.name} works on its own.</Lead>
       <Cards
         legend="Heartbeat"

@@ -117,7 +117,10 @@ export function DreamingDiffCard({
 export function ExportFormat({ value = "markdown", onValueChange, className }: ExportFormatProps) {
   return (
     <ChoiceSection
-      className={className}
+      className={cn(
+        "[&>legend]:sr-only sm:[&_label:has([aria-checked=true])]:bg-muted sm:[&_label:has([aria-checked=true])]:border-ring/50",
+        className,
+      )}
       legend="Format"
       value={value}
       onValueChange={(v) => onValueChange?.(v as ExportFormatValue)}

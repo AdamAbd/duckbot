@@ -18,7 +18,10 @@ const PROBLEMS = {
 
 /** The server tells why the Bot cannot write now, for example a pause. Else the general text. */
 function failedText(error: unknown): string {
-  const known = error instanceof ApiError && ["conflict", "model_key_missing"].includes(error.code);
+  const known =
+    error instanceof ApiError &&
+    ["conflict", "model_key_missing"].includes(error.code) &&
+    error.message !== "The Transcription Model did not answer.";
   return `${known ? error.message.replace(/\.?$/, ".") : "Can’t write your words."} ${KEPT}`;
 }
 

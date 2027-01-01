@@ -19,6 +19,7 @@ import {
   CardButton,
   ComputerLabel,
   Icon,
+  PLATFORM,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -67,6 +68,7 @@ const effortLabel = (value: SlotAssignment, catalog: ModelCatalog) => {
 };
 
 export interface Choice {
+  muted?: boolean;
   logo?: { app: AppLogoName | null; name: string };
   name: string;
   /** The computer of a Coding Agent. */
@@ -143,7 +145,14 @@ export function CardBody({
   );
   const logo = choice.logo ? <Logo app={choice.logo.app} name={choice.logo.name} /> : null;
   const name = (
-    <Text as="span" className="min-w-0 truncate text-left text-sm font-medium">
+    <Text
+      as="span"
+      className={
+        choice.muted && (PLATFORM as string) === "web"
+          ? "min-w-0 truncate text-left text-sm font-normal text-muted-foreground"
+          : "min-w-0 truncate text-left text-sm font-medium"
+      }
+    >
       {choice.name}
     </Text>
   );
@@ -170,7 +179,7 @@ export function CardBody({
   if (stacked)
     return (
       <>
-        <Icon as={card.icon} />
+        <Icon as={card.icon} className={(PLATFORM as string) === "web" ? "size-5" : undefined} />
         <Box className="flex min-w-0 flex-1 flex-col">
           {head}
           <Box className="mt-2 flex flex-row items-center gap-2">
@@ -260,7 +269,7 @@ export function PickerButton({
         aria-label={title}
         align={align}
         sideOffset={8}
-        className={`${advanced ? "h-[328px]" : "h-[488px]"} max-h-(--available-height) w-[600px] max-w-(--available-width) flex-row gap-0 overflow-hidden rounded-3xl! border border-border p-0`}
+        className={`${advanced ? "h-[328px]" : "h-[488px]"} max-h-(--available-height) w-[388px] has-[[data-slot=picker-options]]:w-[600px] max-w-(--available-width) flex-row gap-0 overflow-hidden rounded-3xl! border border-border p-0`}
       >
         {picker}
       </PopoverContent>
@@ -318,7 +327,13 @@ export function SlotCards({ slots, used, vendors, open, onOpen, ...picker }: Slo
             title={card.title}
             phone={phone}
             align={stacked ? "end" : card.align}
-            className={stacked ? "w-full flex-row gap-3" : "flex-1 flex-col gap-0"}
+            className={
+              stacked
+                ? (PLATFORM as string) === "web"
+                  ? "w-full flex-row gap-3 p-3.5"
+                  : "w-full flex-row gap-3"
+                : "flex-1 flex-col gap-0"
+            }
             open={open === card.slot}
             onOpenChange={(next) => onOpen(next ? card.slot : null)}
             picker={content}

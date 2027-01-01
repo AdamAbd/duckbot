@@ -186,7 +186,13 @@ export function ProfileTab({
           <ListRow
             media={<Icon as={BookOpen} className="size-4" />}
             title="Skills"
-            value={onSkills === undefined ? undefined : `${onSkills} ${onSkills === 1 ? "skill" : "skills"}`}
+            value={
+              onSkills === undefined
+                ? undefined
+                : web
+                  ? String(onSkills)
+                  : `${onSkills} ${onSkills === 1 ? "skill" : "skills"}`
+            }
             chevron
             onSelect={() => onDrill("skills")}
           />

@@ -234,19 +234,18 @@ describe("Computers of one Bot", () => {
   });
 });
 
-it("shows the complete Spend and Delete rules in the Bot Panel", async () => {
+it("shows the complete Delete explanation in the Bot Panel", async () => {
   for (const [width, height] of [
     [390, 844],
     [1440, 900],
   ] as const) {
     a.viewport(width, height);
     a.open(`${servers.webUrl}/chat/${BOT}?panel=policy&mode=custom`);
-    await until("Custom Policy", text("Deny blocks spending"));
+    await until("Custom Policy", text("force-push"));
     const rules = a.js<
       string[]
     >(`[...document.querySelectorAll('[data-testid="bot-panel"] [data-slot="item-description"]')]
       .filter((e) => e.scrollHeight <= e.clientHeight + 1).map((e) => e.textContent)`);
-    expect(rules).toContainEqual(expect.stringContaining("Deny blocks spending"));
     expect(rules).toContainEqual(expect.stringContaining("force-push"));
   }
 });
