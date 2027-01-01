@@ -33,6 +33,9 @@ it("shows the bottom bar with a page, and not with the list of tabs", () => {
     </SettingsModal>
   );
   const { rerender } = render(modal(false));
+  // An initial Model picker must mount above the Android Settings window (#271).
+  expect(screen.queryByText("Page")).toBeNull();
+  fireEvent.focus(screen.getByRole("dialog"));
   const page = screen.getByText("Page");
   expect(screen.getByRole("heading", { name: "Models" }).classList.contains("text-2xl")).toBe(true);
   expect(

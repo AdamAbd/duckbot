@@ -138,8 +138,8 @@ export const TextInput = React.forwardRef(function TextInput(props: Props, ref) 
       (p.onChangeText as ((v: string) => void) | undefined)?.(e.target.value),
   }))(props);
 });
-/** The key Escape stands for Back of Android. */
-export function Modal({ visible, children, onRequestClose }: Props) {
+/** Focus stands for the native show event. Escape stands for Android Back. */
+export function Modal({ visible, children, onRequestClose, onShow }: Props) {
   if (!visible) return null;
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key !== "Escape") return;
@@ -147,7 +147,7 @@ export function Modal({ visible, children, onRequestClose }: Props) {
     (onRequestClose as (() => void) | undefined)?.();
   };
   return (
-    <div role="dialog" onKeyDown={onKeyDown}>
+    <div role="dialog" onKeyDown={onKeyDown} onFocus={onShow as (() => void) | undefined}>
       {children}
     </div>
   );

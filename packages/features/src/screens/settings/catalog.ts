@@ -115,6 +115,8 @@ export function modelStopText(ref: ModelRef, catalog: ModelCatalog, now = new Da
     title,
     advice,
     line: `${title}. ${advice}`,
+    // The phone card has room for a three-letter month. Keep the full date in the picker.
+    shortLine: `${stopped ? "Stopped" : "Stops"} ${day.replace(/([A-Za-z]{3})[a-z]+/, "$1")}. ${advice}`,
     /** Beside the name in a list. */
     note: stopped ? "Stopped" : soon ? "Stops soon" : null,
   };

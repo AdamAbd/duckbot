@@ -341,15 +341,21 @@ it("native ChatPicture shows its work, then the picture with its actions (#220)"
   const onAgain = vi.fn();
   const onShow = vi.fn();
   const frame = { name: "Picture", width: 300, height: 200, onShow };
-  const { rerender } = render(
+  const { container, rerender } = render(
     <ChatPicture {...frame} doing="Making the image…" note="OpenAI gets your description." />,
   );
   expect(screen.getByText("Making the image…")).toBeTruthy();
+  expect(container.firstElementChild?.className).toContain("w-[280px]");
+  const imageBox = () => container.querySelector<HTMLElement>(".overflow-hidden")!.style;
+  expect(imageBox().width).toBe("280px");
   expect(onShow).toHaveBeenCalledOnce();
   rerender(<ChatPicture {...frame} src="data:image/png;base64,AA==" onAgain={onAgain} />);
   expect(screen.getByLabelText("Picture")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Make again: Picture"));
   expect(onAgain).toHaveBeenCalledOnce();
+  rerender(<ChatPicture {...frame} small doing="Making the image…" />);
+  expect(container.firstElementChild?.className).toContain("w-[175px]");
+  expect(imageBox().width).toBe("175px");
 });
 
 describe("native WorkedTrace", () => {
@@ -481,4 +487,29 @@ it("shows a logo for an old App mention outside code and links", () => {
   );
   expect(container.querySelectorAll('[data-svg="xml"]')).toHaveLength(1);
   expect(container.textContent).toContain("Ask @Gmail");
+});
+
+it("native: the voice label and clock share the line above progress in the player", async () => {
+  const { SpeechPlayer } = await import("./speech-player.native");
+  render(
+    <SpeechPlayer
+      state="paused"
+      position={() => ({ at: 8, length: 21 })}
+      speed={1}
+      onToggle={vi.fn()}
+      onSpeed={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  const line = screen.getByText("AI voice").parentElement!;
+  expect(line).toContain(screen.getByText("0:08 / 0:21"));
+  expect(line.contains(screen.getByRole("progressbar"))).toBe(false);
+});
+
+it.each(["user", "bot"] as const)("shows the %s App logo and name without a broken chip", (sender) => {
+  const { container } = render(<ChatMessage sender={sender} text="Ask @Gmail" />);
+  const logo = container.querySelector('[data-svg="xml"]')!;
+  expect(logo.closest('[class*="w-[18px]"]')?.className).not.toContain("foreground/");
+  expect(screen.getByText("@Gmail").className).toContain("font-medium");
+  expect(screen.getByText("@Gmail").className).not.toMatch(/\bbg-/);
 });

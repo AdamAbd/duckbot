@@ -1,17 +1,10 @@
 import { KeyDialog } from "../key-guide";
 import { useAddVendor, useModelCatalog, useVendors } from "@duckbot/data";
 import { ACCOUNT_ID_ERROR, CloudflareAccountId, workersAIBaseURL, type ModelVendor } from "@duckbot/domain";
-import { Box, Button, Icon, ListSection, PLATFORM, SectionHeader, Text } from "@duckbot/ui";
-import { Check, Globe, Server } from "lucide-react";
+import { Box, Button, Icon, SectionHeader, Text } from "@duckbot/ui";
+import { Check, Globe } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import {
-  ADDABLE_VENDORS,
-  VENDOR_BLURBS,
-  VENDOR_LOGOS,
-  VENDOR_STARTER_MODELS,
-  lastingModels,
-  vendorLabel,
-} from "../catalog";
+import { VENDOR_BLURBS, VENDOR_LOGOS, VENDOR_STARTER_MODELS, lastingModels, vendorLabel } from "../catalog";
 import { ConnectDialog } from "../custom-provider";
 import { Logo, NotReady, TextField, errorMessage } from "../parts";
 import { ProviderRow, Rows } from "./model-rows";
@@ -64,7 +57,7 @@ function KeyForm({ vendor, exists, onDone }: { vendor: ModelVendor; exists: bool
   );
 }
 
-const WEB_BLURBS: Partial<Record<ModelVendor, string>> = {
+const PROVIDER_BLURBS: Partial<Record<ModelVendor, string>> = {
   anthropic: "Opus, Sonnet and Haiku",
   openrouter: "Many companies",
   "vercel-ai-gateway": "Many companies",
@@ -79,7 +72,6 @@ function ProviderSection({
   legend: string;
   items: { id: string; title: string; media: ReactNode; description: ReactNode; actions: ReactNode }[];
 }) {
-  if ((PLATFORM as string) !== "web") return <ListSection legend={legend} items={items} />;
   return (
     <Box role="group" aria-label={legend} data-slot="list-section" className="flex flex-col gap-1">
       <SectionHeader title={legend} />
@@ -107,16 +99,13 @@ export function AddProviderPage({
 
   if (!vendors.data) return <NotReady queries={[vendors]} rows={4} />;
 
-  const web = (PLATFORM as string) === "web";
   const gateways: ModelVendor[] = ["openrouter", "vercel-ai-gateway", "workers-ai"];
-  const groups: [string, ModelVendor[]][] = web
-    ? [
-        ["One company", ["anthropic", "google", "openai", "elevenlabs"]],
-        ["Many models, one key", gateways],
-      ]
-    : [["Providers", ADDABLE_VENDORS]];
+  const groups: [string, ModelVendor[]][] = [
+    ["One company", ["anthropic", "google", "openai", "elevenlabs"]],
+    ["Many models, one key", gateways],
+  ];
   return (
-    <Box className={web ? "flex flex-col gap-6" : "flex flex-col gap-3"}>
+    <Box className="flex flex-col gap-6">
       {groups.map(([legend, vendorsInGroup]) => (
         <ProviderSection
           key={legend}
@@ -125,31 +114,23 @@ export function AddProviderPage({
             const entry = vendors.data.find((v) => v.vendor === vendor);
             const label = vendorLabel(vendor);
             const broken = entry && !entry.hasKey;
-            const blurb = (web && WEB_BLURBS[vendor]) || VENDOR_BLURBS[vendor];
+            const blurb = PROVIDER_BLURBS[vendor] ?? VENDOR_BLURBS[vendor];
             return {
               id: vendor,
-              media: <Logo app={VENDOR_LOGOS[vendor] ?? null} name={label} size={web ? 20 : 16} />,
+              media: <Logo app={VENDOR_LOGOS[vendor] ?? null} name={label} size={20} />,
               title: label,
               description: broken ? (
                 <Text as="span" className="text-destructive">
                   {blurb} · key missing
                 </Text>
-              ) : entry && !web ? (
-                `${blurb} · added`
               ) : (
                 blurb
               ),
               actions:
                 entry && entry.hasKey ? (
-                  web ? (
-                    <Box role="img" aria-label={`${label} added`}>
-                      <Icon as={Check} className="size-4 text-muted-foreground" />
-                    </Box>
-                  ) : (
-                    <Text as="span" className="text-muted-foreground">
-                      Added
-                    </Text>
-                  )
+                  <Box role="img" aria-label={`${label} added`}>
+                    <Icon as={Check} className="size-4 text-muted-foreground" />
+                  </Box>
                 ) : (
                   <Button
                     variant="outline"
@@ -169,7 +150,7 @@ export function AddProviderPage({
         items={[
           {
             id: "custom",
-            media: web ? <Icon as={Globe} className="size-5" /> : <Icon as={Server} className="size-4" />,
+            media: <Icon as={Globe} className="size-5" />,
             title: "Custom provider",
             description: "Your own server",
             actions: (

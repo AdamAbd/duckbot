@@ -1,6 +1,6 @@
 import { useBotSettings } from "@duckbot/data";
-import { Box, Icon, ListCard, ListRow, PLATFORM, SectionHeader, Switch, Text } from "@duckbot/ui";
-import { Bed, BedSingle, Bookmark, Clock, Download, RotateCcw, User, UserRound } from "lucide-react";
+import { Box, Icon, ListCard, ListRow, SectionHeader, Switch, Text } from "@duckbot/ui";
+import { Bed, Bookmark, Clock, Download, RotateCcw, UserRound } from "lucide-react";
 import { LoadFailure } from "../../desk/load-failure";
 import { answerError } from "../../desk/shared";
 import { useMemoryCounts } from "../../memory/memory-views";
@@ -16,7 +16,7 @@ export function MemoryTab({ bot, onOpen }: { bot: string; onOpen: (view: MemoryD
         <SectionHeader title="What it knows" />
         <ListCard>
           <ListRow
-            media={<Icon as={(PLATFORM as string) === "web" ? UserRound : User} className="size-4" />}
+            media={<Icon as={UserRound} className="size-4" />}
             title="About you"
             description={counts.profile ?? "Facts it always knows"}
             chevron
@@ -69,7 +69,7 @@ function Dreaming({ bot }: { bot: string }) {
       {s || !(settings.isError || settings.isPaused) ? (
         <ListCard>
           <ListRow
-            media={<Icon as={(PLATFORM as string) === "web" ? Bed : BedSingle} className="size-4" />}
+            media={<Icon as={Bed} className="size-4" />}
             title="Dreaming"
             description="Reviews the day each night"
             // No switch before the setting is here: `off` could be wrong.

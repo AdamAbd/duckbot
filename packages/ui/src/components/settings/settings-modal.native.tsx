@@ -79,8 +79,13 @@ export function SettingsModal({
   const lead = tab === "apps" && narrowTitle === "below" && !!description;
   // A link to a page other than the default Account (`?settings=computers`) opens that page.
   const [localPage, setPage] = React.useState(tab !== "account");
+  // Otherwise an initial picker can open behind the Android Settings window.
+  const [shown, setShown] = React.useState(false);
   React.useEffect(() => {
-    if (!open) setPage(false);
+    if (!open) {
+      setPage(false);
+      setShown(false);
+    }
   }, [open]);
   const page = showIndex === undefined ? localPage : !showIndex;
   // The search page (Figma M15 and M16) is above the list.
@@ -111,6 +116,7 @@ export function SettingsModal({
   return (
     <Modal
       visible={open}
+      onShow={() => setShown(true)}
       animationType="slide"
       statusBarTranslucent
       navigationBarTranslucent
@@ -187,7 +193,7 @@ export function SettingsModal({
             {page ? (
               <>
                 {description ? <Text className="text-muted-foreground">{description}</Text> : null}
-                {children}
+                {tab === "models" && !shown ? null : children}
               </>
             ) : searchPage ? (
               <Results

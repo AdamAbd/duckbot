@@ -47,6 +47,8 @@ export function ActionDialog({
       : primaryAction
         ? { label: "Cancel", disabled: locked, onAction: () => change(false) }
         : null;
+  const heading = <DrawerTitle className="shrink text-left font-semibold">{title}</DrawerTitle>;
+  const detail = description ? <DrawerDescription className="text-left">{description}</DrawerDescription> : null;
   const header = (
     <DrawerHeader
       className={
@@ -61,7 +63,14 @@ export function ActionDialog({
           </Button>
         ) : null}
         {media}
-        <DrawerTitle className="shrink text-left font-semibold">{title}</DrawerTitle>
+        {media ? (
+          <View className="min-w-0 flex-1 gap-1">
+            {heading}
+            {detail}
+          </View>
+        ) : (
+          heading
+        )}
         {onClose ? (
           <Button
             className="ml-auto"
@@ -75,7 +84,7 @@ export function ActionDialog({
           </Button>
         ) : null}
       </View>
-      {description ? <DrawerDescription className="text-left">{description}</DrawerDescription> : null}
+      {media ? null : detail}
     </DrawerHeader>
   );
   return (

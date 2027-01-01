@@ -32,7 +32,7 @@ it("shows the Bot and its tabs in a drawer without ×, and a page with Back", ()
     </Drawer>
   );
   const { rerender } = render(drawer(false));
-  expect(screen.getByText("Code Bot")).toBeTruthy();
+  expect(screen.getByText("Code Bot").className).toContain("font-semibold");
   // The page behind the drawer is the only `Close`.
   expect(screen.getAllByLabelText("Close")).toHaveLength(1);
   fireEvent.click(screen.getByRole("tab", { name: "Policy" }));
