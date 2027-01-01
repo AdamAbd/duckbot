@@ -109,7 +109,7 @@ function MessageScrollerViewport({
   className,
   children,
   onViewport,
-}: BoxProps & { onViewport?: (offset: number | undefined, height: number) => void }) {
+}: BoxProps & { onViewport?: (offset: number | undefined, height: number, atEnd?: boolean) => void }) {
   const s = useScroller();
   return (
     <ScrollView
@@ -118,7 +118,12 @@ function MessageScrollerViewport({
       contentContainerClassName="grow"
       onScroll={(event) => {
         s.onScroll(event);
-        onViewport?.(event.nativeEvent.contentOffset.y, event.nativeEvent.layoutMeasurement.height);
+        const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent;
+        onViewport?.(
+          contentOffset.y,
+          layoutMeasurement.height,
+          contentOffset.y + layoutMeasurement.height >= contentSize.height - NEAR_END,
+        );
       }}
       scrollEventThrottle={32}
       onScrollBeginDrag={s.onScrollBeginDrag}

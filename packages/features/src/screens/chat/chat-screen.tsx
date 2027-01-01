@@ -280,12 +280,20 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   }, [chat.history.detached, view.atEnd, items.length, storage, seenKey]);
 
   // Jump Button: a reply came, or became longer, while the User reads older messages (B18).
-  const replySize = replyLength(items);
+  const newestReply = items.filter((item) => item.kind === "bot").at(-1);
+  const replySize = newestReply ? replyLength([newestReply]) : 0;
+  const previousReply = useRef(newestReply?.id);
   const prevReplySize = useRef(replySize);
   useEffect(() => {
-    if (replySize > prevReplySize.current && !view.atEnd) setNewReply(true);
+    if (
+      !chat.history.detached &&
+      !view.atEnd &&
+      (replySize > prevReplySize.current || (newestReply && previousReply.current !== newestReply.id))
+    )
+      setNewReply(true);
+    previousReply.current = newestReply?.id;
     prevReplySize.current = replySize;
-  }, [replySize, view.atEnd]);
+  }, [replySize, view.atEnd, newestReply?.id, chat.history.detached]);
   useEffect(() => {
     if (view.atEnd) setNewReply(false);
   }, [view.atEnd]);
@@ -744,19 +752,20 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   ];
 
   // The docked Approval has its own button to the newest work.
-  const jump = history.detached ? (
-    <JumpButton
-      label="Return to latest"
-      className="mx-auto self-center"
-      onJump={() => {
-        history.open(undefined);
-        if (nav.search["message"] || nav.search["messageId"]) setSearch({ message: undefined, messageId: undefined });
-        requestAnimationFrame(() => listRef.current?.scrollToEnd());
-      }}
-    />
-  ) : !view.atEnd && newReply && !docked ? (
-    <JumpButton onJump={() => listRef.current?.scrollToEnd()} className="mx-auto self-center" />
-  ) : undefined;
+  const jump =
+    history.detached || (history.paged && !view.atEnd && !newReply && !docked) ? (
+      <JumpButton
+        label="Return to latest"
+        className="mx-auto self-center"
+        onJump={() => {
+          history.open(undefined);
+          if (nav.search["message"] || nav.search["messageId"]) setSearch({ message: undefined, messageId: undefined });
+          requestAnimationFrame(() => listRef.current?.scrollToEnd());
+        }}
+      />
+    ) : !view.atEnd && newReply && !docked ? (
+      <JumpButton onJump={() => listRef.current?.scrollToEnd()} className="mx-auto self-center" />
+    ) : undefined;
 
   const fileItems = (original?.files ?? uploads.uploads.map(draftPreview)).map(filePickerItem);
   const appItems: PickerItem[] = (apps.data ?? []).map((s) =>

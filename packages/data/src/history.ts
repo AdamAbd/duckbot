@@ -50,7 +50,7 @@ export function useHistory(
   });
   const pages = query.data?.pages ?? [];
   const olderRows = pages.flatMap((p) => p.messages);
-  const detached = !!target && pages.length > 0 && !!pages.at(-1)?.after && !olderRows.some((m) => m.id === first?.id);
+  const detached = !!target && !!pages.at(-1)?.after && (olderRows.at(-1)?.seq ?? 0) < (first?.seq ?? Infinity);
   const messages = new Map(olderRows.map((m) => [m.id, m]));
   if (!detached) for (const m of latest) messages.set(m.id, m);
   const hasOlder = query.data ? query.hasPreviousPage : !!first?.hasOlder;
@@ -61,7 +61,8 @@ export function useHistory(
     if (allowed && detached && !query.isFetching) void query.fetchNextPage({ cancelRefetch: false });
   };
   return {
-    messages: [...messages.values()],
+    messages: pages.length ? [...messages.values()].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0)) : latest,
+    paged: pages.length > 0,
     turns: pages.flatMap((p) => p.turns),
     target,
     open,

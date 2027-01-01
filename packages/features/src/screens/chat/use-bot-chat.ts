@@ -244,8 +244,10 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
     [socket, threadId, userText],
   );
   /** The outbox has the message before `first` starts, so the message stays when the User leaves the chat. */
+  const { open: openPage } = history;
   const send = useCallback(
     ({ text, project, quote }: ReadyMessage, first?: () => Promise<unknown>) => {
+      openPage(undefined);
       const key = newId("run");
       setPending((list) => [...list, { runId: key, text, quote, createdAt: Date.now() }]);
       outbox.send({ key, markdown: text, text, quote, ...(project ? { project } : {}) }, async (...message) => {
@@ -253,7 +255,7 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
         await deliver(...message);
       });
     },
-    [outbox, deliver],
+    [outbox, deliver, openPage],
   );
   const resend = useCallback(
     (key: string) => {
@@ -318,10 +320,10 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
       turns: history.detached ? history.turns : [...history.turns, ...mergedTurns],
       approvals: approvals.data ?? [],
       approvalStatus: live.approvals,
-      overlay,
+      overlay: history.detached ? [] : overlay,
       everPersisted: everPersisted.current,
       removedIds: live.removedIds,
-      pending: allPending,
+      pending: history.detached ? [] : allPending,
       readIds,
       liveSecrets,
       liveReactions: live.reactions,
