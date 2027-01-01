@@ -13,8 +13,10 @@ import { readMcpProblem } from "../mcp/problem";
  * names the attack or the failure that it covers.
  */
 
+vi.mock("../rpc", () => ({
+  agentStub: async () => undefined,
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async () => undefined,
   Agent: class {
     constructor(
       readonly ctx: unknown,

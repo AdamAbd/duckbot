@@ -14,21 +14,34 @@ const TEST_MS = 120_000;
 const SAME_MS = 10_000;
 
 /** One question of a Desktop. `next` is null if there is nothing to save. */
-export function askedByDesktop(saved: OpenDesktops, session: string, now: number) {
+export function askedByDesktop(saved: OpenDesktops, session: string, now: number, live = false) {
   const known = saved[session];
   const tests = known?.tests.filter((t) => t.until > now) ?? [];
-  const same = known && now - known.seenAt < SAME_MS && tests.length === known.tests.length;
-  const others = Object.entries(saved).filter(([id, d]) => id !== session && now - d.seenAt < OPEN_MS + TEST_MS);
+  if (live && !known) return { tests: [], next: null };
+  const seenAt = live ? 0 : now;
+  const same = known && (live ? !known.seenAt : now - known.seenAt < SAME_MS) && tests.length === known.tests.length;
+  const others = Object.entries(saved).filter(
+    ([id, d]) => id !== session && (now - d.seenAt < OPEN_MS + TEST_MS || d.tests.some((t) => t.until > now)),
+  );
   return {
     tests: tests.map((t) => t.id),
-    next: same ? null : { ...Object.fromEntries(others), [session]: { seenAt: now, tests } },
+    next: same ? null : { ...Object.fromEntries(others), [session]: { seenAt, tests } },
   };
 }
 
 /** Gives a test to each of these Desktops that is open. `count` is their number. */
-export function testForDesktops(saved: OpenDesktops, sessions: ReadonlyArray<string | null>, id: string, now: number) {
-  const open = sessions.filter((s) => s !== null && now - (saved[s]?.seenAt ?? 0) <= OPEN_MS) as string[];
+export function testForDesktops(
+  saved: OpenDesktops,
+  sessions: ReadonlyArray<string | null>,
+  id: string,
+  now: number,
+  live: string[] = [],
+) {
+  const open = sessions.filter(
+    (s) => s !== null && (live.includes(s) || now - (saved[s]?.seenAt ?? 0) <= OPEN_MS),
+  ) as string[];
   const next = { ...saved };
-  for (const s of open) next[s] = { ...saved[s]!, tests: [...saved[s]!.tests, { id, until: now + TEST_MS }] };
+  for (const s of open)
+    next[s] = { seenAt: saved[s]?.seenAt ?? 0, tests: [...(saved[s]?.tests ?? []), { id, until: now + TEST_MS }] };
   return { count: open.length, next };
 }

@@ -25,7 +25,7 @@ flowchart LR
 
 - **Rust daemon** — The `duckbot-bridge` crate in `packages/bridge` handles Pairing, folder access, relay connections, and Coding Agent Runs.
 - **Desktop adapter** — `apps/desktop/src-tauri/src/bridge/mod.rs` connects the daemon to Tauri. It supplies Keychain access, storage paths, and notifications. The daemon stays active when the window closes.
-- **`DesktopRelay` DO:** One DO per paired Desktop (displayed by device name such as `MacBook Pro` under Settings `Computers` -> `Desktops`). It queues commands and streams events back to `BotAgent` DO.
+- **`DesktopRelay` DO:** One DO per User. Each paired Desktop has its own connection for commands and [Desk alerts](bridge-protocol.md#desktop-alerts). It queues commands and streams events back to `BotAgent` DO.
 - **`BotAgent` DO:** The only component allowed to send commands to a Desktop. Surfaces never talk directly to a Desktop, so Policy and Approval always apply.
 
 ## Pairing Flow

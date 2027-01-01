@@ -1,3 +1,4 @@
+import { agentStub } from "../rpc";
 import { failEvent, guardEvents } from "../observability/events";
 import { activity, deliverActivity, type PendingActivity } from "../observability/activity";
 import {
@@ -10,7 +11,7 @@ import {
 } from "@duckbot/domain";
 import { migrateDurableObject, readChatPosition } from "@duckbot/db";
 import * as schema from "@duckbot/db/channel";
-import { Agent, getAgentByName, type Connection, type ConnectionContext } from "agents";
+import { Agent, type Connection, type ConnectionContext } from "agents";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { BotAgent } from "../bot/bot-agent";
@@ -92,14 +93,14 @@ export class ChannelDO extends Agent<HarnessEnv> {
   }
 
   private bot(botId: string): Promise<DurableObjectStub<BotAgent>> {
-    return getAgentByName(
+    return agentStub(
       this.env.BotAgent as unknown as DurableObjectNamespace<BotAgent>,
       botAgentName(this.ids.userId, botId),
     );
   }
 
   private hub(): Promise<DurableObjectStub<UserHub>> {
-    return getAgentByName(this.env.UserHub as unknown as DurableObjectNamespace<UserHub>, userHubName(this.ids.userId));
+    return agentStub(this.env.UserHub as unknown as DurableObjectNamespace<UserHub>, userHubName(this.ids.userId));
   }
 
   /** This Channel in the sidebar: the posts of all its Threads together. */

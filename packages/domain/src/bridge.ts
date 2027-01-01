@@ -118,6 +118,7 @@ export type HelloAuth = z.infer<typeof HelloAuth>;
 export const HelloOk = z.object({
   v: BridgeVersion,
   kind: z.literal("hello.ok"),
+  deskConnection: z.string().optional(),
   desktopId: DesktopId,
   heartbeatMs: z.number().int(),
   maxFrameBytes: z.number().int(),

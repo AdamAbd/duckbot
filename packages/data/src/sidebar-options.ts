@@ -52,10 +52,10 @@ export function recentOptions(api: ApiClient) {
   });
 }
 
-export function deskOptions(api: ApiClient, filter: { bot?: string; type?: string } = {}, desktop = false) {
+export function deskOptions(api: ApiClient, filter: { bot?: string; type?: string } = {}) {
   return queryOptions({
     queryKey: queryKeys.desk(filter.bot, filter.type),
-    queryFn: () => api.listDesk(desktop ? { desktop: "1" } : filter),
+    queryFn: () => api.listDesk(filter),
     staleTime: 0,
   });
 }

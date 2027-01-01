@@ -1,3 +1,4 @@
+import { agentStub } from "../rpc";
 import { guardEvents } from "../observability/events";
 import {
   BRIDGE_PING_FRAME,
@@ -6,7 +7,6 @@ import {
   type BridgeCommandName,
   type BridgeReservedCommand,
 } from "@duckbot/domain";
-import { getAgentByName } from "agents";
 import { DurableObject } from "cloudflare:workers";
 import type { BotAgent } from "../bot/bot-agent";
 import { saveReportedDevice } from "../computer/computer-color";
@@ -27,7 +27,7 @@ import {
  * `DesktopRelay` DO: one per User (`idFromName(userId)`), the Bridge between `BotAgent` and the
  * Desktop daemons of that User (docs/architecture/bridge-protocol.md). Daemon sockets use the
  * hibernation API; heartbeat pings are answered by the runtime auto-response without waking
- * the DO. Only `BotAgent` and the Worker (Pairing, list, unpair) call its RPC methods.
+ * the DO. The Worker, `UserHub` and `BotAgent` call its RPC methods.
  */
 export class DesktopRelay extends DurableObject<HarnessEnv> {
   private readonly core: RelayCore;
@@ -45,16 +45,13 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
       },
       now: () => Date.now(),
       deliverToBot: async (botName, event) => {
-        const stub = await getAgentByName(env.BotAgent as unknown as DurableObjectNamespace<BotAgent>, botName);
+        const stub = await agentStub(env.BotAgent as unknown as DurableObjectNamespace<BotAgent>, botName);
         await stub.codingRunEvent(event);
       },
       recordUsage: async (snapshot) => {
         const userId = await this.userId();
         if (!userId) return;
-        const hub = await getAgentByName(
-          env.UserHub as unknown as DurableObjectNamespace<UserHub>,
-          userHubName(userId),
-        );
+        const hub = await agentStub(env.UserHub as unknown as DurableObjectNamespace<UserHub>, userHubName(userId));
         await hub.recordCodingAgentSnapshot(snapshot);
       },
       saveDevice: async (desktopId, name, platform) => {
@@ -65,7 +62,7 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
       },
       onDesktopOnline: async (botNames) => {
         for (const botName of botNames) {
-          const stub = await getAgentByName(env.BotAgent as unknown as DurableObjectNamespace<BotAgent>, botName);
+          const stub = await agentStub(env.BotAgent as unknown as DurableObjectNamespace<BotAgent>, botName);
           await stub
             .onExecutorOnline()
             .catch((error: unknown) => logEvent("warn", "relay.notify_failed", errorFields(error)));
@@ -140,6 +137,18 @@ export class DesktopRelay extends DurableObject<HarnessEnv> {
     if (existing) return { desktopId: existing };
     this.core.registerDevice(input);
     return { desktopId: input.desktopId };
+  }
+
+  async watchDesk(connection: string, session: string) {
+    return this.core.watchDesk(connection, session);
+  }
+
+  async deskSessions() {
+    return this.core.deskSessions();
+  }
+
+  async sendDesk(deskItemId: string, itemKind: string) {
+    this.core.sendDesk(deskItemId, itemKind);
   }
 
   async listDesktops() {
