@@ -64,7 +64,7 @@ export function SettingsModal({
   tab,
   onTabChange,
   title,
-  narrowTitle,
+  narrowTitle = ["account", "general", "vault"].includes(tab) ? "below" : undefined,
   description,
   pageKey = tab,
   onBack,
@@ -143,8 +143,9 @@ export function SettingsModal({
           )}
           {page && action ? (
             <Button
-              variant={actionVariant === "icon" ? "ghost" : (actionVariant ?? "outline")}
-              size={actionVariant === "icon" ? "icon-sm" : "sm"}
+              variant={actionVariant === "icon" ? "outline" : (actionVariant ?? "outline")}
+              className={actionVariant === "icon" ? ROUND : undefined}
+              size={actionVariant === "icon" ? "icon" : "sm"}
               {...(actionVariant === "icon" ? { "aria-label": action.label } : {})}
               onPress={action.onAction}
               disabled={action.disabled}

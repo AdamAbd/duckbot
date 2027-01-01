@@ -97,7 +97,8 @@ export function ComputersSettings({
     data
       ? {
           label: "Refresh",
-          ...(openDetails ? { variant: "icon" as const, media: refreshIcon } : {}),
+          variant: "icon",
+          media: refreshIcon,
           loading: waiting,
           loadingLabel: "Checking…",
           onAction: () => {
