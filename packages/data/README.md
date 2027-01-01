@@ -272,7 +272,12 @@ Linking does not start the Computer. A Run can start it later.
 
 M3: `useComputers` (polls presence every 15 s), `useComputerAction`, `useConfirmPairing`, `useRevokeDesktop`, `useDetectDesktopAgents`, `useCodingRuns`, `useCodingRun`, `useStartCodingRun`, `useStopCodingRun`, `useLiveCodingRun(bot, runId, store)` (stored output plus live `duckbot.coding-output` chunks, in `seq` order).
 
-M5/M6: `useCreateBot`, `useUpdateBot`, `useDeleteBot`, `usePauseBot`, `useOpenHandoffs(bots, workKey)`, `useDelegationAction`, `useShareLongTerm`, `useGroups`, `useGroupState`, `useCreateGroup`, `useUpdateGroup`, `useDeleteGroup`, `usePostGroupMessage`, `useGroupRoundActions` (`continueRounds`, `requestSummary`), `useChannels`, `useChannelState`, `useThread(channel, thread | null)`, `useCreateChannel`, `useUpdateChannel`, `useDeleteChannel`, `usePostThread`, `usePostReply`, `useSetThreadLabels`, `useContinueThread`, `useSetChannelSubscriptions`, `useReports`, `useRevokeReport`, `useSurfaceLive(kind, key)` (opens the Group or Channel socket, refetches on each event and each connection, reconnects after 2 s).
+The Group and Channel sockets send the previous position and the new position with each change.
+Each Surface ignores duplicate positions and replaces messages by ID.
+A gap or an unknown change starts a new load. This also works with older servers.
+The Sidebar gets the saved summary after the server removes Secret values.
+
+M5/M6: `useCreateBot`, `useUpdateBot`, `useDeleteBot`, `usePauseBot`, `useOpenHandoffs(bots, workKey)`, `useDelegationAction`, `useShareLongTerm`, `useGroups`, `useGroupState`, `useCreateGroup`, `useUpdateGroup`, `useDeleteGroup`, `usePostGroupMessage`, `useGroupRoundActions` (`continueRounds`, `requestSummary`), `useChannels`, `useChannelState`, `useThread(channel, thread | null)`, `useCreateChannel`, `useUpdateChannel`, `useDeleteChannel`, `usePostThread`, `usePostReply`, `useSetThreadLabels`, `useContinueThread`, `useSetChannelSubscriptions`, `useReports`, `useRevokeReport`, `useSurfaceLive(kind, key)` (checks the position on connection and reconnects after 2 s).
 
 M7: `useTasks(query, { refetchInterval? })` (`label` filter), `useTask(task | null)`, `useCreateTask`, `useMoveTask` (moves the card at once and rolls back when the server refuses), `useUpdateTask`, `useReleaseTask`, `useLinkTaskThread`, `useUnlinkTaskThread`, `useAgents`, `useRevokeAgent`, `useConsentInfo`, `useDecideConsent`. Helper: `signedOAuthQuery(search)` (the signed query of a sign-in or consent page; the client `signInEmail` with `oauthQuery` continues an agent's authorization and returns `{ url }`).
 
@@ -336,8 +341,8 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 
 | Event | Value |
 | --- | --- |
-| `duckbot.group-updated` | `{ groupId }`. Refetch `groupState`. |
-| `duckbot.channel-updated` | `{ channelId, threadId }`. Refetch `channelState` and the open Thread. |
+| `duckbot.group-updated` | The change contains the Group, changed messages, working Bots, and round state. |
+| `duckbot.channel-updated` | The change contains the Channel, working Bots, affected Reply Summaries, and changed replies. |
 | `duckbot.conversation-updated` | `{ kind, id, read?, summary? }`. Apply the redacted Bot summary or the read position. Load the list again if both are absent. |
 
 `RUN_ERROR` with `code: "model_key_missing"` means the User has no Main Model or Model BYOK Key.

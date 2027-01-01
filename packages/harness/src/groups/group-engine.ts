@@ -19,7 +19,7 @@ import {
   type SurfaceCard,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/group";
-import { and, asc, desc, eq, isNotNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
 import { oneEmoji } from "../turn/reactions";
@@ -78,7 +78,7 @@ export interface GroupPorts {
   stopAll(botIds: string[]): void;
   /** `auto` mode: the Decision Model or the Background Model selects the Bots. */
   route(text: string, members: ReadonlyArray<MemberBot>): Promise<GroupRoute>;
-  /** Tell connected Surfaces to refetch (`duckbot.group-updated`). */
+  /** Send changed messages to connected Surfaces (`duckbot.group-updated`). */
   changed(): void;
   now(): number;
 }
@@ -228,6 +228,8 @@ export class GroupEngine {
 
   // --------------------------------------------------------------- messages
 
+  private readonly changedIds = new Set<string>();
+
   private append(input: {
     author: GroupMessage["author"];
     text: string;
@@ -265,16 +267,18 @@ export class GroupEngine {
         problem: input.problem ?? null,
       })
       .run();
+    this.changedIds.add(id);
     return id;
   }
 
-  messages(): GroupMessage[] {
+  messages(ids?: string[]): GroupMessage[] {
+    if (ids?.length === 0) return [];
     const config = this.config();
     const former = this.former();
     const states = this.get<Record<string, ChatFileState>>(STATE.files, {});
     const isMember = (id: string | null) => config?.group.members.some((m) => m.id === id) ?? false;
     const formerName = (id: string) => (isMember(id) ? undefined : former[id]);
-    const reactions = this.reactions.all();
+    const reactions = this.reactions.all(ids);
     const quoteOf = (value: unknown) => {
       const quote = savedQuote(value);
       const name = quote?.botId ? formerName(quote.botId) : undefined;
@@ -283,6 +287,7 @@ export class GroupEngine {
     return this.db
       .select()
       .from(schema.messages)
+      .where(ids && inArray(schema.messages.id, ids))
       .orderBy(asc(schema.messages.seq))
       .all()
       .map((r) => ({ ...r, ...(r.authorKind === "user" ? splitChatFiles(r.text) : { files: [] }) }))
@@ -314,11 +319,17 @@ export class GroupEngine {
       }));
   }
 
-  state(): GroupState {
+  takeChange() {
+    const ids = [...this.changedIds];
+    this.changedIds.clear();
+    return this.state(ids);
+  }
+
+  state(ids?: string[]): GroupState {
     const config = this.requireConfig();
     return {
       group: config.group,
-      messages: this.messages(),
+      messages: this.messages(ids),
       round: { count: this.get<number>(STATE.count, 0), limit: this.limit(config) },
       roundLimitReached: this.get<boolean>(STATE.reached, false),
       working: this.db
@@ -400,8 +411,11 @@ export class GroupEngine {
     if (sent !== null && emoji === null) throw new Error("[bad_request] Send one emoji");
     const message = this.row(messageId);
     if (!message || message.authorKind === "system") throw new Error("[not_found] Message not found");
-    if (this.reactions.set(messageId, "user", emoji)) this.ports.changed();
-    return { messageId, reactions: this.messages().find((m) => m.id === messageId)?.reactions ?? [] };
+    if (this.reactions.set(messageId, "user", emoji)) {
+      this.changedIds.add(messageId);
+      this.ports.changed();
+    }
+    return { messageId, reactions: this.messages([messageId])[0]?.reactions ?? [] };
   }
 
   /**
@@ -418,6 +432,7 @@ export class GroupEngine {
       .get();
     if (!canGetBotReaction(message) || message.botId === botId) return false;
     if (this.reactions.of(message.id).some((r) => r.author === botId)) return false;
+    this.changedIds.add(message.id);
     return this.reactions.set(message.id, botId, emoji);
   }
 
@@ -647,6 +662,7 @@ export class GroupEngine {
       .orderBy(desc(schema.messages.seq))
       .limit(1)
       .get();
+    if (last) this.changedIds.add(last.id);
     if (last) this.db.update(schema.messages).set({ hasSteps: true }).where(eq(schema.messages.id, last.id)).run();
   }
 
@@ -664,6 +680,7 @@ export class GroupEngine {
       const states = mergeFileStates(saved, event.states);
       if (JSON.stringify(states) === JSON.stringify(saved)) return;
       this.set(STATE.files, states);
+      for (const m of this.messages()) if (m.attachments.some((f) => f.id in event.states)) this.changedIds.add(m.id);
       this.ports.changed();
       return;
     }
@@ -672,6 +689,7 @@ export class GroupEngine {
       for (const { id, pictures: saved } of rows) {
         const pictures = changedPictures(saved, event.pictures);
         if (!pictures) continue;
+        this.changedIds.add(id);
         this.db.update(schema.messages).set({ pictures }).where(eq(schema.messages.id, id)).run();
         this.ports.changed();
       }

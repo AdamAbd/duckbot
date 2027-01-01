@@ -1,13 +1,10 @@
-import { saveChatReactions, ApiError, queryKeys, useApiClient } from "@duckbot/data";
+import { saveChatReactions, ApiError, saveSurfaceReactions, useApiClient } from "@duckbot/data";
 import {
   QUICK_EMOJIS,
-  type ChannelState,
-  type GroupState,
   type MessageReactions,
   type Reaction,
   type SurfaceMessageReactions,
   type SurfaceReaction,
-  type ThreadDetail,
 } from "@duckbot/domain";
 import { toast, type MessageReaction, type ReactionPicker } from "@duckbot/ui";
 import { notifyManager, useQueryClient } from "@tanstack/react-query";
@@ -232,25 +229,7 @@ export function useSurfaceReactions(place: SurfacePlace, connected: boolean, nam
         kind === "group"
           ? api.setGroupReaction(address, messageId, emoji)
           : api.setChannelReaction(address, messageId, emoji),
-      onSaved: ({ messageId, reactions }: SurfaceMessageReactions) => {
-        const change = <T extends { id: string }>(m: T): T => (m.id === messageId ? { ...m, reactions } : m);
-        const queryKey = kind === "group" ? queryKeys.groupState(address) : queryKeys.channel(address);
-        if (kind === "group")
-          qc.setQueryData<GroupState>(queryKey, (s) => s && { ...s, messages: s.messages.map(change) });
-        else {
-          qc.setQueryData<ChannelState>(
-            queryKeys.channelState(address),
-            (s) => s && { ...s, threads: s.threads.map((t) => ({ ...t, opening: change(t.opening) })) },
-          );
-          qc.setQueriesData<ThreadDetail>(
-            { queryKey: queryKeys.threads(address) },
-            (d) =>
-              d && { ...d, thread: { ...d.thread, opening: change(d.thread.opening) }, replies: d.replies.map(change) },
-          );
-        }
-        // A refetch from before the save must not bring the old reaction back.
-        void qc.invalidateQueries({ queryKey });
-      },
+      onSaved: (saved: SurfaceMessageReactions) => saveSurfaceReactions(qc, kind, address, saved),
     }),
     [api, address, kind, qc],
   );

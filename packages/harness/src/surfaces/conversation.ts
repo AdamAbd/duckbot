@@ -177,15 +177,14 @@ export class Conversation {
         const { readAt, unread } = summary;
         const read = { readAt: readAt ? new Date(readAt).toISOString() : null, unread };
         if (synced && withoutRead(synced) === withoutRead(key)) this.ports.announce(read);
-        else if (this.ports.table === "bots")
+        else
           this.ports.announce(undefined, {
-            kind: "bot",
+            kind: this.ports.table === "bots" ? "bot" : this.ports.table === "groups" ? "group" : "channel",
             id: this.ports.id,
             ...read,
             lastMessage: line && summary.at ? { text: line, at: new Date(summary.at).toISOString() } : null,
             needsApproval: summary.approvals.some((a) => a.expiresAt > Date.now()),
           });
-        else this.ports.announce();
       }
     } catch (error) {
       logEvent("warn", "conversation.sync_failed", { kind: this.ports.table, ...errorFields(error) });

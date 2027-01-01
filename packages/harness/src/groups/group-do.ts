@@ -33,7 +33,7 @@ import { GroupEngine, type GroupConfig } from "./group-engine";
  * One Durable Object per Group (`/groups/<id>`), name `userId:groupId` built by the Worker from the
  * authenticated session and the D1 Group row (never from URL parameters alone). Hibernatable
  * WebSocket with the same sync frame family as `BotAgent`: the Group broadcasts
- * `duckbot.group-updated` and Surfaces refetch the state over HTTP.
+ * `duckbot.group-updated` with the changed messages and the current round.
  */
 export class GroupDO extends Agent<HarnessEnv> {
   private engineInstance: GroupEngine | null = null;
@@ -69,13 +69,17 @@ export class GroupDO extends Agent<HarnessEnv> {
     if (!this.engineInstance) {
       migrateDurableObject(this.ctx.storage, schema.migrations);
       const db = drizzle(this.ctx.storage, { schema });
+      let previous = readChatPosition(this.ctx.storage);
       this.engineInstance = new GroupEngine(db, {
         startRun: (botId, input) => this.work.start(botId, input),
         stopRun: (botId, runId) => this.work.stopRun(botId, runId),
         stopAll: (botIds) => this.work.stopAll(botIds),
         route: (text, members) => this.route(text, members),
         changed: () => {
-          this.broadcast(encodeSyncEvent(SYNC_EVENTS.groupUpdated, { groupId: this.ids.groupId }));
+          const position = readChatPosition(this.ctx.storage);
+          const change = { ...this.engine().takeChange(), previous, position };
+          previous = position;
+          this.broadcast(encodeSyncEvent(SYNC_EVENTS.groupUpdated, { groupId: this.ids.groupId, change }));
           void this.conversation().changed();
         },
         now: () => Date.now(),
@@ -117,8 +121,10 @@ export class GroupDO extends Agent<HarnessEnv> {
         );
         return hub.redactVaultValues(text);
       },
-      announce: (read) =>
-        this.broadcast(encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "group", id: this.ids.groupId, read })),
+      announce: (read, summary) =>
+        this.broadcast(
+          encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "group", id: this.ids.groupId, read, summary }),
+        ),
       retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
       active: () => !this.destroyed,
     }));

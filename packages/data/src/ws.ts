@@ -7,6 +7,9 @@ import {
   ConversationKind,
   ConversationSummary,
   ChatMessage,
+  GroupState,
+  ChannelState,
+  ThreadDetail,
   MessageReactions,
   TurnState,
   TurnStatus,
@@ -210,8 +213,18 @@ export type NotificationValue = z.infer<typeof NotificationValue>;
 export const CodingOutputValue = CodingOutputChunk.extend({ threadId: z.string().nullable() });
 export type CodingOutputValue = z.infer<typeof CodingOutputValue>;
 export const CodingRunValue = z.object({ run: CodingRun });
-export const GroupUpdatedValue = z.object({ groupId: z.string() });
-export const ChannelUpdatedValue = z.object({ channelId: z.string(), threadId: z.string().nullable() });
+const positions = ChatChange.pick({ previous: true, position: true }).shape;
+export const GroupUpdatedValue = z.object({
+  groupId: z.string(),
+  change: GroupState.extend(positions).optional().catch(undefined),
+});
+export const ChannelUpdatedValue = z.object({
+  channelId: z.string(),
+  threadId: z.string().nullable(),
+  change: ChannelState.extend({ ...positions, details: z.array(ThreadDetail) })
+    .optional()
+    .catch(undefined),
+});
 export const ConversationUpdatedValue = z.object({
   summary: ConversationSummary.optional(),
   kind: ConversationKind,

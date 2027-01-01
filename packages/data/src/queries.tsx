@@ -43,6 +43,10 @@ import {
 } from "@tanstack/react-query";
 import type {
   ChatMessage,
+  SurfaceMessageReactions,
+  GroupState,
+  ChannelState,
+  ThreadDetail,
   TurnState,
   Approval,
   Bot,
@@ -300,6 +304,38 @@ function showConversationRead(qc: QueryClient, { kind, id, read, summary }: Conv
   );
 }
 
+function resetHistory(qc: QueryClient, key: QueryKey) {
+  const [, bot, kind, thread] = key;
+  if (kind === "messages" && typeof bot === "string" && typeof thread === "string")
+    void qc.resetQueries({ queryKey: queryKeys.history(bot, thread) });
+}
+function updatePositioned<T extends object>(
+  qc: QueryClient,
+  queryKey: QueryKey,
+  previous: number,
+  position: number,
+  patch: (rows: T) => T,
+  valid = true,
+) {
+  const query = qc.getQueryCache().find({ queryKey });
+  if (!query) return;
+  const apply = () => {
+    if (qc.getQueryCache().get(query.queryHash) !== query) return;
+    if (query.state.fetchStatus === "fetching" && query.promise) {
+      void query.promise.then(apply, () => {});
+      return;
+    }
+    const saved = chatPosition(query.state.data);
+    if (saved !== undefined && saved >= position) return;
+    if (saved !== previous || !valid) {
+      resetHistory(qc, queryKey);
+      void qc.invalidateQueries({ queryKey, exact: true });
+      return;
+    }
+    qc.setQueryData<T>(queryKey, (rows) => rows && withChatPosition(patch(rows), position));
+  };
+  apply();
+}
 /** Each list has its own HTTP position. A running read must finish before the change applies. */
 export function applyChatChange(qc: QueryClient, bot: string, event: DuckbotEvent) {
   if (event.name === DUCKBOT_EVENTS.reactionUpdated && event.value.threadId === "main") {
@@ -315,24 +351,14 @@ export function applyChatChange(qc: QueryClient, bot: string, event: DuckbotEven
   const savedTurnPosition = chatPosition(qc.getQueryData(queryKeys.turns(bot, threadId)));
 
   function update<T>(queryKey: QueryKey, patch: (rows: T[]) => T[]) {
-    const query = qc.getQueryCache().find({ queryKey });
-    if (!query) return;
-    const apply = () => {
-      if (qc.getQueryCache().get(query.queryHash) !== query) return;
-      if (query.state.fetchStatus === "fetching" && query.promise) {
-        void query.promise.then(apply, () => {});
-        return;
-      }
-      const saved = chatPosition(query.state.data);
-      if (saved !== undefined && saved >= position) return;
-      if (saved !== previous || (message && message.threadId !== threadId) || (turn && turn.threadId !== threadId)) {
-        if (queryKey[2] === "messages") void qc.resetQueries({ queryKey: queryKeys.history(bot, threadId) });
-        void qc.invalidateQueries({ queryKey, exact: true });
-        return;
-      }
-      qc.setQueryData<T[]>(queryKey, (rows) => rows && withChatPosition(patch(rows), position));
-    };
-    apply();
+    updatePositioned(
+      qc,
+      queryKey,
+      previous,
+      position,
+      patch,
+      (!message || message.threadId === threadId) && (!turn || turn.threadId === threadId),
+    );
   }
   update<ChatMessage>(queryKeys.messages(bot, threadId), (rows) => {
     const next = rows.filter((m) => !removed?.messageIds.includes(m.id));
@@ -371,9 +397,7 @@ export function checkChatPosition(qc: QueryClient, queryKey: QueryKey, position:
       if (qc.getQueryCache().get(query.queryHash) !== query) return;
       const saved = chatPosition(query.state.data);
       if (position === undefined || saved === undefined || saved < position) {
-        const [, bot, kind, thread] = query.queryKey;
-        if (kind === "messages" && typeof bot === "string" && typeof thread === "string")
-          void qc.resetQueries({ queryKey: queryKeys.history(bot, thread) });
+        resetHistory(qc, query.queryKey);
         void qc.invalidateQueries({ queryKey: query.queryKey, exact: true });
       }
     };
@@ -2673,12 +2697,11 @@ const HANDOFF_REFRESH_MS = 4000;
 
 /**
  * The open Handoffs that these Bots started, with the slug of the Bot (`from`). `workKey` changes when their
- * work changes: then the lists load again. They poll while a Bot works, because it can hand work over at each
+ * work changes. The lists poll while a Bot works, because it can hand work over at each
  * moment, and while a list has an open Handoff.
  */
 export function useOpenHandoffs(bots: readonly string[], workKey: string): Array<Delegation & { from: string }> {
   const api = useApiClient();
-  const qc = useQueryClient();
   const authAllowed = useAuthAllowed();
   const lists = useQueries({
     queries: bots.map((bot) => ({
@@ -2691,12 +2714,6 @@ export function useOpenHandoffs(bots: readonly string[], workKey: string): Array
           : false,
     })),
   });
-  const seen = useRef(workKey);
-  useEffect(() => {
-    if (seen.current === workKey) return;
-    seen.current = workKey;
-    void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "bots" && q.queryKey[2] === "delegations" });
-  }, [workKey, qc]);
   return lists.flatMap((list, i) => (list.data ?? []).filter(isOpenDelegation).map((d) => ({ ...d, from: bots[i]! })));
 }
 
@@ -2761,7 +2778,10 @@ export function useUpdateGroup(group: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: RouteBody<"updateGroup">) => api.updateGroup(group, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.groups }),
+    onSuccess: (view) => {
+      updateDirectory(qc, queryKeys.groups, view);
+      return refreshOffline(qc, queryKeys.groupState(group));
+    },
   });
 }
 
@@ -2793,7 +2813,7 @@ export function usePostGroupMessage(group: string) {
     ...POST_MESSAGE,
     mutationFn: (body: RouteBody<"postGroupMessage">) =>
       api.postGroupMessage(group, body.text, body.idempotencyKey, body.attachments, body.quote),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.groupState(group) }),
+    onSuccess: () => void refreshOffline(qc, queryKeys.groupState(group)),
   });
 }
 
@@ -2801,7 +2821,7 @@ export function usePostGroupMessage(group: string) {
 export function useGroupRoundActions(group: string) {
   const api = useApiClient();
   const qc = useQueryClient();
-  const refresh = () => qc.invalidateQueries({ queryKey: queryKeys.groupState(group) });
+  const refresh = () => refreshOffline(qc, queryKeys.groupState(group));
   return {
     continueRounds: useMutation({
       mutationFn: (rounds: number = 3) => api.continueGroup(group, rounds),
@@ -2849,7 +2869,10 @@ export function useUpdateChannel(channel: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: RouteBody<"updateChannel">) => api.updateChannel(channel, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels }),
+    onSuccess: (view) => {
+      updateDirectory(qc, queryKeys.channels, view);
+      return refreshOffline(qc, queryKeys.channel(channel));
+    },
   });
 }
 
@@ -2873,7 +2896,7 @@ export function usePostThread(channel: string) {
   return useMutation({
     ...POST_MESSAGE,
     mutationFn: (body: RouteBody<"postThread">) => api.postThread(channel, body),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.channel(channel) }),
+    onSuccess: () => void refreshOffline(qc, queryKeys.channel(channel)),
   });
 }
 
@@ -2883,7 +2906,7 @@ export function usePostReply(channel: string, thread: string) {
   return useMutation({
     ...POST_MESSAGE,
     mutationFn: (body: RouteBody<"postReply">) => api.postReply(channel, thread, body),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.channel(channel) }),
+    onSuccess: () => void refreshOffline(qc, queryKeys.channel(channel)),
   });
 }
 
@@ -2892,7 +2915,7 @@ export function useSetThreadLabels(channel: string, thread: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (labels: Record<string, string>) => api.setThreadLabels(channel, thread, labels),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channel(channel) }),
+    onSuccess: () => refreshOffline(qc, queryKeys.channel(channel)),
   });
 }
 
@@ -2901,7 +2924,7 @@ export function useContinueThread(channel: string, thread: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (rounds: number = 3) => api.continueThread(channel, thread, rounds),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channel(channel) }),
+    onSuccess: () => refreshOffline(qc, queryKeys.channel(channel)),
   });
 }
 
@@ -2911,7 +2934,10 @@ export function useSetChannelSubscriptions(channel: string) {
   return useMutation({
     mutationFn: (args: { member: string } & RouteBody<"setChannelSubscriptions">) =>
       api.setChannelSubscriptions(channel, args.member, { subscriptions: args.subscriptions }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channels }),
+    onSuccess: (view) => {
+      updateDirectory(qc, queryKeys.channels, view);
+      return refreshOffline(qc, queryKeys.channel(channel));
+    },
   });
 }
 
@@ -2949,11 +2975,54 @@ export function useRevokeReport() {
   });
 }
 
-/**
- * Live Group or Channel: open its socket and refetch on `duckbot.group-updated` /
- * `duckbot.channel-updated`. Reconnects after 2 s when the socket closes. `key` is the Group id
- * or the Channel slug; null turns the socket off.
- */
+export function saveSurfaceReactions(
+  qc: QueryClient,
+  kind: "group" | "channel",
+  address: string,
+  { messageId, reactions }: SurfaceMessageReactions,
+) {
+  const change = <T extends { id: string }>(m: T): T => (m.id === messageId ? { ...m, reactions } : m);
+  function patch<T extends object>(key: QueryKey, apply: (old: T) => T) {
+    qc.setQueriesData<T>({ queryKey: key }, (old) => {
+      if (!old) return old;
+      const pos = chatPosition(old);
+      return pos === undefined ? apply(old) : withChatPosition(apply(old), pos);
+    });
+    if (qc.isFetching({ queryKey: key })) void qc.invalidateQueries({ queryKey: key });
+  }
+  if (kind === "group")
+    patch<GroupState>(queryKeys.groupState(address), (s) => ({ ...s, messages: s.messages.map(change) }));
+  else {
+    patch<ChannelState>(queryKeys.channelState(address), (s) => ({
+      ...s,
+      threads: s.threads.map((t) => ({ ...t, opening: change(t.opening) })),
+    }));
+    patch<ThreadDetail>(queryKeys.threads(address), (d) => ({
+      ...d,
+      thread: { ...d.thread, opening: change(d.thread.opening) },
+      replies: d.replies.map(change),
+    }));
+  }
+}
+
+function updateDirectory<T extends { id: string }>(qc: QueryClient, key: QueryKey, view: T) {
+  qc.setQueryData<T[]>(key, (list) => list?.map((item) => (item.id === view.id ? view : item)), {
+    updatedAt: qc.getQueryState(key)?.dataUpdatedAt ?? 0,
+  });
+}
+
+function mergeRows<T extends { id: string }>(rows: T[], changes: T[]) {
+  const next = new Map(rows.map((row) => [row.id, row]));
+  for (const row of changes) next.set(row.id, row);
+  return [...next.values()];
+}
+
+// A successful write can finish before its socket event. Only disconnected screens need a read.
+const liveSurfaces = new WeakMap<QueryClient, Set<string>>();
+function refreshOffline(qc: QueryClient, queryKey: QueryKey) {
+  if (!liveSurfaces.get(qc)?.has(hashKey(queryKey))) return qc.invalidateQueries({ queryKey });
+}
+
 export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
   const api = useApiClient();
   const qc = useQueryClient();
@@ -2964,14 +3033,12 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
     let stopPings: (() => void) | undefined;
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | null = null;
-    const refresh = (threadId: string | null) => {
-      // The cards here come from the Approvals of each Bot. Desk or another Surface can answer them.
+    const queryKey = kind === "group" ? queryKeys.groupState(key) : queryKeys.channel(key);
+    const live = liveSurfaces.get(qc) ?? new Set<string>();
+    liveSurfaces.set(qc, live);
+    const refresh = () => {
+      void qc.invalidateQueries({ queryKey });
       void qc.invalidateQueries({ predicate: ({ queryKey: k }) => k[0] === "bots" && k[2] === "approvals" });
-      if (kind === "group") void qc.invalidateQueries({ queryKey: queryKeys.groupState(key) });
-      else {
-        void qc.invalidateQueries({ queryKey: queryKeys.channelState(key) });
-        if (threadId) void qc.invalidateQueries({ queryKey: queryKeys.thread(key, threadId) });
-      }
     };
     const open = async () => {
       try {
@@ -2985,31 +3052,59 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
         return;
       }
       socket.onopen = () => {
+        live.add(hashKey(queryKey));
         setConnected(true);
         // The socket sends only new events: load what came while it was down, or before it opened.
         refreshLive(qc, { predicate: ({ queryKey: k }) => k[0] === "bots" && k[2] === "approvals" });
       };
       socket.onmessage = (message: MessageEvent) => {
         const event = parseDuckbotEvent(typeof message.data === "string" ? message.data : "");
-        if (!event) return;
+        if (closed) return;
+        if (!event) return refresh();
         if (event.name === DUCKBOT_EVENTS.hello && socket && !closed) {
           if (event.value.presence) stopPings ??= startChatPings(socket);
-          checkChatPosition(
-            qc,
-            kind === "group" ? queryKeys.groupState(key) : queryKeys.channel(key),
-            event.value.position,
-          );
+          checkChatPosition(qc, queryKey, event.value.position);
+          return;
         }
-        if (event.name === DUCKBOT_EVENTS.groupUpdated) refresh(null);
-        if (event.name === DUCKBOT_EVENTS.channelUpdated) refresh(event.value.threadId);
+        if (event.name === DUCKBOT_EVENTS.groupUpdated && kind === "group") {
+          if (!event.value.change) return refresh();
+          const { previous, position, ...state } = event.value.change;
+          updatePositioned<GroupState>(qc, queryKey, previous, position, (old) => {
+            updateDirectory(qc, queryKeys.groups, state.group);
+            return {
+              ...state,
+              messages: mergeRows(old.messages, state.messages),
+            };
+          });
+          return;
+        }
+        if (event.name === DUCKBOT_EVENTS.channelUpdated && kind === "channel") {
+          if (!event.value.change) return refresh();
+          const { previous, position, details, ...state } = event.value.change;
+          updatePositioned<ChannelState>(qc, queryKeys.channelState(key), previous, position, (old) => {
+            updateDirectory(qc, queryKeys.channels, state.channel);
+            return {
+              ...state,
+              threads: mergeRows(old.threads, state.threads),
+            };
+          });
+          for (const q of qc.getQueryCache().findAll({ queryKey: queryKeys.threads(key) })) {
+            const d = details.find((row) => row.thread.id === q.queryKey[3]);
+            updatePositioned<ThreadDetail>(qc, q.queryKey, previous, position, (old) =>
+              d ? { ...d, replies: mergeRows(old.replies, d.replies) } : { ...old },
+            );
+          }
+          return;
+        }
         if (event.name === DUCKBOT_EVENTS.conversationUpdated) {
-          if (event.value.read) showConversationRead(qc, event.value);
+          if (event.value.read || event.value.summary) showConversationRead(qc, event.value);
           else void qc.invalidateQueries({ queryKey: queryKeys.conversations });
-        }
+        } else refresh();
       };
       socket.onclose = (event: CloseEvent | undefined) => {
         stopPings?.();
         stopPings = undefined;
+        if (!closed) live.delete(hashKey(queryKey));
         setConnected(false);
         readSessionAgain(qc, event);
         if (!closed) retry = setTimeout(() => void open(), 2000);
@@ -3017,6 +3112,7 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
     };
     void open();
     return () => {
+      live.delete(hashKey(queryKey));
       closed = true;
       if (retry) clearTimeout(retry);
       stopPings?.();

@@ -24,7 +24,7 @@ import {
   type ThreadSummary,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/channel";
-import { and, asc, desc, eq, isNotNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
 import { oneEmoji } from "../turn/reactions";
@@ -227,6 +227,8 @@ export class ChannelEngine {
     );
   }
 
+  private readonly changedIds = new Set<string>();
+
   private addPost(
     threadId: string,
     author: ChannelPost["author"],
@@ -263,6 +265,7 @@ export class ChannelEngine {
       })
       .run();
     this.db.update(schema.threads).set({ updatedAt: now }).where(eq(schema.threads.id, threadId)).run();
+    this.changedIds.add(id);
     return id;
   }
 
@@ -317,11 +320,11 @@ export class ChannelEngine {
     };
   }
 
-  private threadPosts(threadId: string): Array<typeof schema.posts.$inferSelect> {
+  private threadPosts(threadId: string, ids?: string[]): Array<typeof schema.posts.$inferSelect> {
     return this.db
       .select()
       .from(schema.posts)
-      .where(eq(schema.posts.threadId, threadId))
+      .where(and(eq(schema.posts.threadId, threadId), ids && inArray(schema.posts.id, ids)))
       .orderBy(asc(schema.posts.seq))
       .all();
   }
@@ -352,6 +355,20 @@ export class ChannelEngine {
     };
   }
 
+  takeChange(threadId: string | null) {
+    const ids = [...this.changedIds];
+    this.changedIds.clear();
+    const affected = new Set(ids.map((id) => this.row(id)!.threadId));
+    if (threadId) affected.add(threadId);
+    const details = [...affected].map((id) => this.thread(id, ids));
+    return {
+      channel: this.requireConfig().channel,
+      working: this.working(),
+      threads: details.map((d) => d.thread),
+      details,
+    };
+  }
+
   state(): ChannelState {
     const { channel } = this.requireConfig();
     const threads = this.db.select().from(schema.threads).orderBy(asc(schema.threads.createdAt)).all();
@@ -359,30 +376,34 @@ export class ChannelEngine {
     return {
       channel,
       threads: threads.filter((t) => t.openingPostId).map((t) => this.summary(channel.id, t, reactions)),
-      working: this.db
-        .select()
-        .from(schema.work)
-        .all()
-        .map((w) => ({
-          botId: w.botId,
-          runId: w.runId,
-          threadId: w.threadId,
-          status: w.status,
-          step: w.step,
-          startedAt: new Date(w.startedAt).toISOString(),
-        })),
+      working: this.working(),
     };
   }
 
-  thread(threadId: string): ThreadDetail {
+  private working() {
+    return this.db
+      .select()
+      .from(schema.work)
+      .all()
+      .map((w) => ({
+        botId: w.botId,
+        runId: w.runId,
+        threadId: w.threadId,
+        status: w.status,
+        step: w.step,
+        startedAt: new Date(w.startedAt).toISOString(),
+      }));
+  }
+
+  thread(threadId: string, ids?: string[]): ThreadDetail {
     const { channel } = this.requireConfig();
     const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
     if (!t) throw new Error("[not_found] Thread not found");
-    const reactions = this.reactions.all();
+    const reactions = this.reactions.all(ids && [t.openingPostId, ...ids]);
     const summary = this.summary(channel.id, t, reactions);
     return {
       thread: summary,
-      replies: this.threadPosts(threadId)
+      replies: this.threadPosts(threadId, ids)
         .filter((p) => p.id !== summary.opening.id)
         .map((p) => this.toPost(channel.id, p, reactions.get(p.id) ?? [])),
       roundLimitReached: t.roundLimitReached,
@@ -541,7 +562,10 @@ export class ChannelEngine {
     if (sent !== null && emoji === null) throw new Error("[bad_request] Send one emoji");
     const post = this.row(messageId);
     if (!post || post.authorKind === "system") throw new Error("[not_found] Message not found");
-    if (this.reactions.set(messageId, "user", emoji)) this.ports.changed(post.threadId);
+    if (this.reactions.set(messageId, "user", emoji)) {
+      this.changedIds.add(messageId);
+      this.ports.changed(post.threadId);
+    }
     return { messageId, reactions: this.toPost(channel.id, post).reactions ?? [] };
   }
 
@@ -557,6 +581,7 @@ export class ChannelEngine {
       .get();
     if (!canGetBotReaction(post) || post.botId === botId) return false;
     if (this.reactions.of(post.id).some((r) => r.author === botId)) return false;
+    this.changedIds.add(post.id);
     return this.reactions.set(post.id, botId, emoji);
   }
 
@@ -569,6 +594,7 @@ export class ChannelEngine {
       .orderBy(desc(schema.posts.seq))
       .limit(1)
       .get();
+    if (last) this.changedIds.add(last.id);
     if (last) this.db.update(schema.posts).set({ hasSteps: true }).where(eq(schema.posts.id, last.id)).run();
   }
 
@@ -860,6 +886,8 @@ export class ChannelEngine {
       const states = mergeFileStates(saved, event.states);
       if (JSON.stringify(states) === JSON.stringify(saved)) return;
       this.set("fileStates", states);
+      for (const p of this.db.select().from(schema.posts).all())
+        if (filesOf(p).some((f) => f.id in event.states)) this.changedIds.add(p.id);
       this.ports.changed(work?.threadId ?? null);
       return;
     }
@@ -868,6 +896,7 @@ export class ChannelEngine {
       for (const { id, threadId, pictures: saved } of rows) {
         const pictures = changedPictures(saved, event.pictures);
         if (!pictures) continue;
+        this.changedIds.add(id);
         this.db.update(schema.posts).set({ pictures }).where(eq(schema.posts.id, id)).run();
         this.ports.changed(threadId);
       }
