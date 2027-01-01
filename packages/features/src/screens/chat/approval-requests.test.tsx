@@ -432,3 +432,36 @@ it.each(["mobile", "web", "desktop"] as const)(
     }
   },
 );
+
+it("resumes a mobile reply from the last visible chunk and shows the saved reply once", async () => {
+  const chat = await openChat("mobile");
+  const runId = await startTurn(chat, "Hello");
+  const messageId = `a_${runId}`;
+  const content = (delta: string) => ({ type: "TEXT_MESSAGE_CONTENT", messageId, delta });
+  const replay = (seq: number, delta: string) => event("run-chunk", { runId, seq, chunk: content(delta) });
+  await push(
+    { type: "RUN_STARTED", runId, threadId: "main" },
+    { type: "TEXT_MESSAGE_START", messageId, role: "assistant" },
+    content("Good"),
+  );
+  await screen.findByText("Good");
+  try {
+    await act(async () => focusManager.setFocused(false));
+    await act(async () => focusManager.setFocused(true));
+    await act(async () => {
+      newest().readyState = 1;
+      newest().onopen?.();
+    });
+    await push(event("hello", { activeTurns: [turn(runId, "working", 1)] }));
+    expect(JSON.parse(newest().sent.at(-1)!)).toEqual({ type: "duckbot.sync", runId, afterSeq: 3 });
+    await push(replay(3, "Good"), replay(4, " morning"), replay(4, " morning"), replay(5, " again"));
+    const reply = "Good morning again";
+    await screen.findByText(reply);
+    chat.server.messages.push(message(messageId, "assistant", [text(reply)], runId, 2));
+    chat.server.turns = [turn(runId, "done", 2)];
+    await push(event("thread-updated", { threadId: "main", messageId }), event("turn-status", turn(runId, "done", 2)));
+    expect(screen.getAllByText(reply)).toHaveLength(1);
+  } finally {
+    await act(async () => focusManager.setFocused(undefined));
+  }
+});

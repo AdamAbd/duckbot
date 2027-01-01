@@ -125,7 +125,7 @@ it("presents an Android data push once and ignores the local copy and system not
   const request = { identifier: "m1", content, trigger: { type: "push", remoteMessage: { notification: null } } };
   receive({ request });
   receive({ request });
-  receive({ request: { ...request, identifier: "local", trigger: null } });
+  receive({ request: { ...request, identifier: "local", trigger: { channelId: "needs_you" } } });
   receive({
     request: { ...request, identifier: "system", trigger: { type: "push", remoteMessage: { notification: {} } } },
   });

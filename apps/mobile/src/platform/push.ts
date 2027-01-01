@@ -70,7 +70,8 @@ export function ensurePushSetup(): Promise<void> {
       const recent = new Set<string>();
       Notifications.addNotificationReceivedListener(({ request }) => {
         const { trigger, content, identifier } = request;
-        if (trigger?.type !== "push" || !trigger.remoteMessage || trigger.remoteMessage.notification) return;
+        if (!trigger || !("type" in trigger) || trigger.type !== "push") return;
+        if (!trigger.remoteMessage || trigger.remoteMessage.notification) return;
         if (!content.title || !content.body || recent.has(identifier)) return;
         recent.add(identifier);
         if (recent.size > 128) recent.delete(recent.values().next().value!);
