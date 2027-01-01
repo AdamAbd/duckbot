@@ -153,6 +153,40 @@ function openApp(href: string, methods: Parameters<typeof fakeClient>[0] = {}) {
 }
 const row = (name: string) => within(document.body).findByRole("button", { name });
 
+it("keeps focus, sections and scroll when Tasks replaces Desk without another Sidebar load", async () => {
+  server.conversations = server.bots.map((b) => summary("bot", b.id));
+  const calls: string[] = [];
+  const count =
+    <T,>(name: string, data: T) =>
+    async () => {
+      calls.push(name);
+      return data;
+    };
+  const app = openApp("/desk", {
+    me: count("me", { user: USER, bots: server.bots }),
+    listBots: count("bots", server.bots),
+    listGroups: count("groups", [GROUP]),
+    listChannels: count("channels", server.channels),
+    listConversations: count("recent", server.conversations),
+    listDesk: count("desk", { needsYou: [], doneWhileAway: [] }),
+    getUsage: count("usage", { bots: { days: [], runs: [], rows: [] } }),
+  });
+  const recent = await screen.findByRole("region", { name: "Recent" });
+  await within(recent).findByText("pricing-desk");
+  const scroll = recent.parentElement!;
+  scroll.scrollTop = 72;
+  const tasks = await row("Tasks");
+  tasks.focus();
+  calls.length = 0;
+  await app.click("Tasks");
+  expect(app.path()).toBe("/tasks");
+  expect(calls).toEqual([]);
+  expect(screen.getByRole("region", { name: "Recent" })).toBe(recent);
+  expect(scroll.scrollTop).toBe(72);
+  expect(document.activeElement).toBe(tasks);
+  expect(tasks.getAttribute("aria-current")).toBe("page");
+});
+
 it("lists the Chief of Staff under Pinned and all other conversations under Recent", async () => {
   openApp("/desk");
   const recent = await screen.findByRole("region", { name: "Recent" });

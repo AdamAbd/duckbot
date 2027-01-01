@@ -434,7 +434,11 @@ describe("BotSocket", () => {
       });
       await waitFor(() => expect(result.current.load).toBe("ready"));
       stored = [{ id: "m1", role: "user", parts: [{ type: "text", content: "Hi" }], runId: "r1", createdAt: "" }];
-      act(() => FakeWebSocket.instances.at(-1)!.open());
+      act(() => {
+        const ws = FakeWebSocket.instances.at(-1)!;
+        ws.open();
+        ws.push({ type: "CUSTOM", name: "duckbot.hello", value: { activeTurns: [] } });
+      });
       await waitFor(() => expect(result.current.input.messages.map((m) => m.id)).toEqual(["m1"]));
     } finally {
       vi.unstubAllGlobals();

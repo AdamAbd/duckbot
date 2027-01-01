@@ -1,6 +1,5 @@
 import { ScreenView } from "../computer/screen-view";
 import {
-  CHAT_MUTATION,
   useApiClient,
   useApplyOnboarding,
   useBotSettings,
@@ -26,7 +25,6 @@ import {
 } from "@duckbot/domain";
 import { agentDesktopOf } from "../computer/computer-name";
 import { ProjectPicker } from "../computer/project-picker";
-import { useIsMutating } from "@tanstack/react-query";
 import {
   Box,
   Button,
@@ -182,17 +180,6 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
   });
   const apps = useSuggestions(bot, "@");
   const skills = useSuggestions(bot, "/");
-  // Skills and Apps change in Settings while this thread stays mounted: refresh both pickers
-  // whenever a mutation settles, so a just-installed Skill shows on the next `/`. The changes of the
-  // chat itself (an Approval, the read position) are not in the pickers.
-  const mutating = useIsMutating({ predicate: (m) => m.options.mutationKey?.[0] !== CHAT_MUTATION[0] });
-  const refetchApps = apps.refetch;
-  const refetchSkills = skills.refetch;
-  useEffect(() => {
-    if (mutating > 0) return;
-    void refetchApps();
-    void refetchSkills();
-  }, [mutating, refetchApps, refetchSkills]);
   const listRef = useRef<MessageListHandle>(null);
   const [view, setView] = useState<MessageListView>({ visibleIds: [], atEnd: true });
   const [editing, setEditing] = useState<{

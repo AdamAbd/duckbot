@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { json, preflight, withUser } from "#/server/http";
+import { chatJson, preflight, withUser } from "#/server/http";
 import { channelStub, findChannel } from "#/server/surfaces";
 
 export const Route = createFileRoute("/api/channels/$channel/threads/$thread")({
@@ -9,7 +9,7 @@ export const Route = createFileRoute("/api/channels/$channel/threads/$thread")({
       GET: ({ request, params }) =>
         withUser(request, "/api/channels/:channel/threads/:thread", async (s) => {
           const channel = await findChannel(s.userId, params.channel);
-          return json(await (await channelStub(s.userId, channel.id)).getThread(params.thread));
+          return chatJson(await (await channelStub(s.userId, channel.id)).getThread(params.thread));
         }),
     },
   },

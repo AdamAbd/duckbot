@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { ApiClientProvider, ApiError, PlatformProvider, createBrowserPlatform } from "@duckbot/data";
+import { ApiClientProvider, createApiClient, ApiError, PlatformProvider, createBrowserPlatform } from "@duckbot/data";
 import { toast } from "@duckbot/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -106,7 +106,7 @@ interface Server {
   brain: object;
 }
 
-async function openChat(over: Partial<Server> = {}, connect = true) {
+async function openChat(over: Partial<Server> = {}, connect = true, http?: ReturnType<typeof createApiClient>) {
   const server: Server = {
     messages: [ASK],
     turns: [],
@@ -124,11 +124,13 @@ async function openChat(over: Partial<Server> = {}, connect = true) {
     me: async () => ({ user: USER, bots: [BOT] }),
     listBots: async () => [BOT],
     chatSocketUrl: () => "ws://test",
-    listMessages: async () => {
-      if (server.messages instanceof Error) throw server.messages;
-      return server.messages;
-    },
-    listTurns: async () => server.turns,
+    listMessages:
+      http?.listMessages ??
+      (async () => {
+        if (server.messages instanceof Error) throw server.messages;
+        return server.messages;
+      }),
+    listTurns: http?.listTurns ?? (async () => server.turns),
     listApprovals: async () => server.approvals,
     listCodingRuns: async () => [],
     listVendors: async () => server.vendors,
@@ -184,6 +186,47 @@ async function openChat(over: Partial<Server> = {}, connect = true) {
     enter: () => act(async () => void fireEvent.keyDown(editor(), { key: "Enter" })),
   };
 }
+it.each([1, 2, undefined])("checks the Bot position %s against both HTTP answers", async (position) => {
+  let revision = 1;
+  const calls: string[] = [];
+  const api = createApiClient({
+    baseUrl: "https://test",
+    auth: { kind: "cookie" },
+    fetch: async (input) => {
+      const messages = (input instanceof Request ? input.url : input.toString()).includes("/messages");
+      calls.push(messages ? "messages" : "turns");
+      const rows = [
+        revision === 1
+          ? { ...ASK, threadId: "main" }
+          : {
+              ...message("m1", "user", "Read the mail.", "r1"),
+              threadId: "main",
+              reactions: [{ author: "bot", emoji: "👍" }],
+            },
+        ...(revision === 2 ? [{ ...message("m2", "assistant", "Found it.", "r1"), threadId: "main" }] : []),
+      ];
+      return Response.json(messages ? rows : [turn("r1", revision === 1 ? "working" : "done")], {
+        headers: { "x-duckbot-position": String(revision) },
+      });
+    },
+  });
+  await openChat({}, false, api);
+  await screen.findByText("Read my inbox.");
+  await screen.findByRole("button", { name: /^Stop/ });
+  revision = position ?? 2;
+  await openSocket();
+  await push(event("hello", { activeTurns: [], position }));
+  if (revision === 2) {
+    expect(await screen.findAllByText("Found it.")).toHaveLength(1);
+    expect(screen.getByText("Read the mail.")).toBeTruthy();
+    expect(screen.queryByText("Read my inbox.")).toBeNull();
+    expect(screen.getByLabelText(/reacted 👍/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull());
+  }
+  expect(calls.filter((c) => c === "messages")).toHaveLength(revision);
+  expect(calls.filter((c) => c === "turns")).toHaveLength(revision);
+});
+
 const sentRuns = () =>
   FakeWebSocket.all.flatMap((ws) =>
     ws.sent

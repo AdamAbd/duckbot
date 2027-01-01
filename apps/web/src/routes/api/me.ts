@@ -75,7 +75,7 @@ export const Route = createFileRoute("/api/me")({
           if (input.timezone) {
             const previous = s.user.timezone ?? "UTC";
             const hub = await hubStub(s.userId);
-            await hub.setTimezone(input.timezone);
+            await hub.setTimezone(input.timezone, true);
             // Heartbeat, Dreaming, and Routines in the old zone move to local times of the new one.
             try {
               await forEachBot(s.userId, (stub) => Promise.resolve(stub.onTimezoneChanged(previous, input.timezone!)));

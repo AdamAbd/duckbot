@@ -234,3 +234,50 @@ describe("D1 migrations", () => {
     expect(names.some((n) => /organization|workspace|team|member$/.test(n))).toBe(false);
   });
 });
+
+describe("Chat position", () => {
+  it.each([
+    [
+      "messages",
+      botAgentMigrations,
+      "parts",
+      "reactions",
+      "INSERT INTO messages (id,thread_id,role,parts,seq,created_at) VALUES ('m','main','user','[]',1,1)",
+    ],
+    [
+      "group_messages",
+      groupMigrations,
+      "text",
+      "group_reactions",
+      "INSERT INTO group_messages (id,seq,author_kind,text,kind,cards,chips,created_at) VALUES ('m',1,'user','Hi','normal','[]','[]',1)",
+    ],
+    [
+      "channel_posts",
+      channelMigrations,
+      "markdown",
+      "channel_reactions",
+      "INSERT INTO channel_posts (id,thread_id,seq,author_kind,markdown,attachments,cards,created_at) VALUES ('m','t',1,'user','Hi','[]','[]',1)",
+    ],
+  ] as const)("tracks changes to %s", (table, migrations, column, reactions, insert) => {
+    const db = new DatabaseSync(":memory:");
+    migrateDurableObject(fakeStorage(db), migrations);
+    const position = () => db.prepare("SELECT position FROM chat_position").get()?.["position"];
+    const changes = [
+      insert,
+      `UPDATE ${table} SET ${column}='edited'`,
+      `INSERT INTO ${reactions} (message_id,author,emoji${table === "messages" ? ",created_at" : ""}) VALUES ('m','user','👍'${table === "messages" ? ",1" : ""})`,
+      `DELETE FROM ${reactions}`,
+      `DELETE FROM ${table}`,
+    ];
+    if (table === "messages")
+      changes.push(
+        "INSERT INTO turns (run_id,thread_id,origin,status,started_at) VALUES ('r','main','user','working',1)",
+        "UPDATE turns SET status='done'",
+      );
+    for (const sql of changes) {
+      const before = position();
+      db.exec(sql);
+      expect(position()).not.toBe(before);
+    }
+  });
+});

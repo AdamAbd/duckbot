@@ -231,7 +231,7 @@ function createAuth() {
           },
           after: async (user) => {
             // The UserHub keeps its own copy. Set it first: the Bot plans Heartbeat and Dreaming with it.
-            await (await hubStub(user.id)).setTimezone(signUpTimezone((user as { timezone?: unknown }).timezone));
+            await (await hubStub(user.id)).setTimezone(signUpTimezone((user as { timezone?: unknown }).timezone), true);
             await createChiefOfStaff(user.id);
           },
         },

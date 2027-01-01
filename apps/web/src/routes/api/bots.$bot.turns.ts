@@ -2,7 +2,7 @@ import { TurnsQuery } from "@duckbot/data";
 import { DEFAULT_THREAD_ID } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { botBySlug } from "#/server/bots";
-import { json, parseQuery, preflight, withUser } from "#/server/http";
+import { json, chatJson, parseQuery, preflight, withUser } from "#/server/http";
 
 export const Route = createFileRoute("/api/bots/$bot/turns")({
   server: {
@@ -14,7 +14,7 @@ export const Route = createFileRoute("/api/bots/$bot/turns")({
           if (query instanceof Response) return query;
           const { stub } = await botBySlug(s.userId, params.bot);
           if (query.run) return json(await stub.listRunTurns(query.run));
-          return json(await stub.listTurns(query.thread ?? DEFAULT_THREAD_ID));
+          return chatJson(await stub.chatSnapshot("turns", query.thread ?? DEFAULT_THREAD_ID));
         }),
     },
   },

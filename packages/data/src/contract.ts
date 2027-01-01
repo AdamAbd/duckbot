@@ -285,7 +285,10 @@ export { ActivityQuery };
 export const DreamNowResponse = z.object({ outcome: z.enum(["done", "skipped-empty", "off", "already", "run-limit"]) });
 export const ReviewRoutineInput = z.object({ prompt: z.string().min(1).max(4000) });
 export const RunRoutineResponse = z.object({ runId: z.string(), status: RunNowStatus });
-export const UsageQuery = z.object({ days: z.coerce.number().int().min(1).max(31).optional() });
+export const UsageQuery = z.object({
+  ring: z.literal("1").optional(),
+  days: z.coerce.number().int().min(1).max(31).optional(),
+});
 export const SuggestionsQuery = z.object({ trigger: SuggestionTrigger, q: z.string().max(64).optional() });
 
 /** `request_secret` from a Surface (for example the Settings `Apps` or `MCP` screens). */

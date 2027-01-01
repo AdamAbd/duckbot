@@ -2,7 +2,7 @@ import { MessagesQuery } from "@duckbot/data";
 import { DEFAULT_THREAD_ID } from "@duckbot/domain";
 import { createFileRoute } from "@tanstack/react-router";
 import { botStub, findBot } from "#/server/bots";
-import { apiError, json, preflight, withUser } from "#/server/http";
+import { apiError, chatJson, preflight, withUser } from "#/server/http";
 
 export const Route = createFileRoute("/api/bots/$bot/messages")({
   server: {
@@ -14,7 +14,7 @@ export const Route = createFileRoute("/api/bots/$bot/messages")({
           if (!query.success) return apiError("bad_request", "Invalid thread");
           const bot = await findBot(s.userId, params.bot);
           const stub = await botStub(s.userId, bot.id);
-          return json(await stub.listMessages(query.data.thread ?? DEFAULT_THREAD_ID));
+          return chatJson(await stub.chatSnapshot("messages", query.data.thread ?? DEFAULT_THREAD_ID));
         }),
     },
   },

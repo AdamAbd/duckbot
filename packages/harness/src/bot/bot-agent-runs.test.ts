@@ -548,6 +548,22 @@ describe("Approvals from a notification (#267)", () => {
 });
 
 describe("Usage of a Bot", () => {
+  it("a failed Usage Ring update cannot stop a Run and the next update sends the full count", async () => {
+    const t = setup();
+    const update = vi.fn(async (_row: unknown, _zone: string) => {}).mockRejectedValueOnce(new Error("unavailable"));
+    Object.assign(t.hub, { recordRingRuns: update });
+    const bot = t.boot();
+    for (const id of ["run_a", "run_b"]) {
+      send(bot, id, "main", "Hi");
+      await vi.waitFor(() => expect(t.turn(id)?.status).toBe("done"));
+    }
+    const day = new Date().toISOString().slice(0, 10);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenLastCalledWith({ botId: "bot_1", runs: 2, day, runsPerDay: 50 }, "UTC");
+    await bot.updateSettings({ runLimit: { runsPerDay: 20, codingAgentMinutes: 30 } });
+    expect(update).toHaveBeenLastCalledWith({ botId: "bot_1", runs: 2, day, runsPerDay: 20 }, "UTC");
+  });
+
   it("answers with valid rows after a direct chat with a Coding Agent", async () => {
     const t = setup();
     const bot = t.boot();
