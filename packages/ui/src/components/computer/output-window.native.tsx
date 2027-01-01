@@ -1,33 +1,29 @@
 import { Minimize2 } from "lucide-react-native";
-import { type ComponentRef, useRef } from "react";
-import { Modal, ScrollView, View } from "react-native";
+import { Children, isValidElement } from "react";
+import { FlatList, Modal, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon, Text, TextClassContext } from "../../lib/rn";
 import { Button } from "../ui/button.native";
 import type { OutputScrollProps, OutputWindowProps } from "./output-window.types";
 
 export function OutputScroll({ children }: OutputScrollProps) {
-  const ref = useRef<ComponentRef<typeof ScrollView>>(null);
-  const follow = useRef(true);
+  // Put the newest row at offset zero. A reader who scrolls back keeps the same rows as output arrives.
+  const rows = Children.toArray(children).reverse();
   return (
-    <ScrollView
-      ref={ref}
-      accessibilityLabel="Run output"
-      testID="run-output"
-      className="min-h-0 flex-1 bg-primary dark:bg-background"
-      contentContainerClassName="px-6 py-7.5"
-      scrollEventThrottle={16}
-      onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
-        follow.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 24;
-      }}
-      onContentSizeChange={() => {
-        if (follow.current) ref.current?.scrollToEnd({ animated: false });
-      }}
-    >
-      <TextClassContext.Provider value="text-primary-foreground dark:text-foreground">
-        {children}
-      </TextClassContext.Provider>
-    </ScrollView>
+    <TextClassContext.Provider value="text-primary-foreground dark:text-foreground">
+      <FlatList
+        inverted
+        data={rows}
+        keyExtractor={(row, index) => (isValidElement(row) && row.key != null ? row.key : String(index))}
+        renderItem={({ item }) => <>{item}</>}
+        maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 24 }}
+        windowSize={5}
+        accessibilityLabel="Run output"
+        testID="run-output"
+        className="min-h-0 flex-1 bg-primary dark:bg-background"
+        contentContainerClassName="grow justify-end px-6 py-7.5"
+      />
+    </TextClassContext.Provider>
   );
 }
 
