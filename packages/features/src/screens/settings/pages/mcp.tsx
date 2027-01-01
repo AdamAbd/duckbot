@@ -349,12 +349,7 @@ export function McpReviewPage({
                     Try again
                   </Button>
                 ) : null}
-                <Button
-                  variant={platform.kind === "mobile" ? "outline" : "ghost"}
-                  size="sm"
-                  loading={disconnect.loading !== null}
-                  onClick={askDisconnect}
-                >
+                <Button variant="ghost" size="sm" loading={disconnect.loading !== null} onClick={askDisconnect}>
                   Disconnect
                 </Button>
               </>
