@@ -6,7 +6,6 @@ import { ChevronLeft, Plus, TriangleAlert } from "lucide-react";
 import { useNavigation } from "../../navigation";
 import { Logo } from "../settings/parts";
 
-
 export function BotHeader({
   title,
   description,
@@ -62,7 +61,11 @@ function Text({
     <label className={field}>
       {label}
       {long ? (
-        <Textarea className="min-h-[116px] resize-none rounded-xl border-border! px-3 text-sm! font-normal" value={value} onChange={(e) => update(e.target.value)} />
+        <Textarea
+          className="min-h-[116px] resize-none rounded-xl border-border! px-3 text-sm! font-normal"
+          value={value}
+          onChange={(e) => update(e.target.value)}
+        />
       ) : (
         <Input className={control} value={value} onChange={(e) => update(e.target.value)} />
       )}

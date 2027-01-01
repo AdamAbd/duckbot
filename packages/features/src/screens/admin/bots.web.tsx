@@ -51,7 +51,8 @@ function Results({ bot }: { bot: AdminBot }) {
   );
 }
 
-const columns = "grid grid-cols-[1fr_auto_auto] items-center gap-3 md:grid-cols-[1fr_128px_108px_16px] xl:grid-cols-[1fr_80px_120px_88px_128px_108px_16px]";
+const columns =
+  "grid grid-cols-[1fr_auto_auto] items-center gap-3 md:grid-cols-[1fr_128px_108px_16px] xl:grid-cols-[1fr_80px_120px_88px_128px_108px_16px]";
 export function AdminBots() {
   const nav = useNavigation();
   const catalog = useAdminBots();
@@ -98,7 +99,13 @@ export function AdminBots() {
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        <Button size="icon" variant="outline" className="size-9" aria-label="Add a Bot" onClick={() => nav.navigate("/admin/bots/new")}>
+        <Button
+          size="icon"
+          variant="outline"
+          className="size-9"
+          aria-label="Add a Bot"
+          onClick={() => nav.navigate("/admin/bots/new")}
+        >
           <Plus />
         </Button>
       </div>
@@ -106,7 +113,11 @@ export function AdminBots() {
         <Card className="gap-0 divide-y px-4 py-2">
           <div className={columns + " py-2 text-xs text-muted-foreground"}>
             <span>Bot</span>
-            {["Added","Used this week","Removed"].map(label=><span key={label} className="hidden text-right xl:block">{label}</span>)}
+            {["Added", "Used this week", "Removed"].map((label) => (
+              <span key={label} className="hidden text-right xl:block">
+                {label}
+              </span>
+            ))}
             <span className="hidden md:block">Test</span>
             <span>Status</span>
             <span />
@@ -126,14 +137,26 @@ export function AdminBots() {
                   <span className="block text-muted-foreground">{b.draft.topic}</span>
                 </span>
               </span>
-              {["Added","Used this week","Removed"].map(label=><span key={label} className="hidden text-right text-muted-foreground xl:block">–</span>)}
+              {["Added", "Used this week", "Removed"].map((label) => (
+                <span key={label} className="hidden text-right text-muted-foreground xl:block">
+                  –
+                </span>
+              ))}
               <span className="hidden md:block">
                 {b.test && (
                   <span className={b.test.results.every((r) => r.passed) ? "text-green-500" : "text-warning"}>● </span>
                 )}
                 {testCount(b)}
               </span>
-              <span>{b.live ?  <><span className="text-green-500">● </span>Live</> : "Draft v" + b.version}</span>
+              <span>
+                {b.live ? (
+                  <>
+                    <span className="text-green-500">● </span>Live
+                  </>
+                ) : (
+                  "Draft v" + b.version
+                )}
+              </span>
               <ChevronRight size={16} />
             </button>
           ))}
