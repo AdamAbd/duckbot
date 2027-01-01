@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { ApiClientProvider, PlatformProvider, createBrowserPlatform, type ApiClient } from "@duckbot/data";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vite-plus/test";
 import { FeaturesRoot } from "../../app/config";
@@ -128,7 +128,7 @@ const approval = (runId: string) => ({
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 });
 
-async function openChat() {
+async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
   const server = {
     messages: [] as object[],
     turns: [] as object[],
@@ -198,7 +198,7 @@ async function openChat() {
   const view = render(
     <QueryClientProvider client={qc}>
       <ApiClientProvider client={client}>
-        <PlatformProvider platform={createBrowserPlatform()}>
+        <PlatformProvider platform={{ ...createBrowserPlatform(), kind }}>
           <NavigationProvider value={nav}>
             <FeaturesRoot config={{ storage }}>
               <RegistryOutlet />
@@ -413,3 +413,22 @@ it("opens the Desk item from the Toast in the app, and answers nothing", async (
   expect(chat.visited).toEqual(["/desk?item=desk_1"]);
   expect(chat.counted()).not.toHaveProperty("resolveApproval");
 });
+
+it.each(["mobile", "web", "desktop"] as const)(
+  "keeps only web and Desktop chats open when hidden on %s",
+  async (kind) => {
+    const chat = await openChat(kind);
+    await chat.send("Check the calendar");
+    const first = newest();
+    const sent = [...first.sent];
+    try {
+      await act(async () => focusManager.setFocused(false));
+      expect(first.readyState).toBe(kind === "mobile" ? 3 : 1);
+      expect(first.sent).toEqual(sent);
+      await act(async () => focusManager.setFocused(true));
+      expect(FakeWebSocket.all).toHaveLength(kind === "mobile" ? 2 : 1);
+    } finally {
+      await act(async () => focusManager.setFocused(undefined));
+    }
+  },
+);

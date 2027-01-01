@@ -143,6 +143,15 @@ describe("native Composer", () => {
     expect(onRemoveQuote).toHaveBeenCalledTimes(2);
   });
 
+  it("focuses a new Quote after the DOM editor becomes ready", async () => {
+    editor.ready = false;
+    const view = render(<Composer />);
+    view.rerender(<Composer quote={{ text: "Reply" }} />);
+    editor.focus.mockClear();
+    await act(() => editor.props!.onReady());
+    expect(editor.focus).toHaveBeenCalledOnce();
+  });
+
   it("focuses the fallback field and keeps the draft when a Quote arrives", () => {
     vi.useFakeTimers();
     editor.ready = false;

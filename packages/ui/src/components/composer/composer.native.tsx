@@ -216,10 +216,10 @@ export function Composer({
 
   const shownQuote = React.useRef(quote);
   React.useEffect(() => {
-    if (shownQuote.current === quote) return;
+    if (shownQuote.current === quote || (quote && !ready && !useFallback)) return;
     shownQuote.current = quote;
     if (quote) (fallbackInput.current ?? editor.current)?.focus();
-  }, [quote]);
+  }, [quote, ready, useFallback]);
   return (
     <View
       className={cn(

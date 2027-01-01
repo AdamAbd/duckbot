@@ -47,7 +47,7 @@ export function ensurePushSetup(): Promise<void> {
       handleNotification: async () => ({
         shouldShowBanner: true,
         shouldShowList: true,
-        shouldPlaySound: false,
+        shouldPlaySound: RN.OS === "android",
         shouldSetBadge: false,
       }),
     });
@@ -64,6 +64,24 @@ export function ensurePushSetup(): Promise<void> {
       { identifier: "deny", buttonTitle: "Deny", options: { opensAppToForeground, isDestructive: true } },
       { identifier: "approve", buttonTitle: "Approve", options: { opensAppToForeground } },
     ]);
+    if (RN.OS === "android") {
+      // Expo presents data messages in the background. In the foreground it emits the
+      // receipt but skips the notification handler. Present a local copy on the same channel.
+      const recent = new Set<string>();
+      Notifications.addNotificationReceivedListener(({ request }) => {
+        const { trigger, content, identifier } = request;
+        if (trigger?.type !== "push" || !trigger.remoteMessage || trigger.remoteMessage.notification) return;
+        if (!content.title || !content.body || recent.has(identifier)) return;
+        recent.add(identifier);
+        if (recent.size > 128) recent.delete(recent.values().next().value!);
+        const { title, body, data, categoryIdentifier } = content;
+        void Notifications.scheduleNotificationAsync({
+          identifier,
+          content: { title, body, data, ...(categoryIdentifier ? { categoryIdentifier } : {}) },
+          trigger: { channelId: NEEDS_YOU_CHANNEL },
+        }).catch(() => recent.delete(identifier));
+      });
+    }
   })().catch((error: unknown) => {
     setup = null;
     throw error;

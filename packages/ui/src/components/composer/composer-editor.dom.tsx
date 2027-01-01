@@ -370,7 +370,13 @@ export default function ComposerEditor({
       if (!editor.chain().focus().exitCode().run()) editor.chain().focus().toggleCodeBlock().run();
     },
     focus: () => {
-      editor?.commands.focus("end");
+      if (!editor) return;
+      // Back can hide the Android keyboard while the editor still has DOM focus.
+      // Restart input after the Reply menu releases focus.
+      editor.view.dom.blur();
+      requestAnimationFrame(() => {
+        if (!editor.isDestroyed) editor.commands.focus("end");
+      });
     },
     blur: () => {
       editor?.commands.blur();
