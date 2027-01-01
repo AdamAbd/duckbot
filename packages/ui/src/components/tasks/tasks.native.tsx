@@ -197,7 +197,12 @@ export function TaskStatusSelect({ title, options, value, onValueChange }: TaskS
   const label = options.find((o) => o.value === value)?.label ?? value;
   return (
     <View className="flex-row">
-      <Button variant="outline" aria-label={`Status, ${label}`} onPress={() => setOpen(true)}>
+      <Button
+        variant="outline"
+        className="w-full justify-between"
+        aria-label={`Status, ${label}`}
+        onPress={() => setOpen(true)}
+      >
         <Text>{label}</Text>
         <Icon as={ChevronDown} className="text-muted-foreground" />
       </Button>

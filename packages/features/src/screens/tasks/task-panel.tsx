@@ -242,6 +242,7 @@ function LabelsRow({
       ) : null}
       <Box className="flex flex-row items-center gap-2">
         <Input
+          className="min-w-0 flex-1"
           aria-label="Labels"
           value={draft}
           placeholder="bug, launch"
