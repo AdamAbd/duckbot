@@ -61,7 +61,6 @@ function NoResults({ onAddCustom }: { onAddCustom: () => void }) {
 function useConnectedButton(connections: AppConnection[], servers: McpServerInfo[] | undefined, onOpen: () => void) {
   // The User never finished the first sign-in of an App without this date.
   const signedIn = connections.filter((c) => c.connectedAt !== null || c.status === "connected");
-  // Google Drive, Docs and Sheets have the same logo.
   const logos = [
     ...new Set([...signedIn.map((c) => c.toolkit), ...(servers ?? []).map((s) => s.app ?? "")].map(appLogo)),
   ]

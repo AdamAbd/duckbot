@@ -60,6 +60,7 @@
     "@vitejs/plugin-react": "catalog:",
     "cf": "catalog:",
     "emulate": "0.15.0",
+    "sharp": "0.35.5",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
