@@ -125,6 +125,7 @@ export function AddMcpPage({ onAdded }: { onAdded: (id: string) => void }) {
   }, [form, waiting]);
   useHeaderAction({
     label: "Connect",
+    narrowBottom: platform.kind === "mobile",
     variant: "default",
     disabled: !canSubmit || waiting || clientId.state !== null,
     loading: connecting,
@@ -279,6 +280,7 @@ export function McpReviewPage({
   useHeaderAction(
     server
       ? {
+          narrowBottom: platform.kind === "mobile",
           label: needsConfirm ? "Add" : "Save",
           variant: "default",
           disabled: !needsConfirm && !dirty,

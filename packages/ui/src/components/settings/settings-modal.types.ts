@@ -81,6 +81,8 @@ export interface SettingsModalProps {
   onBack?: () => void;
   /** Header action, for example `Add secret` (Vault) or `Pair a Desktop` (Computers). */
   action?: SettingsModalAction;
+  /** A menu next to Back when the main action is in the bottom bar. */
+  headerMenu?: ReactNode;
   /** `default` (primary) for review pages, for example `Install`. Default `outline`. */
   actionVariant?: "outline" | "default" | "icon";
   children?: ReactNode;

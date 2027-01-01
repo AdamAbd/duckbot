@@ -1,3 +1,4 @@
+import { DetailAction } from "./detail-action";
 import {
   useAddMcpServer,
   useApp,
@@ -28,7 +29,7 @@ import {
   Box,
   Button,
   DetailHeader,
-  DropdownMenuItem,
+  PLATFORM,
   InlineEmpty,
   ListSection,
   LogoTile,
@@ -306,30 +307,20 @@ export function McpAppDetailsPage({
   const ofServer = (id: string) => mine.find((s) => s.id === id)!;
   let action;
   if (server?.status === "connected" && hasConfirmedTool(server))
-    action = (
-      <Button size="sm" disabled={!bot} onClick={() => openChat()}>
-        Try in chat
-      </Button>
-    );
+    action = <DetailAction label="Try in chat" disabled={!bot} onAction={() => openChat()} />;
   else if (server?.status === "connected")
-    action = (
-      <Button size="sm" onClick={() => onReview(server.id)}>
-        Review tools
-      </Button>
-    );
+    action = <DetailAction label="Review tools" onAction={() => onReview(server.id)} />;
   else if (!server)
     action = (
-      <Button
-        size="sm"
+      <DetailAction
+        label="Connect"
         disabled={!details.data || (connect.isBusy && !connect.connecting)}
         loading={connect.connecting}
         loadingLabel="Connecting…"
-        aria-label={`Connect ${app.name}`}
+        accessibleName={`Connect ${app.name}`}
         // Beside an account through Composio, it is another account of the App.
-        onClick={() => sign({})}
-      >
-        Connect
-      </Button>
+        onAction={() => sign({})}
+      />
     );
   const accounts: McpAccounts = {
     problem: (id) => mcpServerProblem(ofServer(id)),
@@ -370,17 +361,13 @@ export function McpAppDetailsPage({
     },
     menu: (id) => {
       const row = ofServer(id);
-      return (
-        <>
-          <DropdownMenuItem onSelect={() => onReview(id)}>Review tools</DropdownMenuItem>
-          {row.clientId ? (
-            <DropdownMenuItem onSelect={() => connect.start({ server: row }, "change")}>
-              Change client ID
-            </DropdownMenuItem>
-          ) : null}
-          {appKey ? <DropdownMenuItem onSelect={() => setKeyFor({ server: row })}>Replace key</DropdownMenuItem> : null}
-        </>
-      );
+      return [
+        { label: "Review tools", onSelect: () => onReview(id) },
+        ...(row.clientId
+          ? [{ label: "Change client ID", onSelect: () => connect.start({ server: row }, "change") }]
+          : []),
+        ...(appKey ? [{ label: "Replace key", onSelect: () => setKeyFor({ server: row }) }] : []),
+      ];
     },
     // An App without a sign-in and without a key has only one account.
     add:
@@ -395,12 +382,23 @@ export function McpAppDetailsPage({
   const named = connection && naming ? appAccounts(connection).find((a) => a.server === naming) : undefined;
   const isFull = connection !== undefined && appAccounts(connection).length >= MAX_APP_ACCOUNTS;
   const error = connect.error ?? (refresh.error ? errorMessage(refresh.error) : null);
+  const accountsFirst = (PLATFORM as string) === "native" && !!connection && hasAccountSwitches(connection);
+  const bots = hasAccountSwitches(connection) ? (
+    <BotsOfApp legend={accountsFirst ? "Bots that can use it" : "Bots"} app={connection} />
+  ) : (
+    <UsedBy legend="Bots that can use it" used={used} view="apps" />
+  );
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader
-        media={<LogoTile app={appLogo(app.toolkit)} name={app.name} size={56} />}
+        layout={(PLATFORM as string) === "native" && !accountsFirst ? "stacked" : "row"}
+        media={<LogoTile app={appLogo(app.toolkit)} name={app.name} size={accountsFirst ? 60 : 56} />}
         title={app.name}
-        description={app.description}
+        description={
+          (PLATFORM as string) === "native" && app.toolkit === "notion" && !connection
+            ? "Read and update your pages from chat."
+            : app.description
+        }
         action={action}
       />
       {error ? (
@@ -429,7 +427,13 @@ export function McpAppDetailsPage({
       {connection && named ? (
         <NameDialog app={connection} account={named} isNew onClose={() => onReview(naming!)} />
       ) : null}
-      {canChat ? <Prompts prompts={prompts} chat={chat} /> : <Example prompt={prompts[0]} />}
+      {!accountsFirst ? (
+        canChat ? (
+          <Prompts prompts={prompts} chat={chat} />
+        ) : (
+          <Example prompt={prompts[0]} toolkit={app.toolkit} />
+        )
+      ) : null}
       <AppAccounts
         legend="Accounts"
         toolkit={app.toolkit}
@@ -439,12 +443,10 @@ export function McpAppDetailsPage({
         disconnect={disconnect}
         mcp={accounts}
       />
+      {accountsFirst ? bots : null}
+      {accountsFirst && canChat ? <Prompts prompts={prompts} chat={chat} /> : null}
       <WhatItCanDo server={server} several={mine.length > 1} details={details} onReview={onReview} />
-      {hasAccountSwitches(connection) ? (
-        <BotsOfApp legend="Bots" app={connection} />
-      ) : (
-        <UsedBy legend="Bots that can use it" used={used} view="apps" />
-      )}
+      {!accountsFirst ? bots : null}
       {info?.inComposio !== false && !isFull ? (
         <TriggersThroughComposio app={app} connection={connection} flow={flow} />
       ) : null}

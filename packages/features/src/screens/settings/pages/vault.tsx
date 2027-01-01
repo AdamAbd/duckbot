@@ -367,7 +367,7 @@ export function VaultPage() {
   const broken = [secrets, status].find(failedToLoad);
   if (broken) {
     return (
-      <Box className="px-4 md:px-6">
+      <Box className={mobile ? "flex-1 px-4" : "px-4 md:px-6"}>
         <ErrorState error={broken.error} onRetry={() => broken.refetch()} />
       </Box>
     );

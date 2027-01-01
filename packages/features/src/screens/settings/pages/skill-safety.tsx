@@ -42,7 +42,7 @@ export function SkillSafety({ review, stopped = false }: { review: Pick<SkillRev
         <>
           <Box
             role="alert"
-            className="flex flex-row items-start gap-3 rounded-xl border bg-card p-3.5 text-sm md:items-center"
+            className="flex flex-row items-start gap-3 rounded-xl border border-border bg-card p-3.5 text-sm md:items-center"
           >
             <Icon as={TriangleAlert} className="size-4 shrink-0 text-warning" />
             <Box className="flex min-w-0 flex-1 flex-col">

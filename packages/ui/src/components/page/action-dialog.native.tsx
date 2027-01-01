@@ -27,6 +27,8 @@ export function ActionDialog({
   onBack,
   onClose,
   media,
+  illustration,
+  footerLink,
   description,
   children,
   error,
@@ -45,39 +47,48 @@ export function ActionDialog({
       : primaryAction
         ? { label: "Cancel", disabled: locked, onAction: () => change(false) }
         : null;
+  const header = (
+    <DrawerHeader
+      className={
+        illustration ? "items-start gap-1 pb-0" : onClose ? "items-start gap-1 pt-1 pb-3" : "items-start gap-1"
+      }
+    >
+      {illustration ? <View className="mb-3 w-full">{illustration}</View> : null}
+      <View className="w-full flex-row items-center gap-2">
+        {onBack ? (
+          <Button size="icon-lg" variant="outline" aria-label="Back" onPress={onBack}>
+            <Icon as={ChevronLeft} />
+          </Button>
+        ) : null}
+        {media}
+        <DrawerTitle className="shrink text-left font-semibold">{title}</DrawerTitle>
+        {onClose ? (
+          <Button
+            className="ml-auto"
+            size="icon-lg"
+            variant="outline"
+            aria-label="Close"
+            disabled={locked}
+            onPress={onClose}
+          >
+            <Icon as={X} />
+          </Button>
+        ) : null}
+      </View>
+      {description ? <DrawerDescription className="text-left">{description}</DrawerDescription> : null}
+    </DrawerHeader>
+  );
   return (
     <Drawer open={open} onOpenChange={change}>
       <DrawerContent dismissable={!locked}>
-        <DrawerHeader className={onClose ? "items-start gap-1 pt-1 pb-3" : "items-start gap-1"}>
-          <View className="w-full flex-row items-center gap-2">
-            {onBack ? (
-              <Button size="icon-lg" variant="outline" aria-label="Back" onPress={onBack}>
-                <Icon as={ChevronLeft} />
-              </Button>
-            ) : null}
-            {media}
-            <DrawerTitle className="shrink text-left font-semibold">{title}</DrawerTitle>
-            {onClose ? (
-              <Button
-                className="ml-auto"
-                size="icon-lg"
-                variant="outline"
-                aria-label="Close"
-                disabled={locked}
-                onPress={onClose}
-              >
-                <Icon as={X} />
-              </Button>
-            ) : null}
-          </View>
-          {description ? <DrawerDescription className="text-left">{description}</DrawerDescription> : null}
-        </DrawerHeader>
+        {illustration && hasBody ? null : header}
         {hasBody ? (
           <ScrollView
             className="shrink grow-0"
-            contentContainerClassName="gap-4 px-4 py-1"
+            contentContainerClassName={illustration ? "gap-4 px-4" : "gap-4 px-4 py-1"}
             keyboardShouldPersistTaps="handled"
           >
+            {illustration ? <View className="-mx-4">{header}</View> : null}
             {children}
             {error ? (
               <Text role="alert" className="text-destructive">
@@ -90,6 +101,7 @@ export function ActionDialog({
           <DrawerFooter className={hasBody ? undefined : "pt-0"}>
             {primaryAction ? <ActionButton action={primaryAction} tone={danger ? "danger" : "primary"} /> : null}
             {second ? <ActionButton action={second} tone="secondary" /> : null}
+            {footerLink}
           </DrawerFooter>
         ) : null}
       </DrawerContent>

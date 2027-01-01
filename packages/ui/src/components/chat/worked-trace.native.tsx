@@ -39,7 +39,9 @@ function IO({ label, value }: { label: string; value: string }) {
         <View className="absolute top-2 right-2 z-10">
           <CodeBlockCopyButton value={value} />
         </View>
-        <CodeBlockContent className="py-3 pr-12">{value}</CodeBlockContent>
+        <View className="mr-12">
+          <CodeBlockContent className="py-3 pr-0">{value}</CodeBlockContent>
+        </View>
       </CodeBlock>
     </View>
   );

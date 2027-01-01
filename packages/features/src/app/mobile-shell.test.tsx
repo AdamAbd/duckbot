@@ -436,3 +436,194 @@ it("the column stays after a visit to List, and a status filter shows one column
   await act(async () => app.nav.current.navigate("/tasks?view=board"));
   await column("In progress, column 2 of 4, 1 Task");
 });
+
+it("outlines Log out all like the other device actions", async () => {
+  openApp("/desk?settings=account&show=devices", {
+    listDevices: async () => [
+      { id: "s_1", name: "Pixel", app: "android", lastUsedAt: NOW, current: true },
+      { id: "s_2", name: "Browser", app: "web", lastUsedAt: NOW, current: false },
+    ],
+  });
+  const action = await screen.findByRole("button", { name: "Log out all" });
+  expect(action.getAttribute("data-variant")).toBe("outline");
+});
+
+it("uses secondary text for the linked sign-in email", async () => {
+  openApp("/desk?settings=account&show=sign-in", {
+    listAccounts: async () => [{ id: "a", providerId: "credential", accountId: "1" }],
+  });
+  await screen.findByText("Email and password");
+  expect(screen.getAllByText(USER.email).some((node) => node.classList.contains("text-muted-foreground"))).toBe(true);
+});
+
+it("offers a retry without exposing the Android transport error in Usage", async () => {
+  openApp("/desk?settings=usage", {
+    getUsage: async () => {
+      throw new Error("fetch failed: java.io.IOException: unexpected end of stream on http://localhost:3377/...");
+    },
+  });
+  expect(await screen.findByText("Check your connection. Then try again.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
+it("keeps Connect below the App information", async () => {
+  const app = { toolkit: "gmail", name: "Gmail", description: "Email", connected: false, category: "email" };
+  openApp("/desk?settings=apps&app=gmail", {
+    listApps: async () => ({ configured: false, catalog: [app], connections: [] }),
+    getApp: async () => ({ ...app, tools: null }),
+    getBotSettings: async () => ({ disabledApps: [] }),
+  });
+  const section = await screen.findByText("What it can do");
+  const button = await screen.findByRole("button", { name: "Connect Gmail" });
+  expect(screen.queryByRole("heading", { name: "Apps" })).toBeNull();
+  expect(section.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("keeps Try in chat below the installed Skill", async () => {
+  openApp("/desk?settings=skills&skill=report", {
+    listSkills: async () => [
+      {
+        id: "report",
+        slug: "report",
+        name: "Report",
+        description: "Write a report.",
+        source: "github",
+        repo: "acme/skills",
+        path: "report",
+        ref: "long-name-".repeat(12),
+        commitSha: "a".repeat(40),
+        files: [],
+        actionClasses: ["read"],
+        installedAt: NOW,
+      },
+    ],
+    getBotSettings: async () => ({ disabledSkills: [] }),
+  });
+  const section = await screen.findByText("What it can do");
+  const button = await screen.findByRole("button", { name: "Try in chat" });
+  const prompt = await screen.findByRole("button", { name: "/report" });
+  expect(prompt.className).toContain("min-h-13");
+  expect(screen.getByText("long-name-".repeat(12)).className).toContain("text-right");
+  expect(screen.getByText("Show me an example first.").className).toContain("font-normal");
+  const options = screen.getByRole("button", { name: "Report options" });
+  expect(
+    options.compareDocumentPosition(screen.getByRole("heading", { name: "Report" })) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(section.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("puts the first four Skill topics in two rows on a phone", async () => {
+  openApp("/desk?settings=skills", {
+    listSkills: async () => [],
+    call: async () => [
+      {
+        id: "one",
+        slug: "review",
+        name: "Review",
+        publisher: "acme",
+        topic: "Writing",
+        description: "Read a draft.",
+        installs: 10,
+      },
+    ],
+  });
+  const first = (await screen.findByText("Official")).closest("button")!;
+  expect(first.firstElementChild?.className).toContain("mb-2.5");
+  expect(screen.getByText("Read a draft.").className).toContain("font-normal");
+  expect(first.parentElement?.children).toHaveLength(2);
+  expect(first.parentElement?.textContent).toContain("Writing");
+  expect(first.parentElement?.nextElementSibling?.textContent).toContain("All topics");
+});
+
+it("identifies the selected account above Rename and Disconnect", async () => {
+  const app = { toolkit: "gmail", name: "Gmail", description: "Email", connected: true, category: "email" };
+  const accounts = ["Work", "Personal"].map((name) => ({
+    id: name,
+    name,
+    identity: name + "@example.com",
+    status: "connected",
+    connectedAt: NOW,
+    onForBots: true,
+  }));
+  openApp("/desk?settings=apps&app=gmail", {
+    listApps: async () => ({
+      configured: true,
+      catalog: [app],
+      connections: [{ ...app, status: "connected", accounts }],
+    }),
+    getApp: async () => ({ ...app, tools: null }),
+    getBotSettings: async () => ({ disabledApps: [], disabledAppAccounts: [] }),
+  });
+  const accountsTitle = await screen.findByText("Accounts");
+  const botsTitle = await screen.findByText("Bots that can use it");
+  expect(accountsTitle.compareDocumentPosition(botsTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    botsTitle.compareDocumentPosition(screen.getByText("What it can do")) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Personal options" }));
+  expect(await screen.findByRole("heading", { name: "Personal" })).toBeTruthy();
+  expect(screen.getAllByText("Personal@example.com")).toHaveLength(2);
+  expect(screen.getByText("Rename")).toBeTruthy();
+  expect(screen.getByText("Disconnect")).toBeTruthy();
+});
+
+it("keeps the custom MCP action after the fields", async () => {
+  openApp("/desk?settings=apps&add=mcp", { listSecrets: async () => [] });
+  const field = await screen.findByText("Server URL");
+  const button = await screen.findByRole("button", { name: "Connect" });
+  expect(field.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Add custom MCP" }).className).toContain("text-2xl");
+});
+
+it("reserves height for the Vault error above Retry", async () => {
+  openApp("/desk?settings=vault", {
+    listSecrets: async () => {
+      throw new Error("Offline");
+    },
+    getVaultStatus: async () => ({ defaultBackend: "built-in", infisical: null }),
+  });
+  const title = await screen.findByText("Could not load this page");
+  expect(title.parentElement?.parentElement?.parentElement?.className).toContain("flex-1");
+});
+
+it("uses the transparent M14 action for MCP Disconnect", async () => {
+  openApp("/desk?settings=apps&mcp=m1", {
+    listApps: async () => ({ configured: false, catalog: [], connections: [] }),
+    listMcpServers: async () => [
+      { id: "m1", name: "Acme CRM", url: "https://acme.test/mcp", status: "connected", tools: [] },
+    ],
+  });
+  const disconnect = await screen.findByRole("button", { name: "Disconnect" });
+  expect(disconnect.getAttribute("data-variant")).toBe("ghost");
+});
+
+it("leaves the All topics header clear of the installed count", async () => {
+  openApp("/desk?settings=skills&show=All%20topics", {
+    listSkills: async () => [
+      {
+        slug: "report",
+        name: "Report",
+        repo: "acme/skills",
+        path: "report",
+        source: "github",
+        commitSha: "a".repeat(40),
+        files: [],
+        actionClasses: [],
+        installedAt: NOW,
+      },
+    ],
+    call: async () => [
+      {
+        id: "one",
+        slug: "review",
+        name: "Review",
+        publisher: "acme",
+        topic: "Writing",
+        description: "Read a draft.",
+        installs: 10,
+      },
+    ],
+  });
+  await screen.findByText("Databases");
+  expect(screen.queryByRole("button", { name: "1 installed" })).toBeNull();
+});

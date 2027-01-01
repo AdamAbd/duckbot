@@ -96,7 +96,7 @@ function SelectTrigger({
       accessibilityLabel={props["aria-label"]}
       disabled={Boolean(disabled)}
       hitSlop={TOUCH[size]}
-      className="active:opacity-80"
+      className={cn("active:opacity-80", className?.split(" ").includes("w-fit") && "max-w-full self-start")}
     >
       <View
         className={cn(

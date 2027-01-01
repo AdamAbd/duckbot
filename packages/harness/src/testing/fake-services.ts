@@ -219,6 +219,7 @@ export function createFakeServices(
       callAnswer: null,
     },
   };
+  let nextComposioId = 0;
   const infisicalCreds = options.infisical ?? { clientId: "fake-client-id", clientSecret: "fake-client-secret-123" };
   const token = "fake-infisical-access-token";
 
@@ -226,7 +227,7 @@ export function createFakeServices(
   function connect(toolkit: string, identity: string | null = null): string {
     const open = state.composioAccounts.filter((a) => a.toolkit === toolkit && a.status === "INITIATED").at(-1);
     if (open) return Object.assign(open, { status: "ACTIVE", identity }).id;
-    const id = `ca_${toolkit}_${state.composioAccounts.length + 1}`;
+    const id = `ca_${toolkit}_${++nextComposioId}`;
     state.composioAccounts.push({ id, toolkit, userId: null, status: "ACTIVE", identity });
     return id;
   }
@@ -532,7 +533,7 @@ export function createFakeServices(
         if (action === "link") {
           const toolkit = String(data.toolkit);
           if (pinned(toolkit)) return json({ error: { message: "The session already has an account" } }, 400);
-          const id = `ca_${toolkit}_${state.composioAccounts.length + 1}`;
+          const id = `ca_${toolkit}_${++nextComposioId}`;
           state.composioAccounts.push({ id, toolkit, userId: session.user_id, status: "INITIATED", identity: null });
           return json({
             redirect_url: `https://connect.composio.example/link/${toolkit}`,

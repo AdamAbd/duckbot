@@ -1,5 +1,5 @@
 import { isAppOff, isAppOnForBot, type AppConnection, type Bot, type BotSettings } from "@duckbot/domain";
-import { ActionDialog, Box, Button, DuckAvatar, InlineEmpty, ListSection } from "@duckbot/ui";
+import { ActionDialog, Box, Button, PLATFORM, DuckAvatar, InlineEmpty, ListSection } from "@duckbot/ui";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
 import { AccountSwitches, accountNames, useAppSwitches } from "../../bot/pages/app-switches";
@@ -65,7 +65,7 @@ export function BotsOfApp({ legend, app }: { legend: string; app: AppConnection 
         legend={legend}
         items={all.map(({ bot, settings }) => ({
           id: bot.id,
-          media: <DuckAvatar character={botCharacter(bot)} size={20} />,
+          media: <DuckAvatar character={botCharacter(bot)} size={(PLATFORM as string) === "native" ? 36 : 20} />,
           title: bot.name,
           description: !settings ? "Loading…" : isAppOnForBot(app, settings) ? accountNames(app, settings) : "Off",
           chevron: true,

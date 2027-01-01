@@ -22,6 +22,9 @@ export interface BoxProps {
 
 /** Shared contract of `Text`: body text, Geist 14 on both platforms unless `className` says otherwise. */
 export interface TextProps {
+  /** Inline action in native text. */
+  role?: "button";
+  onPress?: () => void;
   className?: string;
   children?: ReactNode;
   /** Web element. `pre` keeps whitespace (monospace on native). Default `p`. */
@@ -32,6 +35,8 @@ export interface TextProps {
 
 /** Shared contract of `Icon`: a Lucide icon with class-based size and colour on both platforms. */
 export interface IconProps {
+  /** Native stroke in the Lucide 24-unit view box. */
+  strokeWidth?: number;
   // Lucide icon component from `lucide-react` (aliased to `lucide-react-native` on Expo).
   // oxlint-disable-next-line typescript/no-explicit-any
   as: React.ComponentType<any>;
