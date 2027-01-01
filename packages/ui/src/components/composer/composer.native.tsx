@@ -74,6 +74,7 @@ export function Composer({
   onRetryAttachment,
   quote,
   onRemoveQuote,
+  showKeyboard,
   mentionItems = [],
   skillItems = [],
   onEditLast,
@@ -218,8 +219,13 @@ export function Composer({
   React.useEffect(() => {
     if (shownQuote.current === quote || (quote && !ready && !useFallback)) return;
     shownQuote.current = quote;
-    if (quote) (fallbackInput.current ?? editor.current)?.focus();
-  }, [quote, ready, useFallback]);
+    if (!quote) return;
+    if (useFallback) fallbackInput.current?.focus();
+    else {
+      editor.current?.focus();
+      showKeyboard?.();
+    }
+  }, [quote, ready, useFallback, showKeyboard]);
   return (
     <View
       className={cn(
@@ -301,7 +307,12 @@ export function Composer({
             )}
             {/* The DOM view does not size its parent on Android: in the chat shell the row squeezed it to
                 the 32 px button height, so the wrapper carries the bridged 40–220 px height itself. */}
-            <View className="min-w-0 flex-1 justify-center" style={useFallback ? undefined : { height }}>
+            <View
+              testID="duckbot-composer-editor"
+              collapsable={false}
+              className="min-w-0 flex-1 justify-center"
+              style={useFallback ? undefined : { height }}
+            >
               {useFallback ? (
                 <TextInput
                   ref={fallbackInput}

@@ -186,3 +186,30 @@ it("sends a result with the Bot name, in the channel that each app version has, 
   expect(await ttl({ kind: "routine-result", title: "Alex", body: "Finished something.", url })).toBe("86400s");
   expect(await ttl(payload)).toBe("300s");
 });
+
+it("limits Android delivery to the remaining Approval lifetime (#360)", async () => {
+  const now = Date.parse("2027-01-01T12:00Z");
+  vi.useFakeTimers({ toFake: ["Date"], now });
+  try {
+    const request = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({}));
+    const send = () =>
+      sendAndroidPush(
+        { project: "test-app", access: "test-access" },
+        [{ id: "phone", endpoint: "fcm:android:example" }],
+        payload,
+        request,
+        () => now + 86400000,
+      );
+    await send();
+    vi.setSystemTime(now + 86397500);
+    await send();
+    vi.setSystemTime(now + 86400000);
+    await send();
+    expect(request.mock.calls.map(([, init]) => JSON.parse(init!.body as string).message.android.ttl)).toEqual([
+      "86400s",
+      "2s",
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

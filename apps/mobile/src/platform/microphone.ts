@@ -2,6 +2,7 @@ import type { Microphone } from "@duckbot/data";
 import { AudioModule, RecordingPresets, setAudioModeAsync } from "expo-audio";
 import { deleteAsync } from "expo-file-system/legacy";
 import { AppState } from "react-native";
+import { androidInput } from "./android-input";
 
 /** Android only. The first press asks for permission. No recording can continue in the background. */
 export const recordAndroid: Microphone = async (interrupt, maxBytes) => {
@@ -60,7 +61,10 @@ export const recordAndroid: Microphone = async (interrupt, maxBytes) => {
     timer = setInterval(() => {
       const current = recorder.getStatus();
       level = Math.max(0, Math.min(1, 1 + (current.metering ?? -60) / 60));
-      if (!current.isRecording) interrupt("microphone");
+      if (!current.isRecording || androidInput?.inCall()) {
+        clearInterval(timer);
+        interrupt("microphone");
+      }
     }, 250);
     return { stop, level: () => level };
   } catch (error) {

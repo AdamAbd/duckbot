@@ -85,6 +85,7 @@ export interface ComposerProps {
   quote?: { text: string; authorName?: string | undefined } | undefined;
   /** `×` or Esc. The text stays. */
   onRemoveQuote?: () => void;
+  showKeyboard?: (() => void) | undefined;
   onOpenAttachment?: (id: string) => void;
   onRetryAttachment?: (id: string) => void;
   onRemoveAttachment?: (id: string) => void;

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { ApiError } from "@duckbot/data";
+import { ApiError, PlatformProvider, createBrowserPlatform } from "@duckbot/data";
 import { splitChatFiles, type ChatFile, type SurfaceQuote } from "@duckbot/domain";
 import type { ComposerProps } from "@duckbot/ui";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
@@ -80,6 +80,26 @@ it("does not put the text back when its first report comes after Retry", async (
   expect(mounts[2]!.defaultValue).toBeUndefined();
   expect(deliver.mock.calls.map(([text]) => text)).toEqual(["First", "First"]);
   expect(deliver.mock.calls[1]![1]).toBe(deliver.mock.calls[0]![1]);
+});
+
+it("gives the Composer the keyboard of the app, for Reply in a Group, a Channel or a Thread", async () => {
+  const showKeyboard = vi.fn();
+  render(
+    <Providers client={fakeClient({ me: async () => ({ user: USER, bots: [] }) })}>
+      <PlatformProvider platform={{ ...createBrowserPlatform(), showKeyboard }}>
+        <NavigationProvider
+          value={{ pathname: "/groups/one", search: {}, hash: "", navigate: () => {}, back: () => {} }}
+        >
+          <FeaturesRoot config={{ storage: fakeStorage() }}>
+            <Signed>
+              <SurfaceComposer place="group:grp_1" draftKey="draft" placeholder="Message" deliver={vi.fn<Deliver>()} />
+            </Signed>
+          </FeaturesRoot>
+        </NavigationProvider>
+      </PlatformProvider>
+    </Providers>,
+  );
+  await waitFor(() => expect(mounts.at(-1)?.showKeyboard).toBe(showKeyboard));
 });
 
 describe("Quote (#52)", () => {

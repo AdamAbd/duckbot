@@ -16,3 +16,11 @@ it("knows an answer from a notification by the address of the service worker (#2
   expect(from("not an address")).toBe(false);
   expect(from()).toBe(false);
 });
+
+it("recognizes Android Bot IDs and keeps earlier slug links (#360)", async () => {
+  const { approvalUsesBotId } = await import("./http");
+  const url = "https://duckbot.example/api/bots/";
+  expect(approvalUsesBotId(new Request(url), "bot_123")).toBe(true);
+  expect(approvalUsesBotId(new Request(url), "bot-research")).toBe(false);
+  expect(approvalUsesBotId(new Request(url + "?by=id"), "123")).toBe(true);
+});

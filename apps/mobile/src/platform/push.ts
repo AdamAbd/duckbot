@@ -38,6 +38,13 @@ export const NEEDS_YOU_CHANNEL = "needs_you";
 /** Category with inline Approve / Deny (identifiers must not contain `:` or `-`). */
 export const APPROVAL_CATEGORY = "approval";
 
+let pushBots: readonly { id: string; name: string }[] = [];
+
+/** Use only names that the current session already has. */
+export function setPushBots(bots: typeof pushBots) {
+  pushBots = bots;
+}
+
 let setup: Promise<void> | null = null;
 
 /** Channel, category, and the foreground handler. Safe to call many times. */
@@ -75,7 +82,11 @@ export function ensurePushSetup(): Promise<void> {
         if (!content.title || !content.body || recent.has(identifier)) return;
         recent.add(identifier);
         if (recent.size > 128) recent.delete(recent.values().next().value!);
-        const { title, body, data, categoryIdentifier } = content;
+        const { body, data, categoryIdentifier } = content;
+        const title =
+          data?.kind === "approval-needed"
+            ? (pushBots.find((bot) => bot.id === data.bot)?.name ?? "Duck Bot")
+            : content.title;
         void Notifications.scheduleNotificationAsync({
           identifier,
           content: { title, body, data, ...(categoryIdentifier ? { categoryIdentifier } : {}) },

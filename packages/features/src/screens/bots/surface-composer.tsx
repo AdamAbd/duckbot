@@ -1,4 +1,4 @@
-import { ApiError, useApiClient, type ApiClient, type ChatFilePlace } from "@duckbot/data";
+import { ApiError, useApiClient, usePlatform, type ApiClient, type ChatFilePlace } from "@duckbot/data";
 import { splitChatFiles, type SurfaceQuote } from "@duckbot/domain";
 import {
   Box,
@@ -148,6 +148,7 @@ export function SurfaceComposer({
   authorOf?: ((quote: SurfaceQuote) => string) | undefined;
   handleRef?: Ref<SurfaceComposerHandle> | undefined;
 }) {
+  const { showKeyboard } = usePlatform();
   const draft = useComposerDraft(draftKey, useNavigation().focused);
   const [draftQuote, setDraftQuote] = useQuoteDraft(draftKey);
   const draftQuoteRef = useRef(draftQuote);
@@ -308,6 +309,7 @@ export function SurfaceComposer({
         onSubmit={onSubmit}
         sending={uploads.sending ? { progress: uploads.progress } : undefined}
         onCancelSend={uploads.cancel}
+        showKeyboard={showKeyboard}
         quote={shownQuote}
         onRemoveQuote={() => changeQuote(undefined)}
         clearKey={uploads.clears}

@@ -800,6 +800,7 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
           mentionItems={[...fileItems, ...appItems]}
           skillItems={skillItems}
           attachments={editing ? undefined : uploads.files}
+          showKeyboard={platform.showKeyboard}
           quote={editing ? editing.quote : quote}
           onRemoveQuote={() => (editing ? setEditing({ ...editing, quote: undefined }) : changeQuote(undefined))}
           onAttach={addFiles}

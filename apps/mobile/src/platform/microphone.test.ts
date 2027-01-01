@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 
 const phone = vi.hoisted(() => ({
+  call: false,
   permission: vi.fn(async () => ({ granted: false })),
   listeners: new Map<string, (s: string) => void>(),
   record: vi.fn(),
@@ -8,12 +9,14 @@ const phone = vi.hoisted(() => ({
   release: vi.fn(),
   remove: vi.fn(async () => {}),
 }));
+vi.mock("./android-input", () => ({ androidInput: { inCall: () => phone.call } }));
 vi.mock("expo-audio", () => ({
   AudioModule: {
     requestRecordingPermissionsAsync: phone.permission,
     AudioRecorder: class {
       uri = "file:///test.m4a";
       record = phone.record;
+      getStatus = () => ({ isRecording: true });
       stop = phone.stop;
       release = phone.release;
       async prepareToRecordAsync() {}
@@ -56,6 +59,24 @@ it("stops once on loss of focus and removes the temporary file", async () => {
     expect(phone.remove).toHaveBeenCalledOnce();
     expect(phone.listeners.size).toBe(0);
   } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps the take when a call starts without a change of app focus", async () => {
+  phone.permission.mockResolvedValueOnce({ granted: true });
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", async () => new Response("audio"));
+  try {
+    const end = vi.fn();
+    const take = await recordAndroid(end, 1000);
+    phone.call = true;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(end).toHaveBeenCalledExactlyOnceWith("microphone");
+    expect((await take.stop())?.size).toBe(5);
+  } finally {
+    phone.call = false;
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });
