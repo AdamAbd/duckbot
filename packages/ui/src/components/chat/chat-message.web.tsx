@@ -5,6 +5,9 @@ import { createContext, memo, useContext, useMemo, type KeyboardEvent } from "re
 import { cn } from "../../lib/cn";
 import type { BotTint } from "../../lib/types";
 import { FILE_NAME_TAG, markFileNames } from "../../lib/message-file-names";
+import { appLogo } from "../../lib/app-logos";
+import { APP_TAG, appMentions } from "../../lib/app-mentions";
+import { AppLogo } from "../brand/app-logo";
 import { DuckAvatar } from "../brand/duck-avatar";
 import { Bubble, BubbleContent } from "../ui/bubble";
 import { Message, MessageContent, MessageHeader } from "../ui/message";
@@ -60,17 +63,29 @@ function FileName({ id, name }: { id: string; name: string }) {
   );
 }
 
-const FILE_NAMES = { [FILE_NAME_TAG]: FileName };
+function AppMention({ toolkit, text }: { toolkit: string; text: string }) {
+  const logo = appLogo(toolkit);
+  return logo ? (
+    <span className="rounded-sm bg-[color-mix(in_oklab,currentColor_18%,transparent)] box-decoration-clone px-1 py-0.5 font-medium">
+      <AppLogo app={logo} size={14} className="mr-1 inline rounded-sm bg-white align-[-2px]" />
+      {text}
+    </span>
+  ) : (
+    text
+  );
+}
+
+const INLINE = { [FILE_NAME_TAG]: FileName, [APP_TAG]: AppMention };
 
 /** Bot Markdown: `@tanstack/markdown/react` inside `shadcn/typeset` with the Chat preset. */
 export function BotMarkdown({ children, fileNames, onOpenFile, streaming = false, className }: BotMarkdownProps) {
   const marked = useMemo(() => (fileNames?.length ? markFileNames(children, fileNames) : null), [children, fileNames]);
-  if (marked) {
+  if (marked || (!streaming && children.includes("@"))) {
     return (
       <OpenFile.Provider value={onOpenFile}>
         <div data-slot="bot-markdown" className={cn("typeset typeset-chat", className)}>
-          <Markdown extensions={[marked.extension]} components={FILE_NAMES}>
-            {marked.source}
+          <Markdown extensions={marked ? [marked.extension, appMentions] : [appMentions]} components={INLINE}>
+            {marked?.source ?? children}
           </Markdown>
         </div>
       </OpenFile.Provider>

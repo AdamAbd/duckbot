@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { closeHistory } from "@tiptap/pm/history";
 import type { Editor } from "@tiptap/core";
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -205,4 +206,41 @@ describe("File Names in the Composer", () => {
     fireEvent.paste(c.dom, { clipboardData: { files: [pasted], getData: () => "", types: ["Files"] } });
     expect(onAttach).toHaveBeenCalledExactlyOnceWith([pasted]);
   });
+});
+
+it("keeps the App logo inside the mention and submits the same text", async () => {
+  const c = await setup([{ id: "googlecalendar", label: "Google Calendar", group: "Apps", logo: "google-calendar" }]);
+  c.type("Ask @");
+  await screen.findByRole("option");
+  act(() => void fireEvent.keyDown(c.dom, { key: "Enter" }));
+  expect(c.dom.querySelector(".db-mention [data-app-logo]")?.getAttribute("data-app-logo")).toBe("google-calendar");
+  expect(c.markdown().trim()).toBe("Ask @Google Calendar");
+  const copied = c.editor.getHTML();
+  act(() => void c.editor.commands.setContent(copied));
+  expect(c.dom.querySelectorAll(".db-mention [data-app-logo]")).toHaveLength(1);
+  act(() => void fireEvent.keyDown(c.dom, { key: "Enter" }));
+  expect(c.onSubmit).toHaveBeenCalledWith({
+    markdown: "Ask @Google Calendar",
+    mentions: [{ trigger: "@", id: "googlecalendar", label: "Google Calendar" }],
+  });
+});
+
+it("decorates an App in a restored draft or Edit without changing Markdown", async () => {
+  const c = await setup([], { defaultValue: "Ask @Gmail and `@Gmail`" });
+  expect(c.dom.querySelectorAll("[data-app-logo]")).toHaveLength(1);
+  expect(c.markdown()).toBe("Ask @Gmail and `@Gmail`");
+});
+
+it("removes an App as one node on Backspace and restores the logo on Undo", async () => {
+  const c = await setup([{ id: "gmail", label: "Gmail", group: "Apps", logo: "gmail" }]);
+  c.type("@gm");
+  await screen.findByRole("option");
+  act(() => void fireEvent.keyDown(c.dom, { key: "Enter" }));
+  act(() => void c.editor.commands.setTextSelection(2));
+  act(() => c.editor.view.dispatch(closeHistory(c.editor.state.tr)));
+  act(() => void fireEvent.keyDown(c.dom, { key: "Backspace" }));
+  expect(c.dom.querySelector(".db-mention")).toBeNull();
+  act(() => void c.editor.commands.undo());
+  expect(c.dom.querySelector('[data-app-logo="gmail"]')).toBeTruthy();
+  expect(c.markdown().trim()).toBe("@Gmail");
 });

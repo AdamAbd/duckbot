@@ -4,6 +4,8 @@ import type { Fragment, Node } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { fileNameToken, leadingFileName } from "./file-names";
+import { appLogo } from "../../lib/app-logos";
+import { mentionIcon } from "./app-mention";
 import { mentionMarkdown } from "./filter";
 
 interface MentionAttrs {
@@ -58,8 +60,11 @@ export const ComposerMention = Mention.extend({
   deleteTriggerWithBackspace: true,
   renderText: ({ node, suggestion }) =>
     node.attrs.file ? node.attrs.label : `${suggestion?.char ?? "@"}${node.attrs.label ?? node.attrs.id}`,
-  renderHTML: ({ options, node, suggestion }) =>
-    node.attrs.file
+  renderHTML: ({ options, node, suggestion }) => {
+    const trigger = suggestion?.char ?? "@";
+    const logo = !node.attrs.file && trigger === "@" && appLogo(node.attrs.id);
+    if (logo) return ["span", options.HTMLAttributes, mentionIcon(logo), `@${node.attrs.label ?? node.attrs.id}`];
+    return node.attrs.file
       ? [
           "span",
           options.HTMLAttributes,
@@ -81,7 +86,8 @@ export const ComposerMention = Mention.extend({
           ],
           ["bdi", {}, node.attrs.label],
         ]
-      : ["span", options.HTMLAttributes, `${suggestion?.char ?? "@"}${node.attrs.label ?? node.attrs.id}`],
+      : ["span", options.HTMLAttributes, `${suggestion?.char ?? "@"}${node.attrs.label ?? node.attrs.id}`];
+  },
 });
 
 /** What went away with a removed file, in the order of the text. `pos` follows the edits of the User. */
