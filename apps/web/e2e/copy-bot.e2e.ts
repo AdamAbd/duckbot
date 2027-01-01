@@ -305,6 +305,7 @@ it("copies only the reviewed version and asks before using the recipient's App A
     await expect(api.copyUpdate(copy.slug, { action: "accept", version, edited: true })).rejects.toMatchObject({
       status: 409,
     });
+    const editWarning = desktop ? "Your own edits will be replaced." : "Your own edits are replaced";
     for (const width of out ? (desktop ? [1440, 900] : [1440, 900, 390]) : [1440]) {
       if (page.resize) await page.resize({ width, height: 900 });
       await page.go("/chat/chief-of-staff?settings=bots");
@@ -312,15 +313,15 @@ it("copies only the reviewed version and asks before using the recipient's App A
       await wait("Made by Sam Rivera");
       await shot("list", width);
       await click("Update");
-      await wait("Your own edits will be replaced.");
+      await wait(editWarning);
       await wait("New App: GitHub");
       await shot("review", width);
       await click("Not now");
-      await until(page, '!document.body.innerText.includes("Your own edits will be replaced.")');
+      await until(page, `!document.body.innerText.includes(${JSON.stringify(editWarning)})`);
       expect(await api.getBotSettings(copy.slug)).toEqual(before);
     }
     await click("Update");
-    await wait("Your own edits will be replaced.");
+    await wait(editWarning);
     await click("Update");
     await wait("Bot updated");
     expect(await api.copyUpdate(copy.slug, { action: "preview" })).toBeNull();

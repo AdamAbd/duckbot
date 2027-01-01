@@ -1,6 +1,7 @@
 import {
   queryKeys,
   useApiClient,
+  usePlatform,
   useBotShare,
   useBotSettings,
   useRoutines,
@@ -11,9 +12,23 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { APP_CATALOG, allowsSkillVersion, appName, type Bot } from "@duckbot/domain";
 import { ActionDialog, Box, Text, Button, Icon, ListCard, ListRow, SectionHeader, copyText, toast } from "@duckbot/ui";
-import { BookOpen, RefreshCw, Link, ShieldCheck, Share, UserRound, X, LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  Folder,
+  KeyRound,
+  Mail,
+  BookOpen,
+  RefreshCw,
+  Link,
+  ShieldCheck,
+  Share,
+  UserRound,
+  X,
+  LoaderCircle,
+} from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { NotReady, SearchField } from "../parts";
+
+const DISPLAY_NAME_NOTICE = "People with the link can see your display name.";
 
 type Check = Extract<RouteResponse<"changeShare">, { action: "check" }>;
 type Issue = Check["issues"][number];
@@ -24,7 +39,13 @@ function count(n: number, noun: string) {
   return n + " " + noun + (n === 1 ? "" : "s");
 }
 
+function SharingCard({ children }: { children: ReactNode }) {
+  const web = usePlatform().kind === "web";
+  return <ListCard>{web ? children : <>{children}</>}</ListCard>;
+}
+
 export function BotSharing({ bot, open, setOpen }: { bot: Bot; open: boolean; setOpen: (value: boolean) => void }) {
+  const web = usePlatform().kind === "web";
   const [update, setUpdate] = useState<RouteResponse<"getShare">>(null);
   const state = useBotShare(bot.slug, bot.id);
   const link = state.data;
@@ -36,37 +57,44 @@ export function BotSharing({ bot, open, setOpen }: { bot: Bot; open: boolean; se
   return (
     <Box className="flex flex-col gap-2">
       <SectionHeader title="Sharing" />
-      <ListCard>
-        {link ? (
-          <>
-            <ListRow
-              media={<Icon as={Link} className="size-4" />}
-              title="Shared with a link"
-              description={link.copies === 1 ? "1 person added a copy" : link.copies + " people added a copy"}
-              actions={
-                <Button size="sm" variant="outline" onClick={() => void copy(link.url)}>
-                  Copy link
-                </Button>
-              }
-            />
-            <ListRow
-              media={<Icon as={RefreshCw} className="size-4" />}
-              title="Update the shared version"
-              description="People can choose when to update their copies."
-              onSelect={() => setUpdate(link)}
-              chevron
-            />
-            <ListRow
-              media={<Icon as={X} className="size-4" />}
-              title="Stop sharing"
-              onSelect={() => {
-                toast.dismiss("sharing-" + bot.id);
-                setOpen(true);
-              }}
-              chevron
-            />
-          </>
-        ) : (
+      {link ? (
+        <SharingCard>
+          <ListRow
+            media={<Icon as={Link} className="size-4" />}
+            title="Shared with a link"
+            description={
+              web && !link.copies
+                ? "No copies yet"
+                : link.copies === 1
+                  ? "1 person added a copy"
+                  : link.copies + " people added a copy"
+            }
+            actions={
+              <Button size="sm" variant="outline" onClick={() => void copy(link.url)}>
+                Copy link
+              </Button>
+            }
+          />
+          <ListRow
+            media={<Icon as={RefreshCw} className="size-4" />}
+            title="Update the shared version"
+            description={web ? "People choose when to update" : "People can choose when to update their copies."}
+            onSelect={() => setUpdate(link)}
+            chevron
+          />
+          <ListRow
+            media={<Icon as={X} className="size-4" />}
+            title="Stop sharing"
+            className={web ? "min-h-[50px]" : ""}
+            onSelect={() => {
+              toast.dismiss("sharing-" + bot.id);
+              setOpen(true);
+            }}
+            chevron
+          />
+        </SharingCard>
+      ) : (
+        <ListCard>
           <ListRow
             media={<Icon as={Share} className="size-4" />}
             title="Share this Bot"
@@ -74,8 +102,8 @@ export function BotSharing({ bot, open, setOpen }: { bot: Bot; open: boolean; se
             onSelect={() => setOpen(true)}
             chevron
           />
-        )}
-      </ListCard>
+        </ListCard>
+      )}
       {update ? (
         <ShareDialog
           bot={bot}
@@ -104,6 +132,7 @@ function ShareDialog({
   close: () => void;
   refresh: () => void;
 }) {
+  const web = usePlatform().kind === "web";
   const api = useApiClient();
   const qc = useQueryClient();
   const skills = useSkills();
@@ -168,6 +197,14 @@ function ShareDialog({
   const remaining = review?.issues.filter((item) => !removed.includes(key(item))) ?? [];
   const required = remaining.some((issue) => issue.required);
   const ready = enabled && settings.data && routines.data;
+  const contents = ready
+    ? [
+        web && !enabled.length ? null : count(enabled.length, "Skill"),
+        web && !routines.data.routines.length ? null : count(routines.data.routines.length, "Routine"),
+      ]
+        .filter(Boolean)
+        .join(" and ")
+    : "Skills and Routines";
   const publish = (remove: string[]) => {
     if (review) void submit({ action: "publish", revision: review.revision, remove });
   };
@@ -195,10 +232,14 @@ function ShareDialog({
               ? "The link stops working. The person who added a copy keeps it."
               : `The link stops working. The ${link.copies} copies that people already have stay with them.`
           : review
-            ? "Remove private text from this copy only. Your Bot stays the same."
+            ? web
+              ? `We found ${count(review.issues.length, "thing")} that may be private.`
+              : "Remove private text from this copy only. Your Bot stays the same."
             : update
-              ? "The link stays the same. Each person can review the changes before they update."
-              : "Anyone with the link can sign in to see this Bot."
+              ? `The link stays the same. Each person can review the changes before they update.${web ? " " + DISPLAY_NAME_NOTICE : ""}`
+              : web
+                ? `Anyone with the link can add a copy. ${DISPLAY_NAME_NOTICE}`
+                : "Anyone with the link can sign in to see this Bot."
       }
       error={error}
       danger={!!review && remaining.length > 0}
@@ -208,15 +249,18 @@ function ShareDialog({
           : review && remaining.length
             ? remaining.length === 1
               ? "Remove"
-              : "Remove all"
-            : checking
+              : web && remaining.length === 2
+                ? "Remove both"
+                : "Remove all"
+            : checking && !web
               ? "Checking…"
               : update
                 ? "Update"
                 : "Create link",
-        disabled: checking || (!link && !ready),
-        loading: saving,
-        loadingLabel: link ? "Stopping…" : update ? "Updating…" : "Creating…",
+        disabled: (!web && checking) || (!link && !ready),
+        loading: saving || (web && checking),
+        cancelWhileLoading: web && checking,
+        loadingLabel: checking ? "Checking…" : link ? "Stopping…" : update ? "Updating…" : "Creating…",
         onAction: () => {
           if (link) void submit({ action: "stop", id: link.id });
           else if (review) publish(review.issues.map(key));
@@ -237,8 +281,24 @@ function ShareDialog({
             return (
               <ListRow
                 key={id}
+                media={
+                  web ? (
+                    <Icon
+                      as={issue.kind === "Email address" ? Mail : issue.kind === "Local path" ? Folder : KeyRound}
+                      className="size-4"
+                    />
+                  ) : null
+                }
                 title={issue.kind}
-                description={done ? "Removed" : issue.required ? "Must remove · " + issue.section : issue.section}
+                description={
+                  done
+                    ? "Removed"
+                    : issue.required
+                      ? "Must remove · " + issue.section
+                      : web
+                        ? "In " + (issue.section === "Instructions" ? "instructions" : issue.section)
+                        : issue.section
+                }
                 actions={
                   <Button
                     variant="outline"
@@ -256,23 +316,21 @@ function ShareDialog({
       ) : (
         <>
           <Box className="flex flex-col gap-2">
-            <Text className="text-sm text-muted-foreground">People with the link can see your display name.</Text>
+            {web ? null : <Text className="text-sm text-muted-foreground">{DISPLAY_NAME_NOTICE}</Text>}
             <SectionHeader title="They get" />
             <ListCard>
               <ListRow media={<Icon as={UserRound} className="size-4" />} title="Name, picture and instructions" />
-              <ListRow
-                media={
-                  <Icon
-                    as={checking ? LoaderCircle : BookOpen}
-                    className={checking ? "size-4 animate-spin" : "size-4"}
-                  />
-                }
-                title={
-                  ready
-                    ? count(enabled.length, "Skill") + " and " + count(routines.data.routines.length, "Routine")
-                    : "Skills and Routines"
-                }
-              />
+              {contents ? (
+                <ListRow
+                  media={
+                    <Icon
+                      as={!web && checking ? LoaderCircle : BookOpen}
+                      className={!web && checking ? "size-4 animate-spin" : "size-4"}
+                    />
+                  }
+                  title={contents}
+                />
+              ) : null}
             </ListCard>
           </Box>
           <Box className="flex flex-col gap-2">
@@ -324,7 +382,11 @@ function ShareDialog({
               <ListRow
                 media={<Icon as={ShieldCheck} className="size-4" />}
                 title="Chats, Memory, Vault, accounts and files"
-                description="Uploaded Skills and Skills made by a Bot stay private."
+                description={
+                  web
+                    ? "Uploads and Skills made by Bots stay private."
+                    : "Uploaded Skills and Skills made by a Bot stay private."
+                }
               />
             </ListCard>
           </Box>

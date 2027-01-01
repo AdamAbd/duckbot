@@ -1,4 +1,4 @@
-import { ApiError, CONFIRM_SIGN_IN, queryKeys, useApiClient, useDataDownload } from "@duckbot/data";
+import { ApiError, CONFIRM_SIGN_IN, queryKeys, useApiClient, useDataDownload, usePlatform } from "@duckbot/data";
 import type { DataDownload } from "@duckbot/domain";
 import { toast } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -43,6 +43,7 @@ const WATCH_KEY = "duckbot.dataDownload";
 /** One Toast with the result, on each device that saw the preparation. Desk has the same result for all devices. */
 export function DataDownloadWatch() {
   const { storage } = useFeaturesConfig();
+  const readyToast = usePlatform().kind === "web" ? toast.success : toast;
   const [id, setId] = useState(() => storage.get(WATCH_KEY));
   const seen = useCached<DataDownload>(queryKeys.dataDownload);
   const preparing = seen?.status === "preparing" ? seen.id : null;
@@ -63,7 +64,7 @@ export function DataDownloadWatch() {
     setId(null);
     if (!first || !("id" in result) || result.id !== id) return;
     if (result.status === "ready")
-      toast("Your file is ready", {
+      readyToast("Your file is ready", {
         id: "data-download",
         description: "You can download it for 7 days.",
         duration: Infinity,
