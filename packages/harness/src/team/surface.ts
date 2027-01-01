@@ -105,6 +105,7 @@ export type SurfaceRunEvent =
       reaction?: string;
       /** The Run has steps for `Show steps`. */
       hasSteps?: boolean;
+      hasHandoff?: boolean;
       /** `request_secret` cards of the last turn. The Run does not wait for them. */
       secretRequestIds?: string[];
       /** Reports that the last turn published. */

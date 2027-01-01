@@ -1,11 +1,17 @@
-import { useInfiniteQuery, type InfiniteData, type QueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, type InfiniteData, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import type { ChatMessage, TurnState } from "@duckbot/domain";
 import { withChatPosition, chatPosition, type ApiClient } from "./client";
 import { queryKeys } from "./query-keys";
 
-interface Page {
-  messages: ChatMessage[];
+export interface HistoryRow {
+  id: string;
+  seq?: number | undefined;
+  hasOlder?: boolean | undefined;
+  hasNewer?: boolean | undefined;
+}
+interface Page<T = ChatMessage> {
+  messages: T[];
   turns: TurnState[];
   before?: string | undefined;
   after?: string | undefined;
@@ -13,6 +19,10 @@ interface Page {
 
 async function readPage(api: ApiClient, bot: string, thread: string, page: string): Promise<Page> {
   const [messages, turns] = await Promise.all([api.listMessages(bot, thread, page), api.listTurns(bot, thread, page)]);
+  return makePage(messages, turns);
+}
+
+function makePage<T extends HistoryRow>(messages: T[], turns: TurnState[] = []): Page<T> {
   const first = messages[0],
     last = messages.at(-1);
   return {
@@ -32,17 +42,40 @@ export function useHistory(
   latest: ChatMessage[],
   link?: string,
 ) {
+  return usePages(queryKeys.history(bot, thread), allowed, latest, (page) => readPage(api, bot, thread, page), link);
+}
+
+export const surfaceHistoryKey = (key: QueryKey) => ["surface-history", ...key];
+
+export function useSurfaceHistory<T extends HistoryRow>(
+  key: QueryKey,
+  allowed: boolean,
+  latest: T[],
+  read: (page: string) => Promise<T[]>,
+  link?: string,
+) {
+  return usePages(surfaceHistoryKey(key), allowed, latest, async (page) => makePage(await read(page)), link);
+}
+
+function usePages<T extends HistoryRow>(
+  key: QueryKey,
+  allowed: boolean,
+  latest: T[],
+  read: (page: string) => Promise<Page<T>>,
+  link?: string,
+) {
   const [target, open] = useState(link);
   useEffect(() => open(link), [link]);
   const first = latest[0];
-  const origin = target ? "around:" + target : "before:" + first?.seq;
+  const around = target && !latest.some((m) => m.id === target);
+  const origin = around ? "around:" + target : "before:" + first?.seq;
   const query = useInfiniteQuery({
-    queryKey: [...queryKeys.history(bot, thread), origin],
+    queryKey: [...key, origin],
     initialPageParam: origin,
-    queryFn: ({ pageParam }) => readPage(api, bot, thread, pageParam),
-    enabled: allowed && !!target,
+    queryFn: ({ pageParam }) => read(pageParam),
+    enabled: allowed && !!around,
     getPreviousPageParam: (page) => page.before,
-    getNextPageParam: (page) => (target ? page.after : undefined),
+    getNextPageParam: (page) => (around ? page.after : undefined),
     gcTime: 0,
     staleTime: Infinity,
     retry: false,
@@ -50,7 +83,7 @@ export function useHistory(
   });
   const pages = query.data?.pages ?? [];
   const olderRows = pages.flatMap((p) => p.messages);
-  const detached = !!target && !!pages.at(-1)?.after && (olderRows.at(-1)?.seq ?? 0) < (first?.seq ?? Infinity);
+  const detached = !!around && !!pages.at(-1)?.after && (olderRows.at(-1)?.seq ?? 0) < (first?.seq ?? Infinity);
   const messages = new Map(olderRows.map((m) => [m.id, m]));
   if (!detached) for (const m of latest) messages.set(m.id, m);
   const hasOlder = query.data ? query.hasPreviousPage : !!first?.hasOlder;
@@ -76,11 +109,14 @@ export function useHistory(
   };
 }
 
-function patchHistory(qc: QueryClient, bot: string, thread: string, patch: (page: Page) => Page) {
-  for (const query of qc.getQueryCache().findAll({ queryKey: queryKeys.history(bot, thread) })) {
+function patchHistory<T = ChatMessage>(qc: QueryClient, queryKey: QueryKey, patch: (page: Page<T>) => Page<T>) {
+  for (const query of qc.getQueryCache().findAll({ queryKey })) {
     const apply = () => {
       if (qc.getQueryCache().get(query.queryHash) !== query) return;
-      qc.setQueryData<InfiniteData<Page>>(query.queryKey, (data) => data && { ...data, pages: data.pages.map(patch) });
+      qc.setQueryData<InfiniteData<Page<T>>>(
+        query.queryKey,
+        (data) => data && { ...data, pages: data.pages.map(patch) },
+      );
     };
     if (query.state.fetchStatus === "fetching" && query.promise) void query.promise.then(apply, apply);
     else apply();
@@ -96,7 +132,7 @@ export function changeHistory(
   turn?: TurnState,
   removed?: { messageIds: string[]; runIds: string[] },
 ) {
-  patchHistory(qc, bot, thread, (page) => ({
+  patchHistory(qc, queryKeys.history(bot, thread), (page) => ({
     ...page,
     messages:
       (chatPosition(page.messages) ?? -1) >= position
@@ -132,6 +168,21 @@ export function saveChatReactions(
   };
   const queryKey = queryKeys.messages(bot);
   qc.setQueryData<ChatMessage[]>(queryKey, (rows) => rows && patch(rows));
-  patchHistory(qc, bot, "main", (page) => ({ ...page, messages: patch(page.messages) }));
+  patchHistory(qc, queryKeys.history(bot), (page) => ({ ...page, messages: patch(page.messages) }));
   if (qc.getQueryState(queryKey)?.fetchStatus === "fetching") void qc.invalidateQueries({ queryKey });
+}
+
+export function patchSurfacePages<T extends HistoryRow>(
+  qc: QueryClient,
+  key: QueryKey,
+  patch: (row: T) => T,
+  position?: number,
+) {
+  patchHistory<T>(qc, surfaceHistoryKey(key), (page) => {
+    const previous = chatPosition(page.messages);
+    if (position !== undefined && previous !== undefined && previous >= position) return page;
+    const messages = page.messages.map(patch);
+    const next = position ?? previous;
+    return { ...page, messages: next === undefined ? messages : withChatPosition(messages, next) };
+  });
 }

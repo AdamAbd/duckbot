@@ -37,7 +37,7 @@ import { ChannelEngine, type LinkTaskInput, type ReplyInput } from "./channel-en
 /**
  * One Durable Object per Channel (`/channels/<id>`), name `userId:channelId` built by the Worker
  * from the authenticated session and the D1 Channel row. Hibernatable WebSocket: broadcasts
- * `duckbot.channel-updated { threadId }`; Surfaces refetch the Channel view or the Thread.
+ * `duckbot.channel-updated` with the changed posts and Reply Summaries.
  */
 export class ChannelDO extends Agent<HarnessEnv> {
   private engineInstance: ChannelEngine | null = null;
@@ -73,6 +73,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
     if (!this.engineInstance) {
       migrateDurableObject(this.ctx.storage, schema.migrations);
       const db = drizzle(this.ctx.storage, { schema });
+      let previous = readChatPosition(this.ctx.storage);
       this.engineInstance = new ChannelEngine(db, {
         userPosted: () => this.background(() => this.syncActivity(activity())),
         startRun: (botId, input) => this.work.start(botId, input),
@@ -82,8 +83,14 @@ export class ChannelDO extends Agent<HarnessEnv> {
           // The User reads the reply in the open Channel, so no notification.
           await (await this.hub()).putDeskItem({ ...item, notify: !hasLiveChat(this.ctx, this.getConnections()) });
         },
-        changed: (threadId) => {
-          this.broadcast(encodeSyncEvent(SYNC_EVENTS.channelUpdated, { channelId: this.ids.channelId, threadId }));
+        changed: (threadId, handoffBot) => {
+          const position = readChatPosition(this.ctx.storage);
+          const rows = this.engine().takeChange(threadId);
+          const change = rows && { ...rows, previous, position, handoffBot };
+          previous = position;
+          this.broadcast(
+            encodeSyncEvent(SYNC_EVENTS.channelUpdated, { channelId: this.ids.channelId, threadId, change }),
+          );
           void this.conversation().changed();
         },
         now: () => Date.now(),
@@ -128,9 +135,9 @@ export class ChannelDO extends Agent<HarnessEnv> {
               cardLine((r.cards as SurfaceCard[])[0], savedPictures(r.pictures).pictures),
           })),
       redact: async (text) => (await this.hub()).redactVaultValues(text),
-      announce: (read) =>
+      announce: (read, summary) =>
         this.broadcast(
-          encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "channel", id: this.ids.channelId, read }),
+          encodeSyncEvent(SYNC_EVENTS.conversationUpdated, { kind: "channel", id: this.ids.channelId, read, summary }),
         ),
       retry: () => this.schedule(CONVERSATION_RETRY_SECONDS, "syncConversation"),
       active: () => !this.destroyed,
@@ -206,12 +213,12 @@ export class ChannelDO extends Agent<HarnessEnv> {
     await this.conversation().read(upTo);
   }
 
-  async getState() {
-    return rpc(() => ({ ...this.ready().state(), position: readChatPosition(this.ctx.storage) }));
+  async getState(page?: string) {
+    return rpc(() => ({ ...this.ready().state(page), position: readChatPosition(this.ctx.storage) }));
   }
 
-  async getThread(threadId: string) {
-    return rpc(() => ({ ...this.ready().thread(threadId), position: readChatPosition(this.ctx.storage) }));
+  async getThread(threadId: string, page?: string) {
+    return rpc(() => ({ ...this.ready().thread(threadId, page), position: readChatPosition(this.ctx.storage) }));
   }
 
   /**

@@ -52,8 +52,11 @@ export interface MemberIndex {
   bySlug: Map<string, MemberBot>;
 }
 
-export function memberIndex(members: readonly MemberBot[]): MemberIndex {
-  return { byId: new Map(members.map((m) => [m.id, m])), bySlug: new Map(members.map((m) => [m.slug, m])) };
+export function memberIndex(members: readonly MemberBot[], former: readonly MemberBot[] = []): MemberIndex {
+  return {
+    byId: new Map([...former, ...members].map((m) => [m.id, m])),
+    bySlug: new Map(members.map((m) => [m.slug, m])),
+  };
 }
 
 /** Header above a Bot bubble: duck, name, time. `null` for User and system lines. */

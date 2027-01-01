@@ -2068,7 +2068,7 @@ export const API = {
     method: "GET",
     path: "/api/groups/:group/state",
     body: undefined,
-    response: GroupState,
+    response: GroupState.partial({ group: true }),
     summary: "Messages, Round count, Round Limit card state, and Bots working now.",
   }),
   postGroupMessage: route({
@@ -2170,7 +2170,7 @@ export const API = {
     method: "GET",
     path: "/api/channels/:channel/state",
     body: undefined,
-    response: ChannelState,
+    response: ChannelState.partial({ channel: true }),
     summary: "Channel view: each Thread's opening message and Reply Summary, Bots working now.",
   }),
   postThread: route({

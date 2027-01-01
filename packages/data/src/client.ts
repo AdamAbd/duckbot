@@ -310,6 +310,9 @@ export function createApiClient(options: ApiClientOptions) {
     return url.toString();
   }
 
+  const channelPage = (channel: string, page?: string) =>
+    call("channelState", { params: { channel }, query: { page } });
+  const groupPage = (group: string, page?: string) => call("groupState", { params: { group }, query: { page } });
   return {
     call,
     raw,
@@ -719,7 +722,12 @@ export function createApiClient(options: ApiClientOptions) {
     getGroup: (group: string) => call("getGroup", { params: { group } }),
     updateGroup: (group: string, body: RouteBody<"updateGroup">) => call("updateGroup", { params: { group }, body }),
     deleteGroup: (group: string) => call("deleteGroup", { params: { group } }),
-    groupState: (group: string) => call("groupState", { params: { group } }),
+    groupPage,
+    groupState: async (group: string, page?: string) => {
+      const state = await groupPage(group, page);
+      // An older server includes the directory entry in the full state.
+      return Object.assign(state, { group: state.group ?? (await call("getGroup", { params: { group } })) });
+    },
     postGroupMessage: (
       group: string,
       text: string,
@@ -739,9 +747,15 @@ export function createApiClient(options: ApiClientOptions) {
     updateChannel: (channel: string, body: RouteBody<"updateChannel">) =>
       call("updateChannel", { params: { channel }, body }),
     deleteChannel: (channel: string) => call("deleteChannel", { params: { channel } }),
-    channelState: (channel: string) => call("channelState", { params: { channel } }),
+    channelPage,
+    channelState: async (channel: string, page?: string) => {
+      const state = await channelPage(channel, page);
+      // An older server includes the directory entry in the full state.
+      return Object.assign(state, { channel: state.channel ?? (await call("getChannel", { params: { channel } })) });
+    },
     postThread: (channel: string, body: RouteBody<"postThread">) => call("postThread", { params: { channel }, body }),
-    getThread: (channel: string, thread: string) => call("getThread", { params: { channel, thread } }),
+    getThread: (channel: string, thread: string, page?: string) =>
+      call("getThread", { params: { channel, thread }, query: { page } }),
     postReply: (channel: string, thread: string, body: RouteBody<"postReply">) =>
       call("postReply", { params: { channel, thread }, body }),
     setChannelReaction: (channel: string, id: string, emoji: string | null) =>

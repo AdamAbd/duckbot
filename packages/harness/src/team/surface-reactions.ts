@@ -1,6 +1,6 @@
 import type { surfaceReactions } from "@duckbot/db";
 import type { SurfaceReaction } from "@duckbot/domain";
-import { and, asc, eq, gt, max } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, max } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
 export interface StoredReaction {
@@ -19,9 +19,14 @@ export class SurfaceReactions {
   ) {}
 
   /** By message id, the oldest first. */
-  all(): Map<string, StoredReaction[]> {
+  all(ids?: string[]): Map<string, StoredReaction[]> {
     const byMessage = new Map<string, StoredReaction[]>();
-    for (const row of this.db.select().from(this.table).orderBy(asc(this.table.seq)).all())
+    for (const row of this.db
+      .select()
+      .from(this.table)
+      .where(ids && inArray(this.table.messageId, ids))
+      .orderBy(asc(this.table.seq))
+      .all())
       byMessage.set(row.messageId, [...(byMessage.get(row.messageId) ?? []), row]);
     return byMessage;
   }

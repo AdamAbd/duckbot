@@ -22,6 +22,7 @@ export function MessageList(props: MessageListProps) {
 
 function ThreadViewport({
   items,
+  headerCount = 0,
   compact,
   waitingForDetails,
   onStartReached,
@@ -50,7 +51,9 @@ function ThreadViewport({
       })
       .map((i) => i.id);
     if (scroll || (waitingForDetails && !anchor.current)) {
-      const id = visibleIds[0];
+      const id = headerCount
+        ? visibleIds.find((id) => !items.slice(0, headerCount).some((item) => item.id === id))
+        : visibleIds[0];
       const row = id && bounds.current.get(id);
       anchor.current = id && row && !atEnd ? { id, offset: row.y - top } : null;
     }

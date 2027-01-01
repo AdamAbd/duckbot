@@ -32,7 +32,7 @@ export function suggestionsOptions(api: ApiClient, bot: string, trigger: "@" | "
 export function groupOptions(api: ApiClient, group: string) {
   return queryOptions({
     queryKey: queryKeys.groupState(group),
-    queryFn: () => api.groupState(group),
+    queryFn: () => api.groupState(group, "latest"),
     staleTime: 5 * 60_000,
     structuralSharing: false,
   });
@@ -40,7 +40,7 @@ export function groupOptions(api: ApiClient, group: string) {
 export function channelOptions(api: ApiClient, channel: string) {
   return queryOptions({
     queryKey: queryKeys.channelState(channel),
-    queryFn: () => api.channelState(channel),
+    queryFn: () => api.channelState(channel, "latest"),
     staleTime: 5 * 60_000,
     structuralSharing: false,
   });
@@ -49,7 +49,7 @@ export function channelOptions(api: ApiClient, channel: string) {
 export function threadOptions(api: ApiClient, channel: string, thread: string) {
   return queryOptions({
     queryKey: queryKeys.thread(channel, thread),
-    queryFn: () => api.getThread(channel, thread),
+    queryFn: () => api.getThread(channel, thread, "latest"),
     staleTime: 5 * 60_000,
     structuralSharing: false,
   });

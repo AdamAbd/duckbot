@@ -478,7 +478,18 @@ describe("Conversation summary of a Group and a Channel", () => {
       last_message_text: expect.stringMatching(/bot_2/),
     });
     later();
+    const before = (await g.getState()).position;
     await g.postMessage(`Hello ${SECRET}`);
+    expect(g.sent.filter((f) => f.includes("group-updated")).map((f) => JSON.parse(f) as unknown)).toContainEqual(
+      expect.objectContaining({
+        value: expect.objectContaining({
+          change: expect.objectContaining({
+            previous: before,
+            messages: [expect.objectContaining({ text: `Hello ${SECRET}` })],
+          }),
+        }),
+      }),
+    );
     await g.readConversation(Date.now());
     expect(w.row("groups", "grp_1")).toEqual({
       last_message_text: "You: Hello [secret]",
@@ -500,6 +511,21 @@ describe("Conversation summary of a Group and a Channel", () => {
     later();
     await c.postBotReply(first.threadId, "bot_1", "An **answer**");
     await c.syncConversation();
+    const events = c.sent.map((f) => JSON.parse(f) as { name: string; value: unknown });
+    expect(events.filter((e) => e.name === "duckbot.channel-updated").map((e) => e.value)).toContainEqual(
+      expect.objectContaining({
+        threadId: first.threadId,
+        change: expect.objectContaining({
+          threads: [
+            expect.objectContaining({ id: first.threadId, replies: expect.objectContaining({ replyCount: 1 }) }),
+          ],
+          details: [expect.objectContaining({ replies: [expect.objectContaining({ markdown: "An **answer**" })] })],
+        }),
+      }),
+    );
+    expect(events.filter((e) => e.name === "duckbot.conversation-updated").at(-1)?.value).toMatchObject({
+      summary: { kind: "channel", lastMessage: { text: "An answer" }, unread: 3 },
+    });
     expect(w.row("channels", "chn_1")).toMatchObject({
       last_message_text: "An answer",
       last_message_at: Date.now(),
