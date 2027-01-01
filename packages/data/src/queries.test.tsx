@@ -537,9 +537,37 @@ describe("useSurfaceLive", () => {
   class FakeSocket {
     onopen: (() => void) | null = null;
     onclose: (() => void) | null = null;
-    onmessage = null;
+    onmessage: ((event: MessageEvent) => void) | null = null;
     close() {}
   }
+
+  it("stops the Channel ping when the Surface leaves", async () => {
+    const socket = new FakeSocket();
+    const send = vi.fn();
+    Object.assign(socket, { send, readyState: 1 });
+    function Page() {
+      useSurfaceLive("channel", "channel-1");
+      return null;
+    }
+    const view = render(
+      <Wrapper client={makeClient({ openSurfaceSocket: async () => socket })} queryClient={new QueryClient()}>
+        <Page />
+      </Wrapper>,
+    );
+    await waitFor(() => expect(socket.onmessage).toBeTruthy());
+    vi.useFakeTimers();
+    try {
+      const hello = { type: "CUSTOM", name: "duckbot.hello", value: { activeTurns: [], presence: true } };
+      socket.onmessage!(new MessageEvent("message", { data: JSON.stringify(hello) }));
+      vi.advanceTimersByTime(30_000);
+      expect(send).toHaveBeenCalledExactlyOnceWith("duckbot.ping");
+      view.unmount();
+      vi.advanceTimersByTime(60_000);
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it.each([
     ["group", queryKeys.groupState("g1")],

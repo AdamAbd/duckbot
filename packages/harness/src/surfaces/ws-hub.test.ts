@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { closeSessionSockets, parseClientFrame, SESSION_HEADER, sessionTags } from "./ws-hub";
+import { hasLiveChat, trackChat, closeSessionSockets, parseClientFrame, SESSION_HEADER, sessionTags } from "./ws-hub";
 
 const run = (messages: unknown[]) =>
   JSON.stringify({ threadId: "main", runId: "r1", messages, tools: [], context: [], state: {}, forwardedProps: {} });
@@ -59,4 +59,41 @@ describe("sockets of a session (#226)", () => {
     expect(sockets.map((s) => s.close.mock.calls.length)).toEqual([1, 0, 0, 1, 1]);
     expect(sockets[0]!.close).toHaveBeenCalledWith(4401, "Logged out");
   });
+});
+
+it("uses the runtime response time after hibernation and expires at 150 seconds", () => {
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    "WebSocketRequestResponsePair",
+    class {
+      constructor(
+        readonly request: string,
+        readonly response: string,
+      ) {}
+    },
+  );
+  try {
+    const ctx = {
+      setWebSocketAutoResponse: vi.fn(),
+      getWebSocketAutoResponseTimestamp: vi.fn((): Date | null => null),
+    };
+    const setState = vi.fn();
+    trackChat(ctx as never, { setState } as never);
+    expect(ctx.setWebSocketAutoResponse).toHaveBeenCalledWith({ request: "duckbot.ping", response: "duckbot.pong" });
+    expect(setState).toHaveBeenCalledWith({ connectedAt: Date.now() });
+    const restored = { readyState: 1, state: setState.mock.calls[0]![0] };
+    const live = () => hasLiveChat(ctx as never, [restored] as never);
+    vi.advanceTimersByTime(149_999);
+    expect(live()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(live()).toBe(false);
+    ctx.getWebSocketAutoResponseTimestamp.mockReturnValue(new Date());
+    expect(live()).toBe(true);
+    expect(ctx.getWebSocketAutoResponseTimestamp).toHaveBeenCalledWith(restored);
+    vi.advanceTimersByTime(150_000);
+    expect(live()).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });

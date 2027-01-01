@@ -21,7 +21,15 @@ import type { UserHub } from "../hub/user-hub";
 import { errorFields, logEvent } from "../observability/log";
 import { cardLine, Conversation, CONVERSATION_RETRY_SECONDS } from "../surfaces/conversation";
 import { SurfaceWork } from "../surfaces/surface-work";
-import { closeAllSockets, closeSessionSockets, encodeSyncEvent, sessionTags, SYNC_EVENTS } from "../surfaces/ws-hub";
+import {
+  hasLiveChat,
+  trackChat,
+  closeAllSockets,
+  closeSessionSockets,
+  encodeSyncEvent,
+  sessionTags,
+  SYNC_EVENTS,
+} from "../surfaces/ws-hub";
 import { savedPictures, type SurfaceRunEvent } from "../team/surface";
 import { ChannelEngine, type LinkTaskInput, type ReplyInput } from "./channel-engine";
 
@@ -71,7 +79,7 @@ export class ChannelDO extends Agent<HarnessEnv> {
         stopAll: (botIds) => this.work.stopAll(botIds),
         putDesk: async (item) => {
           // The User reads the reply in the open Channel, so no notification.
-          await (await this.hub()).putDeskItem({ ...item, notify: [...this.getConnections()].length === 0 });
+          await (await this.hub()).putDeskItem({ ...item, notify: !hasLiveChat(this.ctx, this.getConnections()) });
         },
         changed: (threadId) => {
           this.broadcast(encodeSyncEvent(SYNC_EVENTS.channelUpdated, { channelId: this.ids.channelId, threadId }));
@@ -138,7 +146,10 @@ export class ChannelDO extends Agent<HarnessEnv> {
   }
 
   override onConnect(connection: Connection): void {
-    connection.send(encodeSyncEvent(SYNC_EVENTS.hello, { channelId: this.ids.channelId }));
+    trackChat(this.ctx, connection);
+    connection.send(
+      encodeSyncEvent(SYNC_EVENTS.hello, { channelId: this.ids.channelId, activeTurns: [], presence: true }),
+    );
   }
 
   private background(work: () => Promise<unknown>): void {

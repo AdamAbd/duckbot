@@ -5,11 +5,11 @@ import { openChrome, openDesktopWindow, type SurfaceDriver } from "./measure/sur
 import { until } from "./measure/tasks";
 import { SAMPLE } from "./screens/sample";
 import { PASSWORD, Studio } from "./screens/studio";
-import { seedReadyBots } from "./screens/ready";
+import { seedReadyBots, seedReadyUpdate } from "./screens/ready";
 import { changeD1, startServers } from "./servers";
 
 it("finds a published Bot and adds only the confirmed copy with all access off", async () => {
-  const servers = await startServers({ webPort: 3793, emulatePort: 4793, fakePort: 4794 });
+  const servers = await startServers({ emulate: true, webPort: 3793, emulatePort: 4793, fakePort: 4794 });
   const studio = new Studio(servers, []);
   const { api } = studio;
   const desktop = process.env["READY_DESKTOP_APP"];
@@ -148,6 +148,57 @@ it("finds a published Bot and adds only the confirmed copy with all access off",
     await click("Open chat");
     await wait("Connect Gmail");
     await wait("Not now");
+    await api.addLongTerm(copy.slug, "Remember the sample invoice.");
+    await studio.ask(copy.slug, "Review this sample");
+    await api.updateBotSettings(copy.slug, { instructions: "My invoice rules" });
+    const before = await api.getBotSettings(copy.slug);
+    const history = await api.listMessages(copy.slug);
+    expect(JSON.stringify(history)).toContain("Review this sample");
+    const memory = await api.memorySummary(copy.slug);
+    seedReadyUpdate(servers.stateDir, id, 2);
+    const old = await api.copyUpdate(copy.slug, { action: "preview" });
+    expect(old?.changes).toBe("Checks invoices.");
+    seedReadyUpdate(servers.stateDir, id, 3);
+    await expect(
+      api.copyUpdate(copy.slug, { action: "accept", version: old!.version, edited: true }),
+    ).rejects.toMatchObject({ status: 409 });
+    const offered = await api.copyUpdate(copy.slug, { action: "preview" });
+    changeD1(
+      servers.stateDir,
+      "INSERT INTO skill_stops(repo,path,reason) VALUES(?,?,?)",
+      "adamabd/duckbot",
+      "catalog/skills/draft-reply",
+      "Stopped",
+    );
+    expect(await api.copyUpdate(copy.slug, { action: "preview" })).toBeNull();
+    await expect(
+      api.copyUpdate(copy.slug, { action: "accept", version: offered!.version, edited: true }),
+    ).rejects.toMatchObject({ status: 404 });
+    changeD1(
+      servers.stateDir,
+      "DELETE FROM skill_stops WHERE repo=? AND path=?",
+      "adamabd/duckbot",
+      "catalog/skills/draft-reply",
+    );
+    await page.go(path + "&show=mine");
+    await click("Update");
+    await wait("Checks the invoice date first.");
+    await wait("New App: GitHub");
+    await shot("J20");
+    await click("Not now");
+    await until(page, '!document.body.innerText.includes("Checks the invoice date first.")');
+    expect(await api.getBotSettings(copy.slug)).toEqual(before);
+    await click("Update");
+    await wait("Checks the invoice date first.");
+    await click("Update");
+    await wait("Bot updated");
+    expect(await api.copyUpdate(copy.slug, { action: "preview" })).toBeNull();
+    expect(await api.getBotSettings(copy.slug)).toMatchObject({
+      instructions: "Read the invoice date before you draft a reply.",
+      policy: before.policy,
+    });
+    expect(await api.listMessages(copy.slug)).toEqual(history);
+    expect((await api.memorySummary(copy.slug)).longTermCount).toBe(memory.longTermCount);
     await page.go(path + "&ready=" + id);
     await click("Add another copy");
     await wait("Add another copy of Inbox Helper?");

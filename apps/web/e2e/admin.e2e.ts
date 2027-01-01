@@ -308,9 +308,9 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     await until(page, 'innerWidth >= 1400 && !!document.querySelector("nav")');
     const shots = process.env["READY_SHOTS"];
     const captureBot = async (frame: string) => {
-      if (!shots || desktop) return;
+      if (!shots) return;
       mkdirSync(shots, { recursive: true });
-      for (const width of [1440, 390]) {
+      for (const width of desktop ? [1440] : [1440, 390]) {
         await page.resize!({ width, height: width === 390 ? 844 : 900 });
         for (const theme of ["light", "dark"]) {
           await page.js(`document.documentElement.classList.toggle("dark",${theme === "dark"})`);
@@ -318,6 +318,14 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
           expect(
             await page.js("document.querySelector('main').scrollWidth<=document.querySelector('main').clientWidth"),
           ).toBe(true);
+          writeFileSync(
+            join(shots, frame + "-" + width + "-" + theme + ".json"),
+            JSON.stringify(
+              await page.js(
+                `[...document.querySelectorAll('[role=dialog], [role=dialog] *')].filter(e=>e.getBoundingClientRect().width).map(e=>{const s=getComputedStyle(e),r=e.getBoundingClientRect(),t=document.createRange();t.selectNodeContents(e);return [e.innerText?.slice(0,48)||e.tagName,r.x,r.y,r.width,r.height,s.fontSize,s.fontWeight,s.color,s.backgroundColor,s.gap,s.padding,s.borderRadius,t.getBoundingClientRect().width]})`,
+              ),
+            ),
+          );
           writeFileSync(
             join(shots, frame + "-" + width + "-" + theme + ".png"),
             Buffer.from(await page.screenshot(), "base64"),
@@ -363,6 +371,7 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     const passing = { ...sample, examples: sample.examples.map((e) => ({ ...e, expected: "Echo" })) };
     const firstLive = await publishBot(await testBot(await saveBot(original, passing)));
     const secondLive = await publishBot(await testBot(await saveBot(firstLive, { ...passing, place: 2 })));
+    const copy = await client.addReadyBot({ id: original.id, version: 2, name: "My Finder" });
     const tested = await testBot(await saveBot(secondLive, sample));
     expect(tested.version).toBe(3);
     await publishBot(
@@ -405,6 +414,27 @@ it("checks the Worker setting on direct requests and opens Admin from the owner 
     const later = await saveBot(published!, { ...passing, skills: ["unknown"] });
     expect(later.version).toBe(4);
     await expect(publishBot(await testBot(later))).rejects.toMatchObject({ status: 409 });
+    await page.go("/admin/bots/" + original.id);
+    await click("Turn off");
+    await until(page, 'document.body.innerText.includes("Turn off Bug Finder?")');
+    await captureBot("P16");
+    await click("Turn off", "[role=dialog] ");
+    await until(page, 'document.body.innerText.includes("1 live")');
+    expect((await client.readyBots()).some((b) => b.id === original.id)).toBe(false);
+    await expect(
+      client.addReadyBot({ id: original.id, version: 3, name: "Another", after: copy.id }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await client.getBotSettings(copy.slug)).instructions).toBe(sample.instructions);
+    expect((await client.call("adminBots")).find((b) => b.id === original.id)).toMatchObject({
+      off: true,
+      added: 1,
+      holders: 1,
+    });
+    await click("Overview", "nav ");
+    await until(
+      page,
+      'document.body.innerText.includes("Most added Bots") && document.body.innerText.includes("Bug Finder")',
+    );
     // GitHub moves on after publication. The User must receive the reviewed commit.
     servers.fake.state.skillSha = "c".repeat(40);
     expect(await client.listSkills()).toMatchObject([{ commitSha: FAKE_SKILL_SHA, stopReason: reason }]);

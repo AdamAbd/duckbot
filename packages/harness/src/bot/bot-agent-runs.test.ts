@@ -369,7 +369,10 @@ function setup() {
     }
   }
   const boot = () => {
-    const bot = new TestBot({ storage } as never, env);
+    const bot = new TestBot(
+      { storage, getWebSocketAutoResponseTimestamp: (ws: { lastPing?: Date }) => ws.lastPing ?? null } as never,
+      env,
+    );
     Object.assign(bot, { name: botAgentName("user_1", "bot_1") });
     bot.onStart();
     return bot;
@@ -3020,12 +3023,33 @@ describe("Each Approval on Desk (#55)", () => {
       notify: true,
       meta: { source: "Chat" },
     });
-    stubs.connections = [{}];
+    stubs.connections = [{ readyState: 1, state: { connectedAt: Date.now() } }];
     expect((await asked()).desk[0]).toMatchObject({ state: "open", notify: false });
   });
 
+  it.each([2, 3])("notifies before the close event runs for socket state %i", async (readyState) => {
+    stubs.connections = [{ readyState, state: { connectedAt: Date.now() }, lastPing: new Date() }];
+    expect((await asked()).desk[0]?.notify).toBe(true);
+  });
+
+  it("ignores dead sockets and sockets from before presence tracking", async () => {
+    const old = new Date(Date.now() - 31 * 60_000);
+    stubs.connections = [
+      { readyState: 1, state: { connectedAt: old.getTime() }, lastPing: old },
+      { readyState: 1, state: { connectedAt: old.getTime() } },
+      { readyState: 1, state: null },
+    ];
+    expect((await asked()).desk[0]?.notify).toBe(true);
+    stubs.connections.push({
+      readyState: 1,
+      state: { connectedAt: old.getTime() },
+      lastPing: new Date(Date.now() - 90_000),
+    });
+    expect((await asked()).desk[0]?.notify).toBe(false);
+  });
+
   it("a background Approval sends a push also while a chat is open", async () => {
-    stubs.connections = [{}];
+    stubs.connections = [{ readyState: 1, state: { connectedAt: Date.now() } }];
     const t = setup();
     const bot = t.boot();
     await bot.updatePolicy({ preset: "ask-for-changes" });
@@ -3041,8 +3065,10 @@ describe("Each Approval on Desk (#55)", () => {
       return t.desk[0]!;
     };
     expect((await result()).notify).not.toBe(false);
-    stubs.connections = [{}];
+    stubs.connections = [{ readyState: 1, state: { connectedAt: Date.now() } }];
     expect((await result()).notify).toBe(false);
+    stubs.connections = [{ readyState: 1, state: { connectedAt: Date.now() - 31 * 60_000 } }];
+    expect((await result()).notify).not.toBe(false);
   });
 
   it("two sessions get one result, and the action runs one time", async () => {

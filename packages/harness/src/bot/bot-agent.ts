@@ -158,6 +158,8 @@ import {
   sessionTags,
   SYNC_EVENTS,
   type ResumeFrameItem,
+  hasLiveChat,
+  trackChat,
 } from "../surfaces/ws-hub";
 import { collectTools } from "../tools";
 import {
@@ -876,7 +878,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       .all()
       .filter((t) => t.origin !== "heartbeat" || t.status === "waiting")
       .map((t) => this.toTurnState(t, false));
-    connection.send(encodeSyncEvent(SYNC_EVENTS.hello, { activeTurns }));
+    trackChat(this.ctx, connection);
+    connection.send(encodeSyncEvent(SYNC_EVENTS.hello, { activeTurns, presence: true }));
   }
 
   override async onMessage(connection: Connection, message: WSMessage): Promise<void> {
@@ -3216,7 +3219,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** True while a Surface shows the chat of this Bot. */
   private chatOpen(): boolean {
-    return [...this.getConnections()].length > 0;
+    return hasLiveChat(this.ctx, this.getConnections());
   }
 
   /** Never throws. Not awaited before the Run continues or closes: chat works when Desk is slow. */

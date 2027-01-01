@@ -469,6 +469,20 @@ export const readyBots = sqliteTable(
     draft: text("draft").notNull(),
     test: text("test"),
     publication: text("publication"),
+    off: integer("off", { mode: "boolean" }).default(false).notNull(),
   },
   (t) => [uniqueIndex("ready_bot_version").on(t.id, t.version)],
+);
+
+/** First Add, last use and first removal across all versions and copies. */
+export const adminBotCounts = sqliteTable(
+  "admin_bot_counts",
+  {
+    userId: userId(),
+    catalogId: text("catalog_id").notNull(),
+    added: text("added").notNull(),
+    used: text("used"),
+    removed: text("removed"),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.catalogId] }), index("admin_bot_added").on(t.added, t.catalogId)],
 );
