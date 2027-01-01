@@ -1,9 +1,9 @@
-# Start here
+# Ready-made Bots
 
 Only the owner can save these drafts in Admin.
 The files contain synthetic samples. Each Routine uses UTC and starts off.
 
-1. Read the three JSON files and each Skill in [skills](./skills).
+1. Read the nine JSON files and each Skill in [skills](./skills).
 2. Check the limits with the initial Policy, **Ask for changes**.
    A User can change the Policy. Approval can permit deletion.
 3. In **Admin → Skills**, select **+**. Enter the GitHub link for this repository at the reviewed commit.
@@ -25,3 +25,9 @@ The files contain synthetic samples. Each Routine uses UTC and starts off.
 | [Inbox Helper](./inbox-helper.json) | Gmail | Put the renewal before the newsletter. Draft the meeting reply without sending it. |
 | [Code Reviewer](./code-reviewer.json) | GitHub | Identify division by zero. Test that an empty list returns None. |
 | [Researcher](./researcher.json) | Tavily | Cite the final count of 84. Report both dates and the disagreement. |
+| [Meeting Prep](./meeting-prep.json) | Gmail | Use the final count of 12 desks. Ask Lee for the delivery date. |
+| [Trip Planner](./trip-planner.json) | Google Calendar | Find the two free days. Flag the missed train and give the arrival time. |
+| [Bug Finder](./bug-finder.json) | GitHub | Identify the blank title. Ask for the browser version. |
+| [Release Notes](./release-notes.json) | GitHub | Include only CSV export. Describe the fix for duplicate alerts. |
+| [Invoice Helper](./invoice-helper.json) | Gmail | Put A17 first. Flag the duplicate B24. |
+| [Meal Planner](./meal-planner.json) | Google Calendar | Choose bean tacos. Subtract the supply and list 3 carrots. |

@@ -1,37 +1,10 @@
-import inbox from "../../../../catalog/inbox-helper.json";
-import reviewer from "../../../../catalog/code-reviewer.json";
-import researcher from "../../../../catalog/researcher.json";
-import { ReadyDraft, ReadyPublication } from "@duckbot/data";
+import { drafts } from "./catalog-drafts";
+import { ReadyPublication } from "@duckbot/data";
 import { FAKE_SKILL_SHA } from "@duckbot/harness/testing";
 import { changeD1 } from "../servers";
 
 export function seedReadyBots(state: string) {
-  const start = [inbox, reviewer, researcher].map((draft) => ReadyDraft.parse(draft));
-  const other = [
-    ["Email and calendar", "Meeting Prep", "Sums up people and past emails", "research-bot"],
-    ["Email and calendar", "Trip Planner", "Plans trips around your calendar", "chief-of-staff"],
-    ["Code", "Bug Finder", "Repeats bugs and writes the steps", "code-bot"],
-    ["Code", "Release Notes", "Turns merged work into notes", "code-bot"],
-    ["Home and money", "Invoice Helper", "Finds invoices and lists due dates", "research-bot"],
-    ["Home and money", "Meal Planner", "Plans meals and a shopping list", "chief-of-staff"],
-  ] as const;
-  const entries = [
-    ...start,
-    ...other.map(([topic, name, description, character], i): ReadyDraft => ({
-      topic,
-      name,
-      description,
-      character,
-      place: i + 4,
-      apps: [],
-      skills: [],
-      routines: [],
-      instructions: "Use synthetic data only.",
-      limits: [],
-      examples: [{ question: "What can you do?", expected: "Echo", fixture: "" }],
-    })),
-  ];
-  return entries.map((draft) => {
+  return drafts.map((draft) => {
     const id = crypto.randomUUID();
     const publication = ReadyPublication.parse({
       ...draft,
