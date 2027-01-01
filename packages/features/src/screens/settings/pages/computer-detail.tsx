@@ -194,7 +194,7 @@ function Details({
   const { kind } = usePlatform();
   const mobile = kind === "mobile";
   const narrow = useIsMobile();
-  const narrowWeb = narrow && kind === "web";
+  const compact = narrow && kind !== "desktop";
   const [menu, setMenu] = useState(false);
   const [screenOpen, setScreenOpen] = useState(false);
   const [output, setOutput] = useState<{ bot: string; runId: string } | null>(null);
@@ -239,7 +239,7 @@ function Details({
       <Box className="flex flex-col items-start">
         <Text className={runs.length ? "text-sm" : "text-sm text-destructive"}>Remove</Text>
         {runs.length ? (
-          <Text className={narrowWeb ? "text-sm font-normal! text-muted-foreground!" : "text-sm text-muted-foreground"}>
+          <Text className={compact ? "text-sm font-normal! text-muted-foreground!" : "text-sm text-muted-foreground"}>
             {"Stops " + runs.length + (runs.length === 1 ? " Run" : " Runs")}
           </Text>
         ) : null}
@@ -295,20 +295,20 @@ function Details({
           <Button
             size="icon-lg"
             variant="ghost"
-            className={narrowWeb ? "relative size-14 rounded-full p-0" : "relative size-[60px] rounded-full p-0"}
+            className={compact ? "relative size-14 rounded-full p-0" : "relative size-[60px] rounded-full p-0"}
             aria-label="Name and color"
             onClick={() => onEdit(true)}
           >
-            <ComputerIcon large compact={narrowWeb} cloud={!!box} instabox={!!box && !mobile} color={machine.color} />
+            <ComputerIcon large compact={compact} cloud={!!box} instabox={!!box && !mobile} color={machine.color} />
             <Box
-              className={`absolute flex items-center justify-center rounded-full border border-border bg-background ${kind === "web" ? "-right-0.5 -bottom-0.5 size-6 shadow-solid-raised" : "right-0 bottom-0 size-5"}`}
+              className={`absolute flex items-center justify-center rounded-full border border-border bg-background ${kind !== "desktop" ? "-right-0.5 -bottom-0.5 size-6 shadow-solid-raised" : "right-0 bottom-0 size-5"}`}
             >
               <Icon as={Pencil} className="size-3" />
             </Box>
           </Button>
         }
         action={
-          narrow && !mobile ? (
+          narrow ? (
             <>
               <Button
                 variant="ghost"
@@ -407,7 +407,7 @@ function Details({
             <ListSection
               items={runs.map(({ bot, run }) => ({
                 id: run.id,
-                media: <DuckAvatar character={botCharacter(bot)} size={kind === "web" ? 36 : 32} />,
+                media: <DuckAvatar character={botCharacter(bot)} size={kind !== "desktop" ? 36 : 32} />,
                 title: bot.name,
                 description: `Stops: ${run.title || run.id}${run.status === "waiting" ? " · Waiting for Approval" : ""}`,
               }))}
@@ -475,21 +475,22 @@ function Details({
           runs.length
             ? runs.map(({ bot, run }) => ({
                 id: run.id,
-                media: <DuckAvatar character={botCharacter(bot)} size={kind === "web" ? 36 : 32} />,
+                media: <DuckAvatar character={botCharacter(bot)} size={kind !== "desktop" ? 36 : 32} />,
                 title: run.title || bot.name,
                 description: runDescription(bot.name, run.startedAt, now),
                 actions: (
                   <Box className="flex flex-row flex-wrap items-center gap-2">
                     {!single ? (
                       <Button
-                        size={narrowWeb ? "icon-sm" : "sm"}
+                        aria-label={mobile ? "See output" : undefined}
+                        size={compact ? "icon-sm" : "sm"}
                         variant={headless ? "default" : "outline"}
                         onClick={() => setOutput({ bot: bot.slug, runId: run.id })}
                       >
-                        {narrowWeb ? (
+                        {compact ? (
                           <>
                             <Icon as={SquareTerminal} />
-                            <Text className="sr-only">See output</Text>
+                            {mobile ? null : <Text className="sr-only">See output</Text>}
                           </>
                         ) : (
                           "See output"
@@ -522,7 +523,7 @@ function Details({
             legend="Folders"
             items={
               folders.length
-                ? folders.map((f) => folderRow(f, folderUsers(f.path), undefined, kind === "web" ? 28 : 24))
+                ? folders.map((f) => folderRow(f, folderUsers(f.path), undefined, kind !== "desktop" ? 28 : 24))
                 : [{ id: "none", title: "No access" }]
             }
           />
@@ -541,7 +542,7 @@ function Details({
         onModels={(agent) => open({ agent, computer: machine.id }, { tab: "models" })}
       />
       {!slots.data && slots.error ? <NotReady queries={[slots]} /> : null}
-      {kind === "web" && box?.hasKey ? (
+      {kind !== "desktop" && box?.hasKey ? (
         <ListSection
           legend="Key"
           items={[
@@ -561,8 +562,14 @@ function Details({
       <Box className="flex flex-col">
         <SectionHeader title="Information" />
         <Box className="flex min-h-11 flex-row items-center border-b border-border py-2">
-          <Text className="w-1/4 text-sm text-muted-foreground">Used by</Text>
-          <Box className="flex min-w-0 flex-1 flex-row flex-wrap gap-x-4 gap-y-2">
+          <Text className={mobile ? "w-32 mr-4 text-sm text-muted-foreground" : "w-1/4 text-sm text-muted-foreground"}>
+            Used by
+          </Text>
+          <Box
+            className={
+              mobile ? "flex min-w-0 flex-1 flex-col gap-2" : "flex min-w-0 flex-1 flex-row flex-wrap gap-x-4 gap-y-2"
+            }
+          >
             {settings.some((s) => !s.data) ? (
               <Text className="text-sm">Checking…</Text>
             ) : users.length ? (
@@ -578,15 +585,17 @@ function Details({
           </Box>
         </Box>
         <Box className="flex min-h-11 flex-row items-center border-b border-border">
-          <Text className="w-1/4 text-sm text-muted-foreground">System</Text>
+          <Text className={mobile ? "w-32 mr-4 text-sm text-muted-foreground" : "w-1/4 text-sm text-muted-foreground"}>
+            System
+          </Text>
           <Text className="text-sm">{desktop ? DESKTOP_SYSTEM[desktop.platform] : "Linux · Instabox"}</Text>
         </Box>
         {desktop?.protocol === 1 ? (
           <Text className="py-2 text-sm text-muted-foreground">Update Desktop for remote access.</Text>
         ) : null}
         <Box className="flex min-h-11 flex-row items-center">
-          <Text className="w-1/4 text-sm text-muted-foreground">
-            {kind === "web" ? "Added" : desktop ? "Paired" : "Created"}
+          <Text className={mobile ? "w-32 mr-4 text-sm text-muted-foreground" : "w-1/4 text-sm text-muted-foreground"}>
+            {kind !== "desktop" ? "Added" : desktop ? "Paired" : "Created"}
           </Text>
           <Text className="text-sm">{date.toLocaleDateString("en-GB", { dateStyle: "long", timeZone: zone })}</Text>
         </Box>

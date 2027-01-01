@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { PlatformProvider, createBrowserPlatform } from "@duckbot/data";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import { SettingsHost } from "../settings-host";
@@ -7,7 +8,14 @@ import { BOT, MemoryNavigation, NOW, Providers, fakeClient, stubDom } from "../t
 beforeAll(stubDom);
 afterEach(cleanup);
 
-function open(search: string, presence = "online", waking = false, installed = false, multiple = false) {
+function open(
+  search: string,
+  presence = "online",
+  waking = false,
+  installed = false,
+  multiple = false,
+  kind: "mobile" | "web" = "web",
+) {
   const href = { current: "" };
   const stopCodingRun = vi.fn(async () => ({ stopped: true }));
   const desktop = {
@@ -99,30 +107,36 @@ function open(search: string, presence = "online", waking = false, installed = f
   });
   render(
     <Providers client={client}>
-      <MemoryNavigation initial={"/desk?settings=computers" + search} hrefRef={href}>
-        <SettingsHost />
-      </MemoryNavigation>
+      <PlatformProvider platform={{ ...createBrowserPlatform(), kind }}>
+        <MemoryNavigation initial={"/desk?settings=computers" + search} hrefRef={href}>
+          <SettingsHost />
+        </MemoryNavigation>
+      </PlatformProvider>
     </Providers>,
   );
   return { href, stopCodingRun, editComputer, computerAction };
 }
 
-it("shows only this Desktop’s active Runs and releases a folder after Stop", async () => {
-  const { stopCodingRun } = open("&desktop=dsk_1");
-  expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
-  expect(screen.getByText("Check links")).toBeTruthy();
-  expect(document.querySelector('[data-slot="duck-avatar"][width="36"]')).toBeTruthy();
-  expect(document.querySelector('[data-slot="duck-avatar"][width="28"]')).toBeTruthy();
-  expect(screen.getAllByText("~/Documents/Reports")).toHaveLength(1);
-  expect(screen.getByText("Chief of Staff · 4 minutes")).toBeTruthy();
-  expect(screen.getByText("Used by")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
-  expect(screen.queryByText("Other")).toBeNull();
-  expect(screen.queryByText("Failed")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-  await waitFor(() => expect(stopCodingRun).toHaveBeenCalledWith(BOT.slug, "run_1"));
-  await waitFor(() => expect(screen.queryByText("In use by Chief of Staff")).toBeNull());
-});
+it.each(["web", "mobile"] as const)(
+  "shows only this Desktop’s active Runs and releases a folder after Stop on %s",
+  async (kind) => {
+    const { stopCodingRun } = open("&desktop=dsk_1", "online", false, false, false, kind);
+    expect(await screen.findByText("Added")).toBeTruthy();
+    expect(await screen.findByText("In use by Chief of Staff")).toBeTruthy();
+    expect(screen.getByText("Check links")).toBeTruthy();
+    expect(document.querySelector('[data-slot="duck-avatar"][width="36"]')).toBeTruthy();
+    expect(document.querySelector('[data-slot="duck-avatar"][width="28"]')).toBeTruthy();
+    expect(screen.getAllByText("~/Documents/Reports")).toHaveLength(1);
+    expect(screen.getByText("Chief of Staff · 4 minutes")).toBeTruthy();
+    expect(screen.getByText("Used by")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
+    expect(screen.queryByText("Other")).toBeNull();
+    expect(screen.queryByText("Failed")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(stopCodingRun).toHaveBeenCalledWith(BOT.slug, "run_1"));
+    await waitFor(() => expect(screen.queryByText("In use by Chief of Staff")).toBeNull());
+  },
+);
 
 it("opens headless terminal output, marks gaps and keeps the final result after Stop", async () => {
   const { stopCodingRun } = open("&computer=cmp_1", "online", true);
