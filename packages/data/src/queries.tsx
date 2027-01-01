@@ -2918,9 +2918,11 @@ export function useCopyUpdate(bot: string, id: string) {
   });
   const accept = useMutation({
     networkMode: "always",
-    mutationFn: ({ version, edited }: { version: string; edited: boolean }) =>
+    mutationFn: ({ version, edited }: { version: string; edited: boolean; changes?: string | undefined }) =>
       api.copyUpdate(bot, { action: "accept", version, edited }),
-    onSuccess: async () => {
+    onSuccess: async (_, review) => {
+      // Desktop keeps the catalog in memory across navigation. Never offer Add from the old card.
+      if (review.changes) qc.removeQueries({ queryKey: ["ready-bots"], type: "inactive" });
       await Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) }),
         qc.invalidateQueries({ queryKey: ["routines"] }),
@@ -2972,7 +2974,12 @@ export function useChangeReadyBot() {
   return useMutation({
     mutationFn: (body: RouteBody<"changeReadyBot">) => api.call("changeReadyBot", { body }),
     networkMode: "always",
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "bots"] }),
+    onSuccess: async (_, input) => {
+      await qc.invalidateQueries({ queryKey: ["admin", "bots"] });
+      if (input.action === "publish" || input.action === "off") {
+        await qc.invalidateQueries({ queryKey: ["ready-bots"] });
+      }
+    },
   });
 }
 

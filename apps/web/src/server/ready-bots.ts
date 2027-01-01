@@ -11,10 +11,12 @@ type Row = {
   draft: string;
   test: string | null;
   publication: string | null;
+  off: number;
 };
 function unpack(row: Row) {
   return AdminBot.parse({
     ...row,
+    off: Boolean(row.off),
     live: row.publication !== null,
     draft: JSON.parse(row.draft),
     test: row.test && JSON.parse(row.test),
@@ -22,15 +24,24 @@ function unpack(row: Row) {
 }
 export async function adminBots() {
   const rows = await env.DB.prepare(
-    `SELECT * FROM ready_bots b WHERE version=(SELECT max(version) FROM ready_bots WHERE id=b.id)`,
+    `WITH counts AS (
+      SELECT catalog_id, count(*) added, count(removed) removed,
+        count(*) FILTER (WHERE used BETWEEN date('now','-6 days') AND date('now')) used
+      FROM admin_bot_counts GROUP BY catalog_id
+    ), copies AS (
+      SELECT substr(copy_of,7,36) catalog_id,count(DISTINCT user_id) holders
+      FROM bots WHERE copy_of GLOB 'ready:*' AND deleting_at IS NULL GROUP BY 1
+    )
+    SELECT b.*,coalesce(added,0) added,coalesce(used,0) used,coalesce(removed,0) removed,coalesce(holders,0) holders
+    FROM ready_bots b LEFT JOIN counts ON counts.catalog_id=b.id LEFT JOIN copies ON copies.catalog_id=b.id
+    WHERE version=(SELECT max(version) FROM ready_bots WHERE id=b.id)`,
   ).all<Row>();
   return rows.results.map(unpack);
 }
 
 // Only this projection is for Settings. Never include fixtures, expected answers or test results.
 export async function publishedBots() {
-  const rows = await env.DB.prepare(`SELECT id,version,publication FROM ready_bots b WHERE publication IS NOT NULL
-    AND version=(SELECT max(version) FROM ready_bots WHERE id=b.id AND publication IS NOT NULL)`).all<
+  const rows = await env.DB.prepare(`SELECT id,version,publication FROM live_ready_bots`).all<
     Pick<Row, "id" | "version" | "publication">
   >();
   return rows.results.map(({ id, version, publication }) => ({
@@ -132,9 +143,17 @@ async function release(owner: string, bot: AdminBot, changes: string) {
     .map(() => " AND EXISTS (SELECT 1 FROM skill_catalog WHERE id=? AND revision=? AND status='live')")
     .join("");
   return env.DB.prepare(
-    "UPDATE ready_bots SET publication=? WHERE id=? AND revision=? AND publication IS NULL" + guards + " RETURNING *",
+    "UPDATE ready_bots SET publication=?,off=0,revision=? WHERE id=? AND revision=? AND publication IS NULL" +
+      guards +
+      " RETURNING *",
   )
-    .bind(JSON.stringify(publication), bot.id, bot.revision, ...pins.flatMap((pin) => [pin.id, pin.revision]))
+    .bind(
+      JSON.stringify(publication),
+      crypto.randomUUID(),
+      bot.id,
+      bot.revision,
+      ...pins.flatMap((pin) => [pin.id, pin.revision]),
+    )
     .first<Row>();
 }
 
@@ -155,8 +174,20 @@ async function change(owner: string, input: RouteBody<"changeReadyBot">) {
     .first<Row>();
   if (!row) return null;
   const bot = unpack(row);
+  if (input.action === "off") {
+    if (!bot.live && bot.version === 1) return null;
+    return env.DB.prepare(`UPDATE ready_bots SET off=1,revision=?
+      WHERE id=? AND revision=? AND off=0 AND version=(SELECT max(version) FROM ready_bots WHERE id=?) RETURNING *`)
+      .bind(crypto.randomUUID(), id, revision, id)
+      .first<Row>();
+  }
   if (input.action === "save") {
-    if (bot.live) return insert(id, bot.version + 1, input.draft);
+    if (bot.live)
+      return env.DB.prepare(`INSERT INTO ready_bots(id,version,revision,draft,off)
+      SELECT id,version+1,?,?,off FROM ready_bots WHERE id=? AND revision=?
+      ON CONFLICT DO NOTHING RETURNING *`)
+        .bind(crypto.randomUUID(), JSON.stringify(input.draft), id, revision)
+        .first<Row>();
     return env.DB.prepare(
       "UPDATE ready_bots SET draft=?,revision=?,test=NULL WHERE id=? AND revision=? AND publication IS NULL RETURNING *",
     )
@@ -203,14 +234,12 @@ export async function changeReadyBot(owner: string, input: RouteBody<"changeRead
 }
 
 /** Recheck the published pins. A Skill can stop after the User opens the catalog. */
-export async function readyForCopy(id: string, version: number) {
-  const row = await env.DB.prepare(
-    "SELECT publication,version FROM ready_bots WHERE id=? AND publication IS NOT NULL ORDER BY version DESC LIMIT 1",
-  )
+export async function readyForCopy(id: string, version?: number) {
+  const row = await env.DB.prepare("SELECT publication,version FROM live_ready_bots WHERE id=?")
     .bind(id)
     .first<Pick<Row, "publication" | "version">>();
-  if (!row?.publication || row.version !== version) return null;
+  if (!row?.publication || (version !== undefined && row.version !== version)) return null;
   const bot = ReadyPublication.parse(JSON.parse(row.publication));
   for (const skill of bot.snapshot.skills) if (await skillStopReason(env.DB, skill)) return null;
-  return bot.snapshot;
+  return { snapshot: bot.snapshot, changes: bot.changes, version: row.version };
 }

@@ -122,7 +122,11 @@ A User must select `Update` to install it.
 
 ### Bots
 
-Apply D1 migration `0028_ready_bots` before the Worker update.
+Apply D1 migrations through `0029_ready_bot_updates` before the Worker update.
+The migration counts existing copies from their creation dates. It cannot recover copies that Users already removed.
+Added and Removed count distinct Users across versions. Used this week counts Users with a message in the last seven UTC dates.
+Overview uses the first Add date of each User. The publication dialog counts Users who still have a copy.
+Turn off hides the Bot and blocks new copies. A new publication makes the Bot available again.
 Set `ADMIN_OWNER_ID` and configure the main BYOK Model for that account.
 Enter sample text from test accounts only. Never enter personal data or Secrets.
 Read the [test rules](../architecture/harness.md#tests-of-ready-made-bots) before publication.

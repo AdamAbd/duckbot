@@ -7,7 +7,7 @@ import { scriptedCatalogTest } from "../../../../packages/harness/src/testing/sc
 import { expect, it, vi, beforeEach } from "vite-plus/test";
 import { SharedBot, type AdminBot, ReadyDraft } from "@duckbot/data";
 import { reviewShare, type ShareSource } from "../../../../packages/harness/src/hub/share-review";
-import { changeReadyBot, publishedBots, readyForCopy } from "./ready-bots";
+import { adminBots, changeReadyBot, publishedBots, readyForCopy } from "./ready-bots";
 import { createDraft, publishSkill, saveSkill, stopSkill } from "./skill-catalog";
 import { env } from "./env";
 import { testD1 } from "./test-d1";
@@ -119,7 +119,11 @@ it("requires a checked public Skill and checks the stop again at publication", a
     { source: "github", repo: "acme/tools", path: "reports", commitSha: skill.commitSha },
   ]);
   const published = (await publishedBots())[0]!;
-  expect(await readyForCopy(published.id, published.version)).toEqual(published.snapshot);
+  expect(await readyForCopy(published.id, published.version)).toMatchObject({
+    snapshot: published.snapshot,
+    changes: "Read reports.",
+    version: 1,
+  });
   expect(await readyForCopy(published.id, published.version + 1)).toBeNull();
   await stopSkill(skill.id, checked!.revision, "Unsafe");
   expect(await readyForCopy(published.id, published.version)).toBeNull();
@@ -159,3 +163,38 @@ it.each([inbox, reviewer, researcher])(
     expect(card?.questions).toEqual(fields.examples.map((e) => e.question));
   },
 );
+
+it("turns off all published versions even while the owner edits a newer draft", async () => {
+  const first = (await publish((await run((await create(draft))!))!))!;
+  const { id, revision } = first;
+  const next = (await changeReadyBot("owner", { action: "save", id, revision, draft }))!;
+  expect(await changeReadyBot("owner", { action: "off", id, revision })).toBeNull();
+  const tested = (await run(next))!;
+  const off = await changeReadyBot("owner", { action: "off", id, revision: tested.revision });
+  expect(off).toMatchObject({ off: true });
+  expect(await publishedBots()).toEqual([]);
+  expect(await readyForCopy(id, 1)).toBeNull();
+  expect(await publish(tested)).toBeNull();
+  expect(await publish(off!)).toMatchObject({ off: false, version: 2 });
+  expect(await publishedBots()).toMatchObject([{ id, version: 2 }]);
+});
+
+it("counts distinct Users and seven UTC dates independently of the number of copies", async () => {
+  const { id } = (await publish((await run((await create(draft))!))!))!;
+  const sql = async (query: string) => env.DB.prepare(query).run();
+  await sql(
+    "INSERT INTO user(id,name,email) VALUES('one','Private','one@example.test'),('two','Other','two@example.test')",
+  );
+  await env.DB.prepare(`INSERT INTO bots(id,user_id,slug,name,role,copy_of) VALUES
+  ('a','one','a','Private','specialist',?1),('b','one','b','Private','specialist',?1||'a'),
+  ('c','two','c','Private','specialist',?1)`)
+    .bind("ready:" + id + ":")
+    .run();
+  await sql("UPDATE bots SET last_message_at=unixepoch('now','-6 days')*1000 WHERE user_id='one'");
+  await sql("UPDATE bots SET last_message_at=unixepoch('now','-7 days')*1000 WHERE user_id='two'");
+  await sql("DELETE FROM bots WHERE id='a'");
+  expect(await adminBots()).toMatchObject([{ added: 2, used: 1, removed: 1, holders: 2 }]);
+  await sql("DELETE FROM bots WHERE id='b'");
+  expect(await adminBots()).toMatchObject([{ added: 2, used: 1, removed: 1, holders: 1 }]);
+  expect(JSON.stringify(await adminBots())).not.toContain("Private");
+});
