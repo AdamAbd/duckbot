@@ -201,7 +201,9 @@ export function AccountPage({ params, open, onSignedOut }: Pick<SettingsPageProp
           {user ? (
             <Avatar className="size-16">
               {picture ? <AvatarImage src={picture} alt="Your picture" /> : null}
-              <AvatarFallback className="text-2xl font-medium text-foreground">{initials(user.name)}</AvatarFallback>
+              <AvatarFallback>
+                <Text className="text-2xl font-medium text-foreground">{initials(user.name)}</Text>
+              </AvatarFallback>
             </Avatar>
           ) : (
             <Skeleton className="size-16 rounded-full" />
