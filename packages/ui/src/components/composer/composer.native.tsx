@@ -5,7 +5,7 @@
  */
 import { ArrowUp, Mic, Plus, Square, SquareArrowOutUpRight, X } from "lucide-react-native";
 import * as React from "react";
-import { TextInput, View } from "react-native";
+import { Platform, TextInput, View } from "react-native";
 import { tokens } from "@duckbot/tokens";
 import { useUniwind } from "uniwind";
 import { COLOR, Icon, Text, cn } from "../../lib/rn";
@@ -384,11 +384,7 @@ export function Composer({
               </Button>
             ) : (
               <>
-                {onMic ? (
-                  <Button variant="ghost" size="icon" aria-label="Dictate" onPress={onMic}>
-                    <Icon as={Mic} className="size-5" />
-                  </Button>
-                ) : null}
+                {onMic ? <DictateButton onMic={onMic} /> : null}
                 <View className="relative -m-2.5 size-12 items-center justify-center">
                   <Button
                     size="icon-sm"
@@ -417,5 +413,31 @@ export function Composer({
         </View>
       </View>
     </View>
+  );
+}
+
+// Give Android a small first render before the conversation changes to the recording bar.
+function DictateButton({ onMic }: { onMic: () => void }) {
+  const [start, setStart] = React.useState<(() => void) | null>(null);
+  React.useEffect(() => {
+    if (!start) return;
+    // The first frame can still include the button update. Start on the next one.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(start);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [start]);
+  if (start) {
+    return <Button key="starting" variant="ghost" size="icon" loading loadingLabel="Starting the microphone…" />;
+  }
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label="Dictate"
+      onPress={Platform.OS === "android" ? () => setStart(() => onMic) : onMic}
+    >
+      <Icon as={Mic} className="size-5" />
+    </Button>
   );
 }

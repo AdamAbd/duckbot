@@ -403,3 +403,19 @@ it("delivers the transcript with the unlocked editor props after writing", () =>
   view.rerender(<Composer addText="Move the meeting" />);
   expect(editor.props).toMatchObject({ locked: false, transcript: "Move the meeting" });
 });
+
+it("shows microphone startup before the recorder responds and ignores a second tap", () => {
+  vi.useFakeTimers();
+  const start = vi.fn();
+  render(<Composer onMic={start} />);
+  fireEvent.click(screen.getByLabelText("Dictate"));
+  const waiting = screen.getByLabelText("Starting the microphone…");
+  expect(screen.queryByLabelText("Write words")).toBeNull();
+  expect(screen.queryByText("0:00")).toBeNull();
+  fireEvent.click(waiting);
+  expect(start).not.toHaveBeenCalled();
+  act(() => {
+    vi.advanceTimersByTime(100);
+  });
+  expect(start).toHaveBeenCalledOnce();
+});

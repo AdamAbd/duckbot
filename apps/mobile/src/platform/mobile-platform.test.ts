@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 const mocks = vi.hoisted(() => ({
   getDocumentAsync: vi.fn(),
   getInfoAsync: vi.fn(),
+  readAsStringAsync: vi.fn(),
   launchCameraAsync: vi.fn(),
   launchImageLibraryAsync: vi.fn(),
   requestCameraPermissionsAsync: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock("expo-document-picker", () => ({
 
 vi.mock("expo-file-system/legacy", () => ({
   getInfoAsync: mocks.getInfoAsync,
+  readAsStringAsync: mocks.readAsStringAsync,
   StorageAccessFramework: {
     requestDirectoryPermissionsAsync: vi.fn(),
     createFileAsync: vi.fn(),
@@ -77,6 +79,24 @@ describe("createMobilePlatform.pickChatFiles", () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+  });
+
+  it("returns the exported photo before reading bytes and uses Android to encode each attempt", async () => {
+    const uri = "file:///cache/export.jpg";
+    mocks.launchImageLibraryAsync.mockResolvedValue({
+      canceled: false,
+      assets: [{ uri, fileName: "arrow.jpg", mimeType: "image/jpeg", fileSize: 55 }],
+    });
+    mocks.getInfoAsync.mockResolvedValue({ exists: true, size: 42 });
+    mocks.readAsStringAsync.mockResolvedValue("YWJj");
+    globalThis.fetch = vi.fn().mockRejectedValue(new Error("Unexpected Blob copy"));
+    const [file] = await createMobilePlatform().pickChatFiles!("photos");
+    expect(file).toMatchObject({ previewUri: uri, size: 42 });
+    expect(mocks.readAsStringAsync).not.toHaveBeenCalled();
+    expect(await file!.readBase64()).toBe("YWJj");
+    expect(await file!.readBase64()).toBe("YWJj");
+    expect(mocks.readAsStringAsync).toHaveBeenCalledWith(uri, { encoding: "base64" });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it("includes markdown/csv MIME types and returns previewUri", async () => {
