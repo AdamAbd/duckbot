@@ -118,12 +118,13 @@ it("keeps the reader in place across an older page, including a failed attempt",
   b.waitFor("!!document.querySelector('button[aria-label=\"Filter Desk\"]')");
   b.js(`(()=>{
     const load=window.fetch;
-    window.olderReads=0;
+    window.olderReads=0;window.pages=[];
     window.fetch=async (...args)=>{
       const url=new URL(args[0]?.url??args[0],location.href);
       const answer=await load(...args);
       if(!url.pathname.endsWith("/code-bot/messages"))return answer;
       const page=url.searchParams.get("page");
+      window.pages.push(page);
       const latest=page==="latest";
       const around=page==="around:msg_25";
       if(!latest && !around && page!=="before:51")return Response.json([], {status:400});
@@ -168,6 +169,13 @@ it("keeps the reader in place across an older page, including a failed attempt",
   b.waitFor(
     `[...${view}.querySelectorAll('[data-slot="chat-message"]')].some(m=>m.textContent.includes("Project note 25") && m.getBoundingClientRect().top>0 && m.getBoundingClientRect().bottom<innerHeight)`,
   );
+  b.js("(async()=>{await new Promise(r=>setTimeout(r,700));return true})()");
+  expect(b.js("window.pages.slice(window.pages.indexOf('around:msg_25'))")).toEqual(["around:msg_25"]);
+  expect(
+    b.js(
+      `[...${view}.querySelectorAll('[data-slot="chat-message"]')].some(m=>m.textContent.includes("Project note 25") && m.getBoundingClientRect().top>0 && m.getBoundingClientRect().bottom<innerHeight)`,
+    ),
+  ).toBe(true);
   capture("return");
   b.clickButton("Return to latest");
   b.waitFor(

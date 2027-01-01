@@ -14,7 +14,7 @@ import type { MessageListProps } from "./message-list.types";
 /** Mobile: 358 column, 24 px between turns, sticks to the end, round jump button when scrolled up. */
 export function MessageList(props: MessageListProps) {
   return (
-    <MessageScrollerProvider autoScroll defaultScrollPosition={props.startAt ?? "end"}>
+    <MessageScrollerProvider autoScroll={!props.onEndReached} defaultScrollPosition={props.startAt ?? "end"}>
       <ThreadViewport {...props} />
     </MessageScrollerProvider>
   );

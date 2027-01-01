@@ -923,6 +923,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         ) : (
           <MessageSelection actions={SELECTION_ACTIONS}>
             <MessageList
+              key={history.detached ? history.target : "latest"}
+              startAt={history.detached ? "start" : "end"}
               items={listItems}
               onStartReached={history.hasOlder && !history.failed ? history.older : undefined}
               onEndReached={history.detached && !history.failed ? history.newer : undefined}

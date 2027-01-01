@@ -50,6 +50,11 @@ type Anchor = { message: Element; top: number } | null;
 // Read the old layout before React inserts the Worked Traces. At the end, the scroller follows the latest reply.
 class ThreadViewport extends Component<ViewportProps> {
   private viewport = createRef<HTMLDivElement>();
+  // Centering a link and resizing the window can emit scroll events at either edge.
+  private reading = false;
+  private startReading = () => {
+    this.reading = true;
+  };
 
   override getSnapshotBeforeUpdate(previous: ViewportProps): Anchor {
     const view = this.viewport.current;
@@ -77,7 +82,11 @@ class ThreadViewport extends Component<ViewportProps> {
       <MessageScrollerViewport
         ref={this.viewport}
         aria-label={this.props.label}
+        onWheel={this.startReading}
+        onPointerDown={this.startReading}
+        onKeyDown={this.startReading}
         onScroll={(e) => {
+          if (!this.reading && this.props.onEndReached) return;
           const view = e.currentTarget;
           if (view.scrollTop <= 48 && view.scrollHeight > view.clientHeight) this.props.onStartReached?.();
           else if (view.scrollTop + view.clientHeight >= view.scrollHeight - 48) this.props.onEndReached?.();
@@ -104,7 +113,7 @@ export function MessageList({
   className,
 }: MessageListProps) {
   return (
-    <MessageScrollerProvider autoScroll defaultScrollPosition={startAt}>
+    <MessageScrollerProvider autoScroll={!onEndReached} defaultScrollPosition={startAt}>
       <MessageScroller className={cn("min-h-0 flex-1", className)}>
         <ThreadViewport
           first={items[0]?.id}
