@@ -285,10 +285,17 @@ it.each(["Groups", "Channels"] as const)("lists 1 and 50 %s with the same D1 que
   `);
   const first =
     kind === "Groups" ? await surfaces.findGroup("user_1", "grp_1") : await surfaces.findChannel("user_1", "prices-1");
+  expect(first.members).toMatchObject([
+    { id: "bot_1", ...(kind === "Channels" ? { subscriptions: ["mention"] } : {}) },
+  ]);
+  d1.exec(`
+    INSERT INTO group_members VALUES ('grp_1', 'bot_2');
+    INSERT INTO channel_members (channel_id, bot_id) VALUES ('chn_1', 'bot_2');
+  `);
   prepare.mockClear();
   expect(await list("user_1")).toEqual([first]);
   const count = prepare.mock.calls.length;
-  expect(count).toBeGreaterThan(0);
+  expect(count).toBe(2);
   for (let i = 50; i >= 2; i--) {
     d1.exec(`
       INSERT INTO groups (id, user_id, name, lead_bot_id, responder_mode, round_limit, created_at, archived_at)
