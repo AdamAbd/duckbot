@@ -73,29 +73,35 @@ export function ChoiceSection({
   legend,
   action,
   grouped,
+  layout,
   options,
   value,
   onValueChange,
   className,
 }: ChoiceSectionProps) {
-  if (grouped)
+  const preset = layout === "preset";
+  if (grouped || preset)
     return (
       <View className={cn("w-full gap-2", className)}>
-        <View className="flex-row items-center justify-between">
-          <Text role="heading" className="font-semibold">
-            {legend}
-          </Text>
-          {action}
-        </View>
+        {!preset && (
+          <View className="flex-row items-center justify-between">
+            <Text role="heading" className="font-semibold">
+              {legend}
+            </Text>
+            {action}
+          </View>
+        )}
         <RadioGroup
           aria-label={legend}
           value={value}
           onValueChange={onValueChange}
-          className="gap-0 overflow-hidden rounded-surface border border-border bg-card shadow-solid-card"
+          className={
+            preset ? "gap-2" : "gap-0 overflow-hidden rounded-surface border border-border bg-card shadow-solid-card"
+          }
         >
           {options.map((o, index) => (
             <Fragment key={o.value}>
-              {index > 0 ? <View className="mx-3.5 h-px bg-divider" /> : null}
+              {!preset && index > 0 ? <View className="mx-3.5 h-px bg-divider" /> : null}
               <Pressable
                 role="radio"
                 aria-checked={value === o.value}
@@ -103,7 +109,10 @@ export function ChoiceSection({
                 disabled={o.disabled}
                 onPress={() => onValueChange?.(o.value)}
                 className={cn(
-                  "min-h-12 flex-row items-center gap-3 px-3.5 py-2.5 active:bg-muted",
+                  "min-h-12 flex-row items-center py-2.5 active:bg-muted",
+                  preset
+                    ? "gap-2.5 rounded-surface border border-border bg-card px-3 shadow-solid-card"
+                    : "gap-3 px-3.5",
                   o.disabled && "opacity-50",
                 )}
               >
@@ -113,7 +122,7 @@ export function ChoiceSection({
                   {o.description ? <Text className="text-muted-foreground">{o.description}</Text> : null}
                 </View>
                 <View aria-hidden pointerEvents="none">
-                  <RadioGroupItem value={o.value} disabled={o.disabled} className="size-4.5" />
+                  <RadioGroupItem value={o.value} disabled={o.disabled} className={preset ? "size-4" : "size-4.5"} />
                 </View>
               </Pressable>
               {o.after}
