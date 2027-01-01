@@ -1,3 +1,4 @@
+import { SurfaceHistoryList } from "../bots/surface-history";
 import {
   useDeleteGroup,
   useGroupRoundActions,
@@ -12,7 +13,6 @@ import {
   Box,
   ChatTurn,
   GroupBar,
-  MessageList,
   MessageSelection,
   RoundLimit,
   Spinner,
@@ -77,7 +77,8 @@ const leadFirst = ({ members, leadBotId }: Pick<GroupView, "members" | "leadBotI
 
 /** One page for all load states, so a Retry that works does not reset the Composer. */
 function GroupPage({ id }: { id: string }) {
-  const state = useGroupState(id);
+  const { search } = useNavigation();
+  const state = useGroupState(id, search["message"] ?? search["messageId"]);
   const load = surfaceLoad(state);
   const { connected } = useSurfaceLive("group", id && load !== "missing" ? id : null);
   const composer = useRef<SurfaceComposerHandle>(null);
@@ -112,6 +113,7 @@ function GroupPage({ id }: { id: string }) {
         <GroupThread
           id={id}
           state={state.data}
+          history={state.history}
           connected={connected}
           composer={composer}
           notice={
@@ -167,6 +169,7 @@ function GroupTopBar({ group }: { group: GroupView }) {
 }
 
 function GroupThread({
+  history,
   id,
   state,
   connected,
@@ -175,6 +178,7 @@ function GroupThread({
 }: {
   id: string;
   state: GroupState;
+  history: ReturnType<typeof useGroupState>["history"];
   connected: boolean;
   composer: RefObject<SurfaceComposerHandle | null>;
   notice: ReactNode;
@@ -184,7 +188,7 @@ function GroupThread({
   useSeenMessages(
     "group",
     id,
-    state.messages.map((m) => m.createdAt),
+    history.messages.map((m) => m.createdAt),
   );
   const time = useSurfaceTime();
   const rounds = useGroupRoundActions(id);
@@ -197,7 +201,7 @@ function GroupThread({
     draftKeyOf(id),
     placeOf(id),
     group.members.map((m) => m.slug),
-    state.messages.map((m) => m.id),
+    history.messages.map((m) => m.id),
   );
   const list = useRef<MessageListHandle>(null);
   const handoffs = useHandoffRows(group.members, state.working)(`group:${id}`);
@@ -208,16 +212,16 @@ function GroupThread({
     ...group.members.map((m) => (m.id === group.leadBotId ? `${m.name} (lead)` : m.name)),
   ].join(", ");
   // The active card already shows the latest limit notice. Keep notices from earlier rounds.
-  const showLimit = state.roundLimitReached && !group.archived;
+  const showLimit = !history.detached && state.roundLimitReached && !group.archived;
   const activeNotice = showLimit
     ? [...state.messages]
         .reverse()
         .find((m) => m.kind === "notice" && m.cards.some((card) => card.type === "round-limit"))
     : undefined;
-  const visibleMessages = state.messages.filter((m) => m !== activeNotice && !isEmptyBotMessage(m, m.cards.length));
+  const visibleMessages = history.messages.filter((m) => m !== activeNotice && !isEmptyBotMessage(m, m.cards.length));
   const userSent = visibleMessages.some((m) => m.author.kind === "user");
   const lastIntro = [...visibleMessages].reverse().find((m) => m.kind === "intro");
-  const busy = state.working.length + handoffs.length > 0;
+  const busy = !history.detached && state.working.length + handoffs.length > 0;
 
   const send = (text: string) => {
     if (!group.archived) sendOnce(text, deliver);
@@ -229,7 +233,11 @@ function GroupThread({
     readAloud,
     onReply: (quote: SurfaceQuote) => composer.current?.reply(quote),
     linkTo: (messageId: string) =>
-      visibleMessages.some((m) => m.id === messageId) ? () => list.current?.scrollToItem(messageId) : undefined,
+      visibleMessages.some((m) => m.id === messageId)
+        ? () => list.current?.scrollToItem(messageId)
+        : history.hasOlder || history.detached
+          ? () => history.open(messageId)
+          : undefined,
   };
   const renderMessage = (m: GroupMessage) => {
     const problem = m.problem ? <SurfaceProblemCard author={m.author} problem={m.problem} members={members} /> : null;
@@ -263,7 +271,7 @@ function GroupThread({
       {...(state.round.count > 0 ? { round: `Round ${state.round.count} of ${state.round.limit}` } : {})}
     />
   );
-  items.unshift({ id: "group-members", node: groupBar });
+
   if (showLimit)
     items.push({
       id: "round-limit",
@@ -299,11 +307,13 @@ function GroupThread({
     <Box className="flex min-h-0 flex-1 flex-col">
       {notice}
       <MessageSelection actions={SELECTION_ACTIONS}>
-        <MessageList
+        <SurfaceHistoryList
+          history={history}
+          header={[{ id: "group-members", node: groupBar }]}
           compact
           items={items}
           label={lead ? `${group.name}, led by ${lead.name}` : group.name}
-          handleRef={list}
+          list={list}
         />
       </MessageSelection>
     </Box>

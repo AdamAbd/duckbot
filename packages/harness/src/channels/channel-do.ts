@@ -212,12 +212,12 @@ export class ChannelDO extends Agent<HarnessEnv> {
     await this.conversation().read(upTo);
   }
 
-  async getState() {
-    return rpc(() => ({ ...this.ready().state(), position: readChatPosition(this.ctx.storage) }));
+  async getState(page?: string) {
+    return rpc(() => ({ ...this.ready().state(page), position: readChatPosition(this.ctx.storage) }));
   }
 
-  async getThread(threadId: string) {
-    return rpc(() => ({ ...this.ready().thread(threadId), position: readChatPosition(this.ctx.storage) }));
+  async getThread(threadId: string, page?: string) {
+    return rpc(() => ({ ...this.ready().thread(threadId, page), position: readChatPosition(this.ctx.storage) }));
   }
 
   /**

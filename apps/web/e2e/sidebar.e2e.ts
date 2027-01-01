@@ -346,6 +346,22 @@ describe("the sidebar", () => {
       const bad = a.js<string[]>(BAD_CONTROLS);
       if (bad.length) found[page.name] = bad;
       if (width !== 768 && width !== 1024) shot(`${page.name}-${width}`);
+      if (SHOTS && (width === 390 || width === 1440) && ["group", "channel", "thread"].includes(page.name)) {
+        a.waitFor(`!!document.querySelector('[data-slot="chat-message"]')`);
+        for (const theme of ["light", "dark"]) {
+          a.js(`document.documentElement.classList.toggle("dark",${theme === "dark"})`);
+          a.js("(async()=>{await new Promise(r=>setTimeout(r,300));return true})()");
+          shot(`${page.name}-${width}-${theme}`);
+        }
+        console.info(
+          "Chat measurements",
+          page.name,
+          width,
+          a.js(
+            `[...document.querySelectorAll('[data-slot="composer"],[data-slot="chat-message"],[data-slot="right-panel"]')].slice(-6).map(e=>[e.dataset.slot,e.offsetWidth,e.offsetHeight,getComputedStyle(e).padding,getComputedStyle(e).fontSize,getComputedStyle(e).gap])`,
+          ),
+        );
+      }
       if (page.name === "settings" && width === 390) {
         // Test the sender action even when the email addresses wrap and push it below the fold.
         a.js(`[...document.querySelectorAll("button")].find(b => __name(b) === "Add sender")
@@ -471,6 +487,72 @@ describe("the sidebar", () => {
     a.waitFor(`location.pathname === "/tasks" && !document.querySelector('nav[aria-label="Main"]')`);
     a.viewport(1440, 900);
   });
+
+  it("keeps the visible message when a Group, Channel or Thread loads one older page", async () => {
+    const group = await api.createGroup({ name: "Field notes", bots: [COS, "research-bot"], responderMode: "mention" });
+    const { slug } = await api.createChannel({ name: "field-notes", bots: [COS] });
+    await api.setChannelSubscriptions(slug, COS, { subscriptions: [] });
+    const { threadId } = await api.postThread(slug, { markdown: "Opening note" });
+    for (let n = 1; n <= 53; n++) {
+      await api.postGroupMessage(group.id, "Group note " + n);
+      await api.postThread(slug, { markdown: "Channel note " + n });
+      await api.postReply(slug, threadId, { markdown: "Thread note " + n });
+    }
+    const replies = (await api.getThread(slug, threadId)).replies;
+    expect(replies).toHaveLength(53);
+    for (const [kind, path] of [
+      ["Group", "/groups/" + group.id],
+      ["Channel", "/channels/" + slug],
+      ["Thread", "/channels/" + slug + "?thread=" + threadId],
+    ] as const) {
+      const view = `document.querySelector('${kind === "Thread" ? '[data-slot="right-panel"]' : "main"} [data-slot="message-scroller-viewport"]')`;
+      go(path, `${view}?.textContent.includes("${kind} note 53") && ${view}.scrollTop>100`);
+      expect(
+        a.js(
+          `[...${view}.querySelectorAll("[data-message-id]")].filter(item=>item.textContent.includes("${kind} note ")).length`,
+        ),
+      ).toBe(50);
+      const before = a.js<number>(`(()=>{
+        const view=${view};
+        performance.clearResourceTimings();
+        window.anchor=[...view.querySelectorAll("[data-message-id]")].find(item=>item.textContent.includes("${kind} note 4"));
+        view.dispatchEvent(new WheelEvent("wheel",{deltaY:-500,bubbles:true}));
+        view.scrollTop=0;
+        const top=window.anchor.getBoundingClientRect().top;
+        window.offsets=[];
+        const sample=()=>{
+          window.offsets.push(window.anchor.getBoundingClientRect().top-top);
+          if(window.offsets.length<90)requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+        return top;
+      })()`);
+      a.waitFor(`${view}.textContent.includes("Start of chat")`);
+      const after = a.js<number>(
+        `(async()=>{await new Promise(r=>setTimeout(r,500));return window.anchor.getBoundingClientRect().top})()`,
+      );
+      console.info(kind, "anchor", before, after, a.js("window.offsets"));
+      expect(Math.abs(after - before), kind).toBeLessThan(3);
+      expect(a.js<number>("Math.max(...window.offsets.map(Math.abs))"), kind).toBeLessThan(3);
+      expect(
+        a.js(
+          `performance.getEntriesByType("resource").filter(e=>new URL(e.name).searchParams.get("page")?.startsWith("before:")).length`,
+        ),
+      ).toBe(1);
+      if (kind === "Thread") expect(a.js(`${view}.textContent.includes("53 replies")`)).toBe(true);
+      shot(kind + "-older");
+    }
+    const panel = "document.querySelector('[data-slot=\"right-panel\"]')";
+    go(
+      `/channels/${slug}?thread=${threadId}&message=${replies[1]!.id}`,
+      `${panel}?.textContent.includes("Return to latest")`,
+    );
+    a.waitFor(
+      `[...${panel}.querySelectorAll("[data-message-id]")].some(el=>el.dataset.messageId==="${replies[1]!.id}"&&el.getBoundingClientRect().top>0&&el.getBoundingClientRect().bottom<innerHeight)`,
+    );
+    a.js(`([...${panel}.querySelectorAll("button")].find(b=>__name(b)==="Return to latest").click(),true)`);
+    a.waitFor(`${panel}.textContent.includes("Thread note 53")`);
+  }, 120_000);
 
   it("the start and the page after sign-in open the last conversation, or the Chief of Staff", async () => {
     const composer = `!!document.querySelector('[contenteditable="true"]')`;

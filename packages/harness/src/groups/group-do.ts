@@ -203,8 +203,8 @@ export class GroupDO extends Agent<HarnessEnv> {
     await this.conversation().read(upTo);
   }
 
-  async getState() {
-    return rpc(() => ({ ...this.engine().state(), position: readChatPosition(this.ctx.storage) }));
+  async getState(page?: string) {
+    return rpc(() => ({ ...this.engine().state(page), position: readChatPosition(this.ctx.storage) }));
   }
 
   /** The message is saved when this returns; the Bot replies run in the background. */

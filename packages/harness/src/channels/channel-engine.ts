@@ -1,7 +1,7 @@
+import { historyPage, pageEdges } from "../surfaces/history";
 import {
   CHANNEL_ROUND_LIMIT,
   checkFileNames,
-  computeReplySummary,
   isNothingToReport,
   parseMentions,
   SentChatFile,
@@ -24,7 +24,7 @@ import {
   type ThreadSummary,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/channel";
-import { and, asc, desc, eq, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
 import { oneEmoji } from "../turn/reactions";
@@ -299,6 +299,7 @@ export class ChannelEngine {
     const attachments = filesOf(r);
     return {
       id: r.id,
+      seq: r.seq,
       channelId,
       threadId: r.threadId,
       author:
@@ -334,22 +335,50 @@ export class ChannelEngine {
     t: typeof schema.threads.$inferSelect,
     reactions: ReadonlyMap<string, StoredReaction[]>,
   ): ThreadSummary {
-    const posts = this.threadPosts(t.id).map((p) => this.toPost(channelId, p, reactions.get(p.id) ?? []));
-    const opening = posts.find((p) => p.id === t.openingPostId) ?? posts[0]!;
-    const replies = posts.filter((p) => p.id !== opening.id && p.author.kind !== "system");
-    const failures = posts
-      .slice(posts.map((p) => p.author.kind).lastIndexOf("user") + 1)
-      .filter((p) => p.author.kind === "system" && p.problem);
+    const p = schema.posts;
+    const opening = this.toPost(channelId, this.row(t.openingPostId)!, reactions.get(t.openingPostId) ?? []);
+    const scope = eq(p.threadId, t.id);
+    // Count every reply, but read no reply text for the summary.
+    const authors = this.db
+      .select({
+        kind: p.authorKind,
+        bot: p.botId,
+        count: sql<number>`count(*)`,
+        last: sql<number>`max(${p.createdAt})`,
+      })
+      .from(p)
+      .where(and(scope, ne(p.id, t.openingPostId), ne(p.authorKind, "system")))
+      .groupBy(p.authorKind, p.botId)
+      .orderBy(sql`min(${p.seq})`)
+      .all();
+    const lastUser = this.db
+      .select({ seq: p.seq })
+      .from(p)
+      .where(and(scope, eq(p.authorKind, "user")))
+      .orderBy(desc(p.seq))
+      .limit(1)
+      .get();
+    const failures = this.db
+      .select()
+      .from(p)
+      .where(and(scope, gt(p.seq, lastUser?.seq ?? 0), eq(p.authorKind, "system"), isNotNull(p.problem)))
+      .orderBy(asc(p.seq))
+      .all()
+      .map((row) => this.toPost(channelId, row, []));
     return {
       id: t.id,
+      seq: this.db
+        .select({ seq: sql<number>`rowid` })
+        .from(schema.threads)
+        .where(eq(schema.threads.id, t.id))
+        .get()!.seq,
       labels: (t.labels as ThreadLabels) ?? {},
       opening,
-      replies: computeReplySummary(
-        replies.map((r) => ({
-          author: r.author.kind === "bot" ? { kind: "bot" as const, botId: r.author.botId } : { kind: "user" as const },
-          createdAt: r.createdAt,
-        })),
-      ),
+      replies: {
+        replyCount: authors.reduce((n, r) => n + r.count, 0),
+        replierIds: authors.map((r) => (r.kind === "bot" ? r.bot! : "user")),
+        lastReplyAt: authors.length ? new Date(Math.max(...authors.map((r) => r.last))).toISOString() : null,
+      },
       ...(failures.length > 0 ? { failures } : {}),
       createdAt: new Date(t.createdAt).toISOString(),
     };
@@ -360,7 +389,7 @@ export class ChannelEngine {
     this.changedIds.clear();
     const affected = new Set(ids.map((id) => this.row(id)!.threadId));
     if (threadId) affected.add(threadId);
-    const details = [...affected].map((id) => this.thread(id, ids));
+    const details = [...affected].map((id) => this.thread(id, undefined, ids));
     return {
       channel: this.requireConfig().channel,
       working: this.working(),
@@ -369,13 +398,38 @@ export class ChannelEngine {
     };
   }
 
-  state(): ChannelState {
+  state(page?: string): ChannelState {
     const { channel } = this.requireConfig();
-    const threads = this.db.select().from(schema.threads).orderBy(asc(schema.threads.createdAt)).all();
-    const reactions = this.reactions.all();
+    // Threads are append-only. SQLite assigns a different rowid even for simultaneous openings.
+    const t = schema.threads,
+      seq = sql<number>`rowid`;
+    const window = page
+      ? historyPage(
+          page,
+          (id) =>
+            this.db
+              .select({ seq })
+              .from(t)
+              .where(sql`${t.id} = ${id} or ${t.openingPostId} = ${id}`)
+              .get(),
+          (forward, bound, count) =>
+            this.db
+              .select()
+              .from(t)
+              .where(bound === undefined ? undefined : forward ? gt(seq, bound) : lt(seq, bound))
+              .orderBy(forward ? asc(seq) : desc(seq))
+              .limit(count + 1)
+              .all(),
+        )
+      : undefined;
+    const threads = window?.rows ?? this.db.select().from(t).orderBy(asc(seq)).all();
+    const reactions = this.reactions.all(window?.rows.map((r) => r.openingPostId));
     return {
       channel,
-      threads: threads.filter((t) => t.openingPostId).map((t) => this.summary(channel.id, t, reactions)),
+      threads: pageEdges(
+        threads.filter((t) => t.openingPostId).map((t) => this.summary(channel.id, t, reactions)),
+        window,
+      ),
       working: this.working(),
     };
   }
@@ -395,17 +449,40 @@ export class ChannelEngine {
       }));
   }
 
-  thread(threadId: string, ids?: string[]): ThreadDetail {
+  thread(threadId: string, page?: string, ids?: string[]): ThreadDetail {
     const { channel } = this.requireConfig();
     const t = this.db.select().from(schema.threads).where(eq(schema.threads.id, threadId)).get();
     if (!t) throw new Error("[not_found] Thread not found");
-    const reactions = this.reactions.all(ids && [t.openingPostId, ...ids]);
+    const p = schema.posts,
+      scope = and(eq(p.threadId, threadId), ne(p.id, t.openingPostId));
+    const window = page
+      ? historyPage(
+          page,
+          (id) =>
+            this.db
+              .select({ seq: p.seq })
+              .from(p)
+              .where(and(scope, eq(p.id, id)))
+              .get(),
+          (forward, bound, count) =>
+            this.db
+              .select()
+              .from(p)
+              .where(and(scope, bound === undefined ? undefined : forward ? gt(p.seq, bound) : lt(p.seq, bound)))
+              .orderBy(forward ? asc(p.seq) : desc(p.seq))
+              .limit(count + 1)
+              .all(),
+        )
+      : undefined;
+    const rows = window?.rows ?? this.threadPosts(threadId, ids).filter((r) => r.id !== t.openingPostId);
+    const reactions = this.reactions.all(page || ids ? [t.openingPostId, ...rows.map((r) => r.id)] : undefined);
     const summary = this.summary(channel.id, t, reactions);
     return {
       thread: summary,
-      replies: this.threadPosts(threadId, ids)
-        .filter((p) => p.id !== summary.opening.id)
-        .map((p) => this.toPost(channel.id, p, reactions.get(p.id) ?? [])),
+      replies: pageEdges(
+        rows.map((r) => this.toPost(channel.id, r, reactions.get(r.id) ?? [])),
+        window,
+      ),
       roundLimitReached: t.roundLimitReached,
       working: this.db
         .select()

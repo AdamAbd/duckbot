@@ -272,6 +272,12 @@ Linking does not start the Computer. A Run can start it later.
 
 M3: `useComputers` (polls presence every 15 s), `useComputerAction`, `useConfirmPairing`, `useRevokeDesktop`, `useDetectDesktopAgents`, `useCodingRuns`, `useCodingRun`, `useStartCodingRun`, `useStopCodingRun`, `useLiveCodingRun(bot, runId, store)` (stored output plus live `duckbot.coding-output` chunks, in `seq` order).
 
+Group, Channel, and Thread history uses the same `page` values as direct chat.
+Use `latest`, `before:<seq>`, `after:<seq>`, or `around:<id>` to get up to 50 messages.
+A Channel can use the Thread ID or its opening message ID.
+The client gets the Group or Channel settings once when it opens the conversation.
+If the client omits `page`, the server returns the full state.
+
 The Group and Channel sockets send the previous position and the new position with each change.
 Each Surface ignores duplicate positions and replaces messages by ID.
 A gap or an unknown change starts a new load. This also works with older servers.
@@ -343,7 +349,7 @@ Frames use the `@tanstack/ai` WebSocket encoding, so `webSocket()` from `@tansta
 | --- | --- |
 | `duckbot.group-updated` | The change contains the Group, changed messages, working Bots, and round state. |
 | `duckbot.channel-updated` | The change contains the Channel, working Bots, affected Reply Summaries, and changed replies. |
-| `duckbot.conversation-updated` | `{ kind, id, read?, summary? }`. Apply the redacted Bot summary or the read position. Load the list again if both are absent. |
+| `duckbot.conversation-updated` | `{ kind, id, read?, summary? }`. Apply the redacted conversation summary or the read position. Load the list again if both are absent. |
 
 `RUN_ERROR` with `code: "model_key_missing"` means the User has no Main Model or Model BYOK Key.
 

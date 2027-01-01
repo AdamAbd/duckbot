@@ -792,6 +792,73 @@ describe("useSurfaceLive", () => {
     },
   );
 
+  it.each(["group", "channel", "thread"] as const)(
+    "requests each %s page once and keeps the newest row",
+    async (kind) => {
+      const createdAt = "2026-12-11T09:00:00.000Z";
+      const base = { id: "g1", name: "Launch", members: [], archived: false, createdAt };
+      const group = { ...base, leadBotId: null, responderMode: "lead", roundLimit: 6 };
+      const channel = { ...base, slug: "launch", description: "" };
+      const requests: string[] = [];
+      const api = createApiClient({
+        baseUrl: "https://test",
+        auth: { kind: "cookie" },
+        fetch: async (input) => {
+          const url = new URL(input instanceof Request ? input.url : input);
+          const page = url.searchParams.get("page");
+          requests.push(page ?? "settings");
+          if (!page) return Response.json(kind === "group" ? group : channel);
+          const seq = page === "latest" ? 51 : 50;
+          const row = { id: "m" + seq, seq, hasOlder: seq === 51, createdAt, author: { kind: "user" } };
+          const post = { ...row, channelId: "g1", threadId: "t1", markdown: "Post" };
+          const thread = {
+            ...row,
+            opening: post,
+            labels: {},
+            replies: { replyCount: 80, lastReplyAt: createdAt, replierIds: ["user"] },
+          };
+          return Response.json(
+            kind === "group"
+              ? {
+                  messages: [{ ...row, groupId: "g1", kind: "normal", text: "Note" }],
+                  round: { count: 0, limit: 6 },
+                  roundLimitReached: false,
+                  working: [],
+                }
+              : kind === "channel"
+                ? { threads: [thread], working: [] }
+                : { thread, replies: [post], working: [], roundLimitReached: false },
+            { headers: { "x-duckbot-position": "1" } },
+          );
+        },
+      });
+      function Page() {
+        const g = useGroupState(kind === "group" ? "g1" : "");
+        const c = useChannelState(kind === "channel" ? "launch" : "");
+        const t = useThread(kind === "thread" ? "launch" : "", kind === "thread" ? "t1" : null);
+        const { history } = kind === "group" ? g : kind === "channel" ? c : t;
+        return (
+          <button
+            onClick={() => {
+              history.older();
+              history.older();
+            }}
+          >
+            {history.messages.map((m) => m.id).join()}
+          </button>
+        );
+      }
+      render(
+        <Wrapper client={api} queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <Page />
+        </Wrapper>,
+      );
+      fireEvent.click(await screen.findByText("m51"));
+      await screen.findByText("m50,m51");
+      expect(requests.filter((r) => r !== "settings")).toEqual(["latest", "before:51"]);
+      expect(requests.filter((r) => r === "settings")).toHaveLength(kind === "thread" ? 0 : 1);
+    },
+  );
   it("stops the Channel ping when the Surface leaves", async () => {
     const socket = new FakeSocket();
     const send = vi.fn();

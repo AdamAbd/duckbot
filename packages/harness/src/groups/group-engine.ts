@@ -1,3 +1,4 @@
+import { historyPage, pageEdges } from "../surfaces/history";
 import {
   isNothingToReport,
   parseMentions,
@@ -19,7 +20,7 @@ import {
   type SurfaceCard,
 } from "@duckbot/domain";
 import * as schema from "@duckbot/db/group";
-import { and, asc, desc, eq, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import { errorFields, logEvent } from "../observability/log";
 import { oneEmoji } from "../turn/reactions";
@@ -293,6 +294,7 @@ export class GroupEngine {
       .map((r) => ({ ...r, ...(r.authorKind === "user" ? splitChatFiles(r.text) : { files: [] }) }))
       .map((r) => ({
         id: r.id,
+        seq: r.seq,
         groupId: config?.group.id ?? "",
         author:
           r.authorKind === "bot"
@@ -322,14 +324,29 @@ export class GroupEngine {
   takeChange() {
     const ids = [...this.changedIds];
     this.changedIds.clear();
-    return this.state(ids);
+    return this.state(undefined, ids);
   }
 
-  state(ids?: string[]): GroupState {
+  state(page?: string, ids?: string[]): GroupState {
+    const m = schema.messages;
+    const window = page
+      ? historyPage(
+          page,
+          (id) => this.db.select({ seq: m.seq }).from(m).where(eq(m.id, id)).get(),
+          (forward, bound, count) =>
+            this.db
+              .select({ id: m.id })
+              .from(m)
+              .where(bound === undefined ? undefined : forward ? gt(m.seq, bound) : lt(m.seq, bound))
+              .orderBy(forward ? asc(m.seq) : desc(m.seq))
+              .limit(count + 1)
+              .all(),
+        )
+      : undefined;
     const config = this.requireConfig();
     return {
       group: config.group,
-      messages: this.messages(ids),
+      messages: pageEdges(this.messages(window?.rows.map((r) => r.id) ?? ids), window),
       round: { count: this.get<number>(STATE.count, 0), limit: this.limit(config) },
       roundLimitReached: this.get<boolean>(STATE.reached, false),
       working: this.db

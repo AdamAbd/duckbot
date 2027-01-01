@@ -203,7 +203,14 @@ const ActionFields = {
   problem: SurfaceProblem.optional().catch(undefined),
 };
 
+const historyFields = {
+  seq: z.number().int().optional(),
+  hasOlder: z.boolean().optional(),
+  hasNewer: z.boolean().optional(),
+};
+
 export const GroupMessage = z.object({
+  ...historyFields,
   id: Id,
   groupId: Id,
   author: SurfaceAuthor,
@@ -331,6 +338,7 @@ export function parseLabels(text: string): ThreadLabels {
 }
 
 export const ChannelPost = z.object({
+  ...historyFields,
   id: Id,
   channelId: Id,
   threadId: Id,
@@ -346,6 +354,7 @@ export type ChannelPost = z.infer<typeof ChannelPost>;
 
 /** One Thread in the Channel view: only the opening message and its Reply Summary. */
 export const ThreadSummary = z.object({
+  ...historyFields,
   id: Id,
   labels: ThreadLabels,
   opening: ChannelPost,

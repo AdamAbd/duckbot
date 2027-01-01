@@ -577,3 +577,26 @@ describe("a Model that the vendor stopped (#278)", () => {
     ]);
   });
 });
+
+it("pages 1,000 Channel openings and counts replies beyond the Thread page", async () => {
+  const { engine } = setup(undefined, [CODE]);
+  const id = engine.state().threads[0]!.id;
+  for (let i = 1; i < 1000; i++) await engine.postThread({ markdown: "Note " + i, wake: false });
+  for (let i = 1; i <= 103; i++) engine.saveReply(id, { markdown: "Reply " + i });
+  const latest = engine.state("latest").threads;
+  expect(latest).toHaveLength(50);
+  expect(latest[0]?.opening.markdown).toBe("Note 950");
+  expect(latest[0]?.hasOlder).toBe(true);
+  expect(engine.state("before:" + latest[0]?.seq).threads.at(-1)?.opening.markdown).toBe("Note 949");
+  const first = engine.state("around:" + id).threads[0]!;
+  expect(first.replies.replyCount).toBe(103);
+  expect(engine.state("around:" + first.opening.id).threads[0]?.id).toBe(id);
+  const replies = engine.thread(id, "latest").replies;
+  expect(replies).toHaveLength(50);
+  expect(replies[0]?.markdown).toBe("Reply 54");
+  expect(engine.thread(id, "before:" + replies[0]?.seq).replies.at(-1)?.markdown).toBe("Reply 53");
+  const all = engine.thread(id).replies;
+  expect(all).toHaveLength(103);
+  expect(engine.thread(id, "around:" + all[31]?.id).replies[25]?.markdown).toBe("Reply 32");
+  expect(engine.state().threads).toHaveLength(1000);
+});

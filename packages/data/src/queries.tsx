@@ -1,4 +1,11 @@
-import { useHistory, changeHistory, saveChatReactions } from "./history";
+import {
+  useSurfaceHistory,
+  patchSurfacePages,
+  surfaceHistoryKey,
+  useHistory,
+  changeHistory,
+  saveChatReactions,
+} from "./history";
 import { queryKeys } from "./query-keys";
 import { shouldRetryQuery } from "./query-client";
 import {
@@ -305,6 +312,7 @@ function showConversationRead(qc: QueryClient, { kind, id, read, summary }: Conv
 }
 
 function resetHistory(qc: QueryClient, key: QueryKey) {
+  if (key[0] === "groups" || key[0] === "channels") void qc.resetQueries({ queryKey: surfaceHistoryKey(key) });
   const [, bot, kind, thread] = key;
   if (kind === "messages" && typeof bot === "string" && typeof thread === "string")
     void qc.resetQueries({ queryKey: queryKeys.history(bot, thread) });
@@ -2753,12 +2761,24 @@ export function useGroups() {
   return useAuthQuery(groupsOptions(api));
 }
 
-export function useGroupState(group: string) {
+export function useGroupState(group: string, link?: string) {
   const api = useApiClient();
-  return useAuthQuery({
+  const query = useAuthQuery({
     ...groupOptions(api, group),
     enabled: !!group,
   });
+  const history = useSurfaceHistory(
+    queryKeys.groupState(group),
+    useAuthAllowed() && !!query.data,
+    query.data?.messages ?? [],
+    async (page) => {
+      const state = await api.groupPage(group, page);
+      const pos = chatPosition(state);
+      return pos === undefined ? state.messages : withChatPosition(state.messages, pos);
+    },
+    link,
+  );
+  return { ...query, history };
 }
 
 export function useCreateGroup() {
@@ -2836,20 +2856,44 @@ export function useChannels() {
   return useAuthQuery(channelsOptions(api));
 }
 
-export function useChannelState(channel: string) {
+export function useChannelState(channel: string, link?: string) {
   const api = useApiClient();
-  return useAuthQuery({
+  const query = useAuthQuery({
     ...channelOptions(api, channel),
     enabled: !!channel,
   });
+  const history = useSurfaceHistory(
+    queryKeys.channelState(channel),
+    useAuthAllowed() && !!query.data,
+    query.data?.threads ?? [],
+    async (page) => {
+      const state = await api.channelPage(channel, page);
+      const pos = chatPosition(state);
+      return pos === undefined ? state.threads : withChatPosition(state.threads, pos);
+    },
+    link,
+  );
+  return { ...query, history };
 }
 
-export function useThread(channel: string, thread: string | null) {
+export function useThread(channel: string, thread: string | null, link?: string) {
   const api = useApiClient();
-  return useAuthQuery({
+  const query = useAuthQuery({
     ...threadOptions(api, channel, thread ?? ""),
     enabled: !!channel && !!thread,
   });
+  const history = useSurfaceHistory(
+    queryKeys.thread(channel, thread ?? ""),
+    useAuthAllowed() && !!query.data,
+    query.data?.replies ?? [],
+    async (page) => {
+      const state = await api.getThread(channel, thread ?? "", page);
+      const pos = chatPosition(state);
+      return pos === undefined ? state.replies : withChatPosition(state.replies, pos);
+    },
+    link,
+  );
+  return { ...query, history };
 }
 
 export function useCreateChannel() {
@@ -2990,6 +3034,14 @@ export function saveSurfaceReactions(
     });
     if (qc.isFetching({ queryKey: key })) void qc.invalidateQueries({ queryKey: key });
   }
+  if (kind === "group") patchSurfacePages<GroupState["messages"][number]>(qc, queryKeys.groupState(address), change);
+  else {
+    patchSurfacePages<ChannelState["threads"][number]>(qc, queryKeys.channelState(address), (t) => ({
+      ...t,
+      opening: change(t.opening),
+    }));
+    patchSurfacePages<ThreadDetail["replies"][number]>(qc, queryKeys.threads(address), change);
+  }
   if (kind === "group")
     patch<GroupState>(queryKeys.groupState(address), (s) => ({ ...s, messages: s.messages.map(change) }));
   else {
@@ -3011,10 +3063,22 @@ function updateDirectory<T extends { id: string }>(qc: QueryClient, key: QueryKe
   });
 }
 
-function mergeRows<T extends { id: string }>(rows: T[], changes: T[]) {
-  const next = new Map(rows.map((row) => [row.id, row]));
-  for (const row of changes) next.set(row.id, row);
-  return [...next.values()];
+function mergeRows<
+  T extends { id: string; seq?: number | undefined; hasOlder?: boolean | undefined; hasNewer?: boolean | undefined },
+>(qc: QueryClient, key: QueryKey, rows: T[], changes: T[], position: number) {
+  const edits = new Map(changes.map((row) => [row.id, row]));
+  const patch = (old: T) => {
+    const row = edits.get(old.id);
+    return row ? { ...row, hasOlder: old.hasOlder, hasNewer: old.hasNewer } : old;
+  };
+  patchSurfacePages(qc, key, patch, position);
+  const next = rows.map(patch);
+  const first = rows[0]?.seq;
+  for (const row of changes) {
+    if (!rows.some((old) => old.id === row.id) && (first === undefined || row.seq === undefined || row.seq >= first))
+      next.push(row);
+  }
+  return next;
 }
 
 // A successful write can finish before its socket event. Only disconnected screens need a read.
@@ -3037,6 +3101,7 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
     const live = liveSurfaces.get(qc) ?? new Set<string>();
     liveSurfaces.set(qc, live);
     const refresh = () => {
+      resetHistory(qc, queryKey);
       void qc.invalidateQueries({ queryKey });
       void qc.invalidateQueries({ predicate: ({ queryKey: k }) => k[0] === "bots" && k[2] === "approvals" });
     };
@@ -3073,7 +3138,7 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
             updateDirectory(qc, queryKeys.groups, state.group);
             return {
               ...state,
-              messages: mergeRows(old.messages, state.messages),
+              messages: mergeRows(qc, queryKey, old.messages, state.messages, position),
             };
           });
           return;
@@ -3085,13 +3150,13 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
             updateDirectory(qc, queryKeys.channels, state.channel);
             return {
               ...state,
-              threads: mergeRows(old.threads, state.threads),
+              threads: mergeRows(qc, queryKeys.channelState(key), old.threads, state.threads, position),
             };
           });
           for (const q of qc.getQueryCache().findAll({ queryKey: queryKeys.threads(key) })) {
             const d = details.find((row) => row.thread.id === q.queryKey[3]);
             updatePositioned<ThreadDetail>(qc, q.queryKey, previous, position, (old) =>
-              d ? { ...d, replies: mergeRows(old.replies, d.replies) } : { ...old },
+              d ? { ...d, replies: mergeRows(qc, q.queryKey, old.replies, d.replies, position) } : { ...old },
             );
           }
           return;

@@ -32,6 +32,8 @@ export interface MessageListProps {
   waitingForDetails?: boolean;
   onStartReached?: (() => void) | undefined;
   onEndReached?: (() => void) | undefined;
+  /** Rows before the first message stay above prepended pages. */
+  headerCount?: number;
   items: MessageListItem[];
   /** Accessible name of the log, for example the Bot name. */
   label: string;

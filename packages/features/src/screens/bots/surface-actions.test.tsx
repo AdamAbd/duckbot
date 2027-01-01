@@ -91,11 +91,15 @@ const PICTURE: PictureView = {
 };
 
 interface Setup {
+  paged?: boolean;
   archived?: boolean;
   thread?: string;
   advancedMode?: boolean;
 }
-function setup(place: "group" | "channel", { archived = false, thread, advancedMode = false }: Setup = {}) {
+function setup(
+  place: "group" | "channel",
+  { archived = false, thread, advancedMode = false, paged = false }: Setup = {},
+) {
   const group = {
     id: "grp_1",
     name: "Launch team",
@@ -168,11 +172,14 @@ function setup(place: "group" | "channel", { archived = false, thread, advancedM
     listChannels: async () => [channel],
     groupState: async (): Promise<GroupState> => ({
       group,
-      messages: messages(),
+      messages: messages().map((m, i) => (paged ? { ...m, seq: i + 80, hasOlder: i === 0 } : m)),
       round: { count: 0, limit: 6 },
       roundLimitReached: false,
       working: [],
     }),
+    groupPage: vi.fn(async () => ({
+      messages: [message("gone", "Found the original", { seq: 10, hasOlder: true, hasNewer: true })],
+    })),
     channelState: async (): Promise<ChannelState> => ({ channel, threads: [threadView], working: [] }),
     getThread: async (): Promise<ThreadDetail> => ({
       thread: threadView,
@@ -395,4 +402,14 @@ it("Reply on an opening message of a Channel opens its Thread with the Quote", a
   expect(t.quote()).toBeUndefined();
   await t.key("New prices", "r");
   expect(t.quote()).toBe("You: New prices");
+});
+
+it("opens an older Group Quote and returns to the latest page", async () => {
+  const t = setup("group", { paged: true });
+  await t.actionsOf("And this?");
+  fireEvent.click(within(t.area()).getByRole("button", { name: /An old line/ }));
+  await t.actionsOf("Found the original");
+  expect(t.methods.groupPage).toHaveBeenCalledExactlyOnceWith("grp_1", "around:gone");
+  fireEvent.click(screen.getByRole("button", { name: "Return to latest" }));
+  await t.actionsOf("And this?");
 });
