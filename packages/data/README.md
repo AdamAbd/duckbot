@@ -8,6 +8,8 @@ Typed API contract and platform-neutral client for every Surface (web, Desktop, 
 | --- | --- |
 | `contract.ts` | `API` route map (method, path, body schema, response schema), `ApiErrorBody`, request and response schemas (`MeResponse`, `AppsResponse`, `CreateSecretRequestBody`, ...), `AUTH_PATHS`, `CHAT_SOCKET_PATH`, `DESKTOP_CALLBACK_URL`, `buildPath`, `RouteName`, `RouteBody`, `RouteResponse` |
 | `client.ts` | `createApiClient({ baseUrl, auth, fetch?, WebSocketImpl? })` with one method per route, `desktopSignInUrl`, `desktopExchange`, `ApiError`, `AuthStrategy` |
+| `query-client.ts` | All Surfaces use `createQueryClient`. The default freshness time is five seconds. |
+| `query-keys.ts`, `sidebar-options.ts`, `chat-options.ts` | Shared keys and query definitions for the Sidebar and Bot chat |
 | `queries.tsx` | `ApiClientProvider`, `useApiClient`, `queryKeys`, TanStack Query hooks (see [Hooks](#hooks)) |
 | `ws.ts` | WebSocket frames: `RunFrame`, `AbortFrame`, `SyncFrame`, `syncFrame`, `retryForwardedProps`, `editForwardedProps`, `DUCKBOT_EVENTS`, value schemas, `DuckbotEvent`, `parseDuckbotEvent`, `customFrame`, `classifyClientFrame` |
 | `live.ts` | Live turn state from WS events: `LiveState`, `reduceLive`, `activeTurn`, `createLiveStore` |
