@@ -191,7 +191,11 @@ export function SkillEditor({
             >
               Save
             </Button>
-          ) : null}
+          ) : (
+            <Button type="button" variant="outline" size="sm" onClick={close} disabled={change.isPending}>
+              Not now
+            </Button>
+          )}
           {!live ? (
             <Button type="submit" name="publish" size="sm" disabled={blocked || change.isPending}>
               {action}

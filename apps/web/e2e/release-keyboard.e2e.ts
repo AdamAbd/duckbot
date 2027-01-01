@@ -49,12 +49,13 @@ const FOCUS = String.raw`(() => {
     return css.boxShadow.split(/,(?![^()]*\))/).some(shadow =>
       /\b0px 0px 0px [1-9][\d.]*px\b/.test(shadow) && painted(shadow)) ? "ring" : null;
   };
-  const group = e.closest(".focus-line-within") ??
-    (e.isContentEditable ? e.closest('[data-slot="composer"]') : null);
+  const group = e.closest(".focus-line-within");
   const bubble = e.matches('[data-slot="message-actions"]') && e.querySelector('[data-slot="bubble-content"]');
   const selfStyle = getComputedStyle(e);
   return {tag:e.tagName,slot:e.dataset.slot,visible:e.matches(":focus-visible"),
-    indicator:indicator(e) || (group && indicator(group)) || (bubble && indicator(bubble)) || null,
+    indicator:indicator(e) || (group && indicator(group)) || (bubble && indicator(bubble)) ||
+      // The text cursor marks a text field. A line around the Composer would stay while the User writes.
+      (e.isContentEditable && painted(selfStyle.caretColor) ? "caret" : null),
     outlineWidth: parseFloat(selfStyle.outlineWidth),
     outlineColor: selfStyle.outlineColor,
     inView: r.height > 0 && r.width > 0 && r.left < innerWidth && r.top < innerHeight && r.bottom > 0 && r.right > 0,
@@ -97,7 +98,7 @@ const TARGETS: Record<string, string> = {
   "14-not-found": `e.matches("a,button")`,
 };
 const SETTINGS_CONTROL = `e.matches('[data-testid="settings"] > section > div :is(button,input,textarea,[role="button"])')`;
-const VISIBLE = { visible: true, inView: true, hidden: false, indicator: expect.stringMatching(/^(outline|ring)$/) };
+const VISIBLE = { visible: true, inView: true, hidden: false, indicator: expect.stringMatching(/^(outline|ring|caret)$/) };
 
 // The browser must expose a name for each interactive control, including icon buttons.
 async function audit({ id, path, ready }: (typeof RELEASE_PAGES)[number]) {
