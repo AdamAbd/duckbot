@@ -297,7 +297,10 @@ export function SkillsPage({
   const repositoryTitle = useIsMobile() && !show && !!start.repository;
   const browse = !installed && !!catalog.data?.length;
   useHeaderAction(
-    !installed && !repositoryTitle && skills.data?.length
+    !installed &&
+      !repositoryTitle &&
+      !((PLATFORM as string) === "native" && show === "All topics") &&
+      skills.data?.length
       ? {
           label: `${skills.data.length} installed`,
           onAction: () => onShow("installed"),

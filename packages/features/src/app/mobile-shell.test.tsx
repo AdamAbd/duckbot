@@ -592,3 +592,34 @@ it("distinguishes Disconnect from the MCP server description", async () => {
   const disconnect = await screen.findByRole("button", { name: "Disconnect" });
   expect(disconnect.getAttribute("data-variant")).toBe("outline");
 });
+
+it("leaves the All topics header clear of the installed count", async () => {
+  openApp("/desk?settings=skills&show=All%20topics", {
+    listSkills: async () => [
+      {
+        slug: "report",
+        name: "Report",
+        repo: "acme/skills",
+        path: "report",
+        source: "github",
+        commitSha: "a".repeat(40),
+        files: [],
+        actionClasses: [],
+        installedAt: NOW,
+      },
+    ],
+    call: async () => [
+      {
+        id: "one",
+        slug: "review",
+        name: "Review",
+        publisher: "acme",
+        topic: "Writing",
+        description: "Read a draft.",
+        installs: 10,
+      },
+    ],
+  });
+  await screen.findByText("Databases");
+  expect(screen.queryByRole("button", { name: "1 installed" })).toBeNull();
+});
