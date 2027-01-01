@@ -51,16 +51,22 @@ it("keeps plain Task choices at the right edge and exposes them to the keyboard"
           ["Status", "To do", "0px", 0],
         ]);
       }
-      for (const label of ["Bot", "Status"]) {
+      for (const [label, choice] of [
+        ["Bot", "Research Bot"],
+        ["Status", "Blocked"],
+      ] as const) {
         const control = `document.querySelector('[role=dialog] [aria-label="${label}"]')`;
-        const before = b.js(`${control}.innerText`);
         b.js(`${control}.focus() || true`);
         b.press("Enter");
         b.waitFor(`${control}.getAttribute('aria-expanded')==='true'`);
-        b.press("ArrowDown");
+        const options = "[...document.querySelectorAll('[data-open] [role=option]')]";
+        b.waitFor(`${options}.some(e=>e.innerText.trim()==="${choice}")`);
+        const index = b.js<number>(`${options}.findIndex(e=>e.innerText.trim()==="${choice}")`);
+        b.press("Home");
+        for (let step = 0; step < index; step++) b.press("ArrowDown");
         b.press("Enter");
         b.waitFor(`${control}.getAttribute('aria-expanded')!=='true' && document.activeElement===${control}`);
-        expect(b.js(`${control}.innerText`)).not.toBe(before);
+        expect(b.js(`${control}.innerText`)).toBe(choice);
         expect(b.js(`${control}.matches(':focus-visible')`)).toBe(true);
       }
     }
