@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("react-native", () => import("../test/rn-mock.native"));
+vi.mock("react-native-svg", () => import("../test/native-mocks").then((m) => m.svg));
 vi.mock("uniwind", () => import("../test/native-mocks").then((m) => m.uniwind));
 vi.mock("lucide-react-native", () => import("../test/native-mocks").then((m) => m.lucide));
 vi.mock("react-native-safe-area-context", () => import("../test/native-mocks").then((m) => m.safeArea));

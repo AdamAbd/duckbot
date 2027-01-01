@@ -12,24 +12,24 @@ export function mentionIcon(logo: AppLogoName) {
   slot.setAttribute("aria-hidden", "true");
   slot.style.cssText =
     "display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:4px;background:white;border-radius:3px;overflow:hidden";
-  const image = document.createElement("img");
-  image.alt = "";
-  image.draggable = false;
-  image.style.cssText = "display:block;width:100%;height:100%";
-  const fallback = () => {
-    slot.replaceChildren();
-    slot.style.cssText += ";color:black;text-align:center;font:12px/14px sans-serif";
-    slot.dataset.letter = logoLetter(logo);
+  slot.style.cssText += ";color:black;text-align:center;font:12px/14px sans-serif;background-size:contain";
+  slot.dataset.letter = logoLetter(logo);
+  // Keep replaced elements out of the editable text. Android can copy their object characters on Undo.
+  const image = new Image();
+  image.onload = () => {
+    slot.style.backgroundImage = `url("${image.src}")`;
+    delete slot.dataset.letter;
   };
-  image.onerror = fallback;
-  slot.append(image);
   const svg = figmaLogo(logo);
   if (svg) image.src = svg;
   else
-    void loadLogo(logo).then((src) => {
-      if (src) image.src = src;
-      else fallback();
-    }, fallback);
+    void loadLogo(logo)
+      .then((src) => {
+        if (src) image.src = src;
+      })
+      .catch(() => {
+        // The initial stays in the slot when the local chunk is unavailable.
+      });
   return slot;
 }
 
