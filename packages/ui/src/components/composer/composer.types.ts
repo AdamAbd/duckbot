@@ -111,5 +111,6 @@ export interface ComposerProps {
   viewport?: Viewport;
   autoFocus?: boolean;
   disabled?: boolean;
+  sendDisabled?: boolean;
   className?: string;
 }

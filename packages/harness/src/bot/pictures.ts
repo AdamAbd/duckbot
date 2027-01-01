@@ -150,7 +150,7 @@ export class Pictures {
       .map((row) => this.view(row));
   }
 
-  private view(row: Row): PictureView {
+  view(row: Row): PictureView {
     return {
       id: row.id,
       state: row.state,

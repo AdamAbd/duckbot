@@ -290,14 +290,11 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
 
   return {
     status,
-    load:
-      messages.data && turns.data
-        ? "ready"
-        : surfaceLoad(messages) === "failed" || surfaceLoad(turns) === "failed"
-          ? "failed"
-          : "loading",
-    /** The messages on the screen can be old. */
-    refreshFailed: Boolean(messages.error ?? turns.error),
+    load: messages.data ? "ready" : surfaceLoad(messages) === "loading" ? "loading" : "failed",
+    turnsReady: turns.data !== undefined,
+    turnsFailed: Boolean(turns.error) || turns.fetchStatus === "paused",
+    retryTurns: () => void turns.refetch(),
+    refreshFailed: Boolean(messages.error),
     refetchAll,
     input: {
       messages: messages.data ?? [],

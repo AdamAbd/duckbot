@@ -100,6 +100,7 @@ export function Composer({
   viewport = "desktop",
   autoFocus = false,
   disabled = false,
+  sendDisabled = false,
   className,
 }: ComposerProps) {
   const [picker, setPicker] = useState<PickerState | null>(null);
@@ -286,7 +287,7 @@ export function Composer({
 
   const failed = attachments.some((a) => a.state === "error");
   const uploading = attachments.some((a) => a.state === "uploading" || a.state === "waiting");
-  const canSend = !disabled && !failed && !locked && (!empty || attachments.length > 0);
+  const canSend = !sendDisabled && !disabled && !failed && !locked && (!empty || attachments.length > 0);
   live.current.submit = () => {
     if (locked) return true;
     if (!editor || !canSend) return false;

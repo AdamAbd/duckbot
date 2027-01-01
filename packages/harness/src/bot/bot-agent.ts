@@ -3144,16 +3144,23 @@ export class BotAgent extends Agent<HarnessEnv> {
       .run();
   }
 
-  private toTurnState(row: typeof schema.turns.$inferSelect, withSteps = true): TurnState {
-    const steps = withSteps
-      ? this.db
-          .select()
-          .from(schema.workSteps)
-          .where(eq(schema.workSteps.runId, row.runId))
-          .orderBy(asc(schema.workSteps.seq))
-          .all()
-          .map((s) => this.toStep(s))
-      : [];
+  private toTurnState(
+    row: typeof schema.turns.$inferSelect,
+    withSteps = true,
+    details?: { steps: WorkStep[]; pictures: PictureView[] },
+  ): TurnState {
+    const steps =
+      details?.steps ??
+      (withSteps
+        ? this.db
+            .select()
+            .from(schema.workSteps)
+            .where(eq(schema.workSteps.runId, row.runId))
+            .orderBy(asc(schema.workSteps.seq))
+            .all()
+            .map((s) => this.toStep(s))
+        : []);
+    const pictures = details?.pictures ?? this.pictures().views(row.runId);
     return {
       runId: row.runId,
       threadId: row.threadId,
@@ -3168,13 +3175,8 @@ export class BotAgent extends Agent<HarnessEnv> {
       steps,
       actor: (row.actor as TurnState["actor"] | null) ?? null,
       problem: (row.problem as TurnProblem | null) ?? null,
-      ...this.picturesOf(row.runId),
+      ...(pictures.length ? { pictures } : {}),
     };
-  }
-
-  private picturesOf(runId: string): { pictures?: PictureView[] } {
-    const pictures = this.pictures().views(runId);
-    return pictures.length > 0 ? { pictures } : {};
   }
 
   private toStep(s: typeof schema.workSteps.$inferSelect): WorkStep {
@@ -3476,15 +3478,44 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   /** Worked Traces of a thread, newest last (one per turn). */
   async listTurns(threadId: string = DEFAULT_THREAD_ID, limit = 50): Promise<TurnState[]> {
-    return this.db
+    const { turns, workSteps, pictures } = schema;
+    const recent = this.db
       .select()
-      .from(schema.turns)
-      .where(eq(schema.turns.threadId, threadId))
-      .orderBy(desc(schema.turns.startedAt))
+      .from(turns)
+      .where(eq(turns.threadId, threadId))
+      .orderBy(desc(turns.startedAt), desc(turns.runId))
       .limit(Math.min(Math.max(limit, 1), 200))
-      .all()
-      .reverse()
-      .map((t) => this.toTurnState(t));
+      .as("recent");
+    const rows = this.db.select().from(recent).all().reverse();
+    if (!rows.length) return [];
+    // A subquery also works above the SQLite binding limit.
+    const ids = this.db.select({ runId: recent.runId }).from(recent);
+    const steps = new Map<string, WorkStep[]>();
+    for (const step of this.db
+      .select()
+      .from(workSteps)
+      .where(inArray(workSteps.runId, ids))
+      .orderBy(asc(workSteps.seq))
+      .all()) {
+      const list = steps.get(step.runId) ?? [];
+      list.push(this.toStep(step));
+      steps.set(step.runId, list);
+    }
+    const images = new Map<string, PictureView[]>();
+    const store = this.pictures();
+    for (const picture of this.db
+      .select()
+      .from(pictures)
+      .where(inArray(pictures.runId, ids))
+      .orderBy(asc(pictures.position))
+      .all()) {
+      const list = images.get(picture.runId) ?? [];
+      list.push(store.view(picture));
+      images.set(picture.runId, list);
+    }
+    return rows.map((row) =>
+      this.toTurnState(row, false, { steps: steps.get(row.runId) ?? [], pictures: images.get(row.runId) ?? [] }),
+    );
   }
 
   /** Worked Traces of one Run and its continuations after Approvals, the oldest first (`Show steps`). */

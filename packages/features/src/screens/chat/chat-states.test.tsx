@@ -186,6 +186,35 @@ async function openChat(over: Partial<Server> = {}, connect = true, http?: Retur
     enter: () => act(async () => void fireEvent.keyDown(editor(), { key: "Enter" })),
   };
 }
+it("reads messages while turns load and retries only the failed turns", async () => {
+  const calls: string[] = [];
+  let fail!: () => void;
+  const delayed = new Promise<Response>((resolve) => {
+    fail = () => resolve(new Response(null, { status: 503 }));
+  });
+  const api = createApiClient({
+    baseUrl: "https://test",
+    auth: { kind: "cookie" },
+    fetch: async (input) => {
+      const messages = (input instanceof Request ? input.url : input.toString()).includes("/messages");
+      calls.push(messages ? "messages" : "turns");
+      if (messages) return Response.json([{ ...ASK, threadId: "main" }]);
+      return calls.filter((c) => c === "turns").length === 1 ? delayed : Response.json([turn("r1", "working")]);
+    },
+  });
+  const chat = await openChat({}, true, api);
+  chat.type("Another question");
+  await chat.enter();
+  expect(chat.draft()).toBe("Another question");
+  expect(sentRuns()).toHaveLength(0);
+  fail();
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getByText("Read my inbox.")).toBeTruthy();
+  fireEvent.click(retry);
+  await screen.findByRole("button", { name: /^Stop/ });
+  expect(calls.sort()).toEqual(["messages", "turns", "turns"]);
+});
+
 it.each([1, 2, undefined])("checks the Bot position %s against both HTTP answers", async (position) => {
   let revision = 1;
   const calls: string[] = [];
