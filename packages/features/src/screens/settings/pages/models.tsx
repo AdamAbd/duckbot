@@ -1,4 +1,4 @@
-import { useModelCatalog, useModelSlots, useSetModelSlots, useVendors } from "@duckbot/data";
+import { usePlatform, useModelCatalog, useModelSlots, useSetModelSlots, useVendors } from "@duckbot/data";
 import {
   type AdvancedSlot,
   type CodingAgent,
@@ -9,7 +9,7 @@ import {
   type VendorEntry,
 } from "@duckbot/domain";
 import { Box, Button, Icon, InlineEmpty, SectionHeader, Text, useIsMobile } from "@duckbot/ui";
-import { Plus } from "lucide-react";
+import { Globe, Plus } from "lucide-react";
 import { AdvancedModels } from "../advanced-models";
 import { VENDOR_LOGOS, modelLabel, providerProblem, visibleModels } from "../catalog";
 import { Logo, NotReady, SearchField, errorMessage } from "../parts";
@@ -19,14 +19,17 @@ import { CodingAgents } from "./coding-agents";
 import { ProviderRow, Rows } from "./model-rows";
 
 /** `10 models on` */
-function modelsOn(v: VendorEntry, catalog: ModelCatalog): string {
+function modelsOn(v: VendorEntry, catalog: ModelCatalog, web: boolean): string {
   const on = visibleModels(v, catalog).filter((m) => m.enabled).length;
-  return on ? `${on} ${on === 1 ? "model" : "models"} on` : "No models on";
+  const label = on ? `${on} ${on === 1 ? "model" : "models"} on` : "No models on";
+  return web && v.provider ? label + " · Custom" : label;
 }
 
-const VendorLogo = ({ vendor }: { vendor: VendorEntry }) => (
-  <Logo app={VENDOR_LOGOS[vendor.vendor] ?? null} name={vendor.label} size={20} />
-);
+function VendorLogo({ vendor }: { vendor: VendorEntry }) {
+  const web = usePlatform().kind === "web";
+  if (web && vendor.provider) return <Icon as={Globe} className="size-5" />;
+  return <Logo app={VENDOR_LOGOS[vendor.vendor] ?? null} name={vendor.label} size={20} />;
+}
 
 /** The search of a phone. It finds providers and Models, and it changes no Model Slot. */
 function Results({
@@ -40,11 +43,12 @@ function Results({
   onOpenProvider: (vendor: string) => void;
   onClear: () => void;
 }) {
+  const web = usePlatform().kind === "web";
   const catalog = useModelCatalog();
   const query = q.trim().toLowerCase();
   const hit = (text: string) => text.toLowerCase().includes(query);
   const found = vendors.flatMap((v) => [
-    ...(hit(v.label) ? [{ v, title: v.label, description: modelsOn(v, catalog) }] : []),
+    ...(hit(v.label) ? [{ v, title: v.label, description: modelsOn(v, catalog, web) }] : []),
     ...visibleModels(v, catalog)
       .filter((m) => hit(`${m.id} ${modelLabel(m.id)}`))
       .map((m) => ({ v, title: modelLabel(m.id), description: `${v.label} · ${m.enabled ? "On" : "Off"}`, id: m.id })),
@@ -124,6 +128,7 @@ export function ModelsPage({
   const slotsQuery = useModelSlots();
   const vendorsQuery = useVendors();
   const setSlots = useSetModelSlots();
+  const web = usePlatform().kind === "web";
   const catalog = useModelCatalog();
 
   if (!slotsQuery.data || !vendorsQuery.data) return <NotReady queries={[slotsQuery, vendorsQuery]} rows={5} />;
@@ -196,7 +201,7 @@ export function ModelsPage({
                         {problem.label}
                       </Text>
                     ) : (
-                      modelsOn(v, catalog)
+                      modelsOn(v, catalog, web)
                     )
                   }
                   broken={Boolean(problem)}

@@ -51,6 +51,7 @@ it("opens Your Bots first and searches by name", async () => {
   expect(await screen.findByText("Your Bots")).toBeTruthy();
   expect(await screen.findByText("Chief of Staff")).toBeTruthy();
   const search = screen.getByPlaceholderText("Search your Bots");
+  expect(search.closest('[data-slot="input-group"]')?.classList.contains("border-input")).toBe(true);
   fireEvent.change(search, { target: { value: " WRIT " } });
   expect(screen.queryByText("Chief of Staff")).toBeNull();
   expect(screen.getByText("Writer")).toBeTruthy();
@@ -71,6 +72,14 @@ it("opens a Bot by its address and shows its own Skills and Routines", async () 
   expect(listRoutines).toHaveBeenCalledWith({ bot: "writer" });
   fireEvent.click(await screen.findByRole("button", { name: "Open chat" }));
   expect(href.current).toBe("/chat/writer");
+});
+
+it("keeps empty Skills and Routines available without zero counters", async () => {
+  open("/desk?settings=bots&bot=writer", { listSkills: async () => [] });
+  await screen.findByText("Share this Bot");
+  expect(screen.queryByRole("button", { name: "Skills 0" })).toBeNull();
+  expect(screen.getAllByRole("button", { name: "Skills" })).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Routines" })).toBeTruthy();
 });
 
 it("preserves a Tasks filter when the User opens a different Bot in Settings", async () => {
@@ -107,7 +116,7 @@ it("offers the Bot Panel deletion dialog only for a specialist", async () => {
 it.each([
   ["Models openai", "/chat/writer?panel=profile&view=models"],
   ["Skills 1", "/chat/writer?panel=profile&view=skills"],
-  ["Routines 0", "/routines?bot=writer"],
+  ["Routines", "/routines?bot=writer"],
 ])("opens %s for the selected Bot", async (label, path) => {
   const href = open("/desk?settings=bots&bot=writer");
   fireEvent.click(await screen.findByRole("button", { name: label }));
@@ -145,10 +154,11 @@ it("Cancel while checking does not create a link", async () => {
   fireEvent.click(await screen.findByText("Share this Bot"));
   expect(await screen.findByText("People with the link can see your display name.")).toBeTruthy();
   fireEvent.click(await screen.findByText("Create link"));
-  await screen.findByText("Checking…");
+  const checking = await screen.findByRole("button", { name: "Checking…" });
+  expect(checking.getAttribute("aria-busy")).toBe("true");
   fireEvent.click(screen.getByText("Cancel"));
   finish();
-  await waitFor(() => expect(screen.queryByText("Checking…")).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Checking…" })).toBeNull());
   expect(changeShare).toHaveBeenCalledTimes(1);
   expect(changeShare).toHaveBeenCalledWith("writer", { action: "check" });
 });
@@ -331,6 +341,8 @@ it("publishes the checked version without removals after Share anyway", async ()
   open("/desk?settings=bots&bot=writer", { changeShare });
   fireEvent.click(await screen.findByText("Share this Bot"));
   fireEvent.click(await screen.findByText("Create link"));
+  expect(await screen.findByText("Email address")).toBeTruthy();
+  expect(screen.getByText("In instructions")).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "Share anyway" }));
   expect(changeShare).toHaveBeenLastCalledWith("writer", { action: "publish", revision, remove: [] });
 });

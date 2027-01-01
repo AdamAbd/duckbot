@@ -166,7 +166,7 @@ it("opens the cloud Computer from its name and keeps Desktop Runs separate", asy
   expect(await screen.findByText("Linux · Instabox")).toBeTruthy();
   expect(href.current).toContain("computer=cmp_1");
   expect(screen.getByText("No active Runs")).toBeTruthy();
-  expect(screen.getByText("Created")).toBeTruthy();
+  expect(screen.getByText("Added")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Pause" })).toBeTruthy();
   const edit = screen.getByRole("button", { name: "Name and color" });
   expect(edit.querySelector("img")?.src).toBe(logo);
@@ -180,7 +180,7 @@ it("returns from an unknown address to Computers and opens an offline Desktop", 
   expect(await screen.findByText(/Last seen .*09:00/)).toBeTruthy();
   expect(href.current).toContain("desktop=dsk_1");
   expect(screen.getByText("Update Desktop for remote access.")).toBeTruthy();
-  expect(screen.getByText("Paired")).toBeTruthy();
+  expect(screen.getByText("Added")).toBeTruthy();
   expect(screen.getByText("Linux")).toBeTruthy();
 });
 
@@ -331,6 +331,9 @@ it("uses the machine name as the only visible heading on narrow details", async 
     open("&desktop=dsk_1");
     expect(await screen.findByRole("heading", { name: "Office" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Computers" })).toBeNull();
+    const output = await screen.findByRole("button", { name: "See output" });
+    expect(output.querySelector("svg")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
   } finally {
     window.matchMedia = wide;
   }

@@ -25,9 +25,10 @@ export function ComputerIcon({
   compact?: boolean;
   instabox?: boolean;
 }) {
+  const size = large ? (compact ? "size-14" : "size-[60px]") : compact ? "size-9" : "size-10";
   return (
     <Box
-      className={`relative flex shrink-0 items-center justify-center rounded-full ${large ? "size-[60px]" : compact ? "size-9" : "size-10"} ${color ? "" : "bg-muted"}`}
+      className={`relative flex shrink-0 items-center justify-center rounded-full ${size} ${color ? "" : "bg-muted"}`}
     >
       {color ? <Box className={`absolute inset-0 rounded-full opacity-15 ${COMPUTER_COLOR[color]}`} /> : null}
       {instabox ? (

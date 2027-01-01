@@ -1,4 +1,4 @@
-import { useComputerAction, useRefreshAgentAssignments, useStopCodingRun } from "@duckbot/data";
+import { usePlatform, useComputerAction, useRefreshAgentAssignments, useStopCodingRun } from "@duckbot/data";
 import { type Bot, type CodingAgent, type CodingRun, type ComputerView, type DesktopView } from "@duckbot/domain";
 import { ActionDialog, Box, Button, DuckAvatar, Icon, ListSection, Switch, Text } from "@duckbot/ui";
 import { ChevronRight, Download, KeyRound, MessageSquare, Plus, SlidersHorizontal } from "lucide-react";
@@ -59,6 +59,7 @@ interface Props {
 }
 
 export function AgentSwitches({ machine, source, ready, assignments, onModels }: Props) {
+  const web = usePlatform().kind === "web";
   const action = useComputerAction();
   const refreshAssignments = useRefreshAgentAssignments();
   const nav = useOverlayNavigation();
@@ -135,7 +136,7 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
           available.length || missing.length ? (
             <Button
               variant="outline"
-              size="icon-sm"
+              size={web ? "icon" : "icon-sm"}
               className="rounded-full"
               aria-label="Add a coding agent"
               onClick={() => {
@@ -294,7 +295,9 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
           description={dialog.step === "off" ? "New Runs can’t use it on " + machine.name + "." : "On " + machine.name}
           media={
             dialog.step === "off" ? undefined : (
-              <Box className="flex size-10 items-center justify-center rounded-full border border-border bg-raised shadow-solid-raised">
+              <Box
+                className={`flex ${web ? "size-11" : "size-10"} items-center justify-center rounded-full border border-border bg-raised shadow-solid-raised`}
+              >
                 <Logo app={AGENT_LOGOS[selected.agent]} name={name} size={24} />
               </Box>
             )
@@ -374,7 +377,9 @@ export function AgentSwitches({ machine, source, ready, assignments, onModels }:
             <Button
               variant="ghost"
               size="action"
-              className="w-full rounded-full bg-muted text-destructive"
+              className={
+                web ? "w-full rounded-full bg-track text-destructive" : "w-full rounded-full bg-muted text-destructive"
+              }
               disabled={!!active.length || !ready || action.isPending || checking}
               loading={checking}
               loadingLabel="Checking…"
