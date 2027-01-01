@@ -39,6 +39,7 @@ function setup(options: {
   tz: string;
   start: string;
   settings?: Record<string, unknown>;
+  heartbeatReady?: () => Promise<boolean>;
   connectedApps?: () => Promise<string[]>;
   fetch?: typeof fetch;
   resolveExecution?: () => Promise<"desktop" | "computer" | null>;
@@ -56,8 +57,10 @@ function setup(options: {
   let seq = 0;
   const memory = new MemoryStore({ db, botId: "bot_1", index: new SqliteMemoryIndex(db), clock });
   const countRun = vi.fn();
+  const plan = vi.fn((input: Parameters<typeof dreamPrompt>[0]) => parseDreamPlan(echoDreamPlan(dreamPrompt(input))));
   const engine = new Proactivity({
     countRun,
+    heartbeatReady: options.heartbeatReady ?? (async () => true),
     db,
     botId: "bot_1",
     botName: () => "Chief of Staff",
@@ -89,7 +92,7 @@ function setup(options: {
     ...(options.postToChannel
       ? { postToChannel: options.postToChannel, resolveChannel: async (slug: string) => slug }
       : {}),
-    dreamPlanner: async () => async (input) => parseDreamPlan(echoDreamPlan(dreamPrompt(input))),
+    dreamPlanner: async () => async (input) => plan(input),
     isAccountOn: options.isAccountOn ?? (async () => true),
     ...(options.accountsOfOldTriggers ? { accountsOfOldTriggers: options.accountsOfOldTriggers } : {}),
     ...(options.connectedApps ? { connectedApps: options.connectedApps } : {}),
@@ -123,6 +126,7 @@ function setup(options: {
     clock,
     db,
     engine,
+    plan,
     countRun,
     memory,
     alarms,
@@ -419,7 +423,42 @@ describe("Heartbeat", () => {
   });
 });
 
+it("keeps six alarms but starts no Run without a key, then uses the next alarm", async () => {
+  let ready = false;
+  const t = setup({
+    tz: "UTC",
+    start: "2026-12-10T08:00:00Z",
+    settings: { heartbeat: { quietHours: { enabled: false, start: "22:00", end: "07:00" } } },
+    heartbeatReady: async () => ready,
+  });
+  await t.engine.ensureSchedules();
+  await t.advanceTo("2026-12-11T08:00:00Z");
+  expect(t.fired.filter((a) => a.callback === "heartbeat")).toHaveLength(6);
+  expect(t.engine.runs()).toHaveLength(0);
+  expect(t.desk.size).toBe(0);
+  ready = true;
+  await t.advanceTo("2026-12-11T12:00:00Z");
+  expect(t.turns).toHaveLength(1);
+});
+
 describe("Dreaming", () => {
+  it.each(["heartbeat", "routine"] as const)(
+    "ignores silent and failed Heartbeats until a useful %s result",
+    async (origin) => {
+      const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z" });
+      for (const status of ["done", "failed"] as const) {
+        const { runId } = await t.engine.startRun({ origin: "heartbeat", prompt: "Check" });
+        await t.engine.onRunEnded({ runId, status, reply: "NOTHING_TO_REPORT", threadId: "main" });
+      }
+      await t.engine.dream();
+      expect(t.plan).toHaveBeenCalledTimes(0);
+      const { runId } = await t.engine.startRun({ origin, prompt: "Check" });
+      await t.engine.onRunEnded({ runId, status: "done", reply: "Meeting at noon", threadId: "main" });
+      await t.engine.dream();
+      await t.engine.dream();
+      expect(t.plan).toHaveBeenCalledTimes(1);
+    },
+  );
   it("runs at 03:00 local, updates Long-term Memory from the day, and every change is undoable", async () => {
     const tz = "Europe/Berlin";
     const t = setup({ tz, start: "2026-12-10T12:00:00Z", settings: { heartbeat: { enabled: false } } });
@@ -769,6 +808,27 @@ describe("Canary Secret with Memory", () => {
   });
 });
 
+it("removes old alarms on restart and keeps one per enabled function", async () => {
+  const t = setup({ tz: "UTC", start: "2026-12-10T08:00:00Z" });
+  await t.engine.ensureSchedules();
+  const callbacks = () => [...t.alarms.values()].map((a) => a.callback).sort();
+  expect(callbacks()).toEqual(["dream", "heartbeat"]);
+  t.setSettings({ paused: true });
+  await t.engine.ensureSchedules();
+  expect(callbacks()).toEqual([]);
+  for (const paused of [false, false, true, true, false]) {
+    t.setSettings({ paused });
+    await t.engine.onSettingsChanged();
+    expect(callbacks()).toEqual(paused ? [] : ["dream", "heartbeat"]);
+  }
+  t.setSettings({ heartbeat: { enabled: false } });
+  await t.engine.onSettingsChanged();
+  expect(callbacks()).toEqual(["dream"]);
+  t.setSettings({ heartbeat: { enabled: true }, dreaming: { enabled: false } });
+  await t.engine.onSettingsChanged();
+  expect(callbacks()).toEqual(["heartbeat"]);
+});
+
 describe("Pause this Bot (#82)", () => {
   const event = { app: "gmail", account: "acc_1", event: "NEW", data: {}, eventId: "e1" } as never;
 
@@ -777,7 +837,7 @@ describe("Pause this Bot (#82)", () => {
     const routine = await t.engine.createRoutine({ title: "Brief", prompt: "Brief", schedule: "0 9 * * *" } as never);
     await t.engine.scheduleHeartbeat();
     await t.advanceTo("2026-12-11T08:00:00Z");
-    expect(t.fired.map((f) => f.callback)).toEqual(expect.arrayContaining(["fireRoutine", "heartbeat"]));
+    expect(t.fired.map((f) => f.callback)).toEqual(["fireRoutine"]);
     expect(await t.engine.runRoutineNow(routine.id)).toEqual({ runId: "", status: "paused" });
     expect(await t.engine.onTriggerEvent(event)).toEqual([]);
     expect(await t.engine.dream({ reschedule: false })).toBe("off");

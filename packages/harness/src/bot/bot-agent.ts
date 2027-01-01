@@ -586,6 +586,19 @@ export class BotAgent extends Agent<HarnessEnv> {
       postToChannel: async (channelId, markdown) => {
         await (await this.channelStub(channelId)).postThread({ markdown, botId: this.ids.botId, wake: true });
       },
+      heartbeatReady: async () => {
+        const hub = await this.hub();
+        const slots = await hub.getModelSlots();
+        const settings = this.settings();
+        const brain = resolveBrain(slots, settings.brain);
+        const agent = interactiveBrain(slots, settings.brain).agent;
+        for (const slot of [brain.background, brain.backup, agent ? brain.main : null]) {
+          if (!slot) continue;
+          if (echoModelEnabled(this.env) && slot.model.model === ECHO_MODEL_ID) return true;
+          if (await hub.hasModelKey(providerOf(slot.model))) return true;
+        }
+        return false;
+      },
       connectedApps: async () => {
         const hub = await this.hub();
         if (!(await hub.appsConfigured().catch(() => false))) return [];
@@ -3662,7 +3675,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         ? await this.agentAssignment.save(saveTarget)
         : save();
     if (input.runLimit) await this.updateRing();
-    if (input.heartbeat !== undefined || input.dreaming !== undefined) await this.proactivity().onSettingsChanged();
+    if (input.heartbeat !== undefined || input.dreaming !== undefined)
+      await this.proactivity().onSettingsChanged(input);
     return saved;
   }
 
@@ -4987,6 +5001,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     return rpc(async () => {
       // First the setting, so that nothing starts while the work stops.
       this.saveSettings({ ...this.settings(), paused });
+      await this.proactivity().onSettingsChanged();
       logEvent("info", "bot.paused", { botId: this.ids.botId, paused });
       return { unanswered: paused ? (await this.stopOwnWork()).unanswered : [] };
     });

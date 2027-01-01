@@ -501,7 +501,7 @@ Dreaming rules:
 - **No upfront Approval:** Every change appears in Memory Changelog with one-click undo. The User can inspect or export all Memory layers as JSON or Markdown. The User cannot edit a Long-term Memory entry directly. The User selects `Forget`, or tells the Bot the correction in chat.
 - **Never edit Profile silently:** Dreaming queues a **Profile Proposal** card in Desk for User confirmation. The proposals have their own store on the server ([ADR 0002](../adr/0002-agents-sdk-host-tanstack-ai-loop.md)). Approving a Profile Proposal writes Profile and adds a Memory Changelog entry with undo. Denying it blocks the same proposal for 30 days.
 - **Cost cap:** Maximum one Dreaming Run per day per Bot, using the User's selected **Background Model**.
-- **Skip empty days:** If today's Activity Log is empty, skip Dreaming.
+- **Skip empty days:** Dreaming ignores its own entries and silent or failed Heartbeats from the last 24 hours. Older entries expire from this check after one day.
 - **Archive:** Archive processed Activity Logs to R2 while keeping them searchable.
 - **Phase 2 expansion:** Cross-Bot Dreaming can produce a weekly team digest and propose recurring patterns as new Skills or Routines.
 
@@ -516,7 +516,11 @@ This improves on `twibbot/app`, which only kept append-only `memory_revisions` w
 | **Heartbeat** | Periodic Bot review of calendar, email, Tasks, and Desk to decide if action is needed | Every 4 hours; paused during quiet hours (22:00–07:00). The User can change quiet hours, or turn them off, in Bot Panel `Policy` -> `Runs`. These hours are separate from the quiet hours for notifications. The 4-hour interval is fixed. |
 | **Dreaming** | Daily Memory review | Once per day |
 
-Every trigger produces a **Run** counted against a daily per-Bot budget because the User pays BYOK Model usage. Each Bot has a daily Run limit (default 50) and a Coding Agent time limit (default 30 minutes). Limits use counts and time, never money. The User changes both in Bot Panel `Policy` -> `Runs`. A Heartbeat with nothing to report ends silently with no notification.
+A paused Bot has no Heartbeat or Dreaming alarm. Each switch controls only its own alarm.
+When the User resumes the Bot, each enabled function gets one new alarm from now.
+Without a BYOK Key for an available Model, Heartbeat keeps its alarm and creates no Run or Desk item.
+
+Each start produces a **Run** counted against a daily per-Bot budget because the User pays BYOK Model usage. Each Bot has a daily Run limit (default 50) and a Coding Agent time limit (default 30 minutes). Limits use counts and time, never money. The User changes both in Bot Panel `Policy` -> `Runs`. A Heartbeat with nothing to report ends silently with no notification.
 
 **Chat-only Routines and Week Agenda:** Users create, edit, and pause Routines in chat only (no "New routine" form button). Phase 1 includes a read-only week-strip Routine agenda (`/routines`) with date range and Bot filter. Each day is one card. The section `Paused` below the agenda lists paused Routines, and the User resumes them in chat. The Bot filter in the Top Bar applies to the agenda, `Paused`, and `Triggers`, and stays in the URL.
 

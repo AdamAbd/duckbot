@@ -108,6 +108,7 @@ export interface ProactivityPorts {
   /** M6: post a Routine result to a Channel as a new Thread by this Bot. */
   postToChannel?: (channelId: string, markdown: string) => Promise<void>;
   /** Connected and enabled App names for this Bot (used to build the Heartbeat prompt). */
+  heartbeatReady?: () => Promise<boolean>;
   connectedApps?: () => Promise<string[]>;
   /** Whether this Bot can use an App (toolkit slug) now: a new or resumed Trigger needs it. */
   appState?: (app: string) => Promise<"connected" | "off" | "not-connected">;
@@ -373,6 +374,9 @@ export class Proactivity {
           : `${kindWord} Run · sent to Desk`;
     this.p.memory.logActivity({
       kind: run.origin === "trigger" || isEmail ? "trigger" : run.origin === "heartbeat" ? "heartbeat" : "routine",
+      ...(run.origin === "heartbeat" && (silent || input.status !== "done")
+        ? { heartbeatOutcome: silent ? ("silent" as const) : ("failed" as const) }
+        : {}),
       summary: source,
       detail,
       timezone,
@@ -929,23 +933,48 @@ export class Proactivity {
 
   // -------------------------------------------------------------- Heartbeat
 
-  /** Place the next Heartbeat alarm (4 hours, moved out of quiet hours). */
-  async scheduleHeartbeat(last: Date | null = null): Promise<Date | null> {
-    const state = this.getState<{ id: string | null; at: number | null }>(STATE.heartbeat);
-    if (state?.id) await this.p.scheduler.cancel(state.id).catch(() => undefined);
-    const next = nextHeartbeat(this.p.settings().heartbeat, await this.p.timezone(), this.p.clock, last);
-    const id = next ? await this.p.scheduler.schedule(next, "heartbeat", {}) : null;
-    this.setState(STATE.heartbeat, { id, at: next ? next.getTime() : null });
-    return next;
+  private alarmQueue = Promise.resolve();
+
+  // Startup, a settings change and a fired alarm can overlap while the scheduler waits.
+  private reconcile(callback: "heartbeat" | "dream", replace = false): Promise<Date | null> {
+    const task = this.alarmQueue.then(async () => {
+      const key = STATE[callback];
+      const state = this.getState<{ id: string | null; at: number | null }>(key);
+      const settings = this.p.settings();
+      const enabled = !settings.paused && (callback === "heartbeat" ? settings.heartbeat : settings.dreaming).enabled;
+      if (state?.id) {
+        if (enabled && !replace && state.at && (await this.p.scheduler.exists(state.id))) return new Date(state.at);
+        await this.p.scheduler.cancel(state.id);
+      }
+      if (!enabled && !state?.id) return null;
+      const next = !enabled
+        ? null
+        : callback === "heartbeat"
+          ? nextHeartbeat(settings.heartbeat, await this.p.timezone(), this.p.clock)
+          : nextDreamingRun(await this.p.timezone(), this.now(), settings.dreaming.time);
+      const id = next ? await this.p.scheduler.schedule(next, callback, {}) : null;
+      this.setState(key, { ...this.getState<object>(key), id, at: next?.getTime() ?? null });
+      return next;
+    });
+    this.alarmQueue = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    return task;
+  }
+
+  scheduleHeartbeat() {
+    return this.reconcile("heartbeat", true);
   }
 
   /** `heartbeat` alarm. */
-  async heartbeat(): Promise<"started" | "quiet" | "off" | "run-limit"> {
+  async heartbeat(): Promise<"started" | "no-key" | "quiet" | "off" | "run-limit"> {
     const settings = this.p.settings();
     const timezone = await this.p.timezone();
-    await this.scheduleHeartbeat(this.now());
+    await this.scheduleHeartbeat();
     if (!settings.heartbeat.enabled || settings.paused) return "off";
     if (isInQuietHours(this.now(), timezone, settings.heartbeat.quietHours)) return "quiet";
+    if (this.p.heartbeatReady && !(await this.p.heartbeatReady())) return "no-key";
     const apps = this.p.connectedApps ? await this.p.connectedApps().catch(() => []) : [];
     const result = await this.startRun({ origin: "heartbeat", prompt: heartbeatPrompt(apps) });
     return result.status === "paused" ? "off" : result.status;
@@ -953,13 +982,8 @@ export class Proactivity {
 
   // --------------------------------------------------------------- Dreaming
 
-  async scheduleDream(): Promise<Date> {
-    const state = this.getState<{ id: string | null; at: number | null; lastDay?: string }>(STATE.dream);
-    if (state?.id) await this.p.scheduler.cancel(state.id).catch(() => undefined);
-    const next = nextDreamingRun(await this.p.timezone(), this.now(), this.p.settings().dreaming.time);
-    const id = await this.p.scheduler.schedule(next, "dream", {});
-    this.setState(STATE.dream, { ...state, id, at: next.getTime() });
-    return next;
+  scheduleDream() {
+    return this.reconcile("dream", true);
   }
 
   lastDreamAt(): string | null {
@@ -981,7 +1005,7 @@ export class Proactivity {
     const today = localDayKey(this.now(), timezone);
     const state = this.getState<Record<string, unknown>>(STATE.dream) ?? {};
     if (state.lastDay === today) return "already";
-    const empty = this.p.memory.activitySince(this.now().getTime() - 86_400_000).every((a) => a.kind === "dreaming");
+    const empty = this.p.memory.dreamingActivity(this.now().getTime() - 86_400_000).length === 0;
     if (empty) return "skipped-empty";
     const started = await this.startRun({ origin: "dreaming", prompt: "Dreaming" });
     if (started.status !== "started") return started.status === "paused" ? "off" : "run-limit";
@@ -1058,17 +1082,12 @@ export class Proactivity {
         logEvent("warn", "proactivity.schedule_failed", { botId: this.p.botId, routineId: id, ...errorFields(error) }),
       );
     }
-    const hb = this.getState<{ id: string | null; at: number | null }>(STATE.heartbeat);
-    const hbOk = hb?.id ? await this.p.scheduler.exists(hb.id) : false;
-    if (!hbOk) await this.scheduleHeartbeat();
-    const dr = this.getState<{ id: string | null }>(STATE.dream);
-    if (!(dr?.id && (await this.p.scheduler.exists(dr.id)))) await this.scheduleDream();
+    await this.onSettingsChanged({});
   }
 
-  /** Bot Panel changed Heartbeat or Dreaming settings. */
-  async onSettingsChanged(): Promise<void> {
-    await this.scheduleHeartbeat();
-    await this.scheduleDream();
+  async onSettingsChanged(changed: { heartbeat?: unknown; dreaming?: unknown } = {}): Promise<void> {
+    await this.reconcile("heartbeat", changed.heartbeat !== undefined);
+    await this.reconcile("dream", changed.dreaming !== undefined);
   }
 
   // --------------------------------------------------------------- Triggers
