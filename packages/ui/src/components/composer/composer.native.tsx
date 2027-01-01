@@ -161,15 +161,13 @@ export function Composer({
       inserted.current = false;
       return;
     }
-    if (inserted.current || (!useFallback && (!ready || !editor.current))) return;
+    if (inserted.current || !useFallback || sending) return;
     inserted.current = true;
-    if (useFallback) {
-      const next = text ? text + " " + addText : addText;
-      setText(next);
-      live.current.onChange?.(next);
-      onAdded?.();
-    } else editor.current?.appendText(addText);
-  }, [addText, onAdded, ready, useFallback, text]);
+    const next = text ? text + " " + addText : addText;
+    setText(next);
+    live.current.onChange?.(next);
+    onAdded?.();
+  }, [addText, onAdded, sending, useFallback, text]);
   const empty = useFallback ? text.trim() === "" : status.empty;
   const uploadsReady = attachments.every((a) => !a.state || a.state === "idle");
   const failed = attachments.some((a) => a.state === "error");
@@ -338,6 +336,7 @@ export function Composer({
                   uploadsReady={uploadsReady}
                   hasFiles={attachments.length > 0}
                   uploadFailed={failed}
+                  transcript={ready ? addText : undefined}
                   locked={locked || !!(dictation && dictation.state !== "line")}
                   hasSkills={skillItems.length > 0}
                   fileIds={fileIds}
