@@ -1,3 +1,4 @@
+import { DetailAction } from "./detail-action";
 import {
   useAddMcpServer,
   useApp,
@@ -306,30 +307,20 @@ export function McpAppDetailsPage({
   const ofServer = (id: string) => mine.find((s) => s.id === id)!;
   let action;
   if (server?.status === "connected" && hasConfirmedTool(server))
-    action = (
-      <Button size="sm" disabled={!bot} onClick={() => openChat()}>
-        Try in chat
-      </Button>
-    );
+    action = <DetailAction label="Try in chat" disabled={!bot} onAction={() => openChat()} />;
   else if (server?.status === "connected")
-    action = (
-      <Button size="sm" onClick={() => onReview(server.id)}>
-        Review tools
-      </Button>
-    );
+    action = <DetailAction label="Review tools" onAction={() => onReview(server.id)} />;
   else if (!server)
     action = (
-      <Button
-        size="sm"
+      <DetailAction
+        label="Connect"
         disabled={!details.data || (connect.isBusy && !connect.connecting)}
         loading={connect.connecting}
         loadingLabel="Connecting…"
-        aria-label={`Connect ${app.name}`}
+        accessibleName={`Connect ${app.name}`}
         // Beside an account through Composio, it is another account of the App.
-        onClick={() => sign({})}
-      >
-        Connect
-      </Button>
+        onAction={() => sign({})}
+      />
     );
   const accounts: McpAccounts = {
     problem: (id) => mcpServerProblem(ofServer(id)),

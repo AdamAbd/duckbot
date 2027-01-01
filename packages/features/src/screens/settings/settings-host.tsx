@@ -117,7 +117,8 @@ function OpenSettings({
   const place = useMemo(settingsParamNames, []);
   const providerDetail = platform !== "web" && tab.id === "models" && page.when?.["provider"];
   const largeTitle = platform === "web" && (tab.id === "account" || tab.id === "general");
-  const bottomAction = narrow && platform === "web" && action?.narrowBottom ? action : null;
+  const bottomAction =
+    (platform === "mobile" || (narrow && platform === "web")) && action?.narrowBottom ? action : null;
 
   return (
     <HeaderActionContext.Provider value={setAction}>
@@ -163,6 +164,7 @@ function OpenSettings({
             <Button
               size="action"
               className="w-full"
+              aria-label={bottomAction.accessibleName}
               disabled={bottomAction.disabled}
               loading={bottomAction.loading}
               loadingLabel={bottomAction.loadingLabel}

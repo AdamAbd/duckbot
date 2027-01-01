@@ -1,3 +1,4 @@
+import { DetailAction } from "./detail-action";
 import { useApp, useApps, usePlatform } from "@duckbot/data";
 import { allAppAccounts, appStateOfBot, isAppOnForBot, type AppConnection, type AppDetails } from "@duckbot/domain";
 import {
@@ -134,9 +135,7 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
         action={
           <Box className="flex flex-row items-center gap-2">
             {connected ? (
-              <Button size="sm" disabled={!bot} onClick={() => openChat()}>
-                Try in chat
-              </Button>
+              <DetailAction label="Try in chat" disabled={!bot} onAction={() => openChat()} />
             ) : connection ? null : (
               <ConnectButton
                 primary

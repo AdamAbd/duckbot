@@ -1,3 +1,4 @@
+import { DetailAction } from "./detail-action";
 import { skillDate } from "../../skill-date";
 import {
   ApiError,
@@ -574,9 +575,7 @@ export function SkillPage({
         action={
           skill.stopReason ? null : (
             <Box className="flex flex-row items-center gap-2">
-              <Button size="sm" disabled={!bot} onClick={() => openChat()}>
-                Try in chat
-              </Button>
+              <DetailAction label="Try in chat" disabled={!bot} onAction={() => openChat()} />
               <DropdownMenu>
                 <DropdownMenuTrigger
                   render={

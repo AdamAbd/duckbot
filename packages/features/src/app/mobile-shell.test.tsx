@@ -465,3 +465,40 @@ it("offers a retry without exposing the Android transport error in Usage", async
   expect(await screen.findByText("Check your connection. Then try again.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
+
+it("keeps Connect below the App information", async () => {
+  const app = { toolkit: "gmail", name: "Gmail", description: "Email", connected: false, category: "email" };
+  openApp("/desk?settings=apps&app=gmail", {
+    listApps: async () => ({ configured: false, catalog: [app], connections: [] }),
+    getApp: async () => ({ ...app, tools: null }),
+    getBotSettings: async () => ({ disabledApps: [] }),
+  });
+  const section = await screen.findByText("What it can do");
+  const button = await screen.findByRole("button", { name: "Connect Gmail" });
+  expect(section.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("keeps Try in chat below the installed Skill", async () => {
+  openApp("/desk?settings=skills&skill=report", {
+    listSkills: async () => [
+      {
+        id: "report",
+        slug: "report",
+        name: "Report",
+        description: "Write a report.",
+        source: "github",
+        repo: "acme/skills",
+        path: "report",
+        ref: null,
+        commitSha: "a".repeat(40),
+        files: [],
+        actionClasses: ["read"],
+        installedAt: NOW,
+      },
+    ],
+    getBotSettings: async () => ({ disabledSkills: [] }),
+  });
+  const section = await screen.findByText("What it can do");
+  const button = await screen.findByRole("button", { name: "Try in chat" });
+  expect(section.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

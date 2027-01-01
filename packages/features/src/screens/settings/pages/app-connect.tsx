@@ -1,3 +1,4 @@
+import { DetailAction } from "./detail-action";
 import {
   queryKeys,
   useConnectApp,
@@ -226,16 +227,17 @@ export function ConnectButton({
   disabled?: boolean;
 }) {
   const waiting = isSame(flow.waiting, { toolkit, input });
-  return (
-    <Button
-      variant={primary ? "default" : "outline"}
-      size="sm"
-      disabled={disabled || flow.connecting !== null}
-      loading={flow.isBusy(toolkit, input)}
-      loadingLabel={waiting ? "Waiting…" : "Connecting…"}
-      aria-label={label === "Connect" ? `Connect ${name}` : `Sign in to ${name}`}
-      onClick={() => flow.connect(toolkit, input)}
-    >
+  const accessibleName = label === "Connect" ? `Connect ${name}` : `Sign in to ${name}`;
+  const state = {
+    disabled: disabled || flow.connecting !== null,
+    loading: flow.isBusy(toolkit, input),
+    loadingLabel: waiting ? "Waiting…" : "Connecting…",
+  };
+  const connect = () => flow.connect(toolkit, input);
+  return primary ? (
+    <DetailAction {...state} label={label} accessibleName={accessibleName} onAction={connect} />
+  ) : (
+    <Button variant="outline" size="sm" {...state} aria-label={accessibleName} onClick={connect}>
       {label}
     </Button>
   );
