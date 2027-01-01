@@ -10,7 +10,6 @@ import {
   type NotificationSettings,
   type UsageView,
   type ComputersView,
-  type ModelVendor,
   type SecretMetadata,
   type Skill,
   UNPROVEN_SLOTS,
@@ -31,7 +30,7 @@ import { NOTIFICATION_OPTIONS, useIsMobile } from "@duckbot/ui";
 import { parseSkillLink } from "./skill-link";
 import { PairDesktop } from "../computer";
 import { useRemainingLimit } from "./pages/usage-limits";
-import { modelLabel, providerProblem, vendorLabel } from "./catalog";
+import { modelLabel, providerProblem } from "./catalog";
 import { AccountPage } from "./pages/account";
 import { AddProviderPage } from "./pages/add-provider";
 import { AgentsPage } from "./pages/agents";
@@ -127,24 +126,12 @@ function useComputersStatus() {
   return online ? { value: `${online} online` } : {};
 }
 
-function ProviderTitle({ params }: { params: SettingsParams }) {
-  const vendor = params["provider"];
-  const { data } = useVendors();
-  if (usePlatform().kind === "web") return "Models";
-  if (!data) return vendorLabel(vendor as ModelVendor) ?? "Models";
-  return data.find((v) => entryProvider(v) === vendor)?.label ?? "Models";
-}
-
 function ProviderDescription({ params }: { params: SettingsParams }) {
   const vendor = params["provider"];
   const { data } = useVendors();
   const entry = data?.find((v) => entryProvider(v) === vendor);
   const web = usePlatform().kind === "web";
-  if (entry?.provider) return "Your own provider";
-  if (web || (data && !entry)) return null;
-  return vendor === "openrouter"
-    ? "Turn on only the models you want to see in pickers."
-    : "Turn off models you don't use. They leave every model picker.";
+  return web && entry?.provider ? "Your own provider" : null;
 }
 
 function McpTitle({ params }: { params: SettingsParams }) {
@@ -423,7 +410,7 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
         when: { provider: true },
         reads: ["show", "q", "add"],
         BottomBar: ProviderBar,
-        title: ProviderTitle,
+        title: "Models",
         description: ProviderDescription,
         Page: ({ params, open }) => (
           <ProviderPage

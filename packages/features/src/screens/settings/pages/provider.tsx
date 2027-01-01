@@ -228,7 +228,7 @@ export function ProviderPage({
 
   const media = useMemo(() => <Icon as={RefreshCw} />, []);
   useHeaderAction(
-    web && canRefresh && !retry && slots.data
+    canRefresh && !retry && slots.data
       ? {
           label: "Refresh models",
           media,
@@ -341,34 +341,34 @@ export function ProviderPage({
   const summary = names ? names.charAt(0).toUpperCase() + names.slice(1) + " models" : "No models yet";
 
   return (
-    <Box className={web ? "flex flex-col gap-6" : "flex flex-col gap-4"}>
-      {web ? (
-        <DetailHeader
-          media={<LogoTile app={VENDOR_LOGOS[entry.vendor] ?? null} name={entry.label} />}
-          title={entry.label}
-          description={summary}
-          action={
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={custom ? entry.label + " options" : entry.label + " key options"}
-                  >
-                    <Icon as={Ellipsis} />
-                  </Button>
-                }
-              />
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
-                  Remove provider
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          }
-        />
-      ) : null}
+    <Box className="flex flex-col gap-6">
+      <DetailHeader
+        layout={web ? "row" : "stacked"}
+        media={<LogoTile app={VENDOR_LOGOS[entry.vendor] ?? null} name={entry.label} size={web ? 60 : 56} />}
+        title={entry.label}
+        description={!web && custom ? "Your own provider" : summary}
+        action={
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant={web ? "ghost" : "outline"}
+                  size="icon"
+                  className={web ? undefined : "size-9 rounded-full"}
+                  aria-label={custom ? entry.label + " options" : entry.label + " key options"}
+                >
+                  <Icon as={Ellipsis} />
+                </Button>
+              }
+            />
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
+                Remove provider
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+      />
       {problem ? (
         <ListSection
           items={[
@@ -407,27 +407,9 @@ export function ProviderPage({
               title: "Address",
               description: custom.baseUrl?.replace(/^https:\/\//, ""),
               actions: (
-                <Box className="flex flex-row items-center gap-2">
-                  <Button size="sm" variant="outline" aria-label="Change address" onClick={() => setChanging(true)}>
-                    Change
-                  </Button>
-                  {web ? null : (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button variant="ghost" size="icon-sm" aria-label={`${entry.label} options`}>
-                            <Icon as={Ellipsis} />
-                          </Button>
-                        }
-                      />
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
-                          Remove provider
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
-                </Box>
+                <Button size="sm" variant="outline" aria-label="Change address" onClick={() => setChanging(true)}>
+                  Change
+                </Button>
               ),
             },
             {
@@ -436,7 +418,7 @@ export function ProviderPage({
               title: entry.keyHint ?? "No key yet",
               description: entry.hasKey ? "Bots never see it." : "Bots can't use these models.",
               actions:
-                web && problem && !retry ? null : (
+                problem && !retry ? null : (
                   <Button
                     size="sm"
                     variant="outline"
@@ -450,7 +432,7 @@ export function ProviderPage({
           ]}
         />
       ) : null}
-      {web && !custom ? (
+      {!custom ? (
         <ListSection
           legend="Key"
           items={[
@@ -474,29 +456,12 @@ export function ProviderPage({
           ]}
         />
       ) : null}
-      {canRefresh && (!web || fallback) ? (
-        <Box className="flex flex-row items-center justify-between gap-2">
-          <Text className="text-sm text-muted-foreground">
-            {fallback
-              ? suggestions.length
-                ? "Live list unavailable. Suggested models still require provider access."
-                : "Live list unavailable. There are no additional suggestions."
-              : "New models start off. Access depends on your provider."}
-          </Text>
-          {/* `Try again` above does the same. */}
-          {web || retry ? null : (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={update.isPending}
-              loading={refreshing}
-              loadingLabel="Refreshing…"
-              onClick={refresh}
-            >
-              Refresh models
-            </Button>
-          )}
-        </Box>
+      {canRefresh && fallback ? (
+        <Text className="text-sm text-muted-foreground">
+          {suggestions.length
+            ? "Live list unavailable. Suggested models still require provider access."
+            : "Live list unavailable. There are no additional suggestions."}
+        </Text>
       ) : null}
       <Box className="flex flex-col gap-3">
         <SectionHeader title="Models" />
@@ -508,10 +473,12 @@ export function ProviderPage({
           >
             <TabsList
               aria-label="Models"
-              className={web ? "w-full group-data-horizontal/tabs:h-9 md:w-[222px]" : phone ? "w-full" : undefined}
+              className={
+                web ? "w-full group-data-horizontal/tabs:h-9 md:w-[222px]" : phone ? "w-full -my-2" : undefined
+              }
             >
               {LISTS.map(({ value, label }) => (
-                <TabsTrigger key={value} value={value} className={phone ? "flex-1" : "px-3"}>
+                <TabsTrigger key={value} value={value} className={web ? (phone ? "flex-1" : "px-3") : "min-h-7 flex-1"}>
                   {`${label} ${lists[value].length}`}
                 </TabsTrigger>
               ))}
@@ -573,6 +540,9 @@ export function ProviderPage({
             })}
           </ModelGroup>
         ))}
+        {!web && !query && groups.length > 0 ? (
+          <Text className="text-muted-foreground">A model that is off leaves every picker.</Text>
+        ) : null}
         {groups.length === 0 ? (
           <InlineEmpty title={query ? "No models match" : list === "all" ? "No models yet" : `No models ${list}`}>
             {query ? (
@@ -622,44 +592,6 @@ export function ProviderPage({
         </Button>
       ) : null}
       {update.error ? <Text className="text-sm text-destructive">{errorMessage(update.error)}</Text> : null}
-      {web || custom ? null : (
-        <ListSection
-          legend="Key"
-          items={[
-            {
-              id: "key",
-              media: <Icon as={KeyRound} className="size-4" />,
-              title: `${entry.label} key`,
-              description: entry.hasKey
-                ? key.saved
-                  ? "Saved in Vault"
-                  : `Saved in Vault · ends in ${entry.keyHint?.replace(/•/g, "") ?? ""}`
-                : "No key yet. Bots can't use these models.",
-              actions: (
-                <Box className="flex flex-row items-center gap-2">
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <Button variant="ghost" size="icon-sm" aria-label={`${entry.label} key options`}>
-                          <Icon as={Ellipsis} />
-                        </Button>
-                      }
-                    />
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onSelect={() => setReplacing(true)}>
-                        {entry.hasKey ? "Replace key" : "Add key"}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
-                        Remove provider
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </Box>
-              ),
-            },
-          ]}
-        />
-      )}
       {custom && (changing || replacing) ? (
         <ConnectDialog
           entry={custom}
