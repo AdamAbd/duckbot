@@ -282,6 +282,23 @@ describe("New task", () => {
     await waitFor(() => expect(createTask).toHaveBeenCalledWith({ bot, title: "Write the plan", status: "todo" }));
   });
 
+  it("shows Creating and preserves the title and Bot after a refusal", async () => {
+    const createTask = await create({});
+    const request = Promise.withResolvers<typeof PLAN>();
+    createTask.mockReturnValueOnce(request.promise);
+    fireEvent.click(screen.getByRole("combobox", { name: "Bot" }));
+    const option = await screen.findByRole("option", { name: "Code Bot" });
+    fireEvent.pointerDown(option);
+    fireEvent.click(option);
+    click("Create task");
+    const dialog = within(screen.getByRole("dialog", { name: "New task" }));
+    expect(await dialog.findByRole("button", { name: "Creating…" })).toBeTruthy();
+    request.reject(new ApiError(400, "invalid", "Check the title"));
+    expect(await dialog.findByRole("alert")).toBeTruthy();
+    expect(dialog.getByDisplayValue("Write the plan")).toBeTruthy();
+    expect(dialog.getByRole("combobox", { name: "Bot" }).textContent).toBe("Code Bot");
+  });
+
   it("creates the Task with the selected status", async () => {
     const createTask = await create({});
     fireEvent.click(screen.getByRole("combobox", { name: "Status" }));
