@@ -191,7 +191,7 @@ describe("ComputersSettings (G6, F1)", () => {
         <ComputersSettings onPair={() => undefined} />
       </Providers>,
     );
-    expect(await screen.findByText(/^Last seen \d/)).toBeTruthy();
+    expect(await screen.findByText(/^Offline since \d/)).toBeTruthy();
     expect(screen.getByText("Offline · Not connected yet")).toBeTruthy();
     expect(screen.getByText("Read and write")).toBeTruthy();
     expect(screen.getByText("No access")).toBeTruthy();
@@ -205,9 +205,9 @@ describe("ComputersSettings (G6, F1)", () => {
       "Asleep since 26 Dec · 08:15",
     );
     const at = (lastSeenAt: string) => presenceText({ presence: "offline", lastSeenAt }, "Asia/Jakarta", now);
-    expect(at("2026-12-27T01:15:00Z")).toBe("Last seen 08:15");
-    expect(at("2026-12-26T01:15:00Z")).toBe("Last seen 26 Dec · 08:15");
-    expect(at("2025-12-27T01:15:00Z")).toBe("Last seen 27 Dec 2025 · 08:15");
+    expect(at("2026-12-27T01:15:00Z")).toBe("Offline since 08:15");
+    expect(at("2026-12-26T01:15:00Z")).toBe("Offline since 26 Dec · 08:15");
+    expect(at("2025-12-27T01:15:00Z")).toBe("Offline since 27 Dec 2025 · 08:15");
   });
 
   it("a full Instabox plan has one action: link a Computer that exists. Refresh offers Create again", async () => {

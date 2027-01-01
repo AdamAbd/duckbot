@@ -281,7 +281,7 @@ function Details({
   };
   const date = new Date(desktop?.pairedAt ?? box!.computer!.createdAt);
   const presence = desktop
-    ? presenceText(desktop, zone, undefined, mobile ? "Offline since" : undefined)
+    ? presenceText(desktop, zone)
     : box?.status === "running"
       ? "Running in the cloud"
       : "Instabox";

@@ -391,7 +391,7 @@ Send it when the User stops Runs from the Desktop app (`Pause all Runs`). Also s
   | `asleep` | The last report is `asleep`. Keep it after disconnection until authentication or an explicit `online` report. |
   | `offline` | Every other case |
 
-- Settings shows **Online now**, **Asleep since** with the sleep report time, or **Last seen** with the last contact time.
+- Settings shows **Online now**, **Asleep since** with the sleep report time, or **Offline since** with the last contact time.
 - For a Desktop without a first connection, show **Offline · Not connected yet**.
 - If the daemon gets no `pong` for 90 s, it closes and reconnects.
 

@@ -46,7 +46,7 @@ it("shows the sleep time, a wake and an unexplained disconnection", async () => 
       await until(surface, String.raw`/Offline since .*\d\d:\d\d/.test(document.body.innerText)`, 20_000);
       expect(await surface.js('document.body.innerText.includes("Asleep since")')).toBe(false);
       await surface.go(settings + "&desktop=" + id);
-      await until(surface, String.raw`/Last seen .*\d\d:\d\d/.test(document.body.innerText)`, 20_000);
+      await until(surface, String.raw`/Offline since .*\d\d:\d\d/.test(document.body.innerText)`, 20_000);
       expect(await surface.js('document.body.innerText.includes("Online now")')).toBe(false);
     } finally {
       await surface.close();
