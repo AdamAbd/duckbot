@@ -1,3 +1,4 @@
+import * as settings from "./settings-options";
 import {
   useSurfaceHistory,
   patchSurfacePages,
@@ -124,7 +125,7 @@ import {
 } from "./client";
 import type { MeResponse, PauseAllResponse, RouteBody } from "./contract";
 import { activeTurn, type LiveState, type LiveStore } from "./live";
-import { usePlatform, usePlatformKind, type PushPermission } from "./platform";
+import { usePlatform, usePlatformKind, type LaunchAtLogin, type PushPermission } from "./platform";
 
 /**
  * TanStack Query hooks for the routes that exist in this wave. Screens in
@@ -210,6 +211,22 @@ function useAuthQuery<
     retry: resolveAuthRetry(qc, retry),
     ...(safeRefetchInterval !== undefined ? { refetchInterval: safeRefetchInterval } : {}),
   });
+}
+
+export function useSignInAccounts(userId?: string) {
+  return useAuthQuery(settings.signInMethodsOptions(useApiClient(), userId));
+}
+export function useSignInIdentity(id: string, provider: "google" | "github") {
+  return useAuthQuery(settings.signInIdentityOptions(useApiClient(), id, provider));
+}
+export function useDesktopPairing(id?: string | null) {
+  return useAuthQuery(settings.desktopPairingOptions(useApiClient(), id));
+}
+export function useLaunchAtLogin(launch: LaunchAtLogin) {
+  return useAuthQuery(settings.launchAtLoginOptions(launch));
+}
+export function useSkillReview(slug: string) {
+  return useAuthQuery(settings.skillReviewOptions(slug));
 }
 
 export function useMe(fresh = false) {
@@ -521,7 +538,7 @@ export function useResolveApproval(bot: string, { heard }: { heard?: (id: string
 
 export function useSecrets() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.secrets, queryFn: () => api.listSecrets() });
+  return useAuthQuery(settings.secretsOptions(api));
 }
 
 /** `poll`: for a page without a Bot socket (Desk, a Group, a Channel). It stops when any Surface answered the card. */
@@ -546,8 +563,7 @@ export function useSaveSecret() {
     networkMode: "always",
     onSuccess: async (_saved, { requestId }) => {
       if (requestId) await qc.invalidateQueries({ queryKey: queryKeys.secretRequest(requestId) });
-      await qc.invalidateQueries({ queryKey: queryKeys.secrets });
-      await qc.invalidateQueries({ queryKey: queryKeys.computers });
+      await refreshSecretUsers(qc);
       await qc.invalidateQueries({ queryKey: queryKeys.me });
       if (requestId) void qc.invalidateQueries({ queryKey: queryKeys.allDesk });
     },
@@ -562,7 +578,7 @@ export function useSaveSecret() {
 
 /** Everything that shows if a key is there. */
 async function refreshSecretUsers(qc: QueryClient) {
-  const keys = [queryKeys.secrets, queryKeys.computers, queryKeys.vendors, queryKeys.apps];
+  const keys = [queryKeys.secrets, queryKeys.computers, queryKeys.vendors, queryKeys.apps, queryKeys.mcp];
   await Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
 }
 
@@ -580,7 +596,7 @@ export function useDeleteSecret() {
 
 export function useModelSlots() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.modelSlots, queryFn: () => api.getModelSlots() });
+  return useAuthQuery(settings.modelSlotsOptions(api));
 }
 
 /** Each change waits for the one before it and starts from its result, so two fast choices are both saved. */
@@ -603,7 +619,7 @@ export function useSetModelSlots() {
 /** The Model catalog of the server. The snapshot of this app replaces it until the server answers. */
 export function useModelCatalog(): ModelCatalog {
   const api = useApiClient();
-  const { data } = useAuthQuery({ queryKey: queryKeys.modelCatalog, queryFn: () => api.getModelCatalog() });
+  const { data } = useAuthQuery(settings.modelCatalogOptions(api));
   const vendors = useVendors().data;
   const catalog = data ?? MODEL_CATALOG;
   // The User gives the Effort levels of the Models of a custom provider.
@@ -619,7 +635,7 @@ export function useModelCatalog(): ModelCatalog {
 
 export function useModelFavorites() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.modelFavorites, queryFn: () => api.getModelFavorites() });
+  return useAuthQuery(settings.modelFavoritesOptions(api));
 }
 
 const SET_MODEL_FAVORITE = ["settings", "model-favorites", "set"] as const;
@@ -706,7 +722,7 @@ export function useUpdateMe() {
     // The Time zone decides on which day a Run counts.
     onSuccess: (_user, body) => {
       if (!body.timezone) return;
-      void qc.invalidateQueries({ queryKey: ["usage"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.allUsage });
       // Also the day of each event in the Activity Log.
       void qc.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === "bots" && queryKey[2] === "memory" });
     },
@@ -723,12 +739,10 @@ const DATA_DOWNLOAD_POLL_MS = 3_000;
 export function useDataDownload({ enabled = true }: { enabled?: boolean } = {}) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.dataDownload,
-    queryFn: () => api.getDataDownload(),
+    ...settings.dataDownloadOptions(api),
     enabled,
     refetchInterval: (query) =>
       query.state.data?.status === "preparing" && !isSignedOut(query.state.error) ? DATA_DOWNLOAD_POLL_MS : false,
-    refetchOnWindowFocus: true,
   });
 }
 
@@ -750,7 +764,7 @@ export function useChangeDataDownload() {
 /** What `Delete account` takes away (M42). */
 export function useAccountDeletion() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.accountDeletion, queryFn: () => api.getAccountDeletion() });
+  return useAuthQuery(settings.accountDeletionOptions(api));
 }
 
 /** Stops the account. This device forgets the User, as after a log out. `onDate` runs before the session goes away. */
@@ -780,10 +794,8 @@ export function useAccountPicture() {
   const api = useApiClient();
   const id = useMe().data?.user.picture;
   return useAuthQuery({
-    queryKey: queryKeys.accountPicture(id ?? ""),
-    queryFn: () => api.accountPicture(id!),
+    ...settings.accountPictureOptions(api, id ?? ""),
     enabled: !!id,
-    staleTime: Infinity,
   });
 }
 
@@ -802,9 +814,7 @@ export function useSetAccountPicture() {
       // here must not hold the dialog.
       if (id)
         await qc.prefetchQuery({
-          queryKey: queryKeys.accountPicture(id),
-          queryFn: () => api.accountPicture(id),
-          staleTime: Infinity,
+          ...settings.accountPictureOptions(api, id),
           networkMode: "always",
           retry: false,
         });
@@ -841,10 +851,8 @@ export function useSignIn() {
 export function usePasswordResetAvailable(): boolean {
   const api = useApiClient();
   const { data } = useQuery({
-    queryKey: ["password-reset"],
-    queryFn: () => api.getPasswordReset(),
+    ...settings.passwordResetOptions(api),
     retry: false,
-    staleTime: Infinity,
   });
   return data?.available ?? false;
 }
@@ -1035,7 +1043,7 @@ export function usePauseAll(onDone?: (result: PauseAllResponse) => void) {
 
 export function useBotSettings(bot: string) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.botSettings(bot), queryFn: () => api.getBotSettings(bot) });
+  return useAuthQuery(settings.botSettingsOptions(api, bot));
 }
 
 /** The settings of more than one Bot, in the order of `bots`. It uses the same cache as `useBotSettings`. */
@@ -1046,8 +1054,7 @@ export function useSettingsOfBots(bots: readonly string[]) {
   return useQueries({
     subscribed: useContext(QueryScreen),
     queries: bots.map((bot) => ({
-      queryKey: queryKeys.botSettings(bot),
-      queryFn: () => api.getBotSettings(bot),
+      ...settings.botSettingsOptions(api, bot),
       enabled: () => authAllowed && isAuthAllowed(qc),
       retry: resolveAuthRetry(qc, undefined),
     })),
@@ -1130,7 +1137,7 @@ export function useUpdateBotSettings(bot: string) {
   return useBotSettingsMutation(bot, async (api, body: RouteBody<"updateBotSettings">) => {
     const saved = await api.updateBotSettings(bot, body);
     if (body.disabledApps || body.disabledMcpServers || body.appAccountChoices) refreshSuggestions(qc, "@", bot);
-    if (body.runLimit) void qc.invalidateQueries({ queryKey: ["usage"] });
+    if (body.runLimit) void qc.invalidateQueries({ queryKey: queryKeys.allUsage });
     if (body.disabledSkills) refreshSuggestions(qc, "/", bot);
     return saved;
   });
@@ -1204,7 +1211,7 @@ export function useDesk(filter: { bot?: string; type?: string } = {}, { live = f
 export function useUsageRing() {
   const api = useApiClient();
   // A Run on another Surface or a new Desktop snapshot has no event in this chat.
-  return useAuthQuery({ queryKey: queryKeys.usageRing, queryFn: () => api.getUsage(1, true), refetchInterval: 60_000 });
+  return useAuthQuery({ ...settings.usageRingOptions(api), refetchInterval: 60_000 });
 }
 
 export function showRingCount(qc: QueryClient, row: BotRuns) {
@@ -1220,12 +1227,12 @@ export function showRingCount(qc: QueryClient, row: BotRuns) {
 
 export function useUsage(days = 7) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.usage(days), queryFn: () => api.getUsage(days) });
+  return useAuthQuery(settings.usageOptions(api, days));
 }
 
 export function useOnboarding(enabled = true) {
   const api = useApiClient();
-  return useAuthQuery({ enabled, queryKey: queryKeys.onboarding, queryFn: () => api.getOnboarding() });
+  return useAuthQuery({ enabled, ...settings.onboardingOptions(api) });
 }
 
 export function useApplyOnboarding() {
@@ -1263,13 +1270,14 @@ export function useCancelSecretRequest() {
 
 export function useVaultStatus() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.vaultStatus, queryFn: () => api.getVaultStatus() });
+  return useAuthQuery(settings.vaultStatusOptions(api));
 }
 
 function useVaultMutation<B>(fn: (api: ApiClient, body: B) => ReturnType<ApiClient["getVaultStatus"]>) {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (body: B) => fn(api, body),
     // Offline, fail now. A change that waits would go out later without a click.
     networkMode: "always",
@@ -1298,8 +1306,7 @@ export function useSetVaultDefault() {
 export function useSpeechVoices(model: ModelRef | null) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: ["settings", "voices", model?.vendor, model?.model],
-    queryFn: () => api.listSpeechVoices(model!),
+    ...settings.voicesOptions(api, model),
     enabled: model !== null,
   });
 }
@@ -1308,8 +1315,7 @@ export function useSpeechVoices(model: ModelRef | null) {
 export function usePictureOptions(model: ModelRef | null) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: ["settings", "picture-options", model?.vendor, model?.model],
-    queryFn: () => api.listPictureOptions(model!),
+    ...settings.pictureCatalogOptions(api, model),
     enabled: model !== null,
   });
 }
@@ -1335,7 +1341,7 @@ export function usePictureAction(bot: string) {
 
 export function useVendors() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.vendors, queryFn: () => api.listVendors() });
+  return useAuthQuery(settings.vendorsOptions(api));
 }
 
 function useVendorMutation<B>(fn: (api: ApiClient, body: B) => ReturnType<ApiClient["listVendors"]>) {
@@ -1344,7 +1350,12 @@ function useVendorMutation<B>(fn: (api: ApiClient, body: B) => ReturnType<ApiCli
   return useMutation({
     mutationFn: (body: B) => fn(api, body),
     networkMode: "always",
-    onSuccess: (data) => qc.setQueryData(queryKeys.vendors, data),
+    gcTime: 0,
+    onSuccess: (data) => {
+      qc.setQueryData(queryKeys.vendors, data);
+      void qc.invalidateQueries({ queryKey: queryKeys.secrets });
+      void qc.invalidateQueries({ queryKey: queryKeys.modelFavorites });
+    },
   });
 }
 
@@ -1427,7 +1438,7 @@ export function useCustomProvider(id?: string) {
 
 export function useApps() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.apps, queryFn: () => api.listApps(), staleTime: 10 * 60_000 });
+  return useAuthQuery(settings.appsOptions(api));
 }
 
 /** An account can be through the MCP server of its App. That list has its name and its status. */
@@ -1436,7 +1447,7 @@ const refreshMcpAccounts = (qc: QueryClient) => qc.invalidateQueries({ queryKey:
 /** What one App can do, by Action Class. It needs no Composio Key. */
 export function useApp(toolkit: string) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.app(toolkit), queryFn: () => api.getApp(toolkit) });
+  return useAuthQuery(settings.appOptions(api, toolkit));
 }
 
 export function useConnectApp() {
@@ -1464,6 +1475,16 @@ export function useRenameAppAccount(toolkit: string) {
   });
 }
 
+/** A second open can reuse the last successful Composio check. Sign-in still polls. */
+export function useCheckAppConnections() {
+  const qc = useQueryClient();
+  const { mutate } = useRefreshApps();
+  return useCallback(() => {
+    const checked = qc.getQueryState(queryKeys.connectionsChecked);
+    if (!checked || checked.isInvalidated || Date.now() - checked.dataUpdatedAt >= settings.SETTINGS_MS) mutate();
+  }, [mutate, qc]);
+}
+
 export function useRefreshApps() {
   const api = useApiClient();
   const qc = useQueryClient();
@@ -1473,6 +1494,7 @@ export function useRefreshApps() {
     onSuccess: async (data) => {
       refreshSuggestions(qc, "@");
       qc.setQueryData(queryKeys.apps, data);
+      qc.setQueryData(queryKeys.connectionsChecked, true);
       await qc.invalidateQueries({ queryKey: queryKeys.onboarding });
     },
   });
@@ -1528,14 +1550,14 @@ export function useDisconnectAppAccount() {
 
 export function useAppsWebhook() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.appsWebhook, queryFn: () => api.getAppsWebhook() });
+  return useAuthQuery(settings.appsWebhookOptions(api));
 }
 
 // ---------------------------------------------------------------------------- MCP
 
 export function useMcpServers() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.mcp, queryFn: () => api.listMcpServers() });
+  return useAuthQuery(settings.mcpOptions(api));
 }
 
 function useMcpMutation<B, R>(
@@ -1567,8 +1589,7 @@ const SIGN_IN_POLL_MS = 2_000;
 export function useMcpSignIn(id: string | null) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: [...queryKeys.mcp, "sign-in", id],
-    queryFn: () => api.getMcpSignIn(id!),
+    ...settings.mcpSignInOptions(api, id),
     enabled: id !== null,
     gcTime: 0,
     refetchInterval: (query) =>
@@ -1610,16 +1631,14 @@ export function useRemoveMcpServer() {
 
 export function useSkills() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.skills, queryFn: () => api.listSkills(), staleTime: 10 * 60_000 });
+  return useAuthQuery(settings.skillsOptions(api));
 }
 
 /** Newer versions and missing sources. It is a second request, so a failed check never hides the installed Skills. */
 export function useSkillChecks() {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.skillChecks,
-    queryFn: () => api.checkSkills(),
-    staleTime: 30 * 60_000,
+    ...settings.skillChecksOptions(api),
     retry: false,
   });
 }
@@ -1628,10 +1647,8 @@ export function useSkillChecks() {
 export function useSkillFile(slug: string, installedAt: string, path: string, { enabled = true } = {}) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.skillFile(slug, installedAt, path),
-    queryFn: () => api.readSkillFile(slug, path),
+    ...settings.skillFileOptions(api, slug, installedAt, path),
     enabled,
-    staleTime: Infinity,
   });
 }
 
@@ -1663,7 +1680,10 @@ export function useInstallSkill() {
     networkMode: "always",
     onSuccess: async (_, input) => {
       refreshSuggestions(qc, "/");
-      await qc.invalidateQueries({ queryKey: queryKeys.skills });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.skills }),
+        qc.invalidateQueries({ queryKey: queryKeys.skillCatalog }),
+      ]);
       if (input.copyBot) await qc.invalidateQueries({ queryKey: queryKeys.botSettings(input.copyBot) });
     },
   });
@@ -1677,7 +1697,11 @@ export function useRemoveSkill() {
     networkMode: "always",
     onSuccess: () => {
       refreshSuggestions(qc, "/");
-      return qc.invalidateQueries({ queryKey: queryKeys.skills });
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: queryKeys.skills }),
+        qc.invalidateQueries({ queryKey: queryKeys.skillCatalog }),
+        refreshBotSettings(qc),
+      ]);
     },
   });
 }
@@ -2177,7 +2201,7 @@ export function useUnlinkTaskThread() {
 /** Coding Agents with access (Settings `Apps` → `Agents with access`). */
 export function useAgents() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.agents, queryFn: () => api.listAgents() });
+  return useAuthQuery(settings.agentsOptions(api));
 }
 
 export function useRevokeAgent() {
@@ -2193,7 +2217,7 @@ export function useRevokeAgent() {
 /** `Where you're logged in`. Without a network, the page shows the error and does not load forever. */
 export function useDevices() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.devices, queryFn: () => api.listDevices(), networkMode: "always" });
+  return useAuthQuery({ ...settings.devicesOptions(api), networkMode: "always" });
 }
 
 /** Without an ID: all other devices. */
@@ -2217,16 +2241,19 @@ export function useLogOutDevice() {
 export function useConsentInfo(query: { client_id: string; scope?: string } | null) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: ["control-plane", "consent", query?.client_id ?? "", query?.scope ?? ""],
-    queryFn: () => api.consentInfo(query!),
+    ...settings.consentOptions(api, query),
     enabled: !!query,
     retry: false,
   });
 }
 
 export function useDecideConsent() {
+  const qc = useQueryClient();
   const api = useApiClient();
-  return useMutation({ mutationFn: (body: RouteBody<"decideConsent">) => api.decideConsent(body) });
+  return useMutation({
+    mutationFn: (body: RouteBody<"decideConsent">) => api.decideConsent(body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.agents }),
+  });
 }
 
 // ---------------------------------------------------- Notifications (M2)
@@ -2235,10 +2262,8 @@ export function useDecideConsent() {
 export function useEmailSettings(options: { enabled?: boolean } = {}) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.emailSettings,
-    queryFn: () => api.getEmailSettings(),
+    ...settings.emailSettingsOptions(api),
     enabled: options.enabled ?? true,
-    staleTime: 30_000,
   });
 }
 
@@ -2254,7 +2279,7 @@ export function useUpdateEmailSettings() {
 
 export function useNotificationSettings() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: queryKeys.notificationSettings, queryFn: () => api.getNotificationSettings() });
+  return useAuthQuery(settings.notificationSettingsOptions(api));
 }
 
 export function useUpdateNotificationSettings() {
@@ -2287,8 +2312,7 @@ export function useSendTestNotification() {
 export function useNotificationDevices() {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.notificationDevices,
-    queryFn: () => api.listNotificationDevices(),
+    ...settings.notificationDevicesOptions(api),
     networkMode: "always",
   });
 }
@@ -2393,11 +2417,10 @@ export function useNotificationPrompt(needsYouCount: number) {
 export function useComputers(options: { refreshMs?: number } = {}) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.computers,
-    queryFn: () => api.getComputers(true),
+    ...settings.computersOptions(api),
     // Without a network, the page shows the error and does not load forever.
     networkMode: "always",
-    refetchOnReconnect: true,
+    refetchOnReconnect: "always",
     refetchInterval: options.refreshMs ?? 15_000,
   });
 }
@@ -2447,6 +2470,7 @@ export function useConfirmPairing() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
+    gcTime: 0,
     mutationFn: (code: string) => api.confirmDesktopPairing(code),
     networkMode: "always",
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.computers }),
@@ -2487,13 +2511,7 @@ export function useCodingRunLists(bots: readonly string[], computerId?: string) 
   return useQueries({
     subscribed: useContext(QueryScreen),
     queries: bots.map((bot) => ({
-      queryKey: computerId
-        ? [...queryKeys.codingRuns(bot), "recent", computerId]
-        : [...queryKeys.codingRuns(bot), "active"],
-      // Computer removal needs a fresh list, including Runs waiting for Approval.
-      staleTime: 0,
-      queryFn: async () =>
-        (await (computerId ? api.listCodingRuns(bot, 1, computerId) : api.listCodingRuns(bot, "active"))).runs,
+      ...settings.codingRunListOptions(api, bot, computerId),
       enabled: () => authAllowed && isAuthAllowed(qc),
       retry: resolveAuthRetry(qc, undefined),
       refetchInterval: (query: { state: { data?: unknown[]; error: unknown } }) =>
@@ -2504,17 +2522,13 @@ export function useCodingRunLists(bots: readonly string[], computerId?: string) 
 
 export function useCodingRuns(bot: string) {
   const api = useApiClient();
-  return useAuthQuery({
-    queryKey: queryKeys.codingRuns(bot),
-    queryFn: async () => (await api.listCodingRuns(bot)).runs,
-  });
+  return useAuthQuery(settings.codingRunsOptions(api, bot));
 }
 
 export function useCodingRun(bot: string, id: string | null, watch = false) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.codingRun(bot, id ?? ""),
-    queryFn: () => api.getCodingRun(bot, id!),
+    ...settings.codingRunOptions(api, bot, id),
     // Settings has no thread socket. Also recover missed chunks while the output view is open.
     refetchInterval: ({ state }) =>
       watch && !isSignedOut(state.error) && state.data && isCodingRunActive(state.data.run.status) ? 2000 : false,
@@ -2654,7 +2668,7 @@ export function useDeleteBot(options: {
       }
     },
     onSuccess: ({ status }, bot) => {
-      void qc.invalidateQueries({ queryKey: ["usage"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.allUsage });
       if (status === "deleted") {
         // At once: no list shows the Bot when the refresh fails.
         const others = <T extends { id: string }>(list: T[] | undefined) => list?.filter((b) => b.id !== bot.id);
@@ -3219,17 +3233,15 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
 
 export function useBotShare(bot: string, id: string) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: ["bot-share", id], queryFn: () => api.getShare(bot), staleTime: 0 });
+  return useAuthQuery(settings.botShareOptions(api, bot, id));
 }
 
 export function useSharedBot(id: string) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: ["shared-bot", id],
-    queryFn: () => api.readShare(id),
+    ...settings.sharedBotOptions(api, id),
     retry: false,
     gcTime: 0,
-    staleTime: 0,
   });
 }
 
@@ -3246,24 +3258,18 @@ export function useAddCopy(id: string) {
 export function useCopyUpdate(bot: string, id: string) {
   const api = useApiClient();
   const qc = useQueryClient();
-  const key = ["copy-update", id];
-  const preview = useAuthQuery({
-    queryKey: key,
-    queryFn: () => api.copyUpdate(bot, { action: "preview" }),
-    staleTime: 0,
-    gcTime: 0,
-  });
+  const preview = useAuthQuery(settings.copyUpdateOptions(api, bot, id));
   const accept = useMutation({
     networkMode: "always",
     mutationFn: ({ version, edited }: { version: string; edited: boolean; changes?: string | undefined }) =>
       api.copyUpdate(bot, { action: "accept", version, edited }),
     onSuccess: async (_, review) => {
       // Desktop keeps the catalog in memory across navigation. Never offer Add from the old card.
-      if (review.changes) qc.removeQueries({ queryKey: ["ready-bots"], type: "inactive" });
+      if (review.changes) qc.removeQueries({ queryKey: queryKeys.readyBots, type: "inactive" });
       await Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) }),
         qc.invalidateQueries({ queryKey: queryKeys.allRoutines }),
-        qc.invalidateQueries({ queryKey: key }),
+        qc.invalidateQueries({ queryKey: queryKeys.copyUpdate(id) }),
       ]);
     },
     onError: () => void preview.refetch(),
@@ -3274,10 +3280,8 @@ export function useCopyUpdate(bot: string, id: string) {
 export function useAdminAnalytics(period: 7 | 30 | 90) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: ["admin", "analytics", period],
-    queryFn: () => api.call("adminAnalytics", { params: { period: String(period) } }),
+    ...settings.adminAnalyticsOptions(api, period),
     retry: false,
-    gcTime: 0,
     networkMode: "always",
   });
 }
@@ -3285,22 +3289,16 @@ export function useAdminAnalytics(period: 7 | 30 | 90) {
 export function useSkillCatalog() {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: ["skill-catalog"],
-    queryFn: () => api.call("skillCatalog"),
+    ...settings.skillCatalogOptions(api),
     retry: false,
-    staleTime: 0,
-    gcTime: 0,
   });
 }
 
 export function useAdminBots() {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: ["admin", "bots"],
-    queryFn: () => api.call("adminBots"),
+    ...settings.adminBotsOptions(api),
     retry: false,
-    gcTime: 0,
-    staleTime: 0,
     networkMode: "always",
   });
 }
@@ -3312,9 +3310,9 @@ export function useChangeReadyBot() {
     mutationFn: (body: RouteBody<"changeReadyBot">) => api.call("changeReadyBot", { body }),
     networkMode: "always",
     onSuccess: async (_, input) => {
-      await qc.invalidateQueries({ queryKey: ["admin", "bots"] });
+      await qc.invalidateQueries({ queryKey: queryKeys.adminBots });
       if (input.action === "publish" || input.action === "off") {
-        await qc.invalidateQueries({ queryKey: ["ready-bots"] });
+        await qc.invalidateQueries({ queryKey: queryKeys.readyBots });
       }
     },
   });
@@ -3323,11 +3321,8 @@ export function useChangeReadyBot() {
 export function useAdminSkills() {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: ["admin", "skills"],
-    queryFn: () => api.call("adminSkills"),
+    ...settings.adminSkillsOptions(api),
     retry: false,
-    staleTime: 0,
-    gcTime: 0,
     networkMode: "always",
   });
 }
@@ -3335,8 +3330,7 @@ export function useAdminSkills() {
 export function useSkillComparison(compare: string | undefined, target?: string) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: ["admin", "skill-comparison", compare, target],
-    queryFn: () => api.call("compareSkill", { query: { compare, target } }),
+    ...settings.skillComparisonOptions(api, compare, target),
     enabled: !!compare,
     retry: false,
     gcTime: 0,
@@ -3352,8 +3346,8 @@ export function useInstallSource() {
     networkMode: "always",
     onSuccess: async () => {
       await Promise.all([
-        qc.invalidateQueries({ queryKey: ["admin", "skills"] }),
-        qc.invalidateQueries({ queryKey: ["skill-catalog"] }),
+        qc.invalidateQueries({ queryKey: queryKeys.adminSkills }),
+        qc.invalidateQueries({ queryKey: queryKeys.skillCatalog }),
       ]);
     },
   });
@@ -3367,8 +3361,8 @@ export function useChangeCatalog() {
     networkMode: "always",
     onSuccess: async () => {
       await Promise.all([
-        qc.invalidateQueries({ queryKey: ["admin", "skills"] }),
-        qc.invalidateQueries({ queryKey: ["skill-catalog"] }),
+        qc.invalidateQueries({ queryKey: queryKeys.adminSkills }),
+        qc.invalidateQueries({ queryKey: queryKeys.skillCatalog }),
         qc.invalidateQueries({ queryKey: queryKeys.skills }),
         qc.invalidateQueries({ queryKey: queryKeys.skillChecks }),
       ]);
@@ -3378,7 +3372,7 @@ export function useChangeCatalog() {
 
 export function useReadyBots() {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: ["ready-bots"], queryFn: () => api.readyBots(), retry: false, staleTime: 60_000 });
+  return useAuthQuery({ ...settings.readyBotsOptions(api), retry: false });
 }
 
 export function useAddReadyBot() {

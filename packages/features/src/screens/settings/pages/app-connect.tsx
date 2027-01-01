@@ -1,6 +1,7 @@
 import { DetailAction } from "./detail-action";
 import {
-  queryKeys,
+  QueryScreen,
+  useCheckAppConnections,
   useConnectApp,
   useDisconnectApp,
   usePlatform,
@@ -19,9 +20,9 @@ import {
   type ConnectAppInput,
 } from "@duckbot/domain";
 import { Button, Icon, InlineEmpty } from "@duckbot/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { useOnAppFocus } from "../../../app/focus";
 import { Globe, Plug } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { KeyDialog } from "../key-guide";
 import { ConfirmDialog, RetryButton, errorMessage } from "../parts";
 
@@ -65,6 +66,11 @@ function useAppConnect(apps: AppsResponse | undefined) {
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   /** From the click to the answer: a second click in the same moment does nothing. */
   const busy = useRef(false);
+  const visible = useContext(QueryScreen);
+  const checkNow = useRef<(() => void) | null>(null);
+  useOnAppFocus(() => {
+    if (visible && waiting && !refresh.isPending) checkNow.current?.();
+  });
   const refreshRef = useRef(refresh.mutateAsync);
   refreshRef.current = refresh.mutateAsync;
 
@@ -97,7 +103,7 @@ function useAppConnect(apps: AppsResponse | undefined) {
         setWaiting(null);
       };
       if (timer.current) clearInterval(timer.current);
-      timer.current = setInterval(() => {
+      checkNow.current = () => {
         void refreshRef
           .current()
           .then((now) => resultOf(signIn, known, now))
@@ -108,7 +114,8 @@ function useAppConnect(apps: AppsResponse | undefined) {
             stop();
             if (result?.error) setError(result.error);
           });
-      }, POLL_MS);
+      };
+      timer.current = setInterval(checkNow.current, POLL_MS);
       await platform.openExternal(url);
     } catch (e) {
       setError(errorMessage(e));
@@ -127,11 +134,13 @@ export const connectionProblem = (c: Pick<AppAccount, "status" | "connectedAt">)
 const isSigningIn = (c: AppAccount) => c.status !== "connected" && Date.now() - Date.parse(c.updatedAt) < LINK_TTL_MS;
 
 /**
- * Reads the connections from Composio one time when the page opens, because a sign-in can expire. It
+ * Checks the connections with Composio when the last check expires, because a sign-in can expire. It
  * also finishes a sign-in that started on another page: that page took its poll with it.
  */
 export function useSyncConnections(apps: AppsResponse | undefined, paused: boolean) {
+  const visible = useContext(QueryScreen);
   const { mutate } = useRefreshApps();
+  const check = useCheckAppConnections();
   const connections = (apps?.connections ?? []).flatMap(allAppAccounts);
   const connectionsRef = useRef(connections);
   connectionsRef.current = connections;
@@ -139,12 +148,12 @@ export function useSyncConnections(apps: AppsResponse | undefined, paused: boole
   const canExpire = Boolean(apps?.configured) && connections.some((c) => c.status === "connected");
   const loaded = apps !== undefined;
   useEffect(() => {
-    if (!loaded || asked.current) return;
+    if (!visible || !loaded || asked.current) return;
     asked.current = true;
     // Without an answer, the page shows the saved state.
-    if (canExpire) mutate();
-  }, [loaded, canExpire, mutate]);
-  const active = !paused && connections.some(isSigningIn);
+    if (canExpire) check();
+  }, [visible, loaded, canExpire, check]);
+  const active = visible && !paused && connections.some(isSigningIn);
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => {
@@ -159,7 +168,6 @@ export function useSyncConnections(apps: AppsResponse | undefined, paused: boole
 export function useConnectFlow(apps: AppsResponse | undefined) {
   const { start, waiting, connecting, error } = useAppConnect(apps);
   const save = useSaveSecret();
-  const qc = useQueryClient();
   const [keyDialog, setKeyDialog] = useState<{ connectNext?: SignIn } | null>(null);
   const next = keyDialog?.connectNext;
   const count = apps?.catalog.filter((a) => a.connection !== "mcp").length ?? 0;
@@ -198,7 +206,6 @@ export function useConnectFlow(apps: AppsResponse | undefined) {
             {
               onSuccess: () => {
                 setKeyDialog(null);
-                void qc.invalidateQueries({ queryKey: queryKeys.apps });
                 if (next) void start(next);
               },
             },

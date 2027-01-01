@@ -15,6 +15,20 @@ import {
   showBotSettings,
   shouldRetryQuery,
   useApprovals,
+  useAgents,
+  useApps,
+  useDevices,
+  useSkills,
+  useInstallSkill,
+  useRemoveSkill,
+  useSignInAccounts,
+  useSkillCatalog,
+  useComputers,
+  useNotificationSettings,
+  useSecrets,
+  useSaveSecret,
+  useDeleteSecret,
+  useAdminBots,
   useBots,
   useBotSettings,
   useConversations,
@@ -1679,4 +1693,164 @@ it("reuses fresh conversation and work data on return and checks the Desk item a
   expect(screen.getByText("Ready")).toBeTruthy();
   expect(getDeskItem).toHaveBeenCalledTimes(2);
   for (const request of Object.values(fresh)) expect(request).toHaveBeenCalledTimes(1);
+});
+
+describe("Settings requests on a second open", () => {
+  it.each([
+    ["Account", useDevices, "listDevices"],
+    ["Apps", useApps, "listApps"],
+    ["Apps servers", useMcpServers, "listMcpServers"],
+    ["Models", useModelSlots, "getModelSlots"],
+    ["Models providers", useVendors, "listVendors"],
+    ["Skills", useSkills, "listSkills"],
+    ["Skill Catalog", useSkillCatalog, "call"],
+    ["Computers", useComputers, "getComputers"],
+    ["Notifications", useNotificationSettings, "getNotificationSettings"],
+    ["Vault", useSecrets, "listSecrets"],
+    ["Agents", useAgents, "listAgents"],
+    ["Admin", useAdminBots, "call"],
+  ] as const)("%s uses the saved answer", async (_, useResource, method) => {
+    const read = vi.fn(async () => []);
+    const client = makeClient({ [method]: read });
+    const qc = createQueryClient();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    function Tab() {
+      return useResource().isSuccess ? "ready" : null;
+    }
+    const open = () =>
+      render(
+        <Wrapper client={client} queryClient={qc}>
+          <Tab />
+        </Wrapper>,
+      );
+    try {
+      const first = open();
+      await screen.findByText("ready");
+      first.unmount();
+      clock.mockReturnValue(
+        now +
+          (useResource === useSkillCatalog || useResource === useApps || useResource === useSkills ? 540_000 : 240_000),
+      );
+      open();
+      await screen.findByText("ready");
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+      qc.clear();
+    }
+  });
+});
+
+it("updates the provider after a confirmed key change and keeps only metadata in query data", async () => {
+  let saved = false;
+  const client = makeClient({
+    listVendors: async () => [{ vendor: "openai", hasKey: saved }],
+    saveSecret: async () => {
+      saved = true;
+      return { id: "one" };
+    },
+    deleteSecret: async () => {
+      saved = false;
+    },
+  });
+  const qc = createQueryClient();
+  function Tab() {
+    const vendors = useVendors();
+    const save = useSaveSecret();
+    const remove = useDeleteSecret();
+    if (!vendors.data) return null;
+    return vendors.data[0]?.hasKey ? (
+      <button onClick={() => remove.mutate({ id: "one" })}>Remove</button>
+    ) : (
+      <button
+        onClick={() =>
+          save.mutate({
+            name: "OPENAI_API_KEY",
+            kind: "model-key",
+            vendor: "openai",
+            binding: { host: "api.openai.com", header: "authorization", scheme: "Bearer " },
+            value: "synthetic-value-446",
+          })
+        }
+      >
+        Save
+      </button>
+    );
+  }
+  render(
+    <Wrapper client={client} queryClient={qc}>
+      <Tab />
+    </Wrapper>,
+  );
+  fireEvent.click(await screen.findByText("Save"));
+  fireEvent.click(await screen.findByText("Remove"));
+  await screen.findByText("Save");
+  expect(JSON.stringify(qc.getQueriesData({}))).not.toContain("synthetic-value-446");
+});
+
+it("shows a confirmed installation and removal while the Skill list is fresh", async () => {
+  let installed = false;
+  const client = makeClient({
+    listSkills: async () => (installed ? [{ slug: "summary" }] : []),
+    installSkill: async () => {
+      installed = true;
+    },
+    removeSkill: async () => {
+      installed = false;
+    },
+  });
+  function Tab() {
+    const list = useSkills();
+    const install = useInstallSkill();
+    const remove = useRemoveSkill();
+    if (!list.data) return null;
+    return list.data[0] ? (
+      <button onClick={() => remove.mutate("summary")}>Remove summary</button>
+    ) : (
+      <button onClick={() => install.mutate({ reviewId: "review_1" })}>Install summary</button>
+    );
+  }
+  render(
+    <Wrapper client={client} queryClient={createQueryClient()}>
+      <Tab />
+    </Wrapper>,
+  );
+  fireEvent.click(await screen.findByText("Install summary"));
+  fireEvent.click(await screen.findByText("Remove summary"));
+  await screen.findByText("Install summary");
+});
+
+it("refreshes sign-in methods on return and skips a covered screen", async () => {
+  const listAccounts = vi.fn(async () => [{ providerId: "credential" }]);
+  const client = makeClient({ listAccounts });
+  const qc = createQueryClient("mobile");
+  function Account() {
+    return useSignInAccounts("one")
+      .data?.map((a) => a.providerId)
+      .join(",");
+  }
+  const show = (visible: boolean) => (
+    <Wrapper client={client} queryClient={qc}>
+      <QueryScreen.Provider value={visible}>
+        <Account />
+      </QueryScreen.Provider>
+    </Wrapper>
+  );
+  const view = render(show(true));
+  await screen.findByText("credential");
+  view.rerender(show(false));
+  await act(async () => {
+    focusManager.onFocus();
+    await Promise.resolve();
+  });
+  expect(listAccounts).toHaveBeenCalledOnce();
+  view.rerender(show(true));
+  listAccounts.mockResolvedValue([{ providerId: "github" }]);
+  await act(async () => {
+    focusManager.onFocus();
+    await Promise.resolve();
+  });
+  await screen.findByText("github");
+  expect(listAccounts).toHaveBeenCalledTimes(2);
 });

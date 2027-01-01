@@ -159,7 +159,6 @@ export function ProviderBar({ params, open }: Pick<SettingsPageProps, "params" |
 /** Save a Model BYOK Key straight to Vault (write-only). */
 export function useSaveModelKey(vendor: ModelVendor) {
   const save = useSaveSecret();
-  const qc = useQueryClient();
   const saveAsync = async (value: string) => {
     await save.mutateAsync({
       name: MODEL_KEY_NAMES[vendor],
@@ -168,7 +167,6 @@ export function useSaveModelKey(vendor: ModelVendor) {
       binding: MODEL_KEY_BINDINGS[vendor],
       value,
     });
-    await qc.invalidateQueries({ queryKey: queryKeys.vendors });
   };
   return {
     saveAsync,

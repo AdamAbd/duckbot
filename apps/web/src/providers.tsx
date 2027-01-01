@@ -4,6 +4,7 @@ import {
   createApiClient,
   createBrowserPlatform,
   createQueryClient,
+  authProvidersOptions,
   useApiClient,
   useWindowFocus,
 } from "@duckbot/data";
@@ -32,8 +33,7 @@ const setTitle = (title: string) => {
 function WebFeaturesRoot({ children }: { children: ReactNode }) {
   const api = useApiClient();
   const discovery = useQuery({
-    queryKey: ["auth-providers"],
-    queryFn: () => api.desktopAuthProviders(),
+    ...authProvidersOptions(api),
     enabled: typeof window !== "undefined",
     retry: false,
     staleTime: Infinity,
