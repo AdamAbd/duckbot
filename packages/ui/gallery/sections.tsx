@@ -106,7 +106,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
   TopBar,
-  UsagePopoverBody,
   UsageRing,
   UsageRingButton,
   UserMenu,
@@ -511,25 +510,7 @@ export const sections: Section[] = [
             <AppSidebar
               active="chats"
               deskCount={3}
-              usage={
-                <UsageRingButton
-                  ringLimits={[0.3, 0.7]}
-                  bots="Chief of Staff · 40 runs today"
-                  onOpenUsage={() => {}}
-                  codingAgents={
-                    <div>
-                      Claude Code · Checked 10:12
-                      <LimitMeter
-                        name="5-hour"
-                        label="Claude Code 5-hour limit"
-                        left={30}
-                        detail="Resets 13:00"
-                        compact
-                      />
-                    </div>
-                  }
-                />
-              }
+              usage={<UsageRingButton ringLimits={[0.3, 0.7]} onClick={() => {}} />}
               user={<UserMenu name="Alex Adams" email="alex@example.com" initials="AA" />}
               pinned={[{ ...sidebarPinned, active: true }]}
               recent={sidebarRecent}
@@ -582,12 +563,9 @@ export const sections: Section[] = [
                 />
               ))}
             </Row>
-            <Row label="Usage Ring + popover body">
+            <Row label="Usage Ring">
               <UsageRing limits={[0.3, 0.7]} />
               <UsageRing limits={[0.95]} />
-              <div className="w-popover rounded-surface border border-border p-4">
-                <UsagePopoverBody bots="Chief of Staff · 40 runs today" onOpenUsage={() => {}} />
-              </div>
             </Row>
           </div>
         </Row>

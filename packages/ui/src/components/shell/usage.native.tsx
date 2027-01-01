@@ -1,10 +1,7 @@
-import { useState } from "react";
-import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { Pressable, View } from "react-native";
 import Svg, { Circle, G } from "react-native-svg";
 import { COLOR, cn } from "../../lib/rn";
-import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.native";
-import { Button } from "../ui/button.native";
-import type { UsagePopoverProps, UsageRingButtonProps, UsageRingProps } from "./usage.types";
+import type { UsageRingButtonProps, UsageRingProps } from "./usage.types";
 
 /** Segmented usage ring: one arc per limit, filled by the remaining fraction. Neutral colours only. */
 export function UsageRing({ limits, size = 24, className }: UsageRingProps) {
@@ -49,48 +46,16 @@ export function UsageRing({ limits, size = 24, className }: UsageRingProps) {
   );
 }
 
-export function UsagePopoverBody({ codingAgents, bots, onOpenUsage, className }: UsagePopoverProps) {
+/** Sidebar button with the Usage Ring. It opens Settings > Usage. */
+export function UsageRingButton({ ringLimits, onClick }: UsageRingButtonProps) {
   return (
-    <View className={cn("flex-col gap-4", className)}>
-      {codingAgents}
-      {bots}
-      <Button variant="outline" onClick={onOpenUsage}>
-        Open Usage
-      </Button>
-    </View>
-  );
-}
-
-/** Sidebar button with the Usage Ring that opens the Usage popover. */
-export function UsageRingButton({ ringLimits, onOpen, onOpenUsage, ...popover }: UsageRingButtonProps) {
-  const { height } = useWindowDimensions();
-  const [open, setOpen] = useState(false);
-  const openUsage = () => {
-    setOpen(false);
-    onOpenUsage();
-  };
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) onOpen?.();
-      }}
+    <Pressable
+      role="button"
+      aria-label="Usage"
+      onPress={onClick}
+      className="size-9 items-center justify-center rounded-control active:bg-sidebar-accent"
     >
-      <PopoverTrigger>
-        <Pressable
-          role="button"
-          aria-label="Usage"
-          className="size-9 items-center justify-center rounded-control active:bg-sidebar-accent"
-        >
-          <UsageRing limits={ringLimits} size={18} />
-        </Pressable>
-      </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-mobile-content gap-0 p-4">
-        <ScrollView style={{ maxHeight: height * 0.75 }}>
-          <UsagePopoverBody {...popover} onOpenUsage={openUsage} />
-        </ScrollView>
-      </PopoverContent>
-    </Popover>
+      <UsageRing limits={ringLimits} size={18} />
+    </Pressable>
   );
 }

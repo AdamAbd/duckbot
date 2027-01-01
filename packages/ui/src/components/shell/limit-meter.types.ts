@@ -12,7 +12,5 @@ export interface LimitMeterProps {
   detail: string;
   /** For example `May run out Saturday`. */
   warning?: string | null;
-  /** Use the mobile layout inside a narrow popover on any screen. */
-  compact?: boolean;
   className?: string;
 }

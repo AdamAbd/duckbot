@@ -214,43 +214,10 @@ export function LimitsTab({
           </Text>
         ) : null}
       </Box>
-      <AgentLimitRows agents={agents} desktops={desktops} now={now} timezone={timezone} />
-      <WarnMe />
-    </Box>
-  );
-}
-
-export function agentLimits(part: UsageView["codingAgents"], now: number) {
-  const agents = part.snapshots
-    .map((snapshot) => ({ snapshot, limits: limitsOf(snapshot, now) }))
-    .filter((a) => a.limits.length > 0)
-    .sort(
-      (a, b) =>
-        a.snapshot.agent.localeCompare(b.snapshot.agent) || b.snapshot.checkedAt.localeCompare(a.snapshot.checkedAt),
-    );
-
-  return agents;
-}
-
-export function AgentLimitRows({
-  agents,
-  desktops,
-  now,
-  timezone,
-  compact = false,
-}: {
-  agents: ReturnType<typeof agentLimits>;
-  desktops: UsageView["codingAgents"]["desktops"];
-  now: number;
-  timezone: string;
-  compact?: boolean;
-}) {
-  return (
-    <>
       {agents.map(({ snapshot, limits }) => {
         const agent = CODING_AGENT_LABELS[snapshot.agent];
         const checked = checkedText(snapshot.checkedAt, now, timezone);
-        const desktop = desktops.find((d) => d.id === snapshot.desktopId)?.name;
+        const desktop = nameOf(snapshot.desktopId);
         return (
           <Box key={`${snapshot.desktopId}-${snapshot.agent}`} className="flex flex-col gap-1.5">
             <Box className="flex flex-row items-center gap-2">
@@ -269,7 +236,6 @@ export function AgentLimitRows({
               {limits.map(({ name, state }) => (
                 <LimitMeter
                   key={name}
-                  compact={compact}
                   name={name}
                   label={`${agent} ${name.toLowerCase()} limit`}
                   {...meterText(name, state, now, timezone)}
@@ -279,8 +245,20 @@ export function AgentLimitRows({
           </Box>
         );
       })}
-    </>
+      <WarnMe />
+    </Box>
   );
+}
+
+/** The Settings tab and the Usage Ring use the same limits. */
+export function agentLimits(part: UsageView["codingAgents"], now: number) {
+  return part.snapshots
+    .map((snapshot) => ({ snapshot, limits: limitsOf(snapshot, now) }))
+    .filter((a) => a.limits.length > 0)
+    .sort(
+      (a, b) =>
+        a.snapshot.agent.localeCompare(b.snapshot.agent) || b.snapshot.checkedAt.localeCompare(a.snapshot.checkedAt),
+    );
 }
 
 function meterText(name: Limit["name"], state: LimitState, now: number, timezone: string) {

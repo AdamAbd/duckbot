@@ -462,28 +462,23 @@ function showRing(data: ReturnType<typeof view>) {
   return navigate;
 }
 
-it("opens Usage from the ring and separates local Runs from the remaining Desktop limits", async () => {
+const arcs = (trigger: HTMLElement) =>
+  [...trigger.querySelectorAll('[data-slot="usage-ring-fill"]')].map((arc) =>
+    Number(arc.getAttribute("stroke-dasharray")?.split(" ")[0]),
+  );
+
+it("opens Settings > Usage from the ring, and shows the least remaining Desktop limit first", async () => {
   clock();
-  const data = view([{ five: [33, NOW + HOUR], week: [100, NOW + DAY] }]);
-  data.bots.runs.push({ botId: "bot_2", day: "2026-12-28", runs: 1 });
-  const navigate = showRing(data);
-  fireEvent.click(await screen.findByRole("button", { name: "Usage" }));
-  await screen.findByText("Claude Code");
-  expect(meter("Claude Code 5-hour limit")).toBe("67% left");
-  expect(meter("Claude Code weekly limit")).toBe("0% left");
-  expect(page()).toContain("Checked 17:00");
-  expect(page()).toContain("Resets 18:00");
-  expect(page()).toContain("Chief of Staff");
-  expect(page()).toContain("3 runs");
-  expect(page()).toContain("Research Bot");
-  expect(page()).toContain("1 run");
-  expect(page()).not.toMatch(/% used|\$/);
+  const navigate = showRing(view([{ five: [33, NOW + HOUR], week: [100, NOW + DAY] }]));
+  const trigger = await screen.findByRole("button", { name: "Usage" });
+  await waitFor(() => expect(arcs(trigger)).toHaveLength(2));
+  expect(arcs(trigger)[0]).toBe(0);
+  expect(arcs(trigger)[1]).toBeGreaterThan(0);
+  // After the reset the old percent does not count.
   await pass(HOUR);
-  expect(page()).toContain("Waiting for next check");
-  expect(page()).not.toContain("67%");
-  fireEvent.click(screen.getByRole("button", { name: "Open Usage" }));
+  expect(arcs(trigger)).toEqual([0]);
+  fireEvent.click(trigger);
   expect(navigate).toHaveBeenCalledWith({ pathname: "/desk", search: { settings: "usage" } }, undefined);
-  await waitFor(() => expect(screen.queryByText("Open Usage")).toBeNull());
 });
 
 it("uses the configured Run Limit when no Desktop reports limits", async () => {
@@ -492,13 +487,7 @@ it("uses the configured Run Limit when no Desktop reports limits", async () => {
   Object.assign(data.bots.runs[0]!, { runsPerDay: 12 });
   showRing(data);
   const trigger = await screen.findByRole("button", { name: "Usage" });
-  await waitFor(() => {
-    const arc = trigger.querySelector('[data-slot="usage-ring-fill"]')?.getAttribute("stroke-dasharray");
-    expect(Number(arc?.split(" ")[0])).toBeCloseTo(42.41, 2);
-  });
-  fireEvent.click(trigger);
-  await screen.findByText("3 runs");
-  expect(screen.queryByRole("meter")).toBeNull();
+  await waitFor(() => expect(arcs(trigger)[0]).toBeCloseTo(42.41, 2));
 });
 
 it("shows a full ring on a day without Runs, because nothing is used", async () => {
@@ -507,10 +496,5 @@ it("shows a full ring on a day without Runs, because nothing is used", async () 
   data.bots.runs = [];
   showRing(data);
   const trigger = await screen.findByRole("button", { name: "Usage" });
-  await waitFor(() => {
-    const arc = trigger.querySelector('[data-slot="usage-ring-fill"]')?.getAttribute("stroke-dasharray");
-    expect(Number(arc?.split(" ")[0])).toBeCloseTo(56.55, 2);
-  });
-  fireEvent.click(trigger);
-  await screen.findByText("No runs today");
+  await waitFor(() => expect(arcs(trigger)[0]).toBeCloseTo(56.55, 2));
 });

@@ -32,7 +32,7 @@ function Sidebar({ active }: { active: SidebarDestination }) {
     <AppSidebar
       active={active}
       deskCount={3}
-      usage={<UsageRingButton ringLimits={[0.3, 0.7]} bots="Chief of Staff · 40 runs today" onOpenUsage={() => {}} />}
+      usage={<UsageRingButton ringLimits={[0.3, 0.7]} onClick={() => {}} />}
       user={<UserMenu name="Alex Adams" email="alex@example.com" initials="AA" />}
       pinned={[{ ...sidebarPinned, active: active === "chats" }]}
       recent={sidebarRecent}

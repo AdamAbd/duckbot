@@ -4,26 +4,13 @@ import type { LimitMeterProps } from "./limit-meter.types";
 const percent = (value: number) => `${Math.min(100, Math.max(0, value))}%`;
 
 /** What is left of one limit: a number, a bar, and an even-pace mark. Red shows only at `0% left`. */
-export function LimitMeter({
-  name,
-  label,
-  left,
-  evenLeft = null,
-  detail,
-  warning,
-  compact,
-  className,
-}: LimitMeterProps) {
+export function LimitMeter({ name, label, left, evenLeft = null, detail, warning, className }: LimitMeterProps) {
   return (
     <div
       data-slot="limit-meter"
-      className={cn(
-        "flex flex-col gap-2 px-3.5 py-3.5 text-sm",
-        !compact && "md:flex-row md:items-center md:gap-0",
-        className,
-      )}
+      className={cn("flex flex-col gap-2 px-3.5 py-3.5 text-sm", "md:flex-row md:items-center md:gap-0", className)}
     >
-      <div className={cn("shrink-0", !compact && "md:w-35")}>
+      <div className="shrink-0 md:w-35">
         <p>{name}</p>
         <p className="text-muted-foreground">
           <span className={cn("text-2xl font-medium", left === 0 ? "text-destructive" : "text-foreground")}>

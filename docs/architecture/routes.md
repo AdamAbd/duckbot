@@ -126,7 +126,7 @@ Web and Desktop have one 300 px Sidebar on each signed-in route. It has no route
 | `Pinned` | `/chat/chief-of-staff`. Only the Chief of Staff is pinned |
 | `Recent` | All other Bots, Groups, and Channels, with the newest last message first |
 | `Connect apps` | `?settings=apps` on the current route |
-| User Menu, Usage Ring, and Settings | See [User Menu](#user-menu). The Usage Ring opens a popover, and Settings opens `?settings=account` |
+| User Menu, Usage Ring, and Settings | See [User Menu](#user-menu). The Usage Ring opens `?settings=usage`, and Settings opens `?settings=account` |
 
 - The User can hide the Sidebar. The device remembers the choice.
 - In a window below 768 px, the Sidebar starts hidden and opens over the page. A choice, `Esc`, or a click on the page closes it. This does not change the remembered choice.

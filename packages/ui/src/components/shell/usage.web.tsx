@@ -1,8 +1,5 @@
-import { useState } from "react";
 import { cn } from "../../lib/cn";
-import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
-import { Button } from "../ui/button";
-import type { UsagePopoverProps, UsageRingButtonProps, UsageRingProps } from "./usage.types";
+import type { UsageRingButtonProps, UsageRingProps } from "./usage.types";
 
 /** Segmented usage ring: one arc per limit, filled by the remaining fraction. Neutral colours only. */
 export function UsageRing({ limits, size = 24, className }: UsageRingProps) {
@@ -50,52 +47,16 @@ export function UsageRing({ limits, size = 24, className }: UsageRingProps) {
   );
 }
 
-export function UsagePopoverBody({ codingAgents, bots, onOpenUsage, className }: UsagePopoverProps) {
+/** Sidebar button with the Usage Ring. It opens Settings > Usage. */
+export function UsageRingButton({ ringLimits, onClick }: UsageRingButtonProps) {
   return (
-    <div data-slot="usage-popover" className={cn("flex flex-col gap-4 text-sm", className)}>
-      {codingAgents}
-      {bots}
-      <Button variant="outline" onClick={onOpenUsage}>
-        Open Usage
-      </Button>
-    </div>
-  );
-}
-
-/** Sidebar button with the Usage Ring that opens the Usage Popover above it. */
-export function UsageRingButton({ ringLimits, onOpen, onOpenUsage, ...popover }: UsageRingButtonProps) {
-  const [open, setOpen] = useState(false);
-  const openUsage = () => {
-    setOpen(false);
-    onOpenUsage();
-  };
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) onOpen?.();
-      }}
+    <button
+      type="button"
+      aria-label="Usage"
+      onClick={onClick}
+      className="focus-line flex size-9 shrink-0 items-center justify-center rounded-control outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            aria-label="Usage"
-            className="focus-line flex size-9 shrink-0 items-center justify-center rounded-control outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            <UsageRing limits={ringLimits} size={18} />
-          </button>
-        }
-      />
-      <PopoverContent
-        side="top"
-        align="end"
-        collisionPadding={16}
-        className="max-h-(--available-height) w-mobile-content max-w-[calc(100vw-2rem)] gap-0 overflow-y-auto overscroll-contain p-4"
-      >
-        <UsagePopoverBody {...popover} onOpenUsage={openUsage} />
-      </PopoverContent>
-    </Popover>
+      <UsageRing limits={ringLimits} size={18} />
+    </button>
   );
 }

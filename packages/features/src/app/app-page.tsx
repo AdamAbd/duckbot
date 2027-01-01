@@ -1,4 +1,4 @@
-import { useBots, useDesk, useUsage } from "@duckbot/data";
+import { useDesk, useUsage } from "@duckbot/data";
 import {
   AppShell,
   AppSidebar,
@@ -7,7 +7,6 @@ import {
   MobileTabBar,
   PLATFORM,
   TopBar,
-  Text,
   UsageRingButton,
   UserMenu,
   useIsMobile,
@@ -24,9 +23,9 @@ import { useLastConversation, useSidebarRows } from "../screens/bots/contacts";
 import { NewOverlay } from "../screens/bots/new-dialog";
 import { useLogOut } from "../screens/settings/unsaved";
 import { useOpenDesk } from "../screens/desk/desk-filter";
-import { hm, useTimezone } from "../screens/desk/shared";
-import { AgentLimitRows, agentLimits, useUsageClock } from "../screens/settings/pages/usage-limits";
-import { BotRunList, botTotals, useUsageDay } from "../screens/settings/pages/usage";
+import { useTimezone } from "../screens/desk/shared";
+import { agentLimits, useUsageClock } from "../screens/settings/pages/usage-limits";
+import { useUsageDay } from "../screens/settings/pages/usage";
 import { useSession } from "./session";
 
 export interface AppPageProps {
@@ -43,7 +42,6 @@ export interface AppPageProps {
 
 export function UsageSlot() {
   const usage = useUsage(1);
-  const bots = useBots();
   const timezone = useTimezone();
   const setSearch = useSearchUpdater();
   const part = usage.data?.codingAgents;
@@ -55,31 +53,14 @@ export function UsageSlot() {
   const remaining = agents
     .flatMap(({ limits }) => limits.flatMap(({ state }) => (state.kind === "left" ? [state.left / 100] : [])))
     .sort((a, b) => a - b);
-  const perBot = today ? botTotals(today) : [];
   const runLimits =
     today?.runs.flatMap(({ runs, runsPerDay }) => (runsPerDay ? [Math.max(0, 1 - runs / runsPerDay)] : [])) ?? [];
   // A day without Runs has the full allowance, so the ring is full. An empty ring means that nothing is left.
   if (today && today.runs.length === 0) runLimits.push(1);
-  const updated = usage.dataUpdatedAt ? hm(new Date(usage.dataUpdatedAt), timezone) : null;
   return (
     <UsageRingButton
       ringLimits={remaining.length ? remaining : runLimits.sort((a, b) => a - b)}
-      onOpen={() => void usage.refetch({ cancelRefetch: false })}
-      onOpenUsage={() => setSearch({ settings: "usage" })}
-      codingAgents={
-        part && agents.length > 0 ? (
-          <AgentLimitRows agents={agents} desktops={part.desktops} now={now} timezone={timezone} compact />
-        ) : null
-      }
-      bots={
-        perBot.length ? (
-          <BotRunList bots={bots} perBot={perBot} today={updated ? `Today · Updated ${updated}` : "Today"} />
-        ) : (
-          <Text className="text-sm text-muted-foreground">
-            {today ? "No runs today" : usage.isPending ? "Loading usage…" : "Usage unavailable"}
-          </Text>
-        )
-      }
+      onClick={() => setSearch({ settings: "usage" })}
     />
   );
 }
