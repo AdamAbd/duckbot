@@ -519,7 +519,10 @@ export function createApiClient(options: ApiClientOptions) {
     // ---- Desk, Usage, onboarding ----
     listDesk: (filter: { bot?: string; type?: string; desktop?: "1" } = {}) =>
       call("listDesk", { query: { ...filter, [KNOWS_DATA_DOWNLOAD.name]: KNOWS_DATA_DOWNLOAD.value } }),
-    getUsage: (days?: number) => call("getUsage", { query: { days: days === undefined ? undefined : String(days) } }),
+    getUsage: (days?: number, ring = false) =>
+      call("getUsage", {
+        query: { ring: ring ? "1" : undefined, days: days === undefined ? undefined : String(days) },
+      }),
     dismissDeskItem: (id: string) => call("dismissDeskItem", { params: { id } }),
     getDeskItem: (id: string) => call("getDeskItem", { params: { id } }),
     getOnboarding: () => call("getOnboarding"),

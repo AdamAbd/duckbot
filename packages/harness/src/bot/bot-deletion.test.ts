@@ -902,3 +902,50 @@ describe("Download first", () => {
     await expect(w.bot(VICTIM).exportBot("bot-1")).rejects.toThrow("not reachable");
   });
 });
+
+it("the Usage Ring reads five Bots only for the first backfill and keeps today's counts across a restart", async () => {
+  vi.useFakeTimers({ now: new Date("2026-12-28T16:59:00Z"), toFake: ["Date"] });
+  try {
+    const w = new World();
+    seed(w.d1, "user", "user_1", { id: "user_1", email: "test@example.com" });
+    const ids = [CHIEF, VICTIM, NEIGHBOR, "bot_3", "bot_4"];
+    for (const id of ids) {
+      seed(w.d1, "bots", id, {
+        id,
+        user_id: "user_1",
+        name: id,
+        slug: id.replace("_", "-"),
+        role: id === CHIEF ? "chief-of-staff" : "specialist",
+      });
+      const name = botAgentName("user_1", id);
+      w.object("BotAgent", name);
+      seed(w.storage("BotAgent", name).db, "runs", id, { id: "run_1", started_at: Date.now(), origin: "heartbeat" });
+    }
+    await w.hub().setTimezone("Asia/Jakarta");
+    const lookups = vi.spyOn(objects, "get");
+    const wakes = () => lookups.mock.calls.filter(([ns]) => ns === "BotAgent").length;
+    const full = await Promise.all(
+      ids.map((id) => w.object("BotAgent", botAgentName("user_1", id)).usage(["2026-12-28"], "Asia/Jakarta")),
+    );
+    const expected = full.flatMap((row) => row.runs);
+    const initial = await Promise.all([w.hub().ringRuns(), w.hub().ringRuns()]);
+    expect(initial[0]).toEqual(expect.arrayContaining(expected));
+    expect(wakes()).toBe(5);
+    lookups.mockClear();
+    w.crash("UserHub", "user_1");
+    expect(await w.hub().ringRuns()).toEqual(initial[0]);
+    expect(wakes()).toBe(0);
+    await w.bot(VICTIM).setPaused(true);
+    expect(await w.hub().ringRuns()).toEqual(initial[0]);
+    await w.hub().deleteBot(VICTIM);
+    expect(await w.hub().ringRuns()).toHaveLength(4);
+    vi.setSystemTime(new Date("2026-12-28T17:00:00Z"));
+    lookups.mockClear();
+    expect(await w.hub().ringRuns()).toEqual([]);
+    expect(wakes()).toBe(0);
+    await w.hub().setTimezone("UTC");
+    expect(await w.hub().ringRuns()).toHaveLength(4);
+  } finally {
+    vi.useRealTimers();
+  }
+});

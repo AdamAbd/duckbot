@@ -16,6 +16,8 @@ import type {
   Approval,
   Bot,
   BotDeletion,
+  BotRuns,
+  UsageView,
   BotSettings,
   BrainOverrides,
   DataDownload,
@@ -104,6 +106,7 @@ export const queryKeys = {
   botSettings: (bot: string) => ["bots", bot, "settings"] as const,
   suggestions: (bot: string, trigger: string, q: string) => ["bots", bot, "suggestions", trigger, q] as const,
   desk: (bot?: string, type?: string) => ["desk", bot ?? "all", type ?? "all"] as const,
+  usageRing: ["usage", "ring"] as const,
   usage: (days: number) => ["usage", days] as const,
   onboarding: ["onboarding"] as const,
   vaultStatus: ["vault", "status"] as const,
@@ -1024,6 +1027,7 @@ export function useUpdateBotSettings(bot: string) {
   return useBotSettingsMutation(bot, async (api, body: RouteBody<"updateBotSettings">) => {
     const saved = await api.updateBotSettings(bot, body);
     if (body.disabledApps || body.disabledMcpServers || body.appAccountChoices) refreshSuggestions(qc, "@", bot);
+    if (body.runLimit) void qc.invalidateQueries({ queryKey: ["usage"] });
     if (body.disabledSkills) refreshSuggestions(qc, "/", bot);
     return saved;
   });
@@ -1085,6 +1089,23 @@ export function useDesk(
         }
       : {}),
     ...(background ? { refetchInterval: DESKTOP_CHECK_MS, refetchIntervalInBackground: true } : {}),
+  });
+}
+
+export function useUsageRing() {
+  const api = useApiClient();
+  // A Run on another Surface or a new Desktop snapshot has no event in this chat.
+  return useAuthQuery({ queryKey: queryKeys.usageRing, queryFn: () => api.getUsage(1, true), refetchInterval: 60_000 });
+}
+
+export function showRingCount(qc: QueryClient, row: BotRuns) {
+  const queryKey = queryKeys.usageRing;
+  if (qc.getQueryState(queryKey)?.fetchStatus === "fetching") return refreshLive(qc, { queryKey });
+  qc.setQueryData<UsageView>(queryKey, (view) => {
+    if (!view || view.bots.days.at(-1) !== row.day) return view;
+    const runs = view.bots.runs.filter((r) => r.botId !== row.botId);
+    if (row.runs) runs.push(row);
+    return { ...view, bots: { ...view.bots, runs } };
   });
 }
 
@@ -2529,6 +2550,7 @@ export function useDeleteBot(options: {
       }
     },
     onSuccess: ({ status }, bot) => {
+      void qc.invalidateQueries({ queryKey: ["usage"] });
       if (status === "deleted") {
         // At once: no list shows the Bot when the refresh fails.
         const others = <T extends { id: string }>(list: T[] | undefined) => list?.filter((b) => b.id !== bot.id);

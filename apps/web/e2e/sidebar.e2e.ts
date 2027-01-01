@@ -202,6 +202,9 @@ describe("the sidebar", () => {
         a.resize(width, width === 390 ? 844 : 900);
         for (const theme of ["light", "dark"]) {
           a.js(`document.documentElement.classList.toggle("dark",${theme === "dark"})`);
+          a.js(
+            `(async()=>{await new Promise(r=>requestAnimationFrame(r)); await Promise.allSettled(document.getAnimations().filter(a=>a.timeline===document.timeline && a.effect?.getComputedTiming().iterations!==Infinity).map(a=>a.finished));return true;})()`,
+          );
           shot(`changed-chat-${width}-${theme}`);
           if (width === 390) {
             a.clickButton("Show sidebar");

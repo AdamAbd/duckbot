@@ -128,6 +128,8 @@ const approval = (runId: string) => ({
   expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
 });
 
+const ringDay = () => new Intl.DateTimeFormat("sv-SE", { timeZone: USER.timezone }).format(new Date());
+
 async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
   const server = {
     messages: [] as object[],
@@ -151,7 +153,7 @@ async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
     listApprovals: async () => server.approvals,
     listCodingRuns: async () => ({ runs: [] }),
     getUsage: async () => ({
-      bots: { days: [], rows: [], runs: [] },
+      bots: { days: [ringDay()], rows: [], runs: [] },
       codingAgents: { source: "desktop-statusline", status: "unavailable", snapshots: [], desktops: [] },
     }),
     listConversations: async () => [server.conversation],
@@ -284,6 +286,21 @@ async function endTurn({ server }: Chat, run: string, reply: string, s: number, 
   await push(conversation);
   await settle();
 }
+
+it("changes the remaining allowance from a Run and a Run Limit event without a Usage request", async () => {
+  const chat = await openChat();
+  const arc = () =>
+    document.querySelector('[data-slot="usage-ring-fill"]')?.getAttribute("stroke-dasharray")?.split(" ")[0];
+  expect(Number(arc())).toBeCloseTo(56.55, 2);
+  for (const [runsPerDay, left] of [
+    [2, 28.27],
+    [4, 42.41],
+  ] as const) {
+    await push(event("ring-updated", { botId: BOT.id, day: ringDay(), runs: 1, runsPerDay }));
+    await waitFor(() => expect(Number(arc())).toBeCloseTo(left, 2));
+  }
+  expect(chat.counted()).toEqual({});
+});
 
 it("one message and its reply", async () => {
   const chat = await openChat();

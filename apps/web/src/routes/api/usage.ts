@@ -17,9 +17,9 @@ export const Route = createFileRoute("/api/usage")({
           if (query instanceof Response) return query;
           const hub = await hubStub(s.userId);
           const timezone = await hub.getTimezone();
-          const days = usageDays(Date.now(), query.days ?? 7, timezone);
+          const days = usageDays(Date.now(), query.ring ? 1 : (query.days ?? 7), timezone);
           const [bots, saved, desktops] = await Promise.all([
-            botsUsage(s.userId, days, timezone),
+            query.ring ? hub.ringRuns().then((runs) => ({ rows: [], runs })) : botsUsage(s.userId, days, timezone),
             hub.codingAgentUsage(),
             pairedDesktops(s.userId),
           ]);

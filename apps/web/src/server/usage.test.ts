@@ -54,3 +54,9 @@ it("fails when a Bot that exists does not answer, and shows no wrong total", asy
   failing = "bot_2";
   await expect(read()).rejects.toThrow("Bot deleted");
 });
+
+it("the full period still reads all five Bots", async () => {
+  bots.user_1 = ["a", "b", "c", "d", "e"];
+  expect((await read()).runs).toHaveLength(5);
+  expect(asked).toHaveLength(5);
+});

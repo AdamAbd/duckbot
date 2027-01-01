@@ -1,4 +1,4 @@
-import { useDesk, useUsage } from "@duckbot/data";
+import { useDesk, useUsageRing } from "@duckbot/data";
 import {
   AppShell,
   AppSidebar,
@@ -41,7 +41,7 @@ export interface AppPageProps {
 }
 
 export function UsageSlot() {
-  const usage = useUsage(1);
+  const usage = useUsageRing();
   const timezone = useTimezone();
   const setSearch = useSearchUpdater();
   const part = usage.data?.codingAgents;

@@ -1,4 +1,5 @@
 import {
+  BotRuns,
   CHAT_PING,
   CHAT_PING_MS,
   CodingOutputChunk,
@@ -95,6 +96,7 @@ export const DUCKBOT_EVENTS = {
   runChunk: "duckbot.run-chunk",
   /** `{ activeTurns: TurnState[] }` — sent once on connect. */
   hello: "duckbot.hello",
+  ringUpdated: "duckbot.ring-updated",
   /** `{ threadId, messageId, reactions }` — the reactions of one message changed; refetch messages. */
   reactionUpdated: "duckbot.reaction-updated",
   /** `{ threadId, runId, messageId, delivery: "waiting" }` — a message sent while the Bot works. */
@@ -210,6 +212,7 @@ export type ConversationUpdatedValue = z.infer<typeof ConversationUpdatedValue>;
 
 /** Typed Duck Bot event, parsed from a CUSTOM chunk. */
 export type DuckbotEvent =
+  | { name: typeof DUCKBOT_EVENTS.ringUpdated; value: BotRuns }
   | { name: typeof DUCKBOT_EVENTS.threadUpdated; value: z.infer<typeof ThreadUpdatedValue> }
   | { name: typeof DUCKBOT_EVENTS.turnStatus; value: TurnStatusValue }
   | { name: typeof DUCKBOT_EVENTS.approvalUpdated; value: z.infer<typeof ApprovalUpdatedValue> }
@@ -239,6 +242,7 @@ const EVENT_SCHEMAS: Record<string, z.ZodType> = {
   [DUCKBOT_EVENTS.workStep]: WorkStepValue,
   [DUCKBOT_EVENTS.runChunk]: RunChunkValue,
   [DUCKBOT_EVENTS.hello]: HelloValue,
+  [DUCKBOT_EVENTS.ringUpdated]: BotRuns,
   [DUCKBOT_EVENTS.reactionUpdated]: ReactionUpdatedValue,
   [DUCKBOT_EVENTS.steer]: SteerValue,
   [DUCKBOT_EVENTS.steerRead]: SteerReadValue,

@@ -6,6 +6,7 @@ import {
   checkChatPosition,
   queryKeys,
   readSessionAgain,
+  showRingCount,
   useApiClient,
   useApprovals,
   useCodingRuns,
@@ -95,6 +96,8 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
       if (event.name === DUCKBOT_EVENTS.hello) {
         checkChatPosition(qc, queryKeys.messages(bot, threadId), event.value.position);
         checkChatPosition(qc, queryKeys.turns(bot, threadId), event.value.position);
+      } else if (event.name === DUCKBOT_EVENTS.ringUpdated) {
+        showRingCount(qc, event.value);
       } else if (event.name === DUCKBOT_EVENTS.secretRequested) {
         setLiveSecrets((s) => ({ ...s, [event.value.requestId]: event.value.runId ?? null }));
       } else if (event.name === DUCKBOT_EVENTS.secretUpdated) {

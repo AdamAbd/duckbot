@@ -51,6 +51,7 @@ export const SYNC_EVENTS = {
   workStep: "duckbot.work-step",
   runChunk: "duckbot.run-chunk",
   hello: "duckbot.hello",
+  ringUpdated: "duckbot.ring-updated",
   /** The reactions of one message changed. Value `{ threadId, messageId, reactions }`. */
   reactionUpdated: "duckbot.reaction-updated",
   steer: "duckbot.steer",

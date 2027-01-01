@@ -539,6 +539,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       resolveExecution: (target) => this.resolveExecution(target),
 
       countRun: (runId, startedAt, failed, origin, code) => {
+        if (!failed) void this.keepAliveWhile(() => this.updateRing());
         void this.keepAliveWhile(() =>
           this.syncActivity(
             activity(startedAt, { botId: this.ids.botId, runId, failed, origin, ...(code ? { code } : {}) }),
@@ -1064,6 +1065,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       problem: null,
     };
     this.active.set(input.runId, active);
+    if (input.origin === "user" && !input.parentRunId) void this.keepAliveWhile(() => this.updateRing());
     if (input.origin !== "heartbeat") this.broadcastTurnStatus(input.runId);
     void this.keepAliveWhile(async () => {
       try {
@@ -3659,6 +3661,7 @@ export class BotAgent extends Agent<HarnessEnv> {
       input.execution !== undefined || input.desktopId !== undefined || input.sandboxAccount !== undefined
         ? await this.agentAssignment.save(saveTarget)
         : save();
+    if (input.runLimit) await this.updateRing();
     if (input.heartbeat !== undefined || input.dreaming !== undefined) await this.proactivity().onSettingsChanged();
     return saved;
   }
@@ -3948,6 +3951,25 @@ export class BotAgent extends Agent<HarnessEnv> {
       stopped += 1;
     }
     return stopped;
+  }
+
+  /** Send an absolute count. A failed write cannot stop a Run or make the next count too small. */
+  private async updateRing(zone?: string) {
+    try {
+      const hub = await this.hub();
+      const timezone = zone ?? (await hub.getTimezone());
+      const day = localDayKey(Date.now(), timezone);
+      const row = this.runsPerDay([day], timezone)[0] ?? {
+        botId: this.ids.botId,
+        day,
+        runs: 0,
+        runsPerDay: this.settings().runLimit.runsPerDay,
+      };
+      await hub.recordRingRuns(row, timezone);
+      this.broadcast(encodeSyncEvent(SYNC_EVENTS.ringUpdated, row));
+    } catch {
+      logEvent("warn", "usage.ring_update_failed", { botId: this.ids.botId });
+    }
   }
 
   /** Usage Part 1 (ADR 0009): Runs per local day, and tokens per local day and vendor. Never money. */
@@ -5446,6 +5468,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   async onTimezoneChanged(previous: string, next: string) {
     await this.proactivity().onTimezoneChanged(previous, next);
+    await this.updateRing(next);
   }
 }
 
