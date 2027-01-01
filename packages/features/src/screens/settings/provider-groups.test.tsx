@@ -20,3 +20,12 @@ it("groups providers by company, gateway and custom server on Android", () => {
   expect(screen.getByText("Many models, one key")).toBeTruthy();
   expect(screen.getByText("Your own")).toBeTruthy();
 });
+
+it("puts Add provider below Back on both phone routes", async () => {
+  const { SETTINGS_TABS } = await import("./tabs");
+  const pages = SETTINGS_TABS.find((tab) => tab.id === "models")!.pages;
+  expect(pages.filter((page) => page.title === "Add provider").map((page) => page.narrowTitle)).toEqual([
+    "below",
+    "below",
+  ]);
+});

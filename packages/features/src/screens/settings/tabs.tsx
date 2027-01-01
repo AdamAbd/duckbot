@@ -387,12 +387,14 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
       {
         when: { add: "provider" },
         title: "Add provider",
+        narrowTitle: "below",
         Page: ({ open }) => <AddProviderPage {...addProvider(open)} />,
       },
       {
         // `Add your own provider` is open on the page.
         when: { add: "custom" },
         title: "Add provider",
+        narrowTitle: "below",
         Page: ({ open }) => <AddProviderPage {...addProvider(open)} custom />,
       },
       {
