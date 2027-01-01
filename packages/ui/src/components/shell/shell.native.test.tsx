@@ -152,6 +152,7 @@ describe("native Settings Sheet", () => {
     ]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
+    fireEvent.focus(screen.getByRole("dialog"));
     fireEvent.click(screen.getByText("Models"));
     expect(screen.getByRole("heading").textContent).toBe("Models");
     expect(screen.queryByLabelText("Close")).toBeNull();
