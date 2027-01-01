@@ -751,6 +751,7 @@ describe("Speak to type (#213)", () => {
     const report = vi.fn(async () => undefined);
     Object.assign(t.hub, {
       getModelSlots: async () => ({ main: echo, background: echo, backup: null, advanced: { transcription } }),
+      modelProvider: async () => ({ baseUrl: `https://api.cloudflare.com/client/v4/accounts/${"a".repeat(32)}/ai/v1` }),
       resolveModelKey: async () => KEY,
       reportModelRequest: report,
     });
@@ -767,6 +768,21 @@ describe("Speak to type (#213)", () => {
   const logs = () =>
     JSON.stringify([console.log, console.info, console.warn, console.error].map((log) => vi.mocked(log).mock?.calls));
   afterEach(() => void vi.unstubAllGlobals());
+
+  it("uses the saved Workers AI account for the own Transcription Model and counts one call", async () => {
+    const { bot, write, requests, usage } = start(() =>
+      Response.json({ success: true, result: { text: ` ${WORDS} ` } }),
+    );
+    const model = { vendor: "workers-ai", model: "@cf/openai/whisper-large-v3-turbo" };
+    await bot.setBrain({ advanced: { transcription: { model } } });
+    expect(await write()).toEqual({ text: WORDS });
+    expect(requests.map((r) => r.url)).toEqual([
+      `https://api.cloudflare.com/client/v4/accounts/${"a".repeat(32)}/ai/run/@cf/openai/whisper-large-v3-turbo`,
+    ]);
+    expect(await usage()).toEqual([["workers-ai", 0]]);
+    expect(logs()).not.toContain(KEY);
+    expect(logs()).not.toContain(WORDS);
+  });
 
   it("sends the recording to the vendor, returns the words, and counts the call for the Bot", async () => {
     const { write, requests, usage } = start(words);

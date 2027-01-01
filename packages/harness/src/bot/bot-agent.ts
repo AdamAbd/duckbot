@@ -5010,7 +5010,8 @@ export class BotAgent extends Agent<HarnessEnv> {
         "model_stopped",
         `${VENDOR_LABELS[ref.vendor]} stopped its speech models on ${stop.day}. Choose an ElevenLabs model.`,
       );
-    const endpoint = resolveAdvancedEndpoint(this.env, slot, ref);
+    const base = ref.vendor === "workers-ai" ? (await hub.modelProvider(ref)).baseUrl : null;
+    const endpoint = resolveAdvancedEndpoint(this.env, slot, ref, base);
     const access = await this.vendorAccess(ref.vendor, endpoint.baseURL, new SecretLedger());
     return { ref, vendor: ref.vendor, voice, quality, shape, endpoint, access, stop };
   }
@@ -5034,12 +5035,14 @@ export class BotAgent extends Agent<HarnessEnv> {
       if (!model) throw codedError("conflict", "Select a Transcription Model in Settings first.");
       const timezone = await hub.getTimezone().catch(() => "UTC");
       check();
-      const result = await transcribe(model.endpoint, model.access, audio, mime, signal).catch((error: unknown) => {
-        check();
-        // The error can have the text of the vendor, so only its name goes out of here.
-        logEvent("warn", "transcription.failed", { botId: this.ids.botId, ...errorFields(error) });
-        throw voiceError(model, error, "The Transcription Model did not answer.");
-      });
+      const result = await transcribe(model.ref, model.endpoint, model.access, audio, mime, signal).catch(
+        (error: unknown) => {
+          check();
+          // The error can have the text of the vendor, so only its name goes out of here.
+          logEvent("warn", "transcription.failed", { botId: this.ids.botId, ...errorFields(error) });
+          throw voiceError(model, error, "The Transcription Model did not answer.");
+        },
+      );
       // A Model that counts seconds has no tokens. The Bot still gets its row for the day.
       this.recordUsage(timezone, model.vendor, result.usage?.promptTokens ?? 0, result.usage?.completionTokens ?? 0);
       return { text: result.text };

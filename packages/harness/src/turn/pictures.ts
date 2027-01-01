@@ -78,7 +78,7 @@ export async function pictureModel(
   resolveKey: (url: string) => Promise<string>,
 ): Promise<PictureModel | null> {
   const fixed = fixedPictureOptions(ref);
-  if (fixed) return { ...fixed, makes: true, edits: true };
+  if (fixed) return { ...fixed, makes: true, edits: ref.vendor !== "workers-ai" };
   const { MODEL_BASE_URL } = config;
   const { baseURL } = resolveAdvancedEndpoint(MODEL_BASE_URL ? { MODEL_BASE_URL } : {}, "image", ref);
   const res = await fetch(`${baseURL}/images/models`, {
@@ -150,6 +150,24 @@ const inputOf = (prompt: ImageGenerationOptions["prompt"]) => {
     ),
   };
 };
+
+/** FLUX.1 Schnell takes a prompt and returns a Base64 picture in the REST result. */
+class FluxPictures extends PictureAdapter {
+  readonly name = "workers-ai";
+
+  async generateImages({ prompt, abortSignal }: ImageGenerationOptions<PictureChoice>) {
+    const { text, images } = inputOf(prompt);
+    if (images.length) throw new Error("FLUX.1 Schnell cannot edit a picture");
+    const body = await this.post(
+      this.endpoint.baseURL,
+      { authorization: `Bearer ${this.access.apiKey}` },
+      { prompt: text },
+      abortSignal,
+    );
+    const { result } = z.object({ success: z.literal(true), result: z.object({ image: z.string() }) }).parse(body);
+    return this.answer(result.image, usageOf(0, 0));
+  }
+}
 
 const OpenRouterAnswer = z.object({
   data: z.array(z.object({ b64_json: z.string().optional() })).catch([]),
@@ -256,6 +274,7 @@ class GooglePictures extends PictureAdapter {
 const OPENAI_SIZES: Record<string, string> = { "1:1": "1024x1024", "3:2": "1536x1024", "2:3": "1024x1536" };
 
 function requestFor(ref: ModelRef, endpoint: Endpoint, access: Access, { quality, shape }: PictureChoice) {
+  if (ref.vendor === "workers-ai") return { adapter: new FluxPictures(endpoint, access), modelOptions: {} };
   if (ref.vendor === "openrouter" || ref.vendor === "google") {
     const Adapter = ref.vendor === "google" ? GooglePictures : OpenRouterPictures;
     const adapter: AnyImageAdapter = new Adapter(endpoint, access);

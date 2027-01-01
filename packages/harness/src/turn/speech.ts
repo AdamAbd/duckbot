@@ -13,7 +13,7 @@ const VOICES_TIMEOUT_MS = 10_000;
 /** One page of the list has 100 voices at most. */
 const MAX_VOICE_PAGES = 5;
 
-/** Each supported browser and WebView plays MP3, and both vendors make it. */
+/** Each supported browser and WebView plays MP3, and all vendors make it. */
 export const SPEECH_MIME = "audio/mpeg";
 
 export type Endpoint = Pick<ModelEndpoint, "baseURL" | "model" | "headers">;
@@ -66,7 +66,43 @@ class ElevenLabsAdapter extends BaseTTSAdapter {
 /** The endpoint of AI Gateway for ElevenLabs has no version. */
 const elevenLabsBase = ({ baseURL }: Pick<ModelEndpoint, "baseURL">) => baseURL.replace(/\/v1$/, "");
 
+/** Aura-2 EN returns MPEG bytes. A JSON error must never go to the player. */
+class AuraSpeech extends BaseTTSAdapter {
+  readonly name = "workers-ai";
+
+  constructor(
+    private readonly endpoint: Endpoint,
+    private readonly access: Access,
+  ) {
+    super(endpoint.model);
+  }
+
+  async generateSpeech({ model, text, voice, abortSignal }: TTSOptions): Promise<TTSResult> {
+    const res = await this.access.fetch(this.endpoint.baseURL, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        authorization: `Bearer ${this.access.apiKey}`,
+        "content-type": "application/json",
+        accept: SPEECH_MIME,
+      },
+      body: JSON.stringify({ text, speaker: voice, encoding: "mp3" }),
+      ...(abortSignal ? { signal: abortSignal } : {}),
+    });
+    if (!res.ok || !/^(audio\/(mpeg|mp3)|application\/octet-stream)(;|$)/i.test(res.headers.get("content-type") ?? ""))
+      throw new Error(`Speech request failed: ${res.status}`);
+    return {
+      id: this.generateId(),
+      model,
+      audio: Buffer.from(await res.arrayBuffer()).toString("base64"),
+      format: "mp3",
+      contentType: SPEECH_MIME,
+    };
+  }
+}
+
 function speechAdapter(ref: ModelRef, endpoint: Endpoint, access: Access): AnyTTSAdapter {
+  if (ref.vendor === "workers-ai") return new AuraSpeech(endpoint, access);
   if (ref.vendor === "elevenlabs") return new ElevenLabsAdapter(endpoint, access);
   // The User selects a Model that the vendor lists, also one that the adapter does not know yet.
   return createOpenaiSpeech(endpoint.model as Parameters<typeof createOpenaiSpeech>[0], access.apiKey, {
@@ -142,6 +178,7 @@ export async function listVoices(
 ): Promise<SpeechVoice[]> {
   const fixed = fixedVoices(ref);
   if (fixed) return fixed;
+  if (ref.vendor !== "elevenlabs") return [];
   const { MODEL_BASE_URL } = config;
   const endpoint = resolveAdvancedEndpoint(MODEL_BASE_URL ? { MODEL_BASE_URL } : {}, "speech", ref);
   const headers = { accept: "application/json", "xi-api-key": await resolveKey(endpoint.baseURL) };

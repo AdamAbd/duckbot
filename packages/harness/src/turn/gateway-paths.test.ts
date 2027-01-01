@@ -10,6 +10,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { sendTestCall } from "../testing/send-test-call";
 import { strictVendors } from "../testing/strict-vendors";
 import { GATEWAY_REFUSED_MESSAGE, gatewayRefused } from "./ai-gateway";
+import { choiceForCall } from "./pictures";
+import { listVoices } from "./speech";
 import { gatewayHosts, resolveModelEndpoint, type ModelCall } from "./model-router";
 
 /**
@@ -17,7 +19,8 @@ import { gatewayHosts, resolveModelEndpoint, type ModelCall } from "./model-rout
  * document. A new vendor, or a new API of a vendor, fails the first test until this table has it.
  */
 const GATEWAY = "https://gateway.ai.cloudflare.com/v1/acc/gw";
-const ACCOUNT = `https://api.cloudflare.com/client/v4/accounts/${"a".repeat(32)}/ai/v1`;
+const WORKERS = `https://api.cloudflare.com/client/v4/accounts/${"a".repeat(32)}/ai`;
+const ACCOUNT = `${WORKERS}/v1`;
 const KEY = "sample-key-0206";
 const TOKEN = "sample-gateway-token-0265";
 
@@ -88,6 +91,23 @@ const TABLE: Partial<Record<`${ModelVendor} ${ModelCall}`, Row[]>> = {
   ],
   "openrouter decision": [{ model: "typesafe/jev-1.16", direct: "https://openrouter.ai/api/v1/decisions" }],
   "openrouter image": [{ model: "google/gemini-nano-banana-3", direct: "https://openrouter.ai/api/v1/images" }],
+  "workers-ai image": [
+    {
+      model: "@cf/black-forest-labs/flux-1-schnell",
+      base: ACCOUNT,
+      direct: `${WORKERS}/run/@cf/black-forest-labs/flux-1-schnell`,
+    },
+  ],
+  "workers-ai speech": [
+    { model: "@cf/deepgram/aura-2-en", base: ACCOUNT, direct: `${WORKERS}/run/@cf/deepgram/aura-2-en` },
+  ],
+  "workers-ai transcription": [
+    {
+      model: "@cf/openai/whisper-large-v3-turbo",
+      base: ACCOUNT,
+      direct: `${WORKERS}/run/@cf/openai/whisper-large-v3-turbo`,
+    },
+  ],
   "workers-ai chat": [
     { model: "deepseek-ai/deepseek-v4.1-flash-1017", base: ACCOUNT, direct: `${ACCOUNT}/chat/completions` },
   ],
@@ -140,14 +160,29 @@ it.each(ROWS)("sends a $call to $vendor $model on the documented path", async (r
   ]) {
     const vendors = strictVendors([], config.AI_GATEWAY_TOKEN ? { gatewayToken: TOKEN } : {});
     const redirects: unknown[] = [];
-    await sendTestCall(call, { vendor, model }, { base, config, apiKey: KEY }, (url, init) => {
-      redirects.push(init?.redirect);
-      return vendors.fetch(url, init);
-    });
+    await sendTestCall(
+      call,
+      { vendor, model },
+      { base, config, apiKey: KEY, voice: vendor === "workers-ai" ? "luna" : "voice1" },
+      (url, init) => {
+        redirects.push(init?.redirect);
+        return vendors.fetch(url, init);
+      },
+    );
     expect(vendors.refusals()).toEqual([]);
     expect(vendors.calls).toHaveLength(1);
     const { url, headers } = vendors.calls[0]!;
     const expected = config.AI_GATEWAY_URL ? (row.gateway ?? row.direct) : row.direct;
+    if (vendor === "workers-ai" && call !== "chat") {
+      expect(vendors.calls[0]!.body).toEqual(
+        {
+          image: { prompt: "A duck" },
+          speech: { text: "Hi", speaker: "luna", encoding: "mp3" },
+          transcription: { audio: "AAAAAA==" },
+          decision: undefined,
+        }[call],
+      );
+    }
     expect(url.split("?")[0]).toBe(expected);
     expect(headers.get("cf-aig-collect-log-payload")).toBe(expected.startsWith(GATEWAY) ? "false" : null);
     expect(headers.get("cf-aig-authorization")).toBe(
@@ -196,4 +231,18 @@ it("sends no gateway token to the server of MODEL_BASE_URL", () => {
   const config = { MODEL_BASE_URL: "http://localhost:4014/v1", AI_GATEWAY_URL: GATEWAY, AI_GATEWAY_TOKEN: TOKEN };
   for (const { vendor, model, base } of ROWS.filter((row) => row.call === "chat"))
     expect(JSON.stringify(resolveModelEndpoint(config, { vendor, model }, base))).not.toContain(TOKEN);
+});
+
+it("lists Aura speakers without resolving any key or contacting ElevenLabs", async () => {
+  const resolveKey = vi.fn(async () => KEY);
+  const voices = await listVoices({}, { vendor: "workers-ai", model: "@cf/deepgram/aura-2-en" }, resolveKey);
+  expect(voices).toContainEqual({ id: "luna", name: "Luna" });
+  expect(resolveKey).not.toHaveBeenCalled();
+});
+
+it("stops an edit before sending a picture to FLUX.1 Schnell", async () => {
+  const ref = { vendor: "workers-ai", model: "@cf/black-forest-labs/flux-1-schnell" } as const;
+  const key = vi.fn(async () => KEY);
+  await expect(choiceForCall({}, ref, {}, true, key)).rejects.toThrow("cannot edit");
+  expect(key).not.toHaveBeenCalled();
 });

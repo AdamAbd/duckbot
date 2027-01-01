@@ -114,7 +114,7 @@ The paths come from the [provider pages of AI Gateway](https://developers.cloudf
 | [Google](https://developers.cloudflare.com/ai-gateway/usage/providers/google-ai-studio/) | `/google-ai-studio`: chat | Pictures. The page has no `/interactions` |
 | [OpenRouter](https://developers.cloudflare.com/ai-gateway/usage/providers/openrouter/) | `/openrouter/chat/completions` | Pictures and decisions. The page has only chat |
 | [ElevenLabs](https://developers.cloudflare.com/ai-gateway/usage/providers/elevenlabs/) | `/elevenlabs/v1/text-to-speech` | None |
-| [Workers AI](https://developers.cloudflare.com/ai-gateway/usage/providers/workersai/) | Not used | Chat. The key is for the account of the User, and the gateway is in the account of the server |
+| [Workers AI](https://developers.cloudflare.com/ai-gateway/usage/providers/workersai/) | Not used | Chat, Image, Speech, and Transcription. The BYOK Key and the account ID belong to the User |
 | Vercel AI Gateway | None | Chat |
 | OpenAI-compatible | Only as a [custom provider](https://developers.cloudflare.com/ai-gateway/configuration/custom-providers/) that the owner of the gateway makes for each address | Chat |
 

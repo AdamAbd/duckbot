@@ -162,9 +162,9 @@ export const UNPROVEN_SLOTS: readonly AdvancedSlot[] = ["decision"];
 /** The vendors that Duck Bot can call for each slot. */
 export const ADVANCED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]> = {
   decision: ["openrouter"],
-  image: ["openai", "google", "openrouter"],
-  speech: ["openai", "elevenlabs"],
-  transcription: ["openai"],
+  image: ["openai", "google", "openrouter", "workers-ai"],
+  speech: ["openai", "elevenlabs", "workers-ai"],
+  transcription: ["openai", "workers-ai"],
 };
 
 /**
@@ -173,8 +173,29 @@ export const ADVANCED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]>
  */
 export const OFFERED_SLOT_VENDORS: Record<AdvancedSlot, readonly ModelVendor[]> = {
   ...ADVANCED_SLOT_VENDORS,
-  speech: ["elevenlabs"],
+  speech: ["elevenlabs", "workers-ai"],
 };
+
+/** Each Workers AI Model has its own input and output schema. Only these adapters exist. */
+const WORKERS_MEDIA: Partial<Record<AdvancedSlot, string>> = {
+  image: "@cf/black-forest-labs/flux-1-schnell",
+  speech: "@cf/deepgram/aura-2-en",
+  transcription: "@cf/openai/whisper-large-v3-turbo",
+};
+
+/** An ID from a saved list can lack the type from discovery. */
+export function mediaModelType(ref: ModelRef): AdvancedSlot | undefined {
+  if (ref.vendor !== "workers-ai") return undefined;
+  const id = canonicalModelId(ref.vendor, ref.model);
+  return AdvancedSlot.options.find((slot) => WORKERS_MEDIA[slot] === id);
+}
+
+/** Use the same check in the picker, on save and before a paid request. */
+export function supportsAdvancedModel(slot: AdvancedSlot, ref: ModelRef): boolean {
+  if (!ADVANCED_SLOT_VENDORS[slot].includes(ref.vendor)) return false;
+  if (ref.vendor === "workers-ai") return mediaModelType(ref) === slot;
+  return true;
+}
 
 export const isAdvancedSlot = (slot: string | undefined): slot is AdvancedSlot => AdvancedSlot.safeParse(slot).success;
 
