@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { ApiClientProvider, PlatformProvider, createBrowserPlatform, type ApiClient } from "@duckbot/data";
+import {
+  createApiClient,
+  ApiClientProvider,
+  PlatformProvider,
+  createBrowserPlatform,
+  type ApiClient,
+} from "@duckbot/data";
 import { localDayKey } from "@duckbot/domain";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -142,6 +148,14 @@ async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
   };
   const calls: string[] = [];
   const visited: unknown[] = [];
+  const http = createApiClient({
+    baseUrl: "https://test",
+    auth: { kind: "cookie" },
+    fetch: async (input) =>
+      Response.json(String(input).includes("/messages") ? server.messages : server.turns, {
+        headers: { "x-duckbot-position": "0" },
+      }),
+  });
   const methods = fakeClient({
     me: async () => ({ user: USER, bots: [BOT] }),
     listBots: async () => [BOT],
@@ -149,8 +163,8 @@ async function openChat(kind: "mobile" | "web" | "desktop" = "web") {
     listChannels: async () => [],
     listDelegations: async () => [],
     chatSocketUrl: () => "ws://test",
-    listMessages: async () => server.messages,
-    listTurns: async () => server.turns,
+    listMessages: () => (server.messages.length ? server.messages : http.listMessages(BOT.id)),
+    listTurns: () => (server.turns.length ? server.turns : http.listTurns(BOT.id)),
     listApprovals: async () => server.approvals,
     listCodingRuns: async () => ({ runs: [] }),
     getUsage: async () => ({
@@ -521,6 +535,49 @@ it("does not reconnect a mobile chat below the active route on return", async ()
     expect(FakeWebSocket.all).toHaveLength(1);
     chat.focusRoute(true);
     await waitFor(() => expect(FakeWebSocket.all).toHaveLength(2));
+  } finally {
+    await act(async () => focusManager.setFocused(undefined));
+  }
+});
+
+it.each(["web", "desktop", "mobile"] as const)(
+  "keeps a Turn from another device with at most one read on %s",
+  async (kind) => {
+    const { server, counted } = await openChat(kind);
+    const user = { ...message("usr_r", "user", [text("Question from another device")], "r", 1), threadId: "main" };
+    const answer = { ...message("a_r", "assistant", [text("Saved reply")], "r", 2), threadId: "main" };
+    const done = turn("r", "done", 1, { assistantMessageId: "a_r" });
+    await push(
+      event("thread-updated", {
+        threadId: "main",
+        messageId: user.id,
+        change: { previous: 0, position: 1, message: user },
+      }),
+    );
+    const finish = event("turn-status", { ...done, change: { previous: 1, position: 3, message: answer, turn: done } });
+    await push(finish);
+    server.conversation = summary({ lastMessage: { text: "Saved reply", at: at(2) }, unread: 1 });
+    await push(event("conversation-updated", { kind: "bot", id: BOT.id, summary: server.conversation }));
+    await push(finish, event("hello", { position: 3, activeTurns: [] }));
+    expect(counted()).toEqual({ readConversation: 1 });
+    expect(sidebar()).toContain("Saved reply");
+    expect(screen.getAllByText("Question from another device")).toHaveLength(1);
+  },
+);
+
+it("waits for a visible chat before it marks a saved answer as read", async () => {
+  const { server, counted } = await openChat();
+  const answer = { ...message("a_r", "assistant", [text("While hidden")], "r", 2), threadId: "main" };
+  const done = turn("r", "done", 1, { assistantMessageId: "a_r" });
+  try {
+    await act(async () => focusManager.setFocused(false));
+    await push(event("turn-status", { ...done, change: { previous: 0, position: 2, message: answer, turn: done } }));
+    server.conversation = summary({ lastMessage: { text: "While hidden", at: at(2) }, unread: 1 });
+    await push(event("conversation-updated", { kind: "bot", id: BOT.id, summary: server.conversation }));
+    expect(counted()).toEqual({});
+    await act(async () => focusManager.setFocused(true));
+    await settle();
+    expect(counted()).toEqual({ readConversation: 1 });
   } finally {
     await act(async () => focusManager.setFocused(undefined));
   }

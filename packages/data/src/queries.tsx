@@ -19,6 +19,8 @@ import {
   type UseQueryOptions,
 } from "@tanstack/react-query";
 import type {
+  ChatMessage,
+  TurnState,
   Approval,
   Bot,
   BotDeletion,
@@ -57,7 +59,13 @@ import {
   withCustomModels,
   withFavorite,
 } from "@duckbot/domain";
-import { DUCKBOT_EVENTS, parseDuckbotEvent, startChatPings, type ConversationUpdatedValue } from "./ws";
+import {
+  DUCKBOT_EVENTS,
+  parseDuckbotEvent,
+  startChatPings,
+  type ConversationUpdatedValue,
+  type DuckbotEvent,
+} from "./ws";
 import {
   createContext,
   useCallback,
@@ -69,9 +77,17 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { ApiError, chatPosition, isSignedOut, type ApiClient, type SignInInput, type SignUpInput } from "./client";
+import {
+  ApiError,
+  chatPosition,
+  withChatPosition,
+  isSignedOut,
+  type ApiClient,
+  type SignInInput,
+  type SignUpInput,
+} from "./client";
 import type { MeResponse, PauseAllResponse, RouteBody } from "./contract";
-import { activeTurn, type LiveState, type LiveStore, type LiveTurn } from "./live";
+import { activeTurn, type LiveState, type LiveStore } from "./live";
 import { usePlatform, type PushPermission } from "./platform";
 
 /**
@@ -243,21 +259,79 @@ export function useMarkConversationRead(kind: ConversationKind, id: string | und
 }
 
 /** Another Surface, or this one, read the conversation. The event has the new values, so the list does not load. */
-function showConversationRead(qc: QueryClient, { kind, id, read }: ConversationUpdatedValue) {
+function showConversationRead(qc: QueryClient, { kind, id, read, summary }: ConversationUpdatedValue) {
   const queryKey = queryKeys.conversations;
   const state = qc.getQueryState(queryKey);
-  if (!state || !read) return;
+  const update = summary ?? read;
+  if (!state || !update) return;
   // The answer to this request can be older than the event.
   if (state.fetchStatus !== "idle") return refreshLive(qc, { queryKey });
   qc.setQueryData<ConversationSummary[]>(
     queryKey,
     (list) =>
       list?.map((c) =>
-        c.kind === kind && c.id === id && (c.readAt ?? "") <= (read.readAt ?? "") ? { ...c, ...read } : c,
+        c.kind === kind && c.id === id && (c.readAt ?? "") <= (update.readAt ?? "") ? { ...c, ...update } : c,
       ),
     // The other conversations are as old as before.
     { updatedAt: state.dataUpdatedAt },
   );
+}
+
+/** Each list has its own HTTP position. A running read must finish before the change applies. */
+export function applyChatChange(qc: QueryClient, bot: string, event: DuckbotEvent) {
+  if (event.name !== DUCKBOT_EVENTS.threadUpdated && event.name !== DUCKBOT_EVENTS.turnStatus) return;
+  const { change, threadId } = event.value;
+  if (!change) return;
+  const { previous, position, message, turn } = change;
+  const removed = event.name === DUCKBOT_EVENTS.threadUpdated ? event.value.removed : undefined;
+
+  function update<T>(queryKey: QueryKey, patch: (rows: T[]) => T[]) {
+    const query = qc.getQueryCache().find({ queryKey });
+    if (!query) return;
+    const apply = () => {
+      if (qc.getQueryCache().get(query.queryHash) !== query) return;
+      if (query.state.fetchStatus === "fetching" && query.promise) {
+        void query.promise.then(apply, () => {});
+        return;
+      }
+      const saved = chatPosition(query.state.data);
+      if (saved !== undefined && saved >= position) return;
+      if (saved !== previous || (message && message.threadId !== threadId) || (turn && turn.threadId !== threadId)) {
+        void qc.invalidateQueries({ queryKey, exact: true });
+        return;
+      }
+      qc.setQueryData<T[]>(queryKey, (rows) => rows && withChatPosition(patch(rows), position));
+    };
+    apply();
+  }
+  update<ChatMessage>(queryKeys.messages(bot, threadId), (rows) => {
+    const next = rows.filter((m) => !removed?.messageIds.includes(m.id));
+    if (message) {
+      const i = next.findIndex((m) => m.id === message.id);
+      if (i < 0) next.push(message);
+      else next[i] = message;
+    }
+    return next;
+  });
+  update<TurnState>(queryKeys.turns(bot, threadId), (rows) => {
+    const next = rows.filter((t) => !removed?.runIds.includes(t.runId));
+    if (turn) {
+      const i = next.findIndex((t) => t.runId === turn.runId);
+      if (i < 0) next.push(turn);
+      else next[i] = turn;
+    }
+    return next.slice(-50);
+  });
+  if (turn && turn.status !== "working") {
+    const tools = turn.steps.filter((s) => s.status === "done").map((s) => s.toolName);
+    if (tools.some((name) => name && /^(create|update|claim|release)_task$/.test(name)))
+      refreshLive(qc, { queryKey: queryKeys.allTasks });
+    if (tools.some((name) => name?.endsWith("_routine"))) {
+      refreshLive(qc, { queryKey: ["routines"] });
+      refreshLive(qc, { queryKey: queryKeys.botRoutines(bot) });
+    }
+    if (tools.includes("remember")) refreshLive(qc, { queryKey: queryKeys.memory(bot) });
+  }
 }
 
 // Keep the exact HTTP answer so its position stays with it, even for an empty list.
@@ -1522,11 +1596,10 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
   const state = useLiveState(store);
   const version = state.threadVersion[threadId] ?? 0;
   const approvalVersion = state.approvalVersion ?? 0;
-  const statusesOf = (turns: LiveTurn[]) => turns.map((t) => `${t.runId}:${t.status}`).join(",");
-  const turns = Object.values(state.turns);
-  const statuses = statusesOf(turns);
+  const legacy = state.legacyStatus;
+  const statuses = legacy && `${legacy.runId}:${legacy.status}`;
   const waitingOrEnded = state.turnRefresh;
-  const ended = statusesOf(turns.filter((t) => t.status !== "working" && t.status !== "waiting"));
+  const ended = legacy?.status !== "working" && legacy?.status !== "waiting" && statuses;
   useEffect(() => {
     if (version > 0) refreshLive(qc, { queryKey: queryKeys.messages(bot, threadId) });
   }, [qc, bot, threadId, version]);

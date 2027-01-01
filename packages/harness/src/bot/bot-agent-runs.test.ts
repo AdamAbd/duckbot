@@ -4122,6 +4122,31 @@ describe("Attached files that the Bot cannot read in full", () => {
   });
 });
 
+it("sends contiguous changes and the stored reply to both chat connections", async () => {
+  const t = setup();
+  const bot = t.boot();
+  const events: Array<{ name: string; value: { status?: string; change?: { previous: number; position: number } } }> =
+    [];
+  Object.assign(bot, { broadcast: (frame: string) => void events.push(JSON.parse(frame)) });
+  const before = await bot.chatSnapshot("messages", "main");
+  send(bot, "run_1", "main", "hello");
+  await vi.waitFor(() => expect(t.turn("run_1")?.status).toBe("done"));
+  const after = await bot.chatSnapshot("messages", "main");
+  let position = before.position;
+  for (const { value } of events) {
+    if (!value?.change) continue;
+    expect(value.change.previous).toBe(position);
+    position = value.change.position;
+  }
+  expect(position).toBe(after.position);
+  expect(events.find((e) => e.name === "duckbot.turn-status" && e.value.status === "done")?.value.change).toMatchObject(
+    {
+      message: after.data.at(-1),
+      turn: (await bot.listTurns()).at(-1),
+    },
+  );
+});
+
 describe("Retry and Edit (#141)", () => {
   async function answered() {
     const t = setup();

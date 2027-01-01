@@ -44,6 +44,10 @@ export type AuthStrategy =
 /** The position belongs to this exact HTTP answer. A replaced or discarded answer cannot advance it. */
 export const CHAT_POSITION_HEADER = "x-duckbot-position";
 const positions = new WeakMap<object, number>();
+export function withChatPosition<T extends object>(data: T, position: number): T {
+  positions.set(data, position);
+  return data;
+}
 export function chatPosition(data: unknown) {
   return data && typeof data === "object" ? positions.get(data) : undefined;
 }

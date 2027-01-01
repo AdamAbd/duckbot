@@ -307,7 +307,10 @@ describe("Conversation summary of a Bot", () => {
     await w.bot("bot_1").syncConversation();
     expect(w.row("bots", "bot_1").last_message_text).toContain("[secret]");
     const events = w.bot("bot_1").sent.filter((f) => f.includes("conversation-updated"));
-    expect(events.map((f) => (JSON.parse(f) as { value: unknown }).value)).toEqual([{ kind: "bot", id: "bot_1" }]);
+    expect(events.join("")).not.toContain(SECRET);
+    expect(events.map((f) => (JSON.parse(f) as { value: unknown }).value)).toMatchObject([
+      { kind: "bot", id: "bot_1", summary: { lastMessage: { text: expect.stringContaining("[secret]") } } },
+    ]);
   });
 
   it("writes nothing when the Vault values are not available, and tries again", async () => {

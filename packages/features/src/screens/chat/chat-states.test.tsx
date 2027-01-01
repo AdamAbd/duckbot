@@ -606,3 +606,49 @@ describe("an error in the thread", () => {
     expect(screen.queryByRole("button", { name: "Model settings" })).toBeNull();
   });
 });
+
+it.each(["gap", "during a read", "unknown event"])("ignores an older Turn status (%s)", async (scenario) => {
+  const calls: string[] = [];
+  let release!: () => void;
+  const loading = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const user = { ...ASK, threadId: "main" };
+  const answer = { ...message("m2", "assistant", "Found it.", "r1"), threadId: "main" };
+  const done = turn("r1", "done", { assistantMessageId: answer.id });
+  const api = createApiClient({
+    baseUrl: "https://test",
+    auth: { kind: "cookie" },
+    fetch: async (input) => {
+      const messages = (input instanceof Request ? input.url : String(input)).includes("/messages");
+      calls.push(messages ? "messages" : "turns");
+      const first = calls.length <= 2;
+      if (first && scenario === "during a read") await loading;
+      return Response.json(messages ? (first ? [user] : [user, answer]) : first ? [] : [done], {
+        headers: { "x-duckbot-position": first ? "1" : "4" },
+      });
+    },
+  });
+  await openChat({}, false, api);
+  await openSocket();
+  await waitFor(() => expect(calls).toHaveLength(2));
+  await push(
+    scenario === "unknown event"
+      ? event("future", {})
+      : event("turn-status", {
+          ...done,
+          change: {
+            previous: scenario === "gap" ? 3 : 1,
+            position: 4,
+            turn: done,
+            message: answer,
+          },
+        }),
+  );
+  release();
+  expect(await screen.findAllByText("Found it.")).toHaveLength(1);
+  const working = turn("r1", "working");
+  await push(event("turn-status", { ...working, change: { previous: 1, position: 2, turn: working } }));
+  expect(screen.queryByRole("button", { name: /^Stop/ })).toBeNull();
+  expect(calls).toHaveLength(scenario === "during a read" ? 2 : 4);
+});

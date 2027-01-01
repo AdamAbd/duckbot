@@ -1,7 +1,8 @@
 import {
   ApiError,
   DUCKBOT_EVENTS,
-  activeTurn,
+  chatPosition,
+  applyChatChange,
   createLiveStore,
   checkChatPosition,
   queryKeys,
@@ -92,7 +93,14 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
       }
       if (chunk.type !== "CUSTOM" || typeof chunk.name !== "string") return;
       const event = store.dispatch(chunk.name, chunk.value);
-      if (!event) return;
+      if (!event) {
+        if (chunk.name.startsWith("duckbot.")) {
+          checkChatPosition(qc, queryKeys.messages(bot, threadId), undefined);
+          checkChatPosition(qc, queryKeys.turns(bot, threadId), undefined);
+        }
+        return;
+      }
+      applyChatChange(qc, bot, event);
       if (event.name === DUCKBOT_EVENTS.hello) {
         checkChatPosition(qc, queryKeys.messages(bot, threadId), event.value.position);
         checkChatPosition(qc, queryKeys.turns(bot, threadId), event.value.position);
@@ -178,7 +186,10 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
   const mergedTurns = useMemo(() => {
     const byRun = new Map<string, ThreadInput["turns"][number]>();
     for (const t of turns.data ?? []) byRun.set(t.runId, t);
+    const savedPosition = chatPosition(turns.data);
     for (const t of Object.values(live.turns)) {
+      // A late status cannot replace a newer Turn or bring back Stop.
+      if (savedPosition !== undefined && t.position !== undefined && savedPosition >= t.position) continue;
       if (t.threadId !== threadId) continue;
       const http = byRun.get(t.runId) as TurnState | undefined;
       byRun.set(t.runId, {
@@ -202,10 +213,12 @@ export function useBotChat(bot: string, draftKey = `bot.${bot}`, threadId = "mai
   );
 
   const active = useMemo(() => {
-    const fromLive = activeTurn(live, threadId);
-    if (fromLive) return fromLive;
-    return mergedTurns.find((t) => t.status === "working" || t.status === "waiting") ?? null;
-  }, [live, threadId, mergedTurns]);
+    return (
+      mergedTurns
+        .filter((t) => t.status === "working" || t.status === "waiting")
+        .sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0] ?? null
+    );
+  }, [mergedTurns]);
 
   // Stopping… lasts until the server confirms the turn ended.
   useEffect(() => {

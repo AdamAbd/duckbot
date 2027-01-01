@@ -19,14 +19,17 @@ let studio: Studio;
 /** From now on, count the text lengths of the reply to `text`, and keep a text that is not its start. */
 const watch = (name: string, text: string) =>
   studio.browser.js(`(() => {
+    performance.clearResourceTimings();
     const lengths = new Set();
     const full = ${JSON.stringify(`Echo: ${text}`)};
     let wrong = null;
     window.__reply = { text: "", steps: 0, wrong };
     const look = () => {
-      const text = [...document.querySelectorAll('[data-slot="bot-markdown"]')]
+      const replies = [...document.querySelectorAll('[data-slot="bot-markdown"]')]
         .map((e) => e.textContent.trim())
-        .findLast((t) => t.startsWith("Echo: Sample ${name}."));
+        .filter((t) => t.startsWith("Echo: Sample ${name}."));
+      const text = replies.at(-1);
+      if (replies.length > 1 || (lengths.size && !text)) wrong ??= "Duplicate or missing reply";
       if (!text) return;
       lengths.add(text.length);
       if (!full.startsWith(text)) wrong ??= text;
@@ -63,7 +66,24 @@ describe("a long reply in Chrome", { timeout: 240_000 }, () => {
     openChat();
     watch("second", text);
     await studio.send(BOT, text);
+    const list = `document.querySelector('main [data-slot="message-scroller-viewport"]')`;
+    studio.browser.waitFor("window.__reply.steps > 1");
+    studio.browser.js(`(() => {
+      ${list}.dispatchEvent(new WheelEvent("wheel", { deltaY: -300, bubbles: true }));
+      ${list}.scrollTop = 40;
+      return true;
+    })()`);
     waitForEnd();
+    studio.browser.waitFor(`!document.querySelector('button[aria-label="Stop"]')`);
+    const requests = studio.browser.js<string[]>(`(async () => {
+      await new Promise(resolve => setTimeout(resolve, 750));
+      return performance.getEntriesByType("resource").map(e => new URL(e.name).pathname)
+        .filter(p => p.startsWith("/api/"));
+    })()`);
+    console.info("Second device Turn", requests);
+    expect(requests.filter((path) => !path.endsWith("/read"))).toEqual([]);
+    expect(requests.length).toBeLessThanOrEqual(1);
+    expect(Math.abs(studio.browser.js<number>(`${list}.scrollTop`) - 40)).toBeLessThan(3);
     expect(reply().text).toBe(`Echo: ${text}`);
     expect(reply().wrong).toBeNull();
     expect(reply().steps).toBeGreaterThan(5);
