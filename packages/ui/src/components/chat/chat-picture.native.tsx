@@ -49,7 +49,7 @@ export function ChatPicture({
   useEffect(() => {
     if (waits) show.current?.();
   }, [waits]);
-  const box = pictureFrame({ width, height, small });
+  const box = pictureFrame({ width, height, small }, small ? 175 : 280);
   return (
     <View className={cn("max-w-full gap-1", small ? "w-[175px]" : "w-[280px]")}>
       <View

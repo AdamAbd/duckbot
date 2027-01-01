@@ -346,6 +346,8 @@ it("native ChatPicture shows its work, then the picture with its actions (#220)"
   );
   expect(screen.getByText("Making the image…")).toBeTruthy();
   expect(container.firstElementChild?.className).toContain("w-[280px]");
+  const imageBox = () => container.querySelector<HTMLElement>(".overflow-hidden")!.style;
+  expect(imageBox().width).toBe("280px");
   expect(onShow).toHaveBeenCalledOnce();
   rerender(<ChatPicture {...frame} src="data:image/png;base64,AA==" onAgain={onAgain} />);
   expect(screen.getByLabelText("Picture")).toBeTruthy();
@@ -353,6 +355,7 @@ it("native ChatPicture shows its work, then the picture with its actions (#220)"
   expect(onAgain).toHaveBeenCalledOnce();
   rerender(<ChatPicture {...frame} small doing="Making the image…" />);
   expect(container.firstElementChild?.className).toContain("w-[175px]");
+  expect(imageBox().width).toBe("175px");
 });
 
 describe("native WorkedTrace", () => {
