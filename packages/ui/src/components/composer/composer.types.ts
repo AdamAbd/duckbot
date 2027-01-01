@@ -111,6 +111,7 @@ export interface ComposerProps {
   viewport?: Viewport;
   autoFocus?: boolean;
   disabled?: boolean;
+  /** Send is not ready yet. On web, Enter waits and sends when it is, unless the User edits the text. */
   sendDisabled?: boolean;
   className?: string;
 }

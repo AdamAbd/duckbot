@@ -301,6 +301,11 @@ it("aligns the web Sidebar search, first conversation and account controls", asy
   const chat = RELEASE_PAGES[1];
   await surface.go(chat.path);
   await until(surface, chat.ready);
+  // The Sidebar loads apart from the chat.
+  await until(
+    surface,
+    `[...document.querySelectorAll('[data-slot="sidebar-row"]')].some(r => r.querySelectorAll(".truncate").length === 2)`,
+  );
   const layout = await surface.js<number[]>(`(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
     const search = rect('[data-slot="sidebar-search"]');

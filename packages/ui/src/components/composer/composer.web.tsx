@@ -109,6 +109,8 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null);
 
   const onePress = useOnePress();
+  /** The User sent the message before Send was ready. An edit cancels it. */
+  const early = useRef(false);
 
   // Live values for the editor extensions, which are created once.
   const live = useRef({
@@ -279,6 +281,7 @@ export function Composer({
     },
     onUpdate: ({ editor: e }) => {
       onePress.edited();
+      early.current = false;
       setEmpty(e.isEmpty);
       setMultiline(e.view.dom.scrollHeight > 28);
       live.current.onChange?.(e.isEmpty ? "" : e.getMarkdown());
@@ -287,10 +290,15 @@ export function Composer({
 
   const failed = attachments.some((a) => a.state === "error");
   const uploading = attachments.some((a) => a.state === "uploading" || a.state === "waiting");
-  const canSend = !sendDisabled && !disabled && !failed && !locked && (!empty || attachments.length > 0);
+  const complete = !disabled && !failed && !locked && (!empty || attachments.length > 0);
+  const canSend = complete && !sendDisabled;
   live.current.submit = () => {
     if (locked) return true;
-    if (!editor || !canSend) return false;
+    if (!editor || !complete) return false;
+    if (sendDisabled) {
+      early.current = true;
+      return true;
+    }
     const markdown = editor.getMarkdown().trim();
     const mentions = collectMentions(editor);
     if (uploading) {
@@ -301,6 +309,12 @@ export function Composer({
     editor.commands.clearContent(true);
     return true;
   };
+
+  useEffect(() => {
+    if (sendDisabled || !early.current) return;
+    early.current = false;
+    live.current.submit();
+  }, [sendDisabled]);
 
   useEffect(() => {
     editor?.setEditable(!disabled);
