@@ -1,5 +1,5 @@
 import { appAccountLabel, type AccountQuestion, type ActionClass } from "@duckbot/domain";
-import { AppLogo, Badge, Box, ChatMessage, ListCard, ListRow, Spinner, Text, ThreadCard } from "@duckbot/ui";
+import { AppLogo, Badge, Box, ChatMessage, ListCard, ListRow, PLATFORM, Spinner, Text, ThreadCard } from "@duckbot/ui";
 import type { ReactNode } from "react";
 import { appLogo } from "../settings/catalog";
 import { approvalResult, visibleText } from "./thread-model";
@@ -36,6 +36,7 @@ export function AccountCard({
   error: string | null;
   onChoose: (account: string) => void;
 }) {
+  const web = (PLATFORM as string) === "web";
   const logo = appLogo(question.toolkit);
   const title = (
     <Box className="flex flex-row items-center gap-2">
@@ -64,7 +65,13 @@ export function AccountCard({
           {title}
           {meta ? <Text className="text-muted-foreground">{approval.summary}</Text> : null}
         </Box>
-        <ListCard className="py-2 shadow-none">
+        <ListCard
+          className={
+            web
+              ? "bg-raised py-3 shadow-none [&_[data-slot=list-line]]:my-1 [&_[data-slot=list-line]]:mx-3"
+              : "py-2 shadow-none"
+          }
+        >
           {question.accounts.map((account) => {
             const label = visibleText(appAccountLabel(account, question.app));
             // Without a name and an address, the connection is the only difference between two accounts.
@@ -75,7 +82,11 @@ export function AccountCard({
             return (
               <ListRow
                 key={account.id}
-                className="px-3 py-2"
+                className={
+                  web
+                    ? "px-3 py-1.5 [&_[data-slot=item-title]]:leading-5 [&_[data-slot=item-description]]:leading-5"
+                    : "px-3 py-2"
+                }
                 title={label}
                 {...(address ? { description: address } : {})}
                 {...(busy ? {} : { chevron: true, onSelect: () => onChoose(account.id) })}

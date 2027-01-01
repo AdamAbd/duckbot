@@ -224,10 +224,13 @@ export function MaskedField({
   useEffect(() => clear(), []);
   return (
     <Field data-invalid={error ? true : undefined}>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <FieldLabel htmlFor={id} className={(PLATFORM as string) === "web" ? "text-foreground" : undefined}>
+        {label}
+      </FieldLabel>
       <InputGroup>
         <InputGroupInput
           key={masked.generation}
+          className={(PLATFORM as string) === "web" ? "text-foreground" : undefined}
           id={id}
           type="password"
           autoComplete={autoComplete}

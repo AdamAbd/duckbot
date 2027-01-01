@@ -73,6 +73,8 @@ export interface FilterOption {
 
 /** Select-trigger filter with a 200 px menu (Bot filter, Type filter). */
 export interface FilterSelectProps {
+  /** Short choices in a web panel. Keep the menu inside the right edge. */
+  compactMenu?: boolean;
   options: FilterOption[];
   value: string;
   onValueChange?: (value: string) => void;

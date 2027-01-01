@@ -15,6 +15,7 @@ import {
   Button,
   FilterSelect,
   InlineEmpty,
+  PLATFORM,
   LimitMeter,
   ListCard,
   ListSection,
@@ -121,6 +122,7 @@ function WarnMe() {
       title,
       actions: (
         <FilterSelect
+          compactMenu
           label={title}
           options={LEVELS}
           value={shown === null ? "off" : String(shown)}
@@ -179,6 +181,11 @@ export function LimitsTab({
   if (agents.length === 0)
     return (
       <InlineEmpty
+        className={
+          (PLATFORM as string) === "web"
+            ? "pt-16 [&_[data-slot=empty-header]]:gap-0.5 [&_[data-slot=empty-description]]:leading-5"
+            : undefined
+        }
         title="No limits yet"
         description={
           desktops.length > 0

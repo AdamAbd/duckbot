@@ -28,12 +28,13 @@ function SearchField({
   wide?: boolean;
 }) {
   return (
-    <InputGroup className={wide ? "h-9 rounded-control! bg-track" : "h-11"}>
-      <InputGroupAddon>
+    <InputGroup className={cn("rounded-control! bg-track", wide ? "h-9" : "h-11")}>
+      <InputGroupAddon className={wide ? undefined : "pl-3.5"}>
         <Search aria-hidden />
       </InputGroupAddon>
       <InputGroupInput
         ref={field}
+        className={wide ? "pl-2!" : "pl-2.5!"}
         type="search"
         autoComplete="off"
         autoFocus={!wide}
@@ -77,13 +78,13 @@ function Results({ results, onSelect }: SettingsModalSearch) {
           aria-current={r.active ? "page" : undefined}
           onClick={() => onSelect(r.id)}
           className={cn(
-            "flex shrink-0 items-center gap-2 focus-line rounded-control border border-transparent px-2 py-2 text-left text-sm text-sidebar-foreground hover:bg-sidebar-accent",
-            r.active && "border-border bg-raised shadow-solid-raised hover:bg-raised",
+            "flex shrink-0 items-center gap-2 focus-line rounded-control px-2 py-2 text-left text-sm text-sidebar-foreground hover:bg-sidebar-accent",
+            r.active && "border border-border bg-raised shadow-solid-raised hover:bg-raised",
           )}
         >
           {r.icon}
           <span className="flex min-w-0 flex-col">
-            <span className="font-medium">{r.label}</span>
+            <span className={r.active ? "font-semibold" : "font-medium"}>{r.label}</span>
             <span className="text-xs text-muted-foreground">{r.tab}</span>
           </span>
         </button>
@@ -162,9 +163,9 @@ function Tabs({
                 aria-current={active ? "page" : undefined}
                 onClick={() => onTabChange(t.value)}
                 className={cn(
-                  "flex h-9 shrink-0 items-center gap-2 focus-line rounded-full border border-transparent px-2 text-left text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent",
+                  "flex h-9 shrink-0 items-center gap-2 focus-line rounded-full px-2 text-left text-sm font-medium text-sidebar-foreground hover:bg-sidebar-accent",
                   active &&
-                    "border-border bg-raised font-semibold text-sidebar-accent-foreground shadow-solid-raised hover:bg-raised",
+                    "border border-border bg-raised font-semibold text-sidebar-accent-foreground shadow-solid-raised hover:bg-raised",
                 )}
               >
                 {t.icon}
@@ -235,7 +236,7 @@ function TabList({
             type="button"
             data-search
             onClick={onSearch}
-            className="focus-line flex h-11 w-full items-center gap-2 rounded-surface border border-input bg-card px-2.5 text-left text-sm text-muted-foreground"
+            className="focus-line flex h-11 w-full items-center gap-2.5 rounded-full bg-track px-3.5 text-left text-sm text-muted-foreground"
           >
             <Search className="size-4" aria-hidden />
             {SETTINGS_SEARCH.label}
@@ -396,13 +397,15 @@ export function SettingsModal({
               )}
               {action ? (
                 <Button
-                  variant={actionVariant === "icon" ? "ghost" : actionVariant}
+                  variant={actionVariant === "icon" ? (narrow ? "outline" : "ghost") : actionVariant}
                   size={actionVariant === "icon" ? "icon-sm" : "sm"}
                   {...(actionVariant === "icon" ? { "aria-label": action.label } : {})}
                   className={
-                    narrow
-                      ? "relative after:absolute after:-inset-y-2 after:inset-x-0 after:min-w-11 after:justify-self-center"
-                      : undefined
+                    narrow && actionVariant === "icon"
+                      ? ROUND
+                      : narrow
+                        ? "relative after:absolute after:-inset-y-2 after:inset-x-0 after:min-w-11 after:justify-self-center"
+                        : undefined
                   }
                   onClick={action.onAction}
                   disabled={action.disabled}
@@ -432,7 +435,7 @@ export function SettingsModal({
                 fill ? "flex flex-col" : "overflow-y-auto px-4 pt-1 pb-6 md:px-6",
               )}
             >
-              <DialogDescription className={description ? "pb-4" : "sr-only"}>
+              <DialogDescription className={description ? "pb-4 empty:pb-0" : "sr-only"}>
                 {description ?? current?.description}
               </DialogDescription>
               {children}

@@ -1,6 +1,6 @@
 import { useDevices, useLogOutDevice } from "@duckbot/data";
 import type { LoggedInDevice } from "@duckbot/domain";
-import { ActionDialog, Box, Button, Icon, ListSection, Text, toast } from "@duckbot/ui";
+import { ActionDialog, Box, Button, Icon, ListSection, PLATFORM, Text, toast } from "@duckbot/ui";
 import { useState } from "react";
 import { relativeDay } from "../catalog";
 import { useConfirmIdentity } from "../confirm-identity";
@@ -104,7 +104,7 @@ export function DevicesPage({ params, open, onSignedOut }: Pick<SettingsPageProp
           legend="Other devices"
           action={
             <Button
-              variant="ghost"
+              variant={(PLATFORM as string) === "web" ? "outline" : "ghost"}
               size="sm"
               disabled={ending !== null}
               loading={confirm.checking === ALL}
@@ -140,6 +140,7 @@ export function DevicesPage({ params, open, onSignedOut }: Pick<SettingsPageProp
           : "You are not logged in on another device."}
       </Text>
       <ActionDialog
+        wide
         open={askAll && others.length > 0 && !confirm.asking}
         onOpenChange={setAskAll}
         title={`Log out ${count(others)}?`}
