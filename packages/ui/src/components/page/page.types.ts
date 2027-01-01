@@ -59,6 +59,8 @@ export interface ChoiceSectionProps {
   legend: string;
   /** Right side of the legend: one small button. */
   action?: ReactNode;
+  /** Mobile can put the choices in one card with trailing radio buttons. */
+  grouped?: boolean;
   options: ChoiceOption[];
   value?: string;
   onValueChange?: (value: string) => void;
