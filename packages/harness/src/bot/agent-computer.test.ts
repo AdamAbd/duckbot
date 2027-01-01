@@ -23,8 +23,10 @@ import { createFakeInstabox } from "../testing/m3";
 /** The computer of a Coding Agent (#208): the real `UserHub`, `BotAgent`, and D1 migrations. The relay is a fake. */
 
 const objects = vi.hoisted(() => ({ get: (_kind: unknown): unknown => undefined }));
+vi.mock("../rpc", () => ({
+  agentStub: async (kind: unknown) => objects.get(kind),
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async (kind: unknown) => objects.get(kind),
   Agent: class {
     constructor(
       readonly ctx: unknown,

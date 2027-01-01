@@ -13,8 +13,10 @@ import type { TurnModel } from "../turn/run-turn";
 
 const objects = vi.hoisted(() => ({ get: (_kind: unknown): unknown => undefined }));
 
+vi.mock("../rpc", () => ({
+  agentStub: async (kind: unknown) => objects.get(kind),
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async (kind: unknown) => objects.get(kind),
   Agent: class {
     sent: string[] = [];
     alarms: Array<{ callback: string; payload: unknown }> = [];

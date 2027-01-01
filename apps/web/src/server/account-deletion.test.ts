@@ -18,9 +18,9 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("./env", () => ({ env: h.env, isDevelopment: () => h.env["ENVIRONMENT"] === "development" }));
 vi.mock("cloudflare:workers", () => ({ env: h.env, DurableObject: class {}, waitUntil: () => {} }));
-vi.mock("agents", () => ({
-  Agent: class {},
-  getAgentByName: async (kind: string, name: string) => {
+vi.mock("agents", () => ({ Agent: class {} }));
+vi.mock("@duckbot/harness/rpc", () => ({
+  agentStub: async (kind: string, name: string) => {
     h.objects.push(`${kind} ${name}`);
     const { accountAccess } = await import("./account-deletion");
     return {

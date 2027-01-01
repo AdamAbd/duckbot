@@ -8,8 +8,10 @@ import { readMcpProblem } from "../mcp/problem";
 
 /** More than one account of an App through its MCP server (#238), in the real `UserHub` with a fake vendor. */
 
+vi.mock("../rpc", () => ({
+  agentStub: async () => undefined,
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async () => undefined,
   Agent: class {
     constructor(
       readonly ctx: unknown,

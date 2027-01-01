@@ -137,6 +137,25 @@ All frames are UTF-8 JSON text frames. Binary frames are an error.
 
 The relay ignores every frame other than `hello.auth` before `hello.ok`. Each nonce is valid for one attempt only.
 
+#### Desktop alerts
+
+The relay adds an optional `deskConnection` ID to `hello.ok`. The ID changes on each connection.
+The main window sends this ID with its first signed-in Desk request.
+The relay of that User saves the session ID in the authenticated socket attachment before the hub reads Desk.
+The response includes `live: true` only if the relay finds that connection.
+The relay uses the attachment and the last automatic ping response to find open Desktops.
+
+The relay sends a notification for a new item or a test. It sends no item text.
+
+```json
+{"v":2,"kind":"desk","deskItemId":"desk_1","itemKind":"approval"}
+```
+
+The daemon tells only the main window to read Desk. The signed-in session determines the items and tests.
+After a connection returns, the first check finds missed items.
+Without confirmation, Desktop checks Desk every 30 seconds. An earlier Desktop ignores the new field and continues its checks.
+The relay adds no timer.
+
 ### 4.3 Close Codes
 
 | Code | Reason | Daemon action |

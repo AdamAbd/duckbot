@@ -9,6 +9,15 @@ Each Worker binds its five Durable Object classes to itself.
 Without Vectorize, each BotAgent searches its own SQLite index.
 Only the original Worker can use the operator's optional Firebase Cloud Messaging identity.
 
+## Durable Object calls
+
+Use `agentStub` with a name from the session and the records of the User.
+It calls `getByName` and sends no separate start request.
+Each public RPC method must use native `async`.
+Agents 0.37 starts the object before it runs that method.
+Concurrent calls wait for the same start. A failed start stops the call.
+Do not retry an action that can occur two times.
+
 ## Topology
 
 ```mermaid
@@ -22,7 +31,7 @@ flowchart LR
     API[TanStack Start<br/>SSR + API]
     BOT[(BotAgent DO<br/>1 per Bot)]
     HUB[(UserHub DO<br/>1 per User)]
-    REL[(DesktopRelay DO<br/>1 per Desktop)]
+    REL[(DesktopRelay DO<br/>1 per User)]
     GRP[(GroupDO / ChannelDO<br/>Phase 2)]
   end
   W & M -->|HTTP + WS| API
@@ -104,7 +113,7 @@ Remove both GET handlers on 1 July 2027.
 |---|---|---|
 | `BotAgent` | `userId:botId` | Conversations, Profile, Activity Log, Long-term Memory, Memory Changelog, Routines and Runs, Approvals, Tasks, installed Skills, and alarm schedules |
 | `UserHub` | `userId` | Desk, push subscriptions, encrypted BYOK Keys, Infisical configuration, App Accounts, Composio session metadata, and default Policy presets |
-| `DesktopRelay` | `desktopId` | Outbound Desktop WebSocket connection, command queue, and local Coding Agent status |
+| `DesktopRelay` | `userId` | Desktop WebSocket connections, Desk alerts, command queue and local Coding Agent status |
 | `GroupDO` / `ChannelDO` (Phase 2) | `groupId` / `channelId` | Messages, Threads, inter-Bot turn coordination, and Group or Channel Approvals |
 
 Mandatory DO rules:

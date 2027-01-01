@@ -11,8 +11,10 @@ import { mcpTools, type HubPort } from "../tools/builtin";
 
 /** Custom MCP servers in the real `UserHub`, on fake Durable Object storage and a fake MCP server. */
 
+vi.mock("../rpc", () => ({
+  agentStub: async () => undefined,
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async () => undefined,
   Agent: class {
     constructor(
       readonly ctx: unknown,

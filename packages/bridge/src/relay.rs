@@ -32,7 +32,10 @@ use super::protocol::{
 #[serde(rename_all = "snake_case", tag = "state")]
 pub enum ConnState {
     Connecting,
-    Online,
+    Online {
+        #[serde(rename = "deskConnection")]
+        desk_connection: Option<String>,
+    },
     /// Waiting before the next attempt.
     Offline { retry_in_ms: u64 },
     /// The User removed this Desktop (4403 / HTTP 403). The device key is wiped.
@@ -59,6 +62,7 @@ pub trait CommandHandler: Send + Sync + 'static {
         command: RelayCommand,
         payload: Value,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, BridgeError>> + Send>>;
+    fn desk_changed(&self) {}
     /// Run ids still active (sent in `hello.auth`).
     fn active_runs(&self) -> Vec<String>;
 }
@@ -274,10 +278,10 @@ async fn connect_once<H: CommandHandler>(
     if !send_text(&mut ws, auth).await {
         return Outcome::Failed;
     }
-    let (heartbeat_ms, max_frame) = loop {
+    let (heartbeat_ms, max_frame, desk_connection) = loop {
         match recv_frame(&mut ws, HELLO_TIMEOUT_MS, version).await {
-            Ok(RelayFrame::Ok { desktop_id, heartbeat_ms, max_frame_bytes }) if desktop_id == cfg.desktop_id => {
-                break (heartbeat_ms, max_frame_bytes)
+            Ok(RelayFrame::Ok { desktop_id, heartbeat_ms, max_frame_bytes, desk_connection }) if desktop_id == cfg.desktop_id => {
+                break (heartbeat_ms, max_frame_bytes, desk_connection)
             }
             Ok(RelayFrame::Revoked) => return Outcome::Closed(Some(close::REVOKED)),
             Ok(_) => continue,
@@ -285,7 +289,7 @@ async fn connect_once<H: CommandHandler>(
         }
     };
     backoff.reset();
-    let _ = status.send(ConnState::Online);
+    let _ = status.send(ConnState::Online { desk_connection });
     if after_wake {
         let _ = send_text(&mut ws, protocol::event_frame(version, events::PRESENCE_UPDATE, json!({ "state": "online" }), now_ms())).await;
     }
@@ -304,6 +308,7 @@ async fn connect_once<H: CommandHandler>(
                 Some(Err(_)) => return Outcome::Failed,
                 Some(Ok(Message::Close(frame))) => return Outcome::Closed(frame.map(|f| u16::from(f.code))),
                 Some(Ok(Message::Text(t))) => match parse_relay_frame(t.as_str(), version) {
+                    Ok(RelayFrame::Desk) => handler.desk_changed(),
                     Ok(RelayFrame::Pong) => last_pong = Instant::now(),
                     Ok(RelayFrame::Revoked) => {
                         // The relay closes with 4403 next; treat it as revoked even if the close is lost.

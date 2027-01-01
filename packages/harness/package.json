@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./rpc": "./src/rpc.ts",
     "./testing": "./src/testing/fake-services.ts"
   },
   "scripts": {

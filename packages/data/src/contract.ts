@@ -246,6 +246,7 @@ export const DeskQuery = z.object({
   type: DeskItemType.optional(),
   /** A Desktop app asks: it is open, and it shows the test in the answer. */
   desktop: z.literal("1").optional(),
+  deskConnection: z.string().uuid().optional(),
   /** See `KNOWS_DATA_DOWNLOAD`. */
   downloads: z.string().optional(),
 });

@@ -10,8 +10,10 @@ import { GATEWAY_401 } from "../testing/strict-vendors";
 /** The real `UserHub` and `BotAgent` with fake OpenAI-compatible servers. */
 
 const objects = vi.hoisted(() => ({ get: (_kind: unknown): unknown => undefined }));
+vi.mock("../rpc", () => ({
+  agentStub: async (kind: unknown) => objects.get(kind),
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async (kind: unknown) => objects.get(kind),
   Agent: class {
     sent: string[] = [];
     constructor(

@@ -218,7 +218,7 @@ export function notificationApproval(
 
 const RESULT_BODY = "Finished something.";
 
-/** An open Desktop app asks for Desk so often: for its alerts, and for a test. */
+/** Interval for Desktop alerts without a live connection. */
 export const DESKTOP_CHECK_MS = 30_000;
 
 /** `Send a test`. It is from no Bot. */

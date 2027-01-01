@@ -9,8 +9,10 @@ import { createFakeServices } from "../testing/fake-services";
 
 /** The real `UserHub` on fake storage, with the fake Infisical. */
 
+vi.mock("../rpc", () => ({
+  agentStub: async () => ({}),
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async () => ({}),
   Agent: class {
     constructor(
       readonly ctx: unknown,

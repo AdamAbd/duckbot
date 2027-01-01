@@ -14,7 +14,7 @@ vi.mock("@duckbot/harness", () => ({
   codedError: (code: string, message: string) => new Error(`[${code}] ${message}`),
   logEvent: () => {},
 }));
-vi.mock("agents", () => ({ getAgentByName: async () => ({ configure: async () => {} }) }));
+vi.mock("@duckbot/harness/rpc", () => ({ agentStub: async () => ({ configure: async () => {} }) }));
 
 const D1_MIGRATIONS = join(import.meta.dirname, "../../../../packages/db/migrations/d1");
 const d1 = new DatabaseSync(":memory:");

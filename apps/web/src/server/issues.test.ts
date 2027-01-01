@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 const fail = vi.hoisted(() => () => {
   throw new Error("chat-sample", { cause: "memory-sample secret-sample" });
 });
-vi.mock("agents", () => ({ Agent: class {}, getAgentByName: vi.fn() }));
+vi.mock("agents", () => ({ Agent: class {} }));
 vi.mock("cloudflare:workers", () => ({ env: {}, DurableObject: class {}, waitUntil: vi.fn() }));
 vi.mock("@tanstack/react-start/server-entry", () => ({ default: { fetch: fail } }));
 vi.mock("./account-deletion", () => ({ registerAccountDeletion: vi.fn(), wakeDueAccounts: fail }));
