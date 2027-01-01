@@ -81,7 +81,7 @@ export interface ChannelPorts {
   /** Archive and Delete: stop all work of these Bots for this Channel. The Channel does not wait for the answer. */
   stopAll(botIds: string[]): void;
   putDesk(item: PutDeskItemInput): Promise<void>;
-  changed(threadId: string | null): void;
+  changed(threadId: string | null, handoffBot?: string): void;
   now(): number;
 }
 
@@ -387,6 +387,8 @@ export class ChannelEngine {
   takeChange(threadId: string | null) {
     const ids = [...this.changedIds];
     this.changedIds.clear();
+    // Reserve one of the 100 SQL bindings for the Thread or its opening post.
+    if (ids.length > 99) return undefined;
     const affected = new Set(ids.map((id) => this.row(id)!.threadId));
     if (threadId) affected.add(threadId);
     const details = [...affected].map((id) => this.thread(id, undefined, ids));
@@ -1008,6 +1010,9 @@ export class ChannelEngine {
         return;
       }
       case "ended": {
+        const handoffBot = event.hasHandoff
+          ? config.channel.members.find((m) => m.id === event.botId)?.slug
+          : undefined;
         this.db.delete(schema.work).where(eq(schema.work.runId, event.runId)).run();
         const silent = !event.text.trim() || isNothingToReport(event.text);
         const cards = resultCards(event);
@@ -1034,7 +1039,7 @@ export class ChannelEngine {
               problem: problemToSave(event),
             });
           }
-          this.ports.changed(threadId);
+          this.ports.changed(threadId, handoffBot);
           return;
         }
         this.addPost(threadId, { kind: "bot", botId: event.botId }, event.text, {
@@ -1062,7 +1067,7 @@ export class ChannelEngine {
           failedSteps: event.failedSteps,
           length: firstLine(event.text).length,
         });
-        this.ports.changed(threadId);
+        this.ports.changed(threadId, handoffBot);
         return;
       }
     }

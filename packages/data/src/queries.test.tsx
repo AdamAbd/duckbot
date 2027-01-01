@@ -832,7 +832,9 @@ describe("useSurfaceLive", () => {
           );
         },
       });
+      const socket = new FakeSocket();
       function Page() {
+        useSurfaceLive(kind === "group" ? "group" : "channel", kind === "group" ? "g1" : "launch");
         const g = useGroupState(kind === "group" ? "g1" : "");
         const c = useChannelState(kind === "channel" ? "launch" : "");
         const t = useThread(kind === "thread" ? "launch" : "", kind === "thread" ? "t1" : null);
@@ -849,16 +851,171 @@ describe("useSurfaceLive", () => {
         );
       }
       render(
-        <Wrapper client={api} queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Wrapper
+          client={makeClient({ ...api, openSurfaceSocket: async () => socket })}
+          queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
           <Page />
         </Wrapper>,
       );
       fireEvent.click(await screen.findByText("m51"));
-      await screen.findByText("m50,m51");
+      const anchor = await screen.findByText("m50,m51");
+      anchor.scrollTop = 73;
+      act(() => {
+        for (const data of ["duckbot.pong", "hello", '{"type":"CUSTOM","name":"other.event"}'])
+          socket.onmessage!(new MessageEvent("message", { data }));
+      });
+      expect(screen.getByText("m50,m51")).toBe(anchor);
+      expect(anchor.scrollTop).toBe(73);
       expect(requests.filter((r) => r !== "settings")).toEqual(["latest", "before:51"]);
       expect(requests.filter((r) => r === "settings")).toHaveLength(kind === "thread" ? 0 : 1);
+      act(() =>
+        socket.onmessage!(
+          new MessageEvent("message", { data: '{"type":"CUSTOM","name":"duckbot.future","value":{}}' }),
+        ),
+      );
+      await waitFor(() => expect(requests.filter((r) => r === "latest")).toHaveLength(2));
     },
   );
+  it.each(["group", "channel"] as const)("keeps former %s authors and loads only a reported Handoff", async (kind) => {
+    const socket = new FakeSocket();
+    const createdAt = "2026-12-11T09:00:00.000Z";
+    const member = { id: "b", slug: "chief", name: "Chief", character: "chief-of-staff", subscriptions: [] };
+    const base = {
+      id: "g",
+      slug: "group",
+      name: "Group",
+      members: [member],
+      description: "",
+      archived: false,
+      createdAt,
+    };
+    const group = {
+      group: { ...base, leadBotId: null, responderMode: "lead", roundLimit: 6 },
+      messages: [],
+      round: { count: 0, limit: 6 },
+      roundLimitReached: false,
+      working: [],
+    };
+    const channel = { channel: base, threads: [], working: [], details: [] };
+    const state = kind === "group" ? group : channel;
+    const delegations = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([{ id: "d", status: "working", task: "Check prices" }]);
+    const client = makeClient({
+      ...createApiClient({
+        baseUrl: "https://test",
+        auth: { kind: "cookie" },
+        fetch: async () => Response.json(state, { headers: { "x-duckbot-position": "1" } }),
+      }),
+      openSurfaceSocket: async () => socket,
+      listDelegations: delegations,
+    });
+    function Page() {
+      useSurfaceLive(kind, "g");
+      const g = useGroupState(kind === "group" ? "g" : "").data;
+      const c = useChannelState(kind === "channel" ? "g" : "").data;
+      const view = g?.group ?? c?.channel;
+      const open = useOpenHandoffs(["chief"], (g ?? c)?.working.map((w) => w.runId).join() ?? "");
+      return (
+        <p>
+          {view?.members.length} {view?.members[0]?.name ?? view?.formerMembers?.[0]?.name} {open[0]?.task}
+        </p>
+      );
+    }
+    render(
+      <Wrapper client={client} queryClient={new QueryClient()}>
+        <Page />
+      </Wrapper>,
+    );
+    await screen.findByText("1 Chief");
+    const change = (previous: number, fields: object) =>
+      act(() =>
+        socket.onmessage!(
+          new MessageEvent("message", {
+            data: JSON.stringify({
+              type: "CUSTOM",
+              name: "duckbot." + kind + "-updated",
+              value: {
+                groupId: "g",
+                channelId: "g",
+                threadId: null,
+                change: { ...state, previous, position: previous + 1, ...fields },
+              },
+            }),
+          }),
+        ),
+      );
+    change(1, {
+      working: [{ botId: "b", threadId: "t", runId: "r", status: "working", step: null, startedAt: createdAt }],
+    });
+    change(2, {});
+    expect(delegations).toHaveBeenCalledTimes(1);
+    change(3, {
+      working: [{ botId: "b", threadId: "t", runId: "r2", status: "working", step: null, startedAt: createdAt }],
+    });
+    change(4, { handoffBot: "chief" });
+    await screen.findByText("1 Chief Check prices");
+    expect(delegations).toHaveBeenCalledTimes(2);
+    change(5, { [kind]: { ...group.group, members: [] } });
+    await screen.findByText("0 Chief Check prices");
+  });
+
+  it("clears Thread work on a Channel archive without a Thread change", async () => {
+    const socket = new FakeSocket();
+    const createdAt = "2026-12-11T09:00:00.000Z";
+    const channel = { id: "g", slug: "group", name: "Group", members: [], description: "", archived: true, createdAt };
+    const thread = {
+      id: "t",
+      createdAt,
+      labels: {},
+      opening: { id: "p", channelId: "g", threadId: "t", createdAt, author: { kind: "user" }, markdown: "Hello" },
+      replies: { replyCount: 0, lastReplyAt: null, replierIds: [] },
+    };
+    const detail = {
+      thread,
+      replies: [],
+      working: [{ botId: "b", runId: "r", status: "working", step: null, startedAt: createdAt }],
+      roundLimitReached: true,
+    };
+    const api = createApiClient({
+      baseUrl: "https://test",
+      auth: { kind: "cookie" },
+      fetch: async () => Response.json(detail, { headers: { "x-duckbot-position": "1" } }),
+    });
+    function Page() {
+      useSurfaceLive("channel", "g");
+      const d = useThread("g", "t").data;
+      return (
+        <p>
+          {d?.working.length} {String(d?.roundLimitReached)}
+        </p>
+      );
+    }
+    render(
+      <Wrapper client={makeClient({ ...api, openSurfaceSocket: async () => socket })} queryClient={new QueryClient()}>
+        <Page />
+      </Wrapper>,
+    );
+    await screen.findByText("1 true");
+    act(() =>
+      socket.onmessage!(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            type: "CUSTOM",
+            name: "duckbot.channel-updated",
+            value: {
+              channelId: "g",
+              threadId: null,
+              change: { previous: 1, position: 2, channel, threads: [], details: [], working: [] },
+            },
+          }),
+        }),
+      ),
+    );
+    await screen.findByText("0 true");
+  });
   it("stops the Channel ping when the Surface leaves", async () => {
     const socket = new FakeSocket();
     const send = vi.fn();

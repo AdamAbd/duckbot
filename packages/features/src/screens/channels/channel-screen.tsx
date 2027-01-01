@@ -101,7 +101,10 @@ function ChannelPage({ slug }: { slug: string }) {
     state.history.messages.flatMap((t) => [t.opening.createdAt, t.replies.lastReplyAt]),
   );
   const channel = state.data?.channel ?? known;
-  const members = useMemo(() => memberIndex(channel?.members ?? []), [channel?.members]);
+  const members = useMemo(
+    () => memberIndex(channel?.members ?? [], channel?.formerMembers),
+    [channel?.members, channel?.formerMembers],
+  );
   const nameOf = useCallback((botId: string) => members.byId.get(botId)?.name ?? "A Bot", [members]);
   const reactionsOf = useSurfaceReactions({ kind: "channel", slug }, connected, nameOf);
   const userText = useUserText();
@@ -288,7 +291,10 @@ function ChannelThreads({
   useDocumentTitle(`#${channel.name}`);
   const setSearch = useSearchUpdater();
   const time = useSurfaceTime();
-  const members = useMemo(() => memberIndex(channel.members), [channel.members]);
+  const members = useMemo(
+    () => memberIndex(channel.members, channel.formerMembers),
+    [channel.members, channel.formerMembers],
+  );
   const handoffs = useHandoffRows(channel.members, state.working);
   const readAloud = useReadAloud(
     `channel.${channel.slug}`,
@@ -387,7 +393,10 @@ function ThreadPanelHost({
   const draftKey = threadDraftKey(slug, thread);
   const { items: outbox, sendOnce } = useOutbox(draftKey);
   const summarySending = outbox.some((i) => i.status === "sending" && i.text === THREAD_SUMMARY_REQUEST);
-  const members = useMemo(() => memberIndex(channel.members), [channel.members]);
+  const members = useMemo(
+    () => memberIndex(channel.members, channel.formerMembers),
+    [channel.members, channel.formerMembers],
+  );
   const time = useSurfaceTime();
   const handoffs = useHandoffRows(channel.members, detail.data?.working ?? [])(`channel:${channel.id}:${thread}`);
   const readAloud = useReadAloud(

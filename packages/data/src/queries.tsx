@@ -96,6 +96,7 @@ import {
 import {
   DUCKBOT_EVENTS,
   parseDuckbotEvent,
+  isDuckbotFrame,
   startChatPings,
   type ConversationUpdatedValue,
   type DuckbotEvent,
@@ -3081,6 +3082,13 @@ function mergeRows<
   return next;
 }
 
+// Keep display names and avatars for already loaded messages. Only current members can receive work.
+function keepAuthors<T extends GroupView | ChannelView>(old: T, next: T): T {
+  const current = new Set(next.members.map((m) => m.id));
+  const formerMembers = [...(old.formerMembers ?? []), ...old.members].filter((m) => !current.has(m.id));
+  return formerMembers.length ? { ...next, formerMembers } : next;
+}
+
 // A successful write can finish before its socket event. Only disconnected screens need a read.
 const liveSurfaces = new WeakMap<QueryClient, Set<string>>();
 function refreshOffline(qc: QueryClient, queryKey: QueryKey) {
@@ -3125,7 +3133,10 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
       socket.onmessage = (message: MessageEvent) => {
         const event = parseDuckbotEvent(typeof message.data === "string" ? message.data : "");
         if (closed) return;
-        if (!event) return refresh();
+        if (!event) {
+          if (isDuckbotFrame(message.data)) refresh();
+          return;
+        }
         if (event.name === DUCKBOT_EVENTS.hello && socket && !closed) {
           if (event.value.presence) stopPings ??= startChatPings(socket);
           checkChatPosition(qc, queryKey, event.value.position);
@@ -3133,11 +3144,13 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
         }
         if (event.name === DUCKBOT_EVENTS.groupUpdated && kind === "group") {
           if (!event.value.change) return refresh();
-          const { previous, position, ...state } = event.value.change;
+          const { previous, position, handoffBot, ...state } = event.value.change;
           updatePositioned<GroupState>(qc, queryKey, previous, position, (old) => {
             updateDirectory(qc, queryKeys.groups, state.group);
+            if (handoffBot) refreshLive(qc, { queryKey: queryKeys.delegations(handoffBot) });
             return {
               ...state,
+              group: keepAuthors(old.group, state.group),
               messages: mergeRows(qc, queryKey, old.messages, state.messages, position),
             };
           });
@@ -3145,18 +3158,23 @@ export function useSurfaceLive(kind: "group" | "channel", key: string | null) {
         }
         if (event.name === DUCKBOT_EVENTS.channelUpdated && kind === "channel") {
           if (!event.value.change) return refresh();
-          const { previous, position, details, ...state } = event.value.change;
+          const { previous, position, handoffBot, details, ...state } = event.value.change;
           updatePositioned<ChannelState>(qc, queryKeys.channelState(key), previous, position, (old) => {
             updateDirectory(qc, queryKeys.channels, state.channel);
+            if (handoffBot) refreshLive(qc, { queryKey: queryKeys.delegations(handoffBot) });
             return {
               ...state,
+              channel: keepAuthors(old.channel, state.channel),
               threads: mergeRows(qc, queryKeys.channelState(key), old.threads, state.threads, position),
             };
           });
           for (const q of qc.getQueryCache().findAll({ queryKey: queryKeys.threads(key) })) {
             const d = details.find((row) => row.thread.id === q.queryKey[3]);
             updatePositioned<ThreadDetail>(qc, q.queryKey, previous, position, (old) =>
-              d ? { ...d, replies: mergeRows(qc, q.queryKey, old.replies, d.replies, position) } : { ...old },
+              d
+                ? { ...d, replies: mergeRows(qc, q.queryKey, old.replies, d.replies, position) }
+                : // Round limits only change in a Thread detail. Archive can stop work across all Threads.
+                  { ...old, working: state.working.filter((w) => w.threadId === old.thread.id) },
             );
           }
           return;

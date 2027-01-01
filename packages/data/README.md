@@ -280,7 +280,10 @@ If the client omits `page`, the server returns the full state.
 
 The Group and Channel sockets send the previous position and the new position with each change.
 Each Surface ignores duplicate positions and replaces messages by ID.
-A gap or an unknown change starts a new load. This also works with older servers.
+A gap, an unknown Duck Bot change, or more than 99 changed messages starts a new load.
+A ping response keeps the older pages and the reading position.
+The client keeps former members for author names and avatars.
+When a Run uses a Handoff tool, the client refreshes the Handoffs of that Bot.
 The Sidebar gets the saved summary after the server removes Secret values.
 
 M5/M6: `useCreateBot`, `useUpdateBot`, `useDeleteBot`, `usePauseBot`, `useOpenHandoffs(bots, workKey)`, `useDelegationAction`, `useShareLongTerm`, `useGroups`, `useGroupState`, `useCreateGroup`, `useUpdateGroup`, `useDeleteGroup`, `usePostGroupMessage`, `useGroupRoundActions` (`continueRounds`, `requestSummary`), `useChannels`, `useChannelState`, `useThread(channel, thread | null)`, `useCreateChannel`, `useUpdateChannel`, `useDeleteChannel`, `usePostThread`, `usePostReply`, `useSetThreadLabels`, `useContinueThread`, `useSetChannelSubscriptions`, `useReports`, `useRevokeReport`, `useSurfaceLive(kind, key)` (checks the position on connection and reconnects after 2 s).

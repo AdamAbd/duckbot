@@ -91,6 +91,7 @@ const PICTURE: PictureView = {
 };
 
 interface Setup {
+  removed?: boolean;
   paged?: boolean;
   archived?: boolean;
   thread?: string;
@@ -98,12 +99,13 @@ interface Setup {
 }
 function setup(
   place: "group" | "channel",
-  { archived = false, thread, advancedMode = false, paged = false }: Setup = {},
+  { archived = false, thread, advancedMode = false, paged = false, removed = false }: Setup = {},
 ) {
   const group = {
     id: "grp_1",
     name: "Launch team",
-    members: [MEMBER],
+    members: removed ? [] : [MEMBER],
+    ...(removed ? { formerMembers: [MEMBER] } : {}),
     leadBotId: BOT.id,
     responderMode: "lead" as const,
     roundLimit: 6,
@@ -115,7 +117,8 @@ function setup(
     slug: "prices",
     name: "prices",
     description: "",
-    members: [{ ...MEMBER, subscriptions: [] }],
+    members: removed ? [] : [{ ...MEMBER, subscriptions: [] }],
+    ...(removed ? { formerMembers: [MEMBER] } : {}),
     archived,
     createdAt: NOW,
   };
@@ -266,6 +269,11 @@ const PLACES = [
 describe.each(PLACES)("Message Actions in a %s (#52)", (_name, place, thread) => {
   const open = (more: Setup = {}) => setup(place, { ...more, ...(thread ? { thread } : {}) });
 
+  it("shows the former author in a Quote after removal", async () => {
+    const t = open({ removed: true });
+    await t.key("The price is 12.", "r");
+    await waitFor(() => expect(t.quote()).toBe(BOT.name + ": The price is 12."));
+  });
   it("has the bar and the menu, without Retry and Edit", async () => {
     const t = open();
     await t.actionsOf("The price is 12.");

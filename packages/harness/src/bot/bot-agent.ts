@@ -1607,6 +1607,9 @@ export class BotAgent extends Agent<HarnessEnv> {
         failedSteps: result.failedSteps,
         ...(reaction ? { reaction } : {}),
         ...(steps.some((t) => t.steps.some(isShownStep)) ? { hasSteps: true } : {}),
+        ...(steps.some((t) => t.steps.some((s) => s.toolName === "delegate_task" || s.toolName === "message_bot"))
+          ? { hasHandoff: true }
+          : {}),
         secretRequestIds: [...active.secretRequests],
         reports: this.reportsOf(active.runId),
         pictures: this.pictures().views(active.runId),

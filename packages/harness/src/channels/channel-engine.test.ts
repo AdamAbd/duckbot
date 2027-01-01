@@ -600,3 +600,10 @@ it("pages 1,000 Channel openings and counts replies beyond the Thread page", asy
   expect(engine.thread(id, "around:" + all[31]?.id).replies[25]?.markdown).toBe("Reply 32");
   expect(engine.state().threads).toHaveLength(1000);
 });
+
+it("requests a reload above the SQL binding limit", () => {
+  const { engine } = setup(undefined, [CODE]);
+  const id = engine.state().threads[0]!.id;
+  for (let i = 0; i < 105; i++) engine.saveReply(id, { markdown: "Reply " + i });
+  expect(engine.takeChange(id)).toBeUndefined();
+});

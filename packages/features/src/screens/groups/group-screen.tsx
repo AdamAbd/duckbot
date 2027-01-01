@@ -88,7 +88,7 @@ function GroupPage({ id }: { id: string }) {
   if (!id || load === "missing") return <NotFoundScreen />;
   const group = state.data?.group ?? known;
   const retry = () => state.refetch();
-  const authorOf = (quote: SurfaceQuote) => quoteAuthor(quote, memberIndex(group?.members ?? []));
+  const authorOf = (quote: SurfaceQuote) => quoteAuthor(quote, memberIndex(group?.members ?? [], group?.formerMembers));
   return (
     <AppPage
       active="chats"
@@ -194,7 +194,7 @@ function GroupThread({
   const rounds = useGroupRoundActions(id);
   const { sendOnce } = useOutbox(draftKeyOf(id));
   const deliver = useDeliver(id);
-  const members = useMemo(() => memberIndex(group.members), [group.members]);
+  const members = useMemo(() => memberIndex(group.members, group.formerMembers), [group.members, group.formerMembers]);
   const nameOf = useCallback((botId: string) => members.byId.get(botId)?.name ?? "A Bot", [members]);
   const reactionsOf = useSurfaceReactions({ kind: "group", id }, connected, nameOf);
   const readAloud = useReadAloud(

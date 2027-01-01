@@ -123,6 +123,7 @@ export const MemberBot = z.object({
 export type MemberBot = z.infer<typeof MemberBot>;
 
 export const GroupView = z.object({
+  formerMembers: z.array(MemberBot).optional(),
   id: Id,
   name: z.string(),
   members: z.array(MemberBot),
@@ -293,6 +294,7 @@ export const ChannelMember = MemberBot.extend({ subscriptions: z.array(ChannelTr
 export type ChannelMember = z.infer<typeof ChannelMember>;
 
 export const ChannelView = z.object({
+  formerMembers: z.array(MemberBot).optional(),
   id: Id,
   slug: Slug,
   name: z.string(),

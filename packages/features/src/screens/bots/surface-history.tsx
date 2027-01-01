@@ -44,11 +44,12 @@ export function SurfaceHistoryList({
     }
     if (jumped.current === target || ![...header, ...items].some((item) => item.id === target)) return;
     const frame = requestAnimationFrame(() => {
-      list.current?.scrollToItem(target, true);
+      if (!history.detached && items.at(-1)?.id === target) list.current?.scrollToEnd();
+      else list.current?.scrollToItem(target, true);
       jumped.current = target;
     });
     return () => cancelAnimationFrame(frame);
-  }, [target, header, items, list]);
+  }, [target, header, items, list, history.detached]);
   const jump = history.detached || (history.paged && !atEnd);
   const start =
     history.paged && !history.hasOlder

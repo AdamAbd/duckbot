@@ -769,3 +769,9 @@ it("pages Group messages around a Quote without moving the cursor on a new messa
   expect(engine.state("after:" + older.at(-1)?.seq).messages[0]?.text).toBe("Note 56");
   expect(engine.state().messages).toHaveLength(108);
 });
+
+it("requests a reload above the SQL binding limit", () => {
+  const { engine } = setup("mention");
+  for (let i = 0; i < 105; i++) engine.saveUserMessage("Note " + i);
+  expect(engine.takeChange()).toBeUndefined();
+});

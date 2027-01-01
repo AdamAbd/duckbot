@@ -83,9 +83,10 @@ export class ChannelDO extends Agent<HarnessEnv> {
           // The User reads the reply in the open Channel, so no notification.
           await (await this.hub()).putDeskItem({ ...item, notify: !hasLiveChat(this.ctx, this.getConnections()) });
         },
-        changed: (threadId) => {
+        changed: (threadId, handoffBot) => {
           const position = readChatPosition(this.ctx.storage);
-          const change = { ...this.engine().takeChange(threadId), previous, position };
+          const rows = this.engine().takeChange(threadId);
+          const change = rows && { ...rows, previous, position, handoffBot };
           previous = position;
           this.broadcast(
             encodeSyncEvent(SYNC_EVENTS.channelUpdated, { channelId: this.ids.channelId, threadId, change }),

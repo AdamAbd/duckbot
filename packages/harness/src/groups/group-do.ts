@@ -75,9 +75,10 @@ export class GroupDO extends Agent<HarnessEnv> {
         stopRun: (botId, runId) => this.work.stopRun(botId, runId),
         stopAll: (botIds) => this.work.stopAll(botIds),
         route: (text, members) => this.route(text, members),
-        changed: () => {
+        changed: (handoffBot) => {
           const position = readChatPosition(this.ctx.storage);
-          const change = { ...this.engine().takeChange(), previous, position };
+          const rows = this.engine().takeChange();
+          const change = rows && { ...rows, previous, position, handoffBot };
           previous = position;
           this.broadcast(encodeSyncEvent(SYNC_EVENTS.groupUpdated, { groupId: this.ids.groupId, change }));
           void this.conversation().changed();

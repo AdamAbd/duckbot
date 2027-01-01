@@ -80,7 +80,7 @@ export interface GroupPorts {
   /** `auto` mode: the Decision Model or the Background Model selects the Bots. */
   route(text: string, members: ReadonlyArray<MemberBot>): Promise<GroupRoute>;
   /** Send changed messages to connected Surfaces (`duckbot.group-updated`). */
-  changed(): void;
+  changed(handoffBot?: string): void;
   now(): number;
 }
 
@@ -324,6 +324,8 @@ export class GroupEngine {
   takeChange() {
     const ids = [...this.changedIds];
     this.changedIds.clear();
+    // Reserve one of the 100 SQL bindings for the Thread or its opening post.
+    if (ids.length > 99) return undefined;
     return this.state(undefined, ids);
   }
 
@@ -746,6 +748,7 @@ export class GroupEngine {
         return;
       }
       case "ended": {
+        const handoffBot = event.hasHandoff ? config.group.members.find((m) => m.id === event.botId)?.slug : undefined;
         this.db.delete(schema.work).where(eq(schema.work.runId, event.runId)).run();
         const bot = config.group.members.find((m) => m.id === event.botId);
         const cards = resultCards(event);
@@ -797,7 +800,7 @@ export class GroupEngine {
           failedSteps: event.failedSteps,
           length: firstLine(event.text).length,
         });
-        this.ports.changed();
+        this.ports.changed(handoffBot);
         await this.pump();
         return;
       }

@@ -346,6 +346,14 @@ describe("the sidebar", () => {
       const bad = a.js<string[]>(BAD_CONTROLS);
       if (bad.length) found[page.name] = bad;
       if (width !== 768 && width !== 1024) shot(`${page.name}-${width}`);
+      if (page.name === "thread" && width === 1440) {
+        // The newest opening stays above the Composer when its Thread Panel opens.
+        a.waitFor(`(() => {
+          const view = document.querySelector("main [data-slot=message-scroller-viewport]");
+          const last = [...view.querySelectorAll("[data-message-id]")].at(-1);
+          return last && Math.abs(view.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom) < 30;
+        })()`);
+      }
       if (page.name === "settings" && width === 390) {
         // Test the sender action even when the email addresses wrap and push it below the fold.
         a.js(`[...document.querySelectorAll("button")].find(b => __name(b) === "Add sender")
