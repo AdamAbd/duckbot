@@ -338,7 +338,8 @@ Bot Panel drill-ins add `&view=<name>` (or `&export=memory` for export). On a ph
 
 ### Run output
 
-On the web and Desktop, select `See output` in chat or in Settings → Computers → Running now.
+Select `See output` in chat or in Settings → Computers → Running now.
+On Android, the output opens in landscape. Close it to return to portrait.
 The dialog shows redacted text for a Coding Agent, a terminal command, or a Skill script.
 It shows the Run status, the exit code when available, and the time of the last update.
 Select `Stop` to stop the Run. Closing the dialog keeps the Run active.

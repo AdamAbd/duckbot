@@ -57,6 +57,8 @@ export * from "./components/composer/picker";
 export * from "./components/composer/picker.types";
 export * from "./components/computer/computer-label";
 export * from "./components/computer/computer-label.types";
+export * from "./components/computer/output-window";
+export * from "./components/computer/output-window.types";
 export * from "./components/computer/pairing-code";
 export * from "./components/computer/pairing-code.types";
 export * from "./components/desk/desk-card";

@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
 
 /**
  * Navigation seam. Screens never import a router. Each app backs this with its own router:
@@ -32,6 +32,8 @@ export type LeaveGuard = (next: Pick<NavigationState, "pathname" | "search">) =>
 export interface Navigation extends NavigationState {
   navigate(to: string | NavigateTarget, options?: { replace?: boolean }): void;
   back(): void;
+  /** Use landscape until the Run output closes. */
+  enterLandscape?: () => () => void;
   /** Asks `ask` before each change of the address, also for Back of the browser and Android. Returns its end. */
   guard?: ((ask: LeaveGuard) => () => void) | undefined;
 }
@@ -64,6 +66,11 @@ export function useNavigation(): Navigation {
   const nav = useContext(NavigationContext);
   if (!nav) throw new Error("useNavigation needs <NavigationProvider> (see @duckbot/features/tanstack)");
   return nav;
+}
+
+export function useLandscape() {
+  const enter = useContext(NavigationContext)?.enterLandscape;
+  useEffect(() => enter?.(), [enter]);
 }
 
 /** The Settings Modal is open. False without a provider: the root of an app can be above it. */

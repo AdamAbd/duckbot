@@ -1,4 +1,4 @@
-import { useLiveCodingRun, usePlatform, type LiveStore } from "@duckbot/data";
+import { useLiveCodingRun, type LiveStore } from "@duckbot/data";
 import { PRIVATE_FOLDER, type CodingOutputChunk, type CodingRun } from "@duckbot/domain";
 import {
   Box,
@@ -160,7 +160,6 @@ export function CodingRunCard({
 }: CodingRunCardProps) {
   const { run: detail, output } = useLiveCodingRun(bot, runId, store);
   const run = detail ?? initialRun;
-  const platform = usePlatform();
   const [showOutput, setShowOutput] = useState(false);
   const [review, setReview] = useState(false);
   const state = run ? codingTraceState(run) : "working";
@@ -184,13 +183,11 @@ export function CodingRunCard({
         output={state === "done" ? [] : outputTail(output)}
         onOpenRun={onOpenRun}
       />
-      {platform.kind !== "mobile" ? (
-        <Box className="flex flex-row">
-          <Button size="sm" variant="outline" onClick={() => setShowOutput(true)}>
-            See output
-          </Button>
-        </Box>
-      ) : null}
+      <Box className="flex flex-row">
+        <Button size="sm" variant="outline" onClick={() => setShowOutput(true)}>
+          See output
+        </Button>
+      </Box>
       {showOutput ? (
         <RunOutputDialog bot={bot} runId={runId} store={store} onClose={() => setShowOutput(false)} />
       ) : null}

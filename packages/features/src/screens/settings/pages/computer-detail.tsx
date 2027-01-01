@@ -224,7 +224,7 @@ function Details({
         );
       })
     : undefined;
-  const headless = !mobile && box && !box.capabilities?.screenView;
+  const headless = box && !box.capabilities?.screenView;
   const editLabel = (
     <>
       <Icon as={Pencil} />
@@ -411,9 +411,11 @@ function Details({
           icon={<Icon as={Monitor} className="size-6" />}
         >
           <Box className="flex flex-row flex-wrap items-center justify-center gap-2">
-            <Button variant="outline" onClick={() => setScreenOpen(true)}>
-              View screen
-            </Button>
+            {!mobile ? (
+              <Button variant="outline" onClick={() => setScreenOpen(true)}>
+                View screen
+              </Button>
+            ) : null}
             {outputAction}
           </Box>
         </InlineEmpty>
@@ -463,7 +465,7 @@ function Details({
                 description: runDescription(bot.name, run.startedAt, now),
                 actions: (
                   <Box className="flex flex-row flex-wrap items-center gap-2">
-                    {!mobile && !single ? (
+                    {!single ? (
                       <Button
                         size="sm"
                         variant={headless ? "default" : "outline"}

@@ -804,95 +804,102 @@ describe("Coding Agent Run card helpers (F4, F5, F7)", () => {
     expect(outputTail([chunk(1, "status", "Started")])).toEqual([]);
   });
 
-  it("the chat card shows stored output, then live output lines (D3)", async () => {
-    const run = {
-      id: "run_1",
-      botId: "bot_1",
-      kind: "coding-agent",
-      agent: "claude-code",
-      executor: "desktop",
-      desktopId: DESKTOP.id,
-      computerId: null,
-      authSource: "api_key",
-      mode: "interactive",
-      turnRunId: "run_turn",
-      threadId: "main",
-      routineId: null,
-      title: "Write notes",
-      projectDir: "/tmp/app",
-      worktree: null,
-      branch: null,
-      commit: null,
-      pullRequestUrl: null,
-      summary: null,
-      status: "running",
-      exitCode: null,
-      errorCode: null,
-      budgetSeconds: 1800,
-      startedAt: NOW,
-      endedAt: null,
-    };
-    let recovered = false;
-    const client = fakeClient({
-      getCodingRun: async () => ({
-        run: recovered ? { ...run, status: "succeeded", exitCode: 0, endedAt: NOW } : run,
-        output: [
-          chunk(1, "status", "Started"),
-          chunk(2, "text", "Reading the project"),
-          ...(recovered ? [chunk(3, "text", "Working 1…"), chunk(4, "text", "Missed"), chunk(5, "text", "Next")] : []),
-        ],
-      }),
-    });
-    const store = createLiveStore();
-    render(
-      <Providers client={client}>
-        <CodingRunCard bot="chief-of-staff" runId="run_1" store={store} />
-      </Providers>,
-    );
-    const toggle = await screen.findByRole("button", { name: /Started/ });
-    expect(screen.queryByText("Reading the project")).toBeNull();
-    fireEvent.click(toggle);
-    expect(await screen.findByText("Reading the project")).toBeTruthy();
-    act(() => {
-      store.dispatch(DUCKBOT_EVENTS.codingOutput, {
-        runId: "run_1",
+  it.each(["web", "mobile"] as const)(
+    "the %s chat card shows stored output, then live output lines (D3)",
+    async (kind) => {
+      const run = {
+        id: "run_1",
+        botId: "bot_1",
+        kind: "coding-agent",
+        agent: "claude-code",
+        executor: "desktop",
+        desktopId: DESKTOP.id,
+        computerId: null,
+        authSource: "api_key",
+        mode: "interactive",
+        turnRunId: "run_turn",
         threadId: "main",
-        seq: 3,
-        type: "text",
-        text: "Working 1…",
-        tool: null,
-        at: NOW,
+        routineId: null,
+        title: "Write notes",
+        projectDir: "/tmp/app",
+        worktree: null,
+        branch: null,
+        commit: null,
+        pullRequestUrl: null,
+        summary: null,
+        status: "running",
+        exitCode: null,
+        errorCode: null,
+        budgetSeconds: 1800,
+        startedAt: NOW,
+        endedAt: null,
+      };
+      let recovered = false;
+      const client = fakeClient({
+        getCodingRun: async () => ({
+          run: recovered ? { ...run, status: "succeeded", exitCode: 0, endedAt: NOW } : run,
+          output: [
+            chunk(1, "status", "Started"),
+            chunk(2, "text", "Reading the project"),
+            ...(recovered
+              ? [chunk(3, "text", "Working 1…"), chunk(4, "text", "Missed"), chunk(5, "text", "Next")]
+              : []),
+          ],
+        }),
       });
-    });
-    expect(await screen.findByText("Working 1…")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "See output" }));
-    const dialog = await screen.findByRole("dialog", { name: "Output" });
-    expect(dialog.textContent).toContain("Reading the project");
-    expect(dialog.textContent).toContain("Working 1…");
-    act(() => {
-      for (const seq of [3, 5, 5]) {
+      const store = createLiveStore();
+      render(
+        <Providers client={client}>
+          <PlatformProvider platform={{ ...createBrowserPlatform(), kind }}>
+            <CodingRunCard bot="chief-of-staff" runId="run_1" store={store} />
+          </PlatformProvider>
+        </Providers>,
+      );
+      const toggle = await screen.findByRole("button", { name: /Started/ });
+      expect(screen.queryByText("Reading the project")).toBeNull();
+      fireEvent.click(toggle);
+      expect(await screen.findByText("Reading the project")).toBeTruthy();
+      act(() => {
         store.dispatch(DUCKBOT_EVENTS.codingOutput, {
-          ...chunk(seq, "text", seq === 3 ? "Working 1…" : "Next"),
+          runId: "run_1",
           threadId: "main",
+          seq: 3,
+          type: "text",
+          text: "Working 1…",
+          tool: null,
+          at: NOW,
         });
-      }
-    });
-    expect(within(dialog).getAllByText("Working 1…")).toHaveLength(1);
-    expect(within(dialog).queryByText("Row 4 unavailable")).toBeNull();
-    expect(within(dialog).getAllByText("Next")).toHaveLength(1);
-    // The socket missed the fourth row and final status. Reopen against the recovered snapshot.
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    recovered = true;
-    act(() => {
-      store.dispatch(DUCKBOT_EVENTS.codingRun, { run });
-    });
-    fireEvent.click(screen.getByRole("button", { name: "See output" }));
-    const reopened = within(await screen.findByRole("dialog", { name: "Output" }));
-    expect(await reopened.findByText("Succeeded · Exit 0")).toBeTruthy();
-    expect(reopened.getByText("Missed")).toBeTruthy();
-    expect(reopened.queryByText("Row 4 unavailable")).toBeNull();
-    expect(reopened.getAllByText("Next")).toHaveLength(1);
-  });
+      });
+      expect(await screen.findByText("Working 1…")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "See output" }));
+      const dialog = await screen.findByRole("dialog", { name: "Output" });
+      expect(dialog.textContent).toContain("Reading the project");
+      expect(dialog.textContent).toContain("Working 1…");
+      act(() => {
+        for (const seq of [3, 5, 5]) {
+          store.dispatch(DUCKBOT_EVENTS.codingOutput, {
+            ...chunk(seq, "text", seq === 3 ? "Working 1…" : "Next"),
+            threadId: "main",
+          });
+        }
+      });
+      expect(within(dialog).getAllByText("Working 1…")).toHaveLength(1);
+      expect(within(dialog).queryByText("Row 4 unavailable")).toBeNull();
+      expect(within(dialog).getAllByText("Next")).toHaveLength(1);
+      // The socket missed the fourth row and final status. Reopen against the recovered snapshot.
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+      recovered = true;
+      act(() => {
+        store.dispatch(DUCKBOT_EVENTS.codingRun, { run });
+      });
+      fireEvent.click(screen.getByRole("button", { name: "See output" }));
+      const reopened = within(await screen.findByRole("dialog", { name: "Output" }));
+      expect(await reopened.findByText("Succeeded · Exit 0")).toBeTruthy();
+      expect(reopened.getByText("Missed")).toBeTruthy();
+      expect(reopened.queryByText("Row 4 unavailable")).toBeNull();
+      expect(reopened.getAllByText("Next")).toHaveLength(1);
+    },
+  );
 
   it("names the computer and folder of a Run, and says when the computer is not known", () => {
     expect(codingPlace({ computerName: "MacBook Pro", folder: "/Users/sam/Code/duckbot" })).toBe(
