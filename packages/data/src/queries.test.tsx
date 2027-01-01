@@ -29,6 +29,7 @@ import {
   useSaveSecret,
   useDeleteSecret,
   useAdminBots,
+  useAdminSkills,
   useBots,
   useBotSettings,
   useConversations,
@@ -1709,7 +1710,6 @@ describe("Settings requests on a second open", () => {
     ["Notifications", useNotificationSettings, "getNotificationSettings"],
     ["Vault", useSecrets, "listSecrets"],
     ["Agents", useAgents, "listAgents"],
-    ["Admin", useAdminBots, "call"],
   ] as const)("%s uses the saved answer", async (_, useResource, method) => {
     const read = vi.fn(async () => []);
     const client = makeClient({ [method]: read });
@@ -1854,4 +1854,57 @@ it("refreshes sign-in methods on return and skips a covered screen", async () =>
   });
   await screen.findByText("github");
   expect(listAccounts).toHaveBeenCalledTimes(2);
+});
+
+it.each([useAdminBots, useAdminSkills])(
+  "checks Admin changes from another client on each visit (%s)",
+  async (useList) => {
+    const call = vi.fn(async () => []);
+    const client = makeClient({ call });
+    const qc = createQueryClient();
+    function List() {
+      return useList().isSuccess ? "ready" : null;
+    }
+    const open = () =>
+      render(
+        <Wrapper client={client} queryClient={qc}>
+          <List />
+        </Wrapper>,
+      );
+    const first = open();
+    await screen.findByText("ready");
+    first.unmount();
+    open();
+    await screen.findByText("ready");
+    expect(call).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("checks provider changes on mobile focus while the saved answer is fresh", async () => {
+  const listVendors = vi.fn(async () => [{ vendor: "openai", hasKey: false }]);
+  const client = makeClient({ listVendors });
+  const qc = createQueryClient("mobile");
+  function Providers() {
+    const vendors = useVendors();
+    return vendors.data && (vendors.data[0]?.hasKey ? "saved" : "missing");
+  }
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+  try {
+    render(
+      <Wrapper client={client} queryClient={qc}>
+        <Providers />
+      </Wrapper>,
+    );
+    await screen.findByText("missing");
+    listVendors.mockResolvedValue([{ vendor: "openai", hasKey: true }]);
+    clock.mockReturnValue(Date.now() + 6_000);
+    await act(async () => {
+      focusManager.onFocus();
+      await Promise.resolve();
+    });
+    await screen.findByText("saved");
+    expect(listVendors).toHaveBeenCalledTimes(2);
+  } finally {
+    clock.mockRestore();
+  }
 });

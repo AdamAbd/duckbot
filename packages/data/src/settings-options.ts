@@ -174,9 +174,12 @@ export function sharedBotOptions(api: ApiClient, id: string) {
   return queryOptions({ staleTime: 0, queryKey: queryKeys.sharedBot(id), queryFn: () => api.readShare(id) });
 }
 
+// Admin must check the latest review and permissions on each visit.
+const admin = { staleTime: 0, gcTime: 0 };
+
 export function adminAnalyticsOptions(api: ApiClient, period: 7 | 30 | 90) {
   return queryOptions({
-    ...settings,
+    ...admin,
     queryKey: queryKeys.adminAnalytics(period),
     queryFn: () => api.call("adminAnalytics", { params: { period: String(period) } }),
   });
@@ -187,11 +190,11 @@ export function skillCatalogOptions(api: ApiClient) {
 }
 
 export function adminBotsOptions(api: ApiClient) {
-  return queryOptions({ ...settings, queryKey: queryKeys.adminBots, queryFn: () => api.call("adminBots") });
+  return queryOptions({ ...admin, queryKey: queryKeys.adminBots, queryFn: () => api.call("adminBots") });
 }
 
 export function adminSkillsOptions(api: ApiClient) {
-  return queryOptions({ ...settings, queryKey: queryKeys.adminSkills, queryFn: () => api.call("adminSkills") });
+  return queryOptions({ ...admin, queryKey: queryKeys.adminSkills, queryFn: () => api.call("adminSkills") });
 }
 
 export function skillComparisonOptions(api: ApiClient, compare: string | undefined, target?: string) {

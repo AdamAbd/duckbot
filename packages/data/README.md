@@ -36,6 +36,7 @@ The CI test in `scripts/dependency-rules.test.ts` rejects inline query keys in p
 | User and Settings | 5 minutes | Confirmed actions and checks on return |
 | Model, Skill, App, and ready-made Bot catalogs | 10 minutes | User actions or refresh |
 | Desk, Approvals, Request Secret Cards, Pairing | 0 seconds | Live events or polling |
+| Admin | 0 seconds | Check access and review results on each visit |
 | Tasks | 10 seconds during work, otherwise 1 minute | Live events or polling |
 | Other queries without a specific time | 5 seconds | The next load after expiry |
 
