@@ -528,7 +528,6 @@ describe("Settings (lanes G, H)", () => {
         .split("\n")
         .find((t) => t.includes(servers.webUrl)) ?? "",
     )?.[1];
-    // The prompts are above this row. They have their place before the Bots load, so the row does not move under the click.
     retry(() => ab("find", "text", "Add account", "click"));
     await until(() => signInPage() !== undefined, 30_000);
     ab("tab", "close", signInPage()!);
@@ -539,7 +538,7 @@ describe("Settings (lanes G, H)", () => {
     click("button", "Save");
     waitText("2 of 5");
     waitText("second@example.com");
-    waitText("A new account is off until you turn it on for a Bot.");
+    waitText("Bots that can use it");
 
     // One Bot gets the new account in its panel. Settings shows the same values (#234).
     type Choices = { appAccountChoices: Record<string, boolean> };

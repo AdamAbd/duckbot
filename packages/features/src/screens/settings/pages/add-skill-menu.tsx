@@ -40,13 +40,14 @@ export type SkillSourcePage = (typeof choices)[number]["page"];
 
 export function AddSkillMenu({ onSelect }: { onSelect: (page: SkillSourcePage) => void }) {
   const narrow = useIsMobile();
-  const mobile = usePlatform().kind === "mobile";
+  const platform = usePlatform().kind;
+  const mobile = platform === "mobile";
   const [open, setOpen] = useState(false);
   const trigger = (
     <Button
       variant="outline"
       size="icon"
-      className="size-11 rounded-full md:size-8"
+      className={platform === "web" ? "size-11 rounded-full md:size-10" : "size-11 rounded-full md:size-8"}
       aria-label="Add a Skill"
       onClick={narrow ? () => setOpen(true) : undefined}
     >
@@ -94,7 +95,7 @@ export function AddSkillMenu({ onSelect }: { onSelect: (page: SkillSourcePage) =
   ) : (
     <DropdownMenu>
       <DropdownMenuTrigger render={trigger} />
-      <DropdownMenuContent align="end" className="w-70 rounded-2xl! p-1.5">
+      <DropdownMenuContent align="end" sideOffset={8} className="w-70 rounded-2xl! p-1.5">
         {items}
       </DropdownMenuContent>
     </DropdownMenu>

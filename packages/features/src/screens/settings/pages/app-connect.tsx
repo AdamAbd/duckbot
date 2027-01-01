@@ -20,7 +20,7 @@ import {
 } from "@duckbot/domain";
 import { Button, Icon, InlineEmpty } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { Plug } from "lucide-react";
+import { Globe, Plug } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { KeyDialog } from "../key-guide";
 import { ConfirmDialog, RetryButton, errorMessage } from "../parts";
@@ -157,7 +157,6 @@ export function useSyncConnections(apps: AppsResponse | undefined, paused: boole
 
 /** Every way to connect an App: the sign-in, and the Composio key before it when there is none. */
 export function useConnectFlow(apps: AppsResponse | undefined) {
-  const platform = usePlatform();
   const { start, waiting, connecting, error } = useAppConnect(apps);
   const save = useSaveSecret();
   const qc = useQueryClient();
@@ -186,7 +185,7 @@ export function useConnectFlow(apps: AppsResponse | undefined) {
         showComposioGuide
         onClose={() => setKeyDialog(null)}
         title="Add your Composio key"
-        description={`${next ? `${appName(next.toolkit)} connects through Composio. ` : ""}Add your key once, then connect ${count} ${platform.kind === "mobile" ? "apps." : "Apps. The key goes to the Vault. Bots never see it."}`}
+        description={`${next ? `${appName(next.toolkit)} connects through Composio. ` : ""}Add your key once, then connect ${count} apps.`}
         submitLabel={next ? "Save and continue" : "Save"}
         submittingLabel="Checking your key…"
         label="Composio key"
@@ -265,10 +264,12 @@ export function DisconnectDialog({ app, onClose }: { app: AppConnection | null; 
 }
 
 export function NotLoaded({ onRetry }: { onRetry: () => unknown }) {
+  const web = usePlatform().kind === "web";
   return (
     <InlineEmpty
       tile
-      icon={<Icon as={Plug} className="size-6" />}
+      className={web ? "flex-none pt-16 md:pt-40" : undefined}
+      icon={<Icon as={web ? Globe : Plug} className="size-6" />}
       title="Apps did not load"
       description="Check your connection. Then try again."
     >

@@ -23,6 +23,7 @@ import {
   Input,
   ListSection,
   PLATFORM,
+  useIsMobile,
   Text,
   type ListSectionItem,
 } from "@duckbot/ui";
@@ -55,6 +56,7 @@ export function NameDialog({
   };
   return (
     <ActionDialog
+      wide={(PLATFORM as string) !== "native"}
       open
       onOpenChange={(open) => (open ? undefined : onClose())}
       title={isNew ? "Name this account" : "Rename account"}
@@ -72,6 +74,7 @@ export function NameDialog({
         <FieldLabel htmlFor="account-name">Name</FieldLabel>
         <Input
           id="account-name"
+          className={(PLATFORM as string) === "native" ? undefined : "text-sm!"}
           value={draft}
           maxLength={40}
           placeholder={isNew ? "For example Work" : (account.identity ?? "")}
@@ -142,6 +145,7 @@ export function AppAccounts({
   /** For an App that connects through its MCP server. `Add account` then uses this path. */
   mcp?: McpAccounts;
 }) {
+  const narrow = useIsMobile();
   const [selected, setSelected] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const added = useNewAccount(app, flow.loaded);
@@ -185,7 +189,7 @@ export function AppAccounts({
             />
           )}
           {account.id && isAppAccount(account) ? (
-            (PLATFORM as string) === "native" ? (
+            narrow || (PLATFORM as string) === "native" ? (
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -209,8 +213,14 @@ export function AppAccounts({
                     </Button>
                   }
                 />
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onSelect={() => setRenaming(account.id)}>Rename</DropdownMenuItem>
+                <DropdownMenuContent
+                  align="end"
+                  className="w-[200px] [&_[role=menuitem]]:h-9 [&_[role=menuitem]]:gap-2 [&_[role=menuitem]]:px-3"
+                >
+                  <DropdownMenuItem onSelect={() => setRenaming(account.id)}>
+                    <Icon as={Pencil} />
+                    Rename
+                  </DropdownMenuItem>
                   {mcp && server
                     ? mcp.menu(server).map((item) => (
                         <DropdownMenuItem key={item.label} onSelect={item.onSelect}>
@@ -219,6 +229,7 @@ export function AppAccounts({
                       ))
                     : null}
                   <DropdownMenuItem variant="destructive" onSelect={() => disconnect.ask(app, account)}>
+                    <Icon as={X} />
                     Disconnect
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -262,7 +273,7 @@ export function AppAccounts({
       {isFull ? (
         <Text className="text-sm text-muted-foreground">{`You have ${MAX_APP_ACCOUNTS} accounts, the most for one App. Disconnect one to add another.`}</Text>
       ) : null}
-      {several ? (
+      {several && (PLATFORM as string) === "native" ? (
         <Text className="text-sm text-muted-foreground">A new account is off until you turn it on for a Bot.</Text>
       ) : null}
       {current ? (

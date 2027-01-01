@@ -43,6 +43,9 @@ export interface CatalogProps {
 
 /** Cards below one title, in two columns. A phone and a narrow window have one column. */
 export interface CatalogSectionProps {
+  /** Align the first heading with the controls when the toolbar has no categories. */
+  inlineHeading?: boolean;
+  warning?: boolean;
   title: string;
   /** Each child is one card. */
   children?: ReactNode;

@@ -210,10 +210,66 @@ it("shows changed lines and clears old checks for a new Skill version", async ()
   fireEvent.click(await screen.findByRole("button", { name: "Demo" }));
   fireEvent.click(await screen.findByRole("button", { name: "Review" }));
   await screen.findByText("What changed");
+  expect(screen.getByText("2 lines")).toBeTruthy();
+  expect(screen.getByText("What happens next")).toBeTruthy();
+  expect(screen.getByText("For version bbbbbbb")).toBeTruthy();
   expect(screen.getByText(/Remove me/)).toBeTruthy();
   expect(screen.getByText(/Read me/)).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "Socket" }).textContent).toContain("Select result");
   expect(call).toHaveBeenCalledWith("changeCatalog", {
     body: { action: "create", repo: live.repo, path: live.path, commitSha: draft.commitSha },
   });
+});
+
+it.each([125, 0])("compares weekly activity only with data for both periods (%i Runs)", async (runsWeek) => {
+  const checks = ["Gen Agent Trust Hub", "Socket", "Snyk"].map((name) => ({
+    name,
+    result: "pass",
+    date: "2026-12-30",
+  }));
+  const entry = {
+    id: "demo",
+    revision: 2,
+    status: "live",
+    name: "Demo",
+    description: "Read files",
+    publisher: "acme",
+    repo: "acme/tools",
+    path: "demo",
+    commitSha: "a".repeat(40),
+    actions: ["read"],
+    fileCount: 1,
+    bytes: 45,
+    topic: "Files",
+    rank: 1,
+    installs: 23,
+    installsAt: "2026-12-18",
+    stars: null,
+    counts: {
+      added: 164,
+      used: 97,
+      removed: 9,
+      failed: 2,
+      runs: 236,
+      addedWeek: 21,
+      removedWeek: 2,
+      runsWeek,
+      failedWeek: runsWeek ? 1 : 0,
+      previousRuns: 111,
+      previousFailed: 1,
+      counted: true,
+    },
+    checks,
+  };
+  const call = vi.fn().mockResolvedValue([entry]);
+  render(
+    <Providers client={fakeClient({ call })}>
+      <AdminSkills />
+    </Providers>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Demo" }));
+  for (const text of ["21 this week", "59% of the Users who added it", "2 this week", runsWeek ? "0.8%" : "No Runs"]) {
+    expect(screen.getByText(text)).toBeTruthy();
+  }
+  expect(Boolean(screen.queryByText("Was 0.9%"))).toBe(Boolean(runsWeek));
 });

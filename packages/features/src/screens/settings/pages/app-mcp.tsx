@@ -30,6 +30,7 @@ import {
   Button,
   DetailHeader,
   PLATFORM,
+  useIsMobile,
   InlineEmpty,
   ListSection,
   LogoTile,
@@ -259,6 +260,7 @@ export function McpAppDetailsPage({
   onOpenVault: () => void;
   onReview: (server: string) => void;
 }) {
+  const narrow = useIsMobile();
   const apps = useApps();
   const servers = useMcpServers();
   const details = useApp(app.toolkit);
@@ -382,22 +384,27 @@ export function McpAppDetailsPage({
   const named = connection && naming ? appAccounts(connection).find((a) => a.server === naming) : undefined;
   const isFull = connection !== undefined && appAccounts(connection).length >= MAX_APP_ACCOUNTS;
   const error = connect.error ?? (refresh.error ? errorMessage(refresh.error) : null);
-  const accountsFirst = (PLATFORM as string) === "native" && !!connection && hasAccountSwitches(connection);
+  const accountsFirst = !!connection && hasAccountSwitches(connection);
   const bots = hasAccountSwitches(connection) ? (
-    <BotsOfApp legend={accountsFirst ? "Bots that can use it" : "Bots"} app={connection} />
+    <BotsOfApp legend="Bots that can use it" app={connection} />
   ) : (
     <UsedBy legend="Bots that can use it" used={used} view="apps" />
   );
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader
-        layout={(PLATFORM as string) === "native" && !accountsFirst ? "stacked" : "row"}
-        media={<LogoTile app={appLogo(app.toolkit)} name={app.name} size={accountsFirst ? 60 : 56} />}
+        layout={((PLATFORM as string) === "native" || narrow) && !accountsFirst ? "stacked" : "row"}
+        media={
+          <LogoTile
+            app={appLogo(app.toolkit)}
+            name={app.name}
+            className={(PLATFORM as string) === "native" ? undefined : "rounded-full!"}
+            size={accountsFirst || (!narrow && (PLATFORM as string) !== "native") ? 60 : 56}
+          />
+        }
         title={app.name}
         description={
-          (PLATFORM as string) === "native" && app.toolkit === "notion" && !connection
-            ? "Read and update your pages from chat."
-            : app.description
+          app.toolkit === "notion" && !connection ? "Read and update your pages from chat." : app.description
         }
         action={action}
       />

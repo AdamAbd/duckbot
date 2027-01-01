@@ -1,6 +1,6 @@
 import { queryKeys, useCancelMcpSignIn, useMcpSignIn, usePlatform } from "@duckbot/data";
 import type { McpSignIn } from "@duckbot/domain";
-import { Box, Button, Icon, ListCard, ListRow, Text } from "@duckbot/ui";
+import { Box, Button, Icon, ListCard, ListRow, PLATFORM, Text } from "@duckbot/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Globe } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -93,6 +93,11 @@ export function SignInCard({ name, flow }: { name: string; flow: ReturnType<type
     <ListCard>
       <ListRow
         media={<Icon as={Globe} />}
+        className={
+          (PLATFORM as string) === "native"
+            ? undefined
+            : "[&_[data-slot=item-description]]:line-clamp-none [&_[data-slot=item-description]]:wrap-anywhere"
+        }
         title={`Sign in to ${name}`}
         description={`${host} asks you to sign in. Duck Bot never sees your password.`}
         actions={

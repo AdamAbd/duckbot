@@ -74,39 +74,50 @@ export async function adminSkills(liveOnly = false) {
   // Group all published versions by folder. Read the switch and the counts in one snapshot.
   const query = liveOnly
     ? publicCatalog
-    : `WITH totals AS (SELECT v.repo,v.path,
+    : `WITH events AS (
+        SELECT *, date BETWEEN date('now','-6 days') AND date('now') AS this_week,
+          date BETWEEN date('now','-13 days') AND date('now','-7 days') AS previous_week
+        FROM admin_skill_events
+      ), totals AS (SELECT v.repo,v.path,
       count(DISTINCT CASE WHEN e.action='added' THEN e.user_id END) AS added,
       count(DISTINCT CASE WHEN e.action='removed' THEN e.user_id END) AS removed,
-      count(DISTINCT CASE WHEN e.action='used' AND e.date>=date('now','-6 days') THEN e.user_id END) AS used,
+      count(DISTINCT CASE WHEN e.action='used' AND e.this_week THEN e.user_id END) AS used,
       count(DISTINCT CASE WHEN e.action='used' THEN e.digest END) AS runs,
+      count(DISTINCT CASE WHEN e.action='added' AND e.this_week THEN e.user_id END) AS addedWeek,
+      count(DISTINCT CASE WHEN e.action='removed' AND e.this_week THEN e.user_id END) AS removedWeek,
+      count(DISTINCT CASE WHEN e.action='used' AND e.this_week THEN e.digest END) AS runsWeek,
+      count(DISTINCT CASE WHEN e.failed=1 AND e.this_week THEN e.digest END) AS failedWeek,
+      count(DISTINCT CASE WHEN e.action='used' AND e.previous_week THEN e.digest END) AS previousRuns,
+      count(DISTINCT CASE WHEN e.failed=1 AND e.previous_week THEN e.digest END) AS previousFailed,
       count(DISTINCT CASE WHEN e.failed=1 THEN e.digest END) AS failed
-      FROM skill_catalog v JOIN admin_skill_events e ON e.catalog_id=v.id GROUP BY v.repo,v.path)
-    SELECT c.*,t.added,t.removed,t.used,t.runs,t.failed,(SELECT counted FROM catalog_settings WHERE id=1) AS counted
+      FROM skill_catalog v JOIN events e ON e.catalog_id=v.id GROUP BY v.repo,v.path)
+    SELECT c.*,t.added,t.removed,t.used,t.runs,t.failed,t.addedWeek,t.removedWeek,t.runsWeek,t.failedWeek,t.previousRuns,t.previousFailed,(SELECT counted FROM catalog_settings WHERE id=1) AS counted
     FROM (${select}) c LEFT JOIN totals t ON c.repo=t.repo AND c.path=t.path`;
+  type Counts = Omit<NonNullable<AdminSkill["counts"]>, "counted">;
   const rows = await env.DB.prepare(query).all<
-    Row & {
-      installs?: number | null;
-      counted?: number;
-      added?: number;
-      removed?: number;
-      used?: number;
-      runs?: number;
-      failed?: number;
-    }
+    Row & Partial<Counts> & { installs?: number | null; counted?: number }
   >();
   return rows.results
-    .map(({ installs, counted, added, removed, used, runs, failed, ...row }) => {
-      if (liveOnly) return publicEntry(row, installs);
-      const entry = unpack(row);
+    .map((row) => {
+      if (liveOnly) {
+        const { installs, ...entry } = row;
+        return publicEntry(entry, installs);
+      }
       return {
-        ...entry,
+        ...unpack(row),
         counts: {
-          counted: !!counted,
-          added: added ?? 0,
-          removed: removed ?? 0,
-          used: used ?? 0,
-          runs: runs ?? 0,
-          failed: failed ?? 0,
+          counted: !!row.counted,
+          added: row.added ?? 0,
+          removed: row.removed ?? 0,
+          used: row.used ?? 0,
+          runs: row.runs ?? 0,
+          failed: row.failed ?? 0,
+          addedWeek: row.addedWeek ?? 0,
+          removedWeek: row.removedWeek ?? 0,
+          runsWeek: row.runsWeek ?? 0,
+          failedWeek: row.failedWeek ?? 0,
+          previousRuns: row.previousRuns ?? 0,
+          previousFailed: row.previousFailed ?? 0,
         },
       };
     })

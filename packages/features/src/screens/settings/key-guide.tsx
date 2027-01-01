@@ -1,6 +1,6 @@
 import { usePlatform } from "@duckbot/data";
 import type { ModelVendor } from "@duckbot/domain";
-import { Box, Button, Icon, Text, AppLogo, PLATFORM, ComposioIllustration } from "@duckbot/ui";
+import { Box, Button, Icon, Text, AppLogo, ComposioIllustration } from "@duckbot/ui";
 import { ExternalLink } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { VENDOR_LOGOS, vendorLabel } from "./catalog";
@@ -149,7 +149,7 @@ export function KeyDialog({
   children?: ReactNode;
 }) {
   const platform = usePlatform();
-  const gate = (PLATFORM as string) === "native" && service === "composio" && !!onSubmit && showComposioGuide;
+  const gate = service === "composio" && !!onSubmit && showComposioGuide;
   const masked = useMaskedValue();
   const logo =
     typeof service === "object" || service === "composio" || service === "instabox" || service === "infisical"
@@ -169,6 +169,7 @@ export function KeyDialog({
       description={description}
       {...(gate
         ? {
+            wide: platform.kind === "web",
             illustration: <ComposioIllustration />,
             secondaryAction: null,
             footerLink: (
@@ -211,7 +212,9 @@ export function KeyDialog({
           onEnter={submit}
         />
       ) : null}
-      {gate ? <Text className="-mt-2 text-muted-foreground">The key goes to the Vault. Bots never see it.</Text> : null}
+      {gate && (!error || platform.kind !== "web") ? (
+        <Text className="-mt-2 text-muted-foreground">The key goes to the Vault. Bots never see it.</Text>
+      ) : null}
     </FormDialog>
   );
 }
