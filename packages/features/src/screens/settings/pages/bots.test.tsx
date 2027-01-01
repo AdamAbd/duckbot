@@ -59,7 +59,7 @@ it("uses the same 36 px picture for each phone row and a round search field", as
   );
   await screen.findByText("Made by Sam Rivera");
   expect(document.querySelectorAll('[data-slot="duck-avatar"][width="36"]')).toHaveLength(2);
-  const search = screen.getByRole("searchbox").closest('[data-slot="input-group"]');
+  const search = screen.getByRole("searchbox", { name: /^Search (your )?Bots$/ }).closest('[data-slot="input-group"]');
   expect(search?.classList.contains("rounded-full")).toBe(true);
   expect(search?.classList.contains("bg-track")).toBe(true);
 });
