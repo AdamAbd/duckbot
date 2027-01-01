@@ -112,6 +112,8 @@ export interface Platform {
     notify: (state: "playing" | "paused" | "ended" | "failed") => void,
   ) => Promise<SpeechPlayback>;
   microphone?: Microphone;
+  /** Show the Android keyboard after the DOM editor takes focus. */
+  showKeyboard?: () => void;
   /** Throws `PickPermissionError` after a refusal. No files: the User closed the picker. */
   pickChatFiles?: (from: ChatFileSource) => Promise<PickedChatFile[]>;
   /** Select one ZIP file for Skill review. A canceled selection returns null. */

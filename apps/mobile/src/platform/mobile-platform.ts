@@ -139,6 +139,9 @@ export function createMobilePlatform(): Platform {
     kind: "mobile",
     ...(ReactNative.OS === "android"
       ? {
+          showKeyboard: () => {
+            void import("./android-input").then(({ androidInput }) => androidInput?.showKeyboard()).catch(() => {});
+          },
           openSpeech: async (audio, notify) => (await import("./speech")).openSpeech(audio, notify),
           microphone: async (...args: Parameters<NonNullable<Platform["microphone"]>>) =>
             (await import("./microphone")).recordAndroid(...args),

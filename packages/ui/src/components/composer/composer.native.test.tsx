@@ -145,10 +145,13 @@ describe("native Composer", () => {
 
   it("focuses a new Quote after the DOM editor becomes ready", async () => {
     editor.ready = false;
-    const view = render(<Composer />);
-    view.rerender(<Composer quote={{ text: "Reply" }} />);
+    const showKeyboard = vi.fn();
+    const view = render(<Composer showKeyboard={showKeyboard} />);
+    view.rerender(<Composer quote={{ text: "Reply" }} showKeyboard={showKeyboard} />);
+    expect(showKeyboard).not.toHaveBeenCalled();
     editor.focus.mockClear();
     await act(() => editor.props!.onReady());
+    expect(showKeyboard).toHaveBeenCalledOnce();
     expect(editor.focus).toHaveBeenCalledOnce();
   });
 
