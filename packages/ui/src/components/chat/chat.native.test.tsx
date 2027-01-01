@@ -474,3 +474,11 @@ it("frames the request and puts the status beside the title before the input val
   expect(frame?.textContent).toContain("Send replyNeeds your Approval");
   expect(frame?.querySelector(".bg-raised")?.textContent).toBe("Subject: Launch");
 });
+
+it("shows a logo for an old App mention outside code and links", () => {
+  const { container } = render(
+    <ChatMessage sender="user" text="Ask @Gmail and `@Gmail` [@Gmail](https://example.org)" />,
+  );
+  expect(container.querySelectorAll('[data-svg="xml"]')).toHaveLength(1);
+  expect(container.textContent).toContain("Ask @Gmail");
+});

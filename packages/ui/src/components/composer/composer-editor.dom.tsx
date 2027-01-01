@@ -12,6 +12,7 @@
  * Only a default export and types are allowed in a "use dom" file.
  */
 import { geist, geistMono } from "@duckbot/tokens/editor-fonts";
+import { draftAppLogos } from "./app-mention";
 import { Extension, type Editor, type JSONContent, type Range } from "@tiptap/core";
 import Placeholder from "@tiptap/extension-placeholder";
 import { Markdown } from "@tiptap/markdown";
@@ -145,6 +146,7 @@ html, body { margin: 0; padding: 0; background: transparent; width: 100%; overfl
 .tiptap blockquote { border-left: 2px solid ${t.border}; padding-left: 12px; margin: 4px 0; color: ${t.mutedForeground}; }
 .tiptap ul { list-style: disc; padding-left: 20px; margin: 4px 0; }
 .tiptap ol { list-style: decimal; padding-left: 20px; margin: 4px 0; }
+.tiptap [data-app-logo][data-letter]::before { content: attr(data-letter); }
 .tiptap .db-mention { border-radius: 9999px; background: ${t.secondary}; color: ${t.secondaryForeground}; padding: 1px 6px; font-weight: 500; }
 `;
 }
@@ -231,6 +233,7 @@ export default function ComposerEditor({
       Markdown,
       Placeholder.configure({ placeholder: () => live.current.placeholder }),
       MentionNode.configure({ suggestions: [suggestion("@"), suggestion("/")] }),
+      draftAppLogos,
       fileNamesExtension(() => live.current.files),
       Extension.create({
         name: "composerKeys",

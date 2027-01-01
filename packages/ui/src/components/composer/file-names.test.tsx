@@ -206,3 +206,18 @@ describe("File Names in the Composer", () => {
     expect(onAttach).toHaveBeenCalledExactlyOnceWith([pasted]);
   });
 });
+
+it("keeps the App logo inside the mention and submits the same text", async () => {
+  const c = await setup([{ id: "googlecalendar", label: "Google Calendar", group: "Apps", logo: "google-calendar" }]);
+  c.type("Ask @");
+  await screen.findByRole("option");
+  act(() => void fireEvent.keyDown(c.dom, { key: "Enter" }));
+  expect(c.dom.querySelector(".db-mention img")?.getAttribute("src")).toMatch(/^data:image/);
+  expect(c.markdown().trim()).toBe("Ask @Google Calendar");
+});
+
+it("decorates an App in a restored draft or Edit without changing Markdown", async () => {
+  const c = await setup([], { defaultValue: "Ask @Gmail and `@Gmail`" });
+  expect(c.dom.querySelectorAll("[data-app-logo]")).toHaveLength(1);
+  expect(c.markdown()).toBe("Ask @Gmail and `@Gmail`");
+});

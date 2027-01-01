@@ -11,6 +11,9 @@ import type { BlockNode, InlineNode } from "@tanstack/markdown";
 import * as React from "react";
 import { Linking, ScrollView, View } from "react-native";
 import type { MessageFileName } from "../components/chat/chat-message.types";
+import { AppLogo } from "../components/brand/app-logo.native";
+import { appLogo } from "./app-logos";
+import { APP_TAG, appMentions } from "./app-mentions";
 import { markFileNames } from "./message-file-names";
 import { Text, cn } from "./rn";
 
@@ -73,6 +76,15 @@ function inline(nodes: readonly InlineNode[], key = "i", inverted = false): Reac
       case "footnoteReference":
         return `[${node.number}]`;
       case "inlineComponent": {
+        if (node.name === APP_TAG) {
+          const logo = appLogo(node.properties?.toolkit ?? "");
+          return (
+            <Text key={k} className={cn("font-medium", fg)}>
+              {logo && <AppLogo app={logo} size={14} />}
+              {inline(node.children, k, inverted)}
+            </Text>
+          );
+        }
         const id = node.properties?.id;
         if (id === undefined) return inline(node.children, k, inverted);
         // The nested text has the press, because React Native has no inline view.
@@ -247,7 +259,13 @@ export function NativeMarkdown({
 }) {
   const doc = React.useMemo(() => {
     const marked = fileNames?.length ? markFileNames(source, fileNames) : null;
-    const extensions = marked ? [marked.extension] : streaming ? STREAMING : undefined;
+    const extensions = marked
+      ? [marked.extension, appMentions]
+      : streaming
+        ? STREAMING
+        : source.includes("@")
+          ? [appMentions]
+          : undefined;
     return parseMarkdown(marked?.source ?? source, { extensions, allowHtml: false });
   }, [source, fileNames, streaming]);
   return (
