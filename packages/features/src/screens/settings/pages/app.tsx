@@ -5,6 +5,7 @@ import {
   Box,
   Button,
   DetailHeader,
+  PLATFORM,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -129,6 +130,7 @@ function ComposioAppDetailsPage({ toolkit, onBrowse, onOpenVault }: AppDetailsPr
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader
+        layout={(PLATFORM as string) === "native" ? "stacked" : "row"}
         media={<LogoTile app={appLogo(toolkit)} name={app.name} size={56} />}
         title={app.name}
         description={app.description}

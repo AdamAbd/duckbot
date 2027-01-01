@@ -8,7 +8,7 @@ export function LogoTile({ app, name, size = 60, children, className }: LogoTile
     <View
       style={{ width: size, height: size }}
       className={cn(
-        "shrink-0 items-center justify-center rounded-control border border-border bg-raised shadow-solid-raised",
+        "shrink-0 items-center justify-center rounded-full border border-border bg-raised shadow-solid-raised",
         className,
       )}
     >

@@ -29,7 +29,7 @@ import {
   Box,
   Button,
   DetailHeader,
-  DropdownMenuItem,
+  PLATFORM,
   InlineEmpty,
   ListSection,
   LogoTile,
@@ -361,17 +361,13 @@ export function McpAppDetailsPage({
     },
     menu: (id) => {
       const row = ofServer(id);
-      return (
-        <>
-          <DropdownMenuItem onSelect={() => onReview(id)}>Review tools</DropdownMenuItem>
-          {row.clientId ? (
-            <DropdownMenuItem onSelect={() => connect.start({ server: row }, "change")}>
-              Change client ID
-            </DropdownMenuItem>
-          ) : null}
-          {appKey ? <DropdownMenuItem onSelect={() => setKeyFor({ server: row })}>Replace key</DropdownMenuItem> : null}
-        </>
-      );
+      return [
+        { label: "Review tools", onSelect: () => onReview(id) },
+        ...(row.clientId
+          ? [{ label: "Change client ID", onSelect: () => connect.start({ server: row }, "change") }]
+          : []),
+        ...(appKey ? [{ label: "Replace key", onSelect: () => setKeyFor({ server: row }) }] : []),
+      ];
     },
     // An App without a sign-in and without a key has only one account.
     add:
@@ -389,6 +385,7 @@ export function McpAppDetailsPage({
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader
+        layout={(PLATFORM as string) === "native" ? "stacked" : "row"}
         media={<LogoTile app={appLogo(app.toolkit)} name={app.name} size={56} />}
         title={app.name}
         description={app.description}
