@@ -1,7 +1,7 @@
 import { PickPermissionError, type AppInfo, type PickedChatFile, type Platform } from "@duckbot/data";
 import { getDocumentAsync } from "expo-document-picker";
 import Constants from "expo-constants";
-import { getInfoAsync } from "expo-file-system/legacy";
+import { getInfoAsync, readAsStringAsync } from "expo-file-system/legacy";
 import {
   launchCameraAsync,
   launchImageLibraryAsync,
@@ -68,6 +68,10 @@ async function toChatFile(asset: PickedAsset): Promise<PickedChatFile> {
     }
   }
   const readBase64 = async () => {
+    // Android exports photos to the app cache. Leave content providers on the Blob path.
+    if (ReactNative.OS === "android" && asset.uri.startsWith("file://") && !cachedBlob) {
+      return readAsStringAsync(asset.uri, { encoding: "base64" });
+    }
     const blob = await loadBlob();
     return new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
