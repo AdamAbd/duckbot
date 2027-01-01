@@ -94,7 +94,8 @@ export type Microphone = (
   interrupt: (reason: "limit" | "microphone") => void,
   maxBytes: number,
 ) => Promise<{
-  stop: () => Promise<Blob | null>;
+  /** Save before the recorder removes its temporary file. Omit the callback on discard. */
+  stop: (save?: (audio: Blob) => Promise<void>) => Promise<Blob | null>;
   level: () => number;
 }>;
 
