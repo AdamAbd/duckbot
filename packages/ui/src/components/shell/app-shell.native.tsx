@@ -35,6 +35,7 @@ export function AppShell({ topBar, children, composer, rightPanel, tabBar, accou
         {/* With a tab bar, the page also scrolls behind the system bar (`TabBarSpace`). */}
         {/* Use the mounted provider on the first frame. A new native safe area view starts with zero insets. */}
         <View
+          aria-hidden={Boolean(rightPanel)}
           style={{ paddingTop: top, paddingBottom: hasTabBar ? 0 : bottom }}
           className={cn("flex-1 bg-background", className)}
         >
@@ -48,6 +49,7 @@ export function AppShell({ topBar, children, composer, rightPanel, tabBar, accou
         {/* Not in the KeyboardAvoidingView: the keyboard covers the tab bar and does not lift it. */}
         {hasTabBar ? (
           <View
+            aria-hidden={Boolean(rightPanel)}
             pointerEvents="box-none"
             className="absolute inset-x-0 bottom-0 px-4"
             style={{ paddingBottom: bottom + TAB_BAR_GAP }}

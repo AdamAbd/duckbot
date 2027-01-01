@@ -8,6 +8,7 @@ const phone = vi.hoisted(() => ({
   params: {} as Record<string, string | undefined>,
   changed: () => {},
   back: (): boolean => false,
+  setOptions: vi.fn(),
   push: vi.fn(),
   goBack: vi.fn(),
   nav: null as unknown as Navigation,
@@ -42,6 +43,7 @@ vi.mock("expo-router", async () => {
       canGoBack: () => true,
       back: phone.goBack,
     },
+    useNavigation: () => phone,
     useFocusEffect: react.useEffect,
     useIsFocused: () => true,
     useLocalSearchParams: () => {
@@ -162,4 +164,12 @@ it("keeps the hash of an old link to Notifications, and forgets it when Settings
   expect(phone.nav.hash).toBe("notifications");
   act(() => void phone.back());
   expect([phone.nav.hash, search()]).toEqual(["", "{}"]);
+});
+
+it("restores portrait when the large Run output closes", () => {
+  open(vi.fn());
+  const close = phone.nav.enterLandscape?.();
+  expect(phone.setOptions).toHaveBeenCalledWith({ orientation: "landscape" });
+  close?.();
+  expect(phone.setOptions).toHaveBeenLastCalledWith({ orientation: "portrait" });
 });

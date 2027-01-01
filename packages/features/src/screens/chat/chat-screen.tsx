@@ -515,20 +515,16 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
         ) : item.trace && traceDisplay !== "hidden" ? (
           <WorkedTrace {...item.trace} mode={mode} defaultOpen={traceDisplay === "open" || undefined} />
         ) : null}
-        {platform.kind !== "mobile"
-          ? item.outputRuns?.map((run) =>
-              run.id === item.agentTrace?.run.id ? null : (
-                <Box key={run.id} className="flex flex-row flex-wrap items-center gap-2">
-                  <Text className="min-w-0 text-sm [overflow-wrap:anywhere]">
-                    {run.title || run.computerName || "Run"}
-                  </Text>
-                  <Button size="sm" variant="outline" onClick={() => setOutputId(run.id)}>
-                    See output
-                  </Button>
-                </Box>
-              ),
-            )
-          : null}
+        {item.outputRuns?.map((run) =>
+          run.id === item.agentTrace?.run.id ? null : (
+            <Box key={run.id} className="flex flex-row flex-wrap items-center gap-2">
+              <Text className="min-w-0 text-sm [overflow-wrap:anywhere]">{run.title || run.computerName || "Run"}</Text>
+              <Button size="sm" variant="outline" onClick={() => setOutputId(run.id)}>
+                See output
+              </Button>
+            </Box>
+          ),
+        )}
         {item.after.map((s, i) => renderSegment(s, `a${i}`, moreFor(s)))}
         {item.problem ? (
           <ProblemCard bot={bot} problem={item.problem} onRetry={isLast && idle && !editing ? retry : undefined} />

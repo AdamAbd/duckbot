@@ -18,7 +18,7 @@ function AlertDescription({ className, children }: BoxProps) {
   return <Text className={cn("text-sm text-muted-foreground", className)}>{children}</Text>;
 }
 
-const AlertAction = createBox("absolute right-2 top-2");
+const AlertAction = createBox("mt-2 self-start");
 
 /**
  * Card-filled alert. `destructive` (errors) and `warning` color only the title and the icon. Like the web grid

@@ -1,6 +1,7 @@
 import { ScrollView, View } from "react-native";
-import { Text } from "../../lib/rn";
-import { ButtonAction } from "../ui/button.native";
+import { ChevronLeft, X } from "lucide-react-native";
+import { Text, Icon } from "../../lib/rn";
+import { Button, ButtonAction } from "../ui/button.native";
 import { Drawer, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle } from "../ui/drawer.native";
 import type { ActionDialogProps, DialogAction } from "./action-dialog.types";
 
@@ -23,6 +24,8 @@ export function ActionDialog({
   open,
   onOpenChange,
   title,
+  onBack,
+  onClose,
   media,
   description,
   children,
@@ -45,10 +48,27 @@ export function ActionDialog({
   return (
     <Drawer open={open} onOpenChange={change}>
       <DrawerContent dismissable={!locked}>
-        <DrawerHeader className="items-start gap-1">
-          <View className="flex-row items-center gap-2">
+        <DrawerHeader className={onClose ? "items-start gap-1 pt-1 pb-3" : "items-start gap-1"}>
+          <View className="w-full flex-row items-center gap-2">
+            {onBack ? (
+              <Button size="icon-lg" variant="outline" aria-label="Back" onPress={onBack}>
+                <Icon as={ChevronLeft} />
+              </Button>
+            ) : null}
             {media}
             <DrawerTitle className="shrink text-left font-semibold">{title}</DrawerTitle>
+            {onClose ? (
+              <Button
+                className="ml-auto"
+                size="icon-lg"
+                variant="outline"
+                aria-label="Close"
+                disabled={locked}
+                onPress={onClose}
+              >
+                <Icon as={X} />
+              </Button>
+            ) : null}
           </View>
           {description ? <DrawerDescription className="text-left">{description}</DrawerDescription> : null}
         </DrawerHeader>

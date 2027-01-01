@@ -8,7 +8,7 @@ import {
   type Navigation,
   type SearchParams,
 } from "@duckbot/features";
-import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
+import { router, useNavigation, useFocusEffect, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { BackHandler } from "react-native";
 
@@ -27,6 +27,11 @@ import { backPatch } from "./back";
  * - A page with text that is not saved asks before each of these changes (`guard`).
  */
 export function ExpoNavigation({ pathname, children }: { pathname: string; children: ReactNode }) {
+  const navigation = useNavigation();
+  const enterLandscape = useCallback(() => {
+    navigation.setOptions({ orientation: "landscape" });
+    return () => navigation.setOptions({ orientation: "portrait" });
+  }, [navigation]);
   const focused = useIsFocused();
   const local = useLocalSearchParams<Record<string, string | string[]>>();
   const hash = first(local[HASH]) ?? "";
@@ -67,9 +72,10 @@ export function ExpoNavigation({ pathname, children }: { pathname: string; child
         });
       },
       guard: guards.guard,
+      enterLandscape,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- searchKey stands for `search`
-  }, [pathname, searchKey, hash, focused, guards]);
+  }, [pathname, searchKey, hash, focused, guards, enterLandscape]);
 
   useFocusEffect(
     useCallback(() => {

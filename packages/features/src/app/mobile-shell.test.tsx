@@ -367,6 +367,7 @@ it("the visible column stays after the User closes a Task", async () => {
 it("the User moves a Task in a drawer, and the board shows its new column", async () => {
   const app = openBoard();
   await act(async () => void fireEvent.click(await card("Review launch copy")));
+  expect(screen.queryByRole("button", { name: "Next column" })).toBeNull();
   await app.press("Status, To do");
   const drawer = screen.getByRole("dialog");
   expect(within(drawer).getByText("Review launch copy")).toBeTruthy();

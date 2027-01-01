@@ -31,7 +31,7 @@ import {
   toast,
   type DuckCharacter,
 } from "@duckbot/ui";
-import { Monitor, SlidersHorizontal } from "lucide-react";
+import { Monitor, SlidersHorizontal, Square } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigation, useSearchUpdater } from "../../navigation";
 import { BotComputer } from "../computer/bot-computer";
@@ -82,7 +82,13 @@ export function WorkPanel({ bot, botName, character, store }: WorkPanelProps) {
   );
   if (!web)
     return (
-      <ActionDialog open title={title} onOpenChange={(open) => (open ? undefined : settings ? back() : close())}>
+      <ActionDialog
+        open
+        title={title}
+        onClose={close}
+        onBack={settings ? back : undefined}
+        onOpenChange={(open) => (open ? undefined : settings ? back() : close())}
+      >
         {body}
       </ActionDialog>
     );
@@ -172,13 +178,29 @@ function CurrentWork({
   const stopButton = (w: ActiveWork) => (
     <Button
       variant="outline"
-      size="sm"
+      size={web ? "sm" : "icon-lg"}
+      aria-label="Stop"
       loading={isStopping(w.runId)}
       loadingLabel="Stopping…"
       onClick={() => void stop(w.runId)}
     >
-      Stop
+      {web ? "Stop" : <Icon as={Square} filled />}
     </Button>
+  );
+
+  const summary = (
+    <Box className={web ? "flex flex-col items-center gap-0.5" : "flex flex-col gap-0.5"}>
+      <Box role="status">
+        <Text
+          className={`text-sm font-semibold ${web ? "text-center" : ""} ${current?.status === "waiting" ? "text-warning" : ""}`}
+        >
+          {workTitle(current) ?? (stopped ? "Stopped" : web ? "Not working right now" : "Nothing in progress")}
+        </Text>
+      </Box>
+      {current ? (
+        <Text className={web ? "text-sm text-muted-foreground" : "text-xs text-muted-foreground"}>{time(current)}</Text>
+      ) : null}
+    </Box>
   );
 
   let state: ReactNode;
@@ -194,16 +216,7 @@ function CurrentWork({
           size={56}
           state={current ? (current.status === "waiting" ? "waiting" : "working") : "idle"}
         />
-        <Box className="flex flex-col items-center gap-0.5">
-          <Box role="status">
-            <Text
-              className={`text-center text-sm font-semibold ${current?.status === "waiting" ? "text-warning" : ""}`}
-            >
-              {workTitle(current) ?? (stopped ? "Stopped" : "Not working right now")}
-            </Text>
-          </Box>
-          {current ? <Text className="text-sm text-muted-foreground">{time(current)}</Text> : null}
-        </Box>
+        {web ? summary : !current ? <Text className="font-semibold">Not working right now</Text> : null}
         {current ? stopButton(current) : null}
         {query.isError ? <LoadFailure subject="the work" onRetry={() => query.refetch()} /> : null}
       </>
@@ -225,14 +238,20 @@ function CurrentWork({
               {computer}
             </Text>
           }
-          className="gap-2.5 px-3.5 py-0.5"
+          className={web ? "gap-2.5 px-3.5 py-0.5" : "min-h-10 gap-2.5 px-3.5 py-0.5"}
           actions={
-            <Button variant="ghost" size="icon" aria-label="Computer settings" onClick={onComputerSettings}>
+            <Button
+              variant="ghost"
+              size={web ? "icon" : "icon-lg"}
+              aria-label="Computer settings"
+              onClick={onComputerSettings}
+            >
               <Icon as={SlidersHorizontal} className="size-4" />
             </Button>
           }
         />
       </ListCard>
+      {!web && query.data && !query.isPaused && (!query.isError || current) ? summary : null}
       {others.length > 0 ? (
         <>
           <SectionHeader title="Also working" count={others.length} />
@@ -280,7 +299,7 @@ function Activity({ bot, botName }: Pick<WorkPanelProps, "bot" | "botName">) {
               <DropdownMenuTrigger
                 render={
                   <Button variant="ghost" size="sm" className="text-muted-foreground">
-                    Earlier days
+                    <Text className="font-medium text-muted-foreground">Earlier days</Text>
                   </Button>
                 }
               />
@@ -304,7 +323,21 @@ function Activity({ bot, botName }: Pick<WorkPanelProps, "bot" | "botName">) {
           ) : null
         }
       >
-        {entries.length > 0 ? (
+        {!web ? (
+          entries.map((e) => (
+            <Box key={e.id} className="min-h-12 flex-row items-start gap-2">
+              <Text className="mt-0.5 min-w-9.5 text-xs text-muted-foreground">{hm(e.createdAt, timeZone)}</Text>
+              <Box className="min-w-0 flex-1 gap-0.5">
+                <Text className="font-semibold">{e.summary}</Text>
+                {e.detail ? (
+                  <Text className={e.waiting ? "text-xs font-semibold text-warning" : "text-xs text-muted-foreground"}>
+                    {e.detail}
+                  </Text>
+                ) : null}
+              </Box>
+            </Box>
+          ))
+        ) : entries.length > 0 ? (
           <ListCard>
             {entries.map((e) => (
               <ActivityLogRow

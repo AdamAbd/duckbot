@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react-native";
+import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import { Pressable, View } from "react-native";
 import { Icon, Text, cn } from "../../lib/rn";
 import { DuckAvatar } from "../brand/duck-avatar.native";
@@ -51,7 +51,7 @@ export function AgendaRow({
 }: AgendaRowProps) {
   const body = (
     <>
-      {time ? <Text className="mr-0.5 w-12 shrink-0 text-muted-foreground">{time}</Text> : null}
+      {time ? <Text className="mr-0.5 min-w-12 shrink-0 text-muted-foreground">{time}</Text> : null}
       <View className="shrink-0 self-center">
         <DuckAvatar character={character} size={16} />
       </View>
@@ -111,9 +111,12 @@ export function WeekStrip({
   className,
 }: WeekStripProps) {
   const rangeButton = (
-    <Button variant="ghost" className="-ml-2.5 px-2.5" onPress={rangePopover ? undefined : onOpenRange}>
-      <Text className="text-lg font-semibold">{rangeLabel}</Text>
-      <Icon as={ChevronDown} />
+    <Button
+      variant="ghost"
+      className="h-auto min-h-8 max-w-full shrink justify-start px-0"
+      onPress={rangePopover ? undefined : onOpenRange}
+    >
+      <Text className="shrink text-lg font-semibold">{rangeLabel}</Text>
     </Button>
   );
   return (
@@ -121,7 +124,7 @@ export function WeekStrip({
       <View className="flex-row items-center gap-2">
         {rangePopover ? (
           <Popover>
-            <PopoverTrigger>{rangeButton}</PopoverTrigger>
+            <PopoverTrigger className="min-w-0 shrink self-center">{rangeButton}</PopoverTrigger>
             <PopoverContent align="start" className="w-popover p-3">
               {rangePopover}
             </PopoverContent>
@@ -129,7 +132,7 @@ export function WeekStrip({
         ) : (
           rangeButton
         )}
-        <View className="ml-auto flex-row items-center gap-2">
+        <View className="ml-auto shrink-0 flex-row items-center gap-2">
           <Button variant="outline" size="icon" aria-label="Previous week" onPress={onPrevious}>
             <Icon as={ChevronLeft} />
           </Button>
@@ -155,7 +158,7 @@ export function WeekStrip({
               )}
             >
               <Text className={cn("text-xs", !marked && "text-muted-foreground")}>{d.weekday}</Text>
-              <Text className={cn("font-medium", !marked && !d.today && "text-muted-foreground")}>{d.day}</Text>
+              <Text className={cn("font-semibold", !marked && !d.today && "text-muted-foreground")}>{d.day}</Text>
               {d.hasRoutines ? (
                 <View className="absolute bottom-1 size-1 rounded-full bg-muted-foreground opacity-60" />
               ) : null}
