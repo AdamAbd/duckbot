@@ -379,6 +379,7 @@ function DeskItemCard({ item, bot, onClose }: { item: DeskItem; bot: Bot | undef
   const slug = bot?.slug ?? "";
   const open = item.state === "open";
   const at = hm(item.updatedAt, tz);
+  const web = usePlatform().kind === "web";
   const busy = dismiss.isPending || missed.isPending || proposal.isPending;
   const failure = dismiss.error
     ? answerError(dismiss.error, "Couldn't close this item. Try again.")
@@ -536,7 +537,7 @@ function DeskItemCard({ item, bot, onClose }: { item: DeskItem; bot: Bot | undef
       props = {
         ...common,
         kind: "done",
-        source: `${item.meta.source ?? "Channel"} · ${at}`,
+        source: web && item.meta.source ? item.meta.source : `${item.meta.source ?? "Channel"} · ${at}`,
         secondaryAction: gotIt,
         primaryAction: {
           label: "Open chat",

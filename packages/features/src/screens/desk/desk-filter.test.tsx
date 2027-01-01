@@ -37,7 +37,11 @@ const item = (type: string, title: string, state = "open", meta: Record<string, 
   createdAt: NOW,
   updatedAt: NOW,
 });
-const REPLY = item("channel-reply", "New replies in #pricing", "open", { channel: "pricing", threadId: "t1" });
+const REPLY = item("channel-reply", "New replies in #pricing", "open", {
+  channel: "pricing",
+  threadId: "t1",
+  source: "#pricing · 2 replies",
+});
 const ROUTINE = item("routine", "Brief ready", "resolved");
 const MISSED = item("missed-run", "Brief did not run");
 const desk = (needsYou: unknown[], doneWhileAway: unknown[] = []) => ({ needsYou, doneWhileAway });
@@ -88,6 +92,7 @@ it("shows only Channel replies for `?type=channel-reply`", async () => {
   );
   open("/desk?type=channel-reply", { listDesk });
   expect(await screen.findByText(REPLY.title)).toBeTruthy();
+  expect(screen.getByText("#pricing · 2 replies")).toBeTruthy();
   expect(screen.queryByText(ROUTINE.title)).toBeNull();
   expect(listDesk.mock.calls).toEqual([[{ type: "channel-reply" }]]);
 });

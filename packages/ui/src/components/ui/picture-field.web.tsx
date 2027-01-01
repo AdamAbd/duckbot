@@ -9,7 +9,7 @@ export function PictureField({ picture, initials, disabled = false, onFile, onRe
     <div data-slot="picture-field" className="flex items-center gap-4">
       <Avatar className="size-15">
         {picture ? <AvatarImage src={picture} alt="Your picture" /> : null}
-        <AvatarFallback>{initials}</AvatarFallback>
+        <AvatarFallback className="bg-track font-semibold text-foreground">{initials}</AvatarFallback>
       </Avatar>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" disabled={disabled} onClick={() => input.current?.click()}>

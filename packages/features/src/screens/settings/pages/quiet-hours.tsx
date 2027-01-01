@@ -50,7 +50,10 @@ export function QuietHoursSection({
   if (!hours)
     return (
       <Box className="flex flex-col gap-2">
-        <SectionHeader title="Quiet hours" action={<Box className="h-7" />} />
+        <SectionHeader
+          title="Quiet hours"
+          action={(PLATFORM as string) === "web" ? undefined : <Box className="h-7" />}
+        />
         <Skeleton
           className={
             (PLATFORM as string) === "web" ? "h-[63px] w-full rounded-2xl! bg-track" : "h-16 w-full rounded-surface"

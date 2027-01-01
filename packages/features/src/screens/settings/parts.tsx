@@ -230,6 +230,7 @@ export function MaskedField({
       <InputGroup>
         <InputGroupInput
           key={masked.generation}
+          className={(PLATFORM as string) === "web" ? "text-foreground" : undefined}
           id={id}
           type="password"
           autoComplete={autoComplete}

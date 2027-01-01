@@ -220,7 +220,7 @@ export function LongTermView({ bot }: { bot: string }) {
             <InlineEmpty
               className={
                 (PLATFORM as string) === "web"
-                  ? "md:pt-16 [&_[data-slot=empty-header]]:gap-1 [&_[data-slot=empty-description]]:leading-5"
+                  ? "md:pt-17 [&_[data-slot=empty-header]]:gap-1 [&_[data-slot=empty-description]]:leading-5"
                   : undefined
               }
               title={q.trim() ? "No matches" : "No saved items"}
@@ -291,7 +291,7 @@ export function ChangesView({ bot }: { bot: string }) {
             <InlineEmpty
               className={
                 (PLATFORM as string) === "web"
-                  ? "md:pt-30 [&_[data-slot=empty-header]]:gap-1 [&_[data-slot=empty-description]]:leading-5"
+                  ? "md:pt-31 [&_[data-slot=empty-header]]:gap-1 [&_[data-slot=empty-description]]:leading-5"
                   : undefined
               }
               title="No changes"

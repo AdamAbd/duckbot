@@ -291,7 +291,7 @@ function DeviceSection({
   if (!settled)
     return (
       <Box className="flex flex-col gap-2">
-        <SectionHeader title="Devices" action={action} />
+        <SectionHeader title="Devices" action={device.kind === "web" ? undefined : action} />
         <Skeleton
           className={device.kind === "web" ? "h-[189px] w-full rounded-2xl! bg-track" : "h-16 w-full rounded-surface"}
         />
