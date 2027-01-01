@@ -32,10 +32,15 @@ import type { SettingsPageProps } from "../settings-tab";
 export function BotsBar({ params, open }: Pick<SettingsPageProps, "params" | "open">) {
   const nav = useOverlayNavigation();
   const narrow = useIsMobile();
+  const web = usePlatform().kind === "web";
   return (
     <>
       <SearchField
-        className="h-11 rounded-control! border-transparent bg-sidebar-accent md:h-10"
+        className={
+          web
+            ? "h-11 rounded-full border-transparent bg-track md:h-10"
+            : "h-11 rounded-control! border-transparent bg-sidebar-accent md:h-10"
+        }
         placeholder={narrow ? "Search Bots" : "Search your Bots"}
         value={params["q"] ?? ""}
         onChange={(value) => open({ q: value }, { replace: true })}
@@ -118,7 +123,7 @@ export function YourBotsPage({ params, open }: SettingsPageProps) {
   const query = q.trim().toLowerCase();
   const matches = bots.data.filter((bot) => bot.name.toLowerCase().includes(query));
   return (
-    <Box className="flex flex-col gap-6 md:pt-1">
+    <Box className={platform.kind === "web" ? "flex flex-col gap-6" : "flex flex-col gap-6 md:pt-1"}>
       {narrow ? null : (
         <Box className="flex flex-row items-center gap-2">
           <BotsBar params={params} open={open} />
@@ -156,6 +161,7 @@ export function YourBotsPage({ params, open }: SettingsPageProps) {
 }
 
 export function YourBotPage({ params, open }: SettingsPageProps) {
+  const web = usePlatform().kind === "web";
   const bots = useBots();
   const bot = bots.data?.find((b) => b.slug === params["bot"]);
   const nav = useOverlayNavigation();
@@ -167,7 +173,7 @@ export function YourBotPage({ params, open }: SettingsPageProps) {
       {!bot ? (
         <InlineEmpty title="This Bot is gone" description="Choose another Bot in Your Bots." />
       ) : (
-        <Box className="flex flex-col gap-6 md:pt-1">
+        <Box className={web ? "flex flex-col gap-6" : "flex flex-col gap-6 md:pt-1"}>
           <DetailHeader
             title={bot.name}
             description={bot.isCopy ? (bot.makerName ? "Made by " + bot.makerName : "Shared Bot") : bot.description}
@@ -201,6 +207,7 @@ export function YourBotPage({ params, open }: SettingsPageProps) {
 }
 
 function BotSetup({ bot }: { bot: Bot }) {
+  const web = usePlatform().kind === "web";
   const nav = useOverlayNavigation();
   const settings = useBotSettings(bot.slug);
   const slots = useModelSlots();
@@ -243,7 +250,7 @@ function BotSetup({ bot }: { bot: Bot }) {
           className="min-h-[50px]"
           media={<Icon as={BookOpen} className="size-4" />}
           title="Skills"
-          value={enabled?.length.toString()}
+          value={web && !enabled?.length ? undefined : enabled?.length.toString()}
           chevron
           onSelect={() => nav.navigate(`/chat/${bot.slug}?panel=profile&view=skills`)}
         />
@@ -251,7 +258,7 @@ function BotSetup({ bot }: { bot: Bot }) {
           className="min-h-[50px]"
           media={<Icon as={Clock} className="size-4" />}
           title="Routines"
-          value={routines.data?.routines.length.toString()}
+          value={web && !routines.data?.routines.length ? undefined : routines.data?.routines.length.toString()}
           chevron
           onSelect={() => nav.navigate(`/routines?bot=${encodeURIComponent(bot.slug)}`)}
         />

@@ -1,4 +1,4 @@
-import { useApiClient, useChangeDataDownload, useDataDownload } from "@duckbot/data";
+import { useApiClient, usePlatform, useChangeDataDownload, useDataDownload } from "@duckbot/data";
 import { ActionDialog, Box, Icon, Progress, Spinner, Text, type DialogAction } from "@duckbot/ui";
 import { Brain, ListChecks, MessageSquare } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -38,6 +38,7 @@ export function DataDownloadDialog({
   onClose: () => void;
 }) {
   const api = useApiClient();
+  const web = usePlatform().kind === "web";
   const { openWebAccount } = useFeaturesConfig();
   const state = useDataDownload();
   const { start, stop } = useChangeDataDownload();
@@ -129,10 +130,10 @@ export function DataDownloadDialog({
       description: "You get one ZIP file.",
       ...(data.status === "failed" ? { error: "The last file could not be prepared. Try again." } : {}),
       children: (
-        <Box className="flex flex-col gap-3">
+        <Box className={web ? "flex flex-col gap-4" : "flex flex-col gap-3"}>
           {CONTENT.map(({ icon, label }) => (
             <Box key={label} className="flex flex-row items-center gap-3">
-              <Icon as={icon} className="size-4 text-muted-foreground" />
+              <Icon as={icon} className={web ? "size-4" : "size-4 text-muted-foreground"} />
               <Text className="text-sm">{label}</Text>
             </Box>
           ))}
@@ -146,6 +147,7 @@ export function DataDownloadDialog({
   return (
     <>
       <ActionDialog
+        wide={web}
         open={!confirm.asking}
         onOpenChange={(open) => (open ? undefined : onClose())}
         {...dialog}

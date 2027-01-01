@@ -42,7 +42,7 @@ import {
 } from "@duckbot/ui";
 import { ComputerWindow, RunOutputDialog } from "../../computer/run-output";
 import { ComputerIcon, NameColorDialog } from "../../computer/name-color";
-import { Ellipsis, Monitor, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Ellipsis, KeyRound, Monitor, Pencil, RefreshCw, SquareTerminal, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
 import { AgentSwitches, Stop, runDescription } from "../../computer/agent-switches";
@@ -191,8 +191,10 @@ function Details({
   const settings = useSettingsOfBots(slugs);
   const local = useBridge();
   const zone = useTimezone();
-  const mobile = usePlatform().kind === "mobile";
+  const { kind } = usePlatform();
+  const mobile = kind === "mobile";
   const narrow = useIsMobile();
+  const narrowWeb = narrow && kind === "web";
   const [menu, setMenu] = useState(false);
   const [screenOpen, setScreenOpen] = useState(false);
   const [output, setOutput] = useState<{ bot: string; runId: string } | null>(null);
@@ -237,7 +239,7 @@ function Details({
       <Box className="flex flex-col items-start">
         <Text className={runs.length ? "text-sm" : "text-sm text-destructive"}>Remove</Text>
         {runs.length ? (
-          <Text className="text-sm text-muted-foreground">
+          <Text className={narrowWeb ? "text-sm font-normal! text-muted-foreground!" : "text-sm text-muted-foreground"}>
             {"Stops " + runs.length + (runs.length === 1 ? " Run" : " Runs")}
           </Text>
         ) : null}
@@ -293,12 +295,14 @@ function Details({
           <Button
             size="icon-lg"
             variant="ghost"
-            className="relative size-[60px] rounded-full p-0"
+            className={narrowWeb ? "relative size-14 rounded-full p-0" : "relative size-[60px] rounded-full p-0"}
             aria-label="Name and color"
             onClick={() => onEdit(true)}
           >
-            <ComputerIcon large cloud={!!box} instabox={!!box && !mobile} color={machine.color} />
-            <Box className="absolute right-0 bottom-0 flex size-5 items-center justify-center rounded-full border border-border bg-background">
+            <ComputerIcon large compact={narrowWeb} cloud={!!box} instabox={!!box && !mobile} color={machine.color} />
+            <Box
+              className={`absolute flex items-center justify-center rounded-full border border-border bg-background ${kind === "web" ? "-right-0.5 -bottom-0.5 size-6 shadow-solid-raised" : "right-0 bottom-0 size-5"}`}
+            >
               <Icon as={Pencil} className="size-3" />
             </Box>
           </Button>
@@ -321,7 +325,7 @@ function Details({
                     <Button
                       variant="ghost"
                       role="menuitem"
-                      className="h-12 justify-start gap-3"
+                      className="h-12 justify-start gap-3 px-0 font-medium"
                       onClick={() => {
                         setMenu(false);
                         onEdit(true);
@@ -332,7 +336,7 @@ function Details({
                     <Button
                       variant="ghost"
                       role="menuitem"
-                      className="h-17 justify-start gap-3"
+                      className="h-17 justify-start gap-3 px-0"
                       onClick={() => {
                         setMenu(false);
                         onRemove(true);
@@ -353,8 +357,19 @@ function Details({
                   </Button>
                 }
               />
-              <DropdownMenuContent align="end" sideOffset={30} className="w-70 border border-border p-1.5 ring-0">
-                <DropdownMenuItem className="h-9 gap-3 px-2.5" onSelect={() => onEdit(true)}>
+              <DropdownMenuContent
+                align="end"
+                sideOffset={30}
+                className={
+                  kind === "web"
+                    ? "w-70 rounded-[16px]! border border-border p-1.5 ring-0"
+                    : "w-70 border border-border p-1.5 ring-0"
+                }
+              >
+                <DropdownMenuItem
+                  className={kind === "web" ? "h-9 gap-3 px-2.5 font-medium" : "h-9 gap-3 px-2.5"}
+                  onSelect={() => onEdit(true)}
+                >
                   {editLabel}
                 </DropdownMenuItem>
                 <DropdownMenuItem
@@ -392,7 +407,7 @@ function Details({
             <ListSection
               items={runs.map(({ bot, run }) => ({
                 id: run.id,
-                media: <DuckAvatar character={botCharacter(bot)} size={32} />,
+                media: <DuckAvatar character={botCharacter(bot)} size={kind === "web" ? 36 : 32} />,
                 title: bot.name,
                 description: `Stops: ${run.title || run.id}${run.status === "waiting" ? " · Waiting for Approval" : ""}`,
               }))}
@@ -460,18 +475,25 @@ function Details({
           runs.length
             ? runs.map(({ bot, run }) => ({
                 id: run.id,
-                media: <DuckAvatar character={botCharacter(bot)} size={32} />,
+                media: <DuckAvatar character={botCharacter(bot)} size={kind === "web" ? 36 : 32} />,
                 title: run.title || bot.name,
                 description: runDescription(bot.name, run.startedAt, now),
                 actions: (
                   <Box className="flex flex-row flex-wrap items-center gap-2">
                     {!single ? (
                       <Button
-                        size="sm"
+                        size={narrowWeb ? "icon-sm" : "sm"}
                         variant={headless ? "default" : "outline"}
                         onClick={() => setOutput({ bot: bot.slug, runId: run.id })}
                       >
-                        See output
+                        {narrowWeb ? (
+                          <>
+                            <Icon as={SquareTerminal} />
+                            <Text className="sr-only">See output</Text>
+                          </>
+                        ) : (
+                          "See output"
+                        )}
                       </Button>
                     ) : null}
                     <Stop key={run.id} bot={bot} run={run} />
@@ -500,7 +522,7 @@ function Details({
             legend="Folders"
             items={
               folders.length
-                ? folders.map((f) => folderRow(f, folderUsers(f.path)))
+                ? folders.map((f) => folderRow(f, folderUsers(f.path), undefined, kind === "web" ? 28 : 24))
                 : [{ id: "none", title: "No access" }]
             }
           />
@@ -519,6 +541,23 @@ function Details({
         onModels={(agent) => open({ agent, computer: machine.id }, { tab: "models" })}
       />
       {!slots.data && slots.error ? <NotReady queries={[slots]} /> : null}
+      {kind === "web" && box?.hasKey ? (
+        <ListSection
+          legend="Key"
+          items={[
+            {
+              id: "instabox-key",
+              media: <Icon as={KeyRound} className="size-4" />,
+              title: "Instabox key",
+              actions: (
+                <Button variant="outline" size="sm" onClick={() => setFix(true)}>
+                  Replace
+                </Button>
+              ),
+            },
+          ]}
+        />
+      ) : null}
       <Box className="flex flex-col">
         <SectionHeader title="Information" />
         <Box className="flex min-h-11 flex-row items-center border-b border-border py-2">
@@ -546,7 +585,9 @@ function Details({
           <Text className="py-2 text-sm text-muted-foreground">Update Desktop for remote access.</Text>
         ) : null}
         <Box className="flex min-h-11 flex-row items-center">
-          <Text className="w-1/4 text-sm text-muted-foreground">{desktop ? "Paired" : "Created"}</Text>
+          <Text className="w-1/4 text-sm text-muted-foreground">
+            {kind === "web" ? "Added" : desktop ? "Paired" : "Created"}
+          </Text>
           <Text className="text-sm">{date.toLocaleDateString("en-GB", { dateStyle: "long", timeZone: zone })}</Text>
         </Box>
       </Box>

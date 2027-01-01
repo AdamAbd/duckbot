@@ -108,6 +108,14 @@ it.each([
   expect(await rows(/^Codex/)).toEqual([text]);
 });
 
+it("opens Computers from the Coding Agent options", async () => {
+  const href = open("&agent=codex&computer=dsk_2", view([desktop({ id: "dsk_2" })]));
+  const options = await screen.findByRole("button", { name: "Codex options" });
+  fireEvent.keyDown(options, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Open Computers" }));
+  expect(href.current).toContain("settings=computers");
+});
+
 it("shows one computer, its sign-in state, and its Models", async () => {
   const detectDesktopAgents = vi.fn(async () => desktop({}));
   const other = desktop({ id: "dsk_2", name: "Mac mini", agents: [{ ...codex, login: "signed_out" }] });

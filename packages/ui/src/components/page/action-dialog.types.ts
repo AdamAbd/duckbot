@@ -6,6 +6,8 @@ export interface DialogAction {
   disabled?: boolean | undefined;
   /** The User waits for a server. See `loading` of `Button`. */
   loading?: boolean | undefined;
+  /** Allow Cancel during a check that makes no changes. */
+  cancelWhileLoading?: boolean;
   /** For example `Saving…`. */
   loadingLabel?: string | undefined;
 }
@@ -14,7 +16,7 @@ export interface DialogAction {
  * One question or one short form (Figma `Dialog / Action`): a title, a body and at most two buttons. It is a dialog
  * on web and Desktop, and a drawer from the bottom on a phone.
  *
- * While the main action shows Loading, its request cannot stop. `Cancel`, ×, Escape and Back wait for the answer.
+ * By default, a loading action cannot stop. `Cancel`, ×, Escape and Back wait for the answer.
  */
 export interface ActionDialogProps {
   open: boolean;

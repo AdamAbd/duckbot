@@ -88,6 +88,12 @@ describe.each([false, true])("Add your own provider (phone: %s)", (phone) => {
     width.phone = phone;
   });
 
+  it("identifies a custom provider with a globe and a label in Models", async () => {
+    open("", { vendors: TWO });
+    const row = await screen.findByRole("button", { name: /Together AI.*1 model on · Custom/ });
+    expect(row.querySelector("svg.lucide-globe")).toBeTruthy();
+  });
+
   it("connects one time, and opens the new provider", async () => {
     let answer!: (result: CustomProviderResult) => void;
     const addCustomProvider = vi.fn(

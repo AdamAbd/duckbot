@@ -1,4 +1,4 @@
-import { useCopyUpdate, type RouteResponse } from "@duckbot/data";
+import { usePlatform, useCopyUpdate, type RouteResponse } from "@duckbot/data";
 import { appName, type Bot } from "@duckbot/domain";
 import { ActionDialog, Box, Button, DuckAvatar, Icon, ListCard, ListRow, Text, toast } from "@duckbot/ui";
 import { BookOpen, ChevronRight, Clock, Pencil, Plug } from "lucide-react";
@@ -6,6 +6,7 @@ import { useState } from "react";
 import { botCharacter } from "../../bots/contacts";
 
 export function CopyRow({ bot, open }: { bot: Bot; open: () => void }) {
+  const web = usePlatform().kind === "web";
   const { preview, accept } = useCopyUpdate(bot.slug, bot.id);
   const [review, setReview] = useState<RouteResponse<"copyUpdate">>(null);
   const [expanded, setExpanded] = useState(false);
@@ -78,7 +79,13 @@ export function CopyRow({ bot, open }: { bot: Bot; open: () => void }) {
                 <ListRow
                   media={<Icon as={Pencil} className="size-4" />}
                   title="New instructions"
-                  description={review.edited ? "Your own edits will be replaced." : "Read the new instructions."}
+                  description={
+                    review.edited
+                      ? web
+                        ? "Your own edits are replaced"
+                        : "Your own edits will be replaced."
+                      : "Read the new instructions."
+                  }
                   onSelect={() => setExpanded(!expanded)}
                   chevron
                 />
