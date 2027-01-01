@@ -40,7 +40,8 @@ export function CopyRow({ bot, open }: { bot: Bot; open: () => void }) {
             size="sm"
             onClick={() => setReview(preview.data ?? null)}
           >
-            Update <Icon as={ChevronRight} className="size-4" />
+            {kind === "mobile" ? <Text className="text-sm font-normal text-muted-foreground">Update</Text> : "Update "}
+            <Icon as={ChevronRight} className="size-4" />
           </Button>
         ) : null}
       </Box>
