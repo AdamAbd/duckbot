@@ -147,6 +147,7 @@ function TimeZoneSetting({ value }: { value: string }) {
 
 function TimeZonePicker({ value }: { value: string }) {
   const save = useSave();
+  const mobile = usePlatform().kind === "mobile";
   const zones = useMemo(() => timeZoneChoices(value), [value]);
   return (
     <Combobox
@@ -166,7 +167,7 @@ function TimeZonePicker({ value }: { value: string }) {
       >
         {timeZoneLabel(value)}
       </ComboboxTrigger>
-      <ComboboxContent align="end" className="w-70">
+      <ComboboxContent align="end" className="w-70" {...(mobile ? { drawerTitle: "Time zone" } : {})}>
         <ComboboxInput placeholder="Search a city" aria-label="Search a city" showTrigger={false} />
         <ComboboxEmpty>No city found</ComboboxEmpty>
         <ComboboxList>
