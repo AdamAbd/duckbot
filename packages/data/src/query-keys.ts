@@ -1,4 +1,8 @@
 export const queryKeys = {
+  allRoutines: ["routines"] as const,
+  isBotRoutine: ([root, , kind]: readonly unknown[]) => root === "bots" && kind === "routines",
+  deskItem: (id: string) => ["desk", "item", id] as const,
+  deskAlerts: (connection?: string | null) => [...queryKeys.desk(), "alerts", connection] as const,
   allDesk: ["desk"] as const,
   allTasks: ["tasks"] as const,
   me: ["me"] as const,

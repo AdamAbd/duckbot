@@ -45,3 +45,12 @@ export function channelOptions(api: ApiClient, channel: string) {
     structuralSharing: false,
   });
 }
+
+export function threadOptions(api: ApiClient, channel: string, thread: string) {
+  return queryOptions({
+    queryKey: queryKeys.thread(channel, thread),
+    queryFn: () => api.getThread(channel, thread),
+    staleTime: 5 * 60_000,
+    structuralSharing: false,
+  });
+}

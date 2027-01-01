@@ -22,7 +22,7 @@ export function useDataDownloadActions() {
     try {
       const file = await api.getDataDownload();
       if (file.status !== "ready" || file.id !== id) {
-        void qc.invalidateQueries({ queryKey: ["desk"] });
+        void qc.invalidateQueries({ queryKey: queryKeys.allDesk });
         toast.error("This file is no longer available.", { description: "Prepare a new one in Settings." });
         return;
       }

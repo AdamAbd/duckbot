@@ -9,8 +9,20 @@ import {
   tasksOptions,
   routinesOptions,
   deskOptions,
+  deskItemOptions,
+  desktopDeskOptions,
+  routineOptions,
+  runsOptions,
+  taskOptions,
 } from "./sidebar-options";
-import { messagesOptions, turnsOptions, suggestionsOptions, groupOptions, channelOptions } from "./chat-options";
+import {
+  messagesOptions,
+  turnsOptions,
+  suggestionsOptions,
+  groupOptions,
+  channelOptions,
+  threadOptions,
+} from "./chat-options";
 export { queryKeys } from "./query-keys";
 export { shouldRetryQuery } from "./query-client";
 import {
@@ -338,7 +350,7 @@ export function applyChatChange(qc: QueryClient, bot: string, event: DuckbotEven
     if (tools.some((name) => name && /^(create|update|claim|release)_task$/.test(name)))
       refreshLive(qc, { queryKey: queryKeys.allTasks });
     if (tools.some((name) => name && /^(create|update|pause|resume|delete)_(routine|trigger)$/.test(name))) {
-      refreshLive(qc, { queryKey: ["routines"] });
+      refreshLive(qc, { queryKey: queryKeys.allRoutines });
       refreshLive(qc, { queryKey: queryKeys.botRoutines(bot) });
     }
     if (tools.includes("remember")) refreshLive(qc, { queryKey: queryKeys.memory(bot) });
@@ -346,7 +358,6 @@ export function applyChatChange(qc: QueryClient, bot: string, event: DuckbotEven
 }
 
 // Keep the exact HTTP answer so its position stays with it, even for an empty list.
-const chatOptions = { staleTime: 5 * 60_000, structuralSharing: false };
 
 /** Wait for an earlier read before comparing. A missing position means the server needs the old second load. */
 export function checkChatPosition(qc: QueryClient, queryKey: QueryKey, position: number | undefined) {
@@ -1109,17 +1120,16 @@ const DESK_REFRESH_MS = 10_000;
 export function useDesktopDesk(connection: string | null | undefined, online: boolean) {
   const api = useApiClient();
   const qc = useQueryClient();
-  const queryKey = [...queryKeys.desk(), "alerts", connection];
+  const options = desktopDeskOptions(api, connection, online);
   const { data, dataUpdatedAt } = useAuthQuery({
-    queryKey,
+    ...options,
     enabled: connection !== undefined,
-    queryFn: () => api.listDesk({ desktop: "1", ...(online && connection ? { deskConnection: connection } : {}) }),
     refetchInterval: ({ state }) =>
       isSignedOut(state.error) || (online && !state.error && state.data?.live) ? false : DESKTOP_CHECK_MS,
     refetchIntervalInBackground: true,
     refetchOnWindowFocus: false,
   });
-  return { data, dataUpdatedAt, refresh: () => refreshLive(qc, { queryKey }) };
+  return { data, dataUpdatedAt, refresh: () => refreshLive(qc, { queryKey: options.queryKey }) };
 }
 
 export function useDesk(filter: { bot?: string; type?: string } = {}, { live = false }: { live?: boolean } = {}) {
@@ -1423,7 +1433,7 @@ export function useDisconnectApp() {
       refreshSuggestions(qc, "@");
     },
     onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ["routines"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.allRoutines });
       return refreshBotSettings(qc);
     },
   });
@@ -1453,8 +1463,8 @@ export function useDisconnectAppAccount() {
     onSettled: async () => {
       await refreshMcpAccounts(qc);
       void refreshBotSettings(qc);
-      void qc.invalidateQueries({ queryKey: ["routines"] });
-      void qc.invalidateQueries({ predicate: ({ queryKey: [a, , b] }) => a === "bots" && b === "routines" });
+      void qc.invalidateQueries({ queryKey: queryKeys.allRoutines });
+      void qc.invalidateQueries({ predicate: ({ queryKey }) => queryKeys.isBotRoutine(queryKey) });
     },
   });
   return { pauses, disconnect };
@@ -1682,7 +1692,7 @@ export function useLiveInvalidation(bot: string, store: LiveStore, threadId = "m
     // The event has all data of a Turn that starts, for this page. The next page must load it.
     void qc.invalidateQueries({ queryKey: queryKeys.turns(bot, threadId), refetchType: "none" });
     // Bot tools change Routines, Tasks, and Memory during turns.
-    refreshLive(qc, { queryKey: ["routines"] });
+    refreshLive(qc, { queryKey: queryKeys.allRoutines });
     refreshLive(qc, { queryKey: queryKeys.botRoutines(bot) });
     refreshLive(qc, { queryKey: queryKeys.allTasks });
     refreshLive(qc, { queryKey: queryKeys.memory(bot) });
@@ -1727,7 +1737,7 @@ export function useLiveNotifications(
 
 export function useDeskItem(id: string | undefined) {
   const api = useApiClient();
-  return useAuthQuery({ queryKey: ["desk", "item", id ?? ""], queryFn: () => api.getDeskItem(id!), enabled: !!id });
+  return useAuthQuery({ ...deskItemOptions(api, id ?? ""), enabled: !!id });
 }
 
 export function useDismissDeskItem() {
@@ -1758,7 +1768,7 @@ export function useResolveMissedRun() {
     onSettled: (_data, error) => {
       const loaded = Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.allDesk }),
-        qc.invalidateQueries({ queryKey: ["routines"] }),
+        qc.invalidateQueries({ queryKey: queryKeys.allRoutines }),
       ]);
       return error ? undefined : loaded;
     },
@@ -1923,8 +1933,7 @@ export function useRoutines(
 export function useRoutine(bot: string, id: string) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.routine(bot, id),
-    queryFn: () => api.getRoutine(bot, id),
+    ...routineOptions(api, bot, id),
     enabled: Boolean(bot && id),
     // Follow a working Run until it has a result.
     refetchInterval: ({ state }) => (state.data?.runs[0]?.status === "running" && !state.error ? 5_000 : false),
@@ -1939,7 +1948,7 @@ export function useReviewRoutine(bot: string, id: string) {
     networkMode: "always",
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.routine(bot, id), data);
-      void qc.invalidateQueries({ queryKey: ["routines"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.allRoutines });
     },
   });
 }
@@ -1953,7 +1962,7 @@ export function useRunRoutineNow(bot: string) {
     networkMode: "always",
     // Not awaited: the dialog closes when the Run started, not when the lists are fresh.
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["routines"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.allRoutines });
       void qc.invalidateQueries({ queryKey: queryKeys.botRoutines(bot) });
     },
   });
@@ -1962,8 +1971,7 @@ export function useRunRoutineNow(bot: string) {
 export function useRuns(bot: string, routine?: string) {
   const api = useApiClient();
   return useAuthQuery({
-    queryKey: queryKeys.runs(bot, routine),
-    queryFn: () => api.listRuns(bot, routine ? { routine } : {}),
+    ...runsOptions(api, bot, routine),
   });
 }
 
@@ -2011,8 +2019,7 @@ export function useTask(task: string | null, options: { refetchInterval?: number
   const api = useApiClient();
   const shown = useShownTask();
   return useAuthQuery({
-    queryKey: queryKeys.task(task ?? ""),
-    queryFn: () => api.getTask(task!),
+    ...taskOptions(api, task ?? ""),
     select: shown,
     enabled: !!task,
     // A removed Task does not come back.
@@ -2608,7 +2615,7 @@ export function useDeleteBot(options: {
           queryKeys.allTasks,
         ])
           void qc.invalidateQueries({ queryKey });
-        void qc.invalidateQueries({ queryKey: ["routines"] });
+        void qc.invalidateQueries({ queryKey: queryKeys.allRoutines });
       }
       options.onDone(status, bot);
     },
@@ -2807,9 +2814,7 @@ export function useChannelState(channel: string) {
 export function useThread(channel: string, thread: string | null) {
   const api = useApiClient();
   return useAuthQuery({
-    ...chatOptions,
-    queryKey: queryKeys.thread(channel, thread ?? ""),
-    queryFn: () => api.getThread(channel, thread!),
+    ...threadOptions(api, channel, thread ?? ""),
     enabled: !!channel && !!thread,
   });
 }
@@ -2855,7 +2860,7 @@ export function usePostThread(channel: string) {
   return useMutation({
     ...POST_MESSAGE,
     mutationFn: (body: RouteBody<"postThread">) => api.postThread(channel, body),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["channels", channel] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.channel(channel) }),
   });
 }
 
@@ -2865,7 +2870,7 @@ export function usePostReply(channel: string, thread: string) {
   return useMutation({
     ...POST_MESSAGE,
     mutationFn: (body: RouteBody<"postReply">) => api.postReply(channel, thread, body),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["channels", channel] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.channel(channel) }),
   });
 }
 
@@ -2874,7 +2879,7 @@ export function useSetThreadLabels(channel: string, thread: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (labels: Record<string, string>) => api.setThreadLabels(channel, thread, labels),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["channels", channel] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channel(channel) }),
   });
 }
 
@@ -2883,7 +2888,7 @@ export function useContinueThread(channel: string, thread: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (rounds: number = 3) => api.continueThread(channel, thread, rounds),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["channels", channel] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.channel(channel) }),
   });
 }
 
@@ -3053,7 +3058,7 @@ export function useCopyUpdate(bot: string, id: string) {
       if (review.changes) qc.removeQueries({ queryKey: ["ready-bots"], type: "inactive" });
       await Promise.all([
         qc.invalidateQueries({ queryKey: queryKeys.botSettings(bot) }),
-        qc.invalidateQueries({ queryKey: ["routines"] }),
+        qc.invalidateQueries({ queryKey: queryKeys.allRoutines }),
         qc.invalidateQueries({ queryKey: key }),
       ]);
     },
