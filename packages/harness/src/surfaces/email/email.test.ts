@@ -8,6 +8,7 @@ import type { StartSurfaceRunInput } from "../../team/surface";
 import type { ToolRuntime } from "../../tools/types";
 import { processInboundEmail, readableBody, type EmailThreadRef, type InboundEmailPort } from "./inbound";
 import {
+  cloudflareSender,
   dailyLimitReached,
   EmailSendError,
   FAKE_LIMIT_KEY,
@@ -569,4 +570,43 @@ it("stops after three refusals and reports one final failure", async () => {
   expect(attempts).toBe(3);
   expect(delays).toEqual([1000, 2000]);
   expect(failures).toEqual(["not-sent"]);
+});
+
+describe("a failed Cloudflare send", () => {
+  const attempt = (sender: () => Promise<ReturnType<typeof cloudflareSender>>) =>
+    sendBotEmail(
+      { store: memoryEmail().store, kv: fakeKv().kv, domain: DOMAIN, sender, wait: async () => {} },
+      { userId: "user_1", botId: "bot_1", threadId: "thr_chat" },
+      { to: "x@example.com", subject: "Hi", body: "Text" },
+    );
+  const failing = (code: string) => {
+    let calls = 0;
+    const sender = cloudflareSender({
+      send: async () => {
+        calls++;
+        throw Object.assign(new Error("failed"), { code });
+      },
+    });
+    return { send: async () => sender, calls: () => calls };
+  };
+
+  it.each([
+    ["E_SENDER_DOMAIN_NOT_AVAILABLE", "not-sent", 1],
+    ["E_RECIPIENT_SUPPRESSED", "not-sent", 1],
+    ["E_HEADERS_TOO_LARGE", "not-sent", 1],
+    ["E_RATE_LIMIT_EXCEEDED", "not-sent", 3],
+    ["E_DELIVERY_FAILED", "uncertain", 1],
+    ["E_INTERNAL_SERVER_ERROR", "uncertain", 1],
+  ])("%s is %s after %i attempts", async (code, status, calls) => {
+    const provider = failing(code);
+    expect(await attempt(provider.send)).toMatchObject({ status });
+    expect(provider.calls()).toBe(calls);
+  });
+
+  it("is not sent when the sender has no key", async () => {
+    const result = await attempt(async () => {
+      throw new Error("no key");
+    });
+    expect(result).toMatchObject({ status: "not-sent" });
+  });
 });

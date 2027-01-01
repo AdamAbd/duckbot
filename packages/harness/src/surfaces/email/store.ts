@@ -8,7 +8,7 @@ import {
 } from "@duckbot/domain";
 import { logEvent } from "../../observability/log";
 import type { EmailOwner, EmailThreadRef, InboundEmailPort } from "./inbound";
-import { EmailSendError, markDailyLimit, type EmailSender } from "./sender";
+import { EmailSendError, isRefusal, markDailyLimit, type EmailSender } from "./sender";
 
 /**
  * D1 access for the Email Surface (tables `email_settings`, `email_threads`, `email_messages`,
@@ -248,8 +248,10 @@ export async function sendBotEmail(
   }
   const to = input.to.trim().toLowerCase();
   let messageId: string;
+  let requested = false;
   try {
     const sender = await deps.sender();
+    requested = true;
     const start = now().getTime();
     const sent = await deliverMessage(
       () =>
@@ -266,8 +268,9 @@ export async function sendBotEmail(
     deps.sent?.(start);
     messageId = normalizeMessageId(sent.messageId) ?? `local-${crypto.randomUUID()}@${deps.domain}`;
   } catch (error) {
-    const code = error instanceof EmailSendError ? error.code : "E_UNKNOWN";
-    logEvent("warn", "email.send_failed", { botId: ids.botId });
+    const temporary = error instanceof TemporaryRefusal;
+    const code = error instanceof EmailSendError ? error.code : temporary ? "E_RATE_LIMIT_EXCEEDED" : "E_UNKNOWN";
+    logEvent("warn", "email.send_failed", { botId: ids.botId, code });
     if (code === EMAIL_DAILY_LIMIT_CODE) {
       await markDailyLimit(deps.kv, now());
       return {
@@ -276,7 +279,7 @@ export async function sendBotEmail(
         message: "Daily email limit reached. The email was not sent. Try again tomorrow.",
       };
     }
-    if (!(error instanceof TemporaryRefusal) && !/^RESEND_4\d\d$/.test(code) && code !== "E_RECIPIENT_NOT_ALLOWED") {
+    if (requested && !temporary && !isRefusal(code)) {
       return { status: "uncertain", message: "Check the email service before you send this email again." };
     }
     return { status: "not-sent", reason: "refused", message: "The email service refused the email. It was not sent." };
