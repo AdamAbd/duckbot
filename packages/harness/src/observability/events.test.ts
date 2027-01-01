@@ -5,7 +5,7 @@ import { GroupDO } from "../groups/group-do";
 import { UserHub } from "../hub/user-hub";
 import { DesktopRelay } from "../relay/desktop-relay";
 
-vi.mock("agents", () => ({ Agent: class {}, getAgentByName: vi.fn() }));
+vi.mock("agents", () => ({ Agent: class {} }));
 vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 
 afterEach(() => vi.restoreAllMocks());

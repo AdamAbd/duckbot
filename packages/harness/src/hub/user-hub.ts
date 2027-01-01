@@ -1,3 +1,4 @@
+import { agentStub } from "../rpc";
 import { failEvent, guardEvents } from "../observability/events";
 import { measureService } from "../observability/health";
 import { blocksComputerRun, screenStep, type ScreenState } from "../computer/screen";
@@ -150,7 +151,7 @@ import {
 import { APP_TOOLS_CHECKED_ON, appTools as appToolGroups } from "@duckbot/domain/app-tools";
 import { migrateDurableObject } from "@duckbot/db";
 import * as schema from "@duckbot/db/user-hub";
-import { Agent, getAgentByName } from "agents";
+import { Agent } from "agents";
 import { and, asc, eq, isNotNull, isNull, lt, lte, or } from "drizzle-orm";
 import { drizzle, type DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import {
@@ -817,12 +818,12 @@ export class UserHub extends Agent<HarnessEnv> {
     await this.keepAliveWhile(() => this.accountDeletion.resume());
   }
 
-  computerReserved(targetId: string) {
+  async computerReserved(targetId: string) {
     this.refuseStoppedAccount();
     return blocksComputerRun(this.ctx.storage.kv.get<ScreenState>("screen"), targetId, Date.now());
   }
 
-  cancelScreenGrant(grant: string) {
+  async cancelScreenGrant(grant: string) {
     const { kv } = this.ctx.storage;
     const state = kv.get<ScreenState>("screen");
     const entry = state?.active.find((e) => e.control && "grant" in e.control && e.control.grant === grant);
@@ -832,7 +833,7 @@ export class UserHub extends Agent<HarnessEnv> {
     }
   }
 
-  screen(input: Parameters<typeof screenStep>[1]) {
+  async screen(input: Parameters<typeof screenStep>[1]) {
     this.refuseStoppedAccount();
     const { storage } = this.ctx;
     return storage.transactionSync(() => {
@@ -848,7 +849,7 @@ export class UserHub extends Agent<HarnessEnv> {
   }
 
   private readonly stub = <T>(ns: DurableObjectNamespace, name: string) =>
-    getAgentByName(ns as unknown as DurableObjectNamespace<Agent<HarnessEnv>>, name) as unknown as Promise<T>;
+    agentStub(ns as unknown as DurableObjectNamespace<Agent<HarnessEnv>>, name) as unknown as Promise<T>;
 
   private relay(): DesktopRelay {
     const { DesktopRelay: ns } = this.env;
@@ -1657,7 +1658,7 @@ export class UserHub extends Agent<HarnessEnv> {
 
   /** Tell the Bot and its open Surfaces how the User answered. Name and status only, never the value. */
   private async reportSecretAnswer(request: SecretRequest, status: "saved" | "cancelled"): Promise<void> {
-    const bot = (await getAgentByName(
+    const bot = (await agentStub(
       this.env.BotAgent as unknown as DurableObjectNamespace<Agent<HarnessEnv>>,
       `${this.userId}:${request.botId}`,
     )) as unknown as Pick<BotAgent, "secretRequestAnswered">;
@@ -2800,7 +2801,7 @@ export class UserHub extends Agent<HarnessEnv> {
     value: { deskItemId: string; kind: string | null; title?: string; body?: string; openOnly?: boolean },
   ) {
     if (this.accountDeletion.stopped) return;
-    const stub = (await getAgentByName(
+    const stub = (await agentStub(
       this.env.BotAgent as unknown as DurableObjectNamespace<Agent<HarnessEnv>>,
       `${this.userId}:${botId}`,
     )) as unknown as Pick<BotAgent, "broadcastDeskEvent">;

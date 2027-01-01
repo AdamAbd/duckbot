@@ -16,8 +16,10 @@ const sent = vi.hoisted(() => ({
   during: null as null | (() => Promise<unknown>),
   toasts: [] as unknown[],
 }));
+vi.mock("../rpc", () => ({
+  agentStub: async () => ({ broadcastDeskEvent: async (value: unknown) => void sent.toasts.push(value) }),
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async () => ({ broadcastDeskEvent: async (value: unknown) => void sent.toasts.push(value) }),
   Agent: class {
     constructor(
       readonly ctx: unknown,

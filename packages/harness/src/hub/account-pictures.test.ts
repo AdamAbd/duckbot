@@ -3,8 +3,10 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 /** The files that a failed change of the account picture leaves (#222), in the real `UserHub`. */
 const alarms = vi.hoisted(() => [] as Array<{ after: number; callback: string }>);
+vi.mock("../rpc", () => ({
+  agentStub: async () => ({}),
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async () => ({}),
   Agent: class {
     constructor(
       readonly ctx: unknown,

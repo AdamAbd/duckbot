@@ -24,8 +24,8 @@ vi.mock("@duckbot/harness", async () => ({
   errorFields: () => ({}),
   logEvent: () => {},
 }));
-vi.mock("agents", () => ({
-  getAgentByName: async (namespace: string, name: string) =>
+vi.mock("@duckbot/harness/rpc", () => ({
+  agentStub: async (namespace: string, name: string) =>
     new Proxy(
       {},
       {

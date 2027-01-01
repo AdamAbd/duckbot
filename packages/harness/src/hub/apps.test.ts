@@ -8,8 +8,10 @@ import { FAKE_COMPOSIO_TOKEN, createFakeServices } from "../testing/fake-service
 
 /** The real `UserHub` on fake Durable Object storage, with the fake Composio. */
 
+vi.mock("../rpc", () => ({
+  agentStub: async () => undefined,
+}));
 vi.mock("agents", () => ({
-  getAgentByName: async () => undefined,
   Agent: class {
     constructor(
       readonly ctx: unknown,

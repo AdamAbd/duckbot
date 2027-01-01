@@ -13,8 +13,8 @@ const h = vi.hoisted(() => ({
 vi.mock("./env", () => ({ env: h.env }));
 vi.mock("./auth", () => ({ getSession: () => null }));
 vi.mock("@duckbot/harness", () => ({}));
-vi.mock("agents", () => ({
-  getAgentByName: async (namespace: string, name: string) =>
+vi.mock("@duckbot/harness/rpc", () => ({
+  agentStub: async (namespace: string, name: string) =>
     new Proxy(
       {},
       {

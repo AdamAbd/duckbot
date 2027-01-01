@@ -9,6 +9,15 @@ Each Worker binds its five Durable Object classes to itself.
 Without Vectorize, each BotAgent searches its own SQLite index.
 Only the original Worker can use the operator's optional Firebase Cloud Messaging identity.
 
+## Durable Object calls
+
+Use `agentStub` with a name from the session and the records of the User.
+It calls `getByName` and sends no separate start request.
+Each public RPC method must use native `async`.
+Agents 0.37 starts the object before it runs that method.
+Concurrent calls wait for the same start. A failed start stops the call.
+Do not retry an action that can occur two times.
+
 ## Topology
 
 ```mermaid
