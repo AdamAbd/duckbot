@@ -1,6 +1,6 @@
 import { Copy, Download, X } from "lucide-react-native";
 import { useState } from "react";
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Image, Modal, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { COLOR, Icon, Text, cn } from "../../lib/rn";
 import { Button } from "../ui/button.native";
@@ -62,72 +62,12 @@ export function FilePreview({
   name,
   meta,
   content,
-  picture,
   onDownload,
   onCopy,
   onRetry,
 }: FilePreviewProps) {
   const insets = useSafeAreaInsets();
   const close = () => onOpenChange(false);
-  const window = useWindowDimensions();
-  if (picture) {
-    const [width, height] = picture.width && picture.height ? [picture.width, picture.height] : [1020, 680];
-    const available = Math.max(1, window.height - insets.top - insets.bottom - 128);
-    const size = Math.max(1, Math.min(width, 1020, window.width - 32, available * (width / height)));
-    return (
-      <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
-        <View
-          className="flex-1 items-center justify-center"
-          style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
-        >
-          <Pressable
-            accessible={false}
-            aria-label="Close picture"
-            onPress={close}
-            className="absolute inset-0 bg-black/75"
-          />
-          <View
-            className="overflow-hidden rounded-2xl bg-background"
-            style={
-              content.kind === "error"
-                ? { width: window.width - 32, height: Math.min(180, available) }
-                : { width: size, aspectRatio: width / height }
-            }
-          >
-            <Content content={content} name={name} onRetry={onRetry} />
-          </View>
-          <View className="absolute right-4 flex-row gap-2" style={{ top: insets.top + 16 }}>
-            {onCopy && content.kind === "image" ? (
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label={`Copy ${name}`}
-                onPress={onCopy}
-                className="rounded-full"
-              >
-                <Icon as={Copy} />
-              </Button>
-            ) : null}
-            {onDownload ? (
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label={`Download ${name}`}
-                onPress={onDownload}
-                className="rounded-full"
-              >
-                <Icon as={Download} />
-              </Button>
-            ) : null}
-            <Button variant="outline" size="icon" aria-label="Close" onPress={close} className="rounded-full">
-              <Icon as={X} />
-            </Button>
-          </View>
-        </View>
-        <Toaster />
-      </Modal>
-    );
-  }
   return (
     <Modal visible={open} animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
       <View className="flex-1 bg-background" style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>
@@ -135,12 +75,23 @@ export function FilePreview({
           <Button variant="outline" size="icon" aria-label="Close" onPress={close} className="size-11 rounded-full">
             <Icon as={X} />
           </Button>
-          <View className={cn("min-w-0 flex-1 items-center", !onDownload && "pr-11")}>
+          <View className={cn("min-w-0 flex-1 items-center", !onDownload && !onCopy && "pr-11")}>
             <Text numberOfLines={1} ellipsizeMode="middle" className="font-semibold">
               {name}
             </Text>
             <Text className="text-xs text-muted-foreground">{meta}</Text>
           </View>
+          {onCopy ? (
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label={`Copy ${name}`}
+              onPress={onCopy}
+              className="size-11 rounded-full"
+            >
+              <Icon as={Copy} />
+            </Button>
+          ) : null}
           {onDownload ? (
             <Button
               variant="outline"

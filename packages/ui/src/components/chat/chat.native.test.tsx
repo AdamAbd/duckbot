@@ -139,11 +139,10 @@ describe("native Toast", () => {
 it("copies and downloads a picture from the native preview", () => {
   const onCopy = vi.fn();
   const onDownload = vi.fn();
-  const change = vi.fn();
   render(
     <FilePreview
       open
-      onOpenChange={change}
+      onOpenChange={() => {}}
       name="photo.png"
       meta="PNG · 4 KB"
       picture={{ width: 4, height: 3 }}
@@ -155,12 +154,6 @@ it("copies and downloads a picture from the native preview", () => {
   fireEvent.click(screen.getByRole("button", { name: "Copy photo.png" }));
   fireEvent.click(screen.getByRole("button", { name: "Download photo.png" }));
   expect([onCopy.mock.calls.length, onDownload.mock.calls.length]).toEqual([1, 1]);
-  expect(screen.queryByText("PNG · 4 KB")).toBeNull();
-  const backdrop = screen.getByLabelText("Close picture");
-  expect(backdrop.className).toContain("bg-black/75");
-  expect(change).not.toHaveBeenCalled();
-  fireEvent.click(backdrop);
-  expect(change).toHaveBeenCalledWith(false);
 });
 
 describe("native ChatMessage", () => {
