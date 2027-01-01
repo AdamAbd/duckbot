@@ -226,6 +226,26 @@ it("adds a second account: sign-in, its name, then its own tool review (#238)", 
   await waitFor(() => expect(href.current).toContain("mcp=mcp_2"));
 });
 
+it("keeps a click on `Add account` that comes before the details of the App", async () => {
+  const addMcpServer = vi.fn(async () => ({ ...SIGN_IN, id: "mcp_2" }));
+  let answer = (_: typeof DETAILS) => {};
+  const getApp = vi.fn(() => new Promise<typeof DETAILS>((resolve) => (answer = resolve)));
+  open({
+    addMcpServer,
+    getApp,
+    getMcpSignIn: async () => ({ id: "mcp_2", status: "waiting", problem: null }),
+    listMcpServers: async () => [serverOf("mcp_1", "Work")],
+  });
+  const add = await screen.findByText("Add account");
+  fireEvent.click(add);
+  fireEvent.click(add);
+  expect(addMcpServer).not.toHaveBeenCalled();
+  answer(DETAILS);
+  await screen.findByText(/^mcp\.notion\.com asks you to sign in/);
+  expect(addMcpServer).toHaveBeenCalledExactlyOnceWith({ app: "notion", signIn: "web", add: true });
+  expect(getApp).toHaveBeenCalledOnce();
+});
+
 it("shows the state of each account in its row, and signs in only to the selected one (#238)", async () => {
   const signInMcpServer = vi.fn(async () => ({ ...SIGN_IN, id: "mcp_2" }));
   const problem = "You signed in to a different Notion account, so Duck Bot added it as a new one.";
