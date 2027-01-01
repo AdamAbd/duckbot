@@ -179,6 +179,7 @@ it("signs in again from the list, and keeps the server", async () => {
   expect(windowOpen).toHaveBeenCalledWith(SIGN_IN.authorizationUrl, "_blank", "noopener,noreferrer");
   finished = true;
   await screen.findByText("Connected", {}, { timeout: 5_000 });
+  await waitFor(() => expect(screen.queryByText("Finish the sign-in on the page that opened.")).toBeNull());
   expect(cancelMcpSignIn).not.toHaveBeenCalled();
   expect(removeMcpServer).not.toHaveBeenCalled();
 });

@@ -50,6 +50,8 @@ export function useSignIn(onDone: (id: string) => void) {
       void qc.refetchQueries({ queryKey: queryKeys.mcp, exact: true, type: "all" }).then(() => {
         if (running.current !== data.id) return;
         running.current = null;
+        setSignIn(null);
+        setOpened(false);
         done.current(data.id);
       });
       return;
