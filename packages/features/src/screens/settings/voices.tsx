@@ -50,7 +50,7 @@ export function VoiceList({
             // An empty value is a second press on the voice in use.
             if (next) onChange(next);
           }}
-          className={`max-h-64 w-full flex-col flex-nowrap items-stretch gap-1 overflow-y-auto ${(PLATFORM as string) === "web" ? "rounded-none md:gap-0.5" : ""}`}
+          className={`w-full flex-col flex-nowrap items-stretch gap-1 ${(PLATFORM as string) === "web" ? "max-h-64 overflow-y-auto rounded-none md:gap-0.5" : ""}`}
         >
           {voices.map((voice) => (
             <ToggleGroupItem key={voice.id} value={voice.id} className={`${itemClass} shrink-0`}>
