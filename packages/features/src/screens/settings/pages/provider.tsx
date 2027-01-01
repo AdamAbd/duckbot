@@ -350,11 +350,12 @@ export function ProviderPage({
         action={
           <DropdownMenu>
             <DropdownMenuTrigger
+              className={web ? undefined : "self-center"}
               render={
                 <Button
                   variant={web ? "ghost" : "outline"}
-                  size="icon"
-                  className={web ? undefined : "size-9 rounded-full"}
+                  size={web ? "icon" : "icon-lg"}
+                  className={web ? undefined : "rounded-full"}
                   aria-label={custom ? entry.label + " options" : entry.label + " key options"}
                 >
                   <Icon as={Ellipsis} />

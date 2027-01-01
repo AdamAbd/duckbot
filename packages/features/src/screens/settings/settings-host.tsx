@@ -149,7 +149,7 @@ function OpenSettings({
         onTabChange={(id) => (id === "admin" ? nav.navigate("/admin") : open({}, { tab: id }))}
         title={text(page.title, params)}
         narrowTitle={providerDetail ? "content" : (page.narrowTitle ?? (largeTitle ? "below" : undefined))}
-        description={text(page.description, params)}
+        description={providerDetail ? undefined : text(page.description, params)}
         pageKey={`${tab.id}/${tab.pages.indexOf(page)}`}
         onBack={
           page === tab.pages[0]
