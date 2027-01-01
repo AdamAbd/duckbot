@@ -94,6 +94,16 @@ describe("resolveModelEndpoint", () => {
       "http://localhost:4014/run/@cf/deepgram/aura-2-en",
     );
   });
+  it("uses the Vercel REST transcription endpoint, including on a local server", () => {
+    const ref = { vendor: "vercel-ai-gateway", model: "openai/gpt-transcribe" } as const;
+    expect(resolveAdvancedEndpoint({}, "transcription", ref).baseURL).toBe(
+      "https://ai-gateway.vercel.sh/v4/ai/transcription-model",
+    );
+    expect(resolveAdvancedEndpoint({ MODEL_BASE_URL: "http://localhost:4014/v1" }, "transcription", ref).baseURL).toBe(
+      "http://localhost:4014/v4/ai/transcription-model",
+    );
+    expect(() => resolveAdvancedEndpoint({}, "speech", { ...ref, model: "openai/tts-1" })).toThrow(ModelRoutingError);
+  });
   it("sends a recording to the path of OpenAI, and to no other vendor", () => {
     const whisper = { vendor: "openai", model: "whisper-1" } as const;
     const at = (config: Parameters<typeof resolveAdvancedEndpoint>[0]) =>

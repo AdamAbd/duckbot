@@ -886,13 +886,38 @@ describe("Advanced (#209)", () => {
       .map((r) => r.getAttribute("aria-label") ?? r.textContent);
 
   it.each([
-    ["image", "Image model", "@cf/black-forest-labs/flux-1-schnell", /flux/i],
-    ["speech", "Speech model", "@cf/deepgram/aura-2-en", /aura/i],
-    ["transcription", "Transcription model", "@cf/openai/whisper-large-v3-turbo", /whisper/i],
-  ] as const)("saves only supported Workers AI Models for %s", async (type, title, id, label) => {
+    ["image", "Image model", "openai/gpt-image-2", /gpt image/i, "vercel-ai-gateway", "Vercel AI Gateway"],
+    [
+      "image",
+      "Image model",
+      "google/gemini-3.1-flash-image-preview",
+      /gemini/i,
+      "vercel-ai-gateway",
+      "Vercel AI Gateway",
+    ],
+    ["speech", "Speech model", "deepgram/aura-2", /aura/i, "vercel-ai-gateway", "Vercel AI Gateway"],
+    [
+      "transcription",
+      "Transcription model",
+      "openai/gpt-transcribe",
+      /transcribe/i,
+      "vercel-ai-gateway",
+      "Vercel AI Gateway",
+    ],
+    ["image", "Image model", "@cf/black-forest-labs/flux-1-schnell", /flux/i, "workers-ai", "Workers AI"],
+    ["speech", "Speech model", "@cf/deepgram/aura-2-en", /aura/i, "workers-ai", "Workers AI"],
+    [
+      "transcription",
+      "Transcription model",
+      "@cf/openai/whisper-large-v3-turbo",
+      /whisper/i,
+      "workers-ai",
+      "Workers AI",
+    ],
+  ] as const)("saves only supported Models for %s (%s, %s)", async (type, title, id, label, source, name) => {
     const provider = vendor({
-      vendor: "workers-ai",
-      label: "Workers AI",
+      vendor: source,
+      label: name,
       models: [id, "@cf/example/unsupported"].map((model) => ({ id: model, type, enabled: true })),
     });
     const { setModelSlots } = open(`&show=advanced&slot=${type}`, { vendors: [provider] });
@@ -902,7 +927,7 @@ describe("Advanced (#209)", () => {
     await waitFor(() =>
       expect(setModelSlots).toHaveBeenLastCalledWith({
         ...SLOTS,
-        advanced: { [type]: { model: { vendor: "workers-ai", model: id } } },
+        advanced: { [type]: { model: { vendor: source, model: id } } },
       }),
     );
   });
@@ -971,13 +996,15 @@ describe("Advanced (#209)", () => {
     vi.setSystemTime(now);
     open("&show=advanced&slot=speech", { vendors: [SPEAKS] });
     const dialog = within(await picker("Speech model"));
-    const why = `OpenAI ${word} its speech models on 6 January 2027. Add ElevenLabs or Workers AI with your own key.`;
+    const why = `OpenAI ${word} its speech models on 6 January 2027. Add ElevenLabs or Workers AI or Vercel AI Gateway with your own key.`;
     expect(dialog.getByText(why)).toBeTruthy();
     expect(dialog.queryByRole("radio", { name: /TTS/i })).toBeNull();
     cleanup();
     open("&show=advanced&slot=speech", { vendors: [ANTHROPIC] });
     expect(
-      within(await picker("Speech model")).getByText("Add ElevenLabs or Workers AI with your own key."),
+      within(await picker("Speech model")).getByText(
+        "Add ElevenLabs or Workers AI or Vercel AI Gateway with your own key.",
+      ),
     ).toBeTruthy();
   });
 
