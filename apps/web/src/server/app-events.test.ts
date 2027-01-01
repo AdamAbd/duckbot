@@ -95,7 +95,9 @@ function world() {
     return object;
   };
   const find = (kind: string, name: string) => live.get(name)?.object ?? make(kind, name);
+  const wakes = new Set<string>();
   h.get = (kind, name) => {
+    if (kind === "BotAgent") wakes.add(name);
     if (down.has(name)) throw new Error(`The Bot is not reachable: ${PRIVATE}`);
     if (kind === "UserHub" && hubLink.down) throw new Error("The hub is not reachable");
     return find(kind, name);
@@ -173,6 +175,8 @@ function world() {
   return {
     hub,
     hubLink,
+    wakes,
+    engine,
     bot,
     db: (id: string) => db(nameOf(id)),
     down,
@@ -231,10 +235,116 @@ afterEach(() => {
 });
 
 describe("POST /api/webhooks/composio/:hookId", () => {
+  it("wakes only the specialist with a matching Trigger among ten Bots (#462)", async () => {
+    const w = await ready();
+    for (let i = 4; i <= 10; i++) {
+      const id = `bot_${i}`;
+      d1.prepare(
+        "INSERT INTO bots (id, user_id, slug, name, role, created_at) VALUES (?, 'user_1', ?, ?, 'specialist', ?)",
+      ).run(id, id, id, i);
+    }
+    // A Trigger saved before the hub had an index.
+    w.bot(SECOND);
+    w.db(SECOND).exec(`INSERT INTO triggers (id, source, app, event, prompt, debounce_ms, created_at, account_id)
+      VALUES ('trg_old', 'composio', 'gmail', '*', 'Read it', 0, 1, 'acc_work')`);
+    expect((await w.send("first")).status).toBe(200);
+    await w.quiet();
+    expect(w.runs(SECOND)).toHaveLength(1);
+    expect(w.wakes.size).toBe(10);
+    w.wakes.clear();
+    expect((await w.send("next")).status).toBe(200);
+    await w.quiet();
+    expect(w.wakes.size).toBe(1);
+    expect([...w.wakes]).toEqual([w.nameOf(SECOND)]);
+    expect(w.runs(SECOND)).toHaveLength(2);
+    w.wakes.clear();
+    expect((await w.send("other", { account: "ca_home" })).status).toBe(200);
+    expect(w.wakes.size).toBe(0);
+  });
+
+  it("keeps an empty index current through Trigger changes and a Bot restart", async () => {
+    const w = await ready();
+    const deliver = async (id: string, expected: string[], account = "ca_work") => {
+      w.wakes.clear();
+      expect((await w.send(id, { account })).status).toBe(200);
+      await w.quiet();
+      expect(w.wakes).toEqual(new Set(expected.map(w.nameOf)));
+    };
+    await deliver("build", [CHIEF, SECOND, THIRD]);
+    await deliver("empty", []);
+    const { id } = await w.trigger(SECOND, { debounceMs: 0 });
+    await deliver("created", [SECOND]);
+    w.restart(SECOND);
+    await w.engine(SECOND).setTriggerStatus(id, "paused");
+    await deliver("paused", []);
+    await w.engine(SECOND).setTriggerStatus(id, "active");
+    await deliver("resumed", [SECOND]);
+    await w.engine(SECOND).setTriggerStatus(id, "active", "acc_home");
+    await deliver("changed", []);
+    await deliver("home", [SECOND], "ca_home");
+    await w.engine(SECOND).deleteTrigger(id);
+    await deliver("deleted", [], "ca_home");
+  });
+
+  it("repairs a failed publication after a restart and does not repeat the Run", async () => {
+    const w = await ready();
+    await w.send("empty");
+    vi.spyOn(w.hub, "saveTriggerRoutes").mockRejectedValueOnce(new Error("unavailable"));
+    await w.trigger(SECOND, { debounceMs: 0 });
+    w.restart(SECOND);
+    w.wakes.clear();
+    expect((await w.send("recover")).status).toBe(200);
+    await w.quiet();
+    expect([...w.wakes]).toEqual([w.nameOf(SECOND)]);
+    expect((await w.send("recover")).status).toBe(200);
+    expect(w.runs(SECOND)).toHaveLength(1);
+    w.wakes.clear();
+    expect((await w.send("other", { account: "ca_home" })).status).toBe(200);
+    expect(w.wakes.size).toBe(0);
+  });
+
+  it("does not cache a stale snapshot when a Trigger changes during the first delivery", async () => {
+    const w = await ready();
+    const save = w.hub.saveTriggerRoutes.bind(w.hub);
+    let changed = false;
+    let during: number | undefined;
+    vi.spyOn(w.hub, "saveTriggerRoutes").mockImplementation(async (botId, version, rows) => {
+      if (botId === SECOND && !changed) {
+        changed = true;
+        await w.trigger(SECOND, { debounceMs: 0 });
+        during = (await w.send("during")).status;
+      }
+      await save(botId, version, rows);
+    });
+    expect((await w.send("build")).status).toBe(200);
+    await w.quiet();
+    expect(during).toBe(200);
+    const before = w.runs(SECOND).length;
+    expect(before).toBeGreaterThan(0);
+    expect((await w.send("after")).status).toBe(200);
+    await w.quiet();
+    expect(w.runs(SECOND)).toHaveLength(before + 1);
+  });
+
+  it("asks for another delivery within three seconds when a Bot does not answer", async () => {
+    const w = await ready();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const waiting = vi.fn(() => new Promise<boolean>(() => {}));
+    vi.spyOn(w.bot(SECOND), "acceptsTrigger").mockImplementation(waiting);
+    let status: number | undefined;
+    const answer = w.send("slow").then((response) => {
+      status = response.status;
+    });
+    await vi.waitFor(() => expect(waiting).toHaveBeenCalled(), FAST);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(status).toBe(500);
+    await answer;
+  });
+
   it("starts the Trigger of a Bot that is not the Chief of Staff, and gives the others nothing", async () => {
     const w = await ready();
-    w.trigger(SECOND);
-    w.trigger(THIRD, { event: "GMAIL_OTHER" });
+    await w.trigger(SECOND);
+    await w.trigger(THIRD, { event: "GMAIL_OTHER" });
     expect((await w.send("e1")).status).toBe(200);
     await w.quiet();
     expect(w.runs(SECOND)).toMatchObject([{ origin: "trigger" }]);
@@ -249,7 +359,7 @@ describe("POST /api/webhooks/composio/:hookId", () => {
 
   it("sends no payload to a Bot without a matching Trigger", async () => {
     const w = await ready();
-    w.trigger(SECOND);
+    await w.trigger(SECOND);
     const receive = vi.spyOn(w.bot(THIRD), "receiveTriggerEvent");
     expect((await w.send("filtered")).status).toBe(200);
     await w.quiet();
@@ -258,7 +368,7 @@ describe("POST /api/webhooks/composio/:hookId", () => {
 
   it("pauses an old Trigger when two App Accounts fit", async () => {
     const w = await ready();
-    w.trigger(SECOND);
+    await w.trigger(SECOND);
     w.db(SECOND).exec("UPDATE triggers SET account_id = NULL");
     expect((await w.send("old")).status).toBe(200);
     expect(w.db(SECOND).prepare("SELECT status FROM triggers").get()).toMatchObject({ status: "paused" });
@@ -269,7 +379,7 @@ describe("POST /api/webhooks/composio/:hookId", () => {
     const w = await ready();
     const bot = w.bot(SECOND);
     await bot.updateSettings({ runLimit: { ...(await bot.getSettings()).runLimit, runsPerDay: 1 } });
-    w.trigger(SECOND);
+    await w.trigger(SECOND);
     const put = w.hub.putDeskItem.bind(w.hub);
     vi.spyOn(w.hub, "putDeskItem").mockImplementationOnce(async (input) => {
       await bot.updateSettings({ appAccountChoices: { acc_work: false } });
@@ -285,7 +395,7 @@ describe("POST /api/webhooks/composio/:hookId", () => {
     const w = await ready();
     const bot = w.bot(SECOND);
     await bot.updateSettings({ runLimit: { ...(await bot.getSettings()).runLimit, runsPerDay: 1 } });
-    w.trigger(SECOND, { debounceMs: 0 });
+    await w.trigger(SECOND, { debounceMs: 0 });
     const put = w.hub.putDeskItem.bind(w.hub);
     const warning = vi.spyOn(w.hub, "putDeskItem").mockImplementationOnce(async (input) => {
       expect((await w.send("warning")).status).toBe(200);
@@ -299,17 +409,20 @@ describe("POST /api/webhooks/composio/:hookId", () => {
 
   it("starts one Run in each of two Bots", async () => {
     const w = await ready();
-    w.trigger(CHIEF);
-    w.trigger(SECOND);
+    await w.trigger(CHIEF);
+    await w.trigger(SECOND);
     expect((await w.send("e1")).status).toBe(200);
     await w.quiet();
+    w.wakes.clear();
+    expect((await w.send("e1")).status).toBe(200);
+    expect(w.wakes).toEqual(new Set([w.nameOf(CHIEF), w.nameOf(SECOND)]));
     expect([CHIEF, SECOND, THIRD].map((id) => w.runs(id).length)).toEqual([1, 1, 0]);
   });
 
   it("starts nothing in a paused Bot, a deleted Bot, or for an account that is off or not known", async () => {
     const w = await ready();
-    for (const id of [CHIEF, SECOND]) w.trigger(id, { debounceMs: 0 });
-    w.trigger(THIRD, { account: "acc_home", debounceMs: 0 });
+    for (const id of [CHIEF, SECOND]) await w.trigger(id, { debounceMs: 0 });
+    await w.trigger(THIRD, { account: "acc_home", debounceMs: 0 });
     await w.bot(CHIEF).setPaused(true);
     d1.exec(`UPDATE bots SET deleting_at = 1 WHERE id = '${SECOND}'`);
     for (const account of ["ca_work", "ca_home", "ca_unknown"])
@@ -327,7 +440,7 @@ describe("POST /api/webhooks/composio/:hookId", () => {
 
   it("starts nothing in a stopped account", async () => {
     const w = await ready();
-    w.trigger(SECOND);
+    await w.trigger(SECOND);
     await accountAccess.end("user_1", { startedAt: 1, deleteAt: 2 });
     expect((await w.send("e1")).status).toBe(200);
     expect(w.runs(SECOND)).toEqual([]);
@@ -336,8 +449,8 @@ describe("POST /api/webhooks/composio/:hookId", () => {
   it("starts one Run for each Trigger when the same event comes again, also at the same time or after a restart", async () => {
     const w = await ready();
     // Without a shortest time between two starts, only the ID of the event stops the second one.
-    w.trigger(SECOND, { debounceMs: 0 });
-    w.trigger(SECOND, { debounceMs: 0, title: "Other" });
+    await w.trigger(SECOND, { debounceMs: 0 });
+    await w.trigger(SECOND, { debounceMs: 0, title: "Other" });
     await Promise.all([w.send("e1"), w.send("e1")]);
     await w.quiet();
     expect((await w.send("e1")).status).toBe(200);
@@ -351,7 +464,7 @@ describe("POST /api/webhooks/composio/:hookId", () => {
 
   it("asks Composio to send again when one Bot fails, and only that Bot starts then", async () => {
     const w = await ready();
-    for (const id of [CHIEF, SECOND, THIRD]) w.trigger(id, { debounceMs: 0 });
+    for (const id of [CHIEF, SECOND, THIRD]) await w.trigger(id, { debounceMs: 0 });
     w.down.add(w.nameOf(SECOND));
     const failed = await w.send("e1");
     expect(failed.status).toBe(500);
@@ -367,7 +480,7 @@ describe("POST /api/webhooks/composio/:hookId", () => {
 
   it("starts the Run on the next try when the Bot stopped before its turn began", async () => {
     const w = await ready();
-    w.trigger(SECOND);
+    await w.trigger(SECOND);
     await w.send("e1");
     await w.quiet();
     const [run] = w.runs(SECOND);
@@ -401,7 +514,7 @@ describe("POST /api/webhooks/composio/:hookId", () => {
 
   it("answers 401 only for a wrong signature, and logs each reason without private data", async () => {
     const w = await ready();
-    w.trigger(SECOND);
+    await w.trigger(SECOND);
     const reason = () => JSON.parse(logs.filter((l) => l.includes("webhook.composio_rejected")).at(-1)!) as object;
     const refused = await w.send("e1", { signature: "v1,d3Jvbmc=" });
     expect(refused.status).toBe(401);

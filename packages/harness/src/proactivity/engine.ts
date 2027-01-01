@@ -73,6 +73,8 @@ export interface SchedulerPort {
   exists(id: string): Promise<boolean>;
 }
 
+export type TriggerRoute = Pick<TriggerView, "app" | "event" | "accountId" | "status">;
+
 export interface ProactivityPorts {
   db: Db;
   botId: string;
@@ -113,6 +115,8 @@ export interface ProactivityPorts {
   connectedApps?: () => Promise<string[]>;
   /** Whether this Bot can use an App (toolkit slug) now: a new or resumed Trigger needs it. */
   appState?: (app: string) => Promise<"connected" | "off" | "not-connected">;
+  invalidateTriggerRoutes?: () => Promise<string>;
+  saveTriggerRoutes?: (version: string, rows: TriggerRoute[]) => Promise<void>;
   /** Can this Bot use this App Account now? An account that needs a sign-in counts. */
   isAccountOn?: (app: string, accountId: string) => Promise<boolean>;
   /** The work of this Run began. False for a Run row that a crash left alone. */
@@ -133,6 +137,7 @@ const STATE = {
   inactive: "proactivity.inactive",
   heartbeat: "proactivity.heartbeat",
   dream: "proactivity.dream",
+  reportedCleanup: "proactivity.reportedCleanupDay",
   usageWarned: "proactivity.usageWarnedDay",
   /** Each Trigger from before #235 got its account, or nobody knows it. */
   triggerAccounts: "proactivity.triggerAccounts",
@@ -1234,36 +1239,78 @@ export class Proactivity {
     );
   }
 
+  private triggerWrites = 0;
+
+  /** Mark the hub entry incomplete before the local write. A crash then leaves the next event free to check this Bot. */
+  private async changeTriggers<T>(write: () => T): Promise<T> {
+    this.triggerWrites++;
+    let version;
+    let result;
+    try {
+      version = await this.p.invalidateTriggerRoutes?.();
+      result = write();
+    } finally {
+      this.triggerWrites--;
+    }
+    if (version) await this.publishTriggerRoutes(version);
+    return result;
+  }
+
+  private async publishTriggerRoutes(version: string): Promise<void> {
+    // A concurrent event can check this Bot, but must not cache the state before a pending write.
+    if (this.triggerWrites || !this.p.saveTriggerRoutes) return;
+    try {
+      const { app, event, accountId, status } = schema.triggers;
+      const rows = this.db.select({ app, event, accountId, status }).from(schema.triggers).all();
+      if (rows.some((r) => !r.accountId && r.status === "active")) return;
+      await this.p.saveTriggerRoutes(version, rows);
+    } catch {
+      logEvent("warn", "trigger.index_failed", { botId: this.p.botId });
+    }
+  }
+
   /** Only after an Approval (the Bot calls this through `create_trigger`). */
-  createTrigger(raw: unknown): TriggerView {
-    const { account: accountId, ...values } = this.resolveNewTrigger(raw);
-    const row = {
-      ...values,
-      accountId,
-      id: `trg_${crypto.randomUUID()}`,
-      source: "composio" as const,
-      status: "active" as const,
-      lastFiredAt: null,
-      createdAt: this.now().getTime(),
-    };
-    this.db.insert(schema.triggers).values(row).run();
-    return this.toTrigger(row);
+  createTrigger(raw: unknown): Promise<TriggerView> {
+    return this.changeTriggers(() => {
+      const { account: accountId, ...values } = this.resolveNewTrigger(raw);
+      const row = {
+        ...values,
+        accountId,
+        id: `trg_${crypto.randomUUID()}`,
+        source: "composio" as const,
+        status: "active" as const,
+        lastFiredAt: null,
+        createdAt: this.now().getTime(),
+      };
+      this.db.insert(schema.triggers).values(row).run();
+      return this.toTrigger(row);
+    });
   }
 
   /** `accountId`: the account on the card of a resume. */
-  setTriggerStatus(id: string, status: "active" | "paused", accountId?: string): TriggerView {
-    const row = this.db.select().from(schema.triggers).where(eq(schema.triggers.id, id)).get();
-    if (!row) throw new Error("[not_found] Trigger not found");
-    const values = { status, ...(accountId ? { accountId } : {}) };
-    this.db.update(schema.triggers).set(values).where(eq(schema.triggers.id, id)).run();
-    return this.toTrigger({ ...row, ...values });
+  setTriggerStatus(
+    id: string,
+    status: "active" | "paused",
+    accountId?: string,
+    check?: () => void,
+  ): Promise<TriggerView> {
+    return this.changeTriggers(() => {
+      check?.();
+      const row = this.db.select().from(schema.triggers).where(eq(schema.triggers.id, id)).get();
+      if (!row) throw new Error("[not_found] Trigger not found");
+      const values = { status, ...(accountId ? { accountId } : {}) };
+      this.db.update(schema.triggers).set(values).where(eq(schema.triggers.id, id)).run();
+      return this.toTrigger({ ...row, ...values });
+    });
   }
 
-  deleteTrigger(id: string): boolean {
-    const row = this.db.select().from(schema.triggers).where(eq(schema.triggers.id, id)).get();
-    if (!row) return false;
-    this.db.delete(schema.triggers).where(eq(schema.triggers.id, id)).run();
-    return true;
+  deleteTrigger(id: string): Promise<boolean> {
+    return this.changeTriggers(() => {
+      const row = this.db.select().from(schema.triggers).where(eq(schema.triggers.id, id)).get();
+      if (!row) return false;
+      this.db.delete(schema.triggers).where(eq(schema.triggers.id, id)).run();
+      return true;
+    });
   }
 
   private matchingTriggers(app: string, event: string, account: string) {
@@ -1277,9 +1324,11 @@ export class Proactivity {
   }
 
   /** Check the routing fields before the Worker sends the data. Check again when the data arrives. */
-  async acceptsTrigger(app: string, event: string, account: string): Promise<boolean> {
-    if (this.p.settings().paused || !account) return false;
+  async acceptsTrigger(app: string, event: string, account: string, rebuild?: string): Promise<boolean> {
+    if (!account) return false;
     await this.matchTriggerAccounts();
+    if (rebuild !== undefined) await this.publishTriggerRoutes(rebuild);
+    if (this.p.settings().paused) return false;
     const key = app.toLowerCase();
     const { triggers } = schema;
     const match = this.db
@@ -1363,10 +1412,21 @@ export class Proactivity {
         .onConflictDoNothing()
         .run();
     }
+    if (items.length > 0) {
+      const day = Math.floor(now / DAY_MS);
+      try {
+        if (this.getState<number>(STATE.reportedCleanup) !== day) {
+          this.setState(STATE.reportedCleanup, day);
+          this.pruneReported();
+        }
+      } catch {
+        logEvent("warn", "reported.cleanup_failed", { botId: this.p.botId });
+      }
+    }
     return items.length;
   }
 
-  /** Which of `items` were already reported (so the Bot never repeats a finding). */
+  /** Which of `items` were already reported in the retention period. */
   reported(items: string[]): string[] {
     const keys = items.map(reportedKey);
     if (keys.length === 0) return [];
@@ -1385,7 +1445,7 @@ export class Proactivity {
   pruneReported(): void {
     this.db
       .delete(schema.reportedItems)
-      .where(lt(schema.reportedItems.reportedAt, this.now().getTime() - 90 * 86_400_000))
+      .where(lt(schema.reportedItems.reportedAt, this.now().getTime() - 90 * DAY_MS))
       .run();
   }
 
