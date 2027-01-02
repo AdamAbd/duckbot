@@ -602,6 +602,8 @@ describe("Delete Bot", () => {
       "groups",
       "open_approvals",
       "reports",
+      // `telegram_bot_id` is the external BotFather bot ID; UserHub reassigns `answeringBotId` to Chief of Staff.
+      "telegram_connections",
     ]);
     expect(withBot(w.hubDb())).toEqual([
       "bot_deletions",

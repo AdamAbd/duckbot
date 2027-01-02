@@ -52,3 +52,4 @@ export * from "./speech";
 export * from "./chat-files";
 export * from "./screen";
 export * from "./skill-catalog";
+export * from "./telegram";

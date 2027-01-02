@@ -492,3 +492,24 @@ export const adminBotCounts = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.catalogId] }), index("admin_bot_added").on(t.added, t.catalogId)],
 );
+
+/** M27-2: Telegram Surface routing and one-account-per-User uniqueness. No tokens or contacts. */
+export const telegramConnections = sqliteTable(
+  "telegram_connections",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    hookId: text("hook_id").notNull(),
+    telegramBotId: text("telegram_bot_id").notNull(),
+    telegramUserId: text("telegram_user_id"),
+    createdAt: integer("created_at").notNull(),
+    linkedAt: integer("linked_at"),
+  },
+  (t) => [
+    uniqueIndex("telegram_connections_hook_id_uq").on(t.hookId),
+    uniqueIndex("telegram_connections_bot_id_uq").on(t.telegramBotId),
+    uniqueIndex("telegram_connections_user_id_uq").on(t.telegramUserId),
+  ],
+);

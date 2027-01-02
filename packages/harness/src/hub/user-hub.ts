@@ -1,7 +1,15 @@
 import { EmailStore } from "../surfaces/email/store";
 import { receiveResend, type ResendEvent } from "../surfaces/email/receive-resend";
-import { chatFileKey, type ConnectEmail } from "@duckbot/domain";
+import {
+  chatFileKey,
+  type ConnectEmail,
+  type ConnectTelegramInput,
+  type TelegramActionResult,
+  type TelegramSettingsView,
+  type UpdateTelegramSettingsInput,
+} from "@duckbot/domain";
 import { ResendConnection, type StoredEmail } from "../surfaces/email/connection";
+import { TelegramConnection, TelegramFailure, type StoredTelegram } from "../surfaces/telegram";
 import { fakeResend } from "../surfaces/email/fake-resend";
 import { ResendFailure } from "../surfaces/email/resend";
 import { EmailSendError, type OutboundEmail } from "../surfaces/email/sender";
@@ -647,12 +655,31 @@ export class UserHub extends Agent<HarnessEnv> {
    * same call reports the state. The Worker refuses the Chief of Staff; M42 deletes it too.
    */
   async deleteBot(botId: string): Promise<BotDeletion> {
-    return rpc(() => this.keepAliveWhile(() => this.deletions.delete(botId)));
+    return rpc(() =>
+      this.keepAliveWhile(async () => {
+        const result = await this.deletions.delete(botId);
+        if (result.status === "deleted") await this.reassignTelegramBotIfDeleted(botId);
+        return result;
+      }),
+    );
   }
 
   /** Scheduled by `BotDeletions`. Never rename: stored alarms use this name. */
   async continueBotDeletion(payload: { botId: string }): Promise<void> {
     await this.deletions.resume(payload.botId);
+    const still = this.db.select().from(schema.botDeletions).where(eq(schema.botDeletions.botId, payload.botId)).get();
+    if (!still) await this.reassignTelegramBotIfDeleted(payload.botId);
+  }
+
+  private async reassignTelegramBotIfDeleted(botId: string): Promise<void> {
+    const chief = await this.env.DB.prepare(
+      "SELECT id FROM bots WHERE user_id = ?1 AND role = 'chief-of-staff' LIMIT 1",
+    )
+      .bind(this.userId)
+      .first<{ id: string }>();
+    if (chief && chief.id !== botId) {
+      await this.telegramOperation((service) => service.onBotDeleted(botId, chief.id)).catch(() => {});
+    }
   }
 
   // --------------------------------------------------- Download your data (M42)
@@ -877,6 +904,7 @@ export class UserHub extends Agent<HarnessEnv> {
    */
   private async endConnections(): Promise<void> {
     const ended = await Promise.allSettled([
+      withLimit(this.telegramOperation((service) => service.disconnect())),
       ...this.composioAccounts().map(({ id }) => withLimit(this.removeAccount(id))),
       ...this.db
         .select()
@@ -1229,6 +1257,131 @@ export class UserHub extends Agent<HarnessEnv> {
         return { code: error instanceof EmailSendError ? error.code : "E_SENDER_CONNECTION" };
       }
     });
+  }
+
+  // ---------------------------------------------------------------- Telegram (M27-2)
+
+  private telegramQueue: Promise<unknown> = Promise.resolve();
+  private telegramOperation<T>(run: (service: TelegramConnection) => Promise<T>): Promise<T> {
+    const next = this.telegramQueue.then(() => this.keepAliveWhile(() => run(this.telegramService())));
+    this.telegramQueue = next.catch(() => {});
+    return next;
+  }
+
+  private telegramService(): TelegramConnection {
+    return new TelegramConnection({
+      origin: this.env.PUBLIC_URL,
+      apiBaseUrl: this.env.ENVIRONMENT !== "production" ? this.env.TELEGRAM_API_URL : undefined,
+      now: () => Date.now(),
+      read: async () => this.ctx.storage.kv.get<StoredTelegram>("telegram:connection"),
+      write: async (state) => this.ctx.storage.kv.put("telegram:connection", state),
+      clear: async () => void this.ctx.storage.kv.delete("telegram:connection"),
+      seal: (value, id) => this.seal(value, id, "telegram"),
+      open: (sealed, id) => this.unseal<string>(sealed, id, "telegram"),
+      defaultBotId: async () => {
+        const row = await this.env.DB.prepare(
+          "SELECT id FROM bots WHERE user_id = ?1 ORDER BY CASE WHEN role = 'chief-of-staff' THEN 0 ELSE 1 END, created_at ASC LIMIT 1",
+        )
+          .bind(this.userId)
+          .first<{ id: string }>();
+        return row?.id ?? "";
+      },
+      hasBot: async (botId) => {
+        const row = await this.env.DB.prepare("SELECT id FROM bots WHERE user_id = ?1 AND id = ?2 LIMIT 1")
+          .bind(this.userId, botId)
+          .first<{ id: string }>();
+        return !!row;
+      },
+      claimBot: async ({ hookId, telegramBotId }) => {
+        try {
+          const result = await this.env.DB.prepare(
+            "INSERT INTO telegram_connections (user_id, hook_id, telegram_bot_id, telegram_user_id, created_at, linked_at) VALUES (?1, ?2, ?3, NULL, ?4, NULL) ON CONFLICT(user_id) DO UPDATE SET hook_id = excluded.hook_id, telegram_bot_id = excluded.telegram_bot_id, telegram_user_id = NULL, created_at = excluded.created_at, linked_at = NULL",
+          )
+            .bind(this.userId, hookId, telegramBotId, Date.now())
+            .run();
+          return result.success;
+        } catch {
+          return false;
+        }
+      },
+      claimAccount: async ({ hookId, telegramUserId, linkedAt }) => {
+        try {
+          const result = await this.env.DB.prepare(
+            "UPDATE telegram_connections SET telegram_user_id = ?1, linked_at = ?2 WHERE user_id = ?3 AND hook_id = ?4",
+          )
+            .bind(telegramUserId, linkedAt, this.userId, hookId)
+            .run();
+          return result.meta.changes === 1;
+        } catch {
+          return false;
+        }
+      },
+      releaseClaim: async () => {
+        await this.env.DB.prepare("DELETE FROM telegram_connections WHERE user_id = ?1").bind(this.userId).run();
+      },
+      transport: (input, init) => fetch(input, init),
+    });
+  }
+
+  async telegramSettings(): Promise<TelegramSettingsView> {
+    this.refuseStoppedAccount();
+    return this.telegramOperation((service) => service.view());
+  }
+
+  async changeTelegramConnection(
+    input: ConnectTelegramInput,
+  ): Promise<
+    { ok: true; result: TelegramActionResult } | { ok: false; kind: string; message: string; status: number }
+  > {
+    this.refuseStoppedAccount();
+    return this.telegramOperation(async (service) => {
+      try {
+        const result =
+          input.action === "connect"
+            ? await service.connect(input.token)
+            : input.action === "new-code"
+              ? await service.newCode()
+              : await service.disconnect();
+        return { ok: true as const, result };
+      } catch (error) {
+        if (error instanceof TelegramFailure) {
+          return {
+            ok: false as const,
+            kind: error.kind,
+            message: error.message,
+            status: error.status ?? (error.kind === "rate_limited" ? 429 : error.kind === "unavailable" ? 502 : 400),
+          };
+        }
+        return {
+          ok: false as const,
+          kind: "unavailable",
+          message: "Could not reach Telegram. Try again.",
+          status: 502,
+        };
+      }
+    });
+  }
+
+  async updateTelegramSettings(
+    input: UpdateTelegramSettingsInput,
+  ): Promise<{ ok: true; settings: TelegramSettingsView } | { ok: false; message: string; status: number }> {
+    this.refuseStoppedAccount();
+    return this.telegramOperation(async (service) => {
+      try {
+        const settings = await service.update(input);
+        return { ok: true as const, settings };
+      } catch (error) {
+        if (error instanceof TelegramFailure) {
+          return { ok: false as const, message: error.message, status: error.status ?? 400 };
+        }
+        return { ok: false as const, message: "Could not save Telegram settings.", status: 500 };
+      }
+    });
+  }
+
+  async receiveTelegramWebhook(hookId: string, secretHeader: string, rawBody: ArrayBuffer): Promise<boolean> {
+    if (this.accountDeletion.stopped) return false;
+    return this.telegramOperation((service) => service.receiveWebhook(hookId, secretHeader, rawBody));
   }
 
   // ---------------------------------------------------------------- Vault
@@ -1610,6 +1763,13 @@ export class UserHub extends Agent<HarnessEnv> {
         logEvent("warn", "vault.redaction_values_failed", { userId: this.userId, ...errorFields(error) });
       }
     }
+    const telegramSecrets = await this.telegramService()
+      .secretValues()
+      .catch((error: unknown) => {
+        if (complete) throw error;
+        return [] as string[];
+      });
+    values.push(...telegramSecrets);
     return values;
   }
 

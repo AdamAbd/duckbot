@@ -212,6 +212,7 @@ Duck Bot names the interaction component **Surface** to prevent naming collision
 - Resend can refuse a message because too many requests arrived. Duck Bot then waits one second and two seconds before the next attempts.
 - A longer provider delay takes priority. A delay above five seconds ends the attempts.
 - Duck Bot never sends again after an uncertain result. Desk shows a failure or asks the User to check delivery.
+- **Telegram (M27-2):** `UserHub` seals the BotFather token and the webhook secret in Vault (`telegram:connection`) and includes both in Secret redaction. D1 `telegram_connections` maps the webhook ID to the User and enforces one Telegram bot and one Telegram account per User. `POST /api/webhooks/telegram/:hookId` refuses a missing or invalid `X-Telegram-Bot-Api-Secret-Token` before reading the body, limits the body to 64 KB, and compares the secret in constant time. Linking accepts only a private `/start <code>` within 10 minutes, marks the hashed code used atomically, and stores only `telegramUserId`, `chatId`, `username`, `firstName`, and `linkedAt`. Duck Bot reads and indexes no contacts. Deleting the answering Bot moves Telegram to the Chief of Staff.
 
 ### Shell and Calm UI Layout
 

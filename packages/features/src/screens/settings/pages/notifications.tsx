@@ -6,6 +6,7 @@ import {
   usePlatform,
   useSendTestNotification,
   useSwitchNotificationDevice,
+  useTelegramSettings,
   useUpdateNotificationSettings,
   type PlatformKind,
 } from "@duckbot/data";
@@ -22,6 +23,7 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
+  AppLogo,
   Box,
   Button,
   Icon,
@@ -35,7 +37,7 @@ import {
   Text,
   toast,
 } from "@duckbot/ui";
-import { Bell, Globe, Laptop, Smartphone, TriangleAlert } from "lucide-react";
+import { Bell, Globe, Laptop, Mail, Smartphone, TriangleAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { APPS, SOME_APP } from "../device-apps";
 import { RetryButton, errorMessage, failedToLoad, saveOrToast } from "../parts";
@@ -67,6 +69,7 @@ export function NotificationsPage({ params, open }: Pick<SettingsPageProps, "par
   const loggedIn = useDevices();
   const current = loggedIn.data?.find((d) => d.current);
   const me = useMe();
+  const telegram = useTelegramSettings();
   // The choice shows at once. After a failed save, the last choice comes back.
   const choice = settings.data && notificationChoice({ ...settings.data, ...(save.isPending ? save.variables : {}) });
   const isLoading = (query: { isPending: boolean; isPaused: boolean }) => query.isPending && !query.isPaused;
@@ -168,8 +171,68 @@ export function NotificationsPage({ params, open }: Pick<SettingsPageProps, "par
           onEdit={(on) => (on ? open({ edit: "quiet-hours" }) : open({}, { replace: true }))}
         />
       )}
+      {failedToLoad(settings) ? null : (
+        <ChatInOtherAppsSection telegram={telegram.data} settled={settled} open={open} />
+      )}
       <Text className="text-sm text-muted-foreground">A Desktop always shows when a Run starts on it.</Text>
     </Box>
+  );
+}
+
+function ChatInOtherAppsSection({
+  telegram,
+  settled,
+  open,
+}: {
+  telegram: ReturnType<typeof useTelegramSettings>["data"];
+  settled: boolean;
+  open: SettingsPageProps["open"];
+}) {
+  if (!settled) {
+    return (
+      <Box className="flex flex-col gap-2">
+        <SectionHeader title="Chat in other apps" />
+        <Skeleton className="h-[116px] w-full rounded-2xl! bg-track" />
+      </Box>
+    );
+  }
+  const connected = telegram?.status === "connected";
+  const accountValue = telegram?.account?.username
+    ? `@${telegram.account.username}`
+    : (telegram?.account?.firstName ?? "Connected");
+  return (
+    <ListSection
+      legend="Chat in other apps"
+      items={[
+        {
+          id: "telegram",
+          media: <AppLogo app="telegram" size={20} />,
+          title: "Telegram",
+          description: "Chat with a Bot and answer Approvals",
+          ...(connected
+            ? {
+                value: accountValue,
+                chevron: true,
+                onSelect: () => open({ view: "telegram" }),
+              }
+            : {
+                actions: (
+                  <Button variant="outline" size="sm" onClick={() => open({ view: "telegram" })}>
+                    Connect
+                  </Button>
+                ),
+              }),
+        },
+        {
+          id: "email",
+          media: <Icon as={Mail} className="size-4" />,
+          title: "Email",
+          description: "Each Bot has its own address",
+          chevron: true,
+          onSelect: () => open({}, { tab: "email" }),
+        },
+      ]}
+    />
   );
 }
 

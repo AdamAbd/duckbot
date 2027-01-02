@@ -2461,6 +2461,42 @@ export function useUpdateEmailSettings() {
   });
 }
 
+export function useTelegramSettings(options: { enabled?: boolean; pollWhileWaiting?: boolean } = {}) {
+  const api = useApiClient();
+  return useAuthQuery({
+    ...settings.telegramSettingsOptions(api),
+    refetchInterval: (query) => {
+      if (!options.pollWhileWaiting) return false;
+      const data = query.state.data;
+      if (!data || data.status !== "waiting") return false;
+      if (data.linkExpiresAt !== null && Date.now() >= data.linkExpiresAt) return false;
+      return 2000;
+    },
+    enabled: options.enabled ?? true,
+  });
+}
+
+export function useChangeTelegramConnection() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RouteBody<"changeTelegramConnection">) => api.changeTelegramConnection(body),
+    networkMode: "always",
+    onSuccess: (data) => qc.setQueryData(queryKeys.telegramSettings, data.settings),
+  });
+}
+
+export function useUpdateTelegramSettings() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    scope: { id: queryKeys.telegramSettings.join("/") },
+    mutationFn: (body: RouteBody<"updateTelegramSettings">) => api.updateTelegramSettings(body),
+    networkMode: "always",
+    onSuccess: (data) => qc.setQueryData(queryKeys.telegramSettings, data),
+  });
+}
+
 export function useNotificationSettings() {
   const api = useApiClient();
   return useAuthQuery(settings.notificationSettingsOptions(api));

@@ -40,6 +40,7 @@ export const D1_PLACES: Record<string, D1Place> = {
   email_messages: own,
   email_threads: own,
   email_settings: own,
+  telegram_connections: own,
   reports: own,
   skills: own,
   admin_skill_events: own,

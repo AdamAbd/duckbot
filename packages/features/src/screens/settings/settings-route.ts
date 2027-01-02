@@ -82,5 +82,9 @@ export function closedSettingsParams(current?: URLSearchParams): Record<string, 
     delete out["delete"];
     delete out["share"];
   }
+  // Tasks and the Bot Panel also use `view`. Only clear `view=telegram` owned by Notifications.
+  if (current?.get("view") !== "telegram") {
+    delete out["view"];
+  }
   return out;
 }

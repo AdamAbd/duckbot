@@ -194,6 +194,7 @@ export default defineConfig(({ mode }) => {
         // Computer (Instabox, BYOK). Empty = https://api.instabox.sh. Dev/E2E point it at the fake.
         SYNTHETIC_SCREEN: e2eVar(isProduction ? "" : local("SYNTHETIC_SCREEN")),
         INSTABOX_API_URL: e2eVar(isProduction ? "" : local("INSTABOX_API_URL")),
+        TELEGRAM_API_URL: e2eVar(isProduction ? "" : local("TELEGRAM_API_URL")),
 
         // M8 Email Surface. Dev/E2E: domain `duckbot.test`, fake KV outbox, no real mail.
         EMAIL_DOMAIN: bindings.text(isProduction ? EMAIL_DOMAIN : local("EMAIL_DOMAIN", "duckbot.test")),

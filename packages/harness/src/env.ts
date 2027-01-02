@@ -55,6 +55,8 @@ export interface HarnessEnv {
   GITHUB_RAW_URL?: string;
   /** Instabox API origin (Computer). Default `https://api.instabox.sh`; E2E points it at the fake. */
   INSTABOX_API_URL?: string;
+  /** Telegram Bot API origin. Default `https://api.telegram.org`; dev/E2E point it at the fake. */
+  TELEGRAM_API_URL?: string;
   SYNTHETIC_SCREEN?: string;
   /** Public origin of the Worker, used for webhook URLs shown to the User. */
   PUBLIC_URL?: string;

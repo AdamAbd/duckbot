@@ -343,6 +343,7 @@ export async function startServers({
         MODEL_CATALOG_URL: "",
         SYNTHETIC_SCREEN: "",
         INSTABOX_API_URL: "",
+        TELEGRAM_API_URL: "",
         ACCOUNT_EMAIL_FROM: "",
         ACCOUNT_EMAIL_FAKE_URL: "",
         ADMIN_OWNER_ID: "",

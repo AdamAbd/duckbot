@@ -130,6 +130,10 @@ import {
   UpdateAccountInput,
   EmailSettingsView,
   ConnectEmail,
+  ConnectTelegramInput,
+  TelegramActionResult,
+  TelegramSettingsView,
+  UpdateTelegramSettingsInput,
   UpdateEmailSettingsInput,
   UpdateBotSettingsInput,
   UpdatePolicyInput,
@@ -1311,6 +1315,29 @@ export const API = {
     body: UpdateEmailSettingsInput,
     response: EmailSettingsView,
     summary: "Change the address handle or the extra allowed senders (the account email is always allowed).",
+  }),
+
+  // ---- Telegram Surface (M27-2) ----
+  getTelegramSettings: route({
+    method: "GET",
+    path: "/api/telegram",
+    body: undefined,
+    response: TelegramSettingsView,
+    summary: "Settings > Notifications > Telegram: connection state, linked account, answering Bot, and switches.",
+  }),
+  changeTelegramConnection: route({
+    method: "POST",
+    path: "/api/telegram",
+    body: ConnectTelegramInput,
+    response: TelegramActionResult,
+    summary: "Connect a Telegram bot token, issue a new link code, or disconnect Telegram.",
+  }),
+  updateTelegramSettings: route({
+    method: "PATCH",
+    path: "/api/telegram",
+    body: UpdateTelegramSettingsInput,
+    response: TelegramSettingsView,
+    summary: "Change the Bot that answers in Telegram or its Approval and finished-work switches.",
   }),
 
   // ---- Notifications (M2) ----

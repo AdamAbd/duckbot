@@ -7,7 +7,7 @@ import { sha256Hex } from "../hash";
 import { checked, createArchive, type Part } from "./archive";
 
 export const tables =
-  "user account bots computers desktops groups channels group_members channel_members open_approvals bot_shares email_settings email_threads email_messages reports skills admin_activity admin_runs admin_health admin_skill_events admin_bot_counts admin_features admin_apps catalog_settings skill_stops ready_bots skill_catalog pending_hub_removal".split(
+  "user account bots computers desktops groups channels group_members channel_members open_approvals bot_shares email_settings email_threads email_messages telegram_connections reports skills admin_activity admin_runs admin_health admin_skill_events admin_bot_counts admin_features admin_apps catalog_settings skill_stops ready_bots skill_catalog pending_hub_removal".split(
     " ",
   );
 export const omitted =
