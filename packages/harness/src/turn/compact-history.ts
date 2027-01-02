@@ -403,9 +403,7 @@ export function compactHistory(options: CompactHistoryOptions): ChatMiddleware {
   const knownLimit = options.knownLimit === true;
   const initial = options.record ?? null;
   const overflowExpired =
-    initial?.overflow === true &&
-    typeof initial.overflowUntil === "number" &&
-    now() >= initial.overflowUntil;
+    initial?.overflow === true && typeof initial.overflowUntil === "number" && now() >= initial.overflowUntil;
   const activeOverflow = initial?.overflow === true && !overflowExpired;
   // Only an active refusal of this Model makes the limit lower. A smaller Model or expired refusal does not stay.
   const effectiveInitialLimit = activeOverflow

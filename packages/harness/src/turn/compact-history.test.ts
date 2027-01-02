@@ -837,7 +837,13 @@ describe("Per-Model token limits (#503)", () => {
     const { result } = await turn(failingMain.model, history, {
       models: [
         { adapter: failingMain.model, vendor: "openai", modelId: "gpt-6-luna", maxInput: 922_000, slot: "main" },
-        { adapter: smallBackup.model, vendor: "workers-ai", modelId: "@cf/small-32k", maxInput: 32_000, slot: "backup" },
+        {
+          adapter: smallBackup.model,
+          vendor: "workers-ai",
+          modelId: "@cf/small-32k",
+          maxInput: 32_000,
+          slot: "backup",
+        },
       ],
       compaction: {
         record: saved,
