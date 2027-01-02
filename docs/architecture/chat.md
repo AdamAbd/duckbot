@@ -107,7 +107,10 @@ Tap the small view to return. Both views show the Approval with the ID from the 
 The User must tap the card to approve. A spoken answer cannot approve the action.
 Android uses communication audio mode and requests audio focus for the call.
 The system selects the audio route. Duck Bot does not scan for Bluetooth devices.
-A phone call, loss of audio focus, screen lock or background operation ends the call.
+Duck Bot uses the Android `WAKE_LOCK` permission to keep the screen on in both call views.
+A short notification can lower the volume. It does not end the call.
+A phone call, temporary or permanent loss of audio focus, manual screen lock or background operation ends the call.
+Duck Bot releases the screen lock request when the call ends.
 Duck Bot saves the final words it received. It cannot recover speech that OpenAI did not transcribe.
 The app uses no microphone service in the background.
 
