@@ -113,10 +113,7 @@ export function buildFtsQueries(rawQuery: string): FtsQueries {
 }
 
 /** Extract plain text from User/Bot `text` parts only (never tool calls, tool results, or thinking). */
-export function extractIndexableText(
-  parts: ReadonlyArray<MessagePart>,
-  redact?: (text: string) => string,
-): string {
+export function extractIndexableText(parts: ReadonlyArray<MessagePart>, redact?: (text: string) => string): string {
   const pieces: string[] = [];
   for (const part of parts) {
     if (part.type !== "text") continue;
@@ -144,7 +141,10 @@ function clampInt(value: number | undefined, fallback: number, min: number, max:
 }
 
 function stripDiacritics(value: string): string {
-  return value.normalize("NFD").replace(/\p{Mn}+/gu, "").toLowerCase();
+  return value
+    .normalize("NFD")
+    .replace(/\p{Mn}+/gu, "")
+    .toLowerCase();
 }
 
 function buildExcerpt(text: string, tokens: ReadonlyArray<string>, maxChars: number): string {
@@ -187,9 +187,7 @@ export class ChatSearchStore {
     if (this.readState()) return;
     const hasMessages = this.storage.sql.exec("SELECT 1 FROM messages LIMIT 1").toArray().length > 0;
     if (!hasMessages) {
-      this.storage.sql.exec(
-        "INSERT OR IGNORE INTO messages_fts_state (id, last_rowid, done) VALUES (1, 0, 1)",
-      );
+      this.storage.sql.exec("INSERT OR IGNORE INTO messages_fts_state (id, last_rowid, done) VALUES (1, 0, 1)");
     }
   }
 
@@ -220,10 +218,7 @@ export class ChatSearchStore {
   /** Index (or remove) one message immediately by its ID. */
   indexById(messageId: string, redact?: (text: string) => string): void {
     const rows = this.storage.sql
-      .exec(
-        "SELECT rowid, id, thread_id, role, parts, seq, created_at, delivery FROM messages WHERE id = ?",
-        messageId,
-      )
+      .exec("SELECT rowid, id, thread_id, role, parts, seq, created_at, delivery FROM messages WHERE id = ?", messageId)
       .toArray() as RawMessageRow[];
     const row = rows[0];
     if (!row) return;
@@ -387,19 +382,17 @@ export class ChatSearchStore {
       )[0]?.max_seq;
       const priorRows =
         latest !== null && latest !== undefined
-          ? (
-              this.storage.sql
-                .exec(
-                  `SELECT m.id FROM messages_fts
+          ? (this.storage.sql
+              .exec(
+                `SELECT m.id FROM messages_fts
                    JOIN messages m ON m.rowid = messages_fts.rowid
                    WHERE messages_fts MATCH ? AND m.thread_id = ? AND m.delivery = 'sent' AND m.role IN ('user', 'assistant') AND m.seq < ?
                    LIMIT 1`,
-                  probe,
-                  threadId,
-                  Number(latest),
-                )
-                .toArray() as Array<{ id: string }>
-            )
+                probe,
+                threadId,
+                Number(latest),
+              )
+              .toArray() as Array<{ id: string }>)
           : [];
       hiddenInCurrentRequest = priorRows.length > 0;
     }
@@ -485,11 +478,7 @@ const SearchChatInput = z.object({
 });
 
 const ReadChatInput = z.object({
-  messageId: z
-    .string()
-    .min(1)
-    .max(128)
-    .describe("The messageId returned by search_chat_messages."),
+  messageId: z.string().min(1).max(128).describe("The messageId returned by search_chat_messages."),
   before: z
     .number()
     .int()

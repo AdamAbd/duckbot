@@ -81,7 +81,13 @@ describe("extractIndexableText", () => {
       { type: "thinking", content: "secret internal reasoning" },
       { type: "text", content: withFile },
       { type: "tool-call", id: "tc1", name: "find_app_tools", arguments: '{"query":"gmail"}', state: "complete" },
-      { type: "tool-result", toolCallId: "tc1", content: "RAW_TOOL_OUTPUT_NEVER_INDEX", state: "complete" },
+      {
+        type: "tool-result",
+        toolCallId: "tc1",
+        content: "RAW_TOOL_OUTPUT_NEVER_INDEX",
+        state: "complete",
+        outcome: "ok",
+      },
       { type: "text", content: "Bagian kedua" },
     ];
     const text = extractIndexableText(parts);
@@ -130,7 +136,7 @@ describe("ChatSearchStore", () => {
       createdAt: Date.UTC(2026, 5, 10, 8, 31),
       parts: [
         { type: "text", content: "Catatan café José disimpan di https://docs.example.com/api/v2" },
-        { type: "tool-result", toolCallId: "t1", content: "TOOL_ONLY_TOKEN_999", state: "complete" },
+        { type: "tool-result", toolCallId: "t1", content: "TOOL_ONLY_TOKEN_999", state: "complete", outcome: "ok" },
       ],
     });
     insertMessage(storage, {

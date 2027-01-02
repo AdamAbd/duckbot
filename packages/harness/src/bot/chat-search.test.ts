@@ -60,9 +60,7 @@ function fake<T extends object>(methods: T): T {
   });
 }
 
-type FakeReply =
-  | { text: string }
-  | { toolCalls: Array<{ id: string; name: string; input: Record<string, unknown> }> };
+type FakeReply = { text: string } | { toolCalls: Array<{ id: string; name: string; input: Record<string, unknown> }> };
 
 function setupBot(options: { preMigration?: boolean; botId?: string; userId?: string; vaultSecrets?: string[] } = {}) {
   const storage = fakeDoStorage();
@@ -147,7 +145,7 @@ function setupBot(options: { preMigration?: boolean; botId?: string; userId?: st
     { storage, abort: () => undefined, getWebSocketAutoResponseTimestamp: () => null } as never,
     env,
   );
-  bot.name = botAgentName(userId, botId);
+  Object.assign(bot, { name: botAgentName(userId, botId) });
 
   const start = () => {
     bot.onStart();
@@ -238,24 +236,21 @@ describe("BotAgent chat search (#504)", () => {
       ).toBe(true),
     );
 
-    const runId = await t.sendUserMessage(
-      "Apa kode proyek dan jadwal peluncuran yang dulu kita bahas?",
-      (call) => {
-        if (call === 1) {
-          return {
-            toolCalls: [{ id: "tc_search", name: "search_chat_messages", input: { query: "Anggrek Biru" } }],
-          };
-        }
-        if (call === 2) {
-          return {
-            toolCalls: [
-              { id: "tc_read", name: "read_chat_messages", input: { messageId: "old_2", before: 1, after: 1 } },
-            ],
-          };
-        }
-        return { text: "Kode proyek Anggrek Biru adalah INV-7741 dan jadwal peluncurannya tanggal 14 Maret." };
-      },
-    );
+    const runId = await t.sendUserMessage("Apa kode proyek dan jadwal peluncuran yang dulu kita bahas?", (call) => {
+      if (call === 1) {
+        return {
+          toolCalls: [{ id: "tc_search", name: "search_chat_messages", input: { query: "Anggrek Biru" } }],
+        };
+      }
+      if (call === 2) {
+        return {
+          toolCalls: [
+            { id: "tc_read", name: "read_chat_messages", input: { messageId: "old_2", before: 1, after: 1 } },
+          ],
+        };
+      }
+      return { text: "Kode proyek Anggrek Biru adalah INV-7741 dan jadwal peluncurannya tanggal 14 Maret." };
+    });
 
     // Proof 1: The old message was NOT in the first Model request (compacted out).
     const firstRequestText = JSON.stringify(t.seenRequests[0]);
@@ -288,11 +283,9 @@ describe("BotAgent chat search (#504)", () => {
       return { text: "I searched our earlier messages and found nothing about plutonium." };
     });
 
-    expect(
-      t.toolResultsSeen.some(
-        (r) => r.includes('"results":[]') && r.includes("do not invent a message"),
-      ),
-    ).toBe(true);
+    expect(t.toolResultsSeen.some((r) => r.includes('"results":[]') && r.includes("do not invent a message"))).toBe(
+      true,
+    );
   });
 
   it("never exposes chat search tools to group, channel, delegation, email, heartbeat, or trigger runs, while allowing user and routine runs", async () => {
@@ -368,18 +361,14 @@ describe("BotAgent chat search (#504)", () => {
 
     // Message containing a Vault Secret: never indexed in messages_fts.
     await t.sendUserMessage(`My key is ${secret} for deployment`, () => ({ text: "Saved deployment note." }));
+    await t.bot.indexChatMessages();
     const secretHits = t.storage.sql
       .exec("SELECT message_id FROM messages_fts WHERE messages_fts MATCH '\"1234567890\"'")
       .toArray();
     expect(secretHits).toEqual([]);
 
     // Edit last user message: old words and old assistant reply are removed from FTS.
-    const lastUser = t.db
-      .select()
-      .from(schema.messages)
-      .where(eq(schema.messages.role, "user"))
-      .all()
-      .at(-1)!;
+    const lastUser = t.db.select().from(schema.messages).where(eq(schema.messages.role, "user")).all().at(-1)!;
     const editRunId = `run_${crypto.randomUUID()}`;
     t.setScript(() => ({ text: "Updated response with flamingo." }));
     await t.bot.onMessage(
@@ -405,6 +394,7 @@ describe("BotAgent chat search (#504)", () => {
       const turn = t.db.select().from(schema.turns).where(eq(schema.turns.runId, editRunId)).get();
       expect(turn && turn.status !== "working").toBeTruthy();
     });
+    await t.bot.indexChatMessages();
 
     expect(
       t.storage.sql.exec("SELECT message_id FROM messages_fts WHERE messages_fts MATCH '\"deployment\"'").toArray(),
@@ -416,9 +406,7 @@ describe("BotAgent chat search (#504)", () => {
     // Deleting the Bot wipes all FTS tables.
     await t.bot.destroyBot();
     expect(
-      t.storage.sql
-        .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'")
-        .toArray(),
+      t.storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'").toArray(),
     ).toEqual([]);
   });
 

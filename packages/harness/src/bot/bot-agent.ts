@@ -528,6 +528,7 @@ export class BotAgent extends Agent<HarnessEnv> {
 
   private async scheduleChatIndex(): Promise<void> {
     if (this.deletion || this.accountStopped) return;
+    if (typeof this.listSchedules !== "function" || typeof this.schedule !== "function") return;
     const alarms = await this.listSchedules().catch(() => []);
     if (alarms.some((a) => a.callback === "indexChatMessages")) return;
     await this.schedule(1, "indexChatMessages", {}).catch(() => undefined);
@@ -3287,7 +3288,6 @@ export class BotAgent extends Agent<HarnessEnv> {
       .get();
     if (existing) {
       this.db.update(schema.messages).set({ parts }).where(eq(schema.messages.id, id)).run();
-      if (delivery === "sent") this.chatSearch().indexById(id, this.chatRedact());
       if (threadId === DEFAULT_THREAD_ID) void this.conversationChanged();
       return { id };
     }
@@ -3310,7 +3310,6 @@ export class BotAgent extends Agent<HarnessEnv> {
         delivery,
       })
       .run();
-    if (delivery === "sent") this.chatSearch().indexById(id, this.chatRedact());
     if (threadId === DEFAULT_THREAD_ID) void this.conversationChanged();
     return { id };
   }

@@ -327,7 +327,9 @@ describe("Chat search FTS migration (0019)", () => {
       "café invoice secret_token_xyz",
     );
     db.prepare("DELETE FROM messages_fts_dirty WHERE msg_rowid = ?").run(row2.rowid);
-    expect(db.prepare("SELECT message_id FROM messages_fts WHERE messages_fts MATCH '\"secret\"'").all()).toHaveLength(1);
+    expect(db.prepare("SELECT message_id FROM messages_fts WHERE messages_fts MATCH '\"secret\"'").all()).toHaveLength(
+      1,
+    );
     db.prepare("UPDATE messages SET parts = ? WHERE id = 'm_2'").run(
       JSON.stringify([{ type: "text", content: "café invoice [REDACTED]" }]),
     );

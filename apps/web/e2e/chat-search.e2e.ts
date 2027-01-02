@@ -88,26 +88,38 @@ it("applies the 0019 FTS5 migration and indexes messages in the real local Worke
         const hasMigrations = db
           .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__duckbot_migrations'")
           .get();
-        const hasMessages = db
-          .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages'")
-          .get();
+        const hasMessages = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages'").get();
         if (!hasMigrations || !hasMessages) continue;
 
-        const applied = db
-          .prepare("SELECT tag FROM __duckbot_migrations WHERE tag = '0019_chat_search_fts'")
-          .get() as { tag: string } | undefined;
+        const applied = db.prepare("SELECT tag FROM __duckbot_migrations WHERE tag = '0019_chat_search_fts'").get() as
+          | { tag: string }
+          | undefined;
         if (!applied) continue;
 
         foundBotDb = true;
+        // Verify the workerd trigger queued the new message in messages_fts_dirty.
+        const dirty = db.prepare("SELECT msg_rowid FROM messages_fts_dirty").all() as Array<{ msg_rowid: number }>;
+        expect(dirty.length).toBeGreaterThan(0);
+
+        // Verify the workerd-created FTS5 virtual table supports unicode61 remove_diacritics 2 matching.
+        const msg = db
+          .prepare("SELECT rowid, id, thread_id FROM messages WHERE role = 'user' ORDER BY seq DESC LIMIT 1")
+          .get() as { rowid: number; id: string; thread_id: string };
+        db.prepare("INSERT INTO messages_fts (rowid, content, thread_id, message_id) VALUES (?, ?, ?, ?)").run(
+          msg.rowid,
+          "Rapat anggaran café José https://docs.example.com/api/v2 INV-4092",
+          msg.thread_id,
+          msg.id,
+        );
         const hits = db
           .prepare(`SELECT message_id FROM messages_fts WHERE messages_fts MATCH '"cafe Jose"'`)
           .all() as Array<{ message_id: string }>;
-        expect(hits.length).toBeGreaterThan(0);
+        expect(hits.map((h) => h.message_id)).toEqual([msg.id]);
 
         const linkHits = db
           .prepare(`SELECT message_id FROM messages_fts WHERE messages_fts MATCH '"docs example com api v2"'`)
           .all() as Array<{ message_id: string }>;
-        expect(linkHits.length).toBeGreaterThan(0);
+        expect(linkHits.map((h) => h.message_id)).toEqual([msg.id]);
       } finally {
         db.close();
       }
