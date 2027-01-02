@@ -470,6 +470,76 @@ it("keeps the type of each Model, and refuses a Model that is not for chat in a 
   await expect(again.assertChatModels({ main: slot("example/voice") as never })).rejects.toThrow("[conflict]");
 });
 
+it("saves OpenRouter token limits and release dates on refresh and preserves them on updateVendor", async () => {
+  const { hub } = start();
+  const key = { kind: "model-key", vendor: "openrouter", binding: MODEL_KEY_BINDINGS.openrouter, backend: "built-in" };
+  await hub.addVendor({ vendor: "openrouter", models: ["river/river-1-base"] });
+  await hub.saveSecret({ ...key, name: "OPENROUTER_API_KEY", value: "sample-openrouter-key-0001" });
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      data: [
+        {
+          id: "river/river-1-base",
+          context_length: 1_048_576,
+          created: 1_798_811_598,
+          top_provider: { max_completion_tokens: 131_072 },
+          architecture: { output_modalities: ["text"] },
+        },
+        {
+          id: "moonshotai/kimi-k3.2-flash",
+          context_length: 1_048_576,
+          created: 1_798_207_066,
+          top_provider: { max_completion_tokens: 943_718 },
+          architecture: { output_modalities: ["text"] },
+        },
+      ],
+    }),
+  );
+  await hub.updateVendor("openrouter", { refresh: true });
+  const refreshed = (await hub.listVendors())[0]!.models;
+  expect(refreshed).toEqual([
+    {
+      id: "river/river-1-base",
+      enabled: true,
+      type: "chat",
+      contextWindow: 1_048_576,
+      maxOutput: 131_072,
+      released: "2027-01-01",
+    },
+    {
+      id: "moonshotai/kimi-k3.2-flash",
+      enabled: false,
+      type: "chat",
+      contextWindow: 1_048_576,
+      maxOutput: 943_718,
+      released: "2026-12-25",
+    },
+  ]);
+
+  // Saving enabled toggles without metadata fields (or from an older app) preserves the stored limits and dates.
+  await hub.updateVendor("openrouter", {
+    models: refreshed.map(({ id, enabled }) => ({ id, enabled: !enabled })),
+  });
+  expect((await hub.listVendors())[0]!.models).toEqual([
+    {
+      id: "river/river-1-base",
+      enabled: false,
+      type: "chat",
+      contextWindow: 1_048_576,
+      maxOutput: 131_072,
+      released: "2027-01-01",
+    },
+    {
+      id: "moonshotai/kimi-k3.2-flash",
+      enabled: true,
+      type: "chat",
+      contextWindow: 1_048_576,
+      maxOutput: 943_718,
+      released: "2026-12-25",
+    },
+  ]);
+});
+
 it("accepts only a Decision Model as the Decision Model, and keeps it for an older app", async () => {
   const { hub, storage } = start();
   const save = (vendor: "openrouter" | "openai", name: string) =>

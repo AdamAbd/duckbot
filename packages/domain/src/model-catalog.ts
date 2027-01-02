@@ -44,6 +44,19 @@ export const isVisibleModelType = (type: ModelType, ref: ModelRef): type is Visi
 /** An optional type in saved data and in the remote file. A type from a newer version hides its Model. */
 export const OptionalModelType = ModelType.optional().catch("other");
 
+/** Positive whole-number token count. Invalid values drop only this field. */
+export const OptionalTokenLimit = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional().catch(undefined);
+
+const MIN_RELEASE_DATE = "2020-01-01";
+const MAX_FUTURE_RELEASE_MS = 366 * DAY_MS;
+
+/** Fixed `YYYY-MM-DD` release date, not far in the future. Invalid values drop only this field. */
+export const OptionalReleaseDate = z.iso
+  .date()
+  .refine((d) => d >= MIN_RELEASE_DATE && Date.parse(`${d}T00:00:00Z`) <= Date.now() + MAX_FUTURE_RELEASE_MS)
+  .optional()
+  .catch(undefined);
+
 /** The last day of a Model at its own vendor, and the Model ID that the vendor names in its place. */
 export const ModelStopDate = z.object({
   on: z.iso.date(),
@@ -66,6 +79,14 @@ export const ModelCapabilities = z.object({
   type: OptionalModelType,
   /** The vendor stops this Model. Read it with `modelStop()`: it is only for this vendor and this Model ID. */
   stops: ModelStopDate.optional().catch(undefined),
+  /** Total token window of the Model. */
+  contextWindow: OptionalTokenLimit,
+  /** Maximum input tokens. Absent: `modelMaxInput()` uses `contextWindow - maxOutput`. */
+  maxInput: OptionalTokenLimit,
+  /** Maximum output tokens. */
+  maxOutput: OptionalTokenLimit,
+  /** Vendor release date (`YYYY-MM-DD`). Absent for rolling aliases and Models without a date. */
+  released: OptionalReleaseDate,
 });
 export type ModelCapabilities = z.infer<typeof ModelCapabilities>;
 
@@ -284,10 +305,164 @@ const NOT_AT_VENDOR = new Set([
   ...keys("google", "gemini-3-pro gemini-3-flash gemini-3.1-pro gemini-4-neon-fast"),
 ]);
 
+/**
+ * Token limits and release dates of chat Models from https://models.dev/api.json (checked on 2 January 2027).
+ *
+ * - Rolling Google `-latest` aliases (`gemini-pro-latest`, `gemini-flash-latest`, `gemini-flash-lite-latest`) omit
+ *   `released` on purpose because Google moves their target over time.
+ * - Six chat Models are absent from `models.dev/api.json` and therefore have no snapshot limits or release date:
+ *   `anthropic/claude-mythos-5`, `anthropic/claude-mythos-5-1`, `anthropic/claude-mythos-5-2`,
+ *   `anthropic/claude-mythos-preview`, `openai/gpt-5.6-cyber` (restricted/limited-access Models), and
+ *   `openai/gpt-5.5-mini` (not listed in `models.dev/api.json`).
+ * - Gateway `-fast`/`-pro` variants and stopped OpenAI/Google Models come from secondary provider sections in
+ *   `models.dev/api.json` (`openrouter`, `vercel`, `poe`, `anyapi`, `opencode`).
+ */
+const LIMITS_AND_DATES: Record<
+  string,
+  [contextWindow: number, maxOutput: number, released?: string, maxInput?: number]
+> = {
+  "anthropic/claude-fable-5": [1000000, 128000, "2026-06-07"],
+  "anthropic/claude-fable-5-1": [1000000, 128000, "2026-09-01"],
+  "anthropic/claude-fable-5-2": [1000000, 128000, "2026-11-09"],
+  "anthropic/claude-fable-5-2-fast": [1000000, 128000, "2026-11-09"],
+  "anthropic/claude-opus-4-7": [1000000, 128000, "2026-04-14"],
+  "anthropic/claude-opus-4-8": [1000000, 128000, "2026-05-28"],
+  "anthropic/claude-opus-5": [1000000, 128000, "2026-07-24"],
+  "anthropic/claude-opus-5-fast": [1000000, 128000, "2026-07-24"],
+  "anthropic/claude-opus-5-5": [1000000, 128000, "2026-09-22"],
+  "anthropic/claude-opus-5-5-fast": [1000000, 128000, "2026-09-22"],
+  "anthropic/claude-opus-5-6": [1000000, 128000, "2026-12-21"],
+  "anthropic/claude-sonnet-5": [1000000, 128000, "2026-06-29"],
+  "anthropic/claude-sonnet-5-5": [1000000, 128000, "2026-09-28"],
+  "anthropic/claude-sonnet-5-6": [1000000, 128000, "2026-12-21"],
+  "anthropic/claude-haiku-5-5": [1000000, 128000, "2026-10-07"],
+  "anthropic/claude-opus-4-6": [1000000, 128000, "2026-02-04"],
+  "anthropic/claude-sonnet-4-6": [1000000, 128000, "2026-02-17"],
+  "anthropic/claude-opus-4-5": [200000, 64000, "2025-11-24"],
+  // 200,000 without the beta header, which Duck Bot does not send.
+  "anthropic/claude-sonnet-4-5": [200000, 64000, "2025-09-29"],
+  "anthropic/claude-haiku-4-5": [200000, 64000, "2025-10-15"],
+  "openai/gpt-5.6": [1050000, 128000, "2026-07-09", 922000],
+  "openai/gpt-5.6-luna": [1050000, 128000, "2026-07-09", 922000],
+  "openai/gpt-5.6-luna-fast": [1050000, 128000, "2026-07-09", 922000],
+  "openai/gpt-5.6-luna-pro": [1050000, 128000, "2026-07-09", 922000],
+  "openai/gpt-5.6-sol": [1050000, 128000, "2026-07-09", 922000],
+  "openai/gpt-5.6-sol-fast": [1050000, 128000, "2026-07-09", 922000],
+  "openai/gpt-5.6-sol-pro": [1050000, 128000, "2026-07-09", 922000],
+  "openai/gpt-5.6-terra": [1050000, 128000, "2026-07-09", 922000],
+  "openai/gpt-5.6-terra-fast": [1050000, 128000, "2026-07-09", 922000],
+  "openai/gpt-5.6-terra-pro": [1050000, 128000, "2026-07-09", 922000],
+  "openai/gpt-6-astra": [1050000, 128000, "2026-09-04", 922000],
+  "openai/gpt-6-astra-fast": [1050000, 128000, "2026-09-04", 922000],
+  "openai/gpt-6-astra-pro": [1050000, 128000, "2026-09-04", 922000],
+  "openai/gpt-6-astra-healthcare": [1050000, 128000, "2026-11-24", 922000],
+  "openai/gpt-6-luna": [1050000, 128000, "2026-09-22", 922000],
+  "openai/gpt-6-luna-fast": [1050000, 128000, "2026-09-22", 922000],
+  "openai/gpt-6-luna-pro": [1050000, 128000, "2026-09-22", 922000],
+  "openai/gpt-6-luna-healthcare": [1050000, 128000, "2026-12-11", 922000],
+  "openai/gpt-6-sol": [1050000, 128000, "2026-09-22", 922000],
+  "openai/gpt-6-sol-fast": [1050000, 128000, "2026-09-22", 922000],
+  "openai/gpt-6-sol-pro": [1050000, 128000, "2026-09-22", 922000],
+  "openai/gpt-6.1-sol": [1050000, 128000, "2026-09-29", 922000],
+  "openai/gpt-6.1-sol-fast": [1050000, 128000, "2026-09-29", 922000],
+  "openai/gpt-6.1-sol-pro": [1050000, 128000, "2026-09-29", 922000],
+  "openai/gpt-6.1-sol-healthcare": [1050000, 128000, "2026-11-24", 922000],
+  "openai/gpt-6.1-terra": [1050000, 128000, "2026-10-26", 922000],
+  "openai/gpt-6.1-terra-fast": [1050000, 128000, "2026-10-26", 922000],
+  "openai/gpt-6.1-terra-pro": [1050000, 128000, "2026-10-26", 922000],
+  "openai/gpt-6.1-terra-healthcare": [1050000, 128000, "2026-12-11", 922000],
+  "openai/gpt-6.2-astra": [1050000, 128000, "2026-11-17", 922000],
+  "openai/gpt-6.2-astra-fast": [1050000, 128000, "2026-11-17", 922000],
+  "openai/gpt-6.2-astra-pro": [1050000, 128000, "2026-11-17", 922000],
+  "openai/gpt-6.2-astra-healthcare": [1050000, 128000, "2026-11-24", 922000],
+  "openai/gpt-6.2-sol": [1050000, 128000, "2026-11-17", 922000],
+  "openai/gpt-6.2-sol-fast": [1050000, 128000, "2026-11-17", 922000],
+  "openai/gpt-6.2-sol-pro": [1050000, 128000, "2026-11-17", 922000],
+  "openai/gpt-6.2-sol-healthcare": [1050000, 128000, "2026-11-24", 922000],
+  "openai/gpt-6.3-astra": [1050000, 128000, "2026-12-11", 922000],
+  "openai/gpt-6.3-astra-fast": [1050000, 128000, "2026-12-11", 922000],
+  "openai/gpt-6.3-astra-healthcare": [1050000, 128000, "2026-12-11", 922000],
+  "openai/o1": [200000, 100000, "2024-12-05"],
+  "openai/o1-pro": [200000, 100000, "2025-03-19"],
+  "openai/o3": [200000, 100000, "2025-04-16"],
+  "openai/o3-pro": [200000, 100000, "2025-06-10"],
+  "openai/o3-mini": [200000, 100000, "2024-12-20", 100000],
+  "openai/o4-mini": [200000, 100000, "2025-04-16"],
+  "openai/gpt-5": [400000, 128000, "2025-08-07", 272000],
+  "openai/gpt-5-mini": [400000, 128000, "2025-08-07", 272000],
+  "openai/gpt-5-nano": [400000, 128000, "2025-08-07", 272000],
+  "openai/gpt-5-codex": [400000, 128000, "2025-09-15", 272000],
+  "openai/gpt-5.1": [400000, 128000, "2025-11-13", 272000],
+  "openai/gpt-5.1-codex": [400000, 128000, "2025-11-13", 272000],
+  "openai/gpt-5.1-codex-max": [400000, 128000, "2025-11-13", 272000],
+  "openai/gpt-5.1-codex-mini": [400000, 128000, "2025-11-13", 272000],
+  "openai/gpt-5.1-thinking": [400000, 128000, "2025-11-12", 272000],
+  "openai/gpt-5.1-thinking-fast": [400000, 128000, "2025-11-12", 272000],
+  "openai/gpt-5.2": [400000, 128000, "2025-12-11", 272000],
+  "openai/gpt-5.2-fast": [400000, 128000, "2025-12-11", 272000],
+  "openai/gpt-5.2-codex": [400000, 128000, "2025-12-11", 272000],
+  "openai/gpt-5.3-codex": [400000, 128000, "2026-02-05", 272000],
+  "openai/gpt-5.3-codex-fast": [400000, 128000, "2026-02-05", 272000],
+  "openai/gpt-5.4": [1050000, 128000, "2026-03-05", 922000],
+  "openai/gpt-5.4-fast": [1050000, 128000, "2026-03-05", 922000],
+  "openai/gpt-5.4-mini": [400000, 128000, "2026-03-17", 272000],
+  "openai/gpt-5.4-mini-fast": [400000, 128000, "2026-03-17", 272000],
+  "openai/gpt-5.4-nano": [400000, 128000, "2026-03-17", 272000],
+  "openai/gpt-5.5": [1050000, 128000, "2026-04-23", 922000],
+  "openai/gpt-5.5-fast": [1000000, 128000, "2026-04-23", 872000],
+  "openai/gpt-5.2-pro": [400000, 128000, "2025-12-11", 272000],
+  "openai/gpt-5.4-pro": [1050000, 128000, "2026-03-05", 922000],
+  "openai/gpt-5.5-pro": [1050000, 128000, "2026-04-23", 922000],
+  "openai/gpt-5-pro": [400000, 128000, "2025-10-06", 272000],
+  "google/gemini-2.5-pro": [1048576, 65536, "2025-06-17"],
+  "google/gemini-2.5-flash": [1048576, 65536, "2025-06-17"],
+  "google/gemini-2.5-flash-lite": [1048576, 65536, "2025-07-22"],
+  "google/gemini-3-pro": [1048576, 65536, "2025-11-18"],
+  "google/gemini-3-flash": [1000000, 65000, "2025-12-17"],
+  "google/gemini-3.1-pro": [1048576, 65536, "2026-02-19"],
+  "google/gemini-3.1-pro-preview-customtools": [1048576, 65536, "2026-02-19"],
+  "google/gemini-3.1-flash-lite": [1048576, 65536, "2026-05-07"],
+  "google/gemini-3.5-flash": [1048576, 65536, "2026-05-19"],
+  "google/gemini-3.5-flash-lite": [1048576, 65536, "2026-07-21"],
+  "google/gemini-3.6-flash": [1048576, 65536, "2026-07-21"],
+  "google/gemini-3.7-flash": [1048576, 65536, "2026-08-13"],
+  "google/gemini-3.8-flash": [1048576, 65536, "2026-09-02"],
+  "google/gemini-4-argon": [1048576, 65536, "2026-10-13"],
+  "google/gemini-4-carbon": [1048576, 65536, "2026-11-10"],
+  "google/gemini-4-neon-fast": [1048576, 65536, "2026-11-18"],
+  "google/gemini-pro-latest": [1048576, 65536],
+  "google/gemini-flash-latest": [1048576, 65536],
+  "google/gemini-flash-lite-latest": [1048576, 65536],
+  "google/gemini-4-hydrogen": [1048576, 65536, "2026-11-12"],
+  "google/gemini-4-neon": [1048576, 65536, "2026-11-18"],
+  "google/gemini-helium": [1048576, 65536, "2026-12-18"],
+  "google/gemini-3-pro-preview": [1048576, 65536, "2025-11-18"],
+  "openai/gpt-4o": [128000, 16384, "2024-05-13"],
+  "openai/gpt-4o-mini": [128000, 16384, "2024-07-18"],
+  "openai/gpt-4.1": [1047576, 32768, "2025-04-14"],
+  "openai/gpt-4.1-mini": [1047576, 32768, "2025-04-14"],
+};
+
 const entries = (vendor: ModelVendor, ids: string, model: ModelCapabilities) =>
   keys(vendor, ids).map((key) => {
     const stops = STOP_DATES.get(key);
-    return [key, { ...model, ...(FAST.has(key) ? { fast: true } : {}), ...(stops ? { stops } : {}) }] as const;
+    const meta = LIMITS_AND_DATES[key];
+    return [
+      key,
+      {
+        ...model,
+        ...(FAST.has(key) ? { fast: true } : {}),
+        ...(stops ? { stops } : {}),
+        ...(meta
+          ? {
+              contextWindow: meta[0],
+              ...(meta[3] !== undefined ? { maxInput: meta[3] } : {}),
+              maxOutput: meta[1],
+              ...(meta[2] !== undefined ? { released: meta[2] } : {}),
+            }
+          : {}),
+      },
+    ] as const;
   });
 
 export const MODEL_CATALOG: ModelCatalog = Object.fromEntries([
@@ -298,8 +473,23 @@ export const MODEL_CATALOG: ModelCatalog = Object.fromEntries([
   ...NOT_FOR_CHAT.flatMap(([vendor, type, ids]) => entries(vendor, ids, { effort: null, type })),
 ]);
 
-/** The remote file, then the snapshot. An entry of the file replaces the entry of the snapshot. */
-export const withRemoteModels = (file: ModelCatalogFile): ModelCatalog => ({ ...MODEL_CATALOG, ...file.models });
+function mergeCapabilities(base: ModelCapabilities, override: ModelCapabilities): ModelCapabilities {
+  const merged: Record<string, unknown> = { ...base };
+  for (const [field, value] of Object.entries(override)) {
+    if (value !== undefined) merged[field] = value;
+  }
+  return merged as ModelCapabilities;
+}
+
+/** The remote file, then the snapshot. A defined remote field replaces the snapshot field one at a time. */
+export const withRemoteModels = (file: ModelCatalogFile): ModelCatalog => {
+  const merged: Record<string, ModelCapabilities> = { ...MODEL_CATALOG };
+  for (const [key, remote] of Object.entries(file.models)) {
+    const base = merged[key];
+    merged[key] = base ? mergeCapabilities(base, remote) : remote;
+  }
+  return merged;
+};
 
 /**
  * The Model IDs of one vendor that a list can offer. OpenRouter and Vercel AI Gateway have only their live
@@ -351,6 +541,52 @@ export function modelCapabilities(ref: ModelRef, catalog: ModelCatalog = MODEL_C
     if (shorter === key) return null;
     key = shorter;
   }
+}
+
+/** Token limits from the Model catalog or from the live list of a vendor. */
+export interface ModelLimits {
+  contextWindow?: number | undefined;
+  maxInput?: number | undefined;
+  maxOutput?: number | undefined;
+}
+
+const isPositiveInt = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+
+function computeMaxInput(limits: ModelLimits | null | undefined): number | null {
+  if (!limits) return null;
+  if (isPositiveInt(limits.maxInput)) return limits.maxInput;
+  if (!isPositiveInt(limits.contextWindow)) return null;
+  if (limits.maxOutput === undefined) return limits.contextWindow;
+  if (!isPositiveInt(limits.maxOutput)) return null;
+  const input = limits.contextWindow - limits.maxOutput;
+  return input > 0 ? input : null;
+}
+
+/**
+ * Maximum input tokens of a Model, or `null` when unknown. Uses `maxInput`, or `contextWindow - maxOutput`
+ * (never zero or negative). Reads the Model catalog first, then `listed` (the live list of the vendor).
+ */
+export function modelMaxInput(
+  ref: ModelRef,
+  catalog: ModelCatalog = MODEL_CATALOG,
+  listed?: ModelLimits,
+): number | null {
+  return computeMaxInput(modelCapabilities(ref, catalog)) ?? computeMaxInput(listed);
+}
+
+/**
+ * Release date (`YYYY-MM-DD`) of a Model, or `null` when unknown or a rolling alias. Reads the Model catalog
+ * first, then `listed` (the live list of the vendor).
+ */
+export function modelReleaseDate(
+  ref: ModelRef,
+  catalog: ModelCatalog = MODEL_CATALOG,
+  listed?: { released?: string | undefined },
+): string | null {
+  const known = modelCapabilities(ref, catalog)?.released;
+  if (known) return known;
+  return OptionalReleaseDate.parse(listed?.released) ?? null;
 }
 
 /** No list offers a Model that stops in this time. */
