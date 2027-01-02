@@ -6,7 +6,7 @@ import { useNavigation } from "../../navigation";
 
 type Report = RouteResponse<"adminAnalytics">;
 const periods = [7, 30, 90] as const;
-const card = "rounded-xl border p-4 shadow-xs";
+const card = "rounded-xl border p-4 shadow-xs max-md:bg-raised";
 const grid = "grid grid-cols-2 gap-3 xl:grid-cols-4";
 const number = (n: number) => n.toLocaleString("en-US");
 const percent = (n: number, total: number) => (total ? Number(((n * 100) / total).toFixed(1)) + "%" : "—");
@@ -44,7 +44,13 @@ function Stats({ data, users }: { data: Report; users: boolean }) {
         ],
       ]
     : [
-        ["Active Users, " + days + " days", number(active), comparable ? change(active, previous.active) : comparison],
+        [
+          <span key="active">
+            Active Users<span className="max-md:sr-only">, {days} days</span>
+          </span>,
+          number(active),
+          comparable ? change(active, previous.active) : comparison,
+        ],
         ["New Users", number(joined), change(joined, previous.joined)],
         ["Runs", number(runs), comparable ? change(runs, previous.runs) : comparison],
         [
@@ -58,9 +64,9 @@ function Stats({ data, users }: { data: Report; users: boolean }) {
   return (
     <dl className={grid}>
       {items.map(([label, value, note]) => (
-        <div key={label} className={card}>
+        <div key={typeof label === "string" ? label : "active"} className={card + " max-md:py-3.5"}>
           <dt className="text-muted-foreground">{label}</dt>
-          <dd className="my-1 text-2xl font-semibold">{value}</dd>
+          <dd className="my-1 max-md:my-0.5 text-2xl font-semibold">{value}</dd>
           <dd className="text-xs text-muted-foreground">{note}</dd>
         </div>
       ))}
@@ -101,8 +107,8 @@ function Chart({ data, users, health = false }: { data: Report; users: boolean; 
           {number(data.failed)} of {number(data.runs)} Runs failed
         </p>
       ) : null}
-      <div className="mt-3 flex gap-3 text-xs text-muted-foreground">
-        <div className="flex h-[166px] flex-col justify-between">
+      <div className="mt-3 max-md:mt-1 flex gap-3 text-xs text-muted-foreground">
+        <div className={"flex h-[166px] flex-col justify-between" + (!health ? " max-md:h-32" : "")}>
           {[3, 2, 1, 0].map((n) => (
             <span key={n}>{number((n * max) / 3)}</span>
           ))}
@@ -113,7 +119,7 @@ function Chart({ data, users, health = false }: { data: Report; users: boolean; 
             preserveAspectRatio="none"
             role="img"
             aria-label={title}
-            className="h-[150px] w-full text-foreground"
+            className={"h-[150px] w-full text-foreground" + (!health ? " max-md:h-28" : "")}
           >
             {[0, 50, 100, 150].map((y) => (
               <line key={y} x1="0" x2="1000" y1={y} y2={y} stroke="currentColor" opacity=".1" />
@@ -237,7 +243,7 @@ function Returns({ cohorts }: { cohorts: Report["cohorts"] }) {
 
 function Loading({ users }: { users: boolean }) {
   return (
-    <div aria-hidden className="space-y-6">
+    <div aria-hidden className="space-y-5 md:space-y-6">
       <div className={grid}>
         {["a", "b", "c", "d"].map((key) => (
           <div key={key} className={card + " space-y-3"}>
@@ -372,18 +378,18 @@ export function Analytics({ users, features, health }: { users: boolean; feature
   const data = query.data;
   const nav = useNavigation();
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-5 md:space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 max-md:flex-col max-md:items-start max-md:gap-5">
         <div>
           <h1 className="text-2xl font-semibold">
             {health ? "Health" : features ? "Features" : users ? "Users" : "Overview"}
           </h1>
           {query.isPending ? (
-            <p role="status" className="mt-1 text-muted-foreground">
+            <p role="status" className="mt-1 text-muted-foreground max-md:sr-only">
               Loading the numbers
             </p>
           ) : data ? (
-            <p className="mt-1 text-muted-foreground">
+            <p className="mt-1 text-muted-foreground max-md:sr-only">
               {!data.total ? "No Users yet · " : ""}Updated{" "}
               {new Date(data.updatedAt).toLocaleString("en-US", {
                 month: "short",
@@ -396,13 +402,17 @@ export function Analytics({ users, features, health }: { users: boolean; feature
             </p>
           ) : null}
         </div>
-        <div role="group" aria-label="Period" className="flex rounded-full bg-muted p-0.5 shadow-inner">
+        <div
+          role="group"
+          aria-label="Period"
+          className="flex rounded-full bg-muted p-0.5 shadow-inner max-md:bg-track max-md:p-[3px]"
+        >
           {periods.map((n) => (
             <button
               type="button"
               key={n}
               aria-pressed={period === n}
-              className="rounded-full px-3 py-1.5 font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
+              className="rounded-full px-3 py-1.5 max-md:py-[5px] max-md:px-[13px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs"
               onClick={() => setPeriod(n)}
             >
               {n} days

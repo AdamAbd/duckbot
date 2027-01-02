@@ -16,6 +16,7 @@ export function TurnOff({ entry, close }: { entry: AdminSkill; close: () => void
         type="button"
         variant="outline"
         size="sm"
+        className="max-md:h-11 max-md:px-5"
         onClick={() => {
           setStop(off);
           setReason("");
@@ -43,12 +44,12 @@ export function TurnOff({ entry, close }: { entry: AdminSkill; close: () => void
             ),
         }}
       >
-        <Card className="gap-3 p-3">
+        <Card className="gap-3 p-3 max-md:shadow-none">
           {!off ? (
             <label className="flex items-start gap-3">
               <input
                 type="radio"
-                className="mt-1 size-4 accent-primary"
+                className="md:mt-1 max-md:mt-0.5 size-4 max-md:shrink-0 accent-primary"
                 name="scope"
                 disabled={change.isPending}
                 checked={!stop}
@@ -65,7 +66,7 @@ export function TurnOff({ entry, close }: { entry: AdminSkill; close: () => void
           <label className="flex items-start gap-3">
             <input
               type="radio"
-              className="mt-1 size-4 accent-primary"
+              className="md:mt-1 max-md:mt-0.5 size-4 max-md:shrink-0 accent-primary"
               name="scope"
               disabled={change.isPending}
               checked={stop}
@@ -84,6 +85,7 @@ export function TurnOff({ entry, close }: { entry: AdminSkill; close: () => void
             Reason that Users see
             <Input
               className="rounded-full! text-sm! font-normal"
+              required
               maxLength={240}
               disabled={change.isPending}
               value={reason}

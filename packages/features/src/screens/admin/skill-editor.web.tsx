@@ -10,6 +10,7 @@ import {
 } from "@duckbot/domain";
 import { skillDate } from "../skill-date";
 import {
+  useIsMobile,
   ActionDialog,
   Button,
   Card,
@@ -34,15 +35,29 @@ const results = [
 const field = "grid gap-1.5 font-medium";
 const input = "rounded-full! text-sm! font-normal";
 
-function SkillActivity({ counts }: { counts: NonNullable<AdminSkill["counts"]> }) {
+function SkillActivity({
+  counts,
+  phone,
+  stopped,
+}: {
+  counts: NonNullable<AdminSkill["counts"]>;
+  phone: boolean;
+  stopped: boolean;
+}) {
   const weekly = (value: number) => value.toLocaleString() + " this week";
   const rate = (failed: number, runs: number) => ((100 * failed) / runs).toFixed(1) + "%";
   const tiles = [
     ["Added", counts.added.toLocaleString(), weekly(counts.addedWeek)],
     [
-      "Used this week",
+      phone ? "Used" : "Used this week",
       counts.used.toLocaleString(),
-      counts.added ? Math.round((100 * counts.used) / counts.added) + "% of the Users who added it" : null,
+      phone
+        ? stopped
+          ? "No Bot can use it now"
+          : "This week"
+        : counts.added
+          ? Math.round((100 * counts.used) / counts.added) + "% of the Users who added it"
+          : null,
     ],
     ["Removed", counts.removed.toLocaleString(), weekly(counts.removedWeek)],
     [
@@ -102,6 +117,7 @@ export function SkillEditor({
   open: (draft: AdminSkill) => void;
   close: () => void;
 }) {
+  const phone = useIsMobile();
   const [checks, setChecks] = useState<Result[]>(entry.checks);
   const [confirm, setConfirm] = useState<CatalogEdit>();
   const [error, setError] = useState("");
@@ -123,6 +139,17 @@ export function SkillEditor({
   const blocked = !!failed || (requiresPass && (missing.length > 0 || checks.some((check) => check.result !== "pass")));
   const newVersion = entry.status === "draft" && previous;
 
+  const saveButton = (
+    <Button
+      type="submit"
+      variant={live ? "default" : "outline"}
+      size={phone ? "action" : "sm"}
+      loading={change.isPending && !confirm}
+    >
+      Save
+    </Button>
+  );
+
   async function save(fields: CatalogEdit, publish = false) {
     if (change.isPending) return;
     try {
@@ -136,7 +163,7 @@ export function SkillEditor({
   }
   return (
     <form
-      className="grid gap-6"
+      className="grid grid-cols-1 gap-5 md:gap-6"
       onSubmit={(event) => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
@@ -158,23 +185,24 @@ export function SkillEditor({
         } else if (!newVersion) void save(parsed.data);
       }}
     >
-      <header className="flex flex-wrap items-center gap-3">
+      <header className="flex flex-wrap items-center gap-3 max-md:gap-y-3.5 max-md:pt-1.5">
         <Button
           type="button"
           variant="outline"
           size="icon"
+          className="max-md:size-11"
           aria-label="Back to Skills"
           onClick={close}
           disabled={change.isPending}
         >
           <ChevronLeft />
         </Button>
-        <div className="min-w-0 grow basis-52 wrap-anywhere">
+        <div className="min-w-0 grow basis-52 wrap-anywhere max-md:order-last max-md:basis-full max-md:space-y-0.5">
           <h1 className="text-2xl font-semibold">
             {newVersion ? "New version of " : ""}
             {entry.name}
           </h1>
-          <span className="text-muted-foreground">
+          <span className="block text-muted-foreground">
             {newVersion
               ? previous.commitSha.slice(0, 7) + " to " + entry.commitSha.slice(0, 7)
               : (live ? "Live" : stopped ? "Stopped" : restoring ? "Off" : "Draft") + " · By " + entry.publisher}
@@ -182,22 +210,21 @@ export function SkillEditor({
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
           {live || entry.status === "off" ? <TurnOff entry={entry} close={close} /> : null}
-          {!newVersion ? (
-            <Button
-              type="submit"
-              variant={live ? "default" : "outline"}
-              size="sm"
-              loading={change.isPending && !confirm}
-            >
-              Save
-            </Button>
-          ) : (
+          {newVersion ? (
             <Button type="button" variant="outline" size="sm" onClick={close} disabled={change.isPending}>
               Not now
             </Button>
+          ) : phone && current ? null : (
+            saveButton
           )}
           {!live ? (
-            <Button type="submit" name="publish" size="sm" disabled={blocked || change.isPending}>
+            <Button
+              type="submit"
+              name="publish"
+              className="max-md:h-11 max-md:px-5 max-md:disabled:border-transparent max-md:disabled:shadow-none max-md:disabled:bg-track max-md:disabled:bg-none max-md:disabled:text-muted-foreground max-md:disabled:opacity-100"
+              size="sm"
+              disabled={blocked || change.isPending}
+            >
               {action}
             </Button>
           ) : null}
@@ -213,7 +240,7 @@ export function SkillEditor({
           <TriangleAlert size={16} className="shrink-0 text-warning" />
           <div>
             <strong className="font-medium text-warning">Stopped for everyone</strong>
-            <p className="wrap-anywhere">{entry.stopReason ?? previous?.stopReason}</p>
+            <p className="wrap-anywhere max-md:text-muted-foreground">{entry.stopReason ?? previous?.stopReason}</p>
             <p>
               {stopped
                 ? "You can turn it on after all checks pass."
@@ -275,8 +302,10 @@ export function SkillEditor({
           </div>
         </Card>
       ) : null}
-      {live && entry.counts ? <SkillActivity counts={entry.counts} /> : null}
-      <div className="grid items-start gap-3 lg:grid-cols-2">
+      {(live || (phone && stopped)) && entry.counts ? (
+        <SkillActivity counts={entry.counts} phone={phone} stopped={stopped} />
+      ) : null}
+      <div className="grid grid-cols-1 items-start gap-3 max-md:gap-5 lg:grid-cols-2">
         {newVersion ? (
           <Card className="p-4 lg:col-start-2 lg:row-start-1">
             <h2 className="font-medium">What happens next</h2>
@@ -341,12 +370,14 @@ export function SkillEditor({
             ) : null}
           </label>
         </Card>
-        <div className={newVersion ? "order-first grid gap-3" : "grid gap-3"}>
-          <Card className="gap-3 p-4">
+        <div className={newVersion ? "order-first grid gap-3" : "grid gap-3 max-md:contents"}>
+          <Card className="gap-3 p-4 max-md:order-first">
             <header>
               <h2 className="font-medium">Safety checks</h2>
               <p className="text-muted-foreground">
-                {live || newVersion ? "For version " + entry.commitSha.slice(0, 7) : "Copy the results from skills.sh"}
+                {live || (phone && stopped) || newVersion
+                  ? "For version " + entry.commitSha.slice(0, 7)
+                  : "Copy the results from skills.sh"}
               </p>
             </header>
             {live && !failed && missingNotice ? (
@@ -374,7 +405,10 @@ export function SkillEditor({
                         setChecks(result && result !== "none" ? [...other, { name, result }] : other);
                       }}
                     >
-                      <SelectTrigger aria-label={name} className="h-9! font-normal">
+                      <SelectTrigger
+                        aria-label={name}
+                        className="h-9! max-md:h-[34px]! max-md:border-border max-md:shadow-none font-normal"
+                      >
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -410,6 +444,7 @@ export function SkillEditor({
           </div>
         ) : null}
       </div>
+      {phone && current ? saveButton : null}
       <ActionDialog
         open={!!confirm}
         onOpenChange={(open) => {
