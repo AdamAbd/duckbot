@@ -23,9 +23,14 @@ export const Route = createFileRoute("/api/bots/$bot/live")({
       POST: ({ request, params }) =>
         withUser(request, API.liveToken.path, async (s) => {
           const { stub } = await botBySlug(s.userId, params.bot);
-          const wait = await startTry([{ id: `live:${s.userId}`, max: 6, windowMs: 60_000 }]);
+          const input = await parseBody(request, API.liveToken.body);
+          if (input instanceof Response) return input;
+          const wait = await startTry([
+            ...(input ? [] : [{ id: `live:${s.userId}`, max: 6, windowMs: 60_000 }]),
+            { id: `live-total:${s.userId}`, max: 16, windowMs: 60_000 },
+          ]);
           if (wait !== null) return tooManyTries(wait);
-          const response = json(API.liveToken.response.parse(await stub.liveToken()));
+          const response = json(API.liveToken.response.parse(await stub.liveToken(input?.words)));
           response.headers.set("Cache-Control", "no-store");
           return response;
         }),
@@ -34,7 +39,7 @@ export const Route = createFileRoute("/api/bots/$bot/live")({
           const { stub } = await botBySlug(s.userId, params.bot);
           const input = await parseBody(request, API.saveCall.body);
           if (input instanceof Response) return input;
-          return json(await stub.saveCall(input.words));
+          return json(await stub.saveCall(input.words, input.call));
         }),
     },
   },

@@ -36,6 +36,7 @@ import {
   channelObjectName,
   MAX_CALL_CHARS,
   liveCallMessages,
+  type CallEnd,
   DEFAULT_THREAD_ID,
   DelegationAction,
   groupObjectName,
@@ -3620,6 +3621,15 @@ export class BotAgent extends Agent<HarnessEnv> {
   private messagePage(threadId: string, page: string) {
     const m = schema.messages;
     const thread = eq(m.threadId, threadId);
+    if (page.startsWith("call:")) {
+      const rows = this.db
+        .select()
+        .from(m)
+        .where(and(thread, sql`${m.id} GLOB ${"call-" + page.slice(5) + "-*"}`))
+        .orderBy(asc(m.seq))
+        .all();
+      return { rows, older: false, newer: false };
+    }
     const read = (forward: boolean, bound: number | undefined, count: number) =>
       this.db
         .select()
@@ -4231,7 +4241,12 @@ export class BotAgent extends Agent<HarnessEnv> {
       .all()
       .filter((t) => !isTraceRun(t.id));
     // A background Run is in both tables with the same ID.
-    const started = new Map([...chat, ...background].map((r) => [r.id, r.startedAt]));
+    const calls = this.db
+      .select({ id: schema.messages.id, startedAt: schema.messages.createdAt })
+      .from(schema.messages)
+      .where(and(gte(schema.messages.createdAt, from), sql`${schema.messages.id} GLOB 'call-*-0'`))
+      .all();
+    const started = new Map([...calls, ...chat, ...background].map((r) => [r.id, r.startedAt]));
     const counts = new Map(days.map((day) => [day, 0]));
     for (const at of started.values()) {
       const day = localDayKey(at, timezone);
@@ -5345,7 +5360,13 @@ export class BotAgent extends Agent<HarnessEnv> {
     });
   }
 
-  async liveToken() {
+  private async safeCallWords(words: string) {
+    const values = await (await this.hub()).secretValuesForRedaction({ complete: true });
+    if (this.deletion || this.accountStopped) throw codedError("not_found", "Bot not found");
+    return redactLikelySecrets(redactSecrets(words, values));
+  }
+
+  async liveToken(words?: string) {
     return rpc(() =>
       this.track(
         this.keepAliveWhile(() =>
@@ -5357,7 +5378,10 @@ export class BotAgent extends Agent<HarnessEnv> {
               throw codedError("conflict", "The Realtime Model did not answer.");
             });
             check();
-            return result;
+            if (!words) return result;
+            const context = (await this.safeCallWords(words)).slice(-8000);
+            check();
+            return { ...result, context };
           }),
         ),
       ),
@@ -5365,18 +5389,39 @@ export class BotAgent extends Agent<HarnessEnv> {
   }
 
   /** Client text always has the User role. It cannot create an assistant message or start a Run. */
-  async saveCall(words: string) {
+  async saveCall(words: string, call?: CallEnd) {
     return rpc(async () => {
-      if (!words.trim() || words.length > MAX_CALL_CHARS) throw codedError("bad_request", "Invalid call text.");
-      const values = await (await this.hub()).secretValuesForRedaction({ complete: true });
-      if (this.deletion) throw codedError("not_found", "Bot not found");
-      const text = redactLikelySecrets(redactSecrets(words, values));
+      if ((!call && !words.trim()) || words.length > MAX_CALL_CHARS)
+        throw codedError("bad_request", "Invalid call text.");
+      const zone = call ? await (await this.hub()).getTimezone().catch(() => "UTC") : "UTC";
+      const text = await this.safeCallWords(words);
+      const lines = liveCallMessages(text || "No words.");
+      // Check after the last await. A second delivery cannot replace the first transcript.
+      const first = call ? "call-" + call.id + "-0" : undefined;
+      if (
+        first &&
+        this.db.select({ id: schema.messages.id }).from(schema.messages).where(eq(schema.messages.id, first)).get()
+      )
+        return { id: first };
       let id = "";
-      for (const message of liveCallMessages(text)) {
-        id = this.appendMessage(DEFAULT_THREAD_ID, "user", [userText(message, undefined)], null).id;
+      for (const [index, message] of lines.entries()) {
+        const part: MessagePart = call
+          ? { type: "text", content: message, call: { ...call, count: lines.length } }
+          : userText(message, undefined);
+        id = this.appendMessage(
+          DEFAULT_THREAD_ID,
+          "user",
+          [part],
+          null,
+          call ? "call-" + call.id + "-" + index : undefined,
+        ).id;
+      }
+      if (call) {
+        this.recordRunCount(zone, "openai");
+        void this.keepAliveWhile(() => this.updateRing(zone));
       }
       this.broadcast(encodeSyncEvent(SYNC_EVENTS.threadUpdated, { threadId: DEFAULT_THREAD_ID, messageId: id }));
-      return { id };
+      return { id: first ?? id };
     });
   }
 

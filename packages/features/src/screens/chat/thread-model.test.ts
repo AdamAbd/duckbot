@@ -1440,3 +1440,19 @@ describe("the order while the list of messages loads (#246)", () => {
     expect(order({ ...over, pending })).toEqual(["Before", "Old reply", "Question", "New reply", "And this"]);
   });
 });
+
+it("groups the parts of one call and keeps the old Live Call message readable", () => {
+  const call = { id: crypto.randomUUID(), seconds: 7, lost: false, count: 2 };
+  const messages = [
+    msg("old", "user", "Live Call\n\nYou: Old", null, 0),
+    ...["You: First", "Chief: Last"].map((line, i) =>
+      msg("c" + i, "user", "", null, i + 1, { parts: [{ type: "text", content: "Live Call\n\n" + line, call }] }),
+    ),
+  ];
+  const items = buildThread(input({ messages }));
+  expect(items).toMatchObject([
+    { text: "Live Call\n\nYou: Old" },
+    { text: "Live Call\n\nYou: First\n\nChief: Last", call },
+  ]);
+  expect(lastUserMessage(items)).toBeNull();
+});
