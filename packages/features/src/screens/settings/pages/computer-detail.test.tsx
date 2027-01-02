@@ -15,6 +15,7 @@ function open(
   installed = false,
   multiple = false,
   kind: "mobile" | "web" = "web",
+  modern = false,
 ) {
   const href = { current: "" };
   const stopCodingRun = vi.fn(async () => ({ stopped: true }));
@@ -23,7 +24,9 @@ function open(
     name: "Office",
     color: "violet",
     platform: "linux",
-    protocol: 1,
+    protocol: modern ? 2 : 1,
+    canRemoveFolder: modern,
+    foldersUpdatedAt: NOW,
     pairedAt: NOW,
     lastSeenAt: NOW,
     presence,
@@ -45,7 +48,9 @@ function open(
   };
   const editComputer = vi.fn(async () => ({}));
   const computerAction = vi.fn(async () => ({}));
+  const desktopFolder = vi.fn(async () => ({ ok: true }));
   const client = fakeClient({
+    desktopFolder,
     computerAction,
     listSecrets: async () => [],
     getModelSlots: async () => ({ main: null, backup: null, background: null, agent: "codex", agentComputer: "dsk_1" }),
@@ -114,8 +119,26 @@ function open(
       </PlatformProvider>
     </Providers>,
   );
-  return { href, stopCodingRun, editComputer, computerAction };
+  return { desktopFolder, href, stopCodingRun, editComputer, computerAction };
 }
+
+it.each(["web", "mobile"] as const)("confirms removal of an unused offline folder on %s", async (kind) => {
+  const { desktopFolder } = open("&desktop=dsk_1", "offline", false, false, false, kind, true);
+  await screen.findByText("In use by Chief of Staff");
+  expect(screen.queryByLabelText("~/site options")).toBeNull();
+  fireEvent.click(await screen.findByLabelText("~/Documents/Reports options"));
+  fireEvent.click(await screen.findByText("Remove folder"));
+  const dialog = within(await screen.findByRole("alertdialog", { name: "Remove this folder?" }));
+  expect(desktopFolder).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole("button", { name: "Remove" }));
+  await waitFor(() =>
+    expect(desktopFolder).toHaveBeenCalledWith("dsk_1", {
+      action: "remove",
+      path: "/Users/adam/Documents/Reports",
+      updatedAt: Date.parse(NOW),
+    }),
+  );
+});
 
 it.each(["web", "mobile"] as const)(
   "shows only this Desktop’s active Runs and releases a folder after Stop on %s",

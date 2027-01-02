@@ -49,7 +49,7 @@ import { AgentSwitches, Stop, runDescription } from "../../computer/agent-switch
 import { useBridge } from "../../computer/bridge";
 import { CloudFolders } from "../../computer/cloud-folders";
 import { DESKTOP_SYSTEM, InstaboxSection, presenceText } from "../../computer/computers-settings";
-import { DesktopFolders, folderRow } from "../../computer/desktop-folders";
+import { DesktopFolders, RemoteFolders } from "../../computer/desktop-folders";
 import { useOneClick } from "../../computer/one-click";
 import { useNow, useTimezone } from "../../desk/shared";
 import { useHeaderAction } from "../header";
@@ -285,7 +285,7 @@ function Details({
     : box?.status === "running"
       ? "Running in the cloud"
       : "Instabox";
-  const folders = desktop?.folders ?? [];
+
   return (
     <Box className="flex flex-col gap-6">
       <DetailHeader
@@ -518,21 +518,14 @@ function Details({
           }}
         />
       ) : (
-        <Box className="flex flex-col gap-2">
-          <ListSection
-            legend="Folders"
-            items={
-              folders.length
-                ? folders.map((f) => folderRow(f, folderUsers(f.path), undefined, kind !== "desktop" ? 28 : 24))
-                : [{ id: "none", title: "No access" }]
-            }
-          />
-          {folders.length ? (
-            <Text className="text-sm text-muted-foreground">
-              Bots can use these folders and everything inside them.
-            </Text>
-          ) : null}
-        </Box>
+        <RemoteFolders
+          key={desktop!.id}
+          desktop={desktop!}
+          inUse={folderUsers}
+          refreshRuns={() => {
+            for (const list of lists) void list.refetch();
+          }}
+        />
       )}
       <AgentSwitches
         machine={machine}

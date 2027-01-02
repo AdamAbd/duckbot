@@ -1,5 +1,11 @@
-import type { Bot } from "@duckbot/domain";
+import { useDesktopFolder, usePlatform } from "@duckbot/data";
+import type { Bot, DesktopView } from "@duckbot/domain";
 import {
+  ActionDialog,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
   Box,
   DuckAvatar,
   Button,
@@ -13,8 +19,10 @@ import {
   Text,
   InlineEmpty,
 } from "@duckbot/ui";
-import { Folder } from "lucide-react";
+import { Folder, Ellipsis } from "lucide-react";
 import { useState } from "react";
+import { errorMessage } from "../settings/parts";
+import { useOneClick } from "./one-click";
 import { botCharacter } from "../bots/contacts";
 import { displayPath, useBridge } from "./bridge";
 
@@ -123,6 +131,94 @@ export function DesktopFolders({
         <Box role="alert">
           <Text className="text-sm text-destructive">{failure}</Text>
         </Box>
+      ) : null}
+    </Box>
+  );
+}
+
+export function RemoteFolders({
+  desktop,
+  inUse,
+  refreshRuns,
+}: {
+  desktop: DesktopView;
+  inUse: (path: string) => Bot[];
+  refreshRuns: () => void;
+}) {
+  const kind = usePlatform().kind;
+  const action = useDesktopFolder(desktop.id);
+  const send = useOneClick(action);
+  const [target, setTarget] = useState<{ path: string; updatedAt: number } | null>(null);
+  const close = () => {
+    setTarget(null);
+    action.reset();
+  };
+  return (
+    <Box className="flex flex-col gap-2">
+      <ListSection
+        legend="Folders"
+        items={
+          desktop.folders.length
+            ? desktop.folders.map((f) => {
+                const users = inUse(f.path);
+                const label = displayPath(f.path);
+                const row = folderRow({ ...f, name: label }, users, label, kind === "desktop" ? 24 : 28);
+                if (users.length || !desktop.canRemoveFolder || !desktop.foldersUpdatedAt) return row;
+                const updatedAt = Date.parse(desktop.foldersUpdatedAt);
+                return {
+                  ...row,
+                  actions: (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button variant="ghost" size="icon-sm" aria-label={label + " options"}>
+                            <Icon as={Ellipsis} />
+                          </Button>
+                        }
+                      />
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem variant="destructive" onSelect={() => setTarget({ path: f.path, updatedAt })}>
+                          Remove folder
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ),
+                };
+              })
+            : [{ id: "none", title: "No access" }]
+        }
+      />
+      {desktop.folders.length ? (
+        <Text className="text-sm text-muted-foreground">
+          {desktop.canRemoveFolder
+            ? "Bots can use these folders and everything inside them."
+            : "Update Desktop to remove a folder from here."}
+        </Text>
+      ) : null}
+      {target ? (
+        <ActionDialog
+          open
+          danger
+          wide
+          onOpenChange={(open) => {
+            if (!open) close();
+          }}
+          title="Remove this folder?"
+          description={
+            "Bots can no longer use " + displayPath(target.path) + ". Your files stay on " + desktop.name + "."
+          }
+          secondaryAction={{ label: "Keep", onAction: close }}
+          primaryAction={{
+            label: "Remove",
+            loading: action.isPending,
+            loadingLabel: "Removing…",
+            onAction: () => {
+              refreshRuns();
+              send({ action: "remove", ...target }, close);
+            },
+          }}
+          error={action.error ? errorMessage(action.error) : undefined}
+        />
       ) : null}
     </Box>
   );

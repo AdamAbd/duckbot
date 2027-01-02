@@ -317,7 +317,7 @@ async fn connect_once<H: CommandHandler>(
                     }
                     Ok(RelayFrame::Command { id, name, payload, .. }) => {
                         let tx = result_tx.clone();
-                        match RelayCommand::parse(&name) {
+                        match RelayCommand::parse(&name).filter(|cmd| version == 2 || *cmd != RelayCommand::FoldersRemove) {
                             None => {
                                 let err = protocol::refused_command(version, &name);
                                 let _ = tx.send(result_err(version, &id, &err));

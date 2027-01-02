@@ -379,3 +379,9 @@ A grant expires after 30 seconds. A session ends after 15 minutes or after four 
 ## Desktop-Only Screens
 
 Folder allowlist configuration has no web route. The User configures allowed local directories strictly inside the Desktop app ([bridge.md](./bridge.md)). [M39](../roadmap/phase-3-cli.md) plans a request from each Surface with a confirmation on that Desktop or a trusted phone.
+
+### Desktop folders
+
+`PATCH /api/desktops/:desktopId` accepts `{ action: "remove", path, updatedAt }` from the signed-in User.
+Use the timestamp from `foldersUpdatedAt`. A changed list, active Run or unsupported Desktop returns 409.
+Removal keeps all files and takes effect even when Desktop is offline.
