@@ -27,7 +27,7 @@ describe("Settings Modal address (routes.md)", () => {
 
   it("opens the same page as before for each link", () => {
     expect(view("settings=account")).toEqual(first("account"));
-    for (const tab of ["general", "notifications", "models", "apps", "skills", "vault", "computers", "usage"])
+    for (const tab of ["general", "notifications", "models", "apps", "skills", "email", "vault", "computers", "usage"])
       expect(view(`settings=${tab}`)).toEqual(first(tab));
     expect(view("settings=apps&q=google")).toEqual(first("apps", { q: "google" }));
     expect(view("settings=computers&add=cloud")).toEqual(first("computers", { add: "cloud" }));
@@ -44,6 +44,7 @@ describe("Settings Modal address (routes.md)", () => {
     expect(detail("settings=apps&add=mcp")).toEqual(["apps", { add: "mcp" }, { add: "mcp" }]);
     for (const show of ["sign-in", "devices", "agents"])
       expect(detail(`settings=account&show=${show}`)).toEqual(["account", { show }, { show }]);
+    expect(detail("settings=email&show=setup&view=board")).toEqual(["email", { show: "setup" }, { show: "setup" }]);
     // Tasks and the Bot Panel keep `view` of the page below Settings.
     expect(detail("settings=apps&show=connected&view=board")).toEqual([
       "apps",
@@ -106,7 +107,7 @@ describe("the tab list", () => {
           .filter((t) => t.group === group)
           .map((t) => t.label),
       ]);
-    const bots = ["Bots", ["Bots", "Models", "Apps", "Skills", "Vault", "Computers"]];
+    const bots = ["Bots", ["Bots", "Models", "Apps", "Skills", "Email", "Vault", "Computers"]];
     for (const mobile of [false, true])
       expect(groups(mobile)).toEqual([["You", ["Account", "General", "Notifications", "Usage"]], bots]);
   });

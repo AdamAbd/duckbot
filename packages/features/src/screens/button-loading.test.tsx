@@ -228,14 +228,16 @@ it("a failed Remove in Email comes back after the User adds a sender, and shows 
   let fail!: (error: Error) => void;
   const updateEmailSettings = vi.fn(() => new Promise((_, reject) => (fail = reject)));
   render(
-    <Providers client={fakeClient({ getEmailSettings: async () => settings, updateEmailSettings })}>
-      <EmailSection />
+    <Providers
+      client={fakeClient({ listBots: async () => [BOT], getEmailSettings: async () => settings, updateEmailSettings })}
+    >
+      <EmailSection params={{}} open={vi.fn()} onSignedOut={vi.fn()} />
       <Toaster />
     </Providers>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
   expect(await screen.findByRole("button", { name: "Removing…" })).toBeTruthy();
-  expect(button("Add sender").disabled).toBe(true);
+  expect(button("Add a sender").disabled).toBe(true);
   fail(new Error("The server did not answer."));
   expect(await screen.findByText("The server did not answer.")).toBeTruthy();
   expect(button("Remove").hasAttribute("aria-busy")).toBe(false);

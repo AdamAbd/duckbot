@@ -23,7 +23,7 @@ it("prints the package version", () => {
 });
 
 it("rejects unavailable commands without printing input", () => {
-  for (const name of ["remove", "folders", "secret-value"]) {
+  for (const name of ["remove", "secret-value"]) {
     expect(cli("--help").stdout).not.toContain(name);
     const result = cli(name, "secret-value");
     expect(result.status).toBe(1);
@@ -78,4 +78,16 @@ it("offers Linux Pairing and rejects arguments before starting a privileged proc
 it("requires a terminal to issue an owner code", () => {
   expect(cli("code").stderr).toContain("interactive terminal");
   expect(cli("code", "extra").stderr).toContain("Usage: duckbot code");
+});
+
+it("passes only complete folder commands to the Linux Bridge", async () => {
+  expect(cli("--help").stdout).toContain("folders");
+  for (const args of [["list"], ["add", "/srv/a b"], ["remove", "/srv/a b"]]) {
+    expect(await run(["folders", ...args], undefined, undefined, "linux-arm64")).toEqual({
+      error: "The Bridge binary is not installed.",
+    });
+  }
+  for (const args of [[], ["approve"], ["add"], ["add", "relative"], ["list", "private"], ["remove", "/a", "/b"]]) {
+    expect(cli("folders", ...args).stderr).toBe("Usage: duckbot folders list | add /path | remove /path\n");
+  }
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { canChatOnDesktop } from "../turn/agent-chat";
 import { fakeDoStorage } from "../testing/do-sqlite";
 import {
   bytesToBase64Url,
@@ -330,6 +331,38 @@ describe("Rust daemon interoperability (frames exactly as the daemon emits them)
         payload: { runId, status: "succeeded" },
       });
     }
+  });
+
+  it("shows a Linux server grant in Settings and makes it available to a Bot with a Vault key", async () => {
+    const t = setup();
+    const { socket, desktopId } = await handshake(t, { protocol: 2 });
+    const path = "/srv/project";
+    const folders = { canRemove: true, canRequest: false, folders: [], updatedAt: 0 };
+    await answer(socket, t, "projects.list", JSON.stringify(folders));
+    await answer(
+      socket,
+      t,
+      "agents.detect",
+      JSON.stringify({
+        agents: [
+          { agent: "claude-code", authMethods: ["api_key"], installed: true, login: "unknown", version: "9.9.9" },
+        ],
+      }),
+    );
+    const available = () => canChatOnDesktop(t.relay.getDesktop(desktopId), "claude-code", path, false);
+    expect(available()).toBe(false);
+    const changed = { ...folders, folders: [{ name: "project", path }], updatedAt: 1765440000123 };
+    await t.relay.onMessage(socket, rust.event("folders.changed", JSON.stringify(changed), undefined, 2));
+    await expect.poll(available).toBe(true);
+    expect(t.relay.getDesktop(desktopId)).toMatchObject({
+      canRemoveFolder: true,
+      canRequestFolder: false,
+      folders: changed.folders,
+    });
+    expect(canChatOnDesktop(t.relay.getDesktop(desktopId), "claude-code", path, true)).toBe(false);
+    const removed = { ...folders, updatedAt: changed.updatedAt + 1 };
+    await t.relay.onMessage(socket, rust.event("folders.changed", JSON.stringify(removed), undefined, 2));
+    await expect.poll(available).toBe(false);
   });
 
   it("handshake: challenge, signed hello.auth, hello.ok, projects.list with updatedAt 0, ping/pong", async () => {

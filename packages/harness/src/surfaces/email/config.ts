@@ -35,9 +35,8 @@ export function emailSenderFor(
   const config = emailConfig(env);
   return async () => {
     if (config.provider === "resend") {
-      const base = env.RESEND_API_URL || "https://api.resend.com";
-      const apiKey = await resolveSecret(RESEND_KEY_NAME, `${base.replace(/\/$/, "")}/emails`);
-      return resendSender({ apiKey, baseUrl: base });
+      const apiKey = await resolveSecret(RESEND_KEY_NAME, "https://api.resend.com/emails");
+      return resendSender({ apiKey });
     }
     if (config.provider === "cloudflare") {
       if (!env.EMAIL) throw new Error("EMAIL binding missing");

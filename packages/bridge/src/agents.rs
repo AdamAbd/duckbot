@@ -208,7 +208,7 @@ fn numbers(text: &str) -> Option<[u32; 3]> {
     parts.next().is_none().then_some(result)
 }
 
-async fn version(locator: &AgentLocator, agent: Agent) -> Option<String> {
+pub async fn version(locator: &AgentLocator, agent: Agent) -> Option<String> {
     let out = run(locator, &locator.find(agent.binary())?, &["--version"]).await?;
     if out.code != Some(0) { return None; }
     let value = parse_version(&out.stdout)?;

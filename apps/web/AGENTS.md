@@ -81,7 +81,7 @@ M7 notes:
 M8 notes (Email Surface and Theme):
 
 - D1 migration `0004_email_theme` adds `email_settings`, `email_threads`, `email_messages`, and `user.theme` (default `system`). Apply it with `vp run web#db:migrate:remote` before the deploy that uses it.
-- New text bindings: `EMAIL_DOMAIN`, `EMAIL_PROVIDER` (`cloudflare`, `resend`, or `fake`), `EMAIL_REQUIRE_AUTH` (`on` in production), `RESEND_API_URL`. Development uses `duckbot.test` and the fake outbox (`/api/dev/email`). No new Worker secret.
+- New text bindings: `EMAIL_DOMAIN`, `EMAIL_PROVIDER` (`cloudflare`, `resend`, or `fake`), `EMAIL_REQUIRE_AUTH` (`on` in production). Development uses `duckbot.test` and the fake outbox (`/api/dev/email`). No new Worker secret.
 - With `DUCKBOT_EMAIL_DOMAIN` set, a production build adds the `email` trigger (`*@<domain>`) and, when the provider is `cloudflare`, the `EMAIL` send binding (`bindings.sendEmail()`). Without it, Email stays off and Settings hides the Email section.
 - E2E: `vp run web#e2e -- e2e/p2c.e2e.ts` (ports 3160, 4160, 4161). Inbound mail goes to `POST /cdn-cgi/local/email?from=…&to=…` with a raw RFC 5322 body. Screenshots go to `~/.cache/duckbot/proof/p2c/`.
 
@@ -256,3 +256,10 @@ The Catalog starts empty. Only the owner can save and publish Skills in Admin.
 The owner can enter the install count and safety checks for each version.
 The server permits missing results and rejects publication after a failed check.
 Run `vp run web#e2e e2e/admin.e2e.ts` to check access and publication with the local GitHub service.
+
+## Resend
+
+Apply D1 migration `0030_email_domain` before the Worker update.
+Keep the UserHub callback `checkEmailDomain`. The UserHub stores the encrypted key.
+Only the verified domain has a unique index entry. The migration keeps each list of allowed senders.
+Local tests use the fake Resend service with `EMAIL_PROVIDER=fake`.

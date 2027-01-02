@@ -496,7 +496,6 @@ describe("M8 send_email", () => {
   it("Resend (BYOK) maps a daily 429 to the daily-limit code and never echoes the key", async () => {
     const sender = resendSender({
       apiKey: "re_secret",
-      baseUrl: "https://resend.test",
       fetch: (async () => Response.json({ name: "daily_quota_exceeded" }, { status: 429 })) as typeof fetch,
     });
     const error = await sender
@@ -609,4 +608,17 @@ describe("a failed Cloudflare send", () => {
     });
     expect(result).toMatchObject({ status: "not-sent" });
   });
+});
+
+it("binds Approval to the address on the User's domain even if the Model supplies a sender", async () => {
+  const [tool] = emailTools({
+    from: async () => "code-bot@mail.example.com",
+    send: async () => {
+      throw new Error("unexpected send");
+    },
+  });
+  expect(tool?.alwaysAsk).toBe(true);
+  expect(
+    await tool?.approvalInput?.({ from: "fake@example.net", to: "friend@example.com", subject: "Hi", body: "Hi" }),
+  ).toMatchObject({ from: "code-bot@mail.example.com" });
 });

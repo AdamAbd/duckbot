@@ -1,3 +1,4 @@
+import { emailLoading } from "../../web/e2e/email-loading";
 import { liveCall, prepareLiveCall } from "../../web/e2e/live-call";
 import { createServer as createNetServer } from "node:net";
 import { fileURLToPath } from "node:url";
@@ -214,6 +215,59 @@ describe("Linux Desktop SPA E2E", () => {
     browser.waitFor(
       `document.querySelector('[contenteditable="true"]')?.textContent?.includes(${JSON.stringify(draft)})`,
     );
+  });
+
+  it("connects Resend with the Desktop session and copies the Bot address", async () => {
+    const api = await createAuthedApiClient(servers.webUrl);
+    const capture = (name: string) => {
+      const dir = process.env["EMAIL_SHOTS"];
+      if (!dir) return;
+      for (const theme of ["light", "dark"]) {
+        browser.js(`document.documentElement.classList.toggle("dark",${theme === "dark"})`);
+        browser.js("new Promise(resolve=>setTimeout(()=>resolve(true),350))");
+        browser.screenshot(dir + "/desktop-" + name + "-" + theme + ".png");
+      }
+      browser.js('document.documentElement.classList.remove("dark")');
+    };
+    const visit = () => browser.js('(location.hash="#/chat/chief-of-staff?settings=email",true)');
+    if (process.env["EMAIL_SHOTS"]) emailLoading(browser, visit, capture);
+    else visit();
+    browser.waitText("Cloudflare Email");
+    capture("choose");
+    browser.clickButton("Connect Resend");
+    browser.fill("#email-domain", "mail.example.com");
+    browser.clickButton("Continue");
+    browser.waitText("Full access key");
+    capture("key");
+    browser.fill("#resend-key", "re_sending");
+    browser.clickButton("Continue");
+    browser.waitText("This key can only send.");
+    capture("wrong");
+    browser.fill("#resend-key", "re_pending");
+    browser.clickButton("Continue");
+    browser.waitText("resend._domainkey.mail");
+    capture("records");
+    browser.clickButton("Check again");
+    browser.waitText("chief-of-staff@mail.example.com");
+    capture("verified");
+    expect((await api.getEmailSettings()).addresses[0]?.address).toBe("chief-of-staff@mail.example.com");
+    browser.clickButton("Copy chief-of-staff@mail.example.com");
+    browser.clickButton("Disconnect");
+    browser.waitText("Disconnect Resend?");
+    browser.js(
+      `([...document.querySelectorAll('[role=alertdialog] button')].find((x) => x.textContent === "Disconnect").click(), true)`,
+    );
+    browser.waitText("Resend is disconnected");
+    capture("disconnected");
+    browser.clickButton("Connect Resend");
+    browser.fill("#email-domain", "mail.example.com");
+    browser.clickButton("Continue");
+    browser.fill("#resend-key", "re_failed");
+    browser.clickButton("Continue");
+    browser.waitText("Verification failed.");
+    capture("failed");
+    browser.js('(location.hash="#/chat/chief-of-staff",true)');
+    browser.waitFor("!!document.querySelector('[contenteditable=\"true\"]')");
   });
 
   it("supports TipTap markdown + Shift+Enter and safe drag-and-drop file attachment", () => {

@@ -15,7 +15,7 @@ import {
   rejectText,
 } from "@duckbot/harness";
 import { and, eq, ne } from "drizzle-orm";
-import { botStub, listBots } from "./bots";
+import { hubStub, botStub, listBots } from "./bots";
 import { db, schema } from "./db";
 import { env } from "./env";
 
@@ -67,7 +67,7 @@ export async function handleInboundEmail(message: ForwardableEmailMessage): Prom
   }
 }
 
-async function settingsRow(userId: string, accountEmail: string) {
+export async function settingsRow(userId: string, accountEmail: string) {
   const row = await db.select().from(schema.emailSettings).where(eq(schema.emailSettings.userId, userId)).get();
   if (row) return row;
   // First visit: a handle from the account email. Handles are unique on the domain.
@@ -86,24 +86,28 @@ async function settingsRow(userId: string, accountEmail: string) {
 export async function getEmailSettings(userId: string, accountEmail: string): Promise<EmailSettingsView> {
   const config = emailConfig(env);
   const row = await settingsRow(userId, accountEmail);
+  const connection = await (await hubStub(userId)).emailConnection();
+  const own = connection?.inUse ? connection : undefined;
+  const domain = own ? (own.status === "verified" ? own.domain : "") : config.domain;
   const bots = await listBots(userId);
   const account = accountEmail.toLowerCase();
   return {
-    configured: config.domain !== "",
-    domain: config.domain || null,
+    connection,
+    configured: domain !== "",
+    domain: domain || null,
     handle: row.handle,
-    addresses: config.domain
+    addresses: domain
       ? bots.map((b) => ({
           botId: b.id,
           botSlug: b.slug,
           botName: b.name,
-          address: botEmailAddress(b.slug, row.handle, config.domain),
+          address: botEmailAddress(b.slug, own ? null : row.handle, domain),
         }))
       : [],
     allowedSenders: [account, ...row.allowedSenders.filter((a) => a !== account)],
     accountEmail: account,
-    dailyLimitReached: await dailyLimitReached(env.KV),
-    provider: config.provider === "resend" ? "resend" : "cloudflare",
+    dailyLimitReached: !own && (await dailyLimitReached(env.KV)),
+    provider: own || config.provider === "resend" ? "resend" : "cloudflare",
   };
 }
 

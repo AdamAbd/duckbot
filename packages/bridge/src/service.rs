@@ -117,7 +117,7 @@ struct PairingTask {
 }
 
 pub struct Bridge {
-    pairing_only: bool,
+    server: Option<Arc<dyn CommandHandler>>,
     cfg: BridgeConfig,
     keys: DeviceKeyStore,
     token: TokenFn,
@@ -146,15 +146,15 @@ fn pair_body(key: &DeviceKey, cfg: &BridgeConfig) -> Value {
 
 impl Bridge {
     pub fn new(cfg: BridgeConfig, keys: DeviceKeyStore, token: TokenFn, ui: UiSink) -> Arc<Self> {
-        Self::build(cfg, keys, token, ui, false)
+        Self::build(cfg, keys, token, ui, None)
     }
 
     /// No vendor process or folder approval may run under the key owner.
-    pub fn pairing_only(cfg: BridgeConfig, keys: DeviceKeyStore) -> Arc<Self> {
-        Self::build(cfg, keys, Arc::new(|| None), Arc::new(|_| {}), true)
+    pub fn server(cfg: BridgeConfig, keys: DeviceKeyStore, runs: Arc<dyn CommandHandler>) -> Arc<Self> {
+        Self::build(cfg, keys, Arc::new(|| None), Arc::new(|_| {}), Some(runs))
     }
 
-    fn build(mut cfg: BridgeConfig, keys: DeviceKeyStore, token: TokenFn, ui: UiSink, pairing_only: bool) -> Arc<Self> {
+    fn build(mut cfg: BridgeConfig, keys: DeviceKeyStore, token: TokenFn, ui: UiSink, server: Option<Arc<dyn CommandHandler>>) -> Arc<Self> {
         if cfg!(any(target_os = "linux", target_os = "macos")) {
             cfg.data_dir.push(crate::server_scope(&cfg.api_origin));
         }
@@ -170,7 +170,7 @@ impl Bridge {
             .build()
             .expect("http client");
         let bridge = Arc::new(Self {
-            pairing_only,
+            server,
             cfg,
             keys,
             token,
@@ -359,6 +359,9 @@ impl Bridge {
                 // §4.3 4403: stop Runs, delete the device key and the folder list, show "Pair again".
                 // The next Pairing starts at `No access`, as after Unpair.
                 self.request.lock().unwrap().take();
+                if let Some(server) = &self.server {
+                    let _ = server.clone().handle(RelayCommand::SessionCancel, json!({"all":true,"reason":"revoked"})).await;
+                }
                 self.runner().stop_all(CancelReason::Revoked).await;
                 let _ = self.keys.wipe();
                 let _ = self.folders.clear();
@@ -587,7 +590,7 @@ impl Bridge {
         Ok(self.projects_payload())
     }
 
-    fn projects_payload(&self) -> Value {
+    pub fn projects_payload(&self) -> Value {
         let (entries, updated_at) = self.folders.snapshot();
         let folders: Vec<Value> = entries.iter().map(|f| {
             let mut value = json!({ "path": f.path, "name": f.name });
@@ -596,7 +599,7 @@ impl Bridge {
             }
             value
         }).collect();
-        json!({ "canRequest": !self.pairing_only, "canRemove": !self.pairing_only, "folders": folders, "updatedAt": updated_at })
+        json!({ "canRequest": self.server.is_none(), "canRemove": true, "folders": folders, "updatedAt": updated_at })
     }
 
     /// Add a folder picked in the native picker. Never called with a path from the relay.
@@ -644,12 +647,10 @@ impl Bridge {
     }
 
     async fn dispatch(self: Arc<Self>, command: RelayCommand, payload: Value) -> Result<Value, BridgeError> {
-        if self.pairing_only {
-            return match command {
-                RelayCommand::ProjectsList => Ok(self.projects_payload()),
-                RelayCommand::AgentsDetect => Ok(json!({ "agents": [] })),
-                _ => Err(BridgeError::new(ErrorCode::FolderNotAllowed, "No access")),
-            };
+        if let Some(server) = &self.server {
+            if command != RelayCommand::ProjectsList {
+                return server.clone().handle(command, payload).await;
+            }
         }
         match command {
             RelayCommand::AgentsUpdate => {
@@ -722,6 +723,6 @@ impl CommandHandler for Bridge {
     }
 
     fn active_runs(&self) -> Vec<String> {
-        self.runner().active_run_ids()
+        self.server.as_ref().map_or_else(|| self.runner().active_run_ids(), |s| s.active_runs())
     }
 }

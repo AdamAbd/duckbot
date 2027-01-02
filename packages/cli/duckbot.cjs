@@ -4,7 +4,11 @@ const { spawnSync } = require("node:child_process");
 const { version } = require("./package.json");
 
 function startBridge(system, args) {
-  if (args.length !== 1) return { error: "Usage: duckbot " + args[0] };
+  if (args[0] === "folders") {
+    const list = args[1] === "list" && args.length === 2;
+    const change = ["add", "remove"].includes(args[1]) && args.length === 3 && args[2].startsWith("/");
+    if (!list && !change) return { error: "Usage: duckbot folders list | add /path | remove /path" };
+  } else if (args.length !== 1) return { error: "Usage: duckbot " + args[0] };
   if (system !== "linux-x64" && system !== "linux-arm64") return { error: "The Bridge does not support this system." };
 
   let binary;
@@ -40,7 +44,7 @@ async function run(
     ["deploy", deploy],
     ["code", code],
   ]),
-  bridge = new Set(["pair", "status", "unpair"]),
+  bridge = new Set(["pair", "status", "unpair", "folders"]),
   system = `${process.platform}-${process.arch}`,
 ) {
   if (installer.has("unpair") || bridge.has("remove") || [...bridge].some((name) => installer.has(name))) {

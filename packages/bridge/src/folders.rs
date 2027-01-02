@@ -48,6 +48,9 @@ pub struct AllowedFolder {
     pub added_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// Device and inode of a server grant. Never part of the relay payload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<(u64, u64)>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -147,7 +150,16 @@ impl FolderAllowlist {
     }
 
     pub(crate) fn add_checked(&self, picked: &Path, identity: Option<&same_file::Handle>, inherited: bool) -> Result<AllowedFolder, FolderError> {
+        self.insert(picked, identity, inherited, None)
+    }
+
+    pub fn add_pinned(&self, picked: &Path, pin: (u64, u64)) -> Result<AllowedFolder, FolderError> {
+        self.insert(picked, None, false, Some(pin))
+    }
+
+    fn insert(&self, picked: &Path, identity: Option<&same_file::Handle>, inherited: bool, pin: Option<(u64, u64)>) -> Result<AllowedFolder, FolderError> {
         let canonical = canonicalize(picked)?;
+        if pin.is_some() && canonical != picked { return Err(FolderError::NotAllowed); }
         if let Some(expected) = identity {
             if picked != canonical || &same_file::Handle::from_path(&canonical).map_err(|_| FolderError::NotFound)? != expected {
                 return Err(FolderError::NotAllowed);
@@ -167,6 +179,7 @@ impl FolderAllowlist {
         let mut folders = self.folders.lock().map_err(|_| FolderError::Storage("poisoned".into()))?;
         let id = folder_id(&canonical);
         if let Some(existing) = folders.iter().find(|f| f.id == id) {
+            if pin.is_some() && pin != existing.identity { return Err(FolderError::NotAllowed); }
             return Ok(existing.clone());
         }
         if folders.len() >= MAX_FOLDERS {
@@ -180,6 +193,7 @@ impl FolderAllowlist {
         } else { None };
         let folder = AllowedFolder {
             parent,
+            identity: pin,
             id,
             name: canonical.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
             path: canonical.to_string_lossy().into_owned(),
