@@ -1,3 +1,13 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { installations } from "./installation.cjs";
+import { beforeEach, afterEach } from "vite-plus/test";
+let home: string;
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "duckbot-check-"));
+});
+afterEach(() => rmSync(home, { recursive: true }));
 import { expect, it } from "vite-plus/test";
 import { PassThrough } from "node:stream";
 import { startCheck } from "./terminal.cjs";
@@ -33,6 +43,7 @@ function fake(answers: (string | null)[], overrides: Record<string, unknown> = {
     const result = await startCheck("signature is good", {
       input,
       ci: false,
+      home,
       output: {
         isTTY: true,
         write(line: string) {
@@ -204,4 +215,112 @@ it("stops before a request on a cancelled token prompt", async () => {
   const api = fake([token + "\x03"]);
   expect(await api.run()).toContain("Nothing was changed.");
   expect(api.paths).toEqual([]);
+});
+
+const installationId = "duckbot-123456abcdef";
+const input = { installationId, accountId: account.id, releaseDigest: "b".repeat(64) };
+it("refuses the wrong account before reading resources and names both accounts", async () => {
+  installations(home).create(input);
+  const second = { id: "c".repeat(32), name: "Else\x1b\n\u202e" + token };
+  const api = fake([token], { "/accounts?page=1&per_page=50": [second] });
+  const output = await api.run();
+  expect(output).toContain(account.id);
+  expect(output).toContain(second.id);
+  expect(output).not.toContain("\x1b");
+  expect(output).not.toContain("\u202e");
+  expect(output).not.toContain("Install to");
+  expect(api.paths).toHaveLength(2);
+});
+it("selects a saved installation and reuses its name on each check", async () => {
+  installations(home).create(input);
+  installations(home).create({ ...input, installationId: "duckbot-ffffffffffff" });
+  const api = fake([token, "1", "", token, "1", ""]);
+  for (let i = 0; i < 2; i++)
+    expect(await api.run()).toContain("https://" + installationId + "-web.example.workers.dev");
+});
+it("refuses damaged records before the token prompt", async () => {
+  installations(home).create(input);
+  writeFileSync(join(home, ".duckbot-installations", installationId + ".json"), "{" + token);
+  const api = fake([token]);
+  expect(await api.run()).toContain("Restore");
+  expect(api.paths).toEqual([]);
+});
+
+it.each([
+  ["/workers/scripts", { id: installationId + "-web", tag: account.id }, "-web"],
+  ["/d1/database", { name: installationId, uuid: "other" }, installationId],
+  ["/storage/kv/namespaces", { title: installationId + "-web-kv", id: account.id }, "-web-kv"],
+  ["/r2/buckets", { buckets: [{ name: installationId + "-web-r2" }] }, "-web-r2"],
+  ["/vectorize/v2/indexes", { name: installationId + "-memory" }, "-memory"],
+  [
+    "/workers/durable_objects/namespaces",
+    { script: installationId + "-web", class: "BotAgent", id: account.id },
+    "BotAgent",
+  ],
+] as const)("names unrecorded resources in %s and stops", async (path, item, suffix) => {
+  installations(home).create(input);
+  const output = await fake([token], { [path]: path === "/r2/buckets" ? item : [item] }).run();
+  expect(output).toContain("Cannot verify");
+  expect(output).toContain(suffix);
+  expect(output).not.toContain("Install to");
+});
+
+it("requires the saved ID even when the name matches", async () => {
+  const store = installations(home);
+  const uuid = "12345678-1234-1234-1234-123456789abc";
+  store.complete(store.create(input), "database", uuid);
+  for (const rows of [[], [{ name: installationId, uuid: "other" }], [{ name: installationId, uuid }]]) {
+    const output = await fake([token, ""], { "/d1/database": rows }).run();
+    if (rows[0]?.uuid === uuid) expect(output).toContain("Install to");
+    else expect(output).toContain("Cannot verify " + installationId);
+  }
+});
+
+it("requires recovery for a lost record on a later page", async () => {
+  const output = await fake([token], {
+    "/d1/database": Response.json({
+      success: true,
+      result: [{ name: "other" }],
+      result_info: { page: 1, total_pages: 2 },
+    }),
+    "/d1/database?page=2": [{ name: "duckbot" }],
+  }).run();
+  expect(output).toMatch(/duckbot.*Restore/s);
+  expect(output).not.toContain("Install to");
+});
+
+it("stops for incomplete bucket lists", async () => {
+  const output = await fake([token], {
+    "/r2/buckets": Response.json({ success: true, result: { buckets: [] }, result_info: { cursor: "more" } }),
+  }).run();
+  expect(output).toContain("incomplete");
+  expect(output).not.toContain("Install to");
+});
+
+it("does not offer an installation with an incomplete account list", async () => {
+  const output = await fake([token], {
+    "/accounts?page=1&per_page=50": Response.json({
+      success: true,
+      result: [account],
+      result_info: { cursor: "next" },
+    }),
+  }).run();
+  expect(output).toContain("incomplete");
+  expect(output).not.toContain("Install to");
+});
+
+it("does not echo a credential or terminal control in a lost resource name", async () => {
+  const output = await fake([token], { "/workers/scripts": [{ id: "duckbot-\x1b" + token + "-web" }] }).run();
+  expect(output).toContain("duckbot-[hidden]-web");
+  expect(output).not.toContain("\x1b");
+  expect(output).not.toContain("Install to");
+});
+
+it("refuses truncated results and repeated pages", async () => {
+  for (const info of [{ total_count: 3 }, { total_pages: 2, page: 1 }]) {
+    const page = () => Response.json({ success: true, result: [{ name: "other" }], result_info: info });
+    const output = await fake([token], { "/d1/database": page(), "/d1/database?page=2": page() }).run();
+    expect(output).toContain("incomplete");
+    expect(output).not.toContain("Install to");
+  }
 });

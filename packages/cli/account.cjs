@@ -1,14 +1,15 @@
 const { randomBytes } = require("node:crypto");
 
-const classes = ["BotAgent", "UserHub", "DesktopRelay", "GroupDO", "ChannelDO"];
+const { installations, classes, checkAccountId, checkResources } = require("./installation.cjs");
 // Published defaults, not entitlements. A list can cover only one page or jurisdiction.
 const resources = [
-  { path: "workers/scripts", permission: "Workers Scripts", free: 100, paid: 500 },
-  { path: "d1/database", permission: "D1", free: 10, paid: 1000000 },
-  { path: "storage/kv/namespaces", permission: "Workers KV Storage", free: 1000, paid: 1000 },
-  { path: "r2/buckets", permission: "Workers R2 Storage", free: 1000000, paid: 1000000 },
-  { path: "vectorize/v2/indexes", permission: "Vectorize", free: 100, paid: 50000 },
+  { key: "worker", path: "workers/scripts", permission: "Workers Scripts", free: 100, paid: 500 },
+  { key: "database", path: "d1/database", permission: "D1", free: 10, paid: 1000000 },
+  { key: "kv", path: "storage/kv/namespaces", permission: "Workers KV Storage", free: 1000, paid: 1000 },
+  { key: "bucket", path: "r2/buckets", permission: "Workers R2 Storage", free: 1000000, paid: 1000000 },
+  { key: "index", path: "vectorize/v2/indexes", permission: "Vectorize", free: 100, paid: 50000 },
   {
+    key: "namespaces",
     path: "workers/durable_objects/namespaces",
     permission: "Workers Scripts (Durable Objects)",
     free: 100,
@@ -40,7 +41,59 @@ function accountLabel(account, token) {
   return name.slice(0, 100) + " (" + account.id + ")";
 }
 
-async function checkAccount({ ask, write, request }) {
+const incomplete = new Error();
+async function readList(requestPage, buckets = false) {
+  const rows = [];
+  let pages = 1;
+  let total;
+  for (let page = 1; page <= pages; page++) {
+    const body = await requestPage(page);
+    if (!body) return null;
+    const items = buckets ? body.result?.buckets : body.result;
+    const info = body.result_info ?? {};
+    if (
+      !Array.isArray(items) ||
+      info.cursor ||
+      info.cursors?.after ||
+      info.has_more ||
+      body.result?.cursor ||
+      (info.page !== undefined && info.page !== page)
+    )
+      throw incomplete;
+    if (info.total_pages !== undefined) {
+      if (
+        !Number.isSafeInteger(info.total_pages) ||
+        info.total_pages < 0 ||
+        (info.total_pages === 0 && items.length > 0) ||
+        info.total_pages > 1000 ||
+        (page > 1 && info.total_pages !== pages)
+      )
+        throw incomplete;
+      pages = info.total_pages;
+    }
+    if (info.total_count !== undefined) {
+      if (!Number.isSafeInteger(info.total_count) || (total !== undefined && total !== info.total_count))
+        throw incomplete;
+      total = info.total_count;
+    }
+    if (
+      (!items.length && (page > 1 || pages > 1)) ||
+      (total === undefined && info.total_pages === undefined && items.length >= info.per_page)
+    )
+      throw incomplete;
+    for (const item of items) rows.push(item);
+  }
+  if (total !== undefined && rows.length !== total) throw incomplete;
+  return rows;
+}
+
+async function checkAccount({ ask, write, request, home }) {
+  let records;
+  try {
+    records = installations(home).list();
+  } catch {
+    return stop("Check ~/.duckbot-installations for a pending write. Restore damaged records from backup.");
+  }
   write(
     "\n  Create a User API token for the target account. Set expiry within 24 hours.\n" +
       "  https://dash.cloudflare.com/profile/api-tokens\n" +
@@ -75,16 +128,12 @@ async function checkAccount({ ask, write, request }) {
     const remaining = Date.parse(grant?.result?.expires_on) - Date.now();
     if (grant?.result?.status !== "active" || !(remaining > 0 && remaining <= 86400000)) return stop(authorization);
 
-    const accounts = [];
-    for (let page = 1; ; page++) {
-      const body = await get("/accounts?page=" + page + "&per_page=50");
-      if (!body || !body.result.length) {
-        write("  Missing permission or account: Account Settings Read\n");
-        return stop("Grant access to the target account.");
-      }
-      for (const account of body.result) accounts.push({ id: account.id, label: accountLabel(account, token) });
-      if (!(body.result_info?.total_pages > page || body.result_info?.total_count > accounts.length)) break;
+    const visible = await readList((page) => get("/accounts?page=" + page + "&per_page=50"));
+    if (!visible?.length) {
+      write("  Missing permission or account: Account Settings Read\n");
+      return stop("Grant access to the target account.");
     }
+    const accounts = visible.map((account) => ({ id: account.id, label: accountLabel(account, token) }));
     let target = accounts[0];
     if (accounts.length > 1) {
       accounts.forEach(({ label }, index) => write("  " + (index + 1) + ". " + label + "\n"));
@@ -95,7 +144,20 @@ async function checkAccount({ ask, write, request }) {
     }
 
     const base = "/accounts/" + target.id + "/";
-    const name = "duckbot-" + randomBytes(6).toString("hex");
+    let record = records[0];
+    if (records.length > 1) {
+      records.forEach(({ installationId, accountId }, index) =>
+        write("  " + (index + 1) + ". " + installationId + " (" + accountId + ")\n"),
+      );
+      const choice = await ask("Choose an installation number: ");
+      if (!choice) return { output: unchanged };
+      record = records[Number(choice) - 1];
+      if (!/^[1-9]\d*$/.test(choice) || !record) return stop("Choose a listed installation.");
+    }
+    const conflict = checkAccountId(record, target);
+    if (conflict) return stop(conflict.replaceAll(token, "[hidden]"));
+    if (!record) write("  No local record. For an existing server, restore its record from backup.\n");
+    const name = record?.installationId ?? "duckbot-" + randomBytes(6).toString("hex");
     const worker = name + "-web";
     write("\n  Account     " + target.label + " (Cloudflare)\n");
     const domain = await get(base + "workers/subdomain");
@@ -111,21 +173,27 @@ async function checkAccount({ ask, write, request }) {
     else write("  Address     https://" + worker + "." + subdomain + ".workers.dev\n");
 
     const full = [];
+    const inventory = {};
     write("\n  Read access and limits (visible count, Free / Paid defaults)\n");
     for (const resource of resources) {
-      const body = await get(base + resource.path);
-      if (!body) {
+      const items = await readList(
+        (page) => get(base + resource.path + (page === 1 ? "" : "?page=" + page)),
+        resource.key === "bucket",
+      );
+      if (!items) {
         missing.push(resource.permission + " Read");
         continue;
       }
-      const items = resource.path === "r2/buckets" ? body.result.buckets : body.result;
-      if (!Array.isArray(items)) throw new Error();
-      const total = body.result_info?.total_count;
-      const count = Number.isSafeInteger(total) && total >= items.length ? total : items.length;
+      inventory[resource.key] = items;
+      const count = items.length;
       write(
         "  " + resource.permission + " Read: " + count + " visible, " + resource.free + " / " + resource.paid + "\n",
       );
-      if (count + (resource.needed ?? 1) > resource.paid) full.push(resource.permission);
+      const saved =
+        resource.key === "namespaces"
+          ? classes.filter((key) => record?.resourceIds[key]).length
+          : Number(Boolean(record?.resourceIds[resource.key]));
+      if (count + (resource.needed ?? 1) - saved > resource.paid) full.push(resource.permission);
     }
     if (missing.length) {
       for (const permission of missing) write("  Missing permission: " + permission + "\n");
@@ -133,12 +201,14 @@ async function checkAccount({ ask, write, request }) {
     }
     if (full.length) return stop("Default limit reached for " + full.join(", ") + ". Check your plan.");
 
+    const mismatch = checkResources(record, name, inventory);
+    if (mismatch) return stop(mismatch.replaceAll(token, "[hidden]"));
     write(`
   Write permissions and actual account limits are unverified.
   Check your plan before installation. Cloudflare selects placement.
 
-  New resources in Cloudflare
-  Worker ${worker} with one KV namespace (KV)
+  ${record ? "Installation resources" : "New resources"} in Cloudflare
+  Worker ${worker} with one KV namespace (${worker}-kv)
   D1 database ${name}
   R2 file bucket ${worker}-r2
   Vectorize index ${name}-memory
@@ -155,6 +225,8 @@ async function checkAccount({ ask, write, request }) {
       ? { error: "  Installation is not available yet.\n" + unchanged }
       : { output: unchanged };
   } catch (error) {
+    if (error === incomplete)
+      return stop("The check is incomplete. Check the account and resource lists in Cloudflare.");
     return stop(error === expired ? authorization : error === limited ? limit : unavailable);
   }
 }

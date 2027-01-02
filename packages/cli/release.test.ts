@@ -35,7 +35,14 @@ it("refuses a signed release when the CLI has no public key", async () => {
 });
 
 function copyCli(dir: string, key: string | null, pin: { version: string; digest: string }) {
-  for (const name of ["package.json", "duckbot.cjs", "release.cjs", "terminal.cjs", "account.cjs"]) {
+  for (const name of [
+    "package.json",
+    "duckbot.cjs",
+    "release.cjs",
+    "terminal.cjs",
+    "account.cjs",
+    "installation.cjs",
+  ]) {
     copyFileSync(join(import.meta.dirname, name), join(dir, name));
   }
   writeFileSync(join(dir, "release-key.cjs"), "module.exports = " + JSON.stringify(key));

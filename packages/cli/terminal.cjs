@@ -52,7 +52,12 @@ async function startCheck(signature, terminal) {
     return { error: "Use an interactive terminal. Nothing was changed." };
   }
   try {
-    return await checkAccount({ ask: (prompt, hidden = false) => ask(input, write, prompt, hidden), write, request });
+    return await checkAccount({
+      ask: (prompt, hidden = false) => ask(input, write, prompt, hidden),
+      write,
+      request,
+      home: terminal?.home,
+    });
   } catch {
     return { error: "Cannot read terminal input. Nothing was changed." };
   } finally {
