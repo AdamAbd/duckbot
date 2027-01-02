@@ -286,6 +286,7 @@ export const emailSettings = sqliteTable(
       .primaryKey()
       .references(() => user.id, { onDelete: "cascade" }),
     handle: text("handle").notNull(),
+    resendHook: text("resend_hook"),
     emailDomain: text("email_domain"),
     /** JSON array of lowercase addresses. */
     allowedSenders: text("allowed_senders", { mode: "json" }).$type<string[]>().notNull(),
@@ -294,6 +295,7 @@ export const emailSettings = sqliteTable(
   },
   (t) => [
     uniqueIndex("email_settings_handle_uq").on(t.handle),
+    uniqueIndex("email_settings_resend_hook_uq").on(t.resendHook),
     uniqueIndex("email_settings_domain_uq").on(t.emailDomain),
   ],
 );

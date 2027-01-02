@@ -17,10 +17,16 @@ export const Route = createFileRoute("/api/dev/email")({
     handlers: {
       OPTIONS: () => preflight(),
       GET: ({ request }) =>
-        withUser(request, "/api/dev/email", async () => {
+        withUser(request, "/api/dev/email", async (session) => {
           if (env.ENVIRONMENT === "production") return apiError("forbidden", "Not available");
           const outbox = ((await env.KV.get(FAKE_OUTBOX_KEY, "json")) as FakeOutboxEntry[] | null) ?? [];
-          return json({ outbox, dailyLimit: (await env.KV.get(FAKE_LIMIT_KEY)) === "on" });
+          const hook =
+            env.EMAIL_PROVIDER === "fake"
+              ? await env.DB.prepare("SELECT resend_hook FROM email_settings WHERE user_id=?1")
+                  .bind(session.userId)
+                  .first<string>("resend_hook")
+              : null;
+          return json({ hook, outbox, dailyLimit: (await env.KV.get(FAKE_LIMIT_KEY)) === "on" });
         }),
       POST: ({ request }) =>
         withUser(request, "/api/dev/email", async () => {

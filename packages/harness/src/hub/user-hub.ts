@@ -1,4 +1,6 @@
-import type { ConnectEmail } from "@duckbot/domain";
+import { EmailStore } from "../surfaces/email/store";
+import { receiveResend, type ResendEvent } from "../surfaces/email/receive-resend";
+import { chatFileKey, type ConnectEmail } from "@duckbot/domain";
 import { ResendConnection, type StoredEmail } from "../surfaces/email/connection";
 import { fakeResend } from "../surfaces/email/fake-resend";
 import { ResendFailure } from "../surfaces/email/resend";
@@ -1131,14 +1133,20 @@ export class UserHub extends Agent<HarnessEnv> {
 
   private emailService() {
     return new ResendConnection({
+      origin:
+        this.env.ENVIRONMENT !== "production" && this.env.EMAIL_PROVIDER === "fake"
+          ? "https://app.example.org"
+          : this.env.PUBLIC_URL,
       read: async () => this.ctx.storage.kv.get<StoredEmail>("email:resend"),
       write: async (state) => this.ctx.storage.kv.put("email:resend", state),
       clear: async () => void this.ctx.storage.kv.delete("email:resend"),
       seal: (key, id) => this.seal(key, id, "resend"),
       open: (value, id) => this.unseal<string>(value, id, "resend"),
-      claim: async (domain) => {
-        const result = await this.env.DB.prepare("UPDATE OR IGNORE email_settings SET email_domain=?1 WHERE user_id=?2")
-          .bind(domain, this.userId)
+      claim: async (domain, token) => {
+        const result = await this.env.DB.prepare(
+          "UPDATE OR IGNORE email_settings SET email_domain=?1,resend_hook=?3 WHERE user_id=?2",
+        )
+          .bind(domain, this.userId, token ?? null)
           .run();
         return result.meta.changes === 1;
       },
@@ -1149,8 +1157,46 @@ export class UserHub extends Agent<HarnessEnv> {
     });
   }
 
+  async receiveResendEmail(token: string, event: ResendEvent) {
+    return this.keepAliveWhile(async () => {
+      const state = this.ctx.storage.kv.get<StoredEmail>("email:resend");
+      if (!state?.sealed || state.hook?.token !== token || this.accountDeletion.stopped) return false;
+      const store = new EmailStore(this.env.DB);
+      const handle = await store.handleOf(this.userId);
+      const owner = handle && (await store.owner(handle));
+      if (!owner || owner.userId !== this.userId) return false;
+      const port = store.inboundPort({
+        domain: state.view.domain,
+        requireAuth: true,
+        startRun: async (user, id, input) => {
+          if (this.ctx.storage.kv.get<StoredEmail>("email:resend")?.hook?.token !== token) throw new ResendFailure();
+          return (await this.stub<BotAgent>(this.env.BotAgent, botAgentName(user, id))).startSurfaceRun(input);
+        },
+      });
+      return receiveResend(event, {
+        ready: state.view.receiving === true,
+        owner,
+        port,
+        save: async (bot, file, bytes) => {
+          const path = chatFileKey(this.userId, bot, file.id);
+          await this.env.R2.put(path, bytes, {
+            httpMetadata: { contentType: file.mime },
+            customMetadata: { name: encodeURIComponent(file.name.replace(/\p{Surrogate}/gu, "\ufffd")) },
+          });
+        },
+        now: Math.floor(Date.now() / 1000),
+        key: await this.unseal<string>(state.sealed, state.id, "resend"),
+        secret: await this.unseal<string>(state.hook.secret, token, "resend"),
+        transport:
+          this.env.ENVIRONMENT !== "production" && this.env.EMAIL_PROVIDER === "fake"
+            ? fakeResend(owner.accountEmail, port.domain)
+            : fetch,
+      });
+    });
+  }
+
   async emailConnection() {
-    return this.emailService().view();
+    return this.emailOperation((service) => service.upgrade());
   }
 
   async changeEmailConnection(input: ConnectEmail) {

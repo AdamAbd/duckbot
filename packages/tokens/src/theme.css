@@ -74,6 +74,7 @@
   --sidebar-primary: #1a1a19;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-ring: #1c1c1c;
+  --status-success-text: #31cf76;
   --subtle: #f6f6f4;
   --switch-thumb: #ffffff;
   --tint-blue: #dde9f8;
@@ -163,6 +164,7 @@
   --sidebar-primary: #deded9;
   --sidebar-primary-foreground: #1a1a19;
   --sidebar-ring: #a1a1a1;
+  --status-success-text: #31cf76;
   --subtle: #232322;
   --switch-thumb: #1a1a19;
   --tint-blue: #1c2d42;
@@ -242,6 +244,7 @@
   --color-sidebar-primary: var(--sidebar-primary);
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-status-success-text: var(--status-success-text);
   --color-subtle: var(--subtle);
   --color-switch-thumb: var(--switch-thumb);
   --color-tint-blue: var(--tint-blue);

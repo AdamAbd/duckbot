@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { SecretInput } from "./parts";
@@ -530,4 +531,50 @@ describe("the Settings shell", () => {
       restore();
     }
   });
+});
+
+it("leaves Set up email when a background check verifies the domain", async () => {
+  const href = { current: "" };
+  let status = "waiting";
+  const client = fakeClient({
+    listBots: async () => [BOT],
+    listVendors: async () => [],
+    listMcpServers: async () => [],
+    me: async () => ({ user: USER, bots: [BOT], hasModelKey: true }),
+    getEmailSettings: async () => ({
+      connection: {
+        status,
+        domain: "mail.example.com",
+        records: [],
+        inUse: status === "verified",
+        receiving: status === "verified",
+      },
+      addresses: [],
+      accountEmail: "alex@example.com",
+      allowedSenders: ["alex@example.com"],
+      provider: "resend",
+    }),
+  });
+  let refresh: () => Promise<void>;
+  function BackgroundCheck() {
+    const cache = useQueryClient();
+    refresh = () => cache.invalidateQueries();
+    return null;
+  }
+  render(
+    <Providers client={client}>
+      <BackgroundCheck />
+      <MemoryNavigation initial="/chat/chief-of-staff?settings=email&show=setup" hrefRef={href}>
+        <SettingsHost />
+      </MemoryNavigation>
+    </Providers>,
+  );
+  await screen.findByText("Check again");
+  expect(href.current).toContain("show=setup");
+  status = "verified";
+  await act(async () => refresh());
+  await screen.findByText(/Sends and receives/);
+  await waitFor(() => expect(href.current).not.toContain("show=setup"));
+  expect(href.current).toContain("settings=email");
+  expect(screen.queryByText("Set up email")).toBeNull();
 });

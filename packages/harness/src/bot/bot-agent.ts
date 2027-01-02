@@ -1424,7 +1424,7 @@ export class BotAgent extends Agent<HarnessEnv> {
     const codingAgent = models[0]?.adapter instanceof AgentChat ? models[0].adapter : null;
     let fileStates: ChatFileStates = {};
     const shared = this.sharedFilesOwner(active.runId);
-    const filesOf = background ? shared : botId;
+    const filesOf = background && input.origin !== "email" ? shared : botId;
     if (codingAgent)
       codingAgent.onTooLong = () =>
         this.saveFileStates(
