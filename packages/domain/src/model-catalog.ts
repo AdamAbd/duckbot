@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   canonicalModelId,
   mediaModelType,
+  supportsAdvancedModel,
   Effort,
   effortOf,
   SPEECH_ONLY_VENDORS,
@@ -36,8 +37,9 @@ export type ModelType = z.infer<typeof ModelType>;
 export const VISIBLE_MODEL_TYPES = ["chat", "image", "speech", "transcription", "decision", "realtime"] as const;
 export type VisibleModelType = (typeof VISIBLE_MODEL_TYPES)[number];
 
-export const isVisibleModelType = (type: ModelType): type is VisibleModelType =>
-  (VISIBLE_MODEL_TYPES as readonly ModelType[]).includes(type);
+export const isVisibleModelType = (type: ModelType, ref: ModelRef): type is VisibleModelType =>
+  (VISIBLE_MODEL_TYPES as readonly ModelType[]).includes(type) &&
+  (type !== "realtime" || supportsAdvancedModel(type, ref));
 
 /** An optional type in saved data and in the remote file. A type from a newer version hides its Model. */
 export const OptionalModelType = ModelType.optional().catch("other");

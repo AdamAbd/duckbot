@@ -1,6 +1,5 @@
 import {
   canonicalModelId,
-  supportsAdvancedModel,
   isVisibleModelType,
   MODEL_CATALOG,
   modelType,
@@ -124,8 +123,7 @@ export async function discoverModels(
     if (vendor === "google" && !/^(gem(ini|ma)|imagen|nano-banana)/.test(id)) continue;
     const type = listedType(vendor, m);
     const kind = modelType({ vendor, model: id }, catalog, type);
-    if (!isVisibleModelType(kind) || (kind === "realtime" && !supportsAdvancedModel(kind, { vendor, model: id })))
-      continue;
+    if (!isVisibleModelType(kind, { vendor, model: id })) continue;
     models.set(id, type ? { id, type } : { id });
   }
   if (!models.size) throw new Error("No models found");

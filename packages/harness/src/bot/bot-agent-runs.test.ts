@@ -803,6 +803,14 @@ describe("Speak to type (#213)", () => {
       (await bot.usage([new Date().toISOString().slice(0, 10)], "UTC")).rows.map((r) => [r.vendor, r.inputTokens]);
     return { bot, requests, report, usage, write: () => bot.transcribe(audio, "audio/webm;codecs=opus") };
   }
+  it("refuses expired credentials and a vendor that echoes the BYOK Key (#493)", async () => {
+    const { bot } = start(() => Response.json({ value: "ek_" + KEY, expires_at: Math.floor(Date.now() / 1000) + 300 }));
+    await bot.setBrain({ advanced: { realtime: { model: { vendor: "openai", model: "gpt-realtime-2.1" } } } });
+    await expect(bot.liveToken()).rejects.toThrow("The Realtime Model did not answer.");
+    vi.stubGlobal("fetch", async () => Response.json({ value: "ek_expired", expires_at: 1 }));
+    await expect(bot.liveToken()).rejects.toThrow("The Realtime Model did not answer.");
+    expect(logs()).not.toMatch(/ek_expired|sample-openai-key-0001/);
+  });
   it("mints only a short-lived Live Call credential with the Bot's Model (#493)", async () => {
     const expires = Math.floor(Date.now() / 1000) + 300;
     const { bot, requests } = start((init) => {

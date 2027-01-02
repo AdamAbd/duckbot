@@ -357,6 +357,8 @@ function ChatThread({ bot, botName, character }: { bot: string; botName: string;
       ? resolveAdvancedModel(slots.data, settings.data.brain, "realtime")
       : null;
   const voice = live && voiceInUse(fixedVoices(live.model) ?? [], live.voice)?.id;
+  // Removing the Model or pausing the Bot ends this attempt permanently.
+  if (!voice && call !== null) setCall(null);
   const startCall = () => setCall("joining");
   const closeCall = () => setCall(null);
   const chosen = settings.data && slots.data ? interactiveBrain(slots.data, settings.data.brain) : settings.data?.brain;

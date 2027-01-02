@@ -139,6 +139,7 @@
         "@duckbot/domain": "workspace:*",
         "@tanstack/ai": "catalog:",
         "@tanstack/ai-client": "catalog:",
+        "@tanstack/ai-openai": "catalog:",
         "zod": "catalog:",
       },
       "devDependencies": {
@@ -190,7 +191,6 @@
         "@duckbot/domain": "workspace:*",
         "@duckbot/ui": "workspace:*",
         "@tanstack/ai-client": "catalog:",
-        "@tanstack/ai-openai": "catalog:",
         "@tanstack/ai-react": "catalog:",
         "@tanstack/react-form": "catalog:",
         "lucide-react": "catalog:",

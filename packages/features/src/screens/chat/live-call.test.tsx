@@ -53,7 +53,11 @@ function open(expiresAt = Date.now() + 300000) {
           >
             <FeaturesRoot config={{ storage }}>
               <Signed>
-                <LiveCall key={bot} bot={bot} name="Chief" character="chief-of-staff" voice="marin" onClose={onClose} />
+                {bot === "chief" ? (
+                  <LiveCall bot={bot} name="Chief" character="chief-of-staff" voice="marin" onClose={onClose} />
+                ) : (
+                  <p>Another chat</p>
+                )}
               </Signed>
             </FeaturesRoot>
           </NavigationProvider>
@@ -70,6 +74,14 @@ it("starts nothing on Not now", async () => {
   expect(liveToken).not.toHaveBeenCalled();
   expect(mic.open()).toBe(0);
 });
+it("reports a blocked microphone and closes the peer", async () => {
+  mic.getUserMedia.mockRejectedValueOnce(new DOMException("Denied", "NotAllowedError"));
+  const { onClose, close, exchange } = open();
+  fireEvent.click(await screen.findByText("Start"));
+  await waitFor(() => expect(onClose).toHaveBeenCalledWith("blocked"));
+  expect(close).toHaveBeenCalled();
+  expect(exchange).not.toHaveBeenCalled();
+});
 it("refuses an expired token before opening WebRTC", async () => {
   const { exchange, onClose } = open(Date.now() - 1);
   fireEvent.click(await screen.findByText("Start"));
@@ -78,7 +90,7 @@ it("refuses an expired token before opening WebRTC", async () => {
   expect(mic.open()).toBe(0);
 });
 it.each(["End", "pagehide", "logout", "chat"])("closes the microphone and peer on %s", async (exit) => {
-  const { close, qc, storage, change } = open();
+  const { close, qc, storage, change, onClose } = open();
   fireEvent.click(await screen.findByText("Start"));
   await screen.findByText("Listening");
   expect(mic.open()).toBe(1);
@@ -105,6 +117,7 @@ it.each(["End", "pagehide", "logout", "chat"])("closes the microphone and peer o
     });
   if (exit === "logout") act(() => deleteUserText(storage, USER.id));
   if (exit === "chat") change();
+  if (exit === "pagehide") expect(onClose).toHaveBeenCalled();
   await waitFor(() => expect(close).toHaveBeenCalled());
   expect(mic.open()).toBe(0);
 });

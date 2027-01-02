@@ -4,12 +4,14 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./live-call": "./src/live-call.ts"
   },
   "dependencies": {
     "@duckbot/domain": "workspace:*",
     "@tanstack/ai": "catalog:",
     "@tanstack/ai-client": "catalog:",
+    "@tanstack/ai-openai": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

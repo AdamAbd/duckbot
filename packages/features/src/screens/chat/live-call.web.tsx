@@ -1,6 +1,6 @@
 import { useApiClient } from "@duckbot/data";
 import { ActionDialog, Button, DuckAvatar, toast } from "@duckbot/ui";
-import { openaiRealtime } from "@tanstack/ai-openai";
+import { liveAdapter } from "@duckbot/data/live-call";
 import { useRealtimeChat } from "@tanstack/ai-react";
 import { MessageSquare, Mic, MicOff, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -19,7 +19,7 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
   const [seconds, setSeconds] = useState(0);
   const ended = useRef(false);
   const chat = useRealtimeChat({
-    adapter: openaiRealtime({ connectionMode: "webrtc", debug: false }),
+    adapter: liveAdapter,
     voice,
     instructions: `You are ${name}, an AI voice in Duck Bot. You have no tools or access to previous chat messages. Never claim to perform actions.`,
     getToken: async () => {
@@ -43,6 +43,7 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
     const leave = () => {
       ended.current = true;
       void disconnect();
+      onClose();
     };
     const forget = user.onClose(leave);
     window.addEventListener("pagehide", leave);
@@ -50,7 +51,7 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
       forget();
       window.removeEventListener("pagehide", leave);
     };
-  }, [user, disconnect]);
+  }, [user, disconnect, onClose]);
   useEffect(() => {
     if (!joining) return;
     let cancelled = false;

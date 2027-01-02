@@ -62,7 +62,14 @@ export async function liveCall(
     const original=window.fetch.bind(window);
     window.fetch=async(input,init)=>{
       const url=String(input);
-      if(url.endsWith("/live")&&init?.method==="POST")return Response.json({model:"gpt-realtime-2.1",token:"ek_fake",expiresAt:Date.now()+300000});
+      if(url.endsWith("/live")&&init?.method==="POST"){
+        if(${surface === "web"}){
+          const response=await original(input,init);
+          window.liveFields=Object.keys(await response.clone().json()).sort();
+          return response;
+        }
+        return Response.json({model:"gpt-realtime-2.1",token:"ek_fake",expiresAt:Date.now()+300000});
+      }
       if(url.startsWith("https://api.openai.com/")){
         if(new Headers(init.headers).get("authorization")!=="Bearer ek_fake") throw Error("Unexpected credential");
         return new Response("answer");
@@ -88,6 +95,7 @@ export async function liveCall(
   b.clickButton("Start a Live Call");
   b.clickButton("Start");
   b.waitFor("!!window.join");
+  if (surface === "web") expect(b.js("window.liveFields")).toEqual(["expiresAt", "model", "token"]);
   shot("B57B");
   b.js("window.join()??true");
   b.waitText("Listening");

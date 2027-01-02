@@ -16,7 +16,28 @@ let api: ApiClient;
 const traffic: string[] = [];
 
 beforeAll(async () => {
-  servers = await startServers({ webPort: 3250, emulatePort: 4250, fakePort: 4350, emulate: true });
+  servers = await startServers({
+    webPort: 3250,
+    fakePort: 4350,
+    env: { MODEL_BASE_URL: "http://localhost:4450/v1" },
+    extraServers: [
+      {
+        port: 4450,
+        handle: async (request) => {
+          if (
+            new URL(request.url).pathname !== "/v1/realtime/client_secrets" ||
+            request.headers.get("authorization") !== "Bearer " + KEY
+          )
+            return new Response(null, { status: 403 });
+          return Response.json({
+            value: "ek_fake",
+            expires_at: Math.floor(Date.now() / 1000) + 300,
+            privateField: KEY,
+          });
+        },
+      },
+    ],
+  });
   b = openBrowser(`live-call-${process.pid}`);
   let token: string | null = null;
   api = createApiClient({

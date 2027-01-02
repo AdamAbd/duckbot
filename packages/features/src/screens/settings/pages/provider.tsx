@@ -14,7 +14,6 @@ import {
   canonicalModelId,
   catalogModelIds,
   entryProvider,
-  supportsAdvancedModel,
   isVisibleModelType,
   MODEL_SLOT_LABELS,
   ModelSlot,
@@ -317,8 +316,7 @@ export function ProviderPage({
     !custom &&
     query.length > 1 &&
     valid &&
-    isVisibleModelType(addType) &&
-    (addType !== "realtime" || supportsAdvancedModel(addType, { vendor: entry.vendor, model: candidate })) &&
+    isVisibleModelType(addType, { vendor: entry.vendor, model: candidate }) &&
     !catalog.some((m) => canonicalModelId(entry.vendor, m.id).toLowerCase() === candidate.toLowerCase());
 
   // Harmless toggle: optimistic, rolled back on error.
