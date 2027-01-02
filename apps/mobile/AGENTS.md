@@ -10,7 +10,7 @@ Expo SDK 58 + Expo Router, Android first (`app.duckbot.mobile`). Follow the root
 - `vp run mobile#typecheck` — type-checks the app **and every `*.native.tsx`/`*.dom.tsx` in `packages/ui`**.
 - `vp run mobile#tokens` — regenerate `src/tokens.gen.css` from `@duckbot/tokens` after a token change.
 - Gallery of every native component: `duckbot:///dev/gallery?section=<id>`. Home (`/`) is the real app.
-- Env (read at bundle time): `EXPO_PUBLIC_API_URL` (default production `https://duckbot.adamabd.id`; local dev: `http://localhost:3000` + `adb reverse tcp:3000 tcp:3000`), `EXPO_PUBLIC_AUTH_PROVIDERS` (`google,github`), `EXPO_PUBLIC_FAKE_OAUTH=1` (GitHub button uses the server fake provider; local E2E stack only), `EXPO_PUBLIC_NO_AUTOFILL=1` (hint inputs to skip Android autofill on test devices).
+- Env (read at bundle time): `EXPO_PUBLIC_API_URL` (default production `https://duckbot.adamabd.id`; local dev: `http://localhost:3000` + `adb reverse tcp:3000 tcp:3000`), `EXPO_PUBLIC_FAKE_OAUTH=1` (GitHub button uses the server fake provider; local E2E stack only), `EXPO_PUBLIC_NO_AUTOFILL=1` (hint inputs to skip Android autofill on test devices).
 - 8 GB Mac: one Gradle build at a time; stop Metro when you finish.
 
 ## Rules
@@ -21,6 +21,8 @@ Expo SDK 58 + Expo Router, Android first (`app.duckbot.mobile`). Follow the root
 - Styling is Uniwind (Tailwind 4) with tokens only. `src/global.css` `@source`s `packages/ui`; class names must be static strings.
 - Platform APIs only through `src/platform/` (`createMobilePlatform`: SecureStore tokens, notifications, `openExternal`, `duckbot://` deep links).
 - Data only through `@duckbot/data` with bearer auth. Google/GitHub sign-in: `signInWithProvider` (system browser → `duckbot://auth/callback?code` → `desktopExchange`). Sign-in to an MCP server returns to `duckbot://mcp/callback`. Do not import `better-auth` (dependency test).
+- Android Welcome checks the server before sign-in. SecureStore keeps the confirmed origin and a new storage prefix for each switch.
+- The selected server supplies the sign-in methods. Only the default server can use Android push until M25.
 - Push uses the `needs_you` channel and the `approval` category. See `src/platform/push.ts` and `push-bridge.tsx`.
   - The User can select Approve or Deny in the notification. A command, a Skill script, a Report, and each other type in `mustOpenApproval` have no buttons.
   - The server checks the Approval. A second answer returns HTTP 409.

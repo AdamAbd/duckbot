@@ -242,3 +242,12 @@ it("lets Android select one Skill archive without allowing ZIP attachments in ch
   await platform.pickChatFiles!("files");
   expect(mocks.getDocumentAsync.mock.lastCall?.[0].type).not.toContain("application/zip");
 });
+
+it("uses the selected address and keeps Firebase registration on the built-in server", async () => {
+  const tokens = { getToken: vi.fn(), setToken: vi.fn(), clearToken: vi.fn() };
+  const own = createMobilePlatform({ origin: "https://own.test", scope: "server.1.", tokens });
+  expect(own.tokens).toBe(tokens);
+  expect((await own.appInfo()).apiBaseUrl).toBe("https://own.test");
+  expect(own.phonePush).toBeUndefined();
+  expect(createMobilePlatform().phonePush).toBeDefined();
+});

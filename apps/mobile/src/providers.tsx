@@ -8,12 +8,12 @@ import {
   authProvidersOptions,
   useApiClient,
 } from "@duckbot/data";
-import { FeaturesRoot, type FeaturesConfig } from "@duckbot/features";
+import { MobileServer, FeaturesRoot, type FeaturesConfig } from "@duckbot/features";
 import { tokens } from "@duckbot/tokens";
-import { focusManager, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { focusManager, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LucideProvider } from "lucide-react-native";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Uniwind, useUniwind } from "uniwind";
 import {
@@ -23,11 +23,14 @@ import {
   createMobilePlatform,
   createUiStorage,
   mobileFetch,
+  probeServer,
   resolveSocialProviders,
   signInWithProvider,
 } from "./platform";
 import { watchNetwork } from "./platform/network";
-import { voiceDrafts } from "./platform/voice-drafts";
+import { router } from "expo-router";
+import { loadServer, type ServerSession } from "./platform/server-session";
+import { createVoiceDrafts } from "./platform/voice-drafts";
 import { PushBridge } from "./platform/push-bridge";
 
 // M8 Theme: follow the phone until the User's stored choice loads (FeaturesRoot ThemeSync).
@@ -44,56 +47,92 @@ function ThemedIcons({ children }: { children: ReactNode }) {
   );
 }
 
-/** Discovers enabled OAuth providers at runtime when `EXPO_PUBLIC_AUTH_PROVIDERS` is empty. */
+interface ServerProps {
+  server: ServerSession;
+  onChange: (server: ServerSession) => void;
+  children: ReactNode;
+}
 function MobileFeaturesRoot({
   platform,
+  server,
+  onChange,
   children,
-}: {
+}: ServerProps & {
   platform: ReturnType<typeof createMobilePlatform>;
-  children: ReactNode;
 }) {
+  const qc = useQueryClient();
+  const { origin, scope } = server;
+  const fake = FAKE_OAUTH && origin === API_URL;
   const client = useApiClient();
   const discovery = useQuery({
-    ...authProvidersOptions(client, API_URL),
-    enabled: SOCIAL_PROVIDERS.length === 0,
+    ...authProvidersOptions(client, origin),
     retry: shouldRetryQuery,
   });
   const socialProviders = useMemo(
-    () => resolveSocialProviders(SOCIAL_PROVIDERS, discovery.data, FAKE_OAUTH),
-    [discovery.data],
+    () => resolveSocialProviders(Platform.OS === "android" ? [] : SOCIAL_PROVIDERS, discovery.data, fake),
+    [discovery.data, fake],
   );
-  const [storage] = useState(() => ({ ...createUiStorage(), recordings: voiceDrafts }));
+  const [storage] = useState(() => ({ ...createUiStorage(scope), recordings: createVoiceDrafts(scope) }));
   const config = useMemo<FeaturesConfig>(
     () => ({
+      authServer: (disabled) =>
+        Platform.OS === "android" && (
+          <MobileServer
+            disabled={disabled}
+            current={origin}
+            defaultServer={API_URL}
+            probe={probeServer}
+            select={async (address) => {
+              const next = await server.change(address, async () => platform.phonePush?.(client, "sign-out"));
+              qc.clear();
+              router.replace("/sign-in");
+              onChange(next);
+            }}
+          />
+        ),
       socialProviders,
       storage,
       openWebAccount: (page) =>
-        platform.openExternal(`${API_URL}/?settings=account&${page === "download" ? "data=download" : "show=sign-in"}`),
+        platform.openExternal(`${origin}/?settings=account&${page === "download" ? "data=download" : "show=sign-in"}`),
       // Dev: the GitHub button runs the server's fake OAuth provider (round trip without real secrets).
       signInWithProvider: (provider) =>
-        signInWithProvider(client, FAKE_OAUTH && provider === "github" ? "fake" : provider),
+        signInWithProvider(client, fake && provider === "github" ? "fake" : provider, server.active),
     }),
-    [socialProviders, storage, platform, client],
+    [socialProviders, storage, platform, client, server, origin, onChange, qc, fake],
   );
   return (
     <FeaturesRoot config={config}>
       {children}
-      <PushBridge />
+      {platform.phonePush && <PushBridge since={server.since} active={server.active} />}
     </FeaturesRoot>
   );
 }
 
 export function AppProviders({ children }: { children: ReactNode }) {
+  const [server, setServer] = useState(loadServer);
+  return (
+    <ServerProviders key={server.scope} server={server} onChange={setServer}>
+      {children}
+    </ServerProviders>
+  );
+}
+
+function ServerProviders({ server, onChange, children }: ServerProps) {
   // `applyTheme`: Uniwind light, dark, or system (follows the phone, re-enables adaptive themes).
   const [platform] = useState(() => ({
-    ...createMobilePlatform(),
+    ...createMobilePlatform(server),
     applyTheme: (c: "light" | "dark" | "system") => Uniwind.setTheme(c),
   }));
   const [client] = useState(() =>
     createApiClient({
-      baseUrl: API_URL,
-      auth: createBearerAuth(platform.tokens!),
-      fetch: mobileFetch,
+      baseUrl: server.origin,
+      auth: createBearerAuth(server.tokens),
+      fetch: async (url, init) => {
+        if (!server.active()) throw new Error("Server changed");
+        const response = await mobileFetch(url, init);
+        if (!server.active()) throw new Error("Server changed");
+        return response;
+      },
       XMLHttpRequestImpl: XMLHttpRequest,
     }),
   );
@@ -111,7 +150,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
         <ApiClientProvider client={client}>
           <QueryClientProvider client={queryClient}>
             <ThemedIcons>
-              <MobileFeaturesRoot platform={platform}>{children}</MobileFeaturesRoot>
+              <MobileFeaturesRoot platform={platform} server={server} onChange={onChange}>
+                {children}
+              </MobileFeaturesRoot>
             </ThemedIcons>
           </QueryClientProvider>
         </ApiClientProvider>

@@ -8,7 +8,7 @@ import { onPushAction, setPushBots } from "./push";
 import { answerFromPush, pushTarget } from "./push-actions";
 
 /** Registers this phone for push after sign-in and routes notification taps and actions. */
-export function PushBridge() {
+export function PushBridge({ active, since }: { active: () => boolean; since: number }) {
   const api = useApiClient();
   const me = useMe();
   const qc = useQueryClient();
@@ -38,6 +38,7 @@ export function PushBridge() {
   useEffect(
     () =>
       onPushAction((action) => {
+        if (!active()) return;
         if (action.action === "open") {
           if (action.data.deskItemId) void qc.invalidateQueries({ queryKey: queryKeys.desk() });
           router.push(pushTarget(action.data) as never);
@@ -45,14 +46,15 @@ export function PushBridge() {
         }
         void answerFromPush(api, action)
           .then((result) => {
+            if (!active()) return;
             if (result === "open") router.push(pushTarget(action.data) as never);
             else if (result === "stale") toast("That request was already answered.");
             else if (result === "done") toast(action.action === "approve" ? "Approved" : "Denied");
             void qc.invalidateQueries();
           })
-          .catch(() => toast.error("Couldn't answer. Open Desk to try again."));
-      }),
-    [api, qc],
+          .catch(() => active() && toast.error("Couldn't answer. Open Desk to try again."));
+      }, since),
+    [api, qc, active, since],
   );
   return null;
 }

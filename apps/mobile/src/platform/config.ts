@@ -41,14 +41,14 @@ export function resolveSocialProviders(
  * and Composer drafts). Non-draft keys persist via SecureStore; `duckbot.draft.*` keys stay in
  * memory so rapid typing never hits Keystore encryption or Android's 2048-byte entry limit.
  */
-export function createUiStorage() {
+export function createUiStorage(scope = "") {
   const memory = new Map<string, string>();
 
   const remove = (key: string) => {
     memory.delete(key);
     if (isDraftKey(key)) return;
     void Promise.resolve()
-      .then(() => SecureStore.deleteItemAsync(safeKey(key)))
+      .then(() => SecureStore.deleteItemAsync(scope + safeKey(key)))
       .catch(() => {
         // UI memory only: losing it is harmless.
       });
@@ -59,7 +59,7 @@ export function createUiStorage() {
       if (memory.has(key)) return memory.get(key) ?? null;
       if (isDraftKey(key)) return null;
       try {
-        const value = SecureStore.getItem(safeKey(key));
+        const value = SecureStore.getItem(scope + safeKey(key));
         if (value !== null) memory.set(key, value);
         return value;
       } catch {
@@ -74,7 +74,7 @@ export function createUiStorage() {
       memory.set(key, value);
       if (isDraftKey(key)) return;
       try {
-        SecureStore.setItem(safeKey(key), value);
+        SecureStore.setItem(scope + safeKey(key), value);
       } catch {
         // UI memory only: losing it is harmless.
       }

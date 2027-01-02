@@ -5,13 +5,19 @@ import * as SecureStore from "expo-secure-store";
 import { ensurePushSetup, pushPermission, registerPush } from "./push";
 
 /** The token that the server has. An earlier version saved `off` here, and removed the token from the server. */
-const key = "duckbot.phonePush";
+const tokenKey = "duckbot.phonePush";
 /** `off`: the last state that the server had for this phone. It stays after a sign-out. */
-const switchKey = "duckbot.phonePushSwitch";
+const preferenceKey = "duckbot.phonePushSwitch";
 type DeviceApi = Pick<ApiClient, "registerDevice" | "removeDevice" | "reportNotificationDevice">;
 type State = "on" | "off" | "denied" | "unsupported";
 
-async function update(api: DeviceApi, action: "sync" | "enable" | "disable" | "sign-out"): Promise<State> {
+async function update(
+  scope: string,
+  api: DeviceApi,
+  action: "sync" | "enable" | "disable" | "sign-out",
+): Promise<State> {
+  const key = scope + tokenKey;
+  const switchKey = scope + preferenceKey;
   const stored = await SecureStore.getItemAsync(key);
   const token = stored === "off" ? null : stored;
   const wasOff = async () => stored === "off" || (await SecureStore.getItemAsync(switchKey)) === "off";
@@ -64,10 +70,10 @@ async function update(api: DeviceApi, action: "sync" | "enable" | "disable" | "s
 }
 
 /** Complete a sign-in registration before a later opt-out. */
-export function createPhonePush(): NonNullable<Platform["phonePush"]> {
+export function createPhonePush(scope = ""): NonNullable<Platform["phonePush"]> {
   let queue = Promise.resolve();
   return (api, action) => {
-    const result = queue.then(() => update(api, action));
+    const result = queue.then(() => update(scope, api, action));
     queue = result.then(
       () => {},
       () => {},

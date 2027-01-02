@@ -33,3 +33,10 @@ it("restores a recording after restart and clears only the signed-out User", asy
     vi.unstubAllGlobals();
   }
 });
+
+it("does not restore a recording for the same User ID on another server", async () => {
+  const { createVoiceDrafts } = await import("./voice-drafts");
+  await voiceDrafts.writeRecording("same", "chat", new Blob(["a"]), () => true);
+  expect(await createVoiceDrafts("server.1.").readRecording("same", "chat")).toBeNull();
+  await voiceDrafts.deleteRecordings("same");
+});

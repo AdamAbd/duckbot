@@ -18,9 +18,9 @@ function next<T>(work: () => Promise<T>) {
   );
   return result;
 }
-function location(user: string, name?: string) {
+function location(scope: string, user: string, name?: string) {
   if (!cacheDirectory) throw new Error("No app cache");
-  const folder = cacheDirectory + "voice-" + encodeURIComponent(user) + "/";
+  const folder = cacheDirectory + scope + "voice-" + encodeURIComponent(user) + "/";
   return name === undefined ? folder : folder + "draft-" + encodeURIComponent(name) + ".m4a";
 }
 // The upload uses a native Blob. Keep its source only while the recorder owns the file.
@@ -34,32 +34,35 @@ export async function saveRecordedFile(audio: Blob, uri: string, save: (audio: B
   }
 }
 
-export const voiceDrafts = {
-  readRecording: (user: string, name: string) =>
-    next(async () => {
-      const path = location(user, name);
-      if (!(await getInfoAsync(path)).exists) return null;
-      const file = await (await fetch(path)).blob();
-      return file.slice(0, file.size, "audio/mp4");
-    }).catch(() => null),
-  writeRecording: (user: string, name: string, audio: Blob, permitted: () => boolean) =>
-    next(async () => {
-      if (!permitted()) return;
-      await makeDirectoryAsync(location(user), { intermediates: true });
-      const from = sources.get(audio);
-      const to = location(user, name);
-      if (!permitted()) return;
-      if (from) {
-        try {
-          await moveAsync({ from, to });
-          return;
-        } catch {
-          // Keep the upload available for Retry when the recorder file has gone away.
+export function createVoiceDrafts(scope: string) {
+  return {
+    readRecording: (user: string, name: string) =>
+      next(async () => {
+        const path = location(scope, user, name);
+        if (!(await getInfoAsync(path)).exists) return null;
+        const file = await (await fetch(path)).blob();
+        return file.slice(0, file.size, "audio/mp4");
+      }).catch(() => null),
+    writeRecording: (user: string, name: string, audio: Blob, permitted: () => boolean) =>
+      next(async () => {
+        if (!permitted()) return;
+        await makeDirectoryAsync(location(scope, user), { intermediates: true });
+        const from = sources.get(audio);
+        const to = location(scope, user, name);
+        if (!permitted()) return;
+        if (from) {
+          try {
+            await moveAsync({ from, to });
+            return;
+          } catch {
+            // Keep the upload available for Retry when the recorder file has gone away.
+          }
         }
-      }
-      const bytes = await toBase64(audio);
-      if (permitted()) await writeAsStringAsync(to, bytes, { encoding: "base64" });
-    }),
-  deleteRecordings: (user: string, name?: string) =>
-    next(() => deleteAsync(location(user, name), { idempotent: true })).catch(() => {}),
-};
+        const bytes = await toBase64(audio);
+        if (permitted()) await writeAsStringAsync(to, bytes, { encoding: "base64" });
+      }),
+    deleteRecordings: (user: string, name?: string) =>
+      next(() => deleteAsync(location(scope, user, name), { idempotent: true })).catch(() => {}),
+  };
+}
+export const voiceDrafts = createVoiceDrafts("");

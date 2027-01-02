@@ -38,3 +38,28 @@ it.each([true, false])("returns from the browser with history available = %s", (
   if (history) expect(router.replace).not.toHaveBeenCalled();
   else expect(router.replace).toHaveBeenCalledExactlyOnceWith("/");
 });
+
+it("refuses a callback from a different server even with the pending state", async () => {
+  const desktopExchange = vi.fn();
+  const desktopSignInUrl = (_: string, state: string) => `https://a.test/start?state=${state}`;
+  openAuthSessionAsync.mockImplementationOnce(async (start: string, callback: string) => ({
+    type: "success",
+    url: `${callback}?code=test&server=https://b.test&state=${new URL(start).searchParams.get("state")}`,
+  }));
+  expect(await signInWithProvider({ desktopSignInUrl, desktopExchange } as unknown as ApiClient, "github")).toBe(false);
+  expect(desktopExchange).not.toHaveBeenCalled();
+});
+
+it("ignores a successful browser return after a switch", async () => {
+  const desktopExchange = vi.fn();
+  const desktopSignInUrl = (_: string, state: string) => `https://a.test/start?state=${state}`;
+  let active = true;
+  openAuthSessionAsync.mockImplementationOnce(async (start: string, callback: string) => {
+    active = false;
+    return { type: "success", url: `${callback}?code=test&state=${new URL(start).searchParams.get("state")}` };
+  });
+  expect(
+    await signInWithProvider({ desktopSignInUrl, desktopExchange } as unknown as ApiClient, "google", () => active),
+  ).toBe(false);
+  expect(desktopExchange).not.toHaveBeenCalled();
+});
