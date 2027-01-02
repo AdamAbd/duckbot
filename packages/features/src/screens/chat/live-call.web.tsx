@@ -126,7 +126,7 @@ export function LiveCall({ bot, name, character, voice, onConnected, onClose }: 
         : "Listening";
   const level = chat.mode === "speaking" ? chat.outputLevel : chat.inputLevel;
   return (
-    <div className="rounded-surface border bg-background p-4 text-sm shadow-md">
+    <div className="w-full max-w-chat-column rounded-3xl border bg-card p-4 text-sm shadow-md">
       {captions ? (
         <div aria-live="polite" className="mb-3 max-h-32 overflow-auto whitespace-pre-wrap">
           {chat.pendingAssistantTranscript ?? chat.pendingUserTranscript ?? words.at(-1) ?? "Waiting for words…"}
