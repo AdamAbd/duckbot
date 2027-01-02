@@ -25,12 +25,15 @@ const setup = sqliteTable("owner_setup", {
   used: integer("used_at"),
 });
 
+/** An owner never goes away, so each Worker instance reads D1 only until the first `true`. */
+const claimed = new WeakSet<D1Database>();
 export async function registered() {
   if (!env.DB) return false;
-  return (
-    (await env.DB.prepare("SELECT used_at FROM owner_setup WHERE id=1").first<{ used_at: number | null }>())?.used_at !=
-    null
-  );
+  if (claimed.has(env.DB)) return true;
+  const row = await env.DB.prepare("SELECT used_at FROM owner_setup WHERE id=1").first<{ used_at: number | null }>();
+  if (row?.used_at == null) return false;
+  claimed.add(env.DB);
+  return true;
 }
 
 function reply(status: number, body: unknown = { ok: false }) {
@@ -54,17 +57,18 @@ export async function ownerSetup(request: Request, now = Date.now) {
   const current = await db.select().from(setup).where(eq(setup.id, 1)).get();
   const seconds = () => Math.floor(now() / 1000);
   if (!current?.hash || current.expires <= seconds()) return reply(410);
-  if (!current.attempts) return reply(429);
   const digest = await sha256Hex(code);
-  const active = () =>
-    and(eq(setup.id, 1), eq(setup.hash, current.hash), sql`attempts_left>0 AND expires_at>${seconds()}`);
+  const active = () => and(eq(setup.id, 1), eq(setup.hash, current.hash), sql`expires_at>${seconds()}`);
+  // The limit counts wrong codes only. A code has 160 random bits, so a stranger cannot guess it, and
+  // wrong codes from a stranger must not block the correct code of the owner.
   if (!timingSafeEqual(Buffer.from(current.hash), Buffer.from(digest))) {
+    if (!current.attempts) return reply(429);
     const [left] = await db
       .update(setup)
       .set({ attempts: sql`attempts_left-1` })
-      .where(active())
+      .where(and(active(), sql`attempts_left>0`))
       .returning({ count: setup.attempts });
-    return reply(left?.count === 0 ? 429 : 410);
+    return reply(!left?.count ? 429 : 410);
   }
   if ((current.used === null) !== !!email) return reply(410);
   const hash = await (await auth.$context).password.hash(password);
@@ -75,7 +79,7 @@ export async function ownerSetup(request: Request, now = Date.now) {
     const [created] = await env.DB.batch([
       env.DB.prepare(`INSERT INTO user(id,name,email,timezone)
         SELECT ?,?,?,? FROM owner_setup WHERE id=1 AND used_at IS NULL AND code_hash=?
-        AND attempts_left>0 AND expires_at>? AND NOT EXISTS(SELECT 1 FROM user) RETURNING id`).bind(
+        AND expires_at>? AND NOT EXISTS(SELECT 1 FROM user) RETURNING id`).bind(
         id,
         email.split("@")[0],
         email,

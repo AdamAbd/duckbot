@@ -120,9 +120,11 @@ it("claims one server, adds a Model key and recovers the same account", async ()
     b.waitText("This code no longer works");
     capture(b, "old");
     changeD1(stateDir, "UPDATE owner_setup SET expires_at=unixepoch()+900,attempts_left=0");
+    b.fill("input[name=code]", "wrong-code");
     b.clickButton("Continue");
     b.waitText("Too many attempts");
     capture(b, "limited");
+    b.fill("input[name=code]", code);
     rotate();
     b.clickButton("Continue");
     b.waitText("Your server is ready", 30000);

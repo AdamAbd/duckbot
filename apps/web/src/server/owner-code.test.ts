@@ -52,11 +52,20 @@ it("accepts a code once before the exact 15 minute boundary", async () => {
 it("counts attempts across networks and a replacement invalidates the first code", async () => {
   for (let i = 1; i <= 5; i++)
     expect((await submit("wrong", now, false, "192.0.2." + i)).status).toBe(i === 5 ? 429 : 410);
-  expect((await submit()).status).toBe(429);
+  expect((await submit("wrong")).status).toBe(429);
   const next = "n".repeat(27);
   await issue(next);
   const replies = await Promise.all([submit(code), submit(next)]);
   expect(replies.map((r) => r.status)).toEqual([410, 200]);
+});
+
+it("accepts the correct code after a stranger used all attempts", async () => {
+  for (let i = 1; i <= 7; i++) await submit("wrong", now, false, "192.0.2." + i);
+  expect(d1.prepare("SELECT attempts_left FROM owner_setup").get()).toEqual({ attempts_left: 0 });
+  expect((await submit()).status).toBe(200);
+  await issue("replacement");
+  for (let i = 1; i <= 5; i++) await submit("wrong", now, true);
+  expect((await submit("replacement", now, true)).status).toBe(200);
 });
 
 const { auth } = await import("./auth");
